@@ -160,13 +160,16 @@ This spec adds three things to the `kb` starter and one to the engine, following
 ### US9 - Structure
 
 - id:: ^SPEC-0145-US9
-- summary:: A person sees the KB's structure as a circle pack: areas contain child areas and concepts, sized by live counts.
+- summary:: A person sees the KB's structure as a circle pack: areas contain child areas and concepts, and every claim is one dot at its home, coloured by its health.
 - status:: ready
 
 #### Acceptance Criteria
 
-- Circles are areas, then concepts, then kind groups, sized by distinct member counts, with an "Unfiled" circle for claims in no area.
-- Clicking zooms into a circle; the side panel shows the same summary, stats and badge as Atlas. Header text comes from the data.
+- Up to the dot cap, each claim is drawn once, as a dot at its home: in a concept drawn in its deepest area (else its smallest concept), or in that area's "Other claims". Claims in no area sit in "Unfiled". A circle's size follows the dots inside it.
+- Counting rule: a circle's figure on the canvas, the ribbon and the health legend count the claims drawn inside it, and say so. An area's or concept's headline figure in the panel is its member claims, shown beside the drawn count, and the claims it has drawn elsewhere ("265 drawn here · 397 member claims · 132 drawn elsewhere"). No two unlabelled figures describe the same circle.
+- A dot's health is open risk, contested, hypothesis, validated, or guess or unrated. A risk or question closed by its status (the shared open/closed rule) takes its confidence's health instead.
+- Past the cap, circles are areas, then concepts, then kind groups, sized by distinct member counts, and the key says the circles count member claims by kind.
+- Clicking zooms into a circle; the side panel shows the same summary, stats and badge as Atlas. Zooming in turns dots into whole labels, headlines and, for a focused claim, its full text with its source and contradicting claims. Header text comes from the data.
 
 ### US11 - Room to be immersive
 

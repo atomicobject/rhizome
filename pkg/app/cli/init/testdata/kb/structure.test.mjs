@@ -427,6 +427,10 @@ test("an area's Other claims stays unnamed until the area is the focus; concepts
   const rest = nodes.get("areas/a.md#rest");
   assert.equal(label(rest, 60, root), null);
   assert.equal(label(rest, 60, nodes.get("areas/a.md")).title, "Other claims");
+  // A sibling area's focus leaves it unnamed too.
+  const sibling = rest.parent.parent.children.find((n) => n !== rest.parent && n.kind === "area");
+  assert.ok(sibling);
+  assert.equal(label(rest, 60, sibling), null);
   const empty = nodes.get("c/empty.md");
   assert.ok(label(empty, 23, root));
   assert.equal(label(empty, 20, root), null);

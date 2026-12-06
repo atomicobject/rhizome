@@ -489,6 +489,16 @@
   font-size: 12px;
   font-weight: 500;
 }
+/* A long card scrolls under its link, which stays pinned to the card's foot. */
+.ks-cl[data-tier="full"] .ks-cl-read {
+  position: sticky;
+  bottom: -14px;
+  align-self: stretch;
+  margin: 0 -16px -14px;
+  padding: 6px 16px 10px;
+  border-top: 1px solid var(--border-faint);
+  background: var(--surface);
+}
 .ks-cl[data-dim] {
   opacity: 0.2;
 }

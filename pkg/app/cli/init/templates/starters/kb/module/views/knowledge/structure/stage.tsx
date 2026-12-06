@@ -306,6 +306,14 @@ const plainCount = (n: StructNode) =>
 /** Overlay elements drawn at once; the rest of the visible dots stay dots. */
 const MAX_TEXTS = 160;
 
+/** The world outside a stage, as boxes a pill keeps clear of. */
+const offStage = (width: number, height: number): Box[] => [
+  { l: -1e5, r: 0, t: -1e5, b: 1e5 },
+  { l: width, r: 1e5, t: -1e5, b: 1e5 },
+  { l: -1e5, r: 1e5, t: -1e5, b: 0 },
+  { l: -1e5, r: 1e5, t: height, b: 1e5 },
+];
+
 /** Room under the focused claim's card for its source and contradiction satellites. */
 const SATELLITES = 90;
 
@@ -380,15 +388,20 @@ export function Stage({
   });
   const blocked = [...float.ribbon, ...float.corners];
 
-  // The ribbon floats over the stage's top edge; the pack centres in the room below it, as large
-  // as the stage allows without reaching under a corner card.
+  // The ribbon floats over the stage's top edge; the pack centres in the room below it. The whole
+  // pack stays clear of the corner cards; a focus deeper in fills the stage under them.
   const top = ribbon ? 40 : 0;
   const cy = top + (height - top) / 2;
-  const clear = Math.min(
-    ...float.corners.map((b) =>
-      Math.hypot(Math.max(b.l - width / 2, 0, width / 2 - b.r), Math.max(b.t - cy, 0, cy - b.b)),
-    ),
-  );
+  const clear = focus.parent
+    ? Infinity
+    : Math.min(
+        ...float.corners.map((b) =>
+          Math.hypot(
+            Math.max(b.l - width / 2, 0, width / 2 - b.r),
+            Math.max(b.t - cy, 0, cy - b.b),
+          ),
+        ),
+      );
   const fit = Math.max(240, Math.min(width, height - top, clear * 2.04) - (narrow ? 6 : 24));
   const k = fit / view[2];
   const sx = (n: StructNode) => width / 2 + (n.x - view[0]) * k;
@@ -426,7 +439,11 @@ export function Stage({
   // Areas sharing claims with the hovered or focused area, marked where they are drawn.
   const relOf = (hover?.area ?? focus.area)?.related ?? [];
   const related = new Map(relOf.map((r) => [r.id, r.shared]));
-  const relChips = drawn.filter((n) => related.has(n.id) && n.r * k >= 18);
+  const relChips = drawn.filter((n) => {
+    const y = sy(n) + n.r * k;
+
+    return related.has(n.id) && n.r * k >= 18 && y > 12 && y < height - 12;
+  });
 
   // Pills keep clear of the rim titles around them.
   const arcs: Box[] = labels.flatMap(({ n, l }) =>
@@ -438,7 +455,7 @@ export function Stage({
       l.arc ? [] : [{ n, x: sx(n), y: sy(n), r: n.r * k, title: n.title, rank: n.depth }],
     ),
     pillFont,
-    [...arcs, ...blocked],
+    [...arcs, ...blocked, ...offStage(width, height)],
   );
 
   // Screen-size disclosure: each visible dot's tier; whole texts where they fit (the focused
@@ -736,18 +753,25 @@ export function Stage({
             {n.title}
           </span>
         ))}
-        {relChips.map((n) => (
-          <span
-            key={n.id}
-            aria-hidden="true"
-            className="ks-rel"
-            style={{
-              transform: `translate(${sx(n).toFixed(1)}px, ${(sy(n) + n.r * k).toFixed(1)}px) translate(-50%, -50%)`,
-            }}
-          >
-            {related.get(n.id)!.toLocaleString()} shared · {n.title}
-          </span>
-        ))}
+        {relChips.map((n) => {
+          const text = `${related.get(n.id)!.toLocaleString()} shared · ${n.title}`;
+          // On the circle's lower rim, slid along it to stay inside the stage.
+          const half = Math.min(220, text.length * 6.2 + 16) / 2 + 6;
+          const x = Math.max(half, Math.min(width - half, sx(n)));
+
+          return (
+            <span
+              key={n.id}
+              aria-hidden="true"
+              className="ks-rel"
+              style={{
+                transform: `translate(${x.toFixed(1)}px, ${(sy(n) + n.r * k).toFixed(1)}px) translate(-50%, -50%)`,
+              }}
+            >
+              {text}
+            </span>
+          );
+        })}
         {texts.map(({ n, tier, x, y, width: w, height: h }) =>
           tier === "full" ? (
             <div

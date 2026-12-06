@@ -687,7 +687,7 @@ export function label(n: StructNode, r: number, focus: StructNode, small = false
     title: shorten(n.title, Math.max(6, Math.floor(r / 3.5))),
   });
 
-  if (n.kind === "claim" || (n.kind === "rest" && below !== 1)) return null;
+  if (n.kind === "claim" || (n.kind === "rest" && n.parent !== focus)) return null;
 
   // A concept or "Other claims" full of dots: a centred title over them while they are small,
   // a rim arc once they carry their own text.
