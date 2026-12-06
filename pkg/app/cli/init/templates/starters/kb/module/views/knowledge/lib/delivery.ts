@@ -391,14 +391,6 @@ const PROMPT: Record<string, string> = {
 };
 // Deliverables the system-model skill builds from the product model (site-pages.yaml: render: model).
 const FROM_MODEL = ["status-catalog", "lifecycle", "screen-map", "flows-by-user"];
-/** Who writes a deliverable, as the Written by column names it. */
-export const writer = (name: string) =>
-  PROMPT[name] ??
-  (FROM_MODEL.includes(name)
-    ? "system-model skill"
-    : name === "prototype"
-      ? "definition skill"
-      : "generate skill");
 
 // ---- Briefings an agent writes from the graph.
 export const BRIEFINGS = [

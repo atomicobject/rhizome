@@ -25,6 +25,22 @@ import {
 import type { Art, ScopeRow } from "./lib/delivery.ts";
 import { ListLink, RecordTitle } from "./site/data.tsx";
 
+/** A strip of standing facts. A fact with no value is left out, and the strip when none remain. */
+export function Standing({ facts }: { facts: [string, ReactNode][] }) {
+  const shown = facts.filter(([, v]) => v != null && v !== "" && v !== false);
+  if (!shown.length) return null;
+  return (
+    <dl className="ak-standing ak-dl-standing">
+      {shown.map(([t, v]) => (
+        <div key={t}>
+          <dt>{t}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 const REF = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
 const LINKS = `fields { name links { value resolved ${REF} } }`;
 const CALL = "scope-question";
@@ -105,7 +121,7 @@ type Artifacts = {
 
 /** The artifacts that exist and the deliverables each phase expects, read once for this view and
  * Home, so both count deliverables the same way. */
-export async function readDeliverableInputs(knowledgeOwners: readonly string[] = []) {
+async function readDeliverableInputs(knowledgeOwners: readonly string[] = []) {
   const [data, expected] = await Promise.all([
     graphql<Artifacts>(`
       {

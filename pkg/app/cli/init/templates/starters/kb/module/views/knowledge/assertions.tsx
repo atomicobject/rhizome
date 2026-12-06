@@ -209,7 +209,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
       <Section
         title="Assertions"
         count={rows.length}
-        caption="Stored AO facts. Locator coverage describes the origin citation, not truth or strength."
+        caption="Stored facts. Locator coverage describes the origin citation, not truth or strength."
         status={sectionStatus(citations)}
         what="citation states"
       >

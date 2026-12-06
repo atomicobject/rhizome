@@ -1,0 +1,169 @@
+/* Model record pages (record.tsx and record-*.tsx). Tokens come from the kit theme. */
+.rp-page { max-width: 1240px; }
+.rp-page .rp-link { color: var(--link); text-decoration: none; }
+.rp-page .rp-link:hover, .rp-page .rp-link:focus-visible { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.rp-page .rp-title-link { color: var(--text); font-weight: 500; text-decoration: none; }
+.rp-page .rp-title-link:hover, .rp-page .rp-title-link:focus-visible { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.rp-page .rp-faint-link { color: var(--text-muted); }
+.rp-muted { color: var(--text-muted); }
+.rp-faint { color: var(--text-faint); }
+.rp-small { font-size: 13px; }
+.rp-cnt { font: 400 12px var(--font-mono); color: var(--text-faint); }
+.rp-m { display: block; font-size: 12px; color: var(--text-faint); margin-top: 2px; line-height: 1.4; }
+.rp-icon { display: inline-block; width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; margin-right: 4px; }
+.rp-more { all: unset; cursor: pointer; margin-left: auto; font-weight: 400; font-size: 13px; color: var(--link); }
+.rp-more:hover, .rp-more:focus-visible { text-decoration: underline; }
+
+
+/* Kind chip */
+.rp-kind { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-weight: 400; color: var(--text-muted); background: var(--surface); white-space: nowrap; }
+.rp-kind::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--k, var(--type-8)); }
+.rp-kind-workflow { --k: var(--type-1); }
+.rp-kind-component { --k: var(--type-9); }
+.rp-kind-rule { --k: var(--type-7); }
+.rp-kind-claim { --k: var(--kind-statements); }
+.rp-kind-risk { --k: var(--kind-risks); }
+.rp-kind-check { --k: var(--type-12); }
+.rp-record .rz-fact b { font-weight: 500; color: var(--text); }
+
+/* Severity: dot + word */
+.rp-sev { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text-muted); white-space: nowrap; }
+.rp-sev::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--type-8); }
+.rp-sev-critical { color: var(--accent-ink); }
+.rp-sev-critical::before { background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.rp-sev-high::before { background: var(--accent); }
+.rp-sev-medium::before { background: var(--warning); }
+.rp-gap { color: var(--warning-ink); }
+.rp-gap::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: var(--warning); margin-right: 6px; vertical-align: 1px; }
+.rp-gap-text { color: var(--warning-ink); }
+.rp-risk-text { color: var(--accent-ink); }
+.rp-ok { color: var(--success-ink); }
+.rp-bad { color: var(--accent-ink); }
+
+/* Body */
+.rp-lede { font-size: 15px; line-height: 1.55; margin: 0; max-width: 760px; }
+.rp-sec { margin-top: 28px; }
+.rp-sec-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; font: 600 15px/1.3 var(--font-sans); }
+.rp-sec-note { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.rp-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
+.rp-above { margin: -4px 0 8px; }
+.rp-group + .rp-group { margin-top: 14px; }
+.rp-group-h { font-size: 13px; margin-bottom: 4px; }
+
+.rp-callout { display: flex; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: var(--info-soft); color: var(--text); font-size: 14px; line-height: 1.5; }
+.rp-callout .rp-icon { color: var(--info-ink); width: 18px; height: 18px; margin-top: 1px; }
+.rp-callout-h { font-weight: 600; font-size: 13px; color: var(--info-ink); margin-bottom: 2px; }
+.rp-callout-plain { background: var(--surface-sunk); }
+.rp-callout-plain .rp-callout-h { color: var(--text-muted); }
+
+.rp-attn { margin-top: 16px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.rp-attn-h { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px; background: var(--surface-sunk); border-bottom: 1px solid var(--border); font-weight: 600; font-size: 14px; }
+.rp-attn-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 12px; border-top: 1px solid var(--border-faint); }
+.rp-attn-row:first-of-type { border-top: 0; }
+.rp-attn-lbl { font-size: 13px; color: var(--text-muted); padding-top: 1px; }
+.rp-attn-what { font-size: 14px; min-width: 0; }
+.rp-attn-meta { display: block; font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+
+.rp-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rp-table th { text-align: left; font-size: 13px; font-weight: 500; color: var(--text-muted); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border); }
+.rp-table td { padding: 9px 10px 9px 0; border-top: 1px solid var(--border-faint); vertical-align: top; }
+.rp-table tbody tr:first-child td { border-top: 0; }
+.rp-num { width: 28px; color: var(--text-muted); }
+
+/* Workflow ladder */
+.rp-ladder { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.rp-ladder-h, .rp-step { display: grid; grid-template-columns: 32px minmax(0, 1fr) 130px 220px; gap: 14px; }
+.rp-ladder-h { padding: 7px 12px; background: var(--surface-sunk); border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-muted); font-weight: 500; }
+.rp-ladder-group + .rp-ladder-group .rp-step { border-top: 1px solid var(--border-faint); }
+.rp-step { padding: 12px; scroll-margin: 80px; }
+.rp-step.is-linked { background: color-mix(in srgb, var(--text) 5%, var(--surface)); box-shadow: inset 3px 0 0 var(--text-muted); }
+.rp-step-n { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border-strong); display: grid; place-content: center; font-size: 12px; font-weight: 600; color: var(--text-muted); background: var(--surface); }
+.rp-step.is-linked .rp-step-n { background: var(--text); color: var(--surface); border-color: var(--text); }
+.rp-step-title { all: unset; cursor: pointer; display: block; font-weight: 500; line-height: 1.4; }
+.rp-step-title:hover, .rp-step-title:focus-visible { color: var(--link); }
+.rp-state { font-weight: 400; font-size: 13px; color: var(--text-muted); margin-left: 8px; }
+.rp-step-sum { margin: 3px 0 0; font-size: 13px; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rp-step-sum.is-full { display: block; }
+.rp-step-counts { all: unset; cursor: pointer; display: block; margin-top: 6px; font-size: 13px; color: var(--text-muted); }
+.rp-step-counts:hover, .rp-step-counts:focus-visible { text-decoration: underline; }
+.rp-step-detail { display: grid; gap: 6px; margin-top: 8px; }
+.rp-step-who { display: flex; align-items: flex-start; font-size: 13px; padding-top: 2px; }
+.rp-step-who .rp-icon { color: var(--text-muted); margin-top: 1px; }
+.rp-step-by { display: grid; gap: 3px; font-size: 13px; align-content: start; padding-top: 2px; }
+.rp-arrived { display: inline-flex; align-items: center; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+.rp-handoff { display: grid; grid-template-columns: 36px 1fr; gap: 16px; padding: 0 12px; height: 26px; align-items: center; border-top: 1px dashed var(--border); background: var(--bg-tint); }
+.rp-handoff-l { display: inline-flex; align-items: center; font-size: 12px; color: var(--text-muted); }
+
+/* Rule */
+.rp-whenthen { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 16px; font-size: 14px; line-height: 1.45; }
+.rp-whenthen > div { padding: 12px 14px; min-width: 0; }
+.rp-whenthen > div + div { border-left: 1px solid var(--border); }
+.rp-wt-h { font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; }
+.rp-wrap { white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+.rp-surf { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid var(--border-faint); font-size: 14px; }
+.rp-surf:first-of-type { border-top: 0; }
+.rp-surf-k { font-size: 13px; color: var(--text-muted); }
+.rp-surf ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.rp-checks { list-style: none; margin: 0; padding: 0; }
+.rp-checks li { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 16px; padding: 10px 0; border-top: 1px solid var(--border-faint); font-size: 14px; }
+.rp-checks li:first-child { border-top: 0; }
+.rp-check-state { font-size: 13px; }
+
+/* Evidence card */
+.rp-card { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+.rp-card + .rp-card { margin-top: 12px; }
+.rp-card-bare { border: 0; padding: 0; }
+.rp-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; color: var(--text-muted); }
+.rp-card-title { margin: 8px 0 4px; font-size: 14px; font-weight: 500; }
+.rp-card-text { margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+.rp-card-source { display: flex; align-items: flex-start; gap: 2px; margin: 10px 0 8px; font-size: 13px; }
+.rp-card-source .rp-icon { color: var(--text-muted); margin-top: 2px; }
+.rp-card .ak-passage { border-left: 3px solid var(--border-strong); }
+
+/* Aside */
+.rp-aside-sec + .rp-aside-sec { margin-top: 22px; }
+.rp-aside-h { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; font-size: 13px; color: var(--text-muted); font-weight: 500; }
+.rp-alist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; line-height: 1.4; }
+.rp-alist .rp-more { margin-left: 0; color: var(--text-faint); font-size: 13px; }
+.rp-code code { font: 12px/1.5 var(--font-mono); word-break: break-all; }
+.rp-code li { display: flex; align-items: flex-start; }
+.rp-code .rp-icon { margin-top: 3px; color: var(--text-muted); }
+
+/* Connections and all fields */
+.rp-conn { margin: 0; display: grid; gap: 0; font-size: 14px; }
+.rp-conn > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--border-faint); }
+.rp-conn > div:first-child { border-top: 0; }
+.rp-conn dt { font-size: 13px; color: var(--text-muted); }
+.rp-conn dd { margin: 0; min-width: 0; }
+.rp-raw { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 13px; }
+.rp-raw summary { cursor: pointer; color: var(--text-muted); font-weight: 500; }
+.rp-raw summary .rp-faint { font-weight: 400; margin-left: 6px; }
+.rp-raw dl { margin: 10px 0 0; display: grid; gap: 4px; }
+.rp-raw dl > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px; }
+.rp-raw dt { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+.rp-raw dd { margin: 0; word-break: break-word; }
+
+@container knowledge (max-width: 760px) {
+  .rp-ladder-h { display: none; }
+  .rp-step { grid-template-columns: 28px minmax(0, 1fr); }
+  .rp-step-who, .rp-step-by { grid-column: 2; padding-top: 0; }
+  /* The column headings are hidden here, so each value names itself. */
+  .rp-step-who:not(:empty)::before { content: "Who acts:"; color: var(--text-muted); margin-right: 6px; }
+  .rp-step-by { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .rp-step-by:not(:empty)::before { content: "Handled by:"; color: var(--text-muted); }
+  .rp-whenthen { grid-template-columns: 1fr; }
+  .rp-whenthen > div + div { border-left: 0; border-top: 1px solid var(--border); }
+  .rp-checks li, .rp-surf, .rp-conn > div, .rp-attn-row { grid-template-columns: 1fr; gap: 4px; }
+}
+
+.rp-record .rz-facts { justify-content: flex-start; }
+.rp-record .rz-facts-list { margin-left: 0; }
+/* Each dot trails the fact before it, so a wrapped line never starts with one. */
+.rp-record .rz-facts-list > * + *::before { content: none; }
+.rp-record .rz-facts-list > :not(:last-child)::after { margin-left: 8px; color: var(--text-faint); content: "·"; }
+.rp-attn + .rp-conn, .rp-attn + .rp-sec { margin-top: 18px; }
+.rp-lede + .rp-conn { margin-top: 16px; }
+p.rp-inline { margin: 0; font-size: 13px; line-height: 1.5; }
+.rp-step-risks ul { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 3px; }
+.rp-step-risks li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-card .ak-line-text { white-space: normal; word-spacing: normal; }

@@ -1,699 +1,402 @@
-// Home: where the project stands and what to do about it, in priority order. Standing, the next
-// moves (each with its reason), the open tensions, the products side by side, one line per area,
-// and, lowest, what the last ingestion recorded. Every number opens the view that holds it, and
-// counts the same records that view counts: tensions, conflicts, questions and the decision log
-// come from the Decisions area's read, deliverables from Definition & delivery's.
-import { useEffect } from "react";
+// Home: what needs you, and where to start. A status line, up to five items that need a person
+// (each with the reason it surfaced), links to the full lists, then the workflows and key
+// components to start from. Counts come from the functions the linked pages use, so they agree.
+import { useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Section, SectionBody, SendToChatButton, sectionStatus, useMarkReady } from "@rhizome/kit";
-import { GAPS, gap, kbTitle } from "./lib/site.ts";
-import type { Site } from "./lib/site.ts";
-import { readVaultText } from "./lib/passage.ts";
-import { unsupported, useModel } from "./lib/lenses.ts";
-import type { ModelRow } from "./lib/lenses.ts";
-import { deliverables } from "./lib/delivery.ts";
-import {
-  GapLink,
-  Incomplete,
-  ListLink,
-  RecordTitle,
-  plural,
-  useKbFacts,
-  useSite,
-} from "./site/data.tsx";
+import { Section, SectionBody, openIssues, sectionStatus, useMarkReady } from "@rhizome/kit";
+import { ListLink } from "./site/data.tsx";
 import { useDecisions } from "./decisions.tsx";
-import { ModelFreshness } from "./parts.tsx";
-import { inboxNotice, readInbox } from "./lib/inbox.ts";
 import type { Data } from "./decisions.tsx";
-import { readDeliverableInputs } from "./delivery-parts.tsx";
+import { tensionItems } from "./decisions-tensions.tsx";
+import { fullNames, openQuestion, questionRows } from "./lib/decisions.ts";
+import { ModelFreshness } from "./parts.tsx";
+import { ChatAction, ChatTray, SelectBox } from "./chat-action.tsx";
+import type { ChatItem } from "./chat-action.tsx";
+import { plural, severity, surfaceLabel } from "./lib/labels.ts";
+import { useNativeModelSnapshot } from "./lib/modeling.ts";
+import type { KbClaimRow, KbRuleRow, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import {
-  Products,
-  Tensions,
-  dateOf,
-  detailOf,
-  inSystem,
-  isFollowUp,
-  isOpen,
-  isOverdue,
-  isScope,
-  phaseLabel,
-  unloggedOf,
+  bySeverity,
+  enforcersOf,
+  idOf,
+  ids,
+  isOpenRisk,
+  isSevere,
+  nameOf,
+  openRisksFor,
+  ruleCheckCoverage,
+  ruleGaps,
+  workflowsOf,
+} from "./lib/records.ts";
+import {
+  OrientRow,
+  RecordLink,
+  riskCount,
+  WorkflowRow,
+  componentFacts,
+  stepCount,
 } from "./home-parts.tsx";
-import {
-  isClaimOpenStatus,
-  isNativeDecisionClaim,
-  isNativeTensionOrOpportunity,
-  useNativeModelSnapshot,
-} from "./lib/modeling.ts";
-import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 import "./knowledge.css";
 import "./areas.css";
 import "./home.css";
 
-const PHASE_STATE = ".kb/config/phase-state.md";
-
-/** The `**field**: value` lines the process and curate skills keep in phase-state.md. */
-function parseFields(text: string): Record<string, string> {
-  const fields: Record<string, string> = {};
-  for (const [, key, value] of text.matchAll(/^\*\*([a-z_]+)\*\*:\s*(.*)$/gm))
-    fields[key] ??= value.trim();
-  return fields;
-}
-
-// ponytail: phase-state.md and the inbox are read as files until AO KB gives them ontology types.
-function useHomeFiles() {
+// ---- Status: when the notes were last checked and how many issues that found.
+type Snapshot = { finishedAt?: number; issueCount?: number };
+function useValidation() {
   return useQuery({
-    queryKey: ["kb", "home-phase-fields-and-inbox"],
+    queryKey: ["kb", "home-validation"],
     queryFn: async () => {
-      const [state, inbox] = await Promise.all([readVaultText(PHASE_STATE), readInbox()]);
-      return { fields: state ? parseFields(state) : null, inbox };
+      const r = await fetch("/api/v2/validate");
+      if (!r.ok) return null;
+      return ((await r.json()) as { snapshot?: Snapshot }).snapshot ?? null;
     },
+    refetchInterval: 60_000,
   });
 }
 
-function Standing({
-  fields,
-  model,
-  native,
-}: {
-  fields: Record<string, string>;
-  model?: ModelRow[];
-  native?: NativeModelSnapshotResult;
-}) {
-  const f = fields;
-  const legacyRecords = model?.filter((r) => !isFollowUp(r)).length ?? 0;
-  const legacySystemRows = model?.filter(inSystem).length ?? 0;
-  const nativeRecords = native
-    ? native.items.length +
-      native.rules.length +
-      native.attributes.length +
-      native.transitions.length +
-      native.checks.length
-    : 0;
-  const hasPhaseState = Boolean(
-    f.phase || f.iterations_completed || f.last_ingestion || f.last_curation,
-  );
-  if (native?.isNative || (native?.hasNativeRecords && legacySystemRows === 0 && !hasPhaseState)) {
-    const openTensions = native.claims.filter(
-      (c) => isNativeTensionOrOpportunity(c) && isClaimOpenStatus(c.status),
-    ).length;
-    const decisions = native.claims.filter(isNativeDecisionClaim).length;
-    const invariantGaps =
-      native.thinIce?.layers.invariantCoverage.rows.filter((r) => r.coverageStatus !== "covered")
-        .length ?? 0;
-    const nativeCells: [string, ReactNode][] = [
-      ["Mode", native.isNative ? "Native graph" : "Hybrid graph"],
-      ["Model records", plural(nativeRecords, "record")],
-      ["Claims", plural(native.claims.length, "claim")],
-      ["Open tensions & risks", String(openTensions)],
-      ["Decided approaches", String(decisions)],
-      ["Invariant gaps", String(invariantGaps)],
-    ];
-    return (
-      <dl className="ak-standing ak-standing-strip">
-        {nativeCells.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+function ago(ms: number) {
+  const m = Math.round((Date.now() - ms) / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)}h ago`;
+  return `on ${new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+}
+
+function StatusLine() {
+  const v = useValidation().data;
+  const parts: ReactNode[] = [];
+  if (v?.finishedAt)
+    parts.push(
+      <span key="t" className="kb-status-ok">
+        Notes checked {ago(v.finishedAt * 1000)}
+      </span>,
     );
-  }
-  const records = model ? legacyRecords : undefined;
-  const productModelCell: ReactNode =
-    legacySystemRows === 0 && native?.hasNativeRecords ? (
-      <>
-        {plural(nativeRecords, "record")} <span className="ak-standing-sub">in model/</span>
-      </>
-    ) : legacyRecords > 0 && native?.hasNativeRecords ? (
-      <>
-        {plural(legacyRecords, "record")}{" "}
-        <span className="ak-standing-sub">+ {nativeRecords} in model/</span>
-      </>
-    ) : records === undefined ? (
-      "—"
-    ) : (
-      plural(records, "record")
+  if (v?.issueCount)
+    parts.push(
+      <a
+        key="i"
+        href="#issues"
+        className="ak-quiet-link"
+        onClick={(e) => {
+          e.preventDefault();
+          openIssues();
+        }}
+      >
+        {plural(v.issueCount, "note issue")}
+      </a>,
     );
-  const cells: [string, ReactNode][] = [
-    [
-      "Center of mass",
-      <>
-        {phaseLabel(f.phase)} <span className="ak-standing-sub">since {f.entered || "—"}</span>
-      </>,
-    ],
-    ["Iterations", f.iterations_completed || "0"],
-    ["Last ingestion", dateOf(f.last_ingestion)],
-    ["Last curation", dateOf(f.last_curation)],
-    ["Product model", productModelCell],
-    [
-      "Last briefing",
-      f.last_briefing && f.last_briefing !== "none" ? dateOf(f.last_briefing) : "None yet",
-    ],
-  ];
-  return (
-    <dl className="ak-standing ak-standing-strip">
-      {cells.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-type Move = { title: string; why: ReactNode; open?: ReactNode; request?: string };
-
-function NextUp({ moves }: { moves: Move[] }) {
-  return (
-    <Section
-      title="Next up"
-      count={moves.length}
-      caption="From the KB's own signals, most pressing first: blocking conflicts, overdue follow-ups, unlogged decisions, the inbox."
-      empty={
-        moves.length
-          ? undefined
-          : "Nothing pressing: no blocking conflicts, overdue follow-ups, unlogged decisions or inbox files."
-      }
-    >
-      {() => (
-        <ol className="ak-moves">
-          {moves.map((m, i) => (
-            <li key={i}>
-              <span className="ak-move-n">{i + 1}</span>
-              <div>
-                <p className="ak-move-title">{m.title}</p>
-                <p className="ak-move-why">{m.why}</p>
-                {(m.open || m.request) && (
-                  <p className="ak-move-actions">
-                    {m.open}
-                    {m.request && <SendToChatButton text={m.request} size="sm" />}
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-    </Section>
-  );
-}
-type Made = Awaited<ReturnType<typeof readDeliverableInputs>>;
-
-function Pulse({
-  site,
-  d,
-  native,
-  model,
-  kinds,
-  made,
-  inbox,
-  inboxTruncated,
-}: {
-  site: Site;
-  d: Data;
-  native: NativeModelSnapshotResult;
-  model: ModelRow[];
-  /** The model kinds this KB declares; undefined while they load. */
-  kinds?: Set<string>;
-  made?: Made;
-  inbox: number;
-  inboxTruncated: boolean;
-}) {
-  const unlinked = site.assertions.filter((a) => !site.conceptsOf.get(a.path)?.length).length;
-  const open = d.conflicts.filter((c) => c.open).length;
-  const nativeOpenTensions = native.claims.filter(
-    (c) => isNativeTensionOrOpportunity(c) && isClaimOpenStatus(c.status),
-  ).length;
-  const nativeDecisions = native.claims.filter(isNativeDecisionClaim).length;
-  const nativeModelCount =
-    native.items.length +
-    native.rules.length +
-    native.attributes.length +
-    native.transitions.length +
-    native.checks.length;
-  const nativeWorkflowCount = native.workflows?.workflows.length ?? 0;
-  const nativeComponentCount = native.systemMap?.components.length ?? 0;
-  const nativeFindings = native.thinIce?.counts.total ?? 0;
-  const nativeInvariantGaps =
-    native.thinIce?.layers.invariantCoverage.rows.filter((r) => r.coverageStatus !== "covered")
-      .length ?? 0;
-  const system = model.filter(inSystem);
-  const scope = model.filter(isScope).length;
-  const bare = system.filter(unsupported).length;
-  const followUps = model.filter((r) => isFollowUp(r) && isOpen(r));
-  const overdue = followUps.filter(isOverdue).length;
-  // A KB with no follow-up kind owes none, so the line leaves them out.
-  const owed = !kinds || kinds.has("follow-up");
-  const rows = made?.artifactsComplete
-    ? deliverables(made.expected ?? [], made.arts).flatMap((g) => g.rows)
-    : [];
-  const gaps = GAPS.filter((g) => !g.sub)
-    .map((g) => gap(site, g.id)!.count)
-    .filter(Boolean);
-  const lines: [string, string, ReactNode][] = [
-    [
-      "Knowledge",
-      "kb.overview",
-      <>
-        {plural(site.assertions.length, "claim")}, {plural(site.concepts.length, "concept")},{" "}
-        {plural(site.sources.length, "source")}
-        {unlinked ? (
-          <>
-            {" "}
-            · <GapLink id="assertion-no-concept">{unlinked} in no concept</GapLink>
-          </>
-        ) : null}
-      </>,
-    ],
-    [
-      "Decisions",
-      "kb.decisions",
-      native.isNative ? (
-        <>
-          {plural(open + nativeOpenTensions, "open tension")} ·{" "}
-          <ListLink view="kb.decisions" params={{ tab: "log" }}>
-            {plural(nativeDecisions + (d.log?.length ?? 0), "decided approach", "decided approaches")}
-          </ListLink>
-        </>
-      ) : native.hasNativeRecords && (nativeOpenTensions > 0 || nativeDecisions > 0) ? (
-        <>
-          {plural(open, "open conflict")}
-          {nativeOpenTensions > 0 ? ` · ${plural(nativeOpenTensions, "open tension")} in model/` : ""}
-          {" · "}
-          <ListLink view="kb.decisions" params={{ tab: "log" }}>
-            {plural(unloggedOf(d).length, "decision claim")} not in the log
-          </ListLink>
-          {nativeDecisions > 0 && (
-            <>
-              {" · "}
-              <ListLink view="kb.decisions" params={{ tab: "log" }}>
-                {plural(nativeDecisions, "decided approach", "decided approaches")}
-              </ListLink>
-            </>
-          )}
-        </>
-      ) : (
-        <>
-          {plural(open, "open conflict")} ·{" "}
-          <ListLink view="kb.decisions" params={{ tab: "log" }}>
-            {plural(unloggedOf(d).length, "decision claim")} not in the log
-          </ListLink>
-        </>
-      ),
-    ],
-    [
-      "System",
-      "kb.system",
-      native.isNative || (system.length === 0 && native.hasNativeRecords) ? (
-        <>
-          {plural(nativeModelCount, "graph record")} in model/
-          {nativeWorkflowCount ? ` · ${plural(nativeWorkflowCount, "workflow")}` : ""}
-          {nativeComponentCount ? ` · ${plural(nativeComponentCount, "component")}` : ""}
-          {native.rules.length ? ` · ${plural(native.rules.length, "rule")}` : ""}
-          {native.checks.length ? ` · ${plural(native.checks.length, "check")}` : ""}
-          {scope ? (
-            <>
-              {" · "}
-              <ListLink view="kb.delivery">
-                {plural(scope, "scope record")} in Definition & delivery
-              </ListLink>
-            </>
-          ) : null}
-        </>
-      ) : (
-        <>
-          {plural(system.length, "record")} in its perspectives
-          {bare ? (
-            <>
-              {" "}
-              · <span className="ak-risk">{bare} cite no claims</span>
-            </>
-          ) : null}
-          {native.hasNativeRecords
-            ? ` · ${plural(nativeModelCount, "graph record")} in model/`
-            : null}
-          {scope ? (
-            <>
-              {" · "}
-              <ListLink view="kb.delivery">
-                {plural(scope, "scope record")} in Definition & delivery
-              </ListLink>
-            </>
-          ) : null}
-        </>
-      ),
-    ],
-    [
-      "Definition & delivery",
-      "kb.delivery",
-      <>
-        {made && (
-          <ListLink view="kb.delivery" params={{ tab: "deliverables" }}>
-            {made.artifactsComplete
-              ? `${rows.filter((r) => r.state === "present").length} of ${plural(rows.length, "deliverable")} written`
-              : "Deliverable coverage incomplete"}
-          </ListLink>
-        )}
-        {made && owed && " · "}
-        {owed && (
-          <ListLink view="kb.delivery" params={{ tab: "followups" }}>
-            {plural(followUps.length, "open follow-up")}
-          </ListLink>
-        )}
-        {overdue ? (
-          <>
-            {" "}
-            · <span className="ak-risk">{overdue} overdue</span>
-          </>
-        ) : null}
-      </>,
-    ],
-    [
-      "Curation",
-      "kb.review",
-      <>
-        <ListLink view="kb.review" params={{ tab: "inbox" }}>
-          {inboxTruncated ? "Inbox list incomplete" : inbox ? `${plural(inbox, "file")} in the inbox` : "inbox empty"}
-        </ListLink>
-        {" · "}
-        {native.isNative ? (
-          <>
-            <ListLink view="kb.review" params={{ tab: "gaps" }}>
-              {nativeFindings ? plural(nativeFindings, "computed check") : "no computed findings"}
-            </ListLink>
-            {nativeInvariantGaps > 0 && (
-              <>
-                {" · "}
-                <ListLink view="kb.review" params={{ tab: "coverage" }}>
-                  <span className="ak-risk">{plural(nativeInvariantGaps, "invariant gap")}</span>
-                </ListLink>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <ListLink view="kb.review" params={{ tab: "gaps" }}>
-              {gaps.length
-                ? `${plural(gaps.length, "gap")} holding ${plural(
-                    gaps.reduce((a, b) => a + b, 0),
-                    "record",
-                  )}`
-                : "no gaps"}
-            </ListLink>
-            {native.hasNativeRecords && nativeFindings > 0 && (
-              <>
-                {" · "}
-                <ListLink view="kb.review" params={{ tab: "gaps" }}>
-                  {plural(nativeFindings, "computed check")}
-                </ListLink>
-              </>
-            )}
-            {native.hasNativeRecords && nativeInvariantGaps > 0 && (
-              <>
-                {" · "}
-                <ListLink view="kb.review" params={{ tab: "coverage" }}>
-                  <span className="ak-risk">{plural(nativeInvariantGaps, "invariant gap")}</span>
-                </ListLink>
-              </>
-            )}
-          </>
-        )}
-      </>,
-    ],
-  ];
-  return (
-    <Section title="Areas">
-      {() => (
-        <dl className="ak-pulse">
-          {lines.map(([name, view, body]) => (
-            <div key={name}>
-              <dt>
-                <ListLink view={view}>{name}</ListLink>
-              </dt>
-              <dd>{body}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </Section>
-  );
-}
-
-function SinceIngestion({ site, fields }: { site: Site; fields: Record<string, string> }) {
-  const f = fields;
-  const recent = [...site.dated].slice(-6).reverse();
-  return (
-    <Section
-      title="Since the last ingestion"
-      caption={
-        <>
-          What the last inbox run and curation recorded, in their own words and as of that run.
-          Today the KB holds {plural(site.assertions.length, "claim")},{" "}
-          {plural(site.concepts.length, "concept")} and {plural(site.sources.length, "source")}.
-        </>
-      }
-    >
-      {() => (
-        <>
-          <dl className="ak-pulse">
-            {f.last_ingestion && (
-              <div>
-                <dt>Ingestion {dateOf(f.last_ingestion)}</dt>
-                <dd>
-                  <span className="ak-mrow-label">Recorded at that run: </span>
-                  {detailOf(f.last_ingestion)}
-                </dd>
-              </div>
-            )}
-            {f.last_curation && (
-              <div>
-                <dt>Curation {dateOf(f.last_curation)}</dt>
-                <dd>
-                  <span className="ak-mrow-label">Recorded at that run: </span>
-                  {detailOf(f.last_curation)}
-                </dd>
-              </div>
-            )}
-          </dl>
-          {recent.length > 0 && (
-            <ul className="ak-recent">
-              {recent.map((path) => (
-                <li key={path}>
-                  <span className="ak-mrow-label">{site.dates.get(path)?.date}</span>{" "}
-                  <RecordTitle site={site} path={path} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </Section>
-  );
-}
-
-function useDeliverableInputs() {
-  return useQuery({
-    queryKey: ["kb", "deliverable-inputs"],
-    queryFn: () => readDeliverableInputs(),
-  });
-}
-
-type HomeBodyProps = {
-  site: Site;
-  vault: string;
-  files: ReturnType<typeof useHomeFiles>;
-  decisions: ReturnType<typeof useDecisions>;
-  native: NativeModelSnapshotResult;
-  made: ReturnType<typeof useDeliverableInputs>;
-  model: ReturnType<typeof useModel>;
-};
-
-function HomeBody({ site, vault, files, decisions, native, made, model }: HomeBodyProps) {
-  const rows = model.data?.rows ?? [];
-  const fields = files.data?.fields ?? {};
-  const inbox = files.data?.inbox.files ?? [];
-  const inboxTruncated = files.data?.inbox.truncated ?? false;
-
   return (
     <>
-      <header className="ak-site-head">
-        <h1>{kbTitle(site.mocs, vault).title}</h1>
-      </header>
-      <Incomplete site={site} />
-      {model.data && <Incomplete site={model.data} />}
-      {decisions.data && <Incomplete site={decisions.data} />}
-      {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
-      {made.data && <Incomplete site={made.data} />}
-      {inboxTruncated && <p role="alert" className="ak-incomplete">{inboxNotice(files.data?.inbox.omitted ?? 0)}</p>}
-      {!native.isNative && <ModelFreshness className="ak-incomplete" />}
-      <Standing fields={fields} model={model.data?.rows} native={native} />
-      <SectionBody status={sectionStatus(files, decisions, native.query, model)} what="the KB's signals">
-        {() => {
-          const d = decisions.data!;
-          const blocking = d.conflicts.filter((c) => c.open && c.blocking);
-          const nativeHighTensions = native.claims.filter((c) => {
-            if (!isNativeTensionOrOpportunity(c) || !isClaimOpenStatus(c.status)) return false;
-            const sev = (c.severity ?? "").trim().toLowerCase();
-            return sev === "critical" || sev === "high";
-          });
-          const nativeInvariantGaps = (
-            native.thinIce?.layers.invariantCoverage.rows ?? []
-          ).filter((r) => r.coverageStatus !== "covered");
-          const overdue = rows
-            .filter((r) => isFollowUp(r) && isOpen(r) && isOverdue(r))
-            .sort((a, b) =>
-              (a.facts.find((f) => f.label === "due")?.value ?? "").localeCompare(
-                b.facts.find((f) => f.label === "due")?.value ?? "",
-              ),
-            );
-          const unlogged = unloggedOf(d);
-          const moves: Move[] = [];
-          if (blocking.length)
-            moves.push({
-              title: `Settle ${plural(blocking.length, "blocking conflict")}: ${blocking.map((c) => c.id).join(", ")}`,
-              why: (
-                <>
-                  They are held open until someone with authority decides.
-                  {blocking.some((c) => c.dependents.length)
-                    ? " Some already have work resting on them."
-                    : ""}
-                </>
-              ),
-              open: <ListLink view="kb.decisions">Open the tensions</ListLink>,
-              request: `Using the kb skill (references/steer.md), prepare a decision brief for ${blocking.map((c) => c.id).join(", ")}: evidence on each side, who decides, and a concrete approach.`,
-            });
-          if (nativeHighTensions.length) {
-            const ids = nativeHighTensions.map((c) => String(c.kbId ?? c.id ?? "")).filter(Boolean);
-            moves.push({
-              title: `Resolve ${plural(nativeHighTensions.length, "high-severity risk or tension")}: ${ids.join(", ")}`,
-              why: <>Highest priority: “{nativeHighTensions[0].headline || nativeHighTensions[0].title}”.</>,
-              open: (
-                <ListLink view="kb.decisions" params={{ item: ids[0] }}>
-                  Open in Decisions
-                </ListLink>
-              ),
-              request: `Using the kb skill (references/steer.md), help decide a concrete approach for ${ids.join(", ")} and recommend the cheapest effective definition strategy. Write nothing until I confirm.`,
-            });
-          }
-          if (nativeInvariantGaps.length)
-            moves.push({
-              title: `Close ${plural(nativeInvariantGaps.length, "invariant coverage gap")}`,
-              why: (
-                <>
-                  {nativeInvariantGaps
-                    .slice(0, 2)
-                    .map((r) => r.title || r.ruleId)
-                    .join("; ")}
-                  {nativeInvariantGaps.length > 2 ? ", …" : ""}
-                </>
-              ),
-              open: (
-                <ListLink view="kb.review" params={{ tab: "coverage" }}>
-                  Open invariant coverage
-                </ListLink>
-              ),
-              request: `Using the kb skill (references/challenge.md), review invariant coverage gaps (${nativeInvariantGaps.map((r) => r.ruleId).join(", ")}) and propose missing surface enforcement or passing checks. Write nothing until I confirm.`,
-            });
-          if (overdue.length)
-            moves.push({
-              title: `Chase ${plural(overdue.length, "overdue follow-up")}`,
-              why: <>The oldest: “{overdue[0].headline ?? overdue[0].title}”.</>,
-              open: (
-                <ListLink view="kb.delivery" params={{ tab: "followups" }}>
-                  Open follow-ups
-                </ListLink>
-              ),
-            });
-          if (unlogged.length)
-            moves.push({
-              title: `Log decisions: ${plural(unlogged.length, "decision claim")} not in decisions.md`,
-              why: (
-                <>
-                  The log has {plural(d.log?.length ?? 0, "entry", "entries")}. Entries need the
-                  person who decided to confirm them.
-                </>
-              ),
-              open: (
-                <ListLink view="kb.decisions" params={{ tab: "log" }}>
-                  Open the decision log
-                </ListLink>
-              ),
-              request:
-                "Using the kb skill (references/curate.md), draft structured decision records for any unlogged Markdown decision claims, each with decided approach, reopeningCondition, and deciders. Write nothing until I confirm.",
-            });
-          if (inbox.length || inboxTruncated)
-            moves.push({
-              title: inboxTruncated ? "Process the inbox" : `Process ${plural(inbox.length, "inbox file")}`,
-              why: inboxTruncated ? "The view only read part of the inbox." : (
-                <>
-                  {inbox
-                    .slice(0, 3)
-                    .map((file) => file.path.split("/").pop())
-                    .join(", ")}
-                  {inbox.length > 3 ? ", …" : ""}
-                </>
-              ),
-              request: inboxTruncated
-                ? "Using the kb skill (references/ingest.md), list _inbox/ on disk and ingest waiting files into sources/ and model/ with verified quote hashes."
-                : "Using the kb skill (references/ingest.md), ingest waiting files in _inbox/ into sources/ and model/ with verified quote hashes.",
-            });
-          return (
-            <>
-              <NextUp moves={moves.slice(0, 3)} />
-              <Tensions site={site} d={d} native={native} />
-              <Products d={d} model={rows} />
-              <Pulse
-                site={site}
-                d={d}
-                native={native}
-                model={rows}
-                kinds={model.data?.kinds}
-                made={made.data}
-                inbox={inbox.length}
-                inboxTruncated={inboxTruncated}
-              />
-              <SinceIngestion site={site} fields={fields} />
-            </>
-          );
-        }}
-      </SectionBody>
+      <ModelFreshness className="ak-incomplete" />
+      {parts.length > 0 && (
+        <p className="kb-status" role="status">
+          {parts.map((p, i) => (
+            <span key={i}>
+              {i > 0 && " · "}
+              {p}
+            </span>
+          ))}
+        </p>
+      )}
     </>
   );
 }
 
-export default function Home() {
-  const { query, site } = useSite(),
-    facts = useKbFacts(),
-    files = useHomeFiles(),
-    decisions = useDecisions(),
-    native = useNativeModelSnapshot(),
-    made = useDeliverableInputs(),
-    model = useModel(),
-    markReady = useMarkReady();
-  useEffect(() => {
-    if (site && facts.data) markReady();
-  }, [site, facts.data, markReady]);
+// ---- Needs you
+type Need = {
+  key: string;
+  /** Lower is more pressing. */
+  rank: number;
+  severity?: string | null;
+  kind: string;
+  title: ReactNode;
+  reason: ReactNode;
+  chat: ChatItem;
+  /** The rule a risk row names in its reason. */
+  rule?: string;
+};
+
+const rankOf: Record<string, number> = {
+  breaksFailing: 0,
+  ruleFailing: 1,
+  risk: 2,
+  ruleNoCheck: 3,
+};
+
+function riskNeed(native: NativeModelSnapshotResult, c: KbClaimRow): Need | undefined {
+  const id = idOf(c);
+  const named = new Set([...ids(c.subjectIds), ...ids(c.objectIds)]);
+  const rules = native.rules.filter((r) => named.has(idOf(r))).sort(bySeverity);
+  const failing = rules.find((r) => ruleCheckCoverage(native, idOf(r)).state === "failing");
+  const hit = workflowsOf(native)
+    .flatMap((wf) => wf.steps.map((step, i) => ({ wf, step, n: step.order ?? i + 1 })))
+    .find(({ step }) => named.has(step.id) || step.handledByIds.some((h) => named.has(h)));
+  let rank: number;
+  let reason: ReactNode;
+  let rule: string | undefined;
+  if (failing) {
+    rule = idOf(failing);
+    rank = rankOf.breaksFailing;
+    reason = (
+      <>
+        Breaks a rule whose check is failing: <RecordLink record={failing}>{nameOf(failing)}</RecordLink>
+      </>
+    );
+  } else if (rules[0]) {
+    rule = idOf(rules[0]);
+    rank = rankOf.risk;
+    reason = (
+      <>
+        Puts at risk <RecordLink record={rules[0]}>{nameOf(rules[0])}</RecordLink>
+      </>
+    );
+  } else if (hit) {
+    rank = rankOf.risk;
+    reason = (
+      <>
+        Affects step {hit.n} of <RecordLink record={hit.wf.item}>{hit.wf.name}</RecordLink>
+      </>
+    );
+  } else return undefined;
+  const title = c.headline || c.title || id;
+  const kind = (c.subkind || c.kind || "risk").toLowerCase();
+  return {
+    key: id,
+    rank,
+    rule,
+    severity: c.severity,
+    kind,
+    title: (
+      <ListLink view="kb.decisions" params={{ item: id }} className="link-title">
+        {title}
+      </ListLink>
+    ),
+    reason,
+    chat: {
+      id,
+      title,
+      task: "Plan approach",
+      prompt: `Using the kb skill (references/steer.md), plan an approach for the ${kind} "${title}" (${id}): weigh the evidence on each side, say who should decide, and recommend the cheapest effective next step. Write nothing until I confirm.`,
+    },
+  };
+}
+
+function ruleNeed(native: NativeModelSnapshotResult, r: KbRuleRow): Need | undefined {
+  const id = idOf(r);
+  const { checks, state } = ruleCheckCoverage(native, id);
+  const level = (r.severity ?? "").toLowerCase();
+  let rank: number;
+  let reason: string;
+  if (state === "failing" && isSevere(r.severity)) {
+    rank = rankOf.ruleFailing;
+    const failing = checks.find((c) => ["failing", "fail", "failed", "broken", "stale"].includes((c.evalStatus ?? "").toLowerCase()));
+    reason = failing ? `Its check is failing: ${nameOf(failing)}` : "Its check is failing";
+  } else if (state === "no check" && level === "critical") {
+    rank = rankOf.ruleNoCheck;
+    const { items, transitions } = enforcersOf(native, id);
+    reason = items.length + transitions.length ? "No check recorded" : "No check, and no component records enforcing it";
+  } else return undefined;
+  const title = nameOf(r);
+  return {
+    key: id,
+    rank,
+    severity: r.severity,
+    kind: "rule",
+    title: <RecordLink record={r}>{title}</RecordLink>,
+    reason,
+    chat: {
+      id,
+      title,
+      task: "Close gap",
+      prompt: `Using the kb skill (references/challenge.md), close the gap on the rule "${title}" (${id}): ${reason.toLowerCase()}. Propose the enforcement or check to record in model/, from the evidence. Write nothing until I confirm.`,
+    },
+  };
+}
+
+const NEEDS_MAX = 5;
+
+function NeedsYou({ native, d }: { native: NativeModelSnapshotResult; d?: Data }) {
+  const needs = useMemo(() => {
+    const all = [
+      ...native.claims.filter((c) => isOpenRisk(c) && isSevere(c.severity)).map((c) => riskNeed(native, c)),
+      ...native.rules.map((r) => ruleNeed(native, r)),
+    ].filter((n): n is Need => !!n);
+    // A rule a risk row already names does not get its own row.
+    const named = new Set(all.flatMap((n) => (n.rule ? [n.rule] : [])));
+    return all
+      .filter((n) => n.kind !== "rule" || !named.has(n.key))
+      .sort((a, b) => a.rank - b.rank || bySeverity(a, b))
+      .slice(0, NEEDS_MAX);
+  }, [native]);
+  const counts = useMemo(() => {
+    if (!d) return undefined;
+    const expand = fullNames(d.claims);
+    return {
+      tensions: tensionItems(d, native).open.length,
+      questions: questionRows(d.claims, d.questions, d.calls, expand).filter((r) => openQuestion(r.claim)).length,
+    };
+  }, [d, native]);
+  const gaps = ruleGaps(native).length;
+  const viewAll: ReactNode[] = [
+    counts?.tensions ? (
+      <ListLink key="t" view="kb.decisions">
+        {plural(counts.tensions, "tension")}
+      </ListLink>
+    ) : null,
+    counts?.questions ? (
+      <ListLink key="q" view="kb.decisions" params={{ tab: "questions" }}>
+        {plural(counts.questions, "open question")}
+      </ListLink>
+    ) : null,
+    gaps ? (
+      <ListLink key="g" view="kb.review" params={{ tab: "coverage" }}>
+        {plural(gaps, "rule gap")}
+      </ListLink>
+    ) : null,
+  ].filter(Boolean);
+  if (!needs.length && !viewAll.length) return null;
   return (
-    <main className="ak-page ak-site">
-      <SectionBody status={sectionStatus(query)} what="the KB home">
-        {() =>
-          site && (
-            <HomeBody
-              site={site}
-              vault={facts.data?.vault ?? ""}
-              files={files}
-              decisions={decisions}
-              native={native}
-              made={made}
-              model={model}
-            />
-          )
-        }
+    <Section title="Needs you" count={needs.length || undefined}>
+      {() => (
+        <>
+          {needs.length > 0 && (
+            <ul className="kb-needs">
+              {needs.map((n) => {
+                const s = severity(n.severity);
+                return (
+                  <li key={n.key} className="kb-need">
+                    <SelectBox item={n.chat} />
+                    <div className="kb-need-body">
+                      <span className="kb-need-title">{n.title}</span>
+                      <span className="kb-orow-meta">
+                        {s.word && (
+                          <span className="kb-sev" data-tone={s.tone} data-level={s.level}>
+                            {s.word} {n.kind}
+                          </span>
+                        )}
+                        {s.word && " · "}
+                        {n.reason}
+                      </span>
+                    </div>
+                    <ChatAction label={n.chat.task} prompt={n.chat.prompt} item={n.chat} variant="row" />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {viewAll.length > 0 && (
+            <p className="kb-viewall">
+              View all:{" "}
+              {viewAll.map((v, i) => (
+                <span key={i}>
+                  {i > 0 && " · "}
+                  {v}
+                </span>
+              ))}
+            </p>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+// ---- Start here
+const KEY_COMPONENTS = 4;
+
+function StartHere({ native }: { native: NativeModelSnapshotResult }) {
+  const workflows = workflowsOf(native);
+  const components = native.systemMap?.components ?? [];
+  const key = useMemo(
+    () =>
+      components
+        .map((c) => ({ c, steps: stepCount(native, c.id), risks: openRisksFor(native, c.id).length }))
+        .filter((x) => x.steps + x.risks > 0)
+        .sort((a, b) => b.steps + b.risks - (a.steps + a.risks) || a.c.name.localeCompare(b.c.name))
+        .slice(0, KEY_COMPONENTS),
+    [native, components],
+  );
+  if (!workflows.length && !key.length) return null;
+  return (
+    <Section title="Start here">
+      {() => (
+        <div className="kb-start">
+          {workflows.length > 0 && (
+            <div>
+              <h3 className="kb-start-head">Workflows</h3>
+              <ul className="kb-orows">
+                {workflows.map((wf) => (
+                  <WorkflowRow key={wf.id} snap={native} wf={wf} />
+                ))}
+              </ul>
+            </div>
+          )}
+          {key.length > 0 && (
+            <div>
+              <h3 className="kb-start-head">Key components</h3>
+              <ul className="kb-orows">
+                {key.map(({ c, steps, risks }) => (
+                  <OrientRow
+                    key={c.id}
+                    record={c.item}
+                    title={c.name}
+                    meta={[
+                      surfaceLabel(c.surfaceKind || "unassigned"),
+                      ...componentFacts(c.item),
+                      steps ? `handles ${plural(steps, "step")}` : "",
+                      riskCount(risks),
+                    ]}
+                  />
+                ))}
+              </ul>
+              {components.length > key.length && (
+                <p className="kb-viewall">
+                  <ListLink view="kb.system">All {plural(components.length, "component")} in System</ListLink>
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function Totals({ native }: { native: NativeModelSnapshotResult }) {
+  const parts = [
+    plural(native.items.length + native.rules.length + native.attributes.length + native.transitions.length + native.checks.length, "model record"),
+    plural(native.claims.length, "claim"),
+    plural(workflowsOf(native).length, "workflow"),
+    plural(native.systemMap?.components.length ?? 0, "component"),
+    plural(native.logicalDataModel?.entities.length ?? 0, "entity", "entities"),
+    plural(native.rules.length, "rule"),
+    plural(native.checks.length, "check"),
+  ].filter((p) => !p.startsWith("0 "));
+  return parts.length ? <p className="kb-totals">{parts.join(" · ")}</p> : null;
+}
+
+export default function Home() {
+  const native = useNativeModelSnapshot(),
+    decisions = useDecisions(),
+    markReady = useMarkReady();
+  // Ready as soon as the model read settles: Needs you and Start here draw from it alone.
+  useEffect(() => {
+    if (!native.loading) markReady();
+  }, [native.loading, markReady]);
+  return (
+    <main className="ak-page ak-site kb-home">
+      <StatusLine />
+      <SectionBody status={sectionStatus(native.query)} what="the model">
+        {() => (
+          <>
+            <NeedsYou native={native} d={decisions.data} />
+            <StartHere native={native} />
+            <Totals native={native} />
+          </>
+        )}
       </SectionBody>
+      <ChatTray />
     </main>
   );
 }

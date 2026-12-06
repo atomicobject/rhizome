@@ -18,7 +18,7 @@ import {
 } from "./data.tsx";
 import { savedAssertion } from "./lib/saved-analysis.ts";
 import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
-import { Request } from "./request.tsx";
+import { ChatAction } from "./chat-action.tsx";
 import { ListLink } from "./site/data.tsx";
 import { artifactName, folderNote, notWritten as placeholder } from "./lib/artifact-name.ts";
 import "./knowledge.css";
@@ -130,7 +130,7 @@ function Group({
       title={title}
       count={count}
       caption={caption}
-      controls={request && <Request label={request.label} text={request.text} />}
+      controls={request && <ChatAction label={request.label} prompt={request.text} />}
     >
       <ul className="ak-list">{children}</ul>
     </Section>
@@ -160,7 +160,7 @@ function DriftBody({ data }: { data: Knowledge }) {
     ...o,
     reason: artifactOf(o.record.path)?.graphSyncedAt
       ? "Some cited claims have no comparable date"
-      : "No graphSyncedAt recorded",
+      : "Never synced with the graph",
   }));
   const modelUnknown = model?.unknown ?? [];
   const dangling: Observation[] = [
@@ -202,7 +202,7 @@ function DriftBody({ data }: { data: Knowledge }) {
         count={updated.length + modelUpdated.length}
         caption="Artifacts and model files whose recorded sync date is earlier than a claim they cite."
         request={{
-          label: "Request a write-back",
+          label: "Write back",
           text: `Using the kb skill (references/curate.md), write back these artifacts and model files because claims they cite changed after their recorded sync date (gap: knowledge updated since sync):\n${list(
             [
               ...updated.map(
@@ -229,7 +229,7 @@ function DriftBody({ data }: { data: Knowledge }) {
         request={
           unknown.length + modelUnknown.length > 0
             ? {
-                label: "Request sync dates",
+                label: "Add sync dates",
                 text: `Using the kb skill (references/curate.md), check each record below against the claims it cites and record its sync date (graphSyncedAt, or synced for a model file) (gap: sync date unknown):\n${list(
                   [
                     ...unknown.map((o) => o.record.path),
@@ -259,7 +259,7 @@ function DriftBody({ data }: { data: Knowledge }) {
         count={dangling.length}
         caption="Declared links and model evidence that name no record in the loaded scope."
         request={{
-          label: "Request fixes",
+          label: "Fix",
           text: `Using the kb skill (references/curate.md), fix these unresolved references: point each at the record it means, or remove it (gap: dangling declared references):\n${list(
             dangling.map((o) => `${o.record.path}: ${o.basis}`),
           )}`,
@@ -272,7 +272,7 @@ function DriftBody({ data }: { data: Knowledge }) {
         count={missing.length}
         caption="Assertions with no citation in their Sources section."
         request={{
-          label: "Request Sources links",
+          label: "Add source links",
           text: `Using the kb skill (references/curate.md), add a Sources link to each of these assertions, citing the source its provenance names (gap: missing Sources links):\n${list(
             missing.map((o) => o.record.path),
           )}`,
@@ -283,7 +283,7 @@ function DriftBody({ data }: { data: Knowledge }) {
       {retired.length > 0 && (
         <Fold title="Superseded, expired, or archived" count={retired.length} defaultOpen={false}>
           <p className="ak-footnote">
-            Claims another claim supersedes, whose validity has ended, or that AO archived. Shown
+            Claims another claim supersedes, whose validity has ended, or that were archived. Shown
             for reference; nothing is asked.
           </p>
           <ul className="ak-list">
@@ -336,11 +336,11 @@ function SavedBandsBody() {
   const saved = useSavedAnalysis(),
     state = useKnowledge();
   if (saved.isPending || state.query.isPending)
-    return <p className="ak-footnote">Reading AO's saved analysis…</p>;
+    return <p className="ak-footnote">Reading the saved analysis…</p>;
   if (!saved.data || !state.data)
     return (
       <p className="ak-footnote">
-        AO's saved analysis (.kb/index/kb-weights.json) could not be read. This is not a clean
+        The saved analysis could not be read. This is not a clean
         result.
       </p>
     );

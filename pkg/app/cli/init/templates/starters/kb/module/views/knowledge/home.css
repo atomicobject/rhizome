@@ -1,53 +1,58 @@
-/* Home: standing strip, next moves, tables and area lines. */
-.ak-standing-strip { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.ak-standing-strip dd { text-transform: none; }
-.ak-standing-sub { font-weight: 400; color: var(--text-muted); font-size: 13px; }
-.ak-moves { list-style: none; margin: 0; padding: 0; }
-.ak-moves > li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); }
-.ak-moves > li:last-child { border-bottom: 0; }
-.ak-move-n { font: 13px var(--font-mono); color: var(--text-faint); padding-top: 1px; }
-.ak-move-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
-.ak-move-why { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
-.ak-move-actions { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
-.ak-htable { width: 100%; border-collapse: collapse; font-size: 13px; }
-.ak-htable th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); }
-.ak-htable td { vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border-faint); line-height: 1.45; color: var(--text); }
-.ak-htable tr:last-child td { border-bottom: 0; }
-.ak-htable .ak-num { text-align: right; font-variant-numeric: tabular-nums; }
-.ak-nowrap { white-space: nowrap; }
-.ak-tension-name { font-weight: 600; min-width: 140px; }
-.ak-stack { display: inline-flex; width: 120px; height: 8px; border-radius: 2px; overflow: hidden; vertical-align: middle; background: var(--surface-sunk); }
-.ak-stack > span { display: block; min-width: 0; }
-.ak-pulse { margin: 0; display: grid; gap: 6px; }
-.ak-pulse > div { display: grid; grid-template-columns: 140px 1fr; gap: 12px; font-size: 13px; line-height: 1.45; }
-.ak-pulse dt { font-weight: 500; }
-.ak-pulse dd { margin: 0; color: var(--text-muted); }
-.ak-recent { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
-.ak-htable-fixed { table-layout: fixed; }
-.ak-htable td { overflow-wrap: anywhere; }
-.ak-htable .ak-prose-link { white-space: normal; }
-.ak-htable td { white-space: normal; }
-.ak-htable td.ak-nowrap { white-space: nowrap; }
-/* Standing: six equal columns, three by two on a narrow page, two by three on a phone. */
-.ak-standing-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-@container knowledge (max-width: 900px) {
-  .ak-standing-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Orientation rows (home-parts.tsx), shared by Home and System, and Home's own sections. */
+.kb-orows { list-style: none; margin: 0; padding: 0; }
+.kb-orow { display: grid; gap: 2px; padding: 9px 0; border-bottom: 1px solid var(--border-faint); }
+.kb-orow:first-child { border-top: 1px solid var(--border-faint); }
+.kb-orow-title { font-size: 14px; font-weight: 500; line-height: 1.4; }
+.kb-orow.is-muted .link-title { color: var(--text-muted); }
+.kb-orow-meta { font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.kb-risks { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text-muted); }
+.kb-risks::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-1px);
 }
-@container knowledge (max-width: 440px) {
-  .ak-standing-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Status line */
+.kb-status { margin: 0 0 20px; font-size: 13px; color: var(--text-muted); }
+.kb-status-ok { display: inline-flex; align-items: baseline; gap: 6px; }
+.kb-status-ok::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success, var(--text-faint));
 }
-/* A narrow Products table keeps each confidence count and drops its bar. */
-@container knowledge (max-width: 520px) {
-  .ak-htable .ak-stack { display: none; }
+
+/* Needs you: checkbox, two lines, and a chat action on hover. */
+.kb-needs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-faint); }
+.kb-need {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-faint);
 }
-/* Open tensions: the name links to its brief; the sides end in the claims they cite. */
-.ak-tensions-table .ak-col-tension { width: 21%; }
-.ak-tensions-table .ak-col-decides { width: 17%; }
-.ak-tensions-table .ak-col-conflicts { width: 168px; }
-.ak-tension-name .link-title { font-weight: 600; }
-.ak-tension-claims { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; }
-.ak-tension-cf { white-space: nowrap; }
-@container knowledge (max-width: 760px) {
-  .ak-tensions-table .ak-col-conflicts { width: 132px; }
-  .ak-tension-cf { white-space: normal; }
+.kb-need .kb-select { margin-top: 3px; }
+.kb-need-body { display: grid; gap: 3px; min-width: 0; }
+.kb-need-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
 }
+.kb-need-title .link-title { color: var(--text); }
+.kb-viewall { margin: 10px 0 0; font-size: 13px; color: var(--text-muted); }
+
+/* Start here: workflows and key components side by side. */
+.kb-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 40px; }
+.kb-start-head { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.kb-totals { margin: 24px 0 0; font-size: 12px; color: var(--text-faint); }
+/* A record named inside a facts line is a prose link. */
+.ak-page .kb-orow-meta .link-title { color: var(--link); font-weight: 400; }

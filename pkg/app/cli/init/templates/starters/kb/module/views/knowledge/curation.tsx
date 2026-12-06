@@ -5,14 +5,15 @@ import { usePageNavigation, useViewParams } from "@rhizome/kit";
 import { AreaHeader, AreaTabs } from "./area-tabs.tsx";
 import {
   CheckFirstTab,
-  GapsTab,
   InboxTab,
   SuggestionsTab,
   useCheckFirst,
   useInbox,
   useReviewDocuments,
 } from "./review.tsx";
+import { GapsTab } from "./curation-gaps.tsx";
 import { CoverageTab } from "./coverage.tsx";
+import { ChatTray } from "./chat-action.tsx";
 import { useInvariantCoverage, useNativeModelSnapshot } from "./lib/modeling.ts";
 import "./areas.css";
 
@@ -81,6 +82,7 @@ export default function Curation() {
         />
       </div>
       <Body />
+      <ChatTray />
     </>
   );
 }

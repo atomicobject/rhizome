@@ -42,11 +42,7 @@
   .akc-item {
     grid-template-columns: 28px minmax(0, 1fr);
   }
-  .ak-gap {
-    grid-template-columns: 52px minmax(0, 1fr);
-  }
-  .akc-item > .ak-split,
-  .ak-gap > .ak-split {
+  .akc-item > .kb-chat-action {
     grid-column: 2;
     justify-self: start;
   }
@@ -56,3 +52,59 @@
   padding: 10px 0;
   border-bottom: 1px solid var(--border-faint);
 }
+
+/* Computed checks: checkbox, subject and plain check name, then the row's chat action. */
+.akc-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-faint);
+}
+.akc-check {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.akc-check > .kb-select { margin-top: 3px; }
+.akc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+@container knowledge (max-width: 640px) {
+  .akc-check { grid-template-columns: 15px minmax(0, 1fr); }
+  .akc-check > .kb-chat-action { grid-column: 2; justify-self: start; opacity: 1; }
+}
+
+/* Computed checks grouped by check: a heading with its count, three rows, then "Show N more". */
+.akc-group + .akc-group { margin-top: 22px; }
+.akc-group-head {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.akc-group-count {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+.akc-group > .akc-why { margin: 2px 0 8px; }
+.akc-more {
+  margin-top: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.akc-more:hover { color: var(--text); }
+.akc-group { margin-top: 14px; }

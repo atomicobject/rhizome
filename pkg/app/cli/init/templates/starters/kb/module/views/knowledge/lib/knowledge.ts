@@ -178,7 +178,7 @@ export function citations(a: Assertion, sources: Source[]): Citation[] {
       ? rows[at]
       : { raw: a.provenanceSource, source: sources.find((s) => s.path === key) }),
     origin: true,
-    chosenBy: "recorded in provenance.source",
+    chosenBy: "recorded on the assertion",
     locator: a.provenanceLocator || undefined,
   };
   return [origin, ...rows.filter((_, i) => i !== at)];
@@ -412,7 +412,7 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
           ...edges
             .filter((e) => e.to === a.path && e.rel === "supersedes")
             .map((e) => `${e.from} declares supersedes ${a.path}.`),
-          `Recorded AO status: ${a.status || "Not recorded"}.`,
+          `Recorded status: ${a.status || "Not recorded"}.`,
         ]
           .filter(Boolean)
           .join(" "),
@@ -460,15 +460,15 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
         record: a,
         reason: "Knowledge updated since sync",
         related: changed,
-        basis: `Recorded graphSyncedAt ${a.graphSyncedAt}. ${changed.map((c) => `${name(c)} updated ${c.updatedAt}`).join("; ")}.`,
+        basis: `Last synced ${a.graphSyncedAt}. ${changed.map((c) => `${name(c)} updated ${c.updatedAt}`).join("; ")}.`,
       });
     if (!Number.isFinite(synced) || unknown.length)
       groups["Sync date unknown"].push({
         record: a,
         reason: "Unknown",
         basis: !Number.isFinite(synced)
-          ? `graphSyncedAt ${a.graphSyncedAt || "Not recorded"}; sync comparison is unknown.`
-          : `Incomparable claim updatedAt: ${unknown.map(name).join(", ")}; comparison is unknown.`,
+          ? a.graphSyncedAt ? `Last synced ${a.graphSyncedAt}, which cannot be read as a date.` : "Never synced with the graph."
+          : `No comparable update date on ${unknown.map(name).join(", ")}.`,
       });
   }
   return groups;

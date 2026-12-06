@@ -1,0 +1,10 @@
+apiVersion: rhizome.view.v1
+id: kb.record-claim
+name: Model record
+source:
+  kind: custom
+  entry: record.tsx
+mount:
+  kind: node
+  type: KbClaim
+  default: true

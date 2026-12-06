@@ -1,11 +1,12 @@
 // Invariant coverage tab for Curation (SPEC-0144 v5): deterministic cross-surface
 // coverage matrix computed from authored KbRule, KbItem(kind: component), KbTransition,
-// KbCheck, and KbClaim records. Read-only; every gap offers a Request to send to chat.
+// KbCheck, and KbClaim records. Read-only; every gap offers a chat action.
 import { useEffect } from "react";
 import { NodeLink, Section, sectionStatus, useMarkReady } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { Incomplete } from "./site/data.tsx";
-import { Request } from "./request.tsx";
+import { ChatAction, SeverityMark } from "./chat-action.tsx";
+import { plural, surfaceLabel } from "./lib/labels.ts";
 import { useInvariantCoverage } from "./lib/modeling.ts";
 import type {
   InvariantCoverageData,
@@ -20,21 +21,8 @@ import "./areas.css";
 import "./curation.css";
 import "./system.css";
 
-const SURFACE_LABELS: Record<string, string> = {
-  behavior: "Behavior (transitions)",
-  web_ui: "Web UI",
-  mcp_server: "MCP server",
-  mcp_tool: "MCP tool",
-  api: "API",
-  cli: "CLI",
-  sdk: "SDK",
-};
-
-function surfaceLabel(surface: string): string {
-  if (SURFACE_LABELS[surface]) return SURFACE_LABELS[surface];
-  const words = surface.replace(/[_-]+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : surface;
-}
+/** A column heading; behavior coverage comes from transitions. */
+const columnLabel = (surface: string) => (surface === "behavior" ? "Transitions" : surfaceLabel(surface));
 
 function recordId(record: KbRecordBase): string {
   return String(record.kbId ?? record.id ?? record.ref?.notePath ?? "");
@@ -42,11 +30,6 @@ function recordId(record: KbRecordBase): string {
 
 function recordLabel(record: KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }): string {
   return (record.name || record.title || record.headline || recordId(record)) as string;
-}
-
-function isRiskSeverity(severity: string | null | undefined): boolean {
-  const s = (severity ?? "").trim().toLowerCase();
-  return s === "critical" || s === "high" || s === "hard";
 }
 
 function RecordLink({
@@ -124,7 +107,12 @@ function CoverageCell({
     };
 
     if (surface === "behavior") {
-      for (const tid of cell.transitionIds) pushUnique(tid, transitionsById.get(tid));
+      const names = cell.transitionIds.map((tid) => transitionsById.get(tid)).filter(Boolean).map((t) => recordLabel(t!));
+      return (
+        <td title={names.join("\n")} style={{ whiteSpace: "nowrap" }}>
+          {plural(cell.transitionIds.length, "transition")}
+        </td>
+      );
     } else {
       for (const cid of cell.componentIds) pushUnique(cid, componentsById.get(cid));
       for (const tid of cell.transitionIds) pushUnique(tid, transitionsById.get(tid));
@@ -157,7 +145,7 @@ function CoverageCell({
       .filter((c): c is KbItemRow => Boolean(c));
     return (
       <td>
-        <span className="ak-risk text-risk">Planned only</span>
+        <span className="ak-risk text-risk">Planned</span>
         {plannedTargets.length > 0 && (
           <span className="ak-meta">
             {" "}
@@ -178,32 +166,35 @@ function CoverageCell({
   if (row.requiredSurfaces.includes(surface)) {
     return (
       <td>
-        <span className="ak-risk text-risk">Uncovered</span>
+        <span className="ak-risk text-risk">Missing</span>
       </td>
     );
   }
 
   return (
     <td>
-      <span className="ak-footnote">
-        <span aria-hidden="true">—</span>
-        <span className="sr-only">Not applicable</span>
-      </span>
+      <span className="sr-only">Not applicable</span>
     </td>
   );
 }
 
 function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
   const showActions = matrix.rows.some((row) => row.coverageStatus !== "covered");
+  // Only surfaces some rule applies to, or that something enforces, get a column.
+  const surfaces = matrix.surfaces.filter((s) =>
+    matrix.rows.some(
+      (r) => r.requiredSurfaces.includes(s) || r.surfaces[s]?.covered || r.surfaces[s]?.plannedComponentIds?.length,
+    ),
+  );
   return (
     <div className="sm-table-scroll">
       <table className="sm-table">
         <thead>
           <tr>
             <th scope="col">Rule</th>
-            {matrix.surfaces.map((surface) => (
+            {surfaces.map((surface) => (
               <th key={surface} scope="col">
-                {surfaceLabel(surface)}
+                {columnLabel(surface)}
               </th>
             ))}
             {showActions && <th scope="col">Action</th>}
@@ -217,6 +208,7 @@ function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
                 <th
                   scope="row"
                   style={{
+                    minWidth: 240,
                     whiteSpace: "normal",
                     fontSize: "13px",
                     fontWeight: 400,
@@ -227,25 +219,11 @@ function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
                 >
                   <div className="ak-mrow-head">
                     <RecordLink record={row.rule} label={row.title || row.ruleId} />
-                    {row.severity && (
-                      <span
-                        className={
-                          isRiskSeverity(row.severity) ? "ak-tag ak-tag-risk" : "ak-tag"
-                        }
-                      >
-                        {row.severity}
-                      </span>
-                    )}
-                    {row.violatingClaims.length > 0 && (
-                      <span className="ak-tag ak-tag-risk">Violated</span>
-                    )}
-                    {row.coverageStatus === "planned_only" && (
-                      <span className="ak-tag ak-tag-risk">Planned only</span>
-                    )}
-                    {row.unverifiedByChecks && (
-                      <span className="ak-tag">No passing check</span>
-                    )}
                   </div>
+                  <span className="akc-meta">
+                    <SeverityMark value={row.severity} />
+                    {row.unverifiedByChecks && <span>No passing check</span>}
+                  </span>
                   {row.violatingClaims.length > 0 && (
                     <span className="ak-meta">
                       Violated by:{" "}
@@ -258,16 +236,16 @@ function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
                     </span>
                   )}
                   {surfacesUndeclared && (
-                    <span className="ak-meta">Surfaces not declared — all assumed.</span>
+                    <span className="ak-meta">Surfaces not declared, so all are assumed.</span>
                   )}
                 </th>
-                {matrix.surfaces.map((surface) => (
+                {surfaces.map((surface) => (
                   <CoverageCell key={surface} row={row} surface={surface} />
                 ))}
                 {showActions && (
                   <td>
                     {row.coverageStatus !== "covered" && (
-                      <Request label="Request coverage" text={coverageRequest(row)} />
+                      <ChatAction variant="row" label="Add coverage" prompt={coverageRequest(row)} />
                     )}
                   </td>
                 )}

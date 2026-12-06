@@ -192,14 +192,9 @@
 .ak-gap-sub {
   padding-left: 24px;
 }
-/* A narrow frame, as beside the chat pane, puts the hand-off under the rule. */
-@media (max-width: 760px) {
-  .ak-gap {
-    grid-template-columns: 52px minmax(0, 1fr);
-  }
-  .ak-gap > :last-child {
-    grid-column: 2;
-  }
+/* The hidden hand-off keeps its own column at every width and never adds height to a row. */
+.ak-gap > .kb-chat-action {
+  align-self: center;
 }
 .ak-gap-count {
   font-size: 16px;

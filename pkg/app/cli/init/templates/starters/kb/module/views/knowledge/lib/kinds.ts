@@ -5,11 +5,11 @@
  * never touches confidence. Pure and kit-free so `node --test` can import it. */
 
 export type GroupId = "statements" | "intent" | "risks" | "other";
-export type KindGroup = { id: GroupId; label: string; kinds: string[]; legacy: string[] };
+type KindGroup = { id: GroupId; label: string; kinds: string[]; legacy: string[] };
 
 export const KIND_GROUPS: KindGroup[] = [
   { id: "statements", label: "Statements", kinds: ["fact", "observation", "need"], legacy: ["tribal-knowledge", "customer-voice"] },
-  // `principle` is a custom AO kind, placed here by Drew on 2026-11-09 (R3).
+  // `principle` is a custom kind some KBs use.
   { id: "intent", label: "Intent and rules", kinds: ["decision", "rule", "preference", "goal", "principle"], legacy: ["constraint", "trade-off"] },
   { id: "risks", label: "Risks and questions", kinds: ["risk", "hypothesis", "question"], legacy: ["assumption"] },
   { id: "other", label: "Other kinds", kinds: [], legacy: [] },
@@ -29,7 +29,7 @@ export const KNOWN_CONFIDENCE = ["validated", "hypothesis", "guess"];
 export const isStored = (confidence: string | null | undefined) =>
   (STORED_CONFIDENCE as readonly (string | null | undefined)[]).includes(confidence);
 
-export type KindFields = { path: string; kind?: string | null; legacyKind?: string | null; confidence?: string | null };
+type KindFields = { path: string; kind?: string | null; legacyKind?: string | null; confidence?: string | null };
 
 /** Both `kind` and `assertionKind` recorded, with different values; `kind` is shown (R2). */
 export const kindConflict = (a: KindFields) => a.kind != null && a.legacyKind != null && a.kind !== a.legacyKind;
@@ -50,14 +50,4 @@ export function breakdown(rows: KindFields[]) {
   }).filter((g) => g.count);
   const confidence = STORED_CONFIDENCE.map((value) => ({ value, count: rows.filter((a) => a.confidence === value).length }));
   return { groups, confidence };
-}
-
-const CONFIDENCE_ORDER = ["guess", "hypothesis", "validated"];
-/** Order for a list "ordered by stored confidence": guess, hypothesis, validated, then any other value. */
-export function byStoredConfidence(a: KindFields & { title?: string }, b: KindFields & { title?: string }) {
-  const rank = (x: KindFields) => {
-    const i = CONFIDENCE_ORDER.indexOf(x.confidence ?? "");
-    return i < 0 ? CONFIDENCE_ORDER.length : i;
-  };
-  return rank(a) - rank(b) || cmp(a.title ?? "", b.title ?? "") || cmp(a.path, b.path);
 }

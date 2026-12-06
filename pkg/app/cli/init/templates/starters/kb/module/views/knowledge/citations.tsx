@@ -49,7 +49,7 @@ export function inlineState(row: CitationStateRow) {
 
 const BASIS = { recorded: "Recorded date", file: "Date in file name", none: "No recorded date" };
 
-export function OpenInSource({
+function OpenInSource({
   source,
   assertion,
 }: {
@@ -126,7 +126,7 @@ export function CitationTable({
                       </span>
                     </td>
                     <td data-label="Date">
-                      {c.source ? (d ? (d.date ?? "No date") : "—") : "—"}
+                      {d && (d.date ?? "No date")}
                       {d && <span className="ak-meta">{BASIS[d.basis]}</span>}
                     </td>
                     <td

@@ -56,7 +56,7 @@ function Whole({ site, read }: { site: Site; read: ArtifactRead }) {
       <Section
         title="Supported by (recorded)"
         count={scope.supported.length}
-        caption="The assertions recorded in supported_by (or the legacy supportingAssertions). Only these are recorded support."
+        caption="The assertions this artifact lists as its support. Only these count as recorded support."
         empty={scope.supported.length ? undefined : "No resolved support recorded."}
       >
         <ul className="ak-list">
@@ -69,7 +69,7 @@ function Whole({ site, read }: { site: Site; read: ArtifactRead }) {
         <Section
           title="Recorded but not resolved"
           count={scope.unresolved.length}
-          caption="Support values that match no assertion's AO ID or file name, or match several. Shown as written."
+          caption="Support values that match no assertion's KB ID or file name, or match several. Shown as written."
         >
           <ul className="ak-list">
             {scope.unresolved.map((v, i) => (
@@ -144,7 +144,7 @@ export default function ArtifactPage() {
                 : undefined
             }
           >
-            {read.data?.node && (
+            {!!read.data?.node?.supportValues?.length && (
               <Fact value={read.data.node.supportValues?.length ?? 0}>
                 {read.data.node.supportValues?.length === 1
                   ? "recorded support value"

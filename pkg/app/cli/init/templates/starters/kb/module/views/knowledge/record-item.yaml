@@ -1,0 +1,10 @@
+apiVersion: rhizome.view.v1
+id: kb.record-item
+name: Model record
+source:
+  kind: custom
+  entry: record.tsx
+mount:
+  kind: node
+  type: KbItem
+  default: true

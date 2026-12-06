@@ -1,4 +1,5 @@
-import { NodeLink, Section, SendToChatButton, sectionStatus } from "@rhizome/kit";
+import { NodeLink, Section, sectionStatus } from "@rhizome/kit";
+import { ChatAction } from "./chat-action.tsx";
 import { useSavedAnalysis } from "./data.tsx";
 import { savedAssertion } from "./lib/saved-analysis.ts";
 import { claimText, conflictPair, relationships } from "./lib/knowledge.ts";
@@ -11,7 +12,7 @@ export function SavedAssessment({ a }: { a: Assertion }) {
   const query = useSavedAnalysis(),
     saved = savedAssertion(query.data, a.kbId || "", a.updatedAt || undefined);
   return (
-    <Section title="AO saved assessment" status={sectionStatus(query)} what="saved assessment">
+    <Section title="Saved assessment" status={sectionStatus(query)} what="saved assessment">
       {() =>
         saved.status === "available" ? (
           <>
@@ -43,15 +44,15 @@ export function AOHandoff({ subject }: { subject?: string }) {
   const about = subject ? ` ${subject}` : "";
   const prompts = [
     {
-      label: "Curate this record",
+      label: "Curate",
       text: `Using the kb skill (references/curate.md), review and update${about}: `,
     },
     {
-      label: "Challenge this record",
+      label: "Challenge",
       text: `Using the kb skill (references/challenge.md), challenge and verify the evidence for${about}. Write nothing until I confirm.`,
     },
     {
-      label: "Ingest related evidence",
+      label: "Ingest evidence",
       text: `Using the kb skill (references/ingest.md), ingest new evidence related to${about}.`,
     },
   ];
@@ -59,15 +60,12 @@ export function AOHandoff({ subject }: { subject?: string }) {
     <details className="ak-fold">
       <summary className="cursor-pointer">Update via kb skill</summary>
       <p className="ak-footnote">
-        Each prompt opens in Rhizome chat for you to finish and send, or is copied, as its menu
-        sets. Nothing runs until you send it.
+        Each prompt opens in the chat composer for you to finish and send. Nothing runs until you
+        send it.
       </p>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap gap-2">
         {prompts.map(({ label, text }) => (
-          <span key={label} className="flex flex-wrap items-center gap-2">
-            <span className="text-xs">{label}</span>
-            <SendToChatButton text={text} mode="draft" size="sm" />
-          </span>
+          <ChatAction key={label} label={label} prompt={text} mode="draft" />
         ))}
       </div>
     </details>
@@ -124,7 +122,7 @@ export function Conflicts({ a, data }: { a: Assertion; data: Knowledge }) {
               ))}
             </dl>
             <p className="ak-footnote">
-              From .kb/curation/_conflicts.md. People write Resolution and the human states; AO's
+              From .kb/curation/_conflicts.md. People write Resolution and the human states; the
               conflicts script writes the rest. Rhizome does not pick a winner.
             </p>
           </div>

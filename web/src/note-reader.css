@@ -82,8 +82,13 @@
   padding-inline: var(--note-gutter);
 }
 
+/* The frame takes what the node path above it leaves, so the frame layer, which
+   copies this box, never reaches past the pane's bottom. The view scrolls itself. */
 .notes-shell .ontology-pane__main:has(> .custom-view-frames) {
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 /* A custom presentation runs edge to edge, so the node path above it sits on

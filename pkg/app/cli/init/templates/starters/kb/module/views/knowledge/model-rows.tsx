@@ -1,19 +1,14 @@
 // Model records as rows: the record's own text, its useful fields, its claims, and a follow-up's
-// quote. Shared by System's perspectives and the model record list pages.
+// quote. Shared by the model record list pages and Delivery.
 import { useState } from "react";
 import { NodeLink, Section, Segmented } from "@rhizome/kit";
 import { isId, kindLabel, kindOrder, today, unsupported } from "./lib/lenses.ts";
 import type { Lens, ModelRow } from "./lib/lenses.ts";
 import { isOpenFollowUpStatus } from "./lib/model.ts";
-import { plural } from "./site/data.tsx";
+import { plural, words } from "./lib/labels.ts";
 import "./areas.css";
 import "./system.css";
 
-const words = (id: string) =>
-  id
-    .replace(/[-_\s]+/g, " ")
-    .trim()
-    .toLowerCase();
 /** `omit` drops facts by label, and "status" drops the status tag: what a list's heading or
  * every other row already says. */
 export function Row({ row, omit }: { row: ModelRow; omit?: Set<string> }) {
@@ -22,7 +17,7 @@ export function Row({ row, omit }: { row: ModelRow; omit?: Set<string> }) {
   // The identifier stays beside the words that replaced it, unless it only says them again: a
   // name written out from its key, or a follow-up's, which is its text cut short.
   const id = [row.id, row.title].find((v) => v && isId(v) && v !== lead);
-  const showId = id && row.kind !== "follow-up" && words(id) !== words(lead);
+  const showId = id && row.kind !== "follow-up" && words(id).toLowerCase() !== words(lead).toLowerCase();
   return (
     <li className="ak-mrow">
       <div className="ak-mrow-head">

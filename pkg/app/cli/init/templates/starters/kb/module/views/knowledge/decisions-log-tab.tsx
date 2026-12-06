@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Dash, NodeLink, NoteLink, Section, Segmented } from "@rhizome/kit";
+import { NodeLink, NoteLink, Section, Segmented } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
 import { REQUESTS, draftEntry, draftText } from "./lib/decision-requests.ts";
@@ -8,7 +8,8 @@ import type { Claim } from "./lib/decisions.ts";
 import { isRestrictedSensitivityValue } from "./lib/modeling.ts";
 import type { KbClaimRow } from "./lib/modeling.ts";
 import { RecordTitle } from "./site/data.tsx";
-import { Request } from "./request.tsx";
+import { ChatAction } from "./chat-action.tsx";
+import { sentence } from "./lib/labels.ts";
 import { ClaimLink, Confidence, LOG, Linked, day, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import type { Data } from "./decisions.tsx";
@@ -50,8 +51,8 @@ function DraftEntry({ k, claim, logPath }: { k: Shared; claim: Claim; logPath: s
         </dl>
       )}
       <div className="ak-d-btns" style={{ marginTop: 10 }}>
-        <Request label="Draft this entry" text={REQUESTS.logDraft(claim, logPath)} />
-        <Request label="Append this entry" text={REQUESTS.logAppend(claim, draftText(draft), logPath)} />
+        <ChatAction label="Draft entry" prompt={REQUESTS.logDraft(claim, logPath)} />
+        <ChatAction label="Append entry" prompt={REQUESTS.logAppend(claim, draftText(draft), logPath)} />
         <span className="ak-d-muted">The agent appends only after you name who confirmed it.</span>
       </div>
     </div>
@@ -102,6 +103,18 @@ export function LogTab({
       : unlogged.filter((c) => keyOf(c) === b).length -
           unlogged.filter((c) => keyOf(c) === a).length || a.localeCompare(b),
   );
+  /** A decision's target by name, the id in its title; undefined when nothing resolves it. */
+  const target = (tid: string) => {
+    const rec = k.native?.byId.get(tid);
+    if (rec?.ref?.notePath && rec.ref.kind)
+      return (
+        <NodeLink key={tid} node={rec.ref as ViewNodeRef} className="ak-prose-link" title={tid}>
+          {rec.name || rec.title || rec.headline || tid}
+        </NodeLink>
+      );
+    const path = k.pathOf(tid);
+    return path ? <ClaimLink key={tid} k={k} slug={path} className="ak-prose-link" /> : undefined;
+  };
   const said = (role: string) => unlogged.filter((c) => c.role === role).length;
   return (
     <>
@@ -129,11 +142,11 @@ export function LogTab({
             {sortedNative.map((dec) => {
               const id = String(dec.kbId ?? dec.id ?? dec.notePath ?? "");
               const deciders = (dec.deciders ?? []).filter(Boolean).join(", ");
-              const targets = (dec.objectIds ?? []).filter(Boolean);
+              const targets = (dec.objectIds ?? []).flatMap((tid) => target(tid) ?? []);
               return (
                 <li key={`native:${id}`}>
                   <div className="ak-d-rh">
-                    <span className="ak-d-b">
+                    <span className="ak-d-b" title={id}>
                       {dec.ref?.notePath && dec.ref.kind ? (
                         <NodeLink node={dec.ref as ViewNodeRef} className="link-title">
                           {dec.headline || dec.title || id}
@@ -144,39 +157,27 @@ export function LogTab({
                       {isRestrictedSensitivityValue(dec.sensitivity) && (
                         <>
                           {" "}
-                          <span className="ak-tag ak-tag-risk">{dec.sensitivity}</span>
+                          <span className="ak-tag ak-tag-risk">{sentence(dec.sensitivity)}</span>
                         </>
                       )}
                     </span>
                     <span className="ak-d-muted">
-                      {dec.decidedOn ? day(dec.decidedOn) : "Date not recorded"} ·{" "}
-                      <span className="ak-mrow-id">{id}</span>
+                      {dec.decidedOn ? day(dec.decidedOn) : "Date not recorded"}
                     </span>
                   </div>
                   <dl className="ak-d-kv">
-                    <dt>Decided approach</dt>
-                    <dd>{dec.statement ? <Linked k={k} text={dec.statement} /> : <Dash />}</dd>
+                    {dec.statement && (
+                      <>
+                        <dt>Decided approach</dt>
+                        <dd>
+                          <Linked k={k} text={dec.statement} />
+                        </dd>
+                      </>
+                    )}
                     {targets.length > 0 && (
                       <>
                         <dt>{dec.predicate === "resolves" ? "Resolves" : "Targets / rejected"}</dt>
-                        <dd className="ak-d-list">
-                          {targets.map((tid) => {
-                            const rec = k.native?.byId.get(tid);
-                            return rec?.ref?.notePath && rec.ref.kind ? (
-                              <NodeLink
-                                key={tid}
-                                node={rec.ref as ViewNodeRef}
-                                className="ak-prose-link"
-                              >
-                                {rec.name || rec.title || rec.headline || tid}
-                              </NodeLink>
-                            ) : (
-                              <span key={tid} className="ak-mrow-id">
-                                {tid}
-                              </span>
-                            );
-                          })}
-                        </dd>
+                        <dd className="ak-d-list">{targets}</dd>
                       </>
                     )}
                     <dt>Revisit if</dt>
@@ -202,8 +203,14 @@ export function LogTab({
                   </span>
                 </div>
                 <dl className="ak-d-kv">
-                  <dt>Why</dt>
-                  <dd>{e.why ? <Linked k={k} text={e.why} /> : <Dash />}</dd>
+                  {e.why && (
+                    <>
+                      <dt>Why</dt>
+                      <dd>
+                        <Linked k={k} text={e.why} />
+                      </dd>
+                    </>
+                  )}
                   <dt>Rejected</dt>
                   <dd>
                     {e.rejected ? <Linked k={k} text={e.rejected} /> : <Gap>Not recorded</Gap>}
@@ -231,7 +238,7 @@ export function LogTab({
               return (
                 <li key={`inactive:${id}`}>
                   <div className="ak-d-rh">
-                    <span className="ak-d-b">
+                    <span className="ak-d-b" title={id}>
                       {dec.ref?.notePath && dec.ref.kind ? (
                         <NodeLink node={dec.ref as ViewNodeRef} className="link-title">
                           {dec.headline || dec.title || id}
@@ -242,8 +249,7 @@ export function LogTab({
                       <span className="ak-tag ak-tag-muted">{dec.status || "inactive"}</span>
                     </span>
                     <span className="ak-d-muted">
-                      {dec.decidedOn ? day(dec.decidedOn) : "Date not recorded"} ·{" "}
-                      <span className="ak-mrow-id">{id}</span>
+                      {dec.decidedOn ? day(dec.decidedOn) : "Date not recorded"}
                     </span>
                   </div>
                   {dec.statement && (

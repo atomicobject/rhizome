@@ -1,0 +1,275 @@
+/* Chat actions, the selection checkbox, and the tray. Theme tokens only; reads in light and dark.
+   Row hook: a `tr`, `li`, or `.kb-chat-row` shows its row-variant control on hover or focus. */
+.kb-ico {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- The control: chat icon + task, then a caret. */
+.kb-chat-action {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md, 6px);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 13px/1 var(--font-sans);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.kb-chat-action > button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.kb-ca-main { padding: 0 8px; border-radius: 5px 0 0 5px; }
+.kb-ca-main .kb-ico { color: var(--text-muted); }
+.kb-ca-caret {
+  padding: 0 5px;
+  border-left: 1px solid var(--border-strong) !important;
+  border-radius: 0 5px 5px 0;
+  color: var(--text-muted) !important;
+}
+.kb-chat-action > button:hover { background: var(--surface-sunk); }
+.kb-chat-action > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.kb-chat-action[data-flash="ok"] .kb-ca-main .kb-ico { color: var(--success); }
+.kb-chat-action[data-flash="fail"] .kb-ca-main { color: var(--accent-ink); }
+
+/* Row variant: borderless and quiet until its row is hovered or focused. */
+.kb-chat-action-row {
+  height: 24px;
+  border-color: transparent;
+  background: none;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 120ms var(--ease, ease);
+}
+.kb-chat-action-row .kb-ca-caret { border-left-color: transparent !important; }
+:is(tr, li, .kb-chat-row):is(:hover, :focus-within) .kb-chat-action-row,
+.kb-chat-action-row.is-active,
+.kb-chat-action-row:focus-within {
+  opacity: 1;
+}
+:is(tr, li, .kb-chat-row):hover .kb-chat-action-row,
+.kb-chat-action-row.is-active {
+  border-color: var(--border);
+  background: var(--surface);
+}
+@media (hover: none) {
+  .kb-chat-action-row { opacity: 1; }
+}
+
+/* ---- Menus */
+.kb-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--card-border, var(--border));
+  border-radius: var(--r-md, 6px);
+  background: var(--popover, var(--surface));
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font: 400 13px/1.3 var(--font-sans);
+}
+.kb-menu-up { top: auto; bottom: calc(100% + 6px); }
+.kb-menu-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kb-menu-item .kb-ico { color: var(--text-muted); }
+.kb-menu-item kbd { margin-left: auto; font: 11px var(--font-sans); color: var(--text-faint); }
+.kb-menu-item:is(:hover, :focus) { background: var(--surface-sunk); outline: none; }
+.kb-menu-item:focus-visible { box-shadow: inset 0 0 0 1px var(--focus-ring); }
+.kb-menu-sep { height: 1px; margin: 4px 2px; background: var(--border); }
+
+/* ---- Selection checkbox: always visible, muted until hovered or checked. */
+.kb-select {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--text);
+  opacity: 0.55;
+  cursor: pointer;
+  flex: none;
+}
+.kb-select:is(:checked, :indeterminate, :hover, :focus-visible),
+:is(tr, li, .kb-chat-row):hover .kb-select {
+  opacity: 1;
+}
+.kb-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.kb-sent {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.kb-sent .kb-ico { color: var(--success); }
+
+/* ---- Severity: a dot and a word. */
+.kb-sev { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text-muted); }
+.kb-sev::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--type-8);
+  transform: translateY(-1px);
+  align-self: center;
+}
+.kb-sev[data-tone="risk"]::before { background: var(--accent); }
+.kb-sev[data-tone="risk"][data-level="critical"] { color: var(--accent-ink); }
+.kb-sev[data-tone="warning"]::before { background: var(--warning); }
+
+/* ---- Tray: a bottom bar on a raised surface. */
+html.kb-tray-open body:not(:has(.kb-fill)) {
+  padding-bottom: var(--kb-tray-h, 0px);
+}
+.kb-tray {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: min(820px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--card-border, var(--border-strong));
+  border-radius: var(--r-lg, 10px);
+  background: var(--popover, var(--surface));
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font: 400 13px/1.3 var(--font-sans);
+}
+.kb-tray button { appearance: none; font: inherit; color: inherit; cursor: pointer; }
+.kb-tray-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.kb-tray-count b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--surface-strong);
+  font: 600 12px var(--font-sans);
+}
+.kb-tray-count:hover { background: var(--surface-sunk); }
+.kb-tray-note {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-sunk);
+  color: var(--text);
+  font: inherit;
+}
+.kb-tray-note::placeholder { color: var(--text-faint); }
+.kb-tray-note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.kb-tray-send { position: relative; display: inline-flex; }
+.kb-tray-primary,
+.kb-tray-caret {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-weight: 600 !important;
+}
+.kb-tray-primary { padding: 0 12px 0 10px; border-radius: 6px 0 0 6px; white-space: nowrap; }
+.kb-tray-caret { padding: 0 6px; border-left: 0; border-radius: 0 6px 6px 0; color: var(--text-muted) !important; }
+.kb-tray-primary:hover,
+.kb-tray-caret:hover { background: var(--surface-sunk); }
+.kb-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted) !important;
+}
+.kb-icon-btn:hover { background: var(--surface-sunk); color: var(--text) !important; }
+.kb-tray :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.kb-tray-done { display: inline-flex; align-items: center; gap: 6px; padding: 6px 4px; color: var(--text-muted); }
+.kb-tray-done .kb-ico { color: var(--success); }
+.kb-tray-list {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  width: min(520px, 100%);
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--card-border, var(--border));
+  border-radius: var(--r-md, 6px);
+  background: var(--popover, var(--surface));
+  box-shadow: var(--shadow-lg);
+}
+.kb-tray-list ul { list-style: none; margin: 0; padding: 4px; }
+.kb-tray-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 4px 6px 8px;
+  border-radius: 4px;
+}
+.kb-tray-list li:hover { background: var(--surface-sunk); }
+.kb-tray-item { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.kb-tray-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.kb-tray-task { color: var(--text-muted); font-size: 12px; }

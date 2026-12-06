@@ -244,7 +244,7 @@ attributes:
     name: billing_tier
     dataType: string
     nullable: false
-    owner: [c-account]
+    owner: [account]
   - id: attr-customer-id
     name: customer_id
     dataType: uuid
