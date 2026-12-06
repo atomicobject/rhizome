@@ -143,3 +143,19 @@ test('grouped-count calls are built once for views and scripts', () => {
   assert.match(calls[4], /\{field: "createdTime", bucket: MONTH\}/);
   assert.deepEqual(core.outlineCalls([areas[1]]), { calls: calls.slice(0, 5), from: null }, 'no since call before any summary');
 });
+
+test('a product scope keeps shared records and drops other products', () => {
+  const p = (concepts, tags, count, products) => ({ values: [concepts, tags, products], count });
+  const scoped = { members: result([p(['c/intake.md'], [], 5, ['alpha']), p(['c/intake.md'], [], 3, []), p(['c/intake.md'], [], 7, ['beta'])]) };
+  const alpha = core.computeOutline(areas, scoped, [], { product: 'alpha' });
+  assert.equal(alpha.total, 8);
+  assert.equal(alpha.areas.find((a) => a.path === 'areas/area-system.md').members, 8);
+  assert.ok(core.outlineCalls(areas, { product: 'alpha' }).calls.every((c) => c.includes('field: "products", mode: SET')));
+  assert.ok(core.outlineCalls(areas).calls.every((c) => !c.includes('"products"')));
+});
+
+test('findings list every citation with its resolved path', () => {
+  const out = core.computeOutline(areas, counts, [{ path: 'assertions/a-1.md', headline: 'Email orders', memberConcepts: [{ path: 'c/intake.md' }], tags: [] }]);
+  const first = out.areas.find((a) => a.path === 'areas/area-system.md').findings[0];
+  assert.deepEqual(first.citations, [{ target: 'a-1', path: 'assertions/a-1.md', headline: 'Email orders' }]);
+});

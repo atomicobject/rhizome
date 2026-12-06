@@ -25,6 +25,7 @@ export type FindingCheck = {
   text: string;
   ok: boolean;
   problems: { target: string | null; path?: string; reason: ProblemReason }[];
+  citations: { target: string; path: string | null; headline: string | null }[];
 };
 /** One area with its live facts. Count maps key a missing value as "". */
 export type AreaStats = {
@@ -75,6 +76,8 @@ export type ConceptRow = {
   headline: string | null;
   /** Assertions linking or linked by the concept. */
   members: number;
+  kinds: Record<string, number>;
+  confidence: Record<string, number>;
   /** The concept's areas, deepest first; empty when no area lists it. */
   areas: string[];
 };
@@ -86,8 +89,12 @@ export type SourceRow = {
   headline: string | null;
   kind: string | null;
   recordedDate: string | null;
+  sourceKind: string | null;
   /** Claims whose provenance.source names this source (by id or file name). */
   claims: number;
+  kinds: Record<string, number>;
+  /** Member claims per area (own plus ancestors), from this source. */
+  areas: Record<string, number>;
 };
 export type Outline = {
   areas: AreaStats[];
@@ -103,6 +110,11 @@ export type Outline = {
   layout: Map<string, { x: number; y: number; angle: number }>;
   /** No Area notes yet: views show how to add the first areas. */
   empty: boolean;
+  kinds: Record<string, number>;
+  confidence: Record<string, number>;
+  /** Every product named on a claim, and the scope this outline was read for ("" = all). */
+  products: string[];
+  product: string;
 };
 export type ClaimRow = {
   path: string;
@@ -151,27 +163,71 @@ export const MEMBERSHIP: { field: string; mode: "SET" }[] = core.MEMBERSHIP;
 const stem = (p: string) => p.replace(/\.md$/i, "").split("/").pop() ?? p;
 
 /** Reads the outline. `bucket` sets the period of `AreaStats.periods`. */
-export async function readOutline({ bucket = "MONTH" as Bucket } = {}): Promise<Outline> {
+export async function readOutline({
+  bucket = "MONTH" as Bucket,
+  product = "",
+}: { bucket?: Bucket; product?: string } = {}): Promise<Outline> {
   const first = await graphql<{
     area: unknown[];
     concept: Light[];
   }>(`{ area(first: 1000) { ${core.AREA_SELECTION} } concept(first: ${CLAIM_MAX}) { path kbId title name headline } }`);
   const areas: AreaNote[] = first.area.map(core.areaFromRow);
-  const { calls } = core.outlineCalls(areas, { bucket });
+  const { calls } = core.outlineCalls(areas, { bucket, product });
+  const scoped = (keys: { field: string; mode?: "EACH" | "SET"; bucket?: Bucket }[]) =>
+    product ? [...keys, core.PRODUCTS] : keys;
   const cited = [...new Set(areas.flatMap((a) => a.cited))];
   const second = await graphql<Record<string, GroupCounts> & { cited?: unknown[] }>(`{
     ${calls.join("\n")}
-    ${core.groupCountsCall("byConcept", [{ field: "memberConcepts" }])}
-    ${core.groupCountsCall("bySource", [{ field: "provenanceSource" }])}
+    ${core.groupCountsCall("byConcept", scoped([{ field: "memberConcepts" }, { field: "kind" }, { field: "confidence" }]))}
+    ${core.groupCountsCall("bySource", scoped([{ field: "provenanceSource" }, { field: "kind" }]))}
+    ${core.groupCountsCall("bySourceArea", scoped([...core.MEMBERSHIP, { field: "provenanceSource" }]))}
+    ${core.groupCountsCall("products", [{ field: "products" }])}
     ${cited.length ? `cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} }` : ""}
   }`);
-  const { cited: citedRows = [], byConcept, bySource, ...counts } = second;
-  const outline = core.computeOutline(areas, counts, citedRows);
+  const { cited: citedRows = [], byConcept, bySource, bySourceArea, products, ...counts } = second;
+  const outline = core.computeOutline(areas, counts, citedRows, { product });
   const tree = core.buildTree(areas);
   const member = core.membership(tree);
-  const tally = (r: GroupCounts) => new Map(r.groups.map((g) => [g.values[0]?.[0] ?? "", g.count]));
+  type Tally = { n: number; a: Record<string, number>; b: Record<string, number> };
+  // Tallies a call keyed [key, a?, b?, products?] into per-key totals and breakdowns.
+  const tally = (r: GroupCounts) => {
+    const out = new Map<string, Tally>();
+    for (const g of r.groups) {
+      if (!core.inProduct(g, product)) continue;
+      const key = g.values[0]?.[0] ?? "";
+      let t = out.get(key);
+      if (!t) out.set(key, (t = { n: 0, a: {}, b: {} }));
+      t.n += g.count;
+      const a = g.values[1]?.[0] ?? "";
+      const b = g.values[2]?.[0] ?? "";
+      t.a[a] = (t.a[a] ?? 0) + g.count;
+      t.b[b] = (t.b[b] ?? 0) + g.count;
+    }
+    return out;
+  };
   const conceptCounts = tally(byConcept);
   const sourceCounts = tally(bySource);
+  const sourceAreas = new Map<string, Record<string, number>>();
+  for (const g of bySourceArea.groups) {
+    if (!core.inProduct(g, product)) continue;
+    const src = g.values[2]?.[0] ?? "";
+    let per = sourceAreas.get(src);
+    if (!per) sourceAreas.set(src, (per = {}));
+    for (const a of member(g.values[0] ?? [], g.values[1] ?? []).areas)
+      per[a] = (per[a] ?? 0) + g.count;
+  }
+  // Whole-scope kind and confidence totals: each record sits in one membership group per value.
+  const sum = (r: GroupCounts | undefined) => {
+    const out: Record<string, number> = {};
+    for (const g of r?.groups ?? []) {
+      if (!core.inProduct(g, product)) continue;
+      const v = g.values[2]?.[0] ?? "";
+      out[v] = (out[v] ?? 0) + g.count;
+    }
+    return out;
+  };
+  const sourceOf = (s: { kbId: string | null; path: string }) =>
+    s.kbId && sourceCounts.has(s.kbId) ? s.kbId : stem(s.path);
   const { sources, complete } = await readSources();
   return {
     areas: outline.areas,
@@ -180,19 +236,31 @@ export async function readOutline({ bucket = "MONTH" as Bucket } = {}): Promise<
     unfiled: outline.unfiled,
     truncated: [
       ...outline.truncated,
-      ...(byConcept.truncated ? ["byConcept"] : []),
-      ...(bySource.truncated ? ["bySource"] : []),
+      ...Object.entries({ byConcept, bySource, bySourceArea, products })
+        .filter(([, r]) => r.truncated)
+        .map(([k]) => k),
     ],
+    kinds: sum(counts.byKind),
+    confidence: sum(counts.byConfidence),
+    products: products.groups
+      .map((g) => g.values[0]?.[0] ?? "")
+      .filter(Boolean)
+      .sort(),
+    product,
     concepts: first.concept.map((c) => ({
       ...c,
-      members: conceptCounts.get(c.path) ?? 0,
+      members: conceptCounts.get(c.path)?.n ?? 0,
+      kinds: conceptCounts.get(c.path)?.a ?? {},
+      confidence: conceptCounts.get(c.path)?.b ?? {},
       areas: [...member([c.path], []).areas].sort(
         (a, b) => tree.depth.get(b) - tree.depth.get(a) || (a < b ? -1 : 1),
       ),
     })),
     sources: sources.map((s) => ({
       ...s,
-      claims: (s.kbId && sourceCounts.get(s.kbId)) || sourceCounts.get(stem(s.path)) || 0,
+      claims: sourceCounts.get(sourceOf(s))?.n ?? 0,
+      kinds: sourceCounts.get(sourceOf(s))?.a ?? {},
+      areas: sourceAreas.get(sourceOf(s)) ?? {},
     })),
     sourcesComplete: complete,
     layout: core.layoutSeeds(tree),
@@ -201,11 +269,16 @@ export async function readOutline({ bucket = "MONTH" as Bucket } = {}): Promise<
 }
 
 async function readSources() {
-  const sources: (Light & { kind: string | null; recordedDate: string | null })[] = [];
+  type Row = Light & {
+    kind: string | null;
+    sourceKind: string | null;
+    recordedDate: string | null;
+  };
+  const sources: Row[] = [];
   for (let page = 0, offset = 0; page < SOURCE_PAGES; page++) {
     const data = await graphql<{
-      src: (Light & { kind: string | null; recordedDate: string | null })[];
-    }>(`{ src: source(first: ${SOURCE_PAGE}, offset: ${offset}) { path kbId title name headline kind recordedDate } }`);
+      src: Row[];
+    }>(`{ src: source(first: ${SOURCE_PAGE}, offset: ${offset}) { path kbId title name headline kind sourceKind recordedDate } }`);
     sources.push(...data.src);
     const next = typedRootCoverage(data)?.src?.nextOffset;
     if (next == null || next <= offset) return { sources, complete: true };
@@ -214,16 +287,46 @@ async function readSources() {
   return { sources, complete: false };
 }
 
-/** One page of a concept's or an area's member claims, newest first. Members are the
- * concept's assertions in both link directions; an area adds its descendants' concepts and its
- * domain tags (frontmatter `tags`, matched exactly). */
+/** Narrows a claim scope by kind, confidence, or creation month (`YYYY-MM`). */
+export type ClaimMatch = { kind?: string; confidence?: string; month?: string };
+type Member = {
+  path: string;
+  createdAt: string | null;
+  kind: string | null;
+  confidence: string | null;
+};
+const MEMBER_FIELDS = "path createdAt kind confidence";
+
+/** One page of a concept's, an area's or a source's member claims, newest first. Members are
+ * the concept's assertions in both link directions; an area adds its descendants' concepts and
+ * its domain tags (frontmatter `tags`, matched exactly); a source's are the claims whose
+ * provenance names it. */
 export async function readClaims(
-  scope: { concept: string } | { area: string; outline: Pick<Outline, "areas"> },
-  { offset = 0, first = 100 } = {},
+  scope:
+    | { concept: string }
+    | { area: string; outline: Pick<Outline, "areas"> }
+    | { source: string },
+  { offset = 0, first = 100, match = {} as ClaimMatch } = {},
 ): Promise<ClaimPage> {
-  let concepts: string[];
+  let concepts: string[] = [];
   let domains: string[] = [];
+  const members = new Map<string, Member>();
+  const pageAll = async (root: string) => {
+    for (let at = 0; ;) {
+      const data = await graphql<{
+        t: Member[];
+      }>(`{ t: ${root.replace("$FIRST", `first: ${CLAIM_MAX}, offset: ${at}`)} { ${MEMBER_FIELDS} } }`);
+      for (const a of data.t) members.set(a.path, a);
+      const next = typedRootCoverage(data)?.t?.nextOffset;
+      if (next == null || next <= at) break;
+      at = next;
+    }
+  };
   if ("concept" in scope) concepts = [scope.concept];
+  else if ("source" in scope)
+    await pageAll(
+      `assertion(filters: [{field: "provenanceSource", op: eq, value: ${JSON.stringify(scope.source)}}], $FIRST)`,
+    );
   else {
     const byPath = new Map(scope.outline.areas.map((a) => [a.path, a]));
     const walk = (p: string): AreaStats[] => {
@@ -234,33 +337,29 @@ export async function readClaims(
     concepts = [...new Set(tree.flatMap((a) => a.concepts))];
     domains = [...new Set(tree.flatMap((a) => a.domains))];
   }
-  // ponytail: reads every member path and createdAt to sort before paging; fine to a few
-  // thousand members per scope, use a groupCounts-backed cursor if areas grow past that.
-  const members = new Map<string, string>();
+  // ponytail: reads every member's light fields to sort before paging; fine to a few thousand
+  // members per scope, use a groupCounts-backed cursor if areas grow past that.
   if (concepts.length) {
     const data = await graphql<{
-      c: {
-        linkedAssertions: { path: string; createdAt: string | null }[];
-        linkingAssertions: { path: string; createdAt: string | null }[];
-      }[];
-    }>(`{ c: concept(filters: [{field: "path", op: in, values: ${JSON.stringify(concepts)}}], first: ${concepts.length}) { linkedAssertions { path createdAt } linkingAssertions { path createdAt } } }`);
+      c: { linkedAssertions: Member[]; linkingAssertions: Member[] }[];
+    }>(`{ c: concept(filters: [{field: "path", op: in, values: ${JSON.stringify(concepts)}}], first: ${concepts.length}) { linkedAssertions { ${MEMBER_FIELDS} } linkingAssertions { ${MEMBER_FIELDS} } } }`);
     for (const c of data.c)
-      for (const a of [...c.linkedAssertions, ...c.linkingAssertions])
-        members.set(a.path, a.createdAt ?? "");
+      for (const a of [...c.linkedAssertions, ...c.linkingAssertions]) members.set(a.path, a);
   }
   for (const tag of domains)
-    for (let offset = 0; ;) {
-      const data = await graphql<{
-        t: { path: string; createdAt: string | null }[];
-      }>(`{ t: assertion(property: {name: "tags", value: ${JSON.stringify(tag)}}, first: ${CLAIM_MAX}, offset: ${offset}) { path createdAt } }`);
-      for (const a of data.t) members.set(a.path, a.createdAt ?? "");
-      const next = typedRootCoverage(data)?.t?.nextOffset;
-      if (next == null || next <= offset) break;
-      offset = next;
-    }
-  const ordered = [...members]
-    .sort((x, y) => (y[1] < x[1] ? -1 : y[1] > x[1] ? 1 : x[0] < y[0] ? -1 : 1))
-    .map(([p]) => p);
+    await pageAll(`assertion(property: {name: "tags", value: ${JSON.stringify(tag)}}, $FIRST)`);
+  const fits = (m: Member) =>
+    (match.kind === undefined || (m.kind ?? "") === match.kind) &&
+    (match.confidence === undefined || (m.confidence ?? "") === match.confidence) &&
+    (match.month === undefined || (m.createdAt ?? "").startsWith(match.month));
+  const ordered = [...members.values()]
+    .filter(fits)
+    .sort((x, y) => {
+      const a = x.createdAt ?? "";
+      const b = y.createdAt ?? "";
+      return b < a ? -1 : b > a ? 1 : x.path < y.path ? -1 : 1;
+    })
+    .map((m) => m.path);
   const page = ordered.slice(offset, offset + first);
   const rows = page.length
     ? (

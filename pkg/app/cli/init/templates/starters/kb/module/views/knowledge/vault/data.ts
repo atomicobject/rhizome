@@ -1,23 +1,169 @@
-// Data hooks for the vault views. Integration replaces these bodies with the adapter over
-// lib/outline.ts (SPEC-0145); the signatures are the contract the views build against.
-import { useQuery } from "@tanstack/react-query";
-import type { ClaimPage, ClaimScope, VaultOutline } from "./model.ts";
+// Data hooks for the vault views: adapt the one outline read (lib/outline.ts, SPEC-0145 US3)
+// to the view model the four views render, and page claims on demand.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { readClaims, readOutline, type Outline } from "../lib/outline.ts";
+import type {
+  AreaVM,
+  ClaimPage,
+  ClaimScope,
+  ConceptVM,
+  FindingVM,
+  SourceVM,
+  VaultOutline,
+} from "./model.ts";
+
+const PROBLEMS: Record<string, FindingVM["citations"][number]["problem"]> = {
+  unresolved: "missing",
+  "not-member": "not-member",
+  superseded: "superseded",
+  withdrawn: "withdrawn",
+  edited: "edited",
+  restricted: "restricted",
+};
+
+const isoDate = (s: string | null) =>
+  s && /^\d{4}-\d{2}-\d{2}/.test(s) && !Number.isNaN(Date.parse(s.slice(0, 10)))
+    ? s.slice(0, 10)
+    : null;
+
+/** Pure adapter from the outline read to the view model; exported for tests. */
+export function toVaultOutline(o: Outline): VaultOutline {
+  const months = new Set<string>();
+  const areas: AreaVM[] = o.areas.map((a) => {
+    const perMonth = new Map<string, number>();
+    for (const [start, n] of Object.entries(a.periods)) {
+      if (!start) continue;
+      const m = start.slice(0, 7);
+      months.add(m);
+      perMonth.set(m, (perMonth.get(m) ?? 0) + n);
+    }
+    const changed = new Set([
+      ...(a.since?.edited ?? []),
+      ...(a.since?.superseded ?? []),
+      ...(a.since?.withdrawn ?? []),
+    ]);
+    return {
+      id: a.path,
+      title: a.title,
+      parentId: a.parent,
+      depth: a.depth,
+      childIds: a.children,
+      conceptIds: a.concepts,
+      domains: a.domains,
+      products: [],
+      summary: a.summary,
+      summarizedAt: a.summarizedAt,
+      findings: a.findings.map((f) => ({
+        text: f.text,
+        citations: f.citations.map((c) => {
+          const problem = f.problems.find((p) => p.target === c.target);
+          return {
+            path: c.path ?? c.target,
+            title: c.headline ?? c.target,
+            ...(problem && PROBLEMS[problem.reason] ? { problem: PROBLEMS[problem.reason] } : {}),
+          };
+        }),
+      })),
+      stats: {
+        members: a.members,
+        byKind: a.kinds,
+        byConfidence: a.confidence,
+        perMonth: [...perMonth].sort().map(([month, count]) => ({ month, count })),
+        openRisks: a.risks,
+        decisions: a.decisions,
+        restricted: a.restricted,
+        newSince: a.since?.claims ?? 0,
+        changedCitations: changed.size,
+        newSources: a.since?.sources ?? 0,
+      },
+      related: a.related.map((r) => ({ id: r.path, shared: r.shared })),
+      tooBig: a.tooBig,
+      ...(a.pin && a.depth === 0 ? { pin: a.pin } : {}),
+    };
+  });
+  const concepts: ConceptVM[] = o.concepts.map((c) => ({
+    id: c.path,
+    title: c.name ?? c.title,
+    headline: c.headline,
+    members: c.members,
+    byKind: c.kinds,
+    byConfidence: c.confidence,
+    areaIds: c.areas,
+  }));
+  const sources: SourceVM[] = o.sources.map((s) => ({
+    id: s.path,
+    title: s.name ?? s.title,
+    headline: s.headline,
+    kind: s.sourceKind ?? s.kind,
+    date: isoDate(s.recordedDate),
+    claims: s.claims,
+    byArea: s.areas,
+    decisions: s.kinds.decision ?? 0,
+    risks: s.kinds.risk ?? 0,
+  }));
+  return {
+    areas,
+    concepts,
+    sources,
+    total: o.total,
+    unfiled: o.unfiled,
+    byKind: o.kinds,
+    byConfidence: o.confidence,
+    months: [...months].sort(),
+    products: o.products,
+    product: o.product,
+  };
+}
 
 export function useVaultOutline(product: string) {
   return useQuery<VaultOutline>({
     queryKey: ["kb-vault-outline", product],
-    queryFn: async () => {
-      throw new Error("vault outline not wired yet");
-    },
+    queryFn: async () => toVaultOutline(await readOutline({ product })),
   });
 }
 
 export function useClaimPage(scope: ClaimScope | null, offset: number) {
+  const client = useQueryClient();
   return useQuery<ClaimPage>({
     queryKey: ["kb-vault-claims", scope, offset],
     enabled: scope !== null,
     queryFn: async () => {
-      throw new Error("claim pages not wired yet");
+      const s = scope!;
+      const match = { kind: s.kind, confidence: s.confidence, month: s.month };
+      // An area scope needs the area tree, which every product scope's outline shares: reuse
+      // whichever outline the view already loaded.
+      const cached = client
+        .getQueriesData<VaultOutline>({ queryKey: ["kb-vault-outline"] })
+        .find(([, data]) => data)?.[1];
+      const tree = cached ?? toVaultOutline(await readOutline());
+      const target = s.conceptId
+        ? { concept: s.conceptId }
+        : s.sourceId
+          ? { source: s.sourceId.replace(/\.md$/i, "").split("/").pop()! }
+          : {
+              area: s.areaId!,
+              outline: {
+                areas: tree.areas.map((a) => ({
+                  path: a.id,
+                  children: a.childIds,
+                  concepts: a.conceptIds,
+                  domains: a.domains,
+                })),
+              } as never,
+            };
+      const page = await readClaims(target, { offset, match });
+      return {
+        rows: page.rows.map((r) => ({
+          path: r.path,
+          title: r.headline ?? r.path,
+          kind: r.kind,
+          confidence: r.confidence,
+          createdAt: r.createdAt,
+          sensitivity: r.sensitivity,
+        })),
+        total: page.total,
+        nextOffset: page.nextOffset,
+      };
     },
   });
 }

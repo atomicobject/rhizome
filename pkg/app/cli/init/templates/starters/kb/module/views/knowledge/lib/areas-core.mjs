@@ -46,17 +46,30 @@ export function groupCountsCall(alias, keys, { filters = [], first = GROUP_MAX }
  * area has been summarized, one `since` call for claims created after the earliest
  * `summarizedAt`, by day and source. `computeOutline` gives each area the days after its own
  * `summarizedAt`. `from` is that earliest stamp, or null. */
-export function outlineCalls(areas, { bucket = 'MONTH' } = {}) {
+/** A product scope adds the record's `products` set as each call's last key, so groups for
+ * other products can be dropped while shared records (no products) stay in every scope. */
+export const PRODUCTS = { field: 'products', mode: 'SET' };
+
+export function outlineCalls(areas, { bucket = 'MONTH', product = '' } = {}) {
+  const scoped = (keys) => (product ? [...keys, PRODUCTS] : keys);
   const calls = [
-    groupCountsCall('members', MEMBERSHIP),
-    groupCountsCall('byKind', [...MEMBERSHIP, { field: 'kind' }]),
-    groupCountsCall('byConfidence', [...MEMBERSHIP, { field: 'confidence' }]),
-    groupCountsCall('bySensitivity', [...MEMBERSHIP, { field: 'sensitivity' }]),
-    groupCountsCall('byPeriod', [...MEMBERSHIP, { field: 'createdTime', bucket }]),
+    groupCountsCall('members', scoped(MEMBERSHIP)),
+    groupCountsCall('byKind', scoped([...MEMBERSHIP, { field: 'kind' }])),
+    groupCountsCall('byConfidence', scoped([...MEMBERSHIP, { field: 'confidence' }])),
+    groupCountsCall('bySensitivity', scoped([...MEMBERSHIP, { field: 'sensitivity' }])),
+    groupCountsCall('byPeriod', scoped([...MEMBERSHIP, { field: 'createdTime', bucket }])),
   ];
   const from = sinceFrom(areas);
-  if (from) calls.push(groupCountsCall('since', [...MEMBERSHIP, { field: 'createdTime', bucket: 'DAY' }, { field: 'provenanceSource' }], { filters: [{ field: 'createdTime', op: 'gt', value: from }] }));
+  if (from) calls.push(groupCountsCall('since', scoped([...MEMBERSHIP, { field: 'createdTime', bucket: 'DAY' }, { field: 'provenanceSource' }]), { filters: [{ field: 'createdTime', op: 'gt', value: from }] }));
   return { calls, from };
+}
+
+/** Whether a group from a product-scoped call belongs to `product` (its last key is the
+ * record's products set; an empty set is shared). */
+export function inProduct(group, product) {
+  if (!product) return true;
+  const products = group.values[group.values.length - 1] ?? [];
+  return products.length === 0 || products.includes(product);
 }
 
 export const AREA_SELECTION = 'path title kbId parent { path } concepts { path } domains summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
@@ -210,7 +223,8 @@ export function verifyFindings(area, tree, citedRows, member = membership(tree))
       if (after(row.updatedAt, area.summarizedAt)) problems.push({ ...at, reason: 'edited' });
       if (area.audience === 'client' && RESTRICTED.includes(row.sensitivity ?? '')) problems.push({ ...at, reason: 'restricted' });
     }
-    return { text: finding.text, ok: problems.length === 0, problems };
+    const citations = finding.targets.map((target) => { const row = find(target); return { target, path: row?.path ?? null, headline: row?.headline ?? null }; });
+    return { text: finding.text, ok: problems.length === 0, problems, citations };
   });
 }
 
@@ -218,13 +232,15 @@ const add = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n);
 
 /** Live per-area facts from the outline's grouped counts (US3).
  * `counts` holds the `outlineCalls` results by alias; `cited` the CITED_SELECTION rows. */
-export function computeOutline(areas, counts, cited = []) {
+export function computeOutline(areas, counts, cited = [], { product = '' } = {}) {
   const tree = buildTree(areas);
   const member = membership(tree);
   const per = new Map(areas.map((a) => [a.path, { members: 0, direct: 0, kinds: new Map(), confidence: new Map(), restricted: 0, periods: new Map(), shared: new Map() }]));
   let unfiled = 0;
-  const each = (result, fn) => { for (const g of result?.groups ?? []) { const m = member(g.values[0] ?? [], g.values[1] ?? []); fn(g, m); } };
+  const each = (result, fn) => { for (const g of result?.groups ?? []) { if (!inProduct(g, product)) continue; const m = member(g.values[0] ?? [], g.values[1] ?? []); fn(g, m); } };
+  let total = 0;
   each(counts.members, (g, m) => {
+    total += g.count;
     if (!m.areas.size) unfiled += g.count;
     const list = [...m.areas];
     for (const p of list) {
@@ -284,7 +300,7 @@ export function computeOutline(areas, counts, cited = []) {
       failing: findings.filter((f) => !f.ok).length,
     };
   });
-  return { areas: rows, total: counts.members?.total ?? 0, unfiled, truncated, roots: tree.roots };
+  return { areas: rows, total, unfiled, truncated, roots: tree.roots };
 }
 
 /** Every Area note, through `gql(query) → data` (a code-mode, CLI or kit client). */
