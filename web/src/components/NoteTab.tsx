@@ -112,11 +112,6 @@ export const NoteTab = memo(function NoteTab({
     [onSelectIssues, openIssues, tab.path],
   );
 
-  const { paneStack, openRootPane, followUrl, closePaneAt, retryPane } = usePaneStack(
-    editSession,
-    savedWorkspaces,
-  );
-
   const fragment = active ? anchor : (tab.fragment ?? null);
   const issueTarget = useMemo(() => parseIssueTarget(fragment), [fragment]);
 
@@ -160,6 +155,14 @@ export const NoteTab = memo(function NoteTab({
       ? null
       : requestedNodeRef || requestedTarget;
 
+  // The stack follows the URL the tab names now, after every render that
+  // changes it or the stack, once the root can take it.
+  const { paneStack, openRootPane, closePaneAt, retryPane } = usePaneStack(
+    editSession,
+    savedWorkspaces,
+    urlTarget,
+  );
+
   const [issueFallback, setIssueFallback] = useState(false);
   const rootWorkspace = paneStack[0]?.workspace;
 
@@ -170,8 +173,6 @@ export const NoteTab = memo(function NoteTab({
   }, [active, openRootPane, tab.path]);
 
   useEffect(() => setIssueFallback(false), [issueTarget]);
-
-  useEffect(() => followUrl(urlTarget), [followUrl, urlTarget]);
 
   const rootTitle =
     rootWorkspace?.node.ref.kind === "NOTE" ? rootWorkspace.content?.title : undefined;

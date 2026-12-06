@@ -32,6 +32,11 @@ import {
 // shown ref it spells, else the first whose path#anchor it is. The TLA+ fixes
 // add that a deleted pane keeps that identity and the ref it last showed, and
 // that going back to a pane on the stack does not wait for the root.
+//
+// NoteTab tells the machine the URL after every render, as PaneStack.tla's
+// SyncToUrl reads `url`, so the walk tells it any URL at any step, the one it
+// told last included. A link and a read can settle in one React batch, so the
+// machine follows only on being told, never on another event.
 
 const NOTE = "notes/a.md";
 
@@ -161,9 +166,13 @@ type World = {
   // The path the tab opened with.
   readonly tab: string;
   readonly state: State;
-  // The workspace each live read answers with. The runner aborts a cancelled
-  // read and never reports it, so it leaves this map at once.
-  readonly reads: ReadonlyMap<ReadId, NodeWorkspace>;
+  // The URL the machine last followed, apart from its own record; undefined
+  // before it follows one.
+  readonly followed: Target | null | undefined;
+  // What each live read asked for and the workspace it answers with. The
+  // runner aborts a cancelled read and never reports it, so it leaves this
+  // map at once.
+  readonly reads: ReadonlyMap<ReadId, { readonly target: Target; readonly answer: NodeWorkspace }>;
   readonly session: string;
   // The last read cancelled on the way here, which must stay ignored.
   readonly cancelled: ReadId | null;
@@ -179,6 +188,9 @@ type World = {
   readonly asked: ReadonlyMap<string, string>;
   // By pane id, the ref a deleted pane showed when it was deleted.
   readonly kept: ReadonlyMap<string, NodeRef>;
+  // Panes reading or failed whose last read began before the vault index last
+  // advanced, as 128679924 compared index revisions.
+  readonly behind: ReadonlySet<string>;
 };
 
 // The server gives T a block id. Not a machine event: only later reads see it.
@@ -236,9 +248,9 @@ function followsCurrentNode(
   state: State,
   shown: ReadonlyMap<string, NodeRef>,
   tab: string,
+  want: Target | null,
 ): string | null {
   const top = state.panes.at(-1);
-  const want = state.followed === state.url?.key && state.url.want;
 
   if (!top || !want || place(want) === current(shown, top)) return null;
 
@@ -251,7 +263,7 @@ function rule(name: string, holds: boolean, detail = "") {
   if (!holds) throw new RuleBroken(`${name}${detail ? `: ${detail}` : ""}`);
 }
 
-function spelling(target: Target): string {
+function spelling(target: Target | null): string {
   return JSON.stringify(target);
 }
 
@@ -265,10 +277,52 @@ function apply(world: World, event: Step): World {
 
   if (event.type === "readSucceeded" || event.type === "readFailed") reads.delete(event.read);
 
+  const reading = commands.flatMap((command) => {
+    if (command.type !== "read") return [];
+    const pane = state.panes.find((candidate) => liveRead(candidate.view)?.id === command.read);
+
+    return pane ? [pane.id] : [];
+  });
+
+  // 128679924 retried an outdated failure in an effect after the render, so
+  // an edit session's reread in the same batch began first and stood in for it.
+  rule(
+    "RetriesAfterRender",
+    (event.type !== "indexAdvanced" && event.type !== "readFailed") || reading.length === 0,
+    `${label(event)} read ${reading.join()}`,
+  );
+
+  if (event.type === "rendered") {
+    const due = world.state.panes
+      .filter((pane) => pane.view.status === "failed" && world.behind.has(pane.id))
+      .map((pane) => pane.id);
+
+    rule("RetriesOutdatedFailures", reading.join() === due.join(), `read ${reading}, due ${due}`);
+
+    // NoteTab renders again after a retry; that render must not retry again.
+    const [again, more] = step(state, event);
+    rule("RenderSettles", again === state && more.length === 0, "a second render read again");
+  }
+
+  const behind = new Set(
+    event.type === "indexAdvanced" ? state.panes.map((pane) => pane.id) : world.behind,
+  );
+
+  reading.forEach((id) => behind.delete(id));
+
+  // Only a pane reading or failed can be retried; any other starts a read first.
+  for (const pane of state.panes) {
+    if (!liveRead(pane.view) && pane.view.status !== "failed") behind.delete(pane.id);
+  }
+
+  for (const id of behind) {
+    if (!state.panes.some((pane) => pane.id === id)) behind.delete(id);
+  }
+
   for (const command of commands) {
     if (command.type === "read") {
       rule("FreshReadIds", command.read >= world.state.nextRead, `read ${command.read} reused`);
-      reads.set(command.read, answer(world, command.target));
+      reads.set(command.read, { target: command.target, answer: answer(world, command.target) });
     } else {
       rule("CancelOnlyLiveReads", reads.delete(command.read), `cancel ${command.read}`);
       cancelled = command.read;
@@ -278,10 +332,10 @@ function apply(world: World, event: Step): World {
   const asked = new Map(world.asked);
   const kept = new Map(world.kept);
 
-  // A pane re-reads, for Retry, a resumed read, a refresh or an edit session,
-  // the ref it shows or showed before a delete, else its requestedRef. Only a
-  // node event's own read asks for the event's ref, and only a new pane for
-  // the URL's.
+  // A pane re-reads, for Retry, a refresh or an edit session, the ref it
+  // shows or showed before a delete, else its requestedRef. Only a node
+  // event's own read asks for the event's ref, and only a new pane for the
+  // URL's. A read React restarted asks for exactly what the aborted one did.
   for (const command of commands) {
     if (command.type !== "read") continue;
 
@@ -290,7 +344,16 @@ function apply(world: World, event: Step): World {
 
     if (!pane) continue;
 
-    if (before && event.type !== "nodeChanged") {
+    if (before && event.type === "resumed") {
+      const aborted = liveRead(before.view);
+      const asked = aborted && world.reads.get(aborted.id)?.target;
+
+      rule(
+        "ResumeRepeatsRead",
+        asked !== undefined && spelling(command.target) === spelling(asked),
+        `${pane.id} read ${spelling(command.target)}, not ${asked && spelling(asked)}`,
+      );
+    } else if (before && event.type !== "nodeChanged") {
       const shown = shownOf(world, before);
       const want = shown ? spelling(shown) : spelling(paneState(before).requestedRef);
 
@@ -371,34 +434,45 @@ function apply(world: World, event: Step): World {
     rule("ReactivationKeepsStack", state.panes === world.state.panes, "the tab reopened");
   }
 
-  // Opening the tab forgets the URL it followed; otherwise it follows only the URL it has now.
-  if (state.followed !== world.state.followed) {
+  // Opening the tab forgets the URL it followed; otherwise it follows only
+  // the URL NoteTab tells it now, never one it was told before a read settled.
+  const follows = state.followed !== world.state.followed;
+  let { followed } = world;
+
+  if (follows) {
     rule(
-      "FollowsCurrentUrl",
-      event.type === "opened" ? state.followed === null : state.followed === state.url?.key,
-      `followed ${state.followed} with the URL at ${state.url?.key}`,
+      "FollowsToldUrl",
+      event.type === "opened" ? state.followed === null : event.type === "urlChanged",
+      `${label(event)} followed ${state.followed}`,
     );
+    followed = event.type === "urlChanged" ? event.want : undefined;
   }
 
-  // It follows each URL once: a step that leaves the followed URL as it was
-  // pushes and drops no pane, unless it opens the tab or closes panes.
-  if (
-    event.type !== "opened" &&
-    event.type !== "closed" &&
-    state.url === world.state.url &&
-    world.state.followed === world.state.url?.key
-  ) {
+  // Only following a URL pushes or drops panes, besides opening the tab or
+  // closing panes; so it follows each URL once.
+  if (!follows && event.type !== "opened" && event.type !== "closed") {
     rule(
-      "FollowsEachUrlOnce",
+      "OnlyFollowingMovesStack",
       state.panes.map((pane) => pane.id).join() === world.state.panes.map((pane) => pane.id).join(),
-      `${label(event)} moved the stack under ${state.url?.key}`,
+      `${label(event)} moved the stack`,
     );
   }
 
-  if (state.url && state.followed === state.url.key && state.followed !== world.state.followed) {
-    const broken = followsCurrentNode(state, shown, world.tab);
-    rule("FollowsCurrentNode", broken === null, broken ?? "");
-    followsBaseRule(world, state);
+  if (event.type === "urlChanged" && state.panes[0]) {
+    if (follows) {
+      const broken = followsCurrentNode(state, shown, world.tab, event.want);
+      rule("FollowsCurrentNode", broken === null, broken ?? "");
+      followsBaseRule(world, state, event.want);
+    } else if (followed === undefined || spelling(followed) !== spelling(event.want)) {
+      // Only a new pane waits for the root's content: a URL that names a pane
+      // on the stack goes back to it at once, even under a deleted note.
+      rule(
+        "FollowsUrlOnStack",
+        event.want !== null && namedPane(world, state.panes, publicWorkspaceRef(event.want)) < 0,
+        `${event.want ?? "(bare note)"} in tab ${world.tab} waits`,
+      );
+      rule("WaitsOnlyForRoot", !workspaceOf(state.panes[0].view), `${event.want} not followed`);
+    }
   }
 
   const session = event.type === "sessionChanged" ? event.fingerprint : world.session;
@@ -407,7 +481,19 @@ function apply(world: World, event: Step): World {
     world.moved ??
     (event.type === "nodeChanged" && event.canonicalRef ? nodeNamed(event.ref) : null);
 
-  return { ...world, state, reads, session, cancelled, shown, moved, asked, kept };
+  return {
+    ...world,
+    state,
+    followed,
+    reads,
+    session,
+    cancelled,
+    shown,
+    moved,
+    asked,
+    kept,
+    behind,
+  };
 }
 
 /**
@@ -415,8 +501,7 @@ function apply(world: World, event: Step): World {
  * the root, a URL that names a pane goes back to the first it names, and only
  * a URL that names none pushes a pane, which asks for it.
  */
-function followsBaseRule(world: World, state: State) {
-  const want = state.url?.want ?? null;
+function followsBaseRule(world: World, state: State, want: Target | null) {
   const top = state.panes.at(-1);
 
   if (want === null || !top) {
@@ -435,6 +520,8 @@ function followsBaseRule(world: World, state: State) {
       namedPane(world, before, spelled) < 0 && paneState(top).requestedRef === spelled,
       `pushed ${top.id} for ${spelled} with a pane on the stack it names`,
     );
+    // A new pane drills from the root's content.
+    rule("PushWaitsForRoot", !!workspaceOf(before[0].view), `pushed ${top.id} under an empty root`);
 
     return;
   }
@@ -455,12 +542,13 @@ function editable(world: World): boolean {
 }
 
 function enabled(world: World): Step[] {
-  const { panes, url } = world.state;
+  const { panes } = world.state;
 
   const events: Step[] = [
     { type: "opened", target: world.tab },
     { type: "indexAdvanced" },
     { type: "noteFilesChanged", paths: [NOTE] },
+    { type: "rendered" },
   ];
 
   // React tore the runner's effects down and set them up again.
@@ -473,11 +561,9 @@ function enabled(world: World): Step[] {
   // which no reader of the URL alone can tell apart.
   if (panes.some((pane) => workspaceOf(pane.view) === BLOCK_T)) wants.push(`${world.tab}#^t`);
 
-  for (const want of wants) {
-    if (url?.want !== want) events.push({ type: "urlChanged", want });
-  }
+  for (const want of wants) events.push({ type: "urlChanged", want });
 
-  for (const [read, workspace] of world.reads) {
+  for (const [read, { answer: workspace }] of world.reads) {
     events.push(
       { type: "readSucceeded", read, workspace },
       { type: "readFailed", read, error: "read failed" },
@@ -522,8 +608,8 @@ function enabled(world: World): Step[] {
 
 /** Every rule the world breaks, as "Rule: detail". */
 function brokenRules(world: World): string[] {
-  const { tab, state, reads, cancelled, shown } = world;
-  const { panes, url } = state;
+  const { state, reads, cancelled, shown, followed } = world;
+  const { panes } = state;
   const broken: string[] = [];
 
   const check = (name: string, holds: boolean, detail = "") => {
@@ -585,27 +671,16 @@ function brokenRules(world: World): string[] {
     }
   }
 
-  if (url && panes[0]) {
+  // Once it follows a URL, the top pane asks for the node that URL names.
+  if (followed !== undefined && panes[0]) {
     const top = panes[panes.length - 1];
-    const want = url.want === null ? "N" : nodeNamed(url.want);
+    const want = followed === null ? "N" : nodeNamed(followed);
 
-    if (state.followed === url.key) {
-      // Once it follows the URL, the top pane asks for the node the URL names.
-      check(
-        "TopMatchesUrl",
-        url.want === null ? panes.length === 1 : nodeNamed(top.target) === want,
-        `URL names ${want}, top is ${JSON.stringify(top.target)}`,
-      );
-    } else {
-      // Only a new pane waits for the root's content: a URL that names a pane
-      // on the stack goes back to it at once, even under a deleted note.
-      check(
-        "FollowsUrlOnStack",
-        url.want !== null && namedPane(world, panes, publicWorkspaceRef(url.want)) < 0,
-        `${url.want ?? "(bare note)"} in tab ${tab} waits`,
-      );
-      check("TopMatchesUrl", !workspaceOf(panes[0].view), "the URL change is never applied");
-    }
+    check(
+      "TopMatchesUrl",
+      followed === null ? panes.length === 1 : nodeNamed(top.target) === want,
+      `URL names ${want}, top is ${JSON.stringify(top.target)}`,
+    );
   }
 
   return [...new Set(broken)];
@@ -613,7 +688,8 @@ function brokenRules(world: World): string[] {
 
 // Pane and read ids only need to be distinct, so states that differ only in
 // their numbering behave the same and share a key.
-function key({ tab, state, reads, session, shown, moved, respelled, asked, kept }: World): string {
+function key(world: World): string {
+  const { tab, state, reads, session, shown, moved, respelled, asked, kept, behind } = world;
   const order = [...reads.keys()].sort((left, right) => left - right);
 
   // Titles tell the reused locator's section from S, whose ref it shares.
@@ -629,13 +705,25 @@ function key({ tab, state, reads, session, shown, moved, respelled, asked, kept 
       workspaceOf(view)?.content.title ?? null,
       read && order.indexOf(read.id),
       read?.stale,
+      view.status === "failed" && view.stale,
+      behind.has(id),
     ];
   });
 
-  const answers = order.map((id) => reads.get(id)?.content.title);
-  const url = [state.url, state.followed, state.opened];
+  const answers = order.map((id) => {
+    const read = reads.get(id);
 
-  return JSON.stringify([tab, moved, respelled, panes, url, session, answers]);
+    return [read?.answer.content.title, read && spelling(read.target)];
+  });
+
+  // Every other field the machine keeps, so one the walk does not name still splits states.
+  const machine = Object.entries(state).filter(
+    ([field]) => !["panes", "nextPane", "nextRead", "session"].includes(field),
+  );
+
+  const followed = world.followed === undefined ? "(none)" : world.followed;
+
+  return JSON.stringify([tab, moved, respelled, panes, followed, machine, session, answers]);
 }
 
 function label(event: Step): string {
@@ -677,6 +765,8 @@ function features({ tab, state, cancelled, shown }: World): string[] {
 
     if (read?.stale) seen.push("stale read");
 
+    if (pane.view.status === "failed" && pane.view.stale) seen.push("outdated failure");
+
     if (read && pane.view.status !== "loading") seen.push("quiet reread");
 
     if (pane.view.status === "loading" && pane.view.workspace) seen.push("refresh keeps content");
@@ -710,6 +800,7 @@ function explore(): Explored {
     const empty: World = {
       tab,
       state: initialState,
+      followed: undefined,
       reads: new Map(),
       session: "",
       cancelled: null,
@@ -718,29 +809,14 @@ function explore(): Explored {
       respelled: false,
       asked: new Map(),
       kept: new Map(),
+      behind: new Set(),
     };
 
     const open: Event = { type: "opened", target: tab };
+    const world = apply(empty, open);
     parents.set(key(empty), null);
-
-    // The tab may learn its URL before or after it first opens.
-    for (const start of [
-      [open],
-      ...(["S", "T"] as const).map((node) => [
-        { type: "urlChanged", want: locator(tab, node) } satisfies Event,
-        open,
-      ]),
-    ]) {
-      let world = empty;
-
-      for (const event of start) {
-        const next = apply(world, event);
-        parents.set(key(next), { from: key(world), event });
-        world = next;
-      }
-
-      queue.push(world);
-    }
+    parents.set(key(world), { from: key(empty), event: open });
+    queue.push(world);
   }
 
   const broken = (rules: string, at: string, last?: Step): Explored => {
@@ -787,12 +863,12 @@ function explore(): Explored {
 }
 
 describe("pane stack machine", () => {
-  // About 320,000 states: about thirty seconds on a laptop.
+  // About 700,000 states: about a minute on a laptop.
   it("keeps every rule in every reachable state", () => {
     const { states, broken, seen } = explore();
 
     expect(broken).toBeNull();
-    expect(states).toBeGreaterThan(300_000);
+    expect(states).toBeGreaterThan(650_000);
     expect([...seen].sort()).toEqual([
       "block id on top",
       "block id under top",
@@ -802,6 +878,7 @@ describe("pane stack machine", () => {
       "loading",
       "moved",
       "old locator reopened",
+      "outdated failure",
       "quiet reread",
       "read cancelled",
       "refresh keeps content",
@@ -811,5 +888,5 @@ describe("pane stack machine", () => {
       "stale read",
       "three panes",
     ]);
-  }, 120_000);
+  }, 240_000);
 });

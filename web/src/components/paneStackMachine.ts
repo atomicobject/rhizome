@@ -21,14 +21,20 @@ export type ReadId = number;
 
 export type Session = OntologyEditSessionResponse | null;
 
-/** A read in flight. `stale` once the vault index advanced after it began, so a failure retries. */
-export type Read = { readonly id: ReadId; readonly stale: boolean };
+/**
+ * A read in flight. `stale` once the vault index advanced after it began, so a
+ * failure retries. `target` is what it asked for, so a read React restarted
+ * asks for exactly that again.
+ */
+export type Read = { readonly id: ReadId; readonly stale: boolean; readonly target: Target };
 
 /**
  * What a pane shows. A spinner always has its read; a deleted node has no
  * read and no content, but keeps the ref it last showed so Retry reads it and
  * the URL still finds the pane. `reread` is a quiet read an edit session
- * started, which replaces the content without a spinner.
+ * started, which replaces the content without a spinner. A failure is `stale`
+ * once the vault index advanced after its read began, so the next render
+ * retries it.
  */
 export type View =
   | {
@@ -43,6 +49,7 @@ export type View =
       readonly error: string;
       readonly workspace: NodeWorkspace | null;
       readonly reread: Read | null;
+      readonly stale: boolean;
     }
   | { readonly status: "deleted"; readonly shown: NodeRef };
 
@@ -53,14 +60,10 @@ export type View =
  */
 export type Pane = { readonly id: string; readonly target: Target; readonly view: View };
 
-/** The target the browser URL names; null names the bare note. */
-export type Url = { readonly want: Target | null; readonly key: string };
-
 export type State = {
   readonly panes: readonly Pane[]; // bottom first; the root is the note
   // The target the root was opened with; opening it again does nothing.
   readonly opened: string | null;
-  readonly url: Url | null;
   // The key of the URL the stack last followed; it follows only a different one.
   readonly followed: string | null;
   readonly session: Session;
@@ -73,6 +76,7 @@ export type Event =
   | { readonly type: "opened"; readonly target: Target }
   | { readonly type: "closed"; readonly from: number }
   | { readonly type: "retryPressed"; readonly pane: string }
+  // The target the browser URL names now; null names the bare note.
   | { readonly type: "urlChanged"; readonly want: Target | null }
   | { readonly type: "readSucceeded"; readonly read: ReadId; readonly workspace: NodeWorkspace }
   | { readonly type: "readFailed"; readonly read: ReadId; readonly error: string }
@@ -80,6 +84,9 @@ export type Event =
   | { readonly type: "nodeDeleted"; readonly ref: NodeRef }
   | { readonly type: "noteFilesChanged"; readonly paths: readonly string[] }
   | { readonly type: "indexAdvanced" }
+  // React committed a render. 128679924 retried outdated failures in an effect
+  // then, after the edit session's, whose reread stands in for the retry.
+  | { readonly type: "rendered" }
   // The runner aborted every read while React tore its effects down.
   | { readonly type: "resumed" }
   | {
@@ -102,7 +109,6 @@ export type Command =
 export const initialState: State = {
   panes: [],
   opened: null,
-  url: null,
   followed: null,
   session: null,
   fingerprint: "",
@@ -179,8 +185,9 @@ function withRead(view: View, read: Read): View {
     case "loading":
       return { ...view, read };
     case "shown":
-    case "failed":
       return { ...view, reread: read };
+    case "failed":
+      return { ...view, reread: read, stale: false };
     case "deleted":
       return view;
   }
@@ -222,7 +229,7 @@ function committedWorkspaces(workspaces: readonly NodeWorkspace[]) {
 
 export function step(state: State, event: Event): readonly [State, readonly Command[]] {
   const commands: Command[] = [];
-  let { panes, opened, url, followed, session, fingerprint, nextPane, nextRead } = state;
+  let { panes, opened, followed, session, fingerprint, nextPane, nextRead } = state;
 
   const cancel = (pane: Pane) => {
     const read = liveRead(pane.view);
@@ -231,7 +238,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   };
 
   const startRead = (target: Target, readSession: Session = session): Read => {
-    const read = { id: nextRead, stale: false };
+    const read = { id: nextRead, stale: false, target };
     nextRead += 1;
     commands.push({ type: "read", read: read.id, target, session: readSession });
 
@@ -242,7 +249,13 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   const reading = (target: Target, workspace: NodeWorkspace | null): View =>
     targetLocation(target).path
       ? { status: "loading", read: startRead(target), workspace }
-      : { status: "failed", error: "Failed to load note", workspace: null, reread: null };
+      : {
+          status: "failed",
+          error: "Failed to load note",
+          workspace: null,
+          reread: null,
+          stale: false,
+        };
 
   const open = (target: Target): Pane => {
     const id = `pane-${nextPane}`;
@@ -304,9 +317,28 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       break;
 
     case "urlChanged": {
-      const key = targetKey(event.want);
+      // NoteTab names the URL after every render that changes it or the stack,
+      // as 128679924 followed it in an effect, so the stack follows only the
+      // URL it is told now. It goes back to a pane it has at once; a new pane
+      // waits for the root's content to drill from, and an HTML root takes none.
+      const { want } = event;
+      const key = targetKey(want);
+      const root = panes[0];
 
-      if (url?.key !== key) url = { want: event.want, key };
+      if (!root || key === followed) break;
+      const rootWorkspace = workspaceOf(root.view);
+
+      const index =
+        want === null || rootWorkspace?.content.format === "html" ? 0 : namedPane(panes, want);
+
+      if (index >= 0) {
+        drop(index + 1);
+        followed = key;
+      } else if (rootWorkspace && want !== null) {
+        panes = [...panes, open(want)];
+        followed = key;
+      }
+
       break;
     }
 
@@ -324,17 +356,16 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
 
         if (read?.id !== event.read) return pane;
 
-        const failed: Pane = {
+        return {
           ...pane,
           view: {
             status: "failed",
             error: event.error,
             workspace: workspaceOf(pane.view),
             reread: null,
+            stale: read.stale,
           },
         };
-
-        return read.stale ? load(failed) : failed;
       });
       break;
 
@@ -376,20 +407,32 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
 
     case "indexAdvanced":
       update((pane) => {
-        if (pane.view.status === "failed") return load(pane);
+        const { view } = pane;
+        const read = liveRead(view);
 
-        const read = liveRead(pane.view);
+        if (view.status === "failed") {
+          return {
+            ...pane,
+            view: { ...view, stale: true, reread: read && { ...read, stale: true } },
+          };
+        }
 
-        return read ? { ...pane, view: withRead(pane.view, { ...read, stale: true }) } : pane;
+        return read ? { ...pane, view: withRead(view, { ...read, stale: true }) } : pane;
       });
+      break;
+
+    case "rendered":
+      update((pane) => (pane.view.status === "failed" && pane.view.stale ? load(pane) : pane));
       break;
 
     case "resumed":
       update((pane) => {
-        if (!liveRead(pane.view)) return pane;
+        const read = liveRead(pane.view);
+
+        if (!read) return pane;
         cancel(pane);
 
-        return { ...pane, view: withRead(pane.view, startRead(ownTarget(pane))) };
+        return { ...pane, view: withRead(pane.view, startRead(read.target)) };
       });
       break;
 
@@ -424,30 +467,9 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     }
   }
 
-  // The stack follows the URL back to a pane it has at once. A new pane waits
-  // for the root's content to drill from, and an HTML root takes none.
-  const root = panes[0];
-  const rootWorkspace = root && workspaceOf(root.view);
-
-  if (url && url.key !== followed && root) {
-    const { want } = url;
-
-    const index =
-      want === null || rootWorkspace?.content.format === "html" ? 0 : namedPane(panes, want);
-
-    if (index >= 0) {
-      drop(index + 1);
-      followed = url.key;
-    } else if (rootWorkspace && want !== null) {
-      panes = [...panes, open(want)];
-      followed = url.key;
-    }
-  }
-
   const unchanged =
     panes === state.panes &&
     opened === state.opened &&
-    url === state.url &&
     followed === state.followed &&
     session === state.session &&
     fingerprint === state.fingerprint &&
@@ -455,7 +477,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     nextRead === state.nextRead;
 
   return [
-    unchanged ? state : { panes, opened, url, followed, session, fingerprint, nextPane, nextRead },
+    unchanged ? state : { panes, opened, followed, session, fingerprint, nextPane, nextRead },
     commands,
   ];
 }

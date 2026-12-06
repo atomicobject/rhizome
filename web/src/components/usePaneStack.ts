@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import * as ontologyApi from "../api/client";
 import { decodeJson, isJsonObject, isStringArray } from "../api/parse";
@@ -50,7 +50,7 @@ type PaneStackHandle = {
   /**
    * Follow the browser URL: show the pane for `want`, closing the panes above
    * it or pushing it on top. `null` names the bare note. A push waits for the
-   * root's content.
+   * root's content, so call it again after every render that changes the stack.
    */
   followUrl: (want: Target | null) => void;
   closePaneAt: (index: number) => void;
@@ -169,14 +169,29 @@ function subscribedRefs(panes: readonly Pane[]): NodeRef[] {
 /**
  * `savedWorkspaces` are the workspaces the last save returned; after a save the
  * session clears and touched panes take these instead of re-reading an index
- * that has not caught up with the written files.
+ * that has not caught up with the written files. The stack follows `url`, the
+ * target the browser URL names (null for the bare note), after every render;
+ * leave it undefined to call `followUrl` instead.
  */
 export function usePaneStack(
   editSession?: OntologyEditSessionResponse | null,
   savedWorkspaces: NodeWorkspace[] = NO_WORKSPACES,
+  url?: Target | null,
 ): PaneStackHandle {
   const [runner] = useState(createRunner);
-  const state = useSyncExternalStore(runner.subscribe, runner.getState);
+  // React state rather than useSyncExternalStore, so a read that settles asks
+  // for the same render priority 128679924's setState did and batches with
+  // what else lands before React renders.
+  const [state, setState] = useState(runner.getState);
+
+  useEffect(() => {
+    const sync = () => setState(runner.getState());
+
+    sync();
+
+    return runner.subscribe(sync);
+  }, [runner]);
+
   const paneStack = useMemo(() => state.panes.map(describe), [state.panes]);
 
   const subscriptionKey = useMemo(
@@ -194,6 +209,18 @@ export function usePaneStack(
       savedWorkspaces,
     });
   }, [editSession, fingerprint, runner, savedWorkspaces]);
+
+  // 128679924 ran the edit session's effect, then its index retry, then
+  // NoteTab's URL follow, which matched the stack as rendered: a pane the
+  // retry re-spelled kept its old name for that follow. So the URL goes after
+  // the session and before the retry.
+  useEffect(() => {
+    if (url !== undefined) runner.followUrl(url);
+  }, [runner, url, state.panes]);
+
+  useEffect(() => {
+    void runner.dispatch({ type: "rendered" });
+  }, [runner, state]);
 
   useEffect(
     () =>

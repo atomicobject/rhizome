@@ -1020,6 +1020,55 @@ describe("usePaneStack", () => {
     expect(shown()?.structuralFingerprint).toBe("fp-item");
   });
 
+  // The URL closed a failed pane before a Retry press on it landed. 128679924
+  // read that pane anyway and dropped the answer; PaneStack.tla's NoOrphanReads
+  // keeps every read on a pane the stack still has.
+  it("ignores Retry on a pane the URL already closed", async () => {
+    serveWorkspaces();
+    const section = deferWorkspace("notes/a.md#s");
+    const { result } = renderHook(() => usePaneStack());
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#s"));
+    act(() => section.reject(new Error("read failed")));
+    await waitFor(() => expect(result.current.paneStack[1]?.error).toBeTruthy());
+    const closed = result.current.paneStack[1]?.id ?? "";
+    const reads = readCount();
+
+    act(() => {
+      result.current.followUrl(null);
+      result.current.retryPane(closed);
+    });
+
+    expect(result.current.paneStack).toHaveLength(1);
+    expect(readCount()).toBe(reads);
+  });
+
+  // A file change started reading a failed pane again before a Retry press on
+  // it landed. 128679924 aborted that read and asked again; PaneStack.tla's
+  // UserRetries only takes a pane that is not loading.
+  it("ignores Retry on a failed pane a file change is already reading", async () => {
+    serveWorkspaces();
+    const note = deferWorkspace("notes/a.md");
+    const { result } = renderHook(() => usePaneStack());
+
+    act(() => {
+      void result.current.openRootPane("notes/a.md");
+    });
+    act(() => note.reject(new Error("read failed")));
+    await waitFor(() => expect(result.current.paneStack[0]?.error).toBeTruthy());
+    const failed = result.current.paneStack[0]?.id ?? "";
+    const reads = readCount();
+
+    noteFileChanged();
+    act(() => result.current.retryPane(failed));
+
+    expect(readCount()).toBe(reads + 1);
+    expect(result.current.paneStack[0]?.loading).toBe(true);
+  });
+
   it("aborts obsolete requests on close and unmount", async () => {
     serveWorkspaces();
     deferWorkspace("notes/replaced.md");

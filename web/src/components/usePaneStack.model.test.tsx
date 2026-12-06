@@ -1,13 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode, useSyncExternalStore } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import * as api from "../api/client";
+import { nodeWorkspaceFromPublicGraphQL } from "../api/nodeWorkspaceAdapter";
 import { isString } from "../api/parse";
 import type { PublicGraphQLResult, PublicNodeDetailData } from "../api/publicGraphQLTypes";
-import type { NodeEvent, OntologyEditSessionResponse } from "../api/types";
+import type { NodeEvent, NodeWorkspace, OntologyEditSessionResponse } from "../api/types";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { publishVaultEvent } from "../query/vaultEvents";
+import { advanceVaultIndexRevision } from "../query/vaultIndexRevision";
 import { NoteTab } from "./NoteTab";
 
 // Bug paths in usePaneStack driven by NoteTab, most from its TLA+ model
@@ -510,5 +513,154 @@ describe("usePaneStack model bug paths", () => {
     );
 
     expect(await screen.findByText("Alpha body")).toBeInTheDocument();
+  });
+
+  // A note whose path holds `#` opens by reference, since a locator would end
+  // at the `#`. StrictMode aborts that read, and the read it starts again must
+  // send the same reference, not the locator `notes/report#draft.md`.
+  it("reads a note whose path holds # by reference again after StrictMode restarts the read", async () => {
+    http.onGraphQL("PublicNodeDetail", () => jsonReply(nodeReply(NOTE)));
+    const path = "notes/report#draft.md";
+    render(
+      <StrictMode>
+        <Tab path={path} anchor={null} />
+      </StrictMode>,
+    );
+    await screen.findByText("Alpha body");
+
+    const sent = http
+      .requests("POST", "/api/v1/graphql")
+      .map((request) => graphQLRequestBody(request).variables?.ref);
+
+    expect(sent).toEqual([
+      JSON.stringify({ notePath: path, kind: "NOTE" }),
+      JSON.stringify({ notePath: path, kind: "NOTE" }),
+    ]);
+  });
+
+  // A read the vault index outdated fails in the same React batch as an edit
+  // session that touches its pane. 128679924 retried it in an effect after
+  // that render, where the session's reread had already begun: the error
+  // stays up while the reread runs, and no read without the session goes out.
+  it("lets an edit session's reread stand in for retrying a read the index outdated", async () => {
+    serveNote();
+    const answer = api.getNodeWorkspace;
+    let failRoot: (error: Error) => void = noop;
+
+    const read = vi.spyOn(api, "getNodeWorkspace").mockImplementation((target, options) =>
+      target !== NOTE
+        ? answer(target, options)
+        : new Promise((_resolve, reject) => {
+            if (!options?.editSession) failRoot = reject;
+          }),
+    );
+
+    onTestFinished(() => read.mockRestore());
+    const view = render(<Tab anchor={null} />);
+    act(() => advanceVaultIndexRevision());
+
+    await act(async () => {
+      failRoot(new Error("read failed"));
+
+      // The failure lands; the session comes before React renders that.
+      for (let tick = 0; tick < 3; tick += 1) await Promise.resolve();
+
+      view.rerender(<Tab anchor={null} editSession={STAGED_EDIT} />);
+    });
+
+    expect(
+      read.mock.calls.map(([target, options]) => [target, options?.editSession?.sessionId ?? null]),
+    ).toEqual([
+      [NOTE, null],
+      [NOTE, "session-1"],
+    ]);
+    expect(screen.getByText("read failed")).toBeInTheDocument();
+  });
+
+  // The root's read settles in the same React batch as a link to #t, while the
+  // tab still waits to open #s. 128679924 followed the URL in NoteTab's effect
+  // after that render, so it read only #t.
+  it("opens only the URL the tab names when the root loads in the same batch as a link", async () => {
+    serveNote();
+    const answer = api.getNodeWorkspace;
+    let settleRoot: (workspace: NodeWorkspace) => void = noop;
+
+    const read = vi
+      .spyOn(api, "getNodeWorkspace")
+      .mockImplementation((target, options) =>
+        target === NOTE
+          ? new Promise((resolve) => (settleRoot = resolve))
+          : answer(target, options),
+      );
+
+    onTestFinished(() => read.mockRestore());
+    const { data } = nodeReply(NOTE);
+    const bar = addressBar();
+    bar.link("s");
+    render(<AddressedTab bar={bar} />);
+
+    await act(async () => {
+      if (data) settleRoot(nodeWorkspaceFromPublicGraphQL(data, NOTE));
+      // The read settles; the link lands before React renders that.
+      await Promise.resolve();
+      bar.link("t");
+    });
+    await screen.findByText("Section T body");
+
+    expect(read.mock.calls.map(([target]) => target)).toEqual([NOTE, `${NOTE}#t`]);
+    const crumbs = within(screen.getByRole("navigation", { name: "Node path" }));
+    expect(crumbs.getAllByRole("button")).toHaveLength(1);
+  });
+
+  // An edit session rereads the pane `#item-3` opened (it shows ^abc) and the
+  // vault index outdates that reread. Its failure lands in the same React
+  // batch as a link back to `#item-3`. 128679924's index retry re-spelled the
+  // pane `#^abc` in an effect, but its URL follow matched the stack as
+  // rendered, so the link went back to the pane instead of pushing another.
+  it("follows a link by the stack as rendered when an index retry re-spells a pane", async () => {
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const value = graphQLRequestBody(request).variables?.ref;
+      const locator = isString(value) ? value : "";
+
+      return jsonReply(
+        locator === `${NOTE}#item-3` ? nodeReply(`${NOTE}#^abc`, "block:abc") : nodeReply(locator),
+      );
+    });
+    const answer = api.getNodeWorkspace;
+    let failBlock: ((error: Error) => void) | null = null;
+
+    const read = vi.spyOn(api, "getNodeWorkspace").mockImplementation((target, options) => {
+      const block = !isString(target) && target.fragment === "^abc";
+
+      if (!block || !options?.editSession || failBlock) return answer(target, options);
+
+      return new Promise((_resolve, reject) => (failBlock = reject));
+    });
+
+    onTestFinished(() => read.mockRestore());
+    const bar = addressBar();
+    const view = render(<AddressedTab bar={bar} />);
+    await screen.findByText("Alpha body");
+    act(() => bar.link("item-3"));
+    await screen.findByText("Section ^ABC body");
+    act(() => bar.link("t"));
+    await screen.findByText("Section T body");
+    // An edit session rereads every pane; ^abc's reread hangs, and the index moves on.
+    view.rerender(<AddressedTab bar={bar} editSession={STAGED_EDIT} />);
+    await waitFor(() => expect(failBlock).not.toBeNull());
+    await act(async () => {});
+    act(() => advanceVaultIndexRevision());
+    const before = read.mock.calls.length;
+
+    await act(async () => {
+      failBlock?.(new Error("read failed"));
+      await Promise.resolve();
+      bar.link("item-3");
+    });
+    await screen.findByText("Section ^ABC body");
+
+    expect(read.mock.calls.slice(before).map(([target]) => target)).toEqual([
+      expect.objectContaining({ fragment: "^abc" }),
+    ]);
   });
 });
