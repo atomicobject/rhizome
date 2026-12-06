@@ -18,12 +18,13 @@ func (c Config) ParserConfigHash() string {
 		TSRoots           []string
 		CSharpRoots       []string
 		PHPRoots          []string
+		CodeRefIncludes   []string
 		CodeRefExcludes   []string
 		TSParseTimeout    time.Duration
 	}{
 		Enabled: c.Enabled, AutomaticScope: c.AutomaticScope, DisabledLanguages: c.DisabledLanguages,
 		PythonRoots: c.PythonRoots, GoRoots: c.GoRoots, TSRoots: c.TSRoots,
-		CSharpRoots: c.CSharpRoots, PHPRoots: c.PHPRoots, CodeRefExcludes: c.CodeRefExcludes,
+		CSharpRoots: c.CSharpRoots, PHPRoots: c.PHPRoots, CodeRefIncludes: c.CodeRefIncludes, CodeRefExcludes: c.CodeRefExcludes,
 		TSParseTimeout: c.TSParseTimeout,
 	}
 	data, _ := json.Marshal(parser)

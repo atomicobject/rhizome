@@ -32,6 +32,26 @@ func buildNoteMetaFromStore(ctx context.Context, store *semdb.Store, vaultPaths 
 			tagsByPath[norm] = append(tagsByPath[norm], tr.TagNorm)
 		}
 	}
+	dateProps := []string{"event_date", "meeting_date", "updated", "modified", "date", "created"}
+	propRows, propErr := store.CurrentNotePropertyValues(ctx, nil, dateProps, semdb.NotePropertySourceFrontmatter)
+	if propErr != nil {
+		return nil, nil, false
+	}
+	fmByPath := make(map[string]map[string]interface{}, len(rows))
+	for _, pr := range propRows {
+		norm := vaultPaths.NormalizeDocPath(pr.NotePath)
+		if norm == "" || pr.PropertyName == "" || pr.ValueText == "" {
+			continue
+		}
+		fm := fmByPath[norm]
+		if fm == nil {
+			fm = make(map[string]interface{}, 2)
+			fmByPath[norm] = fm
+		}
+		if _, exists := fm[pr.PropertyName]; !exists {
+			fm[pr.PropertyName] = pr.ValueText
+		}
+	}
 	meta := make(map[string]noteMeta, len(rows))
 	pathsOut := make(map[string]struct{}, len(rows))
 	for _, row := range rows {
@@ -48,7 +68,7 @@ func buildNoteMetaFromStore(ctx context.Context, store *semdb.Store, vaultPaths 
 			}
 		}
 		var contentTime time.Time
-		if ct, ok := vaultgraph.ResolveContentTime(row.Path, ""); ok {
+		if ct, ok := vaultgraph.ResolveContentTimeFromFrontmatter(row.Path, fmByPath[path]); ok {
 			contentTime = ct
 		} else if row.Mtime > 0 {
 			contentTime = time.Unix(row.Mtime, 0)

@@ -22,6 +22,7 @@ type Service struct {
 	vault           paths.VaultPaths
 	tailIdx         *PathTailIndex
 	linker          CodeDocLinker
+	codeRefIncludes []string
 	codeRefExcludes []string
 
 	cacheMu         sync.Mutex
@@ -97,6 +98,7 @@ func NewServiceWithOptions(store Store, indexers []LanguageIndexer, opts ...Serv
 		cacheLimit:         128,
 		dirtyAnchors:       make(map[int64]bool),
 		linker:             cfg.linker,
+		codeRefIncludes:    append([]string(nil), cfg.codeRefIncludes...),
 		codeRefExcludes:    append([]string(nil), cfg.codeRefExcludes...),
 		writeAccess:        cfg.writeAccess,
 		runtimeCodeSources: make(map[string]runtimeCodeIndexSource),
@@ -106,12 +108,24 @@ func NewServiceWithOptions(store Store, indexers []LanguageIndexer, opts ...Serv
 }
 
 func (s *Service) isCodeRefExcluded(relPath string) bool {
-	if s == nil || len(s.codeRefExcludes) == 0 {
+	if s == nil || (len(s.codeRefIncludes) == 0 && len(s.codeRefExcludes) == 0) {
 		return false
 	}
 	norm := string(paths.NormalizeCode(relPath))
 	if norm == "" || norm == "." {
 		return false
+	}
+	if len(s.codeRefIncludes) > 0 {
+		matched := false
+		for _, incl := range s.codeRefIncludes {
+			if ok, _ := doublestar.Match(incl, norm); ok {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return true
+		}
 	}
 	for _, excl := range s.codeRefExcludes {
 		if ok, _ := doublestar.Match(excl, norm); ok {

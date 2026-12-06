@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -182,7 +183,14 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 				continue
 			}
 			if shouldVerifySameStatHash(len(candidates), now, c.info.ModTime()) {
-				if changed, err := fileHashDiffers(c.abs, row.ContentHash); err == nil && changed {
+				changed, err := fileHashDiffers(c.abs, row.ContentHash)
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						continue
+					}
+					return err
+				}
+				if changed {
 					dirty[c.rel] = watchDirtyModified
 				}
 			}
@@ -190,7 +198,14 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 		}
 		if row, ok := fileStats[c.codeRel]; ok {
 			if len(candidates) <= 64 || c.info.ModTime().Unix() >= row.Mtime-2 || absTimeDiff(now, c.info.ModTime()) <= 5*time.Second {
-				if changed, err := fileHashDiffers(c.abs, row.Hash); err == nil && changed {
+				changed, err := fileHashDiffers(c.abs, row.Hash)
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						continue
+					}
+					return err
+				}
+				if changed {
 					dirty[c.rel] = watchDirtyModified
 				}
 			}
@@ -202,7 +217,14 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 				continue
 			}
 			if shouldVerifySameStatHash(len(candidates), now, c.info.ModTime()) {
-				if changed, err := fileHashDiffers(c.abs, row.ContentHash); err == nil && changed {
+				changed, err := fileHashDiffers(c.abs, row.ContentHash)
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						continue
+					}
+					return err
+				}
+				if changed {
 					dirty[c.rel] = watchDirtyModified
 				}
 			}

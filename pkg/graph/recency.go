@@ -187,9 +187,30 @@ func ResolveContentTime(path, content string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// ResolveContentTimeFromFrontmatter resolves a note's effective content time
+// from persisted frontmatter date properties and filename date without reading
+// note bodies from disk.
+func ResolveContentTimeFromFrontmatter(path string, frontmatter map[string]interface{}) (time.Time, bool) {
+	now := time.Now()
+	if t, ok := parseDateFromFrontmatterMap(frontmatter, now); ok {
+		return clampFuture(t, now), true
+	}
+	if t, ok := parseDateFromFilename(path, now); ok {
+		return clampFuture(t, now), true
+	}
+	return time.Time{}, false
+}
+
 func parseDateFromFrontmatter(content string, now time.Time) (time.Time, bool) {
 	frontmatter, err := markdownsyntax.ExtractFrontmatter(content)
 	if err != nil || frontmatter == nil {
+		return time.Time{}, false
+	}
+	return parseDateFromFrontmatterMap(frontmatter, now)
+}
+
+func parseDateFromFrontmatterMap(frontmatter map[string]interface{}, now time.Time) (time.Time, bool) {
+	if len(frontmatter) == 0 {
 		return time.Time{}, false
 	}
 	// Prefer event/meeting, then "last updated" style fields before creation.

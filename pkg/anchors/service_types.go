@@ -116,6 +116,7 @@ type serviceOptions struct {
 	tailIdx         *PathTailIndex
 	cacheLimit      int
 	linker          CodeDocLinker
+	codeRefIncludes []string
 	codeRefExcludes []string
 	writeAccess     bool
 }
@@ -169,6 +170,15 @@ func WithPathTailIndex(idx *PathTailIndex) ServiceOption {
 func WithCodeDocLinker(linker CodeDocLinker) ServiceOption {
 	return func(o *serviceOptions) {
 		o.linker = linker
+	}
+}
+
+// WithCodeRefIncludes configures glob patterns (such as code.scan) limiting
+// which anchor-owned files emit code-to-note doc_links. When empty, all
+// non-excluded anchor-owned files are eligible.
+func WithCodeRefIncludes(includes []string) ServiceOption {
+	return func(o *serviceOptions) {
+		o.codeRefIncludes = append([]string(nil), includes...)
 	}
 }
 

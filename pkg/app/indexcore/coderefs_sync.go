@@ -120,8 +120,8 @@ func buildBatchCodeService(
 	if err != nil {
 		return nil, fmt.Errorf("build code-to-note linker: %w", err)
 	}
-	if len(request.CodeConfig.CodeRefExcludes) > 0 {
-		linker = linker.WithExcludes(request.CodeConfig.CodeRefExcludes)
+	if len(request.CodeConfig.CodeRefIncludes) > 0 || len(request.CodeConfig.CodeRefExcludes) > 0 {
+		linker = linker.WithIncludes(request.CodeConfig.CodeRefIncludes).WithExcludes(request.CodeConfig.CodeRefExcludes)
 	}
 	codeService, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
 		VaultPath:       vp.Root(),
@@ -180,8 +180,8 @@ func syncCodeNoteRefsAfterMetadata(ctx context.Context, in codeRefSyncInput) err
 		if err != nil {
 			return nil, fmt.Errorf("build post-commit code-to-note linker: %w", err)
 		}
-		if len(in.request.CodeConfig.CodeRefExcludes) > 0 {
-			built = built.WithExcludes(in.request.CodeConfig.CodeRefExcludes)
+		if len(in.request.CodeConfig.CodeRefIncludes) > 0 || len(in.request.CodeConfig.CodeRefExcludes) > 0 {
+			built = built.WithIncludes(in.request.CodeConfig.CodeRefIncludes).WithExcludes(in.request.CodeConfig.CodeRefExcludes)
 		}
 		linker = built
 		return linker, nil

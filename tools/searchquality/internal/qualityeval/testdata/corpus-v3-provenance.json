@@ -253,7 +253,7 @@
       "afterSymbol": "syncCodeNoteRefsAfterMetadata",
       "locator": "pkg/app/indexcore/coderefs_sync.go#L152",
       "evidence": "Incremental code-reference scanning moved from pkg/vault/cache into SQLite indexcore sync (EFF-2026-12-05-17-15).",
-      "targetSHA256": "7120edc417d43a8cd5114d4527bd3409473f96d1190429396e3f084a9c3f00b7"
+      "targetSHA256": "d8dedd87f629a417562a10b0172f0fd79aca2f4d72354353ebd9e638a78d3ab5"
     },
     {
       "from": "pkg/vault/cache/service_test.go",

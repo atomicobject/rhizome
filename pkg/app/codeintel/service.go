@@ -73,6 +73,9 @@ func NewCodeAnchorService(cfg CodeAnchorServiceConfig) (*codeanchor.Service, *co
 	if cfg.Linker != nil {
 		opts = append(opts, codeanchor.WithCodeDocLinker(cfg.Linker))
 	}
+	if len(cfg.CodeCfg.CodeRefIncludes) > 0 {
+		opts = append(opts, codeanchor.WithCodeRefIncludes(cfg.CodeCfg.CodeRefIncludes))
+	}
 	if len(cfg.CodeCfg.CodeRefExcludes) > 0 {
 		opts = append(opts, codeanchor.WithCodeRefExcludes(cfg.CodeCfg.CodeRefExcludes))
 	}

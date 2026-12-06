@@ -97,8 +97,8 @@ func syncNonAnchorCodeRefsNoop(
 		if err != nil {
 			return nil, err
 		}
-		if len(request.CodeConfig.CodeRefExcludes) > 0 {
-			built = built.WithExcludes(request.CodeConfig.CodeRefExcludes)
+		if len(request.CodeConfig.CodeRefIncludes) > 0 || len(request.CodeConfig.CodeRefExcludes) > 0 {
+			built = built.WithIncludes(request.CodeConfig.CodeRefIncludes).WithExcludes(request.CodeConfig.CodeRefExcludes)
 		}
 		linker = built
 		return linker, nil
