@@ -49,7 +49,8 @@ type PaneStackHandle = {
   retryPane: (paneID: string) => void;
   /**
    * Follow the browser URL: show the pane for `want`, closing the panes above
-   * it or pushing it on top. `null` names the bare note. Waits for the root.
+   * it or pushing it on top. `null` names the bare note. A push waits for the
+   * root's content.
    */
   followUrl: (want: Target | null) => void;
   closePaneAt: (index: number) => void;
@@ -59,13 +60,16 @@ type Runner = Omit<PaneStackHandle, "paneStack"> & {
   dispatch: (event: Event) => Promise<void>;
   getState: () => State;
   subscribe: (listener: () => void) => () => void;
-  abortAll: () => void;
+  /** Abort every read; `resume` starts them again. */
+  suspend: () => void;
+  resume: () => void;
 };
 
 // Holds the one current state, executes the machine's commands, and turns
 // read completions into events.
 function createRunner(): Runner {
   let state = initialState;
+  let suspended = false;
   const listeners = new Set<() => void>();
   const reads = new Map<ReadId, AbortController>();
 
@@ -119,9 +123,15 @@ function createRunner(): Runner {
 
       return () => listeners.delete(listener);
     },
-    abortAll: () => {
+    suspend: () => {
+      suspended = true;
       reads.forEach((controller) => controller.abort());
       reads.clear();
+    },
+    resume: () => {
+      if (!suspended) return;
+      suspended = false;
+      void dispatch({ type: "resumed" });
     },
     openRootPane: (target) => dispatch({ type: "opened", target }),
     retryPane: (pane) => void dispatch({ type: "retryPressed", pane }),
@@ -219,7 +229,13 @@ export function usePaneStack(
     });
   }, [runner, subscriptionKey]);
 
-  useEffect(() => () => runner.abortAll(), [runner]);
+  // StrictMode and Activity tear effects down and set them up again; the
+  // teardown aborts every read and the setup starts them over.
+  useEffect(() => {
+    runner.resume();
+
+    return runner.suspend;
+  }, [runner]);
 
   return {
     paneStack,

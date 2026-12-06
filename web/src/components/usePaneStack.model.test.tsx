@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { isString } from "../api/parse";
@@ -8,7 +9,7 @@ import { graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch"
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { NoteTab } from "./NoteTab";
 
-// Bug paths from the TLA+ model of usePaneStack driven by NoteTab
+// Bug paths in usePaneStack driven by NoteTab, most from its TLA+ model
 // (PaneStack.tla), replayed one step per model action.
 
 const NOTE = "notes/a.md";
@@ -81,11 +82,19 @@ const noop = () => {};
 const stage = async () => {};
 
 /** The tab as NotesShell mounts it; `anchor` is the URL fragment. */
-function Tab({ anchor }: { anchor: string | null }) {
+function Tab({
+  anchor,
+  path = NOTE,
+  active = true,
+}: {
+  anchor: string | null;
+  path?: string;
+  active?: boolean;
+}) {
   return (
     <NoteTab
-      tab={{ id: `note:${NOTE}`, kind: "note", path: NOTE, dirty: false, fragment: anchor }}
-      active
+      tab={{ id: `note:${path}`, kind: "note", path, dirty: false, fragment: anchor }}
+      active={active}
       anchor={anchor}
       editSession={null}
       editing={false}
@@ -97,11 +106,14 @@ function Tab({ anchor }: { anchor: string | null }) {
   );
 }
 
-function deleted(fragment: string): NodeEvent {
+/** A node event about the note, or about one of its sections. */
+function nodeEvent(kind: "node.changed" | "node.deleted", fragment?: string): NodeEvent {
   return {
-    id: `deleted-${fragment}`,
-    kind: "node.deleted",
-    ref: { kind: "SECTION", notePath: NOTE, fragment },
+    id: `${kind}-${fragment ?? "note"}`,
+    kind,
+    ref: fragment
+      ? { kind: "SECTION", notePath: NOTE, fragment }
+      : { kind: "NOTE", notePath: NOTE },
   };
 }
 
@@ -132,7 +144,7 @@ describe("usePaneStack model bug paths", () => {
     view.rerender(<Tab anchor="s" />);
     await screen.findByText("Section S body");
     // 4. The section is deleted on disk.
-    act(() => sources.latest().emitJSON(deleted("s")));
+    act(() => sources.latest().emitJSON(nodeEvent("node.deleted", "s")));
     await screen.findByText(`${NOTE} was deleted or moved on disk.`);
     // 5. You press Retry.
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -152,11 +164,68 @@ describe("usePaneStack model bug paths", () => {
     view.rerender(<Tab anchor="t" />);
     await screen.findByText("Section T body");
     // #s, now under #t, is deleted on disk.
-    act(() => sources.latest().emitJSON(deleted("s")));
+    act(() => sources.latest().emitJSON(nodeEvent("node.deleted", "s")));
     // You press Back to #s and the tab follows the URL.
     view.rerender(<Tab anchor="s" />);
     await act(async () => {});
 
     expect(screen.queryByText("Section T body")).not.toBeInTheDocument();
+  });
+
+  // TopMatchesUrl, FollowsUrlOnStack. With the note itself deleted the root
+  // has no content, and the tab used to wait for it before following the URL.
+  it("shows a section you go back to after its note was deleted on disk", async () => {
+    serveNote();
+    const view = render(<Tab anchor={null} />);
+    await screen.findByText("Alpha body");
+    view.rerender(<Tab anchor="s" />);
+    await screen.findByText("Section S body");
+    view.rerender(<Tab anchor="t" />);
+    await screen.findByText("Section T body");
+    // The note under both sections is deleted on disk.
+    act(() => sources.latest().emitJSON(nodeEvent("node.deleted")));
+    // You press Back to #s.
+    view.rerender(<Tab anchor="s" />);
+    await act(async () => {});
+
+    expect(screen.queryByText("Section T body")).not.toBeInTheDocument();
+    expect(screen.getByText("Section S body")).toBeInTheDocument();
+  });
+
+  // The server answers notes/A.md with notes/a.md. A refresh used to replace
+  // the root's target with the answer, so coming back to the tab no longer
+  // matched the path it opened with and reopened it.
+  it("keeps the panes of a tab whose path the server respells when you come back to it", async () => {
+    const reads = serveNote();
+    const path = "notes/A.md";
+    const view = render(<Tab path={path} anchor={null} />);
+    await screen.findByText("Alpha body");
+    view.rerender(<Tab path={path} anchor="s" />);
+    await screen.findByText("Section S body");
+    view.rerender(<Tab path={path} anchor="t" />);
+    await screen.findByText("Section T body");
+    // The note changes on disk and the root reads it again.
+    act(() => sources.latest().emitJSON(nodeEvent("node.changed")));
+    await waitFor(() => expect(reads).toHaveLength(4));
+    // You switch to another tab and back.
+    view.rerender(<Tab path={path} anchor="t" active={false} />);
+    view.rerender(<Tab path={path} anchor="t" />);
+    await screen.findByText("Section T body");
+
+    expect(reads).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Section S" })).toBeInTheDocument();
+  });
+
+  // StrictMode tears effects down once and sets them up again. The teardown
+  // aborts the root read, and reopening the same note is a no-op.
+  it("loads the note under StrictMode", async () => {
+    serveNote();
+    render(
+      <StrictMode>
+        <Tab anchor={null} />
+      </StrictMode>,
+    );
+
+    expect(await screen.findByText("Alpha body")).toBeInTheDocument();
   });
 });

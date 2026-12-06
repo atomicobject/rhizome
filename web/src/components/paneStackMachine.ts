@@ -45,7 +45,10 @@ export type View =
     }
   | { readonly status: "deleted"; readonly node: NodeRef };
 
-/** A delete keeps the pane's target, so Retry and the URL still reach its node. */
+/**
+ * `target` is what the pane asks for, spelled as it was asked. Refreshes and a
+ * delete keep it, so Retry, the URL and a reactivated tab still reach its node.
+ */
 export type Pane = { readonly id: string; readonly target: Target; readonly view: View };
 
 /** The target the browser URL names; null names the bare note. */
@@ -75,6 +78,8 @@ export type Event =
   | { readonly type: "nodeDeleted"; readonly ref: NodeRef }
   | { readonly type: "noteFilesChanged"; readonly paths: readonly string[] }
   | { readonly type: "indexAdvanced" }
+  // The runner aborted every read while React tore its effects down.
+  | { readonly type: "resumed" }
   | {
       readonly type: "sessionChanged";
       readonly fingerprint: string;
@@ -211,26 +216,30 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     return read;
   };
 
+  // A target that names no note fails without a read.
+  const reading = (target: Target, workspace: NodeWorkspace | null): View =>
+    targetLocation(target).path
+      ? { status: "loading", read: startRead(target), workspace }
+      : { status: "failed", error: "Failed to load note", workspace: null, reread: null };
+
   const open = (target: Target): Pane => {
     const id = `pane-${nextPane}`;
     nextPane += 1;
 
-    return { id, target, view: { status: "loading", read: startRead(target), workspace: null } };
+    return { id, target, view: reading(target, null) };
   };
 
-  // A refresh of the node on screen keeps its content; any other target starts empty.
-  const load = (pane: Pane, target: Target): Pane => {
+  // Reads `read` into the pane, which keeps asking for its target unless
+  // `moved` says where its node went. A read of the node on screen keeps its
+  // content; any other starts empty.
+  const load = (pane: Pane, read: Target, moved?: Target): Pane => {
     const shown = workspaceOf(pane.view);
     cancel(pane);
 
     return {
       id: pane.id,
-      target,
-      view: {
-        status: "loading",
-        read: startRead(target),
-        workspace: shown && sameNode(target, shown.node.ref) ? shown : null,
-      },
+      target: moved ?? pane.target,
+      view: reading(read, shown && sameNode(read, shown.node.ref) ? shown : null),
     };
   };
 
@@ -306,7 +315,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     case "nodeChanged":
       update((pane) =>
         nodeRefMatches(workspaceOf(pane.view)?.node?.ref, event.ref)
-          ? load(pane, event.canonicalRef ?? event.ref)
+          ? load(pane, event.canonicalRef ?? event.ref, event.canonicalRef)
           : pane,
       );
       break;
@@ -348,6 +357,15 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       });
       break;
 
+    case "resumed":
+      update((pane) => {
+        if (!liveRead(pane.view)) return pane;
+        cancel(pane);
+
+        return { ...pane, view: withRead(pane.view, startRead(reloadTarget(pane))) };
+      });
+      break;
+
     case "sessionChanged": {
       // Panes are staged reads (see src/staging): when the server acknowledges a
       // different session state, every pane either session touches reloads, and
@@ -379,21 +397,25 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     }
   }
 
-  // The stack follows the URL once the root has content to drill from.
+  // The stack follows the URL back to a pane it has at once. A new pane waits
+  // for the root's content to drill from, and an HTML root takes none.
   const root = panes[0];
   const rootWorkspace = root && workspaceOf(root.view);
 
-  if (url && !url.followed && rootWorkspace) {
+  if (url && !url.followed && root) {
     const { want } = url;
-    url = { ...url, followed: true };
 
-    if (want === null || rootWorkspace.content.format === "html") {
-      drop(1);
-    } else {
-      const index = panes.findIndex((pane) => serves(pane, want));
+    const index =
+      want === null || rootWorkspace?.content.format === "html"
+        ? 0
+        : panes.findIndex((pane) => serves(pane, want));
 
-      if (index >= 0) drop(index + 1);
-      else panes = [...panes, open(want)];
+    if (index >= 0) {
+      drop(index + 1);
+      url = { ...url, followed: true };
+    } else if (rootWorkspace && want !== null) {
+      panes = [...panes, open(want)];
+      url = { ...url, followed: true };
     }
   }
 

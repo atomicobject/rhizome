@@ -225,6 +225,22 @@ describe("usePaneStack", () => {
     return workspaceReads().length;
   }
 
+  it.each(["", "#section"])("fails a pane that names no note (%j) without reading", (target) => {
+    serveWorkspaces();
+    const { result } = renderHook(() => usePaneStack());
+
+    act(() => {
+      void result.current.openRootPane(target);
+    });
+
+    expect(result.current.paneStack[0]).toMatchObject({
+      loading: false,
+      error: "Failed to load note",
+      workspace: null,
+    });
+    expect(readCount()).toBe(0);
+  });
+
   it("preserves structural fingerprints when opening structural nodes", () => {
     expect(
       targetRefForNode({

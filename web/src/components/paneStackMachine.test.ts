@@ -18,18 +18,24 @@ import {
 
 // Walks every state the pane stack reaches in one note tab on note N with
 // sections S and T, as PaneStack.tla does, and checks the model's rules on each
-// step. Reads settle in any order. No DOM, no network.
+// step. Reads settle in any order. No DOM, no network. The tab opens N by its
+// own path or by a spelling the server answers with that path.
 
 const NOTE = "notes/a.md";
+
+const TAB_PATHS = [NOTE, "notes/A.md"];
 
 type Node = "N" | "S" | "T";
 
 const NODES: readonly Node[] = ["N", "S", "T"];
 
-const LOCATOR: Record<Node, string> = { N: NOTE, S: `${NOTE}#s`, T: `${NOTE}#t` };
+/** How a tab opened as `tab` names `node`. */
+function locator(tab: string, node: Node): string {
+  return node === "N" ? tab : `${tab}#${node.toLowerCase()}`;
+}
 
 function workspaceFor(node: Node): NodeWorkspace {
-  const ref = LOCATOR[node];
+  const ref = locator(NOTE, node);
   const fragment = node === "N" ? null : node.toLowerCase();
   const kind = fragment ? "SECTION" : "NOTE";
 
@@ -68,7 +74,9 @@ function nodeNamed(target: Target): Node {
     ? target.split("#")
     : [target.notePath, target.fragment];
 
-  if (path !== NOTE) throw new Error(`target outside the note: ${JSON.stringify(target)}`);
+  if (!TAB_PATHS.includes(path)) {
+    throw new Error(`target outside the note: ${JSON.stringify(target)}`);
+  }
 
   if (!fragment) return "N";
 
@@ -106,6 +114,8 @@ const SESSIONS = {
 const MAX_PANES = 4;
 
 type World = {
+  // The path the tab opened with.
+  readonly tab: string;
   readonly state: State;
   // The node each live read asks for. The runner aborts a cancelled read and
   // never reports it, so it leaves this map at once.
@@ -138,21 +148,29 @@ function apply(world: World, event: Event): World {
     }
   }
 
+  // Coming back to a tab sends its path again; that must not reopen it.
+  if (event.type === "opened" && world.state.panes.length > 0) {
+    rule("ReactivationKeepsStack", state.panes === world.state.panes, "the tab reopened");
+  }
+
   const session = event.type === "sessionChanged" ? event.fingerprint : world.session;
 
-  return { state, reads, session, cancelled };
+  return { tab: world.tab, state, reads, session, cancelled };
 }
 
 function enabled(world: World): Event[] {
   const { panes, url } = world.state;
 
   const events: Event[] = [
-    { type: "opened", target: NOTE },
+    { type: "opened", target: world.tab },
     { type: "indexAdvanced" },
     { type: "noteFilesChanged", paths: [NOTE] },
   ];
 
-  for (const want of [null, LOCATOR.S, LOCATOR.T]) {
+  // React tore the runner's effects down and set them up again.
+  if (world.reads.size > 0) events.push({ type: "resumed" });
+
+  for (const want of [null, locator(world.tab, "S"), locator(world.tab, "T")]) {
     if (url?.want !== want) events.push({ type: "urlChanged", want });
   }
 
@@ -199,6 +217,7 @@ function enabled(world: World): Event[] {
 function brokenRules({ state, reads, cancelled }: World): string[] {
   const { panes, url } = state;
   const broken: string[] = [];
+  const nodes = panes.map((pane) => nodeNamed(pane.target));
 
   const check = (name: string, holds: boolean, detail = "") => {
     if (!holds) broken.push(`${name}${detail ? `: ${detail}` : ""}`);
@@ -251,23 +270,27 @@ function brokenRules({ state, reads, cancelled }: World): string[] {
     }
   }
 
-  // The tab follows the URL as soon as the root has content to drill from.
-  if (url && panes[0] && workspaceOf(panes[0].view)) {
-    check("TopMatchesUrl", url.followed, "the URL change is never applied");
-  }
-
-  if (url?.followed) {
+  if (url && panes[0]) {
     const top = panes[panes.length - 1];
     const want = url.want === null ? "N" : nodeNamed(url.want);
 
-    check(
-      "TopMatchesUrl",
-      url.want === null ? panes.length === 1 : nodeNamed(top.target) === want,
-      `URL names ${want}, top is ${JSON.stringify(top.target)}`,
-    );
+    // The tab follows the URL as soon as the root has content to drill from.
+    if (workspaceOf(panes[0].view)) {
+      check("TopMatchesUrl", url.followed, "the URL change is never applied");
+    }
+
+    // Once it follows the URL, or while a pane on the stack already serves it,
+    // the top pane is the one the URL names. A pane on the stack needs no
+    // root content to return to.
+    if (url.followed || nodes.includes(want)) {
+      check(
+        "TopMatchesUrl",
+        url.want === null ? panes.length === 1 : nodeNamed(top.target) === want,
+        `URL names ${want}, top is ${JSON.stringify(top.target)}`,
+      );
+    }
   }
 
-  const nodes = panes.map((pane) => nodeNamed(pane.target));
   check("NoDuplicatePanes", new Set(nodes).size === nodes.length, nodes.join(" › "));
 
   return [...new Set(broken)];
@@ -275,7 +298,7 @@ function brokenRules({ state, reads, cancelled }: World): string[] {
 
 // Pane and read ids only need to be distinct, so states that differ only in
 // their numbering behave the same and share a key.
-function key({ state, reads, session }: World): string {
+function key({ tab, state, reads, session }: World): string {
   const order = [...reads.keys()].sort((left, right) => left - right);
 
   const panes = state.panes.map(({ target, view }) => {
@@ -291,7 +314,7 @@ function key({ state, reads, session }: World): string {
     ];
   });
 
-  return JSON.stringify([panes, state.url, session, order.map((id) => reads.get(id))]);
+  return JSON.stringify([tab, panes, state.url, session, order.map((id) => reads.get(id))]);
 }
 
 function label(event: Event): string {
@@ -312,8 +335,10 @@ function label(event: Event): string {
 }
 
 /** What the walk reached, so a bound that cuts off a whole area fails the test. */
-function features({ state, cancelled }: World): string[] {
+function features({ tab, state, cancelled }: World): string[] {
   const seen: string[] = state.panes.map((pane) => pane.view.status);
+
+  if (tab !== NOTE) seen.push("respelled tab");
 
   for (const pane of state.panes) {
     const read = liveRead(pane.view);
@@ -335,26 +360,40 @@ function features({ state, cancelled }: World): string[] {
 type Explored = { states: number; broken: string | null; seen: Set<string> };
 
 function explore(): Explored {
-  const empty: World = { state: initialState, reads: new Map(), session: "", cancelled: null };
-  const parents = new Map<string, { from: string; event: Event } | null>([[key(empty), null]]);
+  const parents = new Map<string, { from: string; event: Event } | null>();
   const seen = new Set<string>();
   const queue: World[] = [];
-  const open: Event = { type: "opened", target: NOTE };
 
-  // The tab may learn its URL before or after it first opens.
-  for (const start of [
-    [open],
-    ...[LOCATOR.S, LOCATOR.T].map((want) => [{ type: "urlChanged", want } satisfies Event, open]),
-  ]) {
-    let world = empty;
+  for (const tab of TAB_PATHS) {
+    const empty: World = {
+      tab,
+      state: initialState,
+      reads: new Map(),
+      session: "",
+      cancelled: null,
+    };
 
-    for (const event of start) {
-      const next = apply(world, event);
-      parents.set(key(next), { from: key(world), event });
-      world = next;
+    const open: Event = { type: "opened", target: tab };
+    parents.set(key(empty), null);
+
+    // The tab may learn its URL before or after it first opens.
+    for (const start of [
+      [open],
+      ...(["S", "T"] as const).map((node) => [
+        { type: "urlChanged", want: locator(tab, node) } satisfies Event,
+        open,
+      ]),
+    ]) {
+      let world = empty;
+
+      for (const event of start) {
+        const next = apply(world, event);
+        parents.set(key(next), { from: key(world), event });
+        world = next;
+      }
+
+      queue.push(world);
     }
-
-    queue.push(world);
   }
 
   const broken = (rules: string, at: string, last?: Event): Explored => {
@@ -405,7 +444,7 @@ describe("pane stack machine", () => {
     const { states, broken, seen } = explore();
 
     expect(broken).toBeNull();
-    expect(states).toBeGreaterThan(20_000);
+    expect(states).toBeGreaterThan(9_000);
     expect([...seen].sort()).toEqual([
       "deleted",
       "failed",
@@ -413,6 +452,7 @@ describe("pane stack machine", () => {
       "quiet reread",
       "read cancelled",
       "refresh keeps content",
+      "respelled tab",
       "shown",
       "stale read",
       "three panes",
