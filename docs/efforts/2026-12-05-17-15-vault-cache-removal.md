@@ -9,6 +9,7 @@ plan-approved-by: Drew Colthorp
 closed-at: "2026-12-06T00:30:00Z"
 summary: "Delete pkg/vault/cache, persist occurrence-level code-to-note references in SQLite, harden store-backed note readers, and simplify LiveRuntime/watcher coordination."
 governing-specs: ["[[docs/specs/technical/vault-runtime-coordination|SPEC-0104]]","[[docs/specs/technical/agent-start-performance|SPEC-0082]]","[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
+pull-requests: ["#215"]
 ---
 
 # Remove vault cache and unify coderefs in SQLite
