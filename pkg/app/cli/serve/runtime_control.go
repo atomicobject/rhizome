@@ -65,11 +65,12 @@ func BuildRuntimeControl(deps ControlDeps) *web.RuntimeControl {
 			}
 			deps.Shutdown(reason)
 		},
-		Touch:       deps.Idle.Touch,
-		Hold:        deps.Idle.Hold,
-		SubmitIndex: deps.Hooks.SubmitIndex,
-		LookupIndex: deps.Hooks.LookupIndex,
-		AgentOp:     deps.Hooks.AgentOp,
+		Touch:          deps.Idle.Touch,
+		Hold:           deps.Idle.Hold,
+		SubmitIndex:    deps.Hooks.SubmitIndex,
+		LookupIndex:    deps.Hooks.LookupIndex,
+		AgentOp:        deps.Hooks.AgentOp,
+		SyncProjection: deps.Hooks.SyncProjection,
 	}
 }
 

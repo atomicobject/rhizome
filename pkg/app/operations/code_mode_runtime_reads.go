@@ -69,14 +69,10 @@ func IsCodeModeRuntimeReadPending(diagnostic any) bool {
 }
 
 func (r *CodeModeRuntimeReads) Call(ctx context.Context, name string, input map[string]any) CodeModeOutcome {
-	readyCtx, cancel := context.WithTimeout(ctx, codeModeIndexBudget)
-	err := r.Runtime.WaitForCodeIndex(readyCtx)
-	cancel()
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return codeModeFailure(errCodeModeRuntimeReadPending, 1)
-		}
+	if ready, err := r.codeIndexReady(ctx); err != nil {
 		return codeModeFailure(err, 1)
+	} else if !ready {
+		return codeModeFailure(errCodeModeRuntimeReadPending, 1)
 	}
 	switch name {
 	case "ontology_query":
@@ -109,6 +105,32 @@ func (r *CodeModeRuntimeReads) Call(ctx context.Context, name string, input map[
 	default:
 		return codeModeFailure(fmt.Errorf("code operation %q has no runtime read", name), 1)
 	}
+}
+
+// ProjectionCurrent gives a typed reader in another process the proof a
+// runtime read requires: note changes completed before the call are applied
+// and the ontology state matches the current schema. False means the owner's
+// work is still pending.
+func (r *CodeModeRuntimeReads) ProjectionCurrent(ctx context.Context) (bool, error) {
+	if ready, err := r.codeIndexReady(ctx); !ready || err != nil {
+		return false, err
+	}
+	defs, err := r.definitions()
+	if err != nil {
+		return false, err
+	}
+	return r.projectionCurrent(ctx, defs.schema)
+}
+
+// codeIndexReady waits one readiness attempt; false means still warming.
+func (r *CodeModeRuntimeReads) codeIndexReady(ctx context.Context) (bool, error) {
+	readyCtx, cancel := context.WithTimeout(ctx, codeModeIndexBudget)
+	err := r.Runtime.WaitForCodeIndex(readyCtx)
+	cancel()
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // definitions caches the executable form of the shared immutable schema.

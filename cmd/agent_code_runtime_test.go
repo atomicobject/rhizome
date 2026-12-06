@@ -346,10 +346,16 @@ func TestRuntimeServesOnlyCatalogAdmittedReads(t *testing.T) {
 // code-mode invoker attaches to it and sends agent operations to ops.
 func attachFakeRuntime(t *testing.T, vaultPath string, ops http.HandlerFunc) {
 	t.Helper()
+	attachFakeRuntimeBuild(t, vaultPath, "", ops)
+}
+
+// attachFakeRuntimeBuild is attachFakeRuntime reporting buildID as its build.
+func attachFakeRuntimeBuild(t *testing.T, vaultPath, buildID string, ops http.HandlerFunc) {
+	t.Helper()
 	const runID = "fake-runtime"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == appruntime.HealthPath {
-			_ = json.NewEncoder(w).Encode(appruntime.Health{RunID: runID, PID: os.Getpid(), VaultPath: vaultPath, Mode: appruntime.ModeHeadless})
+			_ = json.NewEncoder(w).Encode(appruntime.Health{RunID: runID, PID: os.Getpid(), VaultPath: vaultPath, Mode: appruntime.ModeHeadless, BuildID: buildID})
 			return
 		}
 		ops(w, r)
