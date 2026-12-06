@@ -142,6 +142,8 @@ export type ClaimDotVM = {
   products: string[];
   areaIds: string[];
   homeId: string | null;
+  /** In an authored contradicts relation with another claim, either direction. */
+  contested?: boolean;
 };
 /** `complete` is false when the scope held more than the cap: draw counts instead. */
 export type ClaimDotSet = { dots: ClaimDotVM[]; total: number; complete: boolean };

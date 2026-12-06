@@ -245,6 +245,7 @@ export function useClaimDots(
             products: d.products,
             areaIds: [...m.areas].sort(),
             homeId: m.home,
+            contested: d.contested,
           };
         }),
       };
