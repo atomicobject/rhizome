@@ -31,6 +31,9 @@ func TestKbInstallsTheAreasTask(t *testing.T) {
 	require.Equal(t, []string{"node", ".rhizome/modules/kb/scripts/areas.mjs", "check"}, def.Check.Command)
 	require.Equal(t, []string{"areas/**/*.md"}, def.Writes)
 	require.Contains(t, def.Prompt, "areas.mjs packet --top 5")
+	require.Contains(t, def.Prompt, "top-level `selected` array holds the run's order, leaves first, and `packets` follows that order")
+	require.Contains(t, def.Prompt, "Every area with no summary yet is always included")
+	require.Contains(t, def.Prompt, "`childrenNote`")
 	for _, file := range []string{"scripts/areas.mjs", "scripts/lib/areas-core.mjs", "scripts/reads/areas.js", "actions/areas-verify.yaml", "views/knowledge/lib/areas-core.mjs", "views/knowledge/lib/outline.ts", "ontology/areas.graphql"} {
 		require.FileExists(t, filepath.Join(root, ".rhizome", "modules", "kb", filepath.FromSlash(file)))
 	}

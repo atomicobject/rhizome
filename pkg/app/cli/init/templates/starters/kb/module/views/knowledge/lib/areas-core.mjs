@@ -27,7 +27,7 @@ export const SCORE_THRESHOLD = 1;
 export const REWRITE_AFTER_PATCHES = 4;
 /** Areas the weekly task refreshes by default. */
 export const DEFAULT_TOP = 5;
-export const PACKET_CLAIMS = 40;
+export const PACKET_CLAIMS = 30;
 export const GROUP_MAX = 10000;
 
 /** The group keys membership reads: a record's concept paths and its tags, each as a set. */
@@ -197,8 +197,8 @@ export function sinceFrom(areas) {
 /** The authored calendar day of date or datetime text, as `groupCounts` DAY buckets read it. */
 const day = (at) => String(at ?? '').slice(0, 10);
 
-const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].includes(String(r.status ?? '').toLowerCase());
-const isSuperseded = (r) => !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
+export const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].includes(String(r.status ?? '').toLowerCase());
+export const isSuperseded = (r) => !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
@@ -359,19 +359,68 @@ export function scoreAreas(outline) {
   }).sort((x, y) => y.score - x.score || (x.path < y.path ? -1 : 1));
 }
 
-/** The areas one run refreshes, ordered leaves first: the top `k` at or above the threshold,
- * each `patch` or `rewrite` (after REWRITE_AFTER_PATCHES patches), plus one rotating quiet area
- * rewritten from primary evidence when a slot is left (the one rewritten longest ago). */
+/** The areas one run refreshes, ordered leaves first: every area with no summary yet (outside
+ * the budget, so a first run covers them all), then the top `k` summarized areas at or above the
+ * threshold, each `patch` or `rewrite` (after REWRITE_AFTER_PATCHES patches), plus one rotating
+ * quiet area rewritten from primary evidence when a slot is left (the one rewritten longest ago). */
 export function selectRefresh(outline, ranked, k = DEFAULT_TOP) {
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
-  const picked = ranked.filter((r) => r.score >= SCORE_THRESHOLD).slice(0, k)
-    .map((r) => ({ path: r.path, mode: byPath.get(r.path).patches >= REWRITE_AFTER_PATCHES || !byPath.get(r.path).summary ? 'rewrite' : 'patch' }));
+  const fresh = ranked.filter((r) => !byPath.get(r.path).summary).map((r) => ({ path: r.path, mode: 'rewrite' }));
+  const picked = ranked.filter((r) => byPath.get(r.path).summary && r.score >= SCORE_THRESHOLD).slice(0, k)
+    .map((r) => ({ path: r.path, mode: byPath.get(r.path).patches >= REWRITE_AFTER_PATCHES ? 'rewrite' : 'patch' }));
   if (picked.length < k) {
     const quiet = outline.areas.filter((a) => a.summary && !picked.some((p) => p.path === a.path))
       .sort((x, y) => String(x.rewrittenAt ?? x.summarizedAt ?? '').localeCompare(String(y.rewrittenAt ?? y.summarizedAt ?? '')) || (x.path < y.path ? -1 : 1))[0];
     if (quiet) picked.push({ path: quiet.path, mode: 'rewrite', quiet: true });
   }
-  return picked.sort((x, y) => byPath.get(y.path).depth - byPath.get(x.path).depth || (x.path < y.path ? -1 : 1));
+  return [...fresh, ...picked].sort((x, y) => byPath.get(y.path).depth - byPath.get(x.path).depth || (x.path < y.path ? -1 : 1));
+}
+
+const KIND_RANK = { decision: 0, risk: 1 };
+const SAMPLE_RULE = "round-robin across the area's concepts and domain tags, balancing kinds (decisions and risks get a double share); decisions, then risks, then validated claims first, newest first within each";
+
+/** Chooses up to `limit` packet claims (US5) from eligible member rows, in priority order, with
+ * the rule that chose them and `of`, the number of candidates. With `since` (a patch) claims
+ * created or updated after it come first, newest first, and the sample fills the rest. A rewrite
+ * is all sample. Rows carry kind, confidence, createdAt, updatedAt, tags and memberConcepts. */
+export function pickClaims(rows, { concepts = [], domains = [] }, { since = null, limit = PACKET_CLAIMS } = {}) {
+  const stamp = (r) => ((r.updatedAt ?? '') > (r.createdAt ?? '') ? r.updatedAt : r.createdAt ?? '');
+  const newest = (x, y) => (stamp(y) < stamp(x) ? -1 : stamp(y) > stamp(x) ? 1 : x.path < y.path ? -1 : 1);
+  const rank = (r) => 2 * (KIND_RANK[r.kind] ?? 2) + (r.confidence === 'validated' ? 0 : 1);
+  const changed = since ? rows.filter((r) => after(r.createdAt, since) || after(r.updatedAt, since)).sort(newest) : [];
+  const picks = changed.slice(0, limit);
+  const taken = new Set(picks.map((r) => r.path));
+  const inConcepts = new Set(concepts);
+  const inDomains = new Set(domains);
+  const queues = new Map();
+  for (const r of rows.filter((x) => !taken.has(x.path)).sort((x, y) => rank(x) - rank(y) || newest(x, y))) {
+    const groups = [...(r.memberConcepts ?? []).map((c) => c.path).filter((c) => inConcepts.has(c)), ...(r.tags ?? []).map(tagName).filter((t) => inDomains.has(t))];
+    for (const g of groups.length ? groups : ['']) (queues.get(g) ?? queues.set(g, []).get(g)).push(r);
+  }
+  // Kinds balance by share; decisions and risks may take twice the share of any other kind.
+  const kinds = new Map();
+  const share = (r) => (kinds.get(r.kind) ?? 0) / (r.kind in KIND_RANK ? 2 : 1);
+  const order = [...queues.keys()].sort();
+  for (let progressed = true; progressed && picks.length < limit;) {
+    progressed = false;
+    for (const g of order) {
+      if (picks.length >= limit) break;
+      const queue = queues.get(g);
+      let best = -1;
+      for (let i = 0; i < queue.length; i++) {
+        if (taken.has(queue[i].path)) continue;
+        if (best < 0 || share(queue[i]) < share(queue[best])) best = i;
+      }
+      if (best < 0) continue;
+      const r = queue[best];
+      taken.add(r.path);
+      picks.push(r);
+      add(kinds, r.kind, 1);
+      progressed = true;
+    }
+  }
+  const rule = since ? `created or updated after summarizedAt, newest first; then ${SAMPLE_RULE}` : SAMPLE_RULE;
+  return { claims: picks, selection: { rule, of: rows.length, ...(since ? { changed: changed.length } : {}) } };
 }
 
 /** Structure proposals for a person, top-down: too big, sibling overlap, unfiled claims. */
