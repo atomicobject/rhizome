@@ -4,18 +4,20 @@ import { parseStoredTabs, serializeTabs } from "./noteTabStorage";
 import { isNoteTab, isPageTab, isSearchTab, isViewTab, sameTabs } from "./noteTabList";
 import { buildNotesLocation, parseNotesLocation, type NotesLocation } from "./notesRoute";
 import { activeIdOf, initialState, step, urlKey, type Event, type State } from "./noteTabsMachine";
-import { DEFAULT_SEARCH_FILTERS } from "./searchState";
+import { DEFAULT_SEARCH_FILTERS, searchTabIdentity } from "./searchState";
 import type { Tab } from "./useNoteTabs";
 
 // Explores every state of the machine reachable in a small world, the way the
 // TLA+ model (NoteTabs.tla) does, and checks the model's rules on each step.
 // Two worlds. Tabs: Home, notes a and b, views p and q, storage starting empty
 // or holding a with a saved presentation and q with saved params. Searches:
-// Home, note a, view q, a search x the user can submit and scroll to 0 or
-// 123, storage starting empty or holding x at 123. Each has one vault whose name
-// is known at the start or arrives at any point, alone or with a new address,
-// and can drop and return. Commands run as the hook runs them: an address
-// write is followed by the address change it causes. No DOM, no clock.
+// Home, note a, view q, a search x the user can submit, switch between All
+// and Notes, and scroll (or the page clamps) to 0 or 123, storage starting
+// empty or holding x in All at 123. Back and Forward reach x in either filter.
+// Each has one vault whose name is known at the start or arrives at any point,
+// alone or with a new address, and can drop and return. Commands run as the
+// hook runs them: an address write is followed by the address change it
+// causes. No DOM, no clock.
 const VAULT = "vault-a";
 
 const SELECTION = parseNotesLocation("/notes", "", "").selection;
@@ -24,6 +26,15 @@ const SELECTION = parseNotesLocation("/notes", "", "").selection;
 const SEARCH = buildNotesLocation({
   selection: SELECTION,
   search: "x",
+  searchTabID: "search-tab:1",
+});
+
+// Search x switched to Notes, as the filter writes it.
+const SEARCH_NOTES = buildNotesLocation({
+  selection: SELECTION,
+  search: "x",
+  ...DEFAULT_SEARCH_FILTERS,
+  scope: "notes",
   searchTabID: "search-tab:1",
 });
 
@@ -52,7 +63,13 @@ const WRITTEN = [
 ];
 
 // What the old hook counted as working in the strip; activating only navigates.
-const USER_COMMANDS: ReadonlySet<string> = new Set(["open", "openView", "openSearch", "close"]);
+const USER_COMMANDS: ReadonlySet<string> = new Set([
+  "open",
+  "openView",
+  "openSearch",
+  "refineSearch",
+  "close",
+]);
 
 type World = {
   state: State;
@@ -63,10 +80,10 @@ type World = {
   storedHome: string | null;
   /** Ghost: tabs that left the strip while the vault name was unknown. */
   left: ReadonlySet<string>;
-  /** Ghost: whether the user opened or closed a tab while the vault name was unknown. */
+  /** Ghost: whether the user opened, refined, or closed a tab while the vault name was unknown. */
   acted: boolean;
-  /** Ghost: whether the user scrolled the search while the vault name was unknown. */
-  scrolled: boolean;
+  /** Ghost: whether the vault name was ever known, so a later load follows a drop. */
+  named: boolean;
 };
 
 type Step = {
@@ -74,7 +91,7 @@ type Step = {
   event:
     | Event
     | { type: "addressChanged"; address: string }
-    // The user scrolls the shown search and the scroll settles.
+    // The shown search scrolls, by the user or a layout clamp, and settles.
     | { type: "scrolledTo"; id: string; scrollTop: number };
 };
 
@@ -88,10 +105,10 @@ type Outcome = {
   unkept: string[];
   /** Otherwise: stored tabs the screen also had that did not come back as storage has them. */
   unrestored: string[];
-  /** Tabs whose placeholder title or scroll the load kept over the stored value. */
+  /** Tabs whose placeholder title the load kept over the stored one. */
   unfilled: string[];
-  /** Searches whose scroll the user gave, or storage lacks, that the load did not keep. */
-  unscrolled: string[];
+  /** Searches the load gave another scroll than the old hook did. */
+  misscrolled: string[];
   /** The most address writes one machine step asked for. */
   writes: number;
 };
@@ -150,14 +167,14 @@ const key = (world: World) =>
     world.state.url,
     idOf(world.state.home),
     world.state.vault.phase === "waiting"
-      ? `${[...world.state.vault.closed].sort().join(" ")}/${world.state.vault.acted}/${[...world.state.vault.scrolled].join(" ")}`
+      ? `${[...world.state.vault.closed].sort().join(" ")}/${world.state.vault.acted}/${world.state.vault.afterDrop}`
       : world.state.vault.name,
     world.address,
     intern(world.stored),
     world.storedHome,
     [...world.left].sort().join(" "),
     world.acted,
-    world.scrolled,
+    world.named,
   ].join("|");
 
 type Settled = { world: World; writes: number };
@@ -210,6 +227,9 @@ const sameShown = (left: Tab, right: Tab) => sameTabs([unplaced(left)], [unplace
 const titleOf = (tab: Tab) => (isNoteTab(tab) || isViewTab(tab) ? tab.title : undefined);
 
 const scrollOf = (tab: Tab) => (isSearchTab(tab) ? tab.scrollTop : null);
+
+const identityOf = (tab: Tab) =>
+  isSearchTab(tab) ? searchTabIdentity(tab.query, tab.filters) : null;
 
 /** A title the screen has not learned: none for a note, the id for a view. */
 const placeholderTitle = (tab: Tab) =>
@@ -280,7 +300,7 @@ function apply(world: World, { event }: Step): Outcome {
         ? new Set()
         : new Set([...leftBefore, ...[...before].filter((id) => !after.has(id))]),
       acted: !resets && (world.acted || USER_COMMANDS.has(event.type)),
-      scrolled: !resets && (world.scrolled || (waiting && event.type === "scrolledTo")),
+      named: world.named || next.state.vault.phase === "loaded",
     },
     lost: loads ? [...before].filter((id) => !after.has(id)) : [],
     revived: loads ? [...after].filter((id) => !before.has(id) && leftBefore.has(id)) : [],
@@ -302,20 +322,30 @@ function apply(world: World, { event }: Step): Outcome {
               : [];
           })
         : [],
-    unfilled: placeheld.flatMap(({ id, copy, saved, restored }) => {
-      if (!saved) return [];
-
-      if (placeholderTitle(copy)) return titleOf(restored) === titleOf(saved) ? [] : [id];
-
-      return !world.scrolled && scrollOf(saved) !== null && scrollOf(restored) !== scrollOf(saved)
-        ? [id]
-        : [];
-    }),
-    unscrolled: placeheld.flatMap(({ id, copy, saved, restored }) =>
-      scrollOf(copy) !== null && (world.scrolled || !saved) && scrollOf(restored) !== scrollOf(copy)
-        ? [id]
-        : [],
+    unfilled: placeheld.flatMap(({ id, copy, saved, restored }) =>
+      saved && placeholderTitle(copy) && titleOf(restored) !== titleOf(saved) ? [id] : [],
     ),
+    // The old hook's rule for a search on screen that stays the same search:
+    // before the first load a user command let the screen's copy win, scroll
+    // included. Otherwise, and after any drop, the search took storage's
+    // scroll for the same search, the screen's only when storage lacked it (or
+    // had it closed while waiting). A search the load's own address opens or
+    // renames starts where the address puts it.
+    misscrolled: placeheld.flatMap(({ id, restored }) => {
+      const shown = copyIn(world.state, id);
+
+      if (!shown || identityOf(shown) === null || identityOf(shown) !== identityOf(restored)) {
+        return [];
+      }
+
+      const saved = stored.find(
+        (tab) => !leftBefore.has(tab.id) && identityOf(tab) === identityOf(restored),
+      );
+
+      const source = world.acted && !world.named ? shown : (saved ?? shown);
+
+      return scrollOf(restored) === scrollOf(source) ? [] : [id];
+    }),
     writes,
   };
 }
@@ -347,9 +377,14 @@ function enabled({ state, address }: World, scope: Scope): Step[] {
     steps.push({ label: `open view ${id}`, event: { type: "openView", view: { id } } });
   }
 
-  // Submitting x again while its tab is open; a new x tab would take a new id.
-  if (state.tabs.some(isSearchTab)) {
-    steps.push({ label: "submit search x", event: { type: "openSearch", query: "x" } });
+  // Submitting x again, with its filters, while its tab is open; a new x tab would take a new id.
+  const search = state.tabs.find(isSearchTab);
+
+  if (search) {
+    steps.push({
+      label: `submit search x in ${search.filters.scope}`,
+      event: { type: "openSearch", query: "x", filters: search.filters },
+    });
   }
 
   const shown = state.tabs.find((tab) => tab.id === activeIdOf(state));
@@ -361,6 +396,13 @@ function enabled({ state, address }: World, scope: Scope): Step[] {
         event: { type: "scrolledTo", id: shown.id, scrollTop },
       });
     }
+
+    const scope = shown.filters.scope === "all" ? "notes" : "all";
+
+    steps.push({
+      label: `switch the search to ${scope}`,
+      event: { type: "refineSearch", id: shown.id, filters: { scope } },
+    });
   }
 
   for (const tab of state.tabs) {
@@ -429,7 +471,7 @@ const TABS: Scope = {
 };
 
 const SEARCHES: Scope = {
-  addresses: ["/notes", "/notes?note=a.md", "/notes?view=plan.q", SEARCH],
+  addresses: ["/notes", "/notes?note=a.md", "/notes?view=plan.q", SEARCH, SEARCH_NOTES],
   starts: ["/notes", SEARCH],
   notes: ["a.md"],
   views: ["plan.q"],
@@ -480,7 +522,7 @@ function carriesAddress(tab: Tab, location: NotesLocation): boolean {
 }
 
 function checkRules(outcome: Outcome): string[] {
-  const { world, lost, revived, unkept, unrestored, unfilled, unscrolled, writes } = outcome;
+  const { world, lost, revived, unkept, unrestored, unfilled, misscrolled, writes } = outcome;
   const { state } = world;
   const address = addresses.get(world.address);
   const broken: string[] = [];
@@ -519,7 +561,7 @@ function checkRules(outcome: Outcome): string[] {
 
   if (unfilled.length > 0) broken.push("LoadFillsPlaceholdersFromStorage");
 
-  if (unscrolled.length > 0) broken.push("LoadKeepsScrollTheUserGave");
+  if (misscrolled.length > 0) broken.push("LoadScrollsAsTheOldHook");
 
   if (writes > 1) broken.push("OneAddressWritePerStep");
 
@@ -603,7 +645,7 @@ function start(address: string, stored: string | null, named: boolean): Visit {
     storedHome: null,
     left: new Set(),
     acted: false,
-    scrolled: false,
+    named: false,
   };
 
   const label = `start at ${address} with ${stored ? "tabs in storage" : "empty storage"}`;

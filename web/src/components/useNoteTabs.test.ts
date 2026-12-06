@@ -1391,66 +1391,118 @@ describe("vault changes keep what the screen and the address show", () => {
     }
   });
 
+  // Each row matches the hook before the state machine (128679924). On the
+  // first load a user command lets the screen's copy win, scroll included;
+  // after a vault name drop the old hook rebuilt the strip from storage, so
+  // the saved scroll comes back whatever the screen scrolled to. A layout
+  // clamp reports a scroll like the user does.
   describe("a search the address or a dropped vault name brought back", () => {
+    type Hook = { current: ReturnType<typeof useNoteTabs> };
+
     const address = "/notes?search=architecture&searchTab=search-tab%3A7";
 
-    const storedScroll = () =>
+    const storedScroll = (id: string) =>
       parseStoredTabs(window.sessionStorage.getItem(storedKey("vault-a"))).find(
-        (tab) => tab.id === "search-tab:7",
+        (tab) => tab.id === id,
       );
+
+    const scroll = (hook: Hook, scrollTop: number, settle = true) => {
+      act(() => hook.current.setSearchScroll(hook.current.activeId, scrollTop));
+
+      if (settle) act(() => vi.advanceTimersByTime(200));
+    };
+
+    const beside = (hook: Hook) => act(() => hook.current.open("a.md", { mode: "beside" }));
+
+    const submit = (hook: Hook) => act(() => hook.current.openSearch("architecture"));
+
+    const refine = (hook: Hook, scope: "all" | "notes") =>
+      act(() => hook.current.refineSearch(hook.current.activeId, { scope }));
 
     beforeEach(() => {
       window.history.replaceState({}, "", address);
       store("vault-a", [
         { kind: "search", id: "search-tab:7", query: "architecture", scrollTop: 123 },
       ]);
+      vi.useFakeTimers();
     });
 
-    it.each([
+    afterEach(() => vi.useRealTimers());
+
+    it.each<[string, (hook: Hook) => void]>([
+      ["the same search is submitted", submit],
+      ["a note opens beside it", beside],
+      ["the page scrolls it to 0", (hook) => scroll(hook, 0)],
+      ["it scrolls to 50", (hook) => scroll(hook, 50)],
       [
-        "the same search is submitted",
-        (tabs: ReturnType<typeof useNoteTabs>) => tabs.openSearch("architecture"),
+        "it scrolls to 50 and a note opens beside it",
+        (hook) => {
+          scroll(hook, 50);
+          beside(hook);
+        },
       ],
       [
-        "a note opens beside it",
-        (tabs: ReturnType<typeof useNoteTabs>) => tabs.open("a.md", { mode: "beside" }),
+        "it scrolls to 50, switches to Notes, and back to All",
+        (hook) => {
+          scroll(hook, 50);
+          refine(hook, "notes");
+          refine(hook, "all");
+        },
       ],
-    ])("keeps its saved scroll when %s while the vault name is missing", (_, command) => {
+      [
+        "it switches to Notes and back to All before a scroll to 50 settles",
+        (hook) => {
+          scroll(hook, 50, false);
+          refine(hook, "notes");
+          refine(hook, "all");
+        },
+      ],
+    ])("takes its saved scroll back when %s while the vault name is missing", (_, during) => {
       const { result, rerender } = mount("vault-a");
       expect(result.current.activeTab).toMatchObject({ scrollTop: 123 });
 
       rerender({ vault: null });
-      act(() => command(result.current));
+      during(result);
       rerender({ vault: "vault-a" });
       expect(result.current.activeTab).toMatchObject({ id: "search-tab:7", scrollTop: 123 });
-      expect(storedScroll()).toMatchObject({ scrollTop: 123 });
+      expect(storedScroll("search-tab:7")).toMatchObject({ scrollTop: 123 });
     });
 
-    it("keeps its saved scroll when a note opens beside it before the vault name arrives", () => {
-      const { result, rerender } = mount(null);
+    it.each<[number, string, string, (hook: Hook) => void]>([
+      [123, "it scrolls to 50", address, (hook) => scroll(hook, 50)],
+      [0, "a note opens beside it", address, beside],
+      [
+        50,
+        "it scrolls to 50 and a note opens beside it",
+        address,
+        (hook) => {
+          scroll(hook, 50);
+          beside(hook);
+        },
+      ],
+      [0, "it is submitted from Home", "/notes", submit],
+      [
+        50,
+        "it is submitted from Home and scrolls to 50",
+        "/notes",
+        (hook) => {
+          submit(hook);
+          scroll(hook, 50);
+        },
+      ],
+    ])(
+      "shows scroll %i once the first vault name arrives when %s",
+      (scrollTop, _, start, before) => {
+        window.history.replaceState({}, "", start);
+        const { result, rerender } = mount(null);
 
-      act(() => result.current.open("a.md", { mode: "beside" }));
-      rerender({ vault: "vault-a" });
-      expect(result.current.activeTab).toMatchObject({ id: "search-tab:7", scrollTop: 123 });
-      expect(storedScroll()).toMatchObject({ scrollTop: 123 });
-    });
-
-    it("keeps the scroll the user gave it while the vault name is missing", () => {
-      vi.useFakeTimers();
-
-      try {
-        const { result, rerender } = mount("vault-a");
-
-        rerender({ vault: null });
-        act(() => result.current.setSearchScroll("search-tab:7", 0));
-        act(() => vi.advanceTimersByTime(200));
-        act(() => result.current.open("a.md", { mode: "beside" }));
+        before(result);
+        const id = result.current.activeId;
         rerender({ vault: "vault-a" });
-        expect(result.current.activeTab).toMatchObject({ id: "search-tab:7", scrollTop: 0 });
-      } finally {
-        vi.useRealTimers();
-      }
-    });
+        expect(result.current.activeTab).toMatchObject({ id, scrollTop });
+        expect(storedScroll(id)).toMatchObject({ scrollTop });
+      },
+    );
   });
 
   it("sends an unavailable Changes address to the stored Home once when the vault is known at mount", () => {

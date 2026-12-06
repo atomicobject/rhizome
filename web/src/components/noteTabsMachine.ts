@@ -70,14 +70,14 @@ export type Vault =
   // leaves the strip is recorded so its stored copy stays closed. `acted`
   // records whether a user command changed the strip: then the screen's copy
   // of each tab wins over the stored one, else storage's does. What the
-  // address does is navigation, never an edit. `scrolled` holds the searches
-  // (by identity) the user scrolled; any other search's scroll on screen is
-  // only the 0 a new tab starts at.
+  // address does is navigation, never an edit. `afterDrop` records that a
+  // name was known and lost: the old hook then rebuilt the strip from storage
+  // whatever the user did, so a search's scroll comes back from storage.
   | {
       readonly phase: "waiting";
       readonly closed: ReadonlySet<string>;
       readonly acted: boolean;
-      readonly scrolled: ReadonlySet<string>;
+      readonly afterDrop: boolean;
     }
   | { readonly phase: "loaded"; readonly name: string };
 
@@ -169,7 +169,12 @@ export type Command =
 
 const NO_SCROLL: ReadonlyMap<string, PendingScroll> = new Map();
 
-const WAITING: Vault = { phase: "waiting", closed: new Set(), acted: false, scrolled: new Set() };
+const WAITING: Extract<Vault, { phase: "waiting" }> = {
+  phase: "waiting",
+  closed: new Set(),
+  acted: false,
+  afterDrop: false,
+};
 
 export function urlKey({ pathname, search, hash }: Url): string {
   return `${pathname}${search}${hash}`;
@@ -546,7 +551,7 @@ function liveTitle(tab: Tab): string | undefined {
   return isViewTab(tab) && tab.title !== tab.viewId ? tab.title : undefined;
 }
 
-type Screen = Pick<Extract<Vault, { phase: "waiting" }>, "acted" | "scrolled"> & {
+type Screen = Pick<Extract<Vault, { phase: "waiting" }>, "acted" | "afterDrop"> & {
   readonly tabs: Tab[];
 };
 
@@ -562,8 +567,10 @@ function sameTab(left: Tab, right: Tab): boolean {
  * The copy of `tab` to keep when the screen also has it: the screen's when a
  * user command changed the strip while waiting or storage lacks the tab, else
  * storage's. Either way a title the screen learned wins, and storage's fills a
- * placeholder. A search keeps the scroll the user gave it while waiting, else
- * takes storage's for the same search.
+ * placeholder. A search's scroll follows the old hook: the screen's copy
+ * keeps its own when a user command made it win before the first load, else
+ * the search takes storage's scroll for the same search, and the screen's only
+ * when storage lacks it. Scroll events cannot tell the user from a layout clamp.
  */
 function restoredCopy(tab: Tab, screen: Screen, stored: StoredTab[]): Tab {
   const live = screen.tabs.find((candidate) => sameTab(candidate, tab));
@@ -571,10 +578,10 @@ function restoredCopy(tab: Tab, screen: Screen, stored: StoredTab[]): Tab {
   if (!live) return tab;
   const copy = screen.acted || !stored.some((saved) => sameTab(saved, tab)) ? live : tab;
 
-  if (isSearchTab(copy)) {
-    const identity = searchTabIdentity(copy.query, copy.filters);
-    const sources: Tab[] = screen.scrolled.has(identity) ? [live] : stored;
-    const source = sources.find((candidate) => identityOf(candidate) === identity);
+  if (isSearchTab(copy) && (screen.afterDrop || !screen.acted)) {
+    const source = [...stored, live].find(
+      (candidate) => identityOf(candidate) === identityOf(copy),
+    );
 
     return source && isSearchTab(source) && source.scrollTop !== copy.scrollTop
       ? { ...copy, scrollTop: source.scrollTop }
@@ -987,16 +994,8 @@ function scrolled(state: State, id: string, scrollTop: number, out: Command[]): 
   if (!tab || !isSearchTab(tab)) return state;
   out.push({ type: "startScrollTimer" });
   const identity = searchTabIdentity(tab.query, tab.filters);
-  const { vault } = state;
 
-  return {
-    ...state,
-    scroll: new Map(state.scroll).set(id, { scrollTop, identity }),
-    vault:
-      vault.phase === "waiting" && !vault.scrolled.has(identity)
-        ? { ...vault, scrolled: new Set([...vault.scrolled, identity]) }
-        : vault,
-  };
+  return { ...state, scroll: new Map(state.scroll).set(id, { scrollTop, identity }) };
 }
 
 function reduce(state: State, event: Event, out: Command[]): State {
@@ -1019,7 +1018,7 @@ function reduce(state: State, event: Event, out: Command[]): State {
 
       const lost: State = {
         ...commit(routed, reset.tabs, out),
-        vault: WAITING,
+        vault: { ...WAITING, afterDrop: true },
         searchSequence: reset.sequence,
       };
 
