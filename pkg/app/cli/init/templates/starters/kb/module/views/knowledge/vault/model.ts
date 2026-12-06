@@ -25,6 +25,11 @@ export type AreaStats = {
   newSince: number;
   changedCitations: number;
   newSources: number;
+  /** Members by kind, then confidence ("" for missing), for the Boards risk matrix. */
+  byKindConfidence?: Record<string, Counts>;
+  /** Member decisions per ISO week (`YYYY-MM-DD`, the Monday) and per `YYYY-MM` month, ascending. */
+  decisionsPerWeek?: { week: string; count: number }[];
+  decisionsPerMonth?: { month: string; count: number }[];
 };
 
 export type AreaVM = {
@@ -94,4 +99,5 @@ export type VaultOutline = {
 /** One page of member claims for an area or concept, fetched on demand. */
 export type ClaimRow = { path: string; title: string; kind: string | null; confidence: string | null; createdAt: string | null; sensitivity: string | null };
 export type ClaimPage = { rows: ClaimRow[]; total: number; nextOffset: number | null };
-export type ClaimScope = { areaId?: string; conceptId?: string; sourceId?: string; kind?: string; confidence?: string; month?: string };
+/** `kind` or `confidence` "" means a missing value; `product` narrows the page to the outline's product scope. */
+export type ClaimScope = { areaId?: string; conceptId?: string; sourceId?: string; kind?: string; confidence?: string; month?: string; product?: string };
