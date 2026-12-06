@@ -111,6 +111,61 @@ func TestGroupCountsModesRelationsAndTags(t *testing.T) {
 			"tags":{"groups":[{"values":[["domain/system"]],"count":2},{"values":[[]],"count":1},{"values":[["alpha"]],"count":1}]}}}`)
 }
 
+func TestGroupCountsClassesAndAlso(t *testing.T) {
+	env := newGroupCountsEnv(t)
+	classes := `[{label: "sys", values: ["domain/system"]}, {label: "one", values: ["concepts/c1.md"]}, {label: "two", values: ["concepts/c2.md", "alpha"]}]`
+
+	// also joins tags to the concepts; classes replace the values with labels,
+	// so a counts once per label it holds (EACH) or by its label set (SET).
+	requireGroupCounts(t, env, `{
+		each: groupCounts(type: "Claim", by: [{field: "concepts", also: ["tags", "concepts"], classes: `+classes+`}]) { total groups { values count } }
+		set: groupCounts(type: "Claim", by: [{field: "concepts", also: ["tags"], mode: SET, classes: `+classes+`}]) { total groups { values count } }
+		pairs: groupCounts(type: "Claim", by: [{field: "concepts", also: ["tags"], classes: `+classes+`}, {field: "tags", also: ["concepts"], classes: `+classes+`}], filters: [{field: "kind", value: "risk"}]) { total groups { values count } }
+	}`, `{"data":{
+		"each":{"total":3,"groups":[{"values":[["one"]],"count":2},{"values":[["sys"]],"count":2},{"values":[["two"]],"count":2}]},
+		"set":{"total":3,"groups":[{"values":[["one"]],"count":1},{"values":[["one","sys","two"]],"count":1},{"values":[["sys","two"]],"count":1}]},
+		"pairs":{"total":2,"groups":[
+			{"values":[["sys"],["sys"]],"count":2},{"values":[["sys"],["two"]],"count":2},{"values":[["two"],["sys"]],"count":2},{"values":[["two"],["two"]],"count":2},
+			{"values":[["one"],["one"]],"count":1},{"values":[["one"],["sys"]],"count":1},{"values":[["one"],["two"]],"count":1},
+			{"values":[["sys"],["one"]],"count":1},{"values":[["two"],["one"]],"count":1}]}}}`)
+
+	// Values in no class drop out, so a record with none counts as missing;
+	// buckets apply before classes.
+	requireGroupCounts(t, env, `{
+		system: groupCounts(type: "Claim", by: [{field: "tags", classes: [{label: "sys", values: ["domain/system"]}]}]) { groups { values count } }
+		fall: groupCounts(type: "Claim", by: [{field: "createdAt", bucket: MONTH, classes: [{label: "fall", values: ["2026-10-01", "2026-11-01"]}]}]) { groups { values count } }
+		none: groupCounts(type: "Claim", by: [{field: "kind", classes: []}]) { groups { values count } }
+	}`, `{"data":{
+		"system":{"groups":[{"values":[["sys"]],"count":2},{"values":[[]],"count":1}]},
+		"fall":{"groups":[{"values":[["fall"]],"count":2},{"values":[[]],"count":1}]},
+		"none":{"groups":[{"values":[[]],"count":3}]}}}`)
+}
+
+func TestGroupCountsDistinct(t *testing.T) {
+	env := newGroupCountsEnv(t)
+	// distinct counts the values a group's records carry, after classes; it
+	// is null when the root names no distinct key.
+	requireGroupCounts(t, env, `{
+		tags: groupCounts(type: "Claim", by: [{field: "kind"}], distinct: {field: "tags"}) { groups { values count distinct } }
+		labels: groupCounts(type: "Claim", by: [{field: "tags", classes: [{label: "sys", values: ["domain/system"]}]}], distinct: {field: "concepts", classes: [{label: "any", values: ["concepts/c1.md", "concepts/c2.md"]}]}) { total groups { values count distinct } }
+		plain: groupCounts(type: "Claim", by: [{field: "kind"}]) { groups { values distinct } }
+	}`, `{"data":{
+		"tags":{"groups":[{"values":[["risk"]],"count":2,"distinct":2},{"values":[["decision"]],"count":1,"distinct":0}]},
+		"labels":{"total":3,"groups":[{"values":[["sys"]],"count":2,"distinct":1},{"values":[[]],"count":1,"distinct":1}]},
+		"plain":{"groups":[{"values":[["risk"]],"distinct":null},{"values":[["decision"]],"distinct":null}]}}}`)
+
+	// A scope that holds records naming y and records naming nothing (as the kb
+	// outline scopes by product, shared records included) must count a value
+	// shared across both once. Keyed by the raw set, b (none) and a (x, y)
+	// split into two groups that both carry risk, and summing double counts it.
+	requireGroupCounts(t, env, `{
+		scoped: groupCounts(type: "Claim", by: [{field: "lenses", classes: [{label: "y", values: ["y"], missing: true}]}], distinct: {field: "kind"}) { groups { values count distinct } }
+		split: groupCounts(type: "Claim", by: [{field: "lenses", mode: SET}], distinct: {field: "kind"}) { groups { values count distinct } }
+	}`, `{"data":{
+		"scoped":{"groups":[{"values":[["y"]],"count":2,"distinct":1},{"values":[[]],"count":1,"distinct":1}]},
+		"split":{"groups":[{"values":[[]],"count":1,"distinct":1},{"values":[["x"]],"count":1,"distinct":1},{"values":[["x","y"]],"count":1,"distinct":1}]}}}`)
+}
+
 func TestGroupCountsDateBucketsAndFilters(t *testing.T) {
 	env := newGroupCountsEnv(t)
 
@@ -160,6 +215,8 @@ func TestGroupCountsErrors(t *testing.T) {
 		"bucket on tags":  {`{ groupCounts(type: "Claim", by: [{field: "tags", bucket: MONTH}]) { total } }`, `"tags" on Claim is not one`},
 		"residual filter": {`{ groupCounts(type: "Claim", by: [{field: "kind"}], filters: [{field: "kind", op: contains, value: "ri"}]) { total } }`, `filters [kind contains] cannot be evaluated from the index`},
 		"unknown filter":  {`{ groupCounts(type: "Claim", by: [{field: "kind"}], filters: [{field: "nope", value: "x"}]) { total } }`, `unknown filter field "nope"`},
+		"unknown also":    {`{ groupCounts(type: "Claim", by: [{field: "kind", also: ["nope"]}]) { total } }`, `unknown field "nope" on Claim`},
+		"bucket on also":  {`{ groupCounts(type: "Claim", by: [{field: "createdAt", also: ["tags"], bucket: DAY}]) { total } }`, `"tags" on Claim is not one`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, errs := groupCountsJSON(t, env, tc.query)

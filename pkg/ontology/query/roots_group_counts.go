@@ -3,12 +3,15 @@ package query
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -27,17 +30,27 @@ func groupCountsSDL() string {
 """DAY, Monday-start ISO WEEK, MONTH, or QUARTER; a bucket value is the bucket's start date, YYYY-MM-DD."""
 enum DateBucket { DAY WEEK MONTH QUARTER }
 
-"""One grouping key: an indexed scalar or list field, an @link field (resolved target note path), a note-scoped @neighbors relation (neighbor note path), or the builtin tags (native note tags). EACH counts a record once per value; SET keys a record by its sorted set of values. bucket truncates date text to the bucket start."""
+"""One grouping key: an indexed scalar or list field, an @link field (resolved target note path), a note-scoped @neighbors relation (neighbor note path), or the builtin tags (native note tags). EACH counts a record once per value; SET keys a record by its sorted set of values. bucket truncates date text to the bucket start. also reads more fields into the same values (a union, such as a record's concepts and its tags). classes then replace the values with the labels of the classes that hold them; values in no class drop out."""
 input GroupKeyInput {
   field: String!
   mode: GroupMode = EACH
   bucket: DateBucket
+  also: [String!]
+  classes: [GroupClassInput!]
 }
 
-"""values[i] holds by[i]'s value: one element (empty when missing) in EACH mode, the sorted set in SET mode."""
+"""A named class of key values: a record takes label when any of its values for the key is in values, or, with missing, when it has no values for the key."""
+input GroupClassInput {
+  label: String!
+  values: [String!]!
+  missing: Boolean = false
+}
+
+"""values[i] holds by[i]'s value: one element (empty when missing) in EACH mode, the sorted set in SET mode. distinct counts the distinct values of the root's distinct key among the group's records; it is null without one."""
 type GroupCount {
   values: [[String!]!]!
   count: Int!
+  distinct: Int
 }
 
 """total counts distinct matching records. Groups sort by count descending, then values; truncated says more groups existed than first."""
@@ -50,23 +63,30 @@ type GroupCountResult {
 `
 }
 
-const groupCountsRootSDL = `"Counts a typed root's records grouped by indexed values, without reading notes. Filters must be indexed, or the root returns an error." groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [FieldFilterInput!], first: Int = 1000): GroupCountResult!`
+const groupCountsRootSDL = `"Counts a typed root's records grouped by indexed values, without reading notes. Filters must be indexed, or the root returns an error." groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [FieldFilterInput!], first: Int = 1000, distinct: GroupKeyInput): GroupCountResult!`
 
 type groupKey struct {
-	set    bool
-	bucket string
-	source semdb.OntologyGroupKey
+	set     bool
+	bucket  string
+	sources []semdb.OntologyGroupKey
+	// classes maps a value to the sorted labels of the classes holding it;
+	// nil keeps values as read. missing labels a record with no values.
+	classes map[string][]string
+	missing []string
 }
 
 type groupCountRow struct {
-	values [][]string
-	count  int
+	values   [][]string
+	count    int
+	distinct int
 }
 
 type groupCountResult struct {
 	total     int
 	groups    []groupCountRow
 	truncated bool
+	// distinct reports a distinct key, so groups carry its value counts.
+	distinct bool
 }
 
 func (e *executor) resolveGroupCounts(ctx context.Context, field *ast.Field, path []string) (any, bool) {
@@ -102,6 +122,12 @@ func (e *executor) resolveGroupCounts(ctx context.Context, field *ast.Field, pat
 							row[responseKey(subField)] = group.count
 						case "values":
 							row[responseKey(subField)] = group.values
+						case "distinct":
+							if result.distinct {
+								row[responseKey(subField)] = group.distinct
+							} else {
+								row[responseKey(subField)] = nil
+							}
 						}
 					}
 				}
@@ -121,7 +147,12 @@ func (e *executor) groupCounts(ctx context.Context, args map[string]any) (groupC
 	if e.deps.ReadOverlay != nil && !e.deps.ReadOverlay.Empty() {
 		return groupCountResult{}, fmt.Errorf("counts read the index and cannot include staged edits")
 	}
-	keys, err := e.groupKeys(typeName, anyList(args["by"]))
+	// A distinct key reads like a trailing key and counts apart from the groups.
+	by := slices.Clip(anyList(args["by"]))
+	if args["distinct"] != nil {
+		by = append(by, args["distinct"])
+	}
+	keys, err := e.groupKeys(typeName, by)
 	if err != nil {
 		return groupCountResult{}, err
 	}
@@ -142,17 +173,42 @@ func (e *executor) groupCounts(ctx context.Context, args map[string]any) (groupC
 		}
 		return groupCountResult{}, fmt.Errorf("filters [%s] cannot be evaluated from the index, so counts would be partial; use an indexed field and operator", strings.Join(names, ", "))
 	}
-	sources := make([]semdb.OntologyGroupKey, len(keys))
-	for i, key := range keys {
-		sources[i] = key.source
-	}
-	total, values, err := e.deps.Store.OntologyGroupValues(ctx, plan.indexed, sources)
+	nodes, typeNames, err := e.groupReads.nodes(ctx, e.deps.Store, plan.indexed)
 	if err != nil {
 		return groupCountResult{}, err
 	}
+	total := len(nodes)
+	// values[k][i] holds node i's values for key k; a key with also joins its fields' values.
+	values := make([][][]string, len(keys))
+	for k, key := range keys {
+		values[k] = make([][]string, total)
+		for _, source := range key.sources {
+			byOwner, err := e.groupReads.values(ctx, e.deps.Store, typeNames, source)
+			if err != nil {
+				return groupCountResult{}, err
+			}
+			for i, node := range nodes {
+				owner := node.NodeID
+				if source.ByNotePath() {
+					owner = node.NotePath
+				}
+				if len(key.sources) == 1 {
+					values[k][i] = byOwner[owner]
+				} else {
+					values[k][i] = append(values[k][i], byOwner[owner]...)
+				}
+			}
+		}
+	}
 	first := min(max(intValue(args["first"], groupCountsFirstDefault), 1), groupCountsFirstMax)
-	groups := countGroups(total, keys, values)
-	result := groupCountResult{total: total, groups: groups, truncated: len(groups) > first}
+	var groups []groupCountRow
+	if args["distinct"] != nil {
+		n := len(keys) - 1
+		groups = countGroups(total, keys[:n], values[:n], keys[n], values[n])
+	} else {
+		groups = countGroups(total, keys, values, groupKey{}, nil)
+	}
+	result := groupCountResult{total: total, groups: groups, truncated: len(groups) > first, distinct: args["distinct"] != nil}
 	if result.truncated {
 		result.groups = groups[:first]
 	}
@@ -172,34 +228,69 @@ func (e *executor) groupKeys(typeName string, raw []any) ([]groupKey, error) {
 	keys := make([]groupKey, 0, len(raw))
 	for _, item := range raw {
 		input, _ := item.(map[string]any)
-		name := stringValue(input["field"])
 		key := groupKey{set: stringValue(input["mode"]) == "SET", bucket: stringValue(input["bucket"])}
-		field := fields[name]
-		switch {
-		case field == nil && name == groupCountsTagsField:
-			key.source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupTags}
-		case field == nil:
-			return nil, fmt.Errorf("unknown field %q on %s", name, typeName)
-		case field.Kind == ontoschema.FieldKindScalar || field.Kind == ontoschema.FieldKindEnum:
-			key.source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupField, FieldName: field.Name}
-		case field.Kind == ontoschema.FieldKindLink:
-			key.source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupLink, FieldName: field.Name}
-		case field.Kind == ontoschema.FieldKindNeighbor && field.Scope != ontoschema.NeighborScopeSubtree && noteRoot:
-			provenance := make([]string, 0, 2)
-			for name := range directionProvenance(field.Direction) {
-				provenance = append(provenance, name)
+		for _, name := range append([]string{stringValue(input["field"])}, stringListValue(input["also"])...) {
+			source, err := e.groupKeySource(typeName, fields, noteRoot, name, key.bucket)
+			if err != nil {
+				return nil, err
 			}
-			slices.Sort(provenance)
-			key.source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupNeighbors, Provenance: provenance, DstTypes: e.possibleConcreteTypes(field.TypeName)}
-		default:
-			return nil, fmt.Errorf("field %q on %s is not groupable; group by an indexed scalar, enum, or @link field, a note-scoped @neighbors relation on a note type, or tags", name, typeName)
+			if !slices.ContainsFunc(key.sources, func(s semdb.OntologyGroupKey) bool { return sameGroupSource(s, source) }) {
+				key.sources = append(key.sources, source)
+			}
 		}
-		if key.bucket != "" && !dateBucketable(field) {
-			return nil, fmt.Errorf("bucket %s needs a Date, DateTime, or String field; %q on %s is not one", key.bucket, name, typeName)
+		if input["classes"] != nil {
+			key.classes = map[string][]string{}
+			for _, raw := range anyList(input["classes"]) {
+				class, _ := raw.(map[string]any)
+				label := stringValue(class["label"])
+				for _, value := range stringListValue(class["values"]) {
+					key.classes[value] = append(key.classes[value], label)
+				}
+				if missing, _ := class["missing"].(bool); missing {
+					key.missing = append(key.missing, label)
+				}
+			}
+			for value, labels := range key.classes {
+				slices.Sort(labels)
+				key.classes[value] = slices.Compact(labels)
+			}
 		}
 		keys = append(keys, key)
 	}
 	return keys, nil
+}
+
+// groupKeySource resolves one field a key reads.
+func (e *executor) groupKeySource(typeName string, fields map[string]*ontoschema.Field, noteRoot bool, name, bucket string) (semdb.OntologyGroupKey, error) {
+	field := fields[name]
+	var source semdb.OntologyGroupKey
+	switch {
+	case field == nil && name == groupCountsTagsField:
+		source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupTags}
+	case field == nil:
+		return source, fmt.Errorf("unknown field %q on %s", name, typeName)
+	case field.Kind == ontoschema.FieldKindScalar || field.Kind == ontoschema.FieldKindEnum:
+		source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupField, FieldName: field.Name}
+	case field.Kind == ontoschema.FieldKindLink:
+		source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupLink, FieldName: field.Name}
+	case field.Kind == ontoschema.FieldKindNeighbor && field.Scope != ontoschema.NeighborScopeSubtree && noteRoot:
+		provenance := make([]string, 0, 2)
+		for name := range directionProvenance(field.Direction) {
+			provenance = append(provenance, name)
+		}
+		slices.Sort(provenance)
+		source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupNeighbors, Provenance: provenance, DstTypes: e.possibleConcreteTypes(field.TypeName)}
+	default:
+		return source, fmt.Errorf("field %q on %s is not groupable; group by an indexed scalar, enum, or @link field, a note-scoped @neighbors relation on a note type, or tags", name, typeName)
+	}
+	if bucket != "" && !dateBucketable(field) {
+		return source, fmt.Errorf("bucket %s needs a Date, DateTime, or String field; %q on %s is not one", bucket, name, typeName)
+	}
+	return source, nil
+}
+
+func sameGroupSource(a, b semdb.OntologyGroupKey) bool {
+	return a.Source == b.Source && a.FieldName == b.FieldName && slices.Equal(a.Provenance, b.Provenance) && slices.Equal(a.DstTypes, b.DstTypes)
 }
 
 // dateBucketable reports a Date, DateTime, or String scalar field, whose text
@@ -214,9 +305,13 @@ func dateBucketable(field *ontoschema.Field) bool {
 
 // countGroups keys each record by one value per EACH key (cartesian across
 // EACH keys, an empty value when missing) and its sorted value set per SET
-// key, then sorts groups by count descending, then values.
-func countGroups(total int, keys []groupKey, values [][][]string) []groupCountRow {
+// key, then sorts groups by count descending, then values. With distinct
+// values (one list per record), each group also counts the distinct values
+// its records carry.
+func countGroups(total int, keys []groupKey, values [][][]string, distinctKey groupKey, distinct [][]string) []groupCountRow {
 	counts := map[string]*groupCountRow{}
+	seen := map[*groupCountRow]map[string]struct{}{}
+	var distinctValues []string
 	choices := make([][][]string, len(keys))
 	combo := make([][]string, len(keys))
 	var buf []byte
@@ -237,15 +332,29 @@ func countGroups(total int, keys []groupKey, values [][][]string) []groupCountRo
 				buf = append(append(strconv.AppendInt(buf, int64(len(v)), 10), ':'), v...)
 			}
 		}
-		if row := counts[string(buf)]; row != nil {
-			row.count++
-			return
+		row := counts[string(buf)]
+		if row == nil {
+			row = &groupCountRow{values: slices.Clone(combo)}
+			counts[string(buf)] = row
 		}
-		counts[string(buf)] = &groupCountRow{values: slices.Clone(combo), count: 1}
+		row.count++
+		if distinct != nil {
+			set := seen[row]
+			if set == nil {
+				set = map[string]struct{}{}
+				seen[row] = set
+			}
+			for _, v := range distinctValues {
+				set[v] = struct{}{}
+			}
+		}
 	}
 	for i := range total {
+		if distinct != nil {
+			distinctValues = groupKeyValues(distinct[i], distinctKey)
+		}
 		for k, key := range keys {
-			vals := groupKeyValues(values[k][i], key.bucket)
+			vals := groupKeyValues(values[k][i], key)
 			switch {
 			case key.set:
 				choices[k] = [][]string{vals}
@@ -262,6 +371,7 @@ func countGroups(total int, keys []groupKey, values [][][]string) []groupCountRo
 	}
 	groups := make([]groupCountRow, 0, len(counts))
 	for _, row := range counts {
+		row.distinct = len(seen[row])
 		groups = append(groups, *row)
 	}
 	slices.SortFunc(groups, func(a, b groupCountRow) int {
@@ -279,18 +389,29 @@ func countGroups(total int, keys []groupKey, values [][][]string) []groupCountRo
 }
 
 // groupKeyValues returns one record's distinct values for a key, sorted,
-// truncating date text to its bucket start. Text that is not an ISO date
-// counts as missing once bucketed.
-func groupKeyValues(raw []string, bucket string) []string {
+// truncating date text to its bucket start and then replacing values with
+// their class labels. Text that is not an ISO date counts as missing once
+// bucketed, a value in no class drops out, and a record with no values takes
+// the labels of the classes holding missing ones.
+func groupKeyValues(raw []string, key groupKey) []string {
 	out := make([]string, 0, len(raw))
+	present := false
 	for _, value := range raw {
-		if bucket != "" {
+		if key.bucket != "" {
 			var ok bool
-			if value, ok = dateBucketStart(value, bucket); !ok {
+			if value, ok = dateBucketStart(value, key.bucket); !ok {
 				continue
 			}
 		}
+		present = true
+		if key.classes != nil {
+			out = append(out, key.classes[value]...)
+			continue
+		}
 		out = append(out, value)
+	}
+	if !present {
+		out = append(out, key.missing...)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
@@ -316,4 +437,123 @@ func dateBucketStart(text, bucket string) (string, bool) {
 		day = time.Date(day.Year(), (day.Month()-1)/3*3+1, 1, 0, 0, 0, 0, time.UTC)
 	}
 	return day.Format(time.DateOnly), true
+}
+
+// groupReads shares groupCounts index reads across the roots of one request,
+// so a view that batches many counts over the same records reads each plan's
+// nodes and each field's values once. Values are read for every node of the
+// plan's types and joined to a plan's nodes by owner.
+type groupReads struct {
+	mu   sync.Mutex
+	runs map[string]*groupRead
+}
+
+type groupRead struct {
+	once      sync.Once
+	nodes     []semdb.OntologyGroupNode
+	typeNames []string
+	byOwner   map[string][]string
+	err       error
+}
+
+func newGroupReads() *groupReads {
+	return &groupReads{runs: map[string]*groupRead{}}
+}
+
+func (r *groupReads) run(key string, read func(*groupRead)) *groupRead {
+	r.mu.Lock()
+	run := r.runs[key]
+	if run == nil {
+		run = &groupRead{}
+		r.runs[key] = run
+	}
+	r.mu.Unlock()
+	run.once.Do(func() { read(run) })
+	return run
+}
+
+// nodes reads the nodes a plan matches. Datetime range predicates filter the
+// nodes of the plan without them, from one read of the field's values that
+// every plan in the request shares, so roots that differ only in a time
+// cutoff scan the index once.
+func (r *groupReads) nodes(ctx context.Context, store Store, plan readmodel.NodeQueryPlan) ([]semdb.OntologyGroupNode, []string, error) {
+	base := readmodel.NodeQueryPlan{TypeNames: plan.TypeNames}
+	var ranges []readmodel.FieldPredicate
+	for _, predicate := range plan.Predicates {
+		if dateTimeRange(predicate) {
+			ranges = append(ranges, predicate)
+		} else {
+			base.Predicates = append(base.Predicates, predicate)
+		}
+	}
+	key, err := json.Marshal([]any{"nodes", base.TypeNames, base.Predicates})
+	if err != nil {
+		return nil, nil, err
+	}
+	run := r.run(string(key), func(run *groupRead) {
+		run.nodes, run.typeNames, run.err = store.OntologyGroupNodes(ctx, base)
+	})
+	if run.err != nil || len(ranges) == 0 {
+		return run.nodes, run.typeNames, run.err
+	}
+	nodes := run.nodes
+	for _, predicate := range ranges {
+		field := strings.ToLower(strings.TrimSpace(predicate.FieldName))
+		key, err := json.Marshal([]any{"datetimes", run.typeNames, field})
+		if err != nil {
+			return nil, nil, err
+		}
+		values := r.run(string(key), func(values *groupRead) {
+			values.byOwner, values.err = store.OntologyGroupDateTimes(ctx, run.typeNames, field)
+		})
+		if values.err != nil {
+			return nil, nil, values.err
+		}
+		bound := *predicate.Values[0].ValueDateTime
+		nodes = slices.DeleteFunc(slices.Clone(nodes), func(node semdb.OntologyGroupNode) bool {
+			return !slices.ContainsFunc(values.byOwner[node.NodeID], func(value string) bool {
+				switch predicate.Op {
+				case readmodel.FieldOpGT:
+					return value > bound
+				case readmodel.FieldOpGTE:
+					return value >= bound
+				case readmodel.FieldOpLT:
+					return value < bound
+				default:
+					return value <= bound
+				}
+			})
+		})
+	}
+	return nodes, run.typeNames, nil
+}
+
+// dateTimeRange reports whether a predicate compares a field's canonical
+// datetime (the value_datetime column the store's range SQL reads).
+func dateTimeRange(predicate readmodel.FieldPredicate) bool {
+	switch predicate.Op {
+	case readmodel.FieldOpGT, readmodel.FieldOpGTE, readmodel.FieldOpLT, readmodel.FieldOpLTE:
+	default:
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(predicate.FieldName)) {
+	case "", "path", "notepath":
+		return false
+	}
+	if len(predicate.Values) == 0 {
+		return false
+	}
+	value := predicate.Values[0]
+	return value.ValueBool == nil && value.ValueInt == nil && value.ValueReal == nil && value.ValueDate == nil && value.ValueDateTime != nil
+}
+
+func (r *groupReads) values(ctx context.Context, store Store, typeNames []string, source semdb.OntologyGroupKey) (map[string][]string, error) {
+	key, err := json.Marshal([]any{"values", typeNames, source})
+	if err != nil {
+		return nil, err
+	}
+	run := r.run(string(key), func(run *groupRead) {
+		run.byOwner, run.err = store.OntologyGroupKeyValues(ctx, typeNames, source)
+	})
+	return run.byOwner, run.err
 }

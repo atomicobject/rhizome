@@ -8,11 +8,13 @@
  * An area counts its own members plus its descendants' as distinct records. Findings links
  * never feed membership: they are read only by `verifyFindings`.
  *
- * Counts come from `groupCounts` SET groups keyed by [memberConcepts, tags]. A record lands in exactly
- * one SET group, so summing the groups an area contains counts each record once.
+ * Counts come from `groupCounts` with the area tree passed as classes (`areaVariables`): the
+ * area key reads a record's concepts and tags together and replaces them with the labels of the
+ * areas holding them, so the index counts each area's distinct members directly and the result
+ * stays a few groups per area however many concept and tag combinations the records carry.
  */
 
-/** @typedef {{ values: string[][], count: number }} Group */
+/** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
 /** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], domains: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[] }} AreaNote */
@@ -30,46 +32,87 @@ export const DEFAULT_TOP = 5;
 export const PACKET_CLAIMS = 30;
 export const GROUP_MAX = 10000;
 
-/** The group keys membership reads: a record's concept paths and its tags, each as a set. */
-export const MEMBERSHIP = [{ field: 'memberConcepts', mode: 'SET' }, { field: 'tags', mode: 'SET' }];
+/** Area keys: a record's concepts and tags, replaced by the labels of the areas holding them
+ * (EACH, so a record counts once in every area containing it; none for an unfiled record).
+ * `$areas` labels each area with its own and its descendants' concepts and domains, `$direct`
+ * with its own only, `$tops` the top-level areas with theirs and all their descendants'. */
+export const AREA = { field: 'memberConcepts', also: ['tags'], classes: '$areas' };
+export const DIRECT = { ...AREA, classes: '$direct' };
+export const TOP = { ...AREA, classes: '$tops' };
 
-/** One `groupCounts` call as GraphQL text (an aliased root, so calls batch in one request). */
-export function groupCountsCall(alias, keys, { filters = [], first = GROUP_MAX } = {}) {
-  const key = (k) => `{field: ${JSON.stringify(k.field)}${k.mode ? `, mode: ${k.mode}` : ''}${k.bucket ? `, bucket: ${k.bucket}` : ''}}`;
-  const filter = (f) => `{field: ${JSON.stringify(f.field)}, op: ${f.op}, value: ${JSON.stringify(f.value)}}`;
+/** One `groupCounts` call as GraphQL text (an aliased root, so calls batch in one request).
+ * `classes` is GraphQL text, normally a variable from `areaVariables`. `distinct` counts a
+ * key's distinct values per group. */
+export function groupCountsCall(alias, keys, { filters = [], first = GROUP_MAX, distinct = null } = {}) {
+  const key = (k) => `{field: ${JSON.stringify(k.field)}${k.mode ? `, mode: ${k.mode}` : ''}${k.bucket ? `, bucket: ${k.bucket}` : ''}${k.also ? `, also: ${JSON.stringify(k.also)}` : ''}${k.classes ? `, classes: ${k.classes}` : ''}}`;
+  const filter = (f) => `{field: ${JSON.stringify(f.field)}, op: ${f.op}, ${f.values ? `values: ${JSON.stringify(f.values)}` : `value: ${JSON.stringify(f.value)}`}}`;
   const by = keys.map(key).join(', ');
   const where = filters.length ? `, filters: [${filters.map(filter).join(', ')}]` : '';
-  return `${alias}: groupCounts(type: "Assertion", by: [${by}]${where}, first: ${first}) { total truncated groups { values count } }`;
+  const unique = distinct ? `, distinct: ${key(distinct)}` : '';
+  return `${alias}: groupCounts(type: "Assertion", by: [${by}]${where}${unique}, first: ${first}) { total truncated groups { values count${distinct ? ' distinct' : ''} } }`;
 }
 
-/** The outline's grouped-count calls: membership, breakdowns, the time series and, when an
- * area has been summarized, one `since` call for claims created after the earliest
- * `summarizedAt`, by day and source. `computeOutline` gives each area the days after its own
- * `summarizedAt`. `from` is that earliest stamp, or null. */
-/** A product scope adds the record's `products` set as each call's last key, so groups for
- * other products can be dropped while shared records (no products) stay in every scope. */
-export const PRODUCTS = { field: 'products', mode: 'SET' };
+/** The class lists the area keys name, from the area tree. A domain matches a record tag with
+ * or without its leading `#`, as `membership` reads tags. */
+export function areaVariables(tree) {
+  const classes = (paths, scope) => paths.map((p) => {
+    const values = new Set();
+    for (const q of scope(p)) {
+      const a = tree.byPath.get(q);
+      for (const c of a.concepts) values.add(c);
+      for (const d of a.domains) values.add(d).add(`#${d}`);
+    }
+    return { label: p, values: [...values].sort() };
+  });
+  const all = [...tree.byPath.keys()].sort();
+  const closure = (p) => [p, ...tree.descendants(p)];
+  return { areas: classes(all, closure), direct: classes(all, (p) => [p]), tops: classes(tree.roots, closure) };
+}
 
+/** One request from aliased calls, declaring the area class variables the calls name. */
+export function groupCountsQuery(calls, variables) {
+  const used = Object.keys(variables).filter((v) => calls.some((c) => c.includes(`$${v}`)));
+  const declared = used.length ? `query Outline(${used.map((v) => `$${v}: [GroupClassInput!]!`).join(', ')}) ` : '';
+  return { query: `${declared}{\n${calls.join('\n')}\n}`, variables: Object.fromEntries(used.map((v) => [v, variables[v]])) };
+}
+
+/** A product scope's last key: a record in the scope (one naming the product, or a shared
+ * one with no products) takes the product as its value, and any other record none. Every
+ * in-scope record of a group lands in one group, so a group's distinct count stays exact. */
+export const productKey = (product) => ({ field: 'products', classes: `[{label: ${JSON.stringify(product)}, values: [${JSON.stringify(product)}], missing: true}]` });
+
+/** `keys` with the product scope's key last, when there is a scope. */
+export const scopedKeys = (keys, product) => (product ? [...keys, productKey(product)] : keys);
+
+/** The distinct valid `summarizedAt` stamps, sorted; `since<i>` counts claims created after
+ * stamp i. */
+export function sinceStamps(areas) {
+  return [...new Set(areas.map((a) => a.summarizedAt).filter((at) => at && !Number.isNaN(Date.parse(at))))].sort();
+}
+
+/** The outline's grouped-count calls, as `computeOutline` reads them: whole-scope kinds and
+ * confidence (`scope`), area pairs (members on the diagonal, shared members off it, unfiled in
+ * the group with no area), direct members, per-area breakdowns, the period series, and one
+ * `since<i>` call per summary stamp counting claims created after it, with their distinct
+ * sources. Run them with `groupCountsQuery(calls, areaVariables(tree))`. */
 export function outlineCalls(areas, { bucket = 'MONTH', product = '' } = {}) {
-  const scoped = (keys) => (product ? [...keys, PRODUCTS] : keys);
+  const scoped = (keys) => scopedKeys(keys, product);
   const calls = [
-    groupCountsCall('members', scoped(MEMBERSHIP)),
-    groupCountsCall('byKind', scoped([...MEMBERSHIP, { field: 'kind' }])),
-    groupCountsCall('byConfidence', scoped([...MEMBERSHIP, { field: 'confidence' }])),
-    groupCountsCall('bySensitivity', scoped([...MEMBERSHIP, { field: 'sensitivity' }])),
-    groupCountsCall('byPeriod', scoped([...MEMBERSHIP, { field: 'createdTime', bucket }])),
+    groupCountsCall('scope', scoped([{ field: 'kind' }, { field: 'confidence' }])),
+    groupCountsCall('pairs', scoped([AREA, AREA])),
+    groupCountsCall('direct', scoped([DIRECT])),
+    groupCountsCall('kindConfidence', scoped([AREA, { field: 'kind' }, { field: 'confidence' }])),
+    groupCountsCall('sensitivity', scoped([AREA, { field: 'sensitivity' }])),
+    groupCountsCall('periods', scoped([AREA, { field: 'createdTime', bucket }])),
   ];
-  const from = sinceFrom(areas);
-  if (from) calls.push(groupCountsCall('since', scoped([...MEMBERSHIP, { field: 'createdTime', bucket: 'DAY' }, { field: 'provenanceSource' }]), { filters: [{ field: 'createdTime', op: 'gt', value: from }] }));
-  return { calls, from };
+  sinceStamps(areas).forEach((at, i) => calls.push(groupCountsCall(`since${i}`, scoped([AREA]), { filters: [{ field: 'createdTime', op: 'gt', value: at }], distinct: { field: 'provenanceSource' } })));
+  return calls;
 }
 
-/** Whether a group from a product-scoped call belongs to `product` (its last key is the
- * record's products set; an empty set is shared). */
+/** Whether a group from a product-scoped call is in the scope (its last key, `productKey`,
+ * holds the product). */
 export function inProduct(group, product) {
-  if (!product) return true;
-  const products = group.values[group.values.length - 1] ?? [];
-  return products.length === 0 || products.includes(product);
+  return !product || (group.values[group.values.length - 1] ?? []).includes(product);
 }
 
 export const AREA_SELECTION = 'path title kbId parent { path } concepts { path } domains summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
@@ -187,16 +230,6 @@ export function displayHome(tree, concepts, tags) {
   return membership(tree)(concepts, tags).home;
 }
 
-/** The earliest `summarizedAt` (by time), where the one `since` call starts; null when no
- * area has been summarized. */
-export function sinceFrom(areas) {
-  const stamps = areas.map((a) => a.summarizedAt).filter((at) => at && !Number.isNaN(Date.parse(at)));
-  return stamps.length ? stamps.reduce((x, y) => (Date.parse(y) < Date.parse(x) ? y : x)) : null;
-}
-
-/** The authored calendar day of date or datetime text, as `groupCounts` DAY buckets read it. */
-const day = (at) => String(at ?? '').slice(0, 10);
-
 export const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].includes(String(r.status ?? '').toLowerCase());
 export const isSuperseded = (r) => !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
@@ -235,40 +268,49 @@ const add = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n);
 export function computeOutline(areas, counts, cited = [], { product = '' } = {}) {
   const tree = buildTree(areas);
   const member = membership(tree);
-  const per = new Map(areas.map((a) => [a.path, { members: 0, direct: 0, kinds: new Map(), confidence: new Map(), restricted: 0, periods: new Map(), shared: new Map() }]));
-  let unfiled = 0;
-  const each = (result, fn) => { for (const g of result?.groups ?? []) { if (!inProduct(g, product)) continue; const m = member(g.values[0] ?? [], g.values[1] ?? []); fn(g, m); } };
+  const per = new Map(areas.map((a) => [a.path, { members: 0, direct: 0, kinds: new Map(), confidence: new Map(), kindConfidence: {}, restricted: 0, periods: new Map(), shared: new Map() }]));
+  // Each group's values: [area label or none, ...other keys, products?]. A label the tree no
+  // longer holds (a stale class list) is skipped.
+  const each = (result, fn) => { for (const g of result?.groups ?? []) if (inProduct(g, product)) fn(g, per.get(g.values[0]?.[0] ?? '')); };
+  const value = (g, i = 1) => g.values[i]?.[0] ?? '';
   let total = 0;
-  each(counts.members, (g, m) => {
+  const kinds = new Map();
+  const confidence = new Map();
+  for (const g of counts.scope?.groups ?? []) {
+    if (!inProduct(g, product)) continue;
     total += g.count;
-    if (!m.areas.size) unfiled += g.count;
-    const list = [...m.areas];
-    for (const p of list) {
-      const s = per.get(p);
-      s.members += g.count;
-      if (m.direct.has(p)) s.direct += g.count;
-      for (const q of list) if (q !== p) add(s.shared, q, g.count);
-    }
+    add(kinds, value(g, 0), g.count);
+    add(confidence, value(g, 1), g.count);
+  }
+  let unfiled = 0;
+  each(counts.pairs, (g, s) => {
+    const other = value(g);
+    if (!s) { if (!other) unfiled += g.count; return; }
+    if (other === g.values[0][0]) s.members += g.count;
+    else if (other) add(s.shared, other, g.count);
   });
-  const value = (g) => g.values[2]?.[0] ?? '';
-  each(counts.byKind, (g, m) => { for (const p of m.areas) add(per.get(p).kinds, value(g), g.count); });
-  each(counts.byConfidence, (g, m) => { for (const p of m.areas) add(per.get(p).confidence, value(g), g.count); });
-  each(counts.bySensitivity, (g, m) => { for (const p of m.areas) if (RESTRICTED.includes(value(g))) per.get(p).restricted += g.count; });
-  each(counts.byPeriod, (g, m) => { for (const p of m.areas) add(per.get(p).periods, value(g), g.count); });
+  each(counts.direct, (g, s) => { if (s) s.direct += g.count; });
+  each(counts.kindConfidence, (g, s) => {
+    if (!s) return;
+    const [k, c] = [value(g), value(g, 2)];
+    add(s.kinds, k, g.count);
+    add(s.confidence, c, g.count);
+    const row = (s.kindConfidence[k] ??= {});
+    row[c] = (row[c] ?? 0) + g.count;
+  });
+  each(counts.sensitivity, (g, s) => { if (s && RESTRICTED.includes(value(g))) s.restricted += g.count; });
+  each(counts.periods, (g, s) => { if (s) add(s.periods, value(g), g.count); });
 
-  // Day-granular: a group counts for an area when its day falls after the summary's day, so
-  // claims created later on the summary's own day wait for the next summary.
+  // Claims created after the area's summarizedAt (by time), and their distinct sources.
+  const stamps = sinceStamps(areas);
   const since = new Map();
   for (const a of areas) {
     if (!a.summarizedAt) continue;
+    const result = counts[`since${stamps.indexOf(a.summarizedAt)}`];
     let claims = 0;
-    const sources = new Set();
-    each(counts.since, (g, m) => {
-      if (!m.areas.has(a.path) || (g.values[2]?.[0] ?? '') <= day(a.summarizedAt)) return;
-      claims += g.count;
-      if (g.values[3]?.[0]) sources.add(g.values[3][0]);
-    });
-    since.set(a.path, { claims, sources: sources.size, truncated: !counts.since || counts.since.truncated });
+    let sources = 0;
+    each(result, (g, s) => { if (s && g.values[0][0] === a.path) { claims += g.count; sources += g.distinct ?? 0; } });
+    since.set(a.path, { claims, sources, truncated: !result || result.truncated });
   }
 
   const truncated = Object.entries(counts).filter(([, r]) => r?.truncated).map(([k]) => k);
@@ -286,7 +328,7 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       children: tree.children.get(a.path), concepts: a.concepts, domains: a.domains, audience: a.audience, pin: a.pin,
       summary: a.summary, summarizedAt: a.summarizedAt, rewrittenAt: a.rewrittenAt, patches: a.patches,
       members: s.members, direct: s.direct, restricted: s.restricted,
-      kinds: Object.fromEntries(s.kinds), confidence: Object.fromEntries(s.confidence), periods: Object.fromEntries([...s.periods].sort()),
+      kinds: Object.fromEntries(s.kinds), confidence: Object.fromEntries(s.confidence), kindConfidence: s.kindConfidence, periods: Object.fromEntries([...s.periods].sort()),
       risks: s.kinds.get('risk') ?? 0, decisions: s.kinds.get('decision') ?? 0,
       related: related(a.path),
       tooBig: s.members > TOO_BIG_MEMBERS || a.concepts.length > TOO_BIG_CONCEPTS,
@@ -300,10 +342,10 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       failing: findings.filter((f) => !f.ok).length,
     };
   });
-  return { areas: rows, total, unfiled, truncated, roots: tree.roots };
+  return { areas: rows, total, unfiled, truncated, roots: tree.roots, kinds: Object.fromEntries(kinds), confidence: Object.fromEntries(confidence) };
 }
 
-/** Every Area note, through `gql(query) → data` (a code-mode, CLI or kit client). */
+/** Every Area note, through `gql(query, variables) → data` (a code-mode, CLI or kit client). */
 export async function readAreaNotes(gql) {
   return (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
 }
@@ -314,18 +356,20 @@ export async function readCitedRows(gql, paths) {
   return (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(paths)}}], first: ${paths.length}) { ${CITED_SELECTION} } }`)).r;
 }
 
-/** Areas, the live outline and its ranking, in three requests. `outline` is null with no areas. */
+/** Areas, the live outline and its ranking: the Area notes, then the counts and the cited rows
+ * together. `outline` is null with no areas. */
 export async function readAreaOutline(gql) {
   const areas = await readAreaNotes(gql);
   if (!areas.length) return { areas, outline: null, ranked: [] };
-  let counts;
-  try {
-    counts = await gql(`{ ${outlineCalls(areas).calls.join('\n')} }`);
-  } catch (err) {
-    if (/groupCounts/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts read (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
-    throw err;
-  }
-  const outline = computeOutline(areas, counts, await readCitedRows(gql, [...new Set(areas.flatMap((a) => a.cited))]));
+  const { query, variables } = groupCountsQuery(outlineCalls(areas), areaVariables(buildTree(areas)));
+  const [counts, cited] = await Promise.all([
+    gql(query, variables).catch((err) => {
+      if (/groupCounts|GroupClassInput/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts area classes (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
+      throw err;
+    }),
+    readCitedRows(gql, [...new Set(areas.flatMap((a) => a.cited))]),
+  ]);
+  const outline = computeOutline(areas, counts, cited);
   return { areas, outline, ranked: scoreAreas(outline) };
 }
 

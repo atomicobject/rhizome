@@ -22,23 +22,30 @@ const CLAIMS = {
   'assertions/a-4.md': { path: 'assertions/a-4.md', kbId: 'a-4', headline: 'Old claim', kind: 'fact', createdAt: '2026-12-03T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [{ notePath: 'assertions/a-1.md' }] },
   'assertions/a-5.md': { path: 'assertions/a-5.md', kbId: 'a-5', headline: 'Pulled claim', kind: 'decision', createdAt: '2026-12-04T00:00:00Z', withdrawnAt: '2026-12-05', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [] },
 };
-const g = (concepts, tags, count, ...extra) => ({ values: [concepts, tags, ...extra.map((v) => (v === null ? [] : [v]))], count });
+const ga = (label, count, ...extra) => ({ values: [label ? [label] : [], ...extra.map((v) => (v === null ? [] : [v]))], count });
 const counts = (groups) => ({ total: groups.reduce((n, x) => n + x.count, 0), truncated: false, groups });
+const SYS = 'areas/area-system.md';
+const BILL = 'areas/area-billing.md';
+// Records by [concepts, tags]: [intake] x3, [billing] x1, [domain/system] x1, [] x2.
 const COUNTS = {
-  members: counts([g(['concepts/intake.md'], [], 3), g(['concepts/billing.md'], [], 1), g([], ['domain/system'], 1), g([], [], 2)]),
-  byKind: counts([g(['concepts/intake.md'], [], 3, 'fact'), g(['concepts/billing.md'], [], 1, 'decision'), g([], ['domain/system'], 1, 'risk')]),
-  byConfidence: counts([]),
-  bySensitivity: counts([g([], ['domain/system'], 1, 'leadership')]),
-  byPeriod: counts([]),
-  since: counts([g(['concepts/billing.md'], [], 1, '2026-12-02', 's-1'), g([], ['domain/system'], 1, '2026-12-01', 's-2')]),
+  scope: counts([{ values: [['fact'], []], count: 3 }, { values: [['decision'], []], count: 1 }, { values: [['risk'], []], count: 1 }, { values: [[], []], count: 2 }]),
+  pairs: counts([ga(SYS, 5, SYS), ga(BILL, 1, BILL), ga(SYS, 1, BILL), ga(BILL, 1, SYS), ga(null, 2, null)]),
+  direct: counts([ga(SYS, 4), ga(BILL, 1), ga(null, 2)]),
+  kindConfidence: counts([ga(SYS, 3, 'fact', null), ga(SYS, 1, 'decision', null), ga(BILL, 1, 'decision', null), ga(SYS, 1, 'risk', null)]),
+  sensitivity: counts([ga(SYS, 1, 'leadership')]),
+  periods: counts([]),
+  since0: counts([{ ...ga(SYS, 2), distinct: 2 }, { ...ga(BILL, 1), distinct: 1 }]),
 };
 
 /** A GraphQL client answering the queries areas.mjs makes, from the fixtures above. */
 function fixture(areas = AREAS) {
   const calls = [];
-  const gql = async (q) => {
+  const gql = async (q, variables) => {
     calls.push(q);
-    if (q.includes('groupCounts')) return Object.fromEntries(Object.entries(COUNTS).filter(([k]) => q.includes(`${k}: groupCounts`)));
+    if (q.includes('groupCounts')) {
+      assert.deepEqual(Object.keys(variables ?? {}).sort(), ['areas', 'direct']);
+      return Object.fromEntries(Object.entries(COUNTS).filter(([k]) => q.includes(`${k}: groupCounts`)));
+    }
     if (q.startsWith('{ area(')) return { area: areas };
     if (q.includes('resolve(ref:')) {
       const out = {};

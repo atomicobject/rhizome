@@ -14,22 +14,23 @@ const areas = [
   area('areas/area-people.md', { concepts: [{ path: 'c/team.md' }], domains: ['domain/people'], pinX: 0.1, pinY: 0.9 }),
 ];
 
+// Groups as the area-keyed calls return them: [area label or none, ...other values].
+const ga = (label, count, ...extra) => ({ values: [label ? [label] : [], ...extra.map((v) => (v === null ? [] : [v]))], count });
+const SYS = 'areas/area-system.md';
+const BILL = 'areas/area-billing.md';
+const PPL = 'areas/area-people.md';
+// The records behind these counts, by [concepts, tags]: [c/intake, domain/system] x10,
+// [c/billing] x4, [c/billing, c/intake] x3, [c/team, domain/system] x2,
+// [domain/system/api] x1 (a nested tag matches exactly, so unfiled), [] x5.
 const counts = {
-  members: result([
-    g(['c/intake.md'], ['domain/system'], 10),
-    g(['c/billing.md'], [], 4),
-    g(['c/billing.md', 'c/intake.md'], [], 3), // in system directly and via billing: counted once
-    g(['c/team.md'], ['domain/system'], 2), // in system and people
-    g([], ['domain/system/api'], 1), // nested tag: exact match only, so unfiled
-    g([], [], 5),
-  ]),
-  byKind: result([g(['c/intake.md'], ['domain/system'], 6, 'risk'), g(['c/intake.md'], ['domain/system'], 4, 'decision'), g(['c/billing.md'], [], 4, null)]),
-  byConfidence: result([g(['c/billing.md'], [], 4, 'guess')]),
-  bySensitivity: result([g(['c/billing.md'], [], 1, 'team-only'), g(['c/billing.md'], [], 3, null)]),
-  byPeriod: result([g(['c/intake.md'], [], 7, '2026-11-01'), g(['c/intake.md'], [], 3, '2026-12-01')]),
-  // One since call from the earliest summarizedAt, by [memberConcepts, tags, DAY, source]. The
-  // 2026-11-15 group is the summary's own day, so it does not count.
-  since: result([g(['c/intake.md'], [], 2, '2026-11-20', 's-1'), g(['c/billing.md'], [], 1, '2026-12-01', 's-2'), g(['c/intake.md'], [], 5, '2026-11-15', 's-9'), g(['c/team.md'], [], 9, '2026-11-20', 's-3')]),
+  scope: result([{ values: [['risk'], []], count: 6 }, { values: [['decision'], []], count: 4 }, { values: [[], ['guess']], count: 4 }, { values: [[], []], count: 11 }]),
+  pairs: result([ga(SYS, 19, SYS), ga(BILL, 7, BILL), ga(PPL, 2, PPL), ga(SYS, 7, BILL), ga(BILL, 7, SYS), ga(SYS, 2, PPL), ga(PPL, 2, SYS), ga(null, 6, null)]),
+  direct: result([ga(SYS, 15), ga(BILL, 7), ga(PPL, 2), ga(null, 6)]),
+  kindConfidence: result([ga(SYS, 6, 'risk', null), ga(SYS, 4, 'decision', null), ga(SYS, 4, null, 'guess'), ga(BILL, 4, null, 'guess')]),
+  sensitivity: result([ga(SYS, 1, 'team-only'), ga(BILL, 1, 'team-only'), ga(SYS, 3, null), ga(BILL, 3, null)]),
+  periods: result([ga(SYS, 7, '2026-11-01'), ga(SYS, 3, '2026-12-01')]),
+  // Claims created after the one summary stamp, with their distinct sources.
+  since0: result([{ ...ga(SYS, 3), distinct: 2 }, { ...ga(BILL, 1), distinct: 1 }, { ...ga(PPL, 9), distinct: 1 }]),
 };
 
 const cited = [
@@ -53,8 +54,10 @@ test('membership is distinct and rolls descendants up', () => {
   assert.equal(by['area-people'].members, 2);
   assert.equal(o.unfiled, 1 + 5);
   assert.equal(o.total, 25);
+  assert.deepEqual(o.kinds, { risk: 6, decision: 4, '': 15 });
   assert.deepEqual(by['area-system'].related, [{ path: 'areas/area-people.md', shared: 2 }], 'kin are not related areas');
   assert.deepEqual(by['area-system'].kinds, { risk: 6, decision: 4, '': 4 });
+  assert.deepEqual(by['area-system'].kindConfidence, { risk: { '': 6 }, decision: { '': 4 }, '': { guess: 4 } });
   assert.equal(by['area-system'].risks, 6);
   assert.equal(by['area-billing'].restricted, 1);
   assert.deepEqual(by['area-system'].periods, { '2026-11-01': 7, '2026-12-01': 3 });
@@ -64,11 +67,12 @@ test('membership is distinct and rolls descendants up', () => {
 test('since-summary counts new member claims and their sources', () => {
   const o = core.computeOutline(areas, counts, cited);
   const sys = o.areas.find((a) => a.id === 'area-system');
-  assert.equal(core.sinceFrom(areas), '2026-11-15T00:00:00Z');
-  assert.equal(core.sinceFrom([{ summarizedAt: '2026-11-15T00:00:00-05:00' }, { summarizedAt: '2026-11-15T03:00:00Z' }]).endsWith('03:00:00Z'), true, 'earliest by time, not by text');
-  assert.equal(core.sinceFrom([areas[1]]), null);
+  assert.deepEqual(core.sinceStamps(areas), ['2026-11-15T00:00:00Z']);
+  assert.deepEqual(core.sinceStamps([{ summarizedAt: 'b' }, { summarizedAt: '2026-11-16T00:00:00Z' }, { summarizedAt: '2026-11-15T00:00:00Z' }, { summarizedAt: '2026-11-16T00:00:00Z' }]), ['2026-11-15T00:00:00Z', '2026-11-16T00:00:00Z'], 'distinct valid stamps');
   assert.equal(sys.since.claims, 3);
   assert.equal(sys.since.sources, 2);
+  assert.equal(sys.since.partial, false);
+  assert.equal(core.computeOutline(areas, { ...counts, since0: undefined }).areas.find((a) => a.id === 'area-system').since.partial, true, 'a missing since call is partial');
   assert.deepEqual(sys.since.edited, ['assertions/a-3.md']);
   assert.deepEqual(sys.since.superseded, ['assertions/a-3.md']);
   assert.equal(o.areas.find((a) => a.id === 'area-people').since, null);
@@ -106,9 +110,9 @@ test('scores rank a failing area first, select leaves before parents, and propos
 
 test('too big flags more than 1,500 members or more than 12 concepts', () => {
   const wide = area('areas/area-wide.md', { concepts: Array.from({ length: 13 }, (_, i) => ({ path: `c/${i}.md` })) });
-  const o = core.computeOutline([wide], { members: result([g(['c/0.md'], [], 1)]) });
+  const o = core.computeOutline([wide], { pairs: result([ga('areas/area-wide.md', 1, 'areas/area-wide.md')]) });
   assert.equal(o.areas[0].tooBig, true);
-  const big = core.computeOutline([areas[2]], { members: result([g(['c/team.md'], [], 1501)]) });
+  const big = core.computeOutline([areas[2]], { pairs: result([ga(PPL, 1501, PPL)]) });
   assert.equal(big.areas[0].tooBig, true);
 });
 
@@ -137,22 +141,47 @@ test('a parent cycle stays finite and makes the areas top-level', () => {
 });
 
 test('grouped-count calls are built once for views and scripts', () => {
-  const { calls, from } = core.outlineCalls(areas);
-  assert.equal(from, '2026-11-15T00:00:00Z');
-  assert.equal(calls[0], 'members: groupCounts(type: "Assertion", by: [{field: "memberConcepts", mode: SET}, {field: "tags", mode: SET}], first: 10000) { total truncated groups { values count } }');
-  assert.equal(calls.at(-1), 'since: groupCounts(type: "Assertion", by: [{field: "memberConcepts", mode: SET}, {field: "tags", mode: SET}, {field: "createdTime", bucket: DAY}, {field: "provenanceSource"}], filters: [{field: "createdTime", op: gt, value: "2026-11-15T00:00:00Z"}], first: 10000) { total truncated groups { values count } }');
-  assert.match(calls[4], /\{field: "createdTime", bucket: MONTH\}/);
-  assert.deepEqual(core.outlineCalls([areas[1]]), { calls: calls.slice(0, 5), from: null }, 'no since call before any summary');
+  const calls = core.outlineCalls(areas);
+  assert.equal(calls[0], 'scope: groupCounts(type: "Assertion", by: [{field: "kind"}, {field: "confidence"}], first: 10000) { total truncated groups { values count } }');
+  assert.equal(calls[1], 'pairs: groupCounts(type: "Assertion", by: [{field: "memberConcepts", also: ["tags"], classes: $areas}, {field: "memberConcepts", also: ["tags"], classes: $areas}], first: 10000) { total truncated groups { values count } }');
+  assert.equal(calls.at(-1), 'since0: groupCounts(type: "Assertion", by: [{field: "memberConcepts", also: ["tags"], classes: $areas}], filters: [{field: "createdTime", op: gt, value: "2026-11-15T00:00:00Z"}], distinct: {field: "provenanceSource"}, first: 10000) { total truncated groups { values count distinct } }');
+  assert.match(calls[5], /\{field: "createdTime", bucket: MONTH\}/);
+  assert.deepEqual(core.outlineCalls([areas[1]]), calls.slice(0, 6), 'no since call before any summary');
+
+  const vars = core.areaVariables(core.buildTree(areas));
+  assert.deepEqual(vars.areas.find((c) => c.label === SYS).values, ['#domain/system', 'c/billing.md', 'c/intake.md', 'domain/system'], 'an area holds its descendants\' concepts');
+  assert.deepEqual(vars.direct.find((c) => c.label === SYS).values, ['#domain/system', 'c/intake.md', 'domain/system']);
+  assert.deepEqual(vars.tops.map((c) => c.label), [PPL, SYS]);
+  const { query, variables } = core.groupCountsQuery(calls.slice(0, 3), vars);
+  assert.match(query, /^query Outline\(\$areas: \[GroupClassInput!\]!, \$direct: \[GroupClassInput!\]!\) \{/);
+  assert.deepEqual(Object.keys(variables), ['areas', 'direct'], 'declares only the variables the calls name');
+  assert.equal(core.groupCountsQuery([calls[0]], vars).query.startsWith('{'), true);
 });
 
 test('a product scope keeps shared records and drops other products', () => {
-  const p = (concepts, tags, count, products) => ({ values: [concepts, tags, products], count });
-  const scoped = { members: result([p(['c/intake.md'], [], 5, ['alpha']), p(['c/intake.md'], [], 3, []), p(['c/intake.md'], [], 7, ['beta'])]) };
+  // The scope key gives every in-scope record (naming alpha, or shared with no products) the
+  // value alpha and any other record none, so the in-scope records of an area share one group.
+  const p = (label, count, inScope, other = label) => ({ values: [label ? [label] : [], other ? [other] : [], inScope ? ['alpha'] : []], count });
+  const scoped = {
+    scope: result([{ values: [[], [], ['alpha']], count: 8 }, { values: [[], [], []], count: 7 }]),
+    pairs: result([p(SYS, 8, true), p(SYS, 7, false)]),
+  };
   const alpha = core.computeOutline(areas, scoped, [], { product: 'alpha' });
   assert.equal(alpha.total, 8);
-  assert.equal(alpha.areas.find((a) => a.path === 'areas/area-system.md').members, 8);
-  assert.ok(core.outlineCalls(areas, { product: 'alpha' }).calls.every((c) => c.includes('field: "products", mode: SET')));
-  assert.ok(core.outlineCalls(areas).calls.every((c) => !c.includes('"products"')));
+  assert.equal(alpha.areas.find((a) => a.path === SYS).members, 8);
+  const calls = core.outlineCalls(areas, { product: 'alpha' });
+  assert.ok(calls.every((c) => c.includes('{field: "products", classes: [{label: "alpha", values: ["alpha"], missing: true}]}]')));
+  assert.ok(core.outlineCalls(areas).every((c) => !c.includes('"products"')));
+});
+
+test('a product scope counts a source once across shared and product claims', () => {
+  // One shared claim and one alpha claim, both new since the summary and citing source s-1: the
+  // scope key puts both in the one in-scope group, whose distinct count is the answer.
+  const since = core.outlineCalls(areas, { product: 'alpha' }).find((c) => c.startsWith('since0:'));
+  assert.match(since, /by: \[\{field: "memberConcepts", also: \["tags"\], classes: \$areas\}, \{field: "products", classes: \[\{label: "alpha", values: \["alpha"\], missing: true\}\]\}\], filters: .*distinct: \{field: "provenanceSource"\}/);
+  const counts = { since0: result([{ values: [[SYS], ['alpha']], count: 2, distinct: 1 }, { values: [[SYS], []], count: 4, distinct: 3 }]) };
+  const sys = core.computeOutline(areas, counts, [], { product: 'alpha' }).areas.find((a) => a.path === SYS);
+  assert.deepEqual([sys.since.claims, sys.since.sources], [2, 1]);
 });
 
 test('findings list every citation with its resolved path', () => {
