@@ -4,8 +4,9 @@ id: "EFF-2026-12-05-17-15"
 aliases: ["EFF-2026-12-05-17-15"]
 name: "Remove vault cache and unify coderefs in SQLite"
 created-at: "2026-12-05T22:15:00Z"
-status: in-progress
+status: complete
 plan-approved-by: Drew Colthorp
+closed-at: "2026-12-06T00:30:00Z"
 summary: "Delete pkg/vault/cache, persist occurrence-level code-to-note references in SQLite, harden store-backed note readers, and simplify LiveRuntime/watcher coordination."
 governing-specs: ["[[docs/specs/technical/vault-runtime-coordination|SPEC-0104]]","[[docs/specs/technical/agent-start-performance|SPEC-0082]]","[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
 ---
@@ -98,27 +99,50 @@ Delete `pkg/vault/cache` completely, persist occurrence-level code-to-note refer
 
 ## Actual Delivered
 
-Pending execution.
+All planned batches (B1–B4) and review hardening passes were delivered on `t3/vault-cache-removal`:
+
+1. **100% deletion of `pkg/vault/cache` and dead companions:** Deleted the entire `pkg/vault/cache` package (22 files), `pkg/vault/coderefs/index.go` (`coderefs.Index`), `obsidian.NoteEntriesProvider`, `runtimeview.Snapshot.NoteReader`, `RuntimeCapabilityCodeRefDiscovery`, `ReadinessNoteCache`, `NoteStateCacheSnapshot`, `WaitForNoteCache`, `cacheForPlan`, `resyncCache`, and `SkipCacheWarmup`. Relocated `SelectionIgnoreDigest` → `pkg/vault/ignore/digest.go` and single-pass directory-pruning `DiscoverFilesIn` → `pkg/vault/coderefs/discovery_fs.go` (13× faster than the old 32-walk `doublestar.Glob` loop: 3.80 s → 0.29 s on this repo).
+2. **Occurrence-level code-to-note references unified in SQLite (schema v82, `IndexerVersion` v1.19.0):**
+   - Persisted per-occurrence coderef payloads (`line`, `kind`, `fragment`, `raw`, `snippet`) in `doc_links.meta_json` while keeping 1 row per `(code_file, note)` pair, indexed by `idx_doc_links_dst_path` and `idx_doc_links_src_path`.
+   - Added `code_link_inputs`, `code_ref_files` (full parity for non-anchor `code.scan` files and `code.ignore` exclusions on anchor-owned files), and durable `code_link_rescan` debt queued atomically inside `ApplyNoteMetadataDelta` / `ReplaceNoteMetadataSnapshot` and drained in both `Publish` and `publishHashFirstNoop` with `os.Root`-backed single-handle `readWithStat` and atomic single-tx `SyncNonAnchorCodeRefBatch`.
+   - Added targeted SQLite read APIs (`IndexedCodeNoteRefsForFiles`, `IndexedCodeNoteRefsForNotes`, SQL-aggregated `IndexedCodeNoteRefCounts`, `CodeRefFilesByPaths`, `CodeFileStatsByPaths`).
+3. **Store-backed note readers & hot-path hardening:** Migrated MCP (`file_context`, `vault_context`, `files`, `vault_health`), agent services, operations, web, `notemeta`, `graph`, `search/retrieval`, and `vault/health` off the cache; fixed all 4 `NoteEntriesProvider` hot-path fallbacks (`noderead/resolve_paths.go`, `noderead/relation_overlay.go` + staged/redirected `NoteLinkInputSources`, `ontology/query/note_path_cache.go` single-query path, `operations/{properties,list,graph_doc,file_context}`, and `web/catalog.go` `ProjectCached`).
+4. **`LiveRuntime`, watcher, and `oneshotruntime` simplification:** Removed Phase 1 cache warmup, recrawl deferral, and forced snapshot recrawls; added `watcher_atomic_save.go` for macOS kqueue hidden-temp atomic saves without hidden-swap churn; updated `TestLiveRestartUnchangedVaultDoesZeroStartupRework` to assert **0 total note projections** with no cache exemption.
+5. **Measured APFS 4,244-note vault clone results (2 unchanged restarts after v81→v82 upgrade):**
+   - **Total allocations (startup → idle):** **354 MB / 354 MB** (down from 1,545 MB after PR #213 and 27,700 MB on pre-PR #213 `main`; target ≤ 450 MB).
+   - **Peak / steady physical footprint:** **65–67 MB peak / 63–66 MB steady** (down from 116–121 MB; target ≤ 110 MB).
+   - **Live Go heap (post-GC):** **6 MB** (down from ~50 MB).
+   - **Peak RSS:** **100–103 MB**; **idle settle:** **5–6 s**; **`Provider.Project` allocations:** **0 B**; **validation suite runs:** **0**.
+6. **Verification & reviews:**
+   - Full `make check` passed (all Go packages, 294 web test files / 2,521 tests, `golangci-lint` 0 issues, `file-size-check`, `vet`, `greptile-check`, `test-content`, `credential-check`, `team-api-check`).
+   - `.agents/skills/derived-work-verification/check --resync`: 25/25 TLC 1.7.4 runs passed and synced to `fe2939251` (`check --coverage`: 0 covered files changed).
+   - Council & Sol-loop reviews: Opus xhigh **8.5/10 APPROVE** (R2), Neon xhigh **9.3/10 APPROVE** (R2), Astra xhigh **7/10** (R2 substantive items fixed), Sol high **7.5/10** (R3, 0 `must` findings; final two `should`/nit items fixed in `fb1b3b954`).
+   - `SPEC-0104-US9` marked `status:: satisfied` and `SPEC-0104`, `vault-runtime.md`, `indexing.md`, `code-intel.md`, `ontology.md`, `mcp-server.md`, `Coderefs (Hub)`, `Cache (Hub)`, and `corpus-v3-provenance.json` reconciled.
 
 ## Execution Notes
 
 - 2026-12-05T22:15:00Z — Opened effort on `t3/vault-cache-removal` (from `origin/main` `002597eba`) after 3-seat planning council (Astra xhigh, Neon xhigh, Opus xhigh) unanimously converged on 100% `pkg/vault/cache` deletion + SQLite coderef unification. Starting Batch 1 (sequential foundation) with a Neon xhigh worktree worker.
+- 2026-12-05T22:45:00Z — Merged Batch 1 (`3a26769d9`), then ran Batch 2 (`e1c5f9708`) and Batch 3 (`8ee161ca6`) in parallel in disjoint Neon xhigh worktrees with zero merge conflicts.
+- 2026-12-05T23:29:00Z — Deleted `pkg/vault/cache`, `coderefs.Index`, and dead bridge surfaces, rebased onto `origin/main` (`17cf049a4`, including PR #207 and PR #214), fixed `corpus-v3` provenance, and verified APFS 4,244-note clone restart dropped to 354 MB total alloc / 63–67 MB footprint / 6 MB live heap / 0 B `Provider.Project`.
+- 2026-12-06T00:30:00Z — Completed Council + Sol-loop review rounds (durable `code_link_rescan` debt, 13× single-pass `DiscoverFilesIn`, `os.Root` containment, `code.scan`/`code.ignore` parity, atomic single-tx sync, TLA+ 25/25 resync to `fe2939251`), closed effort, and satisfied `SPEC-0104-US9`.
 
 ## Deviations
 
-None yet.
+None. All work remained within the approved `/full-send` council scope.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-None yet.
+- `pkg/notemeta/projection_rows.go` intentionally omits self-links (`target == src`) from `graph_doc_edges`, so store-prefiltered inbound relation scanners in `noderead` include existing target paths alongside SQLite backlinks.
+- `store.ApplyOwnershipTransitions` returns code files with inbound `doc_links` in `AffectedSourcePaths`; `Discovery.observe` routes code-only affected sources to `codeDocLinkRescan` so note edits refresh `doc_links` via G2 without triggering code symbol reparses.
+- `tools/searchquality/internal/qualityeval/testdata/corpus-v3.json` `os.Stat`s all development-split judgment paths and verifies every rename against `corpus-v3-provenance.json` (`targetSHA256`, `locator`, `afterSymbol`); deleting or moving tracked Go files requires updating both files together.
 
 ## Status
 
-In progress. Next step: execute Batch 1 (SQLite occurrence-level coderefs, `code_link_inputs`, `code_ref_files`, relocated utilities).
+Complete. Ready for PR creation and squash-merge under `/full-send`.

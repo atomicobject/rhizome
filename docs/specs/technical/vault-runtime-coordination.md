@@ -4,7 +4,7 @@ id: SPEC-0104
 aliases: [SPEC-0104, vault-runtime-coordination]
 summary: "One auto-started vault runtime per vault root owns watching, scheduling, and indexing; every client finds or starts it safely, `rzm index` and code mode execute inside it, and the cross-process lock protocol becomes diagnosable and prompt."
 spec-status: active
-last-updated: 2026-11-22
+last-updated: 2026-12-05
 ---
 
 # Vault runtime coordination
@@ -187,7 +187,7 @@ Prior art: Watchman's per-root daemon started on demand by clients, and `git mai
 
 - id:: ^SPEC-0104-US9
 - summary:: Starting the runtime on a vault whose notes, code, schema, and configuration are unchanged since the last index reads and hashes sources but re-parses nothing, schedules no full derived work, and runs no validation suite; a one-note save parses only that note.
-- status:: draft
+- status:: satisfied
 
 #### Acceptance Criteria
 
