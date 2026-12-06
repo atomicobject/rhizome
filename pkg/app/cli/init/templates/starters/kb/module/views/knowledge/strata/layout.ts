@@ -125,11 +125,17 @@ export function bandColors(ids: string[]): Map<string, number> {
   return slots;
 }
 
-/** Each area's claims per day: its weekly (else monthly) counts spread over the days of each bin
- * in proportion to its sources' contributions there, or evenly when no source in the bin says. */
-function areaDaily(area: AreaVM, span: Span, weights: Float64Array | undefined): Float64Array {
+/** Each area's claims per day. A claim sits on its source's recorded date (`dated`, the area's
+ * claims from dated sources per day), since a KB is often ingested long after the meetings it
+ * records; only the rest fall back to their creation week (else month), spread evenly. */
+function areaDaily(area: AreaVM, span: Span, dated: Float64Array | undefined): Float64Array {
   const n = span.end - span.start,
-    out = new Float64Array(n);
+    out = dated ? Float64Array.from(dated) : new Float64Array(n);
+
+  const placed = out.reduce((a, b) => a + b, 0),
+    rest = Math.max(0, area.stats.members - placed);
+
+  if (!rest) return out;
 
   const bins = area.stats.perWeek?.length
     ? area.stats.perWeek.map((w) => [dayOf(w.week), dayOf(w.week) + 7, w.count])
@@ -139,16 +145,17 @@ function areaDaily(area: AreaVM, span: Span, weights: Float64Array | undefined):
         return [start, addMonths(start, 1), m.count];
       });
 
+  const binned = bins.reduce((t, [, , count]) => t + count, 0);
+
+  if (!binned) return out;
+
   for (const [start, end, count] of bins) {
     const a = Math.max(0, start - span.start),
       b = Math.min(n, end - span.start);
 
     if (!(b > a) || !count) continue;
-    let total = 0;
 
-    if (weights) for (let i = a; i < b; i++) total += weights[i];
-
-    for (let i = a; i < b; i++) out[i] += total ? (count * weights![i]) / total : count / (b - a);
+    for (let i = a; i < b; i++) out[i] += (rest * count) / binned / (b - a);
   }
 
   return out;
@@ -173,7 +180,7 @@ export function buildBands(
   if (rest.length === 1) [shown, rest] = [top, []];
 
   const n = span.end - span.start,
-    weights = new Map<string, Float64Array>();
+    dated = new Map<string, Float64Array>();
 
   for (const s of sources) {
     const i = s.day - span.start;
@@ -181,9 +188,9 @@ export function buildBands(
     if (i < 0 || i >= n) continue;
 
     for (const [id, count] of Object.entries(s.byArea)) {
-      let w = weights.get(id);
+      let w = dated.get(id);
 
-      if (!w) weights.set(id, (w = new Float64Array(n)));
+      if (!w) dated.set(id, (w = new Float64Array(n)));
       w[i] += count;
     }
   }
@@ -203,7 +210,7 @@ export function buildBands(
     const daily = new Float64Array(n);
 
     for (const a of areas) {
-      const d = areaDaily(a, span, weights.get(a.id));
+      const d = areaDaily(a, span, dated.get(a.id));
 
       for (let i = 0; i < n; i++) daily[i] += d[i];
     }

@@ -107,7 +107,8 @@ export function toVaultOutline(o: Outline): VaultOutline {
     title: s.name ?? s.title,
     headline: s.headline,
     kind: s.sourceKind ?? s.kind,
-    date: isoDate(s.recordedDate),
+    // Many briefs carry their date only in the file name (`2026-10-29-...`).
+    date: isoDate(s.recordedDate) ?? isoDate(s.path.split("/").pop() ?? null),
     claims: s.claims,
     byArea: s.areas,
     decisions: s.kinds.decision ?? 0,

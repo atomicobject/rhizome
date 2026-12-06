@@ -161,7 +161,7 @@ test("bands are the top 8 top-level areas by members with the rest folded into O
   );
 });
 
-test("band series keep each bin's count and take their shape from source dates", () => {
+test("claims sit on their source's date and the rest keep their creation bins' shape", () => {
   const sources = datedSources([source("s1", "2026-01-15", 4, { "areas/alpha": 4 })]);
   const o = outline([
     area("areas/alpha", 30, [
@@ -175,7 +175,12 @@ test("band series keep each bin's count and take their shape from source dates",
   const alpha = bands.find((b) => b.key === "areas/alpha"),
     beta = bands.find((b) => b.key === "areas/beta");
   const jan15 = dayOf("2026-01-15") - span.start;
-  assert.equal(alpha.daily[jan15], 20, "January's claims land on its only source's day");
+  // 4 claims from the dated source land on its day; the other 26 follow the creation bins (20:10).
+  const feb1 = dayOf("2026-02-01") - span.start,
+    mar1 = dayOf("2026-03-01") - span.start;
+  assert.ok(alpha.daily[jan15] > 4);
+  assert.ok(Math.abs(sum(alpha.daily.slice(0, feb1)) - (4 + (26 * 20) / 30)) < 1e-9);
+  assert.ok(Math.abs(sum(alpha.daily.slice(mar1)) - (26 * 10) / 30) < 1e-9);
   assert.ok(Math.abs(alpha.cum.at(-1) - 30) < 1e-9);
   const feb = dayOf("2026-02-01") - span.start;
   assert.ok(Math.abs(beta.daily[feb] - 12 / 28) < 1e-9, "no source: spread evenly over the month");

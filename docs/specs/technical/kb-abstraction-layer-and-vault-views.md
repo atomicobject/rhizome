@@ -153,7 +153,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 #### Acceptance Criteria
 
-- Bands are the top 8 areas by members (the rest fold into "Other"), sized by member claims per week or month from grouped counts. Pins are sources by recorded date: shape shows the source kind, size the claims it contributed.
+- Bands are the top 8 areas by members (the rest fold into "Other"), sized by member claims. A claim sits on its source's recorded date (or the date that starts the source's file name), since a KB is often ingested weeks after the meetings it records; only claims without a dated source fall back to their creation week or month from grouped counts. Pins are sources by that date: shape shows the source kind, size the claims it contributed.
 - Hovering a pin shows the date, title, headline, claims by area, and decisions and risks it contributed. Clicking zooms to that period; Esc or "Back out" returns.
 - Pins bin by week, month or quarter until they fit; ticks are monthly or quarterly.
 
