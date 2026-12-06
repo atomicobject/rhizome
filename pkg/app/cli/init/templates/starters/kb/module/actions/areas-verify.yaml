@@ -1,0 +1,6 @@
+description: Verify that every Area finding cites current, non-superseded, audience-appropriate member claims; exits non-zero when any finding fails
+inputs:
+  area: { kind: string }
+run:
+  command: [node, "{module}/scripts/areas.mjs", "verify", "--stdin"]
+timeout: 2m
