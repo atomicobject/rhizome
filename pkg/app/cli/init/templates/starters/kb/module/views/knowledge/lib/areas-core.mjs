@@ -17,7 +17,7 @@
 /** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
-/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], domains: string[], products: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[], resolved?: Record<string, string | null> }} AreaNote */
+/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], conceptProducts?: Record<string, string[]>, domains: string[], products: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[], resolved?: Record<string, string | null> }} AreaNote */
 /** @typedef {{ path: string, kbId?: string | null, headline?: string | null, createdAt?: string | null, updatedAt?: string | null, status?: string | null, withdrawnAt?: string | null, sensitivity?: string | null, products?: string[] | null, tags?: string[] | null, memberConcepts?: { path: string }[], supersededBy?: unknown[], frontmatterSupersededBy?: string[] | null, connectionsSection?: { supersededBy?: { path: string }[] } | null }} CitedRow */
 
 export const TOO_BIG_MEMBERS = 1500;
@@ -30,6 +30,13 @@ export const isOpenStatus = (status) => !status || !CLOSED_STATUS.test(status);
 /** Whether a record is in the selected product scope (empty product = all; a record with no
  * products is shared and stays in every product's scope). */
 export const matchesProduct = (products, product) => !product || !products?.length || products.includes(product);
+/** Whether a record carries at least one of `domains` by exact authored tag spelling (with or
+ * without a leading `#`), matching `groupCounts` and `verifyFindings`. */
+export function hasExactDomainTag(tags, domains) {
+  if (!tags?.length || !domains?.length) return false;
+  const want = new Set(domains.map(tagName));
+  return tags.some((t) => want.has(tagName(t)));
+}
 /** An area whose score reaches this needs its text refreshed. */
 export const SCORE_THRESHOLD = 1;
 /** After this many patches an area is rewritten from primary evidence. */
@@ -129,7 +136,7 @@ export function inProduct(group, product) {
   return !product || (group.values[group.values.length - 1] ?? []).includes(product);
 }
 
-export const AREA_SELECTION = 'path title kbId parent { path } concepts { path } domains products summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
+export const AREA_SELECTION = 'path title kbId parent { path } concepts { path products } domains products summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
 export const CITED_SELECTION = 'path kbId headline kind confidence createdAt updatedAt status withdrawnAt sensitivity products tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
 export const CLAIM_SELECTION = 'path kbId headline kind confidence createdAt updatedAt sensitivity provenanceSource tags memberConcepts { path }';
 
@@ -169,6 +176,7 @@ export function areaFromRow(row) {
     title: row.title || base(row.path),
     parent: row.parent?.path ?? null,
     concepts: (row.concepts ?? []).map((c) => c.path).sort(),
+    conceptProducts: Object.fromEntries((row.concepts ?? []).filter((c) => c.products !== undefined).map((c) => [c.path, (c.products ?? []).filter(Boolean).sort()])),
     domains: (row.domains ?? []).map(tagName).sort(),
     products: (row.products ?? []).filter(Boolean).sort(),
     summarizedAt: row.summarizedAt || null,
@@ -393,8 +401,9 @@ export async function readCitedRows(gql, paths) {
 }
 
 /** Resolves every finding wikilink target across `areas` through `resolve(ref:)`, returning a
- * map from target text to its Assertion note path (or null when missing, ambiguous, or not an
- * Assertion). */
+ * map from target text to its Assertion note path (or null when missing, ambiguous among
+ * Assertions, or not an Assertion). Ambiguous matches that include non-Assertion types (such as
+ * a Concept sharing a basename) narrow to Assertion candidates before requiring uniqueness. */
 export async function resolveTargets(gql, areas) {
   const targets = [...new Set(areas.flatMap((a) => a.findings.flatMap((f) => f.targets)))];
   if (!targets.length) return {};
@@ -402,10 +411,21 @@ export async function resolveTargets(gql, areas) {
   for (let i = 0; i < targets.length; i += 200) {
     const chunk = targets.slice(i, i + 200);
     const refs = chunk.map((t) => (t.includes('/') && !t.endsWith('.md') ? `${t}.md` : t));
-    const data = await gql(`{ ${refs.map((r, j) => `r${j}: resolve(ref: ${JSON.stringify(r)}) { found path resolvedType }`).join(' ')} }`);
+    const data = await gql(`{ ${refs.map((r, j) => `r${j}: resolve(ref: ${JSON.stringify(r)}) { found path resolvedType candidates { notePath kind typeName } }`).join(' ')} }`);
     chunk.forEach((t, j) => {
       const r = data?.[`r${j}`];
-      out[t] = r?.found && r.resolvedType === 'Assertion' ? r.path : null;
+      if (r?.found && r.resolvedType === 'Assertion') {
+        out[t] = r.path;
+        return;
+      }
+      const assertionCandidates = [
+        ...new Set(
+          (r?.candidates ?? [])
+            .filter((c) => c?.typeName === 'Assertion' && (!c.kind || c.kind === 'NOTE') && c.notePath)
+            .map((c) => c.notePath),
+        ),
+      ];
+      out[t] = assertionCandidates.length === 1 ? assertionCandidates[0] : null;
     });
   }
   return out;

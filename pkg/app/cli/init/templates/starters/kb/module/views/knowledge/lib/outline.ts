@@ -158,6 +158,7 @@ type AreaNote = {
   title: string;
   parent: string | null;
   concepts: string[];
+  conceptProducts?: Record<string, string[]>;
   domains: string[];
   products: string[];
   summarizedAt: string | null;
@@ -267,17 +268,15 @@ export function createSourceResolver(
     if (!p) return [];
     const noExt = p.replace(/\.md$/i, "");
     const st = stem(p);
-    const refs = [p, noExt];
-    if (s.kbId?.trim() && (byId.get(s.kbId.trim())?.length ?? 0) === 1) refs.unshift(s.kbId.trim());
-    if ((byStem.get(st.toLowerCase())?.length ?? 0) === 1) refs.push(st);
-    return [...new Set(refs.filter(Boolean))];
+    const candidates = [s.kbId?.trim() ?? "", p, noExt, st].filter(Boolean);
+    return [...new Set(candidates.filter((ref) => resolve(ref) === p))];
   };
   return { resolve, refsFor };
 }
 
-/** Reads the outline in two rounds: area notes and concepts; then the grouped counts (the area
- * tree passed as classes), finding target resolutions, and the cited claims, which read note files
- * and so stay out of the counts request's cache. The source list reads alongside both rounds.
+/** Reads the outline in two rounds: area notes and concepts (paged); then the grouped counts (the
+ * area tree passed as classes), finding target resolutions, and the cited claims, which read note
+ * files and so stay out of the counts request's cache. The source list reads alongside both rounds.
  * `bucket` sets the period of `AreaStats.periods`. When `product` is set, every typed read keeps
  * only records naming that product or shared records with no products. */
 export async function readOutline({
@@ -290,18 +289,33 @@ export async function readOutline({
     area: unknown[];
     concept: Light[];
   }>(`{ area(first: 1000) { ${core.AREA_SELECTION} } concept(first: ${CLAIM_MAX}) { path kbId title name headline products } }`);
+  const allConcepts: Light[] = [...first.concept];
+  for (
+    let page = 1, next = typedRootCoverage(first)?.concept?.nextOffset;
+    page < SOURCE_PAGES && next != null && next > 0;
+    page++
+  ) {
+    const data = await graphql<{
+      concept: Light[];
+    }>(`{ concept(first: ${CLAIM_MAX}, offset: ${next}) { path kbId title name headline products } }`);
+    allConcepts.push(...data.concept);
+    const following = typedRootCoverage(data)?.concept?.nextOffset;
+    if (following == null || following <= next) break;
+    next = following;
+  }
+  const conceptProductsByPath = new Map(allConcepts.map((c) => [c.path, c.products ?? null]));
   const allAreas: AreaNote[] = first.area.map(core.areaFromRow);
-  const excludedConcepts = product
-    ? new Set(
-        first.concept.filter((c) => !core.matchesProduct(c.products, product)).map((c) => c.path),
-      )
-    : new Set<string>();
-  const scopedConcepts = first.concept.filter((c) => core.matchesProduct(c.products, product));
+  const scopedConcepts = allConcepts.filter((c) => core.matchesProduct(c.products, product));
+  const conceptInScope = (area: AreaNote, path: string) => {
+    const products =
+      area.conceptProducts && Object.hasOwn(area.conceptProducts, path)
+        ? area.conceptProducts[path]
+        : conceptProductsByPath.get(path);
+    return core.matchesProduct(products, product);
+  };
   const areas: AreaNote[] = allAreas
     .filter((a) => core.matchesProduct(a.products, product))
-    .map((a) =>
-      product ? { ...a, concepts: a.concepts.filter((c) => !excludedConcepts.has(c)) } : a,
-    );
+    .map((a) => (product ? { ...a, concepts: a.concepts.filter((c) => conceptInScope(a, c)) } : a));
   const tree = core.buildTree(areas);
   const scoped = (keys: GroupKey[]): GroupKey[] => core.scopedKeys(keys, product);
   const week = { field: "createdTime", bucket: "WEEK" as Bucket };
@@ -367,7 +381,9 @@ export async function readOutline({
     Object.values(t ?? {}).reduce((n, c) => n + c, 0);
   const conceptKinds = by(counts.byConcept, 0, 1);
   const conceptConfidence = by(counts.byConcept, 0, 2);
-  const sourceResolver = createSourceResolver(sources);
+  // Resolve source references against the full source inventory so hiding another product's
+  // source never makes an ambiguous bare stem resolve to an unrelated source.
+  const sourceResolver = createSourceResolver(allSources);
   const sourceClaims = new Map<string, number>();
   const sourceKinds = new Map<string, Record<string, number>>();
   const sourceAreas = new Map<string, Record<string, number>>();
@@ -417,8 +433,11 @@ export async function readOutline({
     ...new Set(
       [
         ...counts.products.groups.map((g) => g.values[0]?.[0] ?? ""),
-        ...allAreas.flatMap((a) => a.products),
-        ...first.concept.flatMap((c) => c.products ?? []),
+        ...allAreas.flatMap((a) => [
+          ...a.products,
+          ...Object.values(a.conceptProducts ?? {}).flat(),
+        ]),
+        ...allConcepts.flatMap((c) => c.products ?? []),
         ...allSources.flatMap((s) => s.products ?? []),
       ].filter(Boolean),
     ),
@@ -512,8 +531,9 @@ type Member = {
   kind: string | null;
   confidence: string | null;
   products: string[] | null;
+  tags: string[] | null;
 };
-const MEMBER_FIELDS = "path createdAt kind confidence products";
+const MEMBER_FIELDS = "path createdAt kind confidence products tags";
 
 /** One page of a concept's, an area's or a source's member claims, newest first. Members are
  * the concept's assertions in both link directions; an area adds its descendants' concepts and
@@ -529,12 +549,12 @@ async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> 
   let concepts: string[] = [];
   let domains: string[] = [];
   const members = new Map<string, Member>();
-  const pageAll = async (root: string) => {
+  const pageAll = async (root: string, keep: (m: Member) => boolean = () => true) => {
     for (let at = 0; ;) {
       const data = await graphql<{
         t: Member[];
       }>(`{ t: ${root.replace("$FIRST", `first: ${CLAIM_MAX}, offset: ${at}`)} { ${MEMBER_FIELDS} } }`);
-      for (const a of data.t) members.set(a.path, a);
+      for (const a of data.t) if (keep(a)) members.set(a.path, a);
       const cov = typedRootCoverage(data)?.t;
       const next = cov ? cov.nextOffset : data.t.length === CLAIM_MAX ? at + data.t.length : null;
       if (next == null || next <= at) break;
@@ -577,6 +597,7 @@ async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> 
     const domainValues = [...new Set(domains.flatMap((tag) => [tag, `#${tag}`]))];
     await pageAll(
       `assertion(filters: [{field: "tags", op: in, values: ${JSON.stringify(domainValues)}}], $FIRST)`,
+      (a) => core.hasExactDomainTag(a.tags, domains),
     );
   }
   return members;

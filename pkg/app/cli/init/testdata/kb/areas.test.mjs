@@ -343,3 +343,31 @@ test('packets report open-risk counts using the shared riskStatus rule', async (
   const r = await packets(fixture(AREAS, CLAIMS, closedCounts).gql, { area: SYS });
   assert.equal(r.packets[0].stats.risks, 0);
 });
+
+test('packets exclude case-mismatched domain tags returned by case-insensitive indexed tag filters (S10)', async () => {
+  const domainAreas = [
+    area('areas/area-system.md', {
+      kbId: 'area-system',
+      title: 'The system',
+      domains: ['domain/system'],
+      summarizedAt: '2026-11-15T00:00:00Z',
+      patches: 1,
+      content: SYSTEM_BODY,
+      findingsSection: { citedAssertions: [] },
+    }),
+  ];
+  const caseClaims = {
+    'assertions/exact.md': { ...CLAIMS['assertions/a-1.md'], path: 'assertions/exact.md', kbId: 'a-exact', memberConcepts: [], tags: ['domain/system'] },
+    'assertions/wrong-case.md': { ...CLAIMS['assertions/a-1.md'], path: 'assertions/wrong-case.md', kbId: 'a-wrong', memberConcepts: [], tags: ['Domain/System'] },
+  };
+  // Simulate SQLite value_norm returning both case-folded matches.
+  const base = fixture(domainAreas, caseClaims).gql;
+  const gql = async (q, vars) => {
+    if (q.includes('t: assertion(filters: [{field: "tags"')) {
+      return { t: Object.values(caseClaims) };
+    }
+    return base(q, vars);
+  };
+  const r = await packets(gql, { area: SYS });
+  assert.deepEqual(r.packets[0].claims.map((c) => c.id), ['a-exact']);
+});

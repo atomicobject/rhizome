@@ -47,7 +47,7 @@ registerHooks({
 const { createSourceResolver, readClaimDots, readClaims, readOutline } = await import(
   "../../templates/starters/kb/module/views/knowledge/lib/outline.ts"
 );
-const { toVaultOutline } = await import(
+const { toVaultOutline, resolveOutlineSource } = await import(
   "../../templates/starters/kb/module/views/knowledge/vault/data.ts"
 );
 
@@ -355,6 +355,7 @@ test("readClaimDots pages domain-tagged areas past 5,000 and marks 5,001 incompl
       kind: "fact",
       confidence: "validated",
       products: null,
+      tags: ["domain/system"],
     }));
     const tagQueries = [];
     state.graphql = async (q) => {
@@ -399,4 +400,162 @@ test("readClaimDots pages domain-tagged areas past 5,000 and marks 5,001 incompl
     assert.equal(result.dots.length, Math.min(total, 5000));
     assert.equal(tagQueries.length, total === 5000 ? 1 : 2, `paged requests at ${total}`);
   }
+});
+
+test("readOutline drops out-of-product area concepts beyond page 1 and resolves sources against full inventory (S1, S7, S9)", async () => {
+  const seenVariables = [];
+  state.graphql = async (q, vars) => {
+    if (q.includes("concept(first:")) {
+      if (q.includes("offset:")) {
+        return withCoverage(
+          {
+            concept: [
+              { path: "concepts/beta-page2.md", kbId: "c-b2", title: "Beta Page 2", name: "Beta Page 2", headline: null, products: ["beta"] },
+            ],
+          },
+          { concept: { status: "complete" } },
+        );
+      }
+      return withCoverage(
+        {
+          area: [
+            {
+              path: "areas/shared.md",
+              kbId: "area-shared",
+              title: "Shared",
+              parent: null,
+              concepts: [
+                { path: "concepts/shared.md", products: null },
+                { path: "concepts/beta-page2.md", products: ["beta"] },
+                { path: "concepts/beta-unlisted.md", products: ["beta"] },
+              ],
+              domains: [],
+              products: null,
+              content: "",
+              findingsSection: { citedAssertions: [] },
+            },
+          ],
+          concept: [
+            { path: "concepts/shared.md", kbId: "c-s", title: "Shared", name: "Shared", headline: null, products: null },
+          ],
+        },
+        { concept: { status: "capped", nextOffset: 5000 } },
+      );
+    }
+    if (q.includes("src: source(")) {
+      return withCoverage(
+        {
+          src: [
+            // Two sources in different products share bare stem "notes".
+            { path: "sources/alpha/notes.md", kbId: "s-alpha", title: "Alpha Notes", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
+            { path: "sources/beta/notes.md", kbId: "s-beta", title: "Beta Notes", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["beta"] },
+            // One source's kbId equals another source's filename stem ("interview").
+            { path: "sources/alpha/owner.md", kbId: "interview", title: "Owner", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
+            { path: "sources/alpha/interview.md", kbId: "s-int", title: "Stem Collide", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
+          ],
+        },
+        { src: { status: "complete" } },
+      );
+    }
+    if (q.includes("groupCounts")) {
+      seenVariables.push(vars);
+      return {
+        scope: emptyCounts(),
+        pairs: emptyCounts(),
+        direct: emptyCounts(),
+        kindConfidence: emptyCounts(),
+        sensitivity: emptyCounts(),
+        periods: emptyCounts(),
+        riskStatus: emptyCounts(),
+        byConcept: emptyCounts(),
+        bySource: {
+          total: 2,
+          truncated: false,
+          groups: [
+            { values: [["notes"], ["alpha"]], count: 1 },
+            { values: [["interview"], ["alpha"]], count: 1 },
+          ],
+        },
+        bySourceKind: emptyCounts(),
+        bySourceArea: emptyCounts(),
+        bySourceHome: emptyCounts(),
+        products: { total: 2, truncated: false, groups: [{ values: [["alpha"]], count: 1 }, { values: [["beta"]], count: 1 }] },
+        decisionWeeks: emptyCounts(),
+        weeks: emptyCounts(),
+        homeWeeks: emptyCounts(),
+      };
+    }
+    throw new Error(`unexpected query: ${q}`);
+  };
+
+  const outline = await readOutline({ product: "alpha" });
+  assert.deepEqual(
+    outline.areas[0].concepts,
+    ["concepts/shared.md"],
+    "out-of-product concepts beyond page 1 are excluded from scoped areas",
+  );
+  assert.deepEqual(
+    seenVariables[0].areas[0].values,
+    ["concepts/shared.md"],
+    "areaVariables exclude out-of-product concepts beyond page 1",
+  );
+
+  // S7: hiding sources/beta/notes.md must NOT let ambiguous stem "notes" resolve to sources/alpha/notes.md.
+  const alphaNotes = outline.sources.find((s) => s.path === "sources/alpha/notes.md");
+  assert.equal(alphaNotes.claims, 0);
+  assert.ok(!alphaNotes.refs.includes("notes"));
+  const vm = toVaultOutline(outline);
+  const resolveDot = resolveOutlineSource(vm.sources);
+  assert.equal(resolveDot("notes"), null, "dot join keeps hidden-product stem ambiguous");
+  assert.equal(resolveDot("s-alpha"), "sources/alpha/notes.md");
+
+  // S9: when owner's kbId equals stem-collide's filename stem "interview", only owner owns "interview".
+  const owner = outline.sources.find((s) => s.path === "sources/alpha/owner.md");
+  const collide = outline.sources.find((s) => s.path === "sources/alpha/interview.md");
+  assert.equal(owner.claims, 1);
+  assert.equal(collide.claims, 0);
+  assert.ok(owner.refs.includes("interview"));
+  assert.ok(!collide.refs.includes("interview"), "stem colliding with another source's kbId is dropped from refs");
+  assert.equal(resolveDot("interview"), "sources/alpha/owner.md");
+});
+
+test("readClaims filters case-mismatched domain tags returned by indexed tag queries (S10)", async () => {
+  const scope = {
+    area: "areas/system.md",
+    outline: {
+      areas: [{ path: "areas/system.md", children: [], concepts: [], domains: ["domain/system"] }],
+    },
+  };
+  state.graphql = async (q) => {
+    if (q.includes('t: assertion(filters: [{field: "tags"')) {
+      return withCoverage(
+        {
+          t: [
+            { path: "assertions/exact.md", createdAt: "2026-11-02T00:00:00Z", kind: "fact", confidence: "validated", products: null, tags: ["domain/system"] },
+            { path: "assertions/wrong-case.md", createdAt: "2026-11-01T00:00:00Z", kind: "fact", confidence: "validated", products: null, tags: ["Domain/System"] },
+          ],
+        },
+        { t: { status: "complete" } },
+      );
+    }
+    if (q.includes('r: assertion(filters: [{field: "path"')) {
+      const paths = JSON.parse(/values: (\[[^\]]*\])/.exec(q)[1]);
+      return {
+        r: paths.map((p) => ({
+          path: p,
+          kbId: p,
+          headline: p,
+          kind: "fact",
+          confidence: "validated",
+          createdAt: "2026-11-02T00:00:00Z",
+          updatedAt: null,
+          sensitivity: null,
+          provenanceSource: null,
+        })),
+      };
+    }
+    throw new Error(`unexpected query: ${q}`);
+  };
+  const page = await readClaims(scope);
+  assert.deepEqual(page.rows.map((r) => r.path), ["assertions/exact.md"]);
 });

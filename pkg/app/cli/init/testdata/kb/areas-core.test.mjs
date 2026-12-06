@@ -305,3 +305,50 @@ test('verifyFindings redacts restricted claim headlines in client areas but keep
   assert.equal(teamFinding.ok, true);
   assert.equal(teamFinding.citations[0].headline, 'Top-secret executive margin');
 });
+
+test('resolveTargets narrows ambiguous candidates to Assertions and rejects multi-Assertion ambiguity (S3)', async () => {
+  const gql = async (q) => {
+    const out = {};
+    for (const [, alias, ref] of q.matchAll(/(r\d+): resolve\(ref: "([^"]+)"\)/g)) {
+      if (ref === 'shared-name') {
+        out[alias] = {
+          found: false,
+          path: '',
+          resolvedType: '',
+          candidates: [
+            { notePath: 'concepts/shared-name.md', kind: 'NOTE', typeName: 'Concept' },
+            { notePath: 'assertions/shared-name.md', kind: 'NOTE', typeName: 'Assertion' },
+          ],
+        };
+      } else if (ref === 'two-assertions') {
+        out[alias] = {
+          found: false,
+          path: '',
+          resolvedType: '',
+          candidates: [
+            { notePath: 'assertions/a/two-assertions.md', kind: 'NOTE', typeName: 'Assertion' },
+            { notePath: 'assertions/b/two-assertions.md', kind: 'NOTE', typeName: 'Assertion' },
+          ],
+        };
+      } else {
+        out[alias] = { found: false, path: '', resolvedType: '', candidates: [] };
+      }
+    }
+    return out;
+  };
+  const sample = area(
+    'areas/area-system.md',
+    { concepts: [{ path: 'c/intake.md' }], findingsSection: { citedAssertions: [{ path: 'assertions/shared-name.md' }] } },
+    '## Findings\n\n- Concept+Assertion basename ([[shared-name]]).\n- Two assertions ([[two-assertions]]).\n',
+  );
+  const resolved = await core.resolveTargets(gql, [sample]);
+  assert.equal(resolved['shared-name'], 'assertions/shared-name.md');
+  assert.equal(resolved['two-assertions'], null);
+});
+
+test('hasExactDomainTag matches authored tag spelling with or without # and rejects case mismatches (S10)', () => {
+  assert.equal(core.hasExactDomainTag(['domain/system'], ['domain/system']), true);
+  assert.equal(core.hasExactDomainTag(['#domain/system'], ['domain/system']), true);
+  assert.equal(core.hasExactDomainTag(['Domain/System'], ['domain/system']), false);
+  assert.equal(core.hasExactDomainTag(['domain/system/sub'], ['domain/system']), false);
+});

@@ -104,7 +104,7 @@ async function memberRows(gql, areas, path) {
     const domainValues = [...new Set(domains.flatMap((tag) => [tag, `#${tag}`]))];
     for (let offset = 0; ; offset += 5000) {
       const d = await gql(`{ t: assertion(filters: [{field: "tags", op: in, values: ${JSON.stringify(domainValues)}}], first: 5000, offset: ${offset}) { ${light} } }`);
-      for (const a of d.t) rows.set(a.path, a);
+      for (const a of d.t) if (core.hasExactDomainTag(a.tags, domains)) rows.set(a.path, a);
       if (d.t.length < 5000) break;
     }
   }
