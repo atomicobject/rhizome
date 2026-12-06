@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"fmt"
+	"database/sql"
 	"sort"
 	"strings"
 )
@@ -17,51 +17,23 @@ func (s *Store) CalleesForOwnerFQNs(ctx context.Context, lang string, ownerFQNs 
 		limitPerOwner = 8
 	}
 
-	holders := make([]string, 0, len(ownerFQNs))
-	args := make([]any, 0, len(ownerFQNs)+2)
-	for _, o := range ownerFQNs {
-		holders = append(holders, "?")
-		args = append(args, o)
-	}
-	args = append(args, lang, lang)
-
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-		SELECT caller.fqn, callee.fqn, callee.symbol
-		FROM intel_edges e
-		JOIN intel_code_anchors caller ON caller.id = e.src_row_id
-		JOIN intel_code_anchors callee ON callee.id = e.dst_row_id
-		WHERE e.kind = 'calls'
-		  AND e.src_type = 'anchor'
-		  AND e.dst_type = 'anchor'
-		  AND caller.fqn IN (%s)
-		  AND (? = '' OR caller.lang = ?)
-		  AND callee.symbol IS NOT NULL AND callee.symbol != ''
-		ORDER BY caller.fqn, callee.fqn, callee.symbol
-	`, strings.Join(holders, ",")), args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
 	counts := make(map[string]map[string]int, len(ownerFQNs))
-	for rows.Next() {
-		var owner, fqn, symbol string
-		if err := rows.Scan(&owner, &fqn, &symbol); err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(owner) == "" {
-			continue
-		}
-		callee := formatCalleeFromAnchor(fqn, symbol)
-		if callee == "" {
-			continue
-		}
-		if counts[owner] == nil {
-			counts[owner] = make(map[string]int)
-		}
-		counts[owner][callee]++
-	}
-	if err := rows.Err(); err != nil {
+	err := queryInBatches(ctx, s.db, ownerFQNs, sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
+		return `
+			SELECT caller.fqn, callee.fqn, callee.symbol
+			FROM intel_edges e
+			JOIN intel_code_anchors caller ON caller.id = e.src_row_id
+			JOIN intel_code_anchors callee ON callee.id = e.dst_row_id
+			WHERE e.kind = 'calls'
+			  AND e.src_type = 'anchor'
+			  AND e.dst_type = 'anchor'
+			  AND caller.fqn IN (` + holders + `)
+			  AND (? = '' OR caller.lang = ?)
+			  AND callee.symbol IS NOT NULL AND callee.symbol != ''
+			ORDER BY caller.fqn, callee.fqn, callee.symbol
+		`, append(batch, lang, lang)
+	}, countCallee(counts))
+	if err != nil {
 		return nil, err
 	}
 	return limitCalleeResults(counts, limitPerOwner), nil
@@ -76,52 +48,47 @@ func (s *Store) CalleesForFiles(ctx context.Context, paths []string, limitPerFil
 		limitPerFile = 8
 	}
 
-	holders := make([]string, 0, len(paths))
-	args := make([]any, 0, len(paths))
-	for _, p := range paths {
-		holders = append(holders, "?")
-		args = append(args, p)
-	}
-
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-		SELECT caller.path, callee.fqn, callee.symbol
-		FROM intel_edges e
-		JOIN intel_code_anchors caller ON caller.id = e.src_row_id
-		JOIN intel_code_anchors callee ON callee.id = e.dst_row_id
-		WHERE e.kind = 'calls'
-		  AND e.src_type = 'anchor'
-		  AND e.dst_type = 'anchor'
-		  AND caller.path IN (%s)
-		  AND callee.symbol IS NOT NULL AND callee.symbol != ''
-		ORDER BY caller.path, callee.fqn, callee.symbol
-	`, strings.Join(holders, ",")), args...)
+	counts := make(map[string]map[string]int, len(paths))
+	err := queryInBatches(ctx, s.db, paths, sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
+		return `
+			SELECT caller.path, callee.fqn, callee.symbol
+			FROM intel_edges e
+			JOIN intel_code_anchors caller ON caller.id = e.src_row_id
+			JOIN intel_code_anchors callee ON callee.id = e.dst_row_id
+			WHERE e.kind = 'calls'
+			  AND e.src_type = 'anchor'
+			  AND e.dst_type = 'anchor'
+			  AND caller.path IN (` + holders + `)
+			  AND callee.symbol IS NOT NULL AND callee.symbol != ''
+			ORDER BY caller.path, callee.fqn, callee.symbol
+		`, batch
+	}, countCallee(counts))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	return limitCalleeResults(counts, limitPerFile), nil
+}
 
-	counts := make(map[string]map[string]int, len(paths))
-	for rows.Next() {
-		var file, fqn, symbol string
-		if err := rows.Scan(&file, &fqn, &symbol); err != nil {
-			return nil, err
+// countCallee tallies callee rows by their (owner or file, fqn, symbol) columns.
+func countCallee(counts map[string]map[string]int) func(*sql.Rows) error {
+	return func(rows *sql.Rows) error {
+		var key, fqn, symbol string
+		if err := rows.Scan(&key, &fqn, &symbol); err != nil {
+			return err
 		}
-		if strings.TrimSpace(file) == "" {
-			continue
+		if strings.TrimSpace(key) == "" {
+			return nil
 		}
 		callee := formatCalleeFromAnchor(fqn, symbol)
 		if callee == "" {
-			continue
+			return nil
 		}
-		if counts[file] == nil {
-			counts[file] = make(map[string]int)
+		if counts[key] == nil {
+			counts[key] = make(map[string]int)
 		}
-		counts[file][callee]++
+		counts[key][callee]++
+		return nil
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return limitCalleeResults(counts, limitPerFile), nil
 }
 
 func (s *Store) CalleesForOwnerFQN(ctx context.Context, lang, ownerFQN string, limit int) ([]string, error) {
