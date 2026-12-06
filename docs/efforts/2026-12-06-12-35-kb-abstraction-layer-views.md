@@ -91,10 +91,13 @@ Append timestamped UTC second-precision entries for decisions, surprises, learni
 - 2026-12-06T16:20:00Z: salesbridge-kb setup on local branch `rhizome-areas` (never main): `rzm init --restore kb` from the branch build, with `--take` for 11 installed view files that diffs showed were unmodified pre-#218 copies, not customizations. Eight Area notes were written and summarized by an agent running the task prompt; `areas.mjs verify` exits 0. The vault's `rhizome.devBinaryDir` points at this worktree's `bin` on that branch only.
 - 2026-12-06T17:00:00Z: Measured on salesbridge-kb (1,241 claims, 8 areas): outline read 0.3 s, `areas.mjs check` 0.6 s, 0 unfiled claims. `groupCounts` at 50k in the benchmark: kind×confidence 201 ms, memberConcepts SET × tags SET 146 ms, month × tags filtered 194 ms.
 - 2026-12-06T18:20:00Z: Surprise on real data: SalesBridge was ingested in December, weeks after its October and November meetings, so a river built on claim creation dates collapsed into one block, and briefs with only a file-name date had no pins. Strata now dates claims by their source's recorded date (or the file-name date), and only undated claims fall back to their creation week (b30054193; spec US8 updated).
+- 2026-12-06T18:55:00Z: Drew compared the live views with the comps: "they aren't as rich or as nice as the original cuts." Cause: views drew only grouped counts, no relations, and no editorial layer. Added `readClaimDots`/`useClaimDots` (draw individual claims up to 5,000 per scope, counts past that; all 1,241 SalesBridge claims with concepts read in 0.54 s) and started one fidelity worker per view against its comp's screenshots.
 
 ## Deviations
 
 Record differences from the frozen plan and scope, with their authority.
+
+- Scope addition, a fidelity pass so each view is as rich as its comp (per-claim detail where the scope is small, relations, an editorial layer drawn from area findings), before the PR. Authority: Drew, 2026-12-06, after the gap analysis: "So it sounds like a good plan."
 
 ## Closure Checklist
 

@@ -164,6 +164,18 @@ export const groupCountsCall: (
   keys: { field: string; mode?: "EACH" | "SET"; bucket?: Bucket }[],
   options?: { filters?: { field: string; op: string; value: string }[]; first?: number },
 ) => string = core.groupCountsCall;
+/** Places a record by its concepts and tags: every area containing it, and its display home. */
+export const areaMembership: (
+  areas: {
+    path: string;
+    id: string;
+    parent: string | null;
+    concepts: string[];
+    domains: string[];
+  }[],
+) => (concepts: string[], tags: string[]) => { areas: Set<string>; home: string | null } = (
+  areas,
+) => core.membership(core.buildTree(areas));
 export const MEMBERSHIP: { field: string; mode: "SET" }[] = core.MEMBERSHIP;
 
 const stem = (p: string) => p.replace(/\.md$/i, "").split("/").pop() ?? p;
@@ -380,13 +392,13 @@ const MEMBER_FIELDS = "path createdAt kind confidence products";
  * the concept's assertions in both link directions; an area adds its descendants' concepts and
  * its domain tags (frontmatter `tags`, matched exactly); a source's are the claims whose
  * provenance names it. */
-export async function readClaims(
-  scope:
-    | { concept: string }
-    | { area: string; outline: Pick<Outline, "areas"> }
-    | { source: string },
-  { offset = 0, first = 100, match = {} as ClaimMatch } = {},
-): Promise<ClaimPage> {
+type ClaimTarget =
+  | { concept: string }
+  | { area: string; outline: Pick<Outline, "areas"> }
+  | { source: string };
+
+/** Every member of a concept, area or source, with the light fields used to filter and sort. */
+async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> {
   let concepts: string[] = [];
   let domains: string[] = [];
   const members = new Map<string, Member>();
@@ -427,6 +439,14 @@ export async function readClaims(
   }
   for (const tag of domains)
     await pageAll(`assertion(property: {name: "tags", value: ${JSON.stringify(tag)}}, $FIRST)`);
+  return members;
+}
+
+export async function readClaims(
+  scope: ClaimTarget,
+  { offset = 0, first = 100, match = {} as ClaimMatch } = {},
+): Promise<ClaimPage> {
+  const members = await collectMembers(scope);
   const fits = (m: Member) =>
     (match.kind === undefined || (m.kind ?? "") === match.kind) &&
     (match.confidence === undefined || (m.confidence ?? "") === match.confidence) &&
@@ -456,4 +476,74 @@ export async function readClaims(
     offset,
     nextOffset: offset + first < ordered.length ? offset + first : null,
   };
+}
+
+/** One claim drawn as a mark: enough to place it (concepts, tags, source) and colour it. */
+export type ClaimDot = {
+  path: string;
+  headline: string | null;
+  kind: string | null;
+  confidence: string | null;
+  createdAt: string | null;
+  sensitivity: string | null;
+  provenanceSource: string | null;
+  tags: string[];
+  products: string[];
+  concepts: string[];
+};
+export type ClaimDots = { dots: ClaimDot[]; total: number; complete: boolean };
+const DOT_FIELDS =
+  "path headline kind confidence createdAt sensitivity provenanceSource tags products memberConcepts { path }";
+type DotRow = Omit<ClaimDot, "concepts" | "tags" | "products"> & {
+  tags: string[] | null;
+  products: string[] | null;
+  memberConcepts: { path: string }[] | null;
+};
+const toDot = ({ memberConcepts, tags, products, ...r }: DotRow): ClaimDot => ({
+  ...r,
+  tags: tags ?? [],
+  products: products ?? [],
+  concepts: (memberConcepts ?? []).map((c) => c.path).sort(),
+});
+
+/** Every claim in a scope as a drawable mark, up to `cap` (newest first past it): the whole KB
+ * (`"all"`) or one area, concept or source. Views draw individual claims when `complete` and
+ * fall back to the outline's grouped counts otherwise. */
+export async function readClaimDots(
+  scope: ClaimTarget | "all",
+  { cap = CLAIM_MAX, product = "" } = {},
+): Promise<ClaimDots> {
+  const inScope = (d: { products: string[] | null }) =>
+    !product || !d.products?.length || d.products.includes(product);
+  if (scope === "all") {
+    const dots: ClaimDot[] = [];
+    let complete = true;
+    for (let at = 0; ;) {
+      const data = await graphql<{
+        t: DotRow[];
+      }>(`{ t: assertion(first: ${Math.min(CLAIM_MAX, cap - dots.length)}, offset: ${at}) { ${DOT_FIELDS} } }`);
+      for (const r of data.t) if (inScope(r)) dots.push(toDot(r));
+      const next = typedRootCoverage(data)?.t?.nextOffset;
+      if (next == null || next <= at) break;
+      if (dots.length >= cap) {
+        complete = false;
+        break;
+      }
+      at = next;
+    }
+    return { dots, total: dots.length, complete };
+  }
+  const members = [...(await collectMembers(scope)).values()]
+    .filter(inScope)
+    .sort((x, y) => ((y.createdAt ?? "") < (x.createdAt ?? "") ? -1 : 1));
+  const paths = members.slice(0, cap).map((m) => m.path);
+  const dots: ClaimDot[] = [];
+  for (let i = 0; i < paths.length; i += 1000) {
+    const chunk = paths.slice(i, i + 1000);
+    const data = await graphql<{
+      t: DotRow[];
+    }>(`{ t: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chunk)}}], first: ${chunk.length}) { ${DOT_FIELDS} } }`);
+    dots.push(...data.t.map(toDot));
+  }
+  return { dots, total: members.length, complete: members.length <= cap };
 }

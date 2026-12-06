@@ -1,12 +1,20 @@
 // Data hooks for the vault views: adapt the one outline read (lib/outline.ts, SPEC-0145 US3)
 // to the view model the four views render, and page claims on demand.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { readClaims, readOutline, type Outline } from "../lib/outline.ts";
+import {
+  areaMembership,
+  readClaimDots,
+  readClaims,
+  readOutline,
+  type Outline,
+} from "../lib/outline.ts";
 import type {
   AreaVM,
+  ClaimDotSet,
   ClaimPage,
   ClaimScope,
   ConceptVM,
+  DotScope,
   FindingVM,
   SourceVM,
   VaultOutline,
@@ -176,6 +184,69 @@ export function useClaimPage(scope: ClaimScope | null, offset: number) {
         })),
         total: page.total,
         nextOffset: page.nextOffset,
+      };
+    },
+  });
+}
+
+/** Default cap for drawing individual claims; past it views fall back to grouped counts. */
+export const DOT_CAP = 5000;
+
+const stemOf = (path: string) => path.replace(/\.md$/i, "").split("/").pop()!;
+
+/** Individual claims for a scope, placed in their areas, or `complete: false` past `cap`. */
+export function useClaimDots(
+  outline: VaultOutline | undefined,
+  scope: DotScope | null,
+  cap = DOT_CAP,
+) {
+  return useQuery<ClaimDotSet>({
+    queryKey: ["kb-vault-dots", outline?.product ?? "", scope, cap],
+    enabled: !!outline && scope !== null,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const o = outline!;
+      const s = scope!;
+      if (s === "all" && o.total > cap) return { dots: [], total: o.total, complete: false };
+      const areas = o.areas.map((a) => ({
+        path: a.id,
+        id: a.id,
+        parent: a.parentId,
+        children: a.childIds,
+        concepts: a.conceptIds,
+        domains: a.domains,
+      }));
+      const target =
+        s === "all"
+          ? "all"
+          : "areaId" in s
+            ? { area: s.areaId, outline: { areas } as never }
+            : "conceptId" in s
+              ? { concept: s.conceptId }
+              : { source: stemOf(s.sourceId) };
+      const read = await readClaimDots(target, { cap, product: o.product });
+      const member = areaMembership(areas);
+      const sources = new Map(o.sources.map((src) => [stemOf(src.id), src.id]));
+      return {
+        total: read.total,
+        complete: read.complete,
+        dots: read.dots.map((d) => {
+          const m = member(d.concepts, d.tags);
+          return {
+            path: d.path,
+            title: d.headline ?? d.path,
+            kind: d.kind,
+            confidence: d.confidence,
+            createdAt: d.createdAt,
+            sensitivity: d.sensitivity,
+            sourceId: (d.provenanceSource && sources.get(d.provenanceSource)) ?? null,
+            conceptIds: d.concepts,
+            tags: d.tags,
+            products: d.products,
+            areaIds: [...m.areas].sort(),
+            homeId: m.home,
+          };
+        }),
       };
     },
   });

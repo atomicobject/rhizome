@@ -7,7 +7,11 @@ export type Counts = Record<string, number>;
 
 export type FindingVM = {
   text: string;
-  citations: { path: string; title: string; problem?: "missing" | "not-member" | "superseded" | "withdrawn" | "edited" | "restricted" }[];
+  citations: {
+    path: string;
+    title: string;
+    problem?: "missing" | "not-member" | "superseded" | "withdrawn" | "edited" | "restricted";
+  }[];
 };
 
 export type AreaStats = {
@@ -102,7 +106,44 @@ export type VaultOutline = {
 };
 
 /** One page of member claims for an area or concept, fetched on demand. */
-export type ClaimRow = { path: string; title: string; kind: string | null; confidence: string | null; createdAt: string | null; sensitivity: string | null };
+export type ClaimRow = {
+  path: string;
+  title: string;
+  kind: string | null;
+  confidence: string | null;
+  createdAt: string | null;
+  sensitivity: string | null;
+};
 export type ClaimPage = { rows: ClaimRow[]; total: number; nextOffset: number | null };
 /** `kind` or `confidence` "" means a missing value; `product` narrows the page to the outline's product scope. */
-export type ClaimScope = { areaId?: string; conceptId?: string; sourceId?: string; kind?: string; confidence?: string; month?: string; product?: string };
+export type ClaimScope = {
+  areaId?: string;
+  conceptId?: string;
+  sourceId?: string;
+  kind?: string;
+  confidence?: string;
+  month?: string;
+  product?: string;
+};
+
+/** One claim drawn as a mark, for views that show individual claims when the scope is small
+ * enough (`useClaimDots`). `areaIds` are every area containing it; `homeId` is the deepest. */
+export type ClaimDotVM = {
+  path: string;
+  title: string;
+  kind: string | null;
+  confidence: string | null;
+  createdAt: string | null;
+  sensitivity: string | null;
+  /** Source note path, when the claim's provenance names a known source. */
+  sourceId: string | null;
+  conceptIds: string[];
+  tags: string[];
+  products: string[];
+  areaIds: string[];
+  homeId: string | null;
+};
+/** `complete` is false when the scope held more than the cap: draw counts instead. */
+export type ClaimDotSet = { dots: ClaimDotVM[]; total: number; complete: boolean };
+/** "all" is the whole KB in the outline's product scope. */
+export type DotScope = "all" | { areaId: string } | { conceptId: string } | { sourceId: string };
