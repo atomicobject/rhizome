@@ -67,6 +67,10 @@ export type AreaStats = {
   } | null;
   findings: FindingCheck[];
   failing: number;
+  /** Members by kind, then confidence ("" for missing). */
+  kindConfidence: Record<string, Record<string, number>>;
+  /** Member decisions per ISO week (the Monday, YYYY-MM-DD), oldest first. */
+  decisionWeeks: Record<string, number>;
 };
 export type ConceptRow = {
   path: string;
@@ -182,9 +186,20 @@ export async function readOutline({
     ${core.groupCountsCall("bySource", scoped([{ field: "provenanceSource" }, { field: "kind" }]))}
     ${core.groupCountsCall("bySourceArea", scoped([...core.MEMBERSHIP, { field: "provenanceSource" }]))}
     ${core.groupCountsCall("products", [{ field: "products" }])}
+    ${core.groupCountsCall("byKindConfidence", scoped([...core.MEMBERSHIP, { field: "kind" }, { field: "confidence" }]))}
+    ${core.groupCountsCall("decisionWeeks", scoped([...core.MEMBERSHIP, { field: "createdTime", bucket: "WEEK" }]), { filters: [{ field: "kind", op: "eq", value: "decision" }] })}
     ${cited.length ? `cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} }` : ""}
   }`);
-  const { cited: citedRows = [], byConcept, bySource, bySourceArea, products, ...counts } = second;
+  const {
+    cited: citedRows = [],
+    byConcept,
+    bySource,
+    bySourceArea,
+    products,
+    byKindConfidence,
+    decisionWeeks,
+    ...counts
+  } = second;
   const outline = core.computeOutline(areas, counts, citedRows, { product });
   const tree = core.buildTree(areas);
   const member = core.membership(tree);
@@ -226,17 +241,64 @@ export async function readOutline({
     }
     return out;
   };
+  // Per-area breakdowns from [memberConcepts, tags, a, b?] groups, counted for every area
+  // containing the record.
+  const perArea = <T>(
+    r: GroupCounts,
+    init: () => T,
+    add: (t: T, g: GroupCounts["groups"][number]) => void,
+  ) => {
+    const out = new Map<string, T>();
+    for (const g of r.groups) {
+      if (!core.inProduct(g, product)) continue;
+      for (const a of member(g.values[0] ?? [], g.values[1] ?? []).areas) {
+        let t = out.get(a);
+        if (!t) out.set(a, (t = init()));
+        add(t, g);
+      }
+    }
+    return out;
+  };
+  const kindConfidence = perArea<Record<string, Record<string, number>>>(
+    byKindConfidence,
+    () => ({}),
+    (t, g) => {
+      const k = g.values[2]?.[0] ?? "";
+      const c = g.values[3]?.[0] ?? "";
+      const row = (t[k] ??= {});
+      row[c] = (row[c] ?? 0) + g.count;
+    },
+  );
+  const weeks = perArea<Record<string, number>>(
+    decisionWeeks,
+    () => ({}),
+    (t, g) => {
+      const w = g.values[2]?.[0] ?? "";
+      if (w) t[w] = (t[w] ?? 0) + g.count;
+    },
+  );
   const sourceOf = (s: { kbId: string | null; path: string }) =>
     s.kbId && sourceCounts.has(s.kbId) ? s.kbId : stem(s.path);
   const { sources, complete } = await readSources();
   return {
-    areas: outline.areas,
+    areas: outline.areas.map((a: AreaStats) => ({
+      ...a,
+      kindConfidence: kindConfidence.get(a.path) ?? {},
+      decisionWeeks: Object.fromEntries(Object.entries(weeks.get(a.path) ?? {}).sort()),
+    })),
     roots: outline.roots,
     total: outline.total,
     unfiled: outline.unfiled,
     truncated: [
       ...outline.truncated,
-      ...Object.entries({ byConcept, bySource, bySourceArea, products })
+      ...Object.entries({
+        byConcept,
+        bySource,
+        bySourceArea,
+        products,
+        byKindConfidence,
+        decisionWeeks,
+      })
         .filter(([, r]) => r.truncated)
         .map(([k]) => k),
     ],
@@ -288,14 +350,15 @@ async function readSources() {
 }
 
 /** Narrows a claim scope by kind, confidence, or creation month (`YYYY-MM`). */
-export type ClaimMatch = { kind?: string; confidence?: string; month?: string };
+export type ClaimMatch = { kind?: string; confidence?: string; month?: string; product?: string };
 type Member = {
   path: string;
   createdAt: string | null;
   kind: string | null;
   confidence: string | null;
+  products: string[] | null;
 };
-const MEMBER_FIELDS = "path createdAt kind confidence";
+const MEMBER_FIELDS = "path createdAt kind confidence products";
 
 /** One page of a concept's, an area's or a source's member claims, newest first. Members are
  * the concept's assertions in both link directions; an area adds its descendants' concepts and
@@ -351,7 +414,8 @@ export async function readClaims(
   const fits = (m: Member) =>
     (match.kind === undefined || (m.kind ?? "") === match.kind) &&
     (match.confidence === undefined || (m.confidence ?? "") === match.confidence) &&
-    (match.month === undefined || (m.createdAt ?? "").startsWith(match.month));
+    (match.month === undefined || (m.createdAt ?? "").startsWith(match.month)) &&
+    (!match.product || !m.products?.length || m.products.includes(match.product));
   const ordered = [...members.values()]
     .filter(fits)
     .sort((x, y) => {

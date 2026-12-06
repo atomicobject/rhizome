@@ -26,6 +26,14 @@ const isoDate = (s: string | null) =>
     ? s.slice(0, 10)
     : null;
 
+/** Week counts (keyed by the Monday) rolled up to `YYYY-MM`, ascending. */
+const monthly = (weeks: Record<string, number>) => {
+  const out = new Map<string, number>();
+  for (const [week, n] of Object.entries(weeks))
+    out.set(week.slice(0, 7), (out.get(week.slice(0, 7)) ?? 0) + n);
+  return [...out].sort().map(([month, count]) => ({ month, count }));
+};
+
 /** Pure adapter from the outline read to the view model; exported for tests. */
 export function toVaultOutline(o: Outline): VaultOutline {
   const months = new Set<string>();
@@ -75,6 +83,9 @@ export function toVaultOutline(o: Outline): VaultOutline {
         newSince: a.since?.claims ?? 0,
         changedCitations: changed.size,
         newSources: a.since?.sources ?? 0,
+        byKindConfidence: a.kindConfidence,
+        decisionsPerWeek: Object.entries(a.decisionWeeks).map(([week, count]) => ({ week, count })),
+        decisionsPerMonth: monthly(a.decisionWeeks),
       },
       related: a.related.map((r) => ({ id: r.path, shared: r.shared })),
       tooBig: a.tooBig,
@@ -129,7 +140,7 @@ export function useClaimPage(scope: ClaimScope | null, offset: number) {
     enabled: scope !== null,
     queryFn: async () => {
       const s = scope!;
-      const match = { kind: s.kind, confidence: s.confidence, month: s.month };
+      const match = { kind: s.kind, confidence: s.confidence, month: s.month, product: s.product };
       // An area scope needs the area tree, which every product scope's outline shares: reuse
       // whichever outline the view already loaded.
       const cached = client
