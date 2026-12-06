@@ -283,15 +283,17 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
 
 /**
  * Lays a tree out as nested circles in a `size`×`size` square, like d3.pack with
- * `padding(node, depth)` between a node's children and its rim and their parent's rim. A parent
- * for which `sized` holds weighs its own `value`, like a leaf, and its children shrink to fit
- * inside it. Mutates x, y, r on every node.
+ * `padding(node, depth)` between a node's children and its rim and their parent's rim, plus
+ * `rim(node)` more between the children and the rim only. A parent for which `sized` holds weighs
+ * its own `value`, like a leaf, and its children shrink to fit inside it. Mutates x, y, r on
+ * every node.
  */
 export function pack<T extends Packable<T>>(
   root: T,
   size: number,
   padding: (node: T, depth: number) => number,
   sized: (node: T) => boolean = () => false,
+  rim: (node: T) => number = () => 0,
 ) {
   const random = lcg();
 
@@ -323,7 +325,7 @@ export function pack<T extends Packable<T>>(
     const e = packSiblings(node.children, random);
 
     if (r) for (const child of node.children) child.r -= r;
-    node.r = e + r;
+    node.r = e + r + rim(node) * k;
 
     if (!sized(node)) return;
     // The children keep the 2r rim gap an unsized parent leaves, unless it takes half the radius.

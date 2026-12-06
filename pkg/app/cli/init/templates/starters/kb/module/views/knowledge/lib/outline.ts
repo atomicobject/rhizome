@@ -503,20 +503,36 @@ export type ClaimDot = {
   tags: string[];
   products: string[];
   concepts: string[];
+  /** It contradicts, or is contradicted by, another claim through an authored Connections bullet. */
+  contested: boolean;
 };
 export type ClaimDots = { dots: ClaimDot[]; total: number; complete: boolean };
 const DOT_FIELDS =
-  "path headline kind confidence createdAt sensitivity provenanceSource tags products memberConcepts { path }";
-type DotRow = Omit<ClaimDot, "concepts" | "tags" | "products"> & {
+  "path headline kind confidence createdAt sensitivity provenanceSource tags products memberConcepts { path } connectionsSection { contradicts { path } contradictedBy { path } } contradictedBy { notePath }";
+type DotRow = Omit<ClaimDot, "concepts" | "tags" | "products" | "contested"> & {
   tags: string[] | null;
   products: string[] | null;
   memberConcepts: { path: string }[] | null;
+  connectionsSection?: { contradicts: unknown[] | null; contradictedBy: unknown[] | null } | null;
+  contradictedBy?: unknown[] | null;
 };
-const toDot = ({ memberConcepts, tags, products, ...r }: DotRow): ClaimDot => ({
+const toDot = ({
+  memberConcepts,
+  tags,
+  products,
+  connectionsSection: links,
+  contradictedBy,
+  ...r
+}: DotRow): ClaimDot => ({
   ...r,
   tags: tags ?? [],
   products: products ?? [],
   concepts: (memberConcepts ?? []).map((c) => c.path).sort(),
+  contested: !!(
+    links?.contradicts?.length ||
+    links?.contradictedBy?.length ||
+    contradictedBy?.length
+  ),
 });
 
 /** Every claim in a scope as a drawable mark, up to `cap` (newest first past it): the whole KB
