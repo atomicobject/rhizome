@@ -1391,6 +1391,68 @@ describe("vault changes keep what the screen and the address show", () => {
     }
   });
 
+  describe("a search the address or a dropped vault name brought back", () => {
+    const address = "/notes?search=architecture&searchTab=search-tab%3A7";
+
+    const storedScroll = () =>
+      parseStoredTabs(window.sessionStorage.getItem(storedKey("vault-a"))).find(
+        (tab) => tab.id === "search-tab:7",
+      );
+
+    beforeEach(() => {
+      window.history.replaceState({}, "", address);
+      store("vault-a", [
+        { kind: "search", id: "search-tab:7", query: "architecture", scrollTop: 123 },
+      ]);
+    });
+
+    it.each([
+      [
+        "the same search is submitted",
+        (tabs: ReturnType<typeof useNoteTabs>) => tabs.openSearch("architecture"),
+      ],
+      [
+        "a note opens beside it",
+        (tabs: ReturnType<typeof useNoteTabs>) => tabs.open("a.md", { mode: "beside" }),
+      ],
+    ])("keeps its saved scroll when %s while the vault name is missing", (_, command) => {
+      const { result, rerender } = mount("vault-a");
+      expect(result.current.activeTab).toMatchObject({ scrollTop: 123 });
+
+      rerender({ vault: null });
+      act(() => command(result.current));
+      rerender({ vault: "vault-a" });
+      expect(result.current.activeTab).toMatchObject({ id: "search-tab:7", scrollTop: 123 });
+      expect(storedScroll()).toMatchObject({ scrollTop: 123 });
+    });
+
+    it("keeps its saved scroll when a note opens beside it before the vault name arrives", () => {
+      const { result, rerender } = mount(null);
+
+      act(() => result.current.open("a.md", { mode: "beside" }));
+      rerender({ vault: "vault-a" });
+      expect(result.current.activeTab).toMatchObject({ id: "search-tab:7", scrollTop: 123 });
+      expect(storedScroll()).toMatchObject({ scrollTop: 123 });
+    });
+
+    it("keeps the scroll the user gave it while the vault name is missing", () => {
+      vi.useFakeTimers();
+
+      try {
+        const { result, rerender } = mount("vault-a");
+
+        rerender({ vault: null });
+        act(() => result.current.setSearchScroll("search-tab:7", 0));
+        act(() => vi.advanceTimersByTime(200));
+        act(() => result.current.open("a.md", { mode: "beside" }));
+        rerender({ vault: "vault-a" });
+        expect(result.current.activeTab).toMatchObject({ id: "search-tab:7", scrollTop: 0 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("sends an unavailable Changes address to the stored Home once when the vault is known at mount", () => {
     window.history.replaceState({}, "", "/notes/modified");
     window.sessionStorage.setItem("rhizome:notes:home:v1:vault-a", "/notes/plan");

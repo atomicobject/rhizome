@@ -70,11 +70,14 @@ export type Vault =
   // leaves the strip is recorded so its stored copy stays closed. `acted`
   // records whether a user command changed the strip: then the screen's copy
   // of each tab wins over the stored one, else storage's does. What the
-  // address does is navigation, never an edit.
+  // address does is navigation, never an edit. `scrolled` holds the searches
+  // (by identity) the user scrolled; any other search's scroll on screen is
+  // only the 0 a new tab starts at.
   | {
       readonly phase: "waiting";
       readonly closed: ReadonlySet<string>;
       readonly acted: boolean;
+      readonly scrolled: ReadonlySet<string>;
     }
   | { readonly phase: "loaded"; readonly name: string };
 
@@ -166,7 +169,7 @@ export type Command =
 
 const NO_SCROLL: ReadonlyMap<string, PendingScroll> = new Map();
 
-const WAITING: Vault = { phase: "waiting", closed: new Set(), acted: false };
+const WAITING: Vault = { phase: "waiting", closed: new Set(), acted: false, scrolled: new Set() };
 
 export function urlKey({ pathname, search, hash }: Url): string {
   return `${pathname}${search}${hash}`;
@@ -252,7 +255,7 @@ function commit(state: State, requested: Tab[], out: Command[], byUser = false):
   const vault: Vault =
     state.vault.phase === "waiting"
       ? {
-          phase: "waiting",
+          ...state.vault,
           closed: recordRemovals(state.vault.closed, state.tabs, tabs),
           acted: state.vault.acted || byUser,
         }
@@ -543,30 +546,40 @@ function liveTitle(tab: Tab): string | undefined {
   return isViewTab(tab) && tab.title !== tab.viewId ? tab.title : undefined;
 }
 
-type Screen = { readonly tabs: Tab[]; readonly acted: boolean };
+type Screen = Pick<Extract<Vault, { phase: "waiting" }>, "acted" | "scrolled"> & {
+  readonly tabs: Tab[];
+};
+
+const identityOf = (tab: Tab) =>
+  isSearchTab(tab) ? searchTabIdentity(tab.query, tab.filters) : null;
 
 /** One tab under two copies: the same id, or for searches the same query and filters. */
 function sameTab(left: Tab, right: Tab): boolean {
-  if (left.id === right.id) return true;
-
-  return (
-    isSearchTab(left) &&
-    isSearchTab(right) &&
-    searchTabIdentity(left.query, left.filters) === searchTabIdentity(right.query, right.filters)
-  );
+  return left.id === right.id || (isSearchTab(left) && identityOf(left) === identityOf(right));
 }
 
 /**
  * The copy of `tab` to keep when the screen also has it: the screen's when a
  * user command changed the strip while waiting or storage lacks the tab, else
  * storage's. Either way a title the screen learned wins, and storage's fills a
- * placeholder.
+ * placeholder. A search keeps the scroll the user gave it while waiting, else
+ * takes storage's for the same search.
  */
 function restoredCopy(tab: Tab, screen: Screen, stored: StoredTab[]): Tab {
   const live = screen.tabs.find((candidate) => sameTab(candidate, tab));
 
   if (!live) return tab;
   const copy = screen.acted || !stored.some((saved) => sameTab(saved, tab)) ? live : tab;
+
+  if (isSearchTab(copy)) {
+    const identity = searchTabIdentity(copy.query, copy.filters);
+    const sources: Tab[] = screen.scrolled.has(identity) ? [live] : stored;
+    const source = sources.find((candidate) => identityOf(candidate) === identity);
+
+    return source && isSearchTab(source) && source.scrollTop !== copy.scrollTop
+      ? { ...copy, scrollTop: source.scrollTop }
+      : copy;
+  }
 
   if (!isNoteTab(copy) && !isViewTab(copy)) return copy;
   const title = liveTitle(live) ?? (isNoteTab(tab) || isViewTab(tab) ? tab.title : undefined);
@@ -634,7 +647,7 @@ function nameVault(
   const { tabs, searchSequence } = restoredTabs(
     routed,
     kept,
-    waiting && { tabs: routed.tabs, acted: waiting.acted },
+    waiting && { ...waiting, tabs: routed.tabs },
   );
 
   const loaded: State = {
@@ -974,8 +987,16 @@ function scrolled(state: State, id: string, scrollTop: number, out: Command[]): 
   if (!tab || !isSearchTab(tab)) return state;
   out.push({ type: "startScrollTimer" });
   const identity = searchTabIdentity(tab.query, tab.filters);
+  const { vault } = state;
 
-  return { ...state, scroll: new Map(state.scroll).set(id, { scrollTop, identity }) };
+  return {
+    ...state,
+    scroll: new Map(state.scroll).set(id, { scrollTop, identity }),
+    vault:
+      vault.phase === "waiting" && !vault.scrolled.has(identity)
+        ? { ...vault, scrolled: new Set([...vault.scrolled, identity]) }
+        : vault,
+  };
 }
 
 function reduce(state: State, event: Event, out: Command[]): State {
