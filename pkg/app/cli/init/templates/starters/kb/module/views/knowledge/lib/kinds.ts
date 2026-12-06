@@ -38,6 +38,15 @@ export const kindConflict = (a: KindFields) => a.kind != null && a.legacyKind !=
  * view's "open risks" and "open questions" use this one rule. */
 const CLOSED = /^(closed|resolved|mitigated|answered|accepted|retired|done|withdrawn|superseded)$/i;
 export const isOpen = (d: { status?: string | null }) => !d.status || !CLOSED.test(d.status);
+/** Open records per key value from `groupCounts` rows keyed `[key, status]`, by `isOpen`. */
+export function openBy(groups: { values: string[][]; count: number }[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const g of groups) {
+    const key = g.values[0]?.[0] ?? "";
+    if (isOpen({ status: g.values[1]?.[0] ?? null })) out.set(key, (out.get(key) ?? 0) + g.count);
+  }
+  return out;
+}
 
 export const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 

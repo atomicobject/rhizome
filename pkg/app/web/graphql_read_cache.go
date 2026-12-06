@@ -276,7 +276,7 @@ var graphQLIndexFields = graphQLFieldKeys(map[string][]string{
 	"PageInfo":          {"maxFirst", "queryShapeVersion", "requestedFirst", "returnedCount", "truncated"},
 	"RuntimeWarning":    {"code", "message", "path"},
 	"GroupCountResult":  {"groups", "total", "truncated"},
-	"GroupCount":        {"count", "values"},
+	"GroupCount":        {"count", "distinct", "values"},
 })
 
 var graphQLNoteFileFields = graphQLFieldKeys(map[string][]string{

@@ -8,8 +8,8 @@ const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
 const core = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/lib/areas-core.mjs`).href);
 
-const gql = async (query) => {
-  const r = await rzm.ontologyQuery({ query });
+const gql = async (query, variables) => {
+  const r = await rzm.ontologyQuery(variables ? { query, variables } : { query });
   if (r.ok && !r.payload?.errors?.length) return r.payload.data;
   let errors = r.payload?.errors;
   try { errors ??= JSON.parse(r.stderr).errors; } catch {}
