@@ -71,6 +71,8 @@ export type AreaStats = {
   kindConfidence: Record<string, Record<string, number>>;
   /** Member decisions per ISO week (the Monday, YYYY-MM-DD), oldest first. */
   decisionWeeks: Record<string, number>;
+  /** Member claims per ISO week (the Monday, YYYY-MM-DD), oldest first. */
+  weeks: Record<string, number>;
 };
 export type ConceptRow = {
   path: string;
@@ -188,6 +190,7 @@ export async function readOutline({
     ${core.groupCountsCall("products", [{ field: "products" }])}
     ${core.groupCountsCall("byKindConfidence", scoped([...core.MEMBERSHIP, { field: "kind" }, { field: "confidence" }]))}
     ${core.groupCountsCall("decisionWeeks", scoped([...core.MEMBERSHIP, { field: "createdTime", bucket: "WEEK" }]), { filters: [{ field: "kind", op: "eq", value: "decision" }] })}
+    ${core.groupCountsCall("byWeek", scoped([...core.MEMBERSHIP, { field: "createdTime", bucket: "WEEK" }]))}
     ${cited.length ? `cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} }` : ""}
   }`);
   const {
@@ -198,6 +201,7 @@ export async function readOutline({
     products,
     byKindConfidence,
     decisionWeeks,
+    byWeek,
     ...counts
   } = second;
   const outline = core.computeOutline(areas, counts, citedRows, { product });
@@ -269,6 +273,16 @@ export async function readOutline({
       row[c] = (row[c] ?? 0) + g.count;
     },
   );
+  const weekly = (r: GroupCounts) =>
+    perArea<Record<string, number>>(
+      r,
+      () => ({}),
+      (t, g) => {
+        const w = g.values[2]?.[0] ?? "";
+        if (w) t[w] = (t[w] ?? 0) + g.count;
+      },
+    );
+  const allWeeks = weekly(byWeek);
   const weeks = perArea<Record<string, number>>(
     decisionWeeks,
     () => ({}),
@@ -285,6 +299,7 @@ export async function readOutline({
       ...a,
       kindConfidence: kindConfidence.get(a.path) ?? {},
       decisionWeeks: Object.fromEntries(Object.entries(weeks.get(a.path) ?? {}).sort()),
+      weeks: Object.fromEntries(Object.entries(allWeeks.get(a.path) ?? {}).sort()),
     })),
     roots: outline.roots,
     total: outline.total,
@@ -298,6 +313,7 @@ export async function readOutline({
         products,
         byKindConfidence,
         decisionWeeks,
+        byWeek,
       })
         .filter(([, r]) => r.truncated)
         .map(([k]) => k),

@@ -86,6 +86,7 @@ export function toVaultOutline(o: Outline): VaultOutline {
         byKindConfidence: a.kindConfidence,
         decisionsPerWeek: Object.entries(a.decisionWeeks).map(([week, count]) => ({ week, count })),
         decisionsPerMonth: monthly(a.decisionWeeks),
+        perWeek: Object.entries(a.weeks).map(([week, count]) => ({ week, count })),
       },
       related: a.related.map((r) => ({ id: r.path, shared: r.shared })),
       tooBig: a.tooBig,

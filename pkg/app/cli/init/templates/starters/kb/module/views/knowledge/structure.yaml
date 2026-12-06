@@ -7,7 +7,7 @@ source:
 mount:
   kind: standalone
   group: Knowledge Base
-  order: 44
+  order: 14
 params:
   - { name: product, kind: string }
   - { name: focus, kind: string }
