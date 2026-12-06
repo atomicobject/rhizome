@@ -14,6 +14,7 @@ import {
   OPEN_VIEW_MESSAGE,
   PARAMS_CHANGED_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
+  SET_FULL_WINDOW_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   VAULT_EVENT_MESSAGE,
@@ -214,6 +215,39 @@ describe("CustomViewFrame", () => {
       expect.objectContaining({ requestId: "c3", error: expect.stringContaining("not on screen") }),
       window.location.origin,
     );
+  });
+
+  it("gives the window only to the view on screen, without remounting it", () => {
+    window.history.replaceState({}, "", "/notes?view=poc.action-board&tab=health");
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    const props = { view, session: null, onOpenNote: vi.fn(), onStageOps: vi.fn() };
+
+    const { container } = render(
+      <div inert>
+        <CustomViewFrame {...props} />
+      </div>,
+    );
+
+    const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
+
+    const ask = (full: boolean | string) =>
+      act(() =>
+        post(frame.contentWindow, window.location.origin, { type: SET_FULL_WINDOW_MESSAGE, full }),
+      );
+
+    ask(true);
+    expect(window.location.search).toBe("?view=poc.action-board&tab=health");
+
+    container.querySelector("[inert]")!.removeAttribute("inert");
+    ask("yes");
+    expect(window.location.search).toBe("?view=poc.action-board&tab=health");
+
+    ask(true);
+    expect(window.location.search).toBe("?view=poc.action-board&tab=health&full=1");
+    expect(screen.getByTitle("Action Board")).toBe(frame);
+
+    ask(false);
+    expect(window.location.search).toBe("?view=poc.action-board&tab=health");
   });
 
   it("keeps the current view on screen until the next one has loaded", async () => {

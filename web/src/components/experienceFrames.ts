@@ -28,6 +28,7 @@ import {
   VIEWS_CHANGED_EVENT,
   type VaultEvent,
 } from "../query/vaultEvents";
+import { setFullWindow } from "../views/fullWindow";
 import {
   isServiceRequest,
   messageStamp,
@@ -634,6 +635,13 @@ export class ExperienceFrames {
     if (request.kind === "params") {
       if (frame.activeTab === stamp.tabId && frame.showing?.ownsLocation)
         pushViewParams(page.declarations, request.patch);
+
+      return;
+    }
+
+    if (request.kind === "full-window") {
+      if (!frame.panel && !frame.suspended && frame.activeTab === stamp.tabId)
+        setFullWindow(request.full);
 
       return;
     }

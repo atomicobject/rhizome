@@ -516,6 +516,7 @@ params:
   - {name: count, kind: int, default: "3"}
   - {name: half, kind: int, default: 1.5}
   - {name: frame, kind: string}
+  - {name: full, kind: bool}
 `), "views/workspace.yaml")
 	require.Empty(t, issues)
 
@@ -534,7 +535,9 @@ params:
 	requireIssueField(t, result.Issues, "invalid_view_param", "params[9].default")
 	// frame=experience is the shell flag that starts an experience frame.
 	requireIssueField(t, result.Issues, "invalid_view_param", "params[10].name")
-	require.Len(t, result.Issues, 7)
+	// full=1 is the workspace's full-window flag.
+	requireIssueField(t, result.Issues, "invalid_view_param", "params[11].name")
+	require.Len(t, result.Issues, 8)
 
 	encoded, err := json.Marshal(result.Views[0])
 	require.NoError(t, err)
