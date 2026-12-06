@@ -1895,7 +1895,7 @@ export async function applyModelBatch(
   assertValidModelPath(relFile);
   assertWritableBySourceOwnership(base, relFile);
 
-  return await withFileLock(
+  const result = await withFileLock(
     absFile,
     () =>
       applyModelBatchUnlocked(base, absFile, relFile, {
@@ -1906,6 +1906,51 @@ export async function applyModelBatch(
       }),
     { timeoutMs: lockTimeoutMs },
   );
+  try {
+    result.touchedAreas = await touchedAreas(base, normalizeIncomingCollections(payload));
+  } catch (err) {
+    result.warnings = [...(result.warnings ?? []), `touched areas not reported: ${err.message}`];
+  }
+  return result;
+}
+
+const wikilinkTarget = (value) => linkReference(value.replace(/^\[\[/, '').replace(/\]\]$/, '').split('|')[0].split('#')[0]);
+
+/**
+ * Area notes a model batch directly touches (SPEC-0145 US5): those listing a concept the
+ * batch's records name (by concept id or file name) or a domain tag they carry. Reads only
+ * areas/ and concepts/ frontmatter. Membership itself is computed on read, so this tells
+ * ingest which areas the weekly refresh will see change, without running one.
+ */
+export async function touchedAreas(base, collections) {
+  const refs = new Set();
+  const tags = new Set();
+  for (const list of Object.values(collections)) {
+    for (const record of Array.isArray(list) ? list : []) {
+      if (!record || typeof record !== 'object') continue;
+      for (const key of ['concept', 'subjects', 'objects']) for (const v of toStringList(record[key])) refs.add(wikilinkTarget(v));
+      for (const t of toStringList(record.tags)) tags.add(t.replace(/^#/, ''));
+    }
+  }
+  if (!refs.size && !tags.size) return [];
+  const concepts = new Map();
+  for (const rel of await walkFiles(base, 'concepts', (p) => p.endsWith('.md'))) {
+    const stem = linkReference(rel);
+    concepts.set(stem, stem);
+    const { id } = parseFrontmatter(await readFile(join(base, rel), 'utf8'));
+    if (typeof id === 'string') concepts.set(id, stem);
+  }
+  const named = new Set([...refs].map((r) => concepts.get(r)).filter(Boolean));
+  const out = [];
+  for (const rel of await walkFiles(base, 'areas', (p) => p.endsWith('.md'))) {
+    const fm = parseFrontmatter(await readFile(join(base, rel), 'utf8'));
+    const via = [
+      ...toStringList(fm.concepts).map(wikilinkTarget).filter((c) => named.has(c)).map((c) => `concept ${c}`),
+      ...toStringList(fm.domains).map((d) => d.replace(/^#/, '')).filter((d) => tags.has(d)).map((d) => `tag ${d}`),
+    ];
+    if (via.length) out.push({ path: rel, title: typeof fm.title === 'string' ? fm.title : linkReference(rel), via });
+  }
+  return out;
 }
 
 /**

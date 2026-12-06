@@ -21,7 +21,9 @@ async function fixture(t) {
   return { root, write };
 }
 
-test('standalone kb vault without selection.json or .kb/config/vault.md is ready immediately', async (t) => {
+// The installed module includes the Area ontology and the kb/areas task; a KB with no areas/
+// folder is still ready (SPEC-0145 US2).
+test('standalone kb vault without selection.json, .kb/config/vault.md, or areas/ is ready immediately', async (t) => {
   const { root } = await fixture(t);
   const result = await assess(root);
   assert.equal(result.next, 'ready', JSON.stringify(result));

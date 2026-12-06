@@ -46,6 +46,8 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   withdrawnReason: String @field(source: "withdrawnReason")
   """KB authored createdAt; absent and unknown values are preserved without inferred defaults."""
   createdAt: String @field(source: "createdAt")
+  """The authored createdAt as a DateTime, so index-backed reads can range-filter and bucket it (SPEC-0145). Invalid text reads as null."""
+  createdTime: DateTime @field(source: "createdAt")
   """KB authored update timestamp, independent of the index or filesystem timestamp."""
   updatedAt: String @field(source: "updatedAt")
   """KB authored createdVia; absent and unknown values are preserved without inferred defaults."""
