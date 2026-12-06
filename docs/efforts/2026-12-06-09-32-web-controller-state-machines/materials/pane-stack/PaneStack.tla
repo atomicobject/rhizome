@@ -76,12 +76,18 @@ UrlChanges ==
 
 \* NoteTab's stack-sync effect. Waits for the root workspace.
 \* Fixed: the machine's one matcher (serves), the pane's target or its node.
+\* It goes back to a pane on the stack at once; only a push waits for the root.
 NoteTabMatch(p) == pane[p].t = url \/ pane[p].s = url
 \* focusOrPushNodeFromIndex's string matcher: paneNodeKey = path#anchor.
 HookMatch(p) == pane[p].at = url
 
+\* A pane on the stack already serves the URL: one the matcher finds, or the
+\* root under drilled panes when the URL names the bare note.
+UrlOnStack ==
+  IF url = "N" THEN Len(stack) > 1 ELSE \E i \in 1..Len(stack) : NoteTabMatch(stack[i])
+
 SyncToUrl ==
-  /\ pane[Root].s # None
+  /\ pane[Root].s # None \/ (Fixed /\ UrlOnStack)
   /\ processed # url
   /\ processed' = url
   /\ LET tabHits == {i \in 1..Len(stack) : NoteTabMatch(stack[i])}
@@ -215,6 +221,10 @@ NoOrphanReads == \A r \in inflight : r.cur => r.p \in OnStackIds
 \* URL names, or is that node's deleted placeholder.
 TopMatchesUrl ==
   processed = url => (pane[Top].t = url \/ pane[Top].e = "deleted")
+
+\* The tab can always go back to a pane it has; only a new pane waits for the
+\* root's content.
+FollowsUrlOnStack == (processed # url /\ UrlOnStack) => ENABLED SyncToUrl
 
 \* No node appears twice on the stack.
 NoDuplicatePanes ==

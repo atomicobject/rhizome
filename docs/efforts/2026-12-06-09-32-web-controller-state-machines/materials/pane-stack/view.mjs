@@ -9,7 +9,7 @@ const crumb = (p, i) => {
 export const state = (v) => {
   const panes = panesOf(v);
   const top = panes[panes.length - 1];
-  // Under a deleted root the tab ignores the URL, so the top pane's read status is not split out.
+  // Under a deleted root the tab opens no new pane, so the top pane's read status is not split out.
   const rootGone = panes[0].e === "deleted" && panes.length > 1;
   const pending = !rootGone && top.e !== "deleted" && (top.l || top.e === "failed");
   return panes.map(crumb).join(" › ") + (pending ? " (loading or failed)" : "");

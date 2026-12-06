@@ -53,6 +53,8 @@ stateDiagram-v2
   s7 --> s8: the node is deleted on disk
   s5 --> s1: the tab closes panes to match the URL
   s7 --> s1: the tab closes panes to match the URL
+  s6 --> s2: the tab closes panes to match the URL
+  s8 --> s2: the tab closes panes to match the URL
   s9 --> s3: you press Retry
   s9 --> s12: the node is deleted on disk
   s7 --> s11: the tab opens #35;S from the URL
@@ -77,6 +79,8 @@ stateDiagram-v2
   s14 --> s8: you press Retry
   s13 --> s1: the tab closes panes to match the URL
   s11 --> s1: the tab closes panes to match the URL
+  s12 --> s2: the tab closes panes to match the URL
+  s14 --> s2: the tab closes panes to match the URL
   s13 --> s5: the tab closes panes to match the URL
   s13 --> s3: the tab closes panes to match the URL
   s15 --> s21: the node is deleted on disk
@@ -97,6 +101,8 @@ stateDiagram-v2
   s19 --> s1: the tab closes panes to match the URL
   s15 --> s1: the tab closes panes to match the URL
   s16 --> s1: the tab closes panes to match the URL
+  s20 --> s2: the tab closes panes to match the URL
+  s17 --> s2: the tab closes panes to match the URL
   s18 --> s5: the tab closes panes to match the URL
   s19 --> s9: the tab closes panes to match the URL
   s18 --> s3: the tab closes panes to match the URL
@@ -105,6 +111,7 @@ stateDiagram-v2
   s21 --> s28: the node is deleted on disk
   s22 --> s27: the node is deleted on disk
   s22 --> s23: the node is deleted on disk
+  s20 --> s6: the tab closes panes to match the URL
   s17 --> s28: the node is deleted on disk
   s24 --> s13: you press Retry
   s24 --> s29: the node is deleted on disk
@@ -115,15 +122,19 @@ stateDiagram-v2
   s16 --> s10: the tab closes panes to match the URL
   s15 --> s4: the tab closes panes to match the URL
   s20 --> s30: the node is deleted on disk
+  s17 --> s8: the tab closes panes to match the URL
   s24 --> s1: the tab closes panes to match the URL
   s25 --> s1: the tab closes panes to match the URL
   s21 --> s1: the tab closes panes to match the URL
   s22 --> s1: the tab closes panes to match the URL
+  s26 --> s2: the tab closes panes to match the URL
+  s23 --> s2: the tab closes panes to match the URL
   s24 --> s5: the tab closes panes to match the URL
   s25 --> s9: the tab closes panes to match the URL
   s24 --> s3: the tab closes panes to match the URL
   s27 --> s16: you press Retry
   s27 --> s31: the node is deleted on disk
+  s26 --> s12: the tab closes panes to match the URL
   s28 --> s17: you press Retry
   s28 --> s31: the node is deleted on disk
   s23 --> s31: the node is deleted on disk
@@ -135,9 +146,18 @@ stateDiagram-v2
   s30 --> s20: you press Retry
   s30 --> s32: the node is deleted on disk
   s26 --> s32: the node is deleted on disk
+  s23 --> s14: the tab closes panes to match the URL
   s29 --> s1: the tab closes panes to match the URL
   s27 --> s1: the tab closes panes to match the URL
+  s30 --> s2: the tab closes panes to match the URL
+  s28 --> s2: the tab closes panes to match the URL
   s29 --> s9: the tab closes panes to match the URL
+  s30 --> s6: the tab closes panes to match the URL
   s31 --> s23: you press Retry
   s27 --> s10: the tab closes panes to match the URL
   s32 --> s26: you press Retry
+  s28 --> s8: the tab closes panes to match the URL
+  s32 --> s2: the tab closes panes to match the URL
+  s31 --> s2: the tab closes panes to match the URL
+  s32 --> s12: the tab closes panes to match the URL
+  s31 --> s14: the tab closes panes to match the URL
