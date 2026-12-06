@@ -22,6 +22,7 @@ import {
   withFakeFetch,
 } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
+import { publishVaultEvent } from "../query/vaultEvents";
 import { targetRefForNode, usePaneStack } from "./usePaneStack";
 
 type NodeDetailReply = PublicGraphQLResult<PublicNodeDetailData>;
@@ -291,6 +292,8 @@ describe("usePaneStack", () => {
       await result.current.openRootPane("notes/foo.md");
     });
     act(() => result.current.followUrl(section("a")));
+    // A node ref names the node a pane shows, so the pane must have shown it.
+    await waitFor(() => expect(result.current.paneStack[1]?.workspace).toBeTruthy());
     act(() => result.current.followUrl(section("b")));
     expect(result.current.paneStack.map((pane) => pane.anchor)).toEqual([null, "a", "b"]);
 
@@ -806,33 +809,157 @@ describe("usePaneStack", () => {
     expect(readCount()).toBe(reads);
   });
 
-  // "#intro" first named the Introduction section. A new Intro section took
-  // that slug, and its pane reads it; a link to #intro opens that pane.
-  it("opens the pane that reads a locator over one an older alias of it opened", async () => {
-    const answered = new Map([
-      ["notes/a.md#intro", "notes/a.md#introduction"],
-      ["notes/a.md#node:new", "notes/a.md#intro"],
+  /** The vault reports that notes/a.md changed on disk. */
+  function noteFileChanged() {
+    act(() =>
+      publishVaultEvent({
+        event: "node.changed",
+        data: JSON.stringify({ data: { paths: ["notes/a.md"] } }),
+      }),
+    );
+  }
+
+  // After the block id, an edit to the item's text changes its fingerprint,
+  // so #struct:fp-a may no longer name it. A file change re-reads the pane by
+  // its block id, and a link to the old fingerprint reads that locator again.
+  it("reads an item's old fingerprint again once a file change re-read the item by its block id", async () => {
+    const edit = serveBlockIdEdit();
+
+    const { result, rerender } = renderHook(({ session }) => usePaneStack(session), {
+      initialProps: { session: noSession() },
+    });
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#struct:fp-a"));
+    await waitFor(() =>
+      expect(shownItems(result.current.paneStack)).toEqual([undefined, "item-42"]),
+    );
+    edit.given = true;
+    act(() => rerender({ session: stagedEdit }));
+    await waitFor(() => expect(shownItems(result.current.paneStack)).toEqual([undefined, "^abc"]));
+
+    noteFileChanged();
+    await waitFor(() =>
+      expect(requestedRef(workspaceReads()[workspaceReads().length - 1])).toBe("notes/a.md#^abc"),
+    );
+    await waitFor(() => expect(result.current.paneStack[1]?.loading).toBe(false));
+    act(() => result.current.followUrl("notes/a.md#later"));
+    const reads = readCount();
+
+    act(() => result.current.followUrl("notes/a.md#struct:fp-a"));
+
+    expect(readCount()).toBe(reads + 1);
+    expect(requestedRef(workspaceReads()[reads])).toBe("notes/a.md#struct:fp-a");
+    expect(result.current.paneStack).toHaveLength(4);
+  });
+
+  /** Item A at #item-3 has fingerprint fp-a, so it reads as #struct:fp-a. */
+  function serveItemA() {
+    const item = (fragment: string): NodeDetailReply => {
+      const node = publicNode(`notes/a.md#${fragment}`);
+
+      return { data: { node: { ...node, ref: { ...node.ref, structural: "fp-a" } } } };
+    };
+
+    const answers = new Map([
+      ["notes/a.md#item-3", item("item-3")],
+      ["notes/a.md#struct:fp-a", item("item-3")],
     ]);
 
     http.onGraphQL("PublicNodeDetail", (request) => {
       const ref = requestedRef(request);
 
-      return jsonReply(nodeDetailReply(answered.get(ref) ?? ref));
+      return jsonReply(answers.get(ref) ?? nodeDetailReply(ref));
     });
+  }
+
+  // A pane whose item sits at #item-3 is found by that fragment too, whatever
+  // spelling opened it, as 128679924 found it; that code then left the newer
+  // pane on top, and the tab now goes back to the item's pane.
+  it("goes back to the pane whose item sits at the fragment the URL names", async () => {
+    serveItemA();
     const { result } = renderHook(() => usePaneStack());
 
     await act(async () => {
       await result.current.openRootPane("notes/a.md");
     });
-    act(() => result.current.followUrl("notes/a.md#intro"));
-    act(() => result.current.followUrl("notes/a.md#node:new"));
+    act(() => result.current.followUrl("notes/a.md#struct:fp-a"));
+    act(() => result.current.followUrl("notes/a.md#later"));
     await waitFor(() =>
-      expect(shownItems(result.current.paneStack)).toEqual([undefined, "introduction", "intro"]),
+      expect(shownItems(result.current.paneStack)).toEqual([undefined, "item-3", "later"]),
     );
 
-    act(() => result.current.followUrl("notes/a.md#intro"));
+    act(() => result.current.followUrl("notes/a.md#item-3"));
 
-    expect(shownItems(result.current.paneStack)).toEqual([undefined, "introduction", "intro"]);
+    expect(shownItems(result.current.paneStack)).toEqual([undefined, "item-3"]);
+    expect(readCount()).toBe(3);
+  });
+
+  // A move event sends the pane to read the item where it went. Before that
+  // read answers, a file change reads the pane again by its requestedRef, the
+  // locator string, as 128679924 did.
+  it("re-reads a pane that has not shown its moved item by its requestedRef", async () => {
+    serveItemA();
+    const moved = deferWorkspace("notes/a.md#struct:fp-a");
+    const { result } = renderHook(() => usePaneStack());
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#item-3"));
+    await waitFor(() =>
+      expect(shownItems(result.current.paneStack)).toEqual([undefined, "item-3"]),
+    );
+    const shown = result.current.paneStack[1]?.resolvedRef;
+
+    if (!shown) throw new Error("expected item A on screen");
+    act(() => sources.latest().emitJSON(movedEvent(shown, { ...shown, fragment: "item-4" })));
+    expect(result.current.paneStack[1]?.anchor).toBe("item-4");
+    noteFileChanged();
+
+    expect(requestedRef(workspaceReads()[workspaceReads().length - 1])).toBe(
+      "notes/a.md#struct:fp-a",
+    );
+    expect(result.current.paneStack[1]?.anchor).toBe("struct:fp-a");
+    await act(async () => moved.resolve(nodeDetailReply("notes/a.md#item-4")));
+  });
+
+  // The tab follows a URL it has not followed yet. Under a deleted note it
+  // cannot open #s, so coming back to the address it last followed changes
+  // nothing, even with two panes on the stack that the address names.
+  it("keeps the stack when the URL comes back to the address it last followed", async () => {
+    const edit = serveBlockIdEdit();
+
+    const { result, rerender } = renderHook(({ session }) => usePaneStack(session), {
+      initialProps: { session: noSession() },
+    });
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#struct:fp-a"));
+    act(() => result.current.followUrl("notes/a.md#^abc"));
+    await waitFor(() => expect(result.current.paneStack[2]?.loading).toBe(false));
+    // The block id makes both panes the item's: the first by its shown ref.
+    edit.given = true;
+    act(() => rerender({ session: stagedEdit }));
+    await waitFor(() =>
+      expect(shownItems(result.current.paneStack)).toEqual([undefined, "^abc", "^abc"]),
+    );
+    act(() => {
+      sources.latest().emitJSON({
+        id: "deleted",
+        kind: "node.deleted",
+        ref: { notePath: "notes/a.md", kind: "NOTE" },
+      });
+    });
+
+    act(() => result.current.followUrl("notes/a.md#s"));
+    act(() => result.current.followUrl("notes/a.md#^abc"));
+
+    expect(shownItems(result.current.paneStack)).toEqual([undefined, "^abc", "^abc"]);
   });
 
   it("retries a deleted item at the item it last showed after a refresh renumbered it", async () => {

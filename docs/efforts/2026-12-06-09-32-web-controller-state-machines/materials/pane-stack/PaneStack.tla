@@ -7,15 +7,14 @@
 (* guard below is the code's own `paneRequestVersion === requestVersion` or  *)
 (* `controller.signal.aborted` check.  Reads start and finish in separate    *)
 (* steps, so finishes can arrive late and in any order.                      *)
-(* Fixed = TRUE describes paneStackMachine.ts, which replaced that code: a   *)
-(* delete keeps what the pane asked for, and one matcher follows the URL.    *)
-(* Fixed also spells nodes: a node the tab shows can move to another file    *)
-(* once, so it has the spelling the tab found it by (0) and its new one (1). *)
-(* A pane keeps the target it was asked for, spelled 0, which a returning   *)
-(* tab matches, and reads at its own spelling g: the one it last showed, or  *)
-(* 1 after a move event relocated it. Once a node moved, another node can    *)
-(* hold its old spelling, so the URL, which spells nodes 0, no longer finds  *)
-(* the moved pane by its target.                                             *)
+(* Fixed = TRUE describes paneStackMachine.ts, which replaced that code     *)
+(* and keeps its rule for naming panes: a delete keeps what the pane asked   *)
+(* for, and the URL goes back to a pane focusOrPush found instead of doing   *)
+(* nothing. Fixed also spells nodes: a node the tab shows can move to        *)
+(* another file once, so it has the spelling the tab found it by (0) and its *)
+(* new one (1). A pane's requestedRef and shown ref are spelled g: 0 until a *)
+(* move event's read asks for the node at 1. The URL spells nodes 0, so it  *)
+(* no longer names a moved pane.                                             *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxId,
@@ -29,7 +28,7 @@ None  == "none"
 VARIABLES stack,     \* pane ids, bottom first (paneStack)
           pane,      \* per pane id: t=requestedRef, s=resolvedRef/workspace,
                      \*   at=path#anchor, l=loading, e=error, ri=paneRequestIndexRevision,
-                     \*   g=the spelling the pane reads (Fixed: Pane.node)
+                     \*   g=the spelling of t and s (Fixed: Pane.target's spelling)
           inflight,  \* reads not yet settled; g is the spelling each asks for
           nextId,    \* paneSequence + 1
           url,       \* the fragment the browser URL names
@@ -85,18 +84,19 @@ UrlChanges ==
   /\ UNCHANGED <<stack, pane, inflight, nextId, processed, idx, moved>>
 
 \* NoteTab's stack-sync effect. Waits for the root workspace.
-\* Fixed: the machine's matcher (servingPane), the pane's node or, until the
-\* node moves, its target. It goes back to a pane on the stack at once; only a
-\* push waits for the root. The URL spells its node 0, so a moved pane (g = 1)
-\* matches by neither. Without Fixed, g is always 0.
+\* NoteTab's matcher: requestedRef or resolvedRef spelled as the URL. The URL
+\* spells its node 0, so a moved pane (g = 1) matches by neither. Fixed: it
+\* goes back to a pane on the stack at once; only a push waits for the root.
+\* Without Fixed, g is always 0.
 NoteTabMatch(p) == pane[p].g = 0 /\ (pane[p].t = url \/ pane[p].s = url)
 \* focusOrPushNodeFromIndex's string matcher: paneNodeKey = path#anchor.
-HookMatch(p) == pane[p].at = url
+HookMatch(p) == pane[p].g = 0 /\ pane[p].at = url
 
-\* A pane on the stack already serves the URL: one the matcher finds, or the
+\* A pane on the stack already serves the URL: one a matcher finds, or the
 \* root under drilled panes when the URL names the bare note.
 UrlOnStack ==
-  IF url = "N" THEN Len(stack) > 1 ELSE \E i \in 1..Len(stack) : NoteTabMatch(stack[i])
+  IF url = "N" THEN Len(stack) > 1
+  ELSE \E i \in 1..Len(stack) : NoteTabMatch(stack[i]) \/ HookMatch(stack[i])
 
 SyncToUrl ==
   /\ pane[Root].s # None \/ (Fixed /\ UrlOnStack)
@@ -111,8 +111,9 @@ SyncToUrl ==
                    /\ UNCHANGED nextId
      IN IF url = "N" THEN Cut(1)                          \* closePaneAt(1)
         ELSE IF tabHits # {} THEN Cut(Min(tabHits))       \* closePaneAt(existing + 1)
-        ELSE IF ~Fixed /\ hookHits # {} THEN              \* focusOrPush finds it: {pushed: false}
-               UNCHANGED <<stack, pane, inflight, nextId>>
+        ELSE IF hookHits # {} THEN                        \* focusOrPush finds it
+               IF Fixed THEN Cut(Min(hookHits))            \* and the stack goes back to it
+               ELSE UNCHANGED <<stack, pane, inflight, nextId>> \* {pushed: false}
         ELSE /\ nextId <= MaxId                           \* push and load a new pane
              /\ stack' = Append(stack, nextId)
              /\ nextId' = nextId + 1
@@ -149,7 +150,7 @@ NoteChangesOnDisk ==
   /\ UNCHANGED <<stack, nextId, url, processed, idx, moved>>
 
 \* Fixed: node.changed with a canonical ref says the node a pane shows moved to
-\* another file. The pane reads it there from now on and keeps its target.
+\* another file. The pane reads it there, so its requestedRef is spelled 1.
 \* Only the fixed machine spells nodes; the old configs reproduce its own bugs.
 NodeMoves ==
   /\ Fixed /\ BackgroundEvents /\ ~moved
@@ -206,8 +207,8 @@ SessionChanges ==
 
 \* The Retry button on the top pane (shown when not loading, errored, no content).
 \* NoteTab: loadPane(current.id, current.resolvedRef || current.requestedRef || tab.path).
-\* Fixed: retryPressed reloads the pane's own node at the spelling it last
-\* showed; a pane never loses its target, so the tab.path fallback never runs.
+\* Fixed: a deleted pane keeps its requestedRef and the ref it last showed,
+\* so Retry reads that node and the tab.path fallback never runs.
 UserRetries ==
   /\ UserCanRetry
   /\ ~pane[Top].l /\ pane[Top].e # "none" /\ pane[Top].s = None
@@ -254,20 +255,20 @@ TopMatchesUrl ==
 \* root's content.
 FollowsUrlOnStack == (processed # url /\ UrlOnStack) => ENABLED SyncToUrl
 
-\* Every live read asks for its pane's node at the spelling the pane reads:
+\* Every live read asks for its pane's node at its requestedRef's spelling:
 \* the one it last showed, or where a move took it. Retry never falls back to
 \* the spelling the pane was first asked for.
 ReadsShownSpelling == \A r \in inflight : r.cur => r.g = pane[r.p].g
 
 \* No node appears twice on the stack. A moved pane and a pane at its old
-\* spelling read different nodes, so a pane's place is its target and spelling.
+\* spelling read different nodes, so a pane's place is its node and spelling.
 NoDuplicatePanes ==
   \A i, j \in 1..Len(stack) :
     i < j => (<<pane[stack[i]].t, pane[stack[i]].g>> # <<pane[stack[j]].t, pane[stack[j]].g>>
               \/ pane[stack[i]].t = None)
 
 \* Following the URL shows a pane at the spelling the URL names, never a moved
-\* pane whose target merely used to name it. The bare note is always the root.
+\* pane whose node it used to name. The bare note is always the root.
 FollowsCurrentNode ==
   [][processed' # processed /\ url # "N" => pane'[stack'[Len(stack')]].g = 0]_vars
 

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { isString } from "../api/parse";
@@ -7,6 +7,7 @@ import type { PublicGraphQLResult, PublicNodeDetailData } from "../api/publicGra
 import type { NodeEvent, OntologyEditSessionResponse } from "../api/types";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
+import { publishVaultEvent } from "../query/vaultEvents";
 import { NoteTab } from "./NoteTab";
 
 // Bug paths in usePaneStack driven by NoteTab, most from its TLA+ model
@@ -129,6 +130,78 @@ function Tab({
     />
   );
 }
+
+type Address = { readonly entries: readonly (string | null)[]; readonly pos: number };
+
+/**
+ * The tab's address as NotesShell keeps it: a link pushes a fragment, Back
+ * returns to the one before, and a focused target replaces the fragment that
+ * names the pane.
+ */
+function addressBar() {
+  let address: Address = { entries: [null], pos: 0 };
+  const listeners = new Set<() => void>();
+
+  const set = (next: Address) => {
+    address = next;
+    listeners.forEach((listener) => listener());
+  };
+
+  const anchor = () => address.entries[address.pos] ?? null;
+
+  return {
+    anchor,
+    get: () => address,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+    link: (fragment: string) =>
+      set({
+        entries: [...address.entries.slice(0, address.pos + 1), fragment],
+        pos: address.pos + 1,
+      }),
+    back: () => set({ ...address, pos: address.pos - 1 }),
+    focused: (_tabId: string, target: string, requestedTarget: string) => {
+      const at = anchor();
+
+      if ((at ? `${NOTE}#${at}` : NOTE) !== requestedTarget) return;
+      const entries = [...address.entries];
+      entries[address.pos] = target.split("#")[1] ?? null;
+      set({ ...address, entries });
+    },
+  };
+}
+
+function AddressedTab({
+  bar,
+  editSession = null,
+}: {
+  bar: ReturnType<typeof addressBar>;
+  editSession?: OntologyEditSessionResponse | null;
+}) {
+  const address = useSyncExternalStore(bar.subscribe, bar.get);
+
+  return (
+    <Tab
+      anchor={address.entries[address.pos] ?? null}
+      onFocusedTarget={bar.focused}
+      editSession={editSession}
+    />
+  );
+}
+
+const STAGED_EDIT: OntologyEditSessionResponse = {
+  sessionId: "session-1",
+  status: "dirty",
+  revision: 1,
+  hasUncommittedChanges: true,
+  createdAt: "2026-12-06T00:00:00Z",
+  updatedAt: "2026-12-06T00:00:01Z",
+  touchedPaths: [NOTE],
+  workspaces: [],
+};
 
 /** A node event about the note, or about one of its sections. */
 function nodeEvent(kind: "node.changed" | "node.deleted", fragment?: string): NodeEvent {
@@ -337,6 +410,59 @@ describe("usePaneStack model bug paths", () => {
     await screen.findByText("Section ^ABC body");
 
     expect(focused).toHaveBeenLastCalledWith(`note:${NOTE}`, `${NOTE}#^abc`, `${NOTE}#struct:fp-a`);
+  });
+
+  // A #item-3 link opens item A, and the address moves to its fingerprint. A
+  // file change reads it again by that fingerprint, then a staged edit gives
+  // it a block id and the address moves to the block id. Back to it from
+  // another section returns to its pane without reading it again.
+  it("goes back to an item a file change re-read before a staged edit gave it a block id", async () => {
+    let edited = false;
+    const reads: string[] = [];
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const value = graphQLRequestBody(request).variables?.ref;
+      const locator = isString(value) ? value : "";
+      reads.push(locator);
+
+      if (![`${NOTE}#item-3`, `${NOTE}#struct:fp-a`, `${NOTE}#^abc`].includes(locator)) {
+        return jsonReply(nodeReply(locator));
+      }
+
+      return jsonReply(
+        edited ? nodeReply(`${NOTE}#^abc`, "block:abc") : nodeReply(`${NOTE}#item-3`, "fp-a"),
+      );
+    });
+    const bar = addressBar();
+    const view = render(<AddressedTab bar={bar} />);
+    await screen.findByText("Alpha body");
+    act(() => bar.link("item-3"));
+    await screen.findByText("Section ITEM-3 body");
+    await waitFor(() => expect(bar.anchor()).toBe("struct:fp-a"));
+    // The note changes on disk.
+    act(() =>
+      publishVaultEvent({
+        event: "node.changed",
+        data: JSON.stringify({ data: { paths: [NOTE] } }),
+      }),
+    );
+    await waitFor(() =>
+      expect(reads).toEqual([NOTE, `${NOTE}#item-3`, NOTE, `${NOTE}#struct:fp-a`]),
+    );
+    await act(async () => {});
+    edited = true;
+    view.rerender(<AddressedTab bar={bar} editSession={STAGED_EDIT} />);
+    await screen.findByText("Section ^ABC body");
+    act(() => bar.link("t"));
+    await screen.findByText("Section T body");
+    const before = reads.length;
+
+    act(() => bar.back());
+    await screen.findByText("Section ^ABC body");
+
+    expect(bar.anchor()).toBe("^abc");
+    expect(reads).toHaveLength(before);
+    const crumbs = within(screen.getByRole("navigation", { name: "Node path" }));
+    expect(crumbs.getAllByRole("button")).toHaveLength(1);
   });
 
   // A breadcrumb opens the node its pane reads. A section that moved to

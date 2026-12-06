@@ -21,16 +21,14 @@ export type ReadId = number;
 
 export type Session = OntologyEditSessionResponse | null;
 
-/**
- * A read in flight and the target it asks for. `stale` once the vault index
- * advanced after it began, so a failure retries.
- */
-export type Read = { readonly id: ReadId; readonly stale: boolean; readonly target: Target };
+/** A read in flight. `stale` once the vault index advanced after it began, so a failure retries. */
+export type Read = { readonly id: ReadId; readonly stale: boolean };
 
 /**
  * What a pane shows. A spinner always has its read; a deleted node has no
- * read and no content. `reread` is a quiet read an edit session started,
- * which replaces the content without a spinner.
+ * read and no content, but keeps the ref it last showed so Retry reads it and
+ * the URL still finds the pane. `reread` is a quiet read an edit session
+ * started, which replaces the content without a spinner.
  */
 export type View =
   | {
@@ -46,37 +44,25 @@ export type View =
       readonly workspace: NodeWorkspace | null;
       readonly reread: Read | null;
     }
-  | { readonly status: "deleted" };
+  | { readonly status: "deleted"; readonly shown: NodeRef };
 
 /**
- * A pane has two identities. `target` is what it was asked for, spelled as it
- * was asked, and never changes: a reactivated tab matches it. `node` is what
- * it reads: the node it last showed, wherever a move took it, or the target
- * until it shows one. Refreshes, Retry and resumed reads ask for `node`, so a
- * renumbered or moved node keeps its identity. `moved` once the node left the
- * place its target resolved to: the target may name another node from then
- * on, so the URL finds the pane only by its node. A read of the target itself
- * says what the target names now, so an edit that respells the node, such as
- * giving it a block id, leaves it found by its target.
+ * `target` is what the pane's last direct read asked for: opening it, Retry,
+ * a node event or a file change. Its spelling is the pane's `requestedRef`,
+ * which the URL finds it by; an edit-session reread keeps it.
  */
-export type Pane = {
-  readonly id: string;
-  readonly target: Target;
-  readonly node: Target;
-  readonly moved: boolean;
-  readonly view: View;
-};
+export type Pane = { readonly id: string; readonly target: Target; readonly view: View };
 
 /** The target the browser URL names; null names the bare note. */
-export type Url = {
-  readonly want: Target | null;
-  readonly key: string;
-  readonly followed: boolean;
-};
+export type Url = { readonly want: Target | null; readonly key: string };
 
 export type State = {
   readonly panes: readonly Pane[]; // bottom first; the root is the note
+  // The target the root was opened with; opening it again does nothing.
+  readonly opened: string | null;
   readonly url: Url | null;
+  // The key of the URL the stack last followed; it follows only a different one.
+  readonly followed: string | null;
   readonly session: Session;
   readonly fingerprint: string;
   readonly nextPane: number;
@@ -115,63 +101,77 @@ export type Command =
 
 export const initialState: State = {
   panes: [],
+  opened: null,
   url: null,
+  followed: null,
   session: null,
   fingerprint: "",
   nextPane: 1,
   nextRead: 1,
 };
 
-/**
- * Whether two targets name the same node. This is the one matcher: the URL,
- * refreshes and reactivation all decide "is this the pane's node" with it.
- */
-export function sameNode(left: Target, right: Target): boolean {
-  if (isString(left)) return isString(right) ? left === right : locatorNames(left, right);
-
-  return isString(right) ? locatorNames(right, left) : nodeRefMatches(left, right);
-}
-
-// A locator names a node by its public ref, or by `path#fragment` when it has one.
-function locatorNames(locator: string, ref: NodeRef): boolean {
-  return (
-    publicWorkspaceRef(ref) === locator ||
-    (Boolean(ref.fragment) &&
-      joinNoteTarget({ path: ref.notePath, fragment: ref.fragment }) === locator)
-  );
-}
-
 export function workspaceOf(view: View): NodeWorkspace | null {
   return view.status === "deleted" ? null : view.workspace;
+}
+
+// The node the pane last showed, kept through a delete.
+function shownRef(pane: Pane): NodeRef | undefined {
+  return pane.view.status === "deleted" ? pane.view.shown : workspaceOf(pane.view)?.node.ref;
+}
+
+// What a pane re-reads: the node it last showed, else its requestedRef.
+function ownTarget(pane: Pane): Target {
+  return shownRef(pane) ?? publicWorkspaceRef(pane.target);
+}
+
+/**
+ * The pane the URL names: the first whose requestedRef or shown node is
+ * spelled as the URL, or whose shown node a node-ref URL names; else the first
+ * whose `path#anchor` is the URL.
+ */
+function namedPane(panes: readonly Pane[], want: Target): number {
+  const named = panes.findIndex((pane) => {
+    const shown = shownRef(pane);
+
+    if (!isString(want)) return nodeRefMatches(want, shown);
+
+    return (
+      publicWorkspaceRef(pane.target) === want || (!!shown && publicWorkspaceRef(shown) === want)
+    );
+  });
+
+  if (named >= 0 || !isString(want)) return named;
+
+  return panes.findIndex((pane) => {
+    const { path, anchor, requestedRef } = paneState(pane);
+
+    return (path ? joinNoteTarget({ path, fragment: anchor }) : requestedRef) === want;
+  });
+}
+
+// Whether reading `target` refreshes the node shown, so the pane keeps it meanwhile.
+function refreshes(target: Target, shown: NodeRef): boolean {
+  if (!isString(target)) return canonicalNodeRefKey(target) === canonicalNodeRefKey(shown);
+
+  const { path, anchor } = targetLocation(target);
+
+  if (path !== shown.notePath) return false;
+
+  if (anchor) return anchor === shown.fragment;
+
+  return (
+    !shown.fragment &&
+    !shown.nodeId &&
+    !shown.structuralFingerprint &&
+    shown.kind !== "SECTION" &&
+    shown.kind !== "EMBEDDED"
+  );
 }
 
 export function liveRead(view: View): Read | null {
   if (view.status === "loading") return view.read;
 
   return view.status === "deleted" ? null : view.reread;
-}
-
-/**
- * The pane the URL names: one that reads that node, else one asked for it
- * whose node has not moved since. A target match never takes a node another
- * pane reads, and a moved pane's target may name another node now.
- */
-function servingPane(panes: readonly Pane[], want: Target): number {
-  const reading = panes.findIndex((pane) => sameNode(want, pane.node));
-
-  return reading >= 0
-    ? reading
-    : panes.findIndex((pane) => !pane.moved && sameNode(want, pane.target));
-}
-
-// The pane reads `node` from now on. An answer to the target's own spelling
-// is what the target names now. Any other answer, or a move event, that names
-// another node means the node moved away from its target.
-function relocate(pane: Pane, node: NodeRef, asked?: Target): Pane {
-  const answersTarget =
-    asked !== undefined && publicWorkspaceRef(asked) === publicWorkspaceRef(pane.target);
-
-  return { ...pane, node, moved: !answersTarget && (pane.moved || !sameNode(node, pane.node)) };
 }
 
 function withRead(view: View, read: Read): View {
@@ -186,10 +186,10 @@ function withRead(view: View, read: Read): View {
   }
 }
 
-function urlKey(want: Target | null): string {
-  if (want === null) return "";
+function targetKey(target: Target | null): string {
+  if (target === null) return "";
 
-  return isString(want) ? `target:${want}` : `ref:${canonicalNodeRefKey(want)}`;
+  return isString(target) ? `target:${target}` : `ref:${canonicalNodeRefKey(target)}`;
 }
 
 function committedWorkspaces(workspaces: readonly NodeWorkspace[]) {
@@ -222,7 +222,7 @@ function committedWorkspaces(workspaces: readonly NodeWorkspace[]) {
 
 export function step(state: State, event: Event): readonly [State, readonly Command[]] {
   const commands: Command[] = [];
-  let { panes, url, session, fingerprint, nextPane, nextRead } = state;
+  let { panes, opened, url, followed, session, fingerprint, nextPane, nextRead } = state;
 
   const cancel = (pane: Pane) => {
     const read = liveRead(pane.view);
@@ -231,7 +231,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   };
 
   const startRead = (target: Target, readSession: Session = session): Read => {
-    const read = { id: nextRead, stale: false, target };
+    const read = { id: nextRead, stale: false };
     nextRead += 1;
     commands.push({ type: "read", read: read.id, target, session: readSession });
 
@@ -248,23 +248,24 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     const id = `pane-${nextPane}`;
     nextPane += 1;
 
-    return { id, target, node: target, moved: false, view: reading(target, null) };
+    return { id, target, view: reading(target, null) };
   };
 
-  // Reads `read`, by default the pane's node, into the pane. A read of the node
+  // A direct read: the pane asks for `target` from now on. A read of the node
   // on screen keeps its content; any other starts empty.
-  const load = (pane: Pane, read: Target = pane.node): Pane => {
+  const load = (pane: Pane, target: Target = ownTarget(pane)): Pane => {
     const shown = workspaceOf(pane.view);
     cancel(pane);
 
     return {
       ...pane,
-      view: reading(read, shown && sameNode(read, shown.node.ref) ? shown : null),
+      target,
+      view: reading(target, shown && refreshes(target, shown.node.ref) ? shown : null),
     };
   };
 
-  const show = (pane: Pane, workspace: NodeWorkspace, asked?: Target): Pane => ({
-    ...relocate(pane, workspace.node.ref, asked),
+  const show = (pane: Pane, workspace: NodeWorkspace): Pane => ({
+    ...pane,
     view: { status: "shown", workspace, reread: null },
   });
 
@@ -283,11 +284,11 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   switch (event.type) {
     case "opened":
       // Reactivating a tab must not reopen it.
-      if (panes[0] && sameNode(event.target, panes[0].target)) break;
+      if (panes[0] && opened === targetKey(event.target)) break;
       drop(0);
       panes = [open(event.target)];
-
-      if (url) url = { ...url, followed: false };
+      opened = targetKey(event.target);
+      followed = null;
       break;
 
     case "closed":
@@ -303,9 +304,9 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       break;
 
     case "urlChanged": {
-      const key = urlKey(event.want);
+      const key = targetKey(event.want);
 
-      if (url?.key !== key) url = { want: event.want, key, followed: false };
+      if (url?.key !== key) url = { want: event.want, key };
       break;
     }
 
@@ -313,7 +314,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       update((pane) => {
         const read = liveRead(pane.view);
 
-        return read?.id === event.read ? show(pane, event.workspace, read.target) : pane;
+        return read?.id === event.read ? show(pane, event.workspace) : pane;
       });
       break;
 
@@ -338,13 +339,10 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       break;
 
     case "nodeChanged":
-      // A canonical ref says where the node went; the pane reads it there from now on.
+      // A canonical ref says where the node went; the pane reads it there.
       update((pane) =>
         nodeRefMatches(workspaceOf(pane.view)?.node?.ref, event.ref)
-          ? load(
-              event.canonicalRef ? relocate(pane, event.canonicalRef) : pane,
-              event.canonicalRef ?? event.ref,
-            )
+          ? load(pane, event.canonicalRef ?? event.ref)
           : pane,
       );
       break;
@@ -358,7 +356,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
         if (!node || !nodeRefMatches(node, event.ref)) return pane;
         cancel(pane);
 
-        return { ...pane, view: { status: "deleted" } };
+        return { ...pane, view: { status: "deleted", shown: node } };
       });
       break;
 
@@ -391,7 +389,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
         if (!liveRead(pane.view)) return pane;
         cancel(pane);
 
-        return { ...pane, view: withRead(pane.view, startRead(pane.node)) };
+        return { ...pane, view: withRead(pane.view, startRead(ownTarget(pane))) };
       });
       break;
 
@@ -420,7 +418,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
 
         if (workspace) return show(pane, workspace);
 
-        return { ...pane, view: withRead(pane.view, startRead(pane.node, session)) };
+        return { ...pane, view: withRead(pane.view, startRead(ownTarget(pane), session)) };
       });
       break;
     }
@@ -431,36 +429,41 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   const root = panes[0];
   const rootWorkspace = root && workspaceOf(root.view);
 
-  if (url && !url.followed && root) {
+  if (url && url.key !== followed && root) {
     const { want } = url;
 
     const index =
-      want === null || rootWorkspace?.content.format === "html" ? 0 : servingPane(panes, want);
+      want === null || rootWorkspace?.content.format === "html" ? 0 : namedPane(panes, want);
 
     if (index >= 0) {
       drop(index + 1);
-      url = { ...url, followed: true };
+      followed = url.key;
     } else if (rootWorkspace && want !== null) {
       panes = [...panes, open(want)];
-      url = { ...url, followed: true };
+      followed = url.key;
     }
   }
 
   const unchanged =
     panes === state.panes &&
+    opened === state.opened &&
     url === state.url &&
+    followed === state.followed &&
     session === state.session &&
     fingerprint === state.fingerprint &&
     nextPane === state.nextPane &&
     nextRead === state.nextRead;
 
-  return [unchanged ? state : { panes, url, session, fingerprint, nextPane, nextRead }, commands];
+  return [
+    unchanged ? state : { panes, opened, url, followed, session, fingerprint, nextPane, nextRead },
+    commands,
+  ];
 }
 
 /** A pane as its readers see it. */
 export type PaneState = {
   id: string;
-  /** What the URL names the pane by: its target, or its node once that moved. */
+  /** The spelling of the pane's last direct read; the URL names the pane by it. */
   requestedRef: string;
   path: string | null;
   anchor: string | null;
@@ -487,15 +490,17 @@ function targetLocation(target: Target): Pick<PaneState, "path" | "anchor"> {
 export function paneState(pane: Pane): PaneState {
   const { view } = pane;
   const workspace = workspaceOf(view);
-  const node = targetLocation(pane.node);
+  const shown = shownRef(pane);
   const asked = targetLocation(pane.target);
-  const path = workspace?.node?.notePath || workspace?.content?.path || node.path || asked.path;
+
+  const path =
+    workspace?.node?.notePath || workspace?.content?.path || shown?.notePath || asked.path;
 
   return {
     id: pane.id,
-    requestedRef: publicWorkspaceRef(pane.moved ? pane.node : pane.target),
+    requestedRef: publicWorkspaceRef(pane.target),
     path,
-    anchor: node.anchor || asked.anchor,
+    anchor: shown?.fragment || asked.anchor,
     resolvedRef: workspace?.node?.ref,
     rendered: workspace?.content?.rendered || null,
     workspace,
@@ -509,12 +514,8 @@ export function paneState(pane: Pane): PaneState {
   };
 }
 
-// An edit session touches a pane through the node it reads, not the URL's spelling.
 function stagedTarget(pane: Pane): StagedTarget {
-  const { path, resolvedRef } = paneState(pane);
+  const { requestedRef, path, resolvedRef } = paneState(pane);
 
-  return {
-    ref: resolvedRef,
-    paths: [publicWorkspaceRef(pane.node), editPathForRef(resolvedRef, path || ""), path],
-  };
+  return { ref: resolvedRef, paths: [requestedRef, editPathForRef(resolvedRef, path || ""), path] };
 }
