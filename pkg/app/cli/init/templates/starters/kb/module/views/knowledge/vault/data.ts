@@ -1,6 +1,7 @@
 // Data hooks for the vault views: adapt the one outline read (lib/outline.ts, SPEC-0145 US3)
 // to the view model the four views render, and page claims on demand.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { graphql } from "@rhizome/kit";
 import {
   areaMembership,
   readClaimDots,
@@ -12,6 +13,7 @@ import { claimBody, plain } from "../lib/decisions.ts";
 import { readVaultText } from "../lib/passage.ts";
 import type {
   AreaVM,
+  ClaimDetailVM,
   ClaimDotSet,
   ClaimPage,
   ClaimScope,
@@ -260,6 +262,38 @@ export function useClaimDots(
             contested: d.contested,
           };
         }),
+      };
+    },
+  });
+}
+
+/** One claim's validity date and the claims it contradicts or is contradicted by, read on focus. */
+export function useClaimDetail(path: string | undefined) {
+  return useQuery<ClaimDetailVM>({
+    queryKey: ["kb-vault-claim-detail", path],
+    enabled: !!path,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const ref = "{ path }";
+      const data = await graphql<{
+        t: {
+          validFrom: string | null;
+          connectionsSection: {
+            contradicts: { path: string }[] | null;
+            contradictedBy: { path: string }[] | null;
+          } | null;
+          contradictedBy: { notePath: string }[] | null;
+        }[];
+      }>(`{ t: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify([path])}}], first: 1) { validFrom connectionsSection { contradicts ${ref} contradictedBy ${ref} } contradictedBy { notePath } } }`);
+      const row = data.t[0];
+      const links = [
+        ...(row?.connectionsSection?.contradicts ?? []).map((l) => l.path),
+        ...(row?.connectionsSection?.contradictedBy ?? []).map((l) => l.path),
+        ...(row?.contradictedBy ?? []).map((l) => l.notePath),
+      ];
+      return {
+        validFrom: isoDate(row?.validFrom ?? null),
+        contradicts: [...new Set(links.filter((p) => p && p !== path))].sort(),
       };
     },
   });

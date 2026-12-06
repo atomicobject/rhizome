@@ -6,14 +6,20 @@ import {
   packSiblings,
 } from "../../templates/starters/kb/module/views/knowledge/structure/pack.ts";
 import {
+  CLAIM_FRAME,
   DOT_FILL,
   MAX_CHILDREN,
   MAX_MARKS,
   TIERS,
   UNFILED,
+  arcBoxes,
   buildTree,
+  claimBox,
+  countLabel,
   displayHome,
   dotScope,
+  drawnCount,
+  extraConfidence,
   findNodes,
   frame,
   graftDots,
@@ -23,7 +29,9 @@ import {
   marks,
   pinchTarget,
   placePills,
+  placeTexts,
   tierOf,
+  unsure,
 } from "../../templates/starters/kb/module/views/knowledge/structure/tree.ts";
 import { pack } from "../../templates/starters/kb/module/views/knowledge/structure/pack.ts";
 
@@ -163,9 +171,10 @@ test("circles nest areas, concepts and kind groups, with an Unfiled circle", () 
       7,
     ),
   );
+  // Largest first (members, or what a circle encloses), as the comp packs.
   assert.deepEqual(
     root.children.map((n) => n.id),
-    ["areas/a.md", "areas/empty.md", UNFILED],
+    ["areas/a.md", UNFILED, "areas/empty.md"],
   );
   assert.deepEqual(
     nodes.get("areas/a.md").children.map((n) => n.id),
@@ -186,8 +195,8 @@ test("circles nest areas, concepts and kind groups, with an Unfiled circle", () 
   assert.deepEqual(
     nodes.get("areas/empty.md").children.map((n) => [n.title, n.scope]),
     [
-      ["Kind not recorded", { areaId: "areas/empty.md", kind: "" }],
       ["Decision", { areaId: "areas/empty.md", kind: "decision" }],
+      ["Kind not recorded", { areaId: "areas/empty.md", kind: "" }],
     ],
   );
   const unfiled = nodes.get(UNFILED);
@@ -270,8 +279,8 @@ test("an area's circle area follows its members, not the concepts drawn inside i
   assert.deepEqual(
     at("areas/tagged.md").children.map((n) => [n.id, n.kind, n.count]),
     [
-      ["concepts/t.md", "concept", 30],
       ["areas/tagged.md#rest", "rest", 270],
+      ["concepts/t.md", "concept", 30],
     ],
   );
   assert.equal(at("areas/covered.md#rest"), undefined);
@@ -352,6 +361,188 @@ test("health follows kind, contradicts links, then confidence", () => {
   assert.equal(healthOf({ kind: "fact", confidence: "validated" }), "validated");
   assert.equal(healthOf({ kind: "hypothesis", confidence: "guess" }), "guess");
   assert.equal(healthOf({ kind: null, confidence: null }), "guess");
+});
+
+test("a closed risk or question counts by its confidence; no status is open", () => {
+  assert.equal(
+    healthOf({ kind: "risk", confidence: "validated", status: "mitigated" }),
+    "validated",
+  );
+  assert.equal(healthOf({ kind: "risk", confidence: "hypothesis", status: "open" }), "risk");
+  assert.equal(healthOf({ kind: "risk", confidence: null, status: null }), "risk");
+  assert.equal(healthOf({ kind: "question", confidence: "guess", status: "answered" }), "guess");
+  assert.equal(
+    healthOf({ kind: "question", confidence: "guess", status: "answered", contested: true }),
+    "contested",
+  );
+});
+
+test("a claim's confidence shows only where its health doesn't already say it", () => {
+  assert.equal(extraConfidence({ confidence: "validated" }, "validated"), null);
+  assert.equal(extraConfidence({ confidence: "hypothesis" }, "hypothesis"), null);
+  assert.equal(extraConfidence({ confidence: null }, "guess"), null);
+  assert.equal(extraConfidence({ confidence: "validated" }, "risk"), "validated");
+  assert.equal(extraConfidence({ confidence: "guess" }, "contested"), "guess");
+});
+
+test("siblings pack largest first, ties by id, and the root frames what it holds", () => {
+  const { root, nodes } = buildTree(dotOutline(), dotSet());
+  // What a circle packs at: a dot each, and an empty concept's stand-in area.
+  const weight = (n) =>
+    n.kind === "claim" ? 1 : n.children.length ? n.children.reduce((s, c) => s + weight(c), 0) : 4;
+  const sizes = (n) => n.children.filter((c) => c.kind !== "claim").map(weight);
+  for (const n of nodes.values()) {
+    const s = sizes(n);
+    assert.deepEqual(
+      s,
+      [...s].sort((a, b) => b - a),
+      `${n.id} children out of order`,
+    );
+  }
+  // The root's view is the bounding circle of its children, inside its own padded rim.
+  const [x, y, w] = frame(root);
+  for (const c of root.children)
+    assert.ok(Math.hypot(c.x - x, c.y - y) + c.r <= w / 2 + 1e-6, c.id);
+  assert.ok(w < root.r * 2.06);
+  // A focused claim's view shows its neighbours.
+  const claim = nodes.get("as/1.md");
+  assert.equal(frame(claim)[2], claim.r * CLAIM_FRAME);
+});
+
+test("with dots, a rim figure counts the claims drawn in the circle, beside its member count", () => {
+  const { nodes } = buildTree(dotOutline(), dotSet());
+  const a = nodes.get("areas/a.md");
+  // Four claims are drawn in a (two in x inside a1, one in y, one in its Other claims), of 6 members.
+  assert.equal(drawnCount(a), 4);
+  assert.equal(a.count, 6);
+  assert.equal(countLabel(a), " · 4");
+  // Past the cap, the figure is the member count the circle is sized by.
+  const counted = buildTree(dotOutline()).nodes.get("areas/a.md");
+  assert.equal(drawnCount(counted), undefined);
+  assert.equal(countLabel(counted), " · 6");
+});
+
+test("an area's Other claims stays unnamed until the area is the focus; concepts are named from 22 px", () => {
+  const { root, nodes } = buildTree(dotOutline(), dotSet());
+  const rest = nodes.get("areas/a.md#rest");
+  assert.equal(label(rest, 60, root), null);
+  assert.equal(label(rest, 60, nodes.get("areas/a.md")).title, "Other claims");
+  // A sibling area's focus leaves it unnamed too.
+  const sibling = rest.parent.parent.children.find((n) => n !== rest.parent && n.kind === "area");
+  assert.ok(sibling);
+  assert.equal(label(rest, 60, sibling), null);
+  const empty = nodes.get("c/empty.md");
+  assert.ok(label(empty, 23, root));
+  assert.equal(label(empty, 20, root), null);
+  // Past the cap, a concept two levels down is named too.
+  const counted = buildTree(dotOutline());
+  const y = counted.nodes.get("c/y.md");
+  assert.equal(label(y, 30, counted.root).arc, false);
+});
+
+test("on a phone, a small area keeps a rim arc in a smaller font", () => {
+  const { root, nodes } = buildTree(dotOutline(), dotSet());
+  const b = nodes.get("areas/b.md");
+  assert.equal(label(b, 41, root).arc, false);
+  const small = label(b, 41, root, true);
+  assert.equal(small.arc, true);
+  assert.equal(small.size, 9);
+});
+
+test("uncertain containers are dashed: by dominant health, by kind, or by confidence", () => {
+  const { nodes } = buildTree(dotOutline(), dotSet());
+  assert.equal(unsure(nodes.get("c/y.md")), true); // its one dot is a hypothesis
+  assert.equal(unsure(nodes.get("c/x.md")), false); // a risk and a validated: ties to the risk
+  assert.equal(unsure(nodes.get("areas/a.md")), false); // areas stay solid
+  const counted = buildTree(
+    outline(
+      [area("areas/a.md")],
+      [
+        { ...concept("c/h.md", ["areas/a.md"]), byConfidence: { hypothesis: 3, validated: 1 } },
+        { ...concept("c/v.md", ["areas/a.md"]), byConfidence: { validated: 3 } },
+      ],
+    ),
+  );
+  assert.equal(unsure(counted.nodes.get("c/h.md")), true);
+  assert.equal(unsure(counted.nodes.get("c/v.md")), false);
+  assert.equal(unsure(counted.nodes.get("c/v.md#risk")), false);
+  const q = buildTree(
+    outline([area("areas/a.md")], [concept("c/q.md", ["areas/a.md"], { question: 2, fact: 1 })]),
+  );
+  assert.equal(unsure(q.nodes.get("c/q.md#question")), true);
+});
+
+test("pills keep clear of a rim arc's letters", () => {
+  const arc = { title: "DELIVERY AND ENGAGEMENT", count: " · 324", size: 12 };
+  const boxes = arcBoxes(200, 200, 100, arc);
+  assert.ok(boxes.length > 10);
+  // The letters sit along the upper rim, outside the baseline.
+  for (const b of boxes) {
+    const [cx, cy] = [(b.l + b.r) / 2, (b.t + b.b) / 2];
+    assert.ok(cy < 200);
+    assert.ok(Math.hypot(cx - 200, cy - 200) > 89);
+  }
+  // A pill on the arc's letters moves clear of them, or is dropped when every nudge collides.
+  for (const y of [112, 124]) {
+    const placed = placePills([{ x: 200, y, r: 30, title: "Beta MVP" }], 12, boxes);
+    for (const p of placed) {
+      const box = { l: p.x - p.width / 2, r: p.x + p.width / 2, t: p.y - 10.5, b: p.y + 10.5 };
+      assert.ok(
+        !boxes.some((b) => b.l < box.r && box.l < b.r && b.t < box.b && box.t < b.b),
+        `pill at ${p.x},${p.y} clears the arc`,
+      );
+    }
+  }
+});
+
+test("claim texts are placed whole where they fit; the rest stay dots", () => {
+  const box = claimBox("label", 20, "A short claim");
+  assert.ok(box.width >= 110 && box.height > 0);
+  // A long title takes more lines, never fewer.
+  assert.ok(claimBox("label", 20, "x".repeat(120)).height > box.height);
+  const items = [
+    { id: 1, x: 100, y: 100, ...box },
+    { id: 2, x: 130, y: 105, ...box }, // overlaps the first
+    { id: 3, x: 400, y: 100, ...box },
+  ];
+  assert.deepEqual(
+    placeTexts(items).map((t) => t.id),
+    [1, 3],
+  );
+  assert.deepEqual(
+    placeTexts(items, [{ l: 0, r: 200, t: 0, b: 200 }]).map((t) => t.id),
+    [3],
+  );
+  assert.equal(placeTexts(items, [], 1).length, 1);
+});
+
+test("a level too big for the budget draws its largest circles, keeping room for siblings", () => {
+  const areas = [area("areas/a.md", { members: 400 }), area("areas/b.md", { members: 50 })];
+  const concepts = Array.from({ length: 16 }, (_, i) =>
+    concept(`concepts/c${String(i).padStart(2, "0")}.md`, ["areas/a.md"], {
+      fact: 5 + i,
+      risk: 2,
+      decision: 1,
+      goal: 1,
+      need: 1,
+      rule: 1,
+    }),
+  );
+  const { root, nodes } = buildTree(outline(areas, concepts));
+  const drawn = marks(root, 60);
+  assert.ok(drawn.length <= 60);
+  // The kind groups of concepts filed straight in an area are the level that overflows (area b's
+  // own kinds sit a level up; a folded concept's sit a level down).
+  const inLevel = (n) =>
+    n.kind === "kind" && n.parent?.kind === "concept" && n.parent.parent?.kind === "area";
+  const kinds = drawn.filter(inLevel);
+  assert.ok(kinds.length > 0, "some kind groups draw");
+  // Of the kind groups in the level (concepts not folded away), the drawn ones are the largest.
+  const all = [...nodes.values()].filter((n) => inLevel(n) && drawn.includes(n.parent));
+  const smallestDrawn = Math.min(...kinds.map((n) => n.r));
+  for (const n of all) if (!kinds.includes(n)) assert.ok(n.r <= smallestDrawn + 1e-9, n.id);
+  // At an area, its sibling still draws.
+  assert.ok(marks(nodes.get("areas/a.md"), 60).includes(nodes.get("areas/b.md")));
 });
 
 test("a claim's dot sits in a concept drawn in its home area, else the smallest, ties by id", () => {
