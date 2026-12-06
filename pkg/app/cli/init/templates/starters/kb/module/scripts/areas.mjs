@@ -39,39 +39,12 @@ export function rzmQuery(root, rzm = process.env.RZM || 'rzm') {
   };
 }
 
-async function readAreas(gql) {
-  const data = await gql(`{ area(first: 1000) { ${core.AREA_SELECTION} } }`);
-  return data.area.map(core.areaFromRow);
-}
-
-async function readCited(gql, paths) {
-  if (!paths.length) return [];
-  return (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(paths)}}], first: ${paths.length}) { ${core.CITED_SELECTION} } }`)).r;
-}
-
-/** Areas, cited rows and the live outline with its ranking. */
-export async function loadOutline(gql) {
-  const areas = await readAreas(gql);
-  if (!areas.length) return { areas, outline: null, ranked: [] };
-  const { calls } = core.outlineCalls(areas);
-  const cited = [...new Set(areas.flatMap((a) => a.cited))];
-  let counts;
-  try {
-    counts = await gql(`{ ${calls.join('\n')} }`);
-  } catch (err) {
-    if (/groupCounts/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts read (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
-    throw err;
-  }
-  const outline = core.computeOutline(areas, counts, await readCited(gql, cited));
-  return { areas, outline, ranked: core.scoreAreas(outline) };
-}
-
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 /** The task check (SPEC-0127 US4): one JSON object, needed only when an area scores at or
  * above the threshold. */
 export async function check(gql) {
-  const { outline, ranked } = await loadOutline(gql);
+  const { outline, ranked } = await core.readAreaOutline(gql);
   if (!outline) return { needed: false, summary: 'no Area notes yet' };
   const due = ranked.filter((r) => r.score >= core.SCORE_THRESHOLD);
   const lines = ranked.map((r, i) => `${i + 1}. ${r.title} (${r.path}) score ${fmt(r.score)}${r.hard ? ' HARD' : ''}: ${Object.entries(r.signals).map(([k, v]) => `${k} ${fmt(v)}`).join(', ')}`);
@@ -85,11 +58,11 @@ export async function check(gql) {
 
 /** The citations of every finding (US4), from the index. `ok` is false when any fails. */
 export async function verify(gql, { area } = {}) {
-  const areas = await readAreas(gql);
+  const areas = await core.readAreaNotes(gql);
   const tree = core.buildTree(areas);
   const chosen = area ? areas.filter((a) => a.path === area) : areas;
   if (area && !chosen.length) throw new Error(`no Area note at ${area}`);
-  const cited = await readCited(gql, [...new Set(chosen.flatMap((a) => a.cited))]);
+  const cited = await core.readCitedRows(gql, [...new Set(chosen.flatMap((a) => a.cited))]);
   const member = core.membership(tree);
   const report = chosen.map((a) => ({ path: a.path, title: a.title, findings: core.verifyFindings(a, tree, cited, member) }));
   const failing = report.reduce((n, a) => n + a.findings.filter((f) => !f.ok).length, 0);
@@ -138,7 +111,7 @@ async function misfit(gql, tree, area) {
 
 /** One bounded packet per selected area, leaves first, plus structure proposals. */
 export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
-  const { areas, outline, ranked } = await loadOutline(gql);
+  const { areas, outline, ranked } = await core.readAreaOutline(gql);
   if (!outline) return { selected: [], packets: [], proposals: [] };
   const selected = area ? [{ path: area, mode: 'patch' }] : core.selectRefresh(outline, ranked, top);
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
@@ -215,7 +188,7 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   const base = resolve(root);
   const file = resolve(base, area);
   if (!file.startsWith(base + sep) || !/^areas\/.+\.md$/.test(area)) throw new Error(`${area} is not an Area note under areas/`);
-  const areas = await readAreas(gql);
+  const areas = await core.readAreaNotes(gql);
   const current = areas.find((a) => a.path === area);
   if (!current) throw new Error(`no Area note at ${area} in the index`);
 
@@ -225,7 +198,7 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   const resolved = refs.length ? await gql(`{ ${refs.map((r, i) => `r${i}: resolve(ref: ${JSON.stringify(r)}) { found path resolvedType }`).join(' ')} }`) : {};
   draft.cited = refs.map((_, i) => resolved[`r${i}`]).filter((r) => r?.found && r.resolvedType === 'Assertion').map((r) => r.path);
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
-  const checks = core.verifyFindings(draft, tree, await readCited(gql, draft.cited));
+  const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
   const failing = checks.filter((c) => !c.ok);
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 

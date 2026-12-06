@@ -276,6 +276,32 @@ export function computeOutline(areas, counts, cited = []) {
   return { areas: rows, total: counts.members?.total ?? 0, unfiled, truncated, roots: tree.roots };
 }
 
+/** Every Area note, through `gql(query) → data` (a code-mode, CLI or kit client). */
+export async function readAreaNotes(gql) {
+  return (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
+}
+
+/** The CITED_SELECTION rows for these assertion paths. */
+export async function readCitedRows(gql, paths) {
+  if (!paths.length) return [];
+  return (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(paths)}}], first: ${paths.length}) { ${CITED_SELECTION} } }`)).r;
+}
+
+/** Areas, the live outline and its ranking, in three requests. `outline` is null with no areas. */
+export async function readAreaOutline(gql) {
+  const areas = await readAreaNotes(gql);
+  if (!areas.length) return { areas, outline: null, ranked: [] };
+  let counts;
+  try {
+    counts = await gql(`{ ${outlineCalls(areas).calls.join('\n')} }`);
+  } catch (err) {
+    if (/groupCounts/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts read (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
+    throw err;
+  }
+  const outline = computeOutline(areas, counts, await readCitedRows(gql, [...new Set(areas.flatMap((a) => a.cited))]));
+  return { areas, outline, ranked: scoreAreas(outline) };
+}
+
 /** The badge a view shows beside an area's summary. */
 export function badge(area, locale = 'en-US') {
   if (!area.summarizedAt || !area.summary) return 'Not summarized yet';

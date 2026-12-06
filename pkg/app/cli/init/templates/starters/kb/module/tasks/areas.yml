@@ -1,0 +1,21 @@
+name: Refresh area summaries
+description: Scores every Area note with a free check, then refreshes the summary and findings of the few areas that need it, leaves first
+every: 7d
+scope: team
+timeout: 1h
+check:
+  command: [node, .rhizome/modules/kb/scripts/areas.mjs, check]
+writes:
+  - areas/**/*.md
+prompt: |
+  Refresh the Knowledge Base's Area summaries (SPEC-0145). The check's context above ranks every area with its signals. Change only summary and findings text through `areas.mjs apply`. Never create, delete, rename or re-parent an area, and never change its `concepts`, `domains`, `pin` or `audience`: those need a person.
+
+  1. From the repository root, run `node .rhizome/modules/kb/scripts/areas.mjs packet --top 5`. The `--top 5` here is this task's weekly budget; change the number in this task file to refresh more or fewer areas. Packets come leaves first. Work through them in that order.
+  2. For each packet, write a summary of 2 to 4 plain sentences and 3 to 5 findings. Each finding is one sentence that cites one or more member claims as wikilinks, such as `[[assertions/<file name>]]`, taken from the packet's `claims` or from current findings that still pass.
+     - `patch`: keep what still holds in `text`, fold in the new and changed claims, and fix every finding in `failingFindings`.
+     - `rewrite`: write from the packet's `claims` as primary evidence, not from the old text.
+     - An area with `children` summarizes from those child summaries, including any you wrote earlier in this run.
+     - The packet already leaves out team-only and leadership claims for a client area. Never cite one there.
+  3. Save each area's text as `{"summary": "...", "findings": ["...", "..."]}` in a file outside the repository, then run `node .rhizome/modules/kb/scripts/areas.mjs apply --area <area path> --input <file>`, adding `--rewrite` for a `rewrite` packet. If apply refuses, fix the findings it names and apply again. Never edit `summarizedAt`, `rewrittenAt` or `patches` by hand.
+  4. Run `node .rhizome/modules/kb/scripts/areas.mjs verify`. If it reports a finding you just applied as unresolved or stale, run `rzm index` and verify again. Finish only when verify exits 0.
+  5. In your final message, list each area you refreshed with its mode. Then, for a person, list the packet's `proposals` and any too-big, overlapping or unfiled pattern you noticed, top-down, as suggestions only.
