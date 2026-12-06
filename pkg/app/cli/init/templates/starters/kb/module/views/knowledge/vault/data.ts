@@ -6,6 +6,7 @@ import {
   areaMembership,
   readClaimDots,
   readClaims,
+  readDrawnCounts,
   readOutline,
   type Outline,
 } from "../lib/outline.ts";
@@ -19,6 +20,8 @@ import type {
   ClaimScope,
   ConceptVM,
   DotScope,
+  DrawnClass,
+  DrawnCounts,
   FindingVM,
   SourceVM,
   VaultOutline,
@@ -262,6 +265,29 @@ export function useClaimDots(
             contested: d.contested,
           };
         }),
+      };
+    },
+  });
+}
+
+/** Claims counted by where a pack draws them (`classes`, in order), for a view past the dot cap. */
+export function useDrawnCounts(outline: VaultOutline | undefined, classes: DrawnClass[] | null) {
+  return useQuery<DrawnCounts>({
+    queryKey: ["kb-vault-drawn", outline?.product ?? "", classes],
+    enabled: !!outline && classes !== null,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const read = await readDrawnCounts(classes!, outline!.product);
+      return {
+        rows: read.rows,
+        truncated: read.truncated,
+        contested: read.contested.map((d) => ({
+          kind: d.kind,
+          confidence: d.confidence,
+          status: d.status ?? null,
+          conceptIds: d.concepts,
+          tags: d.tags,
+        })),
       };
     },
   });

@@ -1,15 +1,16 @@
 // The zoomable circle pack: SVG circles for the containers around the focus, curved rim titles on
-// containers that hold one, centred pills on smaller circles, every claim as a dot when the scope
-// is small enough, and screen-size disclosure that turns dots into whole labels, headlines and
-// cards where they fit as they grow. A focused claim reads in full, with its source and the
-// claims it contradicts beside it. Click or tap zooms; pinch (or a trackpad pinch) zooms toward
-// the nearest circle.
+// containers that hold one, pills on smaller circles, every claim as a dot when the scope is small
+// enough (else batches of claims), and screen-size disclosure that turns claim dots into whole
+// labels, headlines and cards where they fit as they grow. A focused claim reads in full, with
+// its source and the claims it contradicts beside it. Click or tap zooms; pinch (or a trackpad
+// pinch) zooms toward the nearest circle; `Camera` hands the same view to controls outside.
 import { NoteLink } from "@rhizome/kit";
 import { useClaimDetail, useClaimNote } from "../vault/data.ts";
 import {
   memo,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,13 +18,12 @@ import {
   useSyncExternalStore,
   type PointerEvent,
   type ReactNode,
+  type Ref,
   type SyntheticEvent,
 } from "react";
 import { easeCubicInOut, interpolateZoom, type View } from "./pack.ts";
 import {
   HEALTH,
-  MAX_MARKS,
-  MAX_MARKS_DOTS,
   TIERS,
   ancestors,
   arcBoxes,
@@ -34,6 +34,7 @@ import {
   drawnCount,
   extraConfidence,
   frame,
+  isDot,
   kindTitle,
   label,
   marks,
@@ -58,6 +59,19 @@ function arcPath(x: number, y: number, rim: number) {
 
 /** What the disclosure meter shows: what is on screen at each tier (circle titles count as labels), and the zoom against the whole pack. */
 export type Meter = { tiers: Record<Tier, number>; zoom: number };
+
+/**
+ * The stage's view, for controls outside it. Each call moves the one view that a click-to-focus
+ * animates, and leaves the focus alone.
+ */
+export type Camera = {
+  /** Zooms by `factor` about a point, in pixels from the stage's top left. */
+  zoomAt(x: number, y: number, factor: number): void;
+  /** Slides the view by screen pixels. */
+  panBy(dx: number, dy: number): void;
+  /** Returns to the focus's frame. */
+  fit(): void;
+};
 
 /** A one-value store the stage writes each frame and only the meter reads, so the page around it doesn't re-render while zooming. */
 export function meterStore() {
@@ -154,6 +168,7 @@ const Dots = memo(function Dots({ nodes, spot }: { nodes: StructNode[]; spot: He
           key={n.id}
           data-i={i}
           className="ks-dot"
+          data-batch={n.kind === "batch" || undefined}
           data-health={n.health}
           data-dim={(spot && n.health !== spot) || undefined}
           cx={n.x}
@@ -283,13 +298,11 @@ function Satellites({
   );
 }
 
-/** A circle's own claim figure, named: members for areas and concepts, at least so many for a remainder. */
+/** A circle's own claim figure, named: members for areas and concepts. */
 const plainCount = (n: StructNode) =>
-  n.kind === "rest" && !n.tally
-    ? `at least ${n.count.toLocaleString()} claims`
-    : n.kind === "area" || n.kind === "concept"
-      ? `${n.count.toLocaleString()} member claims`
-      : `${n.count.toLocaleString()} claims`;
+  n.kind === "area" || n.kind === "concept"
+    ? `${n.count.toLocaleString()} member claims`
+    : `${n.count.toLocaleString()} claims`;
 
 /** Overlay elements drawn at once; the rest of the visible dots stay dots. */
 const MAX_TEXTS = 160;
@@ -316,6 +329,7 @@ export function Stage({
   ribbon,
   corners,
   sourceOf,
+  camera,
 }: {
   focus: StructNode;
   nodes: Map<string, StructNode>;
@@ -328,6 +342,7 @@ export function Stage({
   /** Cards floated in the stage's lower corners (the key and the meter), on wide screens. */
   corners?: ReactNode;
   sourceOf?: SourceOf;
+  camera?: Ref<Camera>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
@@ -396,18 +411,17 @@ export function Stage({
   const sy = (n: StructNode) => cy + (n.y - view[1]) * k;
   const path = new Set(ancestors(focus));
   const root = path.values().next().value!;
-  const dotted = [...path].some((n) => n.tally);
-
-  // Containers around the focus (and the focus a zoom is leaving), and the dots inside them.
+  // Containers around the focus (and the focus a zoom is leaving, where the tree drawn now holds
+  // it: a new focus can redraw the tree), and the dots inside them.
+  const leaving = from ? nodes.get(from.id) : undefined;
   const around = useMemo(() => {
-    const limit = dotted ? MAX_MARKS_DOTS : MAX_MARKS;
-    const list = [...new Set([...(from ? marks(from, limit) : []), ...marks(focus, limit)])];
+    const list = [...new Set([...(leaving ? marks(leaving) : []), ...marks(focus)])];
 
     return {
       circles: list.sort((a, b) => a.depth - b.depth || b.r - a.r),
-      dots: list.flatMap((n) => n.children.filter((c) => c.kind === "claim")),
+      dots: list.flatMap((n) => n.children.filter(isDot)),
     };
-  }, [focus, from, dotted]);
+  }, [focus, leaving]);
 
   const onScreen = (x: number, y: number, r: number, pad = 40) =>
     x + r >= -pad && x - r <= width + pad && y + r >= -pad && y - r <= height + pad;
@@ -433,17 +447,44 @@ export function Stage({
     return related.has(n.id) && n.r * k >= 18 && y > 12 && y < height - 12;
   });
 
-  // Pills keep clear of the rim titles around them.
+  // On the circle's lower rim, slid along it to stay inside the stage.
+  const rels = relChips.map((n) => {
+    const text = `${related.get(n.id)!.toLocaleString()} shared · ${n.title}`;
+    const half = Math.min(220, text.length * 6.2 + 16) / 2 + 6;
+
+    return { n, text, half, x: Math.max(half, Math.min(width - half, sx(n))), y: sy(n) + n.r * k };
+  });
+
+  // Pills keep clear of the rim titles and the shared-claims chips around them.
   const arcs: Box[] = labels.flatMap(({ n, l }) =>
     l.arc ? arcBoxes(sx(n), sy(n), n.r * k, l) : [],
   );
+  const chips: Box[] = rels.map((c) => ({
+    l: c.x - c.half,
+    r: c.x + c.half,
+    t: c.y - 11,
+    b: c.y + 11,
+  }));
   const pillFont = narrow ? 11 : 12;
   const pills = placePills(
     labels.flatMap(({ n, l }) =>
-      l.arc ? [] : [{ n, x: sx(n), y: sy(n), r: n.r * k, title: n.title, rank: n.depth }],
+      l.arc
+        ? []
+        : [
+            {
+              n,
+              x: sx(n),
+              y: sy(n),
+              r: n.r * k,
+              title: l.title,
+              rank: n.depth,
+              // A circle of batches is small beside its name: the pill hangs on its rim.
+              rim: n.children[0]?.kind === "batch",
+            },
+          ],
     ),
     pillFont,
-    [...arcs, ...blocked, ...offStage(width, height)],
+    [...arcs, ...chips, ...blocked, ...offStage(width, height)],
   );
 
   // Screen-size disclosure: each visible dot's tier; whole texts where they fit (the focused
@@ -458,6 +499,9 @@ export function Stage({
 
     if (sr < 0.4 || !onScreen(x, y, sr, 0)) continue;
     visible += 1;
+
+    // A batch stands for many claims and has no text of its own.
+    if (n.kind === "batch") continue;
     let tier = tierOf(sr, n === focus);
 
     // Inside a focused concept: fewer, whole headlines rather than many short labels.
@@ -536,6 +580,16 @@ export function Stage({
 
     return [wx - (mx - width / 2) / k1, wy - (my - cy) / k1, w];
   };
+
+  useImperativeHandle(camera, () => ({
+    zoomAt: (x, y, factor) => zoom.live(zoomAbout(zoom.current(), factor, x, y)),
+    panBy(dx, dy) {
+      const [x, y, w] = zoom.current();
+
+      zoom.live([x - (dx * w) / fit, y - (dy * w) / fit, w]);
+    },
+    fit: zoom.release,
+  }));
 
   const settle = () => {
     const target = pinchTarget(focus, zoom.current());
@@ -625,6 +679,9 @@ export function Stage({
     return i == null ? null : around.dots[Number(i)];
   };
 
+  // Claims pale into discs once they carry text; batches stay solid at any size.
+  const claimDot = around.dots.find((n) => n.kind === "claim");
+
   const tx = width / 2 - view[0] * k,
     ty = cy - view[1] * k;
 
@@ -663,11 +720,10 @@ export function Stage({
             key={n.id}
             className="ks-circle"
             data-kind={n.kind}
-            data-group={n.group}
-            data-health={n.tally ? n.health : undefined}
+            data-health={n.health}
             data-unsure={unsure(n) || undefined}
-            data-empty={(n.tally && n.kind === "concept" && !n.children.length) || undefined}
-            data-dim={(spot && n.tally && !n.tally[spot]) || undefined}
+            data-empty={(n.kind === "concept" && !n.children.length) || undefined}
+            data-dim={(spot && !n.tally?.[spot]) || undefined}
             data-depth={Math.min(n.depth, 4)}
             data-focus={n === focus || undefined}
             data-related={related.has(n.id) || undefined}
@@ -688,14 +744,14 @@ export function Stage({
         {around.dots.length > 0 && (
           <g
             className="ks-dots"
-            data-big={dotRadius(around.dots[0], k) >= TIERS[1].from || undefined}
+            data-big={(claimDot && dotRadius(claimDot, k) >= TIERS[1].from) || undefined}
             transform={`translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(5)})`}
             onClick={(e) => {
               const n = dotAt(e);
 
               if (!n) return;
               e.stopPropagation();
-              click(n);
+              click(n.kind === "batch" ? n.parent! : n);
             }}
             onMouseOver={(e) => setHover(dotAt(e))}
             onMouseOut={() => setHover(null)}
@@ -726,7 +782,7 @@ export function Stage({
         )}
       </svg>
       <div className="ks-lod">
-        {pills.map(({ n, x, y, width }) => (
+        {pills.map(({ n, title, x, y, width }) => (
           <span
             key={n.id}
             aria-hidden="true"
@@ -738,28 +794,21 @@ export function Stage({
               fontSize: pillFont,
             }}
           >
-            {n.title}
+            {title}
           </span>
         ))}
-        {relChips.map((n) => {
-          const text = `${related.get(n.id)!.toLocaleString()} shared · ${n.title}`;
-          // On the circle's lower rim, slid along it to stay inside the stage.
-          const half = Math.min(220, text.length * 6.2 + 16) / 2 + 6;
-          const x = Math.max(half, Math.min(width - half, sx(n)));
-
-          return (
-            <span
-              key={n.id}
-              aria-hidden="true"
-              className="ks-rel"
-              style={{
-                transform: `translate(${x.toFixed(1)}px, ${(sy(n) + n.r * k).toFixed(1)}px) translate(-50%, -50%)`,
-              }}
-            >
-              {text}
-            </span>
-          );
-        })}
+        {rels.map(({ n, text, x, y }) => (
+          <span
+            key={n.id}
+            aria-hidden="true"
+            className="ks-rel"
+            style={{
+              transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`,
+            }}
+          >
+            {text}
+          </span>
+        ))}
         {texts.map(({ n, tier, x, y, width: w, height: h }) =>
           tier === "full" ? (
             <div
@@ -814,13 +863,16 @@ export function Stage({
                 .filter(Boolean)
                 .join(" · ")}
             </span>
+          ) : hover.kind === "batch" ? (
+            <span>
+              {hover.count.toLocaleString()} {hover.count === 1 ? "claim" : "claims"} in{" "}
+              {hover.parent!.title} · click to zoom
+            </span>
           ) : (
             hover.kind !== "more" && (
               <span>
-                {drawnCount(hover) !== undefined
-                  ? `${drawnCount(hover)!.toLocaleString()} drawn here · ${plainCount(hover)}`
-                  : plainCount(hover)}{" "}
-                · click to zoom
+                {drawnCount(hover).toLocaleString()} drawn here · {plainCount(hover)} · click to
+                zoom
               </span>
             )
           )}

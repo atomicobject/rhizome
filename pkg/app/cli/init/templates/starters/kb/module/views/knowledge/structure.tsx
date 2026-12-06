@@ -1,9 +1,11 @@
 // Structure (SPEC-0145 US9): the KB as a circle pack. Areas contain child areas and concepts, and
 // with at most `dots` (5,000) claims in scope every claim is a dot in its home concept, coloured by
-// health, that grows into a label, a headline and a card as you zoom; past that, concepts hold
-// kind groups sized by live member counts. An "Unfiled" circle holds claims in no area. Clicking,
-// tapping or pinching zooms. The stage takes the pane, with the key and the meter in its corners;
-// the inspector opens beside it for an area or concept (a bottom sheet on a phone).
+// health, that grows into a label, a headline and a card as you zoom. Past that the same picture
+// comes from grouped counts, each dot standing for a batch of claims of one health, and an area
+// or concept under the cap shows its claims once it is the focus. An "Unfiled" circle holds
+// claims in no area. Clicking, tapping or pinching zooms. The stage takes the pane, with the key
+// and the meter in its corners; the inspector opens beside it for an area or concept (a bottom
+// sheet on a phone).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -26,7 +28,7 @@ import {
 import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
 import { productLabel } from "./lib/decisions.ts";
 import { plural } from "./lib/labels.ts";
-import { DOT_CAP, useClaimDots, useVaultOutline } from "./vault/data.ts";
+import { DOT_CAP, useClaimDots, useDrawnCounts, useVaultOutline } from "./vault/data.ts";
 import type { ClaimDotSet, VaultOutline } from "./vault/model.ts";
 import { Key, Panel, kindLabel } from "./structure/panel.tsx";
 import {
@@ -39,13 +41,17 @@ import {
 import {
   HEALTH,
   ancestors,
+  batchUnit,
   buildTree,
   dotScope,
+  drawnClasses,
   drawnCount,
+  drawnTallies,
+  drawnTree,
   extraConfidence,
   findNodes,
-  graftDots,
   kindTitle,
+  type Batches,
   type Health,
   type StructNode,
 } from "./structure/tree.ts";
@@ -63,7 +69,9 @@ function Header({ outline, dots }: { outline: VaultOutline; dots: boolean }) {
       {plural(outline.concepts.length, "concept")}
       {outline.product ? ` for ${productLabel(labels, outline.product)}` : ""}
       {outline.unfiled ? `; ${outline.unfiled.toLocaleString()} unfiled` : ""}.
-      {dots ? " Each dot is a claim, coloured by its health." : ""}
+      {dots
+        ? " Each dot is a claim, coloured by its health."
+        : " Each dot is a batch of claims of one health; the key gives its size."}
     </AreaHeader>
   );
 }
@@ -195,7 +203,7 @@ function Jump({
                 </span>
                 <span className="ks-hit-title">{n.title}</span>
                 {n.kind !== "claim" && n.kind !== "more" && (
-                  <Count>{(drawnCount(n) ?? n.count).toLocaleString()}</Count>
+                  <Count>{drawnCount(n).toLocaleString()}</Count>
                 )}
               </button>
             </li>
@@ -207,8 +215,8 @@ function Jump({
 }
 
 /**
- * The ribbon over the pack: what the focus is, and its figures, each named: with dots, the claims
- * drawn in its circle beside an area's or concept's member claims.
+ * The ribbon over the pack: what the focus is, and its figures, each named: the claims drawn in
+ * its circle beside an area's or concept's member claims.
  */
 function Ribbon({
   focus,
@@ -239,16 +247,7 @@ function Ribbon({
         ]
       : focus.kind === "more"
         ? [plural(focus.children.length, "circle")]
-        : drawn !== undefined
-          ? [`${drawn.toLocaleString()} drawn here`, members]
-          : [
-              members ??
-                (focus.kind === "rest"
-                  ? `at least ${plural(focus.count, "claim")}`
-                  : plural(focus.count, "claim")),
-              focus.area && plural(focus.area.stats.openRisks, "open risk"),
-              focus.area && plural(focus.area.stats.decisions, "decision"),
-            ];
+        : [`${drawn.toLocaleString()} drawn here`, members];
 
   return (
     <>
@@ -291,25 +290,36 @@ function useRoom<T extends HTMLElement>() {
 function StructureBody({
   outline,
   dots,
+  batches,
+  partial,
   cap,
   focusId,
 }: {
   outline: VaultOutline;
   dots: ClaimDotSet | undefined;
+  /** Past the cap, the counts the pack draws as batch dots. */
+  batches?: Batches;
+  /** The counts hit their group limit. */
+  partial?: boolean;
   cap: number;
   focusId: string;
 }) {
   const complete = dots?.complete ? dots.dots : null;
-  const base = useMemo(() => buildTree(outline, complete), [outline, complete]);
+  // Every circle, to find the focus in; under the cap it is the tree drawn.
+  const whole = useMemo(() => buildTree(outline, complete, batches), [outline, complete, batches]);
 
   // Past the cap for the whole KB, the area or concept around the focus that is small enough
   // draws its claims as dots; a focus only the dots hold (a claim) keeps the scope it came from.
-  const lastScope = useRef<StructNode | null>(null);
-  const baseFocus = base.nodes.get(focusId);
+  const last = useRef({ scope: null as StructNode | null, open: "" });
+  const wholeFocus = whole.nodes.get(focusId);
 
-  if (complete) lastScope.current = null;
-  else if (baseFocus || !focusId) lastScope.current = dotScope(baseFocus ?? base.root, cap);
-  const scope = lastScope.current;
+  if (complete) last.current = { scope: null, open: "" };
+  else if (wholeFocus || !focusId)
+    last.current = {
+      scope: dotScope(wholeFocus ?? whole.root, cap),
+      open: (wholeFocus && ancestors(wholeFocus)[1]?.id) ?? "",
+    };
+  const { scope, open } = last.current;
 
   const scoped = useClaimDots(
     outline,
@@ -318,16 +328,24 @@ function StructureBody({
   );
 
   const scopedDots = scope && scoped.data?.complete ? scoped.data.dots : null;
-  const { root, nodes } = useMemo(
+  const drawn = useMemo(
     () =>
-      scope && scopedDots
-        ? graftDots(buildTree(outline, null), outline, scope.id, scopedDots)
-        : base,
-    [base, outline, scope, scopedDots],
+      complete || !batches
+        ? { ...whole, unit: 1 }
+        : drawnTree(
+            outline,
+            batches,
+            open,
+            scope && scopedDots ? { id: scope.id, dots: scopedDots } : undefined,
+          ),
+    [whole, outline, complete, batches, open, scope, scopedDots],
   );
+  const { root, nodes } = drawn;
 
   const focus = nodes.get(focusId) ?? root;
-  const dotsHere = ancestors(focus).some((n) => n.tally);
+  // Claims drawn one by one around the focus are the meter's subject; else a dot is a batch.
+  const claimsHere = !!complete || !!scopedDots;
+  const unit = claimsHere ? null : drawn.unit;
   const history = useRef<string[]>([]);
   const [spot, setSpot] = useState<Health | null>(null);
   const [sheet, setSheet] = useState(false);
@@ -399,7 +417,7 @@ function StructureBody({
       : Math.round(Math.max(460, room.below - (full ? 8 : 14)));
 
   const key = (chips: boolean) => (
-    <Key focus={focus} outline={outline} spot={spot} onSpot={setSpot} cap={cap} chips={chips} />
+    <Key focus={focus} spot={spot} onSpot={setSpot} cap={cap} unit={unit} chips={chips} />
   );
 
   const stage = room.width > 0 && (
@@ -418,7 +436,7 @@ function StructureBody({
             <div className="ks-corner" data-at="start">
               {key(false)}
             </div>
-            {dotsHere && (
+            {claimsHere && (
               <div className="ks-corner" data-at="end">
                 <DisclosureMeter store={meter} />
               </div>
@@ -430,13 +448,18 @@ function StructureBody({
     />
   );
 
-  const panel = <Panel node={focus} outline={outline} nodes={nodes} onFocus={onFocus} />;
+  const panel = (
+    <Panel node={focus} outline={outline} nodes={nodes} onFocus={onFocus} unit={unit} />
+  );
 
   const footnote = !full && (
     <p className="ak-footnote">
-      {dotsHere
-        ? "Each claim is drawn once: in its home concept (one drawn in its deepest area, else its smallest), or in its deepest area's Other claims. A circle's size and the figure on its rim count the claims drawn inside it; the inspector also gives an area's or concept's member claims, some drawn elsewhere."
-        : "Circle area and rim figures follow member claims. A concept linked from several areas is drawn once, in the deepest of them, and its panel names the others."}
+      {unit
+        ? `Each claim is counted once, in its home concept (the one drawn deepest, then its smallest) or in its deepest area's Other claims; a full dot there stands for ${plural(unit, "claim")} of one health and a smaller dot for fewer.`
+        : "Each claim is drawn once: in its home concept (the one drawn deepest, then its smallest), or in its deepest area's Other claims."}{" "}
+      A circle's size and the figure on its rim count the claims drawn inside it; the inspector also
+      gives an area's or concept's member claims, some drawn elsewhere.
+      {partial ? " The counts hit their group limit, so figures are lower bounds." : ""}
     </p>
   );
 
@@ -502,7 +525,7 @@ function StructureBody({
         {narrow ? (
           <>
             {key(true)}
-            {dotsHere && !phone && <DisclosureMeter store={meter} />}
+            {claimsHere && !phone && <DisclosureMeter store={meter} />}
             {phone ? (
               <section className="ks-sheet" data-open={sheet || undefined} aria-label="Details">
                 <button
@@ -548,8 +571,25 @@ export default function Structure() {
   const cap = params.dots ?? DOT_CAP;
   const outline = useVaultOutline(product);
   const dots = useClaimDots(outline.data, outline.data ? "all" : null, cap);
-  // Draw once the dots answer (or fail), so circles don't jump from counts to dots.
-  const settled = !!outline.data && !dots.isPending;
+  // Past the cap the same picture comes from counts: where each claim is drawn, and its health.
+  const past = !dots.isPending && !dots.data?.complete;
+  const classes = useMemo(
+    () => (outline.data && past ? drawnClasses(outline.data) : null),
+    [outline.data, past],
+  );
+  const drawn = useDrawnCounts(outline.data, classes);
+  const batches = useMemo<Batches | undefined>(
+    () =>
+      outline.data && classes && drawn.data
+        ? {
+            tallies: drawnTallies(classes, drawn.data),
+            unit: batchUnit(outline.data.total),
+          }
+        : undefined,
+    [outline.data, classes, drawn.data],
+  );
+  // Draw once the dots and counts answer (or fail), so circles don't jump between layouts.
+  const settled = !!outline.data && !dots.isPending && !(classes && drawn.isPending);
   const markReady = useMarkReady();
   useEffect(() => {
     if (settled) markReady();
@@ -567,15 +607,21 @@ export default function Structure() {
                 value={product}
                 onChange={(v) => setViewParams({ product: v || null, focus: null })}
               />
-              {settled ? (
+              {!settled ? (
+                <p className="ks-muted">Reading claims…</p>
+              ) : classes && !batches ? (
+                <SectionBody status={sectionStatus(drawn)} what="the claim counts">
+                  {() => null}
+                </SectionBody>
+              ) : (
                 <StructureBody
                   outline={outline.data}
                   dots={dots.data}
+                  batches={batches}
+                  partial={drawn.data?.truncated}
                   cap={cap}
                   focusId={params.focus ?? ""}
                 />
-              ) : (
-                <p className="ks-muted">Reading claims…</p>
               )}
             </>
           )

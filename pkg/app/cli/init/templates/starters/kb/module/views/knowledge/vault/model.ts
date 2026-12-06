@@ -155,6 +155,18 @@ export type ClaimDotVM = {
   /** In an authored contradicts relation with another claim, either direction. */
   contested?: boolean;
 };
+/** One class of a grouped count's key: records holding any of `values` take `label`. */
+export type DrawnClass = { label: string; values: string[] };
+/** Claims counted by where a pack draws them, for views past the dot cap. `rows` count every claim
+ * once by its `home` (the first `DrawnClass` it matches, "" for none) and the fields its health
+ * needs: `kind` is "risk", "question" or "" for any other, and "" is a missing value. `contested`
+ * are the claims in an authored contradicts relation, which the count cannot see. */
+export type DrawnCounts = {
+  rows: { home: string; kind: string; status: string; confidence: string; count: number }[];
+  contested: Pick<ClaimDotVM, "kind" | "confidence" | "status" | "conceptIds" | "tags">[];
+  /** The count hit its group limit: figures are lower bounds. */
+  truncated: boolean;
+};
 /** One claim's details read on demand: its authored validity date and its contradictions, either direction. */
 export type ClaimDetailVM = { validFrom: string | null; contradicts: string[] };
 /** `complete` is false when the scope held more than the cap: draw counts instead. */

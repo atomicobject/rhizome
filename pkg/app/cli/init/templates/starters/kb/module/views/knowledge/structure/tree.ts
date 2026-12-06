@@ -1,23 +1,33 @@
 // The Structure view's circle tree, built from the vault outline: areas, then child areas and
-// concepts, plus an "Unfiled" circle. With every claim in scope at hand (`useClaimDots`), each
-// claim is a dot in its home concept, or in its area's "Other claims" circle, and circle area
-// follows the dots inside, so a circle's figure on the canvas is the claims drawn in it. Past the
-// cap, concepts hold kind groups and circles are sized by distinct member counts: an area's and a
-// concept's circle area is its own member count, and an area's members that no circle inside it
-// accounts for fill an "Other claims" circle. Siblings pack largest first. Pure and kit-free so
-// `node --test` can import it.
-import { KIND_GROUPS, NO_KIND, cmp, groupOf, isOpen, type GroupId } from "../lib/kinds.ts";
+// concepts, plus an "Unfiled" circle. Every claim is drawn once, as a dot in its home concept or in
+// its area's "Other claims" circle (`drawnClasses`), and circle area follows the dots inside, so a
+// circle's figure on the canvas is the claims drawn in it. With every claim in scope at hand
+// (`useClaimDots`) a dot is a claim. Past the cap the same picture comes from grouped counts
+// (`drawnTallies`): a dot is a batch standing for up to `unit` claims of one health. An area too
+// small to show the circles inside it draws all it holds as its own dots, the top-level circle
+// the focus is in is drawn in full at a finer unit of its own, and a focused area or concept
+// under the cap swaps its batches for its claims (`drawnTree`). Siblings pack largest first. Pure
+// and kit-free so `node --test` can import it.
+import { NO_KIND, cmp, isOpen } from "../lib/kinds.ts";
 import type {
   AreaVM,
   ClaimDotVM,
-  ClaimScope,
   ConceptVM,
-  Counts,
+  DrawnClass,
+  DrawnCounts,
   VaultOutline,
 } from "../vault/model.ts";
 import { pack } from "./pack.ts";
 
-export type NodeKind = "root" | "area" | "concept" | "kind" | "rest" | "unfiled" | "more" | "claim";
+export type NodeKind =
+  | "root"
+  | "area"
+  | "concept"
+  | "rest"
+  | "unfiled"
+  | "more"
+  | "claim"
+  | "batch";
 
 /** A claim's standing, the colour of its dot. Derived from kind, confidence and contradicts links. */
 export type Health = "risk" | "contested" | "hypothesis" | "validated" | "guess";
@@ -70,22 +80,17 @@ export type Tally = Record<Health, number>;
 const emptyTally = (): Tally => ({ risk: 0, contested: 0, hypothesis: 0, validated: 0, guess: 0 });
 
 export type StructNode = {
-  /** Unique and stable: an area, concept or claim path, `<parent>#<kind>`, `<area>#rest`, `<parent>#more`, or `#unfiled`. */
+  /** Unique and stable: an area, concept or claim path, `<area>#rest`, `<parent>#more`, `#unfiled`, or a batch's `<circle>#<health><i>`. */
   id: string;
   kind: NodeKind;
   title: string;
-  /** Distinct member claims (areas, concepts, kind groups), at least this many (rest), or items folded (more). */
+  /** Distinct member claims (areas, concepts), claims drawn (rest, a batch), or items folded (more). */
   count: number;
-  /** Leaf weight, and an area's or concept's own; other parents enclose their children. */
+  /** A dot's weight, or that of a circle with nothing inside; other circles enclose their children. */
   value: number;
   area?: AreaVM;
   concept?: ConceptVM;
-  /** A kind group's raw kind ("" when not recorded); its colour group, or a concept's dominant one. */
-  rawKind?: string;
-  group?: GroupId;
-  /** The claims a kind group stands for, paged on demand. */
-  scope?: ClaimScope;
-  /** A dot's claim, its health, and (with dots) the health of every claim drawn inside a circle. */
+  /** A dot's claim (a batch has none), its health, and the health of every claim drawn inside a circle. */
   claim?: ClaimDotVM;
   health?: Health;
   tally?: Tally;
@@ -99,12 +104,14 @@ export type StructNode = {
 
 export const UNFILED = "#unfiled";
 
+/** A dot: one claim, or past the cap a batch of claims of one health. */
+export const isDot = (n: StructNode) => n.kind === "claim" || n.kind === "batch";
+
 /** Above this many children a circle folds its smallest into one "N more" circle; dots never fold. */
 export const MAX_CHILDREN = 16;
 
-/** Circles drawn at once, the SCALE.md budget, and with dots, whose own count the cap bounds. */
-export const MAX_MARKS = 100;
-export const MAX_MARKS_DOTS = 400;
+/** Circles drawn at once; the dots inside them are bounded by the dot cap and `BATCH_DOTS`. */
+export const MAX_MARKS = 400;
 
 export const PACK_SIZE = 1000;
 
@@ -122,24 +129,6 @@ const node = (
 });
 
 export const kindTitle = (kind: string) => (kind ? kind[0].toUpperCase() + kind.slice(1) : NO_KIND);
-
-function kindLeaves(parentId: string, byKind: Counts, scope: ClaimScope): StructNode[] {
-  return Object.entries(byKind)
-    .filter(([, n]) => n > 0)
-    .sort(([a], [b]) => cmp(a, b))
-    .map(([kind, n]) =>
-      node({
-        id: `${parentId}#${kind}`,
-        kind: "kind",
-        title: kindTitle(kind),
-        count: n,
-        value: n,
-        rawKind: kind,
-        group: groupOf(kind || null),
-        scope: { ...scope, kind },
-      }),
-    );
-}
 
 /**
  * Where a concept is drawn: the deepest area that links it, ties to the lowest id. A concept in
@@ -160,12 +149,9 @@ export function displayHome(concept: ConceptVM, areas: Map<string, AreaVM>): Are
   return home;
 }
 
-/** Without dots, areas and concepts weigh their own members; other parents enclose their children. */
-const bySize = (n: StructNode) => n.kind === "area" || n.kind === "concept";
-
 /** Subtree weight, the size a circle ends up drawn at. */
-const weight = (n: StructNode, sized: (n: StructNode) => boolean): number =>
-  n.children.length && !sized(n) ? n.children.reduce((s, c) => s + weight(c, sized), 0) : n.value;
+const weight = (n: StructNode): number =>
+  n.children.length ? n.children.reduce((s, c) => s + weight(c), 0) : n.value;
 
 /** The health most of a circle's dots have, ties to the earlier in `HEALTH`. */
 export function dominantHealth(t: Tally): Health | undefined {
@@ -177,36 +163,56 @@ export function dominantHealth(t: Tally): Health | undefined {
 }
 
 /**
- * The concept a claim's dot sits in: of its concepts in the tree, one drawn in its home area,
- * then the smallest, ties to the lowest id, so a small concept keeps the claims it shares.
+ * Where each claim is drawn, as an ordered class list: a claim takes the first class holding one
+ * of its concepts or tags. Every concept comes first: those drawn in the deepest area, then in
+ * the area lowest by id, then the smallest, so a small concept keeps the claims it shares. Then
+ * every area by its own domain tags, deepest first, for a claim no concept holds. A claim
+ * matching none is unfiled. A grouped count keyed by these classes (`firstClass`) counts claims
+ * exactly where `drawnHome` puts their dots.
  */
-export function homeConcept(
-  dot: Pick<ClaimDotVM, "conceptIds" | "homeId">,
-  concepts: Map<string, { members: number; drawnIn: string | null }>,
-): string | null {
-  let best: string | null = null;
+export function drawnClasses(outline: VaultOutline): DrawnClass[] {
+  const areas = new Map(outline.areas.map((a) => [a.id, a]));
+  const home = new Map(outline.concepts.map((c) => [c.id, displayHome(c, areas)]));
 
-  const rank = (id: string) => {
-    const c = concepts.get(id)!;
+  const concepts = [...outline.concepts].sort((a, b) => {
+    const [x, y] = [home.get(a.id), home.get(b.id)];
 
-    return [c.drawnIn === dot.homeId ? 0 : 1, c.members] as const;
+    return (
+      (y?.depth ?? -1) - (x?.depth ?? -1) ||
+      cmp(x?.id ?? "", y?.id ?? "") ||
+      a.members - b.members ||
+      cmp(a.id, b.id)
+    );
+  });
+
+  return [
+    ...concepts.map((c) => ({ label: c.id, values: [c.id] })),
+    ...outline.areas
+      .filter((a) => a.domains.length)
+      .sort((a, b) => b.depth - a.depth || cmp(a.id, b.id))
+      .map((a) => ({ label: a.id, values: a.domains.flatMap((d) => [d, `#${d}`]) })),
+  ];
+}
+
+const bare = (tag: string) => tag.replace(/^#/, "");
+
+/** Where a claim with these concepts and tags is drawn: the label of the first of `classes` it takes, "" for none. */
+export function drawnHome(classes: DrawnClass[]) {
+  const first = new Map<string, number>();
+
+  classes.forEach((c, i) => {
+    for (const v of c.values) if (!first.has(bare(v))) first.set(bare(v), i);
+  });
+
+  return (concepts: string[], tags: string[]) => {
+    let at = Infinity;
+
+    for (const c of concepts) at = Math.min(at, first.get(c) ?? Infinity);
+
+    for (const t of tags) at = Math.min(at, first.get(bare(t)) ?? Infinity);
+
+    return classes[at]?.label ?? "";
   };
-
-  for (const id of dot.conceptIds) {
-    if (!concepts.has(id)) continue;
-
-    if (best === null) {
-      best = id;
-      continue;
-    }
-
-    const [a, b] = [rank(id), rank(best)];
-
-    if (a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && cmp(id, best) < 0))))
-      best = id;
-  }
-
-  return best;
 }
 
 const HEALTH_ORDER = new Map(HEALTH.map((h, i) => [h.id, i]));
@@ -226,26 +232,79 @@ function dotLeaves(dots: ClaimDotVM[]): StructNode[] {
     );
 }
 
-/** The kind group holding most of a concept's claims, ties to the earlier group. */
-function dominant(byKind: Counts): GroupId {
-  const sums = new Map<GroupId, number>();
+/** Past the cap a scope draws about this many full dots at most, each a batch of `batchUnit` claims. */
+export const BATCH_DOTS = 2500;
 
-  for (const [kind, n] of Object.entries(byKind))
-    sums.set(groupOf(kind || null), (sums.get(groupOf(kind || null)) ?? 0) + n);
+const UNITS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000];
 
-  return KIND_GROUPS.map((g) => g.id).reduce((best, id) =>
-    (sums.get(id) ?? 0) > (sums.get(best) ?? 0) ? id : best,
-  );
+/** How many claims a full batch dot stands for, so `claims` draw as at most `BATCH_DOTS` of them. */
+export const batchUnit = (claims: number) =>
+  UNITS.find((u) => claims <= u * BATCH_DOTS) ?? UNITS[UNITS.length - 1];
+
+/** A batch of a few claims keeps this share of a full dot's area, so it still shows. */
+const MIN_BATCH = 0.12;
+
+/**
+ * Batch dots for a circle's health tally: per health, a full dot for every `unit` claims and a
+ * smaller one for the remainder, so dot area follows claims and no health rounds away.
+ */
+function batchLeaves(parentId: string, tally: Tally | undefined, unit: number): StructNode[] {
+  return HEALTH.flatMap(({ id, label }) => {
+    const n = tally?.[id] ?? 0;
+    const sizes = [...Array<number>(Math.floor(n / unit)).fill(unit), n % unit].filter(Boolean);
+
+    return sizes.map((count, i) =>
+      node({
+        id: `${parentId}#${id}${i}`,
+        kind: "batch",
+        title: label,
+        count,
+        value: Math.max(count, unit * MIN_BATCH),
+        health: id,
+      }),
+    );
+  });
 }
 
+/**
+ * Health tallies by where claims are drawn (a concept's or area's id, "" for unfiled), from the
+ * grouped count over `classes`. The count cannot see contradicts links, so each claim in one
+ * moves from the health its fields give it to the one its links do.
+ */
+export function drawnTallies(classes: DrawnClass[], counts: DrawnCounts): Map<string, Tally> {
+  const out = new Map<string, Tally>();
+  const at = (home: string) => out.get(home) ?? out.set(home, emptyTally()).get(home)!;
+  const homeOf = drawnHome(classes);
+
+  for (const r of counts.rows)
+    at(r.home)[
+      healthOf({ kind: r.kind || null, confidence: r.confidence || null, status: r.status || null })
+    ] += r.count;
+
+  for (const c of counts.contested) {
+    const tally = at(homeOf(c.conceptIds, c.tags));
+    const [before, after] = [healthOf(c), healthOf({ ...c, contested: true })];
+
+    if (before !== after && tally[before] > 0) {
+      tally[before] -= 1;
+      tally[after] += 1;
+    }
+  }
+
+  return out;
+}
+
+/** Past the cap: each circle's health tally by where claims are drawn, and the claims a full dot stands for. */
+export type Batches = { tallies: Map<string, Tally>; unit: number };
+
 /** Keeps the largest children (ties by id) and folds the rest into one "N more" circle. */
-function fold(n: StructNode, sized: (n: StructNode) => boolean): void {
-  n.children.forEach((c) => fold(c, sized));
-  const parts = n.children.filter((c) => c.kind !== "claim");
+function fold(n: StructNode): void {
+  n.children.forEach(fold);
+  const parts = n.children.filter((c) => !isDot(c));
 
   if (parts.length <= MAX_CHILDREN) return;
 
-  const ranked = [...parts].sort((a, b) => weight(b, sized) - weight(a, sized) || cmp(a.id, b.id));
+  const ranked = [...parts].sort((a, b) => weight(b) - weight(a) || cmp(a.id, b.id));
 
   const keep = new Set(ranked.slice(0, MAX_CHILDREN - 1));
   const rest = parts.filter((c) => !keep.has(c));
@@ -258,26 +317,26 @@ function fold(n: StructNode, sized: (n: StructNode) => boolean): void {
     children: rest,
   });
 
-  fold(more, sized);
-  n.children = [...n.children.filter((c) => c.kind === "claim" || keep.has(c)), more];
+  fold(more);
+  n.children = [...n.children.filter((c) => isDot(c) || keep.has(c)), more];
 }
 
 /**
  * Largest circle first, ties by id, as the comp packs: front-chain packing in that order leaves
  * the smallest gaps. Dots keep their health order, after any circles beside them.
  */
-function order(n: StructNode, sized: (n: StructNode) => boolean): void {
-  const circles = n.children.filter((c) => c.kind !== "claim");
-  const w = new Map(circles.map((c) => [c, weight(c, sized)]));
+function order(n: StructNode): void {
+  const circles = n.children.filter((c) => !isDot(c));
+  const w = new Map(circles.map((c) => [c, weight(c)]));
 
   circles.sort((a, b) => w.get(b)! - w.get(a)! || cmp(a.id, b.id));
-  n.children = [...circles, ...n.children.filter((c) => c.kind === "claim")];
-  circles.forEach((c) => order(c, sized));
+  n.children = [...circles, ...n.children.filter(isDot)];
+  circles.forEach(order);
 }
 
-/** With dots: every circle's health tally and dominant health. */
+/** Every circle's health tally, from the dots inside it, and its dominant health. */
 function tallyUp(n: StructNode): Tally {
-  if (n.kind === "claim") return { ...emptyTally(), [n.health!]: 1 };
+  if (isDot(n)) return { ...emptyTally(), [n.health!]: n.count };
 
   const t = emptyTally();
 
@@ -294,8 +353,7 @@ function tallyUp(n: StructNode): Tally {
 }
 
 /** Whether a circle holds only dots. */
-export const holdsDots = (n: StructNode) =>
-  n.children.length > 0 && n.children.every((c) => c.kind === "claim");
+export const holdsDots = (n: StructNode) => n.children.length > 0 && n.children.every(isDot);
 
 function link(n: StructNode, parent: StructNode | null, depth: number) {
   n.parent = parent;
@@ -304,49 +362,67 @@ function link(n: StructNode, parent: StructNode | null, depth: number) {
   for (const c of n.children) link(c, n, depth + 1);
 }
 
-/** A concept with no dot of its own, as many dots' area as it takes to read as a circle. */
-const EMPTY_CONCEPT = 4;
+/** A concept or area with nothing drawn in it, as many full dots' area as it takes to read as a circle. */
+const EMPTY = 4;
 
 /**
- * The laid-out circle tree for an outline, with every node by id. With `dots`, every claim in
- * scope, each claim is drawn once as a dot; without, concepts hold kind groups.
+ * Room around circles, in full-dot radii, so a pack of many small circles spends its space on
+ * claims as one of a few large circles does. Dots touch (each is drawn smaller than its circle);
+ * circles sit `GAP` apart; a circle of dots keeps `RIM.dots` clear inside its ring, and a circle
+ * that carries an arc label `RIM.arc` (an area over its own claims, `RIM.area`), or that share
+ * of its content's radius when larger, so the label has room at any zoom. A circle of batches
+ * is named by a pill and keeps the thin rim.
  */
-export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
+const GAP = { root: 0.71, inner: 0.48 };
+const RIM = { dots: 0.6, arc: 1.43, area: 2.14, share: 0.085 };
+
+/**
+ * The laid-out circle tree for an outline, with every node by id: with `dots`, every claim in
+ * scope, each claim is a dot; without, each circle's tally in `batches` is drawn as batch dots in
+ * the same places, and each area in `merged` holds its whole tally as its own dots, with no
+ * circle inside it.
+ */
+export function buildTree(
+  outline: VaultOutline,
+  dots: ClaimDotVM[] | null,
+  batches?: Batches,
+  merged?: Map<string, Tally>,
+) {
   const areas = new Map(outline.areas.map((a) => [a.id, a]));
   const homed = new Map<string, ConceptVM[]>();
   const homeless: ConceptVM[] = [];
-  const drawnIn = new Map<string, { members: number; drawnIn: string | null }>();
 
   for (const c of outline.concepts) {
     const home = displayHome(c, areas);
-    drawnIn.set(c.id, { members: c.members, drawnIn: home?.id ?? null });
 
     if (home) homed.set(home.id, [...(homed.get(home.id) ?? []), c]);
     else homeless.push(c);
   }
 
-  // Each claim's dot: in its home concept, else its home area, else Unfiled.
-  const inConcept = new Map<string, ClaimDotVM[]>();
-  const inArea = new Map<string, ClaimDotVM[]>();
-  const loose: ClaimDotVM[] = [];
-  const add = (m: Map<string, ClaimDotVM[]>, k: string, d: ClaimDotVM) =>
-    m.set(k, [...(m.get(k) ?? []), d]);
+  // Each claim's dot by where it is drawn: a concept's or an area's id, "" for unfiled.
+  const placed = new Map<string, ClaimDotVM[]>();
 
-  for (const d of dots ?? []) {
-    const c = homeConcept(d, drawnIn);
+  if (dots) {
+    const homeOf = drawnHome(drawnClasses(outline));
 
-    if (c) add(inConcept, c, d);
-    else if (d.homeId && areas.has(d.homeId)) add(inArea, d.homeId, d);
-    else loose.push(d);
+    for (const d of dots) {
+      const home = homeOf(d.conceptIds, d.tags);
+      const list = placed.get(home);
+
+      if (list) list.push(d);
+      else placed.set(home, [d]);
+    }
   }
 
-  const sized = (n: StructNode) => !dots && bySize(n);
+  const unit = dots ? 1 : (batches?.unit ?? 1);
   const byId = (a: { id: string }, b: { id: string }) => cmp(a.id, b.id);
 
+  /** The dots drawn directly in the circle `id`, for the claims whose home is `home`. */
+  const dotsAt = (home: string, id = home) =>
+    dots ? dotLeaves(placed.get(home) ?? []) : batchLeaves(id, batches?.tallies.get(home), unit);
+
   const conceptNode = (c: ConceptVM) => {
-    const children = dots
-      ? dotLeaves(inConcept.get(c.id) ?? [])
-      : kindLeaves(c.id, c.byKind, { conceptId: c.id });
+    const children = dotsAt(c.id);
 
     return node({
       id: c.id,
@@ -354,15 +430,33 @@ export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
       title: c.title,
       count: c.members,
       concept: c,
-      group: dominant(c.byKind),
       children,
-      value: dots ? (children.length ? 0 : EMPTY_CONCEPT) : Math.max(c.members, 1),
+      value: children.length ? 0 : EMPTY * unit,
     });
   };
 
   const seen = new Set<string>();
 
+  const see = (a: AreaVM) => {
+    seen.add(a.id);
+
+    for (const id of a.childIds) {
+      const c = areas.get(id);
+
+      if (c && !seen.has(id)) see(c);
+    }
+  };
+
   const areaNode = (a: AreaVM): StructNode => {
+    const whole = merged?.get(a.id);
+    const of = { id: a.id, kind: "area", title: a.title, count: a.stats.members, area: a } as const;
+
+    if (whole) {
+      see(a);
+
+      return node({ ...of, children: batchLeaves(a.id, whole, unit) });
+    }
+
     seen.add(a.id);
 
     const childAreas = a.childIds
@@ -373,51 +467,22 @@ export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
 
     const concepts = (homed.get(a.id) ?? []).sort(byId).map(conceptNode);
     let children = [...childAreas, ...concepts];
+    // Claims homed here that no concept holds: an "Other claims" circle, or the area's own dots.
+    const own = dotsAt(a.id);
 
-    if (dots) {
-      // Claims homed here that no concept holds: an "Other claims" circle, or the area's own dots.
-      const own = dotLeaves(inArea.get(a.id) ?? []);
+    if (children.length && own.length)
+      children.push(
+        node({
+          id: `${a.id}#rest`,
+          kind: "rest",
+          title: "Other claims",
+          count: own.reduce((s, d) => s + d.count, 0),
+          children: own,
+        }),
+      );
+    else if (!children.length) children = own;
 
-      if (children.length && own.length)
-        children.push(
-          node({
-            id: `${a.id}#rest`,
-            kind: "rest",
-            title: "Other claims",
-            count: own.length,
-            children: own,
-          }),
-        );
-      else if (!children.length) children = own;
-    } else {
-      // Members through domain tags, or through concepts drawn in another area, are under no
-      // circle here. Overlapping children make this a lower bound.
-      const rest = a.stats.members - children.reduce((s, c) => s + c.count, 0);
-
-      if (children.length && rest > 0)
-        children.push(
-          node({
-            id: `${a.id}#rest`,
-            kind: "rest",
-            title: "Other claims",
-            count: rest,
-            value: rest,
-          }),
-        );
-
-      // An area with nothing inside shows its own kind mix.
-      if (!children.length) children = kindLeaves(a.id, a.stats.byKind, { areaId: a.id });
-    }
-
-    return node({
-      id: a.id,
-      kind: "area",
-      title: a.title,
-      count: a.stats.members,
-      area: a,
-      children,
-      value: Math.max(a.stats.members, 1),
-    });
+    return node({ ...of, children, value: children.length ? 0 : EMPTY * unit });
   };
 
   const top = outline.areas.filter((a) => !a.parentId || !areas.has(a.parentId)).sort(byId);
@@ -425,6 +490,7 @@ export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
 
   // A cycle in parent links leaves areas unreached from the top; still draw them.
   for (const a of [...outline.areas].sort(byId)) if (!seen.has(a.id)) children.push(areaNode(a));
+  const loose = dotsAt("", UNFILED);
 
   if (outline.unfiled > 0 || homeless.length || loose.length) {
     children.push(
@@ -434,37 +500,33 @@ export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
         title: "Unfiled",
         count: outline.unfiled,
         value: Math.max(outline.unfiled, 1),
-        children: [...homeless.sort(byId).map(conceptNode), ...dotLeaves(loose)],
+        children: [...homeless.sort(byId).map(conceptNode), ...loose],
       }),
     );
   }
 
   const root = node({ id: "", kind: "root", title: "All areas", count: outline.total, children });
-  fold(root, sized);
-  order(root, sized);
+  fold(root);
+  order(root);
   link(root, null, 0);
+  tallyUp(root);
 
-  if (dots) {
-    tallyUp(root);
-    // Dots touch (each is drawn smaller than its circle) and circles sit close, so the claims get
-    // the room; each circle that can carry an arc label keeps a clear rim for it.
-    pack(
-      root,
-      PACK_SIZE,
-      (n, depth) => (holdsDots(n) ? 0 : depth ? 4 : 6),
-      () => false,
-      (n) => (!n.parent ? 0 : holdsDots(n) ? (n.kind === "area" ? 18 : 5) : 12),
-    );
-  } else {
-    // Kind groups sit close inside their concept; containers keep the comp's roomier padding,
-    // whose rim leaves room for an arc label.
-    pack(
-      root,
-      PACK_SIZE,
-      (n, depth) => (n.kind === "concept" ? 3 : ([40, 32, 20][depth] ?? 12)),
-      sized,
-    );
-  }
+  const dot = Math.sqrt(unit);
+
+  pack(
+    root,
+    PACK_SIZE,
+    (n, depth) => (holdsDots(n) ? 0 : (depth ? GAP.inner : GAP.root) * dot),
+    (n, inner) => {
+      if (!n.parent) return 0;
+
+      if (!holdsDots(n)) return Math.max(RIM.arc * dot, RIM.share * inner);
+
+      return n.kind === "area" && dots
+        ? Math.max(RIM.area * dot, RIM.share * inner)
+        : RIM.dots * dot;
+    },
+  );
 
   // The root's rim hugs its areas, so the view framed on them shows it whole.
   if (root.children.length) root.r = (frame(root)[2] / 2.06) * 1.01;
@@ -482,6 +544,31 @@ export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
 }
 
 /**
+ * Past the cap an area drawn smaller than this share of the whole pack's radius is too small to
+ * show the circles inside it.
+ */
+const MERGE_BELOW = 0.14;
+
+/**
+ * The areas of a fully drawn tree too small to show the circles inside them, each with the
+ * tally of all it holds: drawn again with these as `merged`, they hold that tally as their own
+ * dots.
+ */
+export function mergedAreas({ root }: ReturnType<typeof buildTree>): Map<string, Tally> {
+  const out = new Map<string, Tally>();
+
+  const visit = (n: StructNode) => {
+    if (n.kind === "area" && n.r < MERGE_BELOW * root.r && n.children.some((c) => !isDot(c)))
+      out.set(n.id, n.tally!);
+    else n.children.forEach(visit);
+  };
+
+  visit(root);
+
+  return out;
+}
+
+/**
  * Past the cap for the whole KB: the outermost area or concept around the focus whose claims are
  * few enough to draw as dots, or null.
  */
@@ -490,20 +577,14 @@ export const dotScope = (focus: StructNode, cap: number) =>
   null;
 
 /**
- * Draws one area's or concept's claims as dots inside the circle it already has: lays its subtree
- * out with `dots` as `buildTree` would, scales that into place, and swaps it in, so nothing outside
- * moves. Mutates `tree` and returns it with a new node index.
+ * Swaps what a circle holds for what `laid`, the same circle from another layout of the outline,
+ * holds, scaled into the circle `tree` already has, so nothing outside it moves. Mutates both
+ * trees and returns `tree` with a new node index.
  */
-export function graftDots(
-  tree: ReturnType<typeof buildTree>,
-  outline: VaultOutline,
-  scopeId: string,
-  dots: ClaimDotVM[],
-) {
-  const at = tree.nodes.get(scopeId);
-  const laid = buildTree(outline, dots).nodes.get(scopeId);
+export function graft(tree: ReturnType<typeof buildTree>, laid: StructNode | undefined) {
+  const at = laid && tree.nodes.get(laid.id);
 
-  if (!at || !laid || !laid.r) return tree;
+  if (!at || !laid.r) return tree;
   const s = at.r / laid.r;
 
   const move = (n: StructNode) => {
@@ -541,6 +622,39 @@ export function graftDots(
   return { root: tree.root, nodes };
 }
 
+/** Draws one area's or concept's claims as dots inside the circle it already has. */
+export const graftDots = (
+  tree: ReturnType<typeof buildTree>,
+  outline: VaultOutline,
+  scopeId: string,
+  dots: ClaimDotVM[],
+) => graft(tree, buildTree(outline, dots).nodes.get(scopeId));
+
+/**
+ * The tree drawn past the cap. Areas too small to show the circles inside them hold all their
+ * claims as their own dots. The top-level circle `openId`, the one the focus is in, is drawn in
+ * full in the circle it has, at the unit its own claims call for. `scoped`, an area or concept
+ * under the cap, draws its claims. `unit` is the claims a full dot stands for around the focus.
+ */
+export function drawnTree(
+  outline: VaultOutline,
+  batches: Batches,
+  openId = "",
+  scoped?: { id: string; dots: ClaimDotVM[] },
+) {
+  const whole = buildTree(outline, null, batches);
+  const merged = mergedAreas(whole);
+  const open = openId ? whole.nodes.get(openId) : undefined;
+  const unit = open ? batchUnit(drawnCount(open)) : batches.unit;
+  let tree = merged.size ? buildTree(outline, null, batches, merged) : whole;
+
+  if (open) tree = graft(tree, buildTree(outline, null, { ...batches, unit }).nodes.get(openId));
+
+  if (scoped) tree = graftDots(tree, outline, scoped.id, scoped.dots);
+
+  return { ...tree, unit };
+}
+
 export const ancestors = (n: StructNode) => {
   const out: StructNode[] = [];
 
@@ -555,13 +669,13 @@ export const ancestors = (n: StructNode) => {
  * (keeping room for the siblings), then the focus's siblings, with their children if all fit.
  */
 export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
-  const out = ancestors(focus).filter((n) => n.kind !== "claim");
+  const out = ancestors(focus).filter((n) => !isDot(n));
 
   // Dots are drawn apart from circles, wherever their circle is.
   const childrenOf = (list: StructNode[]) =>
     list
       .flatMap((n) => n.children)
-      .filter((n) => n.kind !== "claim")
+      .filter((n) => !isDot(n))
       .sort((a, b) => b.r - a.r);
 
   const fits = (list: StructNode[], cap = limit) => {
@@ -572,7 +686,7 @@ export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
   };
 
   const siblings = (focus.parent?.children ?? [])
-    .filter((n) => n !== focus && n.kind !== "claim")
+    .filter((n) => n !== focus && !isDot(n))
     .sort((a, b) => b.r - a.r);
   const room = limit - siblings.length;
 
@@ -598,12 +712,13 @@ export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
 
 /**
  * Screen radii where labels start: a rim arc on padded containers (smaller on a phone, in a
- * smaller font) and on concepts, centred text.
+ * smaller font) and on concepts, centred text, and a pill hung on the rim of a circle of batches.
  */
 const ARC_MIN = 48;
 const ARC_MIN_SMALL = 34;
 const ARC_CONCEPT = 84;
 const PILL_AREA = 18;
+const PILL_BATCHES = 13;
 const PILL_CONCEPT = 22;
 const PILL_LABEL = 26;
 
@@ -618,13 +733,36 @@ const ARC_CHAR = 0.68;
 /** The radius of an arc label's baseline, inside a circle of screen radius `r`. */
 export const arcRadius = (r: number) => Math.max(22, r - 10.5);
 
-/** With dots, the claims drawn inside a circle (its size follows them); past the cap, undefined. */
-export const drawnCount = (n: StructNode) =>
-  n.tally ? HEALTH.reduce((s, h) => s + n.tally![h.id], 0) : undefined;
+/** The claims drawn inside a circle, which its size follows. */
+export const drawnCount = (n: StructNode) => HEALTH.reduce((s, h) => s + (n.tally?.[h.id] ?? 0), 0);
 
-/** A circle's figure on the canvas: what its size follows, drawn claims with dots, else members. */
+/** A circle's figure on the canvas: the claims drawn inside it. */
 export const countLabel = (n: StructNode) =>
-  n.kind === "more" ? "" : ` · ${(drawnCount(n) ?? n.count).toLocaleString()}`;
+  n.kind === "more" ? "" : ` · ${drawnCount(n).toLocaleString()}`;
+
+const LEAD = /^\s*[·:\-–—/|,]\s*(?=\S)/;
+
+/**
+ * A circle's name on the canvas, without its parent's name, which the circle around it already
+ * says: "Intake · Core" inside Intake reads "Core", and "Routing (Core)" inside that, "Routing".
+ */
+export function shortTitle(n: StructNode): string {
+  const p = n.parent;
+
+  if (!p) return n.title;
+  const rest = n.title.startsWith(p.title) ? n.title.slice(p.title.length) : "";
+
+  if (LEAD.test(rest)) return rest.replace(LEAD, "");
+
+  for (const name of [p.title, shortTitle(p)]) {
+    const tail = ` (${name})`;
+
+    if (n.title.length > tail.length && n.title.endsWith(tail))
+      return n.title.slice(0, -tail.length);
+  }
+
+  return n.title;
+}
 
 function shorten(title: string, max: number) {
   if (title.length <= max) return title;
@@ -642,7 +780,7 @@ function arc(n: StructNode, r: number, small = false): Label {
   const span = small ? ARC_SPAN_SMALL : ARC_SPAN;
   const fits = Math.floor((arcRadius(r) * span) / (size * ARC_CHAR)) - count.length;
 
-  return { arc: true, title: shorten(n.title, fits), count, size };
+  return { arc: true, title: shorten(shortTitle(n), fits), count, size };
 }
 
 /** A dot's drawn radius, as a share of its circle's; the rest is the gap to its neighbours. */
@@ -673,37 +811,34 @@ export function tierOf(screenRadius: number, focused = false): Tier {
 /**
  * The label for a circle off the focus's path, drawn at screen radius `r` (`small` on a phone).
  * Areas, Unfiled and folds carry title and count on a rim arc once it holds a readable title,
- * and concepts once they are large; smaller circles get a centred title cut to fit, the tiniest
- * none. Every concept from about 22 px is named. Two levels below the focus only areas, concepts
- * and leaves are labelled, kind groups only inside a concept large enough for an arc, and an
- * area's "Other claims" stays a quiet ring until its area is the focus.
+ * and concepts once they are large; smaller circles and circles of batches get a title pill, the
+ * tiniest none. Every concept from about 22 px is named. Two levels below the focus only areas
+ * and concepts are labelled, and an area's "Other claims" stays a quiet ring until its area is
+ * the focus.
  */
 export function label(n: StructNode, r: number, focus: StructNode, small = false): Label | null {
   const below = n.depth - focus.depth;
   const arcMin = small ? ARC_MIN_SMALL : ARC_MIN;
   const pillMin = n.kind === "concept" ? PILL_CONCEPT : PILL_LABEL;
-  const pill = (): Label => ({
-    arc: false,
-    title: shorten(n.title, Math.max(6, Math.floor(r / 3.5))),
-  });
+  const pill = (): Label => ({ arc: false, title: shortTitle(n) });
 
-  if (n.kind === "claim" || (n.kind === "rest" && n.parent !== focus)) return null;
+  if (isDot(n) || (n.kind === "rest" && n.parent !== focus)) return null;
 
-  // A concept or "Other claims" full of dots: a centred title over them while they are small,
-  // a rim arc once they carry their own text.
-  if (n.kind !== "area" && holdsDots(n)) {
+  // A circle full of batches, or a concept or "Other claims" full of claims: a pill while its
+  // dots are small, and for claims a rim arc once they carry their own text.
+  if (holdsDots(n) && (n.kind !== "area" || n.children[0].kind === "batch")) {
     if (below > 3) return null;
+    const [lead] = n.children;
 
-    if (dotRadius(n.children[0], r / n.r) >= TIERS[1].from)
+    if (lead.kind === "claim" && dotRadius(lead, r / n.r) >= TIERS[1].from)
       return r >= arcMin ? arc(n, r, small) : null;
 
-    return r >= pillMin ? pill() : null;
+    return r >= (lead.kind === "batch" && n.kind === "area" ? PILL_BATCHES : pillMin)
+      ? pill()
+      : null;
   }
 
   if (below > 2) return null;
-
-  // Kind groups two levels down would collide with their concept's centred title.
-  if (n.kind === "kind" && below > 1 && (r * n.parent!.r) / n.r < ARC_CONCEPT) return null;
 
   if (n.children.length && r >= (n.kind === "concept" ? ARC_CONCEPT : arcMin))
     return arc(n, r, small);
@@ -716,25 +851,12 @@ export function label(n: StructNode, r: number, focus: StructNode, small = false
 }
 
 /**
- * Containers whose claims lean uncertain, drawn with a dashed ring as the comp draws them: with
- * dots, a concept or remainder whose dominant health is contested, hypothesis or guess; past the
- * cap, a hypothesis or question kind group, or a concept whose most common confidence is a
- * hypothesis, a guess or none.
+ * Containers whose claims lean uncertain, drawn with a dashed ring as the comp draws them: a
+ * concept or remainder whose dominant health is contested, hypothesis or guess.
  */
-export function unsure(n: StructNode): boolean {
-  if (n.tally)
-    return (
-      (n.kind === "concept" || n.kind === "rest") &&
-      (n.health === "contested" || n.health === "hypothesis" || n.health === "guess")
-    );
-
-  if (n.kind === "kind") return n.rawKind === "hypothesis" || n.rawKind === "question";
-
-  if (n.kind !== "concept" || !n.concept) return false;
-  const [top] = Object.entries(n.concept.byConfidence).sort(([a, x], [b, y]) => y - x || cmp(a, b));
-
-  return !!top && top[0] !== "validated";
-}
+export const unsure = (n: StructNode) =>
+  (n.kind === "concept" || n.kind === "rest") &&
+  (n.health === "contested" || n.health === "hypothesis" || n.health === "guess");
 
 /** A focused claim's view spans this many of its radii, so its neighbours read around it. */
 export const CLAIM_FRAME = 8;
@@ -765,7 +887,9 @@ export function pinchTarget(focus: StructNode, view: [number, number, number]): 
 
   if (scale > 1.15) {
     for (let n: StructNode | undefined = focus; n;) {
-      n = n.children.find((c) => Math.hypot(c.x - view[0], c.y - view[1]) <= c.r);
+      n = n.children.find(
+        (c) => c.kind !== "batch" && Math.hypot(c.x - view[0], c.y - view[1]) <= c.r,
+      );
 
       if (n && off(n) < off(best)) best = n;
     }
@@ -835,7 +959,11 @@ export function arcBoxes(
   return out;
 }
 
-/** Where a pill may sit, in radii from its circle's centre, tried in order. */
+/**
+ * Where a pill may sit, in radii from its circle's centre, tried in order: the centre first, or
+ * for a `rim` pill that would cover most of its circle, on the rim, where the circle shows
+ * above it.
+ */
 const NUDGES = [
   [0, 0],
   [0, -0.55],
@@ -843,28 +971,30 @@ const NUDGES = [
   [0.5, 0],
   [-0.5, 0],
 ];
+const RIM_NUDGES = [[0, 1], [0, -1], ...NUDGES];
+const PILL_COVERS = 1.5;
 
 /**
  * Title pills, shallowest `rank` first and then the largest circle, so an area keeps its name
  * before the concepts inside it. Each takes the first nudge clear of `avoid` (arc labels) and of
  * those already placed, or is dropped. A pill is up to 2.2 radii wide (at least 14 characters)
- * and wraps to two lines; sizes are estimated from the font size, at about 0.55em a character.
+ * and wraps to two lines; sizes are estimated from the font size, at about 0.58em a character
+ * with one to spare, so a title of wide letters still fits its line.
  */
 export function placePills<
-  T extends { x: number; y: number; r: number; title: string; rank?: number },
+  T extends { x: number; y: number; r: number; title: string; rank?: number; rim?: boolean },
 >(items: T[], font = 12, avoid: Box[] = []): (T & { width: number })[] {
   const placed: Box[] = [...avoid];
   const out: (T & { width: number })[] = [];
-  const em = font * 0.55;
+  const em = font * 0.58;
 
   for (const it of [...items].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0) || b.r - a.r)) {
     const max = Math.max(em * 14, it.r * 2.2);
-    const text = it.title.length * em;
+    const text = (it.title.length + 1) * em;
     const width = Math.min(max, text + 20);
     const height = Math.min(2, Math.ceil(text / (max - 20))) * font * 1.25 + 6;
 
-    // The centre first, then towards the top or bottom of the circle, then to either side.
-    for (const [dx, dy] of NUDGES) {
+    for (const [dx, dy] of it.rim && width > it.r * PILL_COVERS ? RIM_NUDGES : NUDGES) {
       const x = it.x + dx * it.r;
       const y = it.y + dy * it.r;
       const box = { l: x - width / 2, r: x + width / 2, t: y - height / 2, b: y + height / 2 };
