@@ -42,6 +42,7 @@ import "./records.css";
 import type { Site } from "./lib/site.ts";
 import { Evidence } from "./evidence.tsx";
 import { AOHandoff, Conflicts, History, SavedAssessment } from "./record-parts.tsx";
+import { sentence } from "./lib/labels.ts";
 
 /** The claims this one contradicts, and the registry entries that hold the pair. */
 function contradictionOf(a: Assertion, data: Knowledge, graph: ReturnType<typeof relationships>) {
@@ -115,9 +116,9 @@ function RecordedFacts({ a }: { a: Assertion }) {
     [
       "Attestation",
       a.attestation ||
-        `${["decision", "fact", "need", "rule"].includes(a.kind || "") ? "direct" : "inferred"} (AO default)`,
+        `${["decision", "fact", "need", "rule"].includes(a.kind || "") ? "direct" : "inferred"} (default)`,
     ],
-    ["AO status", a.status],
+    ["Status", a.status],
     ["Speaker", a.provenanceSpeaker ?? a.speaker],
     ["Speaker role", a.provenanceSpeakerRole ?? a.speakerRole],
     ["Valid from", a.validFrom && <DateValue value={a.validFrom} />],
@@ -135,7 +136,7 @@ function RecordedFacts({ a }: { a: Assertion }) {
           )}
         </>
       ) : (
-        "Not yet (AO default)"
+        "Not yet (default)"
       ),
     ],
     ["Priority", a.priority],
@@ -376,9 +377,9 @@ function InlineFacts({ own, a, data }: { own: Own; a?: Assertion; data?: Knowled
           {own.kind ?? NO_KIND} · {group.label}
           {own.legacyKind &&
             own.legacyKind !== own.kind &&
-            ` (assertionKind records ${own.legacyKind})`}
+            ` (also recorded as ${own.legacyKind})`}
         </Fact>
-        <Fact>Stored confidence: {own.confidence ?? "not recorded"}</Fact>
+        {own.confidence && <Fact>{sentence(own.confidence)}</Fact>}
       </Facts>
       {chips && (
         <p className="akr-concepts">

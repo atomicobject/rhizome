@@ -31,6 +31,8 @@ import {
   useSite,
 } from "./site/data.tsx";
 import { ScopedPair } from "./site/scoped.tsx";
+import { useNativeModelSnapshot } from "./lib/modeling.ts";
+import { Attributes } from "./record-generic.tsx";
 import "./knowledge.css";
 import "./records.css";
 
@@ -152,6 +154,12 @@ function Whole({
   );
 }
 
+/** A concept can be a data-model entity: model attributes that name it as their owner. */
+function EntityAttributes({ kbId }: { kbId?: string | null }) {
+  const snap = useNativeModelSnapshot();
+  return kbId && !snap.loading ? <Attributes snap={snap} entityId={kbId} /> : null;
+}
+
 export default function ConceptPage() {
   const context = useViewContext();
   const path = context.kind === "node" ? context.ref.notePath : "";
@@ -185,6 +193,7 @@ export default function ConceptPage() {
           c ? (
             <>
               <Body text={stripComments(noteBody(c.content ?? ""))} site={site} from={path} />
+              <EntityAttributes kbId={c.kbId} />
               <SectionBody status={sectionStatus(query)} what="where it sits in the KB">
                 {() => site && <Whole site={site} path={path} scope={scope} />}
               </SectionBody>

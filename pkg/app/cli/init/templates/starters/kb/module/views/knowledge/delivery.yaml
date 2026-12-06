@@ -9,7 +9,7 @@ mount:
   group: Knowledge Base
   order: 25
 params:
-  - { name: tab, kind: string, default: scope }
+  - { name: tab, kind: string }
   - { name: product, kind: string }
 # A KB whose scope of record lives in one source note can name it in an ejected copy, with the
 # section listing what is in and out (each bullet ends in the claim that records it):

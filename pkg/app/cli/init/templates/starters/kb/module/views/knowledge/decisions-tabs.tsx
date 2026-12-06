@@ -5,8 +5,11 @@ import type { ViewNodeRef } from "@rhizome/kit";
 import { REQUESTS } from "./lib/decision-requests.ts";
 import { openQuestion, plain } from "./lib/decisions.ts";
 import type { QuestionRow, ScopeCall } from "./lib/decisions.ts";
-import { RecordTitle, plural } from "./site/data.tsx";
-import { Request } from "./request.tsx";
+import { RecordTitle } from "./site/data.tsx";
+import { plural } from "./lib/labels.ts";
+import { ChatAction, SelectBox } from "./chat-action.tsx";
+import type { ChatItem } from "./chat-action.tsx";
+import { selection, useSelection } from "./lib/selection.ts";
 import { CallButton, CallMark, ClaimLink, Gates, NOT_STATED, Options, day, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 
@@ -15,78 +18,92 @@ const GROUPS = [
   { value: "who", label: "Who can answer" },
   { value: "gates", label: "What it holds up" },
 ];
-const HOLDS = "Holds up model rows";
+const HOLDS = "Holds up parts of the model";
 
 export function QuestionsTab({ k, rows }: { k: Shared; rows: QuestionRow[] }) {
   const [group, setGroup] = useState("who");
-  const [checked, setChecked] = useState<Set<string>>(() => new Set());
+  const sel = useSelection();
+  const checked = new Set(sel.items.map((i) => i.id));
   const open = rows.filter((r) => openQuestion(r.claim));
   const settled = rows.filter((r) => !openQuestion(r.claim));
-  const keysOf = (r: QuestionRow) =>
-    group === "who"
-      ? r.who.length
-        ? r.who
-        : [NOT_STATED]
-      : [r.gates.length ? HOLDS : "Holds up nothing in the model yet"];
-  const size = (name: string) => open.filter((r) => keysOf(r).includes(name)).length;
-  const last = (name: string) =>
-    Number(name === NOT_STATED || (group === "gates" && name !== HOLDS));
-  const order = uniq(open.flatMap(keysOf)).sort(
-    (a, b) => last(a) - last(b) || size(b) - size(a) || a.localeCompare(b),
-  );
-  // A question several people can answer is listed once, under the first of them in group order.
-  const home = (r: QuestionRow) => order.find((name) => keysOf(r).includes(name))!;
-  const names = order.filter((name) => open.some((r) => home(r) === name));
-  const picked = open.filter((r) => checked.has(r.claim.path));
-  const set = (paths: string[], on: boolean) =>
-    setChecked((prev) => {
-      const next = new Set(prev);
-      for (const p of paths) on ? next.add(p) : next.delete(p);
-      return next;
-    });
-  const agenda = REQUESTS.agenda(picked, k.product);
+  // Groups for a grouping: each question listed once, under the first of its keys in group order.
+  const groupsBy = (g: string) => {
+    const keysOf = (r: QuestionRow) =>
+      g === "who"
+        ? r.who.length
+          ? r.who
+          : [NOT_STATED]
+        : [r.gates.length ? HOLDS : "Holds up nothing in the model yet"];
+    const size = (name: string) => open.filter((r) => keysOf(r).includes(name)).length;
+    const last = (name: string) => Number(name === NOT_STATED || (g === "gates" && name !== HOLDS));
+    const order = uniq(open.flatMap(keysOf)).sort(
+      (a, b) => last(a) - last(b) || size(b) - size(a) || a.localeCompare(b),
+    );
+    const home = (r: QuestionRow) => order.find((name) => keysOf(r).includes(name))!;
+    return { home, names: order.filter((name) => open.some((r) => home(r) === name)) };
+  };
+  const { home, names } = groupsBy(group);
+  // A toggle whose every choice gives one group changes nothing.
+  const canRegroup = GROUPS.some((g) => groupsBy(g.value).names.length > 1);
+  // Checked questions join the KB's chat selection; the tray sends them as one agenda request.
+  const chat = (r: QuestionRow): ChatItem => ({
+    id: r.claim.path,
+    title: r.claim.headline,
+    task: "Draft a meeting agenda",
+    prompt: REQUESTS.agenda([r], k.product),
+  });
+  const set = (list: QuestionRow[], on: boolean) =>
+    on ? selection.add(list.map(chat)) : selection.remove(list.map((r) => r.claim.path));
+  // A column every row says the same thing in is said once above the table instead.
+  const holdsAny = open.some((r) => r.gates.length || r.calls.length);
+  const speakers = uniq(open.map((r) => r.claim.speaker ?? ""));
+  const oneSpeaker = open.length > 1 && speakers.length === 1 ? speakers[0] || "no recorded speaker" : undefined;
+  const single = names.length === 1 ? names[0] : undefined;
+  const allChecked = open.every((r) => checked.has(r.claim.path));
+  const notes = [
+    single && group === "who" &&
+      (single === NOT_STATED ? "No question names who can answer it." : `${single} can answer all of these (named in the question text).`),
+    !holdsAny && "None of these hold up anything in the model yet.",
+    oneSpeaker && `All raised by ${oneSpeaker}.`,
+  ].filter(Boolean);
+  const cols = 3 + Number(holdsAny);
   return (
     <>
       <Section
         title="Open questions"
         count={open.length}
-        caption="Inside each group, the questions that hold up the most model rows come first. A question several people can answer is listed once, under the first of them. Check questions to build an agenda request for a meeting."
+        caption={`${names.length > 1 ? "Inside each group, the questions that hold up the most parts of the model come first. A question several people can answer is listed once, under the first of them. " : holdsAny ? "The questions that hold up the most parts of the model come first. " : ""}Check questions, then send them from the tray to draft a meeting agenda.`}
         controls={
-          <Segmented
-            label="Group by"
-            showLabel
-            value={group}
-            onChange={setGroup}
-            options={GROUPS}
-          />
+          canRegroup && (
+            <Segmented
+              label="Group by"
+              showLabel
+              value={group}
+              onChange={setGroup}
+              options={GROUPS}
+            />
+          )
         }
         empty={open.length ? undefined : "No open questions match this product."}
       >
         {() => (
           <>
-            <div className="ak-d-agenda">
-              <span>
-                {picked.length
-                  ? `${plural(picked.length, "question")} checked`
-                  : "No questions checked. Check some to draft an agenda."}
-              </span>
-              {picked.length > 0 && <Request label="Draft the meeting agenda" text={agenda} />}
-              {picked.length > 0 && (
-                <button
-                  type="button"
-                  className="ak-d-linkbtn"
-                  onClick={() => setChecked(new Set())}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
+            {(notes.length > 0 || single) && (
+              <p className="ak-d-sub ak-d-notes">
+                {notes.join(" ")}{" "}
+                {single && (
+                  <button type="button" className="ak-d-linkbtn" onClick={() => set(open, !allChecked)}>
+                    {allChecked ? "Uncheck all" : "Check all"}
+                  </button>
+                )}
+              </p>
+            )}
             <table className="ak-d-table">
               <thead>
                 <tr>
-                  <th aria-label="Include in the agenda" />
+                  <th aria-label="Include in the agenda" style={{ width: 24 }} />
                   <th style={{ width: "46%" }}>Question</th>
-                  <th>Holds up</th>
+                  {holdsAny && <th>Holds up</th>}
                   <th>Raised</th>
                 </tr>
               </thead>
@@ -95,8 +112,9 @@ export function QuestionsTab({ k, rows }: { k: Shared; rows: QuestionRow[] }) {
                 const all = list.every((r) => checked.has(r.claim.path));
                 return (
                   <tbody key={name}>
+                    {!single && (
                     <tr className="ak-d-grp">
-                      <th colSpan={4} scope="rowgroup">
+                      <th colSpan={cols} scope="rowgroup">
                         <div className="ak-d-grp-head">
                           <b>{name}</b>
                           <span className="ak-d-cnt">{list.length}</span>
@@ -110,27 +128,18 @@ export function QuestionsTab({ k, rows }: { k: Shared; rows: QuestionRow[] }) {
                           <button
                             type="button"
                             className="ak-d-linkbtn"
-                            onClick={() =>
-                              set(
-                                list.map((r) => r.claim.path),
-                                !all,
-                              )
-                            }
+                            onClick={() => set(list, !all)}
                           >
                             {all ? "Uncheck all" : "Check all"}
                           </button>
                         </div>
                       </th>
                     </tr>
+                    )}
                     {list.map((r) => (
                       <tr key={r.claim.path}>
                         <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`Include ${r.claim.headline}`}
-                            checked={checked.has(r.claim.path)}
-                            onChange={(e) => set([r.claim.path], e.target.checked)}
-                          />
+                          <SelectBox item={chat(r)} />
                         </td>
                         <td>
                           <RecordTitle site={k.site} path={r.claim.path} />
@@ -156,19 +165,20 @@ export function QuestionsTab({ k, rows }: { k: Shared; rows: QuestionRow[] }) {
                             )
                           )}
                         </td>
-                        <td>
-                          <Gates k={k} gates={r.gates} />
-                          {r.calls.map((s) => (
-                            <span key={s.id} className="ak-d-sub">
-                              Scope call: <CallButton k={k} call={s} clamp />
-                            </span>
-                          ))}
-                        </td>
+                        {holdsAny && (
+                          <td>
+                            <Gates k={k} gates={r.gates} />
+                            {r.calls.map((s) => (
+                              <span key={s.id} className="ak-d-sub">
+                                Scope call: <CallButton k={k} call={s} clamp />
+                              </span>
+                            ))}
+                          </td>
+                        )}
                         <td className="ak-d-nowrap">
-                          {r.claim.speaker ?? (
-                            <span className="ak-d-muted">Speaker not recorded</span>
-                          )}
-                          <span className="ak-d-sub">{day(r.claim.date)}</span>
+                          {!oneSpeaker &&
+                            (r.claim.speaker ?? <span className="ak-d-muted">Speaker not recorded</span>)}
+                          <span className={oneSpeaker ? undefined : "ak-d-sub"}>{day(r.claim.date)}</span>
                         </td>
                       </tr>
                     ))}
@@ -277,8 +287,8 @@ export function ScopeTab({ k, calls }: { k: Shared; calls: ScopeCall[] }) {
                       </dl>
                     </div>
                     <div className="ak-d-btns">
-                      <Request label="Prepare the ask" text={REQUESTS.scopeAsk(s, k.product)} />
-                      <Request label="Record the call" text={REQUESTS.scopeRecord(s, k.product)} />
+                      <ChatAction label="Prepare the ask" prompt={REQUESTS.scopeAsk(s, k.product)} />
+                      <ChatAction label="Record the call" prompt={REQUESTS.scopeRecord(s, k.product)} />
                     </div>
                   </li>
                 ))}

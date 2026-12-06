@@ -61,7 +61,8 @@
   overflow: hidden;
 }
 .ak-page .ak-areas > * { margin: 0; }
-.ak-tabs-bar { padding-bottom: 0; }
+/* A tab bar sits right on its tab body; knowledge.css's page padding would leave a band. */
+.ak-page.ak-tabs-bar { padding-bottom: 0; }
 .ak-check { display: inline-flex !important; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
 .ak-check input { display: inline-block; margin: 0; width: auto; }
 .ak-mrow-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0; font-size: 12px; color: var(--text); }

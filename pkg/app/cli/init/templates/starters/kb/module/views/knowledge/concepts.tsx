@@ -199,9 +199,9 @@ function ConceptsBody({ data }: { data: Knowledge }) {
           </>
         )}
       </Section>
-      <Fold title="AO saved concept output" defaultOpen={false}>
+      <Fold title="Saved concept output" defaultOpen={false}>
         <p className="ak-footnote">
-          Dated AO output only. This presentation does not calculate rollups.
+          Saved output only, with its date. This presentation does not calculate rollups.
         </p>
         {saved.data ? (
           <>

@@ -211,3 +211,21 @@ it("closes an open menu when the request becomes disabled", async () => {
   rerender(<kit.SendToChatButton text="Request" disabled />);
   expect(screen.queryByRole("menu")).toBeNull();
 });
+
+it("names the task on its main part and keeps the actions in its menu", async () => {
+  const write = stubClipboard(async () => undefined);
+  const kit = await standaloneKit();
+
+  render(<kit.SendToChatButton text="Investigate INV-1" label="Investigate" count={2} />);
+  const main = screen.getByRole("button", { name: "Investigate (2)" });
+  expect(main).toHaveAttribute("title", "Send to Rhizome chat (2)");
+
+  fireEvent.click(screen.getByRole("button", { name: "More ways to use this request" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Copy request (2)" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Copied.");
+  expect(write).toHaveBeenCalledWith("Investigate INV-1");
+  expect(screen.getByRole("button", { name: "Investigate (2)" })).toHaveAttribute(
+    "title",
+    "Copy request (2)",
+  );
+});

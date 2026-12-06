@@ -4,8 +4,8 @@ import { Dash, Section } from "@rhizome/kit";
 import { inProduct } from "./lib/decisions.ts";
 import { CONFIDENCES, REQUESTS, coverage, phaseLabel, phaseSlug } from "./lib/delivery.ts";
 import type { Phase } from "./lib/delivery.ts";
-import { Request } from "./request.tsx";
-import { Confidence, Mark, day } from "./delivery-parts.tsx";
+import { ChatAction } from "./chat-action.tsx";
+import { Confidence, Mark, Standing, day } from "./delivery-parts.tsx";
 import type { Data, K } from "./delivery-parts.tsx";
 
 const MET = /^(met|locked|validated)/i;
@@ -33,56 +33,42 @@ export function ReadinessTab({ k }: { k: K }) {
   const max = Math.max(1, ...rows.map((r) => r.total));
   const tracked = (p: Phase) => p.locks.filter((l) => d.tracked.has(l.slug)).length;
   const exit = d.state?.exit;
+  const anyCriteria = rows.some((r) => d.phases.some((p) => p.slug === r.phase));
   return (
     <>
-      <dl className="ak-standing ak-dl-standing">
-        <div>
-          <dt>Center of mass</dt>
-          <dd>
-            {current ? phaseLabel(current) : "Not recorded"}{" "}
-            {d.state?.entered && <small>since {day(d.state.entered)}</small>}
-          </dd>
-        </div>
-        <div>
-          <dt>Exit criteria met</dt>
-          <dd>{now ? `${met} of ${now.locks.length}` : "No criteria defined"}</dd>
-        </div>
-        {now && (
-          <div>
-            <dt>Criteria tracked</dt>
-            <dd>
-              {tracked(now)} of {now.locks.length}
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>Iterations completed</dt>
-          <dd>{d.state?.iterations ?? "Not recorded"}</dd>
-        </div>
-        <div>
-          <dt>Last ingestion</dt>
-          <dd>{day(d.state?.lastIngestion) || "Not recorded"}</dd>
-        </div>
-      </dl>
-      <p className="ak-d-note">
+      <Standing
+        facts={[
+          [
+            "Center of mass",
+            current && (
+              <>
+                {phaseLabel(current)} {d.state?.entered && <small>since {day(d.state.entered)}</small>}
+              </>
+            ),
+          ],
+          ["Exit criteria met", now && `${met} of ${now.locks.length}`],
+          ["Criteria tracked", now && `${tracked(now)} of ${now.locks.length}`],
+          ["Iterations completed", d.state?.iterations],
+          ["Last ingestion", day(d.state?.lastIngestion)],
+        ]}
+      />
+      {(now || exit) && <p className="ak-d-note">
         {now &&
           `Met counts the ${phaseLabel(now.slug)} criteria in phases.md that phase-detail.md marks met. `}
-        {exit
-          ? `phase-state.md's own line reads “${exit.met} of ${exit.of} exit criteria met”.`
-          : "phase-state.md does not say how many exit criteria are met."}
+        {exit && `phase-state.md's own line reads “${exit.met} of ${exit.of} exit criteria met”.`}
         {now &&
           tracked(now) === 0 &&
           ` No claim is linked to an exit criterion in phase-detail.md, so none of the ${now.locks.length} ${phaseLabel(now.slug)} criteria can be counted yet.`}
-      </p>
+      </p>}
       {now && (
         <Section
           title={`${phaseLabel(now.slug)} exit criteria`}
           count={now.locks.length}
           caption={`From phases.md. ${now.exitTitle?.replace(/\s+when$/i, "") ?? "The project moves on"} when these hold.`}
           controls={
-            <Request
-              label="Check phase readiness"
-              text={REQUESTS.readiness(now.slug, next?.slug, product)}
+            <ChatAction
+              label="Check readiness"
+              prompt={REQUESTS.readiness(now.slug, next?.slug, product)}
             />
           }
         >
@@ -150,7 +136,7 @@ export function ReadinessTab({ k }: { k: K }) {
                   <th>Claims by confidence</th>
                   <th className="ak-dl-num">Claims</th>
                   <th className="ak-dl-num">Validated</th>
-                  <th className="ak-dl-num">Criteria tracked</th>
+                  {anyCriteria && <th className="ak-dl-num">Criteria tracked</th>}
                 </tr>
               </thead>
               <tbody>
@@ -185,13 +171,15 @@ export function ReadinessTab({ k }: { k: K }) {
                       <td className="ak-dl-num">
                         {r.total ? `${Math.round((r.by.validated / r.total) * 100)}%` : <Dash />}
                       </td>
-                      <td className="ak-dl-num">
-                        {phase ? (
-                          `${tracked(phase)} of ${phase.locks.length}`
-                        ) : (
-                          <span className="ak-d-muted">none defined</span>
-                        )}
-                      </td>
+                      {anyCriteria && (
+                        <td className="ak-dl-num">
+                          {phase ? (
+                            `${tracked(phase)} of ${phase.locks.length}`
+                          ) : (
+                            <span className="ak-d-muted">none defined</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

@@ -1,0 +1,10 @@
+apiVersion: rhizome.view.v1
+id: kb.record-rule
+name: Model record
+source:
+  kind: custom
+  entry: record.tsx
+mount:
+  kind: node
+  type: KbRule
+  default: true

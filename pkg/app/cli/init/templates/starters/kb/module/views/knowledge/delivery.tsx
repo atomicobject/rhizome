@@ -1,6 +1,6 @@
 // Definition & delivery: what is in scope and when, whether the project can move to the next
 // phase, which deliverables exist, the follow-ups people owe, and the briefings an agent writes.
-// The view writes nothing: every action is a request for an agent through the kit's SendToChatButton.
+// The view writes nothing: every action is a request for an agent, sent to chat or copied.
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Fact, Facts, Section, SectionBody, sectionStatus, useMarkReady, usePageNavigation, useViewConfiguration, useViewParams } from "@rhizome/kit";
@@ -10,12 +10,13 @@ import type { ModelRow } from "./lib/lenses.ts";
 import { isOpenFollowUpStatus } from "./lib/model.ts";
 import { inProduct, slugOf } from "./lib/decisions.ts";
 import { BRIEFINGS, OTHER_BRIEFS, REQUESTS, deliverables, uniq } from "./lib/delivery.ts";
-import { Incomplete, RecordTitle, plural, useKbFacts, useSite } from "./site/data.tsx";
+import { Incomplete, RecordTitle, useKbFacts, useSite } from "./site/data.tsx";
+import { plural } from "./lib/labels.ts";
 import { ModelFreshness } from "./parts.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
 import { FollowUps } from "./model-rows.tsx";
-import { Request } from "./request.tsx";
-import { Mark, day, modelRows, readDelivery, scopeRows } from "./delivery-parts.tsx";
+import { ChatAction, ChatTray } from "./chat-action.tsx";
+import { Mark, Standing, day, modelRows, readDelivery, scopeRows } from "./delivery-parts.tsx";
 import type { Data, K, ScopeConfig } from "./delivery-parts.tsx";
 import { ScopeTab } from "./delivery-scope.tsx";
 import { ReadinessTab, standing } from "./delivery-readiness.tsx";
@@ -72,16 +73,16 @@ function FollowUpsTab({ rows }: { rows: ModelRow[] }) {
         </div>
       </dl>
       <div className="ak-d-btns">
-        <Request
+        <ChatAction
           label="Propose a triage"
-          text={REQUESTS.triage(
+          prompt={REQUESTS.triage(
             urgent.map((r) => r.id ?? r.title),
             open.length,
           )}
         />
-        <Request label="Draft each owner's list" text={REQUESTS.ownerLists()} />
+        <ChatAction label="Draft owner lists" prompt={REQUESTS.ownerLists()} />
         <span className="ak-d-muted">
-          Triage is a request for now: AO KB has no supported writer for it yet.
+          Triage is a request for now: the KB has no supported writer for it yet.
         </span>
       </div>
       <FollowUps rows={rows} />
@@ -109,11 +110,23 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
         .flatMap((g) => g.rows)
         .filter((r) => r.state !== "present").length
     : undefined;
+  // Only the counts that have something in them.
+  const some = (...parts: (string | false | 0 | undefined)[]) => parts.filter(Boolean).join(", ");
   const draws: Record<string, string> = {
-    "definition-briefing": `${plural(calls.length, "open scope call")}, ${plural(waiting, "model row")} waiting on a question${notWritten === undefined ? "" : `, ${plural(notWritten, "deliverable")} not written`}`,
-    "iteration-plan": `${plural(features.length, "feature")} across ${plural(capabilities.length, "capability", "capabilities")}, ${contested} contested`,
-    "iteration-review": `${d.state?.iterations ?? "0"} iterations completed so far`,
-    "meeting-prep": `${plural(calls.length, "open scope call")}, ${plural(overdue, "overdue follow-up")}`,
+    "definition-briefing": some(
+      calls.length > 0 && plural(calls.length, "open scope call"),
+      waiting > 0 && `${plural(waiting, "model row")} waiting on a question`,
+      !!notWritten && `${plural(notWritten, "deliverable")} not written`,
+    ),
+    "iteration-plan": some(
+      features.length > 0 && `${plural(features.length, "feature")} across ${plural(capabilities.length, "capability", "capabilities")}`,
+      contested > 0 && `${contested} contested`,
+    ),
+    "iteration-review": some(!!d.state?.iterations && `${d.state.iterations} iterations completed so far`),
+    "meeting-prep": some(
+      calls.length > 0 && plural(calls.length, "open scope call"),
+      overdue > 0 && plural(overdue, "overdue follow-up"),
+    ),
   };
   const existing = (type: string) =>
     artifacts.filter((a) => a.artifactType === type || slugOf(a.path).startsWith(type));
@@ -129,24 +142,14 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
   };
   return (
     <>
-      <dl className="ak-standing ak-dl-standing">
-        <div>
-          <dt>Last briefing</dt>
-          <dd>{d.state?.lastBriefing ?? "None yet"}</dd>
-        </div>
-        <div>
-          <dt>Its track</dt>
-          <dd>{d.state?.lastBriefingTrack ?? "Not recorded"}</dd>
-        </div>
-        <div>
-          <dt>Iterations completed</dt>
-          <dd>{d.state?.iterations ?? "Not recorded"}</dd>
-        </div>
-        <div>
-          <dt>Last ingestion</dt>
-          <dd>{day(d.state?.lastIngestion) || "Not recorded"}</dd>
-        </div>
-      </dl>
+      <Standing
+        facts={[
+          ["Last briefing", d.state?.lastBriefing],
+          ["Its track", d.state?.lastBriefingTrack],
+          ["Iterations completed", d.state?.iterations],
+          ["Last ingestion", day(d.state?.lastIngestion)],
+        ]}
+      />
       {d.state?.next && <p className="ak-d-note">phase-state.md, Next Briefing: {d.state.next}</p>}
       <Section
         title="Briefings"
@@ -161,7 +164,7 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
                 <th>For</th>
                 <th>Last one</th>
                 <th style={{ width: "30%" }}>Would draw on today</th>
-                <th aria-label="Request" />
+                <th aria-label="Action" />
               </tr>
             </thead>
             <tbody>
@@ -172,7 +175,7 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
                   <td>{last(b.type)}</td>
                   <td className="ak-d-muted">{draws[b.type]}</td>
                   <td className="ak-d-right">
-                    <Request label="Start" text={REQUESTS.briefing(b.ask, product)} />
+                    <ChatAction variant="row" label="Start" prompt={REQUESTS.briefing(b.ask, product)} />
                   </td>
                 </tr>
               ))}
@@ -196,7 +199,7 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
                   <td className="ak-d-muted">{b.audience}</td>
                   <td>{last(b.type)}</td>
                   <td className="ak-d-right">
-                    <Request label="Start" text={REQUESTS.brief(b.label, product)} />
+                    <ChatAction variant="row" label="Start" prompt={REQUESTS.brief(b.label, product)} />
                   </td>
                 </tr>
               ))}
@@ -280,8 +283,17 @@ function Body({
   // A KB with no follow-up kind has nothing to owe there, so the tab and its fact are left out.
   const owed = !kinds || kinds.has("follow-up");
   const ids = owed ? TAB_IDS : TAB_IDS.filter((t) => t !== "followups");
-  const tab = ids.includes(TAB_ALIAS[asked] ?? asked) ? (TAB_ALIAS[asked] ?? asked) : "scope";
   const { now, met } = standing(d);
+  // With no tab asked for, open on the first tab that has something in it.
+  const filled: Record<string, boolean> = {
+    scope: capabilities.length > 0,
+    readiness: !!now,
+    deliverables: made.length > 0,
+    followups: followUps.length > 0,
+  };
+  const first = ids.find((id) => filled[id]) ?? "scope";
+  const tab = ids.includes(TAB_ALIAS[asked] ?? asked) ? (TAB_ALIAS[asked] ?? asked) : first;
+  const written = made.filter((r) => r.state === "present").length;
   const contested = capabilities.filter((r) => r.v.agreement === "contested").length;
   return (
     <>
@@ -297,21 +309,22 @@ function Body({
         </p>
       )}
       <Facts>
-        <Fact value={capabilities.length}>
-          {capabilities.length === 1 ? "capability" : "capabilities"}
-        </Fact>
-        <Fact value={contested} tone={contested ? "risk" : undefined}>
-          contested
-        </Fact>
-        <Fact value={now ? `${met} of ${now.locks.length}` : "—"}>exit criteria met</Fact>
-        <Fact value={d.artifactsComplete ? `${made.filter((r) => r.state === "present").length} of ${made.length}` : "—"}>
-          deliverables written
-        </Fact>
-        {owed && (
-          <Fact
-            value={modelReady ? overdue : "—"}
-            tone={modelReady && overdue ? "risk" : undefined}
-          >
+        {capabilities.length > 0 && (
+          <Fact value={capabilities.length}>
+            {capabilities.length === 1 ? "capability" : "capabilities"}
+          </Fact>
+        )}
+        {contested > 0 && (
+          <Fact value={contested} tone="risk">
+            contested
+          </Fact>
+        )}
+        {now && now.locks.length > 0 && <Fact value={`${met} of ${now.locks.length}`}>exit criteria met</Fact>}
+        {d.artifactsComplete && made.length > 0 && (
+          <Fact value={`${written} of ${made.length}`}>deliverables written</Fact>
+        )}
+        {owed && modelReady && overdue > 0 && (
+          <Fact value={overdue} tone="risk">
             follow-ups overdue
           </Fact>
         )}
@@ -319,11 +332,11 @@ function Body({
       <AreaTabs
         label="Definition and delivery perspective"
         value={tab}
-        onChange={(t) => setViewParams({ tab: t === "scope" ? null : t })}
+        onChange={(t) => setViewParams({ tab: t === first ? null : t })}
         options={[
-          { value: "scope", label: "Scope & horizons", count: capabilities.length },
+          { value: "scope", label: "Scope & horizons", count: capabilities.length || undefined },
           { value: "readiness", label: "Readiness" },
-          { value: "deliverables", label: "Deliverables", count: made.length },
+          { value: "deliverables", label: "Deliverables", count: made.length || undefined },
           ...(owed
             ? [{ value: "followups", label: "Follow-ups", count: modelReady ? open.length : undefined }]
             : []),
@@ -390,6 +403,7 @@ export default function Delivery() {
           )
         }
       </SectionBody>
+      <ChatTray />
     </main>
   );
 }

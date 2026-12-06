@@ -11,7 +11,7 @@ import { inProduct } from "./lib/decisions.ts";
 import type { ScopeCall } from "./lib/decisions.ts";
 import { NO_HORIZON, SCOPE_KINDS, horizonGrid, rowLabel, str, titled } from "./lib/delivery.ts";
 import type { Lane, ScopeRow } from "./lib/delivery.ts";
-import { plural } from "./site/data.tsx";
+import { plural } from "./lib/labels.ts";
 import { scopeRows, CallLink, ClaimLink, Mark, ModelRef, rowName } from "./delivery-parts.tsx";
 import type { K } from "./delivery-parts.tsx";
 import { SourceScope } from "./delivery-source-scope.tsx";
@@ -454,7 +454,7 @@ export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
       <Section
         title="Capabilities by horizon"
         count={capabilities.length}
-        caption={`${plural(capabilities.length, "capability", "capabilities")} down the side and ${plural(features.length, "feature")} placed in now, near or later. A feature with no horizon of its own sits in its capability's column.`}
+        caption={capabilities.length > 0 && `${plural(capabilities.length, "capability", "capabilities")} down the side and ${plural(features.length, "feature")} placed in now, near or later. A feature with no horizon of its own sits in its capability's column.`}
         empty={
           lanes.length
             ? undefined

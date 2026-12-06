@@ -1,7 +1,7 @@
 // Decisions: what is waiting on a call, on whom, and what it holds up. Tensions and conflicts,
 // open questions for meeting prep, scope calls, and the decision log beside the decision claims
 // not yet in it. The view writes nothing: every action is a request for an agent, naming the exact
-// records, sent to chat or copied through the kit's SendToChatButton.
+// records, sent to chat, copied, or batched through the chat tray.
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -48,6 +48,7 @@ import { LOG, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
 import { LogTab } from "./decisions-log-tab.tsx";
+import { ChatTray } from "./chat-action.tsx";
 import { TensionsTab, tensionItems } from "./decisions-tensions.tsx";
 import type { Item } from "./decisions-tensions.tsx";
 import {
@@ -115,7 +116,7 @@ async function readLogs(products: string[]) {
   return logs.filter((log) => log !== undefined);
 }
 
-export async function readDecisions(
+async function readDecisions(
   products: string[] = [],
   knowledgeOwners: readonly string[] = [],
   selectedProduct?: string,
@@ -335,7 +336,7 @@ function Body({
         )}
         {d.scopeCalls && <Fact value={shown.calls.length}>scope calls</Fact>}
         {native.isNative && unloggedLegacyCount === 0 ? (
-          <Fact value={loggedCount}>decided approaches</Fact>
+          <Fact value={loggedCount}>{loggedCount === 1 ? "decided approach" : "decided approaches"}</Fact>
         ) : (
           <Fact value={unloggedLegacyCount}>decisions not logged</Fact>
         )}
@@ -406,6 +407,7 @@ export default function Decisions() {
           )
         }
       </SectionBody>
+      <ChatTray />
     </main>
   );
 }

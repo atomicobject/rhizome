@@ -16,6 +16,8 @@ export type RequestButtonProps = {
   mode?: ChatMode;
   /** How many items the request covers, shown after the label. */
   count?: number;
+  /** The task, e.g. "Investigate", shown on the main part in place of the action's name. */
+  label?: string;
   disabled?: boolean;
   /** Classes for the two buttons, in the caller's button style. */
   buttonClassName: string;
@@ -27,6 +29,7 @@ export function RequestButton({
   text,
   mode = "send",
   count,
+  label,
   disabled = false,
   buttonClassName,
   send,
@@ -160,9 +163,10 @@ export function RequestButton({
           type="button"
           className={buttonClassName}
           disabled={off}
+          title={label ? labels[action] : undefined}
           onClick={() => void run(action)}
         >
-          {labels[action]}
+          {label ? `${label}${suffix}` : labels[action]}
         </button>
         <button
           type="button"

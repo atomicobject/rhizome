@@ -209,7 +209,7 @@ export function SourceScope({ site, path }: { site: Site; path: string }) {
             <Section
               title="Assertions extracted from it"
               count={extraction.resolved.length + extraction.unresolved.length}
-              caption="AO's extractedAssertionIds. Extraction is never shown as support."
+              caption="The claims extracted from this source. Extraction is never shown as support."
               empty={
                 extraction.resolved.length + extraction.unresolved.length
                   ? undefined

@@ -2,33 +2,50 @@ import { expect, test } from "@playwright/test";
 
 import { HOME, area, consoleErrors, content, list, overflows, record } from "./kb";
 
-test("Standalone KB Home, Decisions, System, Curation, and Trace render unified YAML model and Concept-backed data model", async ({
+test("Standalone KB Home, Decisions, System, records, Curation, and Trace render the unified YAML model", async ({
   page,
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const errors = consoleErrors(page);
-
-  // 1. Home: native standing, Next up, Open tensions (with altitude + sensitivity), and Areas.
-  await page.goto(HOME);
   const view = content(page);
 
-  await expect(view.getByText("Native graph", { exact: true })).toBeVisible();
+  // 1. Home: the items that need you, links to the rest, and where to start.
+  await page.goto(HOME);
+  const needsYou = view.getByRole("region", { name: "Needs you" });
+  await expect(needsYou.getByRole("heading", { name: "Needs you 2" })).toBeVisible();
+  await expect(needsYou.getByRole("listitem")).toHaveCount(2);
   await expect(
-    view.getByRole("link", {
-      name: "Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs",
-    }),
-  ).toBeVisible();
-  await expect(view.getByText("team-only", { exact: true }).first()).toBeVisible();
-  await expect(view.getByText("Project", { exact: true }).first()).toBeVisible();
+    needsYou.getByRole("listitem").filter({ hasText: "Validate schema before persistence" }),
+  ).toContainText("Critical rule · No check recorded");
+  await expect(needsYou.getByRole("link", { name: "3 tensions" })).toBeVisible();
+  await expect(needsYou.getByRole("link", { name: "2 rule gaps" })).toBeVisible();
+  const startHere = view.getByRole("region", { name: "Start here" });
+  await expect(
+    startHere.getByRole("listitem").filter({ hasText: "Order Intake Flow" }),
+  ).toContainText("As-is · 2 steps · 1 open risk");
+  await expect(startHere.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
 
-  const areas = view.getByRole("region", { name: "Areas", exact: true });
-  await expect(areas).toContainText("1 claim, 2 concepts, 1 source");
-  await expect(areas).toContainText(/open tension/);
-  await expect(areas).toContainText(/decided approach/);
-  await expect(areas).toContainText(/graph record/);
+  // Selecting items fills the tray, which hands them to chat as one request with a note.
+  await needsYou
+    .getByRole("checkbox", { name: "Select Validate schema before persistence" })
+    .check();
+  await needsYou.getByRole("checkbox", { name: "Select No silent drop of failed intakes" }).check();
+  const tray = view.getByRole("region", { name: "Selected for chat" });
+  await expect(tray).toContainText("2 for chat");
+  await tray
+    .getByRole("textbox", { name: "Note for the agent" })
+    .fill("Start with the MCP server.");
+  await tray.getByRole("button", { name: "More ways to send" }).click();
+  await view.getByRole("menuitem", { name: "Copy", exact: true }).click();
+  const batch = await page.evaluate(() => navigator.clipboard.readText());
+  expect(batch.startsWith("Start with the MCP server.")).toBe(true);
+  expect(batch).toContain("- Validate schema before persistence (");
+  expect(batch).toContain("- No silent drop of failed intakes (");
+  await tray.getByRole("button", { name: "Clear the selection" }).click();
+  await expect(tray).toHaveCount(0);
 
-  // 2. Decisions: 2 lean tabs (no empty Open questions tab), Project risk + Local tension + Opportunity + Decision log.
+  // 2. Decisions: 2 tabs, a list beside the chosen item's detail, and harness-neutral requests.
   await page.goto(area("decisions"));
 
   const decisionTabs = view
@@ -38,9 +55,12 @@ test("Standalone KB Home, Decisions, System, Curation, and Trace render unified 
   await expect(decisionTabs).toHaveCount(2);
   await expect(decisionTabs.nth(0)).toContainText("Tensions & conflicts");
   await expect(decisionTabs.nth(1)).toContainText("Decision log");
+  await expect(view.getByText("1 decided approach", { exact: false })).toBeVisible();
 
   await expect(
-    view.getByText("Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs").first(),
+    view.getByRole("heading", {
+      name: "Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs",
+    }),
   ).toBeVisible();
   await expect(
     view.getByText("Dead-letter queue ownership is split between MCP server and ops dashboard"),
@@ -48,20 +68,17 @@ test("Standalone KB Home, Decisions, System, Curation, and Trace render unified 
   await expect(
     view.getByText("Batch dead-letter replay cuts manual ops triage time in half"),
   ).toBeVisible();
-  await expect(view.getByText("team-only", { exact: true }).first()).toBeVisible();
+  await expect(view.getByText("Team only", { exact: true }).first()).toBeVisible();
 
-  // Verify harness-neutral kb skill request text on Decisions.
-  const planRequest = view.locator(".ak-request").filter({ hasText: "Plan the approach" });
-  await expect(planRequest).toBeVisible();
-  await planRequest.getByRole("button", { name: "More ways to use this request" }).click();
-  await view.getByRole("menuitemradio", { name: "Copy request" }).click();
-  await expect(view.getByText("Copied.", { exact: true })).toBeVisible();
+  await view.getByRole("button", { name: "More ways to plan approach" }).click();
+  await view.getByRole("menuitem", { name: "Copy prompt" }).click();
+  await expect(view.getByRole("button", { name: "Copied" })).toBeVisible();
   const steerRequest = await page.evaluate(() => navigator.clipboard.readText());
   expect(steerRequest).toContain("Using the kb skill (references/steer.md)");
   expect(steerRequest).not.toContain("/ao-kb:");
 
-  // Switch to Decision log: active decided approach appears with deciders & reopening condition,
-  // superseded decision stays out of active list and sits inside the collapsed inactive fold.
+  // Decision log: the active decision with deciders and reopening condition; the superseded one
+  // sits inside the collapsed inactive fold.
   await decisionTabs.nth(1).click();
   await expect(page).toHaveURL(/tab=log/);
   await expect(decisionTabs.nth(1)).toContainText("1");
@@ -72,9 +89,8 @@ test("Standalone KB Home, Decisions, System, Curation, and Trace render unified 
   await expect(
     view.getByText("Manual review volume exceeds 20 failed intakes per week."),
   ).toBeVisible();
-  await expect(view.getByText("Decision claims not yet logged")).toHaveCount(0);
 
-  const inactiveFold = view.locator("details.ak-fold", {
+  const inactiveFold = view.locator("details", {
     hasText: "Superseded & inactive decisions (1)",
   });
 
@@ -87,76 +103,101 @@ test("Standalone KB Home, Decisions, System, Curation, and Trace render unified 
     inactiveFold.getByText("Poll legacy cron every 60 seconds for failed intakes"),
   ).toBeVisible();
 
-  // 3. System: 2 lean tabs (Map + Overview), visual workflow swimlanes, components by surface,
-  // behaviors & transitions, and logical data model (including Concept-backed entity card & FK links).
+  // 3. System orients: components grouped by surface, workflows, data, behaviors, and rules.
   await page.goto(area("system"));
-  const systemTabs = view.getByRole("tablist", { name: "System perspective" }).getByRole("tab");
-  await expect(systemTabs).toHaveCount(2);
-  await expect(systemTabs.nth(0)).toHaveText("Map");
-  await expect(systemTabs.nth(1)).toContainText("Overview");
-
-  const workflowsSection = view.getByRole("region", { name: /^Workflows/ });
-  await expect(workflowsSection).toBeVisible();
-  const wfCard = workflowsSection.getByRole("article", { name: "Order Intake Flow" });
-  await expect(wfCard).toBeVisible();
-  await expect(wfCard.getByText("as-is", { exact: true }).first()).toBeVisible();
-  await expect(wfCard.getByRole("link", { name: "Capture order intake" })).toBeVisible();
-  await expect(wfCard.getByRole("link", { name: "Validate and persist order" })).toBeVisible();
-  await expect(wfCard.getByText("Actor Ops Specialist", { exact: true })).toBeVisible();
-  await expect(wfCard.getByText("Actor Intake Pipeline", { exact: true })).toBeVisible();
+  const components = view.getByRole("region", { name: "Components" });
   await expect(
-    wfCard.getByRole("link", { name: "Require idempotency key on submission" }),
+    components
+      .getByRole("region", { name: "MCP server" })
+      .getByRole("link", { name: "Order MCP Server" }),
   ).toBeVisible();
   await expect(
-    wfCard.getByRole("link", { name: "Validate schema before persistence" }),
+    components
+      .getByRole("region", { name: "Web UI" })
+      .getByRole("link", { name: "Intake Web App" }),
   ).toBeVisible();
-  await expect(wfCard.getByText("Ungrounded", { exact: true })).toBeVisible();
-  await expect(wfCard.getByRole("note", { name: /Handoff:/ })).toContainText(
-    "Ops Specialist → Intake Pipeline",
+  await expect(view.getByRole("region", { name: "Workflows" })).toContainText(
+    "As-is · 2 steps · 1 open risk",
   );
-  await expect(wfCard.getByRole("note", { name: /Handoff:/ })).toContainText(
-    "Intake Web App → Order MCP Server",
-  );
+  const data = view.getByRole("region", { name: "Data" });
 
-  const componentsSection = view.getByRole("region", { name: /^Components by surface/ });
-  await expect(componentsSection.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
-  await expect(componentsSection.getByRole("link", { name: "Intake Web App" })).toBeVisible();
+  for (const entity of ["Account", "Customer", "Order"])
+    await expect(data.getByRole("link", { name: entity, exact: true })).toBeVisible();
+  await expect(
+    view
+      .getByRole("region", { name: "Behaviors" })
+      .getByRole("link", { name: "Intake State Machine" }),
+  ).toBeVisible();
+  await expect(
+    view.getByRole("region", { name: "Rules" }).getByRole("link", { name: "2 with gaps" }),
+  ).toBeVisible();
 
-  const behaviorsSection = view.getByRole("region", { name: /^Behaviors & transitions/ });
-  await expect(behaviorsSection).toBeVisible();
-  const behCard = behaviorsSection.getByRole("article", { name: "Intake State Machine" });
-  await expect(behCard.getByRole("link", { name: "Submit validated intake" })).toBeVisible();
-  await expect(behCard.getByRole("link", { name: "Draft", exact: true })).toBeVisible();
-  await expect(behCard.getByRole("link", { name: "Submitted", exact: true })).toBeVisible();
-  await expect(behCard.getByRole("link", { name: "IntakeSubmitted", exact: true })).toBeVisible();
-  await expect(behCard).toContainText("idempotencyKey != null");
-  await expect(behaviorsSection.getByRole("note", { name: "Orphan behavior nodes" })).toContainText(
+  // Narrow System must not scroll sideways.
+  await page.setViewportSize({ width: 728, height: 900 });
+  await expect(view.getByRole("region", { name: "Workflows" })).toBeVisible();
+  expect(await overflows(page)).toBe(false);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // 4. Record pages for model records: workflow, rule, entity, behavior, and a Concept entity.
+  await view
+    .getByRole("region", { name: "Workflows" })
+    .getByRole("link", { name: "Order Intake Flow" })
+    .click();
+  const workflow = view.getByRole("article", { name: "Order Intake Flow" });
+  await expect(workflow).toContainText(/As-is\W*2 steps\W*1 handoff/);
+  await expect(workflow.getByRole("button", { name: "Capture order intake" })).toBeVisible();
+  await expect(workflow.getByRole("button", { name: "Validate and persist order" })).toBeVisible();
+  await expect(workflow.getByRole("note")).toHaveText("Handoff: Ops Specialist to Intake Pipeline");
+  await expect(workflow.getByRole("link", { name: "Intake Web App" })).toBeVisible();
+  await expect(workflow.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
+
+  await page.goto(area("system"));
+  await view
+    .getByRole("region", { name: "Rules" })
+    .getByRole("link", { name: "2 with gaps" })
+    .click();
+  await view.getByRole("link", { name: "Validate schema before persistence" }).first().click();
+  const rule = view.getByRole("article", { name: "Validate schema before persistence" });
+  await expect(rule).toContainText(/Critical\W*Applies to web UI and MCP server/);
+  await expect(rule.getByText("No enforcer recorded")).toBeVisible();
+  await expect(rule.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
+
+  await page.goto(area("system"));
+  await data.getByRole("link", { name: "Order", exact: true }).click();
+  const order = view.getByRole("article", { name: "Order" });
+  await expect(order.getByRole("row", { name: /^order_id uuid Primary key/ })).toBeVisible();
+  await expect(
+    order
+      .getByRole("row", { name: /^customer_id/ })
+      .getByRole("link", { name: "Customer", exact: true }),
+  ).toBeVisible();
+  await expect(
+    order
+      .getByRole("row", { name: /^account_id/ })
+      .getByRole("link", { name: "Account", exact: true }),
+  ).toBeVisible();
+
+  await page.goto(area("system"));
+  await view.getByRole("link", { name: "Intake State Machine" }).click();
+  const behavior = view.getByRole("article", { name: "Intake State Machine" });
+
+  for (const node of [
+    "Draft",
+    "Submitted",
+    "IntakeSubmitted",
     "Archived",
-  );
+    "Submit validated intake",
+  ])
+    await expect(behavior.getByRole("link", { name: node, exact: true })).toBeVisible();
 
-  const dataModelSection = view.getByRole("region", { name: /^Logical data model/ });
-  await expect(dataModelSection).toBeVisible();
+  await page.goto(area("system"));
+  await data.getByRole("link", { name: "Account", exact: true }).click();
+  const account = view.getByRole("article", { name: "Account" });
+  await expect(account.getByRole("heading", { name: "Attributes 2" })).toBeVisible();
+  await expect(account.getByRole("row", { name: /^account_id uuid Primary key/ })).toBeVisible();
+  await expect(account.getByRole("link", { name: "billing_tier", exact: true })).toBeVisible();
 
-  const orderCard = dataModelSection.getByRole("article", { name: "Order", exact: true });
-  await expect(orderCard.getByText("PK", { exact: true })).toBeVisible();
-  await expect(orderCard.getByText("FK", { exact: true }).first()).toBeVisible();
-  await expect(orderCard.getByRole("link", { name: "Customer", exact: true })).toBeVisible();
-  await expect(orderCard.getByRole("link", { name: "Account", exact: true })).toBeVisible();
-  await expect(orderCard).toContainText("many_to_one");
-
-  // Concept-backed entity card (c-account owned attributes)
-  const accountCard = dataModelSection.getByRole("article", { name: "Account", exact: true });
-  await expect(accountCard).toBeVisible();
-  await expect(accountCard.getByRole("link", { name: "Account", exact: true })).toBeVisible();
-  await expect(accountCard.getByText("PK", { exact: true })).toBeVisible();
-  await expect(accountCard.getByRole("link", { name: "account_id", exact: true })).toBeVisible();
-  await expect(accountCard.getByRole("link", { name: "billing_tier", exact: true })).toBeVisible();
-
-  await systemTabs.nth(1).click();
-  await expect(page).toHaveURL(/tab=overview/);
-  await expect(view.getByRole("region", { name: /^Model catalog/ })).toBeVisible();
-
-  // 4. Curation: lean native tabs; Computed checks surface in Gaps & drift.
+  // 5. Curation: computed checks in plain words, with the code kept out of the page text.
   await page.goto(area("curation"));
   const curationTabs = view.getByRole("tablist", { name: "Curation perspective" }).getByRole("tab");
   await expect(curationTabs).toHaveCount(3);
@@ -164,20 +205,26 @@ test("Standalone KB Home, Decisions, System, Curation, and Trace render unified 
   await expect(curationTabs.nth(1)).toContainText("Gaps & drift");
   await expect(curationTabs.nth(2)).toContainText("Invariant coverage");
 
-  await expect(view.getByRole("region", { name: /^Computed checks/ })).toBeVisible();
-  await expect(view.getByText("UNRESOLVED_HIGH_TENSION")).toBeVisible();
+  const checks = view.getByRole("region", { name: /^Computed checks/ });
+  await expect(checks).toBeVisible();
+  await expect(checks.getByRole("heading", { name: "Risk still open 1" })).toBeVisible();
+  await expect(checks).not.toContainText("UNRESOLVED_HIGH_TENSION");
 
-  // 5. Trace: native Graph model records appear in picker and trace cleanly.
+  // 6. Trace: native graph model records appear in the picker and trace cleanly.
   await page.goto(area("trace"));
   const picker = view.getByLabel("Trace focus");
   await expect(picker).toBeVisible();
   await expect(picker.locator("optgroup[label='Graph model'] option")).not.toHaveCount(0);
   await expect(view.getByRole("region", { name: "Relationship navigation" })).toBeVisible();
 
-  // 6. Narrow viewport on System Map must not scroll horizontally.
+  // 7. Narrow Decisions shows the list alone and drills into an item.
   await page.setViewportSize({ width: 728, height: 900 });
-  await page.goto(area("system"));
-  await expect(view.getByRole("region", { name: /^Workflows/ })).toBeVisible();
+  await page.goto(area("decisions"));
+  await expect(
+    view.getByRole("heading", {
+      name: "Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs",
+    }),
+  ).toBeHidden();
   expect(await overflows(page)).toBe(false);
 
   expect(errors).toEqual([]);

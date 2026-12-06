@@ -17,6 +17,7 @@ import { loadSourceDocument } from "./lib/source-document.ts";
 import { objectKey, sourceText } from "./lib/knowledge.ts";
 import type { Knowledge, Source } from "./lib/knowledge.ts";
 import { splitLines } from "./lib/locators.ts";
+import { sentence } from "./lib/labels.ts";
 import { DateValue, Field, Record, TraceLink } from "./parts.tsx";
 import { useKnowledge } from "./data.tsx";
 import { useOwnRecord, useSite } from "./site/data.tsx";
@@ -241,7 +242,7 @@ export default function SourcePage() {
                   {date.unreadable ? "; unreadable recorded date" : ""}
                 </Fact>
               )}
-              <Fact>Source kind: {o.kind ?? "not recorded"}</Fact>
+              <Fact>Source kind: {o.kind ? sentence(o.kind) : "not recorded"}</Fact>
             </Facts>
           )
         }

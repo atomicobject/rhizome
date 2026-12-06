@@ -1,37 +1,31 @@
-// Curation's tabs (SPEC-0135 US5): files waiting in the inbox, AO's check-first list, the KB's
-// structural gaps beside sync drift, and submissions with the curation registries. Every
+// Curation's tabs (SPEC-0135 US5): files waiting in the inbox, AO's check-first list, and
+// submissions with the curation registries (Gaps & drift lives in curation-gaps.tsx). Every
 // request names its gap and records and goes to Rhizome's chat; nothing here writes.
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Count,
-  NodeLink,
   NoteLink,
   Section,
-  SectionBody,
   sectionStatus,
   typedRootCoverage,
   useGraphQL,
   useMarkReady,
 } from "@rhizome/kit";
-import type { ViewNodeRef } from "@rhizome/kit";
-import { Request } from "./request.tsx";
-import { GAPS, gap } from "./lib/site.ts";
+import { ChatAction } from "./chat-action.tsx";
 import type { Root, Site } from "./lib/site.ts";
 import { STORED_CONFIDENCE, cmp } from "./lib/kinds.ts";
 import { inboxNotice, readInbox } from "./lib/inbox.ts";
 import { REVIEW_DOCUMENTS_QUERY } from "./lib/queries.ts";
-import { useNativeModelSnapshot } from "./lib/modeling.ts";
-import type { DeterministicFlag, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { Incomplete, ListLink, RecordTitle, RefLink, useResolve, useSite } from "./site/data.tsx";
 import { DateValue } from "./parts.tsx";
-import { Drift, SavedBands } from "./attention.tsx";
+import { SavedBands } from "./attention.tsx";
 import "./knowledge.css";
 import "./curation.css";
 
-const list = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
+export const list = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
 
-function useReady(ready: boolean) {
+export function useReady(ready: boolean) {
   const markReady = useMarkReady();
   useEffect(() => {
     if (ready) markReady();
@@ -68,7 +62,7 @@ export function InboxTab() {
         caption="Files one folder deep, README files aside. Processing the inbox routes each file into sources, claims and concepts."
         controls={
           (files.length > 0 || inbox.truncated) && (
-            <Request label="Process inbox" text={processText} />
+            <ChatAction label="Process inbox" prompt={processText} />
           )
         }
         status={sectionStatus(inbox)}
@@ -93,8 +87,8 @@ export function InboxTab() {
   );
 }
 
-// ---- Check first: AO's ranked list in .kb/curation/_check_first.md ----
-export type CheckItem = {
+// ---- Check first: A ranked list in .kb/curation/_check_first.md ----
+type CheckItem = {
   rank: number;
   kind: string;
   target: string;
@@ -109,7 +103,7 @@ export type CheckItem = {
 const ITEM =
   /^\s*(\d+)\.\s+\*\*([^*]+)\*\*\s+\[\[([^\]|#]+)[^\]]*\]\](?:\s+↔\s+\[\[([^\]|#]+)[^\]]*\]\])?\s+—\s+dependents\s+(\d+)(?:\s+\(([^)]*)\))?\s+—\s+(.+?)\s*$/;
 /** The registry's numbered items, as conflicts.py writes them, and its "Showing N of M" note. */
-export function parseCheckFirst(content: string) {
+function parseCheckFirst(content: string) {
   const items: CheckItem[] = [];
   let total: number | undefined;
   for (const line of content.split("\n")) {
@@ -219,7 +213,7 @@ function CheckRow({
           )}
         </p>
       </div>
-      <Request label="Request a check" text={checkRequest(item, targets.map(({ path, slug }) => path ?? `[[${slug}]]`))} />
+      <ChatAction variant="row" label="Check" prompt={checkRequest(item, targets.map(({ path, slug }) => path ?? `[[${slug}]]`))} />
     </li>
   );
 }
@@ -263,12 +257,12 @@ export function CheckFirstTab() {
         count={
           parsed ? (total > items.length ? `${items.length} of ${total}` : items.length) : undefined
         }
-        caption="AO's ranked list of what other records already rest on and is still in doubt: open conflicts, soft claims, and artifacts synced before a claim they cite. Most dependents first. From .kb/curation/_check_first.md, which conflicts.py rewrites on every run."
+        caption="A ranked list of what other records already rest on and is still in doubt: open conflicts, soft claims, and artifacts synced before a claim they cite. Most dependents first. From .kb/curation/_check_first.md, which conflicts.py rewrites on every run."
         controls={
           parsed && (
-            <Request
-              label="Refresh the list"
-              text={`Using the kb skill (references/curate.md), refresh the check-first list (${CHECK_FIRST}) for open doubts with dependents${total > items.length ? ` (ensure all ${total} items are covered; the file currently shows ${items.length})` : ""}.`}
+            <ChatAction
+              label="Refresh list"
+              prompt={`Using the kb skill (references/curate.md), refresh the check-first list (${CHECK_FIRST}) for open doubts with dependents${total > items.length ? ` (ensure all ${total} items are covered; the file currently shows ${items.length})` : ""}.`}
             />
           )
         }
@@ -301,132 +295,6 @@ export function CheckFirstTab() {
       </Section>
       {site && <StoredConfidence site={site} />}
       <SavedBands />
-    </main>
-  );
-}
-
-// ---- Gaps & drift ----
-/** What each gap asks for, in the words a request sends. */
-const GAP_ASK: Record<string, string> = {
-  "assertion-no-concept":
-    "Link each of these assertions to the concept it belongs to, or say why none fits",
-  "concept-no-members": "Link member assertions to each of these concepts, or propose retiring it",
-  "source-no-recorded-date":
-    "Record an ISO sourceDate on each of these sources, from its file name or its text",
-  "source-no-extraction":
-    "Extract assertions from each of these sources and record extractedAssertionIds",
-  "extraction-unresolved":
-    "Fix the extractedAssertionIds in these sources that resolve to no assertion, or to several",
-  "confidence-other":
-    "Set the stored confidence on each of these assertions to validated, hypothesis, or guess",
-  "kind-conflict": "Make kind and assertionKind agree on each of these assertions",
-};
-const gapRequest = (
-  def: NonNullable<ReturnType<typeof gap>>,
-  items: string[],
-) =>
-  `Using the kb skill (${def.command ?? "references/curate.md"}), ${GAP_ASK[def.id] ?? `close the gap "${def.label}"`} (gap: ${def.label}; rule: ${def.rule}):\n${list(items)}`;
-
-function Gaps({ site }: { site: Site }) {
-  const rows = GAPS.map((def) => gap(site, def.id)!).filter((g) => g.count > 0);
-  return (
-    <Section
-      title="Gaps"
-      count={rows.filter((g) => !g.sub).length}
-      caption="Structural observations Rhizome can prove from the indexed records, each with its rule. A gap is not a defect, a recommendation, or an AO verdict."
-      empty={rows.length ? undefined : "No gaps by these rules in the current index."}
-    >
-      <div className="ak-gaps">
-        {rows.map((g) => (
-          <div key={g.id} className={`ak-gap${g.sub ? " ak-gap-sub" : ""}`}>
-            <span className="ak-gap-count">{g.count.toLocaleString("en-US")}</span>
-            <div>
-              <ListLink view={`kb.${g.list}`} params={{ gap: g.id }} className="link-title">
-                {g.label}
-              </ListLink>
-              <span className="ak-rule">{g.rule}</span>
-              {"values" in g && g.values && Object.keys(g.values).length > 0 && (
-                <span className="ak-rule">
-                  Recorded values:{" "}
-                  {Object.entries(g.values)
-                    .sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))
-                    .map(([v, n]) => `${v} ${n}`)
-                    .join(", ")}
-                </span>
-              )}
-            </div>
-            {!g.sub && <Request label="Request a fix" text={gapRequest(g, g.items)} />}
-          </div>
-        ))}
-      </div>
-    </Section>
-  );
-}
-
-function ComputedChecksSection({ native }: { native: NativeModelSnapshotResult }) {
-  const report = native.thinIce;
-  if (!report) return null;
-  const findings = report.findings;
-  const checkRequest = (f: DeterministicFlag) =>
-    `Using the kb skill (references/challenge.md), investigate deterministic finding ${f.code} on ${f.subjectRef}: ${f.message}. Propose a fix and write nothing until I confirm.`;
-  return (
-    <Section
-      title="Computed checks"
-      count={findings.length}
-      caption="Deterministic rule-based checks over model/ records (distinct from authored truth and Agent-as-Judge verdicts)."
-      empty={findings.length ? undefined : "No deterministic thin-ice findings in the current model/ graph."}
-    >
-      {() => (
-        <ul className="ak-list">
-          {findings.map((f, index) => {
-            const subject = native.byId.get(f.subjectRef);
-            const subjectRef = subject?.ref;
-            const highRisk = f.severity === "critical" || f.severity === "high";
-            return (
-              <li key={`${f.code}:${f.subjectRef}:${index}`} className="ak-gap">
-                <span className={highRisk ? "ak-tag ak-tag-risk" : "ak-tag"}>{f.severity}</span>
-                <div>
-                  <div className="ak-mrow-head">
-                    <span className="ak-key">{f.code}</span>
-                    {subjectRef?.notePath && subjectRef.kind ? (
-                      <NodeLink node={subjectRef as ViewNodeRef} className="link-title">
-                        {subject.name || subject.title || subject.headline || f.subjectRef}
-                      </NodeLink>
-                    ) : (
-                      <span className="ak-path">{f.subjectRef}</span>
-                    )}
-                  </div>
-                  <span className="ak-rule">{f.message}</span>
-                </div>
-                <Request label="Investigate" text={checkRequest(f)} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Section>
-  );
-}
-
-export function GapsTab() {
-  const { query, site } = useSite();
-  const native = useNativeModelSnapshot();
-  useReady(!!site && !native.loading);
-  return (
-    <main className="ak-page ak-site akc-tab">
-      {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
-      <SectionBody status={sectionStatus(query)} what="the KB's gaps">
-        {() =>
-          site && (
-            <>
-              <Incomplete site={site} />
-              {native.hasNativeRecords && <ComputedChecksSection native={native} />}
-              <Gaps site={site} />
-            </>
-          )
-        }
-      </SectionBody>
-      <Drift />
     </main>
   );
 }
@@ -536,9 +404,9 @@ export function SuggestionsTab() {
           count={`${pending.length} pending`}
           controls={
             pending.length > 0 && (
-              <Request
-                label="Request a review"
-                text={`Using the kb skill (references/curate.md), review the ${pending.length} pending ${pending.length === 1 ? "suggestion" : "suggestions"} under _improvements/:\n${list(pending.map((s) => s.path))}`}
+              <ChatAction
+                label="Review"
+                prompt={`Using the kb skill (references/curate.md), review the ${pending.length} pending ${pending.length === 1 ? "suggestion" : "suggestions"} under _improvements/:\n${list(pending.map((s) => s.path))}`}
               />
             )
           }
@@ -560,7 +428,7 @@ export function SuggestionsTab() {
       <Section
         title="Curation registries and reports"
         count={query.data ? curation.length : undefined}
-        caption="Every Markdown document directly under .kb/curation/, with the updatedAt it records. A file's modification time is never shown as a curation date."
+        caption="Every Markdown document directly under .kb/curation/, with the update date it records. A file's modification time is never shown as a curation date."
         status={sectionStatus(query)}
         what="curation documents"
         empty={
@@ -579,14 +447,14 @@ export function SuggestionsTab() {
                   <span className="ak-meta">
                     {d.recordedUpdatedAt ? (
                       <>
-                        updatedAt recorded in the file: <DateValue value={d.recordedUpdatedAt} />
+                        Updated <DateValue value={d.recordedUpdatedAt} />
                         {first &&
                           date &&
                           date < first &&
                           " (earlier than every dated source in this KB)"}
                       </>
                     ) : (
-                      "No updatedAt recorded in the file"
+                      "No update date recorded in the file"
                     )}
                   </span>
                 </li>
