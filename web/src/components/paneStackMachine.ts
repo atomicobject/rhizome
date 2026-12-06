@@ -76,17 +76,19 @@ export type Event =
   | { readonly type: "opened"; readonly target: Target }
   | { readonly type: "closed"; readonly from: number }
   | { readonly type: "retryPressed"; readonly pane: string }
-  // The target the browser URL names now; null names the bare note.
-  | { readonly type: "urlChanged"; readonly want: Target | null }
+  // The target the browser URL names now; null names the bare note. `shown`
+  // is the stack React committed when it looked, which the runner may be past.
+  | { readonly type: "urlChanged"; readonly want: Target | null; readonly shown: readonly Pane[] }
   | { readonly type: "readSucceeded"; readonly read: ReadId; readonly workspace: NodeWorkspace }
   | { readonly type: "readFailed"; readonly read: ReadId; readonly error: string }
   | { readonly type: "nodeChanged"; readonly ref: NodeRef; readonly canonicalRef?: NodeRef }
   | { readonly type: "nodeDeleted"; readonly ref: NodeRef }
   | { readonly type: "noteFilesChanged"; readonly paths: readonly string[] }
   | { readonly type: "indexAdvanced" }
-  // React committed a render. 128679924 retried outdated failures in an effect
-  // then, after the edit session's, whose reread stands in for the retry.
-  | { readonly type: "rendered" }
+  // React committed a render of `shown`. 128679924 retried the outdated
+  // failures it showed in an effect then, after the edit session's, whose
+  // reread stands in for the retry.
+  | { readonly type: "rendered"; readonly shown: readonly Pane[] }
   // The runner aborted every read while React tore its effects down.
   | { readonly type: "resumed" }
   | {
@@ -319,22 +321,27 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     case "urlChanged": {
       // NoteTab names the URL after every render that changes it or the stack,
       // as 128679924 followed it in an effect, so the stack follows only the
-      // URL it is told now. It goes back to a pane it has at once; a new pane
-      // waits for the root's content to drill from, and an HTML root takes none.
-      const { want } = event;
+      // URL it is told now, and by the stack that render showed: the pane it
+      // names there, and the root's content there. It goes back to that pane
+      // at once, or pushes a pane above the panes shown once the root has
+      // content to drill from; an HTML root takes none.
+      const { want, shown } = event;
       const key = targetKey(want);
-      const root = panes[0];
+      const root = shown[0];
 
-      if (!root || key === followed) break;
+      if (!root || !panes[0] || key === followed) break;
       const rootWorkspace = workspaceOf(root.view);
 
       const index =
-        want === null || rootWorkspace?.content.format === "html" ? 0 : namedPane(panes, want);
+        want === null || rootWorkspace?.content.format === "html" ? 0 : namedPane(shown, want);
 
-      if (index >= 0) {
-        drop(index + 1);
+      const at = index < 0 ? -1 : panes.findIndex((pane) => pane.id === shown[index].id);
+
+      if (at >= 0) {
+        drop(at + 1);
         followed = key;
       } else if (rootWorkspace && want !== null) {
+        drop(shown.length);
         panes = [...panes, open(want)];
         followed = key;
       }
@@ -421,9 +428,14 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       });
       break;
 
-    case "rendered":
-      update((pane) => (pane.view.status === "failed" && pane.view.stale ? load(pane) : pane));
+    case "rendered": {
+      const outdated = (pane: Pane | undefined) =>
+        pane?.view.status === "failed" && pane.view.stale;
+
+      const due = new Set(event.shown.filter(outdated).map((pane) => pane.id));
+      update((pane) => (due.has(pane.id) && outdated(pane) ? load(pane) : pane));
       break;
+    }
 
     case "resumed":
       update((pane) => {

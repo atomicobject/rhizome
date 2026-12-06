@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import * as ontologyApi from "../api/client";
 import { decodeJson, isJsonObject, isStringArray } from "../api/parse";
@@ -8,7 +8,7 @@ import type {
   OntologyEditSessionResponse,
   StructuralNode,
 } from "../api/types";
-import { subscribeVaultIndexRevision } from "../query/vaultIndexRevision";
+import { getVaultIndexRevision, subscribeVaultIndexRevision } from "../query/vaultIndexRevision";
 import { subscribeVaultEvents } from "../query/vaultEvents";
 import { editSessionFingerprint } from "../staging/stagedQuery";
 import { canonicalNodeRefKey } from "./nodeRef";
@@ -23,6 +23,7 @@ import {
   type Pane,
   type PaneState,
   type ReadId,
+  type Session,
   type State,
   type Target,
 } from "./paneStackMachine";
@@ -51,6 +52,8 @@ type PaneStackHandle = {
    * Follow the browser URL: show the pane for `want`, closing the panes above
    * it or pushing it on top. `null` names the bare note. A push waits for the
    * root's content, so call it again after every render that changes the stack.
+   * It decides by the runner's own stack; the `url` argument decides by the
+   * stack React rendered.
    */
   followUrl: (want: Target | null) => void;
   closePaneAt: (index: number) => void;
@@ -64,6 +67,14 @@ type Runner = Omit<PaneStackHandle, "paneStack"> & {
   suspend: () => void;
   resume: () => void;
 };
+
+// 128679924 awaited reads through this async wrapper, which settles a
+// microtask after the read does; a location change in that microtask renders
+// before the read. The runner reads through it too, so its reads settle in the
+// same microtask as 128679924's.
+async function fetchPaneWorkspace(target: Target, session: Session, signal: AbortSignal) {
+  return ontologyApi.getNodeWorkspace(target, { editSession: session, signal });
+}
 
 // Holds the one current state, executes the machine's commands, and turns
 // read completions into events.
@@ -79,10 +90,7 @@ function createRunner(): Runner {
     let settled: Event;
 
     try {
-      const workspace = await ontologyApi.getNodeWorkspace(target, {
-        editSession: session,
-        signal: controller.signal,
-      });
+      const workspace = await fetchPaneWorkspace(target, session, controller.signal);
 
       settled = { type: "readSucceeded", read: id, workspace };
     } catch (error) {
@@ -135,7 +143,7 @@ function createRunner(): Runner {
     },
     openRootPane: (target) => dispatch({ type: "opened", target }),
     retryPane: (pane) => void dispatch({ type: "retryPressed", pane }),
-    followUrl: (want) => void dispatch({ type: "urlChanged", want }),
+    followUrl: (want) => void dispatch({ type: "urlChanged", want, shown: state.panes }),
     closePaneAt: (from) => void dispatch({ type: "closed", from }),
   };
 }
@@ -210,16 +218,18 @@ export function usePaneStack(
     });
   }, [editSession, fingerprint, runner, savedWorkspaces]);
 
-  // 128679924 ran the edit session's effect, then its index retry, then
-  // NoteTab's URL follow, which matched the stack as rendered: a pane the
-  // retry re-spelled kept its old name for that follow. So the URL goes after
-  // the session and before the retry.
+  // These effects decide by the stack this render shows, as 128679924's
+  // effects saw it, not by the runner's, which a read may have moved past
+  // before React rendered it. 128679924 ran the edit session's effect, then
+  // its index retry, then NoteTab's URL follow; the URL goes before the retry
+  // here, so the retry skips a pane the URL closed.
   useEffect(() => {
-    if (url !== undefined) runner.followUrl(url);
+    if (url !== undefined)
+      void runner.dispatch({ type: "urlChanged", want: url, shown: state.panes });
   }, [runner, url, state.panes]);
 
   useEffect(() => {
-    void runner.dispatch({ type: "rendered" });
+    void runner.dispatch({ type: "rendered", shown: state.panes });
   }, [runner, state]);
 
   useEffect(
@@ -229,6 +239,10 @@ export function usePaneStack(
       }),
     [runner],
   );
+  // 128679924 read the revision with useSyncExternalStore, so an index bump
+  // renders in a microtask and its retry decides before a read that lands
+  // later; this render takes the runner's update with it.
+  useSyncExternalStore(subscribeVaultIndexRevision, getVaultIndexRevision);
 
   useEffect(
     () =>

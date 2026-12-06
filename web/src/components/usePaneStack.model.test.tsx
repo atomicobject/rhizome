@@ -11,6 +11,7 @@ import { graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch"
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { publishVaultEvent } from "../query/vaultEvents";
 import { advanceVaultIndexRevision } from "../query/vaultIndexRevision";
+import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NoteTab } from "./NoteTab";
 
 // Bug paths in usePaneStack driven by NoteTab, most from its TLA+ model
@@ -193,6 +194,43 @@ function AddressedTab({
       editSession={editSession}
     />
   );
+}
+
+/** The tab as NotesShell mounts it from the browser location, whose hash is the anchor. */
+function LocatedTab() {
+  const { hash } = useLocationSnapshot();
+
+  return <Tab anchor={hash ? hash.slice(1) : null} />;
+}
+
+declare global {
+  // React batches a test's updates into act() while this is true.
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+/** A link as NotesShell follows it: push the address, then tell the location store. */
+function visit(fragment: string) {
+  window.history.pushState({}, "", `#${fragment}`);
+  notifyLocationChange();
+}
+
+/**
+ * Run `steps` as the browser would, outside act(): a location change commits
+ * its render in a microtask, while a read's render waits for a later task.
+ */
+async function withoutAct(steps: () => Promise<void>) {
+  const actEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+
+  try {
+    await steps();
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+  }
+}
+
+async function microtasks(count = 20) {
+  for (let tick = 0; tick < count; tick += 1) await Promise.resolve();
 }
 
 const STAGED_EDIT: OntologyEditSessionResponse = {
@@ -661,6 +699,98 @@ describe("usePaneStack model bug paths", () => {
 
     expect(read.mock.calls.slice(before).map(([target]) => target)).toEqual([
       expect.objectContaining({ fragment: "^abc" }),
+    ]);
+  });
+
+  // Two links commit while the root's read settles, both before React renders
+  // the root: the first in the microtask after the read returns, while the
+  // hook has yet to take the result. 128679924 took it a microtask later,
+  // through an async wrapper, so its URL follow saw the root still loading,
+  // skipped #t, and opened only the last link.
+  it("opens only the last of two links that commit before the root renders", async () => {
+    serveNote();
+    const answer = api.getNodeWorkspace;
+    let settleRoot: (workspace: NodeWorkspace) => void = noop;
+
+    const read = vi
+      .spyOn(api, "getNodeWorkspace")
+      .mockImplementation((target, options) =>
+        target === NOTE
+          ? new Promise((resolve) => (settleRoot = resolve))
+          : answer(target, options),
+      );
+
+    onTestFinished(() => read.mockRestore());
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    const { data } = nodeReply(NOTE);
+    render(<LocatedTab />);
+
+    await withoutAct(async () => {
+      // The first link commits in the microtask after the read returns.
+      queueMicrotask(() => visit("t"));
+
+      if (data) settleRoot(nodeWorkspaceFromPublicGraphQL(data, NOTE));
+      await microtasks();
+      // The second commits before React renders the root.
+      visit("u");
+      await microtasks();
+    });
+    await screen.findByText("Section U body");
+
+    expect(read.mock.calls.map(([target]) => target)).toEqual([NOTE, `${NOTE}#u`]);
+    const crumbs = within(screen.getByRole("navigation", { name: "Node path" }));
+    expect(crumbs.getAllByRole("button")).toHaveLength(1);
+  });
+
+  // The root shows a failed reread when a second session rereads it, and the
+  // vault index moves on as that reread returns. 128679924 read the index
+  // revision with useSyncExternalStore, so the bump rendered in a microtask and
+  // its index retry read the root again before the reread landed.
+  it("retries a failed pane when the index moves on as its session reread returns", async () => {
+    serveNote();
+    const answer = api.getNodeWorkspace;
+    let settleReread: (workspace: NodeWorkspace) => void = noop;
+
+    const read = vi.spyOn(api, "getNodeWorkspace").mockImplementation((target, options) => {
+      const session = options?.editSession?.sessionId;
+
+      if (session === "session-1") return Promise.reject(new Error("read failed"));
+
+      if (session === "session-2" && settleReread === noop) {
+        return new Promise((resolve) => (settleReread = resolve));
+      }
+
+      return answer(target, options);
+    });
+
+    onTestFinished(() => read.mockRestore());
+    const view = render(<Tab anchor={null} />);
+    await screen.findByText("Alpha body");
+    view.rerender(<Tab anchor={null} editSession={STAGED_EDIT} />);
+    await screen.findByText("read failed");
+    view.rerender(
+      <Tab anchor={null} editSession={{ ...STAGED_EDIT, sessionId: "session-2", revision: 2 }} />,
+    );
+    await waitFor(() => expect(settleReread).not.toBe(noop));
+    const { data } = nodeReply(NOTE);
+
+    await withoutAct(async () => {
+      if (data) settleReread(nodeWorkspaceFromPublicGraphQL(data, NOTE));
+      advanceVaultIndexRevision();
+      await microtasks();
+    });
+    await waitFor(() => expect(screen.queryByText("read failed")).toBeNull());
+
+    expect(
+      read.mock.calls.map(([target, options]) => [
+        isString(target) ? target : target.notePath,
+        options?.editSession?.sessionId ?? null,
+      ]),
+    ).toEqual([
+      [NOTE, null],
+      [NOTE, "session-1"],
+      [NOTE, "session-2"],
+      [NOTE, "session-2"],
     ]);
   });
 });

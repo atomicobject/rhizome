@@ -36,7 +36,10 @@ import {
 // NoteTab tells the machine the URL after every render, as PaneStack.tla's
 // SyncToUrl reads `url`, so the walk tells it any URL at any step, the one it
 // told last included. A link and a read can settle in one React batch, so the
-// machine follows only on being told, never on another event.
+// machine follows only on being told, never on another event. The URL and the
+// index retry decide by the stack React committed, which a read can outrun
+// before React runs that render's effects, so the walk also tells them the
+// stack it last told them about.
 
 const NOTE = "notes/a.md";
 
@@ -191,6 +194,9 @@ type World = {
   // Panes reading or failed whose last read began before the vault index last
   // advanced, as 128679924 compared index revisions.
   readonly behind: ReadonlySet<string>;
+  // The stack React last committed: the last one the walk told the machine
+  // it showed. Not in the key; the walk explores its lag from one parent.
+  readonly rendered: readonly Pane[];
 };
 
 // The server gives T a block id. Not a machine event: only later reads see it.
@@ -293,8 +299,17 @@ function apply(world: World, event: Step): World {
   );
 
   if (event.type === "rendered") {
+    // An outdated failure retries once React shows it outdated.
+    const shownOutdated = (pane: Pane) => {
+      const view = event.shown.find((candidate) => candidate.id === pane.id)?.view;
+
+      return view?.status === "failed" && view.stale;
+    };
+
     const due = world.state.panes
-      .filter((pane) => pane.view.status === "failed" && world.behind.has(pane.id))
+      .filter(
+        (pane) => pane.view.status === "failed" && world.behind.has(pane.id) && shownOutdated(pane),
+      )
       .map((pane) => pane.id);
 
     rule("RetriesOutdatedFailures", reading.join() === due.join(), `read ${reading}, due ${due}`);
@@ -459,19 +474,29 @@ function apply(world: World, event: Step): World {
   }
 
   if (event.type === "urlChanged" && state.panes[0]) {
+    const { want, shown: rendered } = event;
+
     if (follows) {
-      const broken = followsCurrentNode(state, shown, world.tab, event.want);
-      rule("FollowsCurrentNode", broken === null, broken ?? "");
-      followsBaseRule(world, state, event.want);
-    } else if (followed === undefined || spelling(followed) !== spelling(event.want)) {
+      // A URL followed by a stack the runner has moved past can show a pane
+      // whose node moved since; 128679924 followed the rendered stack too.
+      if (rendered === world.state.panes) {
+        const broken = followsCurrentNode(state, shown, world.tab, want);
+        rule("FollowsCurrentNode", broken === null, broken ?? "");
+      }
+
+      followsBaseRule(world, state, want, rendered);
+    } else if (followed === undefined || spelling(followed) !== spelling(want)) {
       // Only a new pane waits for the root's content: a URL that names a pane
       // on the stack goes back to it at once, even under a deleted note.
+      const named = want === null ? 0 : namedPane(world, rendered, publicWorkspaceRef(want));
+      const kept = named >= 0 && hasPane(world.state.panes, rendered[named]);
+
+      rule("FollowsUrlOnStack", !kept, `${want ?? "(bare note)"} in tab ${world.tab} waits`);
       rule(
-        "FollowsUrlOnStack",
-        event.want !== null && namedPane(world, state.panes, publicWorkspaceRef(event.want)) < 0,
-        `${event.want ?? "(bare note)"} in tab ${world.tab} waits`,
+        "WaitsOnlyForRoot",
+        !rendered[0] || !workspaceOf(rendered[0].view),
+        `${want} not followed`,
       );
-      rule("WaitsOnlyForRoot", !workspaceOf(state.panes[0].view), `${event.want} not followed`);
     }
   }
 
@@ -481,8 +506,13 @@ function apply(world: World, event: Step): World {
     world.moved ??
     (event.type === "nodeChanged" && event.canonicalRef ? nodeNamed(event.ref) : null);
 
+  // The step's own render: the stack the URL or retry effect saw.
+  const rendered =
+    event.type === "rendered" || event.type === "urlChanged" ? event.shown : world.rendered;
+
   return {
     ...world,
+    rendered,
     state,
     followed,
     reads,
@@ -496,12 +526,23 @@ function apply(world: World, event: Step): World {
   };
 }
 
+function hasPane(panes: readonly Pane[], pane: Pane | undefined): boolean {
+  return !!pane && panes.some((candidate) => candidate.id === pane.id);
+}
+
 /**
- * Following a URL lands where 128679924's rule says: the bare note closes to
- * the root, a URL that names a pane goes back to the first it names, and only
- * a URL that names none pushes a pane, which asks for it.
+ * Following a URL lands where 128679924's rule says, by the stack React
+ * rendered: the bare note closes to the root, a URL that names a pane goes
+ * back to the first it names, and only a URL that names none (or a pane the
+ * runner has since closed) pushes a pane, above the panes rendered, which
+ * asks for it.
  */
-function followsBaseRule(world: World, state: State, want: Target | null) {
+function followsBaseRule(
+  world: World,
+  state: State,
+  want: Target | null,
+  rendered: readonly Pane[],
+) {
   const top = state.panes.at(-1);
 
   if (want === null || !top) {
@@ -513,23 +554,40 @@ function followsBaseRule(world: World, state: State, want: Target | null) {
   const spelled = publicWorkspaceRef(want);
   const before = world.state.panes;
   const pushed = !before.some((pane) => pane.id === top.id);
+  const named = namedPane(world, rendered, spelled);
 
   if (pushed) {
     rule(
       "FollowsBaseRule",
-      namedPane(world, before, spelled) < 0 && paneState(top).requestedRef === spelled,
+      !hasPane(before, rendered[named]) && paneState(top).requestedRef === spelled,
       `pushed ${top.id} for ${spelled} with a pane on the stack it names`,
     );
-    // A new pane drills from the root's content.
-    rule("PushWaitsForRoot", !!workspaceOf(before[0].view), `pushed ${top.id} under an empty root`);
+    rule(
+      "PushesAboveRendered",
+      state.panes
+        .slice(0, -1)
+        .map((pane) => pane.id)
+        .join() ===
+        before
+          .slice(0, rendered.length)
+          .map((pane) => pane.id)
+          .join(),
+      `pushed ${top.id} onto ${before.map((pane) => pane.id).join()}, rendered ${rendered.length}`,
+    );
+    // A new pane drills from the rendered root's content.
+    rule(
+      "PushWaitsForRoot",
+      !!workspaceOf(rendered[0].view),
+      `pushed ${top.id} under an empty root`,
+    );
 
     return;
   }
 
   rule(
     "FollowsBaseRule",
-    namedPane(world, state.panes, spelled) === state.panes.length - 1,
-    `${spelled} names pane ${namedPane(world, state.panes, spelled)}, the top is ${top.id}`,
+    rendered[named]?.id === top.id,
+    `${spelled} names pane ${rendered[named]?.id}, the top is ${top.id}`,
   );
 }
 
@@ -548,8 +606,11 @@ function enabled(world: World): Step[] {
     { type: "opened", target: world.tab },
     { type: "indexAdvanced" },
     { type: "noteFilesChanged", paths: [NOTE] },
-    { type: "rendered" },
+    { type: "rendered", shown: panes },
   ];
+
+  // A read outran the render whose effects run now.
+  if (world.rendered !== panes) events.push({ type: "rendered", shown: world.rendered });
 
   // React tore the runner's effects down and set them up again.
   if (world.reads.size > 0) events.push({ type: "resumed" });
@@ -561,7 +622,11 @@ function enabled(world: World): Step[] {
   // which no reader of the URL alone can tell apart.
   if (panes.some((pane) => workspaceOf(pane.view) === BLOCK_T)) wants.push(`${world.tab}#^t`);
 
-  for (const want of wants) events.push({ type: "urlChanged", want });
+  for (const want of wants) {
+    events.push({ type: "urlChanged", want, shown: panes });
+
+    if (world.rendered !== panes) events.push({ type: "urlChanged", want, shown: world.rendered });
+  }
 
   for (const [read, { answer: workspace }] of world.reads) {
     events.push(
@@ -726,6 +791,10 @@ function key(world: World): string {
   return JSON.stringify([tab, moved, respelled, panes, followed, machine, session, answers]);
 }
 
+function stackOf(panes: readonly Pane[]): string {
+  return panes.map((pane) => `${pane.id} ${pane.view.status}`).join(", ") || "nothing";
+}
+
 function label(event: Step): string {
   switch (event.type) {
     case "readSucceeded":
@@ -738,7 +807,9 @@ function label(event: Step): string {
     case "nodeDeleted":
       return `${event.type} ${nodeNamed(event.ref)}`;
     case "urlChanged":
-      return `urlChanged ${event.want ?? "(bare note)"}`;
+      return `urlChanged ${event.want ?? "(bare note)"} over ${stackOf(event.shown)}`;
+    case "rendered":
+      return `rendered ${stackOf(event.shown)}`;
     case "sessionChanged":
       return `sessionChanged ${event.fingerprint}`;
     case "blockIdGiven":
@@ -810,6 +881,7 @@ function explore(): Explored {
       asked: new Map(),
       kept: new Map(),
       behind: new Set(),
+      rendered: initialState.panes,
     };
 
     const open: Event = { type: "opened", target: tab };
