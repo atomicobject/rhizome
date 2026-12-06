@@ -76,6 +76,10 @@ type recordBinding struct {
 	keyFields   []string
 	refOwners   []string
 	refFields   []string
+	// inboundTypes are the Markdown types an INBOUND edge can reach. Such an
+	// edge is stored under its target, so the hosts and those notes reproject
+	// together.
+	inboundTypes map[string]bool
 }
 
 func newRecordBinding(schema *ontoschema.Schema) *recordBinding {
@@ -83,8 +87,8 @@ func newRecordBinding(schema *ontoschema.Schema) *recordBinding {
 	if len(hosts) == 0 {
 		return nil
 	}
-	b := &recordBinding{schema: schema, hosts: hosts, targetNames: map[string]bool{}}
-	keys, owners, fields := map[string]bool{"": true}, map[string]bool{}, map[string]bool{}
+	b := &recordBinding{schema: schema, hosts: hosts, targetNames: map[string]bool{}, inboundTypes: map[string]bool{}}
+	keys, owners, fields, inbound := map[string]bool{"": true}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, typ := range hosts {
 		for _, field := range typ.Fields {
 			if field.Record == nil || field.Record.References == nil {
@@ -92,11 +96,15 @@ func newRecordBinding(schema *ontoschema.Schema) *recordBinding {
 			}
 			rule := field.Record.References
 			owners[typ.Name], fields[field.Name] = true, true
-			for _, name := range rule.To {
-				b.targetNames[name] = true
-			}
+			names := append([]string(nil), rule.To...)
 			for _, target := range rule.Targets {
-				b.targetNames[target.Type] = true
+				names = append(names, target.Type)
+			}
+			for _, name := range names {
+				b.targetNames[name] = true
+				if rule.Edge != nil && rule.Edge.Direction == ontoschema.NeighborDirectionInbound {
+					inbound[name] = true
+				}
 			}
 			for _, key := range rule.TargetKeys {
 				keys[key] = true
@@ -111,6 +119,11 @@ func newRecordBinding(schema *ontoschema.Schema) *recordBinding {
 			if ontoschema.TypeMatchesOrImplements(schema, name, target) {
 				b.targetTypes = append(b.targetTypes, name)
 				break
+			}
+		}
+		for target := range inbound {
+			if ontoschema.TypeMatchesOrImplements(schema, name, target) {
+				b.inboundTypes[name] = true
 			}
 		}
 	}
@@ -137,7 +150,9 @@ func newRecordBinding(schema *ontoschema.Schema) *recordBinding {
 func (b *recordBinding) isHost(path string) bool { return matchesAnySource(b.hosts, path) }
 
 // markdownTargetEntries lists the reference lookup keys one root note offers;
-// keep names filters them to the names references resolve through.
+// keep names filters them to the names references resolve through. An empty
+// key value offers nothing: the catalog publishes a present but empty field
+// as one empty value.
 func markdownTargetEntries(schema *ontoschema.Schema, typ *ontoschema.NoteType, notePath string, markdown bool, field func(string) []string, targetKeys []string, keep func(string) bool) []string {
 	if typ == nil || ontoschema.EffectiveTypeRole(typ) != ontoschema.TypeRoleNote {
 		return nil
@@ -164,7 +179,7 @@ func markdownTargetEntries(schema *ontoschema.Schema, typ *ontoschema.NoteType, 
 				}
 			} else {
 				values := field(targetKey)
-				if len(values) != 1 {
+				if len(values) != 1 || values[0] == "" {
 					continue
 				}
 				value = values[0]
@@ -176,12 +191,14 @@ func markdownTargetEntries(schema *ontoschema.Schema, typ *ontoschema.NoteType, 
 	return out
 }
 
+func (b *recordBinding) keep(name string) bool { return b.targetNames[name] }
+
 func (b *recordBinding) documentEntries(document *PreparedDocument) []string {
 	if document == nil || document.rootProjection == nil {
 		return nil
 	}
 	node := document.rootProjection
-	return markdownTargetEntries(b.schema, node.Type, node.Ref.NotePath, document.markdown != nil, func(key string) []string { return node.Fields[key].Values }, b.targetKeys, func(name string) bool { return b.targetNames[name] })
+	return markdownTargetEntries(b.schema, node.Type, node.Ref.NotePath, document.markdown != nil, func(key string) []string { return node.Fields[key].Values }, b.targetKeys, b.keep)
 }
 
 // publishedRecordTarget is a root note as the store last published it.
@@ -210,80 +227,94 @@ func (b *recordBinding) publishedTargets(ctx context.Context, store *semdb.Store
 	return out, nil
 }
 
-// planHostRebind reports whether touched paths force the host source set to
-// rebind before any note is reprojected, and returns the published lookup
-// entries of the touched paths for comparison once they are reprojected.
-func (b *recordBinding) planHostRebind(ctx context.Context, store *semdb.Store, changed, deleted []string) (bool, map[string][]string, error) {
-	touched := normalizeStringSet(append(append([]string(nil), changed...), deleted...))
-	for _, path := range touched {
-		if b.isHost(path) {
-			return true, nil, nil
-		}
+// publishedBinding is what the notes a sync reprojects offered hosts when
+// they were last published.
+type publishedBinding struct {
+	entries map[string][]string
+	refs    map[string]NodeRef // root refs of notes a host resolved to
+}
+
+// rebindFor reports whether a sync that reprojects load and deletes gone must
+// rebind the host source set before reprojecting anything: it touches a host,
+// deletes a note a host resolved to or could resolve to, or edits a note a
+// host resolved to (the host stores its root ref: byte span and structure).
+// Otherwise it returns what those notes offered when published, to compare
+// once they are reprojected. edited lists the notes known to have changed.
+func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edited, load, gone []string) (bool, *publishedBinding, error) {
+	paths := normalizeStringSet(append(append([]string(nil), load...), gone...))
+	if slices.ContainsFunc(paths, b.isHost) {
+		return true, nil, nil
 	}
-	// A host stores the root ref (byte span and structure) of each Markdown
-	// note it resolved to, so any edit to such a note rebinds the hosts.
-	referenced, err := store.OntologyReferencedTargetPaths(ctx, b.refOwners, b.refFields, touched)
-	if err != nil || len(referenced) > 0 {
-		return len(referenced) > 0, nil, err
-	}
-	published, err := b.publishedTargets(ctx, store, touched)
+	referenced, err := store.OntologyReferencedTargetPaths(ctx, b.refOwners, b.refFields, paths)
 	if err != nil {
 		return false, nil, err
 	}
-	entries := map[string][]string{}
-	for _, target := range published {
-		entries[target.ref.NotePath] = markdownTargetEntries(b.schema, target.typ, target.ref.NotePath, target.markdown, target.field, b.targetKeys, func(name string) bool { return b.targetNames[name] })
-	}
-	for _, path := range deleted {
-		if len(entries[path]) > 0 {
+	for path := range referenced {
+		// Reprojecting a note drops the INBOUND edges stored under it.
+		if len(b.inboundTypes) > 0 || slices.Contains(edited, path) || slices.Contains(gone, path) {
 			return true, nil, nil
 		}
 	}
-	return false, entries, nil
+	published, err := b.publishedTargets(ctx, store, paths)
+	if err != nil {
+		return false, nil, err
+	}
+	binding := &publishedBinding{entries: map[string][]string{}, refs: map[string]NodeRef{}}
+	for _, target := range published {
+		path := target.ref.NotePath
+		binding.entries[path] = markdownTargetEntries(b.schema, target.typ, path, target.markdown, target.field, b.targetKeys, b.keep)
+		if referenced[path] {
+			binding.refs[path] = target.ref
+		}
+	}
+	for _, path := range gone {
+		if len(binding.entries[path]) > 0 {
+			return true, nil, nil
+		}
+	}
+	return false, binding, nil
 }
 
-// keysChanged reports whether a reprojected changed note offers different
-// lookup entries than it did when published, such as a new, retyped or
-// re-keyed reference target.
-func (b *recordBinding) keysChanged(jobs []noteSyncJob, changed []string, published map[string][]string) bool {
+// changed reports whether a reprojected note offers hosts something other
+// than it did when published: different lookup entries (a new, retyped,
+// re-keyed or renamed target) or, for a note a host resolved to, a moved root.
+func (p *publishedBinding) changed(b *recordBinding, jobs []noteSyncJob) bool {
 	for _, job := range jobs {
-		if !slices.Contains(changed, job.doc.Path) {
-			continue
+		prepared, path := job.projected.prepared, job.doc.Path
+		if !slices.Equal(b.documentEntries(prepared), p.entries[path]) {
+			return true
 		}
-		if !slices.Equal(b.documentEntries(job.projected.prepared), published[job.doc.Path]) {
+		if ref, ok := p.refs[path]; ok && (prepared == nil || prepared.rootProjection == nil || prepared.rootProjection.Ref != ref) {
 			return true
 		}
 	}
 	return false
 }
 
-// expandRecordBindingPlan adds every current host when the plan rebinds the
-// host source set: on request, or when any host is already planned.
-func expandRecordBindingPlan(plan *syncPlan, b *recordBinding, current []string, rebind bool) bool {
-	if plan == nil || b == nil {
-		return false
-	}
-	for _, paths := range [][]string{plan.LoadPaths, plan.DeletePaths} {
-		for _, path := range paths {
-			rebind = rebind || b.isHost(path)
-		}
-	}
-	if !rebind {
-		return false
-	}
+// expand adds what a host rebind reprojects to plan: every current host and,
+// because an INBOUND edge is stored under its target, every current note of
+// a type such an edge can reach. Other targets bind from published roots.
+func (b *recordBinding) expand(plan *syncPlan, current []string, targets []publishedRecordTarget) {
 	if plan.ForcePaths == nil {
 		plan.ForcePaths = map[string]struct{}{}
 	}
+	add := func(path string) {
+		plan.LoadPaths = append(plan.LoadPaths, path)
+		plan.ReplacePaths = append(plan.ReplacePaths, path)
+		plan.ForcePaths[path] = struct{}{}
+	}
 	for _, path := range current {
 		if b.isHost(path) {
-			plan.LoadPaths = append(plan.LoadPaths, path)
-			plan.ReplacePaths = append(plan.ReplacePaths, path)
-			plan.ForcePaths[path] = struct{}{}
+			add(path)
+		}
+	}
+	for _, target := range targets {
+		if target.typ != nil && b.inboundTypes[target.typ.Name] {
+			add(target.ref.NotePath)
 		}
 	}
 	plan.LoadPaths = normalizeStringSet(plan.LoadPaths)
 	plan.ReplacePaths = normalizeStringSet(plan.ReplacePaths)
-	return true
 }
 
 func retainPublishedTargets(targets []publishedRecordTarget, current []string) []publishedRecordTarget {

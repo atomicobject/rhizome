@@ -180,14 +180,15 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	}
 
 	records := newRecordBinding(schema)
-	var publishedEntries map[string][]string
-	if records != nil && !fullRebuild && !rebindHosts {
-		rebindHosts, publishedEntries, err = records.planHostRebind(ctx, store, changedPaths, deletedPaths)
+	var published *publishedBinding
+	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) == 1 && !rebindHosts
+	if records != nil && tryLocalEdit {
+		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, changedPaths, deletedPaths)
 		if err != nil {
 			return nil, err
 		}
+		tryLocalEdit = !rebindHosts
 	}
-	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) == 1 && !rebindHosts
 	var plan *syncPlan
 	if fullRebuild {
 		// Schema changes can alter type resolution, embedded-node structure,
@@ -261,14 +262,20 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 				}
 			}
 			plan.LoadPaths = retainPaths(plan.LoadPaths, allNotePaths)
+			if records != nil && !rebindHosts && !tryLocalEdit {
+				if rebindHosts, published, err = records.rebindFor(phaseCtx, store, changedPaths, plan.LoadPaths, plan.DeletePaths); err != nil {
+					return err
+				}
+			}
 			// Hosts bind as one source set against every reference target.
 			// Targets outside this sync bind from their published roots.
-			if rebindHosts = expandRecordBindingPlan(plan, records, allNotePaths, rebindHosts); rebindHosts {
+			if records != nil && rebindHosts {
 				targets, err := records.publishedTargets(phaseCtx, store, nil)
 				if err != nil {
 					return err
 				}
 				publishedTargets = retainPublishedTargets(targets, allNotePaths)
+				records.expand(plan, allNotePaths, publishedTargets)
 			}
 		}
 		docsByPath, metaByPath, err = loadNoteDocsFromStoreByPaths(phaseCtx, noteMetadata, vaultDef, noteMgr, store, plan.LoadPaths)
@@ -298,7 +305,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	if err != nil {
 		return nil, err
 	}
-	if records != nil && !fullRebuild && !rebindHosts && records.keysChanged(jobs, changedPaths, publishedEntries) {
+	if published != nil && !rebindHosts && published.changed(records, jobs) {
 		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, true)
 	}
 	recomputePaths := make([]string, 0, len(jobs))
