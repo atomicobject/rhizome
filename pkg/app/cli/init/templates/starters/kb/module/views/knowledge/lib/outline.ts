@@ -6,7 +6,6 @@
 import { graphql, typedRootCoverage } from "@rhizome/kit";
 // @ts-ignore -- plain browser-safe .mjs module shared with Node scripts
 import * as core from "./areas-core.mjs";
-import { openBy } from "./kinds.ts";
 
 export type GroupCounts = {
   total: number;
@@ -38,6 +37,7 @@ export type AreaStats = {
   children: string[];
   concepts: string[];
   domains: string[];
+  products: string[];
   audience: "client" | "team";
   pin: { x: number; y: number } | null;
   summary: string | null;
@@ -103,8 +103,10 @@ export type SourceRow = {
   kind: string | null;
   recordedDate: string | null;
   sourceKind: string | null;
-  /** Claims whose provenance.source names this source (by id or file name). */
+  /** Claims whose provenance.source names this source (by id, path, or file name). */
   claims: number;
+  /** Every provenance.source spelling that resolves to this source. */
+  refs: string[];
   /** Its decision and risk claims, by kind. */
   kinds: Record<string, number>;
   /** Its claims per top-level area (members of the area or any descendant). */
@@ -150,13 +152,25 @@ export type ClaimPage = {
   nextOffset: number | null;
 };
 
-type AreaNote = { path: string; summarizedAt: string | null; cited: string[] };
+type AreaNote = {
+  path: string;
+  id: string;
+  title: string;
+  parent: string | null;
+  concepts: string[];
+  domains: string[];
+  products: string[];
+  summarizedAt: string | null;
+  cited: string[];
+  resolved?: Record<string, string | null>;
+};
 type Light = {
   path: string;
   kbId: string | null;
   title: string;
   name: string | null;
   headline: string | null;
+  products?: string[] | null;
 };
 
 const SOURCE_PAGE = 5000;
@@ -207,10 +221,65 @@ export const areaMembership: (
 export const AREA: GroupKey = core.AREA;
 
 const stem = (p: string) => p.replace(/\.md$/i, "").split("/").pop() ?? p;
+const stripRef = (ref: string) =>
+  String(ref)
+    .trim()
+    .replace(/^\[\[|\]\]$/g, "")
+    .split("|")[0]
+    .split("#")[0]
+    .trim();
+
+/** One resolver for source provenance references across outline joins, claim reads and dot joins.
+ * Matches a source by unique `kbId`, exact note path (with or without `.md`), or unique filename
+ * stem (case-insensitive), without letting an explicit path fall back to another directory's stem. */
+export function createSourceResolver(
+  sources: { path?: string; id?: string; kbId?: string | null }[],
+) {
+  const pathOf = (s: { path?: string; id?: string }) => s.path ?? s.id ?? "";
+  const byId = new Map<string, string[]>();
+  const byPath = new Map<string, string>();
+  const byStem = new Map<string, string[]>();
+  const push = (map: Map<string, string[]>, k: string, v: string) =>
+    map.set(k, [...(map.get(k) ?? []), v]);
+  for (const s of sources) {
+    const p = pathOf(s);
+    if (!p) continue;
+    const noExt = p.replace(/\.md$/i, "");
+    byPath.set(p.toLowerCase(), p);
+    byPath.set(noExt.toLowerCase(), p);
+    if (s.kbId?.trim()) push(byId, s.kbId.trim(), p);
+    push(byStem, stem(p).toLowerCase(), p);
+  }
+  const resolve = (raw: string | null | undefined): string | null => {
+    if (!raw) return null;
+    const t = stripRef(raw);
+    if (!t) return null;
+    const id = byId.get(t);
+    if (id) return id.length === 1 ? id[0] : null;
+    const exact = byPath.get(t.toLowerCase());
+    if (exact) return exact;
+    if (t.includes("/")) return null;
+    const st = byStem.get(t.replace(/\.md$/i, "").toLowerCase());
+    return st && st.length === 1 ? st[0] : null;
+  };
+  const refsFor = (s: { path?: string; id?: string; kbId?: string | null }): string[] => {
+    const p = pathOf(s);
+    if (!p) return [];
+    const noExt = p.replace(/\.md$/i, "");
+    const st = stem(p);
+    const refs = [p, noExt];
+    if (s.kbId?.trim() && (byId.get(s.kbId.trim())?.length ?? 0) === 1) refs.unshift(s.kbId.trim());
+    if ((byStem.get(st.toLowerCase())?.length ?? 0) === 1) refs.push(st);
+    return [...new Set(refs.filter(Boolean))];
+  };
+  return { resolve, refsFor };
+}
 
 /** Reads the outline in two rounds: area notes and concepts; then the grouped counts (the area
- * tree passed as classes) and the cited claims, which read note files and so stay out of the
- * counts request's cache. The source list reads alongside both rounds. `bucket` sets the period of `AreaStats.periods`. */
+ * tree passed as classes), finding target resolutions, and the cited claims, which read note files
+ * and so stay out of the counts request's cache. The source list reads alongside both rounds.
+ * `bucket` sets the period of `AreaStats.periods`. When `product` is set, every typed read keeps
+ * only records naming that product or shared records with no products. */
 export async function readOutline({
   bucket = "MONTH" as Bucket,
   product = "",
@@ -220,8 +289,19 @@ export async function readOutline({
   const first = await graphql<{
     area: unknown[];
     concept: Light[];
-  }>(`{ area(first: 1000) { ${core.AREA_SELECTION} } concept(first: ${CLAIM_MAX}) { path kbId title name headline } }`);
-  const areas: AreaNote[] = first.area.map(core.areaFromRow);
+  }>(`{ area(first: 1000) { ${core.AREA_SELECTION} } concept(first: ${CLAIM_MAX}) { path kbId title name headline products } }`);
+  const allAreas: AreaNote[] = first.area.map(core.areaFromRow);
+  const excludedConcepts = product
+    ? new Set(
+        first.concept.filter((c) => !core.matchesProduct(c.products, product)).map((c) => c.path),
+      )
+    : new Set<string>();
+  const scopedConcepts = first.concept.filter((c) => core.matchesProduct(c.products, product));
+  const areas: AreaNote[] = allAreas
+    .filter((a) => core.matchesProduct(a.products, product))
+    .map((a) =>
+      product ? { ...a, concepts: a.concepts.filter((c) => !excludedConcepts.has(c)) } : a,
+    );
   const tree = core.buildTree(areas);
   const scoped = (keys: GroupKey[]): GroupKey[] => core.scopedKeys(keys, product);
   const week = { field: "createdTime", bucket: "WEEK" as Bucket };
@@ -248,25 +328,26 @@ export async function readOutline({
       core.groupCountsCall("weeks", scoped([core.TOP, week])),
       core.groupCountsCall("homeWeeks", scoped([core.HOME, week])),
       core.groupCountsCall("bySourceHome", scoped([{ field: "provenanceSource" }, core.HOME])),
-      core.groupCountsCall("riskStatus", scoped([core.AREA, { field: "status" }]), {
-        filters: [{ field: "kind", op: "eq", value: "risk" }],
-      }),
     ],
     core.areaVariables(tree),
   );
   const cited = [...new Set(areas.flatMap((a) => a.cited))];
-  const [counts, citedRows, { sources, complete }] = await Promise.all([
+  const [counts, rawCitedRows, resolved, { sources: allSources, complete }] = await Promise.all([
     graphql<Record<string, GroupCounts>>(query, variables),
     cited.length
       ? graphql<{
-          cited: unknown[];
+          cited: { products?: string[] | null }[];
         }>(`{ cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} } }`).then(
           (d) => d.cited,
         )
       : [],
+    core.resolveTargets(graphql, areas),
     sourceRead,
   ]);
-  const outline = core.computeOutline(areas, counts, citedRows, { product });
+  const citedRows = rawCitedRows.filter((r) => core.matchesProduct(r.products, product));
+  const sources = allSources.filter((s) => core.matchesProduct(s.products, product));
+  const areasWithResolved = areas.map((a) => ({ ...a, resolved }));
+  const outline = core.computeOutline(areasWithResolved, counts, citedRows, { product });
   const member = core.membership(tree);
   const groups = (r: GroupCounts) => r.groups.filter((g) => core.inProduct(g, product));
   const value = (g: GroupCounts["groups"][number], i: number) => g.values[i]?.[0] ?? "";
@@ -286,14 +367,41 @@ export async function readOutline({
     Object.values(t ?? {}).reduce((n, c) => n + c, 0);
   const conceptKinds = by(counts.byConcept, 0, 1);
   const conceptConfidence = by(counts.byConcept, 0, 2);
-  const sourceClaims = by(counts.bySource, 0, 0);
-  const sourceKinds = by(counts.bySourceKind, 0, 1);
-  const sourceAreas = by(counts.bySourceArea, 0, 1);
-  const sourceHomes = by(counts.bySourceHome, 0, 1);
+  const sourceResolver = createSourceResolver(sources);
+  const sourceClaims = new Map<string, number>();
+  const sourceKinds = new Map<string, Record<string, number>>();
+  const sourceAreas = new Map<string, Record<string, number>>();
+  const sourceHomes = new Map<string, Record<string, number>>();
+  const seenSourceRefs = new Map<string, Set<string>>();
+  const rememberRef = (srcPath: string, raw: string) => {
+    let set = seenSourceRefs.get(srcPath);
+    if (!set) seenSourceRefs.set(srcPath, (set = new Set()));
+    set.add(raw);
+  };
+  for (const g of groups(counts.bySource)) {
+    const raw = value(g, 0);
+    const srcPath = sourceResolver.resolve(raw);
+    if (!srcPath) continue;
+    rememberRef(srcPath, raw);
+    sourceClaims.set(srcPath, (sourceClaims.get(srcPath) ?? 0) + g.count);
+  }
+  const bySourceResolved = (r: GroupCounts, out: Map<string, Record<string, number>>) => {
+    for (const g of groups(r)) {
+      const raw = value(g, 0);
+      const srcPath = sourceResolver.resolve(raw);
+      if (!srcPath) continue;
+      rememberRef(srcPath, raw);
+      let t = out.get(srcPath);
+      if (!t) out.set(srcPath, (t = {}));
+      bump(t, value(g, 1), g.count);
+    }
+  };
+  bySourceResolved(counts.bySourceKind, sourceKinds);
+  bySourceResolved(counts.bySourceArea, sourceAreas);
+  bySourceResolved(counts.bySourceHome, sourceHomes);
   const decisionWeeks = by(counts.decisionWeeks, 0, 1);
   const weeks = by(counts.weeks, 0, 1);
   const homeWeeks = by(counts.homeWeeks, 0, 1);
-  const openRisks = openBy(groups(counts.riskStatus));
   const dated = (t: Record<string, number> | undefined) =>
     Object.fromEntries(
       Object.entries(t ?? {})
@@ -305,12 +413,19 @@ export async function readOutline({
     delete out[""];
     return out;
   };
-  const sourceOf = (s: { kbId: string | null; path: string }) =>
-    s.kbId && sourceClaims.has(s.kbId) ? s.kbId : stem(s.path);
+  const products = [
+    ...new Set(
+      [
+        ...counts.products.groups.map((g) => g.values[0]?.[0] ?? ""),
+        ...allAreas.flatMap((a) => a.products),
+        ...first.concept.flatMap((c) => c.products ?? []),
+        ...allSources.flatMap((s) => s.products ?? []),
+      ].filter(Boolean),
+    ),
+  ].sort();
   return {
     areas: outline.areas.map((a: AreaStats) => ({
       ...a,
-      risks: openRisks.get(a.path) ?? 0,
       decisionWeeks: dated(decisionWeeks.get(a.path)),
       weeks: dated(weeks.get(a.path)),
       home: total(homeWeeks.get(a.path)),
@@ -322,13 +437,14 @@ export async function readOutline({
     truncated: outline.truncated,
     kinds: outline.kinds,
     confidence: outline.confidence,
-    products: counts.products.groups
-      .map((g) => g.values[0]?.[0] ?? "")
-      .filter(Boolean)
-      .sort(),
+    products,
     product,
-    concepts: first.concept.map((c) => ({
-      ...c,
+    concepts: scopedConcepts.map((c) => ({
+      path: c.path,
+      kbId: c.kbId,
+      title: c.title,
+      name: c.name,
+      headline: c.headline,
       members: total(conceptKinds.get(c.path)),
       kinds: conceptKinds.get(c.path) ?? {},
       confidence: conceptConfidence.get(c.path) ?? {},
@@ -336,19 +452,24 @@ export async function readOutline({
         (a, b) => tree.depth.get(b) - tree.depth.get(a) || (a < b ? -1 : 1),
       ),
     })),
-    sources: sources.map((s) => {
-      const key = sourceOf(s);
-      return {
-        ...s,
-        claims: total(sourceClaims.get(key)),
-        kinds: sourceKinds.get(key) ?? {},
-        areas: filed(sourceAreas.get(key)),
-        homes: filed(sourceHomes.get(key)),
-      };
-    }),
+    sources: sources.map((s) => ({
+      path: s.path,
+      kbId: s.kbId,
+      title: s.title,
+      name: s.name,
+      headline: s.headline,
+      kind: s.kind,
+      recordedDate: s.recordedDate,
+      sourceKind: s.sourceKind,
+      claims: sourceClaims.get(s.path) ?? 0,
+      refs: [...new Set([...sourceResolver.refsFor(s), ...(seenSourceRefs.get(s.path) ?? [])])],
+      kinds: sourceKinds.get(s.path) ?? {},
+      areas: filed(sourceAreas.get(s.path)),
+      homes: filed(sourceHomes.get(s.path)),
+    })),
     sourcesComplete: complete,
     layout: core.layoutSeeds(tree),
-    empty: areas.length === 0,
+    empty: allAreas.length === 0,
   };
 }
 
@@ -362,7 +483,7 @@ async function readSources() {
   for (let page = 0, offset = 0; page < SOURCE_PAGES; page++) {
     const data = await graphql<{
       src: Row[];
-    }>(`{ src: source(first: ${SOURCE_PAGE}, offset: ${offset}) { path kbId title name headline kind sourceKind recordedDate } }`);
+    }>(`{ src: source(first: ${SOURCE_PAGE}, offset: ${offset}) { path kbId title name headline kind sourceKind recordedDate products } }`);
     sources.push(...data.src);
     const next = typedRootCoverage(data)?.src?.nextOffset;
     if (next == null || next <= offset) return { sources, complete: true };
@@ -401,7 +522,7 @@ const MEMBER_FIELDS = "path createdAt kind confidence products";
 type ClaimTarget =
   | { concept: string }
   | { area: string; outline: Pick<Outline, "areas"> }
-  | { source: string };
+  | { source: string | string[] };
 
 /** Every member of a concept, area or source, with the light fields used to filter and sort. */
 async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> {
@@ -414,17 +535,26 @@ async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> 
         t: Member[];
       }>(`{ t: ${root.replace("$FIRST", `first: ${CLAIM_MAX}, offset: ${at}`)} { ${MEMBER_FIELDS} } }`);
       for (const a of data.t) members.set(a.path, a);
-      const next = typedRootCoverage(data)?.t?.nextOffset;
+      const cov = typedRootCoverage(data)?.t;
+      const next = cov ? cov.nextOffset : data.t.length === CLAIM_MAX ? at + data.t.length : null;
       if (next == null || next <= at) break;
       at = next;
     }
   };
   if ("concept" in scope) concepts = [scope.concept];
-  else if ("source" in scope)
-    await pageAll(
-      `assertion(filters: [{field: "provenanceSource", op: eq, value: ${JSON.stringify(scope.source)}}], $FIRST)`,
-    );
-  else {
+  else if ("source" in scope) {
+    const refs = [
+      ...new Set((Array.isArray(scope.source) ? scope.source : [scope.source]).filter(Boolean)),
+    ];
+    if (refs.length === 1)
+      await pageAll(
+        `assertion(filters: [{field: "provenanceSource", op: eq, value: ${JSON.stringify(refs[0])}}], $FIRST)`,
+      );
+    else if (refs.length > 1)
+      await pageAll(
+        `assertion(filters: [{field: "provenanceSource", op: in, values: ${JSON.stringify(refs)}}], $FIRST)`,
+      );
+  } else {
     const byPath = new Map(scope.outline.areas.map((a) => [a.path, a]));
     const walk = (p: string): AreaStats[] => {
       const a = byPath.get(p);
@@ -443,8 +573,12 @@ async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> 
     for (const c of data.c)
       for (const a of [...c.linkedAssertions, ...c.linkingAssertions]) members.set(a.path, a);
   }
-  for (const tag of domains)
-    await pageAll(`assertion(property: {name: "tags", value: ${JSON.stringify(tag)}}, $FIRST)`);
+  if (domains.length) {
+    const domainValues = [...new Set(domains.flatMap((tag) => [tag, `#${tag}`]))];
+    await pageAll(
+      `assertion(filters: [{field: "tags", op: in, values: ${JSON.stringify(domainValues)}}], $FIRST)`,
+    );
+  }
   return members;
 }
 

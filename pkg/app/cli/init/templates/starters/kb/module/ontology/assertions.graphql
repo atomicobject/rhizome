@@ -54,6 +54,8 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   createdVia: String @field(source: "createdVia")
   """KB authored lenses; absent and unknown values are preserved without inferred defaults."""
   lenses: [String!] @field(source: "lenses")
+  """KB authored tags; absent and unknown values are preserved without inferred defaults."""
+  tags: [String!] @field(source: "tags")
   """KB authored products; absent and unknown values are preserved without inferred defaults."""
   products: [String!] @field(source: "products")
   """KB authored extracted_by; absent and unknown values are preserved without inferred defaults."""

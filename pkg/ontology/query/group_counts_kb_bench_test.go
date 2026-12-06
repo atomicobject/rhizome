@@ -154,6 +154,17 @@ func TestGroupCountsKBAssertions(t *testing.T) {
 	_, errs = groupCountsJSON(t, env, `{ groupCounts(type: "Assertion", by: [{field: "kind"}], filters: [{field: "createdAt", op: gt, value: "2026-11-01"}]) { total } }`)
 	require.Len(t, errs, 1)
 	require.Contains(t, errs[0].Message, "filters [createdAt gt] cannot be evaluated from the index")
+
+	// Assertion declares tags as an indexed field, so tag filters page cleanly past offset 5000.
+	prepared, prepErrs := Prepare(env.execSchema, `{
+		page: assertion(filters: [{field: "tags", op: in, values: ["domain/d0", "#domain/d0"]}], first: 2, offset: 2) { path }
+		past: assertion(filters: [{field: "tags", op: in, values: ["domain/d0", "#domain/d0"]}], first: 5000, offset: 5000) { path }
+	}`)
+	require.Empty(t, prepErrs)
+	res := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, res.Errors)
+	require.Len(t, res.Data["page"].([]any), 2)
+	require.Empty(t, res.Data["past"].([]any))
 }
 
 // The request memo evaluates datetime range filters from one read of the

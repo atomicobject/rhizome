@@ -20,6 +20,11 @@ const (
 	groupCountsTagsField    = "tags"
 )
 
+var (
+	groupCountsMaxCombinations = 2_000_000
+	groupCountsMaxGroups       = 250_000
+)
+
 // groupCountsSDL declares the groupCounts root's input and result types.
 func groupCountsSDL() string {
 	return `enum GroupMode { EACH SET }
@@ -98,48 +103,44 @@ func (e *executor) resolveGroupCounts(ctx context.Context, field *ast.Field, pat
 		e.addError(path, "groupCounts: "+err.Error())
 		return nil, false
 	}
-	out := map[string]any{}
-	for _, selection := range field.SelectionSet {
-		current, ok := selection.(*ast.Field)
-		if !ok {
-			continue
-		}
-		key := responseKey(current)
+	matchType := func(want string) func(string) bool {
+		return func(condition string) bool { return condition == "" || condition == want }
+	}
+	return e.resolveSelections(field.SelectionSet, path, "unsupported selection on GroupCountResult", matchType("GroupCountResult"), func(current *ast.Field, fieldPath []string) (any, bool) {
 		switch current.Name {
 		case "__typename":
-			out[key] = "GroupCountResult"
+			return "GroupCountResult", true
 		case "total":
-			out[key] = result.total
+			return result.total, true
 		case "truncated":
-			out[key] = result.truncated
+			return result.truncated, true
 		case "groups":
 			groups := make([]any, 0, len(result.groups))
 			for _, group := range result.groups {
-				row := map[string]any{}
-				for _, sub := range current.SelectionSet {
-					if subField, ok := sub.(*ast.Field); ok {
-						switch subField.Name {
-						case "__typename":
-							row[responseKey(subField)] = "GroupCount"
-						case "count":
-							row[responseKey(subField)] = group.count
-						case "values":
-							row[responseKey(subField)] = group.values
-						case "distinct":
-							if result.distinct {
-								row[responseKey(subField)] = group.distinct
-							} else {
-								row[responseKey(subField)] = nil
-							}
+				row := e.resolveSelections(current.SelectionSet, fieldPath, "unsupported selection on GroupCount", matchType("GroupCount"), func(subField *ast.Field, _ []string) (any, bool) {
+					switch subField.Name {
+					case "__typename":
+						return "GroupCount", true
+					case "count":
+						return group.count, true
+					case "values":
+						return group.values, true
+					case "distinct":
+						if result.distinct {
+							return group.distinct, true
 						}
+						return nil, true
+					default:
+						return nil, false
 					}
-				}
+				})
 				groups = append(groups, row)
 			}
-			out[key] = groups
+			return groups, true
+		default:
+			return nil, false
 		}
-	}
-	return out, true
+	}), true
 }
 
 func (e *executor) groupCounts(ctx context.Context, args map[string]any) (groupCountResult, error) {
@@ -207,9 +208,12 @@ func (e *executor) groupCounts(ctx context.Context, args map[string]any) (groupC
 	var groups []groupCountRow
 	if args["distinct"] != nil {
 		n := len(keys) - 1
-		groups, total = countGroups(total, keys[:n], values[:n], keys[n], values[n])
+		groups, total, err = countGroups(ctx, total, keys[:n], values[:n], keys[n], values[n])
 	} else {
-		groups, total = countGroups(total, keys, values, groupKey{}, nil)
+		groups, total, err = countGroups(ctx, total, keys, values, groupKey{}, nil)
+	}
+	if err != nil {
+		return groupCountResult{}, err
 	}
 	result := groupCountResult{total: total, groups: groups, truncated: len(groups) > first, distinct: args["distinct"] != nil}
 	if result.truncated {
@@ -322,21 +326,41 @@ func dateBucketable(field *ontoschema.Field) bool {
 // key, then sorts groups by count descending, then values. A record with no
 // value for a required key is skipped. With distinct values (one list per
 // record), each group also counts the distinct values its records carry. It
-// returns the groups and the records counted.
-func countGroups(total int, keys []groupKey, values [][][]string, distinctKey groupKey, distinct [][]string) ([]groupCountRow, int) {
+// bounds combinations and distinct groups and stops on context cancellation.
+func countGroups(ctx context.Context, total int, keys []groupKey, values [][][]string, distinctKey groupKey, distinct [][]string) ([]groupCountRow, int, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return nil, 0, ctx.Err()
+	}
 	counts := map[string]*groupCountRow{}
 	seen := map[*groupCountRow]map[string]struct{}{}
 	var distinctValues []string
 	choices := make([][][]string, len(keys))
 	combo := make([][]string, len(keys))
 	var buf []byte
+	combinations := 0
+	var walkErr error
 	var walk func(int)
 	walk = func(k int) {
+		if walkErr != nil {
+			return
+		}
 		if k < len(keys) {
 			for _, choice := range choices[k] {
 				combo[k] = choice
 				walk(k + 1)
+				if walkErr != nil {
+					return
+				}
 			}
+			return
+		}
+		combinations++
+		if combinations > groupCountsMaxCombinations {
+			walkErr = fmt.Errorf("group combinations exceeded limit (%d); narrow the query with filters, classes, or mode: SET", groupCountsMaxCombinations)
+			return
+		}
+		if ctx != nil && (combinations&1023) == 0 && ctx.Err() != nil {
+			walkErr = ctx.Err()
 			return
 		}
 		// Length-prefixed, so distinct value tuples never share a key.
@@ -349,6 +373,10 @@ func countGroups(total int, keys []groupKey, values [][][]string, distinctKey gr
 		}
 		row := counts[string(buf)]
 		if row == nil {
+			if len(counts) >= groupCountsMaxGroups {
+				walkErr = fmt.Errorf("distinct groups exceeded limit (%d); narrow the query with filters, classes, or fewer grouping keys", groupCountsMaxGroups)
+				return
+			}
 			row = &groupCountRow{values: slices.Clone(combo)}
 			counts[string(buf)] = row
 		}
@@ -367,6 +395,9 @@ func countGroups(total int, keys []groupKey, values [][][]string, distinctKey gr
 	counted := 0
 records:
 	for i := range total {
+		if ctx != nil && (i&1023) == 0 && ctx.Err() != nil {
+			return nil, 0, ctx.Err()
+		}
 		for k, key := range keys {
 			vals := groupKeyValues(values[k][i], key)
 			switch {
@@ -388,6 +419,9 @@ records:
 		}
 		counted++
 		walk(0)
+		if walkErr != nil {
+			return nil, 0, walkErr
+		}
 	}
 	groups := make([]groupCountRow, 0, len(counts))
 	for _, row := range counts {
@@ -405,7 +439,7 @@ records:
 		}
 		return 0
 	})
-	return groups, counted
+	return groups, counted, nil
 }
 
 // groupKeyValues returns one record's distinct values for a key, sorted,

@@ -30,6 +30,7 @@ const counts = {
   kindConfidence: result([ga(SYS, 6, 'risk', null), ga(SYS, 4, 'decision', null), ga(SYS, 4, null, 'guess'), ga(BILL, 4, null, 'guess')]),
   sensitivity: result([ga(SYS, 1, 'team-only'), ga(BILL, 1, 'team-only'), ga(SYS, 3, null), ga(BILL, 3, null)]),
   periods: result([ga(SYS, 7, '2026-11-01'), ga(SYS, 3, '2026-12-01')]),
+  riskStatus: result([ga(SYS, 6, null)]),
   // Claims created after the one summary stamp, with their distinct sources.
   since0: result([{ ...ga(SYS, 3), distinct: 2 }, { ...ga(BILL, 1), distinct: 1 }, { ...ga(PPL, 9), distinct: 1 }]),
 };
@@ -147,7 +148,8 @@ test('grouped-count calls are built once for views and scripts', () => {
   assert.equal(calls[1], 'pairs: groupCounts(type: "Assertion", by: [{field: "memberConcepts", also: ["tags"], classes: $areas}, {field: "memberConcepts", also: ["tags"], classes: $areas}], first: 10000) { total truncated groups { values count } }');
   assert.equal(calls.at(-1), 'since0: groupCounts(type: "Assertion", by: [{field: "memberConcepts", also: ["tags"], classes: $areas}], filters: [{field: "createdTime", op: gt, value: "2026-11-15T00:00:00Z"}], distinct: {field: "provenanceSource"}, first: 10000) { total truncated groups { values count distinct } }');
   assert.match(calls[5], /\{field: "createdTime", bucket: MONTH\}/);
-  assert.deepEqual(core.outlineCalls([areas[1]]), calls.slice(0, 6), 'no since call before any summary');
+  assert.match(calls[6], /^riskStatus: groupCounts\(type: "Assertion", by: \[\{field: "memberConcepts", also: \["tags"\], classes: \$areas\}, \{field: "status"\}\], filters: \[\{field: "kind", op: eq, value: "risk"\}\]/);
+  assert.deepEqual(core.outlineCalls([areas[1]]), calls.slice(0, 7), 'no since call before any summary');
 
   const vars = core.areaVariables(core.buildTree(areas));
   assert.deepEqual(vars.areas.find((c) => c.label === SYS).values, ['#domain/system', 'c/billing.md', 'c/intake.md', 'domain/system'], 'an area holds its descendants\' concepts');
@@ -227,4 +229,79 @@ test('open risks count a risk with no status or an open one, not a closed one', 
   assert.equal(open.get(SYS), 1);
   assert.equal(open.get(BILL), undefined);
   assert.equal(open.get(PPL), 3);
+
+  // Shared computeOutline applies the same open-risk rule for views, code mode, and packets.
+  const closedOnly = core.computeOutline(areas, {
+    ...counts,
+    kindConfidence: result([ga(SYS, 1, 'risk', null), ga(BILL, 2, 'risk', null)]),
+    riskStatus: result([ga(SYS, 1, 'closed'), ga(BILL, 1, 'mitigated'), ga(BILL, 1, 'open')]),
+  }, cited);
+  assert.equal(closedOnly.areas.find((a) => a.path === SYS).risks, 0);
+  assert.equal(closedOnly.areas.find((a) => a.path === BILL).risks, 1);
+});
+
+test('verifyFindings never matches an explicit missing path by basename and rejects ambiguous basenames', () => {
+  const tree = core.buildTree(areas);
+  const dupArea = area(
+    'areas/area-system.md',
+    {
+      concepts: [{ path: 'c/intake.md' }],
+      findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }] },
+    },
+    '## Findings\n\n- Valid and missing path ([[assertions/a-1]], [[assertions/missing/a-1]]).\n',
+  );
+  const [checkWithoutMap] = core.verifyFindings(dupArea, tree, cited);
+  assert.equal(checkWithoutMap.ok, false);
+  assert.deepEqual(checkWithoutMap.problems, [{ target: 'assertions/missing/a-1', reason: 'unresolved' }]);
+
+  const [checkWithMap] = core.verifyFindings(
+    { ...dupArea, resolved: { 'assertions/a-1': 'assertions/a-1.md', 'assertions/missing/a-1': null } },
+    tree,
+    cited,
+  );
+  assert.equal(checkWithMap.ok, false);
+  assert.deepEqual(checkWithMap.problems, [{ target: 'assertions/missing/a-1', reason: 'unresolved' }]);
+
+  const ambigArea = area(
+    'areas/area-system.md',
+    {
+      concepts: [{ path: 'c/intake.md' }],
+      findingsSection: { citedAssertions: [{ path: 'assertions/sub1/a-1.md' }, { path: 'assertions/sub2/a-1.md' }] },
+    },
+    '## Findings\n\n- Ambiguous bare target ([[a-1]]).\n',
+  );
+  const [ambig] = core.verifyFindings(ambigArea, tree, [
+    { path: 'assertions/sub1/a-1.md', memberConcepts: [{ path: 'c/intake.md' }], tags: [] },
+    { path: 'assertions/sub2/a-1.md', memberConcepts: [{ path: 'c/intake.md' }], tags: [] },
+  ]);
+  assert.equal(ambig.ok, false);
+  assert.deepEqual(ambig.problems, [{ target: 'a-1', reason: 'unresolved' }]);
+});
+
+test('verifyFindings redacts restricted claim headlines in client areas but keeps the problem reason', () => {
+  const tree = core.buildTree(areas);
+  const clientArea = area(
+    'areas/area-system.md',
+    {
+      concepts: [{ path: 'c/intake.md' }],
+      audience: 'client',
+      findingsSection: { citedAssertions: [{ path: 'assertions/secret.md' }] },
+    },
+    '## Findings\n\n- Sensitive note ([[assertions/secret]]).\n',
+  );
+  const secretRow = {
+    path: 'assertions/secret.md',
+    headline: 'Top-secret executive margin',
+    sensitivity: 'leadership',
+    memberConcepts: [{ path: 'c/intake.md' }],
+    tags: [],
+  };
+  const [clientFinding] = core.verifyFindings(clientArea, tree, [secretRow]);
+  assert.equal(clientFinding.ok, false);
+  assert.deepEqual(clientFinding.problems, [{ target: 'assertions/secret', path: 'assertions/secret.md', reason: 'restricted' }]);
+  assert.deepEqual(clientFinding.citations, [{ target: 'assertions/secret', path: 'assertions/secret.md', headline: null }]);
+
+  const [teamFinding] = core.verifyFindings({ ...clientArea, audience: 'team' }, tree, [secretRow]);
+  assert.equal(teamFinding.ok, true);
+  assert.equal(teamFinding.citations[0].headline, 'Top-secret executive margin');
 });

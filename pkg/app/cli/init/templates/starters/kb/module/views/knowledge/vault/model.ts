@@ -81,6 +81,10 @@ export type ConceptVM = {
 export type SourceVM = {
   /** Source note path. */
   id: string;
+  /** Logical source id (`id` in frontmatter), when recorded. */
+  kbId?: string | null;
+  /** Every provenance.source reference spelling that resolves to this source. */
+  refs?: string[];
   title: string;
   headline: string | null;
   /** meeting, brief, deck, reference, ... as authored. */

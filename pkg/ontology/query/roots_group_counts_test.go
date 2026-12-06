@@ -245,3 +245,70 @@ func TestGroupCountsErrors(t *testing.T) {
 	require.Len(t, errs, 1)
 	require.Contains(t, errs[0].Message, "groupCounts(...) first must be <= 10000")
 }
+
+func TestGroupCountsFragments(t *testing.T) {
+	env := newGroupCountsEnv(t)
+	query := `
+		fragment ResultFields on GroupCountResult {
+			total
+			truncated
+			groups {
+				...RowFields
+				... on GroupCount {
+					__typename
+					count
+				}
+			}
+		}
+		fragment RowFields on GroupCount {
+			values
+			distinct
+		}
+		query {
+			groupCounts(type: "Claim", by: [{field: "kind"}], distinct: {field: "tags"}) {
+				... on GroupCountResult { __typename }
+				...ResultFields
+			}
+		}`
+	requireGroupCounts(t, env, query, `{"data":{"groupCounts":{
+		"__typename":"GroupCountResult",
+		"total":3,
+		"truncated":false,
+		"groups":[
+			{"__typename":"GroupCount","values":[["risk"]],"count":2,"distinct":2},
+			{"__typename":"GroupCount","values":[["decision"]],"count":1,"distinct":0}
+		]}}}`)
+}
+
+func TestGroupCountsWorkLimitsAndCancellation(t *testing.T) {
+	env := newGroupCountsEnv(t)
+
+	t.Run("combination limit", func(t *testing.T) {
+		orig := groupCountsMaxCombinations
+		groupCountsMaxCombinations = 3
+		t.Cleanup(func() { groupCountsMaxCombinations = orig })
+
+		_, errs := groupCountsJSON(t, env, `{ groupCounts(type: "Claim", by: [{field: "tags"}, {field: "lenses"}]) { total groups { values count } } }`)
+		require.Len(t, errs, 1)
+		require.Contains(t, errs[0].Message, "group combinations exceeded limit (3)")
+		require.Equal(t, []string{"groupCounts"}, errs[0].Path)
+	})
+
+	t.Run("distinct groups limit", func(t *testing.T) {
+		orig := groupCountsMaxGroups
+		groupCountsMaxGroups = 1
+		t.Cleanup(func() { groupCountsMaxGroups = orig })
+
+		_, errs := groupCountsJSON(t, env, `{ groupCounts(type: "Claim", by: [{field: "kind"}]) { total groups { values count } } }`)
+		require.Len(t, errs, 1)
+		require.Contains(t, errs[0].Message, "distinct groups exceeded limit (1)")
+		require.Equal(t, []string{"groupCounts"}, errs[0].Path)
+	})
+
+	t.Run("cancellation during counting", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, _, err := countGroups(ctx, 2, []groupKey{{}}, [][][]string{{{"a"}, {"b"}}}, groupKey{}, nil)
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}

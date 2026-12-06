@@ -17,12 +17,19 @@
 /** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
-/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], domains: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[] }} AreaNote */
-/** @typedef {{ path: string, kbId?: string | null, headline?: string | null, createdAt?: string | null, updatedAt?: string | null, status?: string | null, withdrawnAt?: string | null, sensitivity?: string | null, tags?: string[], memberConcepts?: { path: string }[], supersededBy?: unknown[], frontmatterSupersededBy?: string[] | null, connectionsSection?: { supersededBy?: { path: string }[] } | null }} CitedRow */
+/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], domains: string[], products: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[], resolved?: Record<string, string | null> }} AreaNote */
+/** @typedef {{ path: string, kbId?: string | null, headline?: string | null, createdAt?: string | null, updatedAt?: string | null, status?: string | null, withdrawnAt?: string | null, sensitivity?: string | null, products?: string[] | null, tags?: string[] | null, memberConcepts?: { path: string }[], supersededBy?: unknown[], frontmatterSupersededBy?: string[] | null, connectionsSection?: { supersededBy?: { path: string }[] } | null }} CitedRow */
 
 export const TOO_BIG_MEMBERS = 1500;
 export const TOO_BIG_CONCEPTS = 12;
 export const RESTRICTED = ['team-only', 'leadership'];
+/** Statuses that close a risk or a question; anything else (or none) is open. Views, code
+ * mode, and maintenance packets share this one rule. */
+const CLOSED_STATUS = /^(closed|resolved|mitigated|answered|accepted|retired|done|withdrawn|superseded)$/i;
+export const isOpenStatus = (status) => !status || !CLOSED_STATUS.test(status);
+/** Whether a record is in the selected product scope (empty product = all; a record with no
+ * products is shared and stays in every product's scope). */
+export const matchesProduct = (products, product) => !product || !products?.length || products.includes(product);
 /** An area whose score reaches this needs its text refreshed. */
 export const SCORE_THRESHOLD = 1;
 /** After this many patches an area is rewritten from primary evidence. */
@@ -110,6 +117,7 @@ export function outlineCalls(areas, { bucket = 'MONTH', product = '' } = {}) {
     groupCountsCall('kindConfidence', scoped([AREA, { field: 'kind' }, { field: 'confidence' }])),
     groupCountsCall('sensitivity', scoped([AREA, { field: 'sensitivity' }])),
     groupCountsCall('periods', scoped([AREA, { field: 'createdTime', bucket }])),
+    groupCountsCall('riskStatus', scoped([AREA, { field: 'status' }]), { filters: [{ field: 'kind', op: 'eq', value: 'risk' }] }),
   ];
   sinceStamps(areas).forEach((at, i) => calls.push(groupCountsCall(`since${i}`, scoped([AREA]), { filters: [{ field: 'createdTime', op: 'gt', value: at }], distinct: { field: 'provenanceSource' } })));
   return calls;
@@ -121,8 +129,8 @@ export function inProduct(group, product) {
   return !product || (group.values[group.values.length - 1] ?? []).includes(product);
 }
 
-export const AREA_SELECTION = 'path title kbId parent { path } concepts { path } domains summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
-export const CITED_SELECTION = 'path kbId headline kind confidence createdAt updatedAt status withdrawnAt sensitivity tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
+export const AREA_SELECTION = 'path title kbId parent { path } concepts { path } domains products summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
+export const CITED_SELECTION = 'path kbId headline kind confidence createdAt updatedAt status withdrawnAt sensitivity products tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
 export const CLAIM_SELECTION = 'path kbId headline kind confidence createdAt updatedAt sensitivity provenanceSource tags memberConcepts { path }';
 
 const stem = (p) => String(p ?? '').replace(/\.md$/i, '');
@@ -162,6 +170,7 @@ export function areaFromRow(row) {
     parent: row.parent?.path ?? null,
     concepts: (row.concepts ?? []).map((c) => c.path).sort(),
     domains: (row.domains ?? []).map(tagName).sort(),
+    products: (row.products ?? []).filter(Boolean).sort(),
     summarizedAt: row.summarizedAt || null,
     rewrittenAt: row.rewrittenAt || null,
     patches: Number.isInteger(row.patches) ? row.patches : 0,
@@ -242,16 +251,29 @@ const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
  * `not-member`, `withdrawn`, `superseded`, `edited` (updated after summarizedAt), or
- * `restricted` (team-only or leadership in a client area). */
+ * `restricted` (team-only or leadership in a client area). When `area.resolved` carries each
+ * target's resolution from GraphQL `resolve(ref:)`, verification uses it directly; otherwise an
+ * explicit path never falls back to basename and ambiguous basenames fail as unresolved.
+ * Restricted citations in a client area keep their problem reason with a redacted headline. */
 export function verifyFindings(area, tree, citedRows, member = membership(tree)) {
   const rows = citedRows.filter((r) => area.cited.includes(r.path));
+  const rowsByPath = new Map(rows.map((r) => [r.path, r]));
   const find = (target) => {
+    if (area.resolved && Object.hasOwn(area.resolved, target)) {
+      const resolvedPath = area.resolved[target];
+      return resolvedPath ? (rowsByPath.get(resolvedPath) ?? null) : null;
+    }
     const t = stem(target);
-    return rows.find((r) => stem(r.path) === t) ?? rows.find((r) => base(r.path) === t.split('/').pop()) ?? null;
+    const exact = rows.filter((r) => stem(r.path) === t);
+    if (exact.length === 1) return exact[0];
+    if (exact.length > 1 || t.includes('/')) return null;
+    const byBase = rows.filter((r) => base(r.path) === t);
+    return byBase.length === 1 ? byBase[0] : null;
   };
   return area.findings.map((finding) => {
     const problems = [];
     if (!finding.targets.length) problems.push({ target: null, reason: 'uncited' });
+    const restrictedTargets = new Set();
     for (const target of finding.targets) {
       const row = find(target);
       if (!row) { problems.push({ target, reason: 'unresolved' }); continue; }
@@ -260,9 +282,16 @@ export function verifyFindings(area, tree, citedRows, member = membership(tree))
       if (isWithdrawn(row)) problems.push({ ...at, reason: 'withdrawn' });
       if (isSuperseded(row)) problems.push({ ...at, reason: 'superseded' });
       if (after(row.updatedAt, area.summarizedAt)) problems.push({ ...at, reason: 'edited' });
-      if (area.audience === 'client' && RESTRICTED.includes(row.sensitivity ?? '')) problems.push({ ...at, reason: 'restricted' });
+      if (area.audience === 'client' && RESTRICTED.includes(row.sensitivity ?? '')) {
+        problems.push({ ...at, reason: 'restricted' });
+        restrictedTargets.add(target);
+      }
     }
-    const citations = finding.targets.map((target) => { const row = find(target); return { target, path: row?.path ?? null, headline: row?.headline ?? null }; });
+    const citations = finding.targets.map((target) => {
+      const row = find(target);
+      const redacted = restrictedTargets.has(target);
+      return { target, path: row?.path ?? null, headline: redacted ? null : (row?.headline ?? null) };
+    });
     return { text: finding.text, ok: problems.length === 0, problems, citations };
   });
 }
@@ -274,7 +303,7 @@ const add = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n);
 export function computeOutline(areas, counts, cited = [], { product = '' } = {}) {
   const tree = buildTree(areas);
   const member = membership(tree);
-  const per = new Map(areas.map((a) => [a.path, { members: 0, direct: 0, kinds: new Map(), confidence: new Map(), kindConfidence: {}, restricted: 0, periods: new Map(), shared: new Map() }]));
+  const per = new Map(areas.map((a) => [a.path, { members: 0, direct: 0, kinds: new Map(), confidence: new Map(), kindConfidence: {}, restricted: 0, periods: new Map(), shared: new Map(), risks: 0 }]));
   // Each group's values: [area label or none, ...other keys, products?]. A label the tree no
   // longer holds (a stale class list) is skipped.
   const each = (result, fn) => { for (const g of result?.groups ?? []) if (inProduct(g, product)) fn(g, per.get(g.values[0]?.[0] ?? '')); };
@@ -306,6 +335,7 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
   });
   each(counts.sensitivity, (g, s) => { if (s && RESTRICTED.includes(value(g))) s.restricted += g.count; });
   each(counts.periods, (g, s) => { if (s) add(s.periods, value(g), g.count); });
+  each(counts.riskStatus, (g, s) => { if (s && isOpenStatus(value(g))) s.risks += g.count; });
 
   // Claims created after the area's summarizedAt (by time), and their distinct sources.
   const stamps = sinceStamps(areas);
@@ -331,11 +361,11 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
     const sum = since.get(a.path);
     return {
       path: a.path, id: a.id, title: a.title, parent: tree.parentOf.get(a.path), depth: tree.depth.get(a.path),
-      children: tree.children.get(a.path), concepts: a.concepts, domains: a.domains, audience: a.audience, pin: a.pin,
+      children: tree.children.get(a.path), concepts: a.concepts, domains: a.domains, products: a.products ?? [], audience: a.audience, pin: a.pin,
       summary: a.summary, summarizedAt: a.summarizedAt, rewrittenAt: a.rewrittenAt, patches: a.patches,
       members: s.members, direct: s.direct, restricted: s.restricted,
       kinds: Object.fromEntries(s.kinds), confidence: Object.fromEntries(s.confidence), kindConfidence: s.kindConfidence, periods: Object.fromEntries([...s.periods].sort()),
-      risks: s.kinds.get('risk') ?? 0, decisions: s.kinds.get('decision') ?? 0,
+      risks: counts.riskStatus ? s.risks : (s.kinds.get('risk') ?? 0), decisions: s.kinds.get('decision') ?? 0,
       related: related(a.path),
       tooBig: s.members > TOO_BIG_MEMBERS || a.concepts.length > TOO_BIG_CONCEPTS,
       since: sum ? {
@@ -362,21 +392,42 @@ export async function readCitedRows(gql, paths) {
   return (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(paths)}}], first: ${paths.length}) { ${CITED_SELECTION} } }`)).r;
 }
 
-/** Areas, the live outline and its ranking: the Area notes, then the counts and the cited rows
- * together. `outline` is null with no areas. */
+/** Resolves every finding wikilink target across `areas` through `resolve(ref:)`, returning a
+ * map from target text to its Assertion note path (or null when missing, ambiguous, or not an
+ * Assertion). */
+export async function resolveTargets(gql, areas) {
+  const targets = [...new Set(areas.flatMap((a) => a.findings.flatMap((f) => f.targets)))];
+  if (!targets.length) return {};
+  const out = {};
+  for (let i = 0; i < targets.length; i += 200) {
+    const chunk = targets.slice(i, i + 200);
+    const refs = chunk.map((t) => (t.includes('/') && !t.endsWith('.md') ? `${t}.md` : t));
+    const data = await gql(`{ ${refs.map((r, j) => `r${j}: resolve(ref: ${JSON.stringify(r)}) { found path resolvedType }`).join(' ')} }`);
+    chunk.forEach((t, j) => {
+      const r = data?.[`r${j}`];
+      out[t] = r?.found && r.resolvedType === 'Assertion' ? r.path : null;
+    });
+  }
+  return out;
+}
+
+/** Areas, the live outline and its ranking: the Area notes, then the counts, cited rows and
+ * target resolutions together. `outline` is null with no areas. */
 export async function readAreaOutline(gql) {
   const areas = await readAreaNotes(gql);
   if (!areas.length) return { areas, outline: null, ranked: [] };
   const { query, variables } = groupCountsQuery(outlineCalls(areas), areaVariables(buildTree(areas)));
-  const [counts, cited] = await Promise.all([
+  const [counts, cited, resolved] = await Promise.all([
     gql(query, variables).catch((err) => {
       if (/groupCounts|GroupClassInput/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts area classes (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
       throw err;
     }),
     readCitedRows(gql, [...new Set(areas.flatMap((a) => a.cited))]),
+    resolveTargets(gql, areas),
   ]);
-  const outline = computeOutline(areas, counts, cited);
-  return { areas, outline, ranked: scoreAreas(outline) };
+  const withResolved = areas.map((a) => ({ ...a, resolved }));
+  const outline = computeOutline(withResolved, counts, cited);
+  return { areas: withResolved, outline, ranked: scoreAreas(outline) };
 }
 
 /** The badge a view shows beside an area's summary. */

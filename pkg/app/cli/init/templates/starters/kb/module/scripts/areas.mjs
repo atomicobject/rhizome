@@ -74,9 +74,12 @@ export async function verify(gql, { area, full = false } = {}) {
   const tree = core.buildTree(areas);
   const chosen = area ? areas.filter((a) => a.path === area) : areas;
   if (area && !chosen.length) throw new Error(`no Area note at ${area}`);
-  const cited = await core.readCitedRows(gql, [...new Set(chosen.flatMap((a) => a.cited))]);
+  const [cited, resolved] = await Promise.all([
+    core.readCitedRows(gql, [...new Set(chosen.flatMap((a) => a.cited))]),
+    core.resolveTargets(gql, chosen),
+  ]);
   const member = core.membership(tree);
-  const report = chosen.map((a) => ({ path: a.path, title: a.title, findings: core.verifyFindings(a, tree, cited, member) }));
+  const report = chosen.map((a) => ({ path: a.path, title: a.title, findings: core.verifyFindings({ ...a, resolved }, tree, cited, member) }));
   const failing = report.reduce((n, a) => n + a.findings.filter((f) => !f.ok).length, 0);
   const areasOut = full ? report : report.map((a) => ({ ...a, findings: a.findings.filter((f) => !f.ok) })).filter((a) => a.findings.length);
   return { ok: failing === 0, failing, areas: areasOut };
@@ -97,9 +100,10 @@ async function memberRows(gql, areas, path) {
     const d = await gql(`{ c: concept(filters: [{field: "path", op: in, values: ${JSON.stringify(concepts)}}], first: ${concepts.length}) { linkedAssertions { ${light} } linkingAssertions { ${light} } } }`);
     for (const c of d.c) for (const a of [...c.linkedAssertions, ...c.linkingAssertions]) rows.set(a.path, a);
   }
-  for (const tag of domains) {
+  if (domains.length) {
+    const domainValues = [...new Set(domains.flatMap((tag) => [tag, `#${tag}`]))];
     for (let offset = 0; ; offset += 5000) {
-      const d = await gql(`{ t: assertion(property: {name: "tags", value: ${JSON.stringify(tag)}}, first: 5000, offset: ${offset}) { ${light} } }`);
+      const d = await gql(`{ t: assertion(filters: [{field: "tags", op: in, values: ${JSON.stringify(domainValues)}}], first: 5000, offset: ${offset}) { ${light} } }`);
       for (const a of d.t) rows.set(a.path, a);
       if (d.t.length < 5000) break;
     }
@@ -130,7 +134,7 @@ async function misfit(gql, tree, area) {
     const d = await gql(`{ s: assertion(semantic: [${JSON.stringify(area.summary.slice(0, 500))}], first: 20) { path tags memberConcepts { path } } }`);
     if (!d.s.length) return null;
     const member = core.membership(tree);
-    const hits = d.s.filter((r) => member(r.memberConcepts.map((c) => c.path).sort(), [...r.tags].sort()).areas.has(area.path)).length;
+    const hits = d.s.filter((r) => member((r.memberConcepts ?? []).map((c) => c.path).sort(), [...(r.tags ?? [])].sort()).areas.has(area.path)).length;
     return Math.round((1 - hits / d.s.length) * 100) / 100;
   } catch {
     return null;
@@ -156,7 +160,17 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const { claims: chosen, selection } = core.pickClaims(eligible, members, { since: rewrite ? null : a.summarizedAt });
     const detail = chosen.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chosen.map((r) => r.path))}}], first: ${chosen.length}) { path kbId headline kind confidence validFrom content } }`)).r : [];
     const byClaim = new Map(detail.map((c) => [c.path, c]));
-    const fresh = a.children.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
+    const visibleChildren = a.children.filter((p) => a.audience !== 'client' || byPath.get(p).audience !== 'team');
+    const fresh = visibleChildren.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
+    const redactFinding = (f) => {
+      if (a.audience !== 'client') return f;
+      const restrictedTargets = new Set(f.problems.filter((p) => p.reason === 'restricted').map((p) => p.target));
+      if (!restrictedTargets.size) return f;
+      return {
+        ...f,
+        citations: f.citations.map((c) => (restrictedTargets.has(c.target) ? { ...c, headline: null } : c)),
+      };
+    };
     const packet = {
       area: { path: a.path, title: a.title, parent: a.parent, depth: a.depth, audience: a.audience },
       mode: rewrite ? 'rewrite' : 'patch',
@@ -166,12 +180,12 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
         tooBig: a.tooBig, since: a.since, related: a.related.map((r) => ({ title: byPath.get(r.path)?.title, shared: r.shared })),
       },
       text: { summary: a.summary, findings: a.findings.map((f) => f.text) },
-      failingFindings: a.findings.filter((f) => !f.ok),
+      failingFindings: a.findings.filter((f) => !f.ok).map(redactFinding),
       selection,
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
         id: c.kbId, path: c.path, headline: clip(c.headline, 200), kind: c.kind, confidence: c.confidence, validFrom: c.validFrom ?? null, excerpt: claimExcerpt(c.content), ...(changed ? { changed: true } : {}),
       })),
-      children: a.children.map((p) => ({ path: p, title: byPath.get(p).title, summary: clip(byPath.get(p).summary, 600), members: byPath.get(p).members })),
+      children: visibleChildren.map((p) => ({ path: p, title: byPath.get(p).title, summary: clip(byPath.get(p).summary, 600), members: byPath.get(p).members })),
       ...(fresh.length ? { childrenNote: `${fresh.join(', ')} ${fresh.length === 1 ? 'is' : 'are'} refreshed earlier in this run: summarize from the summaries you just applied for ${fresh.length === 1 ? 'it' : 'them'}, not the summary shown here.` } : {}),
       semanticMisfit: await misfit(gql, tree, notes.get(a.path)),
     };
@@ -225,10 +239,9 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   if (!current) throw new Error(`no Area note at ${area} in the index`);
 
   const draft = { ...current, summarizedAt: now, findings: core.parseAreaBody(`## Findings\n\n${items.map((t) => `- ${t}`).join('\n')}\n`).findings };
-  const targets = [...new Set(draft.findings.flatMap((f) => f.targets))];
-  const refs = targets.map((t) => (t.includes('/') && !t.endsWith('.md') ? `${t}.md` : t));
-  const resolved = refs.length ? await gql(`{ ${refs.map((r, i) => `r${i}: resolve(ref: ${JSON.stringify(r)}) { found path resolvedType }`).join(' ')} }`) : {};
-  draft.cited = refs.map((_, i) => resolved[`r${i}`]).filter((r) => r?.found && r.resolvedType === 'Assertion').map((r) => r.path);
+  const resolved = await core.resolveTargets(gql, [draft]);
+  draft.resolved = resolved;
+  draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
   const failing = checks.filter((c) => !c.ok);

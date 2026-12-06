@@ -34,39 +34,47 @@ const COUNTS = {
   kindConfidence: counts([ga(SYS, 3, 'fact', null), ga(SYS, 1, 'decision', null), ga(BILL, 1, 'decision', null), ga(SYS, 1, 'risk', null)]),
   sensitivity: counts([ga(SYS, 1, 'leadership')]),
   periods: counts([]),
+  riskStatus: counts([ga(SYS, 1, null)]),
   since0: counts([{ ...ga(SYS, 2), distinct: 2 }, { ...ga(BILL, 1), distinct: 1 }]),
 };
 
 /** A GraphQL client answering the queries areas.mjs makes, from the fixtures above. */
-function fixture(areas = AREAS) {
+function fixture(areas = AREAS, claims = CLAIMS, countOverrides = COUNTS) {
   const calls = [];
   const gql = async (q, variables) => {
     calls.push(q);
     if (q.includes('groupCounts')) {
       assert.deepEqual(Object.keys(variables ?? {}).sort(), ['areas', 'direct']);
-      return Object.fromEntries(Object.entries(COUNTS).filter(([k]) => q.includes(`${k}: groupCounts`)));
+      return Object.fromEntries(Object.entries(countOverrides).filter(([k]) => q.includes(`${k}: groupCounts`)));
     }
     if (q.startsWith('{ area(')) return { area: areas };
     if (q.includes('resolve(ref:')) {
       const out = {};
       for (const [, alias, ref] of q.matchAll(/(r\d+): resolve\(ref: "([^"]+)"\)/g)) {
-        const path = Object.keys(CLAIMS).find((p) => p === ref || p.endsWith(`/${ref}.md`));
-        out[alias] = path ? { found: true, path, resolvedType: 'Assertion' } : { found: false, path: '', resolvedType: '' };
+        const matches = ref.includes('/')
+          ? Object.keys(claims).filter((p) => p === ref)
+          : Object.keys(claims).filter((p) => p === ref || p.endsWith(`/${ref}.md`));
+        out[alias] = matches.length === 1
+          ? { found: true, path: matches[0], resolvedType: 'Assertion' }
+          : { found: false, path: '', resolvedType: '' };
       }
       return out;
     }
     if (q.includes('semantic:')) throw new Error('semantic search is not configured');
     if (q.includes('c: concept(')) {
       const paths = JSON.parse(/values: (\[[^\]]*\])/.exec(q)[1]);
-      return { c: paths.map((p) => ({ linkedAssertions: [], linkingAssertions: Object.values(CLAIMS).filter((a) => a.memberConcepts.some((c) => c.path === p)) })) };
+      return { c: paths.map((p) => ({ linkedAssertions: [], linkingAssertions: Object.values(claims).filter((a) => a.memberConcepts.some((c) => c.path === p)) })) };
     }
-    if (q.includes('t: assertion(property:')) {
-      const tag = /value: "([^"]+)"/.exec(q)[1];
-      return { t: Object.values(CLAIMS).filter((a) => a.tags.includes(tag)) };
+    if (q.includes('t: assertion(filters: [{field: "tags"')) {
+      const tags = JSON.parse(/values: (\[[^\]]*\])/.exec(q)[1]);
+      const first = Number(/first: (\d+)/.exec(q)?.[1] ?? 5000);
+      const offset = Number(/offset: (\d+)/.exec(q)?.[1] ?? 0);
+      const matched = Object.values(claims).filter((a) => (a.tags ?? []).some((t) => tags.includes(t)));
+      return { t: matched.slice(offset, offset + first) };
     }
     if (q.includes('r: assertion(filters:')) {
       const paths = JSON.parse(/values: (\[[^\]]*\])/.exec(q)[1]);
-      return { r: paths.filter((p) => CLAIMS[p]).map((p) => CLAIMS[p]) };
+      return { r: paths.filter((p) => claims[p]).map((p) => claims[p]) };
     }
     throw new Error(`unexpected query: ${q.slice(0, 80)}`);
   };
@@ -202,4 +210,136 @@ test('the CLI exits non-zero when verify fails or apply refuses', { skip: proces
     rmSync(dir, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
   }
+});
+
+test('client packets redact restricted claim headlines and omit team-audience child summaries', async () => {
+  const clientBody = '---\nid: area-system\n---\n## Summary\n\nClient overview.\n\n## Findings\n\n- Restricted citation ([[a-2]]).\n';
+  const teamChildBody = '---\nid: area-billing\naudience: team\n---\n## Summary\n\nInternal team-only margin pressure.\n\n## Findings\n\n- Budget is tight ([[a-2]]).\n';
+  const testAreas = [
+    area('areas/area-system.md', {
+      kbId: 'area-system',
+      title: 'The system',
+      audience: 'client',
+      domains: ['domain/system'],
+      summarizedAt: '2026-11-15T00:00:00Z',
+      patches: 1,
+      content: clientBody,
+      findingsSection: { citedAssertions: [{ path: 'assertions/a-2.md' }] },
+    }),
+    area('areas/area-billing.md', {
+      kbId: 'area-billing',
+      title: 'Internal Billing',
+      audience: 'team',
+      parent: { path: 'areas/area-system.md' },
+      domains: ['domain/system'],
+      content: teamChildBody,
+      findingsSection: { citedAssertions: [{ path: 'assertions/a-2.md' }] },
+    }),
+  ];
+  const restrictedOnlyClaims = { 'assertions/a-2.md': CLAIMS['assertions/a-2.md'] };
+  const r = await packets(fixture(testAreas, restrictedOnlyClaims).gql, { top: 5 });
+  const sysPacket = r.packets.find((p) => p.area.path === SYS);
+  assert.deepEqual(sysPacket.claims, []);
+  assert.equal(sysPacket.failingFindings.length, 1);
+  assert.deepEqual(sysPacket.failingFindings[0].problems, [
+    { target: 'a-2', path: 'assertions/a-2.md', reason: 'restricted' },
+  ]);
+  assert.deepEqual(sysPacket.failingFindings[0].citations, [
+    { target: 'a-2', path: 'assertions/a-2.md', headline: null },
+  ]);
+  assert.deepEqual(sysPacket.children, [], 'team-audience child is excluded from client packet');
+  assert.equal(sysPacket.childrenNote, undefined, 'team-audience child is not named in childrenNote');
+  const serialized = JSON.stringify(sysPacket);
+  assert.ok(!serialized.includes('Budget is tight'), 'restricted claim headline must not leak');
+  assert.ok(!serialized.includes('Internal team-only margin pressure'), 'team child summary prose must not leak');
+
+  const taskText = readFileSync(new URL('../../templates/starters/kb/module/tasks/areas.yml', import.meta.url), 'utf8');
+  assert.match(taskText, /team.*child.*client/i);
+});
+
+test('verify and apply reject explicit missing paths sharing a basename and ambiguous bare targets', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kb-areas-s3-'));
+  try {
+    mkdirSync(join(root, 'areas'));
+    writeFileSync(join(root, 'areas/area-system.md'), SYSTEM_BODY);
+    const dupClaims = {
+      ...CLAIMS,
+      'assertions/sub1/dup.md': { ...CLAIMS['assertions/a-1.md'], path: 'assertions/sub1/dup.md', kbId: 'dup-1' },
+      'assertions/sub2/dup.md': { ...CLAIMS['assertions/a-1.md'], path: 'assertions/sub2/dup.md', kbId: 'dup-2' },
+    };
+    const badPathAreas = AREAS.map((a) => (a.path === SYS
+      ? {
+          ...a,
+          content: SYSTEM_BODY.replace('([[a-1]])', '([[assertions/a-1]], [[assertions/missing/a-1]])'),
+          findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }] },
+        }
+      : a));
+    const v = await verify(fixture(badPathAreas, dupClaims).gql, { area: SYS });
+    assert.equal(v.ok, false);
+    assert.deepEqual(v.areas[0].findings[0].problems, [{ target: 'assertions/missing/a-1', reason: 'unresolved' }]);
+
+    const refusedPath = await apply(root, fixture(AREAS, dupClaims).gql, {
+      area: SYS,
+      summary: 'Test.',
+      findings: ['Valid and missing ([[assertions/a-1]], [[assertions/missing/a-1]]).'],
+    });
+    assert.equal(refusedPath.ok, false);
+    assert.deepEqual(refusedPath.findings[0].problems, [{ target: 'assertions/missing/a-1', reason: 'unresolved' }]);
+
+    const refusedAmbig = await apply(root, fixture(AREAS, dupClaims).gql, {
+      area: SYS,
+      summary: 'Test.',
+      findings: ['Ambiguous ([[dup]]).'],
+    });
+    assert.equal(refusedAmbig.ok, false);
+    assert.deepEqual(refusedAmbig.findings[0].problems, [{ target: 'dup', reason: 'unresolved' }]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('packets page domain-tagged claims cleanly at 5,000 and 5,001 using indexed tag filters', async () => {
+  const domainAreas = [
+    area('areas/area-system.md', {
+      kbId: 'area-system',
+      title: 'The system',
+      domains: ['domain/system'],
+      summarizedAt: '2026-11-15T00:00:00Z',
+      patches: 1,
+      content: SYSTEM_BODY,
+      findingsSection: { citedAssertions: [] },
+    }),
+  ];
+  for (const count of [5000, 5001]) {
+    const bulk = {};
+    for (let i = 0; i < count; i++) {
+      const p = `assertions/d-${String(i).padStart(5, '0')}.md`;
+      bulk[p] = {
+        path: p,
+        kbId: `d-${i}`,
+        headline: `Claim ${i}`,
+        kind: 'fact',
+        confidence: 'validated',
+        createdAt: '2026-11-01T00:00:00Z',
+        tags: ['domain/system'],
+        memberConcepts: [],
+        supersededBy: [],
+      };
+    }
+    const { gql, calls } = fixture(domainAreas, bulk);
+    const r = await packets(gql, { area: SYS });
+    assert.equal(r.packets[0].selection.of, count, `exact candidate count at ${count}`);
+    const tagCalls = calls.filter((q) => q.includes('t: assertion('));
+    assert.equal(tagCalls.length, 2, `pages offset 0 and offset 5000 at ${count}`);
+    assert.ok(tagCalls.every((q) => q.includes('filters: [{field: "tags", op: in') && !q.includes('property:')));
+  }
+});
+
+test('packets report open-risk counts using the shared riskStatus rule', async () => {
+  const closedCounts = {
+    ...COUNTS,
+    riskStatus: counts([ga(SYS, 1, 'closed')]),
+  };
+  const r = await packets(fixture(AREAS, CLAIMS, closedCounts).gql, { area: SYS });
+  assert.equal(r.packets[0].stats.risks, 0);
 });

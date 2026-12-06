@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { graphql } from "@rhizome/kit";
 import {
   areaMembership,
+  createSourceResolver,
   readClaimDots,
   readClaims,
   readDrawnCounts,
@@ -73,7 +74,7 @@ export function toVaultOutline(o: Outline): VaultOutline {
       childIds: a.children,
       conceptIds: a.concepts,
       domains: a.domains,
-      products: [],
+      products: a.products,
       summary: a.summary,
       summarizedAt: a.summarizedAt,
       findings: a.findings.map((f) => ({
@@ -121,6 +122,8 @@ export function toVaultOutline(o: Outline): VaultOutline {
   }));
   const sources: SourceVM[] = o.sources.map((s) => ({
     id: s.path,
+    ...(s.kbId ? { kbId: s.kbId } : {}),
+    refs: s.refs,
     title: s.name ?? s.title,
     headline: s.headline,
     kind: s.sourceKind ?? s.kind,
@@ -167,16 +170,13 @@ export function useClaimPage(scope: ClaimScope | null, offset: number) {
         week: s.week,
         product: s.product,
       };
-      // An area scope needs the area tree, which every product scope's outline shares: reuse
-      // whichever outline the view already loaded.
-      const cached = client
-        .getQueriesData<VaultOutline>({ queryKey: ["kb-vault-outline"] })
-        .find(([, data]) => data)?.[1];
-      const tree = cached ?? toVaultOutline(await readOutline());
+      const product = s.product ?? "";
+      const cached = client.getQueryData<VaultOutline>(["kb-vault-outline", product]);
+      const tree = cached ?? toVaultOutline(await readOutline({ product }));
       const target = s.conceptId
         ? { concept: s.conceptId }
         : s.sourceId
-          ? { source: s.sourceId.replace(/\.md$/i, "").split("/").pop()! }
+          ? { source: sourceKeys(tree.sources, s.sourceId) }
           : {
               area: s.areaId!,
               outline: {
@@ -208,7 +208,12 @@ export function useClaimPage(scope: ClaimScope | null, offset: number) {
 /** Default cap for drawing individual claims; past it views fall back to grouped counts. */
 export const DOT_CAP = 5000;
 
-const stemOf = (path: string) => path.replace(/\.md$/i, "").split("/").pop()!;
+function sourceKeys(sources: SourceVM[], sourceId: string): string[] {
+  const match = sources.find((src) => src.id === sourceId);
+  if (match?.refs?.length) return match.refs;
+  const resolver = createSourceResolver(sources);
+  return match ? resolver.refsFor(match) : resolver.refsFor({ id: sourceId });
+}
 
 /** Individual claims for a scope, placed in their areas, or `complete: false` past `cap`. */
 export function useClaimDots(
@@ -239,10 +244,10 @@ export function useClaimDots(
             ? { area: s.areaId, outline: { areas } as never }
             : "conceptId" in s
               ? { concept: s.conceptId }
-              : { source: stemOf(s.sourceId) };
+              : { source: sourceKeys(o.sources, s.sourceId) };
       const read = await readClaimDots(target, { cap, product: o.product });
       const member = areaMembership(areas);
-      const sources = new Map(o.sources.map((src) => [stemOf(src.id), src.id]));
+      const resolveSource = createSourceResolver(o.sources).resolve;
       return {
         total: read.total,
         complete: read.complete,
@@ -256,7 +261,7 @@ export function useClaimDots(
             createdAt: d.createdAt,
             sensitivity: d.sensitivity,
             status: d.status ?? null,
-            sourceId: (d.provenanceSource && sources.get(d.provenanceSource)) ?? null,
+            sourceId: resolveSource(d.provenanceSource),
             conceptIds: d.concepts,
             tags: d.tags,
             products: d.products,

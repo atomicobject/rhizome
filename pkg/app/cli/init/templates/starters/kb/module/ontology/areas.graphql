@@ -19,9 +19,11 @@ type Area @node(paths: ["areas/**/*.md"], propertyCase: AS_DEFINED) @display(gro
   """Concepts whose members belong to this area: assertions that link or are linked by them (SPEC-0135 D1). Frontmatter only; body and findings links never count."""
   concepts: [Concept!] @link(includeBodyLinks: false, includeBacklinks: false)
     @policy(requiresUserConfirmation: true, reason: "Area membership inputs change only with a person's approval (SPEC-0145).")
-  """Native tag names (such as domain/system) whose tagged assertions belong to this area. A nested tag (domain/system/api) matches its parent."""
+  """Frontmatter tag names (such as domain/system) whose tagged assertions belong to this area, matched exactly."""
   domains: [String!] @field(source: "domains")
     @policy(requiresUserConfirmation: true, reason: "Area membership inputs change only with a person's approval (SPEC-0145).")
+  """KB authored products; absent and unknown values are preserved without inferred defaults."""
+  products: [String!] @field(source: "products")
   """When the summary and findings text was last written (ISO timestamp). Set by `areas.mjs apply`."""
   summarizedAt: String @field(source: "summarizedAt")
   """When the text was last rewritten from primary evidence rather than patched (ISO timestamp)."""
