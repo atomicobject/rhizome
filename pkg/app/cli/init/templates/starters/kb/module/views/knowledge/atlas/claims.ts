@@ -338,7 +338,7 @@ function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]) {
       [from, to],
       [0, n],
     ]) {
-      for (let i = a; i < z; i++) {
+      for (let i = a; i < Math.min(z, n); i++) {
         const dd = (slots[i][0] - p[0]) ** 2 + (slots[i][1] - p[1]) ** 2;
 
         if (!taken[i] && dd < bd) {

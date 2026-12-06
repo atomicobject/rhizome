@@ -374,6 +374,24 @@ test("countryside claims cluster by footing, with ground under them, and stay pu
   assert.ok(moved.length <= 4, `${moved.length} claims moved`);
 });
 
+test("a crowded patch of land still places every claim, whatever its footing", () => {
+  // Nearly all validated with one guess puts the guess band's edge on the last slot.
+  const atlas = buildAtlas(outline(40));
+  const leaves = atlas.territories.filter((t) => t.id !== UNMAPPED && !t.childIds.length);
+  for (const leaf of leaves.slice(0, 4))
+    for (let n = 2; n <= 160; n += 3) {
+      const dots = Array.from({ length: n }, (_, i) =>
+        dot(`claims/crowd-${String(i).padStart(3, "0")}.md`, {
+          homeId: leaf.id,
+          confidence: i === n - 1 ? "guess" : "validated",
+        }),
+      );
+      const street = placeClaims(atlas, dots);
+      assert.equal(street.marks.length, n);
+      for (const m of street.marks) assert.ok(Number.isFinite(m.x + m.y), `${leaf.id} at ${n}`);
+    }
+});
+
 test("a place loaded on its own draws only what it holds whole", () => {
   const atlas = buildAtlas(outline(40));
   const dots = dotsFor(atlas);
