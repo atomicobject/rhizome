@@ -67,12 +67,14 @@ type PendingScroll = { readonly scrollTop: number; readonly identity: string };
 
 export type Vault =
   // No vault name yet, or it was lost. Storage is untouched. Every tab that
-  // leaves the strip is recorded so its stored copy stays closed, and every
-  // tab the strip adds or changes so its screen copy wins over the stored one.
+  // leaves the strip is recorded so its stored copy stays closed. `acted`
+  // records whether a user command changed the strip: then the screen's copy
+  // of each tab wins over the stored one, else storage's does. What the
+  // address does is navigation, never an edit.
   | {
       readonly phase: "waiting";
       readonly closed: ReadonlySet<string>;
-      readonly changed: ReadonlySet<string>;
+      readonly acted: boolean;
     }
   | { readonly phase: "loaded"; readonly name: string };
 
@@ -164,7 +166,7 @@ export type Command =
 
 const NO_SCROLL: ReadonlyMap<string, PendingScroll> = new Map();
 
-const WAITING: Vault = { phase: "waiting", closed: new Set(), changed: new Set() };
+const WAITING: Vault = { phase: "waiting", closed: new Set(), acted: false };
 
 export function urlKey({ pathname, search, hash }: Url): string {
   return `${pathname}${search}${hash}`;
@@ -238,20 +240,11 @@ function recordRemovals(closed: ReadonlySet<string>, before: Tab[], after: Tab[]
   return removed.every((key) => closed.has(key)) ? closed : new Set([...closed, ...removed]);
 }
 
-function recordChanges(changed: ReadonlySet<string>, before: Tab[], after: Tab[]) {
-  const prior = new Map(before.map((tab) => [tab.id, tab]));
-
-  const touched = after.flatMap((tab) => {
-    const old = prior.get(tab.id);
-
-    return old === tab || (old && sameTabs([old], [tab])) ? [] : [tab.id];
-  });
-
-  return touched.every((id) => changed.has(id)) ? changed : new Set([...changed, ...touched]);
-}
-
-/** Replaces the strip: settles pending search positions, and while waiting records what changed. */
-function commit(state: State, requested: Tab[], out: Command[]): State {
+/**
+ * Replaces the strip: settles pending search positions, and while waiting
+ * records what left it and whether a user command (`byUser`) changed it.
+ */
+function commit(state: State, requested: Tab[], out: Command[], byUser = false): State {
   const tabs = withPendingScroll(requested, state.scroll);
 
   if (state.scroll.size > 0) out.push({ type: "cancelScrollTimer" });
@@ -261,15 +254,15 @@ function commit(state: State, requested: Tab[], out: Command[]): State {
       ? {
           phase: "waiting",
           closed: recordRemovals(state.vault.closed, state.tabs, tabs),
-          changed: recordChanges(state.vault.changed, state.tabs, tabs),
+          acted: state.vault.acted || byUser,
         }
       : state.vault;
 
   return { ...state, tabs, scroll: NO_SCROLL, vault };
 }
 
-function commitIfChanged(state: State, tabs: Tab[], out: Command[]): State {
-  return sameTabs(tabs, state.tabs) ? state : commit(state, tabs, out);
+function commitIfChanged(state: State, tabs: Tab[], out: Command[], byUser = false): State {
+  return sameTabs(tabs, state.tabs) ? state : commit(state, tabs, out, byUser);
 }
 
 function flushScroll(state: State, out: Command[]): State {
@@ -486,30 +479,30 @@ function followAddress(state: State, prev: NotesLocation | null, out: Command[])
   return syncSearch(next, out);
 }
 
-function applyUrl(state: State, url: Url, out: Command[]): State {
-  const prev = state.url === null ? null : state.location;
+/** Points the state at a route without bringing the strip in line with it. */
+function locate(state: State, { url, changesAvailable }: Route): State {
+  if (urlKey(url) === state.url) return { ...state, changesAvailable };
   const location = parseUrl(url);
   const notesRoute = isNotesRoute(url.pathname);
 
-  return followAddress(
-    {
-      ...state,
-      url: urlKey(url),
-      location,
-      notesRoute,
-      home: homeFor(state.home, location, notesRoute, state.desktop),
-    },
-    prev,
-    out,
-  );
+  return {
+    ...state,
+    changesAvailable,
+    url: urlKey(url),
+    location,
+    notesRoute,
+    home: homeFor(state.home, location, notesRoute, state.desktop),
+  };
 }
 
-function applyRoute(state: State, { url, changesAvailable }: Route, out: Command[]): State {
-  const next = { ...state, changesAvailable };
+function applyRoute(state: State, route: Route, out: Command[]): State {
+  const next = locate(state, route);
 
-  if (urlKey(url) !== state.url) return applyUrl(next, url, out);
+  if (next.url !== state.url) {
+    return followAddress(next, state.url === null ? null : state.location, out);
+  }
 
-  return changesAvailable === state.changesAvailable ? state : syncCollections(next, out);
+  return next.changesAvailable === state.changesAvailable ? state : syncCollections(next, out);
 }
 
 // ---- The vault name ----
@@ -550,46 +543,43 @@ function liveTitle(tab: Tab): string | undefined {
   return isViewTab(tab) && tab.title !== tab.viewId ? tab.title : undefined;
 }
 
-type Screen = { readonly tabs: Tab[]; readonly changed: ReadonlySet<string> };
+type Screen = { readonly tabs: Tab[]; readonly acted: boolean };
 
-/** A tab the screen added or changed while waiting keeps its screen copy, with any title only `tab` has. */
-function withLive(tab: Tab, screen: Screen): Tab {
-  const live = screen.changed.has(tab.id)
-    ? screen.tabs.find((candidate) => candidate.id === tab.id)
-    : undefined;
+/** One tab under two copies: the same id, or for searches the same query and filters. */
+function sameTab(left: Tab, right: Tab): boolean {
+  if (left.id === right.id) return true;
 
-  if (!live || liveTitle(live) !== undefined) return live ?? tab;
-  const title = isNoteTab(tab) || isViewTab(tab) ? tab.title : undefined;
-
-  return title !== undefined && (isNoteTab(live) || isViewTab(live)) ? { ...live, title } : live;
+  return (
+    isSearchTab(left) &&
+    isSearchTab(right) &&
+    searchTabIdentity(left.query, left.filters) === searchTabIdentity(right.query, right.filters)
+  );
 }
 
 /**
- * The page to keep: the one on screen when the screen changed it, or under a
- * note the one the note was opened from (else the last stored one); otherwise
- * the one the address shows, as storage has it.
+ * The copy of `tab` to keep when the screen also has it: the screen's when a
+ * user command changed the strip while waiting or storage lacks the tab, else
+ * storage's. Either way a title the screen learned wins, and storage's fills a
+ * placeholder.
  */
-function restoredPage(
-  location: NotesLocation,
-  stored: StoredTab[],
-  screen: Screen,
-  page: Tab | null,
-): Tab | null {
-  const shown = screen.tabs.find(isPageTab);
+function restoredCopy(tab: Tab, screen: Screen, stored: StoredTab[]): Tab {
+  const live = screen.tabs.find((candidate) => sameTab(candidate, tab));
 
-  if (shown && (location.note || screen.changed.has(shown.id))) {
-    return stored.find((tab) => tab.id === shown.id) ?? shown;
-  }
+  if (!live) return tab;
+  const copy = screen.acted || !stored.some((saved) => sameTab(saved, tab)) ? live : tab;
 
-  return location.note ? (stored.filter(isPageTab).at(-1) ?? null) : page;
+  if (!isNoteTab(copy) && !isViewTab(copy)) return copy;
+  const title = liveTitle(live) ?? (isNoteTab(tab) || isViewTab(tab) ? tab.title : undefined);
+
+  return title === undefined || title === copy.title ? copy : { ...copy, title };
 }
 
 /**
  * The strip once the vault name is known. Stored tabs come back in their
  * stored order, minus the ones closed while waiting. When `screen` holds the
  * strip shown while waiting, its tabs stay too: notes the store lacks follow
- * the stored ones, its page stays, and a tab it added or changed keeps its
- * screen copy. Without it (another vault), only the address and storage count.
+ * the stored ones, and under a note its page stays as the page the note was
+ * opened from. Without it (another vault), only the address and storage count.
  */
 function restoredTabs(
   state: State,
@@ -598,8 +588,11 @@ function restoredTabs(
 ): Pick<State, "tabs" | "searchSequence"> {
   const { location } = state;
   const base = tabsForLocation(location, state.changesAvailable, stored, state.searchSequence);
-  const basePage = base.tabs.find(isPageTab) ?? null;
-  const page = screen ? restoredPage(location, stored, screen, basePage) : basePage;
+  const shown = location.note ? screen?.tabs.find(isPageTab) : undefined;
+
+  const page = shown
+    ? (stored.find((tab) => sameTab(tab, shown)) ?? shown)
+    : (base.tabs.find(isPageTab) ?? null);
 
   const notes = uniqueById([
     ...stored.filter(isNoteTab),
@@ -610,7 +603,7 @@ function restoredTabs(
   const tabs = [HOME_TAB, ...(page ? [page] : []), ...notes];
 
   return {
-    tabs: screen ? tabs.map((tab) => withLive(tab, screen)) : tabs,
+    tabs: screen ? tabs.map((tab) => restoredCopy(tab, screen, stored)) : tabs,
     searchSequence: base.sequence,
   };
 }
@@ -621,7 +614,8 @@ function nameVault(
   out: Command[],
 ): State {
   if (state.vault.phase === "loaded" && state.vault.name === event.vault) return state;
-  const routed = applyRoute(state, event, out);
+  // The strip is rebuilt for this render's address, which then applies once.
+  const routed = locate(state, event);
   const waiting = routed.vault.phase === "waiting" ? routed.vault : null;
 
   // A different vault starts from its own stored tabs; a vault that was
@@ -640,7 +634,7 @@ function nameVault(
   const { tabs, searchSequence } = restoredTabs(
     routed,
     kept,
-    waiting && { tabs: routed.tabs, changed: waiting.changed },
+    waiting && { tabs: routed.tabs, acted: waiting.acted },
   );
 
   const loaded: State = {
@@ -685,7 +679,13 @@ function open(
   );
 
   const id = noteTabID(path, ref);
-  const next = commit(state, withPresentation(openedTabs, id, { ...options, nodeRef: ref }), out);
+
+  const next = commit(
+    state,
+    withPresentation(openedTabs, id, { ...options, nodeRef: ref }),
+    out,
+    true,
+  );
 
   if (mode === "beside") return next;
   const opened = noteForId(next.tabs, id);
@@ -725,7 +725,7 @@ function openSearch(
     effectiveFilters,
   );
 
-  const next = commit(state, result.tabs, out);
+  const next = commit(state, result.tabs, out, true);
 
   writeUrl(
     out,
@@ -745,7 +745,7 @@ function openSearch(
 function openCollection(state: State, collection: CollectionKind, out: Command[]): State {
   if (collection === "modified" && state.changesAvailable !== true) return state;
   const result = openCollectionInto(state.tabs, collection);
-  const next = commit(state, result.tabs, out);
+  const next = commit(state, result.tabs, out, true);
 
   const tab = result.tabs.find(
     (candidate): candidate is CollectionTab =>
@@ -763,7 +763,7 @@ function openView(
   out: Command[],
 ): State {
   const result = openViewInto(state.tabs, view.id, view.name);
-  const next = commit(state, result.tabs, out);
+  const next = commit(state, result.tabs, out, true);
 
   const tab = result.tabs.find(
     (candidate): candidate is ViewTab => isViewTab(candidate) && candidate.id === result.activeId,
@@ -803,7 +803,7 @@ function refineSearch(
           : tab,
       );
 
-  const next = commit(state, tabs, out);
+  const next = commit(state, tabs, out, true);
 
   writeUrl(
     out,
@@ -846,6 +846,7 @@ function close(state: State, id: string, out: Command[]): State {
     state,
     state.tabs.filter((_, index) => index !== closedIndex),
     out,
+    true,
   );
 
   if (!wasActive) return next;
@@ -877,7 +878,7 @@ function markDirty(state: State, target: string, dirty: boolean, out: Command[])
     isNoteTab(tab) && tab.path === path && tab.dirty !== dirty ? { ...tab, dirty } : tab,
   );
 
-  return commitIfChanged(state, tabs, out);
+  return commitIfChanged(state, tabs, out, true);
 }
 
 function setTitle(state: State, id: string, title: string, out: Command[]): State {
@@ -985,7 +986,7 @@ function reduce(state: State, event: Event, out: Command[]): State {
       return nameVault(state, event, out);
     case "vaultNameLost": {
       if (state.vault.phase === "waiting") return state;
-      const routed = applyRoute(state, event, out);
+      const routed = locate(state, event);
 
       // The strip shrinks to the address; the next name merges storage back in.
       const reset = tabsForLocation(

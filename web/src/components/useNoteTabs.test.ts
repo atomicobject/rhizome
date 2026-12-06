@@ -1332,4 +1332,76 @@ describe("vault changes keep what the screen and the address show", () => {
       vi.useRealTimers();
     }
   });
+
+  it("returns to the view as it was shown after closing a note opened from it while the vault loads", () => {
+    window.history.replaceState({}, "", "/notes?view=plan.p");
+    store("vault-a", [{ kind: "view", viewId: "plan.p", title: "P", viewParams: "sort=saved" }]);
+    const { result, rerender } = mount(null);
+
+    act(() => result.current.open("a.md"));
+    rerender({ vault: "vault-a" });
+    act(() => result.current.close("note:a.md"));
+    expect(result.current.activeId).toBe("view:plan.p");
+    expect(window.location.search).not.toContain("sort=");
+  });
+
+  it("restores a note's saved fragment and presentation when Back leaves it before the vault loads", () => {
+    window.history.replaceState({}, "", "/notes?note=a.md");
+    store("vault-a", [{ kind: "note", path: "a.md", fragment: "saved", presentation: "saved" }]);
+    const { result, rerender } = mount(null);
+
+    act(() => {
+      window.history.pushState({}, "", "/notes?note=b.md");
+      notifyLocationChange();
+    });
+    rerender({ vault: "vault-a" });
+    expect(result.current.tabs.find((tab) => tab.id === "note:a.md")).toMatchObject({
+      fragment: "saved",
+      presentation: "saved",
+    });
+  });
+
+  it.each(["/notes?search=architecture", "/notes?search=architecture&searchTab=search-tab%3A7"])(
+    "restores a stored search's id and scroll when %s arrives with the vault name",
+    (address) => {
+      store("vault-a", [
+        { kind: "search", id: "search-tab:7", query: "architecture", scrollTop: 123 },
+      ]);
+      const { result, rerender } = mount(null);
+
+      window.history.pushState({}, "", address);
+      rerender({ vault: "vault-a" });
+      expect(result.current.activeTab).toMatchObject({ id: "search-tab:7", scrollTop: 123 });
+      expect(window.location.search).toContain("searchTab=search-tab%3A7");
+    },
+  );
+
+  it("rewrites a search address without a tab id once when the vault is known at mount", () => {
+    window.history.replaceState({}, "", "/notes?search=architecture");
+    store("vault-a", [{ kind: "search", id: "search-tab:7", query: "architecture", scrollTop: 0 }]);
+    const replaceState = vi.spyOn(window.history, "replaceState");
+
+    try {
+      const { result } = mount("vault-a");
+      expect(result.current.activeId).toBe("search-tab:7");
+      expect(window.location.search).toContain("searchTab=search-tab%3A7");
+      expect(replaceState).toHaveBeenCalledTimes(1);
+    } finally {
+      replaceState.mockRestore();
+    }
+  });
+
+  it("sends an unavailable Changes address to the stored Home once when the vault is known at mount", () => {
+    window.history.replaceState({}, "", "/notes/modified");
+    window.sessionStorage.setItem("rhizome:notes:home:v1:vault-a", "/notes/plan");
+    const replaceState = vi.spyOn(window.history, "replaceState");
+
+    try {
+      mount("vault-a");
+      expect(window.location.pathname).toBe("/notes/plan");
+      expect(replaceState).toHaveBeenCalledTimes(1);
+    } finally {
+      replaceState.mockRestore();
+    }
+  });
 });

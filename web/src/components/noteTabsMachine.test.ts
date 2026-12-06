@@ -9,9 +9,11 @@ import type { Tab } from "./useNoteTabs";
 // Explores every state of the machine reachable in a small world, the way the
 // TLA+ model (NoteTabs.tla) does, and checks the model's rules on each step.
 // The world: Home, notes a and b, views p and q, one vault whose storage
-// starts empty or holding tabs (a with a saved presentation), a vault name
-// that arrives at any point, and a name that can drop and return. Commands run as the hook runs them: an
-// address write is followed by the address change it causes. No DOM, no clock.
+// starts empty or holding tabs (a with a saved presentation, q with saved
+// params), a vault name that is known at the start or arrives at any point,
+// alone or with a new address, and a name that can drop and return. Commands
+// run as the hook runs them: an address write is followed by the address
+// change it causes. No DOM, no clock.
 const VAULT = "vault-a";
 
 // Where the address can go by Back/Forward or a link.
@@ -23,8 +25,20 @@ const ADDRESSES = [
   "/notes?view=plan.q",
 ];
 
-// Where only the tabs take it: showing the stored a with its presentation.
-const WRITTEN = ["/notes?presentation=saved&note=a.md"];
+// Where only the tabs take it: showing the stored a and q as storage has them.
+const WRITTEN = ["/notes?presentation=saved&note=a.md", "/notes?view=plan.q&sort=saved"];
+
+// Where the hook can start. Changes is unavailable here, so it sends the address Home.
+const STARTS = [
+  "/notes",
+  "/notes?note=a.md",
+  "/notes?view=plan.p",
+  "/notes?view=plan.q",
+  "/notes/modified",
+];
+
+// What the old hook counted as working in the strip; activating only navigates.
+const USER_COMMANDS: ReadonlySet<string> = new Set(["open", "openView", "close"]);
 
 type World = {
   state: State;
@@ -33,10 +47,10 @@ type World = {
   /** What session storage holds for the vault, as the hook writes it. */
   stored: string | null;
   storedHome: string | null;
-  /** Ghost: tabs that left the strip while the vault name was unknown and have not come back. */
-  gone: ReadonlySet<string>;
-  /** Ghost: tabs the strip added or changed while the vault name was unknown. */
-  edited: ReadonlySet<string>;
+  /** Ghost: tabs that left the strip while the vault name was unknown. */
+  left: ReadonlySet<string>;
+  /** Ghost: whether the user opened or closed a tab while the vault name was unknown. */
+  acted: boolean;
 };
 
 type Step = { label: string; event: Event | { type: "addressChanged"; address: string } };
@@ -45,10 +59,14 @@ type Outcome = {
   world: World;
   /** Tabs on screen that the vault name's arrival removed. */
   lost: string[];
-  /** Tabs from `gone` that the vault name's arrival brought back. */
+  /** Tabs from `left` that the vault name's arrival brought back. */
   revived: string[];
-  /** Tabs from `edited` whose screen copy the vault name's arrival replaced. */
-  overwritten: string[];
+  /** After the user worked in the strip: tabs whose screen copy the vault name's arrival replaced. */
+  unkept: string[];
+  /** Otherwise: stored tabs the screen also had that did not come back as storage has them. */
+  unrestored: string[];
+  /** The most address writes one machine step asked for. */
+  writes: number;
 };
 
 const url = (address: string) => {
@@ -105,26 +123,28 @@ const key = (world: World) =>
     world.state.url,
     idOf(world.state.home),
     world.state.vault.phase === "waiting"
-      ? [...world.state.vault.closed].sort().join(" ") +
-        "/" +
-        [...world.state.vault.changed].sort().join(" ")
+      ? `${[...world.state.vault.closed].sort().join(" ")}/${world.state.vault.acted}`
       : world.state.vault.name,
     world.address,
     intern(world.stored),
     world.storedHome,
-    [...world.gone].sort().join(" "),
-    [...world.edited].sort().join(" "),
+    [...world.left].sort().join(" "),
+    world.acted,
   ].join("|");
 
+type Settled = { world: World; writes: number };
+
 /** Dispatches an event, then runs its commands as the hook does, until the address settles. */
-function dispatch(world: World, event: Event): World {
+function dispatch(world: World, event: Event): Settled {
   const [state, commands] = step(world.state, event);
   let { address, stored, storedHome } = world;
+  let writes = 0;
 
   for (const command of commands) {
     switch (command.type) {
       case "writeUrl":
         address = command.url;
+        writes += 1;
         break;
       case "persist":
         stored = serialize(command.tabs);
@@ -139,12 +159,13 @@ function dispatch(world: World, event: Event): World {
 
   const next: World = { ...world, state, stored, storedHome };
 
-  if (address === world.address) return next;
+  if (address === world.address) return { world: next, writes };
+  const settled = changeAddress({ ...next, address }, address);
 
-  return changeAddress({ ...next, address }, address);
+  return { world: settled.world, writes: Math.max(writes, settled.writes) };
 }
 
-function changeAddress(world: World, address: string): World {
+function changeAddress(world: World, address: string): Settled {
   return dispatch({ ...world, address }, { type: "routeChanged", ...routeOf(address) });
 }
 
@@ -156,44 +177,73 @@ const untitled = (tab: Tab): Tab =>
 const sameShown = (left: Tab, right: Tab) => sameTabs([untitled(left)], [untitled(right)]);
 
 function apply(world: World, { event }: Step): Outcome {
-  const before = ids(world.state);
   const waiting = world.state.vault.phase === "waiting";
-
-  const next =
-    event.type === "addressChanged" ? changeAddress(world, event.address) : dispatch(world, event);
-
-  const after = ids(next.state);
   const loads = event.type === "vaultNamed" && waiting;
+
+  // A vault name that arrives with a new address is judged as if the address came first.
+  const screen =
+    loads && urlKey(event.url) !== world.state.url
+      ? changeAddress(world, urlKey(event.url)).world.state
+      : world.state;
+
+  const { world: next, writes } =
+    event.type === "addressChanged"
+      ? changeAddress(world, event.address)
+      : dispatch(
+          event.type === "vaultNamed" ? { ...world, address: urlKey(event.url) } : world,
+          event,
+        );
+
+  const before = ids(screen);
+  const after = ids(next.state);
+
+  // What left the strip before the load, counting what the load's own address closed.
+  const leftBefore = new Set([
+    ...world.left,
+    ...[...ids(world.state)].filter((id) => !before.has(id)),
+  ]);
+
   const resets = next.state.vault.phase === "loaded" || event.type === "vaultNameLost";
   const copyIn = (state: State, id: string) => state.tabs.find((tab) => tab.id === id);
+  const stored = loads ? event.stored : [];
+  const shown = shownId(next.address);
 
-  const gone = resets
-    ? new Set<string>()
-    : new Set([...world.gone, ...before].filter((id) => !after.has(id)));
+  // Tabs the screen showed at the load that are still on the strip, with the copy kept.
+  const kept = [...before].flatMap((id) => {
+    const restored = copyIn(next.state, id);
 
-  const edited = resets
-    ? new Set<string>()
-    : new Set([
-        ...world.edited,
-        ...next.state.tabs.flatMap((tab) => {
-          const old = copyIn(world.state, tab.id);
-
-          return old && sameShown(old, tab) ? [] : [tab.id];
-        }),
-      ]);
+    return restored ? [{ id, restored }] : [];
+  });
 
   return {
-    world: { ...next, gone, edited },
+    world: {
+      ...next,
+      left: resets
+        ? new Set()
+        : new Set([...leftBefore, ...[...before].filter((id) => !after.has(id))]),
+      acted: !resets && (world.acted || USER_COMMANDS.has(event.type)),
+    },
     lost: loads ? [...before].filter((id) => !after.has(id)) : [],
-    revived: loads ? [...after].filter((id) => !before.has(id) && world.gone.has(id)) : [],
-    overwritten: loads
-      ? [...world.edited].filter((id) => {
-          const screen = copyIn(world.state, id);
-          const restored = copyIn(next.state, id);
+    revived: loads ? [...after].filter((id) => !before.has(id) && leftBefore.has(id)) : [],
+    unkept:
+      loads && world.acted
+        ? kept.flatMap(({ id, restored }) => {
+            const copy = copyIn(screen, id);
 
-          return screen && restored && !sameShown(screen, restored);
-        })
-      : [],
+            return copy && !sameShown(copy, restored) ? [id] : [];
+          })
+        : [],
+    unrestored:
+      loads && !world.acted
+        ? kept.flatMap(({ id, restored }) => {
+            const saved = stored.find((tab) => tab.id === id);
+
+            return saved && id !== shown && !leftBefore.has(id) && !sameShown(saved, restored)
+              ? [id]
+              : [];
+          })
+        : [],
+    writes,
   };
 }
 
@@ -244,17 +294,20 @@ function enabled({ state, address }: World): Step[] {
   return steps;
 }
 
-function vaultNamed(world: World): Step {
+function vaultNamed(world: World, address = world.address): Step {
   const home = world.storedHome ? url(world.storedHome) : null;
 
   return {
-    label: "the vault name arrives",
+    label:
+      address === world.address
+        ? "the vault name arrives"
+        : `the vault name arrives with the address ${address}`,
     event: {
       type: "vaultNamed",
       vault: VAULT,
       stored: parseStoredTabs(world.stored),
       storedHome: home ? parseNotesLocation(home.pathname, home.search, home.hash) : null,
-      ...routeOf(world.address),
+      ...routeOf(address),
     },
   };
 }
@@ -273,6 +326,15 @@ const addresses = new Map(
   }),
 );
 
+/** The note or view tab an address shows, if any. */
+function shownId(address: string): string | null {
+  const location = addresses.get(address)?.location;
+
+  if (location?.note) return `note:${location.note}`;
+
+  return location?.view ? `view:${location.view}` : null;
+}
+
 /** The tab the address shows carries the address's own presentation and view params. */
 function carriesAddress(tab: Tab, location: NotesLocation): boolean {
   if (tab.kind !== "note" && tab.kind !== "view") return true;
@@ -282,7 +344,7 @@ function carriesAddress(tab: Tab, location: NotesLocation): boolean {
   return tab.kind === "view" || (tab.presentation ?? null) === (location.presentation ?? null);
 }
 
-function checkRules({ world, lost, revived, overwritten }: Outcome): string[] {
+function checkRules({ world, lost, revived, unkept, unrestored, writes }: Outcome): string[] {
   const { state } = world;
   const address = addresses.get(world.address);
   const broken: string[] = [];
@@ -293,11 +355,7 @@ function checkRules({ world, lost, revived, overwritten }: Outcome): string[] {
 
   if (state.url !== address.key) broken.push("TabsFollowTheAddress");
 
-  const shown = location.note
-    ? `note:${location.note}`
-    : location.view
-      ? `view:${location.view}`
-      : null;
+  const shown = shownId(world.address);
 
   if (shown && !open.has(shown)) broken.push("ShownTabIsOpen");
 
@@ -319,7 +377,11 @@ function checkRules({ world, lost, revived, overwritten }: Outcome): string[] {
 
   if (revived.some((id) => !isNote(id))) broken.push("LoadKeepsClosedPageClosed");
 
-  if (overwritten.length > 0) broken.push("LoadKeepsChangedTab");
+  if (unkept.length > 0) broken.push("LoadKeepsWorkedStrip");
+
+  if (unrestored.length > 0) broken.push("LoadRestoresUntouchedTab");
+
+  if (writes > 1) broken.push("OneAddressWritePerStep");
 
   return broken;
 }
@@ -336,17 +398,16 @@ function trace(seen: Map<string, Visit>, last: string, label: string): string {
   return labels.map((line, index) => `${index}. ${line}`).join("\n");
 }
 
-function explore(starts: World[]) {
+function explore(starts: Visit[]) {
   const seen = new Map<string, Visit>();
   const queue: string[] = [];
   let steps = 0;
 
-  for (const world of starts) {
-    const id = key(world);
+  for (const visit of starts) {
+    const id = key(visit.world);
 
     if (seen.has(id)) continue;
-    const storage = world.stored ? "tabs in storage" : "empty storage";
-    seen.set(id, { world, parent: null, label: `start at ${world.address} with ${storage}` });
+    seen.set(id, visit);
     queue.push(id);
   }
 
@@ -356,7 +417,9 @@ function explore(starts: World[]) {
     if (!world) continue;
     const moves = enabled(world);
 
-    if (world.state.vault.phase === "waiting") moves.push(vaultNamed(world));
+    if (world.state.vault.phase === "waiting") {
+      moves.push(...[world.address, ...ADDRESSES].map((address) => vaultNamed(world, address)));
+    }
 
     for (const move of moves) {
       const outcome = apply(world, move);
@@ -381,30 +444,45 @@ function explore(starts: World[]) {
 
 const STORED_PAGE_Q_AND_NOTE_A = serializeTabs([
   { id: "home", kind: "home" },
-  { id: "view:plan.q", kind: "view", viewId: "plan.q", title: "Q" },
+  { id: "view:plan.q", kind: "view", viewId: "plan.q", title: "Q", viewParams: "sort=saved" },
   { id: "note:a.md", kind: "note", path: "a.md", dirty: false, presentation: "saved" },
 ]);
 
-function start(address: string, stored: string | null): World {
-  const world: World = {
+/**
+ * The hook's first layout effect: it applies the address, or with the vault
+ * name already known, names the vault with that address.
+ */
+function start(address: string, stored: string | null, named: boolean): Visit {
+  const mounted: World = {
     state: initialState(url(address), false, false, 1),
     address,
     stored,
     storedHome: null,
-    gone: new Set(),
-    edited: new Set(),
+    left: new Set(),
+    acted: false,
   };
 
-  // The hook's first layout effect applies the address.
-  return changeAddress(world, address);
+  const label = `start at ${address} with ${stored ? "tabs in storage" : "empty storage"}`;
+
+  if (!named) return { world: changeAddress(mounted, address).world, parent: null, label };
+  const outcome = apply(mounted, vaultNamed(mounted));
+  const broken = checkRules(outcome);
+
+  if (broken.length > 0) {
+    expect.fail(`${broken.join(", ")} breaks after:\n0. ${label} and the vault name known`);
+  }
+
+  return { world: outcome.world, parent: null, label: `${label} and the vault name known` };
 }
 
 describe("note tabs machine", () => {
   it("keeps every rule on every step of the bounded world", () => {
-    const starts = ["/notes", "/notes?note=a.md", "/notes?view=plan.p"].flatMap((address) => [
-      start(address, null),
-      start(address, STORED_PAGE_Q_AND_NOTE_A),
-    ]);
+    const starts = STARTS.flatMap((address) =>
+      [null, STORED_PAGE_Q_AND_NOTE_A].flatMap((stored) => [
+        start(address, stored, false),
+        start(address, stored, true),
+      ]),
+    );
 
     const { states, steps } = explore(starts);
 
