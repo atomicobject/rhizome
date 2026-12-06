@@ -539,6 +539,43 @@ input SortInput {
   direction: SortDirection = asc
 }
 
+enum GroupMode { EACH SET }
+
+"""DAY, Monday-start ISO WEEK, MONTH, or QUARTER; a bucket value is the bucket's start date, YYYY-MM-DD."""
+enum DateBucket { DAY WEEK MONTH QUARTER }
+
+"""One grouping key: an indexed scalar or list field, an @link field (resolved target note path), a note-scoped @neighbors relation (neighbor note path), or the builtin tags (native note tags). EACH counts a record once per value; SET keys a record by its sorted set of values. bucket truncates date text to the bucket start. also reads more fields into the same values (a union, such as a record's concepts and its tags). classes then replace the values with the labels of the classes that hold them; values in no class drop out. firstClass keeps only the first class, in list order, that a record takes. required drops records with no value for the key (after bucket and classes) from the groups and the total, as a filter would."""
+input GroupKeyInput {
+  field: String!
+  mode: GroupMode = EACH
+  bucket: DateBucket
+  also: [String!]
+  classes: [GroupClassInput!]
+  firstClass: Boolean = false
+  required: Boolean = false
+}
+
+"""A named class of key values: a record takes label when any of its values for the key is in values, or, with missing, when it has no values for the key."""
+input GroupClassInput {
+  label: String!
+  values: [String!]!
+  missing: Boolean = false
+}
+
+"""values[i] holds by[i]'s value: one element (empty when missing) in EACH mode, the sorted set in SET mode. distinct counts the distinct values of the root's distinct key among the group's records; it is null without one."""
+type GroupCount {
+  values: [[String!]!]!
+  count: Int!
+  distinct: Int
+}
+
+"""total counts distinct matching records. Groups sort by count descending, then values; truncated says more groups existed than first."""
+type GroupCountResult {
+  total: Int!
+  groups: [GroupCount!]!
+  truncated: Boolean!
+}
+
 interface Node {
   ref: NodeRef!
   nodeId: String!
@@ -714,6 +751,7 @@ type Query {
   notes(type: String, find: String, property: PropertyFilterInput, semantic: [String!], first: Int = 20): NoteConnection!
   search(query: [String!]!, type: String, first: Int = 20): NodeSearchResult!
   validation(check: String, scopeKind: String = "global", scopeKey: String, firstIssues: Int = 100): ValidationState!
+  "Counts a typed root's records grouped by indexed values, without reading notes. Filters must be indexed, or the root returns an error." groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [FieldFilterInput!], first: Int = 1000, distinct: GroupKeyInput): GroupCountResult!
   ontology: OntologyRuntime!
   code: CodeRuntime!
   actionItem(first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [ActionItem!]!
