@@ -6,7 +6,7 @@
 export type Circle = { x: number; y: number; r: number };
 
 /** A node to pack: leaves weigh `value` (radius ∝ √value); parents enclose their children. */
-export type Packable = Circle & { value: number; children: Packable[] };
+export type Packable<T> = Circle & { value: number; children: T[] };
 
 function lcg() {
   let s = 1;
@@ -283,19 +283,23 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
 
 /**
  * Lays a tree out as nested circles in a `size`×`size` square, like d3.pack with
- * `padding(depth)` between siblings and their parent's rim. Mutates x, y, r on every node.
+ * `padding(node, depth)` between a node's children and its rim and their parent's rim. Mutates x, y, r on every node.
  */
-export function pack(root: Packable, size: number, padding: (depth: number) => number) {
+export function pack<T extends Packable<T>>(
+  root: T,
+  size: number,
+  padding: (node: T, depth: number) => number,
+) {
   const random = lcg();
 
-  const post = (node: Packable, depth: number, visit: (n: Packable, d: number) => void) => {
+  const post = (node: T, depth: number, visit: (n: T, d: number) => void) => {
     for (const child of node.children) post(child, depth + 1, visit);
     visit(node, depth);
   };
 
-  const packChildren = (k: number) => (node: Packable, depth: number) => {
+  const packChildren = (k: number) => (node: T, depth: number) => {
     if (!node.children.length) return;
-    const r = padding(depth) * k || 0;
+    const r = padding(node, depth) * k || 0;
 
     if (r) for (const child of node.children) child.r += r;
     const e = packSiblings(node.children, random);
@@ -314,7 +318,7 @@ export function pack(root: Packable, size: number, padding: (depth: number) => n
   root.y = size / 2;
   root.r *= k;
 
-  const translate = (node: Packable) => {
+  const translate = (node: T) => {
     for (const child of node.children) {
       child.r *= k;
       child.x = node.x + k * child.x;

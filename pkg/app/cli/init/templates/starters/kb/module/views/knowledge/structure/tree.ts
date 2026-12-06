@@ -204,7 +204,8 @@ export function buildTree(outline: VaultOutline) {
   const root = node({ id: "", kind: "root", title: "All areas", count: outline.total, children });
   fold(root);
   link(root, null, 0);
-  pack(root, PACK_SIZE, (depth) => [20, 16, 10][depth] ?? 6);
+  // Kind groups sit close inside their concept; containers keep the comp's roomier padding.
+  pack(root, PACK_SIZE, (n, depth) => (n.kind === "concept" ? 1.5 : ([20, 16, 10][depth] ?? 6)));
 
   const nodes = new Map<string, StructNode>();
 
@@ -227,44 +228,38 @@ export const ancestors = (n: StructNode) => {
 };
 
 /**
- * The circles to draw around a focus, at most `limit`: the path from the root, then the focus's
- * own children and grandchildren, then its siblings and their children, larger first.
+ * The circles to draw around a focus, at most `limit`: the path from the root, the focus's
+ * children, then each deeper level (to three below) and the focus's siblings with their children,
+ * each only if the whole level fits, so a level never shows for some circles and not others.
  */
 export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
   const out = ancestors(focus);
-  const have = new Set(out);
 
-  const add = (list: StructNode[]) => {
-    for (const n of list) {
-      if (out.length >= limit) return;
+  const childrenOf = (list: StructNode[]) =>
+    list.flatMap((n) => n.children).sort((a, b) => b.r - a.r);
 
-      if (!have.has(n)) {
-        have.add(n);
-        out.push(n);
-      }
-    }
+  const fits = (list: StructNode[]) => {
+    if (out.length + list.length > limit) return false;
+    out.push(...list);
+
+    return true;
   };
 
-  const below = (from: StructNode[], levels: number) => {
-    const levelsOut: StructNode[][] = [];
-    let level = from;
+  // The focus's own children always draw; folding keeps them to MAX_CHILDREN.
+  let level = childrenOf([focus]);
+  out.push(...level.slice(0, Math.max(0, limit - out.length)));
 
-    for (let i = 0; i < levels; i++) {
-      level = level.flatMap((n) => n.children).sort((a, b) => b.r - a.r);
-      levelsOut.push(level);
-    }
+  for (let depth = 2; depth <= 3; depth++) {
+    level = childrenOf(level);
 
-    return levelsOut;
-  };
-
-  for (const level of below([focus], 2)) add(level);
+    if (!level.length || !fits(level)) break;
+  }
 
   const siblings = (focus.parent?.children ?? [])
     .filter((n) => n !== focus)
     .sort((a, b) => b.r - a.r);
 
-  add(siblings);
-  add(below(siblings, 1)[0] ?? []);
+  if (fits(siblings)) fits(childrenOf(siblings));
 
   return out;
 }
