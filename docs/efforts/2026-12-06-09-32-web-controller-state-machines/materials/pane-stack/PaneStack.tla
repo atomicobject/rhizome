@@ -11,9 +11,11 @@
 (* delete keeps what the pane asked for, and one matcher follows the URL.    *)
 (* Fixed also spells nodes: a node the tab shows can move to another file    *)
 (* once, so it has the spelling the tab found it by (0) and its new one (1). *)
-(* A pane keeps the target it was asked for, spelled 0, which the URL and a  *)
-(* returning tab match, and reads at its own spelling g: the one it last     *)
-(* showed, or 1 after a move event relocated it.                             *)
+(* A pane keeps the target it was asked for, spelled 0, which a returning   *)
+(* tab matches, and reads at its own spelling g: the one it last showed, or  *)
+(* 1 after a move event relocated it. Once a node moved, another node can    *)
+(* hold its old spelling, so the URL, which spells nodes 0, no longer finds  *)
+(* the moved pane by its target.                                             *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxId,
@@ -83,10 +85,11 @@ UrlChanges ==
   /\ UNCHANGED <<stack, pane, inflight, nextId, processed, idx, moved>>
 
 \* NoteTab's stack-sync effect. Waits for the root workspace.
-\* Fixed: the machine's one matcher (serves), the pane's target or its node.
-\* It goes back to a pane on the stack at once; only a push waits for the root.
-\* The URL spells its node 0, and a moved pane keeps its target spelled 0.
-NoteTabMatch(p) == pane[p].t = url \/ (pane[p].s = url /\ pane[p].g = 0)
+\* Fixed: the machine's matcher (servingPane), the pane's node or, until the
+\* node moves, its target. It goes back to a pane on the stack at once; only a
+\* push waits for the root. The URL spells its node 0, so a moved pane (g = 1)
+\* matches by neither. Without Fixed, g is always 0.
+NoteTabMatch(p) == pane[p].g = 0 /\ (pane[p].t = url \/ pane[p].s = url)
 \* focusOrPushNodeFromIndex's string matcher: paneNodeKey = path#anchor.
 HookMatch(p) == pane[p].at = url
 
@@ -256,9 +259,17 @@ FollowsUrlOnStack == (processed # url /\ UrlOnStack) => ENABLED SyncToUrl
 \* the spelling the pane was first asked for.
 ReadsShownSpelling == \A r \in inflight : r.cur => r.g = pane[r.p].g
 
-\* No node appears twice on the stack.
+\* No node appears twice on the stack. A moved pane and a pane at its old
+\* spelling read different nodes, so a pane's place is its target and spelling.
 NoDuplicatePanes ==
-  \A i, j \in 1..Len(stack) : i < j => (pane[stack[i]].t # pane[stack[j]].t \/ pane[stack[i]].t = None)
+  \A i, j \in 1..Len(stack) :
+    i < j => (<<pane[stack[i]].t, pane[stack[i]].g>> # <<pane[stack[j]].t, pane[stack[j]].g>>
+              \/ pane[stack[i]].t = None)
+
+\* Following the URL shows a pane at the spelling the URL names, never a moved
+\* pane whose target merely used to name it. The bare note is always the root.
+FollowsCurrentNode ==
+  [][processed' # processed /\ url # "N" => pane'[stack'[Len(stack')]].g = 0]_vars
 
 Bound == Cardinality(inflight) <= 3
 \* Chart-only bound: one read in flight at a time.

@@ -47,15 +47,18 @@ export type View =
 
 /**
  * A pane has two identities. `target` is what it was asked for, spelled as it
- * was asked, and never changes: the URL and a reactivated tab match it.
- * `node` is what it reads: the node it last showed, wherever a move took it,
- * or the target until it shows one. Refreshes, Retry and resumed reads ask
- * for `node`, so a renumbered or moved node keeps its identity.
+ * was asked, and never changes: a reactivated tab matches it. `node` is what
+ * it reads: the node it last showed, wherever a move took it, or the target
+ * until it shows one. Refreshes, Retry and resumed reads ask for `node`, so a
+ * renumbered or moved node keeps its identity. `moved` once the node left the
+ * place its target resolved to: the target may name another node from then
+ * on, so the URL finds the pane only by its node.
  */
 export type Pane = {
   readonly id: string;
   readonly target: Target;
   readonly node: Target;
+  readonly moved: boolean;
   readonly view: View;
 };
 
@@ -143,9 +146,26 @@ export function liveRead(view: View): Read | null {
   return view.status === "deleted" ? null : view.reread;
 }
 
-/** A pane serves a target that names what it was asked for or the node it reads. */
-function serves(pane: Pane, want: Target): boolean {
-  return sameNode(want, pane.target) || sameNode(want, pane.node);
+/**
+ * The pane the URL names: one that reads that node, else one asked for it
+ * whose node has not moved since. A target match never takes a node another
+ * pane reads, and a moved pane's target may name another node now.
+ */
+function servingPane(panes: readonly Pane[], want: Target): number {
+  const reading = panes.findIndex((pane) => sameNode(want, pane.node));
+
+  return reading >= 0
+    ? reading
+    : panes.findIndex((pane) => !pane.moved && sameNode(want, pane.target));
+}
+
+// The pane reads `node` from now on. Until its first answer `node` is the
+// target itself, and that answer only resolves it; a later answer or move
+// event that names another node means the node moved.
+function relocate(pane: Pane, node: NodeRef): Pane {
+  const resolved = pane.node !== pane.target;
+
+  return { ...pane, node, moved: pane.moved || (resolved && !sameNode(node, pane.node)) };
 }
 
 function withRead(view: View, read: Read): View {
@@ -222,7 +242,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     const id = `pane-${nextPane}`;
     nextPane += 1;
 
-    return { id, target, node: target, view: reading(target, null) };
+    return { id, target, node: target, moved: false, view: reading(target, null) };
   };
 
   // Reads `read`, by default the pane's node, into the pane. A read of the node
@@ -238,8 +258,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   };
 
   const show = (pane: Pane, workspace: NodeWorkspace): Pane => ({
-    ...pane,
-    node: workspace.node.ref,
+    ...relocate(pane, workspace.node.ref),
     view: { status: "shown", workspace, reread: null },
   });
 
@@ -315,7 +334,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       update((pane) =>
         nodeRefMatches(workspaceOf(pane.view)?.node?.ref, event.ref)
           ? load(
-              { ...pane, node: event.canonicalRef ?? pane.node },
+              event.canonicalRef ? relocate(pane, event.canonicalRef) : pane,
               event.canonicalRef ?? event.ref,
             )
           : pane,
@@ -408,9 +427,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     const { want } = url;
 
     const index =
-      want === null || rootWorkspace?.content.format === "html"
-        ? 0
-        : panes.findIndex((pane) => serves(pane, want));
+      want === null || rootWorkspace?.content.format === "html" ? 0 : servingPane(panes, want);
 
     if (index >= 0) {
       drop(index + 1);
@@ -435,6 +452,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
 /** A pane as its readers see it. */
 export type PaneState = {
   id: string;
+  /** What the URL names the pane by: its target, or its node once that moved. */
   requestedRef: string;
   path: string | null;
   anchor: string | null;
@@ -467,7 +485,7 @@ export function paneState(pane: Pane): PaneState {
 
   return {
     id: pane.id,
-    requestedRef: publicWorkspaceRef(pane.target),
+    requestedRef: publicWorkspaceRef(pane.moved ? pane.node : pane.target),
     path,
     anchor: node.anchor || asked.anchor,
     resolvedRef: workspace?.node?.ref,

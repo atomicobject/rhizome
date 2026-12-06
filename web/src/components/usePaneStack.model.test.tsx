@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { isString } from "../api/parse";
 import type { PublicGraphQLResult, PublicNodeDetailData } from "../api/publicGraphQLTypes";
@@ -91,10 +91,14 @@ function Tab({
   anchor,
   path = NOTE,
   active = true,
+  onOpen = noop,
+  onFocusedTarget,
 }: {
   anchor: string | null;
   path?: string;
   active?: boolean;
+  onOpen?: (target: string, mode: string) => void;
+  onFocusedTarget?: (tabId: string, target: string, requestedTarget: string) => void;
 }) {
   return (
     <NoteTab
@@ -103,7 +107,8 @@ function Tab({
       anchor={anchor}
       editSession={null}
       editing={false}
-      onOpen={noop}
+      onOpen={onOpen}
+      onFocusedTarget={onFocusedTarget}
       onTitle={noop}
       registerContext={noop}
       onStageOps={stage}
@@ -245,6 +250,70 @@ describe("usePaneStack model bug paths", () => {
 
     expect(reads).toEqual([NOTE, `${NOTE}#s`, MOVED]);
     expect(screen.getByText("Section S body")).toBeInTheDocument();
+  });
+
+  // A section moves within its note and the address follows it. A link to the
+  // section's old locator then names whatever holds it now: the tab must read
+  // it, not show the moved pane and rewrite the address back to it.
+  it("opens what a section link names now, not a section that moved away from it", async () => {
+    const reads = serveNote();
+    const focused = vi.fn();
+    const view = render(<Tab anchor={null} onFocusedTarget={focused} />);
+    await screen.findByText("Alpha body");
+    view.rerender(<Tab anchor="s" onFocusedTarget={focused} />);
+    await screen.findByText("Section S body");
+    // Section s is renumbered to #u in the same note.
+    act(() =>
+      sources.latest().emitJSON({
+        ...nodeEvent("node.changed", "s"),
+        canonicalRef: { kind: "SECTION", notePath: NOTE, fragment: "u" },
+      }),
+    );
+    await screen.findByText("Section U body");
+    view.rerender(<Tab anchor="u" onFocusedTarget={focused} />);
+    await act(async () => {});
+    focused.mockClear();
+
+    // You follow a link to #s.
+    view.rerender(<Tab anchor="s" onFocusedTarget={focused} />);
+    await screen.findByText("Section S body");
+
+    expect(reads.at(-1)).toBe(`${NOTE}#s`);
+    expect(focused).not.toHaveBeenCalledWith(expect.anything(), `${NOTE}#u`, `${NOTE}#s`);
+  });
+
+  // A breadcrumb opens the node its pane reads. A section that moved to
+  // another file opens there, even before or without its read there answering.
+  it.each([
+    ["while its read there is pending", () => new Promise<Response>(() => {})],
+    ["after its read there fails", () => jsonReply({ data: { node: null } })],
+  ])("opens a moved section's breadcrumb at its new file %s", async (_when, movedReply) => {
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const value = graphQLRequestBody(request).variables?.ref;
+      const locator = isString(value) ? value : "";
+
+      return locator === `${MOVED}#s` ? movedReply() : jsonReply(nodeReply(locator));
+    });
+    const opened = vi.fn();
+    const view = render(<Tab anchor={null} onOpen={opened} />);
+    await screen.findByText("Alpha body");
+    view.rerender(<Tab anchor="s" onOpen={opened} />);
+    await screen.findByText("Section S body");
+    view.rerender(<Tab anchor="t" onOpen={opened} />);
+    await screen.findByText("Section T body");
+    // Section s moves to notes/b.md.
+    act(() =>
+      sources.latest().emitJSON({
+        ...nodeEvent("node.changed", "s"),
+        canonicalRef: { kind: "SECTION", notePath: MOVED, fragment: "s" },
+      }),
+    );
+    await act(async () => {});
+
+    const crumbs = within(screen.getByRole("navigation", { name: "Node path" }));
+    fireEvent.click(crumbs.getAllByRole("button")[1]);
+
+    expect(opened).toHaveBeenCalledWith(`${MOVED}#s`, "activate");
   });
 
   // StrictMode tears effects down once and sets them up again. The teardown
