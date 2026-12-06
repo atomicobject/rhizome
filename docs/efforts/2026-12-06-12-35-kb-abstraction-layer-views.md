@@ -110,6 +110,19 @@ Record differences from the frozen plan and scope, with their authority.
 
 Record recurring friction and the smallest durable improvement.
 
+### General Rhizome capability gaps found by this work
+
+Drew (2026-12-06): "Keep an eye out for areas where there are generally missing rhizome capabilities that could help in other situations." Each entry is a gap this effort worked around in starter code that other experiences would hit too.
+
+- **Grouping by a derived dimension.** `groupCounts` groups by stored field values only. Grouping claims by area means grouping by the full concept-and-tag signature and folding signatures into areas on the client. At 50k that produces tens of thousands of groups, truncated results and multi-megabyte payloads. A general fix would let a query define buckets as sets of values or relation targets (for example "area = these concepts or these tags") so the engine folds and counts distinct records server-side.
+- **Cold aggregation cost.** Each `groupCounts` alias took 1–5 s cold at 50k and 2 ms warm, and the cache is invalidated by any vault change. Grouping on a computed relation such as `@neighbors` probably needs a materialization kept per index generation.
+- **CLI per-call cost scales with vault size.** Every `rzm` CLI read walks the whole vault before answering, about 7 s at 52k notes, even with a live runtime, so `agent code execute` and scheduled-task checks pay it on every query.
+- **Date semantics for frontmatter.** String fields can't be range-filtered, so the schema needed a `createdTime: DateTime` twin field. A real KB's meaningful date is when the source was recorded, often only in the file name, not when the note was created.
+- **Readiness fingerprints cap at 20,000 paths.** Module lifecycle inputs fingerprint file contents, so a module can't name a large content folder. Large KBs need structural-only inputs, or a lifecycle input kind that watches folders without hashing them.
+- **Canvas primitives for views.** Atlas, Boards, Strata and Structure each built their own pan and zoom, fit-to-frame, bottom sheet, help strip and layout math (circle packing, stacking), because views can import only react, react-query, lucide, `@rhizome/ui` and `@rhizome/kit`. A small `@rhizome/ui` canvas kit (pan and zoom surface, minimap, bottom sheet, packing and stack layouts) would let any experience be immersive cheaply.
+- **No loaded signal from views.** Views don't expose a standard busy or loaded state, so screenshot and performance harnesses guess from text. A kit-level `useViewBusy()` that the host reflects as `aria-busy` would serve tests, agents and accessibility.
+- **Trust for agents.** `rzm trust` needs an interactive terminal, so agents working in scratch copies either stall or fake a TTY. Drew is considering removing the feature.
+
 ## Status
 
 Explain the current state, next unfinished task, and any blocker.
