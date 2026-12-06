@@ -47,7 +47,7 @@ registerHooks({
 const { createSourceResolver, readClaimDots, readClaims, readOutline } = await import(
   "../../templates/starters/kb/module/views/knowledge/lib/outline.ts"
 );
-const { toVaultOutline, resolveOutlineSource } = await import(
+const { toVaultOutline } = await import(
   "../../templates/starters/kb/module/views/knowledge/vault/data.ts"
 );
 
@@ -449,9 +449,11 @@ test("readOutline drops out-of-product area concepts beyond page 1 and resolves 
             // Two sources in different products share bare stem "notes".
             { path: "sources/alpha/notes.md", kbId: "s-alpha", title: "Alpha Notes", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
             { path: "sources/beta/notes.md", kbId: "s-beta", title: "Beta Notes", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["beta"] },
-            // One source's kbId equals another source's filename stem ("interview").
+            // One source's kbId equals another source's filename stem with different case ("interview" vs "Interview.md").
             { path: "sources/alpha/owner.md", kbId: "interview", title: "Owner", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
-            { path: "sources/alpha/interview.md", kbId: "s-int", title: "Stem Collide", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
+            { path: "sources/alpha/Interview.md", kbId: "s-int", title: "Stem Collide", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
+            // A source absent from counts.bySource, referenced by bare filename "weekly.md" in dots (S11).
+            { path: "sources/alpha/weekly.md", kbId: "s-weekly", title: "Weekly", name: null, headline: null, kind: "brief", sourceKind: null, recordedDate: null, products: ["alpha"] },
           ],
         },
         { src: { status: "complete" } },
@@ -469,11 +471,12 @@ test("readOutline drops out-of-product area concepts beyond page 1 and resolves 
         riskStatus: emptyCounts(),
         byConcept: emptyCounts(),
         bySource: {
-          total: 2,
+          total: 3,
           truncated: false,
           groups: [
             { values: [["notes"], ["alpha"]], count: 1 },
             { values: [["interview"], ["alpha"]], count: 1 },
+            { values: [["Interview"], ["alpha"]], count: 1 },
           ],
         },
         bySourceKind: emptyCounts(),
@@ -505,18 +508,56 @@ test("readOutline drops out-of-product area concepts beyond page 1 and resolves 
   assert.equal(alphaNotes.claims, 0);
   assert.ok(!alphaNotes.refs.includes("notes"));
   const vm = toVaultOutline(outline);
-  const resolveDot = resolveOutlineSource(vm.sources);
-  assert.equal(resolveDot("notes"), null, "dot join keeps hidden-product stem ambiguous");
-  assert.equal(resolveDot("s-alpha"), "sources/alpha/notes.md");
+  assert.equal(vm.resolveSource("notes"), null, "dot join keeps hidden-product stem ambiguous");
+  assert.equal(vm.resolveSource("s-alpha"), "sources/alpha/notes.md");
 
-  // S9: when owner's kbId equals stem-collide's filename stem "interview", only owner owns "interview".
-  const owner = outline.sources.find((s) => s.path === "sources/alpha/owner.md");
-  const collide = outline.sources.find((s) => s.path === "sources/alpha/interview.md");
+  // S11: bare filename "weekly.md" resolves independently of grouped results.
+  assert.equal(vm.resolveSource("weekly.md"), "sources/alpha/weekly.md");
+
+  // S9: when owner's kbId is "interview" and collide's file is "Interview.md", each owns its own spelling
+  // and drill-downs verify provenanceSource against the full resolver despite case-insensitive SQL filters.
+  const owner = vm.sources.find((s) => s.id === "sources/alpha/owner.md");
+  const collide = vm.sources.find((s) => s.id === "sources/alpha/Interview.md");
   assert.equal(owner.claims, 1);
-  assert.equal(collide.claims, 0);
-  assert.ok(owner.refs.includes("interview"));
-  assert.ok(!collide.refs.includes("interview"), "stem colliding with another source's kbId is dropped from refs");
-  assert.equal(resolveDot("interview"), "sources/alpha/owner.md");
+  assert.equal(collide.claims, 1);
+  assert.equal(vm.resolveSource("interview"), "sources/alpha/owner.md");
+  assert.equal(vm.resolveSource("Interview"), "sources/alpha/Interview.md");
+
+  // Simulate case-insensitive indexed provenanceSource filter returning both rows for either drill-down.
+  state.graphql = async (q) => {
+    if (q.includes('field: "provenanceSource"')) {
+      return withCoverage(
+        {
+          t: [
+            { path: "assertions/a-owner.md", createdAt: "2026-11-02T00:00:00Z", kind: "fact", confidence: "validated", products: ["alpha"], tags: [], provenanceSource: "interview" },
+            { path: "assertions/a-stem.md", createdAt: "2026-11-01T00:00:00Z", kind: "fact", confidence: "validated", products: ["alpha"], tags: [], provenanceSource: "Interview" },
+          ],
+        },
+        { t: { status: "complete" } },
+      );
+    }
+    if (q.includes('r: assertion(filters: [{field: "path"')) {
+      const paths = JSON.parse(/values: (\[[^\]]*\])/.exec(q)[1]);
+      return {
+        r: paths.map((p) => ({
+          path: p,
+          kbId: p,
+          headline: p,
+          kind: "fact",
+          confidence: "validated",
+          createdAt: "2026-11-02T00:00:00Z",
+          updatedAt: null,
+          sensitivity: null,
+          provenanceSource: p === "assertions/a-owner.md" ? "interview" : "Interview",
+        })),
+      };
+    }
+    throw new Error(`unexpected query: ${q}`);
+  };
+  const ownerClaims = await readClaims({ source: owner.refs, sourcePath: owner.id, resolveSource: vm.resolveSource });
+  const collideClaims = await readClaims({ source: collide.refs, sourcePath: collide.id, resolveSource: vm.resolveSource });
+  assert.deepEqual(ownerClaims.rows.map((r) => r.path), ["assertions/a-owner.md"]);
+  assert.deepEqual(collideClaims.rows.map((r) => r.path), ["assertions/a-stem.md"]);
 });
 
 test("readClaims filters case-mismatched domain tags returned by indexed tag queries (S10)", async () => {

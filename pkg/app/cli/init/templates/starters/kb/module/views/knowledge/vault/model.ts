@@ -113,6 +113,8 @@ export type VaultOutline = {
   /** Every product named in the KB, and the current scope ("" = all). */
   products: string[];
   product: string;
+  /** Full-inventory source provenance resolver shared by outline joins, claim reads, and dot joins. */
+  resolveSource?: (raw: string | null | undefined) => string | null;
 };
 
 /** One page of member claims for an area or concept, fetched on demand. */

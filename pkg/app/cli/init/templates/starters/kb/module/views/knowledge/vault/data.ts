@@ -146,6 +146,7 @@ export function toVaultOutline(o: Outline): VaultOutline {
     months: [...months].sort(),
     products: o.products,
     product: o.product,
+    resolveSource: o.resolveSource,
   };
 }
 
@@ -173,10 +174,11 @@ export function useClaimPage(scope: ClaimScope | null, offset: number) {
       const product = s.product ?? "";
       const cached = client.getQueryData<VaultOutline>(["kb-vault-outline", product]);
       const tree = cached ?? toVaultOutline(await readOutline({ product }));
+      const resolveSource = tree.resolveSource ?? createSourceResolver(tree.sources).resolve;
       const target = s.conceptId
         ? { concept: s.conceptId }
         : s.sourceId
-          ? { source: sourceKeys(tree.sources, s.sourceId) }
+          ? { source: sourceKeys(tree.sources, s.sourceId), sourcePath: s.sourceId, resolveSource }
           : {
               area: s.areaId!,
               outline: {
@@ -215,47 +217,6 @@ function sourceKeys(sources: SourceVM[], sourceId: string): string[] {
   return match ? resolver.refsFor(match) : resolver.refsFor({ id: sourceId });
 }
 
-/** Resolves a claim's provenanceSource against pre-resolved full-inventory `refs` when present
- * (so product filtering never disambiguates an ambiguous stem), falling back to `createSourceResolver`
- * for test outlines without `refs`. */
-export function resolveOutlineSource(sources: SourceVM[]) {
-  if (!sources.length || !sources.every((s) => Array.isArray(s.refs))) {
-    return createSourceResolver(sources).resolve;
-  }
-  const strip = (raw: string) =>
-    String(raw)
-      .trim()
-      .replace(/^\[\[|\]\]$/g, "")
-      .split("|")[0]
-      .split("#")[0]
-      .trim();
-  const exact = new Map<string, string>();
-  const ci = new Map<string, Set<string>>();
-  for (const src of sources) {
-    const kbId = src.kbId?.trim() ?? "";
-    for (const ref of src.refs!) {
-      exact.set(ref, src.id);
-      const norm = strip(ref);
-      if (norm) {
-        if (!exact.has(norm)) exact.set(norm, src.id);
-        if (norm !== kbId) {
-          const low = norm.toLowerCase();
-          let set = ci.get(low);
-          if (!set) ci.set(low, (set = new Set()));
-          set.add(src.id);
-        }
-      }
-    }
-  }
-  return (raw: string | null | undefined): string | null => {
-    if (!raw) return null;
-    const hit = exact.get(raw) ?? exact.get(strip(raw));
-    if (hit) return hit;
-    const set = ci.get(strip(raw).toLowerCase());
-    return set && set.size === 1 ? [...set][0] : null;
-  };
-}
-
 /** Individual claims for a scope, placed in their areas, or `complete: false` past `cap`. */
 export function useClaimDots(
   outline: VaultOutline | undefined,
@@ -278,6 +239,7 @@ export function useClaimDots(
         concepts: a.conceptIds,
         domains: a.domains,
       }));
+      const resolveSource = o.resolveSource ?? createSourceResolver(o.sources).resolve;
       const target =
         s === "all"
           ? "all"
@@ -285,10 +247,13 @@ export function useClaimDots(
             ? { area: s.areaId, outline: { areas } as never }
             : "conceptId" in s
               ? { concept: s.conceptId }
-              : { source: sourceKeys(o.sources, s.sourceId) };
+              : {
+                  source: sourceKeys(o.sources, s.sourceId),
+                  sourcePath: s.sourceId,
+                  resolveSource,
+                };
       const read = await readClaimDots(target, { cap, product: o.product });
       const member = areaMembership(areas);
-      const resolveSource = resolveOutlineSource(o.sources);
       return {
         total: read.total,
         complete: read.complete,

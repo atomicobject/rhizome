@@ -133,6 +133,8 @@ export type Outline = {
   /** Every product named on a claim, and the scope this outline was read for ("" = all). */
   products: string[];
   product: string;
+  /** Full-inventory source provenance resolver, returning an in-scope source path or null. */
+  resolveSource: (raw: string | null | undefined) => string | null;
 };
 export type ClaimRow = {
   path: string;
@@ -268,7 +270,7 @@ export function createSourceResolver(
     if (!p) return [];
     const noExt = p.replace(/\.md$/i, "");
     const st = stem(p);
-    const candidates = [s.kbId?.trim() ?? "", p, noExt, st].filter(Boolean);
+    const candidates = [s.kbId?.trim() ?? "", p, noExt, st, st ? `${st}.md` : ""].filter(Boolean);
     return [...new Set(candidates.filter((ref) => resolve(ref) === p))];
   };
   return { resolve, refsFor };
@@ -442,6 +444,11 @@ export async function readOutline({
       ].filter(Boolean),
     ),
   ].sort();
+  const scopedSourcePaths = new Set(sources.map((s) => s.path));
+  const resolveScopedSource = (raw: string | null | undefined): string | null => {
+    const p = sourceResolver.resolve(raw);
+    return p && scopedSourcePaths.has(p) ? p : null;
+  };
   return {
     areas: outline.areas.map((a: AreaStats) => ({
       ...a,
@@ -458,6 +465,7 @@ export async function readOutline({
     confidence: outline.confidence,
     products,
     product,
+    resolveSource: resolveScopedSource,
     concepts: scopedConcepts.map((c) => ({
       path: c.path,
       kbId: c.kbId,
@@ -532,8 +540,9 @@ type Member = {
   confidence: string | null;
   products: string[] | null;
   tags: string[] | null;
+  provenanceSource: string | null;
 };
-const MEMBER_FIELDS = "path createdAt kind confidence products tags";
+const MEMBER_FIELDS = "path createdAt kind confidence products tags provenanceSource";
 
 /** One page of a concept's, an area's or a source's member claims, newest first. Members are
  * the concept's assertions in both link directions; an area adds its descendants' concepts and
@@ -542,7 +551,11 @@ const MEMBER_FIELDS = "path createdAt kind confidence products tags";
 type ClaimTarget =
   | { concept: string }
   | { area: string; outline: Pick<Outline, "areas"> }
-  | { source: string | string[] };
+  | {
+      source: string | string[];
+      sourcePath?: string;
+      resolveSource?: (raw: string | null | undefined) => string | null;
+    };
 
 /** Every member of a concept, area or source, with the light fields used to filter and sort. */
 async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> {
@@ -566,13 +579,19 @@ async function collectMembers(scope: ClaimTarget): Promise<Map<string, Member>> 
     const refs = [
       ...new Set((Array.isArray(scope.source) ? scope.source : [scope.source]).filter(Boolean)),
     ];
+    const keepSource =
+      scope.resolveSource && scope.sourcePath
+        ? (a: Member) => scope.resolveSource!(a.provenanceSource) === scope.sourcePath
+        : () => true;
     if (refs.length === 1)
       await pageAll(
         `assertion(filters: [{field: "provenanceSource", op: eq, value: ${JSON.stringify(refs[0])}}], $FIRST)`,
+        keepSource,
       );
     else if (refs.length > 1)
       await pageAll(
         `assertion(filters: [{field: "provenanceSource", op: in, values: ${JSON.stringify(refs)}}], $FIRST)`,
+        keepSource,
       );
   } else {
     const byPath = new Map(scope.outline.areas.map((a) => [a.path, a]));
