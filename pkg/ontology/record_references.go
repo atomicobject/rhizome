@@ -29,6 +29,12 @@ type recordReferenceCandidate struct {
 // BindRecordDocuments composes only declarative membership/source order and
 // logical lookup. The starter remains responsible for AO effective-file merges.
 func BindRecordDocuments(documents ...*PreparedDocument) {
+	bindRecordDocuments(nil, nil, documents...)
+}
+
+// bindRecordDocuments binds documents, resolving Markdown targets among the
+// documents and the published roots of notes outside them.
+func bindRecordDocuments(schema *ontoschema.Schema, published []publishedRecordTarget, documents ...*PreparedDocument) {
 	var records []recordReferenceCandidate
 	for _, p := range documents {
 		if p == nil {
@@ -74,7 +80,7 @@ func BindRecordDocuments(documents ...*PreparedDocument) {
 		r.projection.sourceTitle = candidate.document.recordTitle(r)
 	}
 	index := buildRecordReferenceIndex(records)
-	index.addMarkdownTargets(documents)
+	index.addMarkdownTargets(schema, documents, published)
 	for _, p := range documents {
 		if p == nil {
 			continue

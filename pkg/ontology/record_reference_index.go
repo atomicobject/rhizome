@@ -1,7 +1,6 @@
 package ontology
 
 import (
-	"path"
 	"strings"
 
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
@@ -74,44 +73,28 @@ func (index *recordReferenceIndex) resolve(space string, types []string, id stri
 }
 
 // File targets use the projected key or explicit Markdown path, never a global
-// alias fallback that could select an unselected product's evidence.
-func (index *recordReferenceIndex) addMarkdownTargets(documents []*PreparedDocument) {
+// alias fallback that could select an unselected product's evidence. Published
+// roots stand in for Markdown notes this sync does not reproject.
+func (index *recordReferenceIndex) addMarkdownTargets(schema *ontoschema.Schema, documents []*PreparedDocument, published []publishedRecordTarget) {
 	index.physical = map[string][]NodeRef{}
+	targetKeys := make([]string, 0, len(index.targetKeys))
+	for key := range index.targetKeys {
+		targetKeys = append(targetKeys, key)
+	}
+	add := func(ref NodeRef, keys []string) {
+		for _, key := range keys {
+			index.physical[key] = append(index.physical[key], ref)
+		}
+	}
 	for _, document := range documents {
-		if document == nil {
+		if document == nil || document.rootProjection == nil {
 			continue
 		}
 		node := document.rootProjection
-		if node == nil || node.Type == nil || ontoschema.EffectiveTypeRole(node.Type) != ontoschema.TypeRoleNote {
-			continue
-		}
-		names := []string{node.Type.Name}
-		for name := range document.schema.Interfaces {
-			if ontoschema.TypeMatchesOrImplements(document.schema, node.Type.Name, name) {
-				names = append(names, name)
-			}
-		}
-		for _, name := range names {
-			for targetKey := range index.targetKeys {
-				value := node.Ref.NotePath
-				if targetKey == "" || targetKey == ontoschema.RecordTargetKeyFileStem {
-					if document.markdown == nil {
-						continue
-					}
-					if targetKey != "" {
-						value = strings.TrimSuffix(path.Base(value), path.Ext(value))
-					}
-				} else {
-					field := node.Fields[targetKey]
-					if len(field.Values) != 1 {
-						continue
-					}
-					value = field.Values[0]
-				}
-				key := referenceLookupKey(targetKey, name, value)
-				index.physical[key] = append(index.physical[key], node.Ref)
-			}
-		}
+		add(node.Ref, markdownTargetEntries(document.schema, node.Type, node.Ref.NotePath, document.markdown != nil, func(key string) []string { return node.Fields[key].Values }, targetKeys, nil))
+	}
+	for _, target := range published {
+		add(target.ref, markdownTargetEntries(schema, target.typ, target.ref.NotePath, target.markdown, target.field, targetKeys, nil))
 	}
 }
 

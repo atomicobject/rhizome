@@ -122,7 +122,7 @@ func buildIndexFromDocs(ctx context.Context, store *semdb.Store, schema *ontosch
 	}
 	sort.Strings(plan.LoadPaths)
 	graphByPath := groupIncidentGraphRows(graphRows)
-	jobs, replacePaths, _, err := prepareOntologyJobs(plan, schema, docsByPath, metaByPath, nil, graphByPath, OntologyMaterializationVersion)
+	jobs, replacePaths, _, err := prepareOntologyJobs(plan, schema, docsByPath, metaByPath, nil, graphByPath, OntologyMaterializationVersion, nil)
 	if err != nil {
 		return nil, err
 	}
