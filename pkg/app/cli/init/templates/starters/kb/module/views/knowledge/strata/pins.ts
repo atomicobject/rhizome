@@ -20,6 +20,15 @@ export function binEnd(start: number, gran: Gran): number {
   return gran === "week" ? start + 7 : addMonths(start, gran === "month" ? 1 : 3);
 }
 
+/** A period's short name for the minimap: "Wk Oct 19", "Oct 2026", "Q4 2026". */
+export function shortName(gran: Gran, start: number): string {
+  return gran === "week"
+    ? `Wk ${format(start, { month: "short", day: "numeric" })}`
+    : gran === "month"
+      ? format(start, { month: "short", year: "numeric" })
+      : periodName(gran, start);
+}
+
 export function periodName(gran: Gran, start: number): string {
   if (gran === "week")
     return `Week of ${format(start, { month: "short", day: "numeric", year: "numeric" })}`;
@@ -54,6 +63,9 @@ export type PinItem = {
   byKind: Map<string, number>;
 };
 
+/** One source as a pin item, for tracing a selected source that may sit inside a bin. */
+export const sourceItem = (s: DatedSource, win: Span) => pinItem([s], null, s.day, s.day + 1, win);
+
 function pinItem(
   sources: DatedSource[],
   gran: Gran | null,
@@ -72,7 +84,7 @@ function pinItem(
     claims += s.claims;
     decisions += s.decisions;
     risks += s.risks;
-    const kind = sourceKind(s.kind);
+    const kind = sourceKind(s.kind, s.id);
     byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
 
     for (const [id, n] of Object.entries(s.byArea)) byArea.set(id, (byArea.get(id) ?? 0) + n);
@@ -109,14 +121,36 @@ function binned(sources: DatedSource[], gran: Gran, win: Span): PinItem[] {
     .map(([start, list]) => pinItem(list, gran, start, binEnd(start, gran), win));
 }
 
-export const SOURCE_KINDS = ["meeting", "brief", "deck"] as const;
+export type SourceKind = "meeting" | "doc" | "deck" | "other";
 
-export type SourceKind = (typeof SOURCE_KINDS)[number] | "other";
+/** Glyph families, matched against a source's authored kind, then the folders it is filed in. */
+const FAMILIES: [SourceKind, RegExp][] = [
+  ["meeting", /meeting|transcript|call|interview|standup|sync|workshop/],
+  ["deck", /deck|slide|presentation/],
+  ["doc", /brief|doc|memo|report|spec|email|write-?up|notes?\b/],
+];
 
-export function sourceKind(kind: string | null): SourceKind {
-  const k = kind?.toLowerCase() ?? "";
+/** A source's glyph family from its authored kind (`raw-transcript`, `structured-doc`, `deck`...),
+ * else from its path's folders (`sources/meetings/...`); `other` when neither says. */
+export function sourceKind(kind: string | null, id = ""): SourceKind {
+  const folders = id.split("/").slice(0, -1).join(" ").toLowerCase();
 
-  return SOURCE_KINDS.find((known) => known === k) ?? "other";
+  for (const text of [kind?.toLowerCase() ?? "", folders])
+    for (const [family, pattern] of FAMILIES) if (pattern.test(text)) return family;
+
+  return "other";
+}
+
+const FAMILY_NAME = { meeting: "Meeting", doc: "Document", deck: "Deck" } as const;
+
+/** What to call a source's kind: its glyph family, else its authored kind. */
+export function kindName(kind: string | null, id = ""): string {
+  const family = sourceKind(kind, id);
+
+  if (family !== "other") return FAMILY_NAME[family];
+  const text = (kind ?? "source").replace(/[-_]/g, " ");
+
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Pin area grows with the square root of claims, so one huge brief cannot swamp the river. */
@@ -210,7 +244,7 @@ export function dodge(items: { x: number; w: number }[], lo: number, hi: number)
   return px;
 }
 
-export type Font = "main" | "sub" | "num";
+export type Font = "main" | "sub" | "num" | "chip" | "band";
 
 export type Measure = (text: string, font: Font) => number;
 
@@ -261,12 +295,11 @@ const nf = (n: number) => n.toLocaleString("en-US");
 
 export function pinText(item: PinItem) {
   if (!item.gran) {
-    const s = item.sources[0],
-      kind = sourceKind(s.kind);
+    const s = item.sources[0];
 
     return {
       main: s.headline || s.title,
-      sub: `${kind === "other" ? (s.kind ?? "Source") : kind[0].toUpperCase() + kind.slice(1)} · ${format(s.day, { month: "short", day: "numeric" })}`,
+      sub: `${kindName(s.kind, s.id)} · ${format(s.day, { month: "short", day: "numeric" })}`,
     };
   }
 
@@ -392,7 +425,7 @@ function horizontal(
 export function glyph(kind: SourceKind | "bin", area: number): string {
   const f = (v: number) => Math.round(v * 100) / 100;
 
-  if (kind === "brief") {
+  if (kind === "doc") {
     const h = Math.sqrt(area) / 2;
 
     return `M${f(-h)},${f(-h)}H${f(h)}V${f(h)}H${f(-h)}Z`;
@@ -456,6 +489,23 @@ export function ticks(win: Span, width: number): Tick[] {
                 : { month: "short" },
             ),
     });
+
+  return out;
+}
+
+export type Period = { gran: Gran; start: number; end: number };
+
+/** The window's periods for its chips: weeks, months or quarters, the finest at least `minW` px
+ * wide, clipped to nothing outside the window. */
+export function periods(win: Span, width: number, minW = 64): Period[] {
+  const perDay = width / (win.end - win.start),
+    gran = GRANS.find((g) => (g === "week" ? 7 : g === "month" ? 30.4 : 91.3) * perDay >= minW);
+
+  const g = gran ?? "quarter",
+    out: Period[] = [];
+
+  for (let d = binStart(win.start, g); d < win.end; d = binEnd(d, g))
+    out.push({ gran: g, start: d, end: binEnd(d, g) });
 
   return out;
 }
