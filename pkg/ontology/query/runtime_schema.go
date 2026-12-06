@@ -216,6 +216,7 @@ func runtimeTypeNames() map[string]struct{} {
 		"GroupMode":               {},
 		"DateBucket":              {},
 		"GroupKeyInput":           {},
+		"GroupClassInput":         {},
 		"GroupCount":              {},
 		"GroupCountResult":        {},
 		"NodeWorkspaceProjection": {},
