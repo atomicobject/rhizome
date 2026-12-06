@@ -1505,6 +1505,31 @@ describe("vault changes keep what the screen and the address show", () => {
     );
   });
 
+  it("starts a stored search id the address gives another query at the top, not at the other tab's scroll", () => {
+    // Sessions from older builds can hold the same search under two ids.
+    window.history.replaceState({}, "", "/notes?search=beta&searchTab=search-tab%3A7");
+    store("vault-a", [
+      { kind: "search", id: "search-tab:7", query: "alpha", scrollTop: 10 },
+      { kind: "search", id: "search-tab:8", query: "beta", scrollTop: 81 },
+    ]);
+    vi.useFakeTimers();
+
+    try {
+      const { result, rerender } = mount(null);
+
+      act(() => result.current.setSearchScroll("search-tab:7", 0));
+      act(() => vi.advanceTimersByTime(200));
+      rerender({ vault: "vault-a" });
+      expect(result.current.activeTab).toMatchObject({
+        id: "search-tab:7",
+        query: "beta",
+        scrollTop: 0,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends an unavailable Changes address to the stored Home once when the vault is known at mount", () => {
     window.history.replaceState({}, "", "/notes/modified");
     window.sessionStorage.setItem("rhizome:notes:home:v1:vault-a", "/notes/plan");

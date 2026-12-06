@@ -579,11 +579,12 @@ function restoredCopy(tab: Tab, screen: Screen, stored: StoredTab[]): Tab {
   const copy = screen.acted || !stored.some((saved) => sameTab(saved, tab)) ? live : tab;
 
   if (isSearchTab(copy) && (screen.afterDrop || !screen.acted)) {
-    const source = [...stored, live].find(
-      (candidate) => identityOf(candidate) === identityOf(copy),
-    );
+    // Only the stored copy under this id counts: older sessions can hold the
+    // same search under another id, whose scroll is not this tab's.
+    const source =
+      stored.find((saved) => saved.id === tab.id && identityOf(saved) === identityOf(copy)) ?? live;
 
-    return source && isSearchTab(source) && source.scrollTop !== copy.scrollTop
+    return isSearchTab(source) && source.scrollTop !== copy.scrollTop
       ? { ...copy, scrollTop: source.scrollTop }
       : copy;
   }

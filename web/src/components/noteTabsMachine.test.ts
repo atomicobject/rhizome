@@ -328,8 +328,8 @@ function apply(world: World, { event }: Step): Outcome {
     // The old hook's rule for a search on screen that stays the same search:
     // before the first load a user command let the screen's copy win, scroll
     // included. Otherwise, and after any drop, the search took storage's
-    // scroll for the same search, the screen's only when storage lacked it (or
-    // had it closed while waiting). A search the load's own address opens or
+    // scroll for the same search under the same id, the screen's when storage
+    // lacked it (or had it closed while waiting). A search the load's own address opens or
     // renames starts where the address puts it.
     misscrolled: placeheld.flatMap(({ id, restored }) => {
       const shown = copyIn(world.state, id);
@@ -339,7 +339,7 @@ function apply(world: World, { event }: Step): Outcome {
       }
 
       const saved = stored.find(
-        (tab) => !leftBefore.has(tab.id) && identityOf(tab) === identityOf(restored),
+        (tab) => tab.id === id && !leftBefore.has(id) && identityOf(tab) === identityOf(restored),
       );
 
       const source = world.acted && !world.named ? shown : (saved ?? shown);
