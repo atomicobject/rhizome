@@ -121,6 +121,11 @@
   stroke: var(--atlas-marsh-ink);
   stroke-width: 1px;
 }
+/* The countryside's claims from afar: quiet stipple, risks excepted. */
+.atlas-stipple {
+  fill: var(--atlas-ink2);
+  fill-opacity: 0.5;
+}
 .atlas-city:hover circle:last-of-type {
   filter: drop-shadow(0 0 2px var(--atlas-paper));
 }
@@ -362,7 +367,7 @@
   pointer-events: none;
 }
 .atlas-legend {
-  left: 262px;
+  left: 318px;
   right: calc(var(--guide, 14px) + 2px);
   bottom: 14px;
   max-width: 980px;
@@ -372,6 +377,22 @@
 .atlas-keygrid {
   display: grid;
   gap: 3px;
+}
+/* The compact key, docked by the minimap: names only; it opens the full key. */
+.atlas-minikey {
+  left: 318px;
+  bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  max-width: min(640px, calc(100% - 318px - var(--guide, 14px) - 8px));
+  padding: 3px 10px;
+  font: 12.5px var(--atlas-serif);
+  text-align: left;
+  cursor: pointer;
+}
+.atlas-minikey:hover {
+  color: var(--atlas-red);
 }
 .atlas-keyrow {
   display: grid;
@@ -544,6 +565,7 @@
   align-items: center;
   gap: 5px;
   width: 100%;
+  min-width: 0;
   padding: 0 0 2px;
   border: 0;
   background: none;
@@ -558,6 +580,19 @@
   height: 4px;
   border-radius: 2px;
   background: var(--atlas-ink2);
+}
+.atlas-sheet-title {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.atlas-sheet-title b {
+  margin-left: 6px;
+  font: 600 14px var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
 }
 .atlas-panel-body {
   display: grid;
@@ -574,6 +609,14 @@
   padding: 5px 12px;
   font: italic 14px var(--atlas-serif);
   cursor: pointer;
+}
+.atlas-claimtext {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.atlas-walk {
+  margin: 0;
 }
 .atlas-claimkind {
   display: flex;
@@ -770,11 +813,9 @@ p.atlas-meta {
   color: var(--text-muted);
 }
 
-/* A peeking sheet shows one line of what is selected. */
-.atlas-panel-sheet:not([data-open]) .atlas-head h2 {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* A lowered sheet is its title row alone: the handle names what is selected. */
+.atlas-panel-sheet:not([data-open]) .atlas-panel-body {
+  display: none;
 }
 .atlas-panel-sheet .atlas-panel-body {
   padding-top: 8px;

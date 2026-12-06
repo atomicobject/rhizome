@@ -2,9 +2,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  activity,
+  dateOf,
   glyphOf,
   highways,
+  holds,
   isOpen,
+  onlyFor,
   placeClaims,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/claims.ts";
 import {
@@ -314,6 +318,122 @@ test("every claim is one mark, in its city's rings or on its area's land", () =>
   );
 });
 
+const FOOTING = ["validated", "hypothesis", "guess"];
+
+/** Countryside claims of mixed footing on one leaf. */
+const mixed = (leaf, n, from = 0) =>
+  Array.from({ length: n }, (_, i) =>
+    dot(`claims/mix-${String(from + i).padStart(3, "0")}.md`, {
+      homeId: leaf.id,
+      confidence: FOOTING[(from + i) % 3],
+      kind: (from + i) % 5 === 0 ? "question" : "fact",
+    }),
+  );
+
+test("one partition of each city's claims drives its plan, street names and quarters", () => {
+  const atlas = buildAtlas(outline(40));
+  const street = placeClaims(atlas, dotsFor(atlas));
+  for (const [id, list] of street.byCity) {
+    const kinds = street.kinds.get(id);
+    assert.equal(
+      Object.values(kinds).reduce((s, v) => s + v, 0),
+      list.length,
+      `${id} counts what stands there`,
+    );
+    for (const m of list) assert.ok(kinds[m.dot.kind] > 0);
+  }
+});
+
+test("countryside claims cluster by footing, with ground under them, and stay put", () => {
+  const atlas = buildAtlas(outline(40));
+  const leaf = atlas.territories.find((t) => t.id !== UNMAPPED && !t.childIds.length);
+  const dots = mixed(leaf, 60);
+  const street = placeClaims(atlas, dots);
+  const coast = atlas.byId.get(leaf.regionId).coast.pts;
+  const c = centroid(coast);
+  const far = (conf) => {
+    const ms = street.marks.filter((m) => m.dot.confidence === conf);
+    return ms.reduce((s, m) => s + Math.hypot(m.x - c[0], m.y - c[1]), 0) / ms.length;
+  };
+  assert.ok(far("validated") < far("guess"), "validated inland of guesses");
+
+  // Soft ground under hypotheses, marsh under guesses, fog over open questions only.
+  const kinds = (k) => street.patches.filter((p) => p.kind === k).length;
+  assert.equal(kinds("soft"), 20);
+  assert.equal(kinds("marsh"), 20);
+  assert.equal(kinds("fog"), dots.filter((d) => d.kind === "question").length);
+  const closed = placeClaims(atlas, [{ ...dots[0], status: "answered" }]);
+  assert.equal(closed.patches.filter((p) => p.kind === "fog").length, 0);
+
+  // One more claim moves at most a few of its neighbours.
+  const more = placeClaims(atlas, [...dots, ...mixed(leaf, 1, 60)]);
+  const was = new Map(street.marks.map((m) => [m.dot.path, `${m.x},${m.y}`]));
+  const moved = more.marks.filter(
+    (m) => was.has(m.dot.path) && was.get(m.dot.path) !== `${m.x},${m.y}`,
+  );
+  assert.ok(moved.length <= 4, `${moved.length} claims moved`);
+});
+
+test("a crowded patch of land still places every claim, whatever its footing", () => {
+  // Nearly all validated with one guess puts the guess band's edge on the last slot.
+  const atlas = buildAtlas(outline(40));
+  const leaves = atlas.territories.filter((t) => t.id !== UNMAPPED && !t.childIds.length);
+  for (const leaf of leaves.slice(0, 4))
+    for (let n = 2; n <= 160; n += 3) {
+      const dots = Array.from({ length: n }, (_, i) =>
+        dot(`claims/crowd-${String(i).padStart(3, "0")}.md`, {
+          homeId: leaf.id,
+          confidence: i === n - 1 ? "guess" : "validated",
+        }),
+      );
+      const street = placeClaims(atlas, dots);
+      assert.equal(street.marks.length, n);
+      for (const m of street.marks) assert.ok(Number.isFinite(m.x + m.y), `${leaf.id} at ${n}`);
+    }
+});
+
+test("a place loaded on its own draws only what it holds whole", () => {
+  const atlas = buildAtlas(outline(40));
+  const dots = dotsFor(atlas);
+  const [city] = atlas.cities;
+  const own = placeClaims(atlas, dots, undefined, onlyFor(atlas, { conceptId: city.id }));
+  assert.ok(own.marks.length > 0);
+  assert.ok(own.marks.every((m) => m.cityId === city.id));
+  assert.ok(
+    holds(own, city.id) &&
+      !holds(own, atlas.cities[1].id) &&
+      holds(placeClaims(atlas, dots), atlas.cities[1].id),
+  );
+
+  const region = atlas.territories.find((t) => t.depth === 0 && t.childIds.length);
+  const only = onlyFor(atlas, { areaId: region.id });
+  assert.ok(region.childIds.every((id) => only.areas.has(id)));
+  const there = placeClaims(atlas, dots, undefined, only);
+  assert.ok(there.marks.length > 0);
+  assert.ok(there.marks.every((m) => only.areas.has(m.areaId)));
+});
+
+test("claims are dated by their source, else when filed, and count in every place", () => {
+  const when = dateOf({ sources: [{ id: "sources/a.md", date: "2026-03-04" }] });
+  const a = dot("claims/a.md", {
+    sourceId: "sources/a.md",
+    createdAt: "2026-11-30",
+    areaIds: ["areas/north.md", "areas/north-0.md"],
+    conceptIds: ["concepts/c1.md"],
+  });
+  const b = dot("claims/b.md", { createdAt: "2026-11-30", areaIds: ["areas/north.md"] });
+  assert.equal(when(a), "2026-03-04");
+  assert.equal(when(b), "2026-11-30");
+  const { months, perMonth } = activity([a, b], when);
+  assert.deepEqual(months, ["2026-03", "2026-11"]);
+  assert.deepEqual(perMonth.get("areas/north.md"), [
+    { month: "2026-03", count: 1 },
+    { month: "2026-11", count: 1 },
+  ]);
+  assert.deepEqual(perMonth.get("areas/north-0.md"), [{ month: "2026-03", count: 1 }]);
+  assert.deepEqual(perMonth.get("c:concepts/c1.md"), [{ month: "2026-03", count: 1 }]);
+});
+
 test("claims take their kind's symbol, and a risk counts whether or not it is open", () => {
   assert.equal(glyphOf("fact"), "works");
   assert.equal(glyphOf("component"), "works");
@@ -475,6 +595,14 @@ test("labels never repeat a name and never overlap", () => {
   assert.deepEqual(
     placed.map((p) => p.key),
     ["b"],
+  );
+
+  // A later pass that shares the names never repeats one.
+  const names = new Set();
+  placeLabels([at("a", "Concept twin", 100, 1)], [], undefined, undefined, names);
+  assert.deepEqual(
+    placeLabels([at("b", "Concept twin", 400, 1)], [], undefined, undefined, names),
+    [],
   );
 });
 

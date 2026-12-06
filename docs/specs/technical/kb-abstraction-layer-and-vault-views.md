@@ -127,11 +127,15 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 #### Acceptance Criteria
 
-- Regions come from top-level Area notes and sub-regions from child areas. Cities come from each area's concepts, sized by live member counts. Terrain shading comes from the confidence mix. Nothing in the layout is a hand-written list.
+- Regions come from top-level Area notes and sub-regions from child areas. Cities come from each area's concepts, sized by live member counts. Nothing in the layout is a hand-written list.
 - Positions are deterministic from stable ids (and top-level `pin` when set), so adding claims or concepts does not move existing regions.
-- At most about 100 marks draw at any zoom. Claims never draw one per mark above street level; same-kind marks collapse into a sized symbol with a count.
-- Selecting a region shows its summary, live stats, badge and findings. Selecting a city shows the concept with its member counts and opens a paged claim list on demand.
-- A time lens fades content outside the chosen window, defaulting to all time.
+- When the KB holds no more claims than the claim cap (5,000 by default), every claim is drawn as its own mark: on its home city's rings in the sector of its kind, or in its area's countryside. One partition of what stands in each city drives its plan, street names and quarters. Below Region zoom the countryside's claims are quiet stipple, risks excepted.
+- Past the cap, at most about 100 marks draw at any zoom: same-kind claims collapse into a sized symbol with a count. A selected area or city that fits under the cap loads and draws its own claims.
+- Terrain comes from the confidence mix: soft ground under hypotheses and marsh under guesses, drawn as patches where those claims stand (countryside claims cluster by footing), and fog over open questions. Grouped, each region's coast takes a fringe as wide as its share of hypotheses and guesses. The key and the field guide's ground bar use the same names: solid, soft, marsh, fog, uncharted.
+- An area's or concept's headline figure is its member claims. A figure that counts only what is drawn in a place says so, and a list whose rows add up to more than the whole says why. With claims loaded, open risks and questions use the shared open-or-closed rule.
+- Selecting a region shows its summary, live stats, badge and findings. Selecting a city shows its member counts, its decisions, open questions and risks by name when claims are loaded, a zoom to walk its streets, and a paged claim list on demand. Selecting a claim shows its text, footing, the date it holds from (`validFrom`, else its source's date) and when it was filed.
+- The altitude scale names the selection's level while the camera rests on it. On a wide screen the field guide opens with a selection and a compact key sits by the minimap; on a phone the guide is a bottom sheet that lowers to its title row.
+- A time lens fades content outside the chosen window, defaulting to all time. With claims loaded, each claim is dated by its source's date, else by when it was filed.
 
 ### US7 - Boards
 

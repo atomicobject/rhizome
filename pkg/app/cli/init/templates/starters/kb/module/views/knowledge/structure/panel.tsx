@@ -7,9 +7,9 @@ import { useState } from "react";
 import { BarList, Count, Fact, Facts, NoteLink, SectionBody, sectionStatus } from "@rhizome/kit";
 import { KIND_GROUPS, groupOf, type GroupId } from "../lib/kinds.ts";
 import { plural } from "../lib/labels.ts";
-import { useClaimDetail, useClaimPage } from "../vault/data.ts";
+import { useClaimDetail, useClaimNote, useClaimPage } from "../vault/data.ts";
 import type { AreaVM, ClaimScope, Counts, FindingVM, VaultOutline } from "../vault/model.ts";
-import { claimDates, useClaimText, type SourceOf } from "./stage.tsx";
+import { claimDates, type SourceOf } from "./stage.tsx";
 import {
   HEALTH,
   displayHome,
@@ -385,7 +385,7 @@ function ClaimPanel({
   onFocus: (node: StructNode) => void;
 }) {
   const c = node.claim!;
-  const text = useClaimText(c.path);
+  const text = useClaimNote(c.path).data?.text;
   const detail = useClaimDetail(c.path).data;
   const source = c.sourceId ? outline.sources.find((s) => s.id === c.sourceId) : undefined;
   const sourceOf: SourceOf = (id) => outline.sources.find((s) => s.id === id);
@@ -407,7 +407,7 @@ function ClaimPanel({
           </span>
         ))}
       </div>
-      {text.data ? <p className="ks-summary">{text.data}</p> : null}
+      {text ? <p className="ks-summary">{text}</p> : null}
       {against.length > 0 && (
         <p className="ks-muted">
           Contradicts:{" "}

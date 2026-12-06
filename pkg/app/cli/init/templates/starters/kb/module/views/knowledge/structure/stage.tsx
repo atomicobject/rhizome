@@ -4,11 +4,8 @@
 // cards where they fit as they grow. A focused claim reads in full, with its source and the
 // claims it contradicts beside it. Click or tap zooms; pinch (or a trackpad pinch) zooms toward
 // the nearest circle.
-import { useQuery } from "@tanstack/react-query";
 import { NoteLink } from "@rhizome/kit";
-import { claimBody, plain } from "../lib/decisions.ts";
-import { readVaultText } from "../lib/passage.ts";
-import { useClaimDetail } from "../vault/data.ts";
+import { useClaimDetail, useClaimNote } from "../vault/data.ts";
 import {
   memo,
   useEffect,
@@ -191,21 +188,12 @@ export function claimDates(
   );
 }
 
-/** A claim's authored text, shared with the panel's read of it. */
-export const useClaimText = (path: string | undefined) =>
-  useQuery({
-    queryKey: ["kb-structure-claim", path],
-    enabled: !!path,
-    queryFn: async () => plain(claimBody((await readVaultText(path!)) ?? "").text),
-    staleTime: 60_000,
-  });
-
 /** A claim's text at its disclosure tier, centred on its dot. */
 function ClaimText({ n, tier, sourceOf }: { n: StructNode; tier: Tier; sourceOf?: SourceOf }) {
   const c = n.claim!;
   const health = HEALTH_LABEL.get(n.health!);
   const full = tier === "full";
-  const body = useClaimText(full ? c.path : undefined).data;
+  const body = useClaimNote(full ? c.path : undefined).data?.text;
   const detail = useClaimDetail(full ? c.path : undefined).data;
 
   if (tier === "label") return <span className="ks-cl-text">{c.title}</span>;
