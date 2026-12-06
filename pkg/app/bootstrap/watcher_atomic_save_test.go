@@ -132,10 +132,17 @@ func TestWatcherAtomicSaveUpdatesAndCreatesNotesAndCodeFiles(t *testing.T) {
 	require.Equal(t, []string{"notes/other.md"}, queryDocLinkTargets(t, w, "pkg/app.go"))
 	require.Equal(t, beforeFull, w.fullDiscoveries.Load())
 
-	// 4. Non-anchor code_ref_files atomic save updates code_ref_files and doc_links.
+	// 4. Non-anchor code_ref_files atomic save with IDENTICAL byte length AND
+	// IDENTICAL nanosecond mtime updates code_ref_files and doc_links.
+	shInfoBefore, err := os.Stat(shAbs)
+	require.NoError(t, err)
+	sameLenSh := []byte("#!/bin/sh\n# See [[notes/other]]\necho o\n")
+	require.Len(t, sameLenSh, len("#!/bin/sh\n# See [[notes/main]]\necho ok\n"))
 	tmpSh := filepath.Join(root, "scripts", ".deploy.sh.tmp")
-	require.NoError(t, os.WriteFile(tmpSh, []byte("#!/bin/sh\n# See [[notes/other]]\necho updated\n"), 0o644))
+	require.NoError(t, os.WriteFile(tmpSh, sameLenSh, 0o644))
+	require.NoError(t, os.Chtimes(tmpSh, shInfoBefore.ModTime(), shInfoBefore.ModTime()))
 	require.NoError(t, os.Rename(tmpSh, shAbs))
+	require.NoError(t, os.Chtimes(shAbs, shInfoBefore.ModTime(), shInfoBefore.ModTime()))
 
 	w.retainHubEvents(t.Context(), []watchhub.WatchEvent{{RelPath: "scripts/.deploy.sh.tmp", Op: watchhub.OpRename}})
 	runWatcherBatch(t, w)

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -50,11 +49,6 @@ type atomicChildCandidate struct {
 	codeRel string
 	abs     string
 	info    os.FileInfo
-}
-
-type atomicCodeFileRow struct {
-	hash  string
-	mtime int64
 }
 
 // scanAtomicParentDirs non-recursively inspects each parent directory recorded
@@ -100,7 +94,7 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 				continue
 			}
 			abs := filepath.Join(w.vaultPath, filepath.FromSlash(rel))
-			info, err := os.Stat(abs)
+			info, err := os.Lstat(abs)
 			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
@@ -130,13 +124,13 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 	if err != nil {
 		return err
 	}
-	fileRows, err := loadAtomicCodeFileRows(ctx, w.intelStore, codePaths)
+	fileHashes, err := w.intelStore.CodeFileHashesByPaths(ctx, codePaths)
 	if err != nil {
 		return err
 	}
 	var codeRefRows map[string]semdb.CodeRefFileRow
-	if w.codeCfg.Enabled {
-		codeRefRows, err = loadAtomicCodeRefFileRows(ctx, w.intelStore, codePaths)
+	if w.codeCfg.CodeRefsEnabled() {
+		codeRefRows, err = w.intelStore.CodeRefFilesByPaths(ctx, codePaths)
 		if err != nil {
 			return err
 		}
@@ -144,15 +138,16 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 
 	var (
 		selectorLoaded bool
+		selectorOK     bool
 		selector       noteownership.Selector
 		codeRefCfg     *coderefs.Config
 	)
-	if w.codeCfg.Enabled {
+	if w.codeCfg.CodeRefsEnabled() {
 		codeRefCfg = coderefs.NewConfig(true, w.codeCfg.CodeRefIncludes, w.codeCfg.CodeRefExcludes)
 	}
 	ensureSelector := func() (noteownership.Selector, bool) {
 		if selectorLoaded {
-			return selector, true
+			return selector, selectorOK
 		}
 		selectorLoaded = true
 		roots := liveCodeRoots(w.vaultPath, w.codeCfg)
@@ -172,6 +167,7 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 			return noteownership.Selector{}, false
 		}
 		selector = compiled
+		selectorOK = true
 		return selector, true
 	}
 
@@ -192,11 +188,9 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 			}
 			continue
 		}
-		if row, ok := fileRows[c.codeRel]; ok {
-			if len(candidates) <= 64 || c.info.ModTime().Unix() >= row.mtime-2 || absTimeDiff(now, c.info.ModTime()) <= 5*time.Second {
-				if changed, err := fileHashDiffers(c.abs, row.hash); err == nil && changed {
-					dirty[c.rel] = watchDirtyModified
-				}
+		if hash, ok := fileHashes[c.codeRel]; ok {
+			if changed, err := fileHashDiffers(c.abs, hash); err == nil && changed {
+				dirty[c.rel] = watchDirtyModified
 			}
 			continue
 		}
@@ -246,69 +240,4 @@ func fileHashDiffers(abs, wantHash string) (bool, error) {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]) != wantHash, nil
-}
-
-func loadAtomicCodeFileRows(ctx context.Context, store *semdb.Store, codePaths []string) (map[string]atomicCodeFileRow, error) {
-	out := make(map[string]atomicCodeFileRow)
-	if store == nil || store.DB() == nil || len(codePaths) == 0 {
-		return out, nil
-	}
-	for batch := range slices.Chunk(codePaths, 400) {
-		args := make([]any, len(batch))
-		for i, p := range batch {
-			args[i] = p
-		}
-		holders := "?" + strings.Repeat(",?", len(batch)-1)
-		rows, err := store.DB().QueryContext(ctx, `SELECT path, COALESCE(hash, ''), COALESCE(mtime, 0) FROM files WHERE path IN (`+holders+`)`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var p string
-			var r atomicCodeFileRow
-			if err := rows.Scan(&p, &r.hash, &r.mtime); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[p] = r
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
-	}
-	return out, nil
-}
-
-func loadAtomicCodeRefFileRows(ctx context.Context, store *semdb.Store, codePaths []string) (map[string]semdb.CodeRefFileRow, error) {
-	out := make(map[string]semdb.CodeRefFileRow)
-	if store == nil || store.DB() == nil || len(codePaths) == 0 {
-		return out, nil
-	}
-	for batch := range slices.Chunk(codePaths, 400) {
-		args := make([]any, len(batch))
-		for i, p := range batch {
-			args[i] = p
-		}
-		holders := "?" + strings.Repeat(",?", len(batch)-1)
-		rows, err := store.DB().QueryContext(ctx, `SELECT path, mtime, size, content_hash, indexer_version, updated_at FROM code_ref_files WHERE path IN (`+holders+`)`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var r semdb.CodeRefFileRow
-			if err := rows.Scan(&r.Path, &r.Mtime, &r.Size, &r.ContentHash, &r.IndexerVersion, &r.UpdatedAt); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[r.Path] = r
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
-	}
-	return out, nil
 }

@@ -228,7 +228,7 @@ func (w *unifiedSemanticWatcher) waitingInput() ([]string, bool) {
 	for rel := range w.pendingByRel {
 		out = append(out, rel)
 	}
-	return out, w.pendingResync || w.pendingStartupReconcile
+	return out, w.pendingResync || w.pendingStartupReconcile || len(w.pendingAtomicParentDirs) > 0
 }
 
 // prepareSync hands disk changes to the next batch as watcher input, preserving

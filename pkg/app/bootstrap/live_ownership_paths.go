@@ -149,13 +149,10 @@ func (w *unifiedSemanticWatcher) scopedOwnedPaths(ctx context.Context, requested
 			ownedSet[c.Path] = struct{}{}
 		}
 	}
-	if w != nil && w.codeCfg.Enabled && len(ownedSet) < len(requested) {
+	if w != nil && w.codeCfg.CodeRefsEnabled() && len(ownedSet) < len(requested) {
 		codeRefCfg := coderefs.NewConfig(true, w.codeCfg.CodeRefIncludes, w.codeCfg.CodeRefExcludes)
 		matcher := obsidian.LoadVaultIgnoreMatcher(w.vaultPath, w.vaultDef.Excludes)
-		var (
-			trackedLoaded bool
-			tracked       map[string]struct{}
-		)
+		var unmatched []paths.RelPath
 		for _, rel := range requested {
 			if _, already := ownedSet[rel]; already {
 				continue
@@ -164,18 +161,18 @@ func (w *unifiedSemanticWatcher) scopedOwnedPaths(ctx context.Context, requested
 				ownedSet[rel] = struct{}{}
 				continue
 			}
-			if w.intelStore != nil {
-				if !trackedLoaded {
-					rows, err := w.intelStore.LoadCodeRefFiles(ctx)
-					if err != nil {
-						return nil, err
-					}
-					tracked = make(map[string]struct{}, len(rows))
-					for p := range rows {
-						tracked[p] = struct{}{}
-					}
-					trackedLoaded = true
-				}
+			unmatched = append(unmatched, rel)
+		}
+		if len(unmatched) > 0 && w.intelStore != nil {
+			lookup := make([]string, 0, len(unmatched))
+			for _, rel := range unmatched {
+				lookup = append(lookup, string(paths.NormalizeCode(rel.String())))
+			}
+			tracked, err := w.intelStore.CodeRefFilesByPaths(ctx, lookup)
+			if err != nil {
+				return nil, err
+			}
+			for _, rel := range unmatched {
 				if _, ok := tracked[string(paths.NormalizeCode(rel.String()))]; ok {
 					ownedSet[rel] = struct{}{}
 				}

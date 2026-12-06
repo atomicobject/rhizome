@@ -964,7 +964,7 @@
         "pkg/app/indexcore/coderefs_sync.go": {
           "grade": 2,
           "rationale": "The cache service that performs incremental code-reference scanning, with its module header naming the coderef scanning contract note.",
-          "locator": "pkg/app/indexcore/coderefs_sync.go#L1",
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L151",
           "supportedRoles": [
             "implementation"
           ],
@@ -1377,12 +1377,12 @@
         "pkg/app/indexcore/coderefs_sync.go": {
           "grade": 0,
           "rationale": "Refreshes cached code references; no warehouse badge rotation.",
-          "locator": "pkg/app/indexcore/coderefs_sync.go#L1"
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L151"
         },
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 0,
           "rationale": "SelectionPolicy defines note admission and file discovery for the vault syntax cache; it has no warehouse badge rotation service.",
-          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22",
+          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L23",
           "supportedRoles": [],
           "supportedRelationships": [],
           "supportedFacets": [],
@@ -1488,7 +1488,7 @@
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 0,
           "rationale": "This cache SelectionPolicy defines note admission and ignore matching. It has no refrigerated shipping temperature policy.",
-          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22"
+          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L23"
         },
         "pkg/app/agentchat/settings.go": {
           "grade": 0,
@@ -1877,7 +1877,7 @@
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 2,
           "rationale": "Defines the cache selection policy with its discovery narrowing and admission authorization boundary, one genuine shared-policy implementation among several.",
-          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22",
+          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L23",
           "supportedRoles": [
             "implementation"
           ],
@@ -2123,7 +2123,7 @@
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 2,
           "rationale": "Defines the cache selection policy with its discovery narrowing and admission authorization boundary, one genuine shared-policy implementation among several.",
-          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22",
+          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L23",
           "supportedRoles": [
             "implementation"
           ],
@@ -17679,12 +17679,12 @@
         "pkg/app/indexcore/coderefs_sync.go": {
           "grade": 0,
           "rationale": "This is the vault cache Service, with no pkg.Service.Run method.",
-          "locator": "pkg/app/indexcore/coderefs_sync.go#L1"
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L151"
         },
         "pkg/app/indexcore/coderefs_sync_test.go": {
           "grade": 0,
           "rationale": "These vault cache tests exercise crawl, refresh, and dirty-drain behavior; they neither define nor call a pkg.Service.Run symbol.",
-          "locator": "pkg/app/indexcore/coderefs_sync_test.go#L1",
+          "locator": "pkg/app/indexcore/coderefs_sync_test.go#L44",
           "supportedRoles": [],
           "supportedRelationships": [],
           "supportedFacets": [],
