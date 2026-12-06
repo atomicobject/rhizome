@@ -15,6 +15,15 @@
   --st-12: light-dark(#8b4a3b, #a96656);
   --st-other: light-dark(#b3aa96, #857e70);
   --st-texture: light-dark(#000, #fff);
+  --st-risk: light-dark(#b2362a, #f08a7a);
+  --st-chip: color-mix(in srgb, var(--text) 4%, var(--surface));
+  /* The river fills the pane: the page is at least the frame's height and the layout takes the
+     rest. */
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  max-width: none;
 }
 .st-toolbar {
   display: flex;
@@ -52,40 +61,65 @@
   flex: 1;
 }
 .st-caption {
-  margin: 0;
-  font-size: 13px;
+  margin: 4px 0 0;
+  font-size: 12.5px;
   color: var(--text-muted);
 }
-.ak-page .st-caption + .st-layout {
-  margin-top: 6px;
+.ak-page .st-layout {
+  margin-top: 10px;
 }
 .st-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 250px;
-  gap: 18px;
-  align-items: start;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 20px;
+  min-height: 600px;
+}
+.st-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 @container knowledge (max-width: 860px) {
   .st-layout {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
-  .st-legend {
+  .st-stage {
+    flex: none;
+    height: max(520px, calc(100dvh - 140px));
+  }
+  .st-legend,
+  .st-panel {
     padding-top: 0;
+    overflow: visible;
   }
 }
 
-/* The river */
+/* The river: a scroller the SVG fills, sideways when narrower than the drawing */
 .st-river {
   position: relative;
+  flex: 1 1 0;
   min-width: 0;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.st-canvas {
+  position: relative;
 }
 .st-river svg {
   display: block;
   overflow: visible;
   font-family: var(--font-sans);
+  touch-action: pan-x pan-y;
 }
 .st-band {
-  cursor: default;
+  cursor: pointer;
   transition: opacity 0.2s;
 }
 .st-band path:first-child {
@@ -109,6 +143,52 @@ svg.is-focused .st-band.is-dim {
 }
 svg.is-tracing .st-band {
   opacity: 0.2;
+}
+.st-band-label {
+  font: 600 12px var(--font-sans);
+  letter-spacing: 0.01em;
+  fill: #fff;
+  stroke: rgb(0 0 0 / 0.38);
+  stroke-width: 2.4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  text-anchor: middle;
+  pointer-events: none;
+}
+svg.is-tracing .st-band-label {
+  opacity: 0.5;
+}
+.st-cut {
+  stroke: var(--text);
+  stroke-width: 1.4;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.st-cut.is-cold {
+  opacity: 0.12;
+}
+.st-risk {
+  cursor: pointer;
+}
+.st-risk-line {
+  fill: none;
+  stroke: var(--st-risk);
+  stroke-width: 1.3;
+  stroke-dasharray: 4 2;
+  opacity: 0.85;
+}
+.st-risk-crack {
+  fill: none;
+  stroke: var(--st-risk);
+  stroke-width: 1.8;
+}
+.st-risk:hover .st-risk-line {
+  stroke-width: 2.2;
+  opacity: 1;
+}
+svg.is-tracing .st-risk,
+svg.is-tracing .st-cut {
+  opacity: 0.3;
 }
 .st-slice {
   stroke: var(--text);
@@ -156,6 +236,11 @@ svg.is-tracing .st-band {
   fill: var(--text);
   stroke: var(--surface);
   stroke-width: 1.5;
+}
+.st-glyph.is-core {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.3;
 }
 .st-pin.is-bin .st-glyph {
   fill: var(--surface);
@@ -219,9 +304,80 @@ svg.is-tracing .st-pin.is-on {
   fill: var(--text);
 }
 
+/* Bearings: the minimap and the window's period chips */
+.st-mini-bg {
+  fill: var(--st-chip);
+  stroke: var(--border);
+}
+.st-mini path {
+  opacity: 0.85;
+  pointer-events: none;
+}
+.st-mini-out {
+  fill: var(--surface);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.st-mini-win {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+.st-mini-mark {
+  stroke: var(--st-risk);
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+.st-mini-drag {
+  fill: color-mix(in srgb, var(--text) 10%, transparent);
+  stroke: var(--text);
+  stroke-dasharray: 3 2;
+  pointer-events: none;
+}
+.st-mini-hit {
+  fill: transparent;
+  cursor: crosshair;
+  touch-action: none;
+}
+.st-mini-label {
+  font: 500 9.5px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  fill: var(--text-faint);
+}
+.st-chip {
+  cursor: pointer;
+  outline: none;
+}
+.st-chip rect {
+  fill: var(--st-chip);
+  stroke: var(--border);
+}
+.st-chip:hover rect,
+.st-chip:focus-visible rect {
+  stroke: var(--text-muted);
+}
+.st-chip.is-current {
+  cursor: default;
+}
+.st-chip.is-current rect {
+  stroke: var(--text-faint);
+}
+.st-chip-a {
+  font: 600 12px var(--font-sans);
+  fill: var(--text);
+}
+.st-chip-b {
+  font: 500 10px var(--font-mono);
+  fill: var(--text-muted);
+}
+
 /* Hover card and band tooltip, drawn like the KB charts' inverse tooltip */
 .st-tip {
-  position: absolute;
+  position: fixed;
+  top: 0;
+  left: 0;
   z-index: 5;
   display: grid;
   gap: 2px;
@@ -237,7 +393,7 @@ svg.is-tracing .st-pin.is-on {
 }
 .st-tip.is-card {
   width: 340px;
-  max-width: 340px;
+  max-width: calc(100vw - 16px);
   padding: 10px 12px;
 }
 .st-tip-k,
@@ -285,6 +441,24 @@ svg.is-tracing .st-pin.is-on {
   margin-right: 4px;
   border-radius: 1px;
 }
+.st-tip-k2.is-risk,
+.st-tip-li.is-risk {
+  color: light-dark(#ffb4a8, #b2362a);
+  opacity: 1;
+}
+.st-tip-li {
+  font-size: 12px;
+}
+.st-kind-row {
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.86;
+}
+.st-kind-row b {
+  font-weight: 600;
+}
 .st-tip ul {
   margin: 0;
   padding: 0;
@@ -292,29 +466,43 @@ svg.is-tracing .st-pin.is-on {
   font-size: 12px;
 }
 
-/* Where each area stands: the legend beside the river */
-.st-legend {
-  display: grid;
-  gap: 0;
-  padding-top: 150px;
+/* Where each area stands: the legend beside the river, or a source's claims */
+.st-legend,
+.st-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 50px;
+  overflow: auto;
 }
 .st-legend h2 {
-  margin: 0 0 6px;
+  margin: 0;
   font: 500 10.5px var(--font-mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
+.st-legend-key {
+  margin: 2px 0 6px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
 .st-row {
   display: grid;
   grid-template-columns: 4px minmax(0, 1fr) auto;
   gap: 3px 8px;
-  padding: 6px 0;
+  padding: 7px 0;
   border-bottom: 1px solid var(--border-faint);
+  cursor: pointer;
   transition: opacity 0.2s;
 }
 .st-row.is-dim {
   opacity: 0.45;
+}
+.st-row.is-followed .st-row-title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 .st-swatch {
   grid-row: span 3;
@@ -350,37 +538,116 @@ svg.is-tracing .st-pin.is-on {
   font-size: 12px;
   color: var(--text-muted);
 }
+.st-row-meta .is-risk {
+  color: var(--st-risk);
+}
 .st-legend-note {
   margin: 8px 0 0;
   font-size: 12px;
   color: var(--text-faint);
 }
 
-/* How to read, on first use */
-.st-hint {
-  position: absolute;
-  top: 180px;
-  left: 44px;
-  z-index: 6;
-  width: min(360px, calc(100% - 60px));
-  padding: 12px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
+/* A selected source's claims */
+.st-panel h2 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.st-panel-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.st-panel-k {
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.st-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.st-close:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.st-panel-sub {
+  margin: 4px 0 0;
+  font-style: italic;
+  color: var(--text-muted);
+}
+.st-panel-facts {
+  margin: 6px 0 0;
+  font: 500 11px var(--font-mono);
+  color: var(--text-muted);
+}
+.st-panel-bands {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 4px;
+}
+.st-panel-bands .st-by-area {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.st-group {
+  border-top: 1px solid var(--border-faint);
+  padding: 6px 0;
+}
+.st-group summary {
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.st-group ul {
+  display: grid;
+  gap: 5px;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
   font-size: 13px;
+  line-height: 1.35;
 }
-.st-hint h2 {
-  margin: 0 0 6px;
-  font-size: 15px;
+.st-claim-meta {
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--text-faint);
 }
-.st-hint ul {
-  margin: 0 0 10px;
-  padding-left: 16px;
+.st-panel-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-faint);
 }
-.st-hint li {
-  margin: 4px 0;
+
+/* How to read: a dismissible strip above the river, never over it */
+.st-hint {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--st-chip);
+  font-size: 13px;
+  color: var(--text-muted);
 }
-.st-stage {
-  position: relative;
+.st-hint p {
+  flex: 1;
+  margin: 0;
+}
+.st-hint b {
+  color: var(--text);
+  font-weight: 600;
 }

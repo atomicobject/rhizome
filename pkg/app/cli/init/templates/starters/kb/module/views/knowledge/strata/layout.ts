@@ -1,7 +1,7 @@
 // River math for Strata (SPEC-0145 US8): the KB's own day range, one band per top-level area
 // (the top 8 by members, the rest folded into Other), each band's daily series, the stack for a
 // time window, the compressed scale, and monotone curves. Pure, so it is unit tested on fixtures.
-import type { AreaVM, SourceVM, VaultOutline } from "../vault/model.ts";
+import type { AreaVM, ClaimDotVM, SourceVM, VaultOutline } from "../vault/model.ts";
 
 const DAY_MS = 864e5;
 
@@ -278,6 +278,18 @@ export function stackWindow(bands: Band[], span: Span, win: Span): Stack {
   return { days, layers, max, base };
 }
 
+/** Claims the bands gained over days `[start, end)`, clipped to the span. */
+export function added(bands: Band[], span: Span, start: number, end: number): number {
+  const at = (day: number) => Math.min(day, span.end) - span.start - 1;
+
+  return bands.reduce((sum, b) => {
+    const hi = at(end),
+      lo = at(Math.max(start, span.start));
+
+    return sum + (hi < 0 ? 0 : b.cum[hi]) - (lo < 0 ? 0 : b.cum[lo]);
+  }, 0);
+}
+
 /** Area id to the key of the band drawing it. */
 export function bandIndex(bands: Band[]): Map<string, string> {
   return new Map(bands.flatMap((b) => b.areas.map((a) => [a.id, b.key] as const)));
@@ -400,9 +412,15 @@ export function curveAt(xs: number[], ys: number[]): (x: number) => number {
     if (x <= xs[0]) return ys[0];
 
     if (x >= xs[n - 1]) return ys[n - 1];
-    let i = 0;
+    let i = 0,
+      hi = n - 1;
 
-    while (xs[i + 1] < x) i++;
+    while (hi - i > 1) {
+      const mid = (i + hi) >> 1;
+
+      if (xs[mid] < x) i = mid;
+      else hi = mid;
+    }
 
     const dx = xs[i + 1] - xs[i],
       u = (x - xs[i]) / dx,
@@ -413,4 +431,93 @@ export function curveAt(xs: number[], ys: number[]): (x: number) => number {
 
     return v * v * v * ys[i] + 3 * v * v * u * c0 + 3 * v * u * u * c1 + u * u * u * ys[i + 1];
   };
+}
+
+/** A line through the points, as monotone cubic segments. */
+export function linePath(xs: number[], ys: number[]): string {
+  return xs.length ? `M${f(xs[0])},${f(ys[0])}${curve(xs, ys, false)}` : "";
+}
+
+/** Where a label `width` px wide fits inside a band, given its top and bottom edges as functions of
+ * x: the centre whose span has the most vertical clearance, tried every 8 px, latest on ties. Null
+ * when no span clears `min` px. */
+export function labelSpot(
+  top: (x: number) => number,
+  bottom: (x: number) => number,
+  width: number,
+  left: number,
+  right: number,
+  min: number,
+): { x: number; y: number } | null {
+  let best: { x: number; y: number; room: number } | null = null;
+
+  for (let cx = left + width / 2; cx <= right - width / 2; cx += 8) {
+    let roof = -Infinity,
+      floor = Infinity;
+
+    for (let k = 0; k <= 8; k++) {
+      const x = cx - width / 2 + (k * width) / 8;
+      roof = Math.max(roof, top(x));
+      floor = Math.min(floor, bottom(x));
+    }
+
+    if (floor - roof >= min && (!best || floor - roof >= best.room))
+      best = { x: cx, y: (roof + floor) / 2, room: floor - roof };
+  }
+
+  return best && { x: best.x, y: best.y };
+}
+
+/** A risk or decision claim placed on the river. */
+export type RiverEvent = {
+  path: string;
+  title: string;
+  kind: "risk" | "decision";
+  day: number;
+  /** Keys of the bands it belongs to, its home area's first. */
+  bands: string[];
+  sourceId: string | null;
+};
+
+/** Risks and decisions among individual claims, on their source's date (else their creation day,
+ * as the river places them), in the bands of their areas' top-level ancestors. Oldest first. */
+export function claimEvents(
+  dots: ClaimDotVM[],
+  sources: DatedSource[],
+  areas: AreaVM[],
+  bandOf: Map<string, string>,
+): RiverEvent[] {
+  const dayOfSource = new Map(sources.map((s) => [s.id, s.day])),
+    parent = new Map(areas.map((a) => [a.id, a.parentId]));
+
+  const top = (id: string) => {
+    let at = id;
+
+    for (let up = parent.get(at); up; up = parent.get(at)) at = up;
+
+    return at;
+  };
+
+  return dots
+    .flatMap((d): RiverEvent[] => {
+      const kind = d.kind;
+
+      if (kind !== "risk" && kind !== "decision") return [];
+      const day = (d.sourceId ? dayOfSource.get(d.sourceId) : undefined) ?? dayOf(d.createdAt);
+
+      const bands = [
+        ...new Set(
+          [d.homeId, ...d.areaIds].flatMap((id) => {
+            const key = id && bandOf.get(top(id));
+
+            return key ? [key] : [];
+          }),
+        ),
+      ];
+
+      return Number.isFinite(day) && bands.length
+        ? [{ path: d.path, title: d.title, kind, day, bands, sourceId: d.sourceId }]
+        : [];
+    })
+    .sort((a, b) => a.day - b.day || (a.path < b.path ? -1 : 1));
 }

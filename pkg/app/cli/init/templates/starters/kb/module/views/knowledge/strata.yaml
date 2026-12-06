@@ -13,3 +13,5 @@ params:
   - { name: from, kind: string }
   - { name: to, kind: string }
   - { name: compressed, kind: bool, default: false }
+  - { name: source, kind: string }
+  - { name: dots, kind: int }

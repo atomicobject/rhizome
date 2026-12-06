@@ -3,15 +3,19 @@ import test from "node:test";
 import {
   OTHER,
   addMonths,
+  added,
   bandIndex,
   areaPath,
   bandColors,
   buildBands,
+  claimEvents,
   curveAt,
   datedSources,
   dayOf,
   isoOf,
   kbSpan,
+  labelSpot,
+  linePath,
   parseWindow,
   slices,
   stackWindow,
@@ -22,10 +26,13 @@ import {
   dodge,
   fit,
   glyph,
+  kindName,
   periodName,
   periodOf,
+  periods,
   pinSet,
   placePins,
+  shortName,
   sourceKind,
   ticks,
 } from "../../templates/starters/kb/module/views/knowledge/strata/pins.ts";
@@ -375,9 +382,131 @@ test("labels truncate with an ellipsis, sit in rows when few and rotate when cro
 });
 
 test("glyphs differ by kind", () => {
-  const shapes = ["meeting", "brief", "deck", "other"].map((k) => glyph(k, 100));
+  const shapes = ["meeting", "doc", "deck", "other"].map((k) => glyph(k, 100));
   assert.equal(new Set(shapes).size, 4);
-  assert.match(glyph("brief", 100), /^M-5,-5H5V5H-5Z$/);
+  assert.match(glyph("doc", 100), /^M-5,-5H5V5H-5Z$/);
+});
+
+test("source kinds come from the authored kind, else the folders the source sits in", () => {
+  assert.equal(sourceKind("raw-transcript"), "meeting");
+  assert.equal(sourceKind("structured-doc"), "doc");
+  assert.equal(sourceKind("Slide deck"), "deck");
+  assert.equal(sourceKind(null, "sources/meetings/2026-11-04-demo.md"), "meeting");
+  assert.equal(sourceKind("reference", "sources/references/rfc.md"), "other");
+  assert.equal(kindName("raw-transcript"), "Meeting");
+  assert.equal(kindName("structured-doc"), "Document");
+  assert.equal(kindName("reference", "sources/references/rfc.md"), "Reference");
+  assert.equal(kindName(null), "Source");
+});
+
+test("periods for chips are the finest that are wide enough", () => {
+  const win = { start: dayOf("2026-10-19"), end: dayOf("2026-12-07") };
+  const weeks = periods(win, 1100);
+  assert.equal(weeks[0].gran, "week");
+  assert.equal(isoOf(weeks[0].start), "2026-10-19");
+  assert.equal(weeks.length, 7);
+  assert.equal(periods(win, 300)[0].gran, "month");
+  assert.equal(
+    periods({ start: dayOf("2026-01-01"), end: dayOf("2028-01-01") }, 400)[0].gran,
+    "quarter",
+  );
+  assert.equal(shortName("week", dayOf("2026-10-19")), "Wk Oct 19");
+  assert.equal(shortName("month", dayOf("2026-10-01")), "Oct 2026");
+});
+
+test("added sums what every band gained over days, clipped to the span", () => {
+  const span = { start: 0, end: 10 };
+  const band = (daily) => {
+    let sum = 0;
+    return { cum: Float64Array.from(daily, (v) => (sum += v)) };
+  };
+  const bands = [band([1, 0, 2, 0, 0, 3, 0, 0, 0, 1]), band([0, 1, 0, 0, 0, 0, 0, 0, 0, 0])];
+  assert.equal(added(bands, span, 0, 10), 8);
+  assert.equal(added(bands, span, 2, 6), 5);
+  assert.equal(added(bands, span, -5, 1), 1);
+  assert.equal(added(bands, span, 9, 20), 1);
+});
+
+test("a band label sits where the band clears it, and nowhere when it is too thin", () => {
+  // A band 4 px thick on the left that opens to 40 px past x = 200.
+  const top = (x) => (x < 200 ? 100 : 80),
+    bottom = (x) => (x < 200 ? 104 : 120);
+  const spot = labelSpot(top, bottom, 60, 0, 400, 16);
+  assert.ok(spot.x - 30 >= 200, `label starts inside the thick part, at ${spot.x}`);
+  assert.equal(spot.y, 100);
+  assert.equal(labelSpot(top, bottom, 60, 0, 190, 16), null);
+  assert.equal(
+    labelSpot(
+      () => 0,
+      () => 10,
+      500,
+      0,
+      400,
+      5,
+    ),
+    null,
+    "wider than the frame",
+  );
+});
+
+test("risks and decisions sit on their source's date in their top-level areas' bands", () => {
+  const areas = [
+    area("areas/a", 5, []),
+    area("areas/a/child", 2, [], { parentId: "areas/a", depth: 1 }),
+    area("areas/b", 5, []),
+  ];
+  const bandOf = new Map([
+    ["areas/a", "areas/a"],
+    ["areas/b", "areas/b"],
+  ]);
+  const sources = [{ ...source("sources/m.md", "2026-11-04", 3), day: dayOf("2026-11-04") }];
+  const dot = (path, kind, extra) => ({
+    path,
+    title: path,
+    kind,
+    confidence: null,
+    createdAt: "2026-12-01T10:00:00Z",
+    sensitivity: null,
+    sourceId: null,
+    conceptIds: [],
+    tags: [],
+    products: [],
+    areaIds: [],
+    homeId: null,
+    ...extra,
+  });
+  const events = claimEvents(
+    [
+      dot("d1", "decision", {
+        sourceId: "sources/m.md",
+        areaIds: ["areas/a/child", "areas/b"],
+        homeId: "areas/b",
+      }),
+      dot("r1", "risk", { areaIds: ["areas/a/child"], homeId: "areas/a/child" }),
+      dot("f1", "fact", { sourceId: "sources/m.md", areaIds: ["areas/a"], homeId: "areas/a" }),
+      dot("u1", "risk", {}),
+    ],
+    sources,
+    areas,
+    bandOf,
+  );
+  assert.deepEqual(
+    events.map((e) => [e.path, e.kind, isoOf(e.day), e.bands]),
+    [
+      ["d1", "decision", "2026-11-04", ["areas/b", "areas/a"]],
+      ["r1", "risk", "2026-12-01", ["areas/a"]],
+    ],
+  );
+});
+
+test("line paths pass through their first and last points", () => {
+  const d = linePath([0, 10, 20], [5, 5, 9]);
+  assert.match(d, /^M0,5C/);
+  assert.match(d, /,20,9$/);
+  assert.equal(linePath([], []), "");
+  const at = curveAt([0, 10, 20, 30], [0, 10, 10, 0]);
+  assert.equal(at(10), 10);
+  assert.equal(at(25) > 0 && at(25) < 10, true);
 });
 
 test("ticks are days, Mondays, months or quarters by zoom", () => {
