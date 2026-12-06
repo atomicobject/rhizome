@@ -1,0 +1,280 @@
+/** The one outline read the area views start from (SPEC-0145 US3): area notes, every concept
+ * (light fields), sources paged with `offset`, and grouped counts from `groupCounts`, so no view
+ * downloads every claim. Claim rows are read only for one concept or area, a page at a time.
+ * Membership, rollups, scores and layout seeds come from `areas-core.mjs`, the module the
+ * maintenance script and the code-mode read also use. */
+import { graphql, typedRootCoverage } from "@rhizome/kit";
+// @ts-ignore -- plain browser-safe .mjs module shared with Node scripts
+import * as core from "./areas-core.mjs";
+
+export type GroupCounts = {
+  total: number;
+  truncated: boolean;
+  groups: { values: string[][]; count: number }[];
+};
+export type Bucket = "DAY" | "WEEK" | "MONTH" | "QUARTER";
+export type ProblemReason =
+  | "uncited"
+  | "unresolved"
+  | "not-member"
+  | "withdrawn"
+  | "superseded"
+  | "edited"
+  | "restricted";
+export type FindingCheck = {
+  text: string;
+  ok: boolean;
+  problems: { target: string | null; path?: string; reason: ProblemReason }[];
+};
+/** One area with its live facts. Count maps key a missing value as "". */
+export type AreaStats = {
+  path: string;
+  id: string;
+  title: string;
+  parent: string | null;
+  depth: number;
+  children: string[];
+  concepts: string[];
+  domains: string[];
+  audience: "client" | "team";
+  pin: { x: number; y: number } | null;
+  summary: string | null;
+  summarizedAt: string | null;
+  rewrittenAt: string | null;
+  patches: number;
+  /** Distinct members: own plus descendants'. */
+  members: number;
+  /** Members matched by this area's own concepts or domains. */
+  direct: number;
+  /** Members marked team-only or leadership; counted, never summarized for a client area. */
+  restricted: number;
+  kinds: Record<string, number>;
+  confidence: Record<string, number>;
+  /** Member claims by `createdAt` bucket start, oldest first. */
+  periods: Record<string, number>;
+  risks: number;
+  decisions: number;
+  related: { path: string; shared: number }[];
+  tooBig: boolean;
+  since: {
+    claims: number;
+    sources: number;
+    partial: boolean;
+    edited: string[];
+    superseded: string[];
+    withdrawn: string[];
+  } | null;
+  findings: FindingCheck[];
+  failing: number;
+};
+export type ConceptRow = {
+  path: string;
+  kbId: string | null;
+  title: string;
+  name: string | null;
+  headline: string | null;
+  /** Assertions linking or linked by the concept. */
+  members: number;
+  /** The concept's areas, deepest first; empty when no area lists it. */
+  areas: string[];
+};
+export type SourceRow = {
+  path: string;
+  kbId: string | null;
+  title: string;
+  name: string | null;
+  headline: string | null;
+  kind: string | null;
+  recordedDate: string | null;
+  /** Claims whose provenance.source names this source (by id or file name). */
+  claims: number;
+};
+export type Outline = {
+  areas: AreaStats[];
+  roots: string[];
+  concepts: ConceptRow[];
+  sources: SourceRow[];
+  /** False when the source pages stopped early. */
+  sourcesComplete: boolean;
+  total: number;
+  unfiled: number;
+  /** Aliases of grouped counts that hit their group limit: their counts are lower bounds. */
+  truncated: string[];
+  layout: Map<string, { x: number; y: number; angle: number }>;
+  /** No Area notes yet: views show how to add the first areas. */
+  empty: boolean;
+};
+export type ClaimRow = {
+  path: string;
+  kbId: string | null;
+  headline: string | null;
+  kind: string | null;
+  confidence: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  sensitivity: string | null;
+  provenanceSource: string | null;
+};
+export type ClaimPage = {
+  rows: ClaimRow[];
+  total: number;
+  offset: number;
+  nextOffset: number | null;
+};
+
+type AreaNote = { path: string; summarizedAt: string | null; cited: string[] };
+type Light = {
+  path: string;
+  kbId: string | null;
+  title: string;
+  name: string | null;
+  headline: string | null;
+};
+
+const SOURCE_PAGE = 500;
+const SOURCE_PAGES = 10;
+const CLAIM_MAX = 5000;
+
+export const badge: (area: AreaStats) => string = core.badge;
+export const seed: (id: string) => { angle: number; jitter: number } = core.seed;
+export const hash32: (id: string) => number = core.hash32;
+export const TOO_BIG_MEMBERS: number = core.TOO_BIG_MEMBERS;
+export const TOO_BIG_CONCEPTS: number = core.TOO_BIG_CONCEPTS;
+/** A `groupCounts` call as aliased GraphQL text, for a view's own extra lens. */
+export const groupCountsCall: (
+  alias: string,
+  keys: { field: string; mode?: "EACH" | "SET"; bucket?: Bucket }[],
+  options?: { filters?: { field: string; op: string; value: string }[]; first?: number },
+) => string = core.groupCountsCall;
+export const MEMBERSHIP: { field: string; mode: "SET" }[] = core.MEMBERSHIP;
+
+const stem = (p: string) => p.replace(/\.md$/i, "").split("/").pop() ?? p;
+
+/** Reads the outline. `bucket` sets the period of `AreaStats.periods`. */
+export async function readOutline({ bucket = "MONTH" as Bucket } = {}): Promise<Outline> {
+  const first = await graphql<{
+    area: unknown[];
+    concept: Light[];
+  }>(`{ area(first: 1000) { ${core.AREA_SELECTION} } concept(first: ${CLAIM_MAX}) { path kbId title name headline } }`);
+  const areas: AreaNote[] = first.area.map(core.areaFromRow);
+  const { calls } = core.outlineCalls(areas, { bucket });
+  const cited = [...new Set(areas.flatMap((a) => a.cited))];
+  const second = await graphql<Record<string, GroupCounts> & { cited?: unknown[] }>(`{
+    ${calls.join("\n")}
+    ${core.groupCountsCall("byConcept", [{ field: "concepts" }])}
+    ${core.groupCountsCall("bySource", [{ field: "provenanceSource" }])}
+    ${cited.length ? `cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} }` : ""}
+  }`);
+  const { cited: citedRows = [], byConcept, bySource, ...counts } = second;
+  const outline = core.computeOutline(areas, counts, citedRows);
+  const tree = core.buildTree(areas);
+  const member = core.membership(tree);
+  const tally = (r: GroupCounts) => new Map(r.groups.map((g) => [g.values[0]?.[0] ?? "", g.count]));
+  const conceptCounts = tally(byConcept);
+  const sourceCounts = tally(bySource);
+  const { sources, complete } = await readSources();
+  return {
+    areas: outline.areas,
+    roots: outline.roots,
+    total: outline.total,
+    unfiled: outline.unfiled,
+    truncated: [
+      ...outline.truncated,
+      ...(byConcept.truncated ? ["byConcept"] : []),
+      ...(bySource.truncated ? ["bySource"] : []),
+    ],
+    concepts: first.concept.map((c) => ({
+      ...c,
+      members: conceptCounts.get(c.path) ?? 0,
+      areas: [...member([c.path], []).areas].sort(
+        (a, b) => tree.depth.get(b) - tree.depth.get(a) || (a < b ? -1 : 1),
+      ),
+    })),
+    sources: sources.map((s) => ({
+      ...s,
+      claims: (s.kbId && sourceCounts.get(s.kbId)) || sourceCounts.get(stem(s.path)) || 0,
+    })),
+    sourcesComplete: complete,
+    layout: core.layoutSeeds(tree),
+    empty: areas.length === 0,
+  };
+}
+
+async function readSources() {
+  const sources: (Light & { kind: string | null; recordedDate: string | null })[] = [];
+  for (let page = 0, offset = 0; page < SOURCE_PAGES; page++) {
+    const data = await graphql<{
+      src: (Light & { kind: string | null; recordedDate: string | null })[];
+    }>(`{ src: source(first: ${SOURCE_PAGE}, offset: ${offset}) { path kbId title name headline kind recordedDate } }`);
+    sources.push(...data.src);
+    const next = typedRootCoverage(data)?.src?.nextOffset;
+    if (next == null || next <= offset) return { sources, complete: true };
+    offset = next;
+  }
+  return { sources, complete: false };
+}
+
+/** One page of a concept's or an area's member claims, newest first. Members are the
+ * concept's assertions in both link directions; an area adds its descendants' concepts and its
+ * domain tags (frontmatter `tags`, matched exactly). */
+export async function readClaims(
+  scope: { concept: string } | { area: string; outline: Pick<Outline, "areas"> },
+  { offset = 0, first = 100 } = {},
+): Promise<ClaimPage> {
+  let concepts: string[];
+  let domains: string[] = [];
+  if ("concept" in scope) concepts = [scope.concept];
+  else {
+    const byPath = new Map(scope.outline.areas.map((a) => [a.path, a]));
+    const walk = (p: string): AreaStats[] => {
+      const a = byPath.get(p);
+      return a ? [a, ...a.children.flatMap(walk)] : [];
+    };
+    const tree = walk(scope.area);
+    concepts = [...new Set(tree.flatMap((a) => a.concepts))];
+    domains = [...new Set(tree.flatMap((a) => a.domains))];
+  }
+  // ponytail: reads every member path and createdAt to sort before paging; fine to a few
+  // thousand members per scope, use a groupCounts-backed cursor if areas grow past that.
+  const members = new Map<string, string>();
+  if (concepts.length) {
+    const data = await graphql<{
+      c: {
+        linkedAssertions: { path: string; createdAt: string | null }[];
+        linkingAssertions: { path: string; createdAt: string | null }[];
+      }[];
+    }>(`{ c: concept(filters: [{field: "path", op: in, values: ${JSON.stringify(concepts)}}], first: ${concepts.length}) { linkedAssertions { path createdAt } linkingAssertions { path createdAt } } }`);
+    for (const c of data.c)
+      for (const a of [...c.linkedAssertions, ...c.linkingAssertions])
+        members.set(a.path, a.createdAt ?? "");
+  }
+  for (const tag of domains)
+    for (let offset = 0; ;) {
+      const data = await graphql<{
+        t: { path: string; createdAt: string | null }[];
+      }>(`{ t: assertion(property: {name: "tags", value: ${JSON.stringify(tag)}}, first: ${CLAIM_MAX}, offset: ${offset}) { path createdAt } }`);
+      for (const a of data.t) members.set(a.path, a.createdAt ?? "");
+      const next = typedRootCoverage(data)?.t?.nextOffset;
+      if (next == null || next <= offset) break;
+      offset = next;
+    }
+  const ordered = [...members]
+    .sort((x, y) => (y[1] < x[1] ? -1 : y[1] > x[1] ? 1 : x[0] < y[0] ? -1 : 1))
+    .map(([p]) => p);
+  const page = ordered.slice(offset, offset + first);
+  const rows = page.length
+    ? (
+        await graphql<{
+          r: ClaimRow[];
+        }>(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(page)}}], first: ${page.length}) { ${core.CLAIM_SELECTION} } }`)
+      ).r
+    : [];
+  const at = new Map(page.map((p, i) => [p, i]));
+  rows.sort((x, y) => (at.get(x.path) ?? 0) - (at.get(y.path) ?? 0));
+  return {
+    rows,
+    total: ordered.length,
+    offset,
+    nextOffset: offset + first < ordered.length ? offset + first : null,
+  };
+}

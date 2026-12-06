@@ -30,13 +30,14 @@ export const DEFAULT_TOP = 5;
 export const PACKET_CLAIMS = 40;
 export const GROUP_MAX = 10000;
 
-const MEMBERSHIP = [{ field: 'concepts', mode: 'SET' }, { field: 'tags', mode: 'SET' }];
+/** The group keys membership reads: a record's concept paths and its tags, each as a set. */
+export const MEMBERSHIP = [{ field: 'concepts', mode: 'SET' }, { field: 'tags', mode: 'SET' }];
 
 /** One `groupCounts` call as GraphQL text (an aliased root, so calls batch in one request). */
-export function groupCountsCall(alias, extra = [], { filters = [], first = GROUP_MAX } = {}) {
+export function groupCountsCall(alias, keys, { filters = [], first = GROUP_MAX } = {}) {
   const key = (k) => `{field: ${JSON.stringify(k.field)}${k.mode ? `, mode: ${k.mode}` : ''}${k.bucket ? `, bucket: ${k.bucket}` : ''}}`;
   const filter = (f) => `{field: ${JSON.stringify(f.field)}, op: ${f.op}, value: ${JSON.stringify(f.value)}}`;
-  const by = [...MEMBERSHIP, ...extra].map(key).join(', ');
+  const by = keys.map(key).join(', ');
   const where = filters.length ? `, filters: [${filters.map(filter).join(', ')}]` : '';
   return `${alias}: groupCounts(type: "Assertion", by: [${by}]${where}, first: ${first}) { total truncated groups { values count } }`;
 }
@@ -45,14 +46,14 @@ export function groupCountsCall(alias, extra = [], { filters = [], first = GROUP
  * "since" call per distinct `summarizedAt` (aliased `since0`, `since1`, …). */
 export function outlineCalls(areas, { bucket = 'MONTH' } = {}) {
   const calls = [
-    groupCountsCall('members'),
-    groupCountsCall('byKind', [{ field: 'kind' }]),
-    groupCountsCall('byConfidence', [{ field: 'confidence' }]),
-    groupCountsCall('bySensitivity', [{ field: 'sensitivity' }]),
-    groupCountsCall('byPeriod', [{ field: 'createdAt', bucket }]),
+    groupCountsCall('members', MEMBERSHIP),
+    groupCountsCall('byKind', [...MEMBERSHIP, { field: 'kind' }]),
+    groupCountsCall('byConfidence', [...MEMBERSHIP, { field: 'confidence' }]),
+    groupCountsCall('bySensitivity', [...MEMBERSHIP, { field: 'sensitivity' }]),
+    groupCountsCall('byPeriod', [...MEMBERSHIP, { field: 'createdAt', bucket }]),
   ];
   const stamps = sinceStamps(areas);
-  stamps.forEach((at, i) => calls.push(groupCountsCall(`since${i}`, [{ field: 'provenanceSource' }], { filters: [{ field: 'createdAt', op: 'gt', value: at }] })));
+  stamps.forEach((at, i) => calls.push(groupCountsCall(`since${i}`, [...MEMBERSHIP, { field: 'provenanceSource' }], { filters: [{ field: 'createdAt', op: 'gt', value: at }] })));
   return { calls, stamps };
 }
 
