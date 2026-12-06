@@ -159,7 +159,10 @@ export async function ensureDeps(root, { force = false, runner = runCommand } = 
   const installedLockPath = join(webDir, "node_modules/.package-lock.json");
   const inputHash = hashPaths(root, ["web/package.json", "web/package-lock.json"]);
   const installedLockHash = hashFile(installedLockPath);
-  const cached = !force && installedLockHash ? readCache(cacheFile) : null;
+  const toolsPresent = ["vite", "openapi-typescript", "oxfmt"].every((tool) =>
+    existsSync(localBin(webDir, tool)),
+  );
+  const cached = !force && installedLockHash && toolsPresent ? readCache(cacheFile) : null;
   if (cached?.inputHash === inputHash && cached?.installedLockHash === installedLockHash) {
     return false;
   }

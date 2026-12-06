@@ -17,6 +17,10 @@ function createFixture(t) {
   write(root, "web/package.json", '{"name":"web"}');
   write(root, "web/package-lock.json", '{"lockfileVersion":3}');
   write(root, "web/node_modules/.package-lock.json", '{"lockfileVersion":3}');
+  const binExt = process.platform === "win32" ? ".cmd" : "";
+  for (const tool of ["vite", "openapi-typescript", "oxfmt"]) {
+    write(root, `web/node_modules/.bin/${tool}${binExt}`, "# stub");
+  }
   write(root, "web/.oxfmtrc.json", "{}");
   write(root, "web/index.html", "<html></html>");
   write(root, "web/tsconfig.json", "{}");
@@ -46,6 +50,10 @@ function createFakeRunner(root) {
     if (command.endsWith("npm") || command.endsWith("npm.cmd")) {
       const lock = readFileSync(join(root, "web/package-lock.json"), "utf8");
       write(root, "web/node_modules/.package-lock.json", lock);
+      const binExt = process.platform === "win32" ? ".cmd" : "";
+      for (const tool of ["vite", "openapi-typescript", "oxfmt"]) {
+        write(root, `web/node_modules/.bin/${tool}${binExt}`, "# stub");
+      }
     } else if (command.endsWith("openapi-typescript")) {
       const outIdx = args.indexOf("-o");
       const spec = readFileSync(join(root, "pkg/app/web/openapi.yaml"), "utf8");
@@ -95,6 +103,12 @@ test("web_build caches all steps and only reruns invalidated steps", async (t) =
   write(root, "web/node_modules/.package-lock.json", '{"lockfileVersion":3,"branch":"other"}');
   const afterBranchLockDrift = await runWebBuild(root, { runner });
   assert.deepEqual(afterBranchLockDrift, { deps: true, licenses: true, api: false, assets: false });
+
+  // Deleting an installed build tool binary invalidates deps even when lockfiles match.
+  const binExt = process.platform === "win32" ? ".cmd" : "";
+  rmSync(join(root, `web/node_modules/.bin/vite${binExt}`));
+  const afterMissingTool = await runWebBuild(root, { runner });
+  assert.deepEqual(afterMissingTool, { deps: true, licenses: true, api: false, assets: false });
 
   // Editing openapi.yaml invalidates api and assets (since generated.ts changed).
   write(root, "pkg/app/web/openapi.yaml", "openapi: 3.1.0\n");
