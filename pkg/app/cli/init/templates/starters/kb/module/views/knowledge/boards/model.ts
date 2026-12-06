@@ -63,6 +63,7 @@ const byId = <T extends { id: string }>(a: T, b: T) => cmp(a.id, b.id);
 export function topAreas(outline: VaultOutline): AreaVM[] {
   const ids = new Set(outline.areas.map((a) => a.id));
   const pinned = (a: AreaVM) => (a.pin ? 0 : 1);
+
   return outline.areas
     .filter((a) => !a.parentId || !ids.has(a.parentId))
     .sort(
@@ -77,8 +78,10 @@ export function topAreas(outline: VaultOutline): AreaVM[] {
 export function resolveBoard(outline: VaultOutline, path: string): Board {
   const areas = new Map(outline.areas.map((a) => [a.id, a]));
   const concepts = new Map(outline.concepts.map((c) => [c.id, c]));
+
   const pick = <T>(ids: string[], map: Map<string, T & { id: string }>) =>
     ids.flatMap((id) => map.get(id) ?? []).sort(byId);
+
   const areaBoard = (area: AreaVM): CardsView => ({
     kind: "cards",
     area,
@@ -94,49 +97,66 @@ export function resolveBoard(outline: VaultOutline, path: string): Board {
     areas: topAreas(outline),
     concepts: [],
   };
+
   const steps: string[] = [];
   const crumbs: Crumb[] = [{ label: "Areas", path: "" }];
+
   for (const s of splitPath(path)) {
     const next = enter(view, s);
+
     if (!next) break;
     view = next.view;
     steps.push(s);
     crumbs.push({ label: next.label, path: joinPath(steps) });
   }
+
   return { path: joinPath(steps), crumbs, view };
 
   function enter(from: BoardView, s: string): { view: BoardView; label: string } | null {
     const colon = s.indexOf(":");
+
     const t = s.slice(0, colon),
       rest = s.slice(colon + 1);
+
     if (t === "a") {
       const area = areas.get(rest);
+
       return area ? { view: areaBoard(area), label: area.title } : null;
     }
+
     if (t === "c") {
       const concept = concepts.get(rest);
+
       return concept ? { view: { kind: "concept", concept }, label: concept.title } : null;
     }
+
     if (t === "g" && from.kind === "cards") {
       const list = rest.slice(0, rest.indexOf(":"));
       const key = rest.slice(list.length + 1);
       const layout = cardLayout(from);
+
       if (list === "areas") {
         const g = layout.areas.groups.find((x) => x.key === key);
+
         return g
           ? { view: { ...from, group: g.label, areas: g.items, concepts: [] }, label: g.label }
           : null;
       }
+
       if (list === "concepts") {
         const g = layout.concepts.groups.find((x) => x.key === key);
+
         return g
           ? { view: { ...from, group: g.label, areas: [], concepts: g.items }, label: g.label }
           : null;
       }
+
       return null;
     }
+
     if (t === "k" && from.kind === "concept") {
       const count = from.concept.byKind[rest] ?? 0;
+
       return count
         ? {
             view: { kind: "claims", concept: from.concept, claimKind: rest, count },
@@ -144,6 +164,7 @@ export function resolveBoard(outline: VaultOutline, path: string): Board {
           }
         : null;
     }
+
     return null;
   }
 }
@@ -166,8 +187,10 @@ type Titled = { id: string; title: string };
  */
 export function fold<T extends Titled>(items: T[], keyers: Keyer<T>[], max: number): Folded<T> {
   if (items.length <= max) return { items, groups: [] };
+
   for (const k of keyers) {
     const groups = new Map<string, Group<T>>();
+
     for (const item of items) {
       const { value, label } = k.of(item);
       const key = `${k.name}:${value}`;
@@ -175,15 +198,19 @@ export function fold<T extends Titled>(items: T[], keyers: Keyer<T>[], max: numb
       g.items.push(item);
       groups.set(key, g);
     }
+
     if (groups.size > 1 && groups.size <= max)
       return { items: [], groups: [...groups.values()].sort((a, b) => cmp(a.label, b.label)) };
   }
+
   const sorted = [...items].sort(
     (a, b) => cmp(a.title.toLowerCase(), b.title.toLowerCase()) || cmp(a.id, b.id),
   );
+
   const count = Math.min(max, Math.max(2, Math.ceil(sorted.length / MAX_CARDS)));
   const size = Math.ceil(sorted.length / count);
   const groups: Group<T>[] = [];
+
   for (let i = 0; i * size < sorted.length; i++) {
     const chunk = sorted.slice(i * size, (i + 1) * size);
     groups.push({
@@ -192,33 +219,40 @@ export function fold<T extends Titled>(items: T[], keyers: Keyer<T>[], max: numb
       items: chunk,
     });
   }
+
   return { items: [], groups };
 }
 
 /** The kind group most of a concept's claims fall in; ties go to the earlier group. */
 export function dominantGroup(byKind: Counts): GroupId {
   const totals = new Map<GroupId, number>();
+
   for (const [kind, n] of Object.entries(byKind))
     totals.set(groupOf(kind), (totals.get(groupOf(kind)) ?? 0) + n);
   let best: GroupId = "other";
+
   for (const g of KIND_GROUPS) if ((totals.get(g.id) ?? 0) > (totals.get(best) ?? 0)) best = g.id;
+
   return best;
 }
 
 /** A board's cards within one screen: child areas first, the concepts in the room left. */
 export function cardLayout(view: CardsView, max = MAX_CARDS) {
   const { areas, concepts, area } = view;
+
   if (areas.length + concepts.length <= max)
     return { areas: { items: areas, groups: [] }, concepts: { items: concepts, groups: [] } };
   const a = fold(areas, [], concepts.length ? Math.floor(max / 2) : max);
   const room = max - a.items.length - a.groups.length;
   const children = area ? areas : [];
+
   const conceptKeyers: Keyer<ConceptVM>[] = [
     {
       // Concepts a child area also links sit with that child; the rest are this area's own.
       name: "child",
       of: (c) => {
         const child = children.find((x) => c.areaIds.includes(x.id));
+
         return child
           ? { value: child.id, label: `With ${child.title}` }
           : { value: "", label: `Only in ${area?.title ?? "this board"}` };
@@ -228,6 +262,7 @@ export function cardLayout(view: CardsView, max = MAX_CARDS) {
       name: "kind",
       of: (c) => {
         const g = dominantGroup(c.byKind);
+
         return {
           value: g,
           label: `Mostly ${KIND_GROUPS.find((x) => x.id === g)?.label.toLowerCase()}`,
@@ -235,6 +270,7 @@ export function cardLayout(view: CardsView, max = MAX_CARDS) {
       },
     },
   ];
+
   return { areas: a, concepts: fold(concepts, conceptKeyers, room) };
 }
 
@@ -247,6 +283,7 @@ export function claimKinds(
     .filter(([, count]) => count > 0)
     .map(([kind, count]) => ({ kind, count }))
     .sort((a, b) => b.count - a.count || cmp(a.kind, b.kind));
+
   return concept.members > screen && kinds.length > 1 ? kinds : null;
 }
 
@@ -263,7 +300,9 @@ export const plural = (n: number, word: string) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? word : `${word}s`}`;
 
 const RISK_GROUP = KIND_GROUPS.find((g) => g.id === "risks");
+
 const RISK_KINDS = RISK_GROUP ? [...RISK_GROUP.kinds, ...RISK_GROUP.legacy] : [];
+
 const CONFIDENCE_ORDER = ["guess", "hypothesis", "validated"];
 
 export type RiskMatrix = {
@@ -280,15 +319,19 @@ export function riskMatrix(stats: AreaStats): RiskMatrix | null {
     kind,
     total: stats.byKind[kind],
   }));
+
   if (!rows.length) return null;
   const seen = Object.keys(stats.byConfidence).filter((c) => stats.byConfidence[c] > 0);
+
   const cols = [
     ...CONFIDENCE_ORDER.filter((c) => seen.includes(c)),
     ...seen.filter((c) => c && !CONFIDENCE_ORDER.includes(c)).sort(cmp),
     ...(seen.includes("") ? [""] : []),
   ];
+
   const joint = stats.byKindConfidence;
   const cells = rows.map((r) => cols.map((c) => (joint ? (joint[r.kind]?.[c] ?? 0) : null)));
+
   return { rows, cols, cells, max: Math.max(0, ...cells.flat().map((n) => n ?? 0)) };
 }
 
@@ -315,15 +358,19 @@ export const WEEKLY_SPAN = 16;
 function monthsBetween(first: string, last: string): string[] {
   const out: string[] = [];
   let [y, m] = first.split("-").map(Number);
+
   for (let key = first; key <= last && out.length < 1200;) {
     out.push(key);
     m += 1;
+
     if (m > 12) {
       m = 1;
       y += 1;
     }
+
     key = `${y}-${String(m).padStart(2, "0")}`;
   }
+
   return out;
 }
 
@@ -331,8 +378,10 @@ const WEEK = 7 * 864e5;
 
 function weeksBetween(first: string, last: string): string[] {
   const out: string[] = [];
+
   for (let t = Date.parse(first), end = Date.parse(last); t <= end && out.length < 1200; t += WEEK)
     out.push(new Date(t).toISOString().slice(0, 10));
+
   return out;
 }
 
@@ -346,10 +395,13 @@ export function decisionTimeline(stats: AreaStats): Timeline | null {
     .filter((w) => w.count > 0)
     .map((w) => w.week)
     .sort();
+
   if (weekly.length) {
     const weeks = weeksBetween(weekly[0], weekly[weekly.length - 1]);
+
     if (weeks.length <= WEEKLY_SPAN) {
       const counts = new Map((stats.decisionsPerWeek ?? []).map((w) => [w.week, w.count]));
+
       return finish(
         "week",
         "decisions",
@@ -363,21 +415,25 @@ export function decisionTimeline(stats: AreaStats): Timeline | null {
       );
     }
   }
+
   const decisions = stats.decisionsPerMonth;
   const series = decisions ? "decisions" : "claims";
   const source = decisions ?? stats.perMonth;
+
   const known = [...stats.perMonth, ...(decisions ?? [])]
-    .filter((m) => m.count > 0)
-    .map((m) => m.month)
+    .flatMap((m) => (m.count > 0 ? [m.month] : []))
     .sort();
+
   if (!known.length) return null;
   const months = monthsBetween(known[0], known[known.length - 1]);
   const counts = new Map(source.map((m) => [m.month, m.count]));
+
   return finish(
     "month",
     series,
     months.map((month, i) => {
       const mm = Number(month.slice(5, 7));
+
       return {
         key: month,
         label: i === 0 || mm === 1 ? `${MONTHS[mm - 1]} ${month.slice(0, 4)}` : MONTHS[mm - 1],
@@ -407,6 +463,7 @@ export function kindBreakdown(byKind: Counts): KindRow[] {
       .filter(([kind, count]) => count > 0 && (kind ? groupOf(kind) : "other") === g.id)
       .map(([kind, count]) => ({ kind, count }))
       .sort((a, b) => b.count - a.count || cmp(a.kind, b.kind));
+
     return { group: g.id, label: g.label, total: kinds.reduce((n, k) => n + k.count, 0), kinds };
   }).filter((g) => g.total > 0);
 }
@@ -416,9 +473,11 @@ export function kindBreakdown(byKind: Counts): KindRow[] {
 /** "Mar 4", with the year when it is not `now`'s year. */
 export function shortDate(iso: string, now: Date): string {
   const t = Date.parse(iso);
+
   if (!Number.isFinite(t)) return iso;
   const d = new Date(t);
   const day = `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+
   return d.getUTCFullYear() === now.getUTCFullYear() ? day : `${day}, ${d.getUTCFullYear()}`;
 }
 
@@ -427,6 +486,7 @@ export function summaryBadge(area: AreaVM, now = new Date()): string {
   if (!area.summary || !area.summarizedAt) return "Not summarized yet";
   const when = `Summarized ${shortDate(area.summarizedAt, now)}`;
   const n = area.stats.newSince;
+
   return n ? `${when}, ${n.toLocaleString("en-US")} newer ${n === 1 ? "claim" : "claims"}` : when;
 }
 

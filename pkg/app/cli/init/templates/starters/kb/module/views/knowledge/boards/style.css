@@ -1,0 +1,457 @@
+/* Boards: cards on a calm page, kind colours from the --kind-* tokens, and the zoom between
+   boards as one view transition (boards/zoom.ts). */
+.kbb-page .kbb-board > * + * {
+  margin-top: 16px;
+}
+
+/* Breadcrumb and the Esc hint. */
+.kbb-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.kbb-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kbb-crumbs li + li::before {
+  content: "›";
+  margin: 0 7px;
+  color: var(--text-faint);
+}
+.kbb-crumbs button {
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.kbb-crumbs button:hover {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+.kbb-crumbs [aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
+.kbb-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* The board: a title, its caption, then its blocks. */
+.kbb-board {
+  border-radius: var(--r-lg, 10px);
+  background: var(--bg, var(--surface));
+}
+.kbb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+.kbb-head h2 {
+  margin: 0;
+  font: 700 18px/1.25 var(--font-sans);
+  color: var(--text);
+}
+.kbb-head h2:focus {
+  outline: none;
+}
+.kbb-open {
+  font-size: 13px;
+}
+.kbb-caption {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.kbb-lede {
+  max-width: 72ch;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.kbb-quiet {
+  color: var(--text-muted);
+}
+.kbb-areahead {
+  display: grid;
+  gap: 8px;
+}
+.kbb-subhead {
+  margin: 0 0 8px;
+  font: 600 13px/1.3 var(--font-sans);
+  color: var(--text-muted);
+}
+
+/* Cards. */
+.kbb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.kbb-card {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 6px);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+button.kbb-card {
+  cursor: zoom-in;
+  transition:
+    border-color 120ms var(--ease),
+    box-shadow 120ms var(--ease);
+}
+button.kbb-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+button.kbb-card:hover .kbb-title {
+  color: var(--link);
+}
+.kbb-kicker {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.kbb-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+.kbb-summary {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.kbb-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 12px;
+  color: var(--text);
+}
+.kbb-risk {
+  color: var(--risk, #b42318);
+}
+.kbb-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+}
+.kbb-badge,
+.kbb-flag {
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.kbb-badge[data-state="stale"],
+.kbb-flag {
+  color: var(--warning-ink);
+  border-color: color-mix(in srgb, var(--warning-ink) 40%, transparent);
+}
+.kbb-badge[data-state="none"] {
+  border-style: dashed;
+}
+.kbb-flag {
+  justify-self: start;
+}
+
+/* A thin bar of claims by kind group. */
+.kbb-kindbar {
+  display: flex;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-sunk);
+}
+.kbb-kindbar i,
+.kbb-legend i {
+  background: var(--kind-other);
+}
+:is(.kbb-kindbar, .kbb-legend) i[data-group="statements"] {
+  background: var(--kind-statements);
+}
+:is(.kbb-kindbar, .kbb-legend) i[data-group="intent"] {
+  background: var(--kind-intent);
+}
+:is(.kbb-kindbar, .kbb-legend) i[data-group="risks"] {
+  background: var(--kind-risks);
+}
+
+/* A folded group: a small stack of cards. */
+.kbb-group {
+  box-shadow:
+    3px 3px 0 -1px var(--surface),
+    3px 3px 0 0 var(--border),
+    6px 6px 0 -1px var(--surface),
+    6px 6px 0 0 var(--border-faint);
+  margin: 0 6px 6px 0;
+}
+.kbb-preview {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.kbb-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kbb-preview span::before {
+  content: "· ";
+  color: var(--text-faint);
+}
+
+/* Claim cards: the title opens the note. */
+.kbb-claims {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+.kbb-claim .kbb-title {
+  font-weight: 500;
+}
+.kbb-pager {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+/* Lenses. */
+.kbb-lenses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 18px 28px;
+  align-items: start;
+}
+.kbb-lenses > * {
+  margin: 0;
+}
+.kbb-matrix {
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 12px;
+}
+.kbb-matrix th {
+  padding: 2px 6px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-align: left;
+}
+.kbb-matrix thead th {
+  text-align: center;
+}
+.kbb-matrix td button {
+  width: 64px;
+  height: 40px;
+  border-radius: 4px;
+  border: 1px solid var(--border-faint);
+  font: 600 14px/1 var(--font-mono);
+  color: var(--text);
+  cursor: pointer;
+}
+.kbb-matrix td button:disabled {
+  cursor: default;
+  color: var(--text-faint);
+}
+.kbb-matrix td button[aria-pressed="true"] {
+  border-color: var(--kind-risks);
+  box-shadow: inset 0 0 0 1px var(--kind-risks);
+}
+.kbb-total {
+  padding-left: 6px;
+  font: 12px var(--font-mono);
+  color: var(--text-muted);
+}
+.kbb-drill {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--border-strong);
+  background: var(--surface-sunk);
+  border-radius: 0 4px 4px 0;
+}
+.kbb-drill-head {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.kbb-top {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.kbb-more {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.kbb-timeline {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 120px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.kbb-bin {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 4px;
+  display: flex;
+}
+.kbb-bin > * {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  padding: 0;
+  font: inherit;
+}
+.kbb-bin button {
+  cursor: pointer;
+}
+.kbb-bin i {
+  width: 100%;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--kind-intent);
+  opacity: 0.75;
+}
+.kbb-bin button:hover i,
+.kbb-bin button[aria-pressed="true"] i {
+  opacity: 1;
+}
+.kbb-tick {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.kbb-kinds .rz-bars-track > i[data-series="1"] {
+  background: var(--kind-statements);
+}
+.kbb-kinds .rz-bars-track > i[data-series="2"] {
+  background: var(--kind-intent);
+}
+.kbb-kinds .rz-bars-track > i[data-series="3"] {
+  background: var(--kind-risks);
+}
+.kbb-kinds .rz-bars-track > i[data-series="4"] {
+  background: var(--kind-other);
+}
+.kbb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.kbb-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+/* Findings, failing citations marked in place. */
+.kbb-findings {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.kbb-findings li[data-failing] {
+  padding-left: 8px;
+  border-left: 2px solid var(--warning);
+}
+.kbb-problem {
+  display: block;
+  font-size: 12px;
+  color: var(--warning-ink);
+}
+.kbb-cites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 12px;
+}
+.kbb-cite[data-problem] {
+  color: var(--warning-ink);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--warning-ink) 50%, transparent);
+}
+
+.kbb-empty {
+  max-width: 64ch;
+  padding: 18px 20px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md, 6px);
+}
+.kbb-empty h2 {
+  margin: 0 0 6px;
+  font: 600 15px/1.3 var(--font-sans);
+}
+.kbb-empty p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* The zoom: one shared name grows the opened card into its board and shrinks it back out. */
+::view-transition-group(kb-board-zoom) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(kb-board-zoom),
+::view-transition-new(kb-board-zoom) {
+  animation-duration: 420ms;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+}
