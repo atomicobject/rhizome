@@ -157,7 +157,7 @@ export function Detail({
   }
 
   return (
-    <aside className="kbb-detail kbb-hud" aria-label="Details">
+    <aside className="kbb-detail kbb-hud" aria-label="Details" data-camera-ignore>
       <button
         type="button"
         className="kbb-d-close"

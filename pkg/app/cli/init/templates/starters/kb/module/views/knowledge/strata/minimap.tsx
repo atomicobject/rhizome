@@ -81,7 +81,7 @@ export function Minimap({
     whole = win.start <= span.start && win.end >= span.end;
 
   return (
-    <g className="st-mini">
+    <g className="st-mini" data-camera-ignore="pointer">
       <rect className="st-mini-bg" x={left} y={top} width={right - left} height={height} rx={2} />
       {shape.paths.map((p) => (
         <path key={p.key} d={p.d} fill={p.color} />
@@ -132,6 +132,7 @@ export function Minimap({
       )}
       <rect
         className="st-mini-hit"
+        data-camera-ignore="pointer"
         x={left}
         y={top}
         width={right - left}
@@ -139,6 +140,7 @@ export function Minimap({
         role="button"
         aria-label="Overview of the whole span: click a period or drag a range to zoom"
         onPointerDown={(e) => {
+          e.stopPropagation();
           e.currentTarget.setPointerCapture(e.pointerId);
           const x = local(e);
           setDrag({ from: x, to: x });

@@ -3,6 +3,8 @@
 // leader lines, the decisions lane and the time axis. ../strata.tsx owns data and navigation.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
+import type { CameraSource } from "../lib/camera.ts";
+import { useCamera } from "../lib/use-camera.ts";
 import {
   areaPath,
   bandIndex,
@@ -39,15 +41,15 @@ import { Chips, Minimap } from "./minimap.tsx";
 
 const LEFT = 40,
   PAD_RIGHT = 8,
-  MINI_TOP = 2,
+  /** Top chrome (<Crumbs>) clears the minimap; bottom chrome (<CanvasHint>/<ZoomControl>) clears the decisions lane. */
+  MINI_TOP = 46,
   MINI_H = 26,
-  CHIP_Y = 34,
-  LABEL_TOP = 70,
+  CHIP_Y = 78,
+  LABEL_TOP = 114,
   /** The most the label zone grows to fit rotated labels. */
   MAX_ZONE = 170,
-  FOOT = 66,
-  MAX_W = 720,
-  MIN_H = 440,
+  FOOT = 106,
+  MIN_H = 500,
   /** Narrower than this, pins go unlabelled and a list under the chart names them. */
   BARE_W = 560,
   /** Windows this short or shorter draw each risk as a line and each decision as a cut. */
@@ -89,7 +91,7 @@ function canvasMeasure(): Measure {
   };
 }
 
-/** The scroller's size, which the river fills. */
+/** The stage's size, which the river fills. */
 function useSize() {
   const ref = useRef<HTMLDivElement>(null),
     [size, setSize] = useState({ width: 960, height: MIN_H });
@@ -113,11 +115,6 @@ function useSize() {
 
   return [ref, size] as const;
 }
-
-/** The narrowest the river draws a window: about 46 px a week, so a few weeks fit a phone and a
- * long span scrolls sideways. */
-const minWidth = (win: Span) =>
-  Math.min(MAX_W, Math.max(320, Math.round(((win.end - win.start) / 7) * 46)));
 
 /** Round steps for the claims axis. */
 function yTicks(max: number, compressed: boolean): number[] {
@@ -172,13 +169,18 @@ export function River({
   compressed,
   focus,
   onFocus,
-  onFollow,
-  followed,
+  onZoomBand,
+  bandZoomed,
   onZoom,
+  onCameraZoom,
+  onCameraPan,
+  onFit,
+  onStepOut,
   selected,
   onSelect,
   events,
   renderClaims,
+  overlay,
 }: {
   /** Bottom of the stack first. */
   bands: Band[];
@@ -189,10 +191,17 @@ export function River({
   /** A band to pick out, from the legend. */
   focus: string | null;
   onFocus: (key: string | null) => void;
-  /** Follow a band (or stop following it) on click or tap, which touch needs in place of hover. */
-  onFollow: (key: string) => void;
-  followed: string | null;
+  /** Clicking a band container zooms into it. */
+  onZoomBand: (key: string) => void;
+  /** True when the river is already zoomed into a single band. */
+  bandZoomed: boolean;
   onZoom: (win: Span) => void;
+  /** Wheel, pinch, or keyboard zoom about fractional plot x in [0, 1]. */
+  onCameraZoom: (ratio: number, factor: number, source?: CameraSource) => void;
+  /** Drag or arrow-key pan in screen pixels across `plotWidth` px. */
+  onCameraPan: (dx: number, plotWidth: number, source?: CameraSource) => void;
+  onFit: () => void;
+  onStepOut: () => boolean | void;
   /** The source whose claims the side panel shows. */
   selected: DatedSource | null;
   onSelect: (id: string) => void;
@@ -200,14 +209,16 @@ export function River({
   events: RiverEvent[] | null;
   /** The hover card's claim rows for a pin. */
   renderClaims: (item: PinItem) => ReactNode;
+  /** Shared floating canvas chrome (crumbs, zoom control, hint). */
+  overlay?: ReactNode;
 }) {
-  const [scroller, size] = useSize(),
+  const [stage, size] = useSize(),
     canvas = useRef<HTMLDivElement>(null),
     tipEl = useRef<HTMLDivElement>(null),
     measure = useMemo(canvasMeasure, []),
     id = useId().replace(/[^a-zA-Z0-9]/g, "");
 
-  const width = Math.max(minWidth(win), size.width),
+  const width = Math.max(280, size.width),
     height = Math.max(MIN_H, size.height),
     bare = size.width < BARE_W,
     bottom = height - FOOT,
@@ -468,17 +479,6 @@ export function River({
 
   useEffect(() => setTraced(null), [win]);
 
-  // Too long to fit (a long span on a phone), open on the latest part of the river.
-  const opened = useRef(false);
-
-  useEffect(() => {
-    const el = scroller.current;
-
-    if (!el || opened.current || el.scrollWidth <= el.clientWidth) return;
-    opened.current = true;
-    el.scrollLeft = el.scrollWidth;
-  }, [width, scroller]);
-
   // Below and right of the pointer when it fits the window, else above or left; measured after
   // render since a card's height depends on what it lists.
   useLayoutEffect(() => {
@@ -497,10 +497,16 @@ export function River({
     el.style.top = `${top}px`;
   });
 
-  const show = (point: { x: number; y: number }, body: ReactNode, wide = false) =>
-    setTip({ ...point, body, wide });
+  const isDragging = () => !!stage.current?.hasAttribute("data-dragging");
 
-  const move = (point: { x: number; y: number }) => setTip((t) => t && { ...t, ...point });
+  const show = (point: { x: number; y: number }, body: ReactNode, wide = false) => {
+    if (!isDragging()) setTip({ ...point, body, wide });
+  };
+
+  const move = (point: { x: number; y: number }) => {
+    if (isDragging()) setTip(null);
+    else setTip((t) => t && { ...t, ...point });
+  };
 
   /** The day under the pointer, in the river's own frame. */
   const dayAt = (event: PointerEvent<Element>) =>
@@ -514,6 +520,23 @@ export function River({
     setHot(null);
   };
 
+  useCamera(stage, {
+    zoomAt: (px, _py, factor, source) => {
+      hide();
+      onCameraZoom((px - LEFT) / Math.max(1, right - LEFT), factor, source);
+    },
+    panBy: (dx, _dy, source) => {
+      if (dx === 0) return;
+      hide();
+      onCameraPan(dx, Math.max(1, right - LEFT), source);
+    },
+    fit: () => {
+      hide();
+      onFit();
+    },
+    stepOut: onStepOut,
+  });
+
   const activate = (item: PinItem) => {
     hide();
 
@@ -522,6 +545,7 @@ export function River({
   };
 
   const enterPin = (pin: PlacedPin, point: { x: number; y: number }) => {
+    if (isDragging()) return;
     setTraced(pin.item);
     show(
       point,
@@ -531,6 +555,7 @@ export function River({
   };
 
   const bandTip = (band: Band, event: PointerEvent<Element>) => {
+    if (isDragging()) return;
     const i = Math.max(0, Math.min(band.cum.length - 1, Math.floor(dayAt(event)) - span.start));
 
     show(
@@ -543,7 +568,9 @@ export function River({
           {band.daily[i] >= 0.5 ? ` · ${nf(band.daily[i])} added that day` : ""}
         </span>
         <span className="st-tip-go">
-          {followed === band.key ? "Click to show every area" : "Click to follow this area"}
+          {bandZoomed
+            ? "Zoomed into this area · Esc to step out"
+            : "Click to zoom into this area →"}
         </span>
       </>,
     );
@@ -568,7 +595,15 @@ export function River({
 
   return (
     <>
-      <div ref={scroller} className="st-river" onPointerLeave={hide}>
+      <div
+        ref={stage}
+        className="st-river kb-canvas"
+        tabIndex={0}
+        role="region"
+        aria-roledescription="canvas"
+        aria-label="Strata timeline. Scroll to zoom, drag to pan, click a band or period to zoom in, click a source for its claims, Esc to step out, 0 to fit."
+        onPointerLeave={hide}
+      >
         <div ref={canvas} className="st-canvas" style={{ width, height }}>
           <svg
             width={width}
@@ -641,8 +676,13 @@ export function River({
                   <g
                     key={key}
                     className={`st-band${focus && focus !== key ? " is-dim" : ""}`}
+                    data-band={key}
+                    data-zoomable={!bandZoomed || undefined}
                     onPointerEnter={() => onFocus(key)}
-                    onClick={() => onFollow(key)}
+                    onClick={() => {
+                      hide();
+                      onZoomBand(key);
+                    }}
                     onPointerMove={(e) => bandTip(layer.band, e)}
                     onPointerLeave={() => {
                       onFocus(null);
@@ -965,6 +1005,7 @@ export function River({
             </div>
           )}
         </div>
+        {overlay}
       </div>
       {bare && pins.length > 0 && (
         <ol className="st-callouts" aria-label="Sources on the river">

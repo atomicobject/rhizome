@@ -111,6 +111,53 @@ export function parseWindow(from: string | undefined, to: string | undefined, sp
   return end - start >= 1 ? { start, end } : span;
 }
 
+/** Shortest time window (days) the river zooms into. */
+export const MIN_WINDOW_DAYS = 2;
+
+/** Clamp a time window into `span`, preserving its length (or returning `span` when wider). */
+export function clampWindow(win: Span, span: Span): Span {
+  const full = span.end - span.start;
+
+  if (full <= 0) return span;
+  const min = Math.min(MIN_WINDOW_DAYS, full);
+  const len = Math.min(full, Math.max(min, win.end - win.start));
+  const start = Math.max(span.start, Math.min(span.end - len, win.start));
+
+  return { start, end: start + len };
+}
+
+/** Zoom a time window by `factor` (> 1 zooms in) about fractional x position `ratio` in [0, 1]. */
+export function zoomWindowAt(win: Span, span: Span, ratio: number, factor: number): Span {
+  const r = Math.max(0, Math.min(1, ratio));
+  const cur = win.end - win.start;
+  const full = span.end - span.start;
+
+  if (cur <= 0 || full <= 0 || !Number.isFinite(factor) || factor <= 0) return span;
+  const min = Math.min(MIN_WINDOW_DAYS, full);
+  const nextLen = Math.max(min, Math.min(full, cur / factor));
+  const pivot = win.start + r * cur;
+
+  return clampWindow({ start: pivot - r * nextLen, end: pivot + (1 - r) * nextLen }, span);
+}
+
+/** Pan a time window by `dx` screen pixels across a plot `plotWidth` px wide. */
+export function panWindowBy(win: Span, span: Span, dx: number, plotWidth: number): Span {
+  const len = win.end - win.start;
+
+  if (len <= 0 || plotWidth <= 0 || dx === 0) return win;
+  const delta = -(dx / plotWidth) * len;
+
+  return clampWindow({ start: win.start + delta, end: win.end + delta }, span);
+}
+
+/** Linearly interpolate between two time windows; preserves a shared focal point at every `t`. */
+export function lerpWindow(from: Span, to: Span, t: number): Span {
+  return {
+    start: from.start + (to.start - from.start) * t,
+    end: from.end + (to.end - from.end) * t,
+  };
+}
+
 export const OTHER = "__other";
 
 const SHOWN = 8;

@@ -11,8 +11,10 @@ const GRANS: Gran[] = ["week", "month", "quarter"];
 const monthOf = (day: number) => new Date(day * 864e5).getUTCMonth();
 
 export function binStart(day: number, gran: Gran): number {
-  if (gran === "week") return day - ((day + 3) % 7); // 1970-01-01 was a Thursday
-  const first = addMonths(day, 0);
+  const d = Math.floor(day);
+
+  if (gran === "week") return d - ((((d + 3) % 7) + 7) % 7); // 1970-01-01 was a Thursday
+  const first = addMonths(d, 0);
 
   return gran === "month" ? first : addMonths(first, -(monthOf(first) % 3));
 }
@@ -45,6 +47,26 @@ export function periodOf(win: Span): Gran | null {
     GRANS.find((g) => binStart(win.start, g) === win.start && binEnd(win.start, g) === win.end) ??
     null
   );
+}
+
+/** Short semantic label for the visible time window, e.g. "Oct 22 – Dec 4" or "Wk Nov 16". */
+export function spanLabel(win: Span): string {
+  const start = Math.round(win.start);
+  const end = Math.max(start + 1, Math.round(win.end));
+  const gran = periodOf({ start, end });
+
+  if (gran) return shortName(gran, start);
+  const last = end - 1;
+
+  if (last <= start) return format(start, { month: "short", day: "numeric" });
+  const y0 = new Date(start * 864e5).getUTCFullYear();
+  const y1 = new Date(last * 864e5).getUTCFullYear();
+  const opts: Intl.DateTimeFormatOptions =
+    y0 === y1
+      ? { month: "short", day: "numeric" }
+      : { month: "short", day: "numeric", year: "numeric" };
+
+  return `${format(start, opts)} – ${format(last, opts)}`;
 }
 
 export type PinItem = {

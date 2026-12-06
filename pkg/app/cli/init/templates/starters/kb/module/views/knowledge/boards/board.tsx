@@ -1,9 +1,10 @@
 // The Boards screen: the board at the current path on a pan-and-zoom canvas that fills the pane,
-// with the path, a depth gauge, zoom controls and details for whatever the reader picks. Opening
-// a board zooms into it; Esc, a crumb or a double-click on bare paper steps back out.
+// with the shared breadcrumb trail, zoom control, hint line and details for whatever the reader
+// picks. Opening a board zooms into it; Esc, a crumb or a double-click on bare paper steps out.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Minus, Plus, Scan } from "lucide-react";
 import { NoteLink } from "@rhizome/kit";
+import { ZOOM_STEP } from "../lib/camera.ts";
+import { CanvasHint, Crumbs, ZoomControl } from "../lib/canvas-chrome.tsx";
 import type { ClaimDotVM, DotScope, VaultOutline } from "../vault/model.ts";
 import { useClaimDots } from "../vault/data.ts";
 import { AreaCanvas } from "./area.tsx";
@@ -56,6 +57,23 @@ export function BoardScreen({
   const back = (i: number) => zoomTo(board.crumbs[i].path, "out", root.current, steps[i]);
   const depth = board.crumbs.length;
 
+  const stepOut = () => {
+    if (pick) {
+      setPick(null);
+
+      return true;
+    }
+
+    if (depth > 1) {
+      back(depth - 2);
+
+      return true;
+    }
+
+    return false;
+  };
+
+  // Fallback for Esc when focus sits outside the canvas (for instance, in the detail panel).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -66,10 +84,7 @@ export function BoardScreen({
       )
         return;
 
-      if (pick) setPick(null);
-      else if (depth > 1) back(depth - 2);
-      else return;
-      e.preventDefault();
+      if (stepOut()) e.preventDefault();
     };
 
     window.addEventListener("keydown", onKey);
@@ -78,19 +93,26 @@ export function BoardScreen({
   });
 
   const picked = pickKey(pick);
-  const more = v.kind === "cards" && (v.areas.length > 0 || v.concepts.length > 0);
+  const level = board.crumbs[depth - 1].label;
 
   return (
     <section ref={root} className="kbb-board" aria-labelledby="kbb-title">
       <Canvas
         resetKey={board.path}
-        label={`${board.crumbs[depth - 1].label} board. Drag to pan; scroll, pinch, or press + and − to zoom; 0 fits the board.`}
-        onStepOut={depth > 1 ? () => back(depth - 2) : undefined}
+        label={`${level} board. Drag to pan; scroll, pinch, or press + and − to zoom; 0 fits the board.`}
+        onStepOut={stepOut}
+        onBackOut={depth > 1 ? () => back(depth - 2) : undefined}
         overlay={(zoom) => (
           <>
-            <Crumbs board={board} onBack={back} />
-            <Gauge board={board} more={more} zoom={zoom} onBack={back} />
-            <Hints depth={depth} />
+            <Crumbs
+              label="Board path"
+              items={board.crumbs.map((c, i) => ({
+                key: c.path,
+                label: c.label,
+                onClick: i < depth - 1 ? () => back(i) : undefined,
+              }))}
+            />
+            <DesktopChrome level={level} zoom={zoom} />
             {pick && <Detail pick={pick} outline={outline} dots={byPath} onPick={setPick} />}
           </>
         )}
@@ -121,113 +143,24 @@ export function BoardScreen({
   );
 }
 
-function Crumbs({ board, onBack }: { board: Board; onBack: (i: number) => void }) {
-  const last = board.crumbs.length - 1;
-
-  return (
-    <nav className="kbb-crumbs kbb-hud" aria-label="Board path">
-      <ol>
-        {board.crumbs.map((c, i) => (
-          <li key={c.path}>
-            {i < last ? (
-              <button type="button" onClick={() => onBack(i)}>
-                {c.label}
-              </button>
-            ) : (
-              <span aria-current="page">{c.label}</span>
-            )}
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
-}
-
-/** Where the reader is: the boards they are inside, and how far in or out of this one. */
-function Gauge({
-  board,
-  more,
-  zoom,
-  onBack,
-}: {
-  board: Board;
-  more: boolean;
-  zoom: Zoom;
-  onBack: (i: number) => void;
-}) {
-  const frame = useFrame();
-  const last = board.crumbs.length - 1;
-  const z = zoom.cam ? Math.log2(zoom.cam.k / zoom.k0) : 0;
-
-  // A phone scrolls natively; the path above says where it is.
-  if (frame.w < PHONE) return null;
-  const at = Math.max(0, Math.min(1, (z + 1) / 4));
-
-  return (
-    <aside className="kbb-gauge kbb-hud" aria-label="Depth and zoom">
-      <h4>Depth</h4>
-      <ol>
-        {board.crumbs.map((c, i) => (
-          <li key={c.path} data-on={i === last || undefined}>
-            <i />
-            {i < last ? (
-              <button type="button" onClick={() => onBack(i)}>
-                {c.label}
-              </button>
-            ) : (
-              <span>{c.label}</span>
-            )}
-          </li>
-        ))}
-        {more && (
-          <li data-more>
-            <i />
-            <span>boards inside</span>
-          </li>
-        )}
-      </ol>
-      <div className="kbb-zoom">
-        <button type="button" aria-label="Zoom out" onClick={() => zoom.zoomBy(1 / 1.4)}>
-          <Minus size={14} aria-hidden="true" />
-        </button>
-        <span className="kbb-zoombar" aria-hidden="true">
-          <b style={{ left: `${at * 100}%` }} />
-        </span>
-        <button type="button" aria-label="Zoom in" onClick={() => zoom.zoomBy(1.4)}>
-          <Plus size={14} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Fit the board"
-          title="Fit the board (0)"
-          onClick={zoom.fit}
-        >
-          <Scan size={14} aria-hidden="true" />
-        </button>
-      </div>
-      <small>{z < -0.4 ? "stepping out" : z > 0.5 ? "leaning in" : `level ${last + 1}`}</small>
-    </aside>
-  );
-}
-
-/** How to move around; a phone scrolls natively and needs none. */
-function Hints({ depth }: { depth: number }) {
+/** Zoom control and hint line; a phone scrolls natively and needs neither. */
+function DesktopChrome({ level, zoom }: { level: string; zoom: Zoom }) {
   const frame = useFrame();
 
   if (frame.w < PHONE) return null;
 
   return (
-    <p className="kbb-hints kbb-hud">
-      <b>Scroll</b> to zoom · <b>drag</b> to pan · <b>click</b> a board to open it, a claim for
-      details
-      {depth > 1 && (
-        <>
-          {" "}
-          · <b>Esc</b> or <b>double-click</b> paper to step out
-        </>
-      )}{" "}
-      · <b>0</b> to fit
-    </p>
+    <>
+      <CanvasHint />
+      <ZoomControl
+        level={level}
+        onZoomIn={() => zoom.zoomBy(ZOOM_STEP)}
+        onZoomOut={() => zoom.zoomBy(1 / ZOOM_STEP)}
+        onFit={zoom.fit}
+        canZoomIn={zoom.canZoomIn}
+        canZoomOut={zoom.canZoomOut}
+      />
+    </>
   );
 }
 

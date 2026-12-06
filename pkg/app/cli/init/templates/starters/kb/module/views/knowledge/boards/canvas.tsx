@@ -1,7 +1,7 @@
-// The Boards canvas (SPEC-0145 US7, US11): a pan-and-zoom surface that fills its pane. The wheel
-// or a pinch zooms about the pointer, a drag pans, 0 fits, and a drag never lands as a click.
-// Below PHONE wide it is a plain scrolling column instead, so a phone scrolls natively. The board
-// inside lays itself out for the frame (`useFrame`) and reports its size (`useWorld`).
+// The Boards canvas (SPEC-0145 US7, US11): a pan-and-zoom surface that fills its pane. Camera
+// gestures (wheel, drag-to-pan, pinch, keys) come from ../lib/camera.ts; this file owns the
+// 2-D transform, clamping, masonry measurement and fit. Below PHONE wide it is a plain scrolling
+// column instead, so a phone scrolls natively.
 import {
   createContext,
   useCallback,
@@ -11,9 +11,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { animateCamera, type CameraSource } from "../lib/camera.ts";
+import { useCamera } from "../lib/use-camera.ts";
 import {
   clampCam,
   fitCam,
@@ -43,14 +44,26 @@ export const PHONE = 640;
 /** On screen, a column of boards is at least this wide when the board fits its frame's width. */
 export const READABLE = 280;
 
-/** Room the path takes at the top of the frame and the hints and gauge take at the bottom. */
+/** Room the path takes at the top of the frame and the hints and zoom control take at the bottom. */
 const HUD_TOP = 52,
-  HUD_BOTTOM = 40;
+  HUD_BOTTOM = 48;
 const fitOf = (world: WorldSize, frame: Size) =>
   fitCam(world.w, world.h, frame.w, frame.h - HUD_BOTTOM, 12, HUD_TOP, world.minK);
 
 /** Zoomed in this far, claim chips are big enough on screen to show their titles. */
 const NEAR = 4;
+
+/** Interpolate between two cameras with log-scale zoom that keeps the focal point fixed. */
+function lerpCam(from: Cam, to: Cam, e: number): Cam {
+  const k = from.k * (to.k / from.k) ** e;
+  const r = Math.abs(to.k - from.k) > 1e-6 ? (k - from.k) / (to.k - from.k) : e;
+
+  return {
+    k,
+    x: from.x + (to.x - from.x) * r,
+    y: from.y + (to.y - from.y) * r,
+  };
+}
 
 /** Tells the canvas the board's world size and the scale it stays readable at. */
 export function useWorld(W: number, H: number, minK = 0) {
@@ -164,12 +177,14 @@ export function Canvas({
   resetKey,
   label,
   onStepOut,
+  onBackOut,
   overlay,
   children,
 }: {
   resetKey: string;
   label: string;
-  onStepOut?: () => void;
+  onStepOut?: () => boolean | void;
+  onBackOut?: () => void;
   overlay?: (zoom: Zoom) => ReactNode;
   children: ReactNode;
 }) {
@@ -181,6 +196,59 @@ export function Canvas({
   const native = frame.w > 0 && frame.w < PHONE;
   const live = useRef({ cam, frame, world, native });
   live.current = { cam, frame, world, native };
+  const goal = useRef<Cam | null>(null);
+  const cancelAnim = useRef<(() => void) | null>(null);
+
+  const stopAnim = useCallback(() => {
+    cancelAnim.current?.();
+    cancelAnim.current = null;
+  }, []);
+
+  const setImmediate = useCallback(
+    (next: Cam | null) => {
+      stopAnim();
+      goal.current = next;
+      live.current.cam = next;
+      setCam(next);
+    },
+    [stopAnim],
+  );
+
+  const animateTo = useCallback(
+    (next: Cam) => {
+      stopAnim();
+      const from = live.current.cam;
+      goal.current = next;
+
+      if (
+        !from ||
+        (Math.abs(from.k - next.k) < 1e-6 &&
+          Math.abs(from.x - next.x) < 0.2 &&
+          Math.abs(from.y - next.y) < 0.2)
+      ) {
+        live.current.cam = next;
+        setCam(next);
+
+        return;
+      }
+
+      cancelAnim.current = animateCamera(
+        (e) => {
+          const cur = lerpCam(from, next, e);
+          live.current.cam = cur;
+          setCam(cur);
+        },
+        () => {
+          cancelAnim.current = null;
+          live.current.cam = next;
+          setCam(next);
+        },
+      );
+    },
+    [stopAnim],
+  );
+
+  useEffect(() => stopAnim, [stopAnim]);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -196,181 +264,98 @@ export function Canvas({
 
   useLayoutEffect(() => {
     touched.current = false;
-    setCam(null);
-  }, [resetKey]);
+    setImmediate(null);
+  }, [resetKey, setImmediate]);
 
   useLayoutEffect(() => {
     if (!frame.w || !world.w) return;
 
-    if (native) setCam({ k: 1, x: 0, y: 0 });
-    else if (!touched.current || !live.current.cam) setCam(fitOf(world, frame));
-  }, [frame.w, frame.h, world.w, world.h, world.minK, resetKey, native]);
+    if (native) setImmediate({ k: 1, x: 0, y: 0 });
+    else if (!touched.current || !live.current.cam) setImmediate(fitOf(world, frame));
+  }, [frame.w, frame.h, world.w, world.h, world.minK, resetKey, native, setImmediate]);
 
   const fit = useCallback(() => {
     const { frame: f, world: w } = live.current;
     touched.current = false;
 
-    if (f.w && w.w) setCam(fitOf(w, f));
-  }, []);
+    if (f.w && w.w) animateTo(fitOf(w, f));
+  }, [animateTo]);
 
   /** Zoom by `factor` about a frame point, within 0.5× to 8× of the fit. */
-  const zoomBy = useCallback((factor: number, px?: number, py?: number) => {
-    const { cam: c, frame: f, world: w } = live.current;
+  const zoomBy = useCallback(
+    (factor: number, px?: number, py?: number, source?: CameraSource) => {
+      const { cam: c, frame: f, world: w } = live.current;
+      const base = source === "pointer" ? c : (goal.current ?? c);
 
-    if (!c || !w.w) return;
-    touched.current = true;
-    const k0 = fitOf(w, f).k;
-    const k = Math.min(Math.max(k0 * 8, 3), Math.max(k0 * 0.5, c.k * factor));
-    setCam(clampCam(zoomAt(c, px ?? f.w / 2, py ?? f.h / 2, k), w.w, w.h, f.w, f.h));
-  }, []);
+      if (!base || !w.w) return;
+      touched.current = true;
+      const k0 = fitOf(w, f).k;
+      const k = Math.min(Math.max(k0 * 8, 3), Math.max(k0 * 0.5, base.k * factor));
+      const next = clampCam(zoomAt(base, px ?? f.w / 2, py ?? f.h / 2, k), w.w, w.h, f.w, f.h);
 
-  const panBy = useCallback((dx: number, dy: number, from?: Cam) => {
-    const { cam: c, frame: f, world: w } = live.current;
-    const base = from ?? c;
+      if (source === "pointer") setImmediate(next);
+      else animateTo(next);
+    },
+    [animateTo, setImmediate],
+  );
 
-    if (!base) return;
-    touched.current = true;
-    setCam(clampCam({ ...base, x: base.x + dx, y: base.y + dy }, w.w, w.h, f.w, f.h));
-  }, []);
+  const panBy = useCallback(
+    (dx: number, dy: number, source?: CameraSource) => {
+      const { cam: c, frame: f, world: w } = live.current;
+      const base = source === "pointer" ? c : (goal.current ?? c);
 
-  // The wheel listener must be non-passive to keep the pane from scrolling, so it is added by hand.
-  useEffect(() => {
-    const el = box.current;
+      if (!base) return;
+      touched.current = true;
+      const next = clampCam({ ...base, x: base.x + dx, y: base.y + dy }, w.w, w.h, f.w, f.h);
 
-    if (!el) return;
+      if (source === "pointer") setImmediate(next);
+      else animateTo(next);
+    },
+    [animateTo, setImmediate],
+  );
 
-    const onWheel = (e: WheelEvent) => {
-      if (live.current.native || (e.target instanceof Element && e.target.closest(".kbb-detail")))
-        return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      zoomBy(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0022)), e.clientX - r.left, e.clientY - r.top);
-    };
+  useCamera(
+    box,
+    {
+      zoomAt: (x, y, factor, source) => zoomBy(factor, x, y, source),
+      panBy,
+      fit,
+      stepOut: onStepOut,
+    },
+    !native,
+  );
 
-    el.addEventListener("wheel", onWheel, { passive: false });
-
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomBy]);
-
-  // One pointer pans once it moves 4px; two pointers pinch about their midpoint.
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{
-    cam: Cam;
-    x: number;
-    y: number;
-    d: number;
-    moved: boolean;
-  } | null>(null);
-  const suppress = useRef(false);
-
-  const start = () => {
-    const c = live.current.cam;
-    const ps = [...pointers.current.values()];
-
-    if (!c || !ps.length) return (gesture.current = null);
-    const x = ps.reduce((n, p) => n + p.x, 0) / ps.length;
-    const y = ps.reduce((n, p) => n + p.y, 0) / ps.length;
-    const d = ps.length > 1 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0;
-    gesture.current = { cam: c, x, y, d, moved: gesture.current?.moved ?? false };
+  const k0 = frame.w && world.w ? fitOf(world, frame).k : 1;
+  const maxK = Math.max(k0 * 8, 3);
+  const minK = k0 * 0.5;
+  const zoom: Zoom = {
+    cam,
+    fit,
+    zoomBy: (factor) => zoomBy(factor),
+    k0,
+    canZoomIn: !cam || cam.k < maxK - 1e-3,
+    canZoomOut: !cam || cam.k > minK + 1e-3,
   };
-
-  const local = (e: { clientX: number; clientY: number }) => {
-    const r = box.current!.getBoundingClientRect();
-
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-
-  const zoom: Zoom = { cam, fit, zoomBy, k0: frame.w && world.w ? fitOf(world, frame).k : 1 };
 
   return (
     <div
       ref={box}
-      className="kbb-stage"
+      className={native ? "kbb-stage" : "kbb-stage kb-canvas"}
       data-native={native || undefined}
       tabIndex={0}
       role="region"
       aria-roledescription="canvas"
       aria-label={label}
-      onKeyDown={(e: KeyboardEvent) => {
-        if (e.target !== e.currentTarget || native) return;
-        const step = 80;
-
-        if (e.key === "+" || e.key === "=") zoomBy(1.4);
-        else if (e.key === "-") zoomBy(1 / 1.4);
-        else if (e.key === "0") fit();
-        else if (e.key === "ArrowLeft") panBy(step, 0);
-        else if (e.key === "ArrowRight") panBy(-step, 0);
-        else if (e.key === "ArrowUp") panBy(0, step);
-        else if (e.key === "ArrowDown") panBy(0, -step);
-        else return;
-        e.preventDefault();
-      }}
-      onPointerDown={(e) => {
-        suppress.current = false;
-
-        if (
-          native ||
-          e.button !== 0 ||
-          (e.target instanceof Element && e.target.closest(".kbb-detail, .kbb-hud"))
-        )
-          return;
-        pointers.current.set(e.pointerId, local(e));
-        start();
-      }}
-      onPointerMove={(e) => {
-        if (!pointers.current.has(e.pointerId)) return;
-        pointers.current.set(e.pointerId, local(e));
-        const g = gesture.current;
-
-        if (!g) return;
-        const ps = [...pointers.current.values()];
-        const x = ps.reduce((n, p) => n + p.x, 0) / ps.length;
-        const y = ps.reduce((n, p) => n + p.y, 0) / ps.length;
-
-        if (!g.moved && Math.hypot(x - g.x, y - g.y) < 4 && ps.length < 2) return;
-
-        if (!g.moved) {
-          g.moved = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }
-
-        if (ps.length > 1 && g.d > 0) {
-          const d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
-          const { frame: f, world: w } = live.current;
-          const k0 = fitOf(w, f).k;
-          const k = Math.min(Math.max(k0 * 8, 3), Math.max(k0 * 0.5, (g.cam.k * d) / g.d));
-          const c = zoomAt({ ...g.cam, x: g.cam.x + x - g.x, y: g.cam.y + y - g.y }, x, y, k);
-          touched.current = true;
-          setCam(clampCam(c, w.w, w.h, f.w, f.h));
-        } else panBy(x - g.x, y - g.y, g.cam);
-      }}
-      onPointerUp={(e) => {
-        pointers.current.delete(e.pointerId);
-
-        if (gesture.current?.moved) suppress.current = true;
-
-        if (pointers.current.size) start();
-        else gesture.current = null;
-      }}
-      onPointerCancel={(e) => {
-        pointers.current.delete(e.pointerId);
-        gesture.current = null;
-      }}
-      onClickCapture={(e) => {
-        if (!suppress.current) return;
-        suppress.current = false;
-        e.stopPropagation();
-        e.preventDefault();
-      }}
       onDoubleClick={(e) => {
         if (
           native ||
           (e.target instanceof Element &&
-            e.target.closest("[data-step], [data-pick], button, a, .kbb-detail, .kbb-hud"))
+            e.target.closest(
+              "[data-step], [data-pick], button, a, [data-camera-ignore], .kbb-detail",
+            ))
         )
           return;
-        onStepOut?.();
+        onBackOut?.();
       }}
     >
       <Frame.Provider value={frame}>
@@ -402,4 +387,6 @@ export type Zoom = {
   k0: number;
   fit: () => void;
   zoomBy: (factor: number) => void;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
 };
