@@ -16,6 +16,7 @@ import {
   batchUnit,
   buildTree,
   claimBox,
+  clampView,
   countLabel,
   displayHome,
   dotScope,
@@ -26,19 +27,24 @@ import {
   drawnTree,
   extraConfidence,
   findNodes,
+  findingProse,
   frame,
   graftDots,
   healthOf,
   holdsDots,
   label,
+  lerpView,
   marks,
   mergedAreas,
+  panViewBy,
   pinchTarget,
   placePills,
   placeTexts,
   shortTitle,
   tierOf,
   unsure,
+  viewBounds,
+  zoomViewAt,
 } from "../../templates/starters/kb/module/views/knowledge/structure/tree.ts";
 import { pack } from "../../templates/starters/kb/module/views/knowledge/structure/pack.ts";
 
@@ -923,4 +929,63 @@ test("a rim keeps room between a circle's children and its edge", () => {
   // The rim is in leaf units: two radii of these leaves, each of value 1.
   for (const c of rimmed.children)
     near(rimmed.r - (Math.hypot(c.x - rimmed.x, c.y - rimmed.y) + c.r), 2 * c.r, "rim");
+});
+
+test("free pan/zoom keeps the pointer world point fixed, clamps to the pack, and lerps smoothly", () => {
+  const { root, nodes } = buildTree(dotOutline(), dotSet());
+  const { minW, maxW } = viewBounds(root, nodes.values(), root);
+  const start = frame(root);
+  const vp = { width: 800, cy: 320, fit: 500 };
+
+  assert.ok(minW > 0 && minW < start[2]);
+  assert.ok(maxW > start[2]);
+
+  // Zooming about an off-centre pointer keeps that world point under the pointer.
+  const mx = 620,
+    my = 210;
+
+  const k0 = vp.fit / start[2];
+  const wx0 = start[0] + (mx - vp.width / 2) / k0;
+  const wy0 = start[1] + (my - vp.cy) / k0;
+  const zoomed = zoomViewAt(start, 2, mx, my, vp, root, minW, maxW);
+  const k1 = vp.fit / zoomed[2];
+  const wx1 = zoomed[0] + (mx - vp.width / 2) / k1;
+  const wy1 = zoomed[1] + (my - vp.cy) / k1;
+  assert.ok(Math.abs(wx1 - wx0) < 1e-6, `wx drifted: ${wx0} -> ${wx1}`);
+  assert.ok(Math.abs(wy1 - wy0) < 1e-6, `wy drifted: ${wy0} -> ${wy1}`);
+
+  // Every intermediate frame of lerpView keeps the same zoom anchor fixed under the pointer.
+  for (const e of [0, 0.25, 0.5, 0.75, 1]) {
+    const mid = lerpView(start, zoomed, e);
+    const km = vp.fit / mid[2];
+    const sx = vp.width / 2 + (wx0 - mid[0]) * km;
+    const sy = vp.cy + (wy0 - mid[1]) * km;
+    assert.ok(Math.abs(sx - mx) < 1e-6, `anchor x drifted at e=${e}: ${sx} vs ${mx}`);
+    assert.ok(Math.abs(sy - my) < 1e-6, `anchor y drifted at e=${e}: ${sy} vs ${my}`);
+  }
+
+  // Panning shifts screen points 1:1 and clamps inside the root pack so it stays reachable.
+  const panned = panViewBy(zoomed, 50, -30, vp.fit, root, minW, maxW);
+  assert.ok(Math.abs(panned[0] - (zoomed[0] - (50 * zoomed[2]) / vp.fit)) < 1e-6);
+  assert.ok(Math.abs(panned[1] - (zoomed[1] + (30 * zoomed[2]) / vp.fit)) < 1e-6);
+
+  const far = panViewBy(zoomed, 1e6, 1e6, vp.fit, root, minW, maxW);
+  assert.ok(Math.hypot(far[0] - root.x, far[1] - root.y) <= root.r + 1e-6);
+
+  // Zoom bounds prevent zooming past minW or maxW.
+  assert.equal(clampView([root.x, root.y, 0.00001], root, minW, maxW)[2], minW);
+  assert.equal(clampView([root.x, root.y, 1e9], root, minW, maxW)[2], maxW);
+});
+
+test("findingProse strips raw wikilink citations while keeping aliased labels", () => {
+  assert.equal(
+    findingProse("See [[areas/delivery|Delivery]] for details [[claims/c1]]."),
+    "See Delivery for details.",
+  );
+  assert.equal(
+    findingProse("Latency spikes ([[claims/a]], [[claims/b]]) hurt retention."),
+    "Latency spikes hurt retention.",
+  );
+  assert.equal(findingProse("Single cite [[claims/x]]"), "Single cite");
+  assert.equal(findingProse("Plain text without links."), "Plain text without links.");
 });

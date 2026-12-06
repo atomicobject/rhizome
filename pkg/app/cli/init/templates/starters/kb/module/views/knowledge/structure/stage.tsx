@@ -2,12 +2,17 @@
 // containers that hold one, pills on smaller circles, every claim as a dot when the scope is small
 // enough (else batches of claims), and screen-size disclosure that turns claim dots into whole
 // labels, headlines and cards where they fit as they grow. A focused claim reads in full, with
-// its source and the claims it contradicts beside it. Click or tap zooms; pinch (or a trackpad
-// pinch) zooms toward the nearest circle; `Camera` hands the same view to controls outside.
+// its source and the claims it contradicts beside it. Shared camera gestures (scroll/pinch zoom at
+// pointer, drag-to-pan, keyboard navigation) come from ../lib/camera.ts, and shared chrome
+// (Crumbs, CanvasHint, ZoomControl) floats in the stage corners.
 import { NoteLink } from "@rhizome/kit";
+import { ZOOM_STEP, animateCamera, type CameraSource } from "../lib/camera.ts";
+import { CanvasHint, Crumbs, ZoomControl } from "../lib/canvas-chrome.tsx";
+import { useCamera } from "../lib/use-camera.ts";
 import { useClaimDetail, useClaimNote } from "../vault/data.ts";
 import {
   memo,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -16,12 +21,11 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type PointerEvent,
   type ReactNode,
   type Ref,
   type SyntheticEvent,
 } from "react";
-import { easeCubicInOut, interpolateZoom, type View } from "./pack.ts";
+import { interpolateZoom, type View } from "./pack.ts";
 import {
   HEALTH,
   TIERS,
@@ -37,12 +41,15 @@ import {
   isDot,
   kindTitle,
   label,
+  lerpView,
   marks,
-  pinchTarget,
+  panViewBy,
   placePills,
   placeTexts,
   tierOf,
   unsure,
+  viewBounds,
+  zoomViewAt,
   type Box,
   type Health,
   type StructNode,
@@ -96,66 +103,98 @@ export function meterStore() {
 export type MeterStore = ReturnType<typeof meterStore>;
 export const useMeter = (store: MeterStore) => useSyncExternalStore(store.subscribe, store.get);
 
+const sameView = (a: View, b: View) =>
+  Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4 && Math.abs(a[2] - b[2]) < 1e-4;
+
 /**
- * The view, animated toward the focus's frame whenever the focus changes (or a gesture lets go),
- * and the focus it left, whose marks stay drawn while the zoom runs so circles leave rather than
- * vanish. `live` sets the view directly while a gesture runs.
+ * The view, animated over the shared camera duration (250 ms ease-out-cubic, instant under
+ * prefers-reduced-motion) for focus changes, wheel/key/button zooms, arrow pans and fits, while
+ * keeping direct pointer drag and touch pinch 1:1. Tracks the focus it left so circles depart
+ * smoothly rather than vanishing.
  */
 function useZoom(focus: StructNode) {
   const [view, setView] = useState<View>(() => frame(focus));
-  const viewRef = useRef(view);
-  const last = useRef(focus);
-  const raf = useRef(0);
-  const [settle, setSettle] = useState(0);
+  const viewRef = useRef<View>(view);
+  const goalRef = useRef<View>(view);
+  const cancelRef = useRef<(() => void) | null>(null);
+
+  const lastFocusRef = useRef<{ id: string; frame: View }>({
+    id: focus.id,
+    frame: frame(focus),
+  });
+
+  const lastNodeRef = useRef<StructNode>(focus);
   const [from, setFrom] = useState<StructNode | null>(null);
 
-  const step = (v: View) => {
+  const stop = useCallback(() => {
+    cancelRef.current?.();
+    cancelRef.current = null;
+  }, []);
+
+  const step = useCallback((v: View) => {
     viewRef.current = v;
     setView(v);
-  };
+  }, []);
+
+  const setImmediate = useCallback(
+    (next: View) => {
+      stop();
+      goalRef.current = next;
+      step(next);
+      setFrom(null);
+    },
+    [stop, step],
+  );
+
+  const animateTo = useCallback(
+    (next: View, arc = false) => {
+      stop();
+      const start = viewRef.current;
+      goalRef.current = next;
+
+      if (sameView(start, next)) {
+        step(next);
+        setFrom(null);
+
+        return;
+      }
+
+      const interp = arc ? interpolateZoom(start, next) : (e: number) => lerpView(start, next, e);
+      cancelRef.current = animateCamera(
+        (e) => step(e < 1 ? interp(e) : next),
+        () => {
+          cancelRef.current = null;
+          step(next);
+          setFrom(null);
+        },
+      );
+    },
+    [stop, step],
+  );
+
+  useEffect(() => stop, [stop]);
 
   useEffect(() => {
-    const old = last.current;
-    last.current = focus;
-    const start = viewRef.current;
-    const end = frame(focus);
+    const prev = lastFocusRef.current;
+    const prevNode = lastNodeRef.current;
+    const nextFrame = frame(focus);
+    lastFocusRef.current = { id: focus.id, frame: nextFrame };
+    lastNodeRef.current = focus;
 
-    if (start.every((v, i) => v === end[i])) return;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // Same node with unchanged pack geometry (e.g. scoped dots arriving): preserve free pan/zoom.
+    if (prev.id === focus.id && sameView(prev.frame, nextFrame)) return;
 
-    if (reduce) {
-      step(end);
-
-      return;
-    }
-
-    if (old !== focus) setFrom(old);
-    const zoom = interpolateZoom(start, end);
-    const duration = Math.max(380, Math.min(920, zoom.duration * 0.62));
-    const t0 = performance.now();
-
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - t0) / duration);
-      step(t < 1 ? zoom(easeCubicInOut(t)) : end);
-
-      if (t < 1) raf.current = requestAnimationFrame(tick);
-      else setFrom(null);
-    };
-
-    raf.current = requestAnimationFrame(tick);
-
-    return () => cancelAnimationFrame(raf.current);
-  }, [focus, settle]);
+    if (prev.id !== focus.id) setFrom(prevNode);
+    animateTo(nextFrame, prev.id !== focus.id);
+  }, [focus, animateTo]);
 
   return {
     view,
     from,
     current: () => viewRef.current,
-    live(v: View) {
-      cancelAnimationFrame(raf.current);
-      step(v);
-    },
-    release: () => setSettle((s) => s + 1),
+    goal: () => goalRef.current,
+    live: setImmediate,
+    animateTo,
   };
 }
 
@@ -322,6 +361,7 @@ export function Stage({
   focus,
   nodes,
   onFocus,
+  onStepOut,
   spot,
   height,
   narrow,
@@ -334,6 +374,7 @@ export function Stage({
   focus: StructNode;
   nodes: Map<string, StructNode>;
   onFocus: (node: StructNode) => void;
+  onStepOut?: () => boolean | void;
   spot: Health | null;
   height: number;
   narrow: boolean;
@@ -351,29 +392,47 @@ export function Stage({
   const arcId = useId();
   const [hover, setHover] = useState<StructNode | null>(null);
 
-  useEffect(() => {
-    const el = ref.current;
-
-    if (!el) return;
-    const observer = new ResizeObserver(
-      ([e]) => e.contentRect.width && setWidth(e.contentRect.width),
-    );
-    observer.observe(el);
-
-    return () => observer.disconnect();
-  }, []);
-
-  // Texts and pills keep clear of the ribbon and the corner cards floating over the stage, and
-  // the framed circle keeps clear of the corner cards.
+  // Texts and pills keep clear of the floating chrome (crumbs, ribbon, corner cards, hint, zoom
+  // control), and the framed root circle keeps clear of the corner cards.
   const [float, setFloat] = useState<{ ribbon: Box[]; corners: Box[] }>({
     ribbon: [],
     corners: [],
   });
-  useLayoutEffect(() => {
+
+  const floatRef = useRef(float);
+  floatRef.current = float;
+
+  const measureChrome = useCallback(() => {
     const el = ref.current;
 
     if (!el) return;
     const o = el.getBoundingClientRect();
+
+    if (!o.width || !o.height) return;
+
+    const zoomEl = el.querySelector(":scope > .kb-zoom");
+    const hintEl = el.querySelector(":scope > .kb-hint");
+    const crumbsEl = el.querySelector(":scope > .kb-crumbs");
+
+    const zoomRect = zoomEl?.getBoundingClientRect();
+    const zoomW = zoomRect ? Math.ceil(zoomRect.width) : 0;
+    const zoomH = zoomRect ? Math.ceil(o.bottom - zoomRect.top) : 0;
+    const crumbsRect = crumbsEl?.getBoundingClientRect();
+    const crumbsH = crumbsRect ? Math.ceil(crumbsRect.bottom - o.top) : 44;
+
+    const stackHint = !!hintEl && zoomW > 0 && o.width - zoomW - 24 < 150;
+
+    if (stackHint) el.setAttribute("data-stack-hint", "");
+    else el.removeAttribute("data-stack-hint");
+
+    el.style.setProperty("--ks-zoom-w", `${zoomW}px`);
+    el.style.setProperty("--ks-zoom-h", `${zoomH}px`);
+    el.style.setProperty("--ks-crumbs-h", `${crumbsH}px`);
+
+    const hintRect = hintEl?.getBoundingClientRect();
+    const hintH = hintRect ? Math.ceil(o.bottom - hintRect.top) : 0;
+    el.style.setProperty("--ks-hint-h", `${hintH}px`);
+
     const boxes = (sel: string) =>
       [...el.querySelectorAll(sel)].map((c) => {
         const b = c.getBoundingClientRect();
@@ -385,27 +444,68 @@ export function Stage({
           b: b.bottom - o.top + 4,
         };
       });
-    const next = { ribbon: boxes(":scope > .ks-ribbon"), corners: boxes(":scope > .ks-corner") };
 
-    if (JSON.stringify(next) !== JSON.stringify(float)) setFloat(next);
-  });
+    const next = {
+      ribbon: boxes(":scope > .ks-ribbon, :scope > .kb-crumbs"),
+      corners: boxes(":scope > .ks-corner, :scope > .kb-hint, :scope > .kb-zoom"),
+    };
+
+    if (JSON.stringify(next) !== JSON.stringify(floatRef.current)) {
+      floatRef.current = next;
+      setFloat(next);
+    }
+  }, []);
+
+  useEffect(() => {
+    const el = ref.current;
+
+    if (!el) return;
+
+    const resize = new ResizeObserver(([e]) => {
+      if (e.contentRect.width) setWidth(e.contentRect.width);
+      measureChrome();
+    });
+
+    resize.observe(el);
+
+    const mutate = new MutationObserver(() => measureChrome());
+    mutate.observe(el, { childList: true });
+
+    return () => {
+      resize.disconnect();
+      mutate.disconnect();
+    };
+  }, [measureChrome]);
+
+  useLayoutEffect(() => {
+    measureChrome();
+  }, [measureChrome, width, height, focus, narrow, !!ribbon, !!corners, spot]);
+
   const blocked = [...float.ribbon, ...float.corners];
 
-  // The ribbon floats over the stage's top edge; the pack centres in the room below it. The whole
-  // pack stays clear of the corner cards; a focus deeper in fills the stage under them.
-  const top = ribbon ? 40 : 0;
-  const cy = top + (height - top) / 2;
-  const clear = focus.parent
-    ? Infinity
-    : Math.min(
-        ...float.corners.map((b) =>
-          Math.hypot(
-            Math.max(b.l - width / 2, 0, width / 2 - b.r),
-            Math.max(b.t - cy, 0, cy - b.b),
+  // Crumbs (and the ribbon on wide screens) sit along the stage's top edge; the pack centres in
+  // the clear room below them. The whole pack stays clear of the corner cards; a focus deeper in
+  // fills the stage under them.
+  const top = narrow ? 40 : 44;
+  const bottomPad = narrow ? 48 : 0;
+  const cy = top + (height - top - bottomPad) / 2;
+
+  const clear =
+    focus.parent || narrow
+      ? Infinity
+      : Math.min(
+          ...float.corners.map((b) =>
+            Math.hypot(
+              Math.max(b.l - width / 2, 0, width / 2 - b.r),
+              Math.max(b.t - cy, 0, cy - b.b),
+            ),
           ),
-        ),
-      );
-  const fit = Math.max(240, Math.min(width, height - top, clear * 2.04) - (narrow ? 6 : 24));
+        );
+
+  const fit = Math.max(
+    240,
+    Math.min(width, height - top - bottomPad, clear * 2.04) - (narrow ? 6 : 24),
+  );
   const k = fit / view[2];
   const sx = (n: StructNode) => width / 2 + (n.x - view[0]) * k;
   const sy = (n: StructNode) => cy + (n.y - view[1]) * k;
@@ -561,117 +661,69 @@ export function Stage({
     return n?.kind === "claim" && n.r ? [n] : [];
   });
 
-  const click = (n: StructNode) =>
+  const { minW, maxW } = useMemo(
+    () => viewBounds(root, nodes.values(), focus),
+    [root, nodes, focus],
+  );
+
+  const clickNode = (n: StructNode) =>
     n === focus ? focus.parent && onFocus(focus.parent) : onFocus(n);
 
-  // Pinch on touch, and a trackpad pinch (a ctrl wheel), zoom the view live and settle on a circle.
-  const gesture = useRef<{
-    pts: Map<number, { x: number; y: number }>;
-    pinch: { d0: number; v0: View; mx: number; my: number } | null;
-    wheel: number;
-  }>({ pts: new Map(), pinch: null, wheel: 0 });
+  const zoomAt = (mx: number, my: number, factor: number, source?: CameraSource) => {
+    const base = source === "pointer" ? zoom.current() : zoom.goal();
+    const next = zoomViewAt(base, factor, mx, my, { width, cy, fit }, root, minW, maxW);
 
-  const zoomAbout = (v0: View, scale: number, mx: number, my: number): View => {
-    const k0 = fit / v0[2];
-    const wx = v0[0] + (mx - width / 2) / k0,
-      wy = v0[1] + (my - cy) / k0;
-    const w = Math.min(frame(root)[2] * 1.2, v0[2] / scale);
-    const k1 = fit / w;
-
-    return [wx - (mx - width / 2) / k1, wy - (my - cy) / k1, w];
+    if (source === "pointer") zoom.live(next);
+    else zoom.animateTo(next);
   };
+
+  const panBy = (dx: number, dy: number, source?: CameraSource) => {
+    const base = source === "pointer" ? zoom.current() : zoom.goal();
+    const next = panViewBy(base, dx, dy, fit, root, minW, maxW);
+
+    if (source === "pointer") zoom.live(next);
+    else zoom.animateTo(next);
+  };
+
+  const fitFocus = () => zoom.animateTo(frame(focus));
 
   useImperativeHandle(camera, () => ({
-    zoomAt: (x, y, factor) => zoom.live(zoomAbout(zoom.current(), factor, x, y)),
-    panBy(dx, dy) {
-      const [x, y, w] = zoom.current();
-
-      zoom.live([x - (dx * w) / fit, y - (dy * w) / fit, w]);
-    },
-    fit: zoom.release,
+    zoomAt: (x, y, factor) => zoomAt(x, y, factor, "key"),
+    panBy: (dx, dy) => panBy(dx, dy, "key"),
+    fit: fitFocus,
   }));
 
-  const settle = () => {
-    const target = pinchTarget(focus, zoom.current());
-
-    if (target === focus) zoom.release();
-    else onFocus(target);
-  };
-
-  const local = (e: { clientX: number; clientY: number }) => {
-    const r = ref.current!.getBoundingClientRect();
-
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-
-  const pointer = {
-    onPointerDown(e: PointerEvent) {
-      if (e.pointerType !== "touch") return;
-      const g = gesture.current;
-      g.pts.set(e.pointerId, local(e));
-
-      if (g.pts.size === 2) {
-        const [a, b] = [...g.pts.values()];
-        g.pinch = {
-          d0: Math.hypot(a.x - b.x, a.y - b.y) || 1,
-          v0: zoom.current(),
-          mx: (a.x + b.x) / 2,
-          my: (a.y + b.y) / 2,
-        };
-      }
+  useCamera(ref, {
+    zoomAt,
+    panBy,
+    fit: fitFocus,
+    stepOut: onStepOut,
+    click: (e) => {
+      if (e.target === ref.current || e.target instanceof SVGSVGElement)
+        if (focus.parent) onFocus(focus.parent);
     },
-    onPointerMove(e: PointerEvent) {
-      const g = gesture.current;
+  });
 
-      if (!g.pts.has(e.pointerId)) return;
-      g.pts.set(e.pointerId, local(e));
+  const crumbItems = useMemo(() => {
+    const trail = ancestors(focus);
+    const seen = new Map<string, number>();
 
-      if (!g.pinch || g.pts.size < 2) return;
-      const [a, b] = [...g.pts.values()];
-      const { d0, v0, mx, my } = g.pinch;
-      zoom.live(zoomAbout(v0, Math.hypot(a.x - b.x, a.y - b.y) / d0, mx, my));
-    },
-    onPointerUp(e: PointerEvent) {
-      const g = gesture.current;
-      g.pts.delete(e.pointerId);
+    for (const n of trail) seen.set(n.title, (seen.get(n.title) ?? 0) + 1);
 
-      if (g.pinch && g.pts.size < 2) {
-        g.pinch = null;
-        settle();
-      }
-    },
-  };
+    const name = (n: StructNode) =>
+      seen.get(n.title)! > 1 && (n.kind === "area" || n.kind === "concept")
+        ? `${n.title} (${n.kind})`
+        : n.title;
 
-  const settleRef = useRef(settle);
-  settleRef.current = settle;
-  const aboutRef = useRef(zoomAbout);
-  aboutRef.current = zoomAbout;
-  useEffect(() => {
-    const el = ref.current;
+    return trail.map((n) => ({
+      key: n.id,
+      label: name(n),
+      onClick: n === focus ? undefined : () => onFocus(n),
+    }));
+  }, [focus, onFocus]);
 
-    if (!el) return;
-
-    const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      zoom.live(
-        aboutRef.current(
-          zoom.current(),
-          Math.exp(-e.deltaY * 0.01),
-          e.clientX - r.left,
-          e.clientY - r.top,
-        ),
-      );
-      window.clearTimeout(gesture.current.wheel);
-      gesture.current.wheel = window.setTimeout(() => settleRef.current(), 180);
-    };
-
-    el.addEventListener("wheel", wheel, { passive: false });
-
-    return () => el.removeEventListener("wheel", wheel);
-    // zoom's methods only touch refs and setters, so the listener binds once.
-  }, []);
+  const canZoomIn = view[2] > minW * 1.01;
+  const canZoomOut = view[2] < maxW * 0.99;
 
   const dotAt = (e: SyntheticEvent) => {
     const i = (e.target as Element).getAttribute?.("data-i");
@@ -688,14 +740,13 @@ export function Stage({
   return (
     <div
       ref={ref}
-      className="ks-stage"
+      className="ks-stage kb-canvas"
+      data-ribbon={ribbon ? "" : undefined}
       style={{ height }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget || e.target instanceof SVGSVGElement)
-          if (focus.parent) onFocus(focus.parent);
-      }}
-      {...pointer}
-      onPointerCancel={pointer.onPointerUp}
+      tabIndex={0}
+      role="region"
+      aria-roledescription="canvas"
+      aria-label={`${focus.title}. Scroll to zoom, drag to pan, click a circle to open, Esc to step out, 0 to fit.`}
     >
       <svg
         width={width}
@@ -733,7 +784,7 @@ export function Stage({
             r={(n.r * k).toFixed(2)}
             onClick={(e) => {
               e.stopPropagation();
-              click(n);
+              clickNode(n);
             }}
             onMouseEnter={() => setHover(n)}
             onMouseLeave={() => setHover((h) => (h === n ? null : h))}
@@ -751,7 +802,7 @@ export function Stage({
 
               if (!n) return;
               e.stopPropagation();
-              click(n.kind === "batch" ? n.parent! : n);
+              clickNode(n.kind === "batch" ? n.parent! : n);
             }}
             onMouseOver={(e) => setHover(dotAt(e))}
             onMouseOut={() => setHover(null)}
@@ -814,6 +865,7 @@ export function Stage({
             <div
               key={n.id}
               className="ks-focus"
+              data-camera-ignore
               style={{
                 transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`,
                 width: w,
@@ -847,8 +899,22 @@ export function Stage({
           ),
         )}
       </div>
+      <Crumbs items={crumbItems} />
+      {ribbon && (
+        <div className="ks-ribbon" data-camera-ignore="pointer">
+          {ribbon}
+        </div>
+      )}
       {corners}
-      {ribbon && <div className="ks-ribbon">{ribbon}</div>}
+      <CanvasHint />
+      <ZoomControl
+        level={focus.title}
+        onZoomIn={() => zoomAt(width / 2, cy, ZOOM_STEP, "key")}
+        onZoomOut={() => zoomAt(width / 2, cy, 1 / ZOOM_STEP, "key")}
+        onFit={fitFocus}
+        canZoomIn={canZoomIn}
+        canZoomOut={canZoomOut}
+      />
       {hover && hover !== focus && (
         <div className="ks-tip" role="status">
           <b>{hover.title}</b>
