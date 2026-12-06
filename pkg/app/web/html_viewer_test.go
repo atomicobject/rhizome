@@ -322,7 +322,7 @@ func TestBrowserMutationOriginGuardRejectsBeforeHandlerMutation(t *testing.T) {
 		{name: "configured origin same-origin localhost", configured: external, scheme: "http", host: "localhost:8787", origin: "http://localhost:8787"},
 		{name: "configured origin same-origin IPv6 loopback", configured: external, scheme: "http", host: "[::1]:8787", origin: "http://[::1]:8787", peer: "[::1]:50000"},
 		{name: "configured origin loopback foreign origin", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "http://evil.example.test", deny: true},
-		{name: "configured origin loopback other port", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "http://localhost:9999", deny: true},
+		{name: "configured origin loopback other port", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "http://127.0.0.1:9999", deny: true},
 		{name: "configured origin loopback different scheme", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "https://127.0.0.1:8787", deny: true},
 		{name: "configured origin loopback opaque origin", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "null", deny: true},
 		// Default deployment: no configured origin, so the request's own
