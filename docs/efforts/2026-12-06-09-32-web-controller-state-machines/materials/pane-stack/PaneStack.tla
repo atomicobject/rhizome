@@ -7,12 +7,15 @@
 (* guard below is the code's own `paneRequestVersion === requestVersion` or  *)
 (* `controller.signal.aborted` check.  Reads start and finish in separate    *)
 (* steps, so finishes can arrive late and in any order.                      *)
+(* Fixed = TRUE describes paneStackMachine.ts, which replaced that code: a   *)
+(* delete keeps what the pane asked for, and one matcher follows the URL.    *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxId,
           Nodes,             \* "N" is the tab's note; the others are its sections
           BackgroundEvents,  \* TRUE: disk changes, index retries and edit sessions run too
-          UserCanRetry       \* TRUE: the user may press the error pane's Retry button
+          UserCanRetry,      \* TRUE: the user may press the error pane's Retry button
+          Fixed              \* TRUE: paneStackMachine.ts; FALSE: the code it replaced
 Ids   == 1..MaxId
 None  == "none"
 
@@ -50,6 +53,10 @@ ForgetPanes(P) == [p \in Ids |-> IF p \in P THEN Gone ELSE pane[p]]
 \* A pane's own reload target: pane.resolvedRef || pane.requestedRef.
 Own(p) == IF pane[p].s # None THEN pane[p].s ELSE pane[p].t
 
+\* A pane that can still re-read its node. In the old code only a deleted pane
+\* lost its target, so this is the same set the old `t # None` guards named.
+Live(p) == OnStack(p) /\ pane[p].e # "deleted"
+
 -----------------------------------------------------------------------------
 Init ==
   \* NoteTab's activation effect already ran openRootPane(tab.path).
@@ -68,6 +75,7 @@ UrlChanges ==
   /\ UNCHANGED <<stack, pane, inflight, nextId, processed, idx>>
 
 \* NoteTab's stack-sync effect. Waits for the root workspace.
+\* Fixed: the machine's one matcher (serves), the pane's target or its node.
 NoteTabMatch(p) == pane[p].t = url \/ pane[p].s = url
 \* focusOrPushNodeFromIndex's string matcher: paneNodeKey = path#anchor.
 HookMatch(p) == pane[p].at = url
@@ -85,7 +93,7 @@ SyncToUrl ==
                    /\ UNCHANGED nextId
      IN IF url = "N" THEN Cut(1)                          \* closePaneAt(1)
         ELSE IF tabHits # {} THEN Cut(Min(tabHits))       \* closePaneAt(existing + 1)
-        ELSE IF hookHits # {} THEN                        \* focusOrPush finds it: {pushed: false}
+        ELSE IF ~Fixed /\ hookHits # {} THEN              \* focusOrPush finds it: {pushed: false}
                UNCHANGED <<stack, pane, inflight, nextId>>
         ELSE /\ nextId <= MaxId                           \* push and load a new pane
              /\ stack' = Append(stack, nextId)
@@ -119,15 +127,16 @@ ReadFails ==
 \* node.changed makes one pane re-read its own node.
 NoteChangesOnDisk ==
   /\ BackgroundEvents
-  /\ \E p \in Ids : OnStack(p) /\ pane[p].t # None /\ LoadPane(pane, inflight, p, Own(p))
+  /\ \E p \in Ids : Live(p) /\ LoadPane(pane, inflight, p, Own(p))
   /\ UNCHANGED <<stack, nextId, url, processed, idx>>
 
-\* node.deleted for a pane's resolved ref.
+\* node.deleted for a pane's resolved ref. The old code cleared what the pane
+\* asked for but kept path#anchor; Fixed keeps the target with the deleted view.
 NodeDeleted ==
   /\ \E p \in Ids :
        /\ OnStack(p) /\ pane[p].s # None
-       /\ pane' = [pane EXCEPT ![p] = [@ EXCEPT !.t = None, !.s = None, !.l = FALSE,
-                                                !.e = "deleted"]]
+       /\ pane' = [pane EXCEPT ![p] = [@ EXCEPT !.t = IF Fixed THEN @ ELSE None, !.s = None,
+                                                !.l = FALSE, !.e = "deleted"]]
        /\ inflight' = Abort(inflight, {p})
   /\ UNCHANGED <<stack, nextId, url, processed, idx>>
 
@@ -149,7 +158,7 @@ IndexRetries ==
 \* whose shown node has a returned workspace take it, the rest re-read.
 SessionChanges ==
   BackgroundEvents /\
-  \E P \in SUBSET {p \in Ids : OnStack(p) /\ pane[p].t # None}, W \in SUBSET Nodes :
+  \E P \in SUBSET {p \in Ids : Live(p)}, W \in SUBSET Nodes :
     LET sat == {p \in P : pane[p].s \in W}
         rest == P \ sat
     IN /\ P # {}
@@ -163,6 +172,8 @@ SessionChanges ==
 
 \* The Retry button on the top pane (shown when not loading, errored, no content).
 \* NoteTab: loadPane(current.id, current.resolvedRef || current.requestedRef || tab.path).
+\* Fixed: retryPressed reloads the pane's own node; a pane never loses its
+\* target, so the tab.path fallback never runs.
 UserRetries ==
   /\ UserCanRetry
   /\ ~pane[Top].l /\ pane[Top].e # "none" /\ pane[Top].s = None

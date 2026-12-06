@@ -1,9 +1,11 @@
 export const title = "Note tab pane stack (usePaneStack + NoteTab)";
 const panesOf = (v) => Object.values(v.stack).map((id) => v.pane[id]);
-const crumb = (p, i) =>
-  p.t === "none"
-    ? i === 0 ? "deleted note" : "deleted"
-    : p.t === "N" ? (i === 0 ? "Note" : "Note again") : `#${p.t}`;
+const crumb = (p, i) => {
+  const name = p.t === "none" ? "" : p.t === "N" ? (i === 0 ? "Note" : "Note again") : `#${p.t}`;
+  // The old code cleared a deleted pane's target; the fixed machine keeps it.
+  if (p.e !== "deleted") return name;
+  return name ? `${name} deleted` : i === 0 ? "deleted note" : "deleted";
+};
 export const state = (v) => {
   const panes = panesOf(v);
   const top = panes[panes.length - 1];
