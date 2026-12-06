@@ -1,7 +1,9 @@
 // Atlas (SPEC-0145 US6, US11): the KB as a map that fills its pane. Top-level areas are regions
 // sized by their claims, child areas sub-regions, concepts cities, and confidence the ground
 // they stand on. Built on the one vault outline read; when the KB holds few enough claims
-// (`useClaimDots` complete) each one is a mark, otherwise kinds collapse into counted symbols.
+// (`useClaimDots` complete) each one is a mark. Past the cap the world is drawn at a smaller
+// scale, so there is further to zoom, its marks are a sample (one for every so many claims),
+// and the place the camera comes to rest in loads its own claims.
 import {
   useEffect,
   useLayoutEffect,
@@ -25,7 +27,17 @@ import { productLabel } from "./lib/decisions.ts";
 import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
 import { clamp } from "./atlas/geometry.ts";
 import { buildAtlas, sheetFor, type Atlas } from "./atlas/layout.ts";
-import { activity, dateOf, highways, onlyFor, placeClaims, type Street } from "./atlas/claims.ts";
+import {
+  activity,
+  dateOf,
+  highways,
+  onlyFor,
+  placeClaims,
+  type Scope,
+  type Street,
+} from "./atlas/claims.ts";
+import { useWild } from "./atlas/ground.ts";
+import { perFor, sampleClaims } from "./atlas/sample.ts";
 import {
   allTime,
   isMonth,
@@ -164,6 +176,11 @@ const NARROW = 720;
 
 const n0 = (v: number) => v.toLocaleString("en-US");
 
+const keyOf = (s: Scope) => ("areaId" in s ? `a:${s.areaId}` : `c:${s.conceptId}`);
+
+const scopeOf = (key: string): Scope | null =>
+  !key ? null : key.startsWith("c:") ? { conceptId: key.slice(2) } : { areaId: key.slice(2) };
+
 function AtlasBody({ outline, product }: { outline: VaultOutline; product: string }) {
   const params = useViewParams();
   const body = useRef<HTMLDivElement>(null);
@@ -212,38 +229,71 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
     concept = isText(params.concept) ? params.concept : "",
     area = isText(params.area) ? params.area : "";
 
-  // Past the cap, a selected city or area that fits under it loads its own claims; a claim
-  // selected inside keeps them.
+  // Past the cap the marks are a sample of the outline's counts, with the countryside's share
+  // from one grouped read.
+  const sampled = outline.total > cap;
+  const per = perFor(outline.total, cap);
+  const wild = useWild(outline, sampled);
+  const sample = useMemo(
+    () =>
+      sampled
+        ? {
+            dots: sampleClaims(
+              outline,
+              (id) => atlas.cityById.get(id)?.homeId ?? null,
+              wild.data ?? null,
+              per,
+            ),
+            per,
+          }
+        : null,
+    [sampled, outline, atlas, wild.data, per],
+  );
+
+  // Two places load their own claims when they fit under the cap: the selected city or area
+  // (a claim selected inside keeps it), and the widest place the camera has come to rest in.
+  const fits = (s: Scope) =>
+    ("areaId" in s
+      ? (atlas.byId.get(s.areaId)?.area?.stats.members ?? Infinity)
+      : (atlas.cityById.get(s.conceptId)?.concept.members ?? Infinity)) <= cap;
   const place = useRef("");
   const city = atlas.cityById.get(concept);
   const region = atlas.byId.get(area)?.area;
 
-  if (dots.data?.complete !== false) place.current = "";
-  else if (city) place.current = city.concept.members <= cap ? `c:${city.id}` : "";
-  else if (region) place.current = region.stats.members <= cap ? `a:${region.id}` : "";
+  if (!sampled) place.current = "";
+  else if (city) place.current = fits({ conceptId: city.id }) ? `c:${city.id}` : "";
+  else if (region) place.current = fits({ areaId: region.id }) ? `a:${region.id}` : "";
   else if (!claim) place.current = "";
 
+  const [focus, setFocus] = useState("");
   const placeKey = place.current;
-  const scope = useMemo(
-    () =>
-      !placeKey
-        ? null
-        : placeKey.startsWith("c:")
-          ? { conceptId: placeKey.slice(2) }
-          : { areaId: placeKey.slice(2) },
-    [placeKey],
-  );
+  const focusKey = sampled ? focus : "";
+  const scope = useMemo(() => scopeOf(placeKey), [placeKey]);
+  const nearby = useMemo(() => scopeOf(focusKey), [focusKey]);
   const scoped = useClaimDots(outline, scope, cap);
-  const local = scope && scoped.data?.complete ? scoped.data.dots : null;
+  const near = useClaimDots(outline, nearby, cap);
+
+  const loaded = useMemo(() => {
+    const sets = [
+      { scope, data: scoped.data },
+      { scope: nearby, data: near.data },
+    ].filter((x) => x.scope && x.data?.complete);
+
+    if (!sets.length) return null;
+    const dots = new Map(sets.flatMap((x) => x.data!.dots).map((d) => [d.path, d]));
+
+    return { dots: [...dots.values()], only: onlyFor(atlas, ...sets.map((x) => x.scope!)) };
+  }, [atlas, scope, scoped.data, nearby, near.data]);
+  const local = loaded?.dots ?? null;
 
   const street = useMemo(
     () =>
       dots.data?.complete
         ? placeClaims(atlas, dots.data.dots, when)
-        : scope && local
-          ? placeClaims(atlas, local, when, onlyFor(atlas, scope))
+        : sample
+          ? placeClaims(atlas, loaded?.dots ?? [], when, loaded?.only, sample)
           : null,
-    [atlas, dots.data, when, scope, local],
+    [atlas, dots.data, when, sample, loaded],
   );
 
   // The time lens dates each claim by its source when the claims are loaded.
@@ -265,7 +315,11 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   const sel = useMemo<Selection>(
     () =>
       claim
-        ? { kind: "claim", id: claim, ...(claimMark ? { at: [claimMark.x, claimMark.y] } : {}) }
+        ? {
+            kind: "claim",
+            id: claim,
+            ...(claimMark ? { at: [claimMark.x, claimMark.y], u: claimMark.u } : {}),
+          }
         : atlas.cityById.has(concept)
           ? { kind: "city", id: concept }
           : atlas.byId.get(area)?.area
@@ -292,7 +346,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
     (100 * (outline.byConfidence.validated ?? 0)) / Math.max(1, outline.total),
   );
   const regions = atlas.territories.filter((t) => t.depth === 0 && t.area).length;
-  const sub = `${n0(outline.total)} claims in ${plural(regions, "region")} and ${plural(atlas.cities.length, "city", "cities")}, ${solid}% on solid ground`;
+  const sub = `${n0(outline.total)} claims in ${plural(regions, "region")} and ${plural(atlas.cities.length, "city", "cities")}, ${solid}% on solid ground${per > 1 ? `. A mark is about ${n0(per)} claims; zoom in for each one.` : ""}`;
 
   const filter = (
     <ProductFilter
@@ -361,6 +415,14 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
           perMonth={dated?.perMonth ?? null}
           walk={walk}
           onSelect={select}
+          onFocus={
+            sampled
+              ? (scopes) => {
+                  const fit = scopes.find(fits);
+                  setFocus(fit ? keyOf(fit) : "");
+                }
+              : undefined
+          }
         />
         {narrow || guide ? (
           <AtlasPanel
@@ -410,8 +472,8 @@ export default function AtlasView() {
   return (
     <main className="ak-page atlas">
       <AreaHeader title="Atlas">
-        Regions are areas, cities are concepts, every mark is a claim, and the ground is how sure
-        the KB is.
+        Regions are areas, cities are concepts, marks are claims, and the ground is how sure the KB
+        is.
       </AreaHeader>
       <SectionBody status={sectionStatus(outline)} what="the atlas">
         {() => o && <AtlasBody outline={o} product={product} />}

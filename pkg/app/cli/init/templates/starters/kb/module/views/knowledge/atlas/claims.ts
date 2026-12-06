@@ -2,9 +2,10 @@
 // few enough claims (`useClaimDots` complete), every claim is a mark. A claim with a concept
 // stands on its home city's rings, in the sector of its kind; one without stands in its home
 // area's countryside, in a seeded slot within its footing's band, so the ground under it reads
-// as terrain. Claims that name two concepts are the roads between their cities, and areas that
-// share members are the highways between regions. Pure and kit-free so `node --test` can
-// import it.
+// as terrain. Past the cap the marks are a sample (sample.ts), placed the same way, with the
+// real claims of any place loaded on its own standing in for its share of the sample. Claims
+// that name two concepts are the roads between their cities, and areas that share members are
+// the highways between regions. Pure and kit-free so `node --test` can import it.
 import type { ClaimDotVM, Counts, VaultOutline } from "../vault/model.ts";
 import {
   TAU,
@@ -17,8 +18,8 @@ import {
   scaleAbout,
   type Pt,
 } from "./geometry.ts";
-import { PLAN, UNMAPPED, type Atlas, type City, type Territory } from "./layout.ts";
-import { QUARTERS, quarterOf } from "./lens.ts";
+import { PLAN, UNMAPPED, planRings, type Atlas, type City, type Territory } from "./layout.ts";
+import { quarterOf, quarters } from "./lens.ts";
 import type { Glyph } from "./symbols.tsx";
 
 /** A claim's map symbol, by kind: works for what is known, forts for rules, flags for
@@ -65,6 +66,11 @@ export type ClaimMark = {
   regionId: string;
   /** When it was heard: its source's date, else when it was filed. */
   when: string | null;
+  /** Claims it stands for: 1 for a claim, more for a sampled mark. */
+  n: number;
+  /** Its scale: the plan it stands on (or the ground round it) is `u` times `PLAN`, and its
+   * symbol is drawn to match. */
+  u: number;
 };
 
 /** A road: claims naming both concepts, `w` of them. */
@@ -80,21 +86,34 @@ export type Street = {
   /** Soft ground, marsh and fog under the countryside's claims. */
   patches: Patch[];
   roads: Road[];
-  /** Set when only one place's claims are loaded (past the cap): the cities and areas whose
-   * claims are all here. Everything else draws grouped. */
-  only?: Only;
+  /** Claims a sampled mark stands for; 1 when every mark is a claim. */
+  per: number;
+  /** Set when the marks are a sample (past the cap): the cities and areas whose own claims
+   * are loaded and drawn one by one. Everywhere else a mark stands for `per` claims. */
+  real?: Only;
 };
 
 export type Only = { cities: Set<string>; areas: Set<string> };
 
-/** Whether the street holds every claim standing in a city. */
-export const holds = (street: Street | null, cityId: string) =>
-  !!street && (!street.only || street.only.cities.has(cityId));
+/** The stand-in claims of a KB too big to load, one for every `per` real ones. */
+export type Sample = { dots: ClaimDotVM[]; per: number };
 
-/** The places a scoped read holds whole: a concept's city, or an area's subtree with the
- * cities homed in it (every claim standing there names one of the area's concepts). */
-export function onlyFor(atlas: Atlas, scope: { conceptId: string } | { areaId: string }): Only {
-  if ("conceptId" in scope) return { cities: new Set([scope.conceptId]), areas: new Set() };
+/** Whether the street holds every claim standing in a city, each as its own mark. */
+export const holds = (street: Street | null, cityId: string) =>
+  !!street && (!street.real || street.real.cities.has(cityId));
+
+/** The scale a city's own claims stand at: what is drawn when they are loaded, else what its
+ * members would take. */
+export const cityScale = (street: Street | null, c: City) =>
+  (holds(street, c.id) ? street!.byCity.get(c.id)?.[0]?.u : undefined) ??
+  planScale(c, c.concept.members);
+
+export type Scope = { conceptId: string } | { areaId: string };
+
+/** The places scoped reads hold whole: a concept's city, or an area's subtree with the cities
+ * homed in it (every claim standing there names one of the area's concepts). */
+export function onlyFor(atlas: Atlas, ...scopes: Scope[]): Only {
+  const cities = new Set<string>();
   const areas = new Set<string>();
   const walk = (id: string) => {
     const t = atlas.byId.get(id);
@@ -104,12 +123,36 @@ export function onlyFor(atlas: Atlas, scope: { conceptId: string } | { areaId: s
     t.childIds.forEach(walk);
   };
 
-  walk(scope.areaId);
+  for (const scope of scopes)
+    if ("conceptId" in scope) cities.add(scope.conceptId);
+    else walk(scope.areaId);
 
-  return {
-    cities: new Set(atlas.cities.filter((c) => areas.has(c.homeId)).map((c) => c.id)),
-    areas,
-  };
+  for (const c of atlas.cities) if (areas.has(c.homeId)) cities.add(c.id);
+
+  return { cities, areas };
+}
+
+/** The place a camera centred on (x, y) at scale `k` has come into, for loading its claims
+ * past the cap: the largest area there that fills most of the frame (`frame` is its shorter
+ * side in px), else the city whose wall does. The caller decides whether it is small enough
+ * to load. */
+export function focusOf(atlas: Atlas, x: number, y: number, k: number, frame: number): Scope[] {
+  const out: Scope[] = [];
+
+  for (const t of [...atlas.territories].sort((a, b) => a.depth - b.depth)) {
+    if (!t.area) continue;
+    const pts = t.coast?.pts ?? t.cell;
+    const b = boxOf([pts]);
+
+    if (Math.max(b.x1 - b.x0, b.y1 - b.y0) * k >= 0.8 * frame && inside(pts, [x, y]))
+      out.push({ areaId: t.id });
+  }
+
+  const c = atlas.cities.find(
+    (c) => Math.hypot(c.x - x, c.y - y) <= c.R * 1.5 && c.R * k >= frame / 6,
+  );
+
+  return c ? [...out, { conceptId: c.id }] : out;
 }
 
 type DateOf = (d: ClaimDotVM) => string | null;
@@ -184,33 +227,60 @@ function homeCity(atlas: Atlas, d: ClaimDotVM): City | null {
   return best;
 }
 
-/** Claims on a city's rings: kinds take sectors in a fixed order, a sector's share follows its
- * count, and within a sector validated claims stand nearest the centre, newest first. */
-function ringUp(c: City, list: ClaimDotVM[]): Map<string, Pt> {
-  const out = new Map<string, Pt>();
-  const groups = QUARTERS.map((q) => ({ id: q.id, list: [] as ClaimDotVM[] }));
+/** A plan's scale for `n` marks: full size while they fit inside the city's wall, else just
+ * small enough that they do. */
+export const planScale = (c: City, n: number) => Math.min(1, c.R / planRings(n).R);
 
-  for (const d of list) groups.find((g) => g.id === quarterOf(d.kind))!.list.push(d);
-  const live = groups.filter((g) => g.list.length);
-  const n = list.length || 1;
-  const shares = live.map((g) => Math.max(g.list.length / n, live.length > 1 ? 0.07 : 1));
+/** A plan's quarters as sectors of the circle, in a fixed order from a seeded angle: each
+ * kind's share of what stands there, none under 7% so a small quarter still shows. */
+export function sectors(c: City, byKind: Counts) {
+  const qs = quarters(byKind);
+  const n = qs.reduce((s, q) => s + q.count, 0) || 1;
+  const shares = qs.map((q) => Math.max(q.count / n, qs.length > 1 ? 0.07 : 1));
   const tot = shares.reduce((s, v) => s + v, 0) || 1;
   let a = (hash(c.id) % 628) / 100;
 
-  live.forEach((g, gi) => {
+  return qs.map((q, i) => {
+    const a0 = a;
+    a += (shares[i] / tot) * TAU;
+
+    return { ...q, a0, end: a, mid: (a0 + a) / 2, n };
+  });
+}
+
+const kindsOf = (list: ClaimDotVM[]) => {
+  const n: Counts = {};
+
+  for (const d of list) n[d.kind ?? ""] = (n[d.kind ?? ""] ?? 0) + 1;
+
+  return n;
+};
+
+/** Claims on a city's rings, the plan drawn at scale `u`: each stands in its kind's sector of
+ * `byKind` (what the whole city holds, which a sample only samples), and within a sector
+ * validated claims stand nearest the centre, newest first. */
+function ringUp(c: City, list: ClaimDotVM[], u: number, byKind: Counts): Map<string, Pt> {
+  const out = new Map<string, Pt>();
+  const live = sectors(c, byKind).map((q) => ({ ...q, list: [] as ClaimDotVM[] }));
+
+  // A claim of a kind the counts do not know stands in the first quarter.
+  for (const d of list) (live.find((g) => g.id === quarterOf(d.kind)) ?? live[0])?.list.push(d);
+
+  for (const g of live) {
     g.list.sort(
       (x, y) =>
         CONF(x.confidence) - CONF(y.confidence) ||
         cmp(y.createdAt ?? "", x.createdAt ?? "") ||
         cmp(x.path, y.path),
     );
-    const span = (shares[gi] / tot) * TAU,
+    const span = g.end - g.a0,
       pad = live.length > 1 ? Math.min(0.12, span * 0.15) : 0;
+    const a = g.a0;
 
     for (let i = 0, j = 0; i < g.list.length; j++) {
-      const r = PLAN.r0 + j * PLAN.dr;
+      const r = (PLAN.r0 + j * PLAN.dr) * u;
       const take = Math.min(
-        Math.max(1, Math.floor(((span - pad) * r) / PLAN.ds)),
+        Math.max(1, Math.floor(((span - pad) * r) / (PLAN.ds * u))),
         g.list.length - i,
       );
 
@@ -219,9 +289,7 @@ function ringUp(c: City, list: ClaimDotVM[]): Map<string, Pt> {
         out.set(g.list[i++].path, [c.x + Math.cos(ang) * r, c.y + Math.sin(ang) * r]);
       }
     }
-
-    a += span;
-  });
+  }
 
   return out;
 }
@@ -266,11 +334,11 @@ function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]) {
   const free = (p: Pt) =>
     inside(own, p) &&
     (!coast || inside(coast, p)) &&
-    walls.every((c) => Math.hypot(p[0] - c.x, p[1] - c.y) > c.R + 6);
+    walls.every((c) => Math.hypot(p[0] - c.x, p[1] - c.y) > c.R + 6 * atlas.s);
 
   let slots: Pt[] = [];
   // Quarter-octave steps below 40, so one more claim rarely changes the grid.
-  const fit = clamp(Math.sqrt(polyArea(own) / (1.8 * list.length)), 5, 40);
+  const fit = clamp(Math.sqrt(polyArea(own) / (1.8 * list.length)), 5 * atlas.s, 40);
   let g = 40 * 2 ** (-Math.ceil(4 * Math.log2(40 / fit)) / 4);
 
   for (let tries = 0; tries < 5; tries++, g *= 0.8) {
@@ -390,40 +458,54 @@ function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]) {
   return { out, patches };
 }
 
-/** Every claim as a mark, plus the roads between concepts that claims link. */
+/** Every claim as a mark, plus the roads between concepts that claims link. With `only`, the
+ * claims are those of the places it names and nothing else is drawn; with `sample` as well,
+ * the sample's marks stand everywhere else. */
 export function placeClaims(
   atlas: Atlas,
   dots: ClaimDotVM[],
   when: DateOf = (d) => d.createdAt,
   only?: Only,
+  sample?: Sample,
 ): Street {
+  const real = sample ? (only ?? { cities: new Set<string>(), areas: new Set<string>() }) : only;
   const inCity = new Map<string, ClaimDotVM[]>();
   const inLand = new Map<string, ClaimDotVM[]>();
-  const cityOf = new Map<string, City>();
+  const stands = new Map<ClaimDotVM, number>();
 
-  for (const d of dots) {
-    const c = homeCity(atlas, d);
+  // A real claim stands where it belongs if that place is loaded; a sampled one, if it is not.
+  const sort = (list: ClaimDotVM[], n: number, sampled: boolean) => {
+    for (const d of list) {
+      const c = homeCity(atlas, d);
+      const home = c ? c.id : d.homeId && atlas.byId.has(d.homeId) ? d.homeId : UNMAPPED;
 
-    if (c) {
-      cityOf.set(d.path, c);
-      inCity.set(c.id, [...(inCity.get(c.id) ?? []), d]);
-      continue;
+      if (!c && !atlas.byId.has(home)) continue;
+      const loaded = !real || (c ? real.cities : real.areas).has(home);
+
+      if (loaded === sampled) continue;
+      const into = c ? inCity : inLand;
+      into.set(home, [...(into.get(home) ?? []), d]);
+      stands.set(d, n);
     }
+  };
 
-    const home = d.homeId && atlas.byId.has(d.homeId) ? d.homeId : UNMAPPED;
+  sort(dots, 1, false);
 
-    if (!atlas.byId.has(home)) continue;
-    inLand.set(home, [...(inLand.get(home) ?? []), d]);
-  }
+  if (sample) sort(sample.dots, sample.per, true);
 
   const marks: ClaimMark[] = [];
   const byCity = new Map<string, ClaimMark[]>();
+  // Sampled ground is drawn as a KB `per` times smaller would be: nearer full size.
+  const landScale = (d: ClaimDotVM) => Math.min(1, atlas.s * Math.sqrt(stands.get(d) ?? 1));
 
   for (const c of atlas.cities) {
     const list = inCity.get(c.id);
 
-    if (!list || (only && !only.cities.has(c.id))) continue;
-    const at = ringUp(c, list);
+    if (!list) continue;
+    const u = planScale(c, list.length);
+    // A loaded city's sectors follow the claims standing in it; a sampled one's, its counts.
+    const sampled = !!real && !real.cities.has(c.id);
+    const at = ringUp(c, list, u, sampled ? c.concept.byKind : kindsOf(list));
     const mine = list.map((d): ClaimMark => {
       const [x, y] = at.get(d.path)!;
 
@@ -436,6 +518,8 @@ export function placeClaims(
         areaId: c.homeId,
         regionId: c.regionId,
         when: when(d),
+        n: stands.get(d) ?? 1,
+        u,
       };
     });
 
@@ -448,7 +532,7 @@ export function placeClaims(
   for (const t of atlas.territories) {
     const list = inLand.get(t.id);
 
-    if (!list || (only && !only.areas.has(t.id))) continue;
+    if (!list) continue;
     const { out: at, patches: mine } = countryside(atlas, t, list);
     patches.push(...mine);
 
@@ -465,12 +549,15 @@ export function placeClaims(
           areaId: t.id,
           regionId: t.regionId,
           when: when(d),
+          n: stands.get(d) ?? 1,
+          u: landScale(d),
         });
     }
   }
 
   const pairs = new Map<string, Road>();
 
+  // Roads come from real claims only: a sampled mark names one concept.
   for (const d of dots) {
     const cs = [...new Set(d.conceptIds.filter((id) => atlas.cityById.has(id)))].sort(cmp);
 
@@ -485,12 +572,7 @@ export function placeClaims(
 
   const kinds = new Map<string, Counts>();
 
-  for (const [id, list] of byCity) {
-    const n: Counts = {};
-
-    for (const { dot } of list) n[dot.kind ?? ""] = (n[dot.kind ?? ""] ?? 0) + 1;
-    kinds.set(id, n);
-  }
+  for (const [id, list] of byCity) kinds.set(id, kindsOf(list.map((m) => m.dot)));
 
   return {
     marks,
@@ -498,7 +580,8 @@ export function placeClaims(
     byCity,
     kinds,
     patches,
-    ...(only ? { only } : {}),
+    per: sample?.per ?? 1,
+    ...(real ? { real } : {}),
     roads: [...pairs.values()].sort((x, y) => y.w - x.w || cmp(x.a, y.a) || cmp(x.b, y.b)),
   };
 }

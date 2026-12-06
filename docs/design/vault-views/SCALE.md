@@ -36,7 +36,7 @@ Loading is fine: every comp loaded 50k claims in 0.4 to 3 seconds. The problems 
 
 ## Per view
 
-- **Atlas:** regions come from clustering, with workstreams as sub-regions. At low zoom, marks of the same kind in an area (risks, rules) collapse into one sized symbol with a count. Labels are deduplicated by preferring the largest instance. Add a time lens that fades content outside the chosen window.
+- **Atlas:** regions come from clustering, with workstreams as sub-regions. Past the claim cap the world is drawn at a smaller scale with a deeper zoom, the marks are a sample (one for every so many claims), and the place in view loads its own claims. Names appear by size on screen: regions, then sub-regions, then cities. Labels are deduplicated by preferring the largest instance. Add a time lens that fades content outside the chosen window.
 - **Boards:** a board never lists more than one screen of cards. Group by a computed key (theme, workstream, month), show group cards with rollups, and let the groups open as sub-boards. Hand arrangement applies to the top board or two; generated boards use layout templates.
 - **Typed lenses inside boards:** each lens names its own aggregation. Risk matrix cells show a count and the top 3. Timelines bin by week or month and get their range from the data. Architecture groups components by layer and workstream.
 - **Strata:** markers bin by week or month at the top level. Show the top N themes and fold the rest into "Other". Ticks are monthly or quarterly. Being reworked now with these rules.

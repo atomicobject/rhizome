@@ -1,11 +1,11 @@
 // The Atlas's plates: a cartouche with the trail you followed, an inset with a minimap and an
 // altitude scale, and the legend drawn with the map's own symbols.
 import { Fragment, type PointerEvent, type ReactNode } from "react";
-import { TINTS, UNMAPPED, type Atlas } from "./layout.ts";
-import { LEVELS, type Rect } from "./lens.ts";
-import { ClaimGlyph, CityMark, HazardMark, LinkMarkGlyph, QuarterGlyph, tuft } from "./symbols.tsx";
+import { TINTS, UNMAPPED, type Atlas, type Levels } from "./layout.ts";
+import { plural, type Rect } from "./lens.ts";
+import { ClaimGlyph, CityMark, LinkMarkGlyph, tuft } from "./symbols.tsx";
 import { clamp } from "./geometry.ts";
-import { ZMAX, type Selection, type Xf } from "./view.ts";
+import type { Selection, Xf } from "./view.ts";
 
 export type Crumb = { label: string; sel: Selection };
 
@@ -56,7 +56,7 @@ const MW = 160,
 
 /** Rail position for a zoom, 1 at World and 0 at Street: the levels sit evenly spaced so their
  * names never crowd, with log-scale travel between them. */
-function altTop(z: number) {
+function altTop(z: number, LEVELS: Levels) {
   const n = LEVELS.length - 1;
   let i = 0;
 
@@ -103,6 +103,8 @@ export function Inset({
     oy = (MH - bh * s) / 2 - b.y0 * s;
 
   const z = t.k / k0;
+  const LEVELS = atlas.levels,
+    ZMAX = atlas.zmax;
 
   // The view as a rectangle on the minimap, clipped to it; at World it would only frame
   // everything, so it is left out.
@@ -222,7 +224,7 @@ export function Inset({
               type="button"
               className="atlas-level"
               aria-pressed={i === on}
-              style={{ top: `${altTop(l.z) * 100}%` }}
+              style={{ top: `${altTop(l.z, LEVELS) * 100}%` }}
               onClick={() => onAltitude(l.z)}
             >
               {l.name}
@@ -230,7 +232,7 @@ export function Inset({
           ))}
           <span
             className="atlas-altmark"
-            style={{ top: `${Math.max(0, Math.min(1, altTop(z))) * 100}%` }}
+            style={{ top: `${Math.max(0, Math.min(1, altTop(z, LEVELS))) * 100}%` }}
             aria-hidden="true"
           />
         </div>
@@ -258,14 +260,14 @@ function Swatch({ children }: { children: ReactNode }) {
 
 type Key = [string, string, ReactNode];
 
-/** The key, drawn with the map's own symbols. `street` says whether claims draw one by one
- * (their glyphs) or grouped (quarter glyphs and counted hazards). */
+/** The key, drawn with the map's own symbols. `per` is how many claims a mark stands for:
+ * past 1 the marks are a sample, and the key says so. */
 export function Legend({
-  street,
+  per,
   onClose,
   onOpen,
 }: {
-  street: boolean;
+  per: number;
   /** Without it the key is drawn in place (the field guide), not as a plate on the map. */
   onClose?: () => void;
   /** Given instead, the key is the compact strip docked by the minimap: names only, opening
@@ -328,32 +330,31 @@ export function Legend({
     ["Also here", "homed elsewhere", <LinkMarkGlyph key="l" x={13} y={9} />],
   ];
 
-  const claims: Key[] = street
-    ? [
-        ["Works", "facts", <ClaimGlyph key="w" g="works" x={13} y={9} s={4} />],
-        ["Fort", "rules", <ClaimGlyph key="f" g="fort" x={13} y={9} s={4.5} />],
-        ["Flag", "decisions", <ClaimGlyph key="d" g="flag" x={12} y={10} s={5} />],
-        ["Prospect", "needs, goals", <ClaimGlyph key="p" g="prospect" x={13} y={9} s={5} />],
-        [
-          "Belief",
-          "hypotheses",
-          <ClaimGlyph key="b" g="belief" x={13} y={9} s={4.5} conf="hypothesis" />,
-        ],
-        ["Hazard", "risk", <ClaimGlyph key="h" g="hazard" x={13} y={10} s={4.5} />],
-        ["Crossroads", "open question", <ClaimGlyph key="x" g="crossroads" x={13} y={9} s={4.5} />],
-      ]
-    : [
-        ["Known", "facts, rules", <QuarterGlyph key="k" x={13} y={9} s={4.5} id="known" />],
-        ["Decided", "decisions", <QuarterGlyph key="d" x={13} y={11} s={4} id="decided" />],
-        ["Wanted", "needs, goals", <QuarterGlyph key="w" x={13} y={9} s={5} id="wanted" />],
-        ["Believed", "hypotheses", <QuarterGlyph key="b" x={13} y={9} s={4.5} id="believed" />],
-        ["Open", "questions", <QuarterGlyph key="o" x={13} y={9} s={6} id="open" />],
-        [
-          "Hazard",
-          "open risks, counted",
-          <HazardMark key="h" x={13} y={10} count={1} label={false} />,
-        ],
-      ];
+  const claims: Key[] = [
+    ["Works", "facts", <ClaimGlyph key="w" g="works" x={13} y={9} s={4} />],
+    ["Fort", "rules", <ClaimGlyph key="f" g="fort" x={13} y={9} s={4.5} />],
+    ["Flag", "decisions", <ClaimGlyph key="d" g="flag" x={12} y={10} s={5} />],
+    ["Prospect", "needs, goals", <ClaimGlyph key="p" g="prospect" x={13} y={9} s={5} />],
+    [
+      "Belief",
+      "hypotheses",
+      <ClaimGlyph key="b" g="belief" x={13} y={9} s={4.5} conf="hypothesis" />,
+    ],
+    ["Hazard", "risk", <ClaimGlyph key="h" g="hazard" x={13} y={10} s={4.5} />],
+    ["Crossroads", "open question", <ClaimGlyph key="x" g="crossroads" x={13} y={9} s={4.5} />],
+  ];
+  // A sampled map says what a mark is worth.
+  const claimRow: Key[] =
+    per > 1
+      ? [
+          ...claims,
+          [
+            "Sampled",
+            `one mark for about ${plural(per, "claim")}`,
+            <path key="s" d="M6,9h0M13,9h0M20,9h0" className="atlas-stipple-key" />,
+          ],
+        ]
+      : claims;
 
   const roads: Key[] = [
     [
@@ -364,15 +365,11 @@ export function Legend({
         <path d="M2,9H24" className="atlas-highway" strokeWidth={1.7} />
       </g>,
     ],
-    ...(street
-      ? ([
-          [
-            "Road",
-            "shared claims, on selection",
-            <path key="r" d="M2,9H24" className="atlas-road" strokeWidth={1.4} fill="none" />,
-          ],
-        ] as Key[])
-      : []),
+    [
+      "Road",
+      "shared claims, on selection",
+      <path key="r" d="M2,9H24" className="atlas-road" strokeWidth={1.4} fill="none" />,
+    ],
   ];
 
   const row = (title: string, items: Key[]) => (
@@ -411,7 +408,7 @@ export function Legend({
       <div className="atlas-keygrid atlas-keygrid-inline" role="group" aria-label="Legend">
         {row("Ground", ground)}
         {row("Places", places)}
-        {row(street ? "Claims" : "Quarters", claims)}
+        {row("Claims", claimRow)}
         {row("Roads", roads)}
       </div>
     );
@@ -424,7 +421,7 @@ export function Legend({
       <div className="atlas-keygrid">
         {row("Ground", ground)}
         {row("Places", places)}
-        {row(street ? "Claims" : "Quarters", claims)}
+        {row("Claims", claimRow)}
         {row("Roads", roads)}
       </div>
     </div>

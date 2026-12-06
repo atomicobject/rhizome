@@ -126,6 +126,11 @@
   fill: var(--atlas-ink2);
   fill-opacity: 0.5;
 }
+.atlas-stipple-key {
+  stroke: var(--atlas-ink);
+  stroke-width: 2.6px;
+  stroke-linecap: round;
+}
 .atlas-city:hover circle:last-of-type {
   filter: drop-shadow(0 0 2px var(--atlas-paper));
 }
@@ -163,26 +168,6 @@
   font-weight: 600;
   fill: var(--atlas-marsh-ink);
 }
-.atlas-hazard-count,
-.atlas-qcount {
-  font: 600 12px var(--atlas-serif);
-  fill: var(--atlas-ink);
-  paint-order: stroke;
-  stroke: var(--atlas-land);
-  stroke-width: 3px;
-}
-.atlas-hazard-count {
-  fill: var(--atlas-red);
-}
-.atlas-qcount {
-  text-anchor: middle;
-}
-.atlas-q {
-  font: italic 600 12px var(--atlas-serif);
-  fill: var(--atlas-ink);
-  text-anchor: middle;
-}
-
 /* Plates */
 .atlas-plate {
   position: absolute;

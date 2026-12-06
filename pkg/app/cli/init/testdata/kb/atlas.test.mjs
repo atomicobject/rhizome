@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   activity,
+  cityScale,
   dateOf,
+  focusOf,
   glyphOf,
   highways,
   holds,
@@ -28,15 +30,21 @@ import {
   sheetFor,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/layout.ts";
 import {
-  MAX_MARKS,
   badge,
   fadeOf,
   ground,
-  marks,
   placeLabels,
   quarters,
   windowShare,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/lens.ts";
+import {
+  SAMPLE_MARKS,
+  isSample,
+  perFor,
+  pick,
+  sampleClaims,
+  wildOf,
+} from "../../templates/starters/kb/module/views/knowledge/atlas/sample.ts";
 
 const stats = (members, extra = {}) => ({
   members,
@@ -544,39 +552,6 @@ test("a concept in several areas draws once in its display home, with link marks
   assert.ok(atlas.cities.some((c) => c.homeId === UNMAPPED));
 });
 
-test("no altitude draws more than about 100 marks", () => {
-  const o = outline(300);
-  o.areas.forEach((a, i) => (a.stats.openRisks = i % 3 ? 0 : 5 + i));
-  const atlas = buildAtlas(o);
-  const k0 = Math.min(
-    1200 / (atlas.bounds.x1 - atlas.bounds.x0),
-    700 / (atlas.bounds.y1 - atlas.bounds.y0),
-  );
-  for (const z of [1, 2, 3, 6, 12, 30]) {
-    const k = k0 * z;
-    for (const c of [atlas.cities[0], atlas.cities[150], null]) {
-      const cx = c ? c.x : (atlas.bounds.x0 + atlas.bounds.x1) / 2,
-        cy = c ? c.y : (atlas.bounds.y0 + atlas.bounds.y1) / 2;
-      const m = marks(atlas, { k, k0, w: 1200, h: 700, x: 600 - cx * k, y: 350 - cy * k });
-      const n = m.cities.length + m.plans.length + m.hazards.length + m.links.length;
-      assert.ok(n <= MAX_MARKS, `z=${z}: ${n} marks`);
-    }
-  }
-  const world = marks(atlas, {
-    k: k0,
-    k0,
-    w: 1200,
-    h: 700,
-    x: -atlas.bounds.x0 * k0,
-    y: -atlas.bounds.y0 * k0,
-  });
-  assert.ok(
-    world.hazards.every(
-      (h) => atlas.byId.get(h.id).depth === 0 || !atlas.byId.get(h.id).childIds.length,
-    ),
-  );
-});
-
 test("labels never repeat a name and never overlap", () => {
   const at = (key, text, x, rank) => ({
     key,
@@ -657,4 +632,195 @@ test("quarters, ground, time lens and badge", () => {
     "Summarized Mar 2, 2025, 214 newer claims",
   );
   assert.equal(badge({ ...a, summary: null }, now).text, "Not summarized yet");
+});
+
+// ---- past the cap: a smaller scale, sampled marks, and places loaded on their own
+
+/** An outline whose concepts hold `per` claims each, with the areas' own counts to match. */
+function sized(n, per) {
+  const o = outline(n, () => per);
+  const under = (id) => [
+    id,
+    ...o.areas.filter((a) => a.parentId === id).flatMap((a) => under(a.id)),
+  ];
+  for (const a of o.areas) {
+    const ids = new Set(under(a.id).flatMap((id) => o.areas.find((x) => x.id === id).conceptIds));
+    const members = [...ids].reduce((s, id) => s + o.concepts.find((c) => c.id === id).members, 0);
+    a.stats = stats(members, { byKind: { fact: members, risk: 0 } });
+  }
+  o.total = n * per;
+  return o;
+}
+
+const apart = (atlas) =>
+  atlas.cities.every((a, i) =>
+    atlas.cities.every((b, j) => j <= i || Math.hypot(a.x - b.x, a.y - b.y) >= a.R + b.R - 1e-6),
+  );
+
+test("a KB that fits the sheet keeps full scale; a larger one shrinks its world and deepens the zoom", () => {
+  const small = buildAtlas(sized(20, 30));
+  assert.equal(small.s, 1);
+  assert.deepEqual(
+    small.levels.map((l) => l.z),
+    [1, 2.4, 7, 20],
+  );
+  assert.equal(small.zmax, 40);
+
+  const o = sized(200, 250);
+  const big = buildAtlas(o);
+  assert.ok(big.s < 0.5, `scale ${big.s}`);
+  // A city's wall is its claims' rings at the atlas's scale.
+  const c = big.cities.find((x) => x.concept.members === 250);
+  assert.ok(Math.abs(c.R - big.s * planRings(250).R) < 1e-9);
+  assert.ok(apart(big), "no two city walls overlap");
+  assert.ok(Math.abs(big.levels[3].z - 20 / big.s) < 1e-9);
+  assert.ok(big.levels[2].z > 7 && big.levels[2].z <= big.levels[3].z / 2);
+  assert.equal(big.zmax, 2 * big.levels[3].z);
+  // More claims never grow the world: the scale only falls.
+  assert.ok(buildAtlas(sized(200, 500)).s < big.s);
+});
+
+test("each region's two largest cities lead it, and each area's largest leads that area", () => {
+  const atlas = buildAtlas(outline(60));
+  for (const region of atlas.territories.filter((t) => t.depth === 0)) {
+    const here = atlas.cities
+      .filter((c) => c.regionId === region.id && c.concept.members > 0)
+      .sort((a, b) => b.concept.members - a.concept.members);
+    if (!here.length) continue;
+    assert.equal(here.filter((c) => c.lead === 0).length, 1);
+    assert.equal(here[0].lead, 0);
+    assert.ok(here.filter((c) => c.lead === 1).length <= 1);
+  }
+  for (const c of atlas.cities.filter((x) => x.lead === 2))
+    assert.ok(
+      atlas.cities.every(
+        (o) => o.homeId !== c.homeId || o === c || o.concept.members <= c.concept.members,
+      ),
+    );
+});
+
+test("a mark stands for 1, 2, 5, 10, 20... claims: the fewest that keep the map to its budget", () => {
+  assert.equal(perFor(1200, 5000), 1);
+  assert.equal(perFor(1200, 0), 1);
+  assert.equal(perFor(6000, 5000), 5);
+  assert.equal(perFor(49640, 5000), 20);
+  assert.equal(perFor(1_000_000, 5000), 500);
+  for (const total of [5001, 12_000, 49_640, 333_333])
+    assert.ok(total / perFor(total, 5000) <= SAMPLE_MARKS);
+});
+
+test("a sample keeps each cell's share, to within one mark, and never changes", () => {
+  const counts = [0, 3, 41, 7, 0, 120, 19, 1];
+  for (const per of [1, 5, 20]) {
+    const picked = pick(counts, per, "seed");
+    assert.deepEqual(picked, pick(counts, per, "seed"));
+    const total = counts.reduce((s, n) => s + n, 0);
+    assert.ok(Math.abs(picked.length - total / per) <= 1);
+    counts.forEach((n, i) => {
+      const got = picked.filter((x) => x === i).length;
+      assert.ok(got >= Math.floor(n / per) && got <= Math.ceil(n / per), `cell ${i}: ${got}`);
+    });
+  }
+  assert.deepEqual(pick([4, 0, 2], 1, "x"), [0, 0, 0, 0, 2, 2]);
+});
+
+test("sampled claims carry their place's kinds and footings, and its share of open risks", () => {
+  const o = {
+    areas: [
+      area("north", null, ["a"], {
+        stats: stats(1400, { byKind: { fact: 1000, risk: 400 }, openRisks: 100 }),
+      }),
+    ],
+    concepts: [
+      concept("a", 1000, ["north"], {
+        byKind: { fact: 600, risk: 400 },
+        byConfidence: { validated: 500, guess: 500 },
+      }),
+    ],
+  };
+  const wild = wildOf([
+    { values: [["areas/north.md"], ["wild"], ["question"], ["hypothesis"]], count: 300 },
+    { values: [["areas/north.md"], ["wild"], ["fact"], []], count: 100 },
+    { values: [[], ["wild"], ["fact"], ["validated"]], count: 40 },
+  ]);
+  assert.deepEqual(wild.get("areas/north.md"), {
+    question: { hypothesis: 300 },
+    fact: { "": 100 },
+  });
+
+  const dots = sampleClaims(o, () => "areas/north.md", wild, 20);
+  assert.ok(dots.every(isSample) && !isSample(dot("claims/x.md")));
+  assert.equal(new Set(dots.map((d) => d.path)).size, dots.length);
+  const city = dots.filter((d) => d.conceptIds.length);
+  assert.equal(city.length, 50);
+  assert.equal(city.filter((d) => d.kind === "risk").length, 20);
+  assert.equal(city.filter((d) => d.confidence === "guess").length, 25);
+  // A quarter of the area's risks are open, so a quarter of the sampled ones are.
+  assert.equal(city.filter((d) => d.kind === "risk" && isOpen(d)).length, 5);
+  const land = dots.filter((d) => !d.conceptIds.length);
+  assert.equal(land.filter((d) => d.homeId === "areas/north.md").length, 20);
+  assert.equal(land.filter((d) => d.kind === "question").length, 15);
+  assert.equal(land.filter((d) => d.homeId === null).length, 2);
+  // Without the countryside read, the cities still draw.
+  assert.equal(sampleClaims(o, () => null, null, 20).length, 50);
+});
+
+test("a sampled atlas places its sample like claims, and a loaded place shows its own instead", () => {
+  const o = sized(200, 250);
+  const atlas = buildAtlas(o);
+  const leaf = atlas.territories.find((t) => t.depth === 1 && !t.childIds.length);
+  const wild = new Map([[leaf.id, { fact: { validated: 400 } }]]);
+  const per = perFor(o.total, 5000);
+  const sample = { dots: sampleClaims(o, (id) => atlas.cityById.get(id).homeId, wild, per), per };
+
+  const all = placeClaims(atlas, [], undefined, undefined, sample);
+  assert.equal(all.per, per);
+  assert.equal(all.marks.length, sample.dots.length);
+  assert.ok(all.marks.every((m) => m.n === per && isSample(m.dot)));
+  assert.ok(!holds(all, atlas.cities[0].id), "no city's own claims are loaded");
+  // Marks keep inside their city's wall and on their area's ground, at any scale.
+  for (const m of all.marks) {
+    const c = m.cityId && atlas.cityById.get(m.cityId);
+    if (c) assert.ok(Math.hypot(m.x - c.x, m.y - c.y) <= c.R + 1e-6, `${m.dot.path} off its plan`);
+    else assert.ok(inside(atlas.byId.get(m.areaId).cell, [m.x, m.y]));
+    assert.ok(m.u > 0 && m.u <= 1);
+  }
+  assert.equal(all.marks.filter((m) => !m.cityId && m.areaId === leaf.id).length, 400 / per);
+
+  // One city loaded on its own: its claims stand at the atlas's scale, each its own mark.
+  const city = atlas.cities.find((c) => c.concept.members === 250);
+  const own = Array.from({ length: 250 }, (_, i) =>
+    dot(`claims/own-${i}.md`, { conceptIds: [city.id], homeId: city.homeId }),
+  );
+  const elsewhere = dot("claims/elsewhere.md", { conceptIds: [atlas.cities.at(-1).id] });
+  const mixed = placeClaims(
+    atlas,
+    [...own, elsewhere],
+    undefined,
+    onlyFor(atlas, { conceptId: city.id }),
+    sample,
+  );
+  assert.ok(holds(mixed, city.id) && !holds(mixed, atlas.cities.at(-1).id));
+  const there = mixed.byCity.get(city.id);
+  assert.equal(there.length, 250);
+  assert.ok(there.every((m) => m.n === 1 && !isSample(m.dot)));
+  assert.ok(there.every((m) => Math.hypot(m.x - city.x, m.y - city.y) <= city.R + 1e-6));
+  assert.ok(Math.abs(there[0].u - atlas.s) < 1e-9);
+  assert.ok(Math.abs(cityScale(mixed, city) - atlas.s) < 1e-9);
+  assert.ok(
+    !mixed.byPath.has("claims/elsewhere.md"),
+    "a claim outside the loaded place is not drawn",
+  );
+  assert.equal(mixed.marks.length, all.marks.length - all.byCity.get(city.id).length + 250);
+});
+
+test("the camera's focus is the places it has come into, widest first", () => {
+  const atlas = buildAtlas(sized(200, 250));
+  const city = atlas.cities.find((c) => atlas.byId.get(c.homeId).depth === 1);
+  assert.deepEqual(focusOf(atlas, city.x, city.y, 0.8, 800), []);
+
+  const close = focusOf(atlas, city.x, city.y, 800 / (4 * city.R), 800);
+  assert.deepEqual(close.at(-1), { conceptId: city.id });
+  const home = atlas.byId.get(city.homeId);
+  assert.deepEqual(close.slice(0, -1), [{ areaId: home.regionId }, { areaId: home.id }]);
 });

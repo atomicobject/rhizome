@@ -11,11 +11,17 @@ import {
   type RefObject,
 } from "react";
 import { TAU, clamp, hash, rng, type Pt } from "./geometry.ts";
-import { PLAN, type Atlas } from "./layout.ts";
-import type { Highway, PerMonth, Street } from "./claims.ts";
+import { PLAN, type Atlas, type City } from "./layout.ts";
+import {
+  cityScale,
+  focusOf,
+  type Highway,
+  type PerMonth,
+  type Scope,
+  type Street,
+} from "./claims.ts";
 import {
   CLAIM_READ_PX,
-  LEVELS,
   fadeOf,
   ground,
   textWidth,
@@ -25,7 +31,7 @@ import {
   type TimeWindow,
 } from "./lens.ts";
 import { Cartouche, Inset, Legend, type Crumb } from "./chrome.tsx";
-import { Scene, claimAt, claimPx, type Terrain } from "./scene.tsx";
+import { Scene, claimAt, type Terrain } from "./scene.tsx";
 import { useCamera, useSize, type Pad, type Selection, type Xf } from "./view.ts";
 
 const selKey = (sel: Selection) => (sel ? `${sel.kind}:${sel.id}:${sel.at ? 1 : 0}` : "");
@@ -64,11 +70,13 @@ function terrainOf(atlas: Atlas): Terrain {
   for (const c of atlas.cities) {
     const g = ground(c.concept.byConfidence);
     const next = rng(hash(c.id) + 9);
-    const n = Math.round(clamp(g.marsh * (c.R + 30) * 0.42, 0, 24));
+    // Its surroundings are measured in the atlas's own scale, like the city.
+    const s = atlas.s;
+    const n = Math.round(clamp(g.marsh * (c.R / s + 30) * 0.42, 0, 24));
 
     const tufts = Array.from({ length: n }, (): Pt => {
       const th = next() * TAU,
-        r = c.R * 0.95 + next() * (c.R * 0.35 + 30);
+        r = c.R * 0.95 + next() * (c.R * 0.35 + 30 * s);
 
       return [c.x + r * Math.cos(th), c.y + r * Math.sin(th) * 0.9];
     });
@@ -81,7 +89,7 @@ function terrainOf(atlas: Atlas): Terrain {
         const th = base + (i - 1) * 0.75,
           r = c.R * (0.75 + 0.25 * next());
 
-        return { x: c.x + r * Math.cos(th), y: c.y + r * Math.sin(th), r: c.R * 0.5 + 18 };
+        return { x: c.x + r * Math.cos(th), y: c.y + r * Math.sin(th), r: c.R * 0.5 + 18 * s };
       },
     );
 
@@ -141,6 +149,7 @@ export function AtlasMap({
   perMonth,
   walk,
   onSelect,
+  onFocus,
 }: {
   atlas: Atlas;
   street: Street | null;
@@ -162,6 +171,9 @@ export function AtlasMap({
   /** A request to walk a city's streets: fly in until its claims carry their names. */
   walk: { cityId: string; n: number } | null;
   onSelect: (sel: Selection) => void;
+  /** Past the cap: told the places the camera has come to rest in, widest first, so the
+   * widest that fits under the cap can load its claims. */
+  onFocus?: (scopes: Scope[]) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
@@ -262,6 +274,13 @@ export function AtlasMap({
     e.preventDefault();
   };
 
+  // Close enough over a city to read its claims' headlines.
+  const readK = (c: City) =>
+    Math.max(
+      cam.target({ kind: "city", id: c.id }).k,
+      CLAIM_READ_PX / (PLAN.ds * cityScale(street, c)),
+    );
+
   // Walking a city's streets: in over its centre until claims carry their headlines.
   const walked = useRef(0);
   useEffect(() => {
@@ -269,11 +288,22 @@ export function AtlasMap({
 
     if (!walk || !c) return;
     walked.current = walk.n;
-    const k = Math.max(cam.target({ kind: "city", id: c.id }).k, CLAIM_READ_PX / PLAN.ds);
-    cam.flyTo(c.x, c.y, k / cam.k0);
+    cam.flyTo(c.x, c.y, readK(c) / cam.k0);
   }, [walk, atlas, cam]);
 
   const t = cam.t;
+
+  // Once the camera rests, say where: the middle of the map's own view.
+  const rest = t ? `${Math.round(t.k * 100)},${Math.round(t.x)},${Math.round(t.y)}` : "";
+  useEffect(() => {
+    if (!onFocus || !t || !w || !h) return;
+    const id = setTimeout(() => {
+      const [cx, cy] = cam.center();
+      onFocus(focusOf(atlas, cx, cy, t.k, Math.min(w, h)));
+    }, 250);
+
+    return () => clearTimeout(id);
+  }, [rest, atlas, w, h, !onFocus]);
   const blocked = covered ? [...plates, covered] : plates;
 
   // The map's own view, clear of the field guide: a side plate takes the right, a sheet the
@@ -388,14 +418,10 @@ export function AtlasMap({
 
               // Up close a claim under the pointer wins over the city it stands in, but never
               // over a name.
-              if (street && claimPx(t.k) >= 2.5 && target?.tagName !== "text") {
+              if (street && target?.tagName !== "text") {
                 const r = e.currentTarget.getBoundingClientRect();
-                const path = claimAt(
-                  street,
-                  t,
-                  e.clientX - r.left,
-                  e.clientY - r.top,
-                  Math.max(7, claimPx(t.k) + 3),
+                const path = claimAt(street, t, e.clientX - r.left, e.clientY - r.top, (sz) =>
+                  Math.max(7, sz + 3),
                 );
 
                 if (path) hit = `claim:${path}`;
@@ -416,7 +442,7 @@ export function AtlasMap({
                   ? true
                   : city
                     ? city.R * 2 * t.k >= 120
-                    : t.k / cam.k0 >= LEVELS[1].z;
+                    : t.k / cam.k0 >= atlas.levels[1].z;
 
               quiet.current = close ? `${next.kind}:${next.id}` : "";
               onSelect(next);
@@ -455,9 +481,9 @@ export function AtlasMap({
             }}
           />
           {keyOpen ? (
-            <Legend street={!!street && !street.only} onClose={() => onKey(false)} />
+            <Legend per={street?.per ?? 1} onClose={() => onKey(false)} />
           ) : (
-            !compact && <Legend street={!!street && !street.only} onOpen={() => onKey(true)} />
+            !compact && <Legend per={street?.per ?? 1} onOpen={() => onKey(true)} />
           )}
         </>
       )}

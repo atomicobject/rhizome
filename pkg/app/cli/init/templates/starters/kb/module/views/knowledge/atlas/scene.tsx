@@ -1,22 +1,31 @@
 // One frame of the Atlas, drawn from the camera and the places (SPEC-0145 US6), ported from the
 // cartography comp: shallows and coasts, political washes, provinces, marsh and fog, highways,
-// city plans, every claim as a mark when the street is known (grouped counts otherwise), then
-// names in screen pixels, measured and kept clear of each other and of the plates. No state.
-import type { ReactNode } from "react";
+// city plans, the street's marks (every claim, or a sample of them past the cap), then names in
+// screen pixels, measured and kept clear of each other and of the plates. What is named follows
+// what is large enough on screen to be read, never a fixed zoom: a region's provinces once the
+// region fills the frame, the largest cities in view, a plan's quarters once it opens, a claim
+// once its ring is wide enough. No state.
 import type { Counts } from "../vault/model.ts";
-import { TAU, boxOf, clamp, hash, inside, polyPath, type Pt } from "./geometry.ts";
-import { PLAN, TINTS, UNMAPPED, type Atlas, type City } from "./layout.ts";
-import { arc, holds, isOpen, type Highway, type Patch, type Street } from "./claims.ts";
+import { boxOf, clamp, hash, inside, polyPath, type Pt } from "./geometry.ts";
+import { LEVELS, PLAN, TINTS, UNMAPPED, type Atlas, type City } from "./layout.ts";
+import {
+  arc,
+  holds,
+  isOpen,
+  planScale,
+  sectors,
+  type ClaimMark,
+  type Highway,
+  type Patch,
+  type Street,
+} from "./claims.ts";
 import {
   CLAIM_NAMES_PX,
   CLAIM_READ_PX,
-  LEVELS,
   around,
-  ground,
   levelDepth,
-  marks,
   placeLabels,
-  quarters,
+  priority,
   showsAt,
   smooth,
   wrap,
@@ -28,17 +37,17 @@ import {
   type Rect,
   type TimeWindow,
 } from "./lens.ts";
+import { isSample } from "./sample.ts";
 import {
   CityMark,
   GlyphLayers,
-  HazardMark,
   LinkMarkGlyph,
-  QuarterGlyph,
   RED,
   addGlyph,
   noLayers,
   symbolPx,
   tuft,
+  type Layers,
 } from "./symbols.tsx";
 import type { Selection, Xf } from "./view.ts";
 
@@ -61,39 +70,24 @@ const tintWash = (t: number, a: number) => `rgba(${TINTS[Math.max(0, t)].join(",
 
 const n0 = (v: number) => v.toLocaleString("en-US");
 
-/** A plan's quarters as arcs: each kind's share of the circle, starting at a seeded angle. */
-function sectors(c: City, byKind = c.concept.byKind) {
-  const qs = quarters(byKind);
-  const n = qs.reduce((s, q) => s + q.count, 0) || 1;
-  const shares = qs.map((q) => Math.max(q.count / n, qs.length > 1 ? 0.07 : 1));
-  const tot = shares.reduce((s, v) => s + v, 0) || 1;
-  let a = (hash(c.id) % 628) / 100;
-
-  return qs.map((q, i) => {
-    const a0 = a;
-    a += (shares[i] / tot) * TAU;
-
-    return { ...q, a0, end: a, mid: (a0 + a) / 2, n };
-  });
-}
-
 /** A city plan in world units: paper, ring streets, the avenues between its quarters, the
  * wall. An uncharted city (no claims yet) is a dashed wall round empty ground. `byKind` is
- * what stands in it: the claims drawn there when the street is known. */
+ * what stands in it, and `u` the scale its marks stand at. */
 function Plan({
   c,
   alpha,
   k,
-  rings,
+  u,
   byKind,
 }: {
   c: City;
   alpha: number;
   k: number;
-  rings: number;
+  u: number;
   byKind: Counts;
 }) {
   const qs = sectors(c, byKind);
+  const rings = Math.ceil((c.R / u - 7 - PLAN.r0) / PLAN.dr) + 1;
   const empty = c.concept.members <= 0;
 
   const at = (r: number, a: number) =>
@@ -117,7 +111,7 @@ function Plan({
               key={j}
               cx={c.x}
               cy={c.y}
-              r={PLAN.r0 + (j + 0.5) * PLAN.dr}
+              r={(PLAN.r0 + (j + 0.5) * PLAN.dr) * u}
               vectorEffect="non-scaling-stroke"
             />
           ))}
@@ -125,7 +119,7 @@ function Plan({
             qs.map((q) => (
               <path
                 key={q.id}
-                d={`M${at(PLAN.r0 / c.R / 1.6, q.a0)}L${at(1, q.a0)}`}
+                d={`M${at((PLAN.r0 * u) / c.R / 1.6, q.a0)}L${at(1, q.a0)}`}
                 vectorEffect="non-scaling-stroke"
               />
             ))}
@@ -152,7 +146,7 @@ function streetNames(
   alpha: number,
   name: Name,
   compact: boolean,
-  byKind?: Counts,
+  byKind: Counts,
   risksOpen?: number,
 ) {
   const Rpx = c.R * k;
@@ -206,59 +200,14 @@ function streetNames(
   }
 }
 
-/** Each quarter of an open plan collapsed to one glyph with its count: the grouped-count
- * drawing, used when the street is too big to draw claim by claim. */
-function planQuarters(
-  c: City,
-  k: number,
-  S: (x: number, y: number) => Pt,
-  alpha: number,
-): ReactNode {
-  const Rpx = c.R * k;
-
-  return (
-    <g key={`q:${c.id}`} opacity={alpha} pointerEvents="none">
-      {sectors(c).map((q) => {
-        const cx = Math.cos(q.mid),
-          cy = Math.sin(q.mid);
-
-        const [x, y] = S(c.x + c.R * 0.6 * cx, c.y + c.R * 0.6 * cy);
-        const s = clamp(3 + 1.6 * Math.sqrt(q.count), 4, Math.max(4, Rpx * 0.12));
-
-        return (
-          <g key={q.id}>
-            <QuarterGlyph
-              x={x}
-              y={y}
-              s={s}
-              id={q.id}
-              angle={q.id === "open" ? 0 : (q.mid * 180) / Math.PI + 90}
-            />
-            {Rpx > 60 && (
-              <text x={x} y={y + s + 11} className="atlas-qcount">
-                {n0(q.count)}
-              </text>
-            )}
-          </g>
-        );
-      })}
-    </g>
-  );
-}
-
 /** The ground, in world units: soft ground and marsh as soft-edged patches under the claims
  * that stand on them (each group composited once, so overlaps merge rather than darken), fog
- * over open questions. Grouped (no street), each region's coast takes a
- * fringe of soft ground and marsh as wide as its share of hypotheses and guesses. */
+ * over open questions. */
 function Ground({
-  atlas,
-  fringe,
   patches,
   seen,
   fog,
 }: {
-  atlas: Atlas;
-  fringe: boolean;
   patches: Patch[];
   seen: (x: number, y: number, r?: number) => boolean;
   fog: number;
@@ -266,54 +215,23 @@ function Ground({
   const near = patches.filter((p) => seen(p.x, p.y, p.r));
 
   return (
-    <>
-      {fringe && (
-        <g pointerEvents="none">
-          {atlas.territories.map((tr, i) => {
-            const st = tr.area?.stats;
-
-            if (tr.depth !== 0 || !tr.coast || !st) return null;
-            const g = ground(st.byConfidence);
-
-            if (!g.n) return null;
-
-            return (
-              <g key={tr.id} clipPath={`url(#atlas-coast-${i})`} fill="none">
-                <path
-                  d={tr.coast.path}
-                  stroke="var(--atlas-marsh)"
-                  strokeOpacity={0.15}
-                  strokeWidth={180 * ((g.guess + g.hypothesis) / g.n)}
-                />
-                <path
-                  d={tr.coast.path}
-                  stroke="var(--atlas-marsh)"
-                  strokeOpacity={0.34}
-                  strokeWidth={180 * (g.guess / g.n)}
-                />
-              </g>
-            );
-          })}
-        </g>
-      )}
-      <g pointerEvents="none" clipPath="url(#atlas-land)">
-        {(["soft", "marsh"] as const).map((kind) => (
-          <g key={kind} opacity={kind === "soft" ? 0.17 : 0.36}>
-            {near
-              .filter((p) => p.kind === kind)
-              .map((p, i) => (
-                <circle key={i} cx={p.x} cy={p.y} r={p.r} fill="url(#atlas-patch)" />
-              ))}
-          </g>
-        ))}
-        {fog > 0.02 &&
-          near
-            .filter((p) => p.kind === "fog")
+    <g pointerEvents="none" clipPath="url(#atlas-land)">
+      {(["soft", "marsh"] as const).map((kind) => (
+        <g key={kind} opacity={kind === "soft" ? 0.17 : 0.36}>
+          {near
+            .filter((p) => p.kind === kind)
             .map((p, i) => (
-              <circle key={i} cx={p.x} cy={p.y} r={p.r} fill="url(#atlas-fog)" opacity={fog} />
+              <circle key={i} cx={p.x} cy={p.y} r={p.r} fill="url(#atlas-patch)" />
             ))}
-      </g>
-    </>
+        </g>
+      ))}
+      {fog > 0.02 &&
+        near
+          .filter((p) => p.kind === "fog")
+          .map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={p.r} fill="url(#atlas-fog)" opacity={fog} />
+          ))}
+    </g>
   );
 }
 
@@ -367,9 +285,17 @@ function Names({ placed, styles }: { placed: Placed[]; styles: Map<string, Style
 const curve = ([s, c, e]: [Pt, Pt, Pt]) =>
   `M${s[0].toFixed(1)},${s[1].toFixed(1)}Q${c[0].toFixed(1)},${c[1].toFixed(1)} ${e[0].toFixed(1)},${e[1].toFixed(1)}`;
 
-/** Half-size in px of a claim's mark: it grows with the plan, so a city's claims read as
- * stipple from afar and as glyphs up close. */
-export const claimPx = (k: number) => clamp(0.34 * PLAN.ds * k, 1.4, 7);
+/** Half-size in px of a claim's mark at `ku`, the camera's zoom times the mark's own scale: it
+ * grows with the plan, so a city's claims read as stipple from afar and as glyphs up close. */
+const claimPx = (ku: number) => clamp(0.34 * PLAN.ds * ku, 1.4, 7);
+
+/** A mark's half-size on screen; out in the countryside it never shrinks below a dot, and one
+ * standing for many claims never grows to the size of a claim you can read. */
+export const markPx = (mk: ClaimMark, k: number) => {
+  const sz = mk.cityId ? claimPx(k * mk.u) : Math.max(claimPx(k * mk.u), 2.2);
+
+  return mk.n > 1 ? Math.min(sz, 4.5) : sz;
+};
 
 const monthOf = (iso: string | null) => (iso && /^\d{4}-\d{2}/.test(iso) ? iso.slice(0, 7) : null);
 
@@ -378,6 +304,9 @@ const f1 = (v: number) => Math.round(v * 10) / 10;
 /** A filled dot as path data, so thousands share one path. */
 const dotAt = (x: number, y: number, r: number) =>
   `M${f1(x - r)},${f1(y)}a${r},${r} 0 1,0 ${f1(2 * r)},0a${r},${r} 0 1,0 ${f1(-2 * r)},0`;
+
+/** Marks that share paint, line width and opacity, drawn as one set of paths. */
+type Batch = { L: Layers; w: number; opacity: number };
 
 export function Scene({
   atlas,
@@ -411,11 +340,11 @@ export function Scene({
 }) {
   const k = t.k,
     z = k / k0,
-    depth = levelDepth(z);
+    depth = levelDepth(z, atlas.levels);
+  const [, REGION, CITY, STREET] = atlas.levels.map((l) => l.z);
 
   const S = (x: number, y: number): Pt => [x * k + t.x, y * k + t.y];
   const fade = (id: string) => fades.get(id) ?? 1;
-  const m = marks(atlas, { ...t, w, h, k0 });
   const coastIndex = new Map(atlas.territories.map((tr, i) => [tr.id, i]));
   const selArea = sel?.kind === "area" ? atlas.byId.get(sel.id) : undefined;
   const selCity = sel?.kind === "city" ? atlas.cityById.get(sel.id) : undefined;
@@ -429,20 +358,19 @@ export function Scene({
   const seen = (x: number, y: number, r = 0) =>
     x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
 
-  // With the whole street known every visible city is drawn as a plan; otherwise the
-  // grouped-count marks decide which open, and a place loaded on its own (past the cap) draws
-  // its claims inside them.
-  const full = !!street && !street.only;
-  const plans = full ? atlas.cities.filter((c) => seen(c.x, c.y, c.R) && c.R * k >= 7) : m.plans;
-
-  const symbols = full ? atlas.cities.filter((c) => seen(c.x, c.y, c.R) && c.R * k < 7) : m.cities;
-
+  // Every city in view is drawn: as a plan once its wall is wide enough to see into, else as
+  // its class's symbol.
+  const visible = atlas.cities.filter((c) => seen(c.x, c.y, c.R));
+  const plans = visible.filter((c) => c.R * k >= 7);
+  const symbols = visible.filter((c) => c.R * k < 7);
   const drawn = [...plans, ...symbols];
   const isPlan = new Set(plans);
 
-  // What stands in a city: the claims drawn there, else (grouped) the concept's own counts.
+  // What stands in a city: the claims drawn there, else (sampled) the concept's own counts.
   const kinds = (c: City): Counts =>
     street && holds(street, c.id) ? (street.kinds.get(c.id) ?? {}) : c.concept.byKind;
+  // The scale its marks stand at; an empty plan is ruled for what it would hold.
+  const scaleOf = (c: City) => street?.byCity.get(c.id)?.[0]?.u ?? planScale(c, c.concept.members);
 
   const labels: LabelIn[] = [];
   const styles = new Map<string, Style>();
@@ -452,8 +380,17 @@ export function Scene({
     styles.set(l.key, s);
   };
 
-  // Names in priority order: regions, provinces, cities by class, then street names, claims.
-  const regA = 1 - smooth(2.6, 5, z);
+  // A place is named by how large it is on screen, whatever the zoom: `span` is a territory's
+  // longer side in pixels, and it has `opened` once that fills most of the frame's shorter side.
+  const frame = Math.min(w, h);
+  const span = new Map(
+    atlas.territories.map((tr) => {
+      const b = boxOf([tr.coast?.pts ?? tr.cell]);
+
+      return [tr.id, Math.max(b.x1 - b.x0, b.y1 - b.y0) * k];
+    }),
+  );
+  const opened = (id: string | null) => smooth(0.5 * frame, 0.65 * frame, span.get(id ?? "") ?? 0);
 
   // Region names sit in open sea: a spot is offshore when no part of the name covers land.
   const coasts = atlas.territories.flatMap((o) => (o.coast ? [o.coast.pts] : []));
@@ -471,23 +408,27 @@ export function Scene({
 
   const compact = w < 520;
 
+  // Names in priority order: regions, provinces, cities by class, then street names, claims.
   for (const tr of atlas.territories) {
     const title = tr.area?.title ?? "Not in any area";
+    const size = span.get(tr.id) ?? 0;
 
     if (tr.depth === 0 && tr.coast) {
-      const a = tr === selArea ? Math.max(regA, 1 - smooth(5, 9, z)) : regA;
+      // A region is named until it has outgrown the frame; a selected one a while longer.
+      const regA = 1 - smooth(1.15 * frame, 2.1 * frame, size);
+      const a = tr === selArea ? Math.max(regA, 1 - smooth(2.1 * frame, 3.6 * frame, size)) : regA;
 
       if (a <= 0.02) continue;
 
       // Tracked capitals in the sea beside the island, wrapped to about its width: above the
       // coast, else below it, nudged sideways if need be, else across the middle.
       const uncharted = tr.id === UNMAPPED;
-      const size = uncharted
+      const px = uncharted
           ? 14
           : compact
             ? clamp(11 * Math.sqrt(z), 11, 18)
             : clamp(15 * Math.sqrt(z), 14, 26),
-        spacing = uncharted ? 0 : size * (compact ? 0.16 : 0.26);
+        spacing = uncharted ? 0 : px * (compact ? 0.16 : 0.26);
 
       const b = boxOf([tr.coast.pts]);
       const [x, top] = S(tr.label[0], b.y0);
@@ -500,8 +441,8 @@ export function Scene({
       // The fewest lines that find open sea, within half again the island's width; else the
       // fewest that fit its width, across the middle.
       const seaFor = (lines: string[]) => {
-        const lw = Math.max(...lines.map((l) => measure(l, size, spacing, font))),
-          lh = size * 1.18 * lines.length;
+        const lw = Math.max(...lines.map((l) => measure(l, px, spacing, font))),
+          lh = px * 1.18 * lines.length;
         const out: Anchor[] = [];
 
         if (lw > room * 1.5) return { lw, out };
@@ -544,7 +485,7 @@ export function Scene({
           lines,
           x,
           y: top,
-          size,
+          size: px,
           rank: tr === selArea ? -2 : 0,
           spacing,
           font,
@@ -578,10 +519,9 @@ export function Scene({
       continue;
     }
 
-    const a =
-      tr.depth === 1
-        ? smooth(1.3, 1.8, z) * (1 - smooth(14, 22, z))
-        : smooth(LEVELS[1].z, 3.2, z) * (1 - smooth(20, 30, z));
+    // A province is named once the place it divides fills the frame, until the camera is
+    // deep inside it.
+    const a = opened(tr.parentId) * (1 - smooth(4.5 * frame, 7 * frame, size));
 
     if (a <= 0.02 && tr !== selArea) continue;
     const [x, y] = S(tr.label[0], tr.label[1]);
@@ -591,7 +531,7 @@ export function Scene({
         lines: wrap(tr.unwritten ? `${title} (not written yet)` : title, 24, 2),
         x,
         y,
-        size: tr.depth === 1 ? 14 : 13,
+        size: compact ? 12 : tr.depth === 1 ? 14 : 13,
         rank: tr === selArea ? -1 : 2 + tr.depth,
         font: "italic 600",
         force: tr === selArea,
@@ -615,45 +555,42 @@ export function Scene({
     y <= h - m &&
     !blocked.some((b) => x >= b.x0 - m && x <= b.x1 + m && y >= b.y0 - m && y <= b.y1 + m);
 
-  // Every city that fits is named: beside its wall, else just inside its top. A phone at the
-  // whole-atlas view names only regions and capitals; the rest come in at Region. Grouped, the
-  // whole-atlas view names each region's two largest cities, and collisions prune the rest.
-  const zs = [0, 0, 1.4, 2.2, 3.6];
-  const narrowWorld = compact && z < LEVELS[1].z * 0.85;
+  // Cities are named from as far up as they lead, as many as the frame has room for: a
+  // region's largest from anywhere, an area's largest once its region fills the frame, the
+  // rest once their own area does or their wall is wide enough to carry a name. With few
+  // enough in view every one is named. Beside the wall, else just inside its top. A phone at
+  // the whole-atlas view names only regions and each one's largest city; the rest come in at
+  // Region.
+  const room = clamp(Math.round((w * h) / 32000), 8, 48);
+  const inView = drawn
+    .filter((c) => onView(...S(c.x, c.y)))
+    .sort((a, b) => a.lead - b.lead || priority(a, b));
+  const few = inView.length <= room;
+  const largest = new Set(inView.slice(0, room));
+  const known = (c: City) =>
+    few || c.lead <= 1 || c.R * k >= 18 || opened(c.lead === 2 ? c.regionId : c.homeId) > 0.5;
+  const narrowWorld = compact && z < REGION * 0.85;
   const inSelArea = (c: City) => {
     for (let id: string | null = c.homeId; id; id = atlas.byId.get(id)?.parentId ?? null)
       if (id === selArea?.id) return true;
 
     return false;
   };
-  const leading = new Set<City>();
-
-  if (!street)
-    for (const tr of atlas.territories)
-      if (tr.depth === 0)
-        atlas.cities
-          .filter((c) => c.regionId === tr.id && c.concept.members > 0)
-          .sort((x, y) => y.concept.members - x.concept.members || (x.id < y.id ? -1 : 1))
-          .slice(0, 2)
-          .forEach((c) => leading.add(c));
+  // A town too small to see into is drawn no larger than it is.
+  const symbolR = (c: City) => Math.min(symbolPx(c.cls, z), Math.max(1.3, c.R * k * 0.85));
 
   for (const c of drawn) {
     const plan = isPlan.has(c);
+    const Rpx = c.R * k;
+    const big = plan && Rpx > 60;
 
-    if (narrowWorld && c.cls > 1 && c !== selCity && !inSelArea(c)) continue;
-    const a =
-      full || c === selCity || plan || leading.has(c)
-        ? 1
-        : smooth(zs[c.cls] * 0.92, zs[c.cls] * 1.12 + 0.01, z);
-
-    if (a <= 0.02) continue;
+    if (narrowWorld && c.lead > 0 && c !== selCity && !inSelArea(c)) continue;
+    if (c !== selCity && !big && !(largest.has(c) && known(c))) continue;
     const [x, y] = S(c.x, c.y);
 
     // A city off the edge or under a plate is named once it comes into view.
     if (c !== selCity && !onView(x, y)) continue;
-    const Rpx = c.R * k;
-    const big = plan && Rpx > 60;
-    const r = plan ? Rpx : symbolPx(c.cls, z);
+    const r = plan ? Rpx : symbolR(c);
     const empty = c.concept.members <= 0;
     name(
       {
@@ -676,7 +613,7 @@ export function Scene({
       },
       {
         cls: `atlas-name atlas-name-city${c.cls <= 3 || big ? " atlas-name-major" : ""}${empty ? " atlas-name-uncharted" : ""}`,
-        alpha: a * fade(`c:${c.id}`),
+        alpha: fade(`c:${c.id}`),
         color: c === selCity ? RED : undefined,
         sel: `city:${c.id}`,
       },
@@ -694,8 +631,7 @@ export function Scene({
     streetNames(c, k, S, fade(`c:${c.id}`), name, compact, kinds(c), risksOpen);
   }
 
-  // Claims: every visible claim is a mark; up close each carries its headline.
-  const s = claimPx(k);
+  // Claims: every visible mark is drawn; up close a claim carries its headline.
   const inWin = (iso: string | null) => {
     if (!lens.from && !lens.to) return true;
     const mo = monthOf(iso);
@@ -703,39 +639,64 @@ export function Scene({
     return !mo || ((!lens.from || mo >= lens.from) && (!lens.to || mo <= lens.to));
   };
 
-  const L = noLayers(),
-    Lland = noLayers(),
-    Lfaint = noLayers();
+  // Marks batch by paint: faint ones outside the time window, quiet countryside, then the
+  // rest. Outlines thicken with the glyph, so each batch splits by size; and each scale of
+  // countryside leaves its stipple for glyphs at its own zoom.
+  const batches = new Map<string, Batch>();
+  const batch = (key: string, wide: boolean, opacity: number) => {
+    const id = `${key}:${wide ? 1 : 0}`;
 
-  // Below Region the countryside's claims are quiet stipple, risks excepted; their glyphs come
-  // in as the land opens up.
-  const stippled = 1 - smooth(LEVELS[1].z * 0.7, LEVELS[1].z, z);
-  let stipple = "";
+    return (
+      batches.get(id) ?? batches.set(id, { L: noLayers(), w: wide ? 1.1 : 0.8, opacity }).get(id)!
+    ).L;
+  };
+  const stipples = new Map<number, { d: string; opacity: number }>();
   let claimTufts = "";
-  const claimNames = PLAN.ds * k >= CLAIM_NAMES_PX;
   const claimRects: Rect[] = [];
 
   if (street)
     for (const mk of street.marks) {
       if (!seen(mk.x, mk.y, 4)) continue;
 
-      // Loaded on its own, a city's claims show once it opens as a plan.
-      if (!full && mk.cityId && !isPlan.has(atlas.cityById.get(mk.cityId)!)) continue;
+      // A city's claims show once it opens as a plan.
+      if (mk.cityId && !isPlan.has(atlas.cityById.get(mk.cityId)!)) continue;
       const [x, y] = S(mk.x, mk.y);
       const d = mk.dot;
-      const sz = mk.cityId ? s : Math.max(s, 2.2);
-      const inside = inWin(mk.when);
+      const sz = markPx(mk, k);
+      // A sampled mark has no date of its own: it fades with its place.
+      const inside = isSample(d)
+        ? fade(mk.cityId ? `c:${mk.cityId}` : mk.areaId) >= 0.6
+        : inWin(mk.when);
       const quiet = !mk.cityId && mk.glyph !== "hazard" && inside;
+      // Below Region the countryside's claims are quiet stipple, risks excepted; their glyphs
+      // come in as the land opens up, later where the ground is scaled down.
+      const zu = z * mk.u;
+      const stippled = quiet ? 1 - smooth(LEVELS[1].z * 0.7, LEVELS[1].z, zu) : 0;
 
-      if (quiet && stippled > 0.02) stipple += dotAt(x, y, 1.1);
+      if (stippled > 0.02) {
+        const st =
+          stipples.get(mk.u) ?? stipples.set(mk.u, { d: "", opacity: stippled }).get(mk.u)!;
+        st.d += dotAt(x, y, 1.1);
+      }
 
-      if (!quiet || stippled < 0.98)
-        addGlyph(!inside ? Lfaint : quiet ? Lland : L, mk.glyph, x, y, sz, d.confidence, isOpen(d));
+      if (stippled < 0.98)
+        addGlyph(
+          batch(!inside ? "0" : quiet ? `1:${mk.u}` : "2", sz > 3, !inside ? 0.3 : 1 - stippled),
+          mk.glyph,
+          x,
+          y,
+          sz,
+          d.confidence,
+          isOpen(d),
+        );
 
-      if (!mk.cityId && d.confidence === "guess" && z < 6 && hash(d.path) % 3 === 0)
+      if (!mk.cityId && d.confidence === "guess" && zu < 6 && hash(d.path) % 3 === 0)
         claimTufts += tuft(x + 3, y + sz + 3, 2.6);
 
-      if (claimNames) {
+      // The pixels between neighbours on its plan decide whether there is room for a name.
+      const ring = PLAN.ds * mk.u * k;
+
+      if (ring >= CLAIM_NAMES_PX && !isSample(d)) {
         claimRects.push({ x0: x - sz * 1.3, y0: y - sz * 1.3, x1: x + sz * 1.3, y1: y + sz * 1.3 });
         name(
           {
@@ -766,7 +727,7 @@ export function Scene({
             alpha:
               d.path === sel?.id
                 ? 1
-                : smooth(CLAIM_NAMES_PX, CLAIM_READ_PX, PLAN.ds * k) * (inside ? 1 : 0.4),
+                : smooth(CLAIM_NAMES_PX, CLAIM_READ_PX, ring) * (inside ? 1 : 0.4),
             color: d.path === sel?.id ? RED : undefined,
             sel: `claim:${d.path}`,
           },
@@ -775,31 +736,14 @@ export function Scene({
     }
 
   // Names keep off the plates, the claims up close, and the open city plans (three bands that
-  // hug each ring, so street names can still sit just outside it). A city well inside the open
-  // map with no room left beside its own wall is then named over a neighbour's plan, and as a
-  // last resort anyway.
-  // Without the street, each area's hazard and its count keep names off them too.
-  const hazards = full ? [] : m.hazards.filter((hz) => !street?.only?.areas.has(hz.id));
-  const hazardRects = hazards.map((hz) => {
-    const [x, y] = S(hz.x, hz.y),
-      r = 5 + 2.2 * Math.log2(1 + hz.count);
-
-    return {
-      x0: x - r - 2,
-      y0: y - r - 2,
-      x1: x + r + 6 + 8 * String(hz.count).length,
-      y1: y + r + 2,
-    };
-  });
-
+  // hug each ring, so street names can still sit just outside it).
   const taken = new Set<string>();
   const first = placeLabels(
     labels,
     [
       ...blocked,
       ...claimRects,
-      ...hazardRects,
-      ...(street && claimNames
+      ...(claimRects.length
         ? []
         : plans.flatMap((c) => {
             const [x, y] = S(c.x, c.y),
@@ -817,8 +761,9 @@ export function Scene({
     taken,
   );
 
-  // Second pass, off the plans' bands: a city still unnamed is named anyway, and a street name
-  // may sit just inside its own wall.
+  // Second pass, off the plans' bands: a street name may sit just inside its own wall, and
+  // with few enough cities in view that each can have a name, one still unnamed is named over
+  // a neighbour's plan, and as a last resort anyway.
   const done = new Set(first.map((p) => p.key));
   const placed = [
     ...first,
@@ -827,13 +772,12 @@ export function Scene({
         .filter(
           (l) =>
             !done.has(l.key) &&
-            ((l.key.startsWith("c:") && onView(l.x, l.y, 16)) || l.key.startsWith("q:")),
+            ((few && l.key.startsWith("c:") && onView(l.x, l.y, 16)) || l.key.startsWith("q:")),
         )
         .map((l) => (l.key.startsWith("c:") ? { ...l, force: true } : l)),
       [
         ...blocked,
         ...claimRects,
-        ...hazardRects,
         ...first.map((p) => ({
           x0: p.x0 - 3,
           y0: p.y0 - 1,
@@ -847,7 +791,9 @@ export function Scene({
     ),
   ];
 
+  // Marsh tufts round a city wide enough on screen to wear them.
   const tufts = drawn
+    .filter((c) => c.R * k >= 9)
     .flatMap((c) => (terrain.get(c.id)?.tufts ?? []).filter((_, i) => z >= 1.6 || i % 2 === 0))
     .map(([x, y]) => tuft(...S(x, y), 4))
     .join("");
@@ -861,18 +807,7 @@ export function Scene({
       : selClaim
         ? selClaim.dot.conceptIds
         : selArea
-          ? atlas.cities
-              .filter((c) => {
-                for (
-                  let id: string | null = c.homeId;
-                  id;
-                  id = atlas.byId.get(id)?.parentId ?? null
-                )
-                  if (id === selArea.id) return true;
-
-                return false;
-              })
-              .map((c) => c.id)
+          ? atlas.cities.filter(inSelArea).map((c) => c.id)
           : [],
   );
 
@@ -882,6 +817,7 @@ export function Scene({
       : [];
   const topRoad = Math.max(1, ...roads.map((r) => r.w));
   const topWay = Math.max(1, ...ways.map((r) => r.w));
+  const links = z < REGION ? [] : atlas.links.filter((l) => seen(l.x, l.y)).slice(0, 100);
 
   return (
     <>
@@ -970,7 +906,7 @@ export function Scene({
         })}
         {atlas.territories.map((tr) => {
           if (tr.depth === 0) return null;
-          const visible = tr.depth === 1 ? 1 : smooth(1.8, LEVELS[1].z, z);
+          const visible = tr.depth === 1 ? 1 : smooth(1.8, REGION, z);
 
           if (visible <= 0.02) return null;
           const clickable = showsAt(tr, depth);
@@ -1000,11 +936,9 @@ export function Scene({
           );
         })}
         <Ground
-          atlas={atlas}
-          fringe={!full}
           patches={street?.patches ?? []}
           seen={seen}
-          fog={0.6 * (1 - 0.7 * smooth(LEVELS[2].z, LEVELS[3].z, z))}
+          fog={0.6 * (1 - 0.7 * smooth(CITY, STREET, z))}
         />
         {drawn.map((c) => {
           const g = terrain.get(c.id)?.g;
@@ -1014,7 +948,7 @@ export function Scene({
               key={c.id}
               cx={c.x}
               cy={c.y}
-              r={c.R * 1.3 + 24}
+              r={c.R * 1.3 + 24 * atlas.s}
               fill="url(#atlas-marsh)"
               opacity={g.marsh * fade(`c:${c.id}`)}
               pointerEvents="none"
@@ -1081,14 +1015,7 @@ export function Scene({
             })}
         </g>
         {plans.map((c) => (
-          <Plan
-            key={c.id}
-            c={c}
-            k={k}
-            rings={holds(street, c.id) ? Math.ceil((c.R - 7 - PLAN.r0) / PLAN.dr) + 1 : 3}
-            alpha={fade(`c:${c.id}`)}
-            byKind={kinds(c)}
-          />
+          <Plan key={c.id} c={c} k={k} u={scaleOf(c)} alpha={fade(`c:${c.id}`)} byKind={kinds(c)} />
         ))}
         {drawn.flatMap((c) => {
           const a = 0.82 * (1 - 0.8 * smooth(70, 300, c.R * k));
@@ -1118,7 +1045,7 @@ export function Scene({
         )}
       </g>
       <path d={tufts + claimTufts} className="atlas-tufts" pointerEvents="none" />
-      {m.links.map((l) => {
+      {links.map((l) => {
         const [x, y] = S(l.x, l.y);
 
         return (
@@ -1131,14 +1058,12 @@ export function Scene({
       {drawn.map((c) => {
         const [x, y] = S(c.x, c.y);
         const plan = isPlan.has(c);
-        const sz = plan ? Math.min(symbolPx(2, z), c.R * k * 0.1) : symbolPx(c.cls, z);
+        const sz = symbolR(c);
 
         return (
           <g key={c.id} data-sel={`city:${c.id}`} className="atlas-city">
             <circle cx={x} cy={y} r={plan ? c.R * k : Math.max(sz + 6, 10)} fill="transparent" />
-            {(full ? !plan : !(plan && holds(street, c.id))) && (
-              <CityMark x={x} y={y} s={sz} cls={plan ? 2 : c.cls} opacity={fade(`c:${c.id}`)} />
-            )}
+            {!plan && <CityMark x={x} y={y} s={sz} cls={c.cls} opacity={fade(`c:${c.id}`)} />}
             {c === selCity && (
               <circle
                 cx={x}
@@ -1152,48 +1077,59 @@ export function Scene({
           </g>
         );
       })}
-      {!full &&
-        m.plans
-          .filter((c) => !holds(street, c.id))
-          .map((c) => planQuarters(c, k, S, fade(`c:${c.id}`)))}
-      {street && <GlyphLayers L={Lfaint} w={s > 3 ? 1.1 : 0.8} opacity={0.3} />}
-      {stipple && (
-        <path d={stipple} className="atlas-stipple" opacity={stippled} pointerEvents="none" />
-      )}
-      {street && <GlyphLayers L={Lland} w={s > 3 ? 1.1 : 0.8} opacity={1 - stippled} />}
-      {street && <GlyphLayers L={L} w={s > 3 ? 1.1 : 0.8} />}
+      {[...stipples].map(([u, st]) => (
+        <path
+          key={u}
+          d={st.d}
+          className="atlas-stipple"
+          opacity={st.opacity}
+          pointerEvents="none"
+        />
+      ))}
+      {[...batches]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([id, b]) => (
+          <GlyphLayers key={id} L={b.L} w={b.w} opacity={b.opacity} />
+        ))}
       {selClaim &&
         (() => {
           const [x, y] = S(selClaim.x, selClaim.y);
 
           return (
-            <circle cx={x} cy={y} r={Math.max(7, s * 2)} fill="none" stroke={RED} strokeWidth={2} />
+            <circle
+              cx={x}
+              cy={y}
+              r={Math.max(7, markPx(selClaim, k) * 2)}
+              fill="none"
+              stroke={RED}
+              strokeWidth={2}
+            />
           );
         })()}
-      {hazards.map((hz) => {
-        const [x, y] = S(hz.x, hz.y);
-
-        return (
-          <g key={hz.id} data-sel={`area:${hz.id}`} className="atlas-city">
-            <title>{`${n0(hz.count)} open ${hz.count === 1 ? "risk" : "risks"}`}</title>
-            <HazardMark x={x} y={y} count={hz.count} />
-          </g>
-        );
-      })}
       <Names placed={placed} styles={styles} />
     </>
   );
 }
 
-/** The claim nearest a screen point within `slop` px, for clicks at street level. */
-export function claimAt(street: Street, t: Xf, px: number, py: number, slop: number) {
+/** The claim nearest a screen point within reach, for clicks at street level: a real claim
+ * whose mark is large enough to aim at. `slop` gives the reach for a mark's half-size. */
+export function claimAt(
+  street: Street,
+  t: Xf,
+  px: number,
+  py: number,
+  slop: (sz: number) => number,
+) {
   let best: string | null = null,
-    bd = slop;
+    bd = Infinity;
 
   for (const mk of street.marks) {
+    const sz = markPx(mk, t.k);
+
+    if (sz < 2.5 || isSample(mk.dot)) continue;
     const d = Math.hypot(mk.x * t.k + t.x - px, mk.y * t.k + t.y - py);
 
-    if (d < bd) {
+    if (d < slop(sz) && d < bd) {
       bd = d;
       best = mk.dot.path;
     }
