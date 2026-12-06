@@ -2,8 +2,9 @@
 // altitude scale, and the legend drawn with the map's own symbols.
 import { Fragment, type PointerEvent, type ReactNode } from "react";
 import { TINTS, UNMAPPED, type Atlas } from "./layout.ts";
-import { LEVELS } from "./lens.ts";
+import { LEVELS, type Rect } from "./lens.ts";
 import { ClaimGlyph, CityMark, HazardMark, LinkMarkGlyph, QuarterGlyph, tuft } from "./symbols.tsx";
+import { clamp } from "./geometry.ts";
 import { ZMAX, type Selection, type Xf } from "./view.ts";
 
 export type Crumb = { label: string; sel: Selection };
@@ -71,8 +72,8 @@ export function Inset({
   atlas,
   t,
   k0,
-  w,
-  h,
+  view,
+  level,
   compact,
   keyOpen,
   onKey,
@@ -82,8 +83,10 @@ export function Inset({
   atlas: Atlas;
   t: Xf;
   k0: number;
-  w: number;
-  h: number;
+  /** The part of the frame the map shows, clear of the field guide. */
+  view: Rect;
+  /** The level to light when the camera rests on a selection: its own, not the zoom's. */
+  level?: number;
   /** Phone width: zoom buttons and the key only. */
   compact: boolean;
   keyOpen: boolean;
@@ -101,8 +104,11 @@ export function Inset({
 
   const z = t.k / k0;
 
-  const vx = -t.x / t.k,
-    vy = -t.y / t.k;
+  // The view as a rectangle on the minimap, clipped to it; at World it would only frame
+  // everything, so it is left out.
+  const mx = (sx: number) => clamp(ox + ((sx - t.x) / t.k) * s, 1, MW - 1),
+    my = (sy: number) => clamp(oy + ((sy - t.y) / t.k) * s, 1, MH - 1);
+  const vr = { x0: mx(view.x0), y0: my(view.y0), x1: mx(view.x1), y1: my(view.y1) };
 
   const pan = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -113,6 +119,9 @@ export function Inset({
   LEVELS.forEach((l, i) => {
     if (z >= l.z * 0.8) on = i;
   });
+
+  if (level !== undefined) on = level;
+  const showView = on > 0 && vr.x1 - vr.x0 > 2 && vr.y1 - vr.y0 > 2;
 
   const keyButton = (
     <button type="button" className="atlas-keybtn" aria-pressed={keyOpen} onClick={onKey}>
@@ -181,16 +190,18 @@ export function Inset({
               />
             ) : null,
           )}
+        </g>
+        {showView && (
           <rect
-            x={vx}
-            y={vy}
-            width={w / t.k}
-            height={h / t.k}
+            x={vr.x0}
+            y={vr.y0}
+            width={vr.x1 - vr.x0}
+            height={vr.y1 - vr.y0}
             fill="none"
             stroke="var(--atlas-red)"
-            strokeWidth={1.6 / s}
+            strokeWidth={1.6}
           />
-        </g>
+        )}
       </svg>
       <div className="atlas-alt" role="group" aria-label="Altitude">
         <button
@@ -252,30 +263,36 @@ type Key = [string, string, ReactNode];
 export function Legend({
   street,
   onClose,
+  onOpen,
 }: {
   street: boolean;
   /** Without it the key is drawn in place (the field guide), not as a plate on the map. */
   onClose?: () => void;
+  /** Given instead, the key is the compact strip docked by the minimap: names only, opening
+   * the full key. */
+  onOpen?: () => void;
 }) {
+  const land = (
+    <rect x={2} y={2} width={22} height={14} fill="var(--atlas-land)" stroke="var(--atlas-ink)" />
+  );
+
+  // The same names, in the same order, as the ground bar in the field guide.
   const ground: Key[] = [
+    ["Solid", "validated", <g key="s">{land}</g>],
     [
-      "Solid",
-      "validated",
-      <rect
-        key="s"
-        x={2}
-        y={2}
-        width={22}
-        height={14}
-        fill="var(--atlas-land)"
-        stroke="var(--atlas-ink)"
-      />,
+      "Soft",
+      "hypotheses",
+      <g key="h">
+        {land}
+        <rect x={2.5} y={2.5} width={21} height={13} fill="var(--atlas-marsh)" opacity={0.15} />
+      </g>,
     ],
     [
       "Marsh",
-      "hypotheses, guesses",
+      "guesses",
       <g key="m">
-        <rect x={2} y={2} width={22} height={14} fill="var(--atlas-marsh)" opacity={0.5} />
+        {land}
+        <rect x={2.5} y={2.5} width={21} height={13} fill="var(--atlas-marsh)" opacity={0.34} />
         <path d={tuft(7, 13, 3) + tuft(19, 8, 3)} className="atlas-tufts" />
       </g>,
     ],
@@ -283,7 +300,7 @@ export function Legend({
       "Fog",
       "open questions",
       <g key="f">
-        <rect x={2} y={2} width={22} height={14} fill="var(--atlas-marsh)" opacity={0.25} />
+        {land}
         <circle cx={13} cy={9} r={8} fill="url(#atlas-fog)" />
       </g>,
     ],
@@ -329,6 +346,7 @@ export function Legend({
         ["Known", "facts, rules", <QuarterGlyph key="k" x={13} y={9} s={4.5} id="known" />],
         ["Decided", "decisions", <QuarterGlyph key="d" x={13} y={11} s={4} id="decided" />],
         ["Wanted", "needs, goals", <QuarterGlyph key="w" x={13} y={9} s={5} id="wanted" />],
+        ["Believed", "hypotheses", <QuarterGlyph key="b" x={13} y={9} s={4.5} id="believed" />],
         ["Open", "questions", <QuarterGlyph key="o" x={13} y={9} s={6} id="open" />],
         [
           "Hazard",
@@ -370,6 +388,23 @@ export function Legend({
       </div>
     </div>
   );
+
+  if (onOpen)
+    return (
+      <button
+        type="button"
+        className="atlas-plate atlas-minikey"
+        aria-label="Show the full key"
+        onClick={onOpen}
+      >
+        {[...ground.slice(0, 4), ...claims].map(([name, , glyph]) => (
+          <span key={name} className="atlas-key">
+            <Swatch>{glyph}</Swatch>
+            {name}
+          </span>
+        ))}
+      </button>
+    );
 
   if (!onClose)
     return (

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { boxOf, clamp, type Box } from "./geometry.ts";
 import { PLAN, type Atlas } from "./layout.ts";
-import { LEVELS } from "./lens.ts";
+import { CLAIM_READ_PX, LEVELS } from "./lens.ts";
 
 export type Xf = { k: number; x: number; y: number };
 
@@ -44,7 +44,7 @@ export function targetFor(atlas: Atlas, sel: Selection, w: number, h: number, p:
     fh = Math.max(80, h - p.t - p.b);
 
   if (sel?.kind === "claim" && sel.at)
-    return at(sel.at[0], sel.at[1], clamp(44 / PLAN.ds, k0 * 6, k0 * ZMAX), w, h, p);
+    return at(sel.at[0], sel.at[1], clamp(CLAIM_READ_PX / PLAN.ds, k0 * 6, k0 * ZMAX), w, h, p);
 
   if (sel?.kind === "city") {
     const c = atlas.cityById.get(sel.id);
@@ -112,15 +112,19 @@ export function useCamera(atlas: Atlas, sel: Selection, w: number, h: number, pa
   const prev = useRef({ w: 0, h: 0, pad, atlas });
   const padKey = `${pad.t},${pad.r},${pad.b},${pad.l}`;
 
-  // First size, or a new layout: look at the selection. Later sizes: keep the centre (of the
-  // free space) and the altitude.
+  // First size, a new layout, or a change mid-flight: look at the selection (a flight under way
+  // was aimed at the old frame, and a new layout moves every place). Later sizes: keep the
+  // centre (of the free space) and the altitude.
   useLayoutEffect(() => {
     if (!w || !h) return;
     const p = prev.current;
     prev.current = { w, h, pad, atlas };
     const cur = tRef.current;
+    const flying = anim.current !== 0;
+    cancelAnimationFrame(anim.current);
+    anim.current = 0;
 
-    if (!cur || !p.w || p.atlas !== atlas) return setT(targetFor(atlas, sel, w, h, pad));
+    if (!cur || !p.w || p.atlas !== atlas || flying) return setT(targetFor(atlas, sel, w, h, pad));
     const z = cur.k / fitK(atlas.bounds, p.w, p.h, p.pad);
 
     const cx = ((p.pad.l + p.w - p.pad.r) / 2 - cur.x) / cur.k,
@@ -130,7 +134,10 @@ export function useCamera(atlas: Atlas, sel: Selection, w: number, h: number, pa
     // Only a resize or a new layout moves the camera here; selection flights are explicit.
   }, [w, h, padKey, atlas]);
 
-  const stop = useCallback(() => cancelAnimationFrame(anim.current), []);
+  const stop = useCallback(() => {
+    cancelAnimationFrame(anim.current);
+    anim.current = 0;
+  }, []);
   useEffect(() => stop, [stop]);
 
   const mid = (x: Xf): [number, number] => [
@@ -158,8 +165,7 @@ export function useCamera(atlas: Atlas, sel: Selection, w: number, h: number, pa
 
         const k = Math.exp(Math.log(from.k) + (Math.log(to.k) - Math.log(from.k)) * e);
         setT(at(c0[0] + (c1[0] - c0[0]) * e, c0[1] + (c1[1] - c0[1]) * e, k, w, h, pad));
-
-        if (u < 1) anim.current = requestAnimationFrame(step);
+        anim.current = u < 1 ? requestAnimationFrame(step) : 0;
       };
 
       anim.current = requestAnimationFrame(step);

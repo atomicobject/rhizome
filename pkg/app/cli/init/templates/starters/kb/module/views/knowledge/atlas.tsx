@@ -25,7 +25,7 @@ import { productLabel } from "./lib/decisions.ts";
 import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
 import { clamp } from "./atlas/geometry.ts";
 import { buildAtlas, sheetFor, type Atlas } from "./atlas/layout.ts";
-import { highways, placeClaims, type Street } from "./atlas/claims.ts";
+import { activity, dateOf, highways, onlyFor, placeClaims, type Street } from "./atlas/claims.ts";
 import {
   allTime,
   isMonth,
@@ -71,14 +71,24 @@ function trailFor(atlas: Atlas, sel: Selection, street: Street | null): Crumb[] 
   ];
 }
 
-function TimeLens({ months, lens }: { months: string[]; lens: TimeWindow }) {
-  if (months.length < 2) return null;
+function TimeLens({
+  months,
+  lens,
+  pending,
+}: {
+  months: string[];
+  lens: TimeWindow;
+  /** Claims still loading: the lens holds its place, disabled, until their dates are known. */
+  pending: boolean;
+}) {
+  if (months.length < 2 && !pending) return null;
 
   return (
     <div className="atlas-lens" role="group" aria-label="Time lens">
       <label>
         From
         <select
+          disabled={pending}
           value={lens.from ?? ""}
           onChange={(e) => setViewParams({ from: e.target.value || null })}
         >
@@ -95,6 +105,7 @@ function TimeLens({ months, lens }: { months: string[]; lens: TimeWindow }) {
       <label>
         To
         <select
+          disabled={pending}
           value={lens.to ?? ""}
           onChange={(e) => setViewParams({ to: e.target.value || null })}
         >
@@ -159,16 +170,23 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   useFill(body);
   const { w, h } = useSize(body);
   const narrow = w > 0 && w < NARROW;
-  const [guide, setGuide] = useState(true);
+  // The map gets the window: on a wide screen the field guide opens with a selection.
+  const [guide, setGuide] = useState(() =>
+    [params.claim, params.concept, params.area].some((v) => isText(v) && v !== ""),
+  );
   const [sheet, setSheet] = useState(false);
+  const [walk, setWalk] = useState<{ cityId: string; n: number } | null>(null);
   const [keyOpen, setKeyOpen] = useState<boolean | null>(null);
   const showKey = keyOpen ?? false;
 
   const panelW = clamp(Math.round(w * 0.28), 300, 380);
-  const sheetH = narrow ? (sheet ? Math.round(Math.min(h * 0.72, 560)) : 104) : 0;
+  // Lowered, the sheet is its title row alone.
+  const sheetH = narrow ? (sheet ? Math.round(Math.min(h * 0.72, 560)) : 46) : 0;
 
+  // On a phone the cartouche sits over the top of the map; the top island keeps room above it
+  // for its name.
   const pad: Pad = narrow
-    ? { t: 66, r: 8, b: sheetH + 8, l: 8 }
+    ? { t: 108, r: 8, b: sheetH + 8, l: 8 }
     : {
         t: 84,
         r: guide ? panelW + 24 : 12,
@@ -188,11 +206,52 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
 
   const cap = /^\d+$/.test(String(params.dots ?? "")) ? Number(params.dots) : DOT_CAP;
   const dots = useClaimDots(outline, "all", cap);
+  const when = useMemo(() => dateOf(outline), [outline]);
+
+  const claim = isText(params.claim) ? params.claim : "",
+    concept = isText(params.concept) ? params.concept : "",
+    area = isText(params.area) ? params.area : "";
+
+  // Past the cap, a selected city or area that fits under it loads its own claims; a claim
+  // selected inside keeps them.
+  const place = useRef("");
+  const city = atlas.cityById.get(concept);
+  const region = atlas.byId.get(area)?.area;
+
+  if (dots.data?.complete !== false) place.current = "";
+  else if (city) place.current = city.concept.members <= cap ? `c:${city.id}` : "";
+  else if (region) place.current = region.stats.members <= cap ? `a:${region.id}` : "";
+  else if (!claim) place.current = "";
+
+  const placeKey = place.current;
+  const scope = useMemo(
+    () =>
+      !placeKey
+        ? null
+        : placeKey.startsWith("c:")
+          ? { conceptId: placeKey.slice(2) }
+          : { areaId: placeKey.slice(2) },
+    [placeKey],
+  );
+  const scoped = useClaimDots(outline, scope, cap);
+  const local = scope && scoped.data?.complete ? scoped.data.dots : null;
 
   const street = useMemo(
-    () => (dots.data?.complete ? placeClaims(atlas, dots.data.dots) : null),
-    [atlas, dots.data],
+    () =>
+      dots.data?.complete
+        ? placeClaims(atlas, dots.data.dots, when)
+        : scope && local
+          ? placeClaims(atlas, local, when, onlyFor(atlas, scope))
+          : null,
+    [atlas, dots.data, when, scope, local],
   );
+
+  // The time lens dates each claim by its source when the claims are loaded.
+  const dated = useMemo(
+    () => (dots.data?.complete ? activity(dots.data.dots, when) : null),
+    [dots.data, when],
+  );
+  const months = dated?.months ?? outline.months;
 
   const ways = useMemo(() => highways(atlas, outline), [atlas, outline]);
 
@@ -200,10 +259,6 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
     to = isMonth(params.to) ? params.to : null;
 
   const lens = useMemo(() => ({ from, to }), [from, to]);
-
-  const claim = isText(params.claim) ? params.claim : "",
-    concept = isText(params.concept) ? params.concept : "",
-    area = isText(params.area) ? params.area : "";
 
   const claimMark = claim ? street?.byPath.get(claim) : undefined;
 
@@ -276,10 +331,11 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
 
   return (
     <>
-      {(outline.products.length > 1 || outline.months.length > 1) && (
+      {/* Held open while the claims load, so the map does not jump when the lens arrives. */}
+      {(outline.products.length > 1 || months.length > 1 || dots.isPending) && (
         <div className="ak-filters atlas-controls">
           {filter}
-          <TimeLens months={outline.months} lens={lens} />
+          <TimeLens months={months} lens={lens} pending={dots.isPending} />
         </div>
       )}
       <div
@@ -302,6 +358,8 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
           keyOpen={showKey}
           onKey={setKeyOpen}
           covered={covered}
+          perMonth={dated?.perMonth ?? null}
+          walk={walk}
           onSelect={select}
         />
         {narrow || guide ? (
@@ -310,9 +368,15 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
             outline={outline}
             street={street}
             dots={dots.data ?? null}
+            local={local}
+            activity={dated}
             sel={sel}
             lens={lens}
             onSelect={select}
+            onWalk={(cityId) => {
+              setWalk((w) => ({ cityId, n: (w?.n ?? 0) + 1 }));
+              setSheet(false);
+            }}
             mode={narrow ? "sheet" : "side"}
             open={narrow ? sheet : true}
             width={panelW}

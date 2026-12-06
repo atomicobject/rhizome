@@ -8,6 +8,8 @@ import {
   readOutline,
   type Outline,
 } from "../lib/outline.ts";
+import { claimBody, plain } from "../lib/decisions.ts";
+import { readVaultText } from "../lib/passage.ts";
 import type {
   AreaVM,
   ClaimDotSet,
@@ -259,6 +261,23 @@ export function useClaimDots(
           };
         }),
       };
+    },
+  });
+}
+
+/** One claim's note, read on demand: its authored text, and the date it holds from
+ * (`validFrom` in its frontmatter), which the claim-dots read does not carry. */
+export function useClaimNote(path: string | undefined) {
+  return useQuery({
+    queryKey: ["kb-vault-claim-note", path],
+    enabled: !!path,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const raw = (await readVaultText(path!)) ?? "";
+      const front = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
+      const valid = front.match(/^validFrom:\s*["']?([^"'\s]+)/m)?.[1] ?? null;
+
+      return { text: plain(claimBody(raw).text), validFrom: isoDate(valid) };
     },
   });
 }

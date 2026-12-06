@@ -11,9 +11,10 @@ import {
   type RefObject,
 } from "react";
 import { TAU, clamp, hash, rng, type Pt } from "./geometry.ts";
-import type { Atlas } from "./layout.ts";
-import type { Highway, Street } from "./claims.ts";
+import { PLAN, type Atlas } from "./layout.ts";
+import type { Highway, PerMonth, Street } from "./claims.ts";
 import {
+  CLAIM_READ_PX,
   LEVELS,
   fadeOf,
   ground,
@@ -137,6 +138,8 @@ export function AtlasMap({
   keyOpen,
   onKey,
   covered,
+  perMonth,
+  walk,
   onSelect,
 }: {
   atlas: Atlas;
@@ -153,6 +156,11 @@ export function AtlasMap({
   onKey: (open: boolean) => void;
   /** The field guide's rectangle over the map, if it covers part of it. */
   covered: Rect | null;
+  /** Claims per month by place (area id, `c:` concept id), dated from the claims themselves
+   * when they are loaded; else the time lens reads the outline's series. */
+  perMonth: Map<string, PerMonth> | null;
+  /** A request to walk a city's streets: fly in until its claims carry their names. */
+  walk: { cityId: string; n: number } | null;
   onSelect: (sel: Selection) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -166,18 +174,26 @@ export function AtlasMap({
     const out = new Map<string, number>();
 
     for (const t of atlas.territories)
-      out.set(t.id, fadeOf(windowShare(t.area?.stats.perMonth, lens)));
+      out.set(
+        t.id,
+        fadeOf(windowShare(perMonth ? perMonth.get(t.id) : t.area?.stats.perMonth, lens)),
+      );
 
     for (const c of atlas.cities)
       out.set(
         `c:${c.id}`,
         fadeOf(
-          windowShare(c.concept.perMonth ?? atlas.byId.get(c.homeId)?.area?.stats.perMonth, lens),
+          windowShare(
+            perMonth
+              ? perMonth.get(`c:${c.id}`)
+              : (c.concept.perMonth ?? atlas.byId.get(c.homeId)?.area?.stats.perMonth),
+            lens,
+          ),
         ),
       );
 
     return out;
-  }, [atlas, lens]);
+  }, [atlas, lens, perMonth]);
 
   const drag = useRef<{ x: number; y: number; t: Xf; moved: boolean } | null>(null);
   const pinch = useRef(new Map<number, { x: number; y: number }>());
@@ -246,8 +262,39 @@ export function AtlasMap({
     e.preventDefault();
   };
 
+  // Walking a city's streets: in over its centre until claims carry their headlines.
+  const walked = useRef(0);
+  useEffect(() => {
+    const c = walk && walk.n !== walked.current ? atlas.cityById.get(walk.cityId) : undefined;
+
+    if (!walk || !c) return;
+    walked.current = walk.n;
+    const k = Math.max(cam.target({ kind: "city", id: c.id }).k, CLAIM_READ_PX / PLAN.ds);
+    cam.flyTo(c.x, c.y, k / cam.k0);
+  }, [walk, atlas, cam]);
+
   const t = cam.t;
   const blocked = covered ? [...plates, covered] : plates;
+
+  // The map's own view, clear of the field guide: a side plate takes the right, a sheet the
+  // bottom.
+  const view: Rect = {
+    x0: 0,
+    y0: 0,
+    x1: covered && covered.y0 <= 0 ? covered.x0 : w,
+    y1: covered && covered.y0 > 0 ? covered.y0 : h,
+  };
+
+  // Resting on a selection, the altitude names the selection's own level.
+  const goal = sel && t ? cam.target(sel) : null;
+  // Loose enough to survive the frame resizing under it (the time lens arriving, say).
+  const resting =
+    goal &&
+    t &&
+    Math.abs(t.k / goal.k - 1) < 0.12 &&
+    Math.abs(t.x - goal.x) < 40 &&
+    Math.abs(t.y - goal.y) < 40;
+  const level = resting ? (sel!.kind === "area" ? 1 : sel!.kind === "city" ? 2 : 3) : undefined;
 
   return (
     <div
@@ -396,8 +443,8 @@ export function AtlasMap({
             atlas={atlas}
             t={t}
             k0={cam.k0}
-            w={w}
-            h={h}
+            view={view}
+            level={level}
             compact={compact}
             keyOpen={keyOpen}
             onKey={() => onKey(!keyOpen)}
@@ -407,7 +454,11 @@ export function AtlasMap({
               cam.flyTo(cx, cy, z);
             }}
           />
-          {keyOpen && <Legend street={!!street} onClose={() => onKey(false)} />}
+          {keyOpen ? (
+            <Legend street={!!street && !street.only} onClose={() => onKey(false)} />
+          ) : (
+            !compact && <Legend street={!!street && !street.only} onOpen={() => onKey(true)} />
+          )}
         </>
       )}
     </div>
