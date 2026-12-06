@@ -1,0 +1,210 @@
+---
+type: TechnicalSpec
+id: SPEC-0145
+aliases:
+  - SPEC-0145
+  - kb-abstraction-layer-and-vault-views
+summary: "Adds a maintained abstraction layer to the kb starter (region Area notes holding judgment only, with membership, rollups and staleness computed on read), an engine grouped-count read (`groupCounts`) so views get totals without downloading rows, a citation checker, audience filtering, a weekly scored maintenance task, and four views on one outline read: Atlas, Boards, Strata and Structure."
+spec-status: proposed
+last-updated: 2026-12-06
+---
+
+# KB abstraction layer and vault views
+
+## Summary
+
+People need to look across a whole knowledge base at several levels: the big picture first, then the areas that matter, without reading every claim. Engagements run 12 to 24 months, about 2,000 sources and 50,000 claims ([[docs/design/vault-views/SCALE|SCALE.md]]). At that size nothing can be drawn or summarized one claim at a time, and the current KB views, which load every assertion in one `first: 5000` query, stop being complete around month 6.
+
+This spec adds three things to the `kb` starter and one to the engine, following the council round 1 decisions ([[docs/design/vault-views/COUNCIL-R1|COUNCIL-R1.md]]):
+
+1. **Region Area notes** above concepts. An Area note holds only judgment: title, parent, linked concepts, domain tags, an agent-written summary, cited findings and `summarizedAt`. Membership, rollups, staleness and the "since this summary" delta are computed on read from the index, so stats are live even when the text is stale.
+2. **Upkeep by scripts, adjusted by agents.** A citation checker, audience filtering, and a weekly scheduled task whose model-free check scores areas so the agent rewrites only the top few. No large run on each ingest, and no pass rereads the whole KB.
+3. **Four views on one outline read.** Atlas and Boards (semantic), Strata and Structure (about the KB itself). They read area notes, small typed lists and grouped counts, and fetch rows only on demand.
+4. **An engine grouped-count read.** `groupCounts` returns counts grouped by indexed field values, links, neighbors, tags and date buckets, with the same filters as typed roots, so totals for 50,000 claims never require downloading 50,000 rows.
+
+## Goals
+
+- A person opens Atlas on a 50,000-claim KB and sees regions, cities (concepts) and terrain (confidence) with live counts, without any "capped" notice and without any view downloading every claim.
+- Every Area summary sits beside live, index-backed facts and a "summarized on DATE, N newer claims" badge.
+- Keeping areas current costs a bounded, configurable amount per week, scaled by what changed, not by KB size.
+- Structure (which areas exist, their parents, their concepts and tags) changes only with a person's approval. Agents rewrite summary and findings text only.
+
+## Non-Goals
+
+- A platform `Area` interface shared across starters. It waits for a second consumer.
+- A membership rule language, member fingerprints, cached rollups, per-item stored positions, or secondary-grouping entities. Lenses are group-bys on existing fields.
+- Automatic split or merge, and embedding clustering. Views show a computed "too big" flag instead.
+- Tours (comp 10) and Orbits (comp 07, a matters view).
+- Moving the existing KB views (Knowledge home, Concepts, Sources, Review) off `ORIENTATION_QUERY`. This spec adds the read that makes it possible; the migration is a follow-up.
+- A vault-wide download of every claim headline.
+- Any committed derived data (counts, fingerprints, layout caches).
+
+## Key entities
+
+- **Area**: a note at `areas/**/*.md` (type `Area` in the kb ontology). Frontmatter: `id` (`area-<slug>`), `title`, `parent` (a single `Area` link, `@display(role: PARENT)`), `concepts` (links to `Concept` notes), `domains` (tag names such as `domain/system`), `summarizedAt` (ISO timestamp the text was last written), `rewrittenAt` (last full rewrite from primary evidence), `patches` (count of text patches since `rewrittenAt`), optional `pin` (`{x, y}` in 0..1, honored for top-level areas only), optional `audience` (`client` by default, or `team`). Body: `## Summary` (2 to 4 sentences) and `## Findings` (3 to 5 list items, each citing one or more assertion notes with wikilinks).
+- **Membership**: an assertion is a member of an area when it links or is linked by one of the area's concepts (either direction, per SPEC-0135 D1), or carries one of the area's `domains` tags. Membership is many-to-many and computed on read. An area's rollups count its own members plus its descendants' members, as distinct records. There is no primary area. A view that must draw a record once picks a display home (the deepest area containing it, ties broken by the lowest area id).
+- **Outline**: the one read every view starts from. Area notes, concepts (≤ a few hundred rows), sources (paged), plus grouped counts. Rows of claims are fetched only for a selected area, concept or source.
+- **Grouped count**: the engine read defined in US1.
+
+## User Stories
+
+### US1 - Totals from the index without downloading rows
+
+- id:: ^SPEC-0145-US1
+- summary:: A view or script asks the engine for counts of a type's records grouped by field values and gets them from the index in one bounded request.
+- status:: ready
+
+#### Acceptance Criteria
+
+- GraphQL has a root `groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [<the typed-root filter input>], first: Int = 1000): GroupCountResult!`. `type` names any ontology type that has a typed root (note or embedded). `filters` accept exactly what that type's typed root accepts and are evaluated with the same pushdown planner.
+- `GroupKeyInput` is `{ field: String!, mode: EACH | SET = EACH, bucket: DAY | WEEK | MONTH | QUARTER }`. `field` may be an indexed scalar or list field, an authored `@link` field, a `@neighbors` relation (grouped by neighbor note path), or the builtin `tags` (native note tags). `bucket` applies to date and datetime text and truncates to the bucket start (`WEEK` starts Monday, ISO). `EACH` counts a record once per value; `SET` keys a record by its sorted set of values.
+- The result is `{ total: Int!, groups: [{ values: [[String!]!]!, count: Int! }]!, truncated: Boolean! }`. `values[i]` is the value list for `by[i]`: one element (or empty, for a missing value) in `EACH` mode, the sorted set in `SET` mode. `total` counts distinct matching records. Groups are sorted by count descending, then values. At most `first` groups (maximum 10,000) return; `truncated` says more existed.
+- Unknown types, unknown or non-groupable fields, and `bucket` on a non-date field return GraphQL errors. A filter the planner cannot push down to the index returns an error, never a silently partial count.
+- The read touches only index tables: no note projection, no file reads. At 50,000 assertions, grouping by `kind` and `confidence` answers in under 300 ms warm on the Mac mini, and grouping by a concept relation and `tags` in `SET` mode in under 1 s.
+- Saved recipes and code mode return it unchanged, because they serialize the shared query result. `pkg/ontology/query/CONTEXT.md` and the public GraphQL contract document it.
+
+### US2 - Region Area notes in the kb starter
+
+- id:: ^SPEC-0145-US2
+- summary:: A KB maintainer describes about 5 to 6 regions as Area notes that link concepts and name domain tags, and Rhizome validates them.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The kb ontology declares `Area` on `areas/**/*.md` with the fields in Key entities. `parent` uses `@display(role: PARENT)`, so the existing hierarchy validation reports cycles and the Trace view shows the tree.
+- `Area` exposes `findings` as a section whose links to assertions are readable as `citedAssertions`. Those links are excluded from every membership input, so findings never feed membership.
+- Concept, MapOfContent, Matter and FeatureArea are unchanged.
+- `rzm init --restore kb` installs the ontology, scripts, task and views into an existing KB, and a KB without any Area notes keeps working: the new views show an empty state that explains how to add the first areas.
+- The kb skill documents Area notes, what agents may change (summary and findings text, `summarizedAt`, `rewrittenAt`, `patches`) and what needs a person (create, delete, rename, re-parent, change `concepts` or `domains`).
+
+### US3 - Live stats beside a stale summary
+
+- id:: ^SPEC-0145-US3
+- summary:: Every area shows live counts, recent activity and a "since this summary" delta computed on read, so numbers never wait for a maintenance run.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The outline computes, per area and from grouped counts: member total (distinct), counts by `kind` and `confidence`, open risks and decisions (by `kind`), claims per month, related areas (shared members), and unfiled claims (members of no area).
+- "Since this summary" per area: new member claims created after `summarizedAt`, cited assertions edited after `summarizedAt` (by `updatedAt`) or superseded or withdrawn since, and sources newly contributing member claims.
+- A view always pairs an area's summary with these facts and a badge such as "Summarized Dec 6, 214 newer claims". An area with no summary shows the facts and "Not summarized yet".
+- An area whose distinct members exceed 1,500, or whose direct concepts exceed 12, shows a computed "too big" flag. No split happens automatically.
+- The same logic runs as a code-mode read (`areas` in `module/scripts/reads/`) for agents, from one shared pure module, so views and scripts agree.
+
+### US4 - Findings stay supported
+
+- id:: ^SPEC-0145-US4
+- summary:: A script verifies that every finding cites current, non-superseded, audience-appropriate member claims, and views show findings that fail.
+- status:: ready
+
+#### Acceptance Criteria
+
+- `node .rhizome/modules/kb/scripts/areas.mjs verify` (and action `kb/areas-verify`) reports, per finding: citations that do not resolve, are not members of the area or a descendant, are withdrawn or superseded, were edited after `summarizedAt` (same id, newer `updatedAt`), or are restricted for the area's audience. It exits non-zero when any finding fails.
+- Restricted means `sensitivity` is `team-only` or `leadership`. For an area whose `audience` is `client` (the default), restricted claims are left out of the packet an agent summarizes from and may not be cited. Live counts in views include them and say how many are restricted.
+- Views mark a failing finding in place ("cites an edited claim") instead of hiding it.
+
+### US5 - Weekly maintenance that never rereads the KB
+
+- id:: ^SPEC-0145-US5
+- summary:: A weekly scheduled task scores every area with a model-free check, and its prompt refreshes only the top few areas from bounded packets.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The starter ships `module/tasks/areas.yml` (`every: 7d`, `scope: team`). Its `check` runs `areas.mjs check`, which reads only the index and exits with "nothing to do" when no area scores above the threshold.
+- The score per area combines: citation rot (any failing finding is a hard trigger), churn since `summarizedAt` relative to size, `patches` since `rewrittenAt`, unfiled pressure, sibling overlap, and missing summaries, weighted by visibility (top-level areas weigh more). The check prints the ranked list with each signal.
+- `areas.mjs packet --top <K>` (default 5, configurable in the task) emits one bounded packet per selected area: the live stats, the current text, failing findings, up to 40 new or changed member claims (headline, kind, confidence, id), and for parents the child summaries. Each packet stays under about 4,000 tokens. Semantic misfit (share of `semantic:` hits for the summary that are members) is added when semantic search is available, and skipped otherwise.
+- Text refreshes run bottom-up: leaves before parents, parents from child summaries. After 4 patches, or for one rotating quiet area per run, an area is rewritten from primary evidence and `rewrittenAt` is set.
+- Structure proposals (too big, overlap, unfiled clusters) are written to the run report top-down for a person. The task never creates, deletes or re-parents areas.
+- `areas.mjs apply` writes an agent's new summary and findings to the note, sets `summarizedAt` and `patches`, and refuses text whose findings fail `verify`.
+- `kb-graph.mjs apply` reports which areas each applied batch touched, so ingest can say which areas will need a refresh without running one.
+
+### US6 - Atlas
+
+- id:: ^SPEC-0145-US6
+- summary:: A person sees the KB as a map: areas are regions, concepts are cities, confidence is terrain, and the map stays recognizable as the KB grows.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Regions come from top-level Area notes and sub-regions from child areas. Cities come from each area's concepts, sized by live member counts. Terrain shading comes from the confidence mix. Nothing in the layout is a hand-written list.
+- Positions are deterministic from stable ids (and top-level `pin` when set), so adding claims or concepts does not move existing regions.
+- At most about 100 marks draw at any zoom. Claims never draw one per mark above street level; same-kind marks collapse into a sized symbol with a count.
+- Selecting a region shows its summary, live stats, badge and findings. Selecting a city shows the concept with its member counts and opens a paged claim list on demand.
+- A time lens fades content outside the chosen window, defaulting to all time.
+
+### US7 - Boards
+
+- id:: ^SPEC-0145-US7
+- summary:: A person zooms from the top board of areas into an area board whose items render in typed lenses, and from there into concepts and claims.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The top board shows one card per top-level area with its summary, live stats and badge. Opening an area shows its child areas and concepts as cards, plus typed lenses for its members: a risk matrix (count and top 3 per cell), a decision timeline binned by week or month over the data's own range, and a kind breakdown.
+- No board lists more than one screen of cards. Past that, cards group by a computed key (child area, concept, month) and open as sub-boards.
+- Claim cards appear only at concept level and page with `offset`.
+
+### US8 - Strata
+
+- id:: ^SPEC-0145-US8
+- summary:: A person sees how understanding formed over time: a river of themes with source pins, a hover card, and click to zoom.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Bands are the top 8 areas by members (the rest fold into "Other"), sized by member claims per week or month from grouped counts. Pins are sources by recorded date: shape shows the source kind, size the claims it contributed.
+- Hovering a pin shows the date, title, headline, claims by area, and decisions and risks it contributed. Clicking zooms to that period; Esc or "Back out" returns.
+- Pins bin by week, month or quarter until they fit; ticks are monthly or quarterly.
+
+### US9 - Structure
+
+- id:: ^SPEC-0145-US9
+- summary:: A person sees the KB's structure as a circle pack: areas contain child areas and concepts, sized by live counts.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Circles are areas, then concepts, then kind groups, sized by distinct member counts, with an "Unfiled" circle for claims in no area.
+- Clicking zooms into a circle; the side panel shows the same summary, stats and badge as Atlas. Header text comes from the data.
+
+### US10 - Proven at 50,000 claims
+
+- id:: ^SPEC-0145-US10
+- summary:: The layer and views are measured on the real SalesBridge KB and on a generated 50,000-claim copy, and stay usable on both.
+- status:: ready
+
+#### Acceptance Criteria
+
+- A generator outside the repository builds a 50,000-claim copy of the KB as notes, from the same growth model as the comps' `make_scaled.py`. Client data never enters the repository.
+- Measured on that copy in the running app on the Mac mini: each view's outline read completes in under 2 s cold and the view renders without a capped notice; `areas.mjs check` completes in under 5 s.
+- The effort records the measurements and screenshots of all four views on the real KB and on the copy.
+
+## Requirements
+
+- MUST keep views within the view import rules: `react`, `@tanstack/react-query`, `lucide-react`, `@rhizome/ui` and `@rhizome/kit` only. Layouts (circle packing, map regions, river stacking) are ported into the view folder.
+- MUST NOT commit derived data: no cached counts, fingerprints or positions in notes or generated files. `summarizedAt`, `rewrittenAt` and `patches` are the only bookkeeping an agent writes.
+- MUST compute area membership from typed links and tags only. Findings links never count.
+- MUST keep all four views on one shared outline module and one shared membership module also used by the code-mode read.
+- MUST follow `SCALE.md` rules: aggregate before drawing, structure from data, outline up front and detail on demand, stable positions.
+- SHOULD keep each grouped-count call under 300 ms warm at 50,000 claims, and the whole outline under 2 s cold.
+- MAY honor `pin` on top-level areas only.
+
+## Decisions
+
+- Membership is many-to-many with no primary area (council round 1, all four members).
+- Notes hold judgment only; everything derived is computed on read (council round 1).
+- The grouped-count read lands in this effort, because the KB views' single `first: 5000` read caps around month 6 at SalesBridge's rate, and paging does not make counting cheap (council round 1, revised decision).
+- Refresh budget: weekly, top 5 by default, bounded packets (council round 1).
+- Region level: about 5 to 6 Area notes, each linking concepts and naming `domain/*` tags (council round 1).
+- Views in scope: Atlas, Boards, Strata, Structure. Orbits and Tours are out (Drew, 2026-12-06).
+
+## Open questions
+
+- None that block the slice. Later: migrate the existing KB views to `groupCounts`; decide whether a second starter (matters) justifies a shared Area interface.
+
+## Documentation plan
+
+- Engine: `pkg/ontology/query/CONTEXT.md` and the GraphQL contract spec gain `groupCounts`.
+- Starter: the kb skill gains an Areas reference (authoring, what agents may change, the maintenance task, verify).
+- `docs/design/vault-views/README.md` points to this spec.
