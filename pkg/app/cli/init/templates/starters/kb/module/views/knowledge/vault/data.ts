@@ -239,6 +239,7 @@ export function useClaimDots(
             confidence: d.confidence,
             createdAt: d.createdAt,
             sensitivity: d.sensitivity,
+            status: d.status ?? null,
             sourceId: (d.provenanceSource && sources.get(d.provenanceSource)) ?? null,
             conceptIds: d.concepts,
             tags: d.tags,

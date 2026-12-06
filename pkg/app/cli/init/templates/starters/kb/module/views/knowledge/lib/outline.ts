@@ -486,6 +486,8 @@ export type ClaimDot = {
   confidence: string | null;
   createdAt: string | null;
   sensitivity: string | null;
+  /** As authored (`open`, `closed`, ...); null when the claim names none. */
+  status?: string | null;
   provenanceSource: string | null;
   tags: string[];
   products: string[];
@@ -493,7 +495,7 @@ export type ClaimDot = {
 };
 export type ClaimDots = { dots: ClaimDot[]; total: number; complete: boolean };
 const DOT_FIELDS =
-  "path headline kind confidence createdAt sensitivity provenanceSource tags products memberConcepts { path }";
+  "path headline kind confidence createdAt sensitivity status provenanceSource tags products memberConcepts { path }";
 type DotRow = Omit<ClaimDot, "concepts" | "tags" | "products"> & {
   tags: string[] | null;
   products: string[] | null;

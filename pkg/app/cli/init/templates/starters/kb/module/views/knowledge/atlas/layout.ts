@@ -1,8 +1,10 @@
-// The Atlas's places (SPEC-0145 US6). Top-level areas are islands on a fixed sheet, child areas
-// subdivide their parent's ground, and concepts are cities in their display-home area. Every
-// position comes from ids (and a top-level `pin`) plus the area tree and its concept links,
-// which only a person changes. Claim counts size things; they never move them. Pure and
-// kit-free so `node --test` can import it.
+// The Atlas's places (SPEC-0145 US6). Top-level areas are islands on a sheet shaped to the frame,
+// child areas subdivide their parent's ground, and concepts are cities in their display-home
+// area. Every anchor comes from ids (and a top-level `pin`) plus the area tree and its concept
+// links, which only a person changes: claims never move a region's site. Claim counts size
+// things: an island's share of the sheet, a sub-region's share of its island, a city's walls,
+// and the capes a coast throws out to keep its cities on land. Pure and kit-free so
+// `node --test` can import it.
 import type { AreaVM, ConceptVM, VaultOutline } from "../vault/model.ts";
 import {
   TAU,
@@ -19,16 +21,28 @@ import {
   rng,
   scaleAbout,
   separate,
+  shareWeights,
   voronoi,
   type Box,
   type Poly,
   type Pt,
 } from "./geometry.ts";
 
-/** The sheet the top-level territories divide, in world units. */
+/** The landscape sheet; `sheetFor` picks this or an equal-area squarer or portrait one. */
 export const SHEET = { w: 1600, h: 1000 };
 
-/** The id of the uncharted island that holds concepts no area links. */
+const SHEETS = [SHEET, { w: 1340, h: 1194 }, { w: 1120, h: 1428 }, { w: 1000, h: 1600 }];
+
+/** The sheet whose shape is nearest the frame's free aspect (width / height). */
+export function sheetFor(aspect = SHEET.w / SHEET.h) {
+  const a = Math.log(clamp(aspect || 1.6, 0.3, 4));
+
+  return SHEETS.reduce((best, s) =>
+    Math.abs(Math.log(s.w / s.h) - a) < Math.abs(Math.log(best.w / best.h) - a) ? s : best,
+  );
+}
+
+/** The id of the uncharted island that holds concepts and claims no area takes in. */
 export const UNMAPPED = "~unmapped";
 
 /** Political washes for the islands, like an old atlas. */
@@ -43,6 +57,19 @@ export const TINTS: [number, number, number][] = [
   [160, 110, 120],
 ];
 
+/** A city's plan: claims stand on rings `r0 + j·dr`, `ds` apart, in world units. */
+export const PLAN = { r0: 9, dr: 8, ds: 8 };
+
+/** Rings a city needs for `n` claims, with room for kinds to keep their own sectors. */
+export function planRings(n: number) {
+  let rings = 0;
+
+  for (let cap = 0; cap < n * 1.3 + 2; rings++)
+    cap += Math.max(1, Math.floor((TAU * (PLAN.r0 + rings * PLAN.dr)) / PLAN.ds));
+
+  return { rings, R: PLAN.r0 + (Math.max(1, rings) - 1) * PLAN.dr + 7 };
+}
+
 export type Territory = {
   id: string;
   /** null for the uncharted island. */
@@ -52,9 +79,10 @@ export type Territory = {
   childIds: string[];
   /** Its top-level ancestor (itself at the top). */
   regionId: string;
-  /** Convex ground: a Voronoi cell of its parent (an island's subdivision bound at the top). */
+  /** Convex ground: a cell of its parent (an island's subdivision bound at the top). */
   cell: Poly;
-  /** Where its own cities stand: its cell, or its capital district when it has children. */
+  /** Where its own cities and claims stand: its cell, or its capital district when it has
+   * children (empty when it has no cities of its own). */
   own: Poly;
   label: Pt;
   /** Where its collapsed hazard symbol sits. */
@@ -62,6 +90,8 @@ export type Territory = {
   tint: number;
   /** Top-level only: the drawn coastline. */
   coast: { pts: Poly; path: string } | null;
+  /** Not written yet: an area with no summary. */
+  unwritten: boolean;
 };
 
 export type City = {
@@ -72,7 +102,7 @@ export type City = {
   regionId: string;
   x: number;
   y: number;
-  /** World radius of its city plan. */
+  /** World radius of its walls: room for its claims on rings. */
   R: number;
   /** 1 capital, 2 city, 3 town, 4 village: by member rank. */
   cls: 1 | 2 | 3 | 4;
@@ -90,6 +120,7 @@ export type Atlas = {
   cityById: Map<string, City>;
   links: LinkMark[];
   bounds: Box;
+  sheet: { w: number; h: number };
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -145,20 +176,32 @@ const unitSeed = (id: string): Pt => {
   return [0.1 + 0.8 * next(), 0.1 + 0.8 * next()];
 };
 
-/** Place points for `ids` inside convex `own` (and inside `land`), seeded from each id and
- * pushed apart. Ghosts (link marks) keep half the spacing. Order-free: ids are sorted first. */
-function settle(
-  ids: { id: string; ghost: boolean }[],
-  own: Poly,
-  land: Poly | null,
-): Map<string, Pt> {
+/** World area a claim out in the countryside takes, near what the street spaces them at. */
+const SLOT = 600;
+
+/** Shares of a whole with a floor, so a small or empty place still gets ground of its own. */
+const floored = (xs: number[], floor = 0.3) => {
+  const mean = xs.reduce((s, v) => s + Math.max(0, v), 0) / (xs.length || 1);
+
+  return xs.map((v) => Math.max(v, floor * mean, 1));
+};
+
+/** Place points for `ids` inside convex `own`, seeded from each id and pushed apart by their
+ * radii, so city walls never meet. Order-free: ids are sorted first. */
+function settle(ids: { id: string; r: number }[], own: Poly): Map<string, Pt> {
   const out = new Map<string, Pt>();
 
   if (!ids.length || own.length < 3) return out;
   const c = centroid(own);
   const inner = scaleAbout(own, c, 0.86);
-  const ok = (p: Pt) => inside(inner, p) && (!land || inside(land, p));
   const items = [...ids].sort((a, b) => cmp(a.id, b.id));
+
+  // A wall keeps inside its ground, except where the ground is too small to hold it.
+  const ok = (p: Pt, r: number) =>
+    inside(inner, p) &&
+    [0, 1, 2, 3].every((q) =>
+      inside(own, polar(p, (q * TAU) / 4, Math.min(r, 0.3 * reach(own, c, (q * TAU) / 4)))),
+    );
 
   const pts: Pt[] = items.map(({ id }) => {
     const next = rng(hash(id) ^ 0x51ed270b);
@@ -167,12 +210,12 @@ function settle(
     return polar(c, th, reach(inner, c, th) * (0.15 + 0.7 * Math.sqrt(next())));
   });
 
-  const gap = clamp(0.85 * Math.sqrt(polyArea(own) / items.length), 14, 80);
+  const gap = clamp(0.5 * Math.sqrt(polyArea(own) / items.length), 16, 70);
 
-  for (let round = 0; round < 40; round++) {
+  for (let round = 0; round < 60; round++) {
     for (let i = 0; i < pts.length; i++)
       for (let j = i + 1; j < pts.length; j++) {
-        const want = gap * (items[i].ghost || items[j].ghost ? 0.5 : 1);
+        const want = items[i].r + items[j].r + gap * (items[i].r > 6 && items[j].r > 6 ? 1 : 0.3);
 
         let dx = pts[j][0] - pts[i][0],
           dy = pts[j][1] - pts[i][1];
@@ -194,7 +237,7 @@ function settle(
       }
 
     for (let i = 0; i < pts.length; i++)
-      for (let step = 0; step < 12 && !ok(pts[i]); step++)
+      for (let step = 0; step < 12 && !ok(pts[i], items[i].r); step++)
         pts[i] = [pts[i][0] + (c[0] - pts[i][0]) * 0.25, pts[i][1] + (c[1] - pts[i][1]) * 0.25];
   }
 
@@ -234,16 +277,18 @@ function classes(concepts: ConceptVM[]) {
   return cls;
 }
 
-export function buildAtlas(outline: VaultOutline): Atlas {
+/** The atlas for an outline on the sheet nearest `aspect` (the frame's free width / height). */
+export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
+  const SH = sheetFor(aspect);
   const { depth, parent, children, tops } = forest(outline.areas);
   const territories: Territory[] = [];
   const byId = new Map<string, Territory>();
 
   const sheet: Poly = [
     [0, 0],
-    [SHEET.w, 0],
-    [SHEET.w, SHEET.h],
-    [0, SHEET.h],
+    [SH.w, 0],
+    [SH.w, SH.h],
+    [0, SH.h],
   ];
 
   const areasOf = conceptAreas(outline, (id) => depth.has(id));
@@ -257,13 +302,23 @@ export function buildAtlas(outline: VaultOutline): Atlas {
   const homed = new Map<string, string[]>();
 
   for (const [c, h] of homeOf) homed.set(h, [...(homed.get(h) ?? []), c]);
+  const conceptById = new Map(outline.concepts.map((c) => [c.id, c]));
+  const radius = (id: string) => planRings(conceptById.get(id)?.members ?? 0).R;
 
-  // Island size follows how many concepts its areas link: structure, never claim counts.
-  const linked = (a: AreaVM): Set<string> =>
-    new Set([...a.conceptIds, ...children(a.id).flatMap((k) => [...linked(k)])]);
+  // The ground a place needs: a slot for each claim out in its countryside, plus its cities'
+  // walls. Claims in cities pack tighter than claims in the open, so members alone would leave
+  // a city-heavy area mostly empty.
+  const homesUnder = (id: string): string[] => [
+    ...(homed.get(id) ?? []),
+    ...children(id).flatMap((k) => homesUnder(k.id)),
+  ];
 
-  const weight = new Map(tops.map((a) => [a.id, linked(a).size]));
-  const heaviest = Math.max(1, ...weight.values());
+  const need = (members: number, cityIds: string[]) => {
+    const inCities = cityIds.reduce((s, id) => s + (conceptById.get(id)?.members ?? 0), 0);
+    const walls = cityIds.reduce((s, id) => s + Math.PI * (radius(id) + 18) ** 2, 0);
+
+    return Math.max(0, members - inCities) + walls / SLOT;
+  };
 
   const used = new Set<number>();
 
@@ -276,12 +331,13 @@ export function buildAtlas(outline: VaultOutline): Atlas {
     return t;
   };
 
+  // Sites come from ids and pins only; claim counts then move the borders between them.
   const seeds = separate(
     tops
       .map((a) =>
         a.pin ? [clamp(a.pin.x, 0.04, 0.96), clamp(a.pin.y, 0.04, 0.96)] : unitSeed(a.id),
       )
-      .map(([u, v]): Pt => [u * SHEET.w, v * SHEET.h]),
+      .map(([u, v]): Pt => [u * SH.w, v * SH.h]),
   );
 
   const sites = relax(
@@ -291,7 +347,11 @@ export function buildAtlas(outline: VaultOutline): Atlas {
     4,
   );
 
-  const cells = voronoi(sites, sheet);
+  const cells = voronoi(
+    sites,
+    sheet,
+    shareWeights(sites, floored(tops.map((a) => need(a.stats.members, homesUnder(a.id)))), sheet),
+  );
 
   const add = (t: Territory) => {
     territories.push(t);
@@ -305,8 +365,8 @@ export function buildAtlas(outline: VaultOutline): Atlas {
     return polar(c, th, reach(own, c, th) * 0.55);
   };
 
-  // Children split the parent's ground. A parent that is the home of cities of its own keeps a
-  // capital district at its centre for them.
+  // Children split the parent's ground by the ground they need. A parent with cities or claims
+  // of its own keeps a capital district at its centre for them.
   const subdivide = (t: Territory, bound: Poly) => {
     const kids = children(t.id);
 
@@ -316,7 +376,13 @@ export function buildAtlas(outline: VaultOutline): Atlas {
       return;
     }
 
-    const capital = (homed.get(t.id) ?? []).length > 0;
+    const homes = homed.get(t.id) ?? [];
+    // Claims filed here and in none of the children: an area's count includes its children's.
+    const direct = Math.max(
+      0,
+      (t.area?.stats.members ?? 0) - kids.reduce((s, k) => s + k.stats.members, 0),
+    );
+    const capital = homes.length > 0 || direct > 0;
     const c = centroid(bound);
     const ids = [...(capital ? [t.id] : []), ...kids.map((k) => k.id)];
 
@@ -330,15 +396,19 @@ export function buildAtlas(outline: VaultOutline): Atlas {
       }),
     );
 
-    const own = voronoi(
-      relax(
-        start,
-        ids.map((_, i) => capital && i === 0),
-        bound,
-        3,
-      ),
+    const sitesIn = relax(
+      start,
+      ids.map((_, i) => capital && i === 0),
       bound,
+      3,
     );
+
+    const shares = floored([
+      ...(capital ? [need(direct, homes)] : []),
+      ...kids.map((k) => need(k.stats.members, homesUnder(k.id))),
+    ]);
+
+    const own = voronoi(sitesIn, bound, shareWeights(sitesIn, shares, bound, 50));
 
     t.own = capital ? own[0] : [];
     kids.forEach((k, i) => {
@@ -357,6 +427,7 @@ export function buildAtlas(outline: VaultOutline): Atlas {
         hazard: [0, 0],
         tint: t.tint,
         coast: null,
+        unwritten: !k.summary,
       };
 
       add(kt);
@@ -366,9 +437,7 @@ export function buildAtlas(outline: VaultOutline): Atlas {
   };
 
   tops.forEach((a, i) => {
-    const fill = 0.58 + 0.26 * Math.sqrt((weight.get(a.id) ?? 0) / heaviest);
-    const coast = coastline(a.id, cells[i], fill);
-    const bound = scaleAbout(cells[i], coast.center, Math.min(0.97, fill * 1.15));
+    const bound = scaleAbout(cells[i], centroid(cells[i]), 0.84);
 
     const t: Territory = {
       id: a.id,
@@ -379,10 +448,11 @@ export function buildAtlas(outline: VaultOutline): Atlas {
       regionId: a.id,
       cell: bound,
       own: bound,
-      label: coast.center,
+      label: centroid(cells[i]),
       hazard: [0, 0],
       tint: tintOf(a.id),
-      coast: { pts: coast.pts, path: coast.path },
+      coast: null,
+      unwritten: !a.summary,
     };
 
     add(t);
@@ -390,16 +460,24 @@ export function buildAtlas(outline: VaultOutline): Atlas {
     t.hazard = hazardAt(t.id, t.own.length >= 3 ? t.own : bound);
   });
 
-  if (homed.has(UNMAPPED)) {
-    // Concepts no area links sit on an uncharted island off the west coast.
+  if (homed.has(UNMAPPED) || outline.unfiled > 0) {
+    // Concepts and claims no area takes in sit on an uncharted island off the west coast (the
+    // south one on an upright sheet), sized by what it holds.
+    const held = (homed.get(UNMAPPED) ?? []).reduce(
+      (s, id) => s + (conceptById.get(id)?.members ?? 0),
+      0,
+    );
+    const side = clamp(260 + 6 * Math.sqrt(held + outline.unfiled), 300, 520);
+    const wide = SH.w >= SH.h;
+    const [x0, y0] = wide ? [-side - 60, SH.h / 2 - side / 2] : [SH.w / 2 - side / 2, SH.h + 60];
+
     const cell: Poly = [
-      [-440, 260],
-      [-60, 260],
-      [-60, 740],
-      [-440, 740],
+      [x0, y0],
+      [x0 + side, y0],
+      [x0 + side, y0 + side],
+      [x0, y0 + side],
     ];
 
-    const coast = coastline(UNMAPPED, cell, 0.8);
     add({
       id: UNMAPPED,
       area: null,
@@ -408,11 +486,12 @@ export function buildAtlas(outline: VaultOutline): Atlas {
       childIds: [],
       regionId: UNMAPPED,
       cell,
-      own: scaleAbout(cell, coast.center, 0.8),
-      label: coast.center,
-      hazard: coast.center,
+      own: scaleAbout(cell, centroid(cell), 0.8),
+      label: centroid(cell),
+      hazard: centroid(cell),
       tint: -1,
-      coast: { pts: coast.pts, path: coast.path },
+      coast: null,
+      unwritten: true,
     });
   }
 
@@ -425,7 +504,6 @@ export function buildAtlas(outline: VaultOutline): Atlas {
     return out;
   };
 
-  const conceptById = new Map(outline.concepts.map((c) => [c.id, c]));
   const ghostsIn = new Map<string, string[]>();
 
   for (const [cid, set] of areasOf) {
@@ -444,18 +522,15 @@ export function buildAtlas(outline: VaultOutline): Atlas {
 
   for (const t of territories) {
     const own = t.own.length >= 3 ? t.own : t.cell;
-    const regionCoast = byId.get(t.regionId)?.coast;
-    const land = regionCoast ? scaleAbout(regionCoast.pts, centroid(regionCoast.pts), 0.9) : null;
     const homes = homed.get(t.id) ?? [];
     const ghosts = ghostsIn.get(t.id) ?? [];
 
     const at = settle(
       [
-        ...homes.map((id) => ({ id, ghost: false })),
-        ...ghosts.map((id) => ({ id: `${id}@${t.id}`, ghost: true })),
+        ...homes.map((id) => ({ id, r: radius(id) })),
+        ...ghosts.map((id) => ({ id: `${id}@${t.id}`, r: 4 })),
       ],
       own,
-      land,
     );
 
     for (const id of homes) {
@@ -468,7 +543,7 @@ export function buildAtlas(outline: VaultOutline): Atlas {
         regionId: t.regionId,
         x,
         y,
-        R: 0,
+        R: radius(id),
         cls: cls.get(id) ?? 4,
         areaIds: [...(areasOf.get(id) ?? [])].sort(cmp),
       });
@@ -480,18 +555,29 @@ export function buildAtlas(outline: VaultOutline): Atlas {
     }
   }
 
-  // A plan never reaches a neighbour: at most 42% of the way to the nearest city.
-  for (const c of cities) {
-    let nn = Infinity;
+  // Coasts last, so each one can throw out a cape to keep its cities on land.
+  for (const t of territories) {
+    if (t.depth !== 0) continue;
+    const mine = cities.filter((c) => c.regionId === t.id);
+    const fill = t.id === UNMAPPED ? 0.8 : 0.8;
+    const ground = t.id === UNMAPPED ? t.cell : cells[tops.findIndex((a) => a.id === t.id)];
 
-    for (const o of cities) if (o !== c) nn = Math.min(nn, Math.hypot(o.x - c.x, o.y - c.y));
-    c.R = clamp(Math.min(nn * 0.42, 8 + 1.6 * Math.sqrt(Math.max(0, c.concept.members))), 5, 60);
+    const coast = coastline(
+      t.id,
+      ground,
+      fill,
+      t.id === UNMAPPED ? 56 : 84,
+      mine.map((c): [number, number, number] => [c.x, c.y, c.R + 16]),
+    );
+
+    t.coast = { pts: coast.pts, path: coast.path };
+    t.label = coast.center;
   }
 
   cities.sort((a, b) => cmp(a.id, b.id));
 
   const coasts = territories.flatMap((t) => (t.coast ? [t.coast.pts] : []));
-  const b = coasts.length ? boxOf(coasts) : { x0: 0, y0: 0, x1: SHEET.w, y1: SHEET.h };
+  const b = coasts.length ? boxOf(coasts) : { x0: 0, y0: 0, x1: SH.w, y1: SH.h };
 
   return {
     territories,
@@ -499,6 +585,7 @@ export function buildAtlas(outline: VaultOutline): Atlas {
     cities,
     cityById: new Map(cities.map((c) => [c.id, c])),
     links,
-    bounds: { x0: b.x0 - 50, y0: b.y0 - 90, x1: b.x1 + 50, y1: b.y1 + 40 },
+    bounds: { x0: b.x0 - 40, y0: b.y0 - 70, x1: b.x1 + 40, y1: b.y1 + 30 },
+    sheet: SH,
   };
 }

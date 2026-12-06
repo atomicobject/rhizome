@@ -1,33 +1,60 @@
-// Atlas (SPEC-0145 US6): the KB as a map. Top-level areas are regions, child areas sub-regions,
-// concepts cities sized by live member counts, and confidence the ground they stand on. Built on
-// the one vault outline read; claims are fetched only for a selected place.
-import { useEffect, useMemo } from "react";
+// Atlas (SPEC-0145 US6, US11): the KB as a map that fills its pane. Top-level areas are regions
+// sized by their claims, child areas sub-regions, concepts cities, and confidence the ground
+// they stand on. Built on the one vault outline read; when the KB holds few enough claims
+// (`useClaimDots` complete) each one is a mark, otherwise kinds collapse into counted symbols.
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import {
   SectionBody,
+  getViewInvocation,
   sectionStatus,
   setViewParams,
   useMarkReady,
   useViewParams,
 } from "@rhizome/kit";
 import type { VaultOutline } from "./vault/model.ts";
-import { useVaultOutline } from "./vault/data.ts";
-import { AreaHeader, ProductFilter } from "./area-tabs.tsx";
-import { buildAtlas, type Atlas } from "./atlas/layout.ts";
-import { allTime, isMonth, isText, monthLabel, plural, type TimeWindow } from "./atlas/lens.ts";
-import { Legend, type Crumb } from "./atlas/chrome.tsx";
+import { DOT_CAP, useClaimDots, useVaultOutline } from "./vault/data.ts";
+import { productLabel } from "./lib/decisions.ts";
+import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
+import { clamp } from "./atlas/geometry.ts";
+import { buildAtlas, sheetFor, type Atlas } from "./atlas/layout.ts";
+import { highways, placeClaims, type Street } from "./atlas/claims.ts";
+import {
+  allTime,
+  isMonth,
+  isText,
+  monthLabel,
+  plural,
+  type Rect,
+  type TimeWindow,
+} from "./atlas/lens.ts";
+import type { Crumb } from "./atlas/chrome.tsx";
 import { AtlasMap } from "./atlas/map.tsx";
 import { AtlasPanel } from "./atlas/panel.tsx";
-import type { Selection } from "./atlas/view.ts";
+import { useSize, type Pad, type Selection } from "./atlas/view.ts";
 import "./knowledge.css";
 import "./atlas/style.css";
 
-/** The trail to a selection: the whole atlas, each enclosing area, then the city. */
-function trailFor(atlas: Atlas, sel: Selection): Crumb[] {
-  const city = sel?.kind === "city" ? atlas.cityById.get(sel.id) : undefined;
+/** The trail to a selection: the whole atlas, each enclosing area, the city, then the claim. */
+function trailFor(atlas: Atlas, sel: Selection, street: Street | null): Crumb[] {
+  const mark = sel?.kind === "claim" ? street?.byPath.get(sel.id) : undefined;
+  const city =
+    sel?.kind === "city"
+      ? atlas.cityById.get(sel.id)
+      : mark?.cityId
+        ? atlas.cityById.get(mark.cityId)
+        : undefined;
   const chain = [];
 
   for (
-    let id = city ? city.homeId : sel?.id;
+    let id = city ? city.homeId : (mark?.areaId ?? (sel?.kind === "area" ? sel.id : undefined));
     id && atlas.byId.has(id);
     id = atlas.byId.get(id)!.parentId ?? undefined
   )
@@ -39,7 +66,8 @@ function trailFor(atlas: Atlas, sel: Selection): Crumb[] {
       label: t.area?.title ?? "Not in any area",
       sel: t.area ? { kind: "area" as const, id: t.id } : null,
     })),
-    ...(city ? [{ label: city.concept.title, sel }] : []),
+    ...(city ? [{ label: city.concept.title, sel: { kind: "city" as const, id: city.id } }] : []),
+    ...(mark ? [{ label: mark.dot.title, sel }] : []),
   ];
 }
 
@@ -93,33 +121,123 @@ function TimeLens({ months, lens }: { months: string[]; lens: TimeWindow }) {
   );
 }
 
+/** Sizes an element to fill the frame below its top, so the map gets the whole pane and grows
+ * with it (a full-window frame included). */
+function useFill(ref: RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+
+    if (!el) return;
+
+    const fit = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      // Whatever the page puts below the body (its bottom padding) also has to fit.
+      const below = parseFloat(getComputedStyle(el.parentElement!).paddingBottom) || 0;
+      el.style.setProperty("--fill-h", `${Math.max(380, window.innerHeight - top - below)}px`);
+    };
+
+    fit();
+    window.addEventListener("resize", fit);
+    const ro = new ResizeObserver(fit);
+    ro.observe(document.body);
+
+    return () => {
+      window.removeEventListener("resize", fit);
+      ro.disconnect();
+    };
+  }, [ref]);
+}
+
+/** Below this width the field guide is a bottom sheet and the plates go compact. */
+const NARROW = 720;
+
+const n0 = (v: number) => v.toLocaleString("en-US");
+
 function AtlasBody({ outline, product }: { outline: VaultOutline; product: string }) {
   const params = useViewParams();
-  const atlas = useMemo(() => buildAtlas(outline), [outline]);
+  const body = useRef<HTMLDivElement>(null);
+  useFill(body);
+  const { w, h } = useSize(body);
+  const narrow = w > 0 && w < NARROW;
+  const [guide, setGuide] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const [keyOpen, setKeyOpen] = useState<boolean | null>(null);
+  const showKey = keyOpen ?? false;
+
+  const panelW = clamp(Math.round(w * 0.28), 300, 380);
+  const sheetH = narrow ? (sheet ? Math.round(Math.min(h * 0.72, 560)) : 104) : 0;
+
+  const pad: Pad = narrow
+    ? { t: 66, r: 8, b: sheetH + 8, l: 8 }
+    : {
+        t: 84,
+        r: guide ? panelW + 24 : 12,
+        // Clear of the minimap, or of the key when it is open.
+        b: 132,
+        l: 12,
+      };
+
+  const covered: Rect | null = narrow
+    ? { x0: 0, y0: h - sheetH, x1: w, y1: h }
+    : guide
+      ? { x0: w - panelW - 18, y0: 0, x1: w, y1: h }
+      : null;
+
+  const shape = sheetFor(w && h ? (w - pad.l - pad.r) / Math.max(1, h - pad.t - pad.b) : undefined);
+  const atlas = useMemo(() => buildAtlas(outline, shape.w / shape.h), [outline, shape]);
+
+  const cap = /^\d+$/.test(String(params.dots ?? "")) ? Number(params.dots) : DOT_CAP;
+  const dots = useClaimDots(outline, "all", cap);
+
+  const street = useMemo(
+    () => (dots.data?.complete ? placeClaims(atlas, dots.data.dots) : null),
+    [atlas, dots.data],
+  );
+
+  const ways = useMemo(() => highways(atlas, outline), [atlas, outline]);
 
   const from = isMonth(params.from) ? params.from : null,
     to = isMonth(params.to) ? params.to : null;
 
   const lens = useMemo(() => ({ from, to }), [from, to]);
 
-  const concept = isText(params.concept) ? params.concept : "",
+  const claim = isText(params.claim) ? params.claim : "",
+    concept = isText(params.concept) ? params.concept : "",
     area = isText(params.area) ? params.area : "";
+
+  const claimMark = claim ? street?.byPath.get(claim) : undefined;
 
   const sel = useMemo<Selection>(
     () =>
-      atlas.cityById.has(concept)
-        ? { kind: "city", id: concept }
-        : atlas.byId.get(area)?.area
-          ? { kind: "area", id: area }
-          : null,
-    [atlas, concept, area],
+      claim
+        ? { kind: "claim", id: claim, ...(claimMark ? { at: [claimMark.x, claimMark.y] } : {}) }
+        : atlas.cityById.has(concept)
+          ? { kind: "city", id: concept }
+          : atlas.byId.get(area)?.area
+            ? { kind: "area", id: area }
+            : null,
+    [atlas, claim, claimMark, concept, area],
   );
 
-  const select = (s: Selection) =>
+  const select = (s: Selection) => {
     setViewParams({
       area: s?.kind === "area" ? s.id : null,
       concept: s?.kind === "city" ? s.id : null,
+      claim: s?.kind === "claim" ? s.id : null,
     });
+
+    if (s) setGuide(true);
+  };
+
+  const labels = useProductLabels();
+  const vault = (getViewInvocation().vaultKey ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const named = product || (outline.products.length === 1 ? outline.products[0] : "");
+  const title = `An Atlas of ${named ? productLabel(labels, named) : vault || "the KB"}`;
+  const solid = Math.round(
+    (100 * (outline.byConfidence.validated ?? 0)) / Math.max(1, outline.total),
+  );
+  const regions = atlas.territories.filter((t) => t.depth === 0 && t.area).length;
+  const sub = `${n0(outline.total)} claims in ${plural(regions, "region")} and ${plural(atlas.cities.length, "city", "cities")}, ${solid}% on solid ground`;
 
   const filter = (
     <ProductFilter
@@ -158,22 +276,58 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
 
   return (
     <>
-      <div className="ak-filters atlas-controls">
-        {filter}
-        <TimeLens months={outline.months} lens={lens} />
-      </div>
-      <div className="atlas-body">
-        <div className="atlas-mapcol">
-          <AtlasMap
-            atlas={atlas}
-            lens={lens}
-            sel={sel}
-            trail={trailFor(atlas, sel)}
-            onSelect={select}
-          />
-          <Legend />
+      {(outline.products.length > 1 || outline.months.length > 1) && (
+        <div className="ak-filters atlas-controls">
+          {filter}
+          <TimeLens months={outline.months} lens={lens} />
         </div>
-        <AtlasPanel atlas={atlas} outline={outline} sel={sel} lens={lens} onSelect={select} />
+      )}
+      <div
+        ref={body}
+        className="atlas-body"
+        data-narrow={narrow || undefined}
+        style={{ "--guide": `${pad.r}px` } as CSSProperties}
+      >
+        <AtlasMap
+          atlas={atlas}
+          street={street}
+          ways={ways}
+          lens={lens}
+          sel={sel}
+          trail={trailFor(atlas, sel, street)}
+          title={title}
+          sub={sub}
+          pad={pad}
+          compact={narrow}
+          keyOpen={showKey}
+          onKey={setKeyOpen}
+          covered={covered}
+          onSelect={select}
+        />
+        {narrow || guide ? (
+          <AtlasPanel
+            atlas={atlas}
+            outline={outline}
+            street={street}
+            dots={dots.data ?? null}
+            sel={sel}
+            lens={lens}
+            onSelect={select}
+            mode={narrow ? "sheet" : "side"}
+            open={narrow ? sheet : true}
+            width={panelW}
+            height={sheetH}
+            onToggle={() => (narrow ? setSheet(!sheet) : setGuide(false))}
+          />
+        ) : (
+          <button
+            type="button"
+            className="atlas-plate atlas-guidebtn"
+            onClick={() => setGuide(true)}
+          >
+            Field guide
+          </button>
+        )}
       </div>
     </>
   );
@@ -192,9 +346,8 @@ export default function AtlasView() {
   return (
     <main className="ak-page atlas">
       <AreaHeader title="Atlas">
-        {o
-          ? `${plural(o.total, "claim")} across ${plural(o.areas.length, "area")} and ${plural(o.concepts.length, "concept")}. Regions are areas, cities are concepts, and the ground is how sure the KB is.`
-          : "The KB as a map: regions are areas, cities are concepts, and the ground is how sure the KB is."}
+        Regions are areas, cities are concepts, every mark is a claim, and the ground is how sure
+        the KB is.
       </AreaHeader>
       <SectionBody status={sectionStatus(outline)} what="the atlas">
         {() => o && <AtlasBody outline={o} product={product} />}
