@@ -129,6 +129,14 @@ export const selection = {
   },
   setNote: (note: string) => save({ ...selectionSnapshot(), note }),
   clear: () => save(EMPTY),
+  /** After a batch went to chat: mark it sent and drop its items, and clear the note it carried
+   * unless the note was edited while the request was in flight. */
+  settle(ids: string[], sentNote: string) {
+    selection.markSent(ids);
+    const drop = new Set(ids);
+    const cur = selectionSnapshot();
+    save({ items: cur.items.filter((i) => !drop.has(i.id)), note: cur.note === sentNote ? "" : cur.note });
+  },
   /** Marks ids sent this session. */
   markSent(ids: string[]) {
     const next = new Set([...sentSnapshot(), ...ids]);

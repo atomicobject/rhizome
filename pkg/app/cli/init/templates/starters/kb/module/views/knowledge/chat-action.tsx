@@ -336,12 +336,8 @@ export function ChatTray() {
     const ids = sel.items.map((i) => i.id);
     const out = await handOver(composeMessage(sel), how);
     setFlash(out);
-    if (out.sent) {
-      selection.markSent(ids);
-      // Items picked while the request was in flight stay for the next one.
-      selection.remove(ids);
-      selection.setNote("");
-    }
+    // Items picked and note edits made while the request was in flight stay for the next one.
+    if (out.sent) selection.settle(ids, sel.note);
   };
   const entries: MenuEntry[] = [
     { key: "send", label: "Send to chat", icon: SEND, hint: "↵", run: () => void run("send") },
