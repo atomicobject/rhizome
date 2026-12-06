@@ -11,15 +11,15 @@ EFFECTIVE_BUILD_LDFLAGS = $(strip $(DEV_GO_LDFLAGS) $(BUILD_LDFLAGS))
 # and module caches; fall back to repo-local caches in restricted sandboxes.
 define resolve-go-cache
 $(if $($(1)),$($(1)),$(shell d=$$(go env $(1) 2>/dev/null || true); \
-	if [ -n "$$d" ] && mkdir -p "$$d" 2>/dev/null && ( : > "$$d/.rzm-write-probe-$$$$" ) 2>/dev/null; then \
-		rm -f "$$d/.rzm-write-probe-$$$$" 2>/dev/null; printf '%s' "$$d"; \
+	if [ -n "$$d" ] && mkdir -p "$$d" 2>/dev/null && p=$$(mktemp "$$d/.rzm-write-probe.XXXXXX" 2>/dev/null); then \
+		rm -f "$$p" 2>/dev/null; printf '%s' "$$d"; \
 	else mkdir -p "$(2)" 2>/dev/null || true; printf '%s' "$(2)"; fi))
 endef
 
 define resolve-go-tmpdir
 $(if $(GOTMPDIR),$(GOTMPDIR),$(shell d="$${TMPDIR:-/tmp}"; \
-	if [ -n "$$d" ] && mkdir -p "$$d" 2>/dev/null && ( : > "$$d/.rzm-write-probe-$$$$" ) 2>/dev/null; then \
-		rm -f "$$d/.rzm-write-probe-$$$$" 2>/dev/null; \
+	if [ -n "$$d" ] && mkdir -p "$$d" 2>/dev/null && p=$$(mktemp "$$d/.rzm-write-probe.XXXXXX" 2>/dev/null); then \
+		rm -f "$$p" 2>/dev/null; \
 	else mkdir -p "$(1)" 2>/dev/null || true; printf '%s' "$(1)"; fi))
 endef
 

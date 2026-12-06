@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { runWebBuild } from "./web_build.mjs";
 
@@ -43,22 +43,27 @@ function createFixture(t) {
   return root;
 }
 
+function toolName(command) {
+  return basename(command).replace(/\.cmd$/i, "");
+}
+
 function createFakeRunner(root) {
   const calls = [];
   const runner = async (command, args) => {
     calls.push({ command, args });
-    if (command.endsWith("npm") || command.endsWith("npm.cmd")) {
+    const tool = toolName(command);
+    if (tool === "npm") {
       const lock = readFileSync(join(root, "web/package-lock.json"), "utf8");
       write(root, "web/node_modules/.package-lock.json", lock);
       const binExt = process.platform === "win32" ? ".cmd" : "";
-      for (const tool of ["vite", "openapi-typescript", "oxfmt"]) {
-        write(root, `web/node_modules/.bin/${tool}${binExt}`, "# stub");
+      for (const name of ["vite", "openapi-typescript", "oxfmt"]) {
+        write(root, `web/node_modules/.bin/${name}${binExt}`, "# stub");
       }
-    } else if (command.endsWith("openapi-typescript")) {
+    } else if (tool === "openapi-typescript") {
       const outIdx = args.indexOf("-o");
       const spec = readFileSync(join(root, "pkg/app/web/openapi.yaml"), "utf8");
       writeFileSync(args[outIdx + 1], `// generated from ${spec.trim()}\n`);
-    } else if (command.endsWith("vite")) {
+    } else if (tool === "vite") {
       if (args.includes("vite.kit.config.ts")) {
         write(root, "pkg/app/web/assets/dist/kit/v1/boot.js", "boot");
         write(root, "pkg/app/web/assets/dist/bundled-views/view.tsx", "view");

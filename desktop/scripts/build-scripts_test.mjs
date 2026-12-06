@@ -10,11 +10,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { buildDesktopFrontend } from "./build-frontend.mjs";
 import { copyFileIfChanged } from "./build-rzm.mjs";
 import { desktopTeamAPIOriginAsync } from "./team-api-origin.mjs";
+
+function toolName(command) {
+  return basename(command).replace(/\.cmd$/i, "");
+}
 
 function write(root, rel, content) {
   const full = join(root, rel);
@@ -40,7 +44,7 @@ test("buildDesktopFrontend caches hits and preserves mtimes of byte-identical ou
   let runs = 0;
   const runner = async (command, args) => {
     runs++;
-    if (command.endsWith("vite")) {
+    if (toolName(command) === "vite") {
       const outDir = args[args.indexOf("--outDir") + 1];
       const mainSrc = readFileSync(join(dir, "src/main.tsx"), "utf8");
       const tokens = readFileSync(join(repo, "web/src/tokens.css"), "utf8");
@@ -92,7 +96,7 @@ test("buildDesktopFrontend waits for vite before cleaning staging dir on tsc fai
   let viteFinished = false;
   const stageDir = join(dir, "node_modules/.cache/rzm-build/dist-stage");
   const runner = async (command, args) => {
-    if (command.endsWith("tsc")) {
+    if (toolName(command) === "tsc") {
       throw new Error("type error");
     }
     const outDir = args[args.indexOf("--outDir") + 1];
