@@ -42,6 +42,7 @@ Load only the reference for your current goal; add another only when it names it
 | Extend the ontology (Tier 1 zero-SDL / Tier 2 10-line SDL) or progressive-disclosure UX | `references/extend.md` |
 | Audit this KB: run deterministic checks + isolated Agent-as-Judge verification (`SOUND`/`THIN_ICE`/`CONTESTED`/`ABSTAIN_TRUNCATED`) | `references/challenge.md` |
 | Resolve tensions, supersede stale claims, refresh indexes, audit product scope | `references/curate.md` |
+| Read or maintain Area notes (the regions above concepts): live area facts, summary and findings refresh, citation checks, what needs a person | `references/areas.md` |
 | Write grounded stakeholder briefs, migration specs, or decision memos (`Artifact`) | `references/brief.md` |
 | Coordinate parallel subagents, fast vs frontier model roles, and stop rules | `references/orchestration.md` |
 
@@ -73,10 +74,12 @@ Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome
 - `workflow-audit.js` — ordered swimlanes, actor handoffs, ungrounded/contested steps, non-monotonic ordering.
 - `behavior-audit.js` — event-storm/statechart graph, orphan nodes, unlinked guards, stale TLA+ proofs.
 - `invariant-coverage.js` — cross-surface invariant coverage matrix (`covered`, `partial`, `uncovered`, `violated`).
+- `areas.js` — live Area facts: members, breakdowns, "since this summary" delta, failing findings, and maintenance scores (`references/areas.md`).
 
 ### Maintenance Actions & CLI
 
 - `rzm kb kb-graph` / `node .rhizome/modules/kb/scripts/kb-graph.mjs`: `apply`, `link`, `cite` (read-only), `supersede`, `audit` (`--verify-quotes`, `--packet`, `--packet-only`, `--emit-judge-packet <path>`), `query`, `traverse`.
 - `rzm kb verify-quotes` / `node .rhizome/modules/kb/scripts/verify-quotes.mjs`: verify (`--strict`) and compute (`--compute --source <src> --locator <loc>`) SHA-256 `quote_hash` on both Markdown `Assertion`s and YAML `KbClaim`s.
 - `rzm kb migrate-from-ao-kb` / `node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs`: preview (`--dry-run`) and apply (`--apply`) clean migration from legacy `ao-kb` setups to `kb`.
+- `node .rhizome/modules/kb/scripts/areas.mjs`: `check`, `packet --top <K>`, `apply`, `verify` (also `rzm kb areas-verify`) for Area text upkeep; agents change only summary and findings text (`references/areas.md`).
 - `rzm kb check` / `node .rhizome/modules/kb/scripts/check.mjs`, `rzm kb readiness`, `rzm kb index`, `rzm kb read-evidence`: health checks, readiness verification, indexing, and raw evidence reads.
