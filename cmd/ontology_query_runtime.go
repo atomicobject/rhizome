@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"net/http"
 	"os"
 	"strings"
 
@@ -13,11 +14,13 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/oneshotruntime"
 	"github.com/atomicobject/rhizome/pkg/app/queryengine"
 	"github.com/atomicobject/rhizome/pkg/app/queryengine/runtimeproviders"
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/app/unifiedsearch"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 type ontologyQueryRuntime struct {
@@ -174,13 +177,41 @@ func (commandOptions *vaultCommandOptions) buildOntologyQueryLiveRuntime(ctx con
 		}
 		return nil, fmt.Errorf("ontology one-shot runtime factory returned an incompatible runtime")
 	}
-	if plan.OntologyState == oneshotruntime.OntologyStateCurrentProjection {
+	if plan.OntologyState == oneshotruntime.OntologyStateCurrentProjection && !liveOwnerProjectionCurrent(ctx, adapter.LiveRuntime.VaultPath) {
 		if err := adapter.LiveRuntime.PublishCurrentProjection(ctx); err != nil {
 			runtime.Close()
 			return nil, err
 		}
 	}
 	return adapter.LiveRuntime, nil
+}
+
+// liveOwnerProjectionCurrent asks the vault's live runtime, when this build
+// runs it, to prove its projection current. The owner compares notes on disk
+// with its persisted rows, remembering verified stats, and applies changes in
+// its own watcher batch, so a reader avoids a full publication that reads and
+// hashes every note. Any other answer leaves publication to the caller.
+func liveOwnerProjectionCurrent(ctx context.Context, vaultPath string) bool {
+	client, health, err := appruntime.LiveManifest(ctx, vaultPath)
+	if err != nil {
+		return false
+	}
+	// Another build may project notes differently from this reader.
+	executable, err := os.Executable()
+	if err != nil || health.BuildID != appruntime.BuildID(version.Version, executable) {
+		return false
+	}
+	request, err := client.NewRequest(ctx, http.MethodPost, appruntime.ProjectionSyncPath, nil)
+	if err != nil {
+		return false
+	}
+	response, err := client.HTTP.Do(request)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	var answer appruntime.ProjectionSyncResponse
+	return response.StatusCode == http.StatusOK && json.NewDecoder(response.Body).Decode(&answer) == nil && answer.Current
 }
 
 // awaitOntologyQueryRuntime keeps the baseline error identity at this

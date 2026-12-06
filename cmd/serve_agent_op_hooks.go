@@ -54,6 +54,7 @@ func (commandOptions *vaultCommandOptions) registerAgentOpHooks(hooks *appserve.
 		reads: &actions.CodeModeRuntimeReads{Runtime: liveCodeModeReads{rt: rt}},
 	}
 	hooks.AgentOp = host.call
+	hooks.SyncProjection = host.reads.ProjectionCurrent
 }
 
 // call never returns a transport error for a domain failure: the route turns a

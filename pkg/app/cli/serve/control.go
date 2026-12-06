@@ -17,4 +17,6 @@ type ControlHooks struct {
 	SubmitIndex func(ctx context.Context) (handle lane.Handle, joined bool, err error)
 	LookupIndex func(id string) (lane.Handle, bool)
 	AgentOp     func(ctx context.Context, name string, req appruntime.AgentOpRequest) (agentapi.CallOutcome, error)
+	// SyncProjection serves one-shot readers' current-projection proof.
+	SyncProjection func(ctx context.Context) (current bool, err error)
 }

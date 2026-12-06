@@ -26,6 +26,9 @@ type Matcher struct {
 	mu          sync.RWMutex
 	dirPatterns map[string][]patternWithMeta
 	assembled   map[string]*assembled
+	// ignoredDirs remembers whether a directory or an ancestor is ignored.
+	// Loaded rules never change, so each answer holds for the matcher's life.
+	ignoredDirs map[string]bool
 }
 
 // assembled is the per-directory evaluation state: nested .gitignore files
@@ -93,14 +96,29 @@ func (m *Matcher) IsIgnored(relPath string, isDir bool) bool {
 	// If any ancestor directory is ignored, the path is effectively ignored.
 	// This is required for glob-based discovery which doesn't naturally prune
 	// ignored directories during traversal.
-	dir := path.Dir(relPath)
-	for dir != "." && dir != "/" && dir != "" {
-		if m.match(dir, true) {
-			return true
-		}
-		dir = path.Dir(dir)
+	return m.ignoredDir(path.Dir(relPath)) || m.match(relPath, isDir)
+}
+
+// ignoredDir reports whether dir or any of its ancestors matches, so siblings
+// share one evaluation of their directories.
+func (m *Matcher) ignoredDir(dir string) bool {
+	if dir == "." || dir == "/" || dir == "" {
+		return false
 	}
-	return m.match(relPath, isDir)
+	m.mu.RLock()
+	ignored, ok := m.ignoredDirs[dir]
+	m.mu.RUnlock()
+	if ok {
+		return ignored
+	}
+	ignored = m.match(dir, true) || m.ignoredDir(path.Dir(dir))
+	m.mu.Lock()
+	if m.ignoredDirs == nil {
+		m.ignoredDirs = make(map[string]bool)
+	}
+	m.ignoredDirs[dir] = ignored
+	m.mu.Unlock()
+	return ignored
 }
 
 // IsIgnoredShallow reports whether relPath matches an ignore rule without checking
