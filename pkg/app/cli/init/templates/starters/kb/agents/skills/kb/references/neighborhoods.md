@@ -58,7 +58,7 @@ Run from the repository root; every command prints JSON.
 
 | Command | What it does |
 | --- | --- |
-| `node .rhizome/modules/kb/scripts/neighborhoods.mjs propose-split --concept concepts/<slug>.md [--out <file>]` | Ward-clusters a dense Concept (over 30 and up to 300 eligible claims, with no neighborhoods yet; `--force` overrides the minimum) from stored vectors, names and summarizes each cluster from full claim prose, and prints a proposal (with `--out`, also `<file>.md` for review). Writes nothing |
+| `node .rhizome/modules/kb/scripts/neighborhoods.mjs propose-split --concept concepts/<slug>.md [--out <file>]` | Ward-clusters a dense Concept (over 30 and up to 600 eligible claims, with no neighborhoods yet; `--force` overrides the minimum) from stored vectors, names and summarizes each cluster from full claim prose, and prints a proposal (with `--out`, also `<file>.md` for review). Writes nothing |
 | `... propose-split --concept <path> --apply` | Reruns the proposal (model calls come from the content-addressed cache) and writes its notes. Only after a person approves it |
 | `node .rhizome/modules/kb/scripts/neighborhoods.mjs attach [--concept <path>] [--apply]` | Prunes stale member ids, then attaches unassigned claims by the two-band rule (auto at score ≥ 0.78 with a clear margin, Jev for the 0.72 to 0.78 gray band, below 0.72 stays unassigned). Rejections are cached, so an immediate rerun changes nothing. Without `--apply` it only reports |
 | `node .rhizome/modules/kb/scripts/neighborhoods.mjs check` | Model-free `{needed, summary, context}` ranking: citation rot or client restriction (hard triggers), membership changed since summary, churn, patches, missing summary, stale ids, proposals |
@@ -67,6 +67,8 @@ Run from the repository root; every command prints JSON.
 | `node .rhizome/modules/kb/scripts/neighborhoods.mjs verify [--concept <path>] [--neighborhood <path>] [--full]` (or `rzm kb neighborhoods-verify`) | Hard errors (missing concept, ambiguous or duplicate member ids) and failing findings exit non-zero; stale ids are warnings. Run `rzm index` first if it flags text you just applied |
 
 `--budget <USD>` caps model spend for `propose-split` and `attach`. The weekly `kb/neighborhoods` task (team scope, `every: 7d`) runs `check` for free and only starts an agent when a neighborhood needs it; its prompt is the same sequence by hand: `attach --apply`, `rzm index`, `packet --top 5`, write 2 to 4 summary sentences and 3 to 5 findings each citing member claims as wikilinks (synthesize facts, decisions, risks, and open questions together and keep hypothesis and guess hedging; a `patch` keeps what holds and folds in `changed` claims, a `rewrite` writes from the packet's claims), `apply`, then `verify` until it exits 0. Verify reasons match `references/areas.md` §5 (`uncited`, `unresolved`, `not-member`, `withdrawn`, `superseded`, `edited`, `restricted`).
+
+A Concept with more than 300 eligible claims, or a `propose-split` proposal with more than 10 neighborhoods, usually holds two Concepts. Review the largest clusters in the `--out` proposal before running `--apply`. If a cluster reads as its own Concept, pre-split it first. Create the new Concept, relink those assertions to it, and then split each Concept into neighborhoods.
 
 ## 6. Read-Only Triage Reports (unfiled claims and hygiene)
 
