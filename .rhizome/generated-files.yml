@@ -1,6 +1,10 @@
 # Written by rzm init. Fingerprints of the files Rhizome generated, so later
 # runs update files nobody edited and ask about files someone did. Commit it.
 version: 1
+writtenBy:
+  version: v0.57.0
+  channel: dev
+  commit: 066de50e4
 written:
   .agents/skills/action-items/SKILL.md: af644c5b4743fc94
   .agents/skills/agentic-engineering/SKILL.md: b7550684fbab0b49
@@ -21,9 +25,9 @@ written:
   .agents/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .agents/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .agents/skills/rhizome/SKILL.md: e0686f9ed6a4754f
+  .agents/skills/rhizome/SKILL.md: 674661fef7e8d72d
   .agents/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .agents/skills/rhizome/references/code-mode.md: 29ab1b0c184bb146
+  .agents/skills/rhizome/references/code-mode.md: 0907b44e3d43daaa
   .agents/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
   .agents/skills/rhizome/references/custom-views.md: 875317fe8fa95175
@@ -49,7 +53,7 @@ written:
   .agents/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .agents/skills/rhizome/references/sessions.md: 1140014aef639ece
   .agents/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
-  .agents/skills/rhizome/references/skill-authoring.md: 52e001b78b35f98f
+  .agents/skills/rhizome/references/skill-authoring.md: cc4e10116752bad4
   .agents/skills/rhizome/references/skill-scripts.md: 4ce5155cb803675a
   .agents/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .agents/skills/rhizome/references/usage.md: 87ab6c5862ca4938
@@ -75,9 +79,9 @@ written:
   .claude/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .claude/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .claude/skills/rhizome/SKILL.md: e0686f9ed6a4754f
+  .claude/skills/rhizome/SKILL.md: 674661fef7e8d72d
   .claude/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .claude/skills/rhizome/references/code-mode.md: 29ab1b0c184bb146
+  .claude/skills/rhizome/references/code-mode.md: 0907b44e3d43daaa
   .claude/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
   .claude/skills/rhizome/references/custom-views.md: 875317fe8fa95175
@@ -103,7 +107,7 @@ written:
   .claude/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .claude/skills/rhizome/references/sessions.md: 1140014aef639ece
   .claude/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
-  .claude/skills/rhizome/references/skill-authoring.md: 52e001b78b35f98f
+  .claude/skills/rhizome/references/skill-authoring.md: cc4e10116752bad4
   .claude/skills/rhizome/references/skill-scripts.md: 4ce5155cb803675a
   .claude/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .claude/skills/rhizome/references/usage.md: 87ab6c5862ca4938
@@ -127,7 +131,7 @@ written:
   .rhizome/modules/agentic-engineering/scripts/drift.mjs: 874f8db8775af1e6
   .rhizome/modules/agentic-engineering/scripts/history.mjs: 9f76a4feddf4c28a
   .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: 379190b10c3bfaee
-  .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: a2ad1a8c18b8eb24
+  .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: a6593f95b69a4249
   .rhizome/modules/agentic-engineering/scripts/show.mjs: d69a132053f096f5
   .rhizome/modules/agentic-engineering/scripts/status.mjs: d8adbc479c468364
   .rhizome/modules/agentic-engineering/scripts/write-decision-record.mjs: 28463eb9ba67479c
