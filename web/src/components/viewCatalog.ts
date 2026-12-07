@@ -23,40 +23,27 @@ function compareOrderThenName(
   return leftOrder - rightOrder || leftName.localeCompare(rightName);
 }
 
+/** Top-level views keep their (order, name) order; folders follow alphabetically. */
 function buildGroupItems(views: ViewCatalogEntry[]): StandaloneViewItem[] {
-  const entries: Array<{ order: number; name: string; item: StandaloneViewItem }> = [];
+  const items: StandaloneViewItem[] = [];
   const folders = new Map<string, StandaloneViewFolder>();
 
   for (const view of views) {
-    const order = view.mount?.order ?? 0;
     const folderName = view.mount?.folder?.trim() || "";
 
     if (!folderName) {
-      entries.push({ order, name: view.name, item: { kind: "view", view } });
+      items.push({ kind: "view", view });
       continue;
     }
 
-    const existing = folders.get(folderName);
+    // Views arrive sorted by (order, name), which keeps folder contents sorted.
+    const folder = folders.get(folderName);
 
-    if (existing) {
-      existing.views.push(view);
-    } else {
-      // Views are already sorted by (order, name), so the first view in a
-      // folder determines its minimum order and keeps folder contents sorted.
-      const folder: StandaloneViewFolder = { kind: "folder", name: folderName, views: [view] };
-
-      folders.set(folderName, folder);
-      entries.push({ order, name: folderName, item: folder });
-    }
+    if (folder) folder.views.push(view);
+    else folders.set(folderName, { kind: "folder", name: folderName, views: [view] });
   }
 
-  return entries
-    .sort(
-      (a, b) =>
-        compareOrderThenName(a.order, a.name, b.order, b.name) ||
-        (a.item.kind === b.item.kind ? 0 : a.item.kind === "view" ? -1 : 1),
-    )
-    .map((entry) => entry.item);
+  return [...items, ...[...folders.values()].sort((a, b) => a.name.localeCompare(b.name))];
 }
 
 export function groupStandaloneViews(views: ViewCatalogEntry[]): StandaloneViewGroup[] {
