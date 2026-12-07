@@ -61,6 +61,7 @@ export function neighborhoodFromRow(row) {
     membershipUpdatedAt: row.membershipUpdatedAt || null,
     summary,
     findings,
+    content: typeof row.content === 'string' ? row.content : null,
     cited: (row.findingsSection?.citedAssertions ?? []).map((a) => a.path),
   };
 }

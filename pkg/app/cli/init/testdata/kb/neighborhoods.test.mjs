@@ -723,8 +723,24 @@ test('Greptile P1: attach --apply refuses to overwrite when on-disk members chan
       }
       throw new Error(`unexpected ${q.slice(0, 60)}`);
     };
-    await assert.rejects(() => attach(dir, gql, { apply: true, stateRoot: dir }), /concurrent membership change/);
+    await assert.rejects(() => attach(dir, gql, { apply: true, stateRoot: dir }), /concurrent edit/);
     assert.match(readFileSync(join(dir, nbPath), 'utf8'), /a-concurrent/, 'concurrent member preserved');
+
+    // Greptile R2 P2: YAML comments on members flow lists do not trigger false-positive conflicts.
+    const commented = `---\nid: nbhd-one\ntitle: "One"\nconcept: "[[concepts/clm]]"\nmembers: [a-1] # accepted claims\naudience: client\nsummarizedAt: "${T0}"\n---\n\n## Summary\n\nOk.\n`;
+    writeFileSync(join(dir, nbPath), commented);
+    const gqlCommented = async (q) => {
+      if (q.includes('n: neighborhood(')) {
+        return { n: [{ path: nbPath, kbId: 'nbhd-one', title: 'One', concept: { path: CLM }, audience: 'client', members: ['a-1'], summarizedAt: T0, content: commented }] };
+      }
+      if (q.includes('similarNodes')) {
+        return { s: { matches: [{ seedNodeId: 'n-2', groupLabel: 'nbhd-one', score: 0.9, margin: null }], unembeddedCount: 0, unembeddedNodeIds: [], truncated: false } };
+      }
+      return gql(q);
+    };
+    const res = await attach(dir, gqlCommented, { apply: true, stateRoot: dir });
+    assert.deepEqual(res.changed, [nbPath]);
+    assert.match(readFileSync(join(dir, nbPath), 'utf8'), /"a-2"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
