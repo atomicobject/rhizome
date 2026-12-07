@@ -564,3 +564,25 @@ test('Greptile P2: hygiene marks unanswered/incomplete Jev pairs unscored (not n
   const umd = core.unfiledMarkdown(u);
   assert.match(umd, /Sampled oversized groups \(1, 7 members omitted\): concepts\/huge\.md \(4998\/5005, 7 omitted\)/);
 });
+
+test('S3: frontmatterDuplicate is queried by runHygiene and settles redundant pairs on rerun', async () => {
+  const m = [{ path: CONCEPT }];
+  const rows = [
+    claim('d1', { memberConcepts: m, createdAt: '2026-10-01' }),
+    claim('d2', { memberConcepts: m, createdAt: '2026-11-01', frontmatterDuplicate: ['a-d1'] }),
+  ];
+  const concepts = [C('billing', { linkingAssertions: rows.map((r) => ({ path: r.path })) })];
+  const vectors = Object.fromEntries(rows.map((r, i) => [r.nodeId, one(300 + i)]));
+  const cosines = { [core.pairId('n-d1', 'n-d2')]: 0.92 };
+  const w = world({ assertions: rows, concepts, vectors, cosines });
+
+  const settled = core.settledPairs(rows);
+  assert.equal(settled.has(core.pairId('assertions/d1.md', 'assertions/d2.md')), true);
+
+  const caller = fakeCaller({ jev: () => ({ redundant: 0.95, supersedes: 0.1, contradicts: 0.1, resolves_question: 0.1 }) });
+  const r = await runHygiene({ gql: w.gql, caller, scope: { concept: CONCEPT } });
+  assert.equal(r.pairs.length, 0);
+  assert.equal(r.skippedSettled, 1);
+  assert.equal(caller.calls.evaluate.length, 0);
+  assert.ok(w.calls.queries.some((q) => q.includes('frontmatterDuplicate')), 'detail query must project frontmatterDuplicate');
+});

@@ -269,7 +269,7 @@ export function settledPairs(rows) {
   const out = new Set();
   const add = (a, b) => { if (a && b && a !== b) out.add(pairId(a, b)); };
   const outFields = ['supersedes', 'contradicts', 'duplicate', 'resolves', 'supersededBy', 'contradictedBy', 'resolvedBy'];
-  const fmFields = ['frontmatterSupersedes', 'frontmatterContradicts', 'frontmatterResolves', 'frontmatterSupersededBy', 'frontmatterResolvedBy'];
+  const fmFields = ['frontmatterSupersedes', 'frontmatterContradicts', 'frontmatterResolves', 'frontmatterDuplicate', 'frontmatterSupersededBy', 'frontmatterResolvedBy'];
   const revFields = ['supersededBy', 'contradictedBy', 'resolvedBy', 'duplicatedBy'];
   for (const r of rows) {
     for (const f of outFields) for (const t of r.connectionsSection?.[f] ?? []) add(r.path, t.path);
