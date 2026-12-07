@@ -127,6 +127,10 @@ async function pairScores(gql, ids, { topK, minScore }) {
   return { pairs: core.mergePairMatches(results), results };
 }
 
+function credentialReason(credential) {
+  return credential?.hint || credential?.reason || credential?.error || 'Jev credentials are not configured';
+}
+
 async function jevScores(caller, stage, items) {
   if (!items.length) return new Map();
   return caller.evaluate({ stage, model: JEV, items, concurrency: 8, budgetMs: 120000 });
@@ -247,7 +251,7 @@ export async function runUnfiled({ gql, caller, limit = null }) {
     command: 'unfiled',
     readOnly: true,
     unscreened: !screened,
-    ...(screened ? {} : { credential: { configured: false, reason: credential?.reason ?? credential?.error ?? 'Jev credentials are not configured' } }),
+    ...(screened ? {} : { credential: { configured: false, reason: credentialReason(credential) } }),
     coverage,
     vectors,
     spend: caller.spend(),
@@ -396,7 +400,7 @@ export async function runHygiene({ gql, caller, scope = {}, pairCache = new Map(
     scope: label,
     unscreened: !screened,
     ...(unscoredPairs ? { unscoredPairs } : {}),
-    ...(screened ? {} : { credential: { configured: false, reason: credential?.reason ?? credential?.error ?? 'Jev credentials are not configured' } }),
+    ...(screened ? {} : { credential: { configured: false, reason: credentialReason(credential) } }),
     pairs,
     skippedSettled,
     belowFloor,
@@ -463,10 +467,17 @@ async function main() {
   // Loaded here so the exported runners and their tests never need it.
   const { makeModelCaller, parseBudget, resolveRzm, rzmModelClients } = await import('./lib/model-calls.mjs');
   const rzm = resolveRzm(root);
+  process.stderr.write(`using rzm: ${rzm}\n`);
   const gql = rzmQuery(vault, rzm);
   const cacheDir = join(root, '.rhizome', 'state', 'kb-triage');
   const budgetUsd = parseBudget(values.budget, 0.5);
-  const caller = makeModelCaller({ clients: rzmModelClients(rzm, { cwd: vault }), cacheDir, budgetUsd, promptVersion: PROMPT_VERSION });
+  const caller = makeModelCaller({
+    clients: rzmModelClients(rzm, { cwd: vault }),
+    cacheDir,
+    budgetUsd,
+    promptVersion: PROMPT_VERSION,
+    progress: (line) => process.stderr.write(`${line}\n`),
+  });
   let report;
   if (command === 'unfiled') {
     report = await runUnfiled({ gql, caller, limit: values.limit ? Number(values.limit) : null });

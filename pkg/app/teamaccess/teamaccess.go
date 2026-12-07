@@ -143,8 +143,15 @@ func (a *access) explicitOrigin() string {
 
 func (a *access) status() provideraccess.TeamStatus {
 	_, status, err := a.open()
-	if err != nil || !status.SignedIn {
+	if err != nil {
 		return provideraccess.TeamStatus{}
+	}
+	if !status.SignedIn {
+		if status.SessionExpiresAt.IsZero() {
+			return provideraccess.TeamStatus{}
+		}
+		expires := status.SessionExpiresAt
+		return provideraccess.TeamStatus{ExpiresAt: &expires}
 	}
 	expires := status.SessionExpiresAt
 	return provideraccess.TeamStatus{SignedIn: true, Email: status.Email, Origin: status.Origin, ExpiresAt: &expires}

@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apply, check, claimExcerpt, packets, verify } from '../../templates/starters/kb/module/scripts/areas.mjs';
+import { apply, check, claimExcerpt, packets, rzmQuery, verify } from '../../templates/starters/kb/module/scripts/areas.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../templates/starters/kb/module/scripts/areas.mjs', import.meta.url));
 
@@ -405,5 +405,84 @@ test('apply refuses to overwrite Area notes reserved by .rhizome/source-ownershi
     assert.equal(readFileSync(file, 'utf8'), SYSTEM_BODY, 'malformed ownership config fails closed');
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('rzmQuery retries read queries once on transient cancellation or priority yield, never retries mutations or other errors', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-areas-retry-'));
+  try {
+    const countFile = join(dir, 'count.txt');
+    const modeFile = join(dir, 'mode.txt');
+    const fake = join(dir, 'rzm');
+    writeFileSync(fake, `#!${process.execPath}
+const fs = require('node:fs');
+const count = Number(fs.existsSync(${JSON.stringify(countFile)}) ? fs.readFileSync(${JSON.stringify(countFile)}, 'utf8') : '0') + 1;
+fs.writeFileSync(${JSON.stringify(countFile)}, String(count));
+const mode = fs.readFileSync(${JSON.stringify(modeFile)}, 'utf8').trim();
+if (mode === 'gql-cancel-once' && count === 1) {
+  process.stdout.write(JSON.stringify({ errors: [{ message: 'query failed: context canceled' }] }));
+  process.exit(0);
+}
+if (mode === 'stderr-yield-once' && count === 1) {
+  process.stderr.write('transient error\\nquery yielded to an external priority\\n');
+  process.exit(1);
+}
+if (mode === 'always-cancel') {
+  process.stdout.write(JSON.stringify({ errors: [{ message: 'context canceled' }] }));
+  process.exit(0);
+}
+if (mode === 'syntax-err') {
+  process.stdout.write(JSON.stringify({ errors: [{ message: 'syntax error near foo' }] }));
+  process.exit(0);
+}
+process.stdout.write(JSON.stringify({ data: { ok: count } }));
+`);
+    chmodSync(fake, 0o755);
+    const gql = rzmQuery(dir, fake);
+    const reset = (mode) => { writeFileSync(countFile, '0'); writeFileSync(modeFile, mode); };
+
+    // 1. GraphQL error matching context canceled retries once and succeeds.
+    reset('gql-cancel-once');
+    assert.deepEqual(await gql('{ ok }'), { ok: 2 });
+    assert.equal(Number(readFileSync(countFile, 'utf8')), 2);
+
+    // 2. Non-JSON stderr error matching yielded to an external priority retries once and succeeds.
+    reset('stderr-yield-once');
+    assert.deepEqual(await gql('{ ok }'), { ok: 2 });
+    assert.equal(Number(readFileSync(countFile, 'utf8')), 2);
+
+    // 3. Persistent cancellation retries at most once (2 attempts total), then throws.
+    reset('always-cancel');
+    await assert.rejects(gql('{ ok }'), /context canceled/);
+    assert.equal(Number(readFileSync(countFile, 'utf8')), 2);
+
+    // 4. Non-transient error does not retry (1 attempt).
+    reset('syntax-err');
+    await assert.rejects(gql('{ ok }'), /syntax error/);
+    assert.equal(Number(readFileSync(countFile, 'utf8')), 1);
+
+    // 5. Mutation never retries even on context canceled (1 attempt).
+    reset('gql-cancel-once');
+    await assert.rejects(gql('mutation { nope }'), /context canceled/);
+    assert.equal(Number(readFileSync(countFile, 'utf8')), 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rzmQuery defaults to <root>/bin/rzm when RZM is unset', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-areas-binrzm-'));
+  const prev = process.env.RZM;
+  delete process.env.RZM;
+  try {
+    mkdirSync(join(dir, 'bin'), { recursive: true });
+    const binRzm = join(dir, 'bin', 'rzm');
+    writeFileSync(binRzm, `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({ data: { from: 'bin-rzm' } }));\n`);
+    chmodSync(binRzm, 0o755);
+    const gql = rzmQuery(dir);
+    assert.deepEqual(await gql('{ from }'), { from: 'bin-rzm' });
+  } finally {
+    if (prev !== undefined) process.env.RZM = prev;
+    rmSync(dir, { recursive: true, force: true });
   }
 });
