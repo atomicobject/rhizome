@@ -750,6 +750,17 @@ test('S2: concepts match by resolved authored link target and refuse ambiguous r
   ]);
 });
 
+test('a Markdown concept link with parentheses in its path is matched and removed', (t) => {
+  const root = makeVault(t, {
+    'assertions/p.md': '---\nid: "a-p"\nconcepts:\n  - "[Billing](../concepts/billing(v2).md)"\n---\nParens.\n',
+    'concepts/billing(v2).md': '---\nid: "cpt-v2"\ntype: "concept"\n---\nBilling v2.\n',
+  });
+  const rem = applyAssertions(root, [{ assertion: 'assertions/p.md', removeConcepts: ['concepts/billing(v2).md'] }], { apply: true });
+  assert.equal(rem.ok, true, JSON.stringify(rem.errors));
+  assert.equal(rem.totals.conceptsRemoved, 1);
+  assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/p.md'), 'utf8')).concepts, []);
+});
+
 test('S2: a wikilink naming a Concept alias resolves to that Concept', (t) => {
   const root = makeVault(t, {
     'assertions/alias.md': '---\nid: "a-alias"\nconcepts:\n  - "[[Invoicing]]"\n---\nAlias link.\n',

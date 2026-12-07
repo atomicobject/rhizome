@@ -245,7 +245,7 @@ function extractLinks(raw) {
   const s = String(raw ?? '').trim();
   const links = [];
   let fullMatch = false;
-  for (const m of s.matchAll(/\[\[([^\r\n\]]+)\]\]|\[([^\r\n\]]*)\]\(([^\r\n)]+)\)/g)) {
+  for (const m of s.matchAll(/\[\[([^\r\n\]]+)\]\]|\[([^\r\n\]]*)\]\(((?:[^\r\n()]|\([^\r\n()]*\))+)\)/g)) {
     let link = null;
     if (m[1] !== undefined) {
       const target = m[1].split('|')[0].split('#')[0].trim().replace(/\\/g, '/');
