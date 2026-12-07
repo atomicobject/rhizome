@@ -525,10 +525,13 @@ export function River({
       hide();
       onCameraZoom((px - LEFT) / Math.max(1, right - LEFT), factor, source);
     },
-    panBy: (dx, _dy, source) => {
-      if (dx === 0) return;
+    panBy: (dx, dy, source) => {
+      // Strata is a 1D timeline: follow horizontal pan, and map vertical scroll onto the timeline.
+      const step = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+
+      if (step === 0) return;
       hide();
-      onCameraPan(dx, Math.max(1, right - LEFT), source);
+      onCameraPan(step, Math.max(1, right - LEFT), source);
     },
     fit: () => {
       hide();
