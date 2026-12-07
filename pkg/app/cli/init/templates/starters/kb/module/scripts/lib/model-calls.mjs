@@ -95,7 +95,7 @@ export const dropNulls = (v) => (Array.isArray(v)
 
 /** $RZM, else the repository's bin/rzm, else `rzm` on PATH. */
 export function resolveRzm(root) {
-  return process.env.RZM || (existsSync(join(root, 'bin/rzm')) ? join(root, 'bin/rzm') : 'rzm');
+  return process.env.RZM || (root && existsSync(join(root, 'bin/rzm')) ? join(root, 'bin/rzm') : 'rzm');
 }
 
 /** The real clients: one `rzm` subprocess per call. */

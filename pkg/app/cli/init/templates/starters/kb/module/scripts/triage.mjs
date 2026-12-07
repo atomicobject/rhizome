@@ -467,6 +467,7 @@ async function main() {
   // Loaded here so the exported runners and their tests never need it.
   const { makeModelCaller, parseBudget, resolveRzm, rzmModelClients } = await import('./lib/model-calls.mjs');
   const rzm = resolveRzm(root);
+  process.stderr.write(`using rzm: ${rzm}\n`);
   const gql = rzmQuery(vault, rzm);
   const cacheDir = join(root, '.rhizome', 'state', 'kb-triage');
   const budgetUsd = parseBudget(values.budget, 0.5);

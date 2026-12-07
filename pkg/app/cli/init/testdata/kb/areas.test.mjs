@@ -469,3 +469,20 @@ process.stdout.write(JSON.stringify({ data: { ok: count } }));
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('rzmQuery defaults to <root>/bin/rzm when RZM is unset', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-areas-binrzm-'));
+  const prev = process.env.RZM;
+  delete process.env.RZM;
+  try {
+    mkdirSync(join(dir, 'bin'), { recursive: true });
+    const binRzm = join(dir, 'bin', 'rzm');
+    writeFileSync(binRzm, `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({ data: { from: 'bin-rzm' } }));\n`);
+    chmodSync(binRzm, 0o755);
+    const gql = rzmQuery(dir);
+    assert.deepEqual(await gql('{ from }'), { from: 'bin-rzm' });
+  } finally {
+    if (prev !== undefined) process.env.RZM = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

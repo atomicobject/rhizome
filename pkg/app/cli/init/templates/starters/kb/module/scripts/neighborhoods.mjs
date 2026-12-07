@@ -526,10 +526,13 @@ function citedMembers(findings, allowed) {
 }
 
 function proposalMarkdown(p) {
-  const lines = [`# Neighborhood proposal: ${p.concept}`, '', `${p.eligible} eligible claims, ${p.embedded} embedded; ${p.neighborhoods.length} neighborhoods; ${p.unassigned.length} left unassigned.`, ''];
+  const warningSummary = p.warningCount ? `; ${plural(p.warningCount, 'warning')}` : '';
+  const lines = [`# Neighborhood proposal: ${p.concept}`, '', `${p.eligible} eligible claims, ${p.embedded} embedded; ${p.neighborhoods.length} neighborhoods; ${p.unassigned.length} left unassigned${warningSummary}.`, ''];
   if (p.jevUnavailable) lines.push(`> Jev unavailable (${p.jevUnavailable}); coherence and grounding were not screened.`, '');
   for (const n of p.neighborhoods) {
-    lines.push(`## ${n.title} (${n.members.length})`, '', `\`${n.id}\` → \`${n.path}\``, '', n.summary ?? '_No summary drafted._', '', ...n.findings.map((f) => `- ${f}`), '');
+    lines.push(`## ${n.title} (${n.members.length})`, '', `\`${n.id}\` → \`${n.path}\``, '');
+    if (n.warnings?.length) lines.push(`Warnings: ${n.warnings.join(', ')}`, '');
+    lines.push(n.summary ?? '_No summary drafted._', '', ...n.findings.map((f) => `- ${f}`), '');
     if (n.outliers.length) lines.push(`Outliers moved to unassigned: ${n.outliers.join(', ')}`, '');
     lines.push(`Members: ${n.members.join(', ')}`, '');
   }
@@ -726,14 +729,17 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
     if (!c.length) continue;
     // A client neighborhood is named and summarized only from claims a client may read.
     const visible = c.filter((r) => !core.isRestricted(r));
-    let title = `${conceptName} ${k + 1}`;
+    const fallbackTitle = `${conceptName} ${k + 1}`;
+    let title = fallbackTitle;
     let summary = null;
     let findings = [];
     const dropped = [];
+    const warnings = [];
+    if (!visible.length) warnings.push('no-visible-claims');
     if (caller && visible.length) {
       const claims = visible.map((r) => ({ link: linkOf(r.path), ...prose.get(r.path) }));
       const { output } = await caller.generate({ stage: 'split-name', prompt: namePrompt(conceptName, claims), schema: NAME_SCHEMA });
-      title = String(output?.title ?? '').trim() || title;
+      title = String(output?.title ?? '').trim() || fallbackTitle;
       summary = String(output?.summary ?? '').trim() || null;
       let checked = citedMembers(cleanFindings(output?.findings), visible.map((r) => r.path));
       dropped.push(...checked.filter((f) => !f.ok).map((f) => ({ text: f.text, reason: 'citation' })));
@@ -745,15 +751,20 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
         checked = checked.filter((_, i) => grounded(i));
       }
       findings = checked.map((f) => f.text);
-      if (!findings.length) summary = null;
+      if (!findings.length) {
+        if (summary) warnings.push('summary-withheld');
+        summary = null;
+      }
     }
+    if (title === fallbackTitle) warnings.push('unnamed');
     const id = await core.neighborhoodId(conceptId, c);
     let slug = slugify(title) || id;
     while (slugs.has(slug)) slug = `${slug}-${id.slice(5, 9)}`;
     slugs.add(slug);
-    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, summary, findings, dropped, outliers: outliersOf.get(k) ?? [] });
+    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, summary, findings, dropped, outliers: outliersOf.get(k) ?? [], warnings });
   }
   const assignedIds = new Set(neighborhoods.flatMap((n) => n.members));
+  const warningCount = neighborhoods.reduce((sum, n) => sum + n.warnings.length, 0);
   const proposal = {
     concept, conceptId, eligible: city.eligibleCount, embedded: kept.length,
     unembedded: unembedded.map((id) => byNode.get(id).kbId),
@@ -761,6 +772,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
     vectors: { provider: s.provider ?? null, model: s.model ?? null, dimensions: s.dimensions ?? null },
     jev,
     ...(jevUnavailable ? { jevUnavailable } : {}),
+    warningCount,
     neighborhoods,
     ...(caller ? { spend: caller.spend() } : {}),
     applied: false,
@@ -788,6 +800,8 @@ function readStdin() {
 
 const USAGE = 'usage: neighborhoods.mjs <propose-split|attach|check|packet|apply|verify> [--concept PATH] [--neighborhood PATH] [--apply] [--from FILE] [--force] [--budget USD] [--out FILE] [--top K] [--input FILE|JSON] [--rewrite] [--full]';
 
+const COMMANDS = new Set(['check', 'verify', 'packet', 'apply', 'attach', 'propose-split']);
+
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   const { positionals, values } = parseArgs({
@@ -802,16 +816,19 @@ if (isMain) {
   const root = process.cwd();
   const main = process.env.RZM_TASK_MAIN_CHECKOUT || root;
   const command = positionals[0];
-  // Detached preflight `check` reads the main checkout; commands in a prompt worktree read the edited checkout.
-  const gql = rzmQuery(command === 'check' ? main : root);
-  const modelCaller = () => makeModelCaller({
-    clients: rzmModelClients(resolveRzm(root), { cwd: root }),
-    cacheDir: join(main, MODEL_CACHE),
-    budgetUsd: parseBudget(opts.budget, null),
-    promptVersion: PROMPT_VERSION,
-    progress: (line) => process.stderr.write(`${line}\n`),
-  });
   try {
+    if (!COMMANDS.has(command)) throw new Error(USAGE);
+    const rzm = resolveRzm(root);
+    process.stderr.write(`using rzm: ${rzm}\n`);
+    // Detached preflight `check` reads the main checkout; commands in a prompt worktree read the edited checkout.
+    const gql = rzmQuery(command === 'check' ? main : root, rzm);
+    const modelCaller = () => makeModelCaller({
+      clients: rzmModelClients(rzm, { cwd: root }),
+      cacheDir: join(main, MODEL_CACHE),
+      budgetUsd: parseBudget(opts.budget, null),
+      promptVersion: PROMPT_VERSION,
+      progress: (line) => process.stderr.write(`${line}\n`),
+    });
     let out;
     if (command === 'check') out = await check(gql, { stateRoot: main });
     else if (command === 'verify') {

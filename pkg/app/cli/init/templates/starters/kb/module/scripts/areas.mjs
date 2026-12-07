@@ -25,6 +25,7 @@ import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
+import { resolveRzm } from './lib/model-calls.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
 /** Packets stay under about 4,000 tokens. */
@@ -37,7 +38,7 @@ const MUTATION_QUERY = /^(?:\s|#[^\n]*\n)*mutation\b/i;
 /** A GraphQL client over `rzm ontology query`, returning `data` or throwing its errors.
  * Retries read queries once when the error matches a transient context cancellation or
  * external-priority yield. */
-export function rzmQuery(root, rzm = process.env.RZM || 'rzm') {
+export function rzmQuery(root, rzm = resolveRzm(root)) {
   const runOnce = (args) => {
     const r = spawnSync(rzm, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 });
     if (r.error) throw new Error(`could not run ${rzm}: ${r.error.message}`);

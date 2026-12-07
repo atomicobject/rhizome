@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -580,4 +580,32 @@ test('Greptile P2: hygiene marks unanswered/incomplete Jev pairs unscored (not n
   assert.deepEqual(u.vectors.sampledGroups, [{ label: 'concepts/huge.md', included: 4998, total: 5005, omitted: 7 }]);
   const umd = core.unfiledMarkdown(u);
   assert.match(umd, /Sampled oversized groups \(1, 7 members omitted\): concepts\/huge\.md \(4998\/5005, 7 omitted\)/);
+});
+
+test('cli: triage logs resolved rzm binary to stderr without polluting stdout JSON', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-triage-rzm-'));
+  try {
+    mkdirSync(join(dir, 'bin'), { recursive: true });
+    const fake = join(dir, 'bin', 'rzm');
+    writeFileSync(fake, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === 'agent' && args[1] === 'evaluate-batch' && args.includes('--check-credentials')) {
+  process.stdout.write(JSON.stringify({ configured: false, source: 'none', reason: 'not_configured', hint: 'run rzm auth login' }));
+  process.exit(0);
+}
+process.stdout.write(JSON.stringify({ data: { r: [] } }));
+`);
+    chmodSync(fake, 0o755);
+    const env = { ...process.env };
+    delete env.RZM;
+    const cli = spawnSync(process.execPath, [SCRIPT, 'unfiled', '--json'], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    const resolvedFake = realpathSync(fake);
+    assert.match(cli.stderr, new RegExp(`using rzm: ${resolvedFake.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    const parsed = JSON.parse(cli.stdout);
+    assert.equal(parsed.command, 'unfiled');
+    assert.equal(parsed.credential.reason, 'run rzm auth login');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

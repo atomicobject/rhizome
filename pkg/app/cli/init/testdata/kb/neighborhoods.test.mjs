@@ -1054,6 +1054,7 @@ process.exit(1);
     const oneJson = JSON.parse(one.stdout);
     assert.equal(Array.isArray(oneJson), false);
     assert.equal(oneJson.concept, 'concepts/alpha.md');
+    assert.match(one.stderr, new RegExp(`using rzm: ${fake.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
     assert.match(one.stderr, /\[split-coherence\] jev batch 1/);
     assert.match(one.stderr, /\[split-name\] generate claude-sonnet-5-5/);
 
@@ -1079,5 +1080,47 @@ process.exit(1);
     assert.match(bad.stderr, /--from applies to a single concept only/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proposeSplit records unnamed, summary-withheld, and no-visible-claims warnings in JSON and proposalMarkdown', async () => {
+  const root = vault();
+  try {
+    const { claims, vectors } = bigCity();
+    // Make topic 0 entirely team-only (no visible claims).
+    const mixed = claims.map((c) => (c.topic === 0 ? { ...c, sensitivity: 'team-only' } : c));
+    const { gql } = fixture(root, mixed, { vectors, concepts: [BIG] });
+    let call = 0;
+    const { caller } = fakeCaller({
+      jev: false,
+      write: (prompt) => {
+        call++;
+        if (call === 1) return { title: '', summary: 'Valid summary.', findings: [`Valid ${/### (\[\[[^\]]+\]\])/.exec(prompt)[1]}.`] };
+        if (call === 2) return { title: 'Grounded Drop', summary: 'Will be withheld.', findings: ['Bad [[assertions/nonexistent]].'] };
+        return splitWriter(prompt);
+      },
+    });
+    const out = join(root, 'warn-proposal.json');
+    const p = await proposeSplit(root, gql, { concept: BIG, caller, out });
+    const allWarnings = p.neighborhoods.flatMap((n) => n.warnings);
+    assert.equal(p.warningCount, allWarnings.length);
+    assert.ok(p.warningCount >= 4, `expected warnings, got ${JSON.stringify(p.neighborhoods.map((n) => n.warnings))}`);
+    const restrictedOnly = p.neighborhoods.find((n) => n.restricted === n.members.length);
+    assert.deepEqual(restrictedOnly.warnings, ['no-visible-claims', 'unnamed']);
+    const fallbackNamed = p.neighborhoods.find((n) => n.summary === 'Valid summary.');
+    assert.deepEqual(fallbackNamed.warnings, ['unnamed']);
+    const withheld = p.neighborhoods.find((n) => n.title === 'Grounded Drop');
+    assert.equal(withheld.summary, null);
+    assert.deepEqual(withheld.warnings, ['summary-withheld']);
+    const clean = p.neighborhoods.find((n) => n.warnings.length === 0);
+    assert.ok(clean, 'clean neighborhood has empty warnings array');
+
+    const md = readFileSync(join(root, 'warn-proposal.md'), 'utf8');
+    assert.match(md, new RegExp(`${p.warningCount} warnings\\.`));
+    assert.match(md, /Warnings: no-visible-claims, unnamed/);
+    assert.match(md, /Warnings: summary-withheld/);
+    assert.match(md, /Warnings: unnamed/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
