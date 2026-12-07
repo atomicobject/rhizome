@@ -4588,3 +4588,56 @@ test('apply reports the areas a batch touches through concepts or domain tags', 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('apply validates and canonically orders optionGroup on KbItem and validFrom/validUntil on KbClaim', async (t) => {
+  const root = makeTempVault(t, 'kb-graph-optiongroup-validity-');
+  const applied = await applyModelBatch(root, {
+    file: 'model/options.yaml',
+    payload: {
+      items: [
+        {
+          id: 'opt-a',
+          kind: 'option',
+          name: 'Option A',
+          owner: 'eng',
+          optionGroup: 'arch-choice',
+          horizon: 'now',
+        },
+      ],
+      claims: [
+        {
+          id: 'clm-a',
+          kind: 'hypothesis',
+          headline: 'Option A holds through Q4',
+          optionGroup: 'arch-choice',
+          validUntil: '2026-12-31',
+          validFrom: '2026-01-01',
+          horizon: 'now',
+          subjects: ['opt-a'],
+        },
+      ],
+    },
+  });
+  assert.equal(applied.ok, true);
+
+  const yamlText = readFileSync(join(root, 'model/options.yaml'), 'utf8');
+  assert.ok(yamlText.indexOf('horizon: now') < yamlText.indexOf('optionGroup: arch-choice'));
+  assert.ok(yamlText.indexOf('optionGroup: arch-choice') < yamlText.indexOf('owner: eng'));
+  assert.ok(yamlText.indexOf('validFrom: "2026-01-01"') < yamlText.indexOf('validUntil: "2026-12-31"'));
+  assert.ok(yamlText.indexOf('validUntil: "2026-12-31"') < yamlText.lastIndexOf('optionGroup: arch-choice'));
+
+  await assert.rejects(
+    applyModelBatch(root, {
+      file: 'model/options.yaml',
+      payload: { items: [{ id: 'opt-bad', kind: 'option', name: 'Bad', optionGroup: 123 }] },
+    }),
+    /optionGroup/,
+  );
+  await assert.rejects(
+    applyModelBatch(root, {
+      file: 'model/options.yaml',
+      payload: { claims: [{ id: 'clm-bad', kind: 'assertion', headline: 'Bad', validFrom: 2026 }] },
+    }),
+    /validFrom/,
+  );
+});

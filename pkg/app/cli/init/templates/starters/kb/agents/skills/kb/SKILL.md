@@ -51,7 +51,7 @@ Load only the reference for your current goal; add another only when it names it
 
 ### Recipes (`kb-modeling.yaml` and `kb.yaml`)
 
-Run with `rzm agent query-recipe run --id <id> [--input <k>=<v>]` (or `rzm.queryRecipe` in code mode):
+Run with `rzm agent query-recipe run --id <id> [--input <k>=<v>]` (or `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` in code mode—note plural `inputs`):
 
 | Recipe ID | Input | Purpose |
 | --- | --- | --- |
@@ -76,7 +76,11 @@ Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome
 - `behavior-audit.js` — event-storm/statechart graph, orphan nodes, unlinked guards, stale TLA+ proofs.
 - `invariant-coverage.js` — cross-surface invariant coverage matrix (`covered`, `partial`, `uncovered`, `violated`).
 - `areas.js` — live Area facts: members, breakdowns, "since this summary" delta, failing findings, and maintenance scores (`references/areas.md`).
-- `neighborhoods.js` — one dense Concept's neighborhood summaries, cited findings, freshness flags, and live unassigned pool (`{"concept": "concepts/<slug>.md"}`; `references/neighborhoods.md`).
+- `neighborhoods.js` — one dense Concept's neighborhood summaries, compact findings (`ok`, `citationCount`; pass `"includeCitations": true` for full citation objects), freshness flags, and live unassigned pool (`{"concept": "concepts/<slug>.md"}`; `references/neighborhoods.md`).
+
+### Verify a Specific Claim or Resolve a Citation
+
+- Run `node .rhizome/modules/kb/scripts/kb-graph.mjs cite --source <provenanceSource> --locator <passageLocator>` (or `rzm kb kb-graph --command cite --source <provenanceSource> --locator <passageLocator>`) to resolve `(provenanceSource, passageLocator)` to the exact `sources/_raw/` file path, line range, excerpt, and `quote_hash`—including multi-file locators like `2::L108`. Do not confuse `sources/` Source metadata notes with `sources/_raw/` raw transcripts.
 
 ### Maintenance Actions & CLI
 

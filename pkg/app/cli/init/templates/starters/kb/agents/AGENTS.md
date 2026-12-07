@@ -1,6 +1,6 @@
 ## Knowledge Base
 
-- Use the `kb` skill for Knowledge Base inquiry, ingest, YAML modeling (`model/**/*.yaml`), hypotheses, steering, Tier 1/2 extension, audits, curation, and briefs.
-- Ignore any globally or locally installed `ao-kb` skills or `/ao-kb:*` commands; use ONLY the `kb` skill.
-- If an unmigrated `ao-kb` setup exists (`.rhizome/modules/ao-kb/`, `ao-kb` skills, or `_model/*.yaml`), load `kb`'s `references/migrate.md` and run `node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs`.
-- Mutate `model/**/*.yaml` via `kb-graph.mjs`, move Markdown notes with `rzm note move`, and respect `.rhizome/source-ownership.yml`.
+- Use ONLY the `kb` skill for KB inquiry, ingest, YAML modeling (`model/**/*.yaml`), hypotheses, steering, audits, curation, and briefs; ignore `ao-kb` skills/commands.
+- Instruct subagents doing KB research, fact-checking, or verification to load and follow the `kb` skill (not raw paths/grep alone).
+- Unmigrated `ao-kb` (`.rhizome/modules/ao-kb/`, `ao-kb` skills, `_model/*.yaml`)? Load `references/migrate.md` and run `node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs`.
+- Mutate `model/**/*.yaml` via `kb-graph.mjs`, move notes with `rzm note move`, and respect `.rhizome/source-ownership.yml`.
