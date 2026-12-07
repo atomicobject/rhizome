@@ -29,7 +29,7 @@ function standaloneView(
 }
 
 describe("groupStandaloneViews", () => {
-  it("groups views by folder at the lowest-order view's position while preserving order inside each folder", () => {
+  it("lists top-level views first and folders after them, preserving order inside each folder", () => {
     const views = [
       standaloneView("kb.curation", "Curation", { group: "Knowledge Base", order: 30 }),
       standaloneView("kb.structure", "Structure", {
@@ -64,9 +64,9 @@ describe("groupStandaloneViews", () => {
       grouped[0].items.map((item) =>
         item.kind === "folder" ? `folder:${item.name}` : item.view.id,
       ),
-    ).toEqual(["kb.overview", "folder:Experimental", "kb.decisions", "kb.curation"]);
+    ).toEqual(["kb.overview", "kb.decisions", "kb.curation", "folder:Experimental"]);
 
-    const folder = grouped[0].items[1];
+    const folder = grouped[0].items[3];
     expect(folder.kind).toBe("folder");
 
     if (folder.kind === "folder") {
@@ -78,11 +78,11 @@ describe("groupStandaloneViews", () => {
     }
   });
 
-  it("treats whitespace-only folder names as top-level views and breaks equal-order ties by label", () => {
+  it("treats whitespace-only folder names as top-level views and sorts folders alphabetically regardless of order", () => {
     const views = [
-      standaloneView("b-in-folder", "Aardvark", { group: "Docs", folder: "Beta", order: 10 }),
+      standaloneView("b-in-folder", "Aardvark", { group: "Docs", folder: "Beta", order: 1 }),
       standaloneView("a-top", "Alpha", { group: "Docs", folder: "   ", order: 10 }),
-      standaloneView("c-in-folder", "Zebra", { group: "Docs", folder: "Alpha", order: 10 }),
+      standaloneView("c-in-folder", "Zebra", { group: "Docs", folder: "Alpha", order: 20 }),
     ];
 
     const grouped = groupStandaloneViews(views);

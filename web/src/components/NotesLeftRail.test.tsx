@@ -844,11 +844,11 @@ describe("NotesLeftRail", () => {
     expect(folder).toHaveAttribute("aria-expanded", "false");
     expect(within(nav).queryByRole("button", { name: "Atlas" })).toBeNull();
 
-    // Order places Experimental between Knowledge (10) and Decisions (15).
+    // Folders sit below the group's top-level views, whatever their order.
     expect([...nav.querySelectorAll("[data-rail-row]")].map((row) => row.textContent)).toEqual([
       "Knowledge",
-      "Experimental",
       "Decisions",
+      "Experimental",
     ]);
 
     // Top-level group items and folder headers sit at depth 1.
@@ -866,10 +866,10 @@ describe("NotesLeftRail", () => {
     expect(folder).toHaveAttribute("aria-expanded", "true");
     expect([...nav.querySelectorAll("[data-rail-row]")].map((row) => row.textContent)).toEqual([
       "Knowledge",
+      "Decisions",
       "Experimental",
       "Atlas",
       "Boards",
-      "Decisions",
     ]);
     expect(
       within(nav).getByRole("button", { name: "Atlas" }).closest(".ontology-type-row-wrap"),
