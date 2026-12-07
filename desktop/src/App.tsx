@@ -1334,14 +1334,34 @@ export function App() {
               ) && (
                 <button
                   className="toolbar-pill"
-                  onClick={() => {
-                    const plan = filePlans[worktree.path];
-                    if (plan)
-                      setUpgrade({
-                        repository: selected,
-                        worktree: worktree.path,
-                        mode: { kind: "refresh", plan },
-                      });
+                  onClick={async () => {
+                    const path = worktree.path;
+                    // Files can change after the background check (an agent or
+                    // terminal running `rzm init`), so review a fresh plan; the
+                    // cached one would fail as stale. A failed check hides the
+                    // pill, as the background check does.
+                    const ticket = (fileCheckTickets.current.get(path) ?? 0) + 1;
+                    fileCheckTickets.current.set(path, ticket);
+                    const plan = await request("settings-report", {
+                      id: selected.id,
+                      worktree: path,
+                    }).catch(() => undefined);
+                    if (fileCheckTickets.current.get(path) !== ticket) return;
+                    setFilePlans((plans) => ({ ...plans, [path]: plan }));
+                    if (
+                      plan &&
+                      target.current.repository === selected.id &&
+                      target.current.worktree === path &&
+                      (plan.writes.files.length || plan.writes.decisions?.length)
+                    )
+                      setUpgrade(
+                        (open) =>
+                          open ?? {
+                            repository: selected,
+                            worktree: path,
+                            mode: { kind: "refresh", plan },
+                          },
+                      );
                   }}
                 >
                   Update Rhizome files

@@ -1816,9 +1816,12 @@ it("restarts another repository's running worktree after updating its pin from S
 describe("Rhizome file updates", () => {
   it("checks after ready, opens the files review, applies and rechecks", async () => {
     let applied = false;
+    let reports = 0;
     start(undefined, (operation) => {
       if (operation === "settings-report")
-        return applied ? { ...upgradePlan, writes: { summary: [], files: [] } } : upgradePlan;
+        return applied
+          ? { ...upgradePlan, writes: { summary: [], files: [] } }
+          : { ...upgradePlan, writes: { ...upgradePlan.writes, planDigest: `plan-${++reports}` } };
       if (operation === "settings-apply") {
         applied = true;
         return upgradeResult;
@@ -1835,12 +1838,55 @@ describe("Rhizome file updates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update files" }));
     await screen.findByRole("heading", { name: "Rhizome files updated" });
     await waitFor(() =>
-      expect(call.mock.calls.filter(([op]) => op === "settings-report")).toHaveLength(2),
+      expect(call.mock.calls.filter(([op]) => op === "settings-report")).toHaveLength(3),
+    );
+    expect(call).toHaveBeenCalledWith(
+      "settings-apply",
+      expect.objectContaining({ choices: expect.objectContaining({ planDigest: "plan-2" }) }),
     );
     expect(call).not.toHaveBeenCalledWith("pin-advance", expect.anything());
     expect(opened()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("button", { name: "Update Rhizome files" })).toBeNull();
+  });
+
+  it("rechecks on click and drops a pill another rzm init already applied", async () => {
+    let updatedElsewhere = false;
+    start(undefined, (operation) =>
+      operation === "settings-report"
+        ? updatedElsewhere
+          ? { ...upgradePlan, writes: { summary: [], files: [] } }
+          : upgradePlan
+        : undefined,
+    );
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({ step: "ready" });
+    const pill = await screen.findByRole("button", { name: "Update Rhizome files" });
+    updatedElsewhere = true;
+    fireEvent.click(pill);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Update Rhizome files" })).toBeNull(),
+    );
+    expect(screen.queryByRole("heading", { name: "Update Rhizome files for project" })).toBeNull();
+    expect(call).not.toHaveBeenCalledWith("settings-apply", expect.anything());
+  });
+
+  it("hides the pill instead of reviewing a cached plan when the recheck fails", async () => {
+    let failing = false;
+    start(undefined, (operation) => {
+      if (operation !== "settings-report") return undefined;
+      if (failing) throw { code: "settings_failed", message: "check failed" };
+      return upgradePlan;
+    });
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({ step: "ready" });
+    const pill = await screen.findByRole("button", { name: "Update Rhizome files" });
+    failing = true;
+    fireEvent.click(pill);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Update Rhizome files" })).toBeNull(),
+    );
+    expect(screen.queryByRole("heading", { name: "Update Rhizome files for project" })).toBeNull();
   });
 
   it("offers a file update when only decisions remain", async () => {
