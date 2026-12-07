@@ -380,8 +380,8 @@
   align-items: center;
   height: 30px;
   transition: background-color 0.12s var(--ease);
-  /* Top-level types sit at depth 1, level with the section header. */
-  padding-left: calc(max(0, var(--ontology-type-depth, 1) - 1) * 16px);
+  /* Top-level rows and section headers sit at depth 0; nested items indent per level. */
+  padding-left: calc(max(0, var(--ontology-type-depth, 0)) * 12px);
   border-radius: var(--r-md);
 }
 
@@ -428,8 +428,10 @@
   outline-color: var(--chrome-pill-text);
 }
 
-/* Rows without an icon or caret start where icon rows put their label. */
+/* Rows without an external caret gutter start where icon rows put their leading icon. */
 .notes-left-rail .ontology-type-row--pseudo,
+.notes-left-rail .ontology-type-row--folder,
+.notes-left-rail .ontology-type-row--pinned,
 .notes-left-rail .ontology-view-row {
   padding-left: 8px;
 }

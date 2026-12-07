@@ -2787,6 +2787,7 @@ export interface components {
       type?: string;
       interface?: string;
       group?: string;
+      folder?: string;
       order?: number;
       default?: boolean;
       hidden?: boolean;

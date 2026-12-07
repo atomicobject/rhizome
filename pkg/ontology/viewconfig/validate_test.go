@@ -401,6 +401,36 @@ func TestValidateMountGroupOnlyForGroupAndStandaloneMounts(t *testing.T) {
 	}
 }
 
+func TestValidateMountFolderOnlyForStandaloneMounts(t *testing.T) {
+	for _, mount := range []MountSpec{
+		{Kind: MountKindType, Type: "Doc", Folder: "Experimental"},
+		{Kind: MountKindNode, Type: "Doc", Folder: "Experimental"},
+		{Kind: MountKindInterface, Interface: "Shared", Folder: "Experimental"},
+		{Kind: MountKindGroup, Group: "Knowledge Base", Folder: "Experimental"},
+		{Kind: MountKindWorkspace, Folder: "Experimental"},
+		{Kind: MountKindPanel, Folder: "Experimental"},
+	} {
+		def := ViewDefinition{APIVersion: APIVersion, ID: "v", Name: "V", SourceSpec: SourceSpec{Kind: SourceKindCustom, Entry: "index.tsx"}, Mount: mount}
+		if mount.Kind == MountKindPanel {
+			def.Experience = &Experience{Title: "Exp", Panel: "v"}
+		}
+		issues := Validate([]ViewDefinition{def}, ValidateOptions{}).Issues
+		require.Equal(t, []Issue{issueWithSeverity(def, "unexpected_field", "mount.folder", issues[0].Message, IssueWarning)}, issues)
+		require.Contains(t, issues[0].Message, "ignored")
+	}
+	// Standalone views trim and accept mount.folder as their rail subfolder heading.
+	standalone := ViewDefinition{
+		APIVersion: APIVersion,
+		ID:         "v",
+		Name:       "V",
+		SourceSpec: SourceSpec{Kind: SourceKindCustom, Entry: "index.html"},
+		Mount:      MountSpec{Kind: MountKindStandalone, Group: "Knowledge Base", Folder: "  Experimental  "},
+	}
+	result := Validate([]ViewDefinition{standalone}, ValidateOptions{})
+	require.Empty(t, result.Issues)
+	require.Equal(t, "Experimental", result.Views[0].Mount.Folder)
+}
+
 func TestValidateNodeMountsRequireNodeTypes(t *testing.T) {
 	opts := ValidateOptions{CheckReferences: true, TypeNames: map[string]struct{}{"Doc": {}, "Heading": {}}, NodeTypeNames: map[string]struct{}{"Doc": {}}}
 	for typeName, valid := range map[string]bool{"Doc": true, "Heading": false} {

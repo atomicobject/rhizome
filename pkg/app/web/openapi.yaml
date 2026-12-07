@@ -4469,6 +4469,7 @@ components:
         type: { type: string }
         interface: { type: string }
         group: { type: string }
+        folder: { type: string }
         order: { type: integer }
         default: { type: boolean }
         hidden: { type: boolean }

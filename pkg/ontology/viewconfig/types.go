@@ -99,6 +99,7 @@ type MountSpec struct {
 	Type      string    `json:"type,omitempty" yaml:"type,omitempty"`
 	Interface string    `json:"interface,omitempty" yaml:"interface,omitempty"`
 	Group     string    `json:"group,omitempty" yaml:"group,omitempty"`
+	Folder    string    `json:"folder,omitempty" yaml:"folder,omitempty"`
 	Order     int       `json:"order,omitempty" yaml:"order,omitempty"`
 	Default   bool      `json:"default,omitempty" yaml:"default,omitempty"`
 	Hidden    bool      `json:"hidden,omitempty" yaml:"hidden,omitempty"`

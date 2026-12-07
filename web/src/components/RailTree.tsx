@@ -50,7 +50,11 @@ export function withoutEmptyViewDuplicates(
   });
 }
 
-type RailDepthStyle = CSSProperties & { "--ontology-type-depth": number };
+export type RailDepthStyle = CSSProperties & { "--ontology-type-depth": number };
+
+export function railDepthStyle(depth: number): RailDepthStyle {
+  return { "--ontology-type-depth": depth };
+}
 
 function isExpandedMap(value: unknown): value is Record<string, boolean> {
   return isJsonObject(value) && Object.values(value).every(isBoolean);
@@ -179,15 +183,24 @@ export type RailExpansion = {
  * A sidebar's remembered expansion (under `storageKey`, opening the selected
  * type's ancestors) and its roving focus. Spread `railProps` on the rail.
  */
-export function useRail(storageKey: string, groups: RailGroup[], selectedType: string | null) {
+export function useRail(
+  storageKey: string,
+  groups: RailGroup[],
+  selectedType: string | null,
+  extraActiveAncestors: readonly string[] = [],
+  activeSelectionKey: string | null = null,
+) {
   const [expanded, setExpanded] = useState(() => readExpanded(storageKey));
   const railRef = useRef<HTMLElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
 
-  const activeAncestorKey = useMemo(
-    () => [...activeRailAncestors(groups, selectedType)].sort().join("\n"),
-    [groups, selectedType],
-  );
+  const activeAncestorKey = useMemo(() => {
+    const keys = activeRailAncestors(groups, selectedType);
+
+    for (const ancestor of extraActiveAncestors) keys.add(ancestor);
+
+    return [...keys].sort().join("\n");
+  }, [groups, selectedType, extraActiveAncestors]);
 
   useEffect(() => {
     setExpanded((current) => {
@@ -202,7 +215,7 @@ export function useRail(storageKey: string, groups: RailGroup[], selectedType: s
 
       return changed ? next : current;
     });
-  }, [activeAncestorKey, selectedType]);
+  }, [activeAncestorKey, selectedType, activeSelectionKey]);
   useEffect(() => {
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(expanded));
@@ -278,6 +291,44 @@ function RailCaret({
     >
       <DisclosureChevron open={open} />
     </button>
+  );
+}
+
+/** A collapsible subfolder inside a display group, such as Types or a view folder. */
+export function RailFolder({
+  open,
+  label: text,
+  ariaLabel,
+  depth = 1,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  label: string;
+  ariaLabel?: string;
+  depth?: number;
+  onToggle: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="ontology-type-group">
+      <div className="ontology-type-row-wrap" style={railDepthStyle(depth)}>
+        <button
+          type="button"
+          data-rail-row
+          className="ontology-type-row ontology-type-row--folder"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          onClick={onToggle}
+        >
+          <span className="notes-left-rail__type-slot" aria-hidden="true">
+            <DisclosureChevron open={open} />
+          </span>
+          <span className="ontology-type-row__label">{text}</span>
+        </button>
+      </div>
+      {open && children}
+    </div>
   );
 }
 
@@ -473,24 +524,15 @@ export function TypeTree({
         {expandedGroup && content}
         {expandedGroup &&
           (content && group.children.length > 0 ? (
-            <div className="ontology-type-group">
-              <div className="ontology-type-row-wrap">
-                <button
-                  type="button"
-                  data-rail-row
-                  className="ontology-type-row"
-                  aria-expanded={typesOpen}
-                  aria-label={`${displayName} types`}
-                  onClick={() => toggle(typesKey, typesOpen)}
-                >
-                  <span className="notes-left-rail__type-slot" aria-hidden="true">
-                    <DisclosureChevron open={typesOpen} />
-                  </span>
-                  <span className="ontology-type-row__label">Types</span>
-                </button>
-              </div>
-              {typesOpen && group.children.map((node) => renderNode(node, 2))}
-            </div>
+            <RailFolder
+              open={typesOpen}
+              label="Types"
+              ariaLabel={`${displayName} types`}
+              depth={1}
+              onToggle={() => toggle(typesKey, typesOpen)}
+            >
+              {group.children.map((node) => renderNode(node, 2))}
+            </RailFolder>
           ) : (
             group.children.map((node) => renderNode(node, 1))
           ))}

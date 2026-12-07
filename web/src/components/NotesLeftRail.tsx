@@ -24,6 +24,8 @@ import { panelIdentity, type SidebarPanel, SidebarPanelSlot } from "./SidebarPan
 import { type PanelServices, SidebarPanelFrames, SidebarPanelView } from "./SidebarPanelView";
 import { PSEUDO_TYPE_ALL, PSEUDO_TYPE_ISSUES, PSEUDO_TYPE_MODIFIED } from "./notesRoute";
 import {
+  railDepthStyle,
+  RailFolder,
   RailIcon,
   type RailIconName,
   RailSectionHeader,
@@ -232,7 +234,31 @@ export const NotesLeftRail = memo(function NotesLeftRail({
     [summary, standaloneGroups],
   );
 
-  const { railProps, ...expansion } = useRail(EXPANDED_KEY, railGroups, selectedType);
+  const activeViewAncestors = useMemo(() => {
+    if (!activeViewID) return [];
+    const keys: string[] = [];
+
+    for (const group of standaloneGroups) {
+      for (const item of group.items) {
+        if (item.kind === "view" && item.view.id === activeViewID) {
+          keys.push(`group:${group.group}`);
+        } else if (item.kind === "folder" && item.views.some((view) => view.id === activeViewID)) {
+          keys.push(`group:${group.group}`, `folder:${group.group}:${item.name}`);
+        }
+      }
+    }
+
+    return keys;
+  }, [standaloneGroups, activeViewID]);
+
+  const { railProps, ...expansion } = useRail(
+    EXPANDED_KEY,
+    railGroups,
+    selectedType,
+    activeViewAncestors,
+    activeViewID,
+  );
+
   const { isExpanded, toggle } = expansion;
 
   const totalNotes = summary && summaryCountsKnown(summary) ? summary.totalNotes : null;
@@ -240,7 +266,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   const issueCount = validationQuery.data?.snapshot?.issueCount;
   const health = validationHealth(validationQuery.data ?? null);
 
-  const viewsByGroup = new Map(standaloneGroups.map((group) => [group.group, group.views]));
+  const itemsByGroup = new Map(standaloneGroups.map((group) => [group.group, group.items]));
 
   const groupLabels = useMemo(() => {
     const map = new Map<string, string>();
@@ -283,8 +309,8 @@ export const NotesLeftRail = memo(function NotesLeftRail({
     <PinButton name={name} pinned={pins.includes(pin)} onToggle={() => togglePin(pin)} />
   );
 
-  const renderView = (view: ViewCatalogEntry, keyPrefix = "") => (
-    <div className="ontology-type-row-wrap" key={keyPrefix + view.id}>
+  const renderView = (view: ViewCatalogEntry, { keyPrefix = "", depth = 1 } = {}) => (
+    <div className="ontology-type-row-wrap" style={railDepthStyle(depth)} key={keyPrefix + view.id}>
       <button
         type="button"
         data-rail-row
@@ -310,11 +336,11 @@ export const NotesLeftRail = memo(function NotesLeftRail({
     const current = activeCollection === name;
 
     return (
-      <div className="ontology-type-row-wrap" key={`pinned:type:${name}`}>
+      <div className="ontology-type-row-wrap" style={railDepthStyle(1)} key={`pinned:type:${name}`}>
         <button
           type="button"
           data-rail-row
-          className={`ontology-type-row${current ? " is-selected" : ""}`}
+          className={`ontology-type-row ontology-type-row--pinned${current ? " is-selected" : ""}`}
           aria-label={totalNotes === null ? label(item) : `${label(item)} (${item.count})`}
           aria-current={current ? "page" : undefined}
           onClick={() => onSelectCollection(name)}
@@ -339,7 +365,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
       : null;
 
     const row = view
-      ? renderView(view, "pinned:")
+      ? renderView(view, { keyPrefix: "pinned:", depth: 1 })
       : pin.startsWith("type:")
         ? renderPinnedType(pin.slice("type:".length))
         : null;
@@ -437,9 +463,25 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           activeGroup={activeGroup}
           rowAction={(name, typeLabel) => pinButton(`type:${name}`, typeLabel)}
           groupContent={(group, groupName) =>
-            viewsByGroup.has(group) && (
+            itemsByGroup.has(group) && (
               <nav className="notes-left-rail__nested-views" aria-label={groupName}>
-                {viewsByGroup.get(group)?.map((view) => renderView(view))}
+                {itemsByGroup.get(group)?.map((item) => {
+                  if (item.kind === "view") return renderView(item.view, { depth: 1 });
+                  const folderKey = `folder:${group}:${item.name}`;
+                  const folderOpen = isExpanded(folderKey);
+
+                  return (
+                    <RailFolder
+                      key={folderKey}
+                      open={folderOpen}
+                      label={item.name}
+                      depth={1}
+                      onToggle={() => toggle(folderKey, folderOpen)}
+                    >
+                      {item.views.map((view) => renderView(view, { depth: 2 }))}
+                    </RailFolder>
+                  );
+                })}
               </nav>
             )
           }
