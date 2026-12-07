@@ -11,19 +11,28 @@ export type CiteProps = { "data-rhizome-cite": string };
 /** Related records a descriptor lists; the host keeps at most 50. */
 const RELATED_MAX = 40;
 
+/** The host ignores a descriptor over 16 KiB, so long text is clipped and related records give way. */
+const DESCRIPTOR_BUDGET = 15 * 1024;
+const TEXT_MAX = 2000;
+
 const ref = (notePath: string): Ref => ({ notePath, kind: "NOTE" });
 
-/** Drops empty values so the agent reads only what the view showed. */
+/** Drops empty values so the agent reads only what the view showed, and clips long text. */
 const present = (values: Values): Values =>
   Object.fromEntries(
-    Object.entries(values).filter(
-      ([, v]) =>
-        v !== null &&
-        v !== undefined &&
-        v !== "" &&
-        !(Array.isArray(v) && !v.length) &&
-        !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v as object).length),
-    ),
+    Object.entries(values)
+      .filter(
+        ([, v]) =>
+          v !== null &&
+          v !== undefined &&
+          v !== "" &&
+          !(Array.isArray(v) && !v.length) &&
+          !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v as object).length),
+      )
+      .map(([k, v]) => [
+        k,
+        typeof v === "string" && v.length > TEXT_MAX ? `${v.slice(0, TEXT_MAX)}…` : v,
+      ]),
   );
 
 const MEMBER_FIELDS =
@@ -59,25 +68,37 @@ function cite(
   },
 ): CiteProps {
   const listed = inspection.related ?? [];
-  const related: Related[] = listed
+  let related: Related[] = listed
     .slice(0, RELATED_MAX)
     .map((r) => ({ role: r.role, ref: ref(r.path) }));
-  const complete = listed.length <= RELATED_MAX && (inspection.total ?? 0) <= listed.length;
+  let complete = listed.length <= RELATED_MAX && (inspection.total ?? 0) <= listed.length;
+  // The host refuses a label with line breaks.
+  const shown = label.replace(/\s+/g, " ").trim().slice(0, 500) || "Untitled";
+  const values = present(inspection.values);
 
-  return {
-    "data-rhizome-cite": JSON.stringify({
+  const json = () =>
+    JSON.stringify({
       v: 1,
-      label: label.slice(0, 500) || "Untitled",
+      label: shown,
       inspection: {
         subject: "record",
         ...(inspection.primary ? { primary: ref(inspection.primary) } : {}),
         ...(related.length ? { related } : {}),
-        values: present(inspection.values),
+        values,
         ...(inspection.lookups?.length ? { lookups: inspection.lookups } : {}),
         coverage: complete ? "complete" : "partial",
       },
-    }),
-  };
+    });
+
+  let out = json();
+
+  while (out.length > DESCRIPTOR_BUDGET && related.length) {
+    related = related.slice(0, related.length >> 1);
+    complete = false;
+    out = json();
+  }
+
+  return { "data-rhizome-cite": out };
 }
 
 /** The fields a claim mark knows; every view's claim shape has at least these. */

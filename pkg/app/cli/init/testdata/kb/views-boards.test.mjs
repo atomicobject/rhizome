@@ -406,3 +406,31 @@ test("finding problems name each failing citation once", () => {
     ["cites an edited claim", "cites a withdrawn claim"],
   );
 });
+
+test("a chat pick stays under the host's descriptor limit and keeps a one-line label", async () => {
+  const { areaCite, findingCite } =
+    await import("../../templates/starters/kb/module/views/knowledge/lib/cite.ts");
+  const long = (i) => `areas/${"deep/".repeat(80)}child-${i}.md`;
+  const big = areaCite({
+    id: "areas/a.md",
+    title: "A",
+    summary: "word ".repeat(4000),
+    childIds: Array.from({ length: 40 }, (_, i) => long(i)),
+  })["data-rhizome-cite"];
+  const parsed = JSON.parse(big);
+
+  assert.ok(big.length <= 16 * 1024, `${big.length}`);
+  assert.equal(parsed.inspection.coverage, "partial");
+  assert.ok(parsed.inspection.related.length > 0);
+  assert.ok(parsed.inspection.values.summary.length <= 2001);
+  assert.equal(parsed.inspection.lookups.length, 1);
+
+  const finding = JSON.parse(
+    findingCite(
+      "areas/a.md",
+      { text: "First line\nsecond [[assertions/a1|A1]]", citations: [] },
+      0,
+    )["data-rhizome-cite"],
+  );
+  assert.equal(finding.label, "First line second A1");
+});
