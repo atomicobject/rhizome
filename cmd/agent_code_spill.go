@@ -298,15 +298,20 @@ func ensureContainedSpillDir(root, dir string) error {
 		return fmt.Errorf("%s is not under %s", dir, root)
 	}
 	cur := resolvedRoot
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	parts := strings.Split(rel, string(filepath.Separator))
+	for i, part := range parts {
 		if part == "" || part == "." {
 			continue
 		}
 		cur = filepath.Join(cur, part)
 		info, err := os.Lstat(cur)
 		if errors.Is(err, os.ErrNotExist) {
-			if err := os.Mkdir(cur, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-				return err
+			mkErr := os.Mkdir(cur, 0o700)
+			if i == len(parts)-1 {
+				mkErr = createPrivateDir(cur)
+			}
+			if mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+				return mkErr
 			}
 			info, err = os.Lstat(cur)
 		}

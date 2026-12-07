@@ -14,6 +14,10 @@ func fallbackSpillLocation() (root, dir string, ok bool) {
 	return root, filepath.Join(root, fmt.Sprintf("rhizome-%s-%d", spillDirName, os.Getuid())), true
 }
 
+func createPrivateDir(dir string) error {
+	return os.Mkdir(dir, 0o700)
+}
+
 // verifyPrivateDir checks that an existing spill directory is a real directory
 // owned by the current user with no group or world permissions, preventing
 // another local user from pre-creating a shared temp directory to replace or

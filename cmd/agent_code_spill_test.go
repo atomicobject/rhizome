@@ -287,7 +287,7 @@ func spillName(i int) string {
 func TestAgentCodeSpillPrunesOnlyItsOwnFiles(t *testing.T) {
 	vault := t.TempDir()
 	dir := filepath.Join(vault, ".rhizome", "state", "code-execute")
-	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, ensureContainedSpillDir(vault, dir))
 	stale := filepath.Join(dir, spillName(999))
 	writeAged(t, stale, 25*time.Hour)
 	writeAged(t, filepath.Join(dir, ".tmp-123"), 25*time.Hour)
