@@ -27,6 +27,7 @@ source:
 mount:
   kind: standalone        # or type, interface, group, node
   group: Custom           # rail group heading in the Notes workspace
+  folder: Experimental    # optional collapsible subfolder inside the rail group
   order: 10
 ```
 

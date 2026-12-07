@@ -804,4 +804,185 @@ describe("NotesLeftRail", () => {
       within(collections).getByRole("button", { name: "Effort workspaces (2)" }),
     ).toBeVisible();
   });
+
+  it("folds standalone views with mount.folder into a collapsed subfolder with remembered state and depth", async () => {
+    const overview: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.overview",
+      name: "Knowledge",
+      mount: { kind: "standalone", group: "Knowledge", order: 10 },
+    };
+
+    const atlas: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.atlas",
+      name: "Atlas",
+      mount: { kind: "standalone", group: "Knowledge", folder: "Experimental", order: 11 },
+    };
+
+    const boards: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.boards",
+      name: "Boards",
+      mount: { kind: "standalone", group: "Knowledge", folder: "Experimental", order: 12 },
+    };
+
+    const decisions: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.decisions",
+      name: "Decisions",
+      mount: { kind: "standalone", group: "Knowledge", order: 15 },
+    };
+
+    registerRailData("__all__", allNotes, [decisions, boards, atlas, overview]);
+    const first = render(<NotesLeftRail {...props({ summary: presentationSummary })} />);
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    const nav = await within(collections).findByRole("navigation", { name: "Knowledge" });
+    const folder = within(nav).getByRole("button", { name: "Experimental" });
+
+    expect(folder).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByRole("button", { name: "Atlas" })).toBeNull();
+
+    // Order places Experimental between Knowledge (10) and Decisions (15).
+    expect([...nav.querySelectorAll("[data-rail-row]")].map((row) => row.textContent)).toEqual([
+      "Knowledge",
+      "Experimental",
+      "Decisions",
+    ]);
+
+    // Top-level group items and folder headers sit at depth 1.
+    expect(
+      within(nav).getByRole("button", { name: "Knowledge" }).closest(".ontology-type-row-wrap"),
+    ).toHaveStyle("--ontology-type-depth: 1");
+    expect(folder.closest(".ontology-type-row-wrap")).toHaveStyle("--ontology-type-depth: 1");
+    expect(
+      within(collections)
+        .getByRole("button", { name: "Knowledge types" })
+        .closest(".ontology-type-row-wrap"),
+    ).toHaveStyle("--ontology-type-depth: 1");
+
+    fireEvent.click(folder);
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    expect([...nav.querySelectorAll("[data-rail-row]")].map((row) => row.textContent)).toEqual([
+      "Knowledge",
+      "Experimental",
+      "Atlas",
+      "Boards",
+      "Decisions",
+    ]);
+    expect(
+      within(nav).getByRole("button", { name: "Atlas" }).closest(".ontology-type-row-wrap"),
+    ).toHaveStyle("--ontology-type-depth: 2");
+
+    // Expansion is remembered across remount.
+    first.unmount();
+    render(<NotesLeftRail {...props({ summary: presentationSummary })} />);
+    const reloadedNav = await screen.findByRole("navigation", { name: "Knowledge" });
+    expect(within(reloadedNav).getByRole("button", { name: "Experimental" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(within(reloadedNav).getByRole("button", { name: "Atlas" })).toBeVisible();
+  });
+
+  it("auto-expands a subfolder when activeViewID is inside it and re-expands on sibling navigation", async () => {
+    const atlas: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.atlas",
+      name: "Atlas",
+      mount: { kind: "standalone", group: "Knowledge", folder: "Experimental", order: 11 },
+    };
+
+    const boards: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.boards",
+      name: "Boards",
+      mount: { kind: "standalone", group: "Knowledge", folder: "Experimental", order: 12 },
+    };
+
+    registerRailData("__all__", allNotes, [atlas, boards]);
+
+    const rendered = render(
+      <NotesLeftRail {...props({ summary: presentationSummary, activeViewID: "kb.atlas" })} />,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: "Knowledge" });
+    const folder = within(nav).getByRole("button", { name: "Experimental" });
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).getByRole("button", { name: "Atlas" })).toHaveClass("is-selected");
+
+    // Manual collapse stays closed across non-navigation rerenders.
+    fireEvent.click(folder);
+    expect(folder).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByRole("button", { name: "Atlas" })).toBeNull();
+
+    rendered.rerender(
+      <NotesLeftRail
+        {...props({
+          summary: { ...presentationSummary, totalNotes: presentationSummary.totalNotes + 1 },
+          activeViewID: "kb.atlas",
+        })}
+      />,
+    );
+    expect(within(nav).getByRole("button", { name: "Experimental" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+
+    // Navigating to a sibling view inside the subfolder opens it again.
+    rendered.rerender(
+      <NotesLeftRail {...props({ summary: presentationSummary, activeViewID: "kb.boards" })} />,
+    );
+    expect(within(nav).getByRole("button", { name: "Experimental" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(within(nav).getByRole("button", { name: "Boards" })).toHaveClass("is-selected");
+  });
+
+  it("supports keyboard expand, collapse, arrow navigation, and pinning inside subfolders", async () => {
+    const atlas: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.atlas",
+      name: "Atlas",
+      mount: { kind: "standalone", group: "Knowledge", folder: "Experimental", order: 11 },
+    };
+
+    const boards: ViewCatalogEntry = {
+      ...coverageView,
+      id: "kb.boards",
+      name: "Boards",
+      mount: { kind: "standalone", group: "Knowledge", folder: "Experimental", order: 12 },
+    };
+
+    registerRailData("__all__", allNotes, [atlas, boards]);
+    render(
+      <NotesLeftRail {...props({ summary: presentationSummary, vaultKey: "vault-folder-kb" })} />,
+    );
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    const nav = await within(collections).findByRole("navigation", { name: "Knowledge" });
+    const folder = within(nav).getByRole("button", { name: "Experimental" });
+
+    folder.focus();
+    fireEvent.keyDown(folder, { key: "ArrowRight" });
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.keyDown(folder, { key: "ArrowDown" });
+    const atlasRow = within(nav).getByRole("button", { name: "Atlas" });
+    expect(atlasRow).toHaveFocus();
+
+    // P pins the focused view inside the subfolder.
+    fireEvent.keyDown(atlasRow, { key: "p" });
+    const pinned = within(collections).getByRole("navigation", { name: "Pinned" });
+    expect(within(pinned).getByRole("button", { name: "Atlas" })).toBeVisible();
+
+    // ArrowUp returns to Experimental and ArrowLeft collapses it.
+    fireEvent.keyDown(atlasRow, { key: "ArrowUp" });
+    expect(folder).toHaveFocus();
+    fireEvent.keyDown(folder, { key: "ArrowLeft" });
+    expect(folder).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByRole("button", { name: "Atlas" })).toBeNull();
+  });
 });

@@ -7,6 +7,7 @@ source:
 mount:
   kind: standalone
   group: Knowledge Base
+  folder: Experimental
   order: 13
 params:
   - { name: product, kind: string }

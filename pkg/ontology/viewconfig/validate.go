@@ -57,6 +57,7 @@ func normalizeView(def ViewDefinition) ViewDefinition {
 	def.Mount.Type = strings.TrimSpace(def.Mount.Type)
 	def.Mount.Interface = strings.TrimSpace(def.Mount.Interface)
 	def.Mount.Group = strings.TrimSpace(def.Mount.Group)
+	def.Mount.Folder = strings.TrimSpace(def.Mount.Folder)
 	if def.Configuration != nil {
 		def.Configuration = jsonValue(def.Configuration).(map[string]any)
 	}
@@ -256,6 +257,9 @@ func validateMount(def ViewDefinition, opts ValidateOptions) []Issue {
 			// Still listed: a warning, like other mounts that read oddly but work.
 			issues = append(issues, issueWithSeverity(def, "generic_native_mount", field, fmt.Sprintf("%s \"*\" shows this native view's own source on every %s; mount it on one %s, or use a custom view, which reads the collection it opens on", field, def.Mount.Kind, def.Mount.Kind), IssueWarning))
 		}
+	}
+	if def.Mount.Folder != "" && def.Mount.Kind != MountKindStandalone {
+		issues = append(issues, issueWithSeverity(def, "unexpected_field", "mount.folder", fmt.Sprintf("mount.folder is ignored for mount kind %q; it applies only to standalone mounts", def.Mount.Kind), IssueWarning))
 	}
 	if def.Mount.ReplaceGenerated && !ReplacesGenerated(def) {
 		// Like ignoredMountGroup: warn and ignore so the view stays usable.

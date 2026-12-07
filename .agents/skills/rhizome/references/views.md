@@ -37,9 +37,9 @@ Choose a mount independently of the source:
 | `group` | `group: "*"` | Any display group, parameterized by the selected group |
 | `workspace` | None | The All notes page |
 | `node` | `type: <name>` | Individual nodes of one concrete note or embedded-node type (not a section type) |
-| `standalone` | Optional `group`, `order` | A Notes rail entry; `group` names its rail section |
+| `standalone` | Optional `group`, `folder`, `order` | A Notes rail entry; `group` names its rail section and `folder` nests it in a collapsible subfolder inside that section |
 
-`group` belongs only on `group` and `standalone` mounts; validation reports it, and the view ignores it, on the others.
+`group` belongs only on `group` and `standalone` mounts (validation rejects it on `workspace` and `panel` mounts, and warns and ignores it on the others). `folder` belongs only on `standalone` mounts; validation warns and ignores it on other mount kinds.
 
 Mount a view whose source is one type or interface on that type or interface, so it appears in that collection's view list rather than as a second rail entry beside the type. Use `standalone` only for a dashboard spanning several types or when the user explicitly asks for a dedicated sidebar entry. For a multi-area experience, mount Home on the group (`default: true`), mount each area with `{ kind: standalone, group: <Group> }`, let the rail fold type lists under `Types` (with `mount.default: true` on custom type lists), and hide record-launched utilities with `mount.hidden: true`; see `custom-views.md`.
 
