@@ -15,7 +15,7 @@ interface GvWork @display(singular: "Work item", plural: "Work items", group: "E
 type GvStory implements GvWork
   @display(singular: "Story", plural: "Stories")
   @node(paths: ["notes/group-views/work/story-*.md"]) {
-  title: String!
+  title: String! @display(role: TITLE)
   stage: GvStage @display(importance: KEY)
   area: GvArea @link
   owner: GvContact @link
