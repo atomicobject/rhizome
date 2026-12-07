@@ -946,16 +946,18 @@ test('S6: refuses concurrent edits or new source ownership before rename and pre
   assert.equal(readFileSync(fileA, 'utf8'), initialA);
   rmSync(join(root, '.rhizome/source-ownership.yml'));
 
-  // 3. Preserves exact file modes (including 0o600 and umask-sensitive 0o660) on atomic apply.
-  chmodSync(fileA, 0o600);
-  chmodSync(fileB, 0o660);
-  const res = applyAssertions(root, [
-    { assertion: 'assertions/a.md', status: 'archived' },
-    { assertion: 'assertions/b.md', status: 'resolved' },
-  ], { apply: true });
-  assert.equal(res.ok, true, JSON.stringify(res.errors));
-  assert.equal(statSync(fileA).mode & 0o777, 0o600);
-  assert.equal(statSync(fileB).mode & 0o777, 0o660);
+  // 3. Preserves exact POSIX file modes (including 0o600 and umask-sensitive 0o660) on atomic apply.
+  if (process.platform !== 'win32') {
+    chmodSync(fileA, 0o600);
+    chmodSync(fileB, 0o660);
+    const res = applyAssertions(root, [
+      { assertion: 'assertions/a.md', status: 'archived' },
+      { assertion: 'assertions/b.md', status: 'resolved' },
+    ], { apply: true });
+    assert.equal(res.ok, true, JSON.stringify(res.errors));
+    assert.equal(statSync(fileA).mode & 0o777, 0o600);
+    assert.equal(statSync(fileB).mode & 0o777, 0o660);
+  }
 });
 
 test('S7: applies multiple ops via one desired state per file, preserving block sequence format when replacing all concepts', (t) => {
