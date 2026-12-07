@@ -4,7 +4,14 @@
 // that names the gap and its records; nothing here writes.
 import { Children, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { NodeLink, Section, SectionBody, sectionStatus, useGraphQL } from "@rhizome/kit";
+import {
+  NodeLink,
+  Section,
+  SectionBody,
+  sectionStatus,
+  typedRootCoverage,
+  useGraphQL,
+} from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
 import { observations } from "./lib/knowledge.ts";
 import type { Knowledge, Observation, RecordLink } from "./lib/knowledge.ts";
@@ -21,7 +28,6 @@ import { savedAssertion } from "./lib/saved-analysis.ts";
 import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
 import { ChatAction } from "./chat-action.tsx";
 import { ListLink } from "./site/data.tsx";
-import { NATIVE_MODEL_SNAPSHOT_QUERY } from "./lib/modeling.ts";
 import { makeResolver } from "./lib/relations.ts";
 import { artifactName, folderNote, notWritten as placeholder } from "./lib/artifact-name.ts";
 import "./knowledge.css";
@@ -326,21 +332,24 @@ function DriftBody({
   );
 }
 
-const NATIVE_ROOTS = ["kbItem", "kbClaim", "kbRule", "kbAttribute", "kbTransition", "kbCheck"];
-type NativeIds = Record<string, { kbId?: string | null }[] | undefined>;
+/** Every model record ID, built-in and project-defined types, in every product. */
+const MODEL_IDS_QUERY = `{ kbGraphRecord(first: 5000) { kbId } }`;
 
 export function Drift() {
   const state = useKnowledge();
-  // Declared links may name native model records (rules, items, attributes), not only notes.
-  // Every product's records, like the assertions Drift reads; the query is shared with the
-  // other Curation tabs.
-  const native = useGraphQL<NativeIds>(NATIVE_MODEL_SNAPSHOT_QUERY);
-  const resolveNative = useMemo(() => {
-    const ids = NATIVE_ROOTS.flatMap((root) => native.data?.[root] ?? []).flatMap((r) =>
-      r.kbId ? [{ key: r.kbId, kbId: r.kbId, notePath: r.kbId }] : [],
-    );
-    return makeResolver(ids);
-  }, [native.data]);
+  // Declared links may name model records (rules, items, attributes), not only notes.
+  const native = useGraphQL<{ kbGraphRecord: { kbId?: string | null }[] }>(MODEL_IDS_QUERY);
+  const resolveNative = useMemo(
+    () =>
+      makeResolver(
+        (native.data?.kbGraphRecord ?? []).flatMap((r) =>
+          r.kbId ? [{ key: r.kbId, kbId: r.kbId, notePath: r.kbId }] : [],
+        ),
+      ),
+    [native.data],
+  );
+  const modelCapped =
+    !!native.data && typedRootCoverage(native.data)?.kbGraphRecord?.status !== "complete";
   return (
     <SectionBody status={sectionStatus(state.query, native)} what="sync drift">
       {() =>
@@ -350,6 +359,11 @@ export function Drift() {
               <p role="alert" className="text-risk">
                 Incomplete: not every {state.incomplete.join(", ")} record was read, so drift covers
                 only the records read.
+              </p>
+            )}
+            {modelCapped && (
+              <p role="alert" className="text-risk">
+                Incomplete: not every model record was read, so links to the rest show as dangling.
               </p>
             )}
             <DriftBody data={state.data} resolvesElsewhere={(raw) => !!resolveNative(raw)} />
