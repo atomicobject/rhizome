@@ -1,0 +1,213 @@
+/* Shared canvas chrome and interaction surface styles for KB spatial views
+   (Atlas, Boards, Strata, Structure). Styled exclusively with the kit's existing tokens. */
+
+:root {
+  --kb-cam-duration: 250ms;
+  --kb-cam-ease: var(--ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --kb-cam-duration: 0ms;
+  }
+}
+
+/* Interactive canvas surface: grab cursor at rest, grabbing everywhere during a drag,
+   and a visible inset focus ring when keyboard-focused. */
+.kb-canvas {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kb-canvas[data-dragging],
+.kb-canvas[data-dragging] * {
+  cursor: grabbing !important;
+}
+
+.kb-canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* Floating chrome plates over the canvas corners. */
+.kb-chrome {
+  position: absolute;
+  z-index: 4;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-family: var(--font-sans);
+  cursor: default;
+}
+
+/* Top-left breadcrumb trail showing the zoom path. */
+.kb-crumbs {
+  left: 12px;
+  top: 12px;
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.kb-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kb-crumbs li {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.kb-crumbs li + li::before {
+  content: "›";
+  margin: 0 7px;
+  color: var(--text-faint);
+}
+
+.kb-crumbs button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.kb-crumbs button:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.kb-crumbs [aria-current] {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Bottom-right zoom control: [−] [level name] [+] [fit]. */
+.kb-zoom {
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+}
+
+.kb-zoom-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--text);
+  font: 500 var(--fs-xs) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.kb-zoom-btn:hover:not(:disabled) {
+  background: var(--surface-sunk);
+}
+
+.kb-zoom-btn:disabled {
+  color: var(--text-faint);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.kb-zoom-fit {
+  margin-left: 2px;
+  padding: 0 7px;
+  border-left: 1px solid var(--border-faint);
+  border-radius: 0 var(--r) var(--r) 0;
+  color: var(--text-muted);
+}
+
+.kb-zoom-fit:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.kb-zoom-level {
+  max-width: 180px;
+  padding: 0 6px;
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bottom-left dismissible hint line. */
+.kb-hint {
+  left: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 260px);
+  padding: 5px 6px 5px 10px;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.kb-hint-text {
+  min-width: 0;
+}
+
+.kb-hint-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.kb-hint-close:hover {
+  background: var(--surface-sunk);
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  .kb-crumbs {
+    left: 8px;
+    top: 8px;
+    max-width: calc(100% - 16px);
+  }
+  .kb-zoom {
+    right: 8px;
+    bottom: 8px;
+  }
+  .kb-hint {
+    left: 8px;
+    bottom: 8px;
+    max-width: calc(100% - 200px);
+  }
+}

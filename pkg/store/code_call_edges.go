@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
@@ -90,12 +89,6 @@ func (s *Store) UpsertIntelCallEdgesForPathsBatch(ctx context.Context, batches [
 			}
 			clearPaths = append(clearPaths, path)
 		}
-		if len(clearPaths) > 0 {
-			holders, args := placeholders(clearPaths)
-			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE files SET call_edges_stale = 0 WHERE path IN (%s)`, holders), args...); err != nil {
-				return err
-			}
-		}
-		return nil
+		return markCallEdgesStaleTx(ctx, tx, clearPaths, 0)
 	})
 }

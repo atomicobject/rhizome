@@ -58,6 +58,7 @@ What `kb-graph.mjs apply --batch --input <file>` enforces automatically (note: `
 - **Canonical predicate & kind validation:** Rejects unknown predicates or invalid record shapes before touching disk.
 - **Cross-product isolation:** Refuses references that cross product boundaries unless the target is shared (`products: ["*"]` or unscoped account root).
 - **Optimistic concurrency:** Pass `--expected-hash <sha256>` when updating an existing YAML file so concurrent edits fail loudly rather than silently overwriting.
+- **Touched areas:** the result's `touchedAreas` names the Area notes whose concepts or domain tags the batch's records name; list them in your ingest report and leave their text to the weekly refresh (`references/areas.md`).
 - **Check `warnings.length === 0`, not just `ok: true`:** Inspect the `warnings` array returned by `kb-graph.mjs apply` (e.g., skipped hash resolution or missing decision metadata) before moving on.
 
 ## 3. Post-Ingest Verification

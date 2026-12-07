@@ -14,5 +14,6 @@ installedAssetTypes:
   - views
   - actions
   - scripts
+  - tasks
   - skills
   - managed-docs

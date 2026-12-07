@@ -1,0 +1,18 @@
+apiVersion: rhizome.view.v1
+id: kb.atlas
+name: Atlas
+source:
+  kind: custom
+  entry: atlas.tsx
+mount:
+  kind: standalone
+  group: Knowledge Base
+  order: 11
+params:
+  - { name: product, kind: string }
+  - { name: area, kind: string }
+  - { name: concept, kind: string }
+  - { name: from, kind: string }
+  - { name: to, kind: string }
+  - { name: claim, kind: string }
+  - { name: dots, kind: string }

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -22,12 +24,43 @@ func (s *Store) graphDocEdgesForPathsReadmodel(ctx context.Context, paths []stri
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	placeholders := strings.TrimRight(strings.Repeat("?,", len(paths)), ",")
-	where := fmt.Sprintf("(src_path IN (%s) OR dst_path IN (%s))", placeholders, placeholders)
-	args := make([]any, 0, len(paths)*2)
-	args = append(args, sliceAny(paths)...)
-	args = append(args, sliceAny(paths)...)
-	return s.graphDocEdgesReadmodelQuery(ctx, where, args, limit, includeCode, includeCodeEdges)
+	var out []GraphDocEdge
+	seen := map[GraphDocEdge]bool{}
+	// Each path binds twice per batch. An edge whose endpoints fall in two
+	// batches matches both with the same grouped weight, so keep one copy, then
+	// restore the query's section order and limit.
+	for batch := range slices.Chunk(paths, sqliteValuesBatchMaxParams/2) {
+		holders := sqlPlaceholderList(len(batch))
+		args := sliceAny(batch)
+		rows, err := s.graphDocEdgesReadmodelQuery(ctx, fmt.Sprintf("(src_path IN (%s) OR dst_path IN (%s))", holders, holders), slices.Concat(args, args), limit, includeCode, includeCodeEdges)
+		if err != nil {
+			return nil, err
+		}
+		for _, edge := range rows {
+			if !seen[edge] {
+				seen[edge] = true
+				out = append(out, edge)
+			}
+		}
+	}
+	// Sections run note->note, note->code, code->note, then code->code.
+	section := func(edge GraphDocEdge) int {
+		rank := 0
+		if edge.SourceKind == "code" {
+			rank += 2
+		}
+		if edge.TargetKind == "code" {
+			rank++
+		}
+		return rank
+	}
+	slices.SortStableFunc(out, func(a, b GraphDocEdge) int {
+		return cmp.Or(cmp.Compare(section(a), section(b)), compareGraphDocEdgeKeys(a, b))
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 func (s *Store) allGraphDocEdgesReadmodel(ctx context.Context, limit int, includeCode, includeCodeEdges bool) ([]GraphDocEdge, error) {

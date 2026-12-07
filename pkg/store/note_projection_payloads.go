@@ -19,7 +19,7 @@ func insertNoteProjectionPayloads(ctx context.Context, tx *sql.Tx, noteIDs map[s
 
 func noteProjectionPayloads(ctx context.Context, q noteMetadataQueryer, paths []string) (map[string]string, error) {
 	out := map[string]string{}
-	err := queryNoteFactsByPaths(ctx, q, paths, `SELECT n.path,p.payload_json FROM note_projection_payloads p JOIN notes n ON n.id=p.note_id WHERE n.path IN (%s) ORDER BY n.path`, func(rows *sql.Rows) error {
+	err := queryPathBatches(ctx, q, paths, `SELECT n.path,p.payload_json FROM note_projection_payloads p JOIN notes n ON n.id=p.note_id WHERE n.path IN (%s) ORDER BY n.path`, func(rows *sql.Rows) error {
 		var path, payload string
 		if err := rows.Scan(&path, &payload); err != nil {
 			return err

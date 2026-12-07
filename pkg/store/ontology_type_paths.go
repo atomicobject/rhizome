@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"fmt"
+	"database/sql"
 	"strings"
 )
 
@@ -41,30 +41,23 @@ func (s *Store) OntologyPathsByType(ctx context.Context, typeName string, limit 
 
 func (s *Store) OntologyTypePoliciesForPaths(ctx context.Context, paths []string) (map[string]OntologyTypePolicyRow, error) {
 	paths = normalizeNonEmptyStrings(paths)
-	if len(paths) == 0 {
-		return map[string]OntologyTypePolicyRow{}, nil
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(paths)), ",")
-	query := fmt.Sprintf(`
+	out := make(map[string]OntologyTypePolicyRow, len(paths))
+	err := queryPathBatches(ctx, s.db, paths, `
 		SELECT nt.note_path, tp.type_name, tp.policy_json, tp.schema_hash, tp.updated_at
 		FROM ontology_note_types nt
 		JOIN ontology_type_policies tp ON tp.type_name = nt.type_name
 		WHERE nt.note_path IN (%s)
-	`, placeholders)
-	rows, err := s.db.QueryContext(ctx, query, sliceAny(paths)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := make(map[string]OntologyTypePolicyRow, len(paths))
-	for rows.Next() {
+	`, func(rows *sql.Rows) error {
 		var notePath string
 		var row OntologyTypePolicyRow
 		if err := rows.Scan(&notePath, &row.TypeName, &row.PolicyJSON, &row.SchemaHash, &row.UpdatedAt); err != nil {
-			return nil, err
+			return err
 		}
 		out[notePath] = row
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	return out, nil
 }

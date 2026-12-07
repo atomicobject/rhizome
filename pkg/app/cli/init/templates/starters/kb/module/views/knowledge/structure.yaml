@@ -1,0 +1,14 @@
+apiVersion: rhizome.view.v1
+id: kb.structure
+name: Structure
+source:
+  kind: custom
+  entry: structure.tsx
+mount:
+  kind: standalone
+  group: Knowledge Base
+  order: 14
+params:
+  - { name: product, kind: string }
+  - { name: focus, kind: string }
+  - { name: dots, kind: int }

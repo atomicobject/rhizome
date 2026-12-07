@@ -4565,3 +4565,26 @@ test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar
   assert.strictEqual(flag.nullable, true);
   assert.strictEqual(flag.summary, null);
 });
+
+test('apply reports the areas a batch touches through concepts or domain tags', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kb-graph-areas-'));
+  try {
+    mkdirSync(join(root, 'concepts'), { recursive: true });
+    mkdirSync(join(root, 'areas/system'), { recursive: true });
+    writeFileSync(join(root, 'concepts/intake.md'), '---\nid: con-intake\n---\n# Intake\n');
+    writeFileSync(join(root, 'areas/area-system.md'), '---\nid: area-system\ntitle: The system\nconcepts: ["[[concepts/intake|Intake]]"]\ndomains: [domain/system]\n---\n');
+    writeFileSync(join(root, 'areas/system/area-people.md'), '---\nid: area-people\ntitle: People\ndomains: [domain/people]\n---\n');
+    const none = await applyModelBatch(root, { file: 'model/a.yaml', payload: { items: [{ id: 'wf-x', kind: 'workflow', name: 'X' }] } });
+    assert.deepEqual(none.touchedAreas, []);
+    const r = await applyModelBatch(root, {
+      file: 'model/b.yaml',
+      payload: { items: [{ id: 'ent-order', kind: 'entity', name: 'Order', concept: ['con-intake'], tags: ['#domain/people'] }] },
+    });
+    assert.deepEqual(r.touchedAreas, [
+      { path: 'areas/area-system.md', title: 'The system', via: ['concept intake'] },
+      { path: 'areas/system/area-people.md', title: 'People', via: ['tag domain/people'] },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

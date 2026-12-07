@@ -31,6 +31,10 @@ type RuntimeControl struct {
 	LookupIndex func(id string) (lane.Handle, bool)
 	// AgentOp executes one catalog operation with the runtime's live config.
 	AgentOp func(ctx context.Context, name string, req appruntime.AgentOpRequest) (agentapi.CallOutcome, error)
+	// SyncProjection applies note changes made before the call and reports
+	// whether the persisted projection is current, so a one-shot reader can
+	// skip its own structural publication.
+	SyncProjection func(ctx context.Context) (current bool, err error)
 	// Touch records client activity for the idle timer.
 	Touch func()
 	// Hold keeps the runtime from idling until release; UI event streams hold
@@ -52,6 +56,7 @@ func (s *Server) registerRuntimeControlRoutes() {
 	s.mux.HandleFunc(appruntime.IndexJobsPath, s.controlPOST(s.handleRuntimeIndexSubmit))
 	s.mux.HandleFunc(appruntime.IndexJobsPathPrefix, s.controlAny(s.handleRuntimeIndexJob))
 	s.mux.HandleFunc(appruntime.AgentOpsPathPrefix, s.controlPOST(s.handleRuntimeAgentOp))
+	s.mux.HandleFunc(appruntime.ProjectionSyncPath, s.controlPOST(s.handleRuntimeProjectionSync))
 }
 
 func (s *Server) control() *RuntimeControl { return s.cfg.RuntimeControl }
@@ -241,6 +246,20 @@ func terminalEventFor(handle lane.Handle) lane.Event {
 	default:
 	}
 	return event
+}
+
+func (s *Server) handleRuntimeProjectionSync(w http.ResponseWriter, r *http.Request) {
+	control := s.control()
+	if control.SyncProjection == nil {
+		writePublicError(w, http.StatusServiceUnavailable, PublicErrorControlUnavailable, errors.New("projection sync is not enabled"))
+		return
+	}
+	current, err := control.SyncProjection(r.Context())
+	if err != nil {
+		writePublicError(w, http.StatusInternalServerError, PublicErrorInternal, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, appruntime.ProjectionSyncResponse{Current: current})
 }
 
 func (s *Server) handleRuntimeAgentOp(w http.ResponseWriter, r *http.Request) {

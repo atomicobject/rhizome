@@ -56,6 +56,7 @@ func Execute(ctx context.Context, deps Deps, schema *ontoschema.Schema, prepared
 		linkTargetResolver: pushdown.NewCatalogLinkResolver(schema, deps.Store),
 		recordFactPaths:    make(map[string]struct{}),
 		recordFactScopes:   make(map[semdb.ValidationScope]struct{}),
+		groupReads:         newGroupReads(),
 	}
 	data := exec.resolveQuerySelectionSet(ctx, prepared.Operation.SelectionSet, nil)
 	exec.fillRecordReferences(ctx, data)
@@ -147,6 +148,9 @@ type executor struct {
 	// Record facts resolve after the selection tree (fillRecordFacts).
 	recordFactPaths  map[string]struct{}
 	recordFactScopes map[semdb.ValidationScope]struct{}
+
+	// groupReads is shared by every root of one request.
+	groupReads *groupReads
 }
 
 // Typed roots keep their historic array shape. Coverage is keyed by the
@@ -222,6 +226,7 @@ func (e *executor) newChildExecutor(baseOwnership *sourceownership.Policy) *exec
 		linkTargetResolver: pushdown.NewCatalogLinkResolver(e.schema, e.deps.Store),
 		recordFactPaths:    make(map[string]struct{}),
 		recordFactScopes:   make(map[semdb.ValidationScope]struct{}),
+		groupReads:         e.groupReads,
 	}
 }
 
@@ -452,6 +457,8 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 		return e.resolveSearchSelectionSet(ctx, field, path), true
 	case "validation":
 		return e.resolveValidationSelectionSet(ctx, field, path), true
+	case "groupCounts":
+		return e.resolveGroupCounts(ctx, field, path)
 	case "resolve":
 		args := e.fieldArgs(field)
 		return e.resolveRefSelectionSet(ctx, stringValue(args["ref"]), field.SelectionSet, path), true

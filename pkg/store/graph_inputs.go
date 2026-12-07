@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -70,58 +72,56 @@ func (s *Store) GraphDocNoteEdgesBySources(ctx context.Context, srcPaths []strin
 	if len(srcPaths) == 0 {
 		return []GraphDocEdge{}, nil
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(srcPaths)), ",")
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT src_path, dst_path
-		FROM graph_doc_edges
-		WHERE kind = 'wikilink' AND src_path IN (`+placeholders+`)
-		ORDER BY src_path, dst_path
-	`, sliceAny(srcPaths)...)
+	var out []GraphDocEdge
+	// Sources are sorted and unique, so batches arrive in (src, dst) order.
+	err := queryInBatches(ctx, s.db, srcPaths, sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
+		return `
+			SELECT src_path, dst_path
+			FROM graph_doc_edges
+			WHERE kind = 'wikilink' AND src_path IN (` + holders + `)
+			ORDER BY src_path, dst_path
+		`, batch
+	}, func(rows *sql.Rows) error {
+		edge := GraphDocEdge{Kind: "wikilink", Weight: 1}
+		if err := rows.Scan(&edge.SrcPath, &edge.DstPath); err != nil {
+			return err
+		}
+		out = append(out, edge)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var out []GraphDocEdge
-	for rows.Next() {
-		var src, dst string
-		if err := rows.Scan(&src, &dst); err != nil {
-			return nil, err
-		}
-		out = append(out, GraphDocEdge{SrcPath: src, DstPath: dst, Kind: "wikilink", Weight: 1})
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) GraphDocNoteEdgesForPaths(ctx context.Context, paths []string) ([]GraphDocEdge, error) {
-	paths = normalizeNonEmptyStrings(paths)
-	if len(paths) == 0 {
-		return []GraphDocEdge{}, nil
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(paths)), ",")
-	args := make([]any, 0, len(paths)*2)
-	args = append(args, sliceAny(paths)...)
-	args = append(args, sliceAny(paths)...)
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-		SELECT src_path, dst_path
-		FROM graph_doc_edges
-		WHERE kind = 'wikilink' AND (src_path IN (%s) OR dst_path IN (%s))
-		ORDER BY src_path, dst_path
-	`, placeholders, placeholders), args...)
+	out := []GraphDocEdge{}
+	seen := map[GraphDocEdge]bool{}
+	// Each path binds twice per batch. An edge whose endpoints fall in two
+	// batches matches both, so keep one copy, then restore the (src, dst) order.
+	err := queryInBatches(ctx, s.db, normalizeNonEmptyStrings(paths), sqliteValuesBatchMaxParams/2, func(holders string, batch []any) (string, []any) {
+		return fmt.Sprintf(`
+			SELECT src_path, dst_path
+			FROM graph_doc_edges
+			WHERE kind = 'wikilink' AND (src_path IN (%s) OR dst_path IN (%s))
+		`, holders, holders), slices.Concat(batch, batch)
+	}, func(rows *sql.Rows) error {
+		edge := GraphDocEdge{Kind: "wikilink", Weight: 1}
+		if err := rows.Scan(&edge.SrcPath, &edge.DstPath); err != nil {
+			return err
+		}
+		if !seen[edge] {
+			seen[edge] = true
+			out = append(out, edge)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var out []GraphDocEdge
-	for rows.Next() {
-		var src, dst string
-		if err := rows.Scan(&src, &dst); err != nil {
-			return nil, err
-		}
-		out = append(out, GraphDocEdge{SrcPath: src, DstPath: dst, Kind: "wikilink", Weight: 1})
-	}
-	return out, rows.Err()
+	slices.SortFunc(out, compareGraphDocEdgeKeys)
+	return out, nil
 }
 
 // GraphDocNoteNeighborhoodForPaths returns at most perDirectionLimit incident

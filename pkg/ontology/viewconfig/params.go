@@ -30,9 +30,10 @@ var paramNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
 // reservedParamNames are the query keys the Notes workspace and the /views
 // page already read, so a parameter cannot share their URL. `frame` is the
-// view shell's flag (`frame=experience`) that starts an experience frame.
+// view shell's flag (`frame=experience`) that starts an experience frame;
+// `full` is the workspace's full-window flag (`full=1`).
 var reservedParamNames = map[string]struct{}{
-	"context": {}, "hosted": {}, "frame": {}, "preferenceSlot": {}, "viewId": {},
+	"context": {}, "hosted": {}, "frame": {}, "full": {}, "preferenceSlot": {}, "viewId": {},
 	"note": {}, "noteQuery": {}, "view": {}, "presentation": {}, "nodeId": {}, "kind": {}, "structural": {},
 	"search": {}, "scope": {}, "noteType": {}, "folder": {}, "searchTab": {},
 	"issueScopeKind": {}, "issueScopeKey": {}, "issue": {},

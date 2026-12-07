@@ -46,12 +46,16 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   withdrawnReason: String @field(source: "withdrawnReason")
   """KB authored createdAt; absent and unknown values are preserved without inferred defaults."""
   createdAt: String @field(source: "createdAt")
+  """The authored createdAt as a DateTime, so index-backed reads can range-filter and bucket it (SPEC-0145). Invalid text reads as null."""
+  createdTime: DateTime @field(source: "createdAt")
   """KB authored update timestamp, independent of the index or filesystem timestamp."""
   updatedAt: String @field(source: "updatedAt")
   """KB authored createdVia; absent and unknown values are preserved without inferred defaults."""
   createdVia: String @field(source: "createdVia")
   """KB authored lenses; absent and unknown values are preserved without inferred defaults."""
   lenses: [String!] @field(source: "lenses")
+  """KB authored tags; absent and unknown values are preserved without inferred defaults."""
+  tags: [String!] @field(source: "tags")
   """KB authored products; absent and unknown values are preserved without inferred defaults."""
   products: [String!] @field(source: "products")
   """KB authored extracted_by; absent and unknown values are preserved without inferred defaults."""
@@ -94,6 +98,8 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   connectionsSection: AssertionConnections @contains(level: H2, heading: "Connections")
   """Every outgoing assertion link to a concept, without inventing a primary concept."""
   concepts: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept")
+  """Concepts this assertion is a member of: the concepts it links or that link it (SPEC-0135 D1). Count members per concept with groupCounts."""
+  memberConcepts: [Concept!] @neighbors(direction: BOTH, type: "Concept")
   """Incoming authored supports declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
   supportedBy: [AssertionConnections!] @reverse(field: "supports")
   """Incoming authored refines declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""

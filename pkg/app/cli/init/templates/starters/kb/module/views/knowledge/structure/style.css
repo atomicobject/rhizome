@@ -1,0 +1,1064 @@
+/* Structure takes the pane's whole width; a pack is round, so it gets the height too. */
+.ak-page.ks-page {
+  max-width: none;
+}
+/* Claim health, light and dark. */
+.ks-page {
+  --h-risk: light-dark(#cf3d2e, #f0735f);
+  --h-contested: light-dark(#8a3fc0, #bd8ff0);
+  --h-hypothesis: light-dark(#2f66c2, #7aa8f2);
+  --h-validated: light-dark(#23845a, #4fc08a);
+  --h-guess: light-dark(#b97a1c, #e4ae55);
+}
+
+.ks-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.ks-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.ks-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ks-tool:hover:not(:disabled) {
+  background: var(--surface-sunk);
+}
+.ks-tool[aria-pressed="true"] {
+  background: var(--surface-sunk);
+}
+.ks-tool:disabled {
+  color: var(--text-faint);
+  cursor: default;
+  opacity: 0.6;
+}
+.ks-tool kbd,
+.ks-jump kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 11px var(--font-mono);
+  color: var(--text-muted);
+}
+.ks-jump {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 260px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.ks-jump:focus-within {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--focus-ring, var(--border-strong));
+  outline-offset: 1px;
+}
+.ks-jump input:focus-visible {
+  outline: 0;
+}
+.ks-jump input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+}
+.ks-jump ul {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 6;
+  width: max(100%, 360px);
+  max-height: 340px;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.ks-jump li button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ks-jump li[aria-selected="true"] button,
+.ks-jump li button:hover {
+  background: var(--surface-sunk);
+}
+.ks-hit-kind {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.ks-hit-kind[data-health]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.ks-hit-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The stage takes the pane; the inspector opens beside it. */
+.ks-page .ks-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 10px;
+}
+.ks-page .ks-layout[data-inspect] {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+.ks-page .ks-layout[data-narrow] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+/* A phone keeps the closed sheet's head clear of the last of the page. */
+.ks-page .ks-layout[data-phone] {
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.ks-side {
+  position: sticky;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.ks-stage {
+  position: relative;
+  border: 1px solid var(--border-faint);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+  overflow: hidden;
+}
+.ks-layout[data-narrow] .ks-stage {
+  margin-inline: calc(-1 * var(--sp-6, 18px));
+  border-inline: 0;
+  border-radius: 0;
+}
+.ks-stage svg {
+  display: block;
+}
+
+.ks-circle {
+  cursor: pointer;
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  transition:
+    fill 120ms,
+    stroke 120ms;
+}
+.ks-circle[data-kind="root"] {
+  cursor: inherit;
+  fill: var(--surface);
+  stroke: var(--border);
+}
+.ks-circle[data-kind="area"][data-depth="2"],
+.ks-circle[data-kind="area"][data-depth="3"],
+.ks-circle[data-kind="area"][data-depth="4"] {
+  fill: var(--surface-sunk);
+}
+.ks-circle[data-kind="concept"] {
+  fill: color-mix(in srgb, var(--tone, var(--series-4)) 9%, var(--surface));
+  stroke: color-mix(in srgb, var(--tone, var(--series-4)) 55%, var(--surface));
+  stroke-width: 1.25;
+}
+/* An area's remainder is a quiet dashed ring, named once its area is the focus. */
+.ks-circle[data-kind="rest"] {
+  fill: color-mix(in srgb, var(--surface-sunk) 55%, var(--surface));
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+}
+.ks-circle[data-kind="unfiled"],
+.ks-circle[data-kind="more"] {
+  fill: transparent;
+  stroke: var(--text-faint);
+  stroke-dasharray: 2 3;
+}
+/* Circles take a tint of the health most of their claims have. */
+.ks-page [data-health="risk"] {
+  --tone: var(--h-risk);
+}
+.ks-page [data-health="contested"] {
+  --tone: var(--h-contested);
+}
+.ks-page [data-health="hypothesis"] {
+  --tone: var(--h-hypothesis);
+}
+.ks-page [data-health="validated"] {
+  --tone: var(--h-validated);
+}
+.ks-page [data-health="guess"] {
+  --tone: var(--h-guess);
+}
+.ks-circle[data-health][data-kind="area"],
+.ks-circle[data-health][data-kind="unfiled"] {
+  fill: color-mix(in srgb, var(--tone) 4%, var(--surface));
+  stroke: color-mix(in srgb, var(--tone) 42%, var(--surface));
+  stroke-width: 1.25;
+  stroke-dasharray: none;
+}
+.ks-circle[data-health][data-kind="unfiled"] {
+  stroke-dasharray: 3 3;
+}
+.ks-circle[data-health][data-kind="concept"] {
+  fill: color-mix(in srgb, var(--tone) 11%, var(--surface));
+  stroke: color-mix(in srgb, var(--tone) 62%, var(--surface));
+}
+.ks-circle[data-health][data-kind="rest"] {
+  fill: color-mix(in srgb, var(--tone) 3%, var(--surface));
+  stroke: color-mix(in srgb, var(--tone) 34%, var(--surface));
+  stroke-dasharray: 3 3;
+}
+/* Containers whose claims lean uncertain (contested, hypothesis, guess) draw a dashed ring. */
+.ks-circle[data-unsure] {
+  stroke-dasharray: 4 3;
+  stroke-width: 1.4;
+}
+.ks-circle[data-empty] {
+  fill: transparent;
+  stroke: var(--text-faint);
+  stroke-dasharray: 2 3;
+}
+.ks-circle[data-dim],
+.ks-dot[data-dim] {
+  opacity: 0.18;
+}
+.ks-dot {
+  fill: var(--tone);
+  stroke: color-mix(in srgb, var(--tone) 70%, var(--text));
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+}
+/* Grown past a label, a dot is a pale disc with a coloured rim, so its text reads. */
+.ks-dots[data-big] .ks-dot:not([data-batch]) {
+  fill: color-mix(in srgb, var(--tone) 14%, var(--surface));
+  stroke: color-mix(in srgb, var(--tone) 75%, var(--surface));
+  stroke-width: 1.5;
+}
+.ks-tie {
+  stroke: var(--h-contested);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+.ks-dot:hover {
+  stroke: var(--text);
+  stroke-width: 1.6;
+}
+.ks-circle[data-related] {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3;
+}
+.ks-circle[data-hover] {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.ks-circle[data-focus] {
+  stroke: var(--text-muted);
+  cursor: inherit;
+}
+
+/* A halo in the surface colour keeps a rim title readable where dots reach under it. */
+.ks-arc {
+  fill: var(--text);
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.ks-arc-count {
+  fill: var(--text-muted);
+  font-weight: 500;
+}
+
+/* Screen-size disclosure: pills on circles, and claims as labels, headlines and cards. */
+.ks-lod {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ks-pill,
+.ks-cl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+}
+.ks-pill {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 2px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: 600 12px/1.25 var(--font-sans);
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ks-rel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 220px;
+  overflow: hidden;
+  padding: 1px 7px;
+  text-overflow: ellipsis;
+  border: 1px dashed var(--text-muted);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font: 500 11px/1.4 var(--font-sans);
+  white-space: nowrap;
+}
+.ks-cl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, var(--surface));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: 500 11px/1.25 var(--font-sans);
+  text-align: center;
+}
+.ks-cl[data-tier="headline"] {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.ks-cl[data-tier="card"],
+.ks-cl[data-tier="full"] {
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  border-top: 3px solid var(--tone);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+}
+.ks-cl[data-tier="full"] {
+  position: static;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 14px 16px;
+  overflow: auto;
+  box-shadow: var(--shadow-lg);
+  overscroll-behavior: contain;
+}
+/* The focused claim: its card (scrolling when long) and its satellites under it. */
+.ks-focus {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  pointer-events: auto;
+  user-select: text;
+}
+.ks-focus > .ks-cl {
+  width: 100%;
+}
+.ks-sats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.ks-sat {
+  display: grid;
+  max-width: 240px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: 500 12px/1.3 var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ks-sat[data-health] {
+  border-color: color-mix(in srgb, var(--tone) 60%, var(--surface));
+  border-style: dashed;
+}
+.ks-sat small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ks-cl-read {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+}
+/* A long card scrolls under its link, which stays pinned to the card's foot. */
+.ks-cl[data-tier="full"] .ks-cl-read {
+  position: sticky;
+  bottom: -14px;
+  align-self: stretch;
+  margin: 0 -16px -14px;
+  padding: 6px 16px 10px;
+  border-top: 1px solid var(--border-faint);
+  background: var(--surface);
+}
+.ks-cl[data-dim] {
+  opacity: 0.2;
+}
+.ks-cl-eyebrow {
+  color: color-mix(in srgb, var(--tone) 80%, var(--text));
+  font: 600 10px/1.2 var(--font-sans);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+/* Texts are placed only where they fit whole; the clamp is a backstop. */
+.ks-cl-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.ks-cl[data-tier="label"] {
+  padding: 3px 8px;
+  border-left: 3px solid var(--tone);
+  font: 500 12px/1.3 var(--font-sans);
+}
+.ks-cl[data-tier="headline"] .ks-cl-text {
+  -webkit-line-clamp: 4;
+}
+.ks-cl[data-tier="card"] .ks-cl-text {
+  font-weight: 600;
+  -webkit-line-clamp: 4;
+}
+.ks-cl[data-tier="full"] .ks-cl-text {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+/* A card short of room squeezes the body, never the title or the provenance. */
+.ks-cl > * {
+  flex-shrink: 0;
+}
+.ks-cl-body {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.ks-cl-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.ks-ribbon {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: calc(48% - 18px);
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 999px);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow, var(--shadow-sm));
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: default;
+}
+.ks-ribbon[data-static] {
+  position: static;
+  justify-self: center;
+  max-width: calc(100% - 24px);
+  margin-bottom: -4px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+/* Keep Crumbs, Ribbon, Hint, ZoomControl and corner cards clear of one another at every width. */
+.ks-stage[data-ribbon] > .kb-crumbs {
+  max-width: calc(52% - 18px);
+}
+.ks-stage > .kb-hint {
+  max-width: calc(100% - var(--ks-zoom-w, 260px) - 36px);
+}
+.ks-stage[data-stack-hint] > .kb-hint {
+  bottom: calc(var(--ks-zoom-h, 46px) + 8px);
+  max-width: calc(100% - 16px);
+}
+.ks-layout[data-narrow] .ks-stage > .kb-zoom .kb-zoom-level {
+  max-width: 96px;
+}
+.ks-layout[data-narrow] .ks-stage:not([data-stack-hint]) > .kb-hint {
+  max-width: calc(100% - var(--ks-zoom-w, 196px) - 24px);
+}
+.ks-rb-kind {
+  color: var(--text-muted);
+  font: 600 10.5px var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ks-ribbon b {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.ks-rb-meta {
+  overflow: hidden;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+
+/* The key: claim health (a filter), and the disclosure meter. */
+.ks-keys {
+  display: grid;
+  gap: 14px;
+}
+.ks-key-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.ks-key-head .rz-text-button {
+  margin-left: auto;
+}
+.ks-key-scope {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.ks-key-foot {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+/* Wide screens: the key and the meter float above the bottom chrome plates, clear of them. */
+.ks-corner {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  max-width: calc(50% - 18px);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  cursor: default;
+}
+.ks-corner[data-at="start"] {
+  left: 12px;
+  bottom: max(12px, calc(var(--ks-hint-h, 0px) + 10px));
+  width: 212px;
+}
+.ks-corner[data-at="end"] {
+  right: 12px;
+  bottom: max(12px, calc(var(--ks-zoom-h, 46px) + 10px));
+  width: 262px;
+}
+.ks-corner .ks-key ul {
+  margin-top: 4px;
+}
+.ks-corner .ks-key button,
+.ks-corner .ks-key-row {
+  padding: 2px 4px;
+  font-size: 12.5px;
+}
+/* Compact: the rules live in each row's tooltip and in the inspector. */
+.ks-corner .ks-key-name small {
+  display: none;
+}
+.ks-corner .ks-key-foot {
+  margin-top: 4px;
+  font-size: 11px;
+}
+.ks-corner .ks-meter li {
+  padding: 4px 1px 3px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+/* Narrow screens: the key is a strip of chips. */
+.ks-key[data-chips] ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.ks-key[data-chips] button,
+.ks-key[data-chips] .ks-key-row {
+  display: inline-grid;
+  grid-template-columns: 9px auto auto;
+  width: auto;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.ks-key[data-chips] .ks-swatch {
+  width: 9px;
+  height: 9px;
+}
+.ks-key h3,
+.ks-meter h3 {
+  margin: 0;
+  color: var(--text-muted);
+  font: 600 11px/1.3 var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ks-key ul {
+  display: grid;
+  gap: 1px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ks-key button,
+.ks-key-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.ks-key button {
+  cursor: pointer;
+}
+.ks-key button:hover {
+  background: var(--surface-sunk);
+}
+.ks-key button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--tone) 13%, var(--surface));
+}
+.ks-key button[data-off] {
+  opacity: 0.5;
+}
+.ks-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.ks-key-name small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+.ks-key b {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-zoom {
+  font: 600 12px var(--font-mono);
+}
+.ks-meter ol {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ks-meter li {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 2px 5px;
+  border: 1px solid var(--border-faint);
+  border-radius: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+  text-align: center;
+}
+.ks-meter li[data-on] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.ks-meter b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.ks-meter-glyph {
+  display: grid;
+  place-items: center;
+  height: 14px;
+  font: 600 11px/1 var(--font-sans);
+}
+[data-tier="dot"] > .ks-meter-glyph::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+[data-tier="label"] > .ks-meter-glyph::before {
+  content: "Aa";
+}
+[data-tier="headline"] > .ks-meter-glyph::before {
+  content: "H+";
+}
+[data-tier="card"] > .ks-meter-glyph::before {
+  content: "";
+  width: 12px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+[data-tier="full"] > .ks-meter-glyph::before {
+  content: "¶";
+}
+
+/* On a phone the panel is a bottom sheet over the page's foot. */
+.ks-sheet {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin-inline: calc(-1 * var(--sp-6, 18px));
+  border-top: 1px solid var(--border);
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -6px 20px light-dark(rgba(42, 39, 36, 0.1), rgba(0, 0, 0, 0.45));
+}
+.ks-sheet-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 18px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ks-grip {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transform: translateX(-50%);
+}
+.ks-sheet-title {
+  display: grid;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ks-sheet-title small {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ks-sheet[data-open] .ks-sheet-head {
+  padding-block: 12px 0;
+}
+.ks-sheet[data-open] .ks-sheet-title {
+  visibility: hidden;
+  height: 0;
+}
+.ks-sheet-body {
+  max-height: 62vh;
+  overflow: auto;
+  padding: 0 18px 18px;
+}
+/* A phone: the canvas takes the first screen. The ribbon carries the scope's figures in place of
+ * the subtitle, the crumbs and icon tools share one row, and search opens from an icon. */
+@container knowledge (max-width: 599px) {
+  .ks-page .ak-area-head p {
+    display: none;
+  }
+  .ks-bar {
+    position: relative;
+    flex-wrap: nowrap;
+  }
+  .ks-tools {
+    flex-shrink: 0;
+    gap: 4px;
+  }
+  .ks-tool {
+    padding: 0 8px;
+  }
+  .ks-tool span,
+  .ks-tool kbd {
+    display: none;
+  }
+  .ks-jump[data-open] {
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: 5;
+    width: auto;
+  }
+  .ks-ribbon {
+    top: 6px;
+    font-size: 12px;
+  }
+  .ks-rb-kind {
+    display: none;
+  }
+  .ks-rb-meta {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+.ks-tip {
+  position: absolute;
+  top: calc(var(--ks-crumbs-h, 44px) + 8px);
+  left: 12px;
+  z-index: 4;
+  display: grid;
+  gap: 2px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 13px;
+  pointer-events: none;
+}
+.ks-tip span {
+  color: var(--text-muted);
+}
+
+.ks-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+}
+.ks-panel h2 {
+  margin: 0;
+  font: 600 16px/1.3 var(--font-sans);
+}
+.ks-eyebrow {
+  margin: 0 0 -8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ks-summary {
+  margin: 0;
+  max-width: 65ch;
+}
+.ks-muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ks-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ks-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ks-badge[data-stale] {
+  border-color: var(--warning);
+  color: var(--warning-ink);
+}
+.ks-badge[data-health] {
+  border-color: var(--tone);
+  color: color-mix(in srgb, var(--tone) 80%, var(--text));
+}
+.ks-badge[data-tone="risk"] {
+  border-color: var(--risk, var(--warning));
+  color: var(--risk, var(--warning-ink));
+}
+.ks-block h3 {
+  margin: 0 0 6px;
+  font: 600 13px/1.3 var(--font-sans);
+  color: var(--text-muted);
+}
+.ks-findings,
+.ks-cites,
+.ks-claims,
+.ks-folded {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ks-findings > li + li {
+  margin-top: 10px;
+}
+.ks-findings p {
+  margin: 0 0 4px;
+}
+.ks-cites li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  font-size: 13px;
+}
+.ks-problem {
+  color: var(--risk, var(--warning-ink));
+}
+.ks-claims li {
+  display: grid;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.ks-folded li {
+  padding: 2px 0;
+}
+.ks-facts-of {
+  margin: 10px 0 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+/* By confidence: each bar in the tone of the health it names, the rest in neutral ink. */
+.ks-conf {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ks-conf li {
+  display: grid;
+  grid-template-columns: minmax(84px, 0.9fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.ks-conf-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface-sunk);
+}
+.ks-conf-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--tone, var(--text-muted));
+}
+.ks-conf b {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.ks-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.ks-empty {
+  max-width: 65ch;
+}
+.ks-empty h2 {
+  margin: 0 0 6px;
+  font: 600 16px/1.3 var(--font-sans);
+}
+.ks-empty p {
+  margin: 0 0 8px;
+}

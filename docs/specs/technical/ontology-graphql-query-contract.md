@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines the read-only GraphQL query contract generated from Rhizome ontology SDL: bounded roots, generated type surfaces, GraphQL variables, NodeRef locators, section resolution, relation semantics, batching, errors, limits, semantic fallback, and regression fixtures."
 id: SPEC-0042
 spec-status: active
-last-updated: 2026-12-03
+last-updated: 2026-12-06
 aliases:
   - SPEC-0042
   - ontology-graphql-query-contract
@@ -197,6 +197,34 @@ Selections that only require catalog identity, locator metadata, titles, note pa
 `ontology.type(...).fields.capability` is the executable field capability surface. It MUST expose the union of legal filter operators plus indexed and residual operator splits so clients can show valid controls without confusing pushed execution with table/runtime residual work.
 
 `ontology.queryPlan(type:, filters:, sort:, select:, first:)` is the explicit debug surface for this behavior. Normal successful roots should stay quiet; callers that ask for a plan can distinguish indexed execution, indexed execution with residual constraints, projection fallback, unavailable index state, link-filter resolution warnings, and empty/stale-suspect indexed roots.
+
+### Grouped Counts
+
+`groupCounts` counts the records of any type that has a typed root (note, `RECORD`-backed embedded, or interface) grouped by indexed values, so views get totals without downloading rows ([[kb-abstraction-layer-and-vault-views|SPEC-0145]] US1).
+
+```graphql
+groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [FieldFilterInput!], first: Int = 1000, distinct: GroupKeyInput): GroupCountResult!
+
+enum GroupMode { EACH SET }
+enum DateBucket { DAY WEEK MONTH QUARTER }
+input GroupKeyInput { field: String!, mode: GroupMode = EACH, bucket: DateBucket, also: [String!], classes: [GroupClassInput!], firstClass: Boolean = false, required: Boolean = false }
+input GroupClassInput { label: String!, values: [String!]!, missing: Boolean = false }
+type GroupCount { values: [[String!]!]!, count: Int!, distinct: Int }
+type GroupCountResult { total: Int!, groups: [GroupCount!]!, truncated: Boolean! }
+```
+
+- A key's `field` MUST be an indexed scalar or enum field (value: the authored text), an `@link` field (value: the resolved target note path; unresolved values count as missing), a note-scoped `@neighbors` relation on a note type (value: the neighbor note path, from ambient edges in the declared direction to the declared target type or its implementors), or the builtin `tags` (native note tags without `#`). An authored field named `tags` takes precedence over the builtin.
+- `bucket` MUST apply only to Date, DateTime, or String fields. It reads the leading `YYYY-MM-DD` of the text and returns the start of its DAY, ISO WEEK (Monday), MONTH, or QUARTER as `YYYY-MM-DD`; text that is not an ISO date counts as missing.
+- `also` MUST read more fields, each groupable like `field`, into the same key: a record's values are the union of all of them (such as its concepts and its tags). `bucket` MUST NOT combine with `also`.
+- `classes` MUST replace a record's values, after any `bucket`, with the sorted distinct labels of the classes holding any of them; a value in no class drops out, so a record with none counts as missing, and an empty list drops every value. A class with `missing: true` also holds records with no values for the key. Callers pass a hierarchy as classes (each label holding its own and its descendants' values) to count each node's distinct members in one key, and a scope as one class (such as a product plus the shared records with no products) so every in-scope record of a group lands in one group.
+- `firstClass: true` MUST keep only the label of the earliest class, in list order, that a record takes, so each record counts once (such as a display home: areas listed deepest first). It MUST return an error without `classes`.
+- `required: true` MUST drop a record with no value for the key, after `bucket` and `classes`, from the groups and from `total`, as a filter would (such as a scope key, so records outside the scope add no groups).
+- `values[i]` MUST hold `by[i]`'s value: one element, or an empty list when missing, in `EACH` mode, and the sorted distinct set in `SET` mode. `EACH` counts a record once per distinct value, across every combination of `EACH` keys. Blank values count as missing.
+- `distinct` MUST name one more key, read like a `by` key, whose distinct values across each group's records `GroupCount.distinct` counts (such as the sources behind each group's claims). Without it `distinct` MUST be null.
+- `total` MUST count distinct matching records. Groups MUST sort by `count` descending, then by values. At most `first` groups (1 to 10,000) return, and `truncated` reports that more existed.
+- `filters` MUST accept what the type's typed root accepts and plan through the same pushdown planner. A filter that stays residual MUST return an error, never a partial count. Unknown types, unknown or non-groupable fields (`@reverse`, sections, SUBTREE or embedded-type `@neighbors`), `bucket` on another field, and a staged edit-session overlay MUST return errors.
+- Execution MUST read only index tables (`ontology_nodes`, `ontology_node_field_values`, `note_tags`, `ontology_edges`): no note projection and no file reads. The public read cache treats it as an index-generation read.
+- The `groupCounts` roots of one request SHOULD share their index reads: each plan's records, each key's values for the type, and the datetime values that range filters compare are read once per request, so a view batching many counts over the same records pays for each read once.
 
 ### Error and Nullability Behavior
 
