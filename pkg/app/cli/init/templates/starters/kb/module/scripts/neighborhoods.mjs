@@ -675,7 +675,8 @@ async function applyProposalFrom(root, gql, { concept = null, from }) {
   // The summary was drafted from each member's content at proposal time; any edit since refuses.
   if (digestChecks.length) {
     const live = await readProse(gql, digestChecks.map((c) => c.row.path));
-    for (const { label, row, want } of digestChecks) if (sha(live.get(row.path)?.content ?? '') !== want) conflicts.push(`${label}: member ${row.kbId} was edited after review`);
+    // Path is part of the digest: saved findings cite members by path, so a move breaks them.
+    for (const { label, row, want } of digestChecks) if (sha(`${row.path}\0${live.get(row.path)?.content ?? ''}`) !== want) conflicts.push(`${label}: member ${row.kbId} was edited or moved after review`);
   }
   if (conflicts.length) {
     throw new Error(`refused to apply proposal ${from} (${plural(conflicts.length, 'conflict')}):\n- ${conflicts.join('\n- ')}`);
@@ -775,7 +776,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
     let slug = slugify(title) || id;
     while (slugs.has(slug)) slug = `${slug}-${id.slice(5, 9)}`;
     slugs.add(slug);
-    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, restrictedMembers: c.filter(core.isRestricted).map((r) => r.kbId).sort(), memberDigests: Object.fromEntries(c.map((r) => [r.kbId, sha(prose.get(r.path)?.content ?? '')])), summary, findings, dropped, outliers: outliersOf.get(k) ?? [], warnings });
+    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, restrictedMembers: c.filter(core.isRestricted).map((r) => r.kbId).sort(), memberDigests: Object.fromEntries(c.map((r) => [r.kbId, sha(`${r.path}\0${prose.get(r.path)?.content ?? ''}`)])), summary, findings, dropped, outliers: outliersOf.get(k) ?? [], warnings });
   }
   const assignedIds = new Set(neighborhoods.flatMap((n) => n.members));
   const warningCount = neighborhoods.reduce((sum, n) => sum + n.warnings.length, 0);

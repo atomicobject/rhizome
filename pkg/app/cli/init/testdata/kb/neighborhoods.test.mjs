@@ -936,7 +936,15 @@ test('propose-split --apply --from refuses on stale members or multi-conflict dr
     const edited = claims.map((c) => (c.kbId === victim ? { ...c, content: `${c.content}Sensitive prose removed.\n` } : c));
     await assert.rejects(
       proposeSplit(root, fixture(root, edited, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
-      new RegExp(`member ${victim} was edited after review`),
+      new RegExp(`member ${victim} was edited or moved after review`),
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // A member moved after review (same kbId and content) is refused: saved findings cite its old path.
+    const moved = claims.map((c) => (c.kbId === victim ? { ...c, path: c.path.replace(/\.md$/, '-moved.md') } : c));
+    await assert.rejects(
+      proposeSplit(root, fixture(root, moved, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
+      new RegExp(`member ${victim} was edited or moved after review`),
     );
     assert.equal(existsSync(join(root, 'neighborhoods')), false);
 

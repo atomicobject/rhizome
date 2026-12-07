@@ -243,7 +243,7 @@ Agents normally reach these through the installed skills; they are listed here f
 - `rzm agent next-id` and `rzm agent ontology-authoring-guide` suggest identifiers from the current ontology and shared identifier pool.
 - `rzm agent current-user set "<Person title>"` and `rzm agent current-user validate` configure the local user's Person note.
 - `rzm harness status --configured` reports which coding agent `agent.harness` selects, without starting it. The workspace's Agent tab sets the same value.
-- `rzm agent evaluate-batch --check-credentials` reports whether Jev evaluation has a credential, without calling it or printing the key. It prints `{"configured": true|false, "source": ...}` and always exits 0.
+- `rzm agent evaluate-batch --check-credentials` reports whether Jev evaluation has a credential, without calling it or printing the key. It prints `{"configured": true|false, "source": ...}`, adds `reason` and an actionable `hint` (such as running `rzm auth login`) when no credential is configured, and always exits 0.
 
 ## Diagnostics
 
