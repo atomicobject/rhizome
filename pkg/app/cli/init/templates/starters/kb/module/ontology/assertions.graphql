@@ -87,6 +87,7 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   frontmatterContradicts: [String!] @field(path: "connections.contradicts")
   frontmatterSupersedes: [String!] @field(path: "connections.supersedes")
   frontmatterResolves: [String!] @field(path: "connections.resolves")
+  frontmatterDuplicate: [String!] @field(path: "connections.duplicate")
   frontmatterRelatesTo: [String!] @field(path: "connections.relates-to")
   frontmatterCorroboratedBy: [String!] @field(path: "connections.corroborated-by")
   frontmatterSupportedBy: [String!] @field(path: "connections.supported-by")

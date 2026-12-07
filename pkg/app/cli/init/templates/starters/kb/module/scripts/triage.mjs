@@ -51,7 +51,7 @@ export const QUESTIONS = {
 };
 
 const LIGHT = 'nodeId path kbId headline kind status withdrawnAt createdAt updatedAt validFrom memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
-const LINKS = 'frontmatterSupersedes frontmatterContradicts frontmatterResolves frontmatterResolvedBy contradictedBy { notePath } resolvedBy { notePath } duplicatedBy { notePath } connectionsSection { supersedes { path } contradicts { path } duplicate { path } resolves { path } supersededBy { path } contradictedBy { path } resolvedBy { path } }';
+const LINKS = 'frontmatterSupersedes frontmatterContradicts frontmatterResolves frontmatterDuplicate frontmatterResolvedBy contradictedBy { notePath } resolvedBy { notePath } duplicatedBy { notePath } connectionsSection { supersedes { path } contradicts { path } duplicate { path } resolves { path } supersededBy { path } contradictedBy { path } resolvedBy { path } }';
 
 async function paged(gql, root, fields) {
   const out = [];

@@ -47,6 +47,7 @@ const PROMPT_VERSION = 'neighborhoods-v1';
 const WITH_NODE = `nodeId ${core.MEMBER_SELECTION}`;
 const SIMILAR_RESULT = 'unembeddedCount unembeddedNodeIds truncated provider model dimensions seedCount candidateCount';
 const SEED_BATCH = 2000;
+const PAIR_FIRST_MAX = 50000;
 
 const sha = (v) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex');
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -311,10 +312,29 @@ export async function apply(root, gql, { neighborhood, summary, findings, rewrit
 
 // ---------------------------------------------------------------- similarity
 
-/** The complete undirected cosine matrix for a city (US3 split). */
-const pairQuery = (n) => `query Pairs($seeds: [String!]) { s: similarNodes(seedNodeIds: $seeds, topK: ${Math.max(1, n)}, minScore: -1.0, first: 50000) { matches { seedNodeId targetNodeId score } ${SIMILAR_RESULT} } }`;
+/** One seed batch of the complete cosine matrix for a city (US3 split). */
+const pairQuery = (seeds, n) => `query Pairs($seeds: [String!], $candidates: [String!]) { s: similarNodes(seedNodeIds: $seeds, candidateNodeIds: $candidates, topK: ${Math.max(1, n)}, minScore: -1.0, first: ${Math.min(PAIR_FIRST_MAX, Math.max(1, seeds * n))}) { matches { seedNodeId targetNodeId score } ${SIMILAR_RESULT} } }`;
 /** Each seed's on-read group centroids, ranked for all groups so callers can filter by product before taking top-2. */
 const groupQuery = (seeds, k) => `query Groups($seeds: [String!], $groups: [SimilarityGroupInput!]) { s: similarNodes(seedNodeIds: $seeds, groups: $groups, topK: ${k}, minScore: -1.0, first: ${Math.min(50000, Math.max(1, seeds * k))}) { matches { seedNodeId groupLabel score margin } ${SIMILAR_RESULT} } }`;
+
+async function pairMatches(gql, nodeIds) {
+  const n = nodeIds.length;
+  const vectors = { provider: null, model: null, dimensions: null };
+  if (!n) return { results: [], vectors };
+  const batchSize = Math.max(1, Math.min(SEED_BATCH, Math.floor(PAIR_FIRST_MAX / n)));
+  const results = [];
+  for (let i = 0; i < n; i += batchSize) {
+    const batch = nodeIds.slice(i, i + batchSize);
+    const { s } = await gql(pairQuery(batch.length, n), { seeds: batch, candidates: nodeIds });
+    for (const k of ['provider', 'model', 'dimensions']) {
+      if (s[k] == null) continue;
+      if (vectors[k] != null && vectors[k] !== s[k]) throw new Error(`similarNodes batches disagree on ${k}: ${vectors[k]} vs ${s[k]}`);
+      vectors[k] = s[k];
+    }
+    results.push(s);
+  }
+  return { results, vectors };
+}
 
 async function groupMatches(gql, seeds, groups) {
   const bySeed = new Map();
@@ -714,8 +734,9 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
   if (pool.length > core.SPLIT_MAX) throw new Error(`${concept} has ${pool.length} eligible claims; one split handles at most ${core.SPLIT_MAX}. Pre-split the concept into narrower concepts first`);
   if (pool.length <= core.SPLIT_MIN && !force) throw new Error(`${concept} has ${pool.length} eligible claims; a split needs more than ${core.SPLIT_MIN} (pass --force to split anyway)`);
   const byNode = new Map(pool.map((r) => [r.nodeId, r]));
-  const { s } = await gql(pairQuery(pool.length), { seeds: pool.map((r) => r.nodeId) });
-  const { kept, unembedded, cos } = core.pairMatrix(pool.map((r) => r.nodeId), s);
+  const nodeIds = pool.map((r) => r.nodeId);
+  const { results: pairResults, vectors } = await pairMatches(gql, nodeIds);
+  const { kept, unembedded, cos } = core.pairMatrix(nodeIds, pairResults);
   let clusters = core.wardClusters(kept.length, cos).map((c) => c.map((i) => byNode.get(kept[i])));
   const prose = await readProse(gql, pool.map((r) => r.path));
   const conceptName = city.conceptRow.name || base(concept);
@@ -784,7 +805,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
     concept, conceptId, proposedAt: now, eligible: city.eligibleCount, embedded: kept.length,
     unembedded: unembedded.map((id) => byNode.get(id).kbId),
     unassigned: [...pool.filter((r) => !assignedIds.has(r.kbId)).map((r) => r.kbId), ...idless],
-    vectors: { provider: s.provider ?? null, model: s.model ?? null, dimensions: s.dimensions ?? null },
+    vectors,
     jev,
     ...(jevUnavailable ? { jevUnavailable } : {}),
     warningCount,

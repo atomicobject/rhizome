@@ -272,6 +272,40 @@ test('pairMatrix needs every embedded pair and leaves unembedded nodes out', () 
   assert.throws(() => core.pairMatrix(ids, { matches, unembeddedNodeIds: ['n4'], unembeddedCount: 1, truncated: true }), /truncated/);
 });
 
+test('pairMatrix merges batched pair results and rejects batch truncation or omitted unembedded ids', () => {
+  const ids = ['n1', 'n2', 'n3', 'n4', 'n5'];
+  const b1 = {
+    matches: [
+      { seedNodeId: 'n1', targetNodeId: 'n2', score: 0.9 },
+      { seedNodeId: 'n1', targetNodeId: 'n3', score: 0.1 },
+      { seedNodeId: 'n1', targetNodeId: 'n4', score: 0.4 },
+    ],
+    unembeddedCount: 1,
+    unembeddedNodeIds: ['n5'],
+    truncated: false,
+  };
+  const b2 = {
+    matches: [
+      { seedNodeId: 'n2', targetNodeId: 'n1', score: 0.9 },
+      { seedNodeId: 'n2', targetNodeId: 'n3', score: 0.2 },
+      { seedNodeId: 'n2', targetNodeId: 'n4', score: 0.5 },
+      { seedNodeId: 'n3', targetNodeId: 'n4', score: 0.7 },
+    ],
+    unembeddedCount: 1,
+    unembeddedNodeIds: ['n5'],
+    truncated: false,
+  };
+  const { kept, unembedded, cos } = core.pairMatrix(ids, [b1, b2]);
+  assert.deepEqual(kept, ['n1', 'n2', 'n3', 'n4']);
+  assert.deepEqual(unembedded, ['n5']);
+  assert.equal(cos[0 * 4 + 3], 0.4);
+  assert.equal(cos[3 * 4 + 0], 0.4);
+  assert.equal(cos[2 * 4 + 3], 0.7);
+  assert.throws(() => core.pairMatrix(ids, [b1, { ...b2, truncated: true }]), /truncated/);
+  assert.throws(() => core.pairMatrix(ids, [{ ...b1, unembeddedCount: 2, unembeddedNodeIds: ['n5'] }, { ...b2, unembeddedCount: 1, unembeddedNodeIds: ['n4'] }]), /reported 2 unembedded nodes but listed 1/);
+  assert.throws(() => core.pairMatrix(ids, [b1, { ...b2, matches: b2.matches.slice(0, -1) }]), /5 of 6 pairs/);
+});
+
 test('readConceptNeighborhoods makes one city read plus citation reads', async () => {
   const f = fixture();
   const calls = [];
