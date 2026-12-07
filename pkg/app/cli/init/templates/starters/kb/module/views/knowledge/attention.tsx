@@ -2,9 +2,9 @@
 // they cite, unresolved references, claims with no Sources link, and superseded or expired claims.
 // Contradictions and open questions live in Decisions. Each group with records carries a request
 // that names the gap and its records; nothing here writes.
-import { Children, useState } from "react";
+import { Children, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { NodeLink, Section, SectionBody, sectionStatus } from "@rhizome/kit";
+import { NodeLink, Section, SectionBody, sectionStatus, useGraphQL } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
 import { observations } from "./lib/knowledge.ts";
 import type { Knowledge, Observation, RecordLink } from "./lib/knowledge.ts";
@@ -21,7 +21,8 @@ import { savedAssertion } from "./lib/saved-analysis.ts";
 import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
 import { ChatAction } from "./chat-action.tsx";
 import { ListLink } from "./site/data.tsx";
-import { useNativeModelSnapshot } from "./lib/modeling.ts";
+import { NATIVE_MODEL_SNAPSHOT_QUERY } from "./lib/modeling.ts";
+import { makeResolver } from "./lib/relations.ts";
 import { artifactName, folderNote, notWritten as placeholder } from "./lib/artifact-name.ts";
 import "./knowledge.css";
 import "./curation.css";
@@ -81,7 +82,8 @@ function ModelFile({ group, unknown }: { group: ModelSync; unknown?: boolean }) 
   );
 }
 
-function Rows({
+/** One `<li>` per observation, returned as an array so `Group` can count and cap them. */
+function rowItems({
   rows,
   artifacts,
   group,
@@ -90,27 +92,23 @@ function Rows({
   artifacts?: boolean;
   group: string;
 }) {
-  return (
-    <>
-      {rows.map((o, i) => (
-        <li key={`${o.record.path}-${i}`} className="ak-observation">
-          <div className="ak-observation-head">
-            {artifacts ? <ArtifactRow record={o.record} /> : <Record record={o.record} />}
-            {o.related?.map((r) => (
-              <span key={r.path}>
-                {" "}
-                · <Record record={r} />
-              </span>
-            ))}
-            <span className={o.risk ? "text-risk text-sm" : "text-muted-foreground text-sm"}>
-              {o.reason}
-            </span>
-            <Basis id={`basis-${group}-${i}`}>{o.basis}</Basis>
-          </div>
-        </li>
-      ))}
-    </>
-  );
+  return rows.map((o, i) => (
+    <li key={`${o.record.path}-${i}`} className="ak-observation">
+      <div className="ak-observation-head">
+        {artifacts ? <ArtifactRow record={o.record} /> : <Record record={o.record} />}
+        {o.related?.map((r) => (
+          <span key={r.path}>
+            {" "}
+            · <Record record={r} />
+          </span>
+        ))}
+        <span className={o.risk ? "text-risk text-sm" : "text-muted-foreground text-sm"}>
+          {o.reason}
+        </span>
+        <Basis id={`basis-${group}-${i}`}>{o.basis}</Basis>
+      </div>
+    </li>
+  ));
 }
 
 /** Rows a drift group shows before "Show more": a large KB can have thousands. */
@@ -237,7 +235,7 @@ function DriftBody({
         {modelUpdated.map((g) => (
           <ModelFile key={g.file.notePath} group={g} />
         ))}
-        <Rows rows={updated} artifacts group="updated" />
+        {rowItems({ rows: updated, artifacts: true, group: "updated" })}
       </Group>
       <Group
         title="Sync date unknown"
@@ -260,7 +258,7 @@ function DriftBody({
         {modelUnknown.map((g) => (
           <ModelFile key={g.file.notePath} group={g} unknown />
         ))}
-        <Rows rows={unknown} artifacts group="unknown" />
+        {rowItems({ rows: unknown, artifacts: true, group: "unknown" })}
       </Group>
       {notWritten.size > 0 && (
         <p className="akc-summary">
@@ -282,7 +280,7 @@ function DriftBody({
           )}`,
         }}
       >
-        <Rows rows={dangling} group="dangling" />
+        {rowItems({ rows: dangling, group: "dangling" })}
       </Group>
       <Group
         title="Missing Sources links"
@@ -295,7 +293,7 @@ function DriftBody({
           )}`,
         }}
       >
-        <Rows rows={missing} group="missing" />
+        {rowItems({ rows: missing, group: "missing" })}
       </Group>
       {retired.length > 0 && (
         <Fold title="Superseded, expired, or archived" count={retired.length} defaultOpen={false}>
@@ -304,7 +302,7 @@ function DriftBody({
             for reference; nothing is asked.
           </p>
           <ul className="ak-list">
-            <Rows rows={retired} group="retired" />
+            {rowItems({ rows: retired, group: "retired" })}
           </ul>
         </Fold>
       )}
@@ -328,12 +326,23 @@ function DriftBody({
   );
 }
 
+const NATIVE_ROOTS = ["kbItem", "kbClaim", "kbRule", "kbAttribute", "kbTransition", "kbCheck"];
+type NativeIds = Record<string, { kbId?: string | null }[] | undefined>;
+
 export function Drift() {
   const state = useKnowledge();
   // Declared links may name native model records (rules, items, attributes), not only notes.
-  const native = useNativeModelSnapshot();
+  // Every product's records, like the assertions Drift reads; the query is shared with the
+  // other Curation tabs.
+  const native = useGraphQL<NativeIds>(NATIVE_MODEL_SNAPSHOT_QUERY);
+  const resolveNative = useMemo(() => {
+    const ids = NATIVE_ROOTS.flatMap((root) => native.data?.[root] ?? []).flatMap((r) =>
+      r.kbId ? [{ key: r.kbId, kbId: r.kbId, notePath: r.kbId }] : [],
+    );
+    return makeResolver(ids);
+  }, [native.data]);
   return (
-    <SectionBody status={sectionStatus(state.query, native.query)} what="sync drift">
+    <SectionBody status={sectionStatus(state.query, native)} what="sync drift">
       {() =>
         state.data ? (
           <>
@@ -343,7 +352,7 @@ export function Drift() {
                 only the records read.
               </p>
             )}
-            <DriftBody data={state.data} resolvesElsewhere={(raw) => native.byId.has(raw)} />
+            <DriftBody data={state.data} resolvesElsewhere={(raw) => !!resolveNative(raw)} />
           </>
         ) : null
       }
