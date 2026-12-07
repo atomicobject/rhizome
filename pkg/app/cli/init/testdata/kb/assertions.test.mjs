@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,8 @@ import {
   formatSummary,
   opsFromTriageReport,
   parseOpsText,
+  planAssertions,
+  writePlannedAssertions,
 } from '../../templates/starters/kb/module/scripts/assertions.mjs';
 import { parseModelYaml } from '../../templates/starters/kb/module/scripts/lib/model-yaml.mjs';
 import { pairId, settledPairs } from '../../templates/starters/kb/module/scripts/lib/triage-core.mjs';
@@ -601,10 +603,307 @@ test('exported vocabularies match KB Assertion ontology contracts', () => {
     'contradicts',
     'supersedes',
     'resolves',
+    'duplicate',
     'relates-to',
     'corroborated-by',
     'supported-by',
     'superseded-by',
     'resolved-by',
   ]);
+});
+
+test('S1: patching a connections flow map preserves untouched non-list entries and block-scalar targets', (t) => {
+  const flowNote = [
+    '---',
+    'id: "a-flow"',
+    'type: "assertion"',
+    'connections: {supports: ["a-001"], custom: {why: retained}}',
+    '---',
+    '',
+    'Flow map body.',
+  ].join('\n');
+  const blockScalarNote = [
+    '---',
+    'id: "a-blk"',
+    'type: "assertion"',
+    'connections:',
+    '  supports: |-',
+    '    a-001',
+    '---',
+    '',
+    'Block scalar body.',
+  ].join('\n');
+  const root = makeVault(t, {
+    'assertions/flow.md': flowNote,
+    'assertions/blk.md': blockScalarNote,
+    'assertions/t1.md': '---\nid: "a-001"\n---\nT1.\n',
+    'assertions/t2.md': '---\nid: "a-002"\n---\nT2.\n',
+    'assertions/t3.md': '---\nid: "a-003"\n---\nT3.\n',
+  });
+
+  const res = applyAssertions(root, [
+    {
+      assertion: 'assertions/flow.md',
+      addConnections: [
+        { predicate: 'refines', target: 'assertions/t2.md' },
+        { predicate: 'supports', target: 'assertions/t3.md' },
+      ],
+    },
+    {
+      assertion: 'assertions/blk.md',
+      addConnections: [{ predicate: 'supports', target: 'assertions/t2.md' }],
+    },
+  ], { apply: true });
+  assert.equal(res.ok, true, JSON.stringify(res.errors));
+
+  const flowAfter = readFileSync(join(root, 'assertions/flow.md'), 'utf8');
+  assert.ok(flowAfter.includes('custom: {why: retained}'), `untouched flow entry lost:\n${flowAfter}`);
+  const flowFm = readFrontmatter(flowAfter);
+  assert.deepEqual(flowFm.connections, {
+    supports: ['a-001', 'a-003'],
+    custom: { why: 'retained' },
+    refines: ['a-002'],
+  });
+
+  const blkAfter = readFileSync(join(root, 'assertions/blk.md'), 'utf8');
+  const blkFm = readFrontmatter(blkAfter);
+  assert.deepEqual(blkFm.connections, { supports: ['a-001', 'a-002'] });
+
+  // Multi-line block-scalar list items in concepts remove cleanly without leaving orphan lines.
+  const blkConceptNote = '---\nid: "a-bc"\nconcepts:\n  - |-\n    [Billing](../concepts/billing.md)\n  - "[[concepts/intake]]"\n---\nBody.\n';
+  writeFileSync(join(root, 'assertions/blk-concept.md'), blkConceptNote);
+  mkdirSync(join(root, 'concepts'), { recursive: true });
+  writeFileSync(join(root, 'concepts/billing.md'), CONCEPT_BILLING);
+  writeFileSync(join(root, 'concepts/intake.md'), CONCEPT_INTAKE);
+  const bcRes = applyAssertions(root, [{ assertion: 'assertions/blk-concept.md', removeConcepts: ['concepts/billing.md'] }], { apply: true });
+  assert.equal(bcRes.ok, true, JSON.stringify(bcRes.errors));
+  assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/blk-concept.md'), 'utf8')).concepts, ['[[concepts/intake]]']);
+
+  // Duplicate keys inside a flow-map connections value are rejected.
+  writeFileSync(join(root, 'assertions/dup-flow.md'), '---\nid: "a-df"\nconnections: {supports: ["a-001"], supports: ["a-002"]}\n---\nBody.\n');
+  const dupFlow = applyAssertions(root, [{ assertion: 'assertions/dup-flow.md', addConnections: [{ predicate: 'refines', target: 'assertions/t3.md' }] }]);
+  assert.equal(dupFlow.ok, false);
+  assert.ok(dupFlow.errors.some((e) => e.code === 'duplicate_connection_key'), JSON.stringify(dupFlow.errors));
+
+  // Post-patch verification refuses to write when patched YAML cannot round-trip cleanly (e.g. indented root mapping).
+  const indented = '---\n  id: "a-ind"\n  status: "active"\n---\nIndented root.\n';
+  writeFileSync(join(root, 'assertions/indented.md'), indented);
+  const badPatch = applyAssertions(root, [{ assertion: 'assertions/indented.md', status: 'resolved' }], { apply: true });
+  assert.equal(badPatch.ok, false);
+  assert.ok(badPatch.errors.some((e) => e.code === 'roundtrip_parse_failed' || e.code === 'roundtrip_verification_failed'), JSON.stringify(badPatch.errors));
+  assert.equal(readFileSync(join(root, 'assertions/indented.md'), 'utf8'), indented);
+});
+
+test('S2: concepts match by resolved authored link target and refuse ambiguous removals', (t) => {
+  const root = makeVault(t, {
+    'assertions/bare-id.md': '---\nid: "a-bare"\nconcepts:\n  - "cpt-billing"\n---\nBare id.\n',
+    'assertions/md-link.md': '---\nid: "a-md"\nconcepts:\n  - "[Billing](../concepts/billing.md)"\n  - "[Intake](concepts/intake.md#overview)"\n---\nMd links.\n',
+    'assertions/ambig.md': '---\nid: "a-ambig"\nconcepts:\n  - "[[billing]]"\n---\nAmbiguous.\n',
+    'concepts/billing.md': CONCEPT_BILLING,
+    'concepts/intake.md': CONCEPT_INTAKE,
+  });
+
+  // 1. Bare Concept id is not an authored link: addConcepts must still add a real wikilink.
+  const bareRes = applyAssertions(root, [
+    { assertion: 'assertions/bare-id.md', addConcepts: ['concepts/billing.md'] },
+  ], { apply: true });
+  assert.equal(bareRes.ok, true);
+  assert.equal(bareRes.totals.conceptsAdded, 1);
+  assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/bare-id.md'), 'utf8')).concepts, [
+    'cpt-billing',
+    '[[concepts/billing]]',
+  ]);
+
+  // 2. Relative Markdown link counts as already linked on addConcepts and is removed by removeConcepts.
+  const mdNoop = applyAssertions(root, [
+    { assertion: 'assertions/md-link.md', addConcepts: ['concepts/billing.md'] },
+  ], { apply: true });
+  assert.equal(mdNoop.ok, true);
+  assert.equal(mdNoop.totals.conceptsAdded, 0);
+
+  const mdRemove = applyAssertions(root, [
+    { assertion: 'assertions/md-link.md', removeConcepts: ['concepts/billing.md', 'concepts/intake.md'] },
+  ], { apply: true });
+  assert.equal(mdRemove.ok, true);
+  assert.equal(mdRemove.totals.conceptsRemoved, 2);
+  assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/md-link.md'), 'utf8')).concepts, []);
+
+  // 3. Introduce a second billing.md so [[billing]] is ambiguous: removeConcepts must refuse.
+  mkdirSync(join(root, 'products/alpha/concepts'), { recursive: true });
+  writeFileSync(join(root, 'products/alpha/concepts/billing.md'), '---\nid: "cpt-alpha-billing"\ntype: "concept"\n---\nAlpha billing.\n');
+  const ambigBefore = readFileSync(join(root, 'assertions/ambig.md'), 'utf8');
+  const ambigRem = applyAssertions(root, [
+    { assertion: 'assertions/ambig.md', removeConcepts: ['concepts/billing.md'] },
+  ], { apply: true });
+  assert.equal(ambigRem.ok, false);
+  assert.ok(ambigRem.errors.some((e) => e.code === 'ambiguous_concept_removal'), JSON.stringify(ambigRem.errors));
+  assert.equal(readFileSync(join(root, 'assertions/ambig.md'), 'utf8'), ambigBefore);
+
+  // Ambiguous [[billing]] does not resolve in the index, so addConcepts adds an explicit path link.
+  const ambigAdd = applyAssertions(root, [
+    { assertion: 'assertions/ambig.md', addConcepts: ['concepts/billing.md'] },
+  ], { apply: true });
+  assert.equal(ambigAdd.ok, true);
+  assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/ambig.md'), 'utf8')).concepts, [
+    '[[billing]]',
+    '[[concepts/billing]]',
+  ]);
+});
+
+test('S3: duplicate predicate is accepted and written to frontmatter connections', (t) => {
+  const root = makeVault(t, {
+    'assertions/a.md': '---\nid: "a-1"\ntype: "assertion"\n---\nClaim A.\n',
+    'assertions/b.md': '---\nid: "a-2"\ntype: "assertion"\n---\nClaim B.\n',
+  });
+
+  const res = applyAssertions(root, [
+    { assertion: 'assertions/b.md', addConnections: [{ predicate: 'duplicate', target: 'assertions/a.md' }] },
+  ], { apply: true });
+  assert.equal(res.ok, true, JSON.stringify(res.errors));
+  const fm = readFrontmatter(readFileSync(join(root, 'assertions/b.md'), 'utf8'));
+  assert.deepEqual(fm.connections, { duplicate: ['a-1'] });
+  const settled = settledPairs([
+    { path: 'assertions/a.md', kbId: 'a-1' },
+    { path: 'assertions/b.md', kbId: 'a-2', frontmatterDuplicate: fm.connections.duplicate },
+  ]);
+  assert.equal(settled.has(pairId('assertions/a.md', 'assertions/b.md')), true);
+});
+
+test('S4: canonicalizes equivalent paths up front and groups ops into one file write', (t) => {
+  const root = makeVault(t, {
+    'assertions/a.md': '---\nid: "a-1"\nstatus: "active"\n---\nClaim A.\n',
+    'concepts/billing.md': CONCEPT_BILLING,
+    'concepts/intake.md': CONCEPT_INTAKE,
+  });
+
+  const res = applyAssertions(root, [
+    { assertion: 'assertions/a.md', addConcepts: ['concepts/billing.md'] },
+    { assertion: 'assertions/./a.md', addConcepts: ['concepts/./intake.md'], status: 'resolved' },
+  ], { apply: true });
+  assert.equal(res.ok, true, JSON.stringify(res.errors));
+  assert.equal(res.totals.filesChanged, 1);
+  assert.equal(res.totals.filesWritten, 1);
+  assert.equal(res.files.length, 1);
+  const fm = readFrontmatter(readFileSync(join(root, 'assertions/a.md'), 'utf8'));
+  assert.equal(fm.status, 'resolved');
+  assert.deepEqual(fm.concepts, ['[[concepts/billing]]', '[[concepts/intake]]']);
+
+  const conflict = applyAssertions(root, [
+    { assertion: 'assertions/a.md', status: 'active' },
+    { assertion: 'assertions/./a.md', status: 'archived' },
+  ]);
+  assert.equal(conflict.ok, false);
+  assert.ok(conflict.errors.some((e) => e.code === 'conflicting_status'));
+
+  const selfConn = applyAssertions(root, [
+    { assertion: 'assertions/a.md', addConnections: [{ predicate: 'relates-to', target: 'assertions/./a.md' }] },
+  ]);
+  assert.equal(selfConn.ok, false);
+  assert.ok(selfConn.errors.some((e) => e.code === 'self_connection'));
+});
+
+test('S5: opsFromTriageReport requires unscreened === false and validates jev scores in [0, 1] before thresholding', () => {
+  assert.throws(
+    () => opsFromTriageReport({ command: 'unfiled', stageA: { proposals: [] } }),
+    /unscreened/,
+  );
+  assert.throws(
+    () => opsFromTriageReport({ command: 'unfiled', unscreened: null, stageA: { proposals: [] } }),
+    /unscreened/,
+  );
+  assert.throws(
+    () => opsFromTriageReport({
+      command: 'unfiled',
+      unscreened: false,
+      stageA: { proposals: [{ assertion: 'assertions/a.md', primary: { concept: 'concepts/billing.md', jev: 1.5 }, also: [] }] },
+    }),
+    /\[0,\s*1\]|between 0 and 1/i,
+  );
+  assert.throws(
+    () => opsFromTriageReport({
+      command: 'unfiled',
+      unscreened: false,
+      stageA: { proposals: [{ assertion: 'assertions/a.md', primary: { concept: 'concepts/billing.md', jev: -0.1 }, also: [] }] },
+    }, { minScore: 0.8 }),
+    /\[0,\s*1\]|between 0 and 1/i,
+  );
+});
+
+test('S6: refuses concurrent edits or new source ownership before rename and preserves file mode', (t) => {
+  const initialA = '---\nid: "a-1"\nstatus: "active"\n---\nMode test A.\n';
+  const initialB = '---\nid: "a-2"\nstatus: "active"\n---\nMode test B.\n';
+  const root = makeVault(t, {
+    'assertions/a.md': initialA,
+    'assertions/b.md': initialB,
+  });
+  const fileA = join(root, 'assertions/a.md');
+  const fileB = join(root, 'assertions/b.md');
+
+  // 1. Concurrent modification between plan and publish is refused without touching either file or leaving .tmp files.
+  const plan1 = planAssertions(root, [
+    { assertion: 'assertions/a.md', status: 'archived' },
+    { assertion: 'assertions/b.md', status: 'resolved' },
+  ]);
+  assert.equal(plan1.ok, true);
+  const editorSave = '---\nid: "a-2"\nstatus: "active"\n---\nEdited by human.\n';
+  writeFileSync(fileB, editorSave);
+  const race = writePlannedAssertions(plan1);
+  assert.equal(race.ok, false);
+  assert.equal(race.totals.filesWritten, 0);
+  assert.ok(race.errors.some((e) => e.code === 'concurrent_modification'), JSON.stringify(race.errors));
+  assert.equal(readFileSync(fileA, 'utf8'), initialA);
+  assert.equal(readFileSync(fileB, 'utf8'), editorSave);
+  assert.deepEqual(readdirSync(join(root, 'assertions')).filter((f) => f.endsWith('.tmp')), []);
+
+  // 2. Source ownership added between plan and publish is refused before rename.
+  const plan2 = planAssertions(root, [{ assertion: 'assertions/a.md', status: 'archived' }]);
+  assert.equal(plan2.ok, true);
+  mkdirSync(join(root, '.rhizome'), { recursive: true });
+  writeFileSync(join(root, '.rhizome/source-ownership.yml'), 'sources:\n  - owner: sync\n    reason: locked\n    paths:\n      - "assertions/a.md"\n');
+  const ownRace = writePlannedAssertions(plan2);
+  assert.equal(ownRace.ok, false);
+  assert.equal(ownRace.totals.filesWritten, 0);
+  assert.ok(ownRace.errors.some((e) => e.code === 'kb_source_owned'), JSON.stringify(ownRace.errors));
+  assert.equal(readFileSync(fileA, 'utf8'), initialA);
+  rmSync(join(root, '.rhizome/source-ownership.yml'));
+
+  // 3. Preserves exact file modes (including 0o600 and umask-sensitive 0o660) on atomic apply.
+  chmodSync(fileA, 0o600);
+  chmodSync(fileB, 0o660);
+  const res = applyAssertions(root, [
+    { assertion: 'assertions/a.md', status: 'archived' },
+    { assertion: 'assertions/b.md', status: 'resolved' },
+  ], { apply: true });
+  assert.equal(res.ok, true, JSON.stringify(res.errors));
+  assert.equal(statSync(fileA).mode & 0o777, 0o600);
+  assert.equal(statSync(fileB).mode & 0o777, 0o660);
+});
+
+test('S7: applies multiple ops via one desired state per file, preserving block sequence format when replacing all concepts', (t) => {
+  const root = makeVault(t, {
+    'assertions/a.md': '---\nid: "a-1"\nconcepts:\n  - "[[concepts/legacy]]"\n---\nBody.\n',
+    'concepts/legacy.md': CONCEPT_LEGACY,
+    'concepts/billing.md': CONCEPT_BILLING,
+  });
+  const ops = [
+    { assertion: 'assertions/a.md', removeConcepts: ['concepts/legacy.md'] },
+    { assertion: 'assertions/a.md', addConcepts: ['concepts/billing.md'] },
+  ];
+  const dry = applyAssertions(root, ops);
+  assert.equal(dry.ok, true);
+  assert.deepEqual(dry.files[0].changes, ['-concept [[concepts/legacy]]', '+concept [[concepts/billing]]']);
+
+  const applied = applyAssertions(root, ops, { apply: true });
+  assert.equal(applied.ok, true);
+  const after = readFileSync(join(root, 'assertions/a.md'), 'utf8');
+  assert.equal(after, '---\nid: "a-1"\nconcepts:\n  - "[[concepts/billing]]"\n---\nBody.\n');
+});
+
+test('S8: rejects frontmatter with mixed line endings', (t) => {
+  const mixed = '---\r\nid: "a-1"\nstatus: "active"\n---\r\nBody.\n';
+  const root = makeVault(t, { 'assertions/mixed.md': mixed });
+  const res = applyAssertions(root, [{ assertion: 'assertions/mixed.md', status: 'resolved' }], { apply: true });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => e.code === 'mixed_line_endings'), JSON.stringify(res.errors));
+  assert.equal(readFileSync(join(root, 'assertions/mixed.md'), 'utf8'), mixed);
 });

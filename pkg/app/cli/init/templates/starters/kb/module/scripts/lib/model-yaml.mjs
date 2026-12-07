@@ -122,7 +122,7 @@ export function findUnquotedColon(str) {
   return -1;
 }
 
-function findFlowMappingColon(str) {
+export function findFlowMappingColon(str) {
   let inSingle = false;
   let inDouble = false;
   let depthBracket = 0;
