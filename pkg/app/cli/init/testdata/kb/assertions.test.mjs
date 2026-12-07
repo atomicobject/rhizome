@@ -750,6 +750,20 @@ test('S2: concepts match by resolved authored link target and refuse ambiguous r
   ]);
 });
 
+test('S2: a wikilink naming a Concept alias resolves to that Concept', (t) => {
+  const root = makeVault(t, {
+    'assertions/alias.md': '---\nid: "a-alias"\nconcepts:\n  - "[[Invoicing]]"\n---\nAlias link.\n',
+    'concepts/billing.md': '---\nid: "cpt-billing"\ntype: "concept"\naliases: [Invoicing]\n---\nBilling.\n',
+  });
+  const add = applyAssertions(root, [{ assertion: 'assertions/alias.md', addConcepts: ['concepts/billing.md'] }], { apply: true });
+  assert.equal(add.ok, true);
+  assert.equal(add.totals.conceptsAdded, 0, 'alias link already names Billing');
+  const rem = applyAssertions(root, [{ assertion: 'assertions/alias.md', removeConcepts: ['concepts/billing.md'] }], { apply: true });
+  assert.equal(rem.ok, true);
+  assert.equal(rem.totals.conceptsRemoved, 1);
+  assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/alias.md'), 'utf8')).concepts, []);
+});
+
 test('S3: duplicate predicate is accepted and written to frontmatter connections', (t) => {
   const root = makeVault(t, {
     'assertions/a.md': '---\nid: "a-1"\ntype: "assertion"\n---\nClaim A.\n',

@@ -420,6 +420,14 @@ test('core: average linkage honors the 0.68 floor and 4-20 sizes, and does not c
   assert.equal(core.vetCluster({ coherent: 0.9, durable: 0.9 }), 'vetted');
 });
 
+test('core: a frontmatter duplicate by extensionless path settles the pair', () => {
+  const settled = core.settledPairs([
+    { path: 'assertions/a.md', kbId: 'a-a', frontmatterDuplicate: ['[[assertions/b]]'] },
+    { path: 'assertions/b.md', kbId: 'a-b' },
+  ]);
+  assert.ok(settled.has(core.pairId('assertions/a.md', 'assertions/b.md')));
+});
+
 test('core: hygiene floors, order-free pair keys, settled edges from every source', () => {
   assert.equal(core.hygieneFloor({ kind: 'fact' }, { kind: 'decision' }), 0.78);
   assert.equal(core.hygieneFloor({ kind: 'fact' }, { kind: 'Question' }), 0.74);

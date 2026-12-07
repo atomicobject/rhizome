@@ -209,6 +209,14 @@ function buildVaultNoteIndex(realRoot) {
       else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
         push(byPath, stripMd(rel).toLowerCase(), rel);
         push(byStem, posix.basename(rel, '.md').toLowerCase(), rel);
+        // Rhizome resolves a bare wikilink by frontmatter alias too.
+        try {
+          const parts = splitFrontmatter(readFileSync(join(dir, e.name), 'utf8'));
+          const aliases = parts ? parseYaml(parts.yaml).aliases : null;
+          for (const alias of Array.isArray(aliases) ? aliases : typeof aliases === 'string' ? [aliases] : []) {
+            if (typeof alias === 'string' && alias.trim()) push(byStem, alias.trim().toLowerCase(), rel);
+          }
+        } catch { /* unreadable frontmatter carries no aliases */ }
       }
     }
   };
@@ -785,7 +793,7 @@ export function planAssertions(root, rawOps) {
   for (const group of groups.values()) {
     const { fileChanges, patched } = reduceFileGroup(group, getVaultIndex, totals, opReports);
     if (!patched.ok) { addErr(null, group.assertionPath, 'frontmatter', patched.code, patched.message); continue; }
-    if (patched.changed) writes.push({ assertionPath: group.assertionPath, abs: group.file.abs, expectedBytes: group.file.bytes, nextText: patched.nextText });
+    if (patched.changed) writes.push({ assertionPath: group.assertionPath, expectedBytes: group.file.bytes, nextText: patched.nextText });
     fileReports.push({ assertion: group.assertionPath, changed: patched.changed, changes: fileChanges });
   }
   if (errors.length) return fail();
@@ -832,6 +840,8 @@ export function writePlannedAssertions(plan) {
         try { unlinkSync(tmp); } catch { /* ignore */ }
         return fail([{ index: null, assertion: w.assertionPath, field: 'file', code: beforeRename.code, message: beforeRename.message }], filesWritten);
       }
+      // The mode may have changed since preflight; publish with the mode seen last.
+      chmodSync(tmp, beforeRename.mode);
       renameSync(tmp, beforeRename.abs);
       filesWritten++;
     } catch (err) { try { unlinkSync(tmp); } catch { /* ignore */ } throw err; }

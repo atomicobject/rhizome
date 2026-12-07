@@ -262,6 +262,7 @@ export function settledPairs(rows) {
   const byRef = new Map();
   for (const r of rows) {
     byRef.set(r.path, r.path);
+    byRef.set(r.path.replace(/\.md$/, ''), r.path);
     if (r.kbId) byRef.set(r.kbId, r.path);
     byRef.set(slugOf(r.path), r.path);
   }
