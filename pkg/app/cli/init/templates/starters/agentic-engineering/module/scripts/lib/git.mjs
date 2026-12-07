@@ -186,7 +186,22 @@ export async function graphRead(root, query, extra = []) {
   } catch {
     return fail(`code mode: ${lastLine(r.err) || `exit ${r.code}`}`);
   }
-  if (!body.ok) return fail(`code mode: ${body.error?.message ?? 'failed'}`);
+  const removeSpill = () => {
+    if (!body.spilled || !body.outputFile) return;
+    try { rmSync(body.outputFile, { force: true }); } catch {}
+  };
+  if (!body.ok) {
+    let message = body.error?.message;
+    if (body.spilled && body.outputFile) {
+      try {
+        const spilled = JSON.parse(readFileSync(body.outputFile, 'utf8'));
+        message = spilled?.error?.message || message;
+      } catch {} finally {
+        removeSpill();
+      }
+    }
+    return fail(`code mode: ${message ?? 'failed'}`);
+  }
   let result = body.result;
   if (body.spilled && body.outputFile) {
     // A large result is written to a file and stdout carries only a summary naming it.
@@ -195,7 +210,7 @@ export async function graphRead(root, query, extra = []) {
     } catch (error) {
       return fail(`code mode: spilled result not read: ${error.message}`);
     } finally {
-      rmSync(body.outputFile, { force: true });
+      removeSpill();
     }
   }
   const { graph, user, extra: extraResults = [] } = result ?? {};

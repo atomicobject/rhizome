@@ -196,7 +196,7 @@ func writeAgentCodeOutputFile(path string, result agentcode.ExecuteResult, data 
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
-	tmp, err := writeTempFile(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp", data)
+	tmp, err := writeTempFile(filepath.Dir(path), ".rzm-spill-*.tmp", data)
 	if err != nil {
 		return nil, err
 	}
@@ -256,10 +256,7 @@ func spillAgentCodeResult(vaultPath string, result agentcode.ExecuteResult, data
 }
 
 func spillInto(root, dir string, result agentcode.ExecuteResult, data []byte, now time.Time) ([]byte, string, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, "", err
-	}
-	if err := requireContainedDir(root, dir); err != nil {
+	if err := ensureContainedSpillDir(root, dir); err != nil {
 		return nil, "", err
 	}
 	suffix := make([]byte, 8)
@@ -284,27 +281,44 @@ func spillInto(root, dir string, result agentcode.ExecuteResult, data []byte, no
 	return envelope, path, nil
 }
 
-// requireContainedDir rejects a spill directory that is a symlink or that
-// resolves outside root, so spilling and pruning never act elsewhere.
-func requireContainedDir(root, dir string) error {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a directory", dir)
-	}
+// ensureContainedSpillDir walks each component below root before creating it,
+// rejecting symlinks at any level (even pointing inside root) so spilling and
+// pruning never create directories or publish files outside the expected path.
+func ensureContainedSpillDir(root, dir string) error {
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return err
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("%s is not under %s", dir, root)
+	}
+	cur := resolvedRoot
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			if err := os.Mkdir(cur, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+				return err
+			}
+			info, err = os.Lstat(cur)
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("%s is a symlink or not a directory", cur)
+		}
 	}
 	resolvedDir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(resolvedRoot, resolvedDir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return fmt.Errorf("%s resolves outside %s", dir, root)
+	if resolvedDir != filepath.Join(resolvedRoot, rel) {
+		return fmt.Errorf("%s resolves outside %s", dir, filepath.Join(resolvedRoot, rel))
 	}
 	return nil
 }

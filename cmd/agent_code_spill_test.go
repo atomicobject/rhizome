@@ -322,6 +322,40 @@ func TestAgentCodeSpillRefusesSymlinkedSpillDirectories(t *testing.T) {
 			require.True(t, strings.HasPrefix(resolvedFile, resolvedTemp), envelope.OutputFile)
 		})
 	}
+	// S7: symlinked state pointing to an empty outside dir or an inside note dir must not create code-execute or publish there.
+	t.Run("state-symlink-does-not-mkdir-outside-or-into-notes", func(t *testing.T) {
+		temp := isolateTempDir(t)
+		vault, outside := t.TempDir(), t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(vault, ".rhizome"), 0o700))
+		require.NoError(t, os.Symlink(outside, filepath.Join(vault, ".rhizome", "state")))
+		envelope := spill(t, spillTestResult(t, bigSpillValue()), vault, spillDefaults)
+		require.NoDirExists(t, filepath.Join(outside, "code-execute"), "must not create code-execute through symlinked state")
+		resolvedTemp, err := filepath.EvalSymlinks(temp)
+		require.NoError(t, err)
+		resolvedFile, err := filepath.EvalSymlinks(envelope.OutputFile)
+		require.NoError(t, err)
+		require.True(t, strings.HasPrefix(resolvedFile, resolvedTemp), envelope.OutputFile)
+
+		notesDir := filepath.Join(vault, "notes")
+		require.NoError(t, os.MkdirAll(notesDir, 0o700))
+		require.NoError(t, os.Remove(filepath.Join(vault, ".rhizome", "state")))
+		require.NoError(t, os.Symlink(notesDir, filepath.Join(vault, ".rhizome", "state")))
+		envelope2 := spill(t, spillTestResult(t, bigSpillValue()), vault, spillDefaults)
+		require.NoDirExists(t, filepath.Join(notesDir, "code-execute"), "must not publish into an in-vault note dir via symlink")
+		resolvedFile2, err := filepath.EvalSymlinks(envelope2.OutputFile)
+		require.NoError(t, err)
+		require.True(t, strings.HasPrefix(resolvedFile2, resolvedTemp), envelope2.OutputFile)
+	})
+}
+
+func TestAgentCodeOutputFileHandlesMax255ByteBasename(t *testing.T) {
+	dir := t.TempDir()
+	longName := strings.Repeat("a", 250) + ".json"
+	dest := filepath.Join(dir, longName)
+	opts := agentCodeOutputOptions{MaxStdoutBytes: defaultMaxStdoutBytes, OutputFile: dest}
+	envelope := spill(t, spillTestResult(t, map[string]any{"ok": true}), t.TempDir(), opts)
+	require.Equal(t, dest, envelope.OutputFile)
+	require.FileExists(t, dest)
 }
 
 func TestAgentCodeSpillFallsBackFromAnUnusableVaultPath(t *testing.T) {

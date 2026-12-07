@@ -303,6 +303,27 @@ test('graphRead reads inline results and results rzm spilled to a file', { skip:
   assert.equal(existsSync(spill), false, 'the spill file is removed once read');
   writeFileSync(join(dir, 'body.json'), JSON.stringify({ ok: true, spilled: true, outputFile: join(dir, 'missing.json') }));
   assert.match((await graphRead(dir, '{ effort { id } }')).reason, /spilled result not read/);
+
+  // S1/S10: a failed spill still reads error details and cleans up its file; read-only dir cleanup never throws.
+  const failSpill = join(dir, 'fail-spill.json');
+  writeFileSync(failSpill, JSON.stringify({ ok: false, error: { message: 'full spilled error' } }));
+  writeFileSync(join(dir, 'body.json'), JSON.stringify({ ok: false, spilled: true, outputFile: failSpill, error: { message: 'short' } }));
+  assert.equal((await graphRead(dir, '{ effort { id } }')).reason, 'code mode: full spilled error');
+  assert.equal(existsSync(failSpill), false, 'failed spill file is cleaned up');
+
+  const lockedDir = join(dir, 'locked');
+  mkdirSync(lockedDir);
+  const lockedSpill = join(lockedDir, 'spill.json');
+  writeFileSync(lockedSpill, JSON.stringify(result));
+  chmodSync(lockedDir, 0o555);
+  try {
+    writeFileSync(join(dir, 'body.json'), JSON.stringify({ ok: true, spilled: true, outputFile: lockedSpill, outputBytes: 1, outputLines: 1, hint: '' }));
+    const lockedRead = await graphRead(dir, '{ effort { id } }', ['{ actionItem { id } }']);
+    assert.equal(lockedRead.reason, null, 'best-effort cleanup failure must not fail a valid read');
+    assert.deepEqual(lockedRead.data, { effort: [{ id: 'EFF-S' }] });
+  } finally {
+    chmodSync(lockedDir, 0o755);
+  }
 });
 
 test('status suggests no close for a branch copy older than the default branch\'s closure', { skip: shellStubs }, async t => {
