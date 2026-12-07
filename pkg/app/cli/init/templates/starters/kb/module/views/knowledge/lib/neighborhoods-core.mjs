@@ -321,32 +321,42 @@ export function attachBand({ score, margin }, t = ATTACH) {
   return 'gray';
 }
 
-/** Complete cosine matrix from a self-pair `similarNodes` result over `nodeIds`. Returns the
- * embedded node indexes and their matrix; throws unless every embedded pair is present. */
+/** Complete cosine matrix from one or more pair-mode `similarNodes` results over `nodeIds`.
+ * Returns the embedded node ids and their matrix; throws unless every embedded pair is present. */
 export function pairMatrix(nodeIds, result) {
-  const unembedded = new Set(result.unembeddedNodeIds ?? []);
-  if ((result.unembeddedCount ?? 0) > unembedded.size) throw new Error(`similarNodes reported ${result.unembeddedCount} unembedded nodes but listed ${unembedded.size}; narrow the city`);
+  const results = Array.isArray(result) ? result : [result];
+  const unembedded = new Set();
+  let truncated = false;
+  for (const r of results) {
+    const listed = new Set(r.unembeddedNodeIds ?? []);
+    if ((r.unembeddedCount ?? 0) > listed.size) throw new Error(`similarNodes reported ${r.unembeddedCount} unembedded nodes but listed ${listed.size}; narrow the city`);
+    for (const id of listed) unembedded.add(id);
+    if (r.truncated) truncated = true;
+  }
   const kept = nodeIds.filter((id) => !unembedded.has(id));
   const index = new Map(kept.map((id, i) => [id, i]));
   const n = kept.length;
   const cos = new Float64Array(n * n);
   for (let i = 0; i < n; i++) cos[i * n + i] = 1;
   const seen = new Set();
-  for (const m of result.matches ?? []) {
-    const i = index.get(m.seedNodeId);
-    const j = index.get(m.targetNodeId);
-    if (i === undefined || j === undefined || i === j) continue;
-    cos[i * n + j] = cos[j * n + i] = m.score;
-    seen.add(i < j ? i * n + j : j * n + i);
+  for (const r of results) {
+    for (const m of r.matches ?? []) {
+      const i = index.get(m.seedNodeId);
+      const j = index.get(m.targetNodeId);
+      if (i === undefined || j === undefined || i === j) continue;
+      cos[i * n + j] = cos[j * n + i] = m.score;
+      seen.add(i < j ? i * n + j : j * n + i);
+    }
   }
   const want = (n * (n - 1)) / 2;
-  if (result.truncated || seen.size !== want) throw new Error(`similarNodes returned ${seen.size} of ${want} pairs${result.truncated ? ' (truncated)' : ''}; the split needs the complete matrix`);
+  if (truncated || seen.size !== want) throw new Error(`similarNodes returned ${seen.size} of ${want} pairs${truncated ? ' (truncated)' : ''}; the split needs the complete matrix`);
   return { kept, unembedded: nodeIds.filter((id) => unembedded.has(id)), cos };
 }
 
 /** Ward agglomerative merges over L2-normalized vectors given as a cosine matrix (Float64Array,
  * n×n). Distances are d² = 2(1 − cos); Lance–Williams updates keep exact Ward. Ties merge the
- * lowest index pair, so the result is deterministic for a sorted input. O(n³): fine to 300. */
+ * lowest index pair, so the result is deterministic for a sorted input. O(n³): ~100 ms at 600
+ * claims, ~450 ms at 1,000. */
 export function wardLinkage(n, cos) {
   const d = new Float64Array(n * n);
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) d[i * n + j] = Math.max(0, 2 * (1 - cos[i * n + j]));
