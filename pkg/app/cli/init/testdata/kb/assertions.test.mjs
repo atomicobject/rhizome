@@ -784,6 +784,17 @@ test('S2: a wikilink naming a Concept alias resolves to that Concept', (t) => {
   const upperRem = applyAssertions(upper, [{ assertion: 'assertions/u.md', removeConcepts: ['concepts/legacy/billing.md'] }], { apply: true });
   assert.notEqual(upperRem.ok && upperRem.totals.conceptsRemoved === 1, true, 'must not delete a link that names a different Concept');
   assert.equal(readFileSync(join(upper, 'assertions/u.md'), 'utf8'), before);
+
+  // A bare `.md` file inside a folder named like the Concept is not a filename match.
+  const dot = makeVault(t, {
+    'concepts/Billing.md': '---\nid: "cpt-billing"\ntype: "concept"\n---\nBilling.\n',
+    'concepts/billing/.md': '---\nid: "cpt-dot"\ntype: "concept"\n---\nDot.\n',
+    'assertions/d.md': '---\nid: "a-d"\nconcepts:\n  - "[[billing]]"\n---\nDot.\n',
+  });
+  const dotBefore = readFileSync(join(dot, 'assertions/d.md'), 'utf8');
+  const dotRem = applyAssertions(dot, [{ assertion: 'assertions/d.md', removeConcepts: ['concepts/billing/.md'] }], { apply: true });
+  assert.notEqual(dotRem.ok && dotRem.totals.conceptsRemoved === 1, true, 'must not delete a link that names a different Concept');
+  assert.equal(readFileSync(join(dot, 'assertions/d.md'), 'utf8'), dotBefore);
 });
 
 test('S3: duplicate predicate is accepted and written to frontmatter connections', (t) => {
