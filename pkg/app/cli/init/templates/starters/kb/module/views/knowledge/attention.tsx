@@ -155,9 +155,12 @@ function Group({
 function DriftBody({
   data,
   resolvesElsewhere,
+  partial,
 }: {
   data: Knowledge;
   resolvesElsewhere: (raw: string) => boolean;
+  /** Some declared links went unchecked, so there is no all-clear to give. */
+  partial: boolean;
 }) {
   const bindings = useModelBindings(),
     ready = !!bindings.data?.ready,
@@ -212,7 +215,7 @@ function DriftBody({
 
   return (
     <>
-      {none && (!ready || index.data) && (
+      {none && !partial && (!ready || index.data) && (
         <p className="ak-empty">
           No drift in the records read: every artifact and model file is synced after the claims it
           cites, and every reference resolves.
@@ -370,6 +373,7 @@ export function Drift() {
             <DriftBody
               data={state.data}
               resolvesElsewhere={(raw) => modelCapped || !!resolveNative(raw)}
+              partial={modelCapped}
             />
           </>
         ) : null
