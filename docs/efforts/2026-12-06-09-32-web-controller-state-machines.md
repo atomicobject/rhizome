@@ -4,10 +4,12 @@ id: "EFF-2026-12-06-09-32"
 aliases: ["EFF-2026-12-06-09-32"]
 name: "Web controller state machines"
 created-at: "2026-12-06T14:32:50Z"
-status: active
+status: complete
 plan-approved-by: Drew Colthorp
 summary: "Model the four ref-heavy web controllers in TLA+, extract each into a pure reducer with a thin React runner, and fix the bugs the models reproduced."
 governing-specs: ["[[docs/specs/experience/schema-guided-note-editing|SPEC-0099]]","[[docs/specs/operations/node-subscriptions-and-live-update-runtime|SPEC-0020]]","[[docs/specs/experience/ontology-browser-navigation-model|SPEC-0030]]","[[docs/specs/experience/notes-workspace-shell|SPEC-0090]]"]
+pull-requests: ["#217","#219","#220","#224"]
+closed-at: "2026-12-07T01:44:08Z"
 ---
 
 # Web controller state machines
@@ -89,7 +91,12 @@ Four controllers run as pure, model-checked state machines with thin React runne
 
 ## Actual Delivered
 
-Record verified delivery, including partial outcomes.
+Partial delivery — three of four planned controllers extracted into pure state machines with thin React runners and merged on `main`, plus TLA+ models and reproducing model tests for all four controllers:
+
+- **Batch 1 — Vault event bridge (PR #217, `ce3959cbe`):** `web/src/query/vaultInvalidationMachine.ts` + thin `VaultInvalidationBridge.tsx` runner, exhaustive zero-DOM checker (`vaultInvalidationMachine.test.ts`), and 3 bug fixes (5 repros passing: first open after failed connection refreshes all; reconnect cancels pending graph timer and clears redundant index refetch). Also landed TLA+ models in `materials/` and reproducing `*.model.test.*` tests for all four controllers.
+- **Batch 4 — Note tabs (PR #219, `8f48e433c`):** `web/src/components/noteTabsMachine.ts` + `noteTabList.ts` + thin `useNoteTabs.ts` runner, bounded zero-DOM checker (`noteTabsMachine.test.ts`), and 2 bug-class fixes (7 repros passing: tabs opened or closed while the vault name loads survive hydration).
+- **Batch 3 — Pane stack and NoteTab (PR #220, `061402da6`):** `web/src/components/paneStackMachine.ts` + thin `usePaneStack.ts` runner, bounded zero-DOM checker (`paneStackMachine.test.ts`), and 2 bug fixes (Retry and Back reach a deleted section pane).
+- **Batch 2 — Ontology edit session (deferred / not merged):** Kept `web/src/components/useOntologyEditSession.ts` unchanged on `main`. Its TLA+ model (`materials/ontology-edit-session/OntologyEditSession.tla`) and four reproducing `it.fails` tests covering F1–F4 (`web/src/components/useOntologyEditSession.model.test.tsx`) remain on `main` as the baseline for a server+client protocol follow-up.
 
 ## Execution Notes
 
@@ -109,24 +116,59 @@ Record verified delivery, including partial outcomes.
 - 2026-12-06T19:54:00Z: Pane stack round-6 findings (S13, S14). The machine no longer keeps the URL: it follows only the URL NoteTab names at that moment, after every render that changes the URL or the stack, as 128679924's effect did. A root that loads in the same React batch as a link now opens only the link (S13). A read records its target, and a read React restarted asks for exactly that again, so a note whose path holds `#` keeps its structured ref (S14). Retry, file refresh, index retry and session reread already sent base's `resolvedRef || requestedRef`. As in base, a pane that never showed content still sends the locator string. The batched differential harness found three timing differences, now matched to base. First, an index-outdated failure waits for a `rendered` event after the edit session's effect, so a session reread in the same batch stands in for the retry. Second, the hook holds machine state in React state rather than useSyncExternalStore, so a settled read renders at the priority base's setState used. Third, `usePaneStack` takes NoteTab's URL and follows it after the session effect and before the index retry. Base's follow matched the stack as rendered, so a retry in the same commit that re-spelled a pane did not rename it for that follow. Retry is ignored on a pane already loading or no longer on the stack (PaneStack.tla's UserRetries and NoOrphanReads). Four model tests fail on 66f7456a7. Three of them pass on 128679924; the StrictMode `#` test fails there because base never loads under StrictMode. Two hook tests pin the Retry guards. The checker tells any URL at any step. It adds FollowsToldUrl, OnlyFollowingMovesStack, PushWaitsForRoot, ResumeRepeatsRead, RetriesAfterRender, RetriesOutdatedFailures and RenderSettles, and walks 701,538 states in about a minute. Each of 9 mutations breaks a named rule. In the harness, base's copy now takes one microtask for every failed read, as the runner does. With the TLA+ fixes in that copy, the harness ran 1,489,863 exhaustive sequences (4,382,423 steps, 2,421,422 batched) in path, node-ref and `#`-path tabs, plus 32,000 random walks of 30 steps. No divergence fell outside the TLA+ classes and two same-commit order classes. In the first order class, the same reads go out in another order. In the second, base starts an index retry for a pane its URL follow then closes, and aborts it at once. The model is unchanged, so TLC was not rerun.
 - 2026-12-06T20:58:37Z: Pane stack round-7 finding (S15). Two URL commits while the root's read settled left an extra pane: `[root, #t, #u]` where 128679924 settled `[root, #u]`. The cause was microtask timing. Base awaited reads through an async `fetchPaneWorkspace` wrapper, so a read landed one microtask after the runner took it. A location commit in that microtask rendered the root still loading in base, where the URL follow waited and skipped `#t`. The runner now reads through the same wrapper. The URL follow and index retry now decide by the stack React committed, as base's effects saw it: `urlChanged` and `rendered` carry `shown`, and a push goes above the panes shown. Base's edit session, file, node and index handlers read the latest stack, so those keep the runner's; resume is runner bookkeeping. The rebuilt harness found one more timing difference. Base read the index revision with useSyncExternalStore, so an index bump rendered in a microtask, and its retry restarted a failed pane before a session reread in flight landed. The hook now reads the revision the same way. Two model tests fail on 6dd1eb21a and pass on 128679924. The checker also tells the machine a lagging rendered stack and adds PushesAboveRendered; it walks about 700,000 states in about 98 s. Deciding by the latest stack breaks FollowsBaseRule, PushWaitsForRoot, PushesAboveRendered or RetriesOutdatedFailures, depending on the decision reverted. Finding the pane by index instead of id passes, because no URL commit reaches the states where the two differ. The harness now runs a verbatim copy of 128679924's `usePaneStack.ts` beside the new hook. Both sides go through the production location store, GraphQL client with fetch faked at HTTP, node event hub and index revision. They run outside act(), one at a time, with 0 to 24 microtasks or a task between a step's actions, including URL, settle, URL. It ran 49,271 steps (21,122 batched): 2,284 exhaustive one-step sequences from three starts, 1,000 walks of 20 and 500 of 30 in a path tab, and 300 walks of 20 in each of the node-ref and `#`-path tabs. Every divergence fell into a TLA+ fix class or an accepted order class. One new order variant was found: two panes issue the same read in another order, so a settle by index answers the other pane. Eleven sequences hit a task-gap race between setTimeout and React's scheduler; a rerun of each returned equal or an accepted class. The model is unchanged, so TLC was not rerun.
 - 2026-12-06T21:30:00Z: Pane stack approved by GPT-6.2 Sol after the rebuild on main's rule (S15 resolved; both request-order differences and a swapped-read variant accepted as non-behavioral). A differential harness ran a byte-identical copy of 128679924's hook beside the machine through the production location store and GraphQL client; it stays out of the repository.
+- 2026-12-07T01:40:00Z: Batch 2 (`useOntologyEditSession`) dropped after 6 review rounds on `t3/ontology-edit-session-machine`. Client-only fixes for F1–F5 repeatedly introduced new data-loss, stuck-Save, or broken-read races (Sol S19–S27) because the underlying protocol lacks server-side fences/commit-op receipts. Stripping F1–F5 down to pure base parity grew production code from 866 to 1,368 LOC (+58%) and ~3,960 test LOC for zero bug fixes while still hitting parity findings (S29–S32). Drew approved closing the effort with the 3 merged PRs (#217, #219, #220), deleting the unmerged edit-session worktree/branch, and recording F1–F5 as a server+client protocol follow-up.
 
 ## Deviations
 
 Record differences from the frozen plan and scope, with their authority.
 
 - Pane identity follows main's rule after 5 review rounds; Drew chose 2026-12-06. The machine copies 128679924's pane matching and keeps only the TLA+-found fixes. A differential test against the old hook shows equivalence.
+- Batch 2 (`useOntologyEditSession`) was dropped rather than merged; Drew Colthorp approved in chat ("yeah") on 2026-12-06. Fixing F1–F5 safely requires server protocol support (out of scope for this client-only effort), and a pure-parity extraction added ~500 prod LOC for zero bug fixes. The TLA+ model and four F1–F4 `it.fails` repros remain on `main` (`web/src/components/useOntologyEditSession.model.test.tsx`), and the full failure catalog (including prose-only findings from the dropped branch) is preserved under `## Follow-ups`.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-Record recurring friction and the smallest durable improvement.
+- **Differential harness first on behavior-preserving extractions:** Both `usePaneStack` (7 rounds) and `useOntologyEditSession` (6 rounds) burned multiple review rounds discovering subtle parity regressions before building a side-by-side differential harness against the original hook. For future extractions with a no-regression constraint, run a differential harness over the real client/store boundaries on round 1 before inventing new rules.
+- **Fix protocol gaps before rewriting the client state machine:** `useOntologyEditSession` showed that client-only state-machine refactors cannot safely close distributed sync races (F1–F5) when the server protocol lacks commit-op receipts or session fences. Fix the server+client contract together in a dedicated effort, then build the client machine against the clean contract.
+- **Bound slow exhaustive state-walker tests in `vitest run`:** Measured on `main`, `web/src/components/paneStackMachine.test.ts` takes ~75s (1 test walking ~700k states) and `web/src/components/noteTabsMachine.test.ts` takes ~23s, versus 3ms for `vaultInvalidationMachine.test.ts`. Consider bounding or splitting deep state-space walks out of the default inner-loop `vitest run` gate if they slow down local iteration or CI.
+
+## Follow-ups
+
+Edit-session weaknesses for a dedicated server+client follow-up effort, separated into checks preserved on `main` versus prose-only findings recorded from the dropped Batch 2 branch (`t3/ontology-edit-session-machine`):
+
+### Preserved checks on `main`
+
+- **Four `it.fails` repros in `web/src/components/useOntologyEditSession.model.test.tsx` (F1–F4):**
+  - F1: `shows a backed-up edit after a reload whose restore request fails`
+  - F2: `can still save after a Save request never reached the server`
+  - F3: `keeps an edit typed during a Save whose reply is lost`
+  - F4: `writes an edit typed during a Save that a reload interrupted`
+- **Preserved TLA+ rules in `materials/ontology-edit-session/OntologyEditSession.tla`:** `DiscardIsFinal`, `NewestEditShown`, `SaveWritesOnce`, `SaveAdoptedOnce`, `SaveWritesWhatYouSaw`, `NoStaleRevisionRefusal`, and `HeldSaveStaysRetryable` (a held Save refused for its revision stays held through a failed restore while edits start a new session; another tab's stage or a lost stage reply leaves the client's revision stale and rolls back the next edit).
+
+### Prose-only findings from the dropped Batch 2 branch (not currently checked on `main`)
+
+- **Why F1–F5 need server protocol support (Sol rounds 4–5):** Client-only fixes repeatedly opened new data-loss, stuck-Save, or broken-read paths, pointing to missing server commit receipts (committed ops/revisions), session fences, verified snapshot bases, or server-side staging reconciliation:
+  - F5 (restore-time loss): a clean restore at the backup's revision hides a backed-up edit whose stage a reload cut off and deletes its backup;
+  - S19: removed edit returns after reload with Save doing nothing;
+  - S20: F2 retry with `replace: true` drops an acknowledged id-less alias;
+  - S21: F3 recovered stage leaves later Saves stuck at rev 2 vs server rev 3;
+  - S22: F4 second reload + restart loses a Save base completes;
+  - S23: F4 added stage loses reply and causes next unrelated edit to roll back;
+  - S24: live session ignores commit snapshot while F4 treated snapshot ops as written;
+  - S25: F1 refused backup attached via `useActiveEditSession` breaks unrelated GraphQL/ontology reads;
+  - S26: F5 keeps a clean restore's backup alive so another tab's no-op stage + reload + editing another field while preview is pending wipes the new edit's backup and causes `create` rev 1 to be ignored below rev 3;
+  - S27: F5 attaches local edits to the clean preview with empty `baseDocuments`, which Go refuses after restart.
+- **Revision 0 skips server conflict checks:** A stage or Save after the server refused a session's first edit, and a backed-up Save made before the session had a revision, can send `expectedRevision: 0`.
+- **Stale-revision rollback loss:** Under stale-revision refusals, rolling back the next edit drops user changes rather than preserving them for retry.
+- **Queued Save witnesses & prototype-named op IDs:** A queued Save flushes edits with witnesses from before an earlier in-flight Save landed, causing cascading commit conflicts; and `useOntologyEditSession.ts` reads `submission.boundaryRevisions[operationKey(op)]` without `Object.hasOwn`, dropping a new op named `__proto__`/`constructor`/`toString` staged during an in-flight Save.
+- **Restore, restart, and multi-tab races:** Clean restore hiding local edits or letting a later Save overwrite another tab's value; reload before create reply restoring without a revision; edit typed during restore staging to a separate session; earlier page's stage/Discard landing after restore; restart leaving a held Save to rebuild an older session; another tab's rebuild dropping this page's staged edits; Changes removals dropping concurrent edits or forgotten across reload.
 
 ## Status
 
-Explain the current state, next unfinished task, and any blocker.
+Closed with partial delivery (3 of 4 controllers merged in #217, #219, #220; Batch 2 `useOntologyEditSession` deferred to a server+client protocol follow-up). Frozen stories `SPEC-0020-US3`, `SPEC-0030-US2`, `SPEC-0030-US3`, `SPEC-0099-US2`, and `SPEC-0099-US3` remain `ready` because this effort targeted specific controller bugs rather than full story delivery; `SPEC-0090-US2` is already `satisfied`.
