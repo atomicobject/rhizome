@@ -306,9 +306,11 @@ func ensureContainedSpillDir(root, dir string) error {
 		cur = filepath.Join(cur, part)
 		info, err := os.Lstat(cur)
 		if errors.Is(err, os.ErrNotExist) {
-			mkErr := os.Mkdir(cur, 0o700)
+			var mkErr error
 			if i == len(parts)-1 {
 				mkErr = createPrivateDir(cur)
+			} else {
+				mkErr = os.Mkdir(cur, 0o700)
 			}
 			if mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
 				return mkErr
