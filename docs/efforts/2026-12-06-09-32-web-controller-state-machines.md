@@ -96,7 +96,7 @@ Partial delivery — three of four planned controllers extracted into pure state
 - **Batch 1 — Vault event bridge (PR #217, `ce3959cbe`):** `web/src/query/vaultInvalidationMachine.ts` + thin `VaultInvalidationBridge.tsx` runner, exhaustive zero-DOM checker (`vaultInvalidationMachine.test.ts`), and 3 bug fixes (5 repros passing: first open after failed connection refreshes all; reconnect cancels pending graph timer and clears redundant index refetch). Also landed TLA+ models in `materials/` and reproducing `*.model.test.*` tests for all four controllers.
 - **Batch 4 — Note tabs (PR #219, `8f48e433c`):** `web/src/components/noteTabsMachine.ts` + `noteTabList.ts` + thin `useNoteTabs.ts` runner, bounded zero-DOM checker (`noteTabsMachine.test.ts`), and 2 bug-class fixes (7 repros passing: tabs opened or closed while the vault name loads survive hydration).
 - **Batch 3 — Pane stack and NoteTab (PR #220, `061402da6`):** `web/src/components/paneStackMachine.ts` + thin `usePaneStack.ts` runner, bounded zero-DOM checker (`paneStackMachine.test.ts`), and 2 bug fixes (Retry and Back reach a deleted section pane).
-- **Batch 2 — Ontology edit session (deferred / not merged):** Kept `web/src/components/useOntologyEditSession.ts` unchanged on `main`. Its TLA+ model (`materials/ontology-edit-session/`) and reproducing `it.fails` tests (`web/src/components/useOntologyEditSession.model.test.tsx`) remain on `main` as the baseline for a server+client protocol follow-up.
+- **Batch 2 — Ontology edit session (deferred / not merged):** Kept `web/src/components/useOntologyEditSession.ts` unchanged on `main`. Its TLA+ model (`materials/ontology-edit-session/OntologyEditSession.tla`) and four reproducing `it.fails` tests covering F1–F4 (`web/src/components/useOntologyEditSession.model.test.tsx`) remain on `main` as the baseline for a server+client protocol follow-up.
 
 ## Execution Notes
 
@@ -123,7 +123,7 @@ Partial delivery — three of four planned controllers extracted into pure state
 Record differences from the frozen plan and scope, with their authority.
 
 - Pane identity follows main's rule after 5 review rounds; Drew chose 2026-12-06. The machine copies 128679924's pane matching and keeps only the TLA+-found fixes. A differential test against the old hook shows equivalence.
-- Batch 2 (`useOntologyEditSession`) was dropped rather than merged; Drew Colthorp approved in chat ("yeah") on 2026-12-06. Fixing F1–F5 safely requires server protocol support (out of scope for this client-only effort), and a pure-parity extraction added ~500 prod LOC for zero bug fixes. The TLA+ model and `it.fails` repros remain on `main` (`web/src/components/useOntologyEditSession.model.test.tsx`), and the full failure catalog is preserved under `## Follow-ups`.
+- Batch 2 (`useOntologyEditSession`) was dropped rather than merged; Drew Colthorp approved in chat ("yeah") on 2026-12-06. Fixing F1–F5 safely requires server protocol support (out of scope for this client-only effort), and a pure-parity extraction added ~500 prod LOC for zero bug fixes. The TLA+ model and four F1–F4 `it.fails` repros remain on `main` (`web/src/components/useOntologyEditSession.model.test.tsx`), and the full failure catalog (including prose-only findings from the dropped branch) is preserved under `## Follow-ups`.
 
 ## Closure Checklist
 
@@ -140,9 +140,21 @@ Record differences from the frozen plan and scope, with their authority.
 
 ## Follow-ups
 
-Edit-session weaknesses reproduced in `web/src/components/useOntologyEditSession.model.test.tsx` (`it.fails`) and `materials/ontology-edit-session/` for a dedicated server+client follow-up effort:
+Edit-session weaknesses for a dedicated server+client follow-up effort, separated into checks preserved on `main` versus prose-only findings recorded from the dropped Batch 2 branch (`t3/ontology-edit-session-machine`):
 
-- **Deferred F1–F5 edit-session fixes (needs server protocol support):** Likely requires server commit receipts reporting committed ops/revisions, session fences, verified snapshot bases, or server-side staging reconciliation, because client-only fixes opened new data-loss, stuck-Save, and broken-read paths across Sol rounds 4–5:
+### Preserved checks on `main`
+
+- **Four `it.fails` repros in `web/src/components/useOntologyEditSession.model.test.tsx` (F1–F4):**
+  - F1: `shows a backed-up edit after a reload whose restore request fails`
+  - F2: `can still save after a Save request never reached the server`
+  - F3: `keeps an edit typed during a Save whose reply is lost`
+  - F4: `writes an edit typed during a Save that a reload interrupted`
+- **Preserved TLA+ rules in `materials/ontology-edit-session/OntologyEditSession.tla`:** `DiscardIsFinal`, `NewestEditShown`, `SaveWritesOnce`, `SaveAdoptedOnce`, `SaveWritesWhatYouSaw`, `NoStaleRevisionRefusal`, and `HeldSaveStaysRetryable` (a held Save refused for its revision stays held through a failed restore while edits start a new session; another tab's stage or a lost stage reply leaves the client's revision stale and rolls back the next edit).
+
+### Prose-only findings from the dropped Batch 2 branch (not currently checked on `main`)
+
+- **Why F1–F5 need server protocol support (Sol rounds 4–5):** Client-only fixes repeatedly opened new data-loss, stuck-Save, or broken-read paths, pointing to missing server commit receipts (committed ops/revisions), session fences, verified snapshot bases, or server-side staging reconciliation:
+  - F5 (restore-time loss): a clean restore at the backup's revision hides a backed-up edit whose stage a reload cut off and deletes its backup;
   - S19: removed edit returns after reload with Save doing nothing;
   - S20: F2 retry with `replace: true` drops an acknowledged id-less alias;
   - S21: F3 recovered stage leaves later Saves stuck at rev 2 vs server rev 3;
@@ -152,10 +164,9 @@ Edit-session weaknesses reproduced in `web/src/components/useOntologyEditSession
   - S25: F1 refused backup attached via `useActiveEditSession` breaks unrelated GraphQL/ontology reads;
   - S26: F5 keeps a clean restore's backup alive so another tab's no-op stage + reload + editing another field while preview is pending wipes the new edit's backup and causes `create` rev 1 to be ignored below rev 3;
   - S27: F5 attaches local edits to the clean preview with empty `baseDocuments`, which Go refuses after restart.
-  - Covered by `it.fails` repros in `web/src/components/useOntologyEditSession.model.test.tsx` (F1 failed restore backup visibility, F2 dropped Save retryability, F3 edit typed during lost-reply Save, F4 edit typed during reload-interrupted Save, F5 backed-up edit whose stage a reload cut off).
-- **Revision 0 skips server conflict checks:** A stage or Save after the server refused a session's first edit, and a backed-up Save made before the session had a revision (TLA+ `NoZeroRevision`).
-- **Held Save & stale-revision refusals:** A held Save refused for its revision stays held through a failed restore while edits start a new session (`HeldSaveStaysRetryable`); another tab's stage or a lost stage reply leaves the client's revision stale and rolls back the next edit (`NoStaleRevisionRefusal`, `StaleRefusalKeepsEdits`).
-- **Queued Save witnesses & prototype-named op IDs:** A queued Save flushes edits with witnesses from before an earlier in-flight Save landed, causing cascading commit conflicts; and base `useOntologyEditSession.ts` reads `submission.boundaryRevisions[operationKey(op)]` without `Object.hasOwn`, dropping a new op named `__proto__`/`constructor`/`toString` staged during an in-flight Save.
+- **Revision 0 skips server conflict checks:** A stage or Save after the server refused a session's first edit, and a backed-up Save made before the session had a revision, can send `expectedRevision: 0`.
+- **Stale-revision rollback loss:** Under stale-revision refusals, rolling back the next edit drops user changes rather than preserving them for retry.
+- **Queued Save witnesses & prototype-named op IDs:** A queued Save flushes edits with witnesses from before an earlier in-flight Save landed, causing cascading commit conflicts; and `useOntologyEditSession.ts` reads `submission.boundaryRevisions[operationKey(op)]` without `Object.hasOwn`, dropping a new op named `__proto__`/`constructor`/`toString` staged during an in-flight Save.
 - **Restore, restart, and multi-tab races:** Clean restore hiding local edits or letting a later Save overwrite another tab's value; reload before create reply restoring without a revision; edit typed during restore staging to a separate session; earlier page's stage/Discard landing after restore; restart leaving a held Save to rebuild an older session; another tab's rebuild dropping this page's staged edits; Changes removals dropping concurrent edits or forgotten across reload.
 
 ## Status
