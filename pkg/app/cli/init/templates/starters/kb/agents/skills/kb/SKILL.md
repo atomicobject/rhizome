@@ -41,7 +41,7 @@ Load only the reference for your current goal; add another only when it names it
 | Steer execution ("steer our next slice"): capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |
 | Extend the ontology (Tier 1 zero-SDL / Tier 2 10-line SDL) or progressive-disclosure UX | `references/extend.md` |
 | Audit this KB: run deterministic checks + isolated Agent-as-Judge verification (`SOUND`/`THIN_ICE`/`CONTESTED`/`ABSTAIN_TRUNCATED`) | `references/challenge.md` |
-| Resolve tensions, supersede stale claims, refresh indexes, audit product scope | `references/curate.md` |
+| Resolve tensions, supersede stale claims, apply assertion triage batches, refresh indexes, audit product scope | `references/curate.md` |
 | Read or maintain Area notes (the regions above concepts): live area facts, summary and findings refresh, citation checks, what needs a person | `references/areas.md` |
 | Read or maintain Neighborhood notes (topical quarters inside dense concepts): split proposals, attachment, summary refresh, verification; read-only unfiled and hygiene triage reports | `references/neighborhoods.md` |
 | Write grounded stakeholder briefs, migration specs, or decision memos (`Artifact`) | `references/brief.md` |
@@ -85,4 +85,5 @@ Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome
 - `rzm kb migrate-from-ao-kb` / `node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs`: preview (`--dry-run`) and apply (`--apply`) clean migration from legacy `ao-kb` setups to `kb`.
 - `node .rhizome/modules/kb/scripts/areas.mjs`: `check`, `packet --top <K>`, `apply`, `verify` (also `rzm kb areas-verify`) for Area text upkeep; agents change only summary and findings text (`references/areas.md`).
 - `node .rhizome/modules/kb/scripts/neighborhoods.mjs`: `propose-split` (a person approves `--apply`), `attach`, `check`, `packet`, `apply`, `verify` (also `rzm kb neighborhoods-verify`); `node .rhizome/modules/kb/scripts/triage.mjs`: read-only `unfiled` and `hygiene` proposal reports (`references/neighborhoods.md`).
+- `node .rhizome/modules/kb/scripts/assertions.mjs`: validated, idempotent batch mutator for Markdown `Assertion` frontmatter (`apply --input <file.jsonl|json>` or `--from-triage <report.json> --min-score <0..1>`; dry run by default, `--apply` to write; `references/curate.md`).
 - `rzm kb check` / `node .rhizome/modules/kb/scripts/check.mjs`, `rzm kb readiness`, `rzm kb index`, `rzm kb read-evidence`: health checks, readiness verification, indexing, and raw evidence reads.
