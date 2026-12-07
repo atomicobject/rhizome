@@ -87,9 +87,47 @@ After any curation batch:
 
 ## 5. Triage Unfiled Claims and Hygiene (read-only reports)
 
-`triage.mjs` finds curation work from stored embeddings plus Jev and never edits the vault; act on its proposals with the steps above, and get a person's approval for new Concepts, Areas, or neighborhoods (`references/neighborhoods.md` §6 has the details):
+`triage.mjs` finds curation work from stored embeddings plus Jev and never edits the vault. Act on Markdown `Assertion` proposals with `assertions.mjs` (§6), act on YAML `KbClaim` updates with `kb-graph.mjs` (§1 and §2), and get a person's approval for new Concepts, Areas, or neighborhoods (`references/neighborhoods.md` §6 has the details):
 
-- **Unfiled claims:** `node .rhizome/modules/kb/scripts/triage.mjs unfiled --out <file>` proposes existing Concepts for assertions that link none (high and medium tiers), Areas for Concepts in no Area, and names for new Concepts or Areas from homeless clusters.
+- **Unfiled claims:** `node .rhizome/modules/kb/scripts/triage.mjs unfiled --json --out .rhizome/state/kb-triage/unfiled.json` proposes existing Concepts for assertions that link none (high and medium tiers), Areas for Concepts in no Area, and names for new Concepts or Areas from homeless clusters.
 - **Hygiene:** `node .rhizome/modules/kb/scripts/triage.mjs hygiene --concept concepts/<slug>.md` (or `--since <ISO>`, or `--by-concept`) flags unlinked near-duplicates, likely supersessions, contradictions, and answered questions with pair links and scores. Confirm each against the claims' sources before linking `supersedes`, `contradicts`, or `resolves`.
 - Without Jev credentials both print embedding-only shortlists marked `unscreened`; report them as unscreened.
 - Dense Concepts (more than 30 claims) can be split into `Neighborhood` notes with `neighborhoods.mjs propose-split`, and `neighborhoods.mjs attach` files new claims into accepted neighborhoods (`references/neighborhoods.md`).
+
+## 6. Apply Markdown Assertion Batches (`assertions.mjs`)
+
+Use `assertions.mjs` to apply validated, idempotent frontmatter updates to Markdown `Assertion` notes (`concepts`, `status`, and map-shaped `connections`). It runs as a dry run by default and writes atomically per file only with `--apply`. Before writing any file, it validates the whole batch for file existence, note types, allowed statuses and predicates, `.rhizome/source-ownership.yml`, and product scope. All untouched frontmatter lines and body bytes stay identical.
+
+1. **Apply screened `triage.mjs unfiled --json` concept links (dry run first):**
+   ```bash
+   node .rhizome/modules/kb/scripts/assertions.mjs apply \
+     --from-triage .rhizome/state/kb-triage/unfiled.json \
+     --min-score 0.8
+   ```
+   Review the planned diff summary and any tiny-Concept review note, then write:
+   ```bash
+   node .rhizome/modules/kb/scripts/assertions.mjs apply \
+     --from-triage .rhizome/state/kb-triage/unfiled.json \
+     --min-score 0.8 \
+     --apply
+   ```
+   `--from-triage` rejects `unscreened` reports and `hygiene` reports so unreviewed pairs are never auto-written.
+
+2. **Apply confirmed hygiene pairs or custom edits via `--input <file.jsonl|json>`:**
+   Write one JSON object per line (or a JSON array) with `assertion` and any of `addConcepts`, `removeConcepts`, `status`, and `addConnections` (`[{predicate, target}]`). When superseding a Markdown `Assertion`, add `supersedes` on the newer claim. Add `superseded-by` and `status: "superseded"` on the older claim so `triage.mjs`, `areas.mjs`, and `neighborhoods.mjs` exclude it:
+   ```json
+   {"assertion":"assertions/reminders-24h.md","addConnections":[{"predicate":"supersedes","target":"assertions/reminders-48h.md"}]}
+   {"assertion":"assertions/reminders-48h.md","status":"superseded","addConnections":[{"predicate":"superseded-by","target":"assertions/reminders-24h.md"}]}
+   ```
+   Preview, then apply:
+   ```bash
+   node .rhizome/modules/kb/scripts/assertions.mjs apply --input .rhizome/state/kb-triage/ops.jsonl
+   node .rhizome/modules/kb/scripts/assertions.mjs apply --input .rhizome/state/kb-triage/ops.jsonl --apply
+   ```
+
+3. **Reindex and verify after `--apply`:**
+   ```bash
+   rzm index
+   node .rhizome/modules/kb/scripts/verify-quotes.mjs --strict
+   ```
+   Rerun `triage.mjs unfiled` or `triage.mjs hygiene` on the same scope to confirm filed claims and settled pairs drop as expected.

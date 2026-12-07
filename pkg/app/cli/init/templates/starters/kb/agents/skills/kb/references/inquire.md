@@ -4,7 +4,7 @@ Use this reference to answer questions spanning primary evidence (`Source`, `Ass
 
 ## 0. Progressive Disclosure Ladder: Pick the Altitude First
 
-Broad or dense-Concept questions should not start with dozens of raw assertions. Climb down only as far as the question needs; each rung is one fast read-only call. All three reads below are inquiry only: never run `areas.mjs`, `neighborhoods.mjs`, `triage.mjs`, or `verify-quotes.mjs` to answer a question.
+Broad or dense-Concept questions should not start with dozens of raw assertions. Climb down only as far as the question needs; each rung is one fast read-only call. All three reads below are inquiry only: never run `areas.mjs`, `neighborhoods.mjs`, `triage.mjs`, `assertions.mjs`, or `verify-quotes.mjs` to answer a question.
 
 | Altitude | When | One call |
 | --- | --- | --- |
