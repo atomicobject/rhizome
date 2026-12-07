@@ -221,3 +221,35 @@ func TestRuntimeNextPreservesExplicitKeyPresenceWithoutStoringIt(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "pa-flag")
 }
+
+func TestTypeSafeReportMatchesResolverAndOmitsSecrets(t *testing.T) {
+	env := testEnv(t, nil)
+	f := Factory{Load: signedOut, bundle: bundleWith("")}
+	report := f.TypeSafeReport(env)
+	require.Equal(t, "typesafe", report.Provider)
+	require.Equal(t, SourceNone, report.Source)
+	require.Equal(t, "not_configured", report.Reason)
+
+	locked := Factory{Load: func() (Managed, bool, error) { return nil, false, errors.New("secret-store-error") }, bundle: bundleWith("")}
+	report = locked.TypeSafeReport(env)
+	require.Equal(t, SourceNone, report.Source)
+	require.Equal(t, "session_unavailable", report.Reason)
+
+	setPreferences(t, env, map[string]string{"typesafe": "server"}, nil)
+	report = f.TypeSafeReport(env)
+	require.Equal(t, SourceNone, report.Source)
+	require.Equal(t, "server_signed_out", report.Reason)
+
+	setPreferences(t, env, map[string]string{"typesafe": "key"}, nil)
+	report = f.TypeSafeReport(env)
+	require.Equal(t, SourceNone, report.Source)
+	require.Equal(t, "key_missing", report.Reason)
+
+	directEnv := testEnv(t, map[string]string{"TYPESAFE_API_KEY": "ts-synthetic-secret"})
+	report = f.TypeSafeReport(directEnv)
+	require.Equal(t, SourceDirect, report.Source)
+	require.Empty(t, report.Reason)
+	encoded, err := json.Marshal(report)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "ts-synthetic-secret")
+}

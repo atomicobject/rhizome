@@ -129,10 +129,10 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
 }
 
 /** A model caller over fake clients: `answer(stage, item)` returns Jev answers, `write(prompt)` a generation. */
-function fakeCaller({ jev = true, answer = () => ({}), write = () => ({}), cacheDir = null, budgetUsd = null } = {}) {
+function fakeCaller({ jev = true, credential = null, answer = () => ({}), write = () => ({}), cacheDir = null, budgetUsd = null, progress = null } = {}) {
   const log = { evaluate: [], generate: [] };
   const clients = {
-    checkJevCredentials: async () => ({ configured: jev, source: jev ? 'env' : 'none' }),
+    checkJevCredentials: async () => (typeof credential === 'function' ? credential() : credential ?? ({ configured: jev, source: jev ? 'env' : 'none' })),
     evaluateBatch: async (req) => {
       log.evaluate.push(req);
       return { items: req.items.map((it) => ({ id: it.id, status: 'succeeded', response: { answers: answer(it) } })), usage: { input_tokens: 1000 * req.items.length, output_tokens: 0 } };
@@ -142,7 +142,7 @@ function fakeCaller({ jev = true, answer = () => ({}), write = () => ({}), cache
       return { output: write(req.prompt, req), model: 'claude-sonnet-5-5', usage: { inputTokens: 2000, outputTokens: 300 } };
     },
   };
-  return { caller: makeModelCaller({ clients, cacheDir, budgetUsd }), log, clients };
+  return { caller: makeModelCaller({ clients, cacheDir, budgetUsd, progress }), log, clients };
 }
 
 // ---------------------------------------------------------------- a split concept
@@ -743,5 +743,51 @@ test('Greptile P1: attach --apply refuses to overwrite when on-disk members chan
     assert.match(readFileSync(join(dir, nbPath), 'utf8'), /"a-2"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('attach and proposeSplit surface jevUnavailable hint, reason, or check error instead of swallowing it', async () => {
+  const root = vault(attachFiles());
+  try {
+    const hint = 'Rhizome session expired — run `rzm auth login`';
+    const hinted = await attach(root, fixture(root, attachClaims(), { groupScore }).gql, {
+      caller: fakeCaller({ credential: { configured: false, source: 'none', reason: 'server_signed_out', hint } }).caller,
+    });
+    assert.equal(hinted.jev, false);
+    assert.equal(hinted.jevUnavailable, hint);
+
+    const errored = await attach(root, fixture(root, attachClaims(), { groupScore }).gql, {
+      caller: fakeCaller({ credential: () => { throw new Error('evaluate-batch --check-credentials: binary too old'); } }).caller,
+    });
+    assert.equal(errored.jev, false);
+    assert.match(errored.jevUnavailable, /binary too old/);
+
+    const ok = await attach(root, fixture(root, attachClaims(), { groupScore }).gql, {
+      caller: fakeCaller({ jev: true, answer: () => ({ belongs_to_neighborhood: { noul: 0.2 } }) }).caller,
+    });
+    assert.equal(ok.jev, true);
+    assert.equal(ok.jevUnavailable, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  const splitRoot = vault();
+  try {
+    const { claims, vectors } = bigCity();
+    const small = claims.slice(0, 20);
+    const { gql } = fixture(splitRoot, small, { vectors, concepts: [BIG] });
+    const out = join(splitRoot, 'proposal.json');
+    const hint = 'No TypeSafe credential configured — run `rzm auth login` or set TYPESAFE_API_KEY';
+    const p = await proposeSplit(splitRoot, gql, {
+      concept: BIG,
+      force: true,
+      out,
+      caller: fakeCaller({ credential: { configured: false, source: 'none', reason: 'not_configured', hint }, write: splitWriter }).caller,
+    });
+    assert.equal(p.jev, false);
+    assert.equal(p.jevUnavailable, hint);
+    assert.match(readFileSync(join(splitRoot, 'proposal.md'), 'utf8'), /Jev unavailable \(No TypeSafe credential configured/);
+  } finally {
+    rmSync(splitRoot, { recursive: true, force: true });
   }
 });

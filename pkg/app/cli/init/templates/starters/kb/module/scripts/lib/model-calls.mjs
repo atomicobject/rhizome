@@ -120,7 +120,7 @@ export function rzmModelClients(rzm = 'rzm', { cwd } = {}) {
     throw new Error(`${what}: ${(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(-500)}`);
   };
   return {
-    /** `{configured, source}` for Jev's TypeSafe access, without evaluating anything. */
+    /** `{configured, source, reason?, hint?}` for Jev's TypeSafe access, without evaluating anything. */
     checkJevCredentials: async () => parse(await run(['agent', 'evaluate-batch', '--check-credentials']), 'evaluate-batch --check-credentials'),
     evaluateBatch: async (request) => parse(await run(['agent', 'evaluate-batch'], JSON.stringify(request)), 'evaluate-batch'),
     async generate({ provider, model, effort, prompt, schema }) {

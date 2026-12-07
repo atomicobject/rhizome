@@ -224,7 +224,13 @@ func (f Factory) VoyageSource(env vaultconfig.Env) Source {
 
 // TypeSafeSource reports where TypeSafe access would come from.
 func (f Factory) TypeSafeSource(env vaultconfig.Env) Source {
-	return f.resolve(env, "typesafe", "").source
+	return f.TypeSafeReport(env).Source
+}
+
+// TypeSafeReport reports how TypeSafe access would resolve, including the
+// bounded reason when unconfigured. It never includes credentials.
+func (f Factory) TypeSafeReport(env vaultconfig.Env) Report {
+	return f.resolve(env, "typesafe", "").report
 }
 
 // SignedIn reports whether a team session is available.

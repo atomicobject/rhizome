@@ -119,3 +119,29 @@ func TestEnsureTransportStartsTheGatewayBeforeEachRequest(t *testing.T) {
 		t.Fatal("a gateway that cannot start must fail the request")
 	}
 }
+
+func TestStatusDistinguishesExpiredFromNeverSignedIn(t *testing.T) {
+	never := &access{at: time.Now(), state: session.Status{}}
+	got := never.status()
+	if got.SignedIn || got.ExpiresAt != nil {
+		t.Fatalf("never signed in: got %+v, want SignedIn=false and nil ExpiresAt", got)
+	}
+
+	expiredAt := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	expired := &access{at: time.Now(), state: session.Status{
+		SignedIn:         false,
+		Email:            "person@example.test",
+		Origin:           "https://team.example.test",
+		SessionExpiresAt: expiredAt,
+	}}
+	got = expired.status()
+	if got.SignedIn {
+		t.Fatalf("expired session: got SignedIn=true")
+	}
+	if got.ExpiresAt == nil || !got.ExpiresAt.Equal(expiredAt) {
+		t.Fatalf("expired session: got ExpiresAt=%v, want %v", got.ExpiresAt, expiredAt)
+	}
+	if got.Email != "" || got.Origin != "" {
+		t.Fatalf("expired session should not expose account metadata: got %+v", got)
+	}
+}

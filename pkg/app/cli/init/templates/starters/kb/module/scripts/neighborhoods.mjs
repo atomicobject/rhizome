@@ -335,6 +335,17 @@ function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+async function checkJev(caller) {
+  if (!caller) return { jev: false, jevUnavailable: null };
+  try {
+    const cred = await caller.checkJevCredentials();
+    if (cred?.configured) return { jev: true, jevUnavailable: null };
+    return { jev: false, jevUnavailable: cred?.hint || cred?.reason || cred?.error || 'Jev credentials are not configured' };
+  } catch (err) {
+    return { jev: false, jevUnavailable: err?.message || 'Jev credential check failed' };
+  }
+}
+
 const BELONGS = noul('Does the claim fit the neighborhood: the same topic or subtopic as its title, summary and sample claims, so a reader of the neighborhood would expect to find it there?');
 
 /** Prunes stale member ids, then attaches unassigned eligible claims of split concepts (US3):
@@ -347,8 +358,7 @@ export async function attach(root, gql, { concept, apply: write = false, caller 
   if (concept && !cities.length) throw new Error(`${concept} has no neighborhoods yet; run propose-split first`);
   const stateFile = join(stateRoot, REJECTIONS);
   const state = readJson(stateFile, { version: 1, entries: {} });
-  let jev = false;
-  if (caller) { try { jev = Boolean((await caller.checkJevCredentials()).configured); } catch { jev = false; } }
+  const { jev, jevUnavailable } = await checkJev(caller);
   const membersOf = new Map(cities.flatMap((c) => c.notes.map((n) => [n.path, n.members])));
   const beforeText = new Map();
   if (write) {
@@ -469,7 +479,7 @@ export async function attach(root, gql, { concept, apply: write = false, caller 
     }
     writeAtomic(stateFile, `${JSON.stringify(state, null, 1)}\n`);
   }
-  return { applied: write, jev, changed: changes.map((c) => c.path), concepts: report, ...(caller ? { spend: caller.spend() } : {}) };
+  return { applied: write, jev, ...(jevUnavailable ? { jevUnavailable } : {}), changed: changes.map((c) => c.path), concepts: report, ...(caller ? { spend: caller.spend() } : {}) };
 }
 
 // ---------------------------------------------------------------- propose-split
@@ -514,6 +524,7 @@ function citedMembers(findings, allowed) {
 
 function proposalMarkdown(p) {
   const lines = [`# Neighborhood proposal: ${p.concept}`, '', `${p.eligible} eligible claims, ${p.embedded} embedded; ${p.neighborhoods.length} neighborhoods; ${p.unassigned.length} left unassigned.`, ''];
+  if (p.jevUnavailable) lines.push(`> Jev unavailable (${p.jevUnavailable}); coherence and grounding were not screened.`, '');
   for (const n of p.neighborhoods) {
     lines.push(`## ${n.title} (${n.members.length})`, '', `\`${n.id}\` → \`${n.path}\``, '', n.summary ?? '_No summary drafted._', '', ...n.findings.map((f) => `- ${f}`), '');
     if (n.outliers.length) lines.push(`Outliers moved to unassigned: ${n.outliers.join(', ')}`, '');
@@ -550,7 +561,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
   let clusters = core.wardClusters(kept.length, cos).map((c) => c.map((i) => byNode.get(kept[i])));
   const prose = await readProse(gql, pool.map((r) => r.path));
   const conceptName = city.conceptRow.name || base(concept);
-  const jev = caller ? Boolean(await caller.checkJevCredentials().then((r) => r.configured, () => false)) : false;
+  const { jev, jevUnavailable } = await checkJev(caller);
 
   const outliersOf = new Map();
   if (jev) {
@@ -609,6 +620,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
     unassigned: [...pool.filter((r) => !assignedIds.has(r.kbId)).map((r) => r.kbId), ...idless],
     vectors: { provider: s.provider ?? null, model: s.model ?? null, dimensions: s.dimensions ?? null },
     jev,
+    ...(jevUnavailable ? { jevUnavailable } : {}),
     neighborhoods,
     ...(caller ? { spend: caller.spend() } : {}),
     applied: false,
