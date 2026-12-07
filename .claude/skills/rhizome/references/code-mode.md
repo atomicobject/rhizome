@@ -19,7 +19,7 @@ JS
 
 ## Get the first useful result
 
-For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>" })` directly. Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. A full schema is for broad schema work.
+For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` directly (omit `inputs` when the recipe takes none; note plural `inputs`, unlike CLI `--input`). Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. A full schema is for broad schema work.
 
 Describe unfamiliar operation inputs together in one `code describe` call. Reuse those contracts and the session across scripts. Identity lookup is needed only when the question actually selects a configured person. Batch independent reads, and return the small result plus its warnings and pagination state rather than entire discovery catalogs.
 
@@ -107,10 +107,10 @@ A recipe run also returns its definition. For an answer, project `payload.result
 {"ok": true, "spilled": true, "outputFile": "/vault/.rhizome/state/code-execute/20261207T120000.000Z-1a2b3c4d.json",
  "outputBytes": 41230, "outputLines": 980, "summary": {"type": "object", "keyCount": 4, "fields": {"matches": "[array: 12 items]"}},
  "preserved": {"warnings": ["lexical fallback"], "fileOmissions": {"count": 2, "items": [{"at": "$.files.payload.files[3]", "path": "notes/b.md", "contentOmittedReason": "budget"}]}},
- "hint": "The full result is in outputFile …"}
+ "hint": "outputFile holds the full execution envelope ({ok, result, timing, ...}); your script's return value is under .result (e.g. jq '.result' <outputFile>) …"}
 ```
 
-The spilled file holds the full execution envelope (`ok`, `result`, `error`, `diagnostics`, `timing`) so large results, diagnostics, and failure details stay complete; on failure the stdout summary also keeps `error` and `mayHaveExecuted` (when `true`, inspect state before retrying). `preserved` repeats top-level `warnings`, `errors`, `error`, `coverage`, `truncated`, `outputTruncated`, `omitted`, `truncatedFiles`, `unembeddedCount`, and `narrowingHint` keys, and `fileOmissions` counts every `rzm.files` entry with a `contentOmittedReason` or `contentTruncated: true`, and every `rzm.files` payload with `remaining > 0`, with a bounded sample. Read `outputFile` with the harness's file read, by line range when it is long, instead of rerunning the script. Pass `--inline` (or `--max-stdout-bytes 0`) when a program parses the whole result from stdout, `--max-stdout-bytes <n>` to move the threshold, and `--output-file <path>` to always write the result to a chosen path. Spill files expire after 24 hours.
+The spilled file holds the full execution envelope (`ok`, `result`, `error`, `diagnostics`, `timing`), so your script's return value lives under `.result` (for example, `jq '.result' <outputFile>`) and large results, diagnostics, and failure details stay complete; on failure the stdout summary also keeps `error` and `mayHaveExecuted` (when `true`, inspect state before retrying). `preserved` repeats top-level `warnings`, `errors`, `error`, `coverage`, `truncated`, `outputTruncated`, `omitted`, `truncatedFiles`, `unembeddedCount`, and `narrowingHint` keys, and `fileOmissions` counts every `rzm.files` entry with a `contentOmittedReason` or `contentTruncated: true`, and every `rzm.files` payload with `remaining > 0`, with a bounded sample. Read `outputFile` with the harness's file read, by line range when it is long, instead of rerunning the script. Pass `--inline` (or `--max-stdout-bytes 0`) when a program parses the whole result from stdout, `--max-stdout-bytes <n>` to move the threshold, and `--output-file <path>` to always write the result to a chosen path. Spill files expire after 24 hours.
 
 JSON keeps each string on one line, so a long note body becomes one long line. When the result is mostly prose, write curated Markdown to a private temp file yourself, as shape 1 below does, and return its path with the counts, warnings, and omission flags.
 
@@ -203,7 +203,7 @@ return results.map((r, i) => ({
 **3. Run a recipe, then follow up on its rows.** Check each outcome before using it; a failed follow-up is part of the answer.
 
 ```js
-const run = await rzm.queryRecipe({ op: "run", id: "subsystem-guidance-notes" });
+const run = await rzm.queryRecipe({ op: "run", id: "subsystem-guidance-notes" }); // pass inputs: { <k>: "<v>" } when the recipe takes inputs
 if (!run.ok) return run;
 const rows = run.payload.result?.data?.referenceDoc ?? [];
 const oldest = rows.slice(0, 3);

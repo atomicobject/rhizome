@@ -4,7 +4,6 @@ version: 1
 writtenBy:
   version: v0.57.0
   channel: dev
-  commit: 01b560d2e
 written:
   .agents/skills/action-items/SKILL.md: af644c5b4743fc94
   .agents/skills/agentic-engineering/SKILL.md: b7550684fbab0b49
@@ -27,7 +26,7 @@ written:
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
   .agents/skills/rhizome/SKILL.md: 674661fef7e8d72d
   .agents/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .agents/skills/rhizome/references/code-mode.md: 477e63ab35e3818d
+  .agents/skills/rhizome/references/code-mode.md: 47a9f94d62fc4a3d
   .agents/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
   .agents/skills/rhizome/references/custom-views.md: 875317fe8fa95175
@@ -81,7 +80,7 @@ written:
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
   .claude/skills/rhizome/SKILL.md: 674661fef7e8d72d
   .claude/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .claude/skills/rhizome/references/code-mode.md: 477e63ab35e3818d
+  .claude/skills/rhizome/references/code-mode.md: 47a9f94d62fc4a3d
   .claude/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
   .claude/skills/rhizome/references/custom-views.md: 875317fe8fa95175
