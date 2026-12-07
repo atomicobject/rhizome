@@ -5,11 +5,13 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
-func tempSpillDirName() string {
-	return fmt.Sprintf("rhizome-%s-%d", spillDirName, os.Getuid())
+func fallbackSpillLocation() (root, dir string, ok bool) {
+	root = os.TempDir()
+	return root, filepath.Join(root, fmt.Sprintf("rhizome-%s-%d", spillDirName, os.Getuid())), true
 }
 
 // verifyPrivateDir checks that an existing spill directory is a real directory

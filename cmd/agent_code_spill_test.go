@@ -43,10 +43,10 @@ func bigSpillValue() map[string]any {
 	}
 }
 
-// isolateTempDir points os.TempDir at a fresh directory for fallback spills.
+// isolateTempDir points fallback spill locations at a fresh directory.
 func isolateTempDir(t *testing.T) string {
 	dir := t.TempDir()
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "LOCALAPPDATA"} {
 		t.Setenv(name, dir)
 	}
 	return dir
@@ -371,12 +371,14 @@ func TestAgentCodeOutputFileHandlesMax255ByteBasename(t *testing.T) {
 }
 
 func TestAgentCodeSpillFallsBackFromAnUnusableVaultPath(t *testing.T) {
-	temp := isolateTempDir(t)
+	isolateTempDir(t)
+	_, wantDir, ok := fallbackSpillLocation()
+	require.True(t, ok)
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	vault := filepath.Join(blocker, "vault") // its state directory cannot be created
 	envelope := spill(t, spillTestResult(t, bigSpillValue()), vault, spillDefaults)
-	require.Equal(t, filepath.Join(temp, tempSpillDirName()), filepath.Dir(envelope.OutputFile))
+	require.Equal(t, wantDir, filepath.Dir(envelope.OutputFile))
 }
 
 func TestAgentCodeSpillRejectsInsecureTempDirAndPreservesAllDiagnostics(t *testing.T) {
@@ -398,8 +400,9 @@ func TestAgentCodeSpillRejectsInsecureTempDirAndPreservesAllDiagnostics(t *testi
 
 	// Greptile P1 (Security): pre-created world-writable fallback temp dir is rejected on Unix.
 	if runtime.GOOS != "windows" {
-		temp := isolateTempDir(t)
-		insecure := filepath.Join(temp, tempSpillDirName())
+		isolateTempDir(t)
+		_, insecure, ok := fallbackSpillLocation()
+		require.True(t, ok)
 		require.NoError(t, os.MkdirAll(insecure, 0o777))
 		require.NoError(t, os.Chmod(insecure, 0o777))
 		blocker := filepath.Join(t.TempDir(), "blocker")

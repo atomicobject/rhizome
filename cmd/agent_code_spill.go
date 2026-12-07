@@ -243,7 +243,9 @@ func spillAgentCodeResult(vaultPath string, result agentcode.ExecuteResult, data
 	if vaultPath != "" {
 		locations = append(locations, location{vaultPath, filepath.Join(vaultPath, ".rhizome", "state", spillDirName)})
 	}
-	locations = append(locations, location{os.TempDir(), filepath.Join(os.TempDir(), tempSpillDirName())})
+	if root, dir, ok := fallbackSpillLocation(); ok {
+		locations = append(locations, location{root, dir})
+	}
 	var errs []error
 	for _, loc := range locations {
 		envelope, path, err := spillInto(loc.root, loc.dir, result, data, now)
