@@ -97,28 +97,26 @@ Warnings, `truncated`, `remaining`, `continuationToken`, and lane status live in
 
 A recipe run also returns its definition. For an answer, project `payload.result` or selected fields from it instead of printing the definition and all source bodies. Keep `ok`, `diagnostic`, and `stderr` when a call fails. Read complete linked sources only when a selected summary points to delivery evidence or leaves a conflict unresolved.
 
-### Size output with a two-tier rule
+### Size output, then read the spill
 
 1. **Always project selectively first.** Query only the GraphQL fields the answer uses, strip boilerplate or frontmatter in JavaScript, and never return raw discovery catalogs or duplicate the same hits across two keys (such as both grouped `byRoot` and flat `hits` copies). When the answer needs Markdown prose from the top hits, fetch those bodies inside the *same* inline script via batched `rzm.files({ inputs: topPaths, includeContent: true, budgetChars })` rather than emitting bare paths and running N sequential `read_file` calls.
-2. **≤ ~8–10 KB serialized output → return directly on stdout.** Measure the encoded CLI payload—accounting for Go's JSON escaping of `<`, `>`, `&`, `\u2028`, and `\u2029`, not the unescaped Markdown length—so stdout stays under the threshold. Finishes in 1 turn with zero extra I/O.
-3. **> ~10 KB serialized output (rich multi-record context loads, e.g. 15–45 KB in one go) → spill curated Markdown (or JSONL) to a private temp file.** Coding-agent harnesses typically truncate shell stdout around ~10–12 KB, whereas `read_file` reads ~46 KB / 800 lines cleanly in one call (with line-range paging if larger), and compact Markdown saves ~30–40% tokens over minified JSON while avoiding `JSON.parse` shell workarounds. Create a private directory with `fs.mkdtempSync`, write the file with mode `0o600`, include coverage, warnings, truncation, and per-file omission/truncation flags inside the Markdown file, and return only `{ outPath, bytes, lines, counts, truncated, warnings }` on stdout—guaranteeing at most 2 steps (1 `code execute` + 1 `read_file`) with zero unexpected middle-truncation:
+2. **Small results print inline.** When the encoded `{ ok, result }` envelope is at most 6 KiB, stdout carries it unchanged and the task finishes in one turn.
+3. **Larger results spill to a file automatically.** Coding-agent harnesses cut shell stdout near 8 KB and drop its head, which loses counts, coverage, and warnings. Above 6 KiB, `rzm agent code execute` writes the full result as indented JSON to a private file under `.rhizome/state/code-execute/` and prints a summary of at most 4 KiB instead:
 
-```js
-const payload = { matches, counts, truncated, warnings };
-const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
-if (encodedBytes <= 10_000) return payload;
-const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
-const meta = `<!-- counts=${JSON.stringify(counts)} truncated=${JSON.stringify(truncated)} warnings=${JSON.stringify(warnings)} -->`;
-const fmt = m => `## ${m.title} (${m.path})${m.contentTruncated ? " [truncated]" : ""}${m.contentOmittedReason ? ` [omitted: ${m.contentOmittedReason}]` : m.content == null ? " [unread]" : ""}\n\n${m.content ?? ""}`;
-const md = [meta, ...matches.map(fmt)].join("\n\n---\n\n");
-const outPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rzm-")), "context.md");
-fs.writeFileSync(outPath, md, { encoding: "utf8", mode: 0o600 });
-return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, counts, truncated, warnings };
+```json
+{"ok": true, "spilled": true, "outputFile": "/vault/.rhizome/state/code-execute/20261207T120000.000Z-1a2b3c4d.json",
+ "outputBytes": 41230, "outputLines": 980, "summary": {"type": "object", "keyCount": 4, "fields": {"matches": "[array: 12 items]"}},
+ "preserved": {"warnings": ["lexical fallback"], "fileOmissions": {"count": 2, "items": [{"at": "$.files.payload.files[3]", "path": "notes/b.md", "contentOmittedReason": "budget"}]}},
+ "hint": "The full result is in outputFile …"}
 ```
+
+The spilled file holds the full execution envelope (`ok`, `result`, `error`, `diagnostics`, `timing`) so large results, diagnostics, and failure details stay complete; on failure the stdout summary also keeps `error` and `mayHaveExecuted` (when `true`, inspect state before retrying). `preserved` repeats top-level `warnings`, `errors`, `error`, `coverage`, `truncated`, `outputTruncated`, `omitted`, `truncatedFiles`, `unembeddedCount`, and `narrowingHint` keys, and `fileOmissions` counts every `rzm.files` entry with a `contentOmittedReason` or `contentTruncated: true`, and every `rzm.files` payload with `remaining > 0`, with a bounded sample. Read `outputFile` with the harness's file read, by line range when it is long, instead of rerunning the script. Pass `--inline` (or `--max-stdout-bytes 0`) when a program parses the whole result from stdout, `--max-stdout-bytes <n>` to move the threshold, and `--output-file <path>` to always write the result to a chosen path. Spill files expire after 24 hours.
+
+JSON keeps each string on one line, so a long note body becomes one long line. When the result is mostly prose, write curated Markdown to a private temp file yourself, as shape 1 below does, and return its path with the counts, warnings, and omission flags.
 
 ## Four shapes that cover most work
 
-**1. Bespoke 1-turn retrieval: discover/query semantically (with honest lexical fallback), hydrate top bodies, and size output.** Compose `rzm.queryRecipe` or semantic `rzm.ontologyQuery` (with `filters:`, 1-hop relations, or `neighborhood`/`localGraph`) with batched `rzm.files({ inputs, includeContent: true })`, JS filtering, and the two-tier stdout/spill check so an open-ended question finishes in 1–2 steps with no stdout truncation. Substitute the current vault's discovered roots and fields:
+**1. Bespoke 1-turn retrieval: discover/query semantically (with honest lexical fallback), hydrate top bodies, and size output.** Compose `rzm.queryRecipe` or semantic `rzm.ontologyQuery` (with `filters:`, 1-hop relations, or `neighborhood`/`localGraph`) with batched `rzm.files({ inputs, includeContent: true })`, JS filtering, and the automatic stdout spill so an open-ended question finishes in 1–2 steps with no stdout truncation. Substitute the current vault's discovered roots and fields:
 
 ```js
 // Semantic typed lookup (with labeled lexical text: fallback) + 1-hop neighborhood + batched body hydration
@@ -173,7 +171,7 @@ const meta = {
 };
 const payload = { matches, ...meta };
 const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
-if (encodedBytes <= 10_000) return payload;
+if (encodedBytes <= 6_000) return payload;
 const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
 const fmt = m => {
   const flags = [m.contentTruncated && "truncated", m.contentOmittedReason ? `omitted: ${m.contentOmittedReason}` : m.content == null && "unread"].filter(Boolean);
@@ -243,6 +241,7 @@ When one call may throw but earlier evidence should survive, wrap it in `try/cat
 
 ## `rzm.files` dedupe and truncation pitfalls
 
+- **Omissions are silent unless you check them.** `rzm.files` never fails a call because a body was withheld: each file can carry `contentOmittedReason` (`budget`, `deduped`, or a read error) or `contentTruncated: true`, and the payload's `remaining > 0` counts files it did not return. Check all three before answering, and return them with the data. A spilled result lists them under `preserved.fileOmissions`.
 - **Per-session deduplication is on by default.** When running with `--session-id`, `rzm.files` deduplicates per session—even for content delivered to JavaScript in an earlier call and projected away before returning. A deduped file comes back without `content` and with `contentOmittedReason: "deduped"`. **Never mistake `contentOmittedReason: "deduped"` (or any `contentOmittedReason`) for an empty file.** Pass `dedupe: false` whenever re-reading a file whose body was previously fetched or projected away:
 
 ```js
@@ -252,6 +251,8 @@ return await rzm.files({ inputs: ["README.md"], includeContent: true, dedupe: fa
 Leave the default on for first reads within a session.
 
 - **Check truncation before slicing large raw files.** `budgetChars` is shared across all files returned in a single `rzm.files` call and truncates large bodies. When slicing lines from large raw files (`sources/_raw/...`, transcripts, logs), pass an adequate `budgetChars` and always check `file.contentTruncated`, `file.contentOmittedReason`, and `lines.length < end` before treating an excerpt as complete. If the body was truncated or shorter than `end`, reread that file with a larger `budgetChars` (and `dedupe: false` if in a session) or read the target line range directly rather than reporting a partial slice as the full passage; `continuationToken` advances to remaining unread files (`remaining > 0`), not further bytes of a single truncated file.
+
+- **Do not loop over raw transcripts.** Re-hydrating the same 200–300 KB transcripts or raw sources in repeated stateless calls spends the context budget without new evidence. Fetch them once and choose one of: (a) one call that returns a digest, spilled to a file if large; (b) a session (`--session-id <id>`) so repeated reads dedupe; or (c) once `rzm.ontologyQuery` gives exact paths and locators, read those files or line ranges directly with the harness's file read.
 
 ## Limits and authority
 

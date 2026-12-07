@@ -9,13 +9,14 @@
 const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
 const core = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/lib/neighborhoods-core.mjs`).href);
+const { queryError } = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/reads/lib/kb-read.mjs`).href);
 
 const gql = async (query, variables) => {
   const r = await rzm.ontologyQuery(variables ? { query, variables } : { query });
   if (r.ok && !r.payload?.errors?.length) return r.payload.data;
   let errors = r.payload?.errors;
   try { errors ??= JSON.parse(r.stderr).errors; } catch {}
-  throw new Error(errors?.[0]?.message ?? r.stderr ?? 'query failed');
+  throw queryError(errors?.[0]?.message ?? r.stderr ?? 'query failed');
 };
 
 if (!args.concept) throw new Error('Pass {"concept": "concepts/<slug>.md"}; find dense concepts with reads/areas.js or the Atlas.');

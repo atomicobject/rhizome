@@ -74,13 +74,14 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 
 // CodeModeCommand runs code through `rzm agent code execute` in dir with
 // input as the script's input. Code mode has its own default deadline, so
-// the command passes timeout, capped at what code mode accepts.
+// the command passes timeout, capped at what code mode accepts. --inline keeps
+// the whole result on stdout instead of spilling a large one to a file.
 func CodeModeCommand(rzm, dir string, timeout time.Duration, input any, code []byte) (*exec.Cmd, error) {
 	payload, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(rzm, "agent", "code", "execute", "--timeout", min(timeout, maxCodeModeTimeout).String(), "--input", string(payload))
+	cmd := exec.Command(rzm, "agent", "code", "execute", "--inline", "--timeout", min(timeout, maxCodeModeTimeout).String(), "--input", string(payload))
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(code)
 	return cmd, nil

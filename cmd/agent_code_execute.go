@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/agentcode"
 	"github.com/spf13/cobra"
@@ -18,12 +19,16 @@ import (
 func (commandOptions *vaultCommandOptions) newAgentCodeExecuteCmd() *cobra.Command {
 	var options agentcode.ExecuteOptions
 	var input, inputFile string
+	output := agentCodeOutputOptions{MaxStdoutBytes: defaultMaxStdoutBytes}
 	command := &cobra.Command{
 		Use: "execute", Short: "Run JavaScript with Rhizome operations and managed process lifetime", Args: cobra.NoArgs,
-		Long:    "Run JavaScript supplied with --code or standard input. Use await rzm.files({...}) and return a JSON value. --input or --input-file passes one JSON value the script reads as input (null when omitted). Rhizome owns client setup and cleanup; Node.js must be on PATH. JavaScript runs with the caller's host permissions.",
+		Long:    "Run JavaScript supplied with --code or standard input. Use await rzm.files({...}) and return a JSON value. --input or --input-file passes one JSON value the script reads as input (null when omitted). Rhizome owns client setup and cleanup; Node.js must be on PATH. JavaScript runs with the caller's host permissions. When the printed envelope would exceed --max-stdout-bytes, the full result is written to a file under .rhizome/state/code-execute and stdout carries a short summary naming it; --inline prints everything on stdout.",
 		Example: "  rzm agent code execute --code 'return await rzm.files({inputs: [\"README.md\"]});'\n  rzm agent code execute --session-id <id> < task.js\n  rzm agent code execute --session-id <id> --input '{\"path\":\"Notes/Topic.md\"}' < scripts/subject.js",
 		RunE: func(command *cobra.Command, _ []string) error {
 			if err := assertRuntimeFreeAgentOperation(command); err != nil {
+				return agentCodeError(err)
+			}
+			if err := output.prepare(commandEnvFromContext(command.Context()).Getwd); err != nil {
 				return agentCodeError(err)
 			}
 			code, err := readAgentCodeInput(command, options.Code)
@@ -60,8 +65,9 @@ func (commandOptions *vaultCommandOptions) newAgentCodeExecuteCmd() *cobra.Comma
 			if err != nil {
 				return agentCodeError(err)
 			}
-			if err := writeAgentPayload(command, result); err != nil {
-				return err
+			if err := writeAgentCodeResult(command.OutOrStdout(), result, options.VaultPath, output, time.Now()); err != nil {
+				writeAgentError(err)
+				return silentExitError{code: 1}
 			}
 			if !result.OK {
 				return silentExitError{code: 1}
@@ -74,6 +80,9 @@ func (commandOptions *vaultCommandOptions) newAgentCodeExecuteCmd() *cobra.Comma
 	command.Flags().BoolVar(&options.ReadWrite, "read-write", false, "allow supported explicit Rhizome writes; operation-specific apply controls still apply")
 	command.Flags().StringVar(&input, "input", "", "JSON value the script reads as input")
 	command.Flags().StringVar(&inputFile, "input-file", "", "file holding the JSON value the script reads as input")
+	command.Flags().IntVar(&output.MaxStdoutBytes, "max-stdout-bytes", defaultMaxStdoutBytes, "spill the result to a file when the stdout envelope exceeds this many bytes (0 disables spilling)")
+	command.Flags().BoolVar(&output.Inline, "inline", false, "always print the whole result on stdout; never spill it to a file")
+	command.Flags().StringVar(&output.OutputFile, "output-file", "", "always write the full result to this file and print a summary on stdout")
 	return suppressAgentCommandNoise(command)
 }
 

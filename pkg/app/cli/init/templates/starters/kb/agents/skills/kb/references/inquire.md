@@ -20,7 +20,7 @@ Broad or dense-Concept questions should not start with dozens of raw assertions.
 - **Fetch only the delta** when a relevant neighborhood is stale (`newSince > 0`, `editedMembers > 0`, `retiredMembers > 0`, `failingFindings > 0`, or `membershipStale` is `true`), when `unassignedCount > 0`, or when `clientWithheld` is `true`: read the new, edited, and unassigned claims with the drill-down below, and treat the stale summary as context, not evidence.
 - **Always drill into leaves** for load-bearing numbers, verbatim quotes, and stakeholder briefs: read the one or two matching neighborhoods' members and open each cited claim's `provenanceSource` / `passageLocator` passage via `rzm.files` (§1 Call 2).
 
-**Altitude 3 drill-down (one call):** the read scripts share `neighborhoods-core.mjs`, so an inline script can load the same live city and return only the leaves you need, with bodies, under ~10 KB:
+**Altitude 3 drill-down (one call):** the read scripts share `neighborhoods-core.mjs`, so an inline script can load the same live city and return only the leaves you need, with bodies, under ~6 KB:
 
 ```bash
 rzm agent code execute <<'JS'
@@ -69,7 +69,7 @@ Disclose `omitted` (restricted leaves withheld from a client answer plus any pas
 > 1. **No session required for 1–2 reads:** Run `rzm agent code execute <<'JS'` directly without `--session-id`. Only start a session for multi-turn workflows using the exact command `rzm agent start --intent "<task>"`.
 > 2. **Skip `rhizome/SKILL.md` and `code-mode.md` for standard inquiries** — everything needed for read-only Q&A is on this page.
 > 3. **Strict ESM runtime:** `require()` is undefined inside `rzm agent code execute`; use the injected `rzm.*` methods (never `require('fs')`).
-> 4. **Keep returned JSON under ~10–12 KB** (harness stdout truncation ceiling, well below the 1 MiB transport ceiling): project compact fields (`kbId`, `headline`/`name`, `path`, `provenanceSource`, bounded excerpts) so stdout never truncates.
+> 4. **Keep returned JSON under ~6 KB.** Harnesses cut shell stdout near 8 KB and drop its head, so `rzm agent code execute` writes a larger result to a file and prints `{ ok, spilled, outputFile, outputBytes, outputLines, summary, preserved, hint }` instead. Read `outputFile` by line range rather than rerunning; `preserved` repeats `warnings`, `coverage`, `truncated`, `omitted`, `truncatedFiles`, and any `rzm.files` omissions. Pass `--inline` only when a program parses the whole result from stdout. Project compact fields (`kbId`, `headline`/`name`, `path`, `provenanceSource`, bounded excerpts) so most answers stay inline.
 
 Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes. For bespoke cross-layer questions, follow the **2-call "Query + Batch `rzm.files` → Optional Raw-Slice" golden pattern**:
 
@@ -151,13 +151,15 @@ JS
 
 Add `neighborhood(direction: BOTH, first: 15) { truncated edges { direction relation target { notePath typeName } } }` or `localGraph(nodeLimit: 40, edgeLimit: 80)` when you need graph topology (noting that `localGraph` uses its own selection shape—`nodes { ... } edges { source target relation }` with scalar IDs rather than nested `target { notePath }`, see §3 below).
 
-**Two file-reading pitfalls to remember:**
+**File-reading pitfalls to remember:**
 - **GraphQL cannot return Markdown note bodies.** `assertion` and `source` expose metadata fields (`headline`, `abstract` on `Source`/`Concept`/`Artifact`); always batch-read bodies for top candidate paths via `rzm.files(...)`.
 - **`rzm.files` deduplicates per session by default.** When running inside a session where an earlier script projected away a body you now need, pass `dedupe: false` so `contentOmittedReason: "deduped"` is not mistaken for an empty file.
+- **Omissions are silent.** Check every file's `contentOmittedReason` and `contentTruncated`, and the payload's `remaining`, before answering; a withheld or truncated body is not an empty one. A spilled result lists them under `preserved.fileOmissions`.
+- **Do not re-hydrate raw transcripts in a loop.** Repeated stateless reads of the same 200–300 KB `sources/_raw/` transcripts spend context without new evidence. Use one call that returns a digest (spilled if large), a session (`--session-id <id>`) so repeats dedupe, or, once `rzm.ontologyQuery` gives exact paths and `passageLocator` line ranges, read those lines directly with the harness's file read.
 
 ## 2. Quick Surveys, Recipes, and Standalone Fallback
 
-1. **Quick cross-layer survey (`inquire.js`):** Defaults to **semantic-first** (pass `"semantic": false` to opt out to lexical) and returns a **compact ~14 KB** deduplicated `hits` payload with explicit `recallMode` and `truncated` flags (pass `"verbose": true` for full raw records, or `"includeBody": true` to attach bounded note bodies). Best for a fast cross-root survey rather than bespoke deep dives:
+1. **Quick cross-layer survey (`inquire.js`):** Defaults to **semantic-first** (pass `"semantic": false` to opt out to lexical) and returns a **compact ~14 KB** deduplicated `hits` payload (above the 6 KiB stdout limit, so it arrives as a spill summary whose `outputFile` you read) with explicit `recallMode` and `truncated` flags (pass `"verbose": true` for full raw records, or `"includeBody": true` to attach bounded note bodies). Best for a fast cross-root survey rather than bespoke deep dives:
    ```bash
    rzm agent code execute \
      --input '{"query":"failed intake silent drop","kbProducts":null,"limit":25}' \

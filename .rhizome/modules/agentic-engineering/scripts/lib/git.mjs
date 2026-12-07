@@ -3,7 +3,7 @@
 // and exit 2 with a stderr line is a refusal.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -186,8 +186,35 @@ export async function graphRead(root, query, extra = []) {
   } catch {
     return fail(`code mode: ${lastLine(r.err) || `exit ${r.code}`}`);
   }
-  if (!body.ok) return fail(`code mode: ${body.error?.message ?? 'failed'}`);
-  const { graph, user, extra: extraResults = [] } = body.result ?? {};
+  const removeSpill = () => {
+    if (!body.spilled || !body.outputFile) return;
+    try { rmSync(body.outputFile, { force: true }); } catch {}
+  };
+  if (!body.ok) {
+    let message = body.error?.message;
+    if (body.spilled && body.outputFile) {
+      try {
+        const spilled = JSON.parse(readFileSync(body.outputFile, 'utf8'));
+        message = spilled?.error?.message || message;
+      } catch {} finally {
+        removeSpill();
+      }
+    }
+    return fail(`code mode: ${message ?? 'failed'}`);
+  }
+  let result = body.result;
+  if (body.spilled && body.outputFile) {
+    // A large result is written to a file and stdout carries only a summary naming it.
+    try {
+      const spilled = JSON.parse(readFileSync(body.outputFile, 'utf8'));
+      result = spilled && typeof spilled === 'object' && Object.hasOwn(spilled, 'ok') && Object.hasOwn(spilled, 'result') ? spilled.result : spilled;
+    } catch (error) {
+      return fail(`code mode: spilled result not read: ${error.message}`);
+    } finally {
+      removeSpill();
+    }
+  }
+  const { graph, user, extra: extraResults = [] } = result ?? {};
   const who = user?.ok ? user.payload : { configured: false, found: false, error: lastLine(user?.stderr) || 'current user not read' };
   return { ...queryResult(graph), user: who, extra: extra.map((_, i) => queryResult(extraResults[i])) };
 }
