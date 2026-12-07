@@ -1,0 +1,37 @@
+# Depth-1 Neighborhood notes under dense concepts (SPEC-0146 US2). A Neighborhood note holds an
+# explicit sorted member list (assertion kbIds), an agent-written summary and cited findings, and
+# the bookkeeping stamps neighborhoods.mjs writes. Eligibility, unassigned claims and freshness
+# are computed on read by views/knowledge/lib/neighborhoods-core.mjs; nothing derived is stored.
+
+"""A topical quarter of one dense concept. Its members are the assertions its `members` list names that are still current, unsuperseded members of its concept. Findings links never count toward membership."""
+type Neighborhood @node(paths: ["neighborhoods/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base", singular: "Neighborhood", plural: "Neighborhoods") {
+  """Stable neighborhood identity (frontmatter id), nbhd-<12 hex> from the owning concept and its earliest initial member, kept across renames."""
+  kbId: String @field(source: "id")
+  """A 2 to 5 word name for the neighborhood."""
+  title: String @field(source: "title") @display(role: TITLE)
+  """The one concept this neighborhood subdivides. Frontmatter only; required."""
+  concept: Concept @link(includeBodyLinks: false, includeBacklinks: false)
+    @policy(requiresUserConfirmation: true, reason: "Neighborhood structure (create, delete, re-home) changes only with a person's approval (SPEC-0146).")
+  """Sorted assertion kbIds accepted into this neighborhood, unique within the owning concept. Changed only by `neighborhoods.mjs attach` or an approved split; never inferred from body or findings links."""
+  members: [String!] @field(source: "members")
+  """KB authored products; absent and unknown values are preserved without inferred defaults."""
+  products: [String!] @field(source: "products")
+  """Who the text is written for: client (the default) or team. Client neighborhoods never summarize or cite team-only or leadership claims."""
+  audience: String @field(source: "audience")
+  """When the summary and findings text was last written (ISO timestamp). Set by `neighborhoods.mjs apply`."""
+  summarizedAt: String @field(source: "summarizedAt")
+  """When the text was last rewritten from primary evidence rather than patched (ISO timestamp)."""
+  rewrittenAt: String @field(source: "rewrittenAt")
+  """Text patches since rewrittenAt; a full rewrite resets it to 0."""
+  patches: Int @field(source: "patches")
+  """When `members` last changed, by attachment or pruning (ISO timestamp)."""
+  membershipUpdatedAt: String @field(source: "membershipUpdatedAt")
+  """The ## Findings section: 3 to 5 bullets, each citing member assertion notes."""
+  findingsSection: NeighborhoodFindings @contains(level: H2, heading: "Findings")
+}
+
+"""A neighborhood's ## Findings section. Its assertion links are citations to verify, never membership inputs."""
+type NeighborhoodFindings implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """Assertions the findings cite, resolved. Read by `neighborhoods.mjs verify`; never a membership input."""
+  citedAssertions: [Assertion!] @neighbors(direction: OUTBOUND, type: "Assertion", scope: SUBTREE)
+}

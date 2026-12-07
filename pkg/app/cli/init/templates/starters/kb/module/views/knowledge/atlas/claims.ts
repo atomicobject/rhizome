@@ -80,9 +80,11 @@ export type Street = {
   marks: ClaimMark[];
   byPath: Map<string, ClaimMark>;
   byCity: Map<string, ClaimMark[]>;
-  /** What stands in each city by kind: the one partition its plan, street names and quarters
-   * share. A claim naming several concepts stands in only one of them. */
+  /** What stands in each city by kind. A claim naming several concepts stands in only one. */
   kinds: Map<string, Counts>;
+  /** Each city's quarters, in order: the one partition its plan, street names, hit targets
+   * and counts share. Kind quarters, or neighborhoods for a city drawn split. */
+  quarters: Map<string, Part[]>;
   /** Soft ground, marsh and fog under the countryside's claims. */
   patches: Patch[];
   roads: Road[];
@@ -231,10 +233,20 @@ function homeCity(atlas: Atlas, d: ClaimDotVM): City | null {
  * small enough that they do. */
 export const planScale = (c: City, n: number) => Math.min(1, c.R / planRings(n).R);
 
-/** A plan's quarters as sectors of the circle, in a fixed order from a seeded angle: each
- * kind's share of what stands there, none under 7% so a small quarter still shows. */
-export function sectors(c: City, byKind: Counts) {
-  const qs = quarters(byKind);
+/** One quarter of a city plan: a kind quarter (lens.ts), or a neighborhood when the city is
+ * split (neighborhoods.ts). `pick` marks a quarter a click can select. */
+export type Part = { id: string; label: string; count: number; kinds?: string[]; pick?: boolean };
+
+/** A city split into neighborhood quarters: their fixed order, and the quarter each claim
+ * stands in. */
+export type Split = {
+  order: { id: string; label: string; pick?: boolean }[];
+  of: (d: ClaimDotVM) => string;
+};
+
+/** Quarters as sectors of the circle, in their given order from a seeded angle: each one's
+ * share of what stands there, none under 7% so a small quarter still shows. */
+export function arcs<P extends Part>(c: City, qs: P[]) {
   const n = qs.reduce((s, q) => s + q.count, 0) || 1;
   const shares = qs.map((q) => Math.max(q.count / n, qs.length > 1 ? 0.07 : 1));
   const tot = shares.reduce((s, v) => s + v, 0) || 1;
@@ -256,15 +268,21 @@ const kindsOf = (list: ClaimDotVM[]) => {
   return n;
 };
 
-/** Claims on a city's rings, the plan drawn at scale `u`: each stands in its kind's sector of
- * `byKind` (what the whole city holds, which a sample only samples), and within a sector
- * validated claims stand nearest the centre, newest first. */
-function ringUp(c: City, list: ClaimDotVM[], u: number, byKind: Counts): Map<string, Pt> {
+/** Claims on a city's rings, the plan drawn at scale `u`: each stands in its quarter of
+ * `parts` (`of` names it), and within a quarter validated claims stand nearest the centre,
+ * newest first. */
+function ringUp(
+  c: City,
+  list: ClaimDotVM[],
+  u: number,
+  parts: Part[],
+  of: (d: ClaimDotVM) => string,
+): Map<string, Pt> {
   const out = new Map<string, Pt>();
-  const live = sectors(c, byKind).map((q) => ({ ...q, list: [] as ClaimDotVM[] }));
+  const live = arcs(c, parts).map((q) => ({ ...q, list: [] as ClaimDotVM[] }));
 
-  // A claim of a kind the counts do not know stands in the first quarter.
-  for (const d of list) (live.find((g) => g.id === quarterOf(d.kind)) ?? live[0])?.list.push(d);
+  // A claim of a quarter the counts do not know stands in the first quarter.
+  for (const d of list) (live.find((g) => g.id === of(d)) ?? live[0])?.list.push(d);
 
   for (const g of live) {
     g.list.sort(
@@ -292,6 +310,16 @@ function ringUp(c: City, list: ClaimDotVM[], u: number, byKind: Counts): Map<str
   }
 
   return out;
+}
+
+/** A split city's quarters for the claims standing in it: its neighborhoods in their fixed
+ * order, each counting the claims drawn here, the empty ones left out. */
+export function splitParts(split: Split, list: ClaimDotVM[]): Part[] {
+  const n = new Map<string, number>();
+
+  for (const d of list) n.set(split.of(d), (n.get(split.of(d)) ?? 0) + 1);
+
+  return split.order.map((o) => ({ ...o, count: n.get(o.id) ?? 0 })).filter((q) => q.count > 0);
 }
 
 /** Distance from a point to a polygon's edge. */
@@ -460,13 +488,15 @@ function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]) {
 
 /** Every claim as a mark, plus the roads between concepts that claims link. With `only`, the
  * claims are those of the places it names and nothing else is drawn; with `sample` as well,
- * the sample's marks stand everywhere else. */
+ * the sample's marks stand everywhere else. A city in `split` whose own claims are drawn
+ * stands them in its neighborhood quarters; a sampled one keeps its kind quarters. */
 export function placeClaims(
   atlas: Atlas,
   dots: ClaimDotVM[],
   when: DateOf = (d) => d.createdAt,
   only?: Only,
   sample?: Sample,
+  split?: Map<string, Split>,
 ): Street {
   const real = sample ? (only ?? { cities: new Set<string>(), areas: new Set<string>() }) : only;
   const inCity = new Map<string, ClaimDotVM[]>();
@@ -495,6 +525,7 @@ export function placeClaims(
 
   const marks: ClaimMark[] = [];
   const byCity = new Map<string, ClaimMark[]>();
+  const parts = new Map<string, Part[]>();
   // Sampled ground is drawn as a KB `per` times smaller would be: nearer full size.
   const landScale = (d: ClaimDotVM) => Math.min(1, atlas.s * Math.sqrt(stands.get(d) ?? 1));
 
@@ -505,7 +536,10 @@ export function placeClaims(
     const u = planScale(c, list.length);
     // A loaded city's sectors follow the claims standing in it; a sampled one's, its counts.
     const sampled = !!real && !real.cities.has(c.id);
-    const at = ringUp(c, list, u, sampled ? c.concept.byKind : kindsOf(list));
+    const plan = sampled ? undefined : split?.get(c.id);
+    const qs = plan ? splitParts(plan, list) : quarters(sampled ? c.concept.byKind : kindsOf(list));
+    const at = ringUp(c, list, u, qs, plan ? plan.of : (d) => quarterOf(d.kind));
+    parts.set(c.id, qs);
     const mine = list.map((d): ClaimMark => {
       const [x, y] = at.get(d.path)!;
 
@@ -579,6 +613,7 @@ export function placeClaims(
     byPath: new Map(marks.map((m) => [m.dot.path, m])),
     byCity,
     kinds,
+    quarters: parts,
     patches,
     per: sample?.per ?? 1,
     ...(real ? { real } : {}),

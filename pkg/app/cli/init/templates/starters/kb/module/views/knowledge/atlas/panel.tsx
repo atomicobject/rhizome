@@ -9,8 +9,6 @@ import type {
   ClaimDotVM,
   ClaimScope,
   ConceptVM,
-  Counts,
-  FindingVM,
   VaultOutline,
 } from "../vault/model.ts";
 import { useClaimNote, useClaimPage } from "../vault/data.ts";
@@ -18,50 +16,13 @@ import { UNMAPPED, type Atlas, type City, type Territory } from "./layout.ts";
 import { glyphOf, holds, isOpen, type PerMonth, type Street } from "./claims.ts";
 import { ClaimGlyph } from "./symbols.tsx";
 import { Legend } from "./chrome.tsx";
-import { badge, ground, monthLabel, plural, quarters, shortDay, type TimeWindow } from "./lens.ts";
+import { badge, monthLabel, plural, shortDay, type TimeWindow } from "./lens.ts";
+import { LensToggle, NeighborhoodList, NeighborhoodPanel, type NbState } from "./nbhd-panel.tsx";
+import { Block, Findings, GroundBar, Kinds, Pick, n0 } from "./panel-parts.tsx";
 import type { Selection } from "./view.ts";
-
-const PROBLEM: Record<NonNullable<FindingVM["citations"][number]["problem"]>, string> = {
-  missing: "cites a claim that no longer exists",
-  "not-member": "cites a claim outside this area",
-  superseded: "cites a superseded claim",
-  withdrawn: "cites a withdrawn claim",
-  edited: "cites an edited claim",
-  restricted: "cites a restricted claim",
-};
-
-const n0 = (v: number) => v.toLocaleString("en-US");
 
 /** Claims per month dated from the claims themselves: the KB's months and each place's series. */
 type Dated = { months: string[]; perMonth: Map<string, PerMonth> };
-
-function Pick({
-  onClick,
-  children,
-  note,
-}: {
-  onClick: () => void;
-  children: ReactNode;
-  note?: ReactNode;
-}) {
-  return (
-    <li>
-      <button type="button" className="atlas-pick" onClick={onClick}>
-        {children}
-      </button>
-      {note && <span className="atlas-meta"> {note}</span>}
-    </li>
-  );
-}
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="atlas-block">
-      <h3>{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 /** The line a list carries when its rows add up to more than the whole. */
 function Overlap({ rows, total, what }: { rows: number[]; total: number; what: string }) {
@@ -96,50 +57,6 @@ function Named({
         ))}
       </ul>
       {list.length > 5 && <p className="atlas-meta">and {n0(list.length - 5)} more</p>}
-    </Block>
-  );
-}
-
-/** Ground conditions: the confidence mix as solid, soft and marsh ground, named as the key
- * names them. */
-function GroundBar({ byConfidence }: { byConfidence: Counts }) {
-  const g = ground(byConfidence);
-
-  if (!g.n) return null;
-  const pc = (v: number) => Math.round((100 * v) / g.n);
-
-  return (
-    <Block title="Ground conditions">
-      <div className="atlas-groundbar" aria-hidden="true">
-        <i className="g-v" style={{ width: `${pc(g.validated)}%` }} />
-        <i className="g-h" style={{ width: `${pc(g.hypothesis)}%` }} />
-        <i className="g-g" style={{ width: `${pc(g.guess)}%` }} />
-      </div>
-      <p className="atlas-meta">
-        Solid <b>{pc(g.validated)}%</b> validated · Soft <b>{pc(g.hypothesis)}%</b> hypotheses ·
-        Marsh <b>{pc(g.guess)}%</b> guesses
-        {g.other ? ` · ${n0(g.other)} with other or no confidence` : ""}
-      </p>
-    </Block>
-  );
-}
-
-function Kinds({ byKind, note }: { byKind: Counts; note?: string }) {
-  const qs = quarters(byKind);
-
-  if (!qs.length) return null;
-
-  return (
-    <Block title="Quarters">
-      {note && <p className="atlas-meta">{note}</p>}
-      <dl className="atlas-kinds">
-        {qs.map((q) => (
-          <div key={q.id} title={q.kinds.join(", ")}>
-            <dt>{q.label}</dt>
-            <dd>{n0(q.count)}</dd>
-          </div>
-        ))}
-      </dl>
     </Block>
   );
 }
@@ -189,38 +106,6 @@ function Activity({
       <p className="atlas-meta">
         {monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
       </p>
-    </Block>
-  );
-}
-
-function Findings({ findings }: { findings: FindingVM[] }) {
-  if (!findings.length) return null;
-
-  return (
-    <Block title="Findings">
-      <ol className="atlas-findings">
-        {findings.map((f, i) => {
-          const failing = Boolean(f.problem) || f.citations.some((c) => c.problem);
-
-          return (
-            <li key={i} data-failing={failing || undefined}>
-              {/* Its citations follow by title, so the inline links would only repeat them. */}
-              <p>{f.text.replace(/\s*\[\[[^[\]\n]+\]\]/g, "")}</p>
-              <p className="atlas-cites">
-                {f.problem === "uncited" && <span className="atlas-problem">no citations</span>}
-                {f.citations.map((c) => (
-                  <span key={c.path} className="atlas-cite">
-                    <NoteLink path={c.path} className="link-title">
-                      {c.title}
-                    </NoteLink>
-                    {c.problem && <span className="atlas-problem"> {PROBLEM[c.problem]}</span>}
-                  </span>
-                ))}
-              </p>
-            </li>
-          );
-        })}
-      </ol>
     </Block>
   );
 }
@@ -497,6 +382,7 @@ function CityPanel({
   product,
   street,
   naming,
+  nb,
   onSelect,
   onWalk,
 }: {
@@ -506,9 +392,19 @@ function CityPanel({
   street: Street | null;
   /** Every claim that names this concept, when loaded. */
   naming: ClaimDotVM[] | null;
+  /** Its neighborhoods, when it has them. */
+  nb: NbState | null;
   onSelect: (s: Selection) => void;
   onWalk: () => void;
 }) {
+  const drawn = holds(street, c.id);
+
+  // The neighborhood quarters on its plan, when it is drawn split.
+  const split =
+    nb && drawn && nb.lens === "neighborhoods" ? (street!.quarters.get(c.id) ?? []) : null;
+
+  if (nb?.pick) return <NeighborhoodPanel nb={nb} conceptTitle={c.concept.title} drawn={split} />;
+
   const roads = (street?.roads ?? [])
     .filter((r) => r.a === c.id || r.b === c.id)
     .slice(0, 8)
@@ -519,7 +415,6 @@ function CityPanel({
 
   // With its claims drawn, the quarters count what stands in this city, as its plan does; a
   // claim naming several concepts stands in only one of them.
-  const drawn = holds(street, c.id);
   const here = drawn ? (street!.byCity.get(c.id) ?? []).length : 0;
   const of = (kind: string, open = false) =>
     (naming ?? []).filter((d) => d.kind === kind && (!open || isOpen(d)));
@@ -536,6 +431,7 @@ function CityPanel({
           </NoteLink>
         </h2>
         {k.headline && <p className="atlas-headline">{k.headline}</p>}
+        {nb && <LensToggle nb={nb} />}
       </header>
       <Facts>
         <Fact value={n0(k.members)}>claims</Fact>
@@ -561,6 +457,7 @@ function CityPanel({
           </span>
         </p>
       )}
+      {nb && <NeighborhoodList nb={nb} drawn={split} />}
       <GroundBar byConfidence={k.byConfidence} />
       {naming && (
         <>
@@ -574,6 +471,7 @@ function CityPanel({
         </>
       )}
       <Kinds
+        title={split ? "By kind" : undefined}
         byKind={drawn ? (street!.kinds.get(c.id) ?? {}) : k.byKind}
         note={
           drawn && k.members > here
@@ -868,6 +766,7 @@ export function AtlasPanel({
   lens,
   onSelect,
   onWalk,
+  nb,
   mode,
   open,
   width,
@@ -885,6 +784,8 @@ export function AtlasPanel({
   lens: TimeWindow;
   onSelect: (s: Selection) => void;
   onWalk: (cityId: string) => void;
+  /** The focused city's neighborhoods, when it has them. */
+  nb: NbState | null;
   /** A plate on the right of the map, or a bottom sheet at phone width. */
   mode: "side" | "sheet";
   /** For the sheet: raised, or lowered to its header. */
@@ -972,6 +873,7 @@ export function AtlasPanel({
             product={outline.product}
             street={street}
             naming={naming(city.id)}
+            nb={nb?.city.concept === city.id ? nb : null}
             onSelect={onSelect}
             onWalk={() => onWalk(city.id)}
           />

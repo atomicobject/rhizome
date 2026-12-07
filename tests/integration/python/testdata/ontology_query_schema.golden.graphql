@@ -576,6 +576,38 @@ type GroupCountResult {
   truncated: Boolean!
 }
 
+"""An on-read centroid: the unit mean of the members' stored vectors. With anchorNodeId and anchorWeight in (0, 1], the centroid is norm(anchorWeight * anchor + (1 - anchorWeight) * memberCentroid), or the anchor alone when no member is embedded."""
+input SimilarityGroupInput {
+  label: String!
+  memberNodeIds: [String!]!
+  anchorNodeId: String
+  anchorWeight: Float = 0.0
+}
+
+"""One scored row. Pair mode sets targetNodeId and targetPath; group mode sets groupLabel and margin (the seed's best group score minus its second best, null with fewer than two scorable groups)."""
+type SimilarNodeMatch {
+  seedNodeId: String!
+  seedPath: String
+  targetNodeId: String
+  targetPath: String
+  groupLabel: String
+  score: Float!
+  margin: Float
+}
+
+"""matches order by score descending, then seedNodeId, targetNodeId, and groupLabel; truncated says more than first matched. Nodes without a stored node_body vector are left out and counted in unembeddedCount (unembeddedNodeIds lists the first 100, sorted). seedCount and candidateCount (group count in group mode) count the distinct nodes selected, embedded or not. provider, model, and dimensions name the one embedding model every vector came from, or are null when none was embedded."""
+type SimilarNodesResult {
+  matches: [SimilarNodeMatch!]!
+  unembeddedCount: Int!
+  unembeddedNodeIds: [String!]!
+  truncated: Boolean!
+  provider: String
+  model: String
+  dimensions: Int
+  seedCount: Int!
+  candidateCount: Int!
+}
+
 interface Node {
   ref: NodeRef!
   nodeId: String!
@@ -752,6 +784,7 @@ type Query {
   search(query: [String!]!, type: String, first: Int = 20): NodeSearchResult!
   validation(check: String, scopeKind: String = "global", scopeKey: String, firstIssues: Int = 100): ValidationState!
   "Counts a typed root's records grouped by indexed values, without reading notes. Filters must be indexed, or the root returns an error." groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [FieldFilterInput!], first: Int = 1000, distinct: GroupKeyInput): GroupCountResult!
+  "Exact cosine similarity over stored ontology node_body vectors (no embedding calls), by native node ID. Pair mode scores seeds against candidateNodeIds, the type and filters selection, or each other; group mode scores seeds against on-read group centroids. type and filters select seeds when seedNodeIds is omitted, otherwise candidates when candidateNodeIds and groups are omitted. Bounded: 5,000 distinct nodes, 2,000 seeds, 500 groups, 20,000 group member references, 2,000,000 dot products." similarNodes(type: String, filters: [FieldFilterInput!], seedNodeIds: [String!], candidateNodeIds: [String!], groups: [SimilarityGroupInput!], topK: Int = 10, minScore: Float = -1.0, first: Int = 2000): SimilarNodesResult!
   ontology: OntologyRuntime!
   code: CodeRuntime!
   actionItem(first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [ActionItem!]!

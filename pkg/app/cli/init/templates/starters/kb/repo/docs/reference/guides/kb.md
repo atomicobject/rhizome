@@ -33,15 +33,16 @@ Run from the repository root, using the repository's Rhizome launcher in place o
 3. Optional verification:
    - Query the graph: `rzm agent ontology-query --query '{ kbItem(first: 1) { kbId } assertion(first: 1) { kbId headline } }'`
    - Check health: `node .rhizome/modules/kb/scripts/check.mjs` (or `rzm kb check` / `rzm kb readiness` / `rzm kb index` after `rzm trust`).
-4. Module actions (`rzm kb check`, `rzm kb readiness`, `rzm kb index`, `rzm kb kb-graph`, `rzm kb verify-quotes`, `rzm kb migrate-from-ao-kb`, and `rzm kb read-evidence` for gitignored raw sources) require a trusted repository (`rzm trust`). Without `rzm trust`, run the Node scripts under `.rhizome/modules/kb/scripts/` directly; raw-evidence views show gitignored files as unresolved rather than guessing, and symlinked raw sources are refused.
+4. Module actions (`rzm kb check`, `rzm kb readiness`, `rzm kb index`, `rzm kb kb-graph`, `rzm kb verify-quotes`, `rzm kb migrate-from-ao-kb`, `rzm kb areas-verify`, `rzm kb neighborhoods-verify`, and `rzm kb read-evidence` for gitignored raw sources) require a trusted repository (`rzm trust`). Without `rzm trust`, run the Node scripts under `.rhizome/modules/kb/scripts/` directly; raw-evidence views show gitignored files as unresolved rather than guessing, and symlinked raw sources are refused.
 
 Supported raw evidence extensions under `sources/_raw/**` (and `products/<slug>/sources/_raw/**`) for passage display and SHA-256 `quote_hash` verification: `.md`, `.txt`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.sql`, `.yaml`, `.yml`, `.xml`, `.tla`, and `.cfg`.
 
 ## `kb` Skill Routes & Built-In Tooling
 
-The starter installs one router skill (`kb`) with 11 focused references under `agents/skills/kb/references/`:
+The starter installs one router skill (`kb`) with focused references under `agents/skills/kb/references/`, including:
 
-- **`inquire.md`** — cross-layer inquiry (inline `rzm agent code execute <<'JS'` first, plus `inquire.js` and GraphQL templates)
+- **`inquire.md`** — cross-layer inquiry with a progressive-disclosure ladder (Areas, then a dense Concept's Neighborhood summaries, then only the delta or member leaves), inline `rzm agent code execute <<'JS'` composition, `inquire.js`, and GraphQL templates
+- **`areas.md`** and **`neighborhoods.md`** — reading and maintaining `Area` regions and the `Neighborhood` quarters inside dense Concepts, plus read-only unfiled and hygiene triage reports
 - **`ingest.md`** — raw source archiving + parallel Map→Reduce transcript disentanglement and replay protocol
 - **`model.md`** — authoring workflows, operational reality (`as_is`/`specimen`), logical data models, MCP/agents, transitions, and checks
 - **`hypothesize.md`** — competing options, falsifiers, tensions, and decision graduation without premature commitment
@@ -58,7 +59,16 @@ The starter installs one router skill (`kb`) with 11 focused references under `a
 - **Deterministic graph CLI (`kb-graph.mjs`):** `rzm kb kb-graph` or `node .rhizome/modules/kb/scripts/kb-graph.mjs` provides atomic, schema-checked writes (`apply`, `link`, `supersede`) and zero-Rhizome standalone reads/audits (`query`, `traverse`, `cite`, `audit` with `--verify-quotes`, `--packet`, `--emit-judge-packet`).
 - **Quote verifier (`verify-quotes.mjs`):** `rzm kb verify-quotes` or `node .rhizome/modules/kb/scripts/verify-quotes.mjs` verifies (`--strict`) and computes (`--compute --source <src> --locator <loc>`) SHA-256 `quote_hash` across both Markdown `Assertion`s and YAML `KbClaim`s.
 - **Query recipes:** `kb-modeling.yaml` ships 6 modeling recipes (`kb-workflow-trace`, `kb-hypothesis-lineage`, `kb-component-checks`, `kb-behavior-trace`, `kb-invariant-coverage`, `kb-thin-ice`) beside 5 Markdown spine recipes in `kb.yaml` (`kb-claim-to-source`, `kb-reverse-impact`, `kb-concept-evidence`, `kb-artifact-evidence`, `kb-model-to-evidence`).
-- **Code-mode read scripts (`.rhizome/modules/kb/scripts/reads/`):** `inquire.js`, `thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, and `invariant-coverage.js` accept `kbProducts` (and `products`) and report `recallMode` and truncation explicitly.
+- **Code-mode read scripts (`.rhizome/modules/kb/scripts/reads/`):** `inquire.js`, `thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, and `invariant-coverage.js` accept `kbProducts` (and `products`) and report `recallMode` and truncation explicitly. `areas.js` returns live Area facts, and `neighborhoods.js` returns one Concept's neighborhood summaries with freshness flags and its unassigned pool.
+
+## Neighborhoods and Triage (Dense Concepts and Unfiled Claims)
+
+Once a `Concept` passes about 30 assertions, it can be split into `Neighborhood` notes (`neighborhoods/<concept-slug>/<slug>.md`): 4 to 8 named topical quarters, each with an explicit sorted `members` list of assertion `kbId`s, an agent-written `## Summary`, and cited `## Findings`. The Atlas draws them as a dense city's sectors, and agents read them before raw claims. Eligibility, unassigned claims, counts, and freshness are computed on read; `Concept` and `Assertion` files are never edited.
+
+- **Read:** `rzm agent code execute --input '{"concept": "concepts/<slug>.md"}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js`.
+- **Maintain:** `node .rhizome/modules/kb/scripts/neighborhoods.mjs` with `propose-split --concept <path>` (prints a Ward-clustered proposal; a person approves before `--apply` writes it), `attach [--apply]` (prunes stale ids and files new claims into accepted neighborhoods), `check`, `packet --top 5`, `apply --neighborhood <path> --input <file>`, and `verify` (also `rzm kb neighborhoods-verify`). The weekly `kb/neighborhoods` task runs `check` free and starts an agent only when a neighborhood needs a refresh.
+- **Triage (read-only):** `node .rhizome/modules/kb/scripts/triage.mjs unfiled` proposes Concepts for assertions that link none, Areas for Concepts in no Area, and new Concepts or Areas from homeless clusters. `triage.mjs hygiene --concept <path>` (or `--since <ISO>`, or `--by-concept`) reports unlinked duplicates, supersessions, contradictions, and answered questions. Neither writes a note; without Jev credentials both print embedding-only shortlists marked unscreened.
+- **`similarNodes`:** the GraphQL root behind these scripts scores exact cosine similarity and on-read group centroids over already-stored node embeddings, with zero embedding API calls, bounded inputs, and honest `unembeddedCount` and `truncated` reporting. It fails with `SEMANTIC_UNAVAILABLE` when vectors are unavailable.
 
 ## 2-Tier Ontology Self-Extension & Knowledge Base Site
 

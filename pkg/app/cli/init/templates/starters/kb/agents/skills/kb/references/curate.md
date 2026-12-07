@@ -84,3 +84,12 @@ After any curation batch:
    rzm validate ontology
    ```
    Confirm `rzm kb check` reports ready with zero errors.
+
+## 5. Triage Unfiled Claims and Hygiene (read-only reports)
+
+`triage.mjs` finds curation work from stored embeddings plus Jev and never edits the vault; act on its proposals with the steps above, and get a person's approval for new Concepts, Areas, or neighborhoods (`references/neighborhoods.md` §6 has the details):
+
+- **Unfiled claims:** `node .rhizome/modules/kb/scripts/triage.mjs unfiled --out <file>` proposes existing Concepts for assertions that link none (high and medium tiers), Areas for Concepts in no Area, and names for new Concepts or Areas from homeless clusters.
+- **Hygiene:** `node .rhizome/modules/kb/scripts/triage.mjs hygiene --concept concepts/<slug>.md` (or `--since <ISO>`, or `--by-concept`) flags unlinked near-duplicates, likely supersessions, contradictions, and answered questions with pair links and scores. Confirm each against the claims' sources before linking `supersedes`, `contradicts`, or `resolves`.
+- Without Jev credentials both print embedding-only shortlists marked `unscreened`; report them as unscreened.
+- Dense Concepts (more than 30 claims) can be split into `Neighborhood` notes with `neighborhoods.mjs propose-split`, and `neighborhoods.mjs attach` files new claims into accepted neighborhoods (`references/neighborhoods.md`).

@@ -132,17 +132,18 @@ func TestKbSkillAgentsDocAndFencedGraphQL(t *testing.T) {
 	require.Contains(t, agentsDoc, "ao-kb")
 	require.Contains(t, strings.ToLower(agentsDoc), "migrat")
 
-	// 2. Check references/ has 12 reference files including migrate.md and areas.md.
+	// 2. Check references/ has 13 reference files including migrate.md, areas.md, and neighborhoods.md.
 	skillDir := filepath.Join("templates", "starters", "kb", "agents", "skills", "kb")
 	refFiles, err := filepath.Glob(filepath.Join(skillDir, "references", "*.md"))
 	require.NoError(t, err)
-	require.Len(t, refFiles, 12, "expected 12 kb skill reference files, got %v", refFiles)
+	require.Len(t, refFiles, 13, "expected 13 kb skill reference files, got %v", refFiles)
 	refNames := make([]string, 0, len(refFiles))
 	for _, rf := range refFiles {
 		refNames = append(refNames, filepath.Base(rf))
 	}
 	require.Contains(t, refNames, "migrate.md")
 	require.Contains(t, refNames, "areas.md")
+	require.Contains(t, refNames, "neighborhoods.md")
 
 	// 3. Compile every fenced ```graphql block against kb's live ontology schema.
 	root := installStandaloneKbVault(t)

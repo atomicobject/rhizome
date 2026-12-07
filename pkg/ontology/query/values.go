@@ -1,6 +1,7 @@
 package query
 
 import (
+	"encoding/json"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"path/filepath"
@@ -88,8 +89,18 @@ func intValue(v any, fallback int) int {
 		return current
 	case int64:
 		return int(current)
+	case int32:
+		return int(current)
 	case float64:
 		return int(current)
+	case json.Number:
+		if parsed, err := current.Int64(); err == nil {
+			return int(parsed)
+		}
+		if parsed, err := current.Float64(); err == nil {
+			return int(parsed)
+		}
+		return fallback
 	default:
 		return fallback
 	}
