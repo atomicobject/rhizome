@@ -94,6 +94,8 @@ Deliver `SPEC-0146` US1–US5 end-to-end with full test/benchmark proof, updated
   - Round 3: `CHANGES` — S9, S14 resolved; S1 (clear client summary on restricted-member prune), S7/S16 (`Nb.memberIds` type + kbId-less sector), S10 (symlink-safe `--out`), S15 (Markdown `unclustered` output) fixed; S8 declined as follow-up (`rzm agent generate` exposes no output-token cap flag).
   - Round 4: `CHANGES` — S7, S8, S15, S16 resolved; S1 (saved-member restriction check before eligibility), S10 (canonical `.rhizome/state` anchor), new S17 (reject `NaN`/negative budgets) fixed with regression tests.
   - Round 5: `CHANGES` — S10 resolved; final 3 caller edge cases fixed with regression tests (S1 unlinked+restricted saved member fetch by `kbId`, S17 `parseBudget` empty/zero CLI handling, S18 check `--out` against both `root` and `RZM_TASK_MAIN_CHECKOUT`). All 370 KB tests pass.
+- `greptile` (PR #229, 2026-12-07):
+  - Round 1 (`3/5`, 4 comments: 2× P1, 2× P2): Fixed all 4 with regression tests — reject non-empty `ReadOverlay` staged edits for explicit `seedNodeIds`/`groups` in `similarNodes`; check on-disk `members` against captured membership before writing in `attach --apply`; mark unanswered/incomplete Jev pairs `unscored` (uncached, counted, rendered as `unscored`) in `runHygiene`; surface oversized `sampledGroups` in `runUnfiled` JSON and Markdown reports. All 372 KB tests pass.
 
 ## Execution Notes
 

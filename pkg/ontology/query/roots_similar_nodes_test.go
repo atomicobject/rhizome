@@ -530,4 +530,17 @@ func TestSimilarNodesCoercesJSONNumberAnchorWeightAndClampsCosine(t *testing.T) 
 	neg := unitVector([]float32{-1, -7})
 	require.GreaterOrEqual(t, dot(u, neg), float32(-1))
 	require.LessOrEqual(t, dot(u, u), float32(1))
+
+	// Greptile P1: explicit seedNodeIds / groups also reject non-empty ReadOverlay staged edits.
+	deps := s.env.deps(nil)
+	deps.ReadOverlay = &ReadOverlay{
+		SourceFormat:         "markdown",
+		UpdatedContentByPath: map[string]string{"claims/a.md": "---\ntype: Claim\nkind: risk\n---\n# Edited\n"},
+		Status:               "dirty",
+	}
+	overlayPrepared, operrs := Prepare(s.env.execSchema, `{ similarNodes(seedNodeIds: ["note:claims/a.md", "note:claims/b.md"], topK: 5) { matches { seedNodeId score } } }`)
+	require.Empty(t, operrs)
+	overlayRes := Execute(context.Background(), deps, s.env.schema, overlayPrepared)
+	require.NotEmpty(t, overlayRes.Errors)
+	require.Contains(t, overlayRes.Errors[0].Message, "staged edits")
 }

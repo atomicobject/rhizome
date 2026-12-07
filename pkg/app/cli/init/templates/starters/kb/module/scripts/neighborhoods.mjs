@@ -223,6 +223,36 @@ export async function packets(gql, { top = DEFAULT_TOP, neighborhood } = {}) {
 
 const FRONT = /^---\n([\s\S]*?)\n---(?:\n|$)/;
 
+/** Reads the `members` YAML list (block or flow) from a Neighborhood note's frontmatter, sorted and deduplicated. */
+function readFrontmatterMembers(text) {
+  const m = FRONT.exec(text);
+  if (!m) return [];
+  const lines = m[1].split('\n');
+  const at = lines.findIndex((l) => /^members:\s*/.test(l));
+  if (at < 0) return [];
+  const rest = lines[at].replace(/^members:\s*/, '').trim();
+  const parseItem = (s) => {
+    const t = s.trim();
+    if (!t) return '';
+    if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+      try { return t.startsWith('"') ? JSON.parse(t) : t.slice(1, -1); } catch { return t.slice(1, -1); }
+    }
+    return t;
+  };
+  if (rest.startsWith('[')) {
+    const inner = rest.replace(/^\[/, '').replace(/\]$/, '').trim();
+    return inner ? [...new Set(inner.split(',').map(parseItem).filter(Boolean))].sort() : [];
+  }
+  const out = [];
+  for (let i = at + 1; i < lines.length; i++) {
+    const item = /^\s*-\s+(.+)$/.exec(lines[i]);
+    if (!item) break;
+    const v = parseItem(item[1]);
+    if (v) out.push(v);
+  }
+  return [...new Set(out)].sort();
+}
+
 /** Sets frontmatter keys, leaving every other line as authored. Arrays become block lists. */
 export function setFrontmatter(text, values) {
   const m = FRONT.exec(text);
@@ -436,9 +466,19 @@ export async function attach(root, gql, { concept, apply: write = false, caller 
   const changes = [...touched].sort().map((path) => ({ path, members: [...new Set(membersOf.get(path))].sort() }))
     .filter((c) => JSON.stringify(c.members) !== JSON.stringify(before.get(c.path)));
   if (write) {
-    for (const c of changes) {
+    // Re-read every target file before writing any of them so overlapping writes cannot silently overwrite membership edits.
+    const planned = changes.map((c) => {
       const file = notePath(root, c.path);
-      let text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+      const text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+      const expected = [...new Set(before.get(c.path) ?? [])].sort();
+      const onDisk = readFrontmatterMembers(text);
+      if (JSON.stringify(onDisk) !== JSON.stringify(expected)) {
+        throw new Error(`concurrent membership change in ${c.path}; rerun attach after re-indexing`);
+      }
+      return { c, file, text };
+    });
+    for (const { c, file, text: rawText } of planned) {
+      let text = rawText;
       const fm = { members: c.members, membershipUpdatedAt: now };
       if (clearedSummary.has(c.path)) {
         fm.summarizedAt = null;

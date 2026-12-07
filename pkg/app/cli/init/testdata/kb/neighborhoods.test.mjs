@@ -77,7 +77,7 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
     const findings = text.split(/^## Findings\s*$/m)[1] ?? '';
     const cited = [...new Set([...findings.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => resolveRef(m[1])).filter(Boolean))];
     return {
-      path: file.slice(root.length + 1), kbId: fm.id, title: fm.title, concept: fm.concept ? { path: `${/\[\[(.*)\]\]/.exec(fm.concept)[1]}.md` } : null,
+      path: file.slice(root.length + 1).replace(/\\/g, '/'), kbId: fm.id, title: fm.title, concept: fm.concept ? { path: `${/\[\[(.*)\]\]/.exec(fm.concept)[1]}.md` } : null,
       members: fm.members ?? [], products: fm.products, audience: fm.audience, summarizedAt: fm.summarizedAt, rewrittenAt: fm.rewrittenAt, patches: fm.patches,
       membershipUpdatedAt: fm.membershipUpdatedAt, content: text, findingsSection: { citedAssertions: cited.map((path) => ({ path })) },
     };
@@ -687,6 +687,44 @@ test('S1 (R3): attach --apply clears client summary when pruning a newly-restric
     assert.ok(!written.includes('a-leak'), 'pruned restricted member');
     assert.ok(!written.includes('Old summary mentioning secret'), 'cleared tainted summary');
     assert.ok(!written.includes('summarizedAt:'), 'cleared summarizedAt so refresh runs');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Greptile P1: attach --apply refuses to overwrite when on-disk members changed concurrently', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-nb-concurrent-'));
+  try {
+    mkdirSync(join(dir, 'neighborhoods', 'clm'), { recursive: true });
+    const nbPath = 'neighborhoods/clm/one.md';
+    const initial = `---\nid: nbhd-one\ntitle: "One"\nconcept: "[[concepts/clm]]"\nmembers:\n  - "a-1"\naudience: client\nsummarizedAt: "${T0}"\n---\n\n## Summary\n\nOk.\n`;
+    writeFileSync(join(dir, nbPath), initial);
+    const gql = async (q) => {
+      if (q.includes('n: neighborhood(')) {
+        return { n: [{ path: nbPath, kbId: 'nbhd-one', title: 'One', concept: { path: CLM }, audience: 'client', members: ['a-1'], summarizedAt: T0, content: initial }] };
+      }
+      if (q.includes('c: concept(')) {
+        return {
+          c: [{
+            path: CLM, kbId: 'c-clm', name: 'CLM', linkedAssertions: [],
+            linkingAssertions: [
+              { path: 'assertions/a-1.md', kbId: 'a-1', nodeId: 'n-1', memberConcepts: [{ path: CLM }], supersededBy: [] },
+              { path: 'assertions/a-2.md', kbId: 'a-2', nodeId: 'n-2', memberConcepts: [{ path: CLM }], supersededBy: [] },
+            ],
+          }],
+        };
+      }
+      if (q.includes('field: "kbId"')) return { r: [{ path: 'assertions/a-2.md', kbId: 'a-2' }] };
+      if (q.includes('content')) return { r: [{ path: 'assertions/a-2.md', kbId: 'a-2', content: 'body 2' }] };
+      if (q.includes('similarNodes')) {
+        // Simulate another run or person editing members on disk while queries/model calls were in flight.
+        writeFileSync(join(dir, nbPath), initial.replace('  - "a-1"', '  - "a-1"\n  - "a-concurrent"'));
+        return { s: { matches: [{ seedNodeId: 'n-2', groupLabel: 'nbhd-one', score: 0.9, margin: null }], unembeddedCount: 0, unembeddedNodeIds: [], truncated: false } };
+      }
+      throw new Error(`unexpected ${q.slice(0, 60)}`);
+    };
+    await assert.rejects(() => attach(dir, gql, { apply: true, stateRoot: dir }), /concurrent membership change/);
+    assert.match(readFileSync(join(dir, nbPath), 'utf8'), /a-concurrent/, 'concurrent member preserved');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -313,7 +313,15 @@ function costLines(spend) {
 
 function vectorLines(v) {
   if (!v) return [];
-  return [`Vectors: ${v.provider ?? '?'} ${v.model ?? '?'} (${v.dimensions ?? '?'} dims), ${v.calls} similarNodes calls, ${v.unembeddedCount} unembedded${v.truncated ? ', TRUNCATED' : ''}.`, ''];
+  const lines = [`Vectors: ${v.provider ?? '?'} ${v.model ?? '?'} (${v.dimensions ?? '?'} dims), ${v.calls} similarNodes calls, ${v.unembeddedCount} unembedded${v.truncated ? ', TRUNCATED' : ''}.`];
+  if (v.sampledGroups?.length) {
+    const omitted = v.sampledGroups.reduce((s, g) => s + g.omitted, 0);
+    const detail = v.sampledGroups.slice(0, 10).map((g) => `${g.label} (${g.included}/${g.total}, ${g.omitted} omitted)`).join(', ');
+    const more = v.sampledGroups.length > 10 ? `, and ${v.sampledGroups.length - 10} more` : '';
+    lines.push(`Sampled oversized groups (${v.sampledGroups.length}, ${omitted} members omitted): ${detail}${more}.`);
+  }
+  lines.push('');
+  return lines;
 }
 
 function screeningLines(r) {
@@ -379,7 +387,7 @@ export function hygieneMarkdown(r) {
     '# Hygiene (read-only proposals)',
     '',
     ...screeningLines(r),
-    `Scope: ${r.scope}. ${r.pairs.length} candidate pairs (${r.skippedSettled} already linked, ${r.belowFloor} below kind floors). Nothing in the vault was changed.`,
+    `Scope: ${r.scope}. ${r.pairs.length} candidate pairs (${r.skippedSettled} already linked, ${r.belowFloor} below kind floors${r.unscoredPairs ? `, ${r.unscoredPairs} unscored` : ''}). Nothing in the vault was changed.`,
     '',
     ...vectorLines(r.vectors),
     ...costLines(r.spend),
@@ -388,7 +396,7 @@ export function hygieneMarkdown(r) {
     '',
   ];
   for (const p of r.pairs) {
-    const tag = p.issues?.length ? `**${p.issues.join(', ')}**` : r.unscreened ? 'unscreened' : 'no issue';
+    const tag = p.unscored ? 'unscored' : p.issues?.length ? `**${p.issues.join(', ')}**` : r.unscreened ? 'unscreened' : 'no issue';
     const scores = p.scores ? ` (${Object.entries(p.scores).map(([k, v]) => `${k} ${f2(v)}`).join(', ')})` : '';
     out.push(`- ${tag}: ${wl(p.a)} / ${wl(p.b)} cos ${f2(p.cosine)} floor ${f2(p.floor)}${scores}${p.cached ? ' cached' : ''}`);
   }

@@ -192,6 +192,9 @@ func (e *executor) resolveSimilarNodes(ctx context.Context, field *ast.Field, pa
 }
 
 func (e *executor) similarNodes(ctx context.Context, args map[string]any) (similarNodesResult, error) {
+	if e.deps.ReadOverlay != nil && !e.deps.ReadOverlay.Empty() {
+		return similarNodesResult{}, fmt.Errorf("this root reads the index and cannot include staged edits")
+	}
 	topK := intValue(args["topK"], similarNodesTopKDefault)
 	if topK < 1 || topK > similarNodesTopKMax {
 		return similarNodesResult{}, fmt.Errorf("topK must be between 1 and %d", similarNodesTopKMax)

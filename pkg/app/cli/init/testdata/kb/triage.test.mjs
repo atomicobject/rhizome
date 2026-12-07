@@ -526,3 +526,41 @@ test('S10/S15: assertSafeOutPath blocks symlinks into vault and unfiledMarkdown 
     rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test('Greptile P2: hygiene marks unanswered/incomplete Jev pairs unscored (not no issue) and unfiled surfaces sampled oversized groups', async () => {
+  // 1. Hygiene: failed or incomplete Jev pairs must stay unscored, uncached, and show "unscored" in Markdown.
+  const cache = new Map();
+  let callCount = 0;
+  const failingCaller = {
+    checkJevCredentials: async () => ({ configured: true }),
+    evaluate: async ({ items }) => {
+      callCount++;
+      // Return empty map for first item (failed) and incomplete question map for second item (missing keys).
+      const out = new Map();
+      if (items[1]) out.set(items[1].id, { supersedes: { yes: 0.2 } });
+      return out;
+    },
+    spend: () => ({ usd: 0, jevTokens: 0, llmInputTokens: 0, llmOutputTokens: 0, calls: callCount, cached: 0 }),
+  };
+  const h = await runHygiene({ gql: hygieneWorld().gql, caller: failingCaller, scope: { concept: CONCEPT }, pairCache: cache });
+  assert.equal(h.unscoredPairs, 2);
+  assert.equal(cache.size, 0, 'unanswered/incomplete pairs must not be cached');
+  assert.ok(h.pairs.every((p) => p.unscored === true));
+  const hmd = core.hygieneMarkdown(h);
+  assert.match(hmd, /2 unscored/);
+  assert.match(hmd, /- unscored: \[\[/);
+  assert.doesNotMatch(hmd, /- no issue: \[\[/);
+
+  // 2. Oversized group (> 5000 members) surfaces in runUnfiled vectors.sampledGroups and Markdown.
+  const hugeMembers = Array.from({ length: 5005 }, (_, i) => claim(`m${i}`, { memberConcepts: [{ path: 'concepts/huge.md' }] }));
+  const u1 = claim('u1');
+  const hugeW = world({
+    assertions: [u1, ...hugeMembers],
+    concepts: [C('huge', { linkedAssertions: hugeMembers.map((m) => ({ path: m.path })) })],
+    vectors: { [u1.nodeId]: one(0), 'n-c-huge': one(0), [hugeMembers[0].nodeId]: one(0) },
+  });
+  const u = await runUnfiled({ gql: hugeW.gql, caller: fakeCaller({ configured: false }) });
+  assert.deepEqual(u.vectors.sampledGroups, [{ label: 'concepts/huge.md', included: 4998, total: 5005, omitted: 7 }]);
+  const umd = core.unfiledMarkdown(u);
+  assert.match(umd, /Sampled oversized groups \(1, 7 members omitted\): concepts\/huge\.md \(4998\/5005, 7 omitted\)/);
+});

@@ -86,12 +86,20 @@ async function readGraph(gql) {
 
 const assertionState = (a, content) => ({ headline: a.headline ?? null, kind: a.kind ?? null, text: claimExcerpt(content, TEXT) ?? a.headline ?? null });
 
-/** Runs group-mode `similarNodes` over every seed and group batch; returns merged per-seed top-K
- * and every raw result for coverage. */
+/** Runs group-mode `similarNodes` over every seed and group batch; returns merged per-seed top-K,
+ * every raw result for coverage, and any oversized groups whose members were sampled to fit bounds. */
 async function groupScores(gql, seeds, groups, topK) {
   const results = [];
+  const sampled = new Map();
   for (const seedBatch of core.chunk(seeds, core.SEED_BATCH)) {
     for (const batch of core.planGroupBatches(groups, seedBatch.length)) {
+      for (const g of batch) {
+        if (g.sampled != null) {
+          const prev = sampled.get(g.label);
+          const included = prev ? Math.min(prev.included, g.memberNodeIds.length) : g.memberNodeIds.length;
+          sampled.set(g.label, { label: g.label, included, total: g.sampled, omitted: g.sampled - included });
+        }
+      }
       const req = core.similarQuery({
         seedNodeIds: seedBatch,
         groups: batch.map(({ label, memberNodeIds, anchorNodeId, anchorWeight }) => ({ label, memberNodeIds, ...(anchorNodeId ? { anchorNodeId, anchorWeight } : {}) })),
@@ -102,7 +110,8 @@ async function groupScores(gql, seeds, groups, topK) {
       results.push((await gql(req.query, req.variables)).similarNodes);
     }
   }
-  return { merged: core.mergeGroupMatches(results, topK), results };
+  const sampledGroups = [...sampled.values()].sort((a, b) => a.label.localeCompare(b.label));
+  return { merged: core.mergeGroupMatches(results, topK), results, sampledGroups };
 }
 
 /** Pair-mode `similarNodes` of every node in `ids` against all of `ids`, batched by seeds. */
@@ -134,11 +143,13 @@ export async function runUnfiled({ gql, caller, limit = null }) {
   const content = new Map((await byPaths(gql, unfiled.map((a) => a.path), 'path content')).map((r) => [r.path, r.content]));
   const byNode = new Map(unfiled.map((a) => [a.nodeId, a]));
   const raw = [];
+  const sampledGroups = [];
 
   // Stage A: blend_30_70 group centroids, tiny-Concept lexical boost, Jev top-5.
   const groups = concepts.map((c) => ({ label: c.path, memberNodeIds: c.members.map((m) => m.nodeId), anchorNodeId: c.nodeId, anchorWeight: core.ANCHOR_WEIGHT }));
-  const a = unfiled.length && groups.length ? await groupScores(gql, unfiled.map((x) => x.nodeId), groups, 2 * core.CANDIDATES) : { merged: new Map(), results: [] };
+  const a = unfiled.length && groups.length ? await groupScores(gql, unfiled.map((x) => x.nodeId), groups, 2 * core.CANDIDATES) : { merged: new Map(), results: [], sampledGroups: [] };
   raw.push(...a.results);
+  sampledGroups.push(...a.sampledGroups);
   const shortlist = new Map(unfiled.map((x) => {
     const text = `${x.headline ?? ''} ${content.get(x.path) ?? ''}`;
     const m = a.merged.get(x.nodeId);
@@ -172,8 +183,9 @@ export async function runUnfiled({ gql, caller, limit = null }) {
     const attached = new Set(areas.flatMap((ar) => (ar.concepts ?? []).map((c) => c.path)));
     const loose = concepts.filter((c) => !attached.has(c.path));
     const areaGroups = areas.map((ar) => ({ label: ar.path, memberNodeIds: [...new Set((ar.concepts ?? []).flatMap((c) => (conceptByPath.get(c.path)?.members ?? []).map((m) => m.nodeId)))], anchorNodeId: ar.nodeId, anchorWeight: core.ANCHOR_WEIGHT }));
-    const b = loose.length ? await groupScores(gql, loose.map((c) => c.nodeId), areaGroups, 3) : { merged: new Map(), results: [] };
+    const b = loose.length ? await groupScores(gql, loose.map((c) => c.nodeId), areaGroups, 3) : { merged: new Map(), results: [], sampledGroups: [] };
     raw.push(...b.results);
+    sampledGroups.push(...b.sampledGroups);
     const top = (c) => (b.merged.get(c.nodeId)?.matches ?? []).map((m) => ({ area: m.label, score: m.score }));
     stageB = { proposals: [] };
     if (screened) {
@@ -229,13 +241,15 @@ export async function runUnfiled({ gql, caller, limit = null }) {
     : { total, matched: 0, proposedNew: 0, ephemeral: 0, shortlisted: total - rest.length, clustered: clusters.reduce((n, cl) => n + cl.members.length, 0) };
   coverage.singleton = total - coverage.matched - coverage.proposedNew - coverage.ephemeral - unclustered.length;
   if (unclustered.length) coverage.unclustered = unclustered.length;
+  const vectors = core.mergeCoverage(raw);
+  if (sampledGroups.length) vectors.sampledGroups = sampledGroups;
   return {
     command: 'unfiled',
     readOnly: true,
     unscreened: !screened,
     ...(screened ? {} : { credential: { configured: false, reason: credential?.reason ?? credential?.error ?? 'Jev credentials are not configured' } }),
     coverage,
-    vectors: core.mergeCoverage(raw),
+    vectors,
     spend: caller.spend(),
     naming,
     stageA,
@@ -358,11 +372,14 @@ export async function runHygiene({ gql, caller, scope = {}, pairCache = new Map(
       todo.set(p.cacheKey, { id: p.cacheKey, state: { A: { ...assertionState(a, detail.get(a.path)?.content), date: a.validFrom ?? a.createdAt ?? null }, B: { ...assertionState(b, detail.get(b.path)?.content), date: b.validFrom ?? b.createdAt ?? null } }, questions: QUESTIONS.pair });
     }
     const answers = await jevScores(caller, 'triage-hygiene', [...todo.values()]);
+    const expectedKeys = Object.keys(QUESTIONS.pair);
     for (const p of pairs) {
       if (p.cached) continue;
       const ans = answers.get(p.cacheKey);
-      if (!ans) continue;
-      p.scores = Object.fromEntries(Object.keys(QUESTIONS.pair).map((k) => [k, core.prob(ans, k)]));
+      if (!ans) { p.unscored = true; continue; }
+      const scores = Object.fromEntries(expectedKeys.map((k) => [k, core.prob(ans, k)]));
+      if (!expectedKeys.every((k) => typeof scores[k] === 'number')) { p.unscored = true; continue; }
+      p.scores = scores;
       pairCache.set(p.cacheKey, p.scores);
     }
     for (const p of pairs) Object.assign(p, p.scores ? core.hygieneIssues(p.scores) : { issues: [], priority: 0 });
@@ -371,12 +388,14 @@ export async function runHygiene({ gql, caller, scope = {}, pairCache = new Map(
     pairs.sort((x, y) => y.cosine - x.cosine);
     for (const p of pairs) p.unscreened = true;
   }
+  const unscoredPairs = pairs.filter((p) => p.unscored).length;
   for (const p of pairs) delete p.rows;
   return {
     command: 'hygiene',
     readOnly: true,
     scope: label,
     unscreened: !screened,
+    ...(unscoredPairs ? { unscoredPairs } : {}),
     ...(screened ? {} : { credential: { configured: false, reason: credential?.reason ?? credential?.error ?? 'Jev credentials are not configured' } }),
     pairs,
     skippedSettled,
