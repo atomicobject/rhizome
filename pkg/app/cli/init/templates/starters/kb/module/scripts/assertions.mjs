@@ -539,6 +539,15 @@ function renderConnectionsBlock(predMap, baseIndent = 2) {
   return out;
 }
 
+function detectChildIndent(lines, start, end, fallback = 2) {
+  for (let i = start + 1; i < end; i++) {
+    const t = lines[i].trim();
+    if (!t || t.startsWith('#')) continue;
+    return lines[i].length - lines[i].trimStart().length;
+  }
+  return fallback;
+}
+
 function editConnectionsInLines(lines, fmConnections, additionsByPred) {
   if (!additionsByPred.size) return;
   const entries = scanEntries(lines, 0, 0, lines.length);
@@ -567,13 +576,7 @@ function editConnectionsInLines(lines, fmConnections, additionsByPred) {
   }
 
   // Block map under `connections:`: edit existing predicate keys in place, append new keys at block end.
-  let childIndent = 2;
-  for (let i = entry.start + 1; i < entry.end; i++) {
-    const t = lines[i].trim();
-    if (!t || t.startsWith('#')) continue;
-    childIndent = lines[i].length - lines[i].trimStart().length;
-    break;
-  }
+  const childIndent = detectChildIndent(lines, entry.start, entry.end);
   const childPad = ' '.repeat(childIndent);
   const itemPad = ' '.repeat(childIndent + 2);
   const childEntries = scanEntries(lines, childIndent, entry.start + 1, entry.end);
@@ -729,13 +732,7 @@ export function applyAssertions(root, rawOps, { apply = false } = {}) {
               const fmLines = info.parts.yaml ? info.parts.yaml.split(info.parts.eol) : [];
               const connEntry = topEntries.find((e) => e.key === 'connections');
               if (connEntry && !splitTrailingComment(connEntry.valueRaw).value.startsWith('{') && connEntry.end > connEntry.start + 1) {
-                let childIndent = 2;
-                for (let j = connEntry.start + 1; j < connEntry.end; j++) {
-                  const t = fmLines[j].trim();
-                  if (!t || t.startsWith('#')) continue;
-                  childIndent = fmLines[j].length - fmLines[j].trimStart().length;
-                  break;
-                }
+                const childIndent = detectChildIndent(fmLines, connEntry.start, connEntry.end);
                 const subEntries = scanEntries(fmLines, childIndent, connEntry.start + 1, connEntry.end);
                 const seenSub = new Set();
                 for (const se of subEntries) {
@@ -1187,7 +1184,14 @@ function main() {
   if (!result.ok) process.exitCode = 1;
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+const isMain = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href;
+  } catch {
+    return import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+  }
+})();
 if (isMain) {
   try {
     main();

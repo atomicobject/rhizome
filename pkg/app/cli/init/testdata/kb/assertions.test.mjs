@@ -488,6 +488,15 @@ test('CLI supports JSONL and JSON array inputs, --from-triage with --min-score, 
   assert.equal(badCli.status, 1);
   assert.match(badCli.stderr, /ERROR \[invalid_status\]/);
   assert.match(badCli.stderr, /nothing was written/);
+
+  // 5. Invoking CLI through a symlinked script path (e.g. macOS /var -> /private/var) still runs main().
+  const linkDir = mkdtempSync(join(tmpdir(), 'kb-assertions-link-'));
+  t.after(() => rmSync(linkDir, { recursive: true, force: true }));
+  const linkedScript = join(linkDir, 'assertions.mjs');
+  symlinkSync(SCRIPT, linkedScript);
+  const symCli = spawnSync(process.execPath, [linkedScript, 'apply', '--input', jsonlFile], { cwd: root, encoding: 'utf8' });
+  assert.equal(symCli.status, 0, symCli.stderr);
+  assert.match(symCli.stdout, /Totals \(dry-run\): 2 ops \(0 changed, 2 no-op\)/);
 });
 
 test('composes multiple ops for one file atomically, deduplicates within an op, and falls back to path when target has no id', (t) => {
