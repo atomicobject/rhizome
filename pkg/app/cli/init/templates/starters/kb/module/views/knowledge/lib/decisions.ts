@@ -184,7 +184,8 @@ export const openQuestion = (c: Pick<Claim, "kind" | "status" | "resolved" | "su
 /** A claim note's prose and Connections lines, from its raw content (frontmatter included). */
 export function claimBody(content: string) {
   const body = noteBody(content);
-  const text = body.split(/^## /m)[0].trim();
+  // Generated blocks (a concept's kb:state) open with an HTML comment; it is never prose.
+  const text = body.split(/^## /m)[0].replace(/<!--[\s\S]*?-->/g, "").trim();
   const section = body.match(/^## Connections\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1] ?? "";
   const connections = [...section.matchAll(/^- ([a-z-]+)::\s*\[\[([^\]|#]+)/gm)].map((m) => ({
     relation: m[1],

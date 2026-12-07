@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   MAX_CARDS,
   cardLayout,
-  claimKinds,
   decisionTimeline,
   findingProblems,
   fold,
@@ -242,18 +241,6 @@ test("fold keeps a list that fits and is deterministic for the same input", () =
   assert.equal(
     a.groups.reduce((n, g) => n + g.items.length, 0),
     100,
-  );
-});
-
-test("claims fold into kind groups only past a screen with more than one kind", () => {
-  assert.equal(claimKinds(concept("c", { members: 10, byKind: { fact: 6, risk: 4 } })), null);
-  assert.equal(claimKinds(concept("c", { members: 90, byKind: { fact: 90 } })), null);
-  assert.deepEqual(
-    claimKinds(concept("c", { members: 90, byKind: { fact: 30, risk: 60, decision: 0 } })),
-    [
-      { kind: "risk", count: 60 },
-      { kind: "fact", count: 30 },
-    ],
   );
 });
 

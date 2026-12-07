@@ -11,6 +11,7 @@ import type {
   VaultOutline,
 } from "../vault/model.ts";
 import { KIND_GROUPS, cmp, groupOf } from "../lib/kinds.ts";
+import { kindLabel } from "./model.ts";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -369,10 +370,13 @@ export const firstSentence = (text: string | null, max = 150) =>
 
 export type Slot = {
   key: string;
-  kind: "child" | "concept" | "tag" | "rest";
-  /** The child area or concept the slot shows; null for a tag and the rest. */
+  /** A concept's own board splits its claims into `group` slots: kinds or neighborhoods. */
+  kind: "child" | "concept" | "tag" | "rest" | "group";
+  /** The child area or concept the slot shows; null for a tag, the rest and a group. */
   id: string | null;
   title: string;
+  /** What the slot is about, in a line or two, under its title. */
+  note?: string | null;
   /** The claims drawn here, or null when only counts are known. */
   dots: ClaimDotVM[] | null;
   byKind: Counts;
@@ -447,6 +451,7 @@ export function areaSlots(
         kind: "child" as const,
         id: c.id,
         title: c.title,
+        note: firstSentence(c.summary),
         dots: null,
         byKind: c.stats.byKind,
         total: c.stats.members,
@@ -456,6 +461,7 @@ export function areaSlots(
         kind: "concept" as const,
         id: c.id,
         title: c.title,
+        note: c.headline,
         dots: null,
         byKind: c.byKind,
         total: c.members,
@@ -491,11 +497,67 @@ export function areaSlots(
     : [];
 
   return [
-    ...children.map((c) => slot(`a:${c.id}`, "child", c.id, c.title)),
-    ...own.map((c) => slot(`c:${c.id}`, "concept", c.id, c.title)),
+    ...children.map((c) => ({
+      ...slot(`a:${c.id}`, "child", c.id, c.title),
+      note: firstSentence(c.summary),
+    })),
+    ...own.map((c) => ({ ...slot(`c:${c.id}`, "concept", c.id, c.title), note: c.headline })),
     ...tags,
     ...rest,
   ];
+}
+
+/** A concept split into quarters (its neighborhoods): their order, and the one each claim is in. */
+export type Quarters = {
+  order: { id: string; label: string }[];
+  of: (d: ClaimDotVM) => string;
+};
+
+/**
+ * A concept's sub-boards: one per neighborhood when it is split, else one per kind, biggest
+ * first. A kind slot's key is the `k:<kind>` step that opens its claims board. Without claims,
+ * one count-only slot per kind.
+ */
+export function conceptSlots(
+  concept: ConceptVM,
+  dots: ClaimDotVM[] | null,
+  quarters: Quarters | null,
+  notes: Map<string, string | null> = new Map(),
+): Slot[] {
+  const group = (key: string, title: string, ds: ClaimDotVM[] | null, n = 0): Slot => ({
+    key,
+    kind: "group",
+    id: null,
+    title,
+    note: notes.get(key) ?? null,
+    dots: ds && byKindThenDate(ds),
+    byKind: ds ? countKinds(ds) : { [key.slice(2)]: n },
+    total: ds ? ds.length : n,
+  });
+
+  if (!dots)
+    return Object.entries(concept.byKind)
+      .filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))
+      .map(([k, n]) => group(`k:${k}`, kindLabel(k || null), null, n));
+
+  const bins = new Map<string, ClaimDotVM[]>();
+
+  for (const d of dots) {
+    const key = quarters ? `n:${quarters.of(d)}` : `k:${d.kind ?? ""}`;
+    (bins.get(key) ?? bins.set(key, []).get(key)!).push(d);
+  }
+
+  if (quarters)
+    return quarters.order.flatMap((q) => {
+      const ds = bins.get(`n:${q.id}`);
+
+      return ds ? [group(`n:${q.id}`, q.label, ds)] : [];
+    });
+
+  return [...bins]
+    .sort((a, b) => b[1].length - a[1].length || cmp(a[0], b[0]))
+    .map(([key, ds]) => group(key, kindLabel(key.slice(2) || null), ds));
 }
 
 // ---------- the sources and the ledger

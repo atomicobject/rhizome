@@ -14,9 +14,6 @@ import { KIND_GROUPS, NO_KIND, cmp, groupOf, type GroupId } from "../lib/kinds.t
 /** Cards one screen holds. Past it a list folds into group cards that open as sub-boards. */
 export const MAX_CARDS = 24;
 
-/** Claims a concept board lists before it folds them into one group card per kind. */
-export const CLAIM_SCREEN = 24;
-
 // ---------- path
 
 type List = "areas" | "concepts";
@@ -294,19 +291,6 @@ export function cardLayout(view: CardsView, max = MAX_CARDS) {
   ];
 
   return { areas: a, concepts: fold(concepts, conceptKeyers, room) };
-}
-
-/** A concept's claims as one group per kind once they pass a screen, largest first. */
-export function claimKinds(
-  concept: ConceptVM,
-  screen = CLAIM_SCREEN,
-): { kind: string; count: number }[] | null {
-  const kinds = Object.entries(concept.byKind)
-    .filter(([, count]) => count > 0)
-    .map(([kind, count]) => ({ kind, count }))
-    .sort((a, b) => b.count - a.count || cmp(a.kind, b.kind));
-
-  return concept.members > screen && kinds.length > 1 ? kinds : null;
 }
 
 // ---------- lenses
