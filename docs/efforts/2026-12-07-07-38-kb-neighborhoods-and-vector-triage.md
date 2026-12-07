@@ -9,6 +9,7 @@ plan-approved-by: "Drew Colthorp"
 summary: "Bounded stored-vector similarNodes GraphQL read, depth-1 Neighborhood Markdown notes under dense Concepts, lazy city-scoped Atlas sectors and agent reads, read-only unfiled-triage and hygiene reports, progressive-disclosure kb skill updates, desktop dev install, and live verification on salesbridge-kb"
 governing-specs: ["[[docs/specs/technical/kb-neighborhoods-and-vector-triage|SPEC-0146]]"]
 closed-at: "2026-12-07T14:38:30Z"
+pull-requests: ["#229"]
 ---
 
 # KB neighborhoods and stored-vector triage
