@@ -21,12 +21,14 @@ export const CLAIM_SCREEN = 24;
 
 type List = "areas" | "concepts";
 
-/** Steps are `a:<area id>`, `c:<concept id>`, `g:<list>:<group key>` and `k:<claim kind>`. */
+/** Steps are `a:<area id>`, `c:<concept id>`, `g:<list>:<group key>`, `k:<claim kind>`, and `b:<ledger|sources>`. */
 export const step = {
   area: (id: string) => `a:${id}`,
   concept: (id: string) => `c:${id}`,
   group: (list: List, key: string) => `g:${list}:${key}`,
   kind: (kind: string) => `k:${kind}`,
+  ledger: () => "b:ledger",
+  sources: () => "b:sources",
 };
 
 // ponytail: ">" separates steps, so an id holding ">" cannot be deep-linked; ids are note paths.
@@ -51,7 +53,9 @@ export type CardsView = {
 export type BoardView =
   | CardsView
   | { kind: "concept"; concept: ConceptVM }
-  | { kind: "claims"; concept: ConceptVM; claimKind: string; count: number };
+  | { kind: "claims"; concept: ConceptVM; claimKind: string; count: number }
+  | { kind: "ledger" }
+  | { kind: "sources" };
 
 export type Crumb = { label: string; path: string };
 
@@ -151,6 +155,15 @@ export function resolveBoard(outline: VaultOutline, path: string): Board {
           : null;
       }
 
+      if (t === "b" && from.kind === "cards" && !from.area && !from.group) {
+        if (rest === "ledger")
+          return { view: { kind: "ledger" }, label: "What\u2019s decided, what\u2019s still open" };
+
+        if (rest === "sources") return { view: { kind: "sources" }, label: "Where it came from" };
+
+        return null;
+      }
+
       return null;
     }
 
@@ -163,6 +176,15 @@ export function resolveBoard(outline: VaultOutline, path: string): Board {
             label: kindLabel(rest),
           }
         : null;
+    }
+
+    if (t === "b" && from.kind === "cards" && !from.area && !from.group) {
+      if (rest === "ledger")
+        return { view: { kind: "ledger" }, label: "What\u2019s decided, what\u2019s still open" };
+
+      if (rest === "sources") return { view: { kind: "sources" }, label: "Where it came from" };
+
+      return null;
     }
 
     return null;

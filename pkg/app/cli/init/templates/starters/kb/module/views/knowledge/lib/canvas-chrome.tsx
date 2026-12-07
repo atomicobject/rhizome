@@ -5,7 +5,7 @@ import { Minus, Plus, X } from "lucide-react";
 import "./canvas-chrome.css";
 
 export const CANVAS_HINT_TEXT =
-  "Scroll to zoom · drag to pan · click to open · Esc to step out · 0 to fit";
+  "Scroll or drag to pan · pinch or Shift+scroll to zoom · click to open · Esc to step out · 0 to fit";
 
 export const CANVAS_HINT_KEY = "rhizome.kb.canvas-hint.dismissed";
 

@@ -22,6 +22,7 @@ import {
   step,
   type Board,
 } from "./model.ts";
+import { LedgerSubBoard, SourcesSubBoard } from "./overview-sub.tsx";
 import { TopBoard } from "./top.tsx";
 import { useZoomLanding, zoomTo } from "./zoom.ts";
 import "./style.css";
@@ -46,7 +47,13 @@ export function BoardScreen({
 
   const v = board.view;
   const scope: DotScope | null =
-    v.kind === "cards" ? (v.area ? { areaId: v.area.id } : "all") : null;
+    v.kind === "cards"
+      ? v.area
+        ? { areaId: v.area.id }
+        : "all"
+      : v.kind === "ledger"
+        ? "all"
+        : null;
   const dots = useClaimDots(outline, scope, cap);
   const complete = dots.data?.complete ? dots.data.dots : null;
   const byPath = useMemo(() => new Map((complete ?? []).map((d) => [d.path, d])), [complete]);
@@ -231,6 +238,11 @@ function Contents({
       </Sheet>
     );
   }
+
+  if (v.kind === "ledger")
+    return <LedgerSubBoard outline={outline} dots={dots} picked={picked} onOpenArea={onOpenArea} />;
+
+  if (v.kind === "sources") return <SourcesSubBoard sources={outline.sources} picked={picked} />;
 
   if (v.area)
     return (

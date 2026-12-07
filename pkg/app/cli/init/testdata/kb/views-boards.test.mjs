@@ -138,6 +138,24 @@ test("a path walks into an area, a concept and a kind; unknown steps and everyth
     resolveBoard(o, joinPath([step.area("areas/one.md"), step.kind("risk")])).path,
     step.area("areas/one.md"),
   );
+
+  // Overview ledger and sources sub-boards resolve from top level, not inside an area.
+  const ledgerBoard = resolveBoard(o, step.ledger());
+  assert.equal(ledgerBoard.view.kind, "ledger");
+  assert.deepEqual(
+    ledgerBoard.crumbs.map((c) => c.path),
+    ["", step.ledger()],
+  );
+  const sourcesBoard = resolveBoard(o, step.sources());
+  assert.equal(sourcesBoard.view.kind, "sources");
+  assert.deepEqual(
+    sourcesBoard.crumbs.map((c) => c.path),
+    ["", step.sources()],
+  );
+  assert.equal(
+    resolveBoard(o, joinPath([step.area("areas/one.md"), step.ledger()])).path,
+    step.area("areas/one.md"),
+  );
 });
 
 test("a board never shows more than a screen of cards, and its groups open as sub-boards", () => {

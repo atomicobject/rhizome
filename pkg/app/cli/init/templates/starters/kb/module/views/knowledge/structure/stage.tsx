@@ -49,6 +49,7 @@ import {
   tierOf,
   unsure,
   viewBounds,
+  viewFocus,
   zoomViewAt,
   type Box,
   type Health,
@@ -509,19 +510,26 @@ export function Stage({
   const k = fit / view[2];
   const sx = (n: StructNode) => width / 2 + (n.x - view[0]) * k;
   const sy = (n: StructNode) => cy + (n.y - view[1]) * k;
-  const path = new Set(ancestors(focus));
-  const root = path.values().next().value!;
-  // Containers around the focus (and the focus a zoom is leaving, where the tree drawn now holds
-  // it: a new focus can redraw the tree), and the dots inside them.
+  const cameraNode = viewFocus(focus, view);
+  const viewPath = new Set(ancestors(cameraNode));
+  const root = viewPath.values().next().value!;
+  // Containers around the focus and the current camera view (plus the focus a zoom is leaving,
+  // where the tree drawn now holds it: a new focus can redraw the tree), and the dots inside them.
   const leaving = from ? nodes.get(from.id) : undefined;
   const around = useMemo(() => {
-    const list = [...new Set([...(leaving ? marks(leaving) : []), ...marks(focus)])];
+    const list = [
+      ...new Set([
+        ...(leaving ? marks(leaving) : []),
+        ...marks(focus),
+        ...(cameraNode !== focus ? marks(cameraNode) : []),
+      ]),
+    ];
 
     return {
       circles: list.sort((a, b) => a.depth - b.depth || b.r - a.r),
       dots: list.flatMap((n) => n.children.filter(isDot)),
     };
-  }, [focus, leaving]);
+  }, [focus, leaving, cameraNode]);
 
   const onScreen = (x: number, y: number, r: number, pad = 40) =>
     x + r >= -pad && x - r <= width + pad && y + r >= -pad && y - r <= height + pad;
@@ -533,7 +541,7 @@ export function Stage({
   });
 
   const labels = drawn.flatMap((n) => {
-    const l = path.has(n) ? null : label(n, n.r * k, focus, narrow);
+    const l = viewPath.has(n) ? null : label(n, n.r * k, cameraNode, narrow);
 
     return l ? [{ n, l }] : [];
   });
@@ -602,10 +610,11 @@ export function Stage({
 
     // A batch stands for many claims and has no text of its own.
     if (n.kind === "batch") continue;
-    let tier = tierOf(sr, n === focus);
+    const claimFocused = n === focus && view[2] <= frame(focus)[2] * 2.5;
+    let tier = tierOf(sr, claimFocused);
 
     // Inside a focused concept: fewer, whole headlines rather than many short labels.
-    if (tier === "label" && n.parent === focus) tier = "headline";
+    if (tier === "label" && n.parent === cameraNode) tier = "headline";
 
     if (tier === "dot" || x < 0 || x > width || y < 0 || y > height) continue;
     const box = claimBox(tier, sr, n.title, width - 24);
@@ -625,7 +634,7 @@ export function Stage({
   candidates.sort(
     (a, b) => Number(b.n === focus) - Number(a.n === focus) || b.sr - a.sr || a.d - b.d,
   );
-  const lead = candidates[0]?.n === focus ? candidates.slice(0, 1) : [];
+  const lead = candidates[0]?.tier === "full" ? candidates.slice(0, 1) : [];
   const texts = [
     ...lead,
     ...placeTexts(

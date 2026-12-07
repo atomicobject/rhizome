@@ -44,6 +44,7 @@ import {
   tierOf,
   unsure,
   viewBounds,
+  viewFocus,
   zoomViewAt,
 } from "../../templates/starters/kb/module/views/knowledge/structure/tree.ts";
 import { pack } from "../../templates/starters/kb/module/views/knowledge/structure/pack.ts";
@@ -988,4 +989,141 @@ test("findingProse strips raw wikilink citations while keeping aliased labels", 
   );
   assert.equal(findingProse("Single cite [[claims/x]]"), "Single cite");
   assert.equal(findingProse("Plain text without links."), "Plain text without links.");
+});
+
+test("focusing a nested area, concept, or claim keeps sibling top-level areas and their children in marks", () => {
+  const areas = [
+    area("areas/platform.md", {
+      childIds: ["areas/mcp.md", "areas/scrapers.md"],
+      title: "Platform",
+    }),
+    area("areas/mcp.md", {
+      parentId: "areas/platform.md",
+      depth: 1,
+      title: "MCP connector",
+    }),
+    area("areas/scrapers.md", {
+      parentId: "areas/platform.md",
+      depth: 1,
+      title: "Scrapers",
+    }),
+    area("areas/delivery.md", {
+      childIds: ["areas/onboarding.md"],
+      title: "Delivery",
+    }),
+    area("areas/onboarding.md", {
+      parentId: "areas/delivery.md",
+      depth: 1,
+      title: "Onboarding",
+    }),
+    area("areas/strategy.md", { title: "Strategy" }),
+  ];
+  const concepts = [
+    concept("c/mcp-auth.md", ["areas/mcp.md"], { fact: 6 }),
+    concept("c/scrap-parse.md", ["areas/scrapers.md"], { fact: 5 }),
+    concept("c/onb-flow.md", ["areas/onboarding.md"], { fact: 8 }),
+    concept("c/pricing.md", ["areas/strategy.md"], { fact: 7 }),
+  ];
+  const dots = [
+    dot("as/m1.md", { concepts: ["c/mcp-auth.md"], areas: ["areas/platform.md", "areas/mcp.md"] }),
+    dot("as/s1.md", {
+      concepts: ["c/scrap-parse.md"],
+      areas: ["areas/platform.md", "areas/scrapers.md"],
+    }),
+    dot("as/d1.md", {
+      concepts: ["c/onb-flow.md"],
+      areas: ["areas/delivery.md", "areas/onboarding.md"],
+    }),
+    dot("as/p1.md", { concepts: ["c/pricing.md"], areas: ["areas/strategy.md"] }),
+  ];
+  const { root, nodes } = buildTree(outline(areas, concepts), dots);
+
+  // Focus a nested sub-area (depth 2), a concept inside it (depth 3), and a claim dot (depth 4).
+  for (const focusId of ["areas/mcp.md", "c/mcp-auth.md", "as/m1.md"]) {
+    const focus = nodes.get(focusId);
+    const drawn = marks(focus);
+    const ids = new Set(drawn.map((n) => n.id));
+    assert.equal(ids.size, drawn.length, `no duplicate marks at ${focusId}`);
+    assert.ok(ids.has(root.id), `root present at ${focusId}`);
+    // Sibling sub-areas AND sibling top-level areas AND their nested children must all remain drawn.
+    for (const expected of [
+      "areas/platform.md",
+      "areas/mcp.md",
+      "areas/scrapers.md",
+      "areas/delivery.md",
+      "areas/onboarding.md",
+      "areas/strategy.md",
+      "c/onb-flow.md",
+      "c/pricing.md",
+      "c/scrap-parse.md",
+    ])
+      assert.ok(ids.has(expected), `${expected} missing from marks(${focusId})`);
+  }
+});
+
+test("viewFocus tracks zooming out from a nested circle, panning across areas, and single-area roots", () => {
+  const areas = [
+    area("areas/platform.md", {
+      childIds: ["areas/mcp.md", "areas/scrapers.md"],
+      title: "Platform",
+    }),
+    area("areas/mcp.md", { parentId: "areas/platform.md", depth: 1, title: "MCP connector" }),
+    area("areas/scrapers.md", { parentId: "areas/platform.md", depth: 1, title: "Scrapers" }),
+    area("areas/delivery.md", { title: "Delivery" }),
+    area("areas/strategy.md", { title: "Strategy" }),
+  ];
+  const concepts = [
+    concept("c/mcp.md", ["areas/mcp.md"], { fact: 6 }),
+    concept("c/scrapers.md", ["areas/scrapers.md"], { fact: 10 }),
+    concept("c/delivery.md", ["areas/delivery.md"], { fact: 14 }),
+    concept("c/strategy.md", ["areas/strategy.md"], { fact: 12 }),
+  ];
+  const { root, nodes } = buildTree(
+    outline(areas, concepts),
+    null,
+    batches({
+      "c/mcp.md": { validated: 6 },
+      "c/scrapers.md": { validated: 10 },
+      "c/delivery.md": { validated: 14 },
+      "c/strategy.md": { validated: 12 },
+    }),
+  );
+  const platform = nodes.get("areas/platform.md");
+  const mcp = nodes.get("areas/mcp.md");
+  const delivery = nodes.get("areas/delivery.md");
+  const { minW, maxW } = viewBounds(root, nodes.values(), mcp);
+  const vp = { width: 800, cy: 320, fit: 500 };
+
+  // Framed on MCP connector: stays on MCP connector.
+  const atMcp = frame(mcp);
+  assert.equal(viewFocus(mcp, atMcp), mcp);
+
+  // Zoomed out to Platform scale: steps up to Platform so MCP connector can carry a label.
+  assert.equal(viewFocus(mcp, [mcp.x, mcp.y, frame(platform)[2]]), platform);
+
+  // Zoomed out via zoomViewAt past root (e.g. 0.7x): steps up to root so Platform and all sibling
+  // top-level areas are rendered and labelled identically to the root view.
+  const rootW = frame(root)[2];
+  const zoomOutFactor = atMcp[2] / (rootW / 0.7);
+  const zoomedOut = zoomViewAt(atMcp, zoomOutFactor, vp.width / 2, vp.cy, vp, root, minW, maxW);
+  assert.equal(viewFocus(mcp, zoomedOut), root);
+  assert.ok(label(platform, 70, root), "Platform carries a label once zoomed out to root");
+  assert.ok(label(delivery, 70, root), "Sibling area Delivery carries a label");
+
+  // Panning over to Delivery at Delivery's scale moves viewFocus to Delivery.
+  assert.equal(viewFocus(mcp, frame(delivery)), delivery);
+
+  // Zooming in from root over Platform descends to Platform without mutating focus.
+  assert.equal(viewFocus(root, frame(platform)), platform);
+
+  // Single-area KB: root view stays on root, and zooming out from the lone area returns to root.
+  const single = buildTree(
+    outline([area("areas/only.md", { title: "Only" })], [concept("c/o.md", ["areas/only.md"])]),
+    null,
+    batches({ "c/o.md": { validated: 10 } }),
+  );
+  const only = single.nodes.get("areas/only.md");
+  assert.equal(viewFocus(single.root, frame(single.root)), single.root);
+  assert.equal(viewFocus(only, frame(only)), only);
+  assert.equal(viewFocus(only, [only.x, only.y, frame(only)[2] * 1.4]), single.root);
 });

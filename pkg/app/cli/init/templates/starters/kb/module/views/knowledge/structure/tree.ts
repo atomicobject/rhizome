@@ -665,11 +665,17 @@ export const ancestors = (n: StructNode) => {
 
 /**
  * The circles to draw around a focus, at most `limit`: the path from the root, the focus's
- * children, then each deeper level (to three below), largest first as far as the budget goes
- * (keeping room for the siblings), then the focus's siblings, with their children if all fit.
+ * children and deeper levels (largest first, keeping room for every ancestor's siblings so
+ * zooming or panning out never empties the rest of the pack), then all ancestor siblings from
+ * the focus up to the root, then their descendants breadth-first (largest first) as far as the
+ * budget goes.
  */
 export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
-  const out = ancestors(focus).filter((n) => !isDot(n));
+  const chain = ancestors(focus).filter((n) => !isDot(n));
+  const out = [...chain];
+  const anchor = chain[chain.length - 1];
+
+  if (!anchor) return out;
 
   // Dots are drawn apart from circles, wherever their circle is.
   const childrenOf = (list: StructNode[]) =>
@@ -678,34 +684,62 @@ export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
       .filter((n) => !isDot(n))
       .sort((a, b) => b.r - a.r);
 
-  const fits = (list: StructNode[], cap = limit) => {
-    if (out.length + list.length > cap) return false;
-    out.push(...list);
+  const pushUpTo = (list: StructNode[], cap = limit) => {
+    const take = Math.max(0, cap - out.length);
+    const added = list.slice(0, take);
+    out.push(...added);
 
-    return true;
+    return added.length === list.length;
   };
 
-  const siblings = (focus.parent?.children ?? [])
-    .filter((n) => n !== focus && !isDot(n))
-    .sort((a, b) => b.r - a.r);
-  const room = limit - siblings.length;
+  // Siblings at every level on the path back to the root, nearest first, so top-level areas and
+  // intermediate branches stay visible whenever the reader zooms or pans out.
+  const ancestorSiblings: StructNode[] = [];
+
+  for (let i = chain.length - 1; i > 0; i--) {
+    const a = chain[i];
+    const sibs = a.parent!.children.filter((n) => n !== a && !isDot(n)).sort((x, y) => y.r - x.r);
+    ancestorSiblings.push(...sibs);
+  }
+
+  const room = Math.max(out.length, limit - ancestorSiblings.length);
 
   // The focus's own children always draw; folding keeps them to MAX_CHILDREN.
-  let level = childrenOf([focus]);
-  out.push(...level.slice(0, Math.max(0, limit - out.length)));
+  let level = childrenOf([anchor]);
+  pushUpTo(level, limit);
 
   for (let depth = 2; depth <= 3; depth++) {
     level = childrenOf(level);
 
     if (!level.length) break;
 
-    if (!fits(level, room)) {
-      out.push(...level.slice(0, Math.max(0, room - out.length)));
-      break;
-    }
+    if (!pushUpTo(level, room)) break;
   }
 
-  if (fits(siblings)) fits(childrenOf(siblings));
+  // Add ancestor siblings, then expand their subtrees breadth-first (largest circles first).
+  if (ancestorSiblings.length) {
+    const addedSiblings = ancestorSiblings.slice(0, Math.max(0, limit - out.length));
+    out.push(...addedSiblings);
+
+    let extra = addedSiblings;
+
+    while (extra.length && out.length < limit) {
+      extra = childrenOf(extra);
+
+      if (!extra.length) break;
+
+      if (!pushUpTo(extra, limit)) break;
+    }
+  } else {
+    // At the root (no siblings), continue expanding deeper levels if budget remains.
+    while (level.length && out.length < limit) {
+      level = childrenOf(level);
+
+      if (!level.length) break;
+
+      if (!pushUpTo(level, limit)) break;
+    }
+  }
 
   return out;
 }
@@ -970,6 +1004,43 @@ export const findingProse = (text: string): string =>
     .replace(/\s+([.,;:])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
+
+/**
+ * The container circle the camera is currently viewing, for drawing marks and labels during free
+ * pan/zoom without changing `focus`. Walks up when the camera zooms out past `focus` or pans
+ * outside it, and down when the camera zooms in over a child circle.
+ */
+export function viewFocus(focus: StructNode, view: View): StructNode {
+  let cur = isDot(focus) ? (focus.parent ?? focus) : focus;
+
+  if (view[2] <= 0 || frame(cur)[2] <= 0) return cur;
+
+  const off = (n: StructNode) => {
+    const w = frame(n)[2];
+
+    return w > 0 ? Math.abs(Math.log(w / view[2])) : Infinity;
+  };
+
+  while (cur.parent && Math.hypot(cur.x - view[0], cur.y - view[1]) > cur.r) cur = cur.parent;
+
+  if (frame(cur)[2] / view[2] < 0.85) {
+    for (let a = cur.parent; a; a = a.parent)
+      if (view[2] >= frame(a)[2] || off(a) <= off(cur)) cur = a;
+  }
+
+  if (frame(cur)[2] / view[2] > 1.25) {
+    for (;;) {
+      const next = cur.children.find(
+        (c) => !isDot(c) && c.r > 0 && Math.hypot(c.x - view[0], c.y - view[1]) <= c.r,
+      );
+
+      if (!next || off(next) >= off(cur)) break;
+      cur = next;
+    }
+  }
+
+  return cur;
+}
 
 /**
  * Where a pinch that left the view at `view` settles: zoomed in, the circle under the view's

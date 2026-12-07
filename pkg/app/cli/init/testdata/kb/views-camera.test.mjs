@@ -10,6 +10,7 @@ import {
   easeOutCubic,
   isDrag,
   mapCameraKey,
+  mapWheelAction,
   normalizeWheelDelta,
   wheelZoomFactor,
 } from "../../templates/starters/kb/module/views/knowledge/lib/camera.ts";
@@ -48,6 +49,51 @@ test("wheel normalisation converts line and page deltas to pixels and scales pin
   // Extreme deltas stay clamped to sensible bounds.
   const huge = wheelZoomFactor({ deltaY: -1e6, ctrlKey: true });
   assert.ok(Number.isFinite(huge) && huge <= Math.exp(1.5) + 1e-12);
+});
+
+test("trackpad-friendly wheel mapping: scroll pans, pinch/Shift+scroll/Cmd+scroll zooms", () => {
+  // Plain two-finger scroll pans opposite to wheel delta (content follows fingers).
+  assert.deepEqual(mapWheelAction({ deltaX: 24, deltaY: -36, deltaMode: 0 }), {
+    type: "pan",
+    dx: -24,
+    dy: 36,
+  });
+  assert.deepEqual(mapWheelAction({ deltaX: 0, deltaY: 3, deltaMode: 1 }), {
+    type: "pan",
+    dx: 0,
+    dy: -3 * WHEEL_LINE_PX,
+  });
+  assert.equal(mapWheelAction({ deltaX: 0, deltaY: 0 }), null);
+
+  // Pinch (ctrlKey) zooms.
+  const pinch = mapWheelAction({ deltaX: 0, deltaY: -20, ctrlKey: true });
+  assert.equal(pinch?.type, "zoom");
+  assert.ok(pinch.factor > 1);
+
+  // Shift+scroll zooms (both standard deltaY and macOS-swapped deltaX).
+  const shiftY = mapWheelAction({ deltaX: 0, deltaY: -80, shiftKey: true });
+  assert.equal(shiftY?.type, "zoom");
+  assert.ok(shiftY.factor > 1);
+
+  const shiftMacX = mapWheelAction({ deltaX: -80, deltaY: 0, shiftKey: true });
+  assert.equal(shiftMacX?.type, "zoom");
+  assert.equal(
+    shiftMacX.factor,
+    shiftY.factor,
+    "macOS Shift+vertical scroll (deltaX) zooms equally",
+  );
+
+  const shiftOut = mapWheelAction({ deltaX: 80, deltaY: 0, shiftKey: true });
+  assert.equal(shiftOut?.type, "zoom");
+  assert.ok(shiftOut.factor < 1 && shiftOut.factor > 0);
+
+  // Cmd+scroll (metaKey) also zooms.
+  const cmdZoom = mapWheelAction({ deltaX: 0, deltaY: -60, metaKey: true });
+  assert.equal(cmdZoom?.type, "zoom");
+  assert.ok(cmdZoom.factor > 1);
+
+  // Zero delta with modifier returns null.
+  assert.equal(mapWheelAction({ deltaX: 0, deltaY: 0, shiftKey: true }), null);
 });
 
 test("presses under 4 px are clicks and 4 px or more start a drag", () => {

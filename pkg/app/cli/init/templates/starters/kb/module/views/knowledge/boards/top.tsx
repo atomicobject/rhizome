@@ -113,7 +113,7 @@ export function TopBoard({
             key: "ledger",
             sticky: false,
             span: phone ? 1 : Math.min(2, most),
-            node: <LedgerBoard outline={outline} dots={dots} picked={picked} />,
+            node: <LedgerBoard outline={outline} dots={dots} picked={picked} onOpen={onOpen} />,
           },
           {
             key: "under",
@@ -136,6 +136,7 @@ export function TopBoard({
                 sources={outline.sources}
                 picked={picked}
                 cols={phone ? 3 : Math.max(4, most * 2)}
+                onOpen={onOpen}
               />
             ),
           },
@@ -448,11 +449,14 @@ function LedgerBoard({
   outline,
   dots,
   picked,
+  onOpen,
 }: {
   outline: VaultOutline;
   dots: ClaimDotVM[] | null;
   picked: string;
+  onOpen: OpenSteps;
 }) {
+  const here = step.ledger();
   const pick = usePick();
   const said = new Map(outline.sources.map((x) => [x.id, x.date ?? ""]));
   const when = (d: ClaimDotVM) => (d.sourceId && said.get(d.sourceId)) || d.createdAt || "";
@@ -540,9 +544,27 @@ function LedgerBoard({
   );
 
   return (
-    <article className="kbb-b" data-kind="ledger">
+    <article
+      className="kbb-b"
+      data-kind="ledger"
+      data-step={here}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest("[data-pick], button")) return;
+        onOpen([here], e.currentTarget);
+      }}
+    >
       <header className="kbb-b-head">
-        <h3 className="kbb-b-title">What&rsquo;s decided, what&rsquo;s still open</h3>
+        <button
+          type="button"
+          className="kbb-b-title"
+          aria-label="Open What’s decided, what’s still open"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen([here], e.currentTarget.closest("article")!);
+          }}
+        >
+          What&rsquo;s decided, what&rsquo;s still open
+        </button>
         <p className="kbb-b-sub">
           {plural(nd, "decision")} and {plural(nq, "open question")}, under each area that holds
           them
@@ -569,20 +591,41 @@ function SourcesBoard({
   sources,
   picked,
   cols,
+  onOpen,
 }: {
   sources: SourceVM[];
   picked: string;
   cols: number;
+  onOpen: OpenSteps;
 }) {
+  const here = step.sources();
   const bins = sourceBins(sources, cols);
   const claims = sources.reduce((n, x) => n + x.claims, 0);
   const days = sources.flatMap((x) => (x.date ? [x.date.slice(0, 10)] : [])).sort();
   const now = new Date();
 
   return (
-    <article className="kbb-b" data-kind="sources">
+    <article
+      className="kbb-b"
+      data-kind="sources"
+      data-step={here}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest("[data-pick], button")) return;
+        onOpen([here], e.currentTarget);
+      }}
+    >
       <header className="kbb-b-head">
-        <h3 className="kbb-b-title">Where it came from</h3>
+        <button
+          type="button"
+          className="kbb-b-title"
+          aria-label="Open Where it came from"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen([here], e.currentTarget.closest("article")!);
+          }}
+        >
+          Where it came from
+        </button>
         <p className="kbb-b-sub">
           {plural(sources.length, "source")} gave {plural(claims, "claim")}
           {days.length > 1 &&

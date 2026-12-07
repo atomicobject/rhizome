@@ -36,10 +36,17 @@ export type CameraHandlers = {
 };
 
 export type WheelInput = {
+  deltaX?: number;
   deltaY: number;
   deltaMode?: number;
   ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
 };
+
+export type WheelAction =
+  | { type: "pan"; dx: number; dy: number }
+  | { type: "zoom"; factor: number };
 
 export type KeyInput = {
   key: string;
@@ -54,26 +61,53 @@ export type CameraKeyAction =
   | { type: "fit" }
   | { type: "stepOut" };
 
-/** Convert a wheel event's deltaY into CSS pixels, normalising line and page delta modes. */
-export function normalizeWheelDelta(event: Pick<WheelInput, "deltaY" | "deltaMode">): number {
-  if (!Number.isFinite(event.deltaY)) return 0;
+function normalizeAxisDelta(value: number | undefined, deltaMode?: number): number {
+  if (value === undefined || !Number.isFinite(value)) return 0;
 
-  if (event.deltaMode === 1) return event.deltaY * WHEEL_LINE_PX;
+  if (deltaMode === 1) return value * WHEEL_LINE_PX;
 
-  if (event.deltaMode === 2) return event.deltaY * WHEEL_PAGE_PX;
+  if (deltaMode === 2) return value * WHEEL_PAGE_PX;
 
-  return event.deltaY;
+  return value;
 }
 
-/** Zoom factor (> 1 zooms in, < 1 zooms out) for a wheel or trackpad pinch event. */
-export function wheelZoomFactor(event: WheelInput): number {
-  const dy = normalizeWheelDelta(event);
+/** Convert a wheel event's deltaY into CSS pixels, normalising line and page delta modes. */
+export function normalizeWheelDelta(event: Pick<WheelInput, "deltaY" | "deltaMode">): number {
+  return normalizeAxisDelta(event.deltaY, event.deltaMode);
+}
 
-  if (dy === 0) return 1;
+/** Zoom factor (> 1 zooms in, < 1 zooms out) for a pinch or modified wheel event. */
+export function wheelZoomFactor(event: WheelInput): number {
+  const dy = normalizeAxisDelta(event.deltaY, event.deltaMode);
+  const dx = normalizeAxisDelta(event.deltaX, event.deltaMode);
+  // macOS converts Shift+vertical scroll into deltaX with deltaY === 0; pick the dominant axis.
+  const delta = event.shiftKey && !event.ctrlKey && Math.abs(dx) > Math.abs(dy) ? dx : dy;
+
+  if (delta === 0) return 1;
   const rate = event.ctrlKey ? WHEEL_PINCH_RATE : WHEEL_SCROLL_RATE;
-  const exponent = Math.max(-1.5, Math.min(1.5, -dy * rate));
+  const exponent = Math.max(-1.5, Math.min(1.5, -delta * rate));
 
   return Math.exp(exponent);
+}
+
+/**
+ * Map a wheel or trackpad gesture to a camera intent:
+ * - Pinch (`ctrlKey`), Cmd+scroll (`metaKey`), or Shift+scroll (`shiftKey`) zooms.
+ * - Plain scroll pans (negating deltas so content tracks natural two-finger scroll).
+ */
+export function mapWheelAction(event: WheelInput): WheelAction | null {
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    const factor = wheelZoomFactor(event);
+
+    return factor === 1 ? null : { type: "zoom", factor };
+  }
+
+  const dx = normalizeAxisDelta(event.deltaX, event.deltaMode);
+  const dy = normalizeAxisDelta(event.deltaY, event.deltaMode);
+
+  if (dx === 0 && dy === 0) return null;
+
+  return { type: "pan", dx: dx === 0 ? 0 : -dx, dy: dy === 0 ? 0 : -dy };
 }
 
 /** True once pointer travel reaches the drag threshold; anything strictly under is a click. */
@@ -188,21 +222,18 @@ function ignoreMode(target: EventTarget | null): "all" | "pointer" | null {
 }
 
 type Pt = { x: number; y: number };
+type GestureEvt = Event & { scale?: number; clientX?: number; clientY?: number };
 
-/**
- * Attach wheel zoom, drag-to-pan (with 4px click threshold and pointer capture), two-finger
- * touch pinch, and keyboard navigation (+, =, -, 0, arrows, Esc) to a canvas element.
- * Returns a detach function that removes every listener and restores transient state.
- */
 export function attachCamera(el: HTMLElement, handlers: CameraHandlers): () => void {
   const pointers = new Map<number, Pt>();
-  let origin: Pt | null = null;
-  let lastMid: Pt | null = null;
-  let lastDist = 0;
-  let dragging = false;
-  let capturedId: number | null = null;
-  let suppressClick = false;
-  let suppressTimer = 0;
+  let origin: Pt | null = null,
+    lastMid: Pt | null = null,
+    lastDist = 0,
+    dragging = false,
+    capturedId: number | null = null,
+    suppressClick = false,
+    suppressTimer = 0,
+    gestureScale: number | null = null;
 
   const setDragging = (on: boolean) => {
     dragging = on;
@@ -233,11 +264,50 @@ export function attachCamera(el: HTMLElement, handlers: CameraHandlers): () => v
   const onWheel = (e: WheelEvent) => {
     if (ignoreMode(e.target) === "all") return;
     e.preventDefault();
-    const factor = wheelZoomFactor(e);
+    if (gestureScale !== null && e.ctrlKey) return;
+    const action = mapWheelAction(e);
+    if (!action) return;
 
-    if (factor === 1) return;
+    if (action.type === "pan") {
+      handlers.panBy(action.dx, action.dy, e.deltaMode === 0 ? "pointer" : "wheel");
+      return;
+    }
+
     const r = el.getBoundingClientRect();
-    handlers.zoomAt(e.clientX - r.left, e.clientY - r.top, factor, "wheel");
+    const source: CameraSource = e.ctrlKey && e.deltaMode === 0 ? "pointer" : "wheel";
+    handlers.zoomAt(e.clientX - r.left, e.clientY - r.top, action.factor, source);
+  };
+
+  const onWindowWheel = (e: WheelEvent) => {
+    if (e.ctrlKey && ignoreMode(e.target) !== "all") e.preventDefault();
+  };
+
+  const onWindowGesture = (e: Event) => {
+    if (ignoreMode(e.target) !== "all") e.preventDefault();
+  };
+
+  const onGestureStart = (e: GestureEvt) => {
+    if (ignoreMode(e.target) === "all") return;
+    e.preventDefault();
+    gestureScale = Number.isFinite(e.scale) && (e.scale ?? 0) > 0 ? e.scale! : 1;
+  };
+
+  const onGestureChange = (e: GestureEvt) => {
+    if (ignoreMode(e.target) === "all") return;
+    e.preventDefault();
+    if (!Number.isFinite(e.scale) || (e.scale ?? 0) <= 0) return;
+    const prev = gestureScale ?? 1;
+    gestureScale = e.scale!;
+    const factor = e.scale! / prev;
+    if (factor === 1 || !Number.isFinite(factor)) return;
+    const r = el.getBoundingClientRect();
+    const x = Number.isFinite(e.clientX) ? e.clientX! - r.left : r.width / 2;
+    const y = Number.isFinite(e.clientY) ? e.clientY! - r.top : r.height / 2;
+    handlers.zoomAt(x, y, factor, "pointer");
+  };
+
+  const onGestureEnd = () => {
+    gestureScale = null;
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -401,7 +471,13 @@ export function attachCamera(el: HTMLElement, handlers: CameraHandlers): () => v
     e.preventDefault();
   };
 
-  el.addEventListener("wheel", onWheel, { passive: false });
+  el.addEventListener("wheel", onWheel, { capture: true, passive: false });
+  el.addEventListener("gesturestart", onGestureStart, { passive: false });
+  el.addEventListener("gesturechange", onGestureChange, { passive: false });
+  el.addEventListener("gestureend", onGestureEnd);
+  window.addEventListener("wheel", onWindowWheel, { capture: true, passive: false });
+  window.addEventListener("gesturestart", onWindowGesture, { passive: false });
+  window.addEventListener("gesturechange", onWindowGesture, { passive: false });
   el.addEventListener("pointerdown", onPointerDown);
   el.addEventListener("pointermove", onPointerMove);
   el.addEventListener("pointerup", onPointerUp);
@@ -416,7 +492,14 @@ export function attachCamera(el: HTMLElement, handlers: CameraHandlers): () => v
   return () => {
     clearSuppress();
     setDragging(false);
-    el.removeEventListener("wheel", onWheel);
+    gestureScale = null;
+    el.removeEventListener("wheel", onWheel, { capture: true });
+    el.removeEventListener("gesturestart", onGestureStart);
+    el.removeEventListener("gesturechange", onGestureChange);
+    el.removeEventListener("gestureend", onGestureEnd);
+    window.removeEventListener("wheel", onWindowWheel, { capture: true });
+    window.removeEventListener("gesturestart", onWindowGesture);
+    window.removeEventListener("gesturechange", onWindowGesture);
     el.removeEventListener("pointerdown", onPointerDown);
     el.removeEventListener("pointermove", onPointerMove);
     el.removeEventListener("pointerup", onPointerUp);
