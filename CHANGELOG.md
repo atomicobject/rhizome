@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v0.58.0] - 2026-12-07
+
+- Knowledge Base concepts with up to 600 claims can be split into named `Neighborhood` notes. Review a proposed split and apply exactly that proposal with `neighborhoods.mjs propose-split --apply --from`, with no model calls. Atlas loads neighborhoods on demand and groups claims by neighborhood or kind.
+- Boards opens a concept as its headline and prose plus one board of readable claim cards per neighborhood or kind. Area boards show concept headlines and child area summaries.
+- `triage.mjs` matches unfiled claims to concepts and flags redundant, contradictory, or superseding claim pairs from stored vectors, with no embedding calls. `assertions.mjs apply` batch-edits Assertion concepts, status, and connections (including from a triage report), previewing until `--apply`. GraphQL adds `similarNodes` for stored-vector similarity.
+- **Select for chat** picks individual cards, regions, claim marks, and circles on Boards, Atlas, and Structure, with note paths and a query for current data. **Select for chat** and **Full window** move to the top bar, and to the native toolbar in Desktop.
+- `rzm agent code execute` writes results over about 6 KB to a file and prints a short summary (`--inline` or `--max-stdout-bytes` to change). Unknown-field errors list allowed names, KB reads explain version mismatches, and `rzm agent evaluate-batch --check-credentials` explains why Jev is unavailable.
+- Desktop's **Update Rhizome files** checks again before review, so it no longer fails as stale after `rzm init` runs elsewhere. The Knowledge Base **Experimental** folder sits below the group's other views.
+
 ## [v0.57.0] - 2026-12-07
 
 - Standalone Knowledge Base starter (`kb`): built on a newer, more powerful knowledge representation that keeps Markdown sources and claims alongside YAML model records under `model/`, indexed automatically and explored with the `kb` skill. Home highlights risks, questions, and gaps that need a person; model records open on their own pages and can be sent to Chat. Existing knowledge bases built with the AO KB skill and the prompt toolkit can be converted into it (preview with `--dry-run`), though the move is a one-way door.
