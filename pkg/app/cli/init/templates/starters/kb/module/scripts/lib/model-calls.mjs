@@ -155,10 +155,11 @@ export function parseBudget(raw, fallback = null) {
 }
 
 /** A caller bound to one run's cache, budget and spend. */
-export function makeModelCaller({ clients, cacheDir, budgetUsd = null, promptVersion = 'v1' }) {
+export function makeModelCaller({ clients, cacheDir, budgetUsd = null, promptVersion = 'v1', progress = null }) {
   if (budgetUsd !== null && (typeof budgetUsd !== 'number' || !Number.isFinite(budgetUsd) || budgetUsd < 0)) {
     throw new RangeError(`budgetUsd must be a non-negative finite number (got ${budgetUsd})`);
   }
+  const emit = typeof progress === 'function' ? progress : progress ? (line) => process.stderr.write(`${line}\n`) : null;
   const spend = { usd: 0, jevTokens: 0, llmInputTokens: 0, llmOutputTokens: 0, calls: 0, cached: 0 };
   const file = (key) => join(cacheDir, `${key}.json`);
   const cacheGet = (key) => {
@@ -189,6 +190,7 @@ export function makeModelCaller({ clients, cacheDir, budgetUsd = null, promptVer
       const hit = cacheGet(key);
       if (hit) { out.set(item.id, hit.answers); spend.cached++; } else todo.push({ ...item, key });
     }
+    let batch = 0;
     for (let k = 0; k < todo.length; ) {
       const firstEst = estimateJevItemUsd(todo[k], model);
       guard(firstEst);
@@ -201,6 +203,7 @@ export function makeModelCaller({ clients, cacheDir, budgetUsd = null, promptVer
         est += nextEst;
       }
       k += chunk.length;
+      batch++;
       const res = await clients.evaluateBatch({ items: chunk.map((t) => ({ id: t.id, model, state: t.state, questions: t.questions })), concurrency, budgetMs });
       const tokens = (res.usage?.input_tokens ?? 0) + (res.usage?.output_tokens ?? 0);
       spend.calls++;
@@ -215,6 +218,7 @@ export function makeModelCaller({ clients, cacheDir, budgetUsd = null, promptVer
           cachePut(t.key, { stage, answers: it.response.answers });
         }
       }
+      if (emit) emit(`[${stage}] jev batch ${batch} (${chunk.length} items), ${spend.calls} calls, ${spend.cached} cached, $${spend.usd.toFixed(4)}`);
     }
     return out;
   }
@@ -223,7 +227,11 @@ export function makeModelCaller({ clients, cacheDir, budgetUsd = null, promptVer
   async function generate({ stage, provider = 'claude', model = 'sonnet', effort = 'low', prompt, schema }) {
     const key = sha({ kind: 'llm', stage, promptVersion, provider, model, effort, prompt, schema });
     const hit = cacheGet(key);
-    if (hit) { spend.cached++; return { output: hit.output, usage: hit.usage, usd: 0, cached: true }; }
+    if (hit) {
+      spend.cached++;
+      if (emit) emit(`[${stage}] generate ${hit.model || model} (cached), ${spend.calls} calls, ${spend.cached} cached, $${spend.usd.toFixed(4)}`);
+      return { output: hit.output, usage: hit.usage, usd: 0, cached: true };
+    }
     guard(estimateGenerateUsd(prompt, model));
     const r = await clients.generate({ provider, model, effort, prompt, schema: provider === 'codex' && schema ? strictSchema(schema) : schema });
     const usage = r.usage ?? {};
@@ -234,6 +242,7 @@ export function makeModelCaller({ clients, cacheDir, budgetUsd = null, promptVer
     spend.llmInputTokens += (usage.inputTokens ?? 0) + (inputIncludesReads(r.model || model) ? 0 : (usage.cachedInputTokens ?? 0)) + (usage.cacheWriteInputTokens ?? 0);
     spend.llmOutputTokens += usage.outputTokens ?? 0;
     cachePut(key, { stage, model: r.model || model, output, usage });
+    if (emit) emit(`[${stage}] generate ${r.model || model}, ${spend.calls} calls, ${spend.cached} cached, $${spend.usd.toFixed(4)}`);
     return { output, usage, usd, cached: false };
   }
 

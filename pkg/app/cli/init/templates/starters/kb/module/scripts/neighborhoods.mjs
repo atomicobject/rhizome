@@ -4,8 +4,8 @@
  * `rzm ontology query`, shares eligibility and freshness with Atlas and the agent read through
  * lib/neighborhoods-core.mjs, and calls Jev and models only through lib/model-calls.mjs.
  *
- *   neighborhoods.mjs propose-split --concept PATH [--force] [--budget USD] [--out FILE]
- *                         Ward-clusters a dense concept from stored vectors, names and summarizes
+ *   neighborhoods.mjs propose-split --concept PATH [--concept PATH ...] [--force] [--budget USD] [--out FILE]
+ *                         Ward-clusters dense concept(s) from stored vectors, names and summarizes
  *                         each cluster, and prints (or writes to FILE and FILE.md) a proposal.
  *   neighborhoods.mjs propose-split --apply --from FILE [--concept PATH]
  *                         Writes neighborhoods/ verbatim from a reviewed proposal JSON at zero
@@ -793,11 +793,12 @@ if (isMain) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
-      concept: { type: 'string' }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, from: { type: 'string' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
+      concept: { type: 'string', multiple: true }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, from: { type: 'string' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
       top: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' },
     },
   });
   const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
+  const concepts = opts.concept == null ? [] : Array.isArray(opts.concept) ? opts.concept : [opts.concept];
   const root = process.cwd();
   const main = process.env.RZM_TASK_MAIN_CHECKOUT || root;
   const command = positionals[0];
@@ -808,12 +809,14 @@ if (isMain) {
     cacheDir: join(main, MODEL_CACHE),
     budgetUsd: parseBudget(opts.budget, null),
     promptVersion: PROMPT_VERSION,
+    progress: (line) => process.stderr.write(`${line}\n`),
   });
   try {
     let out;
     if (command === 'check') out = await check(gql, { stateRoot: main });
     else if (command === 'verify') {
-      out = await verify(gql, { concept: opts.concept, neighborhood: opts.neighborhood, full: Boolean(opts.full) });
+      if (concepts.length > 1) throw new Error('verify accepts at most one --concept');
+      out = await verify(gql, { concept: concepts[0], neighborhood: opts.neighborhood, full: Boolean(opts.full) });
       if (!out.ok) {
         process.exitCode = 1;
         process.stderr.write(`${plural(out.errors.length, 'error')} and ${plural(out.failing, 'failing finding')}\n`);
@@ -825,21 +828,53 @@ if (isMain) {
       const input = JSON.parse(raw.startsWith('{') ? raw : readFileSync(resolve(raw), 'utf8'));
       out = await apply(root, gql, { neighborhood: opts.neighborhood ?? input.neighborhood, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
       if (!out.ok) process.exitCode = 1;
-    } else if (command === 'attach') out = await attach(root, gql, { concept: opts.concept, apply: Boolean(opts.apply), caller: modelCaller(), stateRoot: main });
-    else if (command === 'propose-split') {
-      if (opts.apply && !opts.from) {
-        process.stderr.write('warning: propose-split --apply without --from re-proposes against the live index and may drift or spend; prefer --out <file> then --apply --from <file>\n');
+    } else if (command === 'attach') {
+      if (concepts.length > 1) throw new Error('attach accepts at most one --concept');
+      out = await attach(root, gql, { concept: concepts[0], apply: Boolean(opts.apply), caller: modelCaller(), stateRoot: main });
+    } else if (command === 'propose-split') {
+      if (opts.from) {
+        if (concepts.length > 1) throw new Error('--from applies to a single concept only');
+        out = await proposeSplit(root, gql, {
+          concept: concepts[0],
+          apply: Boolean(opts.apply),
+          from: opts.from,
+          force: Boolean(opts.force),
+          caller: null,
+          out: opts.out ?? null,
+        });
+      } else {
+        if (!concepts.length) throw new Error('--concept is required');
+        if (opts.apply) {
+          process.stderr.write('warning: propose-split --apply without --from re-proposes against the live index and may drift or spend; prefer --out <file> then --apply --from <file>\n');
+        }
+        const caller = modelCaller();
+        if (concepts.length === 1) {
+          out = await proposeSplit(root, gql, {
+            concept: concepts[0],
+            apply: Boolean(opts.apply),
+            force: Boolean(opts.force),
+            caller,
+            out: opts.out ?? null,
+          });
+        } else {
+          const results = [];
+          for (const concept of concepts) {
+            results.push(await proposeSplit(root, gql, {
+              concept,
+              apply: Boolean(opts.apply),
+              force: Boolean(opts.force),
+              caller,
+              out: null,
+            }));
+          }
+          out = results;
+          if (opts.out) {
+            writeAtomic(resolve(opts.out), `${JSON.stringify(results, null, 2)}\n`);
+            writeAtomic(resolve(`${opts.out.replace(/\.json$/i, '')}.md`), results.map(proposalMarkdown).join('\n'));
+          }
+        }
       }
-      out = await proposeSplit(root, gql, {
-        concept: opts.concept,
-        apply: Boolean(opts.apply),
-        from: opts.from ?? null,
-        force: Boolean(opts.force),
-        caller: opts.from ? null : modelCaller(),
-        out: opts.out ?? null,
-      });
-    }
-    else throw new Error(USAGE);
+    } else throw new Error(USAGE);
     process.stdout.write(`${JSON.stringify(out, null, command === 'check' ? 0 : 2)}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);

@@ -934,3 +934,150 @@ test('CLI plain propose-split --apply without --from prints a stderr warning rec
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('makeModelCaller emits progress lines after paid Jev batches and paid/cached generate calls only when enabled', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-model-progress-'));
+  try {
+    const lines = [];
+    const items = Array.from({ length: 150 }, (_, i) => ({ id: `i${i}`, state: { i }, questions: { q: { type: 'noul', instructions: 'q?' } } }));
+    const { caller } = fakeCaller({
+      cacheDir: dir,
+      answer: () => ({ q: { noul: 0.5 } }),
+      write: () => ({ title: 'T' }),
+      progress: (line) => lines.push(line),
+    });
+    await caller.evaluate({ stage: 'split-coherence', items });
+    // Second evaluate hits cache completely and emits no paid Jev batch lines.
+    await caller.evaluate({ stage: 'split-coherence', items });
+    await caller.generate({ stage: 'split-name', prompt: 'p1' });
+    await caller.generate({ stage: 'split-name', prompt: 'p1' });
+
+    assert.equal(lines.length, 4);
+    assert.match(lines[0], /^\[split-coherence\] jev batch 1 \(100 items\), 1 calls, 0 cached, \$\d+\.\d{4}$/);
+    assert.match(lines[1], /^\[split-coherence\] jev batch 2 \(50 items\), 2 calls, 0 cached, \$\d+\.\d{4}$/);
+    assert.match(lines[2], /^\[split-name\] generate claude-sonnet-5-5, 3 calls, 150 cached, \$\d+\.\d{4}$/);
+    assert.match(lines[3], /^\[split-name\] generate claude-sonnet-5-5 \(cached\), 3 calls, 151 cached, \$\d+\.\d{4}$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI propose-split handles multiple --concept flags sequentially, preserves single-concept shape, emits stderr progress, and rejects multiple --concept with --from', { skip: process.platform === 'win32' && 'needs executable fake rzm' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-nbhd-multi-'));
+  try {
+    const fake = join(dir, 'rzm');
+    writeFileSync(fake, `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const readStdin = () => fs.readFileSync(0, 'utf8');
+if (args[0] === 'agent' && args[1] === 'evaluate-batch' && args.includes('--check-credentials')) {
+  process.stdout.write(JSON.stringify({ configured: true, source: 'direct' }));
+  process.exit(0);
+}
+if (args[0] === 'agent' && args[1] === 'evaluate-batch') {
+  const req = JSON.parse(readStdin());
+  const items = req.items.map((it) => ({
+    id: it.id,
+    status: 'succeeded',
+    response: { answers: it.questions.coherent ? { coherent: { noul: 0.9 } } : { grounded: { noul: 0.9 } } },
+  }));
+  process.stdout.write(JSON.stringify({ items, usage: { input_tokens: 500, output_tokens: 0 } }));
+  process.exit(0);
+}
+if (args[0] === 'agent' && args[1] === 'generate') {
+  const prompt = readStdin();
+  const link = (/^### (\\[\\[[^\\]]+\\]\\])/m.exec(prompt) || [])[1] || '[[assertions/a-0]]';
+  const slug = link.replace(/\\W+/g, ' ').trim().split(' ').pop();
+  process.stdout.write(JSON.stringify({
+    output: { title: 'Quarter ' + slug, summary: 'Grounded summary.', findings: ['Supported claim ' + link + '.'] },
+    model: 'claude-sonnet-5-5',
+    usage: { inputTokens: 1000, outputTokens: 200 },
+  }));
+  process.exit(0);
+}
+if (args[0] === 'ontology' && args[1] === 'query') {
+  const q = args[args.indexOf('--query') + 1];
+  const vIdx = args.indexOf('--variables-json');
+  const vars = vIdx >= 0 ? JSON.parse(args[vIdx + 1]) : {};
+  const mkClaims = (prefix, conceptPath) => [0, 1, 2, 3].map((i) => ({
+    path: 'assertions/' + prefix + '-' + i + '.md',
+    kbId: prefix + '-' + i,
+    nodeId: 'n-' + prefix + '-' + i,
+    headline: 'Claim ' + prefix + '-' + i,
+    kind: 'fact',
+    confidence: 'validated',
+    createdAt: '2026-10-0' + (i + 1) + 'T00:00:00Z',
+    updatedAt: '2026-10-0' + (i + 1) + 'T00:00:00Z',
+    memberConcepts: [{ path: conceptPath }],
+    supersededBy: [],
+    content: '---\\nid: ' + prefix + '-' + i + '\\n---\\n\\nBody of ' + prefix + '-' + i + '.\\n',
+  }));
+  const all = [...mkClaims('alpha', 'concepts/alpha.md'), ...mkClaims('beta', 'concepts/beta.md')];
+  if (q.includes('similarNodes')) {
+    const seeds = vars.seeds || [];
+    const matches = [];
+    for (let i = 0; i < seeds.length; i++) {
+      for (let j = i + 1; j < seeds.length; j++) {
+        matches.push({ seedNodeId: seeds[i], targetNodeId: seeds[j], score: i % 2 === j % 2 ? 0.95 : 0.1 });
+      }
+    }
+    process.stdout.write(JSON.stringify({ data: { s: { matches, unembeddedCount: 0, unembeddedNodeIds: [], truncated: false, provider: 'fake', model: 'fake', dimensions: 8 } } }));
+    process.exit(0);
+  }
+  if (q.includes('n: neighborhood(filters:')) {
+    const at = /value: "([^"]+)"/.exec(q)[1];
+    const name = at.includes('alpha') ? 'Alpha' : 'Beta';
+    process.stdout.write(JSON.stringify({ data: { n: [], c: [{ path: at, kbId: null, name, linkedAssertions: [], linkingAssertions: all.filter((c) => c.memberConcepts[0].path === at) }] } }));
+    process.exit(0);
+  }
+  if (q.includes('field: "kbId"')) {
+    const vals = JSON.parse(/values: (\\[[^\\]]*\\])/.exec(q)[1]);
+    process.stdout.write(JSON.stringify({ data: { r: all.filter((c) => vals.includes(c.kbId)).map((c) => ({ path: c.path, kbId: c.kbId })) } }));
+    process.exit(0);
+  }
+  if (q.includes('field: "path"')) {
+    const vals = JSON.parse(/values: (\\[[^\\]]*\\])/.exec(q)[1]);
+    process.stdout.write(JSON.stringify({ data: { r: all.filter((c) => vals.includes(c.path)) } }));
+    process.exit(0);
+  }
+}
+process.stderr.write('unexpected args: ' + JSON.stringify(args));
+process.exit(1);
+`);
+    chmodSync(fake, 0o755);
+
+    // 1. Single --concept keeps single-object JSON shape and logs progress to stderr only.
+    const one = spawnSync(process.execPath, [SCRIPT, 'propose-split', '--concept', 'concepts/alpha.md', '--force'], {
+      cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8',
+    });
+    assert.equal(one.status, 0, one.stderr);
+    const oneJson = JSON.parse(one.stdout);
+    assert.equal(Array.isArray(oneJson), false);
+    assert.equal(oneJson.concept, 'concepts/alpha.md');
+    assert.match(one.stderr, /\[split-coherence\] jev batch 1/);
+    assert.match(one.stderr, /\[split-name\] generate claude-sonnet-5-5/);
+
+    // 2. Multiple --concept flags process sequentially and output a JSON array, writing both to --out.
+    const outFile = join(dir, 'batch.json');
+    const multi = spawnSync(process.execPath, [SCRIPT, 'propose-split', '--concept', 'concepts/alpha.md', '--concept', 'concepts/beta.md', '--force', '--out', outFile], {
+      cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8',
+    });
+    assert.equal(multi.status, 0, multi.stderr);
+    const multiJson = JSON.parse(multi.stdout);
+    assert.equal(Array.isArray(multiJson), true);
+    assert.deepEqual(multiJson.map((p) => p.concept), ['concepts/alpha.md', 'concepts/beta.md']);
+    assert.deepEqual(JSON.parse(readFileSync(outFile, 'utf8')).map((p) => p.concept), ['concepts/alpha.md', 'concepts/beta.md']);
+    const md = readFileSync(join(dir, 'batch.md'), 'utf8');
+    assert.match(md, /# Neighborhood proposal: concepts\/alpha\.md/);
+    assert.match(md, /# Neighborhood proposal: concepts\/beta\.md/);
+
+    // 3. --from with multiple --concept flags is rejected.
+    const bad = spawnSync(process.execPath, [SCRIPT, 'propose-split', '--apply', '--from', outFile, '--concept', 'concepts/alpha.md', '--concept', 'concepts/beta.md'], {
+      cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8',
+    });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /--from applies to a single concept only/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -470,7 +470,13 @@ async function main() {
   const gql = rzmQuery(vault, rzm);
   const cacheDir = join(root, '.rhizome', 'state', 'kb-triage');
   const budgetUsd = parseBudget(values.budget, 0.5);
-  const caller = makeModelCaller({ clients: rzmModelClients(rzm, { cwd: vault }), cacheDir, budgetUsd, promptVersion: PROMPT_VERSION });
+  const caller = makeModelCaller({
+    clients: rzmModelClients(rzm, { cwd: vault }),
+    cacheDir,
+    budgetUsd,
+    promptVersion: PROMPT_VERSION,
+    progress: (line) => process.stderr.write(`${line}\n`),
+  });
   let report;
   if (command === 'unfiled') {
     report = await runUnfiled({ gql, caller, limit: values.limit ? Number(values.limit) : null });
