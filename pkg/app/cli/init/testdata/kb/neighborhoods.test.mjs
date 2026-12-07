@@ -923,6 +923,15 @@ test('propose-split --apply --from refuses on stale members or multi-conflict dr
     assert.equal(existsSync(join(root, 'neighborhoods')), false);
     assert.equal(existsSync(join(root, '..', 'escape.md')), false);
 
+    // A member restricted after review (updatedAt unchanged) is refused before writing.
+    const victim = proposed.neighborhoods[0].members.find((m) => !proposed.neighborhoods[0].restrictedMembers.includes(m));
+    const restrictedLater = claims.map((c) => (c.kbId === victim ? { ...c, sensitivity: 'team-only' } : c));
+    await assert.rejects(
+      proposeSplit(root, fixture(root, restrictedLater, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
+      new RegExp(`member ${victim} became restricted after review`),
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
     // A proposal without proposedAt and --out alongside --from are refused.
     const oldPath = join(root, 'old.json');
     const old = structuredClone(proposed);

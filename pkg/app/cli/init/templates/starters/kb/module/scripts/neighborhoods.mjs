@@ -647,6 +647,11 @@ async function applyProposalFrom(root, gql, { concept = null, from }) {
       }
     }
     if (city && memberRows.length) {
+      // Summaries are drafted from visible claims only, so a claim restricted since review could
+      // have shaped client prose; refuse rather than rely on updatedAt to withhold it.
+      const wasRestricted = new Set(Array.isArray(n.restrictedMembers) ? n.restrictedMembers : []);
+      if (!Array.isArray(n.restrictedMembers)) conflicts.push(`${label}: proposal has no restrictedMembers; rerun propose-split --out to make a new proposal`);
+      else for (const r of memberRows) if (core.isRestricted(r) && !wasRestricted.has(r.kbId)) conflicts.push(`${label}: member ${r.kbId} became restricted after review`);
       const liveId = await core.neighborhoodId(liveConceptId, memberRows);
       if (liveId !== n.id) {
         conflicts.push(`${label}: neighborhood id mismatch (proposal has ${n.id}, recomputed ${liveId})`);
@@ -762,7 +767,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
     let slug = slugify(title) || id;
     while (slugs.has(slug)) slug = `${slug}-${id.slice(5, 9)}`;
     slugs.add(slug);
-    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, summary, findings, dropped, outliers: outliersOf.get(k) ?? [], warnings });
+    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, restrictedMembers: c.filter(core.isRestricted).map((r) => r.kbId).sort(), summary, findings, dropped, outliers: outliersOf.get(k) ?? [], warnings });
   }
   const assignedIds = new Set(neighborhoods.flatMap((n) => n.members));
   const warningCount = neighborhoods.reduce((sum, n) => sum + n.warnings.length, 0);
