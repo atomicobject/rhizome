@@ -2,26 +2,17 @@
 // with the shared breadcrumb trail, zoom control, hint line and details for whatever the reader
 // picks. Opening a board zooms into it; Esc, a crumb or a double-click on bare paper steps out.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { NoteLink } from "@rhizome/kit";
 import { ZOOM_STEP } from "../lib/camera.ts";
 import { CanvasHint, Crumbs, ZoomControl } from "../lib/canvas-chrome.tsx";
 import type { ClaimDotVM, DotScope, VaultOutline } from "../vault/model.ts";
 import { useClaimDots } from "../vault/data.ts";
 import { AreaCanvas } from "./area.tsx";
 import { Canvas, PHONE, useFrame, useMasonry, useWorld, type Zoom } from "./canvas.tsx";
-import { ClaimPager, GroupCard } from "./cards.tsx";
+import { ClaimPager } from "./cards.tsx";
+import { ConceptCanvas } from "./concept.tsx";
 import { Detail } from "./detail.tsx";
 import { PickProvider, pickKey, pickOf, type Pick } from "./marks.tsx";
-import {
-  claimKinds,
-  joinPath,
-  kindLabel,
-  plural,
-  resolveBoard,
-  splitPath,
-  step,
-  type Board,
-} from "./model.ts";
+import { joinPath, kindLabel, plural, resolveBoard, splitPath, step, type Board } from "./model.ts";
 import { LedgerSubBoard, SourcesSubBoard } from "./overview-sub.tsx";
 import { TopBoard } from "./top.tsx";
 import { useZoomLanding, zoomTo } from "./zoom.ts";
@@ -51,9 +42,11 @@ export function BoardScreen({
       ? v.area
         ? { areaId: v.area.id }
         : "all"
-      : v.kind === "ledger"
-        ? "all"
-        : null;
+      : v.kind === "concept"
+        ? { conceptId: v.concept.id }
+        : v.kind === "ledger"
+          ? "all"
+          : null;
   const dots = useClaimDots(outline, scope, cap);
   const complete = dots.data?.complete ? dots.data.dots : null;
   const byPath = useMemo(() => new Map((complete ?? []).map((d) => [d.path, d])), [complete]);
@@ -204,40 +197,16 @@ function Contents({
     );
   }
 
-  if (v.kind === "concept") {
-    const c = v.concept;
-    const kinds = claimKinds(c);
-    const areas = outline.areas.filter((a) => c.areaIds.includes(a.id)).map((a) => a.title);
-
+  if (v.kind === "concept")
     return (
-      <Sheet>
-        <Head title={c.title} note={c.id}>
-          {plural(c.members, "claim")}
-          {areas.length > 0 && ` · in ${areas.join(", ")}`}
-        </Head>
-        {c.headline && <p className="kbb-lede">{c.headline}</p>}
-        {kinds ? (
-          <div className="kbb-grid">
-            {kinds.map((k) => (
-              <GroupCard
-                key={k.kind}
-                label={kindLabel(k.kind)}
-                count={plural(k.count, "claim")}
-                preview={[]}
-                step={step.kind(k.kind)}
-                onOpen={(s, el) => onOpen([s], el)}
-              />
-            ))}
-          </div>
-        ) : (
-          <ClaimPager
-            key={board.path}
-            scope={product ? { conceptId: c.id, product } : { conceptId: c.id }}
-          />
-        )}
-      </Sheet>
+      <ConceptCanvas
+        outline={outline}
+        concept={v.concept}
+        dots={dots}
+        picked={picked}
+        onOpen={onOpen}
+      />
     );
-  }
 
   if (v.kind === "ledger")
     return <LedgerSubBoard outline={outline} dots={dots} picked={picked} onOpenArea={onOpenArea} />;
@@ -269,23 +238,18 @@ function Contents({
   );
 }
 
-function Head({ title, note, children }: { title: string; note?: string; children?: ReactNode }) {
+function Head({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className="kbb-head">
       <h2 id="kbb-title" tabIndex={-1} data-board-title className="kbb-hand">
         {title}
       </h2>
-      {note && (
-        <NoteLink path={note} className="kbb-open">
-          Open note
-        </NoteLink>
-      )}
       {children && <p className="kbb-caption">{children}</p>}
     </header>
   );
 }
 
-/** One wide board of flowing content, for a concept and its claims. */
+/** One wide board of flowing content, for one kind of a concept's claims. */
 function Sheet({ children }: { children: ReactNode }) {
   const frame = useFrame();
   const phone = frame.w < PHONE;
