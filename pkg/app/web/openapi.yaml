@@ -3404,7 +3404,7 @@ components:
       properties:
         role:
           type: string
-          enum: [SUMMARY, PARENT, RANK]
+          enum: [SUMMARY, PARENT, RANK, TITLE]
           description: Effective display role. The conventional `summary` field reports SUMMARY.
         importance: { type: string, enum: [KEY, NORMAL, DETAIL] }
         hideHover: { type: boolean }

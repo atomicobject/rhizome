@@ -25,7 +25,7 @@ export type EnumValueDoc = {
 export type EnumDoc = { name: string; summary?: string; values: EnumValueDoc[] };
 
 export type FieldDisplayDoc = {
-  role?: "SUMMARY" | "PARENT" | "RANK";
+  role?: "SUMMARY" | "PARENT" | "RANK" | "TITLE";
   importance?: "KEY" | "NORMAL" | "DETAIL";
 };
 
