@@ -8,7 +8,7 @@ status: complete
 plan-approved-by: Drew Colthorp
 summary: "Model the four ref-heavy web controllers in TLA+, extract each into a pure reducer with a thin React runner, and fix the bugs the models reproduced."
 governing-specs: ["[[docs/specs/experience/schema-guided-note-editing|SPEC-0099]]","[[docs/specs/operations/node-subscriptions-and-live-update-runtime|SPEC-0020]]","[[docs/specs/experience/ontology-browser-navigation-model|SPEC-0030]]","[[docs/specs/experience/notes-workspace-shell|SPEC-0090]]"]
-pull-requests: ["#217","#219","#220"]
+pull-requests: ["#217","#219","#220","#224"]
 closed-at: "2026-12-07T01:44:08Z"
 ---
 
