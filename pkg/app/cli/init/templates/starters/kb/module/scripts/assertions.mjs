@@ -198,6 +198,7 @@ function readRegisteredProducts(realRoot) {
 function buildVaultNoteIndex(realRoot) {
   const byPath = new Map();
   const byStem = new Map();
+  const byAlias = new Map();
   const push = (map, k, v) => { const list = map.get(k); if (list) list.push(v); else map.set(k, [v]); };
   const walk = (dir, prefix) => {
     let entries;
@@ -209,12 +210,12 @@ function buildVaultNoteIndex(realRoot) {
       else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
         push(byPath, stripMd(rel).toLowerCase(), rel);
         push(byStem, posix.basename(rel, '.md').toLowerCase(), rel);
-        // Rhizome resolves a bare wikilink by frontmatter alias too.
+        // Rhizome resolves a bare wikilink by frontmatter alias when no filename matches.
         try {
           const parts = splitFrontmatter(readFileSync(join(dir, e.name), 'utf8'));
           const aliases = parts ? parseYaml(parts.yaml).aliases : null;
           for (const alias of Array.isArray(aliases) ? aliases : typeof aliases === 'string' ? [aliases] : []) {
-            if (typeof alias === 'string' && alias.trim()) push(byStem, alias.trim().toLowerCase(), rel);
+            if (typeof alias === 'string' && alias.trim()) push(byAlias, alias.trim().toLowerCase(), rel);
           }
         } catch { /* unreadable frontmatter carries no aliases */ }
       }
@@ -222,7 +223,8 @@ function buildVaultNoteIndex(realRoot) {
   };
   walk(realRoot, '');
   for (const map of [byPath, byStem]) for (const list of map.values()) list.sort();
-  return { byPath, byStem };
+  for (const [k, list] of byAlias) byAlias.set(k, [...new Set(list)].sort());
+  return { byPath, byStem, byAlias };
 }
 
 function bestMatch(map, key, needle, keyOf) {
@@ -234,7 +236,9 @@ function bestMatch(map, key, needle, keyOf) {
 
 const matchStem = (idx, raw) => {
   const stem = stripMd(raw);
-  return bestMatch(idx.byStem, stem.toLowerCase(), stem, (p) => posix.basename(p, '.md'));
+  const hits = bestMatch(idx.byStem, stem.toLowerCase(), stem, (p) => posix.basename(p, '.md'));
+  // Aliases only when no filename matches.
+  return hits.length ? hits : (idx.byAlias.get(stem.toLowerCase()) ?? []);
 };
 
 function extractLinks(raw) {

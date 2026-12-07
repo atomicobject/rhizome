@@ -762,6 +762,17 @@ test('S2: a wikilink naming a Concept alias resolves to that Concept', (t) => {
   assert.equal(rem.ok, true);
   assert.equal(rem.totals.conceptsRemoved, 1);
   assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/alias.md'), 'utf8')).concepts, []);
+
+  // An alias equal to the filename, or another note's alias, never makes a filename match ambiguous.
+  writeFileSync(join(root, 'concepts/billing.md'), '---\nid: "cpt-billing"\ntype: "concept"\naliases: [Billing]\n---\nBilling.\n');
+  writeFileSync(join(root, 'concepts/ledger.md'), '---\nid: "cpt-ledger"\ntype: "concept"\naliases: [billing]\n---\nLedger.\n');
+  writeFileSync(join(root, 'assertions/stem.md'), '---\nid: "a-stem"\nconcepts:\n  - "[[Billing]]"\n---\nStem link.\n');
+  const stemAdd = applyAssertions(root, [{ assertion: 'assertions/stem.md', addConcepts: ['concepts/billing.md'] }], { apply: true });
+  assert.equal(stemAdd.ok, true);
+  assert.equal(stemAdd.totals.conceptsAdded, 0);
+  const stemRem = applyAssertions(root, [{ assertion: 'assertions/stem.md', removeConcepts: ['concepts/billing.md'] }], { apply: true });
+  assert.equal(stemRem.ok, true, JSON.stringify(stemRem.errors));
+  assert.equal(stemRem.totals.conceptsRemoved, 1);
 });
 
 test('S3: duplicate predicate is accepted and written to frontmatter connections', (t) => {
