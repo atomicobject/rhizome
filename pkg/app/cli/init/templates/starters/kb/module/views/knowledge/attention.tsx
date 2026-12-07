@@ -363,10 +363,14 @@ export function Drift() {
             )}
             {modelCapped && (
               <p role="alert" className="text-risk">
-                Incomplete: not every model record was read, so links to the rest show as dangling.
+                Incomplete: not every model record was read, so declared links are not checked
+                for dangling targets.
               </p>
             )}
-            <DriftBody data={state.data} resolvesElsewhere={(raw) => !!resolveNative(raw)} />
+            <DriftBody
+              data={state.data}
+              resolvesElsewhere={(raw) => modelCapped || !!resolveNative(raw)}
+            />
           </>
         ) : null
       }
