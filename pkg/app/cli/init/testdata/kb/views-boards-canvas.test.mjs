@@ -325,8 +325,8 @@ test("an area's claims sit once each: child areas, then concepts, then domain ta
 
 test("a note's prose drops HTML comments but keeps one quoted in code", () => {
   const note =
-    "---\nid: x\n---\n\nUse `<!-- draft -->` to hide text. <!-- TODO: cite --> Done.\n\n<!-- kb:state start -->\n## Current state\n";
-  assert.equal(claimBody(note).text, "Use `<!-- draft -->` to hide text.  Done.");
+    "---\nid: x\n---\n\nUse `<!-- draft -->` or ``<!-- a `b` -->`` to hide text. <!-- TODO: cite --> Done.\n\n<!-- kb:state start -->\n## Current state\n";
+  assert.equal(claimBody(note).text, "Use `<!-- draft -->` or ``<!-- a `b` -->`` to hide text.  Done.");
 });
 
 test("packing nothing ends, whatever minimum column count it is given", () => {

@@ -185,10 +185,10 @@ export const openQuestion = (c: Pick<Claim, "kind" | "status" | "resolved" | "su
 export function claimBody(content: string) {
   const body = noteBody(content);
   // HTML comments (such as a concept's generated kb:state marker) never render, so they are not
-  // prose; one quoted inside a code span renders, so it stays.
+  // prose; one quoted inside a code span (any run of backticks) renders, so it stays.
   const text = body
     .split(/^## /m)[0]
-    .replace(/(`[^`]*`)|<!--[\s\S]*?-->/g, (_, code) => code ?? "")
+    .replace(/(`+)[\s\S]*?\1|<!--[\s\S]*?-->/g, (m, code) => (code ? m : ""))
     .trim();
   const section = body.match(/^## Connections\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1] ?? "";
   const connections = [...section.matchAll(/^- ([a-z-]+)::\s*\[\[([^\]|#]+)/gm)].map((m) => ({
