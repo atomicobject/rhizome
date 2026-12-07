@@ -450,7 +450,7 @@ export async function readAreaOutline(gql) {
   const { query, variables } = groupCountsQuery(outlineCalls(areas), areaVariables(buildTree(areas)));
   const [counts, cited, resolved] = await Promise.all([
     gql(query, variables).catch((err) => {
-      if (/groupCounts|GroupClassInput/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts area classes (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
+      if (!err.versionSkew && /groupCounts|GroupClassInput/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts area classes (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
       throw err;
     }),
     readCitedRows(gql, [...new Set(areas.flatMap((a) => a.cited))]),

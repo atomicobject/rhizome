@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
 import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
-import { Refused, catFile } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
+import { Refused, catFile, graphRead } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
 import { summarize } from '../../templates/starters/agentic-engineering/module/scripts/drift.mjs';
 import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
 import { setupGaps, status } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
@@ -279,6 +279,31 @@ const fakeRzm = (t, efforts) => {
   chmodSync(join(bin, 'rzm'), 0o755);
   t.after(() => rmSync(join(bin, 'rzm'), { force: true }));
 };
+
+test('graphRead reads inline results and results rzm spilled to a file', { skip: shellStubs }, async t => {
+  const result = { graph: { ok: true, payload: { data: { effort: [{ id: 'EFF-S' }] }, extensions: { typedRoots: { effort: { total: 1 } } } } }, user: { ok: true, payload: { configured: true } }, extra: [{ ok: true, payload: { data: { actionItem: [] } } }] };
+  const dir = mkdtempSync(join(tmpdir(), 'ae-spill-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const spill = join(dir, 'spill.json');
+  const prevRzm = process.env.RZM;
+  t.after(() => { if (prevRzm === undefined) delete process.env.RZM; else process.env.RZM = prevRzm; });
+  for (const [name, body] of [['inline', { ok: true, result }], ['spilled', { ok: true, spilled: true, outputFile: spill, outputBytes: 1, outputLines: 1, hint: '' }]]) {
+    writeFileSync(spill, JSON.stringify(result, null, 2));
+    writeFileSync(join(dir, 'body.json'), JSON.stringify(body));
+    writeFileSync(join(dir, 'rzm'), `#!/bin/sh\nexec /bin/cat '${join(dir, 'body.json')}'\n`);
+    chmodSync(join(dir, 'rzm'), 0o755);
+    process.env.RZM = join(dir, 'rzm');
+    const read = await graphRead(dir, '{ effort { id } }', ['{ actionItem { id } }']);
+    assert.equal(read.reason, null, name);
+    assert.deepEqual(read.data, { effort: [{ id: 'EFF-S' }] }, name);
+    assert.deepEqual(read.typedRoots, { effort: { total: 1 } }, name);
+    assert.deepEqual(read.user, { configured: true }, name);
+    assert.deepEqual(read.extra.map(e => e.data), [{ actionItem: [] }], name);
+  }
+  assert.equal(existsSync(spill), false, 'the spill file is removed once read');
+  writeFileSync(join(dir, 'body.json'), JSON.stringify({ ok: true, spilled: true, outputFile: join(dir, 'missing.json') }));
+  assert.match((await graphRead(dir, '{ effort { id } }')).reason, /spilled result not read/);
+});
 
 test('status suggests no close for a branch copy older than the default branch\'s closure', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);

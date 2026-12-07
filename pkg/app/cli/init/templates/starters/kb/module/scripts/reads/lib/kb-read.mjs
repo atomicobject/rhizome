@@ -370,3 +370,29 @@ export function enforceByteBudget(payload, { maxBytes = 60000, hint = null } = {
 
   return trimmed;
 }
+
+// GraphQL errors that mean this rzm or this vault's schema predates the kb starter's reads.
+// GroupClassInput is built into Rhizome itself, so only an older binary lacks it; a missing
+// kb field can also mean the kb schema is not installed or indexed in this vault yet.
+const BINARY_SKEW = /Unknown type "GroupClassInput"/;
+const SCHEMA_SKEW = [/Cannot query field "neighborhood"/, /Cannot query field "products" on type "Area"/];
+const UPGRADE = 'Check the version with rzm --version, then upgrade with rzm update, run through Rhizome Dev, or invoke the repository\'s pinned ./scripts/rzm or .rhizome/bin/<os>-<arch>/rzm instead of an older rzm on PATH.';
+
+/** Adds remediation to a schema version-skew GraphQL error; other messages pass through unchanged. */
+export function explainQueryError(message) {
+  const text = String(message ?? 'query failed').trimEnd();
+  const join = /[.!?]$/.test(text) ? ' ' : '. ';
+  if (BINARY_SKEW.test(text)) {
+    return `${text}${join}The rzm that ran this script is older than this repository's kb starter. ${UPGRADE}`;
+  }
+  if (SCHEMA_SKEW.some((pattern) => pattern.test(text))) {
+    return `${text}${join}Either this vault's kb schema is not installed or indexed yet (run rzm init with the kb starter, then rzm index), or the rzm that ran this script is older than this repository's kb starter. ${UPGRADE}`;
+  }
+  return text;
+}
+
+/** The Error a code-mode read throws for a failed query; versionSkew marks an explained skew error. */
+export function queryError(message) {
+  const explained = explainQueryError(message);
+  return Object.assign(new Error(explained), { versionSkew: explained !== String(message ?? 'query failed').trimEnd() });
+}
