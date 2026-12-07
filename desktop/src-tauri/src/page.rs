@@ -225,6 +225,17 @@ pub struct Report {
         skip_serializing_if = "Option::is_none"
     )]
     pane_collapsed: Option<bool>,
+    /// Select for chat, where the page offers it; the toolbar draws its button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pick: Option<PickState>,
+    /// Whether the custom view on screen has the whole window; absent unless
+    /// one is shown, so the toolbar draws Full window only then.
+    #[serde(
+        default,
+        rename = "fullWindow",
+        skip_serializing_if = "Option::is_none"
+    )]
+    full_window: Option<bool>,
     /// The page's latest Tasks request, numbered by the page. Rust acts on
     /// each new number once and validates what it names (tasks.rs).
     #[serde(default, skip_serializing)]
@@ -235,6 +246,14 @@ pub struct Report {
     /// Non-blocking background processes active in the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     activity: Option<Activity>,
+}
+
+/// Select for chat's state: on while picking, disabled while the page is edited.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PickState {
+    on: bool,
+    disabled: bool,
 }
 
 /// A Tasks page request: only these two, never a command or URL.
@@ -495,6 +514,11 @@ pub enum Command {
     Find,
     Pane {},
     Chat {},
+    /// Turns Select for chat on or off.
+    Pick {},
+    /// Gives the custom view on screen the whole window, or returns it.
+    #[serde(rename = "full-window")]
+    FullWindow {},
     /// The chrome theme, sent by the app rather than a toolbar control.
     #[serde(skip_deserializing)]
     Theme {
@@ -986,6 +1010,25 @@ mod tests {
     }
 
     #[test]
+    fn page_tools_reach_the_toolbar_and_malformed_ones_are_refused() {
+        let (mut pane, received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+        let title = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","pick":{"on":true,"disabled":false},"fullWindow":false}"#;
+        titled(&mut pane, title);
+        assert_eq!(
+            received.try_iter().last().unwrap()["state"],
+            json!({"section": "notes", "search": "", "pick": {"on": true, "disabled": false}, "fullWindow": false})
+        );
+        for malformed in [
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":"","pick":{"on":true}}"#,
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":"","pick":{"on":true,"disabled":false,"x":1}}"#,
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":"","fullWindow":"yes"}"#,
+        ] {
+            assert!(decode(malformed, &page("/notes"), Some(&runtime())).is_none());
+        }
+    }
+
+    #[test]
     fn section_and_tab_shortcuts_follow_visible_workspace_section_and_finder() {
         let (mut pane, _received) = shown_pane();
         loading(&mut pane, &page("/notes"));
@@ -1182,7 +1225,12 @@ mod tests {
         let sidebar: Command =
             serde_json::from_value(json!({"command": "sidebar", "collapsed": true})).unwrap();
         assert_eq!(sidebar, Command::Sidebar { collapsed: true });
-        for (command, expected) in [("pane", Command::Pane {}), ("chat", Command::Chat {})] {
+        for (command, expected) in [
+            ("pane", Command::Pane {}),
+            ("chat", Command::Chat {}),
+            ("pick", Command::Pick {}),
+            ("full-window", Command::FullWindow {}),
+        ] {
             let decoded: Command = serde_json::from_value(json!({"command": command})).unwrap();
             assert_eq!(decoded, expected);
             assert_eq!(

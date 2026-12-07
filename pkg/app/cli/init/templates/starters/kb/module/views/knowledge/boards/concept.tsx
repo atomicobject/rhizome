@@ -12,6 +12,7 @@ import { PHONE, READABLE, useFrame } from "./canvas.tsx";
 import { conceptSlots, firstSentence, readableCols } from "./layout.ts";
 import { plural } from "./model.ts";
 import { spacingFor, type OpenSteps } from "./top.tsx";
+import { conceptCite } from "../lib/cite.ts";
 
 /** Rows of readable cards a board shows before its count tile: the claims are the point here. */
 const CARD_ROWS = 4;
@@ -56,8 +57,14 @@ export function ConceptCanvas({
   );
   const slots = conceptSlots(c, dots, split, notes);
   const areas = outline.areas.filter((a) => c.areaIds.includes(a.id)).map((a) => a.title);
-  const items = slotUnits(slots, most, CARD_ROWS, picked, onOpen, (slot) =>
-    slot.key.startsWith("k:") ? slot.key : null,
+  const items = slotUnits(
+    slots,
+    most,
+    CARD_ROWS,
+    picked,
+    onOpen,
+    (slot) => (slot.key.startsWith("k:") ? slot.key : null),
+    { outline, owner: c.id },
   );
 
   return (
@@ -70,6 +77,7 @@ export function ConceptCanvas({
           ref={ref}
           className="kbb-area-head"
           style={{ left: s.margin, top: s.margin, width }}
+          {...conceptCite(c, { claims: dots?.map((d) => d.path), product })}
         >
           <div className="kbb-head">
             <h2 id="kbb-title" tabIndex={-1} data-board-title className="kbb-hand">

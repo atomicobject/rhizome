@@ -45,6 +45,8 @@ import { NOTES_ROOT_PATH, parseNotesLocation } from "./notesRoute";
 import { OntologyAtlasWorkspace } from "./OntologyAtlasWorkspace";
 import { isOntologyPath, ONTOLOGY_ROOT_PATH } from "./ontologyRoute";
 import { CitationCapture, CitePickToggle } from "./citations/CitationCapture";
+import { togglePicking, useCaptureState } from "./citations/citeCapture";
+import { usePageTools } from "./pageTools";
 import {
   ChatDrawer,
   isChatShortcut,
@@ -344,6 +346,13 @@ function DesktopReporter({ route }: { route: Route }) {
   // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();
   const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
+  // The page tools the toolbar draws next to its search box.
+  const tools = usePageTools();
+  const { picking } = useCaptureState();
+  const pickOn = route === "agent" ? undefined : picking;
+  const pickDisabled = tools.pickDisabled;
+  const fullWindow = useFullWindow();
+  const fullWindowShown = route === "notes" && tools.fullWindow ? fullWindow : undefined;
   const titleRevisionRef = useRef(0);
   const reportedTaskKeysRef = useRef<Set<string>>(new Set());
   const initialTasksPendingRef = useRef(true);
@@ -368,6 +377,8 @@ function DesktopReporter({ route }: { route: Route }) {
       sidebarCollapsed,
       sidebarToggles,
       paneCollapsed,
+      pick: pickOn === undefined ? undefined : { on: pickOn, disabled: pickDisabled },
+      fullWindow: fullWindowShown,
       request,
       tasks,
       activity,
@@ -437,6 +448,9 @@ function DesktopReporter({ route }: { route: Route }) {
     sidebarCollapsed,
     sidebarToggles,
     paneCollapsed,
+    pickOn,
+    pickDisabled,
+    fullWindowShown,
     request,
     tasks,
     activity,
@@ -477,6 +491,7 @@ export function AppShell() {
   const [desktopActivityOpen, setDesktopActivityOpen] = useState(false);
 
   const fullWindow = useFullWindow();
+  const pageTools = usePageTools();
 
   useDesktopCommands((command) => {
     // The app's toolbar shows the sidebar and right pane; acting on them gives the window back.
@@ -499,6 +514,10 @@ export function AppShell() {
       navigateTasks({ task: command.task });
     } else if (command.command === "activity") {
       setDesktopActivityOpen((open) => !open);
+    } else if (command.command === "pick") {
+      if (chatHere && !pageTools.pickDisabled) togglePicking();
+    } else if (command.command === "full-window") {
+      if (route === "notes" && pageTools.fullWindow) setFullWindow(!fullWindow);
     } else if (command.command === "agent-settings") {
       void queryClient.invalidateQueries({ queryKey: queryKeys.agent.settings() });
     }
@@ -622,7 +641,10 @@ export function AppShell() {
           <SectionSwitcher route={route} onSelect={navigateTo} />
           <GlobalSearch route={route} />
           <div className="app-shell__header-tools">
-            {chatHere && (route !== "notes" || notesSearch) ? <CitePickToggle /> : null}
+            {route === "notes" && pageTools.fullWindow ? (
+              <FullWindowToggle className="app-shell__full-window" />
+            ) : null}
+            {chatHere ? <CitePickToggle disabled={pageTools.pickDisabled} /> : null}
             <ActivityIndicator />
             <VaultTools />
             <AppearanceMenu />
@@ -700,9 +722,7 @@ export function AppShell() {
         </div>
         {/* Notes hosts Chat in its own pane, except on search, which hides the
             note surfaces that pane sits in. */}
-        {route === "agent" || (route === "notes" && !notesSearch) ? null : (
-          <ChatDrawer showPagePicker={desktop} />
-        )}
+        {route === "agent" || (route === "notes" && !notesSearch) ? null : <ChatDrawer />}
       </div>
       <FinderQuickOpen />
       <CitationCapture />

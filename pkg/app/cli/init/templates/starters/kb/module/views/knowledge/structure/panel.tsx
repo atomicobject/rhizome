@@ -5,11 +5,19 @@
 // inside its circle (what its size and rim figure follow) are shown beside it, named.
 import { useState } from "react";
 import { BarList, Count, Fact, Facts, NoteLink, SectionBody, sectionStatus } from "@rhizome/kit";
+import {
+  areaCite,
+  claimCite,
+  claimsCite,
+  findingCite,
+  sourceCite,
+  type CiteProps,
+} from "../lib/cite.ts";
 import { groupOf, type GroupId } from "../lib/kinds.ts";
 import { plural } from "../lib/labels.ts";
 import { useClaimDetail, useClaimNote, useClaimPage } from "../vault/data.ts";
 import type { AreaVM, ClaimScope, Counts, FindingVM, VaultOutline } from "../vault/model.ts";
-import { claimDates, type SourceOf } from "./stage.tsx";
+import { claimDates, claimPathsOf, nodeCite, ownerPathOf, type SourceOf } from "./stage.tsx";
 import {
   HEALTH,
   ancestors,
@@ -53,7 +61,13 @@ const CONFIDENCE_HEALTH: Record<string, Health> = {
 };
 
 /** Claims by confidence, each bar in the tone of the health it names. */
-function ConfidenceBars({ counts }: { counts: Counts }) {
+function ConfidenceBars({
+  counts,
+  citeRow,
+}: {
+  counts: Counts;
+  citeRow?: (key: string, count: number) => CiteProps | undefined;
+}) {
   const items = Object.entries(counts)
     .filter(([, n]) => n > 0)
     .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
@@ -66,9 +80,9 @@ function ConfidenceBars({ counts }: { counts: Counts }) {
       <h3>By confidence</h3>
       <ul className="ks-conf" aria-label="By confidence">
         {items.map(([key, n]) => (
-          <li key={key} data-health={CONFIDENCE_HEALTH[key]}>
+          <li key={key} data-health={CONFIDENCE_HEALTH[key]} {...(citeRow?.(key, n) ?? {})}>
             <span>{key ? key[0].toUpperCase() + key.slice(1) : "Not recorded"}</span>
-            <span className="ks-conf-bar" aria-hidden="true">
+            <span className="ks-conf-bar" aria-hidden="true" style={{ pointerEvents: "none" }}>
               <i style={{ width: `${(100 * n) / top}%` }} />
             </span>
             <b>{n.toLocaleString()}</b>
@@ -125,7 +139,7 @@ const PROBLEM: Record<NonNullable<FindingVM["citations"][number]["problem"]>, st
   restricted: "restricted",
 };
 
-function Findings({ findings }: { findings: FindingVM[] }) {
+function Findings({ areaId, findings }: { areaId: string; findings: FindingVM[] }) {
   if (!findings.length) return null;
 
   return (
@@ -136,6 +150,7 @@ function Findings({ findings }: { findings: FindingVM[] }) {
           <li
             key={i}
             data-failing={Boolean(f.problem) || f.citations.some((c) => c.problem) || undefined}
+            {...findingCite(areaId, f, i)}
           >
             <p>
               {findingProse(f.text)}
@@ -144,7 +159,11 @@ function Findings({ findings }: { findings: FindingVM[] }) {
             {f.citations.length > 0 && (
               <ul className="ks-cites">
                 {f.citations.map((c) => (
-                  <li key={c.path} data-problem={c.problem}>
+                  <li
+                    key={c.path}
+                    data-problem={c.problem}
+                    {...claimCite(c, { citationProblem: c.problem })}
+                  >
                     <NoteLink path={c.path} className="link-title">
                       {c.title}
                     </NoteLink>
@@ -160,7 +179,7 @@ function Findings({ findings }: { findings: FindingVM[] }) {
   );
 }
 
-function AreaPanel({ node, area }: { node: StructNode; area: AreaVM }) {
+function AreaPanel({ node, area, product }: { node: StructNode; area: AreaVM; product: string }) {
   const s = area.stats;
 
   return (
@@ -191,9 +210,22 @@ function AreaPanel({ node, area }: { node: StructNode; area: AreaVM }) {
           {plural(s.changedCitations, "changed citation")}, {plural(s.newSources, "new source")}.
         </p>
       ) : null}
-      <Findings findings={area.findings} />
+      <Findings areaId={area.id} findings={area.findings} />
       <CountBars counts={s.byKind} label="By kind" kinds />
-      <ConfidenceBars counts={s.byConfidence} />
+      <ConfidenceBars
+        counts={s.byConfidence}
+        citeRow={(key, n) =>
+          claimsCite(
+            `${area.title} — ${key ? key[0].toUpperCase() + key.slice(1) : "Not recorded"}`,
+            {
+              claims: claimPathsOf(node, (c) => (c.claim?.confidence ?? "") === key),
+              total: n,
+              owner: area.id,
+              values: { grouping: "confidence", confidence: key || "not recorded", product },
+            },
+          )
+        }
+      />
     </>
   );
 }
@@ -217,7 +249,7 @@ function ClaimList({ scope, total }: { scope: ClaimScope; total: number }) {
           <>
             <ul className="ks-claims">
               {rows.map((r) => (
-                <li key={r.path}>
+                <li key={r.path} {...claimCite(r)}>
                   <NoteLink path={r.path} className="link-title">
                     {r.title}
                   </NoteLink>
@@ -285,6 +317,7 @@ export function Key({
   cap,
   unit,
   chips = false,
+  product = "",
 }: {
   focus: StructNode;
   spot: Health | null;
@@ -293,6 +326,8 @@ export function Key({
   /** Past the cap, the claims a full dot stands for in the focus. */
   unit?: number | null;
   chips?: boolean;
+  /** Current product scope ("" = all products), carried in select-for-chat descriptors. */
+  product?: string;
 }) {
   const scope = focus.kind === "claim" ? focus.parent! : focus;
   const drawn = drawnCount(scope);
@@ -301,6 +336,7 @@ export function Key({
     : `all ${plural(drawn, "claim")}`;
   // Past the cap, the top-level circle the focus is in is drawn at a finer unit of its own.
   const top = ancestors(scope)[1];
+  const scopeOwner = scope.area?.id ?? scope.concept?.id ?? ownerPathOf(scope);
 
   return (
     <div className="ks-key" data-chips={chips || undefined} aria-label="Claim health">
@@ -314,25 +350,43 @@ export function Key({
         )}
       </div>
       <ul>
-        {HEALTH.map((h) => (
-          <li key={h.id}>
-            <button
-              type="button"
-              data-health={h.id}
-              aria-pressed={spot === h.id}
-              data-off={(spot && spot !== h.id) || undefined}
-              title={h.rule}
-              onClick={() => onSpot(spot === h.id ? null : h.id)}
+        {HEALTH.map((h) => {
+          const count = scope.tally?.[h.id] ?? 0;
+
+          return (
+            <li
+              key={h.id}
+              {...claimsCite(`${h.label}${scope.parent ? ` in ${scope.title}` : ""}`, {
+                claims: claimPathsOf(scope, (c) => c.health === h.id),
+                total: count,
+                owner: scopeOwner,
+                values: {
+                  grouping: "health",
+                  health: h.label,
+                  rule: h.rule,
+                  scope: scope.title,
+                  product,
+                },
+              })}
             >
-              <span className="ks-swatch" aria-hidden="true" />
-              <span className="ks-key-name">
-                {h.label}
-                {!chips && <small>{h.rule}</small>}
-              </span>
-              <b>{(scope.tally?.[h.id] ?? 0).toLocaleString()}</b>
-            </button>
-          </li>
-        ))}
+              <button
+                type="button"
+                data-health={h.id}
+                aria-pressed={spot === h.id}
+                data-off={(spot && spot !== h.id) || undefined}
+                title={h.rule}
+                onClick={() => onSpot(spot === h.id ? null : h.id)}
+              >
+                <span className="ks-swatch" aria-hidden="true" style={{ pointerEvents: "none" }} />
+                <span className="ks-key-name">
+                  {h.label}
+                  {!chips && <small>{h.rule}</small>}
+                </span>
+                <b>{count.toLocaleString()}</b>
+              </button>
+            </li>
+          );
+        })}
       </ul>
       {!chips && (
         <p className="ks-key-foot">
@@ -386,30 +440,47 @@ function ClaimPanel({
       {against.length > 0 && (
         <p className="ks-muted">
           Contradicts:{" "}
-          {against.map((p, i) => (
-            <span key={p}>
-              {i > 0 && ", "}
-              {nodes.get(p) ? (
-                <button
-                  type="button"
-                  className="rz-text-button"
-                  onClick={() => onFocus(nodes.get(p)!)}
-                >
-                  {nodes.get(p)!.title}
-                </button>
-              ) : (
-                <NoteLink path={p} className="link-title">
-                  {p.split("/").pop()!.replace(/\.md$/i, "")}
-                </NoteLink>
-              )}
-            </span>
-          ))}
+          {against.map((p, i) => {
+            const target = nodes.get(p);
+            const fallbackTitle = p.split("/").pop()!.replace(/\.md$/i, "");
+            const cite = target?.claim
+              ? claimCite(target.claim, { relation: "contradicts", contradicts: c.path })
+              : claimCite(
+                  { path: p, title: target?.title ?? fallbackTitle },
+                  { relation: "contradicts", contradicts: c.path },
+                );
+
+            return (
+              <span key={p}>
+                {i > 0 && ", "}
+                {target ? (
+                  <button
+                    type="button"
+                    className="rz-text-button"
+                    onClick={() => onFocus(target)}
+                    {...cite}
+                  >
+                    {target.title}
+                  </button>
+                ) : (
+                  <NoteLink path={p} className="link-title" {...cite}>
+                    {fallbackTitle}
+                  </NoteLink>
+                )}
+              </span>
+            );
+          })}
         </p>
       )}
-      <Hops label="Concepts" list={jump(c.conceptIds)} onFocus={onFocus} />
-      <Hops label="Areas" list={jump(c.areaIds)} onFocus={onFocus} />
+      <Hops
+        label="Concepts"
+        list={jump(c.conceptIds)}
+        product={outline.product}
+        onFocus={onFocus}
+      />
+      <Hops label="Areas" list={jump(c.areaIds)} product={outline.product} onFocus={onFocus} />
       {source && (
-        <p className="ks-muted">
+        <p className="ks-muted" {...sourceCite(source)}>
           Source:{" "}
           <NoteLink path={source.id} className="link-title">
             {source.title}
@@ -425,10 +496,12 @@ function ClaimPanel({
 function Related({
   area,
   nodes,
+  product,
   onFocus,
 }: {
   area: AreaVM;
   nodes: Map<string, StructNode>;
+  product: string;
   onFocus: (node: StructNode) => void;
 }) {
   const list = area.related.filter((r) => nodes.has(r.id)).slice(0, 8);
@@ -439,18 +512,26 @@ function Related({
     <div className="ks-block">
       <h3>Shares claims with</h3>
       <ul className="ks-folded">
-        {list.map((r) => (
-          <li key={r.id}>
-            <button
-              type="button"
-              className="rz-text-button"
-              onClick={() => onFocus(nodes.get(r.id)!)}
+        {list.map((r) => {
+          const target = nodes.get(r.id)!;
+
+          return (
+            <li
+              key={r.id}
+              {...(target.area
+                ? areaCite(target.area, {
+                    product,
+                    context: { sharedWith: area.id, sharedClaims: r.shared },
+                  })
+                : {})}
             >
-              {nodes.get(r.id)!.title}
-            </button>{" "}
-            <Count>{plural(r.shared, "claim")}</Count>
-          </li>
-        ))}
+              <button type="button" className="rz-text-button" onClick={() => onFocus(target)}>
+                {target.title}
+              </button>{" "}
+              <Count>{plural(r.shared, "claim")}</Count>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -459,10 +540,12 @@ function Related({
 function Hops({
   label,
   list,
+  product,
   onFocus,
 }: {
   label: string;
   list: StructNode[];
+  product: string;
   onFocus: (node: StructNode) => void;
 }) {
   if (!list.length) return null;
@@ -473,7 +556,12 @@ function Hops({
       {list.map((n, i) => (
         <span key={n.id}>
           {i > 0 && ", "}
-          <button type="button" className="rz-text-button" onClick={() => onFocus(n)}>
+          <button
+            type="button"
+            className="rz-text-button"
+            onClick={() => onFocus(n)}
+            {...nodeCite(n, product)}
+          >
             {n.title}
           </button>
         </span>
@@ -506,7 +594,7 @@ export function Panel({
       data-camera-ignore
     >
       <p className="ks-eyebrow">{KIND_LABEL[node.kind]}</p>
-      <h2>
+      <h2 {...nodeCite(node, outline.product)}>
         {node.area || node.concept ? (
           <NoteLink path={node.id} className="link-title">
             {node.title}
@@ -538,14 +626,27 @@ export function Panel({
             recorded confidence.
           </p>
           <CountBars counts={outline.byKind} label="By kind" kinds />
-          <ConfidenceBars counts={outline.byConfidence} />
+          <ConfidenceBars
+            counts={outline.byConfidence}
+            citeRow={(key, n) =>
+              claimsCite(key ? key[0].toUpperCase() + key.slice(1) : "Not recorded", {
+                claims: claimPathsOf(node, (c) => (c.claim?.confidence ?? "") === key),
+                total: n,
+                values: {
+                  grouping: "confidence",
+                  confidence: key || "not recorded",
+                  product: outline.product,
+                },
+              })
+            }
+          />
         </>
       )}
 
       {node.area && (
         <>
-          <AreaPanel node={node} area={node.area} />
-          <Related area={node.area} nodes={nodes} onFocus={onFocus} />
+          <AreaPanel node={node} area={node.area} product={outline.product} />
+          <Related area={node.area} nodes={nodes} product={outline.product} onFocus={onFocus} />
         </>
       )}
 
@@ -561,6 +662,7 @@ export function Panel({
             ids={node.concept.areaIds.filter((id) => id !== displayHome(node.concept!, areas)?.id)}
             areas={areas}
             nodes={nodes}
+            product={outline.product}
             onFocus={onFocus}
           />
           <ClaimList
@@ -572,7 +674,24 @@ export function Panel({
             total={node.concept.members}
           />
           <CountBars counts={node.concept.byKind} label="By kind" kinds />
-          <ConfidenceBars counts={node.concept.byConfidence} />
+          <ConfidenceBars
+            counts={node.concept.byConfidence}
+            citeRow={(key, n) =>
+              claimsCite(
+                `${node.concept!.title} — ${key ? key[0].toUpperCase() + key.slice(1) : "Not recorded"}`,
+                {
+                  claims: claimPathsOf(node, (c) => (c.claim?.confidence ?? "") === key),
+                  total: n,
+                  owner: node.concept!.id,
+                  values: {
+                    grouping: "confidence",
+                    confidence: key || "not recorded",
+                    product: outline.product,
+                  },
+                },
+              )
+            }
+          />
         </>
       )}
 
@@ -600,7 +719,7 @@ export function Panel({
       {node.kind === "more" && (
         <ul className="ks-folded">
           {node.children.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} {...nodeCite(c, outline.product)}>
               <button type="button" className="rz-text-button" onClick={() => onFocus(c)}>
                 {c.title}
               </button>{" "}
@@ -617,11 +736,13 @@ function AlsoIn({
   ids,
   areas,
   nodes,
+  product,
   onFocus,
 }: {
   ids: string[];
   areas: Map<string, AreaVM>;
   nodes: Map<string, StructNode>;
+  product: string;
   onFocus: (node: StructNode) => void;
 }) {
   const shown = ids.filter((id) => areas.has(id));
@@ -638,6 +759,7 @@ function AlsoIn({
             type="button"
             className="rz-text-button"
             onClick={() => nodes.get(id) && onFocus(nodes.get(id)!)}
+            {...areaCite(areas.get(id)!, { product, context: { role: "also here" } })}
           >
             {areas.get(id)!.title}
           </button>

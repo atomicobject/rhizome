@@ -8,6 +8,14 @@
 import { NoteLink } from "@rhizome/kit";
 import { ZOOM_STEP, animateCamera, type CameraSource } from "../lib/camera.ts";
 import { CanvasHint, Crumbs, ZoomControl } from "../lib/canvas-chrome.tsx";
+import {
+  areaCite,
+  claimCite,
+  claimsCite,
+  conceptCite,
+  sourceCite,
+  type CiteProps,
+} from "../lib/cite.ts";
 import { useCamera } from "../lib/use-camera.ts";
 import { useClaimDetail, useClaimNote } from "../vault/data.ts";
 import {
@@ -199,8 +207,165 @@ function useZoom(focus: StructNode) {
   };
 }
 
+const HEALTH_LABEL = new Map(HEALTH.map((h) => [h.id, h.label]));
+
+const nonZero = (counts?: Record<string, number>) =>
+  counts ? Object.fromEntries(Object.entries(counts).filter(([, v]) => v > 0)) : undefined;
+
+/** Nearest enclosing Area or Concept note path for a node, or null (root / unfiled). */
+export function ownerPathOf(n: StructNode): string | null {
+  for (let p = n.parent; p; p = p.parent) {
+    if (p.area || p.concept) return p.id;
+  }
+
+  return null;
+}
+
+/** Up to `limit` drawn claim note paths inside `n` (one past RELATED_MAX so coverage stays exact). */
+export function claimPathsOf(
+  n: StructNode,
+  filter?: (c: StructNode) => boolean,
+  limit = 41,
+): string[] {
+  const out: string[] = [];
+
+  const walk = (node: StructNode) => {
+    for (const child of node.children) {
+      if (out.length >= limit) return;
+
+      if (child.claim) {
+        if (!filter || filter(child)) out.push(child.claim.path);
+      } else if (child.children.length) {
+        walk(child);
+      }
+    }
+  };
+
+  walk(n);
+
+  return out;
+}
+
+const NODE_CITE_CACHE = new WeakMap<StructNode, { product: string; cite: CiteProps }>();
+
+function buildNodeCite(n: StructNode, product: string): CiteProps {
+  if (n.kind === "claim" && n.claim) {
+    return claimCite(n.claim, { health: n.health ? HEALTH_LABEL.get(n.health) : undefined });
+  }
+
+  if (n.kind === "area" && n.area) {
+    return areaCite(n.area, {
+      product,
+      context: {
+        drawnHere: drawnCount(n),
+        dominantHealth: n.health ? HEALTH_LABEL.get(n.health) : undefined,
+        healthTally: nonZero(n.tally),
+      },
+    });
+  }
+
+  if (n.kind === "concept" && n.concept) {
+    return conceptCite(n.concept, {
+      claims: claimPathsOf(n),
+      product,
+      context: {
+        drawnHere: drawnCount(n),
+        dominantHealth: n.health ? HEALTH_LABEL.get(n.health) : undefined,
+        healthTally: nonZero(n.tally),
+      },
+    });
+  }
+
+  if (n.kind === "batch") {
+    return claimsCite(n.parent ? `${n.title} in ${n.parent.title}` : n.title, {
+      claims: [],
+      total: n.count,
+      owner: ownerPathOf(n),
+      values: {
+        grouping: "health batch",
+        health: n.title,
+        in: n.parent?.title,
+        product,
+      },
+    });
+  }
+
+  if (n.kind === "rest") {
+    const area = n.parent?.area;
+
+    return claimsCite(area ? `${n.title} in ${area.title}` : n.title, {
+      claims: claimPathsOf(n),
+      total: drawnCount(n),
+      owner: area?.id ?? ownerPathOf(n),
+      values: {
+        grouping: "area remainder",
+        domains: area?.domains,
+        healthTally: nonZero(n.tally),
+        product,
+      },
+    });
+  }
+
+  if (n.kind === "unfiled") {
+    return claimsCite(n.title, {
+      claims: claimPathsOf(n),
+      total: drawnCount(n),
+      values: {
+        grouping: "unfiled",
+        healthTally: nonZero(n.tally),
+        product,
+      },
+    });
+  }
+
+  if (n.kind === "more") {
+    return claimsCite(n.title, {
+      claims: claimPathsOf(n),
+      total: drawnCount(n),
+      owner: ownerPathOf(n),
+      values: {
+        grouping: "folded",
+        items: n.children.slice(0, 20).map((c) => c.title),
+        itemCount: n.children.length,
+        healthTally: nonZero(n.tally),
+        product,
+      },
+    });
+  }
+
+  return claimsCite(n.title, {
+    claims: claimPathsOf(n),
+    total: drawnCount(n),
+    values: {
+      grouping: "knowledge base",
+      healthTally: nonZero(n.tally),
+      product,
+    },
+  });
+}
+
+/** Select-for-chat descriptor for a Structure circle or dot, cached per node and product scope. */
+export function nodeCite(n: StructNode, product: string): CiteProps {
+  const cached = NODE_CITE_CACHE.get(n);
+
+  if (cached && cached.product === product) return cached.cite;
+
+  const cite = buildNodeCite(n, product);
+  NODE_CITE_CACHE.set(n, { product, cite });
+
+  return cite;
+}
+
 /** Every claim as a circle in pack units; the stage scales the group, so zooming never re-renders them. */
-const Dots = memo(function Dots({ nodes, spot }: { nodes: StructNode[]; spot: Health | null }) {
+const Dots = memo(function Dots({
+  nodes,
+  spot,
+  product,
+}: {
+  nodes: StructNode[];
+  spot: Health | null;
+  product: string;
+}) {
   return (
     <>
       {nodes.map((n, i) => (
@@ -214,18 +379,26 @@ const Dots = memo(function Dots({ nodes, spot }: { nodes: StructNode[]; spot: He
           cx={n.x}
           cy={n.y}
           r={dotRadius(n, 1)}
+          {...nodeCite(n, product)}
         />
       ))}
     </>
   );
 });
 
-const HEALTH_LABEL = new Map(HEALTH.map((h) => [h.id, h.label]));
-
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 
-/** A source's title and date, by its note path. */
-export type SourceOf = (id: string) => { title: string; date: string | null } | undefined;
+/** A source's details, by its note path. */
+export type SourceOf = (id: string) =>
+  | {
+      id: string;
+      title: string;
+      headline?: string | null;
+      kind?: string | null;
+      date: string | null;
+      claims?: number;
+    }
+  | undefined;
 
 /**
  * A claim's dates: when it holds (its authored `validFrom`, else its source's date) and when it
@@ -309,6 +482,13 @@ function Satellites({
     <div className="ks-sats">
       {against.map((p) => {
         const n = nodes.get(p);
+        const fallbackTitle = p.split("/").pop()!.replace(/\.md$/i, "");
+        const cite = n?.claim
+          ? claimCite(n.claim, { relation: "contradicts", contradicts: c.path })
+          : claimCite(
+              { path: p, title: n?.title ?? fallbackTitle },
+              { relation: "contradicts", contradicts: c.path },
+            );
 
         return n ? (
           <button
@@ -317,19 +497,20 @@ function Satellites({
             className="ks-sat"
             data-health="contested"
             onClick={() => onFocus(n)}
+            {...cite}
           >
             <small>Contradicts</small>
             {n.title}
           </button>
         ) : (
-          <NoteLink key={p} path={p} className="ks-sat" data-health="contested">
+          <NoteLink key={p} path={p} className="ks-sat" data-health="contested" {...cite}>
             <small>Contradicts</small>
-            {p.split("/").pop()!.replace(/\.md$/i, "")}
+            {fallbackTitle}
           </NoteLink>
         );
       })}
       {source && c.sourceId && (
-        <NoteLink path={c.sourceId} className="ks-sat">
+        <NoteLink path={c.sourceId} className="ks-sat" {...sourceCite(source)}>
           <small>Source{source.date ? ` · ${source.date}` : ""}</small>
           {source.title}
         </NoteLink>
@@ -367,6 +548,7 @@ export function Stage({
   height,
   narrow,
   meter,
+  product = "",
   ribbon,
   corners,
   sourceOf,
@@ -380,6 +562,8 @@ export function Stage({
   height: number;
   narrow: boolean;
   meter: MeterStore;
+  /** Current product scope ("" = all products), carried in select-for-chat descriptors. */
+  product?: string;
   ribbon?: ReactNode;
   /** Cards floated in the stage's lower corners (the key and the meter), on wide screens. */
   corners?: ReactNode;
@@ -797,6 +981,7 @@ export function Stage({
             }}
             onMouseEnter={() => setHover(n)}
             onMouseLeave={() => setHover((h) => (h === n ? null : h))}
+            {...nodeCite(n, product)}
           >
             <title>{`${n.title}${countLabel(n)}`}</title>
           </circle>
@@ -816,13 +1001,14 @@ export function Stage({
             onMouseOver={(e) => setHover(dotAt(e))}
             onMouseOut={() => setHover(null)}
           >
-            <Dots nodes={around.dots} spot={spot} />
+            <Dots nodes={around.dots} spot={spot} product={product} />
           </g>
         )}
         {ties.map((n) => (
           <line
             key={n.id}
             className="ks-tie"
+            aria-hidden="true"
             x1={sx(focus).toFixed(1)}
             y1={sy(focus).toFixed(1)}
             x2={sx(n).toFixed(1)}
@@ -885,6 +1071,7 @@ export function Stage({
                 data-tier="full"
                 data-health={n.health}
                 style={{ maxHeight: h }}
+                {...nodeCite(n, product)}
               >
                 <ClaimText n={n} tier={tier} sourceOf={sourceOf} />
               </div>
@@ -910,7 +1097,7 @@ export function Stage({
       </div>
       <Crumbs items={crumbItems} />
       {ribbon && (
-        <div className="ks-ribbon" data-camera-ignore="pointer">
+        <div className="ks-ribbon" data-camera-ignore="pointer" {...nodeCite(focus, product)}>
           {ribbon}
         </div>
       )}

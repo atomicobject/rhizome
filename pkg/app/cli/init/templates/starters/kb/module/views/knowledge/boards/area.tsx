@@ -15,7 +15,8 @@ import {
   type Spacing,
 } from "./layout.ts";
 import { AreaFacts, KindLens, RiskMatrixLens, TimelineLens, areaTimeline } from "./lenses.tsx";
-import { Sticky, SubBoard } from "./marks.tsx";
+import { Sticky, SubBoard, slotCite } from "./marks.tsx";
+import { areaCite, type CiteProps } from "../lib/cite.ts";
 import { cardLayout, plural, riskMatrix, step, type CardsView } from "./model.ts";
 import { spacingFor, type OpenSteps } from "./top.tsx";
 
@@ -71,8 +72,15 @@ export function AreaCanvas({
   ].flatMap((x) => (x ? [x] : []));
 
   const items: Unit[] = [
-    ...slotUnits(slots, most, CARD_ROWS, picked, onOpen, (slot) =>
-      slot.id ? (slot.kind === "child" ? step.area(slot.id) : step.concept(slot.id)) : null,
+    ...slotUnits(
+      slots,
+      most,
+      CARD_ROWS,
+      picked,
+      onOpen,
+      (slot) =>
+        slot.id ? (slot.kind === "child" ? step.area(slot.id) : step.concept(slot.id)) : null,
+      { outline, owner: area.id },
     ),
     ...[...layout.areas.groups, ...layout.concepts.groups].map((g) => ({
       key: g.key,
@@ -143,6 +151,7 @@ export function AreaCanvas({
           ref={ref}
           className="kbb-area-head"
           style={{ left: s.margin, top: s.margin, width }}
+          {...(view.group ? {} : areaCite(area, { product }))}
         >
           <h2 id="kbb-title" tabIndex={-1} data-board-title className="kbb-hand">
             {view.group ?? area.title}
@@ -174,6 +183,7 @@ export function unit(
   stepKey?: string,
   open?: (el: HTMLElement) => void,
   span = 1,
+  cite?: CiteProps,
 ): Unit {
   return {
     key,
@@ -183,6 +193,7 @@ export function unit(
         className="kbb-b"
         data-kind={kind}
         data-step={stepKey}
+        {...cite}
         onClick={
           open
             ? (e) => {
@@ -209,6 +220,7 @@ export function slotUnits(
   picked: string,
   onOpen: OpenSteps,
   stepOf: (slot: Slot) => string | null,
+  scope: { outline: VaultOutline; owner: string },
 ): Unit[] {
   return slots
     .map((slot) => ({
@@ -219,6 +231,7 @@ export function slotUnits(
     .map(({ slot, span }) => {
       const st = stepOf(slot);
       const open = st ? (el: HTMLElement) => onOpen([st], el) : undefined;
+      const cite = slotCite(slot, scope);
 
       return unit(
         slot.key,
@@ -228,11 +241,13 @@ export function slotUnits(
           size="m"
           cards={span * 2 * rows}
           picked={picked}
+          cite={cite}
           onOpen={open ?? null}
         />,
         st ?? undefined,
         open,
         span,
+        cite,
       );
     });
 }

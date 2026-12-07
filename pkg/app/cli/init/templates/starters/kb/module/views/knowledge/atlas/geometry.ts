@@ -308,6 +308,26 @@ export function coastline(
   return { pts, path: closedBasis(pts), center: c };
 }
 
+/** Shrinks hit circles (screen px) to half the gap to their nearest neighbour, so none overlap
+ * and a point inside one is nearer its own centre than any other: a pick lands where a click
+ * does. Sorts `hits` by x (a sweep). */
+export function spaceHits(hits: { x: number; y: number; r: number }[]) {
+  hits.sort((a, b) => a.x - b.x);
+  const reach = 2 * Math.max(0, ...hits.map((h) => h.r));
+
+  for (let i = 0; i < hits.length; i++) {
+    const a = hits[i];
+
+    for (let j = i + 1; j < hits.length && hits[j].x - a.x < reach; j++) {
+      const b = hits[j];
+      const half = Math.hypot(b.x - a.x, b.y - a.y) / 2;
+
+      a.r = Math.min(a.r, half);
+      b.r = Math.min(b.r, half);
+    }
+  }
+}
+
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 
 export function boxOf(polys: Poly[]): Box {

@@ -8,6 +8,7 @@ import type { AreaVM, ClaimDotVM, ClaimScope, SourceVM } from "../vault/model.ts
 import { Badge, TooBig } from "./cards.tsx";
 import { claimTimeline, findingProse } from "./layout.ts";
 import { usePick } from "./marks.tsx";
+import { findingCite } from "../lib/cite.ts";
 import {
   confidenceLabel,
   decisionTimeline,
@@ -78,7 +79,11 @@ export function Findings({ area }: { area: AreaVM }) {
           const problems = findingProblems(f);
 
           return (
-            <li key={i} data-failing={problems.length > 0 || undefined}>
+            <li
+              key={i}
+              data-failing={problems.length > 0 || undefined}
+              {...findingCite(area.id, f, i)}
+            >
               <span>{findingProse(f.text)}</span>
               {problems.length > 0 && <span className="kbb-problem">{problems.join("; ")}</span>}
               {f.citations.length > 0 && (

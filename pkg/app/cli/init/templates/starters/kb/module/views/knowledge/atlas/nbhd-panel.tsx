@@ -5,10 +5,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Fact, Facts, NoteLink, Segmented, graphql } from "@rhizome/kit";
+import { claimCite, claimsCite } from "../lib/cite.ts";
 // @ts-ignore -- plain browser-safe .mjs module shared with Node scripts
 import { readConceptNeighborhoods } from "../lib/neighborhoods-core.mjs";
 import type { Part } from "./claims.ts";
-import { plural, shortDay } from "./lens.ts";
+import { plural, quarterOf, shortDay } from "./lens.ts";
 import {
   TOO_BIG,
   UNASSIGNED,
@@ -80,7 +81,15 @@ export function LensToggle({ nb }: { nb: NbState }) {
 
 /** The city's neighborhoods in sector order, then its unassigned claims. `drawn` are the
  * quarters on its plan, when it is drawn split. */
-export function NeighborhoodList({ nb, drawn }: { nb: NbState; drawn: Part[] | null }) {
+export function NeighborhoodList({
+  nb,
+  drawn,
+  product = "",
+}: {
+  nb: NbState;
+  drawn: Part[] | null;
+  product?: string;
+}) {
   const { city } = nb;
   const here = (id: string) => drawn?.find((q) => q.id === id)?.count ?? 0;
 
@@ -88,7 +97,23 @@ export function NeighborhoodList({ nb, drawn }: { nb: NbState; drawn: Part[] | n
     <Block title={`Neighborhoods (${n0(city.neighborhoods.length)})`}>
       <ul className="atlas-list atlas-nbhds">
         {city.neighborhoods.map((n) => (
-          <li key={n.id}>
+          <li
+            key={n.id}
+            {...claimsCite(n.title, {
+              claims: n.memberPaths.slice(0, 41),
+              total: n.memberCount,
+              owner: city.concept,
+              values: {
+                grouping: "neighborhood",
+                neighborhoodPath: n.path,
+                ...(drawn ? { drawnHere: here(n.id) } : {}),
+                claimsByKind: n.kinds,
+                tooBig: n.tooBig || undefined,
+                fresh: n.fresh,
+                product,
+              },
+            })}
+          >
             <button type="button" className="atlas-pick" onClick={() => nb.onPick(n.id)}>
               {n.title}
             </button>
@@ -108,7 +133,14 @@ export function NeighborhoodList({ nb, drawn }: { nb: NbState; drawn: Part[] | n
           </li>
         ))}
         {city.unassignedCount > 0 && (
-          <li>
+          <li
+            {...claimsCite("Unassigned", {
+              claims: city.unassigned.slice(0, 41).map((r) => r.path),
+              total: city.unassignedCount,
+              owner: city.concept,
+              values: { grouping: "unassigned neighborhood", product },
+            })}
+          >
             <button type="button" className="atlas-pick" onClick={() => nb.onPick(UNASSIGNED)}>
               Unassigned
             </button>
@@ -136,20 +168,34 @@ function Members({ rows }: { rows: MemberRow[] }) {
   return (
     <Block title={`Claims (${n0(rows.length)})`}>
       <ul className="atlas-claims">
-        {rows.slice(at, at + PAGE).map((r) => (
-          <li key={r.path}>
-            <NoteLink path={r.path} className="link-title">
-              {r.headline ?? r.path.replace(/\.md$/i, "").split("/").pop()}
-            </NoteLink>
-            <span className="atlas-meta">
-              {" "}
-              {[r.kind, r.confidence, shortDay(r.createdAt, now)].filter(Boolean).join(" · ")}
-            </span>
-            {(r.sensitivity === "team-only" || r.sensitivity === "leadership") && (
-              <span className="ak-tag"> {r.sensitivity}</span>
-            )}
-          </li>
-        ))}
+        {rows.slice(at, at + PAGE).map((r) => {
+          const title = r.headline ?? r.path.replace(/\.md$/i, "").split("/").pop() ?? r.path;
+
+          return (
+            <li
+              key={r.path}
+              {...claimCite({
+                path: r.path,
+                title,
+                kind: r.kind,
+                confidence: r.confidence,
+                createdAt: r.createdAt,
+                sensitivity: r.sensitivity,
+              })}
+            >
+              <NoteLink path={r.path} className="link-title">
+                {title}
+              </NoteLink>
+              <span className="atlas-meta">
+                {" "}
+                {[r.kind, r.confidence, shortDay(r.createdAt, now)].filter(Boolean).join(" · ")}
+              </span>
+              {(r.sensitivity === "team-only" || r.sensitivity === "leadership") && (
+                <span className="ak-tag"> {r.sensitivity}</span>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {rows.length > PAGE && (
         <p className="atlas-pager">
@@ -178,10 +224,12 @@ export function NeighborhoodPanel({
   nb,
   conceptTitle,
   drawn,
+  product = "",
 }: {
   nb: NbState;
   conceptTitle: string;
   drawn: Part[] | null;
+  product?: string;
 }) {
   const back = (
     <button type="button" className="atlas-pick" onClick={() => nb.onPick(null)}>
@@ -192,7 +240,15 @@ export function NeighborhoodPanel({
   if (nb.pick === UNASSIGNED)
     return (
       <>
-        <header className="atlas-head">
+        <header
+          className="atlas-head"
+          {...claimsCite("Unassigned claims", {
+            claims: nb.city.unassigned.slice(0, 41).map((r) => r.path),
+            total: nb.city.unassignedCount,
+            owner: nb.city.concept,
+            values: { grouping: "unassigned neighborhood", concept: conceptTitle, product },
+          })}
+        >
           <p className="atlas-kind">{back} · unassigned</p>
           <h2>Unassigned claims</h2>
           <p className="atlas-meta">
@@ -216,10 +272,29 @@ export function NeighborhoodPanel({
 
   const v = nbView(n);
   const here = drawn ? (drawn.find((q) => q.id === n.id)?.count ?? 0) : null;
+  const rows = membersOf(nb.city, n.id);
 
   return (
     <>
-      <header className="atlas-head">
+      <header
+        className="atlas-head"
+        {...claimsCite(n.title, {
+          claims: n.memberPaths.slice(0, 41),
+          total: n.memberCount,
+          owner: nb.city.concept,
+          values: {
+            grouping: "neighborhood",
+            neighborhoodPath: n.path,
+            concept: conceptTitle,
+            ...(here !== null ? { drawnHere: here } : {}),
+            claimsByKind: n.kinds,
+            restricted: n.restrictedCount || undefined,
+            failingFindings: n.failingFindings || undefined,
+            fresh: n.fresh,
+            product,
+          },
+        })}
+      >
         <p className="atlas-kind">{back} · neighborhood</p>
         <h2>
           <NoteLink path={n.path} className="link-title">
@@ -255,10 +330,54 @@ export function NeighborhoodPanel({
           counts below cover all {n0(n.memberCount)}.
         </p>
       )}
-      <Findings findings={v.findings} place="neighborhood" />
+      <Findings
+        findings={v.findings}
+        place="neighborhood"
+        citeFinding={(f, i) => {
+          const safeCitations = f.citations.filter(
+            (c) => !(f.withheld && c.problem === "restricted"),
+          );
+
+          return claimsCite(f.text, {
+            claims: safeCitations.map((c) => c.path),
+            total: f.citations.length,
+            owner: nb.city.concept,
+            values: {
+              type: "neighborhood finding",
+              neighborhood: n.title,
+              neighborhoodPath: n.path,
+              finding: i + 1,
+              citationProblems: Object.fromEntries(
+                safeCitations.flatMap((c) => (c.problem ? [[c.path, c.problem]] : [])),
+              ),
+              product,
+            },
+          });
+        }}
+      />
       <GroundBar byConfidence={n.confidence} />
-      <Kinds byKind={n.kinds} title="By kind" />
-      <Members key={n.id} rows={membersOf(nb.city, n.id)} />
+      <Kinds
+        byKind={n.kinds}
+        title="By kind"
+        citeQuarter={(q) =>
+          claimsCite(`${n.title} — ${q.label}`, {
+            claims: rows
+              .filter((r) => quarterOf(r.kind) === q.id)
+              .slice(0, 41)
+              .map((r) => r.path),
+            total: q.count,
+            owner: nb.city.concept,
+            values: {
+              grouping: "quarter",
+              neighborhood: n.title,
+              neighborhoodPath: n.path,
+              kinds: q.kinds,
+              product,
+            },
+          })
+        }
+      />
+      <Members key={n.id} rows={rows} />
     </>
   );
 }

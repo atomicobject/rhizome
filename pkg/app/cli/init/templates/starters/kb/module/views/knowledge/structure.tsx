@@ -396,7 +396,15 @@ function StructureBody({
       : Math.round(Math.max(460, room.below - (full ? 8 : 14)));
 
   const key = (chips: boolean) => (
-    <Key focus={focus} spot={spot} onSpot={setSpot} cap={cap} unit={unit} chips={chips} />
+    <Key
+      focus={focus}
+      spot={spot}
+      onSpot={setSpot}
+      cap={cap}
+      unit={unit}
+      chips={chips}
+      product={outline.product}
+    />
   );
 
   const stage = room.width > 0 && (
@@ -409,6 +417,7 @@ function StructureBody({
       height={height}
       narrow={narrow}
       meter={meter}
+      product={outline.product}
       ribbon={narrow ? undefined : <Ribbon focus={focus} outline={outline} sourceOf={sourceOf} />}
       corners={
         narrow ? undefined : (

@@ -9,6 +9,7 @@ import { ClaimPager } from "./cards.tsx";
 import { Findings } from "./lenses.tsx";
 import type { Pick } from "./marks.tsx";
 import { confidenceLabel, kindLabel, plural, shortDate } from "./model.ts";
+import { claimCite, sourceCite } from "../lib/cite.ts";
 
 export function Detail({
   pick,
@@ -31,7 +32,7 @@ export function Detail({
     const concepts = d ? outline.concepts.filter((c) => d.conceptIds.includes(c.id)) : [];
 
     body = d ? (
-      <>
+      <div {...claimCite(d)}>
         {pick.from?.type === "list" && (
           <button type="button" className="kbb-d-back" onClick={() => onPick(pick.from!)}>
             <ChevronLeft size={14} aria-hidden="true" />
@@ -77,7 +78,7 @@ export function Detail({
             </>
           )}
         </dl>
-      </>
+      </div>
     ) : (
       <p className="kbb-quiet">This claim is no longer on the board.</p>
     );
@@ -90,7 +91,7 @@ export function Detail({
       : [];
 
     body = x ? (
-      <>
+      <div {...sourceCite(x)}>
         <p className="kbb-d-kicker">
           {x.kind ?? "Source"}
           {x.date && ` · ${shortDate(x.date, now)}`}
@@ -114,7 +115,7 @@ export function Detail({
             </>
           )}
         </dl>
-      </>
+      </div>
     ) : (
       <p className="kbb-quiet">This source is no longer on the board.</p>
     );
@@ -129,7 +130,7 @@ export function Detail({
         {rows ? (
           <ul className="kbb-d-list">
             {rows.map((d) => (
-              <li key={d.path}>
+              <li key={d.path} {...claimCite(d)}>
                 <button
                   type="button"
                   data-g={groupOf(d.kind)}

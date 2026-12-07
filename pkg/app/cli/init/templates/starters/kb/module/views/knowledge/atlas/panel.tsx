@@ -3,6 +3,7 @@
 // failing citations in place. A city shows its counts and pages its claims on demand.
 import { useState, type ReactNode } from "react";
 import { Fact, Facts, NoteLink, Section, sectionStatus } from "@rhizome/kit";
+import { areaCite, claimCite, claimsCite, conceptCite, sourceCite } from "../lib/cite.ts";
 import type {
   AreaVM,
   ClaimDotSet,
@@ -16,10 +17,20 @@ import { UNMAPPED, type Atlas, type City, type Territory } from "./layout.ts";
 import { glyphOf, holds, isOpen, type PerMonth, type Street } from "./claims.ts";
 import { ClaimGlyph } from "./symbols.tsx";
 import { Legend } from "./chrome.tsx";
-import { badge, monthLabel, plural, shortDay, type TimeWindow } from "./lens.ts";
+import { badge, monthLabel, plural, quarterOf, shortDay, type TimeWindow } from "./lens.ts";
 import { LensToggle, NeighborhoodList, NeighborhoodPanel, type NbState } from "./nbhd-panel.tsx";
 import { Block, Findings, GroundBar, Kinds, Pick, n0 } from "./panel-parts.tsx";
+import { isSample } from "./sample.ts";
 import type { Selection } from "./view.ts";
+
+/** Up to 41 drawn member claim paths standing in `cityId` when its real claims are loaded. */
+const drawnCityClaims = (street: Street | null, cityId: string): string[] =>
+  street && holds(street, cityId)
+    ? (street.byCity.get(cityId) ?? [])
+        .filter((mk) => !isSample(mk.dot))
+        .slice(0, 41)
+        .map((mk) => mk.dot.path)
+    : [];
 
 /** Claims per month dated from the claims themselves: the KB's months and each place's series. */
 type Dated = { months: string[]; perMonth: Map<string, PerMonth> };
@@ -51,7 +62,11 @@ function Named({
     <Block title={`${title} (${n0(list.length)})`}>
       <ul className="atlas-list">
         {list.slice(0, 5).map((d) => (
-          <Pick key={d.path} onClick={() => onSelect({ kind: "claim", id: d.path })}>
+          <Pick
+            key={d.path}
+            onClick={() => onSelect({ kind: "claim", id: d.path })}
+            cite={claimCite(d)}
+          >
             {d.title}
           </Pick>
         ))}
@@ -66,10 +81,14 @@ function Activity({
   perMonth,
   months,
   lens,
+  owner,
+  product = "",
 }: {
   perMonth: { month: string; count: number }[];
   months: string[];
   lens: TimeWindow;
+  owner?: { id: string; title: string };
+  product?: string;
 }) {
   if (months.length < 2 || !perMonth.length) return null;
   const by = new Map(perMonth.map((p) => [p.month, p.count]));
@@ -99,6 +118,14 @@ function Activity({
               width={bw * 0.8}
               height={hh}
               data-in={inside}
+              {...(owner
+                ? claimsCite(`${owner.title} — ${monthLabel(m)}`, {
+                    claims: [],
+                    total: v,
+                    owner: owner.id,
+                    values: { grouping: "month", month: m, inWindow: inside, product },
+                  })
+                : {})}
             />
           );
         })}
@@ -128,7 +155,7 @@ function ClaimList({ scope, total }: { scope: ClaimScope; total: number }) {
           <>
             <ul className="atlas-claims">
               {page.data.rows.map((r) => (
-                <li key={r.path}>
+                <li key={r.path} {...claimCite(r)}>
                   <NoteLink path={r.path} className="link-title">
                     {r.title}
                   </NoteLink>
@@ -203,6 +230,7 @@ const subtree = (atlas: Atlas, t: Territory): Territory[] => [
 function AreaPanel({
   atlas,
   outline,
+  street,
   t,
   a,
   lens,
@@ -212,6 +240,7 @@ function AreaPanel({
 }: {
   atlas: Atlas;
   outline: VaultOutline;
+  street: Street | null;
   t: Territory;
   a: AreaVM;
   lens: TimeWindow;
@@ -230,11 +259,13 @@ function AreaPanel({
     .filter((c) => inside.has(c.homeId))
     .sort((x, y) => y.concept.members - x.concept.members);
 
-  const title = (id: string) => outline.areas.find((x) => x.id === id)?.title ?? id;
+  const areaById = (id: string) => outline.areas.find((x) => x.id === id);
+  const title = (id: string) => areaById(id)?.title ?? id;
+  const product = outline.product;
 
   return (
     <>
-      <header className="atlas-head">
+      <header className="atlas-head" {...areaCite(a, { product })}>
         <p className="atlas-kind">
           {parent ? (
             <>
@@ -243,6 +274,7 @@ function AreaPanel({
                 type="button"
                 className="atlas-pick"
                 onClick={() => onSelect({ kind: "area", id: parent.id })}
+                {...areaCite(parent, { product })}
               >
                 {parent.title}
               </button>
@@ -290,13 +322,30 @@ function AreaPanel({
           <Fact value={n0(st.newSources)}>new sources</Fact>
         </Facts>
       )}
-      <Findings findings={a.findings} />
+      <Findings findings={a.findings} areaId={a.id} />
       <GroundBar byConfidence={st.byConfidence} />
-      <Kinds byKind={st.byKind} />
+      <Kinds
+        byKind={st.byKind}
+        citeQuarter={(q) =>
+          claimsCite(`${a.title} — ${q.label}`, {
+            claims: loaded
+              ? loaded
+                  .filter((d) => d.areaIds.includes(a.id) && quarterOf(d.kind) === q.id)
+                  .slice(0, 41)
+                  .map((d) => d.path)
+              : [],
+            total: q.count,
+            owner: a.id,
+            values: { grouping: "quarter", kinds: q.kinds, product },
+          })
+        }
+      />
       <Activity
         perMonth={activity ? (activity.perMonth.get(a.id) ?? []) : st.perMonth}
         months={activity?.months ?? outline.months}
         lens={lens}
+        owner={{ id: a.id, title: a.title }}
+        product={product}
       />
       {t.childIds.length > 0 && (
         <Block title="Sub-regions">
@@ -309,6 +358,7 @@ function AreaPanel({
                   key={id}
                   onClick={() => onSelect({ kind: "area", id })}
                   note={plural(k.stats.members, "claim")}
+                  cite={areaCite(k, { product, context: { parentArea: a.id } })}
                 >
                   {k.title}
                 </Pick>
@@ -330,6 +380,10 @@ function AreaPanel({
                 key={c.id}
                 onClick={() => onSelect({ kind: "city", id: c.id })}
                 note={plural(c.concept.members, "claim")}
+                cite={conceptCite(c.concept, {
+                  claims: drawnCityClaims(street, c.id),
+                  product,
+                })}
               >
                 {c.concept.title}
               </Pick>
@@ -348,15 +402,27 @@ function AreaPanel({
       {a.related.length > 0 && (
         <Block title="Shares claims with">
           <ul className="atlas-list">
-            {a.related.slice(0, 5).map((r) => (
-              <Pick
-                key={r.id}
-                onClick={() => onSelect({ kind: "area", id: r.id })}
-                note={plural(r.shared, "shared claim")}
-              >
-                {title(r.id)}
-              </Pick>
-            ))}
+            {a.related.slice(0, 5).map((r) => {
+              const rel = areaById(r.id);
+
+              return (
+                <Pick
+                  key={r.id}
+                  onClick={() => onSelect({ kind: "area", id: r.id })}
+                  note={plural(r.shared, "shared claim")}
+                  cite={
+                    rel
+                      ? areaCite(rel, {
+                          product,
+                          context: { sharedWith: a.id, sharedClaims: r.shared },
+                        })
+                      : undefined
+                  }
+                >
+                  {title(r.id)}
+                </Pick>
+              );
+            })}
           </ul>
         </Block>
       )}
@@ -403,7 +469,10 @@ function CityPanel({
   const split =
     nb && drawn && nb.lens === "neighborhoods" ? (street!.quarters.get(c.id) ?? []) : null;
 
-  if (nb?.pick) return <NeighborhoodPanel nb={nb} conceptTitle={c.concept.title} drawn={split} />;
+  if (nb?.pick)
+    return (
+      <NeighborhoodPanel nb={nb} conceptTitle={c.concept.title} drawn={split} product={product} />
+    );
 
   const roads = (street?.roads ?? [])
     .filter((r) => r.a === c.id || r.b === c.id)
@@ -420,10 +489,20 @@ function CityPanel({
     (naming ?? []).filter((d) => d.kind === kind && (!open || isOpen(d)));
   const risks = naming ? of("risk", true).length : count("risk");
   const questions = naming ? of("question", true).length : count("question");
+  const cityClaims = naming
+    ? naming.slice(0, 41).map((d) => d.path)
+    : drawnCityClaims(street, c.id);
 
   return (
     <>
-      <header className="atlas-head">
+      <header
+        className="atlas-head"
+        {...conceptCite(k, {
+          claims: cityClaims,
+          product,
+          context: drawn ? { drawnHere: here } : {},
+        })}
+      >
         <p className="atlas-kind">City · concept</p>
         <h2>
           <NoteLink path={k.id} className="link-title">
@@ -457,7 +536,7 @@ function CityPanel({
           </span>
         </p>
       )}
-      {nb && <NeighborhoodList nb={nb} drawn={split} />}
+      {nb && <NeighborhoodList nb={nb} drawn={split} product={product} />}
       <GroundBar byConfidence={k.byConfidence} />
       {naming && (
         <>
@@ -478,34 +557,79 @@ function CityPanel({
             ? `The ${n0(here)} drawn here; a claim naming several cities stands in one.`
             : undefined
         }
+        citeQuarter={(q) => {
+          const source = drawn
+            ? (street!.byCity.get(c.id) ?? [])
+                .filter((mk) => !isSample(mk.dot) && quarterOf(mk.dot.kind) === q.id)
+                .slice(0, 41)
+                .map((mk) => mk.dot.path)
+            : naming
+              ? naming
+                  .filter((d) => quarterOf(d.kind) === q.id)
+                  .slice(0, 41)
+                  .map((d) => d.path)
+              : [];
+
+          return claimsCite(`${k.title} — ${q.label}`, {
+            claims: source,
+            total: q.count,
+            owner: k.id,
+            values: { grouping: "quarter", kinds: q.kinds, product },
+          });
+        }}
       />
       {roads.length > 0 && (
         <Block title="Roads to">
           <ul className="atlas-list">
-            {roads.map((r) => (
-              <Pick
-                key={r.id}
-                onClick={() => onSelect({ kind: "city", id: r.id })}
-                note={plural(r.w, "claim names both", "claims name both")}
-              >
-                {atlas.cityById.get(r.id)?.concept.title ?? r.id}
-              </Pick>
-            ))}
+            {roads.map((r) => {
+              const other = atlas.cityById.get(r.id);
+
+              return (
+                <Pick
+                  key={r.id}
+                  onClick={() => onSelect({ kind: "city", id: r.id })}
+                  note={plural(r.w, "claim names both", "claims name both")}
+                  cite={
+                    other
+                      ? conceptCite(other.concept, {
+                          claims: drawnCityClaims(street, other.id),
+                          product,
+                          context: { sharedWith: c.id, sharedClaims: r.w },
+                        })
+                      : undefined
+                  }
+                >
+                  {other?.concept.title ?? r.id}
+                </Pick>
+              );
+            })}
           </ul>
         </Block>
       )}
       {c.areaIds.length > 0 && (
         <Block title="Areas">
           <ul className="atlas-list">
-            {c.areaIds.map((id) => (
-              <Pick
-                key={id}
-                onClick={() => onSelect({ kind: "area", id })}
-                note={id === c.homeId ? "drawn here" : "also here"}
-              >
-                {atlas.byId.get(id)?.area?.title ?? id}
-              </Pick>
-            ))}
+            {c.areaIds.map((id) => {
+              const area = atlas.byId.get(id)?.area;
+
+              return (
+                <Pick
+                  key={id}
+                  onClick={() => onSelect({ kind: "area", id })}
+                  note={id === c.homeId ? "drawn here" : "also here"}
+                  cite={
+                    area
+                      ? areaCite(area, {
+                          product,
+                          context: { role: id === c.homeId ? "drawn here" : "also here" },
+                        })
+                      : undefined
+                  }
+                >
+                  {area?.title ?? id}
+                </Pick>
+              );
+            })}
           </ul>
         </Block>
       )}
@@ -565,6 +689,7 @@ function WorldPanel({
                 key={t.id}
                 onClick={() => onSelect({ kind: "area", id: t.id })}
                 note={`${plural(t.area!.stats.members, "claim")}${risks ? `, ${plural(risks, "open risk")}` : ""}`}
+                cite={areaCite(t.area!, { product: outline.product })}
               >
                 {t.area!.title}
               </Pick>
@@ -585,6 +710,10 @@ function WorldPanel({
                 key={c.id}
                 onClick={() => onSelect({ kind: "city", id: c.id })}
                 note={plural(c.concept.members, "claim")}
+                cite={conceptCite(c.concept, {
+                  claims: drawnCityClaims(street, c.id),
+                  product: outline.product,
+                })}
               >
                 {c.concept.title}
               </Pick>
@@ -626,14 +755,16 @@ function ClaimPanel({
   const note = useClaimNote(path);
   const text = note.data?.text;
 
-  if (!d)
+  if (!d) {
+    const fallbackTitle = path.replace(/\.md$/i, "").split("/").pop() ?? path;
+
     return (
       <>
-        <header className="atlas-head">
+        <header className="atlas-head" {...claimCite({ path, title: fallbackTitle })}>
           <p className="atlas-kind">Claim</p>
           <h2>
             <NoteLink path={path} className="link-title">
-              {path.replace(/\.md$/i, "").split("/").pop()}
+              {fallbackTitle}
             </NoteLink>
           </h2>
           <p className="atlas-meta">This claim is not drawn on the map in this scope.</p>
@@ -641,9 +772,11 @@ function ClaimPanel({
         {text && <p className="atlas-claimtext">{text}</p>}
       </>
     );
+  }
 
   const mark = street?.byPath.get(d.path);
   const city = mark?.cityId ? atlas.cityById.get(mark.cityId) : undefined;
+  const standArea = !city && mark ? atlas.byId.get(mark.areaId)?.area : undefined;
   const source = d.sourceId ? outline.sources.find((x) => x.id === d.sourceId) : undefined;
   const g = glyphOf(d.kind);
 
@@ -657,9 +790,9 @@ function ClaimPanel({
 
   return (
     <>
-      <header className="atlas-head">
+      <header className="atlas-head" {...claimCite(d)}>
         <p className="atlas-kind atlas-claimkind">
-          <svg width={18} height={16} aria-hidden="true">
+          <svg width={18} height={16} aria-hidden="true" style={{ pointerEvents: "none" }}>
             <ClaimGlyph g={g} x={9} y={8} s={4.5} conf={d.confidence} open={isOpen(d)} />
           </svg>
           Claim · {d.kind ?? "no kind"}
@@ -689,7 +822,7 @@ function ClaimPanel({
         {source && (
           <>
             <dt>Heard in</dt>
-            <dd>
+            <dd {...sourceCite(source)}>
               <NoteLink path={source.id} className="link-title">
                 {source.title}
               </NoteLink>
@@ -697,7 +830,16 @@ function ClaimPanel({
           </>
         )}
         <dt>Stands in</dt>
-        <dd>
+        <dd
+          {...(city
+            ? conceptCite(city.concept, {
+                claims: drawnCityClaims(street, city.id),
+                product: outline.product,
+              })
+            : standArea
+              ? areaCite(standArea, { product: outline.product })
+              : {})}
+        >
           {city ? (
             <button
               type="button"
@@ -706,13 +848,13 @@ function ClaimPanel({
             >
               {city.concept.title}
             </button>
-          ) : mark && atlas.byId.get(mark.areaId)?.area ? (
+          ) : standArea ? (
             <button
               type="button"
               className="atlas-pick"
-              onClick={() => onSelect({ kind: "area", id: mark.areaId })}
+              onClick={() => onSelect({ kind: "area", id: standArea.id })}
             >
-              {atlas.byId.get(mark.areaId)!.area!.title}
+              {standArea.title}
             </button>
           ) : (
             "Not in any area"
@@ -736,11 +878,26 @@ function ClaimPanel({
       {d.conceptIds.length > 1 && (
         <Block title="Names these concepts">
           <ul className="atlas-list">
-            {d.conceptIds.map((id) => (
-              <Pick key={id} onClick={() => onSelect({ kind: "city", id })}>
-                {atlas.cityById.get(id)?.concept.title ?? id}
-              </Pick>
-            ))}
+            {d.conceptIds.map((id) => {
+              const cc = atlas.cityById.get(id);
+
+              return (
+                <Pick
+                  key={id}
+                  onClick={() => onSelect({ kind: "city", id })}
+                  cite={
+                    cc
+                      ? conceptCite(cc.concept, {
+                          claims: drawnCityClaims(street, id),
+                          product: outline.product,
+                        })
+                      : undefined
+                  }
+                >
+                  {cc?.concept.title ?? id}
+                </Pick>
+              );
+            })}
           </ul>
         </Block>
       )}
@@ -882,6 +1039,7 @@ export function AtlasPanel({
             key={t.id}
             atlas={atlas}
             outline={outline}
+            street={street}
             t={t}
             a={t.area}
             lens={lens}
