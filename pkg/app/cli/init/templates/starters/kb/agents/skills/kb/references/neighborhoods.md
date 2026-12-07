@@ -10,7 +10,7 @@ A Neighborhood note lives at `neighborhoods/<concept-slug>/<slug>.md` and holds 
 | --- | --- |
 | `## Summary` and `## Findings` text, `summarizedAt`, `rewrittenAt`, `patches` | Agents, only through `neighborhoods.mjs apply` |
 | Append unassigned claims to accepted neighborhoods, prune stale member ids, `membershipUpdatedAt` | Agents, only through `neighborhoods.mjs attach --apply` |
-| Initial split of a Concept, new, deleted, renamed, merged, or re-homed neighborhoods; `concept`, `audience`, `id` | A person. Agents run `propose-split` and hand the proposal over; `propose-split --apply` writes it only after a person approves |
+| Initial split of a Concept, new, deleted, renamed, merged, or re-homed neighborhoods; `concept`, `audience`, `id` | A person. Agents run `propose-split --out <file>` and hand the proposal over; `propose-split --apply --from <file>` writes it only after a person approves |
 
 Proposals for a person: a Concept whose unassigned pool reaches 6 or more claims ("new neighborhood proposal"), any neighborhood flagged `tooBig` (more than 35 eligible members; v1 never splits recursively), and new Concepts or Areas from `triage.mjs unfiled`.
 
@@ -59,7 +59,7 @@ Run from the repository root; every command prints JSON.
 | Command | What it does |
 | --- | --- |
 | `node .rhizome/modules/kb/scripts/neighborhoods.mjs propose-split --concept concepts/<slug>.md [--out <file>]` | Ward-clusters a dense Concept (over 30 and up to 300 eligible claims, with no neighborhoods yet; `--force` overrides the minimum) from stored vectors, names and summarizes each cluster from full claim prose, and prints a proposal (with `--out`, also `<file>.md` for review). Writes nothing |
-| `... propose-split --concept <path> --apply` | Reruns the proposal (model calls come from the content-addressed cache) and writes its notes. Only after a person approves it |
+| `... propose-split --apply --from <file.json> [--concept <path>]` | Writes a reviewed proposal JSON verbatim with zero model calls after verifying the concept, concept id, live eligible members, recomputed neighborhood ids, and target files. Refuses and writes nothing on any conflict. Only after a person approves it. Plain `--apply` without `--from` still works, but warns because it re-proposes against the live index and may drift or spend |
 | `node .rhizome/modules/kb/scripts/neighborhoods.mjs attach [--concept <path>] [--apply]` | Prunes stale member ids, then attaches unassigned claims by the two-band rule (auto at score ≥ 0.78 with a clear margin, Jev for the 0.72 to 0.78 gray band, below 0.72 stays unassigned). Rejections are cached, so an immediate rerun changes nothing. Without `--apply` it only reports |
 | `node .rhizome/modules/kb/scripts/neighborhoods.mjs check` | Model-free `{needed, summary, context}` ranking: citation rot or client restriction (hard triggers), membership changed since summary, churn, patches, missing summary, stale ids, proposals |
 | `node .rhizome/modules/kb/scripts/neighborhoods.mjs packet --top 5` | One bounded packet per neighborhood to refresh, with full member prose, `kind`, `confidence`, and `validFrom` (audience-filtered; superseded and withdrawn claims left out). `--neighborhood <path>` packets one |

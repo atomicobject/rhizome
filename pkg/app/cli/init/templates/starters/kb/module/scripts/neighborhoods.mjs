@@ -4,10 +4,13 @@
  * `rzm ontology query`, shares eligibility and freshness with Atlas and the agent read through
  * lib/neighborhoods-core.mjs, and calls Jev and models only through lib/model-calls.mjs.
  *
- *   neighborhoods.mjs propose-split --concept PATH [--apply] [--force] [--budget USD] [--out FILE]
+ *   neighborhoods.mjs propose-split --concept PATH [--force] [--budget USD] [--out FILE]
  *                         Ward-clusters a dense concept from stored vectors, names and summarizes
  *                         each cluster, and prints (or writes to FILE and FILE.md) a proposal.
- *                         Writes neighborhoods/ only with --apply, a person's approval
+ *   neighborhoods.mjs propose-split --apply --from FILE [--concept PATH]
+ *                         Writes neighborhoods/ verbatim from a reviewed proposal JSON at zero
+ *                         model calls after checking the live index, refusing on any conflict.
+ *                         Plain --apply without --from re-proposes against the live index and warns.
  *   neighborhoods.mjs attach [--concept PATH] [--apply] [--budget USD]
  *                         prunes stale member ids, then attaches unassigned claims to accepted
  *                         neighborhoods by the two-band rule; rejections are remembered so an
@@ -541,10 +544,147 @@ function noteText({ id, title, concept, members, audience, summary, findings, no
   return `---\n${front.join('\n')}\n---\n${body}`;
 }
 
+/** Applies a previously written proposal JSON verbatim at zero model calls after verifying
+ * against the live index that nothing drifted and no target file exists. */
+async function applyProposalFrom(root, gql, { concept = null, from, out = null, now = new Date().toISOString() }) {
+  const proposal = JSON.parse(readFileSync(resolve(from), 'utf8'));
+  if (Array.isArray(proposal)) throw new Error(`--from applies to a single concept only (${from} contains an array)`);
+  if (!proposal || typeof proposal !== 'object' || typeof proposal.concept !== 'string' || !proposal.concept || !Array.isArray(proposal.neighborhoods)) {
+    throw new Error(`invalid proposal file ${from}: expected an object with concept and neighborhoods`);
+  }
+  const targetConcept = concept || proposal.concept;
+  const conflicts = [];
+  if (concept && proposal.concept !== concept) {
+    conflicts.push(`concept mismatch: proposal is for ${proposal.concept}, --concept is ${concept}`);
+  }
+  let city = null;
+  try {
+    city = await core.readConceptNeighborhoods(gql, targetConcept);
+  } catch (err) {
+    conflicts.push(err.message);
+  }
+  if (!proposal.neighborhoods.length) conflicts.push('proposal contains no neighborhoods');
+
+  let liveConceptId = null;
+  const unassignedByKbId = new Map();
+  if (city) {
+    if (city.split) conflicts.push(`${targetConcept} already has ${plural(city.neighborhoods.length, 'neighborhood')}`);
+    liveConceptId = core.conceptStableId(city.conceptRow);
+    if (proposal.conceptId !== liveConceptId) {
+      conflicts.push(`conceptId mismatch: proposal has ${proposal.conceptId ?? '(none)'}, live concept has ${liveConceptId}`);
+    }
+    if (city.errors.ambiguous.length) {
+      conflicts.push(`ambiguous kbIds in ${targetConcept}: ${city.errors.ambiguous.join(', ')}`);
+    }
+    const allMemberIds = [...new Set(proposal.neighborhoods.flatMap((n) => (Array.isArray(n?.members) ? n.members : [])).filter((id) => typeof id === 'string' && id))];
+    const vaultAmbiguous = allMemberIds.length ? await ambiguousIds(gql, allMemberIds) : new Set();
+    if (vaultAmbiguous.size) conflicts.push(`ambiguous kbIds in the vault: ${[...vaultAmbiguous].sort().join(', ')}`);
+    const localAmbiguous = new Set(city.errors.ambiguous);
+    for (const r of city.unassigned) {
+      if (r.kbId && !localAmbiguous.has(r.kbId) && !vaultAmbiguous.has(r.kbId)) unassignedByKbId.set(r.kbId, r);
+    }
+  }
+
+  const seenPaths = new Set();
+  const seenIds = new Set();
+  const seenMembers = new Map();
+  const planned = [];
+  for (const [i, n] of proposal.neighborhoods.entries()) {
+    const label = n?.path || n?.id || `neighborhood #${i + 1}`;
+    let file = null;
+    if (!n?.path || typeof n.path !== 'string') {
+      conflicts.push(`${label}: missing path`);
+    } else {
+      if (seenPaths.has(n.path)) conflicts.push(`duplicate target path in proposal: ${n.path}`);
+      seenPaths.add(n.path);
+      try {
+        file = notePath(root, n.path);
+        if (existsSync(file)) conflicts.push(`target file already exists: ${n.path}`);
+      } catch (err) {
+        conflicts.push(err.message);
+      }
+    }
+    if (!n?.id || typeof n.id !== 'string') {
+      conflicts.push(`${label}: missing id`);
+    } else if (seenIds.has(n.id)) {
+      conflicts.push(`duplicate neighborhood id in proposal: ${n.id}`);
+    } else {
+      seenIds.add(n.id);
+    }
+    if (!n?.title || typeof n.title !== 'string' || !n.title.trim()) {
+      conflicts.push(`${label}: missing title`);
+    }
+    const members = Array.isArray(n?.members) ? n.members.filter((m) => typeof m === 'string' && m) : [];
+    if (!members.length || members.length !== (n?.members?.length ?? 0)) {
+      conflicts.push(`${label}: members must be a non-empty list of kbIds`);
+    }
+    const localSeen = new Set();
+    const memberRows = [];
+    for (const kbId of members) {
+      if (localSeen.has(kbId)) {
+        conflicts.push(`${label}: duplicate member ${kbId}`);
+        continue;
+      }
+      localSeen.add(kbId);
+      if (seenMembers.has(kbId)) {
+        conflicts.push(`member ${kbId} appears in more than one neighborhood (${seenMembers.get(kbId)}, ${label})`);
+        continue;
+      }
+      seenMembers.set(kbId, label);
+      if (city) {
+        const row = unassignedByKbId.get(kbId);
+        if (!row) conflicts.push(`${label}: member ${kbId} is not an eligible unassigned claim of ${targetConcept}`);
+        else memberRows.push(row);
+      }
+    }
+    if (city && memberRows.length) {
+      const liveId = await core.neighborhoodId(liveConceptId, memberRows);
+      if (liveId !== n.id) {
+        conflicts.push(`${label}: neighborhood id mismatch (proposal has ${n.id}, recomputed ${liveId})`);
+      }
+    }
+    planned.push({ file, n, members: [...members].sort() });
+  }
+
+  if (conflicts.length) {
+    throw new Error(`refused to apply proposal ${from} (${plural(conflicts.length, 'conflict')}):\n- ${conflicts.join('\n- ')}`);
+  }
+
+  for (const { file, n, members } of planned) {
+    writeAtomic(file, noteText({
+      id: n.id,
+      title: n.title,
+      concept: targetConcept,
+      members,
+      audience: n.audience === 'team' ? 'team' : 'client',
+      summary: n.summary ?? null,
+      findings: cleanFindings(n.findings),
+      now,
+    }));
+  }
+  const result = {
+    ...proposal,
+    concept: targetConcept,
+    applied: true,
+    appliedFrom: from,
+    spend: { usd: 0, jevTokens: 0, llmInputTokens: 0, llmOutputTokens: 0, calls: 0, cached: 0 },
+  };
+  if (out) {
+    writeAtomic(resolve(out), `${JSON.stringify(result, null, 2)}\n`);
+    writeAtomic(resolve(`${out.replace(/\.json$/i, '')}.md`), proposalMarkdown(result));
+  }
+  return result;
+}
+
 /** Proposes a split of one dense concept into neighborhoods (US3): stored-vector Ward clusters,
  * Jev coherence vetting, a model-drafted name, summary and findings from full claim prose, Jev
- * grounding and deterministic citation checks. Writes notes only with `apply`. */
-export async function proposeSplit(root, gql, { concept, apply: write = false, force = false, caller = null, out = null, now = new Date().toISOString() }) {
+ * grounding and deterministic citation checks. Writes notes only with `apply`; with `from`,
+ * applies a reviewed proposal JSON verbatim without clustering or model calls. */
+export async function proposeSplit(root, gql, { concept, apply: write = false, from = null, force = false, caller = null, out = null, now = new Date().toISOString() }) {
+  if (from) {
+    if (!write) throw new Error('--from requires --apply');
+    return applyProposalFrom(root, gql, { concept: concept ?? null, from, out, now });
+  }
   if (!concept) throw new Error('--concept is required');
   const city = await core.readConceptNeighborhoods(gql, concept, { memberSelection: WITH_NODE });
   if (city.split) throw new Error(`${concept} already has ${plural(city.neighborhoods.length, 'neighborhood')}; attach new claims with attach`);
@@ -646,14 +786,14 @@ function readStdin() {
   try { return readFileSync(0, 'utf8'); } catch { return ''; }
 }
 
-const USAGE = 'usage: neighborhoods.mjs <propose-split|attach|check|packet|apply|verify> [--concept PATH] [--neighborhood PATH] [--apply] [--force] [--budget USD] [--out FILE] [--top K] [--input FILE|JSON] [--rewrite] [--full]';
+const USAGE = 'usage: neighborhoods.mjs <propose-split|attach|check|packet|apply|verify> [--concept PATH] [--neighborhood PATH] [--apply] [--from FILE] [--force] [--budget USD] [--out FILE] [--top K] [--input FILE|JSON] [--rewrite] [--full]';
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
-      concept: { type: 'string' }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
+      concept: { type: 'string' }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, from: { type: 'string' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
       top: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' },
     },
   });
@@ -686,7 +826,19 @@ if (isMain) {
       out = await apply(root, gql, { neighborhood: opts.neighborhood ?? input.neighborhood, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
       if (!out.ok) process.exitCode = 1;
     } else if (command === 'attach') out = await attach(root, gql, { concept: opts.concept, apply: Boolean(opts.apply), caller: modelCaller(), stateRoot: main });
-    else if (command === 'propose-split') out = await proposeSplit(root, gql, { concept: opts.concept, apply: Boolean(opts.apply), force: Boolean(opts.force), caller: modelCaller(), out: opts.out ?? null });
+    else if (command === 'propose-split') {
+      if (opts.apply && !opts.from) {
+        process.stderr.write('warning: propose-split --apply without --from re-proposes against the live index and may drift or spend; prefer --out <file> then --apply --from <file>\n');
+      }
+      out = await proposeSplit(root, gql, {
+        concept: opts.concept,
+        apply: Boolean(opts.apply),
+        from: opts.from ?? null,
+        force: Boolean(opts.force),
+        caller: opts.from ? null : modelCaller(),
+        out: opts.out ?? null,
+      });
+    }
     else throw new Error(USAGE);
     process.stdout.write(`${JSON.stringify(out, null, command === 'check' ? 0 : 2)}\n`);
   } catch (err) {
