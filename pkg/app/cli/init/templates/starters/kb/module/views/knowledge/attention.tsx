@@ -2,6 +2,7 @@
 // they cite, unresolved references, claims with no Sources link, and superseded or expired claims.
 // Contradictions and open questions live in Decisions. Each group with records carries a request
 // that names the gap and its records; nothing here writes.
+import { Children, useState } from "react";
 import type { ReactNode } from "react";
 import { NodeLink, Section, SectionBody, sectionStatus } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
@@ -20,6 +21,7 @@ import { savedAssertion } from "./lib/saved-analysis.ts";
 import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
 import { ChatAction } from "./chat-action.tsx";
 import { ListLink } from "./site/data.tsx";
+import { useNativeModelSnapshot } from "./lib/modeling.ts";
 import { artifactName, folderNote, notWritten as placeholder } from "./lib/artifact-name.ts";
 import "./knowledge.css";
 import "./curation.css";
@@ -111,6 +113,8 @@ function Rows({
   );
 }
 
+/** Rows a drift group shows before "Show more": a large KB can have thousands. */
+const SHOWN = 20;
 function Group({
   title,
   count,
@@ -124,7 +128,9 @@ function Group({
   request?: { label: string; text: string };
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   if (!count) return null;
+  const rows = Children.toArray(children);
   return (
     <Section
       title={title}
@@ -132,19 +138,30 @@ function Group({
       caption={caption}
       controls={request && <ChatAction label={request.label} prompt={request.text} />}
     >
-      <ul className="ak-list">{children}</ul>
+      <ul className="ak-list">{open ? rows : rows.slice(0, SHOWN)}</ul>
+      {rows.length > SHOWN && (
+        <button type="button" className="akc-more" onClick={() => setOpen(!open)}>
+          {open ? "Show fewer" : `Show ${(rows.length - SHOWN).toLocaleString("en-US")} more`}
+        </button>
+      )}
     </Section>
   );
 }
 
-function DriftBody({ data }: { data: Knowledge }) {
+function DriftBody({
+  data,
+  resolvesElsewhere,
+}: {
+  data: Knowledge;
+  resolvesElsewhere: (raw: string) => boolean;
+}) {
   const bindings = useModelBindings(),
     ready = !!bindings.data?.ready,
     index = useModelIndex(ready);
   const model = index.data
     ? modelObservations(index.data.files, index.data.records, index.data.specs, data.assertion)
     : undefined;
-  const groups = observations(data, today());
+  const groups = observations(data, today(), resolvesElsewhere);
   const artifactOf = (path: string) => data.artifact.find((a) => a.path === path);
 
   // A deliverable not written yet has nothing to sync: one line that counts them stands for them all.
@@ -313,8 +330,10 @@ function DriftBody({ data }: { data: Knowledge }) {
 
 export function Drift() {
   const state = useKnowledge();
+  // Declared links may name native model records (rules, items, attributes), not only notes.
+  const native = useNativeModelSnapshot();
   return (
-    <SectionBody status={sectionStatus(state.query)} what="sync drift">
+    <SectionBody status={sectionStatus(state.query, native.query)} what="sync drift">
       {() =>
         state.data ? (
           <>
@@ -324,7 +343,7 @@ export function Drift() {
                 only the records read.
               </p>
             )}
-            <DriftBody data={state.data} />
+            <DriftBody data={state.data} resolvesElsewhere={(raw) => native.byId.has(raw)} />
           </>
         ) : null
       }

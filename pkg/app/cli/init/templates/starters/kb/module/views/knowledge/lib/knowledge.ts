@@ -84,7 +84,8 @@ export type Assertion = RecordLink & {
     content: string;
     workspace: { fields: { name: string; values: string[] }[] };
   };
-  workspace: { capabilities: { readOnlyReason?: string } };
+  /** Read only by a page's own-record query: whole-KB reads skip it (it costs seconds). */
+  workspace?: { capabilities: { readOnlyReason?: string } };
   concepts: RecordLink[];
 } & Partial<Record<`frontmatter${string}`, string[]>>;
 export type Source = RecordLink & {
@@ -96,7 +97,8 @@ export type Source = RecordLink & {
   speakerRole?: string | null;
   ingestedAt?: string | null;
   extractedAssertionIds: string[];
-  workspace: { capabilities: { readOnlyReason?: string } };
+  /** Read only by a page's own-record query: whole-KB reads skip it (it costs seconds). */
+  workspace?: { capabilities: { readOnlyReason?: string } };
 };
 export type Concept = RecordLink & {
   relatedConceptsSection?: { relatedConcepts: RecordLink[] };
@@ -154,14 +156,30 @@ export type Citation = {
   chosenBy?: string | null;
   locator?: string;
 };
+// One resolver per source list: callers run `citations` once per assertion.
+const sourceIndexes = new WeakMap<
+  Source[],
+  { resolve: (raw: string) => string | undefined; byPath: Map<string, Source> }
+>();
+function sourceIndex(sources: Source[]) {
+  let index = sourceIndexes.get(sources);
+  if (!index)
+    sourceIndexes.set(
+      sources,
+      (index = {
+        resolve: makeResolver(sources.map((s) => ({ key: s.path, kbId: s.kbId, notePath: s.path }))),
+        byPath: new Map([...sources].reverse().map((s) => [s.path, s])), // first wins, as `find` did
+      }),
+    );
+  return index;
+}
 export function citations(a: Assertion, sources: Source[]): Citation[] {
-  const resolve = makeResolver(
-    sources.map((s) => ({ key: s.path, kbId: s.kbId, notePath: s.path })),
-  );
+  const { resolve, byPath } = sourceIndex(sources);
+  const find = (key: string | undefined) => (key === undefined ? undefined : byPath.get(key));
   const rows = (a.sourcesSection?.citations ?? []).map((c, i) => {
     const raw = c.recordedLink ?? "";
     const key = c.sources.length === 1 ? c.sources[0].path : undefined;
-    return { raw, source: sources.find((s) => s.path === key), slot: i + 1, origin: false };
+    return { raw, source: find(key), slot: i + 1, origin: false };
   });
   if (!a.provenanceSource)
     return rows.map((r, i) => ({
@@ -176,7 +194,7 @@ export function citations(a: Assertion, sources: Source[]): Citation[] {
   const origin: Citation = {
     ...(at >= 0
       ? rows[at]
-      : { raw: a.provenanceSource, source: sources.find((s) => s.path === key) }),
+      : { raw: a.provenanceSource, source: find(key) }),
     origin: true,
     chosenBy: "recorded on the assertion",
     locator: a.provenanceLocator || undefined,
@@ -274,9 +292,13 @@ function buildRelationships(data: Knowledge) {
   const resolve = makeResolver(all.map((r) => ({ key: r.path, kbId: r.kbId, notePath: r.path })));
   const normalized = canonicalEdges(declaredConnections(data.assertion, resolve));
   const edges: Edge[] = [...normalized.edges];
+  const seen = new Set(edges.map((e) => `${e.from}\0${e.to}\0${e.rel}`));
   const add = (from: string, to: string, rel: string) => {
-    if (!edges.some((e) => e.from === from && e.to === to && e.rel === rel))
+    const key = `${from}\0${to}\0${rel}`;
+    if (!seen.has(key)) {
+      seen.add(key);
       edges.push({ from, to, rel, declaredBy: [] });
+    }
   };
   for (const a of data.assertion) {
     for (const c of citations(a, data.source)) if (c.source) add(a.path, c.source.path, CITES);
@@ -354,9 +376,25 @@ export function conflictImpact(c: Pick<Conflict, "fields">) {
   const override = conflictField(c, "Impact override")?.trim().toLowerCase();
   return override === "blocking" || override === "sideline" ? override : conflictField(c, "Impact");
 }
-export function observations(data: Knowledge, today: string): Record<string, Observation[]> {
+/** `resolvesElsewhere` names declared targets that exist outside these Markdown roots, such as
+ * native model record IDs, so they are not reported as dangling. */
+export function observations(
+  data: Knowledge,
+  today: string,
+  resolvesElsewhere: (raw: string) => boolean = () => false,
+): Record<string, Observation[]> {
   const graph = relationships(data),
     edges = graph.edges;
+  // Indexed once: scanning every edge per record is quadratic on a large KB (seconds).
+  const byPath = new Map(graph.all.map((r) => [r.path, r]));
+  const incoming = new Map<string, Edge[]>(),
+    outgoing = new Map<string, Edge[]>();
+  for (const e of edges) {
+    if (!incoming.has(e.to)) incoming.set(e.to, []);
+    if (!outgoing.has(e.from)) outgoing.set(e.from, []);
+    incoming.get(e.to)!.push(e);
+    outgoing.get(e.from)!.push(e);
+  }
   const groups: Record<string, Observation[]> = {
     "Contradictions recorded": [],
     "Open questions": [],
@@ -372,8 +410,8 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
     const key = [e.from, e.to].sort().join("\0");
     if (pairs.has(key)) continue;
     pairs.add(key);
-    const a = graph.all.find((r) => r.path === e.from),
-      b = graph.all.find((r) => r.path === e.to);
+    const a = byPath.get(e.from),
+      b = byPath.get(e.to);
     if (!a || !b) continue;
     const registry = conflicts.find((c) => {
       const pair = conflictPair(c, graph.resolve);
@@ -392,7 +430,7 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
     if (
       a.kind === "question" &&
       a.status !== "retracted" &&
-      !edges.some((e) => e.to === a.path && ["resolves", "supersedes"].includes(e.rel))
+      !incoming.get(a.path)?.some((e) => ["resolves", "supersedes"].includes(e.rel))
     )
       groups["Open questions"].push({
         record: a,
@@ -409,8 +447,8 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
         ].join(" · "),
         basis: [
           a.validUntil ? `Valid until ${a.validUntil}, compared with today ${today}.` : "",
-          ...edges
-            .filter((e) => e.to === a.path && e.rel === "supersedes")
+          ...(incoming.get(a.path) ?? [])
+            .filter((e) => e.rel === "supersedes")
             .map((e) => `${e.from} declares supersedes ${a.path}.`),
           `Recorded status: ${a.status || "Not recorded"}.`,
         ]
@@ -425,8 +463,8 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
       });
   }
   for (const d of graph.dangling) {
-    const record = graph.all.find((r) => r.path === d.from);
-    if (record)
+    const record = byPath.get(d.from);
+    if (record && !resolvesElsewhere(d.raw))
       groups["Dangling declared references"].push({
         record,
         reason: "Unrecognized or unresolved declaration",
@@ -444,14 +482,12 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
           risk: true,
         });
   for (const a of data.artifact) {
-    const claims = data.assertion.filter((c) =>
-      edges.some(
-        (e) =>
-          e.from === a.path &&
-          e.to === c.path &&
-          [REFERENCES, ARTIFACT_SUPPORTED_BY].includes(e.rel),
-      ),
+    const cited = new Set(
+      (outgoing.get(a.path) ?? [])
+        .filter((e) => [REFERENCES, ARTIFACT_SUPPORTED_BY].includes(e.rel))
+        .map((e) => e.to),
     );
+    const claims = data.assertion.filter((c) => cited.has(c.path));
     const synced = dateNumber(a.graphSyncedAt),
       unknown = claims.filter((c) => !Number.isFinite(dateNumber(c.updatedAt)));
     const changed = claims.filter((c) => dateNumber(c.updatedAt) > synced);

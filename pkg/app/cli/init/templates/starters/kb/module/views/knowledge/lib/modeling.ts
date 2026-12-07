@@ -1363,7 +1363,7 @@ export function useInvariantCoverage(
 // Unified native YAML RECORD snapshot & mode helpers (SPEC-0144 v5 Phase 1b)
 // ---------------------------------------------------------------------------
 
-export const NATIVE_SNAPSHOT_LIMIT = 1000;
+export const NATIVE_SNAPSHOT_LIMIT = 5000;
 export const NATIVE_ASSERTION_LIMIT = 5000;
 
 export const NATIVE_MODEL_SNAPSHOT_QUERY = `{
