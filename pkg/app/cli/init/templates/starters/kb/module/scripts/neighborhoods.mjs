@@ -549,7 +549,7 @@ function noteText({ id, title, concept, members, audience, summary, findings, no
 
 /** Applies a previously written proposal JSON verbatim at zero model calls after verifying
  * against the live index that nothing drifted and no target file exists. */
-async function applyProposalFrom(root, gql, { concept = null, from, out = null, now = new Date().toISOString() }) {
+async function applyProposalFrom(root, gql, { concept = null, from }) {
   const proposal = JSON.parse(readFileSync(resolve(from), 'utf8'));
   if (Array.isArray(proposal)) throw new Error(`--from applies to a single concept only (${from} contains an array)`);
   if (!proposal || typeof proposal !== 'object' || typeof proposal.concept !== 'string' || !proposal.concept || !Array.isArray(proposal.neighborhoods)) {
@@ -557,6 +557,10 @@ async function applyProposalFrom(root, gql, { concept = null, from, out = null, 
   }
   const targetConcept = concept || proposal.concept;
   const conflicts = [];
+  // Stamping notes with the proposal's time lets the usual freshness check flag members edited
+  // or newly restricted since review (and withhold a client summary), instead of hiding them.
+  const proposedAt = proposal.proposedAt;
+  if (typeof proposedAt !== 'string' || Number.isNaN(Date.parse(proposedAt))) conflicts.push('proposal has no proposedAt; rerun propose-split --out to make a new proposal');
   if (concept && proposal.concept !== concept) {
     conflicts.push(`concept mismatch: proposal is for ${proposal.concept}, --concept is ${concept}`);
   }
@@ -598,6 +602,8 @@ async function applyProposalFrom(root, gql, { concept = null, from, out = null, 
     if (!n?.path || typeof n.path !== 'string') {
       conflicts.push(`${label}: missing path`);
     } else {
+      const dir = `neighborhoods/${base(targetConcept)}/`;
+      if (!n.path.startsWith(dir) || !/^[a-z0-9-]+\.md$/.test(n.path.slice(dir.length))) conflicts.push(`${label}: path must be ${dir}<slug>.md`);
       if (seenPaths.has(n.path)) conflicts.push(`duplicate target path in proposal: ${n.path}`);
       seenPaths.add(n.path);
       try {
@@ -646,25 +652,23 @@ async function applyProposalFrom(root, gql, { concept = null, from, out = null, 
         conflicts.push(`${label}: neighborhood id mismatch (proposal has ${n.id}, recomputed ${liveId})`);
       }
     }
-    planned.push({ file, n, members: [...members].sort() });
+    try {
+      const text = noteText({
+        id: n.id, title: n.title, concept: targetConcept, members: [...members].sort(),
+        audience: n.audience === 'team' ? 'team' : 'client',
+        summary: n.summary == null ? null : String(n.summary), findings: cleanFindings(n.findings), now: proposedAt,
+      });
+      planned.push({ file, text });
+    } catch (err) {
+      conflicts.push(`${label}: ${err.message}`);
+    }
   }
 
   if (conflicts.length) {
     throw new Error(`refused to apply proposal ${from} (${plural(conflicts.length, 'conflict')}):\n- ${conflicts.join('\n- ')}`);
   }
 
-  for (const { file, n, members } of planned) {
-    writeAtomic(file, noteText({
-      id: n.id,
-      title: n.title,
-      concept: targetConcept,
-      members,
-      audience: n.audience === 'team' ? 'team' : 'client',
-      summary: n.summary ?? null,
-      findings: cleanFindings(n.findings),
-      now,
-    }));
-  }
+  for (const { file, text } of planned) writeAtomic(file, text);
   const result = {
     ...proposal,
     concept: targetConcept,
@@ -672,10 +676,6 @@ async function applyProposalFrom(root, gql, { concept = null, from, out = null, 
     appliedFrom: from,
     spend: { usd: 0, jevTokens: 0, llmInputTokens: 0, llmOutputTokens: 0, calls: 0, cached: 0 },
   };
-  if (out) {
-    writeAtomic(resolve(out), `${JSON.stringify(result, null, 2)}\n`);
-    writeAtomic(resolve(`${out.replace(/\.json$/i, '')}.md`), proposalMarkdown(result));
-  }
   return result;
 }
 
@@ -686,7 +686,8 @@ async function applyProposalFrom(root, gql, { concept = null, from, out = null, 
 export async function proposeSplit(root, gql, { concept, apply: write = false, from = null, force = false, caller = null, out = null, now = new Date().toISOString() }) {
   if (from) {
     if (!write) throw new Error('--from requires --apply');
-    return applyProposalFrom(root, gql, { concept: concept ?? null, from, out, now });
+    if (out) throw new Error('--out is not used with --from; the reviewed proposal is the record');
+    return applyProposalFrom(root, gql, { concept: concept ?? null, from });
   }
   if (!concept) throw new Error('--concept is required');
   const city = await core.readConceptNeighborhoods(gql, concept, { memberSelection: WITH_NODE });
@@ -766,7 +767,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
   const assignedIds = new Set(neighborhoods.flatMap((n) => n.members));
   const warningCount = neighborhoods.reduce((sum, n) => sum + n.warnings.length, 0);
   const proposal = {
-    concept, conceptId, eligible: city.eligibleCount, embedded: kept.length,
+    concept, conceptId, proposedAt: now, eligible: city.eligibleCount, embedded: kept.length,
     unembedded: unembedded.map((id) => byNode.get(id).kbId),
     unassigned: [...pool.filter((r) => !assignedIds.has(r.kbId)).map((r) => r.kbId), ...idless],
     vectors: { provider: s.provider ?? null, model: s.model ?? null, dimensions: s.dimensions ?? null },

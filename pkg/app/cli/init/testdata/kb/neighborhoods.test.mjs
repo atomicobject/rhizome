@@ -826,6 +826,9 @@ test('propose-split --apply --from writes the saved proposal verbatim at zero mo
       assert.equal(fm.concept, '[[concepts/big]]');
       assert.deepEqual(fm.members, n.members);
       assert.equal(fm.audience, 'client');
+      // Stamped at proposal time, so edits or restrictions after review read as stale, not fresh.
+      assert.equal(fm.summarizedAt, '2026-12-05T00:00:00Z');
+      assert.equal(fm.membershipUpdatedAt, '2026-12-05T00:00:00Z');
       assert.match(text, /## Summary\n\nA grounded summary\./);
       for (const f of n.findings) assert.ok(text.includes(`- ${f}`), `finding ${f} written verbatim`);
     }
@@ -905,6 +908,28 @@ test('propose-split --apply --from refuses on stale members or multi-conflict dr
       proposeSplit(root, gql, { concept: BIG, apply: true, from: badIdPath }),
       /neighborhood id mismatch/,
     );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // A bad path or an unrenderable later neighborhood refuses before the first write.
+    const badShapePath = join(root, 'bad-shape.json');
+    const badShape = structuredClone(proposed);
+    badShape.neighborhoods[0].path = 'neighborhoods/big/../../escape.md';
+    badShape.neighborhoods[1].findings = 5;
+    writeFileSync(badShapePath, JSON.stringify(badShape));
+    let shapeErr = '';
+    try { await proposeSplit(root, gql, { concept: BIG, apply: true, from: badShapePath }); } catch (err) { shapeErr = err.message; }
+    assert.match(shapeErr, /path must be neighborhoods\/big\/<slug>\.md/);
+    assert.match(shapeErr, /is not a function|not iterable|map/);
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+    assert.equal(existsSync(join(root, '..', 'escape.md')), false);
+
+    // A proposal without proposedAt and --out alongside --from are refused.
+    const oldPath = join(root, 'old.json');
+    const old = structuredClone(proposed);
+    delete old.proposedAt;
+    writeFileSync(oldPath, JSON.stringify(old));
+    await assert.rejects(proposeSplit(root, gql, { concept: BIG, apply: true, from: oldPath }), /no proposedAt/);
+    await assert.rejects(proposeSplit(root, gql, { concept: BIG, apply: true, from: proposalPath, out: join(root, 'o.json') }), /--out is not used with --from/);
     assert.equal(existsSync(join(root, 'neighborhoods')), false);
 
     // Array file rejected by --from.
