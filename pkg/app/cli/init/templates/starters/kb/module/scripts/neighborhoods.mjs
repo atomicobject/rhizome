@@ -652,6 +652,7 @@ async function applyProposalFrom(root, gql, { concept = null, from }) {
       const wasRestricted = new Set(Array.isArray(n.restrictedMembers) ? n.restrictedMembers : []);
       if (!Array.isArray(n.restrictedMembers)) conflicts.push(`${label}: proposal has no restrictedMembers; rerun propose-split --out to make a new proposal`);
       else for (const r of memberRows) if (core.isRestricted(r) && !wasRestricted.has(r.kbId)) conflicts.push(`${label}: member ${r.kbId} became restricted after review`);
+      for (const r of memberRows) if (Date.parse(r.updatedAt) > Date.parse(proposedAt)) conflicts.push(`${label}: member ${r.kbId} was edited after review`);
       const liveId = await core.neighborhoodId(liveConceptId, memberRows);
       if (liveId !== n.id) {
         conflicts.push(`${label}: neighborhood id mismatch (proposal has ${n.id}, recomputed ${liveId})`);

@@ -932,6 +932,14 @@ test('propose-split --apply --from refuses on stale members or multi-conflict dr
     );
     assert.equal(existsSync(join(root, 'neighborhoods')), false);
 
+    // A member edited after review is refused before writing.
+    const edited = claims.map((c) => (c.kbId === victim ? { ...c, updatedAt: '2099-01-01T00:00:00Z' } : c));
+    await assert.rejects(
+      proposeSplit(root, fixture(root, edited, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
+      new RegExp(`member ${victim} was edited after review`),
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
     // A proposal without proposedAt and --out alongside --from are refused.
     const oldPath = join(root, 'old.json');
     const old = structuredClone(proposed);
