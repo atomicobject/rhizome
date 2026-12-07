@@ -209,7 +209,7 @@ function buildVaultNoteIndex(realRoot) {
       if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !RAW_SOURCE_RE.test(`${rel}/`)) walk(join(dir, e.name), rel); }
       else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
         push(byPath, stripMd(rel).toLowerCase(), rel);
-        push(byStem, posix.basename(rel, '.md').toLowerCase(), rel);
+        push(byStem, posix.basename(stripMd(rel)).toLowerCase(), rel);
         // Rhizome resolves a bare wikilink by frontmatter alias when no filename matches.
         try {
           const parts = splitFrontmatter(readFileSync(join(dir, e.name), 'utf8'));
@@ -236,7 +236,7 @@ function bestMatch(map, key, needle, keyOf) {
 
 const matchStem = (idx, raw) => {
   const stem = stripMd(raw);
-  const hits = bestMatch(idx.byStem, stem.toLowerCase(), stem, (p) => posix.basename(p, '.md'));
+  const hits = bestMatch(idx.byStem, stem.toLowerCase(), stem, (p) => posix.basename(stripMd(p)));
   // Aliases only when no filename matches.
   return hits.length ? hits : (idx.byAlias.get(stem.toLowerCase()) ?? []);
 };

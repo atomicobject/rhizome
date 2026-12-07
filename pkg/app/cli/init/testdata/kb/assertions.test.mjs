@@ -773,6 +773,17 @@ test('S2: a wikilink naming a Concept alias resolves to that Concept', (t) => {
   const stemRem = applyAssertions(root, [{ assertion: 'assertions/stem.md', removeConcepts: ['concepts/billing.md'] }], { apply: true });
   assert.equal(stemRem.ok, true, JSON.stringify(stemRem.errors));
   assert.equal(stemRem.totals.conceptsRemoved, 1);
+
+  // An uppercase .MD filename is still a filename match, so another note's alias cannot claim the link.
+  const upper = makeVault(t, {
+    'concepts/Billing.MD': '---\nid: "cpt-upper"\ntype: "concept"\naliases: [Billing]\n---\nBilling.\n',
+    'concepts/legacy/billing.md': '---\nid: "cpt-legacy"\ntype: "concept"\n---\nLegacy.\n',
+    'assertions/u.md': '---\nid: "a-u"\nconcepts:\n  - "[[Billing]]"\n---\nUpper.\n',
+  });
+  const before = readFileSync(join(upper, 'assertions/u.md'), 'utf8');
+  const upperRem = applyAssertions(upper, [{ assertion: 'assertions/u.md', removeConcepts: ['concepts/legacy/billing.md'] }], { apply: true });
+  assert.notEqual(upperRem.ok && upperRem.totals.conceptsRemoved === 1, true, 'must not delete a link that names a different Concept');
+  assert.equal(readFileSync(join(upper, 'assertions/u.md'), 'utf8'), before);
 });
 
 test('S3: duplicate predicate is accepted and written to frontmatter connections', (t) => {
