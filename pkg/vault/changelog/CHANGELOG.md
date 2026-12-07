@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [v0.57.0] - 2026-12-07
+
+- Standalone Knowledge Base starter (`kb`): built on a newer, more powerful knowledge representation that keeps Markdown sources and claims alongside YAML model records under `model/`, indexed automatically and explored with the `kb` skill. Home highlights risks, questions, and gaps that need a person; model records open on their own pages and can be sent to Chat. Existing knowledge bases built with the AO KB skill and the prompt toolkit can be converted into it (preview with `--dry-run`), though the move is a one-way door.
+- Area notes and four experimental Knowledge Base views under **Knowledge Base → Experimental**: **Atlas** (concept map), **Boards** (risks and decisions by area), **Strata** (evidence over time), and **Structure** (claim distribution), backed by live claim counts.
+- Redesigned Agentic Engineering starter: the sidebar group is now **Agentic Engineering** (replacing **Delivery**; update old bookmarks). Home highlights next actions, pull requests with their checks, and human-only checks, alongside new **Work**, **Specs**, **Decisions**, and **Upkeep** views. New `rzm agentic-engineering` commands read delivery state from Git and preview effort, story, and decision edits before applying.
+- GraphQL supports text and semantic search on YAML and JSON records, follows their links in `localGraph`, and adds `groupCounts` to tally indexed records by field, tag, relation, or date bucket without fetching rows.
+- The AO KB starter can now fetch any official `kb-site` release tag during binding refresh (warning when the reader differs from the latest verified release) and unifies its ontology, model bindings, and views under the **Knowledge Base** sidebar group. Refresh bindings and reindex after upgrading.
+- Curation, Assertion, and Source views load faster in large knowledge bases. Curation recognizes links to model records and folds long drift lists behind **Show more**, and Knowledge Base views load reliably when assertions use headlines as titles.
+- Restarting an unchanged repository skips redundant re-parsing, editing one note in a repository with embedded records no longer rebuilds projections for the whole vault, and ontology queries load less data.
+- Views refresh after connection drops, tab changes made during startup stick, and going back to a deleted section lets you retry it. Custom sidebar views can group into collapsible folders with `mount.folder`. Desktop keeps the Notes selector available in HTML previews and adds **Help → Release Notes**.
+- `rzm init` generates much shorter managed `AGENTS.md` blocks and consolidates default skills: custom view guidance moves into `rhizome`, and the legacy assessment skills move to the optional `legacy-assessment` add-on.
+- Dev builds report structured build identity (`rzm version --json`) and skip automatic release pinning and downloads during `rzm init`. Switch any worktree to Rhizome Dev or a custom binary locally with `rzm use` (or Desktop's toolbar pill) without editing `.rhizome/config.yml`, while init guards dev-written starter files against silent downgrade.
+
 ## [v0.56.0] - 2026-12-03
 
 - Cite passages or pick records across reading views and send them together in Chat. Reopen sources from the draft or conversation. Supported views let agents inspect the selected data and query related records. The composer highlights skill invocations.
