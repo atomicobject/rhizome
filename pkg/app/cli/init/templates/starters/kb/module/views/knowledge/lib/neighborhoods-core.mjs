@@ -19,7 +19,7 @@ export const TOO_BIG = 35;
 /** A concept needs more eligible claims than this before a split is proposed. */
 export const SPLIT_MIN = 30;
 /** Single-pass Ward clustering handles at most this many claims. */
-export const SPLIT_MAX = 300;
+export const SPLIT_MAX = 600;
 /** Two-band attachment thresholds (cosine floor, auto-attach score and margin, Jev gray-band cut). */
 export const ATTACH = { floor: 0.72, auto: 0.78, margin: 0.02, jev: 0.55 };
 /** An unassigned pool this large asks a person for a new neighborhood. */

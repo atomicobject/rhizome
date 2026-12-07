@@ -65,6 +65,7 @@ function vault(files = {}) {
  * overrides group mode scores. */
 function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CLM] } = {}) {
   const calls = [];
+  const callVars = [];
   const byPath = () => new Map(claims.map((c) => [c.path, c]));
   const resolveRef = (ref) => {
     const t = ref.replace(/\.md$/, '');
@@ -86,6 +87,7 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
   const values = (q) => JSON.parse(/values: (\[[^\]]*\])/.exec(q)[1]);
   const gql = async (q, variables) => {
     calls.push(q);
+    callVars.push(variables);
     if (q.includes('similarNodes')) {
       const seeds = variables.seeds;
       if (variables.groups) {
@@ -97,11 +99,43 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
         }
         return { s: { matches, unembeddedCount: 0, unembeddedNodeIds: [], truncated: false } };
       }
-      const embedded = seeds.filter((s) => vectors[s]);
-      const matches = [];
-      for (let i = 0; i < embedded.length; i++) for (let j = i + 1; j < embedded.length; j++) matches.push({ seedNodeId: embedded[i], targetNodeId: embedded[j], score: vectors[embedded[i]].reduce((a, x, d) => a + x * vectors[embedded[j]][d], 0) });
-      const unembedded = seeds.filter((s) => !vectors[s]);
-      return { s: { matches, unembeddedCount: unembedded.length, unembeddedNodeIds: unembedded, truncated: false, provider: 'fake', model: 'fake-embed', dimensions: 16 } };
+      const uniqSeeds = [...new Set(seeds)].sort();
+      const candidates = [...new Set(variables.candidates ?? seeds)].sort();
+      const candSet = new Set(candidates);
+      const loaded = [...new Set([...uniqSeeds, ...candidates])].sort();
+      if (uniqSeeds.length > 2000) throw new Error(`${uniqSeeds.length} seeds exceed the limit of 2000`);
+      if (loaded.length > 5000) throw new Error(`${loaded.length} distinct nodes exceed the limit of 5000`);
+      const overlap = uniqSeeds.filter((s) => candSet.has(s)).length;
+      const dots = uniqSeeds.length * candidates.length - overlap - (overlap * (overlap - 1)) / 2;
+      if (dots > 2_000_000) throw new Error(`${dots} dot products exceed the limit of 2000000`);
+      const topK = Number(/topK:\s*(\d+)/.exec(q)?.[1] ?? 10);
+      const first = Math.min(50000, Math.max(1, Number(/first:\s*(\d+)/.exec(q)?.[1] ?? 2000)));
+      const embSeeds = uniqSeeds.filter((s) => vectors[s]);
+      const embCands = candidates.filter((c) => vectors[c]);
+      const seenPairs = new Set();
+      let matches = [];
+      for (const seed of embSeeds) {
+        const sv = vectors[seed];
+        const scored = [];
+        for (const target of embCands) {
+          if (target === seed) continue;
+          let score = 0;
+          const tv = vectors[target];
+          for (let d = 0; d < sv.length; d++) score += sv[d] * tv[d];
+          scored.push({ seedNodeId: seed, targetNodeId: target, score });
+        }
+        scored.sort((a, b) => b.score - a.score || (a.targetNodeId < b.targetNodeId ? -1 : 1));
+        for (const m of scored.slice(0, topK)) {
+          const key = m.seedNodeId < m.targetNodeId ? `${m.seedNodeId}\0${m.targetNodeId}` : `${m.targetNodeId}\0${m.seedNodeId}`;
+          if (seenPairs.has(key)) continue;
+          seenPairs.add(key);
+          matches.push(m);
+        }
+      }
+      const truncated = matches.length > first;
+      if (truncated) matches = matches.slice(0, first);
+      const unembedded = loaded.filter((s) => !vectors[s]);
+      return { s: { matches, unembeddedCount: unembedded.length, unembeddedNodeIds: unembedded.slice(0, 100), truncated, provider: 'fake', model: 'fake-embed', dimensions: 16 } };
     }
     if (q.includes('n: neighborhood(filters:')) {
       const at = /value: "([^"]+)"/.exec(q)[1];
@@ -125,7 +159,7 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
     if (q.includes('r: assertion(filters: [{field: "path"')) return { r: values(q).map((p) => byPath().get(p)).filter(Boolean) };
     throw new Error(`unexpected query: ${q.slice(0, 80)}`);
   };
-  return { gql, calls };
+  return { gql, calls, callVars };
 }
 
 /** A model caller over fake clients: `answer(stage, item)` returns Jev answers, `write(prompt)` a generation. */
@@ -370,19 +404,20 @@ test('attach skips a concept whose members are inconsistent', async () => {
 
 const BIG = 'concepts/big.md';
 
-/** 40 claims around four centres; s-3 is team-only, s-39 has no vector. */
-function bigCity() {
+/** `count` claims around `topics` centres; s-03 is team-only, the last claim has no vector. */
+function bigCity({ count = 40, topics = 4, noise = 0.15 } = {}) {
   let seed = 11;
   const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1;
   const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
-  const centres = Array.from({ length: 4 }, () => norm(Array.from({ length: 16 }, rand)));
+  const centres = Array.from({ length: topics }, () => norm(Array.from({ length: 16 }, rand)));
+  const width = String(count - 1).length;
   const claims = [];
   const vectors = {};
-  for (let i = 0; i < 40; i++) {
-    const c = claim(`s-${String(i).padStart(2, '0')}`, { memberConcepts: [{ path: BIG }], createdAt: `2026-10-${String((i % 28) + 1).padStart(2, '0')}T00:00:00Z`, ...(i === 3 ? { sensitivity: 'team-only' } : {}) });
-    c.topic = i % 4;
+  for (let i = 0; i < count; i++) {
+    const c = claim(`s-${String(i).padStart(width, '0')}`, { memberConcepts: [{ path: BIG }], createdAt: `2026-10-${String((i % 28) + 1).padStart(2, '0')}T00:00:00Z`, ...(i === 3 ? { sensitivity: 'team-only' } : {}) });
+    c.topic = i % topics;
     claims.push(c);
-    if (i !== 39) vectors[c.nodeId] = norm(centres[i % 4].map((x) => x + 0.15 * rand()));
+    if (i !== count - 1) vectors[c.nodeId] = norm(centres[i % topics].map((x) => x + noise * rand()));
   }
   return { claims, vectors };
 }
@@ -453,6 +488,47 @@ test('propose-split refuses small concepts unless forced and works without Jev',
     assert.equal(p.neighborhoods.reduce((a, n) => a + n.members.length, 0), 20);
     const unnamed = await proposeSplit(root, gql, { concept: BIG, force: true });
     assert.ok(unnamed.neighborhoods.every((n) => /^BIG \d$/.test(n.title) && n.summary === null));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('propose-split batches pair-mode similarNodes above 316 claims and still errors past SPLIT_MAX', async () => {
+  const root = vault();
+  try {
+    const { claims, vectors } = bigCity({ count: 400, topics: 14, noise: 0.08 });
+    const { gql, calls, callVars } = fixture(root, claims, { vectors, concepts: [BIG] });
+    const p = await proposeSplit(root, gql, { concept: BIG });
+    const pairCalls = calls.map((q, i) => ({ q, vars: callVars[i] })).filter((c) => c.q.includes('similarNodes'));
+    assert.equal(pairCalls.length, 4, '400 claims split into 4 batches of <= floor(50000 / 400) = 125 seeds');
+    assert.deepEqual(pairCalls.map((c) => c.vars.seeds.length), [125, 125, 125, 25]);
+    assert.ok(pairCalls.every((c) => c.vars.candidates.length === 400), 'every batch passes all 400 candidates');
+    assert.equal(p.eligible, 400);
+    assert.equal(p.embedded, 399);
+    assert.deepEqual(p.unembedded, ['s-399']);
+    assert.deepEqual(p.unassigned, ['s-399']);
+    assert.equal(p.neighborhoods.length, 14);
+    assert.equal(p.neighborhoods.reduce((a, n) => a + n.members.length, 0), 399);
+    for (const n of p.neighborhoods) {
+      const topics = new Set(n.members.map((id) => claims.find((c) => c.kbId === id).topic));
+      assert.equal(topics.size, 1, `${n.title} holds one topic`);
+    }
+    assert.deepEqual(p.vectors, { provider: 'fake', model: 'fake-embed', dimensions: 16 });
+
+    // Reject if batches disagree on embedding model metadata.
+    let batchNum = 0;
+    const mixedGql = async (q, vars) => {
+      const res = await gql(q, vars);
+      if (q.includes('similarNodes') && ++batchNum === 2) res.s = { ...res.s, model: 'other-embed' };
+      return res;
+    };
+    await assert.rejects(proposeSplit(root, mixedGql, { concept: BIG }), /disagree on model/);
+
+    // Concepts above SPLIT_MAX (600) still hard-error before querying similarNodes.
+    const tooMany = Array.from({ length: core.SPLIT_MAX + 1 }, (_, i) => claim(`m-${String(i).padStart(3, '0')}`, { memberConcepts: [{ path: BIG }] }));
+    const over = fixture(root, tooMany, { concepts: [BIG] });
+    await assert.rejects(proposeSplit(root, over.gql, { concept: BIG }), new RegExp(`handles at most ${core.SPLIT_MAX}`));
+    assert.equal(over.calls.filter((q) => q.includes('similarNodes')).length, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
