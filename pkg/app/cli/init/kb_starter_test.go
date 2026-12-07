@@ -395,12 +395,14 @@ func TestKbAssertionsBatchMutatorIndexesInOntology(t *testing.T) {
 	root := installStandaloneKbVault(t)
 	writeTestFile(t, root, "concepts/billing.md", "---\nid: cpt-billing\ntype: concept\nname: Billing\n---\nBilling concept.\n")
 	writeTestFile(t, root, "assertions/old.md", "---\nid: a-old\ntype: assertion\nheadline: Old rule\nstatus: active\n---\nOld body.\n")
-	writeTestFile(t, root, "assertions/new.md", "---\nid: a-new\ntype: assertion\nheadline: New rule\nstatus: active\n---\nNew body.\n")
+	writeTestFile(t, root, "assertions/new.md", "---\nid: a-new\ntype: assertion\nheadline: New rule\nstatus: active\nconcepts:\n  - cpt-billing\n---\nNew body.\n")
+	writeTestFile(t, root, "assertions/dup.md", "---\nid: a-dup\ntype: assertion\nheadline: Duplicate rule\nstatus: active\n---\nDuplicate body.\n")
 
 	opsFile := filepath.Join(t.TempDir(), "ops.jsonl")
 	ops := strings.Join([]string{
 		`{"assertion":"assertions/new.md","addConcepts":["concepts/billing.md"],"addConnections":[{"predicate":"supersedes","target":"assertions/old.md"}]}`,
 		`{"assertion":"assertions/old.md","status":"superseded","addConnections":[{"predicate":"superseded-by","target":"assertions/new.md"}]}`,
+		`{"assertion":"assertions/dup.md","addConnections":[{"predicate":"duplicate","target":"assertions/new.md"}]}`,
 	}, "\n")
 	require.NoError(t, os.WriteFile(opsFile, []byte(ops+"\n"), 0o644))
 
@@ -422,6 +424,7 @@ func TestKbAssertionsBatchMutatorIndexesInOntology(t *testing.T) {
 	prepared, errs := ontologyquery.Prepare(execSchema, `{
 		newer: assertion(path: "assertions/new.md") { status concepts { path } memberConcepts { path } frontmatterSupersedes }
 		older: assertion(path: "assertions/old.md") { status frontmatterSupersededBy }
+		dup: assertion(path: "assertions/dup.md") { frontmatterDuplicate }
 		billing: concept(path: "concepts/billing.md") { linkingAssertions { path } }
 	}`)
 	require.Empty(t, errs)
@@ -437,6 +440,9 @@ func TestKbAssertionsBatchMutatorIndexesInOntology(t *testing.T) {
 	older := res.Data["older"].([]any)[0].(map[string]any)
 	require.Equal(t, "superseded", older["status"])
 	require.Equal(t, []any{"a-new"}, older["frontmatterSupersededBy"])
+
+	dup := res.Data["dup"].([]any)[0].(map[string]any)
+	require.Equal(t, []any{"a-new"}, dup["frontmatterDuplicate"])
 
 	billing := res.Data["billing"].([]any)[0].(map[string]any)
 	require.Equal(t, []any{map[string]any{"path": "assertions/new.md"}}, billing["linkingAssertions"])
