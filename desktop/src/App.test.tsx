@@ -1871,6 +1871,24 @@ describe("Rhizome file updates", () => {
     expect(call).not.toHaveBeenCalledWith("settings-apply", expect.anything());
   });
 
+  it("hides the pill instead of reviewing a cached plan when the recheck fails", async () => {
+    let failing = false;
+    start(undefined, (operation) => {
+      if (operation !== "settings-report") return undefined;
+      if (failing) throw { code: "settings_failed", message: "check failed" };
+      return upgradePlan;
+    });
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({ step: "ready" });
+    const pill = await screen.findByRole("button", { name: "Update Rhizome files" });
+    failing = true;
+    fireEvent.click(pill);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Update Rhizome files" })).toBeNull(),
+    );
+    expect(screen.queryByRole("heading", { name: "Update Rhizome files for project" })).toBeNull();
+  });
+
   it("offers a file update when only decisions remain", async () => {
     start(undefined, (operation) =>
       operation === "settings-report"
