@@ -17,3 +17,5 @@ params:
   - { name: to, kind: string }
   - { name: claim, kind: string }
   - { name: dots, kind: string }
+  - { name: nbhd, kind: string }
+  - { name: quarters, kind: string }

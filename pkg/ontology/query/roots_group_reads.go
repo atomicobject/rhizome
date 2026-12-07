@@ -1,8 +1,10 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -10,6 +12,43 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
+
+// requireIndexedTypedRoot rejects a type with no typed root, and staged edits,
+// which an index-only read cannot include.
+func (e *executor) requireIndexedTypedRoot(typeName string) error {
+	if typeName == "" || e.rootTypes[queryRootFieldName(typeName)] != typeName {
+		return fmt.Errorf("type %q has no typed root", typeName)
+	}
+	if e.deps.ReadOverlay != nil && !e.deps.ReadOverlay.Empty() {
+		return fmt.Errorf("this root reads the index and cannot include staged edits")
+	}
+	return nil
+}
+
+// indexedRootNodes reads the nodes a typed root's filters select from index
+// rows alone. A filter the index cannot evaluate is an error, never a partial
+// selection.
+func (e *executor) indexedRootNodes(ctx context.Context, typeName string, filters any) ([]semdb.OntologyGroupNode, []string, error) {
+	e = e.withInterfaceLinkResolver(typeName)
+	var err error
+	if e.schema.Interfaces[typeName] != nil {
+		err = e.validateInterfaceRootConstraints(ctx, typeName, map[string]any{"filters": filters})
+	} else {
+		err = e.validateLinkRootFilters(ctx, typeName, filters)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	plan := e.indexedOntologyNodeRootPlan(ctx, typeName, map[string]any{"filters": filters})
+	if len(plan.residual) > 0 {
+		names := make([]string, 0, len(plan.residual))
+		for _, filter := range plan.residual {
+			names = append(names, fmt.Sprintf("%s %s", filter.Field, cmp.Or(filter.Op, "eq")))
+		}
+		return nil, nil, fmt.Errorf("filters [%s] cannot be evaluated from the index, so the result would be partial; use an indexed field and operator", strings.Join(names, ", "))
+	}
+	return e.groupReads.nodes(ctx, e.deps.Store, plan.indexed)
+}
 
 // groupReads shares groupCounts index reads across the roots of one request,
 // so a view that batches many counts over the same records reads each plan's

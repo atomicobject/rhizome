@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
@@ -145,11 +144,8 @@ func (e *executor) resolveGroupCounts(ctx context.Context, field *ast.Field, pat
 
 func (e *executor) groupCounts(ctx context.Context, args map[string]any) (groupCountResult, error) {
 	typeName := stringValue(args["type"])
-	if typeName == "" || e.rootTypes[queryRootFieldName(typeName)] != typeName {
-		return groupCountResult{}, fmt.Errorf("type %q has no typed root", typeName)
-	}
-	if e.deps.ReadOverlay != nil && !e.deps.ReadOverlay.Empty() {
-		return groupCountResult{}, fmt.Errorf("counts read the index and cannot include staged edits")
+	if err := e.requireIndexedTypedRoot(typeName); err != nil {
+		return groupCountResult{}, err
 	}
 	// A distinct key reads like a trailing key and counts apart from the groups.
 	by := slices.Clip(anyList(args["by"]))
@@ -160,24 +156,7 @@ func (e *executor) groupCounts(ctx context.Context, args map[string]any) (groupC
 	if err != nil {
 		return groupCountResult{}, err
 	}
-	e = e.withInterfaceLinkResolver(typeName)
-	if e.schema.Interfaces[typeName] != nil {
-		err = e.validateInterfaceRootConstraints(ctx, typeName, args)
-	} else {
-		err = e.validateLinkRootFilters(ctx, typeName, args["filters"])
-	}
-	if err != nil {
-		return groupCountResult{}, err
-	}
-	plan := e.indexedOntologyNodeRootPlan(ctx, typeName, map[string]any{"filters": args["filters"]})
-	if len(plan.residual) > 0 {
-		names := make([]string, 0, len(plan.residual))
-		for _, filter := range plan.residual {
-			names = append(names, fmt.Sprintf("%s %s", filter.Field, cmp.Or(filter.Op, "eq")))
-		}
-		return groupCountResult{}, fmt.Errorf("filters [%s] cannot be evaluated from the index, so counts would be partial; use an indexed field and operator", strings.Join(names, ", "))
-	}
-	nodes, typeNames, err := e.groupReads.nodes(ctx, e.deps.Store, plan.indexed)
+	nodes, typeNames, err := e.indexedRootNodes(ctx, typeName, args["filters"])
 	if err != nil {
 		return groupCountResult{}, err
 	}

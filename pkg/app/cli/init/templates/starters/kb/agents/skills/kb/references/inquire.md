@@ -2,6 +2,67 @@
 
 Use this reference to answer questions spanning primary evidence (`Source`, `Assertion`, `Concept`, `Artifact`) and structured YAML model records (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`, plus any Tier 2 `KbGraphRecord` types).
 
+## 0. Progressive Disclosure Ladder: Pick the Altitude First
+
+Broad or dense-Concept questions should not start with dozens of raw assertions. Climb down only as far as the question needs; each rung is one fast read-only call. All three reads below are inquiry only: never run `areas.mjs`, `neighborhoods.mjs`, `triage.mjs`, or `verify-quotes.mjs` to answer a question.
+
+| Altitude | When | One call |
+| --- | --- | --- |
+| **1. Regions (`Area`)** | Whole-KB orientation, "what do we know about…", multi-domain questions | `rzm agent code execute --input '{}' < .rhizome/modules/kb/scripts/reads/areas.js` (regions, live counts, summaries, staleness; `references/areas.md`) |
+| **2. Dense cities (`Neighborhood`)** | The question centers on one `Concept` with many assertions, or a search hit lands in `neighborhoods/` | `rzm agent code execute --input '{"concept": "concepts/<slug>.md"}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js` |
+| **3. Targeted leaves** | Delta claims, unassigned claims, exact numbers, quotes, stakeholder briefs | Inline drill-down below, then §1's golden pattern for anything outside the Concept |
+
+`reads/neighborhoods.js` returns, for the Concept, `split`, `eligibleCount`, the live `unassignedCount` (with `unassigned` headlines when 30 or fewer), and per neighborhood its `title`, cross-kind `summary` (facts, decisions, risks, and open questions together), `findings` (each with `ok` and `citations`), `summarizedAt`, `membershipUpdatedAt`, `membershipStale`, `memberCount`, `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `restrictedCount`, `tooBig`, `clientWithheld`, and `fresh`. Pass `"audience": "client"` for client-facing answers. When `split` is `false` the Concept has no neighborhoods: go to Altitude 3 or §1 directly. To find which neighborhood covers a topic across the KB, add `neighborhood(semantic: ["<topic>"], first: 10) { path title concept { path } }` to a §1 query.
+
+**Decide from the freshness flags:**
+
+- **Answer from summaries** when the relevant neighborhoods have `fresh === true`, the Concept's `unassignedCount === 0`, and `clientWithheld === false`: for orientation or synthesis questions, answer from the summaries and cite the findings' verified member links directly. No leaf fetch is needed.
+- **Fetch only the delta** when a relevant neighborhood is stale (`newSince > 0`, `editedMembers > 0`, `retiredMembers > 0`, `failingFindings > 0`, or `membershipStale` is `true`), when `unassignedCount > 0`, or when `clientWithheld` is `true`: read the new, edited, and unassigned claims with the drill-down below, and treat the stale summary as context, not evidence.
+- **Always drill into leaves** for load-bearing numbers, verbatim quotes, and stakeholder briefs: read the one or two matching neighborhoods' members and open each cited claim's `provenanceSource` / `passageLocator` passage via `rzm.files` (§1 Call 2).
+
+**Altitude 3 drill-down (one call):** the read scripts share `neighborhoods-core.mjs`, so an inline script can load the same live city and return only the leaves you need, with bodies, under ~10 KB:
+
+```bash
+rzm agent code execute <<'JS'
+const { pathToFileURL } = await import("node:url");
+const core = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/lib/neighborhoods-core.mjs`).href);
+const gql = async (query) => {
+  const r = await rzm.ontologyQuery({ query });
+  if (!r.ok || r.payload?.errors?.length) throw new Error(r.payload?.errors?.[0]?.message ?? r.stderr ?? "query failed");
+  return r.payload.data;
+};
+const concept = "concepts/clm.md", audience = "client";
+const want = new Set([/* neighborhood titles to zoom into; empty = only stale ones */]);
+const city = await core.readConceptNeighborhoods(gql, concept, { audience });
+const byPath = new Map(city.rows.map((r) => [r.path, r]));
+const later = (t, s) => t && (!s || Date.parse(t) > Date.parse(s));
+const pick = [];
+for (const n of city.neighborhoods) {
+  const zoom = want.size ? want.has(n.title) : !n.fresh;
+  if (!zoom) continue;
+  for (const p of n.memberPaths) {
+    const r = byPath.get(p);
+    if (!r) continue;
+    if (want.size || n.membershipStale || n.failingFindings > 0 || n.clientWithheld || later(r.createdAt, n.summarizedAt) || later(r.updatedAt, n.summarizedAt)) {
+      pick.push({ neighborhood: n.title, ...r });
+    }
+  }
+}
+for (const r of city.unassigned) pick.push({ neighborhood: null, ...r });
+const shown = pick.filter((r) => audience !== "client" || !core.isRestricted(r)).slice(0, 25);
+const files = shown.length ? await rzm.files({ inputs: shown.map((r) => r.path), includeContent: true, dedupe: false, budgetChars: 9000 }) : null;
+const body = new Map((files?.payload?.files ?? []).map((f) => [f.path, (f.content ?? "").replace(/^---[\s\S]*?---\n/, "").slice(0, 300)]));
+return {
+  concept, unassignedCount: city.unassignedCount,
+  leaves: shown.map((r) => ({ neighborhood: r.neighborhood, kbId: r.kbId, path: r.path, kind: r.kind, confidence: r.confidence, headline: r.headline, excerpt: body.get(r.path) ?? null })),
+  omitted: pick.length - shown.length,
+  truncatedFiles: (files?.payload?.remaining ?? 0) + (files?.payload?.files ?? []).filter((f) => f.contentTruncated || f.contentOmittedReason).length,
+};
+JS
+```
+
+Disclose `omitted` (restricted leaves withheld from a client answer plus any past the 25-leaf cap) and `truncatedFiles`. A summary is Agent-written text verified only for its citations: label it as a neighborhood summary, not authored truth, and never quote a `clientWithheld` summary to a client.
+
 ## 1. Compose Your Own Query (Inline Code Mode First)
 
 > **Runtime Quick-Facts**

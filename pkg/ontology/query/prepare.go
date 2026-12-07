@@ -119,7 +119,7 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 				continue
 			}
 			if root {
-				if current.Name != "node" && current.Name != "nodes" && current.Name != "note" && current.Name != "notes" && current.Name != "search" && current.Name != "validation" && current.Name != "groupCounts" && current.Name != "resolve" && execSchema.RootTypes[current.Name] == "" && execSchema.RuntimeRoots[current.Name] == "" {
+				if current.Name != "node" && current.Name != "nodes" && current.Name != "note" && current.Name != "notes" && current.Name != "search" && current.Name != "validation" && current.Name != "groupCounts" && current.Name != "similarNodes" && current.Name != "resolve" && execSchema.RootTypes[current.Name] == "" && execSchema.RuntimeRoots[current.Name] == "" {
 					errs = append(errs, Error{Message: fmt.Sprintf("unsupported root field %q", current.Name)})
 					continue
 				}
@@ -172,6 +172,8 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 					break
 				case "groupCounts":
 					errs = append(errs, validateFirstLimit("groupCounts", current.ArgumentMap(variables), groupCountsFirstMax)...)
+				case "similarNodes":
+					errs = append(errs, validateFirstLimit("similarNodes", current.ArgumentMap(variables), similarNodesFirstMax)...)
 				default:
 					if execSchema.RuntimeRoots[current.Name] != "" {
 						break

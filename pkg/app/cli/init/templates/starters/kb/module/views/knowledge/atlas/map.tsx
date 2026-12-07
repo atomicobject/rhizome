@@ -163,6 +163,8 @@ export function AtlasMap({
   walk,
   onSelect,
   onFocus,
+  quarter,
+  onQuarter,
 }: {
   atlas: Atlas;
   street: Street | null;
@@ -189,6 +191,10 @@ export function AtlasMap({
   /** Past the cap: told the places the camera has come to rest in, widest first, so the
    * widest that fits under the cap can load its claims. */
   onFocus?: (scopes: Scope[]) => void;
+  /** The neighborhood selected in a city, washed on its plan. */
+  quarter?: { cityId: string; id: string } | null;
+  /** A neighborhood's street name was clicked. */
+  onQuarter?: (cityId: string, id: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
@@ -285,6 +291,13 @@ export function AtlasMap({
     if (!hit) return onSelect(null);
     const at = hit.indexOf(":");
     const kind = hit.slice(0, at);
+
+    if (kind === "quarter") {
+      const [cityId, id] = hit.slice(at + 1).split("|");
+      quiet.current = `city:${cityId}`;
+
+      return onQuarter?.(cityId, id);
+    }
 
     const next: Selection = {
       kind: kind === "city" ? "city" : kind === "claim" ? "claim" : "area",
@@ -462,6 +475,7 @@ export function AtlasMap({
               terrain={terrain}
               blocked={blocked}
               measure={measure}
+              quarter={quarter}
             />
           </svg>
           <Crumbs items={crumbItems} label="Where you are on the atlas" />

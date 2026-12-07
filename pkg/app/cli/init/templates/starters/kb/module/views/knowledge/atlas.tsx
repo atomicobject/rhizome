@@ -23,6 +23,7 @@ import {
   activity,
   dateOf,
   highways,
+  holds,
   onlyFor,
   placeClaims,
   type Scope,
@@ -41,6 +42,8 @@ import {
 } from "./atlas/lens.ts";
 import { AtlasMap } from "./atlas/map.tsx";
 import { AtlasPanel } from "./atlas/panel.tsx";
+import { lensFor, splitOf } from "./atlas/neighborhoods.ts";
+import { useCityNeighborhoods, type NbState } from "./atlas/nbhd-panel.tsx";
 import { useSize, type Crumb, type Pad, type Selection } from "./atlas/view.ts";
 import "./knowledge.css";
 import "./atlas/style.css";
@@ -273,14 +276,33 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   }, [atlas, scope, scoped.data, nearby, near.data]);
   const local = loaded?.dots ?? null;
 
+  // A dense city's neighborhoods (SPEC-0146 US4) are read only for the city in focus: the one
+  // selected (kept while a claim inside it is selected), or the city the camera has zoomed into.
+  // The world outline never reads them.
+  const [focusCity, setFocusCity] = useState("");
+  const focused = useRef("");
+
+  if (city) focused.current = city.id;
+  else if (!claim) focused.current = "";
+
+  const nbTarget = focused.current || focusCity;
+  const nbRead = useCityNeighborhoods(nbTarget, product);
+  const nbCity = nbRead.data?.concept === nbTarget ? nbRead.data : null;
+  const want = params.quarters === "kind" ? "kind" : "";
+  const split = useMemo(() => {
+    const s = want === "kind" ? null : splitOf(nbCity);
+
+    return s && nbCity ? new Map([[nbCity.concept, s]]) : undefined;
+  }, [nbCity, want]);
+
   const street = useMemo(
     () =>
       dots.data?.complete
-        ? placeClaims(atlas, dots.data.dots, when)
+        ? placeClaims(atlas, dots.data.dots, when, undefined, undefined, split)
         : sample
-          ? placeClaims(atlas, loaded?.dots ?? [], when, loaded?.only, sample)
+          ? placeClaims(atlas, loaded?.dots ?? [], when, loaded?.only, sample, split)
           : null,
-    [atlas, dots.data, when, sample, loaded],
+    [atlas, dots.data, when, sample, loaded, split],
   );
 
   // The time lens dates each claim by its source when the claims are loaded.
@@ -298,6 +320,20 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   const lens = useMemo(() => ({ from, to }), [from, to]);
 
   const claimMark = claim ? street?.byPath.get(claim) : undefined;
+
+  const nbhd = isText(params.nbhd) ? params.nbhd : "";
+
+  const nbLens = lensFor(nbCity, !!nbCity && holds(street, nbCity.concept), want);
+  const nb: NbState | null = nbCity
+    ? {
+        city: nbCity,
+        lens: nbLens.lens,
+        forced: nbLens.forced,
+        pick: concept === nbCity.concept ? nbhd : "",
+        onPick: (id) => setViewParams({ nbhd: id }),
+        onLens: (l) => setViewParams({ quarters: l === "kind" ? "kind" : null }),
+      }
+    : null;
 
   const sel = useMemo<Selection>(
     () =>
@@ -320,6 +356,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
       area: s?.kind === "area" ? s.id : null,
       concept: s?.kind === "city" ? s.id : null,
       claim: s?.kind === "claim" ? s.id : null,
+      nbhd: null,
     });
 
     if (s) setGuide(true);
@@ -404,14 +441,19 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
           perMonth={dated?.perMonth ?? null}
           walk={walk}
           onSelect={select}
-          onFocus={
-            sampled
-              ? (scopes) => {
-                  const fit = scopes.find(fits);
-                  setFocus(fit ? keyOf(fit) : "");
-                }
-              : undefined
-          }
+          quarter={nb?.pick ? { cityId: nb.city.concept, id: nb.pick } : null}
+          onQuarter={(cityId, id) => {
+            setViewParams({ area: null, claim: null, concept: cityId, nbhd: id });
+            setGuide(true);
+          }}
+          onFocus={(scopes) => {
+            const c = scopes.find((s): s is { conceptId: string } => "conceptId" in s);
+            setFocusCity(c ? c.conceptId : "");
+            if (sampled) {
+              const fit = scopes.find(fits);
+              setFocus(fit ? keyOf(fit) : "");
+            }
+          }}
         />
         {narrow || guide ? (
           <AtlasPanel
@@ -424,6 +466,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
             sel={sel}
             lens={lens}
             onSelect={select}
+            nb={nb}
             onWalk={(cityId) => {
               setWalk((w) => ({ cityId, n: (w?.n ?? 0) + 1 }));
               setSheet(false);

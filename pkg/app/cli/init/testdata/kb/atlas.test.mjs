@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   activity,
+  arcs,
   cityScale,
   dateOf,
   focusOf,
@@ -57,6 +58,17 @@ import {
   worldCenter,
   zoomXfAt,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/camera.ts";
+import {
+  FINDING_WITHHELD,
+  RETIRED,
+  UNASSIGNED,
+  WITHHELD,
+  lensFor,
+  membersOf,
+  nbView,
+  splitOf,
+} from "../../templates/starters/kb/module/views/knowledge/atlas/neighborhoods.ts";
+import * as nbCore from "../../templates/starters/kb/module/views/knowledge/lib/neighborhoods-core.mjs";
 
 const stats = (members, extra = {}) => ({
   members,
@@ -932,4 +944,353 @@ test("stepOutTarget walks street -> city -> area -> root monotonically and retur
   const afterRegion = stepOutTarget(atlas, regionXf, w, h);
   assert.ok(afterRegion);
   assert.ok(Math.abs(afterRegion.k / root.k - 1) < 1e-6);
+});
+
+// ---- Neighborhood quarters (SPEC-0146 US4): the city-scoped read's result drawn on the plan.
+
+const T0 = "2026-11-15T00:00:00Z";
+const BEFORE = "2026-11-01T00:00:00Z";
+const LATER = "2026-12-01T00:00:00Z";
+const kbOf = (path) => path.split("/").pop().replace(/\.md$/, "");
+
+/** A member row of the city read for a drawn claim. */
+const rowOf = (d, extra = {}) => ({
+  path: d.path,
+  kbId: kbOf(d.path),
+  headline: d.title,
+  kind: d.kind,
+  confidence: d.confidence,
+  createdAt: BEFORE,
+  updatedAt: BEFORE,
+  sensitivity: d.sensitivity,
+  products: [],
+  tags: [],
+  supersededBy: [],
+  memberConcepts: d.conceptIds.map((path) => ({ path })),
+  ...extra,
+});
+
+const nbNote = (concept, slug, kbId, members, body = "", extra = {}) =>
+  nbCore.neighborhoodFromRow({
+    path: `neighborhoods/x/${slug}.md`,
+    kbId,
+    title: slug[0].toUpperCase() + slug.slice(1),
+    concept: { path: concept },
+    members,
+    content: body,
+    ...extra,
+  });
+
+/** The city read's result, as `readConceptNeighborhoods` returns it. */
+const cityRead = (concept, notes, rows, extra = {}) => ({
+  ...nbCore.computeCity({ concept: { path: concept }, neighborhoods: notes, rows, ...extra }),
+  notes,
+  rows,
+});
+
+const KINDS = ["fact", "risk", "decision", "question", "need", "rule"];
+
+/** City P with two neighborhoods, two unassigned claims, a withdrawn claim drawn there, and a
+ * claim naming P and Q that is drawn in Q (its own area is Q's home). */
+function splitFixture(extraMembers = 0) {
+  const atlas = buildAtlas(outline(40));
+  const [P, Q] = [atlas.cities[0], atlas.cities.find((c) => c.homeId !== atlas.cities[0].homeId)];
+  const claim = (id, extra = {}) =>
+    dot(`claims/${id}.md`, { conceptIds: [P.id], homeId: P.homeId, ...extra });
+  const dots = [
+    ...Array.from({ length: 10 + extraMembers }, (_, i) =>
+      claim(`a-${i}`, { kind: KINDS[i % 6], confidence: i % 3 ? "hypothesis" : "validated" }),
+    ),
+    claim("m-1", { conceptIds: [P.id, Q.id], homeId: Q.homeId }),
+    claim("u-1"),
+    claim("u-2", { kind: "risk" }),
+    claim("w-1"),
+  ];
+  const rows = dots.map((d) => rowOf(d, kbOf(d.path) === "w-1" ? { withdrawnAt: BEFORE } : {}));
+  const alpha = ["a-0", "a-1", "a-2", "a-3", "a-4", "m-1"];
+  const beta = ["a-5", "a-6", "a-7", "a-8", "a-9", "w-1"];
+
+  for (let i = 10; i < 10 + extraMembers; i++) alpha.push(`a-${i}`);
+  const notes = [
+    nbNote(P.id, "alpha", "nbhd-aaaaaaaaaaaa", alpha),
+    nbNote(P.id, "beta", "nbhd-bbbbbbbbbbbb", beta),
+  ];
+
+  return { atlas, P, Q, dots, rows, notes, city: cityRead(P.id, notes, rows) };
+}
+
+/** Which part a mark's angle falls in. */
+const partAt = (c, parts, m) => {
+  const ang = Math.atan2(m.y - c.y, m.x - c.x);
+
+  return arcs(c, parts).find((q) => {
+    const span = q.end - q.a0;
+    const off = (((ang - q.a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+
+    return off < span;
+  })?.id;
+};
+
+test("a split city stands its drawn claims in neighborhood quarters, in a fixed hash order", () => {
+  const { atlas, P, Q, dots, city } = splitFixture();
+  const split = splitOf(city);
+  const street = placeClaims(
+    atlas,
+    dots,
+    undefined,
+    undefined,
+    undefined,
+    new Map([[P.id, split]]),
+  );
+  const parts = street.quarters.get(P.id);
+  const order = nbCore.sectorOrder(city.neighborhoods).map((n) => n.id);
+
+  // Neighborhoods in sectorOrder, then Unassigned, then the drawn claim that is no member.
+  assert.deepEqual(
+    parts.map((q) => q.id),
+    [...order, UNASSIGNED, RETIRED],
+  );
+  assert.deepEqual(
+    city.neighborhoods.map((n) => n.id),
+    order,
+    "computeCity already returns sectorOrder",
+  );
+  // One partition drives positions, names, hit targets and counts.
+  const byCity = street.byCity.get(P.id);
+
+  for (const m of byCity) {
+    assert.equal(partAt(P, parts, m), split.of(m.dot), `${m.dot.path} stands in its quarter`);
+    assert.equal(m.glyph, glyphOf(m.dot.kind), "each mark keeps its kind glyph");
+  }
+  assert.equal(
+    parts.reduce((s, q) => s + q.count, 0),
+    byCity.length,
+  );
+  assert.ok(parts.filter((q) => q.id !== RETIRED).every((q) => q.pick));
+  assert.ok(!parts.find((q) => q.id === RETIRED).pick);
+
+  // Display-home counts on the plan vs all eligible members in the panel: the claim naming P
+  // and Q is drawn in Q, yet counts as one of Alpha's members.
+  const alpha = city.neighborhoods.find((n) => n.title === "Alpha");
+  const beta = city.neighborhoods.find((n) => n.title === "Beta");
+  const drawn = (id) => parts.find((q) => q.id === id).count;
+
+  assert.equal(alpha.memberCount, 6);
+  assert.equal(drawn(alpha.id), 5);
+  assert.ok(street.byCity.get(Q.id).some((m) => m.dot.path === "claims/m-1.md"));
+  assert.equal(membersOf(city, alpha.id).length, 6, "the panel pages every eligible member");
+  assert.ok(membersOf(city, alpha.id).some((r) => r.path === "claims/m-1.md"));
+  // A withdrawn claim listed in Beta is no member: it counts nowhere but stands apart.
+  assert.equal(beta.memberCount, 5);
+  assert.equal(drawn(beta.id), 5);
+  assert.equal(drawn(RETIRED), 1);
+  assert.equal(
+    Object.values(beta.kinds).reduce((t, v) => t + v, 0),
+    5,
+    "kind counts cover its eligible members",
+  );
+
+  // The Unassigned quarter counts what computeCity calls unassigned.
+  assert.equal(city.unassignedCount, 2);
+  assert.equal(drawn(UNASSIGNED), city.unassignedCount);
+  assert.deepEqual(
+    membersOf(city, UNASSIGNED).map((r) => r.kbId),
+    ["u-1", "u-2"],
+  );
+
+  // More claims change spans, never the order.
+  const more = splitFixture(9);
+  const grown = placeClaims(
+    more.atlas,
+    more.dots,
+    undefined,
+    undefined,
+    undefined,
+    new Map([[more.P.id, splitOf(more.city)]]),
+  ).quarters.get(more.P.id);
+
+  assert.deepEqual(
+    grown.map((q) => q.id),
+    parts.map((q) => q.id),
+  );
+  const span = (qs, id) => {
+    const q = arcs(P, qs).find((x) => x.id === id);
+
+    return q.end - q.a0;
+  };
+
+  assert.ok(
+    span(grown, alpha.id) > span(parts, alpha.id),
+    "a fuller quarter takes more of the circle",
+  );
+});
+
+test("the By kind lens keeps the SPEC-0145 kind quarters; a city without neighborhoods never splits", () => {
+  const { atlas, P, dots, city } = splitFixture();
+  const byKind = placeClaims(atlas, dots).quarters.get(P.id);
+
+  assert.ok(byKind.length > 1);
+  assert.ok(
+    byKind.every((q) =>
+      ["known", "decided", "wanted", "believed", "risks", "open", "other"].includes(q.id),
+    ),
+  );
+  assert.ok(byKind.every((q) => !q.pick));
+  assert.deepEqual(
+    placeClaims(atlas, dots).quarters.get(P.id),
+    placeClaims(atlas, dots, undefined, undefined, undefined, new Map()).quarters.get(P.id),
+  );
+
+  // Neighborhoods by default when drawn; By kind on request.
+  assert.deepEqual(lensFor(city, true, ""), { toggle: true, forced: false, lens: "neighborhoods" });
+  assert.deepEqual(lensFor(city, true, "kind"), { toggle: true, forced: false, lens: "kind" });
+  // No neighborhoods (none written, or no Neighborhood type in the vault): no toggle, kind quarters.
+  assert.equal(splitOf(null), null);
+  const none = cityRead(P.id, [], city.rows);
+
+  assert.equal(none.split, false);
+  assert.equal(splitOf(none), null);
+  assert.deepEqual(lensFor(null, true, ""), { toggle: false, forced: false, lens: "kind" });
+  assert.deepEqual(lensFor(none, true, ""), { toggle: false, forced: false, lens: "kind" });
+});
+
+test("a restricted member withholds a client neighborhood's summary and cited findings", () => {
+  const { P, dots, notes } = splitFixture();
+  const body = [
+    "## Summary",
+    "",
+    "Alpha covers the intake rules.",
+    "",
+    "## Findings",
+    "",
+    "- Intake is manual ([[claims/a-0]]).",
+    "- Review is weekly ([[claims/a-1]]).",
+    "",
+  ].join("\n");
+  const summarized = {
+    summarizedAt: T0,
+    findingsSection: { citedAssertions: [{ path: "claims/a-0.md" }, { path: "claims/a-1.md" }] },
+  };
+  const alphaNote = nbNote(P.id, "alpha", "nbhd-aaaaaaaaaaaa", notes[0].members, body, summarized);
+  // a-0 became team-only after the summary was written.
+  const rows = dots.map((d) =>
+    rowOf(
+      d,
+      kbOf(d.path) === "a-0"
+        ? { sensitivity: "team-only", updatedAt: LATER, headline: "Secret intake" }
+        : {},
+    ),
+  );
+  const resolved = { "claims/a-0": "claims/a-0.md", "claims/a-1": "claims/a-1.md" };
+  const city = cityRead(P.id, [alphaNote, notes[1]], rows, { resolved });
+  const alpha = city.neighborhoods.find((n) => n.title === "Alpha");
+  const v = nbView(alpha);
+
+  assert.ok(alpha.clientWithheld);
+  assert.equal(v.withheld, true);
+  assert.equal(v.summary, WITHHELD);
+  assert.equal(v.badge, WITHHELD);
+  assert.equal(v.findings[0].text, FINDING_WITHHELD);
+  assert.equal(v.findings[0].withheld, true);
+  assert.equal(v.findings[0].citations[0].title, "A restricted claim");
+  assert.equal(v.findings[0].citations[0].problem, "restricted");
+  // The finding citing only a visible claim still reads.
+  assert.equal(v.findings[1].text, "Review is weekly ([[claims/a-1]]).");
+  const shown = JSON.stringify(v);
+
+  assert.ok(
+    !shown.includes("intake rules") && !shown.includes("manual") && !shown.includes("Secret"),
+  );
+  assert.equal(alpha.restrictedCount, 1);
+
+  // A team neighborhood is not withheld for the same restriction.
+  const team = cityRead(
+    P.id,
+    [
+      nbNote(P.id, "alpha", "nbhd-aaaaaaaaaaaa", notes[0].members, body, {
+        ...summarized,
+        audience: "team",
+      }),
+    ],
+    rows,
+    { resolved },
+  ).neighborhoods[0];
+
+  assert.equal(team.clientWithheld, false);
+  assert.equal(nbView(team).summary, "Alpha covers the intake rules.");
+});
+
+test("a sampled city over the cap stands its marks by kind; the panel keeps every neighborhood", () => {
+  const o = sized(200, 250);
+  const atlas = buildAtlas(o);
+  const per = perFor(o.total, 5000);
+  const sample = {
+    dots: sampleClaims(o, (id) => atlas.cityById.get(id).homeId, new Map(), per),
+    per,
+  };
+  const city = atlas.cities.find((c) => c.concept.members === 250);
+  const own = Array.from({ length: 250 }, (_, i) =>
+    dot(`claims/own-${String(i).padStart(3, "0")}.md`, {
+      conceptIds: [city.id],
+      homeId: city.homeId,
+      kind: KINDS[i % 6],
+    }),
+  );
+  const rows = own.map((d) => rowOf(d));
+  const ids = rows.map((r) => r.kbId);
+  const notes = [
+    nbNote(city.id, "east", "nbhd-eeeeeeeeeeee", ids.slice(0, 100)),
+    nbNote(city.id, "west", "nbhd-ffffffffffff", ids.slice(100, 230)),
+  ];
+  const read = cityRead(city.id, notes, rows);
+  const split = new Map([[city.id, splitOf(read)]]);
+
+  // Sampled (the city is over a low cap, so its own claims are not loaded).
+  const sampled = placeClaims(atlas, [], undefined, undefined, sample, split);
+  const kindIds = new Set(["known", "decided", "wanted", "believed", "risks", "open", "other"]);
+
+  assert.ok(!holds(sampled, city.id));
+  assert.ok(sampled.quarters.get(city.id).every((q) => kindIds.has(q.id) && !q.pick));
+  assert.deepEqual(lensFor(read, holds(sampled, city.id), ""), {
+    toggle: true,
+    forced: true,
+    lens: "kind",
+  });
+  // The panel still has the full list with exact eligible counts.
+  assert.equal(read.eligibleCount, 250);
+  assert.deepEqual(
+    read.neighborhoods.map((n) => n.memberCount).sort((a, b) => a - b),
+    [100, 130],
+  );
+  assert.equal(read.unassignedCount, 20);
+
+  // Loaded on its own (under the cap), the same city splits into its neighborhoods.
+  const loaded = placeClaims(
+    atlas,
+    own,
+    undefined,
+    onlyFor(atlas, { conceptId: city.id }),
+    sample,
+    split,
+  );
+  const parts = loaded.quarters.get(city.id);
+
+  assert.ok(holds(loaded, city.id));
+  assert.deepEqual(
+    parts.map((q) => [q.id, q.count]),
+    [...read.neighborhoods.map((n) => [n.id, n.memberCount]), [UNASSIGNED, 20]],
+  );
+  assert.deepEqual(lensFor(read, true, ""), { toggle: true, forced: false, lens: "neighborhoods" });
+});
+
+test("S7/S16: splitOf places an eligible claim without a kbId into Unassigned rather than Retired", () => {
+  const conceptId = "concepts/c0.md";
+  const rows = [
+    { path: "assertions/a1.md", kbId: "a1", headline: "One", kind: "fact", confidence: "validated", createdAt: BEFORE, updatedAt: BEFORE, memberConcepts: [{ path: conceptId }], supersededBy: [], tags: [] },
+    { path: "assertions/noid.md", kbId: null, headline: "No ID", kind: "fact", confidence: "validated", createdAt: BEFORE, updatedAt: BEFORE, memberConcepts: [{ path: conceptId }], supersededBy: [], tags: [] },
+  ];
+  const read = cityRead(conceptId, [nbNote(conceptId, "n1", "nbhd-111111111111", ["a1"])], rows);
+  const split = splitOf(read);
+  assert.equal(split.of({ path: "assertions/a1.md" }), "nbhd-111111111111");
+  assert.equal(split.of({ path: "assertions/noid.md" }), UNASSIGNED);
 });

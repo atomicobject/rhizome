@@ -5,17 +5,17 @@
 // what is large enough on screen to be read, never a fixed zoom: a region's provinces once the
 // region fills the frame, the largest cities in view, a plan's quarters once it opens, a claim
 // once its ring is wide enough. No state.
-import type { Counts } from "../vault/model.ts";
 import { boxOf, clamp, hash, inside, polyPath, type Pt } from "./geometry.ts";
 import { LEVELS, PLAN, TINTS, UNMAPPED, type Atlas, type City } from "./layout.ts";
 import {
   arc,
+  arcs,
   holds,
   isOpen,
   planScale,
-  sectors,
   type ClaimMark,
   type Highway,
+  type Part,
   type Patch,
   type Street,
 } from "./claims.ts";
@@ -26,6 +26,7 @@ import {
   levelDepth,
   placeLabels,
   priority,
+  quarters,
   showsAt,
   smooth,
   wrap,
@@ -71,22 +72,25 @@ const tintWash = (t: number, a: number) => `rgba(${TINTS[Math.max(0, t)].join(",
 const n0 = (v: number) => v.toLocaleString("en-US");
 
 /** A city plan in world units: paper, ring streets, the avenues between its quarters, the
- * wall. An uncharted city (no claims yet) is a dashed wall round empty ground. `byKind` is
- * what stands in it, and `u` the scale its marks stand at. */
+ * wall. An uncharted city (no claims yet) is a dashed wall round empty ground. `parts` are its
+ * quarters, `u` the scale its marks stand at, and `pick` the quarter selected, washed in red. */
 function Plan({
   c,
   alpha,
   k,
   u,
-  byKind,
+  parts,
+  pick,
 }: {
   c: City;
   alpha: number;
   k: number;
   u: number;
-  byKind: Counts;
+  parts: Part[];
+  pick?: string;
 }) {
-  const qs = sectors(c, byKind);
+  const qs = arcs(c, parts);
+  const picked = qs.find((q) => q.id === pick);
   const rings = Math.ceil((c.R / u - 7 - PLAN.r0) / PLAN.dr) + 1;
   const empty = c.concept.members <= 0;
 
@@ -94,6 +98,7 @@ function Plan({
     `${c.x + c.R * r * Math.cos(a)},${c.y + c.R * r * Math.sin(a)}`;
 
   const streets = smooth(40, 90, c.R * k);
+  const r0 = (PLAN.r0 * u) / c.R / 1.6;
 
   return (
     <g opacity={alpha} pointerEvents="none">
@@ -119,11 +124,18 @@ function Plan({
             qs.map((q) => (
               <path
                 key={q.id}
-                d={`M${at((PLAN.r0 * u) / c.R / 1.6, q.a0)}L${at(1, q.a0)}`}
+                d={`M${at(r0, q.a0)}L${at(1, q.a0)}`}
                 vectorEffect="non-scaling-stroke"
               />
             ))}
         </g>
+      )}
+      {picked && (
+        <path
+          className="atlas-quarter-sel"
+          d={`M${at(r0, picked.a0)}L${at(1, picked.a0)}A${c.R},${c.R} 0 ${picked.end - picked.a0 > Math.PI ? 1 : 0},1 ${at(1, picked.end)}L${at(r0, picked.end)}A${c.R * r0},${c.R * r0} 0 ${picked.end - picked.a0 > Math.PI ? 1 : 0},0 ${at(r0, picked.a0)}Z`}
+          vectorEffect="non-scaling-stroke"
+        />
       )}
       <circle
         cx={c.x}
@@ -138,7 +150,7 @@ function Plan({
 }
 
 /** Street names round an open plan: each quarter's name and count, from the claims drawn when
- * the street is known, else from the concept's counts. */
+ * the street is known, else from the concept's counts. A neighborhood's name selects it. */
 function streetNames(
   c: City,
   k: number,
@@ -146,14 +158,14 @@ function streetNames(
   alpha: number,
   name: Name,
   compact: boolean,
-  byKind: Counts,
+  parts: Part[],
   risksOpen?: number,
 ) {
   const Rpx = c.R * k;
 
   if (Rpx < 80) return;
 
-  for (const q of sectors(c, byKind)) {
+  for (const q of arcs(c, parts)) {
     const [lx, ly] = S(c.x + c.R * Math.cos(q.mid), c.y + c.R * Math.sin(q.mid));
 
     // Beside the wall at the quarter's middle, else further along the rim within the quarter;
@@ -184,6 +196,14 @@ function streetNames(
         ? `Risks raised · ${n0(q.count)}, ${n0(risksOpen)} open`
         : `${q.label} · ${n0(q.count)}`;
 
+    const style: Style = {
+      cls: "atlas-name atlas-name-street",
+      alpha: alpha * smooth(80, 130, Rpx),
+    };
+
+    // A neighborhood's name selects it.
+    if (q.pick) style.sel = `quarter:${c.id}|${q.id}`;
+
     name(
       {
         key: `q:${c.id}:${q.id}`,
@@ -195,7 +215,7 @@ function streetNames(
         font: "italic 600",
         anchors,
       },
-      { cls: "atlas-name atlas-name-street", alpha: alpha * smooth(80, 130, Rpx) },
+      style,
     );
   }
 }
@@ -322,6 +342,7 @@ export function Scene({
   terrain,
   blocked,
   measure,
+  quarter,
 }: {
   atlas: Atlas;
   street: Street | null;
@@ -337,6 +358,8 @@ export function Scene({
   /** Screen rectangles the plates cover; names keep off them. */
   blocked: Rect[];
   measure: Measure;
+  /** The neighborhood selected in a city, if any. */
+  quarter?: { cityId: string; id: string } | null;
 }) {
   const k = t.k,
     z = k / k0,
@@ -366,9 +389,9 @@ export function Scene({
   const drawn = [...plans, ...symbols];
   const isPlan = new Set(plans);
 
-  // What stands in a city: the claims drawn there, else (sampled) the concept's own counts.
-  const kinds = (c: City): Counts =>
-    street && holds(street, c.id) ? (street.kinds.get(c.id) ?? {}) : c.concept.byKind;
+  // A city's quarters: those its drawn claims stand in, else (sampled) its kinds by count.
+  const parts = (c: City): Part[] =>
+    street && holds(street, c.id) ? (street.quarters.get(c.id) ?? []) : quarters(c.concept.byKind);
   // The scale its marks stand at; an empty plan is ruled for what it would hold.
   const scaleOf = (c: City) => street?.byCity.get(c.id)?.[0]?.u ?? planScale(c, c.concept.members);
 
@@ -628,7 +651,7 @@ export function Scene({
             .length
         : undefined;
 
-    streetNames(c, k, S, fade(`c:${c.id}`), name, compact, kinds(c), risksOpen);
+    streetNames(c, k, S, fade(`c:${c.id}`), name, compact, parts(c), risksOpen);
   }
 
   // Claims: every visible mark is drawn; up close a claim carries its headline.
@@ -1015,7 +1038,15 @@ export function Scene({
             })}
         </g>
         {plans.map((c) => (
-          <Plan key={c.id} c={c} k={k} u={scaleOf(c)} alpha={fade(`c:${c.id}`)} byKind={kinds(c)} />
+          <Plan
+            key={c.id}
+            c={c}
+            k={k}
+            u={scaleOf(c)}
+            alpha={fade(`c:${c.id}`)}
+            parts={parts(c)}
+            pick={quarter?.cityId === c.id ? quarter.id : undefined}
+          />
         ))}
         {drawn.flatMap((c) => {
           const a = 0.82 * (1 - 0.8 * smooth(70, 300, c.R * k));

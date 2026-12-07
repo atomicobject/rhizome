@@ -37,6 +37,7 @@ func buildSDL(schema *ontoschema.Schema) (string, map[string]string, map[string]
 	writeEnumSDL(&b, schema)
 	writeFilterSDL(&b)
 	b.WriteString(groupCountsSDL())
+	b.WriteString(similarNodesSDL())
 	writeNodeInterfacesSDL(&b, schema)
 	typeNames, rootTypes, runtimeRoots, err := writeQueryRootsSDL(&b, schema)
 	if err != nil {
@@ -118,6 +119,7 @@ func writeQueryRootsSDL(b *strings.Builder, schema *ontoschema.Schema) ([]string
 	b.WriteString("  search(query: [String!]!, type: String, first: Int = 20): NodeSearchResult!\n")
 	b.WriteString("  validation(check: String, scopeKind: String = \"global\", scopeKey: String, firstIssues: Int = 100): ValidationState!\n")
 	b.WriteString("  " + groupCountsRootSDL + "\n")
+	b.WriteString("  " + similarNodesRootSDL + "\n")
 	for _, line := range runtimeRootFieldsSDL() {
 		b.WriteString("  ")
 		b.WriteString(line)
@@ -151,7 +153,7 @@ func writeQueryRootsSDL(b *strings.Builder, schema *ontoschema.Schema) ([]string
 	rootTypes := make(map[string]string, len(typeNames))
 	usedRoots := map[string]string{
 		"node": "built-in", "nodes": "built-in", "note": "built-in", "notes": "built-in",
-		"resolve": "built-in", "search": "built-in", "validation": "built-in", "groupCounts": "built-in",
+		"resolve": "built-in", "search": "built-in", "validation": "built-in", "groupCounts": "built-in", "similarNodes": "built-in",
 	}
 	runtimeRoots := builtinRuntimeRoots()
 	for root := range runtimeRoots {

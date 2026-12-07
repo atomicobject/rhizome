@@ -1,0 +1,7 @@
+description: Verify every Neighborhood note's concept, unique and disjoint members, and findings that cite current, non-superseded, audience-appropriate member claims; exits non-zero on any error or failing finding
+inputs:
+  concept: { kind: string }
+  neighborhood: { kind: string }
+run:
+  command: [node, "{module}/scripts/neighborhoods.mjs", "verify", "--stdin"]
+timeout: 2m

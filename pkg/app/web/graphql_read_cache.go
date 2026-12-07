@@ -24,9 +24,9 @@ var graphQLCoveredRoots = map[string]bool{
 }
 
 // GraphQL roots that read state outside the generation and are never cached:
-// search ranks with embeddings, which write through their own runtime, and
-// code context packs read code files and code embeddings.
-var graphQLBypassRoots = map[string]bool{"search": true, "code": true}
+// search and similarNodes read embeddings, which write through their own
+// runtime, and code context packs read code files and code embeddings.
+var graphQLBypassRoots = map[string]bool{"search": true, "similarNodes": true, "code": true}
 
 // Fields under `ontology` whose answer depends on the caller or the clock:
 // currentUser is the configured person, and nextId allocates identifiers that

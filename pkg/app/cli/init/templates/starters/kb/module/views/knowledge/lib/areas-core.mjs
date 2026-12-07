@@ -262,8 +262,14 @@ const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
  * `restricted` (team-only or leadership in a client area). When `area.resolved` carries each
  * target's resolution from GraphQL `resolve(ref:)`, verification uses it directly; otherwise an
  * explicit path never falls back to basename and ambiguous basenames fail as unresolved.
- * Restricted citations in a client area keep their problem reason with a redacted headline. */
-export function verifyFindings(area, tree, citedRows, member = membership(tree)) {
+ * Restricted citations in a client area keep their problem reason with a redacted headline.
+ * `isMember(row)` replaces area membership for other owners, such as a neighborhood (SPEC-0146),
+ * so one verifier serves both; `tree` and `member` are then unused. */
+export function verifyFindings(area, tree, citedRows, member, { isMember } = {}) {
+  if (!isMember) {
+    const m = member ?? membership(tree);
+    isMember = (row) => m((row.memberConcepts ?? []).map((c) => c.path).sort(), (row.tags ?? []).map(tagName).sort()).areas.has(area.path);
+  }
   const rows = citedRows.filter((r) => area.cited.includes(r.path));
   const rowsByPath = new Map(rows.map((r) => [r.path, r]));
   const find = (target) => {
@@ -286,7 +292,7 @@ export function verifyFindings(area, tree, citedRows, member = membership(tree))
       const row = find(target);
       if (!row) { problems.push({ target, reason: 'unresolved' }); continue; }
       const at = { target, path: row.path };
-      if (!member((row.memberConcepts ?? []).map((c) => c.path).sort(), (row.tags ?? []).map(tagName).sort()).areas.has(area.path)) problems.push({ ...at, reason: 'not-member' });
+      if (!isMember(row)) problems.push({ ...at, reason: 'not-member' });
       if (isWithdrawn(row)) problems.push({ ...at, reason: 'withdrawn' });
       if (isSuperseded(row)) problems.push({ ...at, reason: 'superseded' });
       if (after(row.updatedAt, area.summarizedAt)) problems.push({ ...at, reason: 'edited' });
@@ -396,8 +402,13 @@ export async function readAreaNotes(gql) {
 
 /** The CITED_SELECTION rows for these assertion paths. */
 export async function readCitedRows(gql, paths) {
-  if (!paths.length) return [];
-  return (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(paths)}}], first: ${paths.length}) { ${CITED_SELECTION} } }`)).r;
+  const out = [];
+  for (let i = 0; i < paths.length; i += 150) {
+    const chunk = paths.slice(i, i + 150);
+    const d = await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chunk)}}], first: ${chunk.length}) { ${CITED_SELECTION} } }`);
+    out.push(...d.r);
+  }
+  return out;
 }
 
 /** Resolves every finding wikilink target across `areas` through `resolve(ref:)`, returning a

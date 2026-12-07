@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines the read-only GraphQL query contract generated from Rhizome ontology SDL: bounded roots, generated type surfaces, GraphQL variables, NodeRef locators, section resolution, relation semantics, batching, errors, limits, semantic fallback, and regression fixtures."
 id: SPEC-0042
 spec-status: active
-last-updated: 2026-12-06
+last-updated: 2026-12-07
 aliases:
   - SPEC-0042
   - ontology-graphql-query-contract
@@ -225,6 +225,27 @@ type GroupCountResult { total: Int!, groups: [GroupCount!]!, truncated: Boolean!
 - `filters` MUST accept what the type's typed root accepts and plan through the same pushdown planner. A filter that stays residual MUST return an error, never a partial count. Unknown types, unknown or non-groupable fields (`@reverse`, sections, SUBTREE or embedded-type `@neighbors`), `bucket` on another field, and a staged edit-session overlay MUST return errors.
 - Execution MUST read only index tables (`ontology_nodes`, `ontology_node_field_values`, `note_tags`, `ontology_edges`): no note projection and no file reads. The public read cache treats it as an index-generation read.
 - The `groupCounts` roots of one request SHOULD share their index reads: each plan's records, each key's values for the type, and the datetime values that range filters compare are read once per request, so a view batching many counts over the same records pays for each read once.
+
+### Stored-Vector Similarity
+
+`similarNodes` scores ontology nodes by exact cosine similarity over their already-stored ordinal-0 `node_body` vectors, as pairs or against on-read group centroids, so scripts can cluster and triage without embedding calls ([[kb-neighborhoods-and-vector-triage|SPEC-0146]] US1).
+
+```graphql
+similarNodes(type: String, filters: [FieldFilterInput!], seedNodeIds: [String!], candidateNodeIds: [String!], groups: [SimilarityGroupInput!], topK: Int = 10, minScore: Float = -1.0, first: Int = 2000): SimilarNodesResult!
+
+input SimilarityGroupInput { label: String!, memberNodeIds: [String!]!, anchorNodeId: String, anchorWeight: Float = 0.0 }
+type SimilarNodeMatch { seedNodeId: String!, seedPath: String, targetNodeId: String, targetPath: String, groupLabel: String, score: Float!, margin: Float }
+type SimilarNodesResult { matches: [SimilarNodeMatch!]!, unembeddedCount: Int!, unembeddedNodeIds: [String!]!, truncated: Boolean!, provider: String, model: String, dimensions: Int, seedCount: Int!, candidateCount: Int! }
+```
+
+- IDs MUST be native `ontology_nodes.node_id` values, in and out; explicit `seedNodeIds`, `candidateNodeIds`, `anchorNodeId`, and `memberNodeIds` MAY name nodes of any type.
+- Selection: without `seedNodeIds`, `type` is required and `type` + `filters` select the seeds. With `seedNodeIds`, `type` + `filters` select the candidates when `candidateNodeIds` and `groups` are both omitted, and MUST be an error otherwise. `groups` selects group mode and MUST NOT combine with `candidateNodeIds`. Otherwise seeds pair with `candidateNodeIds`, or with each other when it is omitted. Filters plan like `groupCounts`: unknown types, residual filters, and a staged edit-session overlay MUST return errors.
+- Execution MUST read only stored vectors and their embedding state, never an embedding provider. A node with no stored vector or no embedding state counts in `unembeddedCount`, and `unembeddedNodeIds` lists the first 100 sorted. All embedded nodes MUST share one `(provider, model, dimensions)`; a mix MUST return an error naming each. Unreadable vector storage MUST return an error with `extensions.code` `SEMANTIC_UNAVAILABLE`.
+- Pair mode MUST score each seed against each candidate except itself, keep each seed's top `topK` with `score >= minScore`, then drop the reverse of a pair already kept (the lower seed ID's orientation wins).
+- Group mode MUST score each seed against each group's centroid: the unit mean of its embedded members' unit vectors; with `anchorNodeId` and `anchorWeight` in `(0, 1]`, `norm(anchorWeight * anchor + (1 - anchorWeight) * memberCentroid)`, or the anchor alone with no embedded member. A group with neither is not scorable. Each seed keeps its top `topK` groups with `score >= minScore`, and each row carries the seed's `margin` (best minus second-best score over all scorable groups, `null` with fewer than two). Labels MUST be unique. Centroids MUST NOT be persisted.
+- `matches` MUST order by `score` descending, then `seedNodeId`, `targetNodeId`, and `groupLabel`, capped at `first` with `truncated`. `seedCount` and `candidateCount` (the group count in group mode) count the distinct selected nodes, embedded or not.
+- Bounds MUST return errors, never partial results: at most 5,000 distinct nodes (seeds, candidates, members, anchors), 2,000 seeds, 500 groups, 20,000 member references, and 2,000,000 dot products (distinct unordered pairs in pair mode, seeds × groups in group mode, counted from the requested sets); `topK` 1 to 5,000; `first` 1 to 50,000; `minScore` −1 to 1; `anchorWeight` 0 to 1.
+- The public read cache MUST NOT cache it, since embeddings write outside the index generation.
 
 ### Error and Nullability Behavior
 
