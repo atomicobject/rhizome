@@ -4,7 +4,7 @@
 // sub-board's, a lens bin's) opens through `usePick`. Either way the details show in the panel,
 // so nothing on the board changes size.
 import { createContext, useContext, type ReactNode } from "react";
-import type { ClaimDotVM, ClaimScope, Counts, FindingVM } from "../vault/model.ts";
+import type { ClaimDotVM, ClaimScope, Counts, FindingVM, VaultOutline } from "../vault/model.ts";
 import { groupOf } from "../lib/kinds.ts";
 import { kindLabel, kindBreakdown, plural, findingProblems } from "./model.ts";
 import type { Slot } from "./layout.ts";
@@ -152,28 +152,32 @@ export function Tiles({ byKind }: { byKind: Counts }) {
 }
 
 /** What picking a sub-board for chat hands the agent: the child area or concept with the claims
- * drawn in it, or, for a tag, the rest or a group, its claims under the board that owns it. */
-export function slotCite(slot: Slot, { product, owner }: { product: string; owner: string }) {
+ * drawn in it, or, for a tag, the rest or a group, its claims under the board that owns it. A
+ * claim is drawn in the first slot it fits, so a slot's count is `drawnHere`, not membership. */
+export function slotCite(slot: Slot, { owner, outline }: { owner: string; outline: VaultOutline }) {
+  const product = outline.product;
   const claims = slot.dots?.map((d) => d.path) ?? [];
-  const values = { claimsByKind: slot.byKind, note: slot.note, product };
+  const drawn = { onBoardOf: owner, drawnHere: slot.total };
+  const area = slot.kind === "child" ? outline.areas.find((a) => a.id === slot.id) : undefined;
+  const concept =
+    slot.kind === "concept" ? outline.concepts.find((c) => c.id === slot.id) : undefined;
 
-  if (slot.kind === "child" && slot.id)
-    return areaCite(
-      { id: slot.id, title: slot.title, stats: { members: slot.total, byKind: slot.byKind } },
-      { product, context: { parentArea: owner } },
-    );
+  if (area) return areaCite(area, { product, context: drawn });
 
-  if (slot.kind === "concept" && slot.id)
-    return conceptCite(
-      { id: slot.id, title: slot.title, members: slot.total, byKind: slot.byKind },
-      { claims, product, context: { onBoardOf: owner } },
-    );
+  if (concept) return conceptCite(concept, { claims, product, context: drawn });
 
   return claimsCite(slot.title, {
     claims,
     total: slot.total,
     owner,
-    values: { ...values, grouping: slot.kind === "tag" ? "domain tag" : slot.kind },
+    values: {
+      claimsByKind: slot.byKind,
+      note: slot.note,
+      product,
+      grouping: slot.kind === "tag" ? "domain tag" : slot.kind,
+      // A concept's kind board: its members of this kind.
+      ...(slot.key.startsWith("k:") ? { kind: slot.key.slice(2) || null } : {}),
+    },
   });
 }
 

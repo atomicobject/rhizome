@@ -895,17 +895,19 @@ export function Scene({
       if (!mk.cityId && d.confidence === "guess" && zu < 6 && hash(d.path) % 3 === 0)
         claimTufts += tuft(x + 3, y + sz + 3, 2.6);
 
+      // The pixels between neighbours on its plan decide whether there is room for a name.
+      const ring = PLAN.ds * mk.u * k;
+
+      // Hit circles stay within half the spacing, so neighbours never overlap and a pick
+      // lands on the same claim a click selects.
       if (!isSample(d) && (sz >= 2.5 || mk === selClaim)) {
         claimHits.push({
           mk,
           x,
           y,
-          r: Math.min(Math.max(sz * 1.4, 4), Math.max(7, sz + 3)),
+          r: Math.min(Math.max(sz * 1.4, 4), Math.max(7, sz + 3), ring / 2),
         });
       }
-
-      // The pixels between neighbours on its plan decide whether there is room for a name.
-      const ring = PLAN.ds * mk.u * k;
 
       if (ring >= CLAIM_NAMES_PX && !isSample(d)) {
         claimRects.push({ x0: x - sz * 1.3, y0: y - sz * 1.3, x1: x + sz * 1.3, y1: y + sz * 1.3 });

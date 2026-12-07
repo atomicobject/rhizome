@@ -80,7 +80,7 @@ export function AreaCanvas({
       onOpen,
       (slot) =>
         slot.id ? (slot.kind === "child" ? step.area(slot.id) : step.concept(slot.id)) : null,
-      { product, owner: area.id },
+      { outline, owner: area.id },
     ),
     ...[...layout.areas.groups, ...layout.concepts.groups].map((g) => ({
       key: g.key,
@@ -220,7 +220,7 @@ export function slotUnits(
   picked: string,
   onOpen: OpenSteps,
   stepOf: (slot: Slot) => string | null,
-  scope: { product: string; owner: string },
+  scope: { outline: VaultOutline; owner: string },
 ): Unit[] {
   return slots
     .map((slot) => ({

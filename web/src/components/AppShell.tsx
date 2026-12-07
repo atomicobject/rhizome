@@ -722,9 +722,7 @@ export function AppShell() {
         </div>
         {/* Notes hosts Chat in its own pane, except on search, which hides the
             note surfaces that pane sits in. */}
-        {route === "agent" || (route === "notes" && !notesSearch) ? null : (
-          <ChatDrawer showPagePicker={desktop} />
-        )}
+        {route === "agent" || (route === "notes" && !notesSearch) ? null : <ChatDrawer />}
       </div>
       <FinderQuickOpen />
       <CitationCapture />

@@ -41,7 +41,9 @@ const CLAIM = `query Claim($ref: String!) {
   node(ref: $ref) { ... on Assertion { path headline kind confidence status createdAt products provenanceSource tags memberConcepts { path } } }
 }`;
 
-const lookup = (query: string, path: string) => ({
+type Lookup = { tool: "ontology_query"; arguments: { query: string; variables: Values } };
+
+const lookup = (query: string, path: string): Lookup => ({
   tool: "ontology_query",
   arguments: { query, variables: { ref: path } },
 });
@@ -53,7 +55,7 @@ function cite(
     related?: { role: string; path: string }[];
     total?: number;
     values: Values;
-    lookups?: ReturnType<typeof lookup>[];
+    lookups?: Lookup[];
   },
 ): CiteProps {
   const listed = inspection.related ?? [];
@@ -229,16 +231,25 @@ export function claimsCite(
     values = {},
   }: { claims: string[]; total: number; owner?: string | null; values?: Values },
 ): CiteProps {
+  // The group's own claims come from its owner's members, filtered as `values` says.
+  const members = owner?.startsWith("areas/")
+    ? AREA_INPUTS
+    : owner?.startsWith("concepts/")
+      ? CONCEPT_MEMBERS
+      : null;
+
   return cite(title, {
     primary: owner,
     related: claims.map((path) => ({ role: "claim", path })),
     total,
     values: { type: "claims", claims: total, ...values },
+    lookups: owner && members ? [lookup(members, owner)] : [],
   });
 }
 
-const SOURCE = `query SourceClaims($ref: String!) {
-  node(ref: $ref) { ... on Source { path headline kind recordedDate linkingAssertions { path headline kind confidence } } }
+// The claims a source gave are those whose provenance.source names it, in any spelling.
+const SOURCE = `query SourceClaims($refs: [String!]!) {
+  assertion(filters: [{field: "provenanceSource", op: in, values: $refs}]) { path headline kind confidence products provenanceSource }
 }`;
 
 /** A source note and the counts the view shows for it. */
@@ -249,7 +260,13 @@ export function sourceCite(source: {
   kind?: string | null;
   date?: string | null;
   claims?: number;
+  kbId?: string | null;
+  refs?: string[];
 }): CiteProps {
+  const refs = source.refs?.length
+    ? source.refs
+    : [source.id, ...(source.kbId ? [source.kbId] : [])];
+
   return cite(source.title, {
     primary: source.id,
     values: {
@@ -259,6 +276,6 @@ export function sourceCite(source: {
       date: source.date,
       claims: source.claims,
     },
-    lookups: [lookup(SOURCE, source.id)],
+    lookups: [{ tool: "ontology_query", arguments: { query: SOURCE, variables: { refs } } }],
   });
 }

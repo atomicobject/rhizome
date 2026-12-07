@@ -80,7 +80,7 @@ export function TopBoard({
           tilt={i}
           slots={areaSlots(a, areas, concepts, dots)}
           picked={picked}
-          product={outline.product}
+          outline={outline}
           onOpen={onOpen}
         />
       ),
@@ -269,7 +269,7 @@ function AreaBoard({
   tilt,
   slots,
   picked,
-  product,
+  outline,
   onOpen,
 }: {
   area: AreaVM;
@@ -277,9 +277,10 @@ function AreaBoard({
   tilt: number;
   slots: ReturnType<typeof areaSlots>;
   picked: string;
-  product: string;
+  outline: VaultOutline;
   onOpen: OpenSteps;
 }) {
+  const product = outline.product;
   const s = area.stats;
   const here = step.area(area.id);
 
@@ -317,7 +318,7 @@ function AreaBoard({
                 slot={slot}
                 size="s"
                 picked={picked}
-                cite={slotCite(slot, { product, owner: area.id })}
+                cite={slotCite(slot, { outline, owner: area.id })}
                 onOpen={
                   slot.id
                     ? (el) =>

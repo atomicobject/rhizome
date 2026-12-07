@@ -64,7 +64,7 @@ export function ConceptCanvas({
     picked,
     onOpen,
     (slot) => (slot.key.startsWith("k:") ? slot.key : null),
-    { product, owner: c.id },
+    { outline, owner: c.id },
   );
 
   return (

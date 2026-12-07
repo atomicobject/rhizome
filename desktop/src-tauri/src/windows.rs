@@ -622,6 +622,14 @@ pub fn page_command(window: &Window, command: &page::Command) {
         .unwrap_or(false);
     let content = window.get_webview(&content_label(window.label()));
     if let (true, Some(content), Some(script)) = (shown, content, command.script()) {
+        // Select for chat and Full window are left with Esc, which the page hears only
+        // while it holds focus; a toolbar click leaves focus in the shell.
+        if matches!(
+            command,
+            page::Command::Pick {} | page::Command::FullWindow {}
+        ) {
+            let _ = content.set_focus();
+        }
         let _ = content.eval(script);
     }
 }
