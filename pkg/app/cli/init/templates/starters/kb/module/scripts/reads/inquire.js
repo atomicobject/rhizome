@@ -101,12 +101,12 @@ const ROOT_SPECS = [
   {
     root: 'kbItem',
     layer: 'yaml',
-    selection: `kbId kind subkind name summary surfaceKind order status actor owner autonomy humanGate formalSpecRefs sensitivity products notePath ref { ref notePath } parentIds handledByIds enforcesIds parent { kbId name kind sensitivity } handledBy { kbId name kind surfaceKind sensitivity } enforces { kbId title severity ruleKind sensitivity }`,
+    selection: `kbId kind subkind name summary surfaceKind order status optionGroup actor owner autonomy humanGate formalSpecRefs sensitivity products notePath ref { ref notePath } parentIds handledByIds enforcesIds parent { kbId name kind sensitivity } handledBy { kbId name kind surfaceKind sensitivity } enforces { kbId title severity ruleKind sensitivity }`,
   },
   {
     root: 'kbClaim',
     layer: 'yaml',
-    selection: `kbId kind subkind headline statement predicate status confidence attestation severity optionGroup decidedOn deciders observed expected sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds subjects { ${ENDPOINT_HYDRATE} } objects { ${ENDPOINT_HYDRATE} } evidence { ${ENDPOINT_HYDRATE} }`,
+    selection: `kbId kind subkind headline statement predicate status confidence attestation severity validFrom validUntil optionGroup decidedOn deciders observed expected sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds subjects { ${ENDPOINT_HYDRATE} } objects { ${ENDPOINT_HYDRATE} } evidence { ${ENDPOINT_HYDRATE} }`,
   },
   {
     root: 'kbRule',
@@ -361,6 +361,9 @@ const projectCompactHit = (res, row) => {
   if (row.confidence != null) hit.confidence = row.confidence;
   if (row.severity != null) hit.severity = row.severity;
   if (row.predicate != null) hit.predicate = row.predicate;
+  if (row.optionGroup != null) hit.optionGroup = row.optionGroup;
+  if (row.validFrom != null) hit.validFrom = row.validFrom;
+  if (row.validUntil != null) hit.validUntil = row.validUntil;
   const stmt = truncateText(row.statement, 280);
   if (stmt !== undefined) hit.statement = stmt;
   if (row.observed != null) hit.observed = row.observed;

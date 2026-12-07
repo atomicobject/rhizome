@@ -68,6 +68,9 @@ func decodeSpillEnvelope(t *testing.T, stdout []byte) agentCodeSpillEnvelope {
 	require.NoError(t, json.Unmarshal(stdout, &envelope), string(stdout))
 	require.True(t, envelope.Spilled)
 	require.Equal(t, spillHint, envelope.Hint)
+	require.Contains(t, envelope.Hint, "jq '.result'")
+	require.NotContains(t, envelope.Hint, "outputBytes bytes")
+	require.NotContains(t, envelope.Hint, "outputLines lines")
 	return envelope
 }
 

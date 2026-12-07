@@ -12,7 +12,7 @@ Broad or dense-Concept questions should not start with dozens of raw assertions.
 | **2. Dense cities (`Neighborhood`)** | The question centers on one `Concept` with many assertions, or a search hit lands in `neighborhoods/` | `rzm agent code execute --input '{"concept": "concepts/<slug>.md"}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js` |
 | **3. Targeted leaves** | Delta claims, unassigned claims, exact numbers, quotes, stakeholder briefs | Inline drill-down below, then §1's golden pattern for anything outside the Concept |
 
-`reads/neighborhoods.js` returns, for the Concept, `split`, `eligibleCount`, the live `unassignedCount` (with `unassigned` headlines when 30 or fewer), and per neighborhood its `title`, cross-kind `summary` (facts, decisions, risks, and open questions together), `findings` (each with `ok` and `citations`), `summarizedAt`, `membershipUpdatedAt`, `membershipStale`, `memberCount`, `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `restrictedCount`, `tooBig`, `clientWithheld`, and `fresh`. Pass `"audience": "client"` for client-facing answers. When `split` is `false` the Concept has no neighborhoods: go to Altitude 3 or §1 directly. To find which neighborhood covers a topic across the KB, add `neighborhood(semantic: ["<topic>"], first: 10) { path title concept { path } }` to a §1 query.
+`reads/neighborhoods.js` returns, for the Concept, `split`, `eligibleCount`, the live `unassignedCount` (with `unassigned` headlines when 30 or fewer), and per neighborhood its `title`, cross-kind `summary` (facts, decisions, risks, and open questions together), compact `findings` (`text`, `ok`, `citationCount` by default so small cities stay inline under 6 KiB; pass `"includeCitations": true` for full per-finding `citations` objects), `summarizedAt`, `membershipUpdatedAt`, `membershipStale`, `memberCount`, `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `restrictedCount`, `tooBig`, `clientWithheld`, and `fresh`. Pass `"audience": "client"` for client-facing answers. When `split` is `false` the Concept has no neighborhoods: go to Altitude 3 or §1 directly. To find which neighborhood covers a topic across the KB, add `neighborhood(semantic: ["<topic>"], first: 10) { path title concept { path } }` to a §1 query.
 
 **Decide from the freshness flags:**
 
@@ -69,7 +69,7 @@ Disclose `omitted` (restricted leaves withheld from a client answer plus any pas
 > 1. **No session required for 1–2 reads:** Run `rzm agent code execute <<'JS'` directly without `--session-id`. Only start a session for multi-turn workflows using the exact command `rzm agent start --intent "<task>"`.
 > 2. **Skip `rhizome/SKILL.md` and `code-mode.md` for standard inquiries** — everything needed for read-only Q&A is on this page.
 > 3. **Strict ESM runtime:** `require()` is undefined inside `rzm agent code execute`; use the injected `rzm.*` methods (never `require('fs')`).
-> 4. **Keep returned JSON under ~6 KB.** Harnesses cut shell stdout near 8 KB and drop its head, so `rzm agent code execute` writes a larger result to a file and prints `{ ok, spilled, outputFile, outputBytes, outputLines, summary, preserved, hint }` instead. Read `outputFile` by line range rather than rerunning; `preserved` repeats `warnings`, `coverage`, `truncated`, `omitted`, `truncatedFiles`, and any `rzm.files` omissions. Pass `--inline` only when a program parses the whole result from stdout. Project compact fields (`kbId`, `headline`/`name`, `path`, `provenanceSource`, bounded excerpts) so most answers stay inline.
+> 4. **Keep returned JSON under ~6 KB.** Harnesses cut shell stdout near 8 KB and drop its head, so `rzm agent code execute` writes a larger result to a file and prints `{ ok, spilled, outputFile, outputBytes, outputLines, summary, preserved, hint }` instead. `outputFile` holds the full execution envelope (`{ ok, result, timing, ... }`), so your script's return value lives under `.result` (for example, `jq '.result' <outputFile>`). Read `outputFile` by line range or query `.result` with `jq` rather than rerunning; `preserved` repeats `warnings`, `coverage`, `truncated`, `omitted`, `truncatedFiles`, and any `rzm.files` omissions. Pass `--inline` only when a program parses the whole result from stdout. Project compact fields (`kbId`, `headline`/`name`, `path`, `provenanceSource`, bounded excerpts) so most answers stay inline.
 
 Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes. For bespoke cross-layer questions, follow the **2-call "Query + Batch `rzm.files` → Optional Raw-Slice" golden pattern**:
 
@@ -83,7 +83,7 @@ const q = `{
   items: kbItem(semantic: ["failed intake silent drop"], first: 10) {
     kbId kind name summary status notePath
   }
-  claims: kbClaim(semantic: ["failed intake silent drop"], filters: [{ field: "status", op: neq, value: "superseded" }], first: 15) {
+  claims: kbClaim(semantic: ["failed intake silent drop"], filters: [{ field: "status", op: neq, value: "superseded" }, { field: "kind", op: neq, value: "relation" }], first: 15) {
     kbId kind headline statement status provenanceSource passageLocator notePath
   }
   assertions: assertion(semantic: ["failed intake silent drop"], first: 15) {
@@ -93,7 +93,7 @@ const q = `{
     kbId headline path recordedDate
   }
 }`;
-const res = await rzm.ontologyQuery({ query: q }); // or rzm.queryRecipe({ op: "run", id: "..." }); inspect fields via rzm.ontologyQuerySchema()
+const res = await rzm.ontologyQuery({ query: q }); // or rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } }); inspect fields via rzm.ontologyQuerySchema()
 if (!res.ok || res.payload?.errors?.length) return res;
 const d = res.payload.data ?? {};
 const topPaths = [
@@ -124,9 +124,14 @@ return {
 JS
 ```
 
-### Call 2 (optional): Targeted raw-passage slice for verbatim quotes or long transcripts
+**Semantic inquiry signal-to-noise & `hasMore`:**
+- **Exclude `kind: "relation"` during semantic `kbClaim` search** (as above) unless specifically tracing edges: `kind: "relation"` records reify graph edges (typically without `provenanceSource`) and crowd out substantive claims in top-K semantic results.
+- **Interpret `hasMore: true` on `semantic:` queries accurately:** on a ranked `semantic:` query, `hasMore: true` simply means additional lower-ranked matches exist past `first:`; it is not a failed or incomplete scan. When checking exhaustive absence or exact membership, use exact `filters:` or `text:` instead of relying on ranked `semantic:` pagination.
 
-Only run a second call when you need verbatim wording from `sources/_raw/...` referenced by Call 1; request a budget large enough to cover the target line window, slice just the exact lines so stdout stays small, and check `contentTruncated` / `contentOmittedReason` / `lines.length < end` before treating the excerpt as complete (fall back to `kb-graph.mjs cite` for oversized raw files):
+### Call 2 (optional): Verify a specific claim, resolve a citation, or slice a raw transcript
+
+- **Verify a specific claim or resolve a citation:** run `node .rhizome/modules/kb/scripts/kb-graph.mjs cite --source <provenanceSource> --locator <passageLocator>` (or `rzm kb kb-graph --command cite --source <provenanceSource> --locator <passageLocator>`). It deterministically resolves `(provenanceSource, passageLocator)`—including multi-file locators such as `2::L108`—to the exact `sources/_raw/` file path, line range, excerpt, and `quote_hash`. Do not confuse `sources/` Markdown Source metadata notes with `sources/_raw/` raw transcripts that `passageLocator` indexes into.
+- **Slice a known raw file in code mode:** only run a second call when you need verbatim wording from `sources/_raw/...` referenced by Call 1; request a budget large enough to cover the target line window, slice just the exact lines so stdout stays small, and check `contentTruncated` / `contentOmittedReason` / `lines.length < end` before treating the excerpt as complete (fall back to `kb-graph.mjs cite` for oversized raw files or multi-file locators):
 
 ```bash
 rzm agent code execute <<'JS'
@@ -166,7 +171,7 @@ Add `neighborhood(direction: BOTH, first: 15) { truncated edges { direction rela
      < .rhizome/modules/kb/scripts/reads/inquire.js
    ```
 2. **Audit read scripts (`workflow-audit.js`, `thin-ice.js`, `behavior-audit.js`, `invariant-coverage.js`):** `workflow-audit.js` defaults to **compact step summaries** (pass `"verbose": true` for full embedded claim/item blobs), keeping output below the harness stdout ceiling while preserving full step order, handoffs, and rule/flag coverage.
-3. **Focused structural recipes:** Use `kb-workflow-trace`, `kb-hypothesis-lineage`, `kb-component-checks`, `kb-behavior-trace`, `kb-invariant-coverage`, or `kb-thin-ice`.
+3. **Focused structural recipes:** Use `kb-workflow-trace`, `kb-hypothesis-lineage`, `kb-component-checks`, `kb-behavior-trace`, `kb-invariant-coverage`, or `kb-thin-ice` via `rzm agent query-recipe run --id <id> --input <k>=<v>` or in code mode `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` (plural `inputs`).
 4. **Custom GraphQL queries:** Compose typed queries below. Always hydrate `KbEndpoint` relations with inline fragments (`... on KbEndpoint { kbId } ... on Node { title ref { ref notePath } }`) and use lowercase `FieldFilterOperator` values (`eq`, `in`, `contains`, `neq`, `exists`).
 5. **Zero-Rhizome standalone Node fallback:** When `rzm` is absent or unavailable, query and traverse `model/**/*.yaml` and Markdown spine files directly:
    ```bash

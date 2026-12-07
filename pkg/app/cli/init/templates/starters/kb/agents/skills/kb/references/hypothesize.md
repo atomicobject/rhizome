@@ -19,11 +19,13 @@ items:
   - id: opt-unified-crm
     kind: option
     name: Unified CRM
+    optionGroup: crm-unification
     status: proposed
     products: [core]
   - id: opt-federated-crm
     kind: option
     name: Federated CRM
+    optionGroup: crm-unification
     status: proposed
     products: [core]
 
@@ -80,7 +82,7 @@ checks:
 
 ## 3. Query the Option Arena
 
-Run recipe `kb-hypothesis-lineage` (`--input group=<optionGroup>`), run `kb-graph.mjs audit --verify-quotes --packet --focus <optionGroup>` in standalone mode, compose a bespoke inline `rzm agent code execute <<'JS'` query when you also need cross-layer Markdown bodies or speaker counts (`references/inquire.md`), or query directly:
+Run recipe `kb-hypothesis-lineage` (`rzm agent query-recipe run --id kb-hypothesis-lineage --input group=<optionGroup>`, or in code mode `rzm.queryRecipe({ op: "run", id: "kb-hypothesis-lineage", inputs: { group: "<optionGroup>" } })`—plural `inputs`; returns both `options` and `kbClaim`), run `kb-graph.mjs audit --verify-quotes --packet --focus <optionGroup>` in standalone mode, compose a bespoke inline `rzm agent code execute <<'JS'` query when you also need cross-layer Markdown bodies or speaker counts (`references/inquire.md`), or query directly:
 
 ```graphql
 query OptionArena {

@@ -13,6 +13,7 @@ Assign roles by cognitive demand, not rigid brand names:
 
 ## 2. Standard Coordination Patterns
 
+0. **Always instruct delegated KB workers to use the `kb` skill:** Any subagent delegated KB research, fact-checking, or verification must be told in its brief to load and follow the `kb` skill (and the relevant reference, such as `references/inquire.md`)—never hand it only raw file paths and ad-hoc grep instructions. Workers that load the `kb` skill use typed/semantic Rhizome queries, progressive disclosure, scope honesty, and canonical `kb-graph.mjs cite` citation resolution instead of scanning raw files blindly.
 1. **Map → Reduce Ingestion (`references/ingest.md`):**
    - Fan out up to 5 read-only Map specialists (Evidence & Quotes, Logical Data Model, Workflows & Rules, Components/MCP/Agents & Behaviors, Tensions & Hypotheses).
    - Only the single Coordinator reconciles canonical IDs, checks existing records for conflicts, executes `kb-graph.mjs apply --batch` (auto-computes missing `quote_hash` values; pass `--recompute-hashes` only to refresh existing ones, and `--expected-hash <sha256>` for safe replay when intervening edits matter), and runs `verify-quotes.mjs`.

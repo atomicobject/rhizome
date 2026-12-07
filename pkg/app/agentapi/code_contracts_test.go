@@ -64,6 +64,8 @@ func TestValidateCodeInputUsesSelectedContract(t *testing.T) {
 	require.NoError(t, ValidateCodeInput("files", map[string]any{"inputs": []any{"README.md"}, "includeContent": true}))
 	require.NoError(t, ValidateCodeInput("files", map[string]any{"continuationToken": "opaque"}))
 	require.ErrorContains(t, ValidateCodeInput("files", map[string]any{"inputs": []any{"README.md"}, "unknown": true}), "unknown field")
+	require.ErrorContains(t, ValidateCodeInput("query_recipe", map[string]any{"op": "run", "id": "kb-hypothesis-lineage", "input": map[string]any{"group": "g"}}), `input contains unknown field "input" (allowed: anchor, budgetChars, id, inputs, op, path, sessionId)`)
+	require.EqualError(t, validateSchemaValue("input", map[string]any{"extra": true}, map[string]any{"type": "object", "additionalProperties": false}), `input contains unknown field "extra"`)
 	require.ErrorContains(t, ValidateCodeInput("query_recipe", map[string]any{}), "op is required")
 	require.NoError(t, ValidateCodeInput("query_recipe", map[string]any{"op": "run"}))
 	for _, operation := range []string{"query_recipe", "view"} {

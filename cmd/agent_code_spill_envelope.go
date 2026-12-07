@@ -15,7 +15,7 @@ import (
 // including its trailing newline.
 const maxSpillEnvelopeBytes = 4 << 10
 
-const spillHint = "The full result is in outputFile (outputBytes bytes, outputLines lines). Read it with a file read, by line range when large, or query it with jq; rerun with --inline to print it all on stdout."
+const spillHint = "outputFile holds the full execution envelope ({ok, result, timing, ...}); your script's return value is under .result (e.g. jq '.result' <outputFile>). Read outputFile with a file read (by line range when large) or query it with jq; rerun with --inline to print it all on stdout."
 
 // spillPreservedKeys are top-level result keys an agent must see even when the
 // rest of the result is spilled: they qualify the evidence in the file.

@@ -48,9 +48,10 @@ The scripts write and stamp these files; never edit `members` or the stamps by h
 ```bash
 rzm agent code execute --input '{"concept": "concepts/clm.md"}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js
 rzm agent code execute --input '{"concept": "concepts/clm.md", "audience": "client"}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js
+rzm agent code execute --input '{"concept": "concepts/clm.md", "includeCitations": true}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js
 ```
 
-It returns the Concept's `split`, `eligibleCount`, `unassignedCount` (with `unassigned` headlines when 30 or fewer, and a `proposal` at 6 or more), and per neighborhood the summary, findings with citations and `ok`, `memberCount`, and the freshness flags `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `clientWithheld`, `tooBig`, and `fresh`. `references/inquire.md` §0 says when to answer from summaries and when to drill into delta or member leaves. Ordinary questions never need §5 or §6.
+It returns the Concept's `split`, `eligibleCount`, `unassignedCount` (with `unassigned` headlines when 30 or fewer, and a `proposal` at 6 or more), and per neighborhood the summary, compact findings (`text`, `ok`, `citationCount` by default so 4–8 neighborhood concepts stay inline under 6 KiB; pass `"includeCitations": true` when drilling down into full per-finding `citations` objects with `target`, `path`, and `headline`), `memberCount`, and the freshness flags `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `clientWithheld`, `tooBig`, and `fresh`. `references/inquire.md` §0 says when to answer from summaries and when to drill into delta or member leaves. Ordinary questions never need §5 or §6.
 
 ## 5. Maintain Neighborhoods (mutation and audit gate)
 

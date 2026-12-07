@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as core from '../../templates/starters/kb/module/scripts/lib/neighborhoods-core.mjs';
 
 const CLM = 'concepts/clm.md';
@@ -347,4 +350,111 @@ test('S1/S7: product-filtered client read still withholds on newly restricted co
   assert.deepEqual(silverView.neighborhoods[0].staleMembers, ['a-silver-2']);
   assert.equal(silverView.unassignedCount, 1);
   assert.equal(silverView.unassigned[0].kbId, 'a-silver-2');
+});
+
+test('cityReport includeCitations: false omits verbose citations and keeps a 4-neighborhood city under 6 KiB', () => {
+  const rows = [];
+  const neighborhoods = [];
+  const allResolved = {};
+  for (let n = 0; n < 4; n++) {
+    const memberIds = [];
+    const findingLines = [];
+    for (let f = 0; f < 4; f++) {
+      const cited = [];
+      for (let c = 0; c < 4; c++) {
+        const id = `a-${n}-${f}-${c}`;
+        memberIds.push(id);
+        cited.push(id);
+        allResolved[`assertions/${id}`] = `assertions/${id}.md`;
+        rows.push(claim(id, {
+          headline: `Detailed stakeholder observation ${id} covering contract clause ${n}.${f}.${c} and renewal workflow expectations`,
+        }));
+      }
+      findingLines.push(`Quarter ${n} finding ${f} summarizes verified behavior (${cite(...cited)}).`);
+    }
+    neighborhoods.push(note(
+      `neighborhoods/clm/q${n}.md`,
+      {
+        kbId: `nbhd-q${n}`,
+        title: `Quarter ${n}`,
+        members: memberIds,
+        summarizedAt: T0,
+        findingsSection: { citedAssertions: memberIds.map((id) => ({ path: `assertions/${id}.md` })) },
+      },
+      body(`Quarter ${n} groups claims about topic ${n} across intake and renewal.`, findingLines),
+    ));
+  }
+  const c = core.computeCity({ concept: CLM, neighborhoods, rows, resolved: allResolved });
+  const full = core.cityReport(c);
+  const compact = core.cityReport(c, { includeCitations: false });
+
+  assert.ok(full.neighborhoods[0].findings[0].citations.length === 4);
+  assert.equal(full.neighborhoods[0].findings[0].citationCount, undefined);
+  assert.equal(compact.neighborhoods[0].findings[0].citations, undefined);
+  assert.equal(compact.neighborhoods[0].findings[0].citationCount, 4);
+  assert.equal(compact.neighborhoods[0].findings[0].ok, true);
+
+  const fullBytes = Buffer.byteLength(JSON.stringify(full), 'utf8');
+  const compactBytes = Buffer.byteLength(JSON.stringify(compact), 'utf8');
+  assert.ok(fullBytes > 6144, `expected full report with citations to exceed 6 KiB (got ${fullBytes})`);
+  assert.ok(compactBytes < 6144, `expected compact report without citations to fit under 6 KiB (got ${compactBytes})`);
+});
+
+test('reads/neighborhoods.js defaults to compact findings and opts in via includeCitations: true', async (t) => {
+  const scriptsDir = new URL('../../templates/starters/kb/module/scripts/', import.meta.url);
+  const AsyncFunction = (async () => {}).constructor;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kb-nbhd-read-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  cpSync(new URL('lib/', scriptsDir), join(root, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
+  cpSync(new URL('reads/lib/', scriptsDir), join(root, '.rhizome/modules/kb/scripts/reads/lib'), { recursive: true });
+  cpSync(new URL('../views/knowledge/lib/', scriptsDir), join(root, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
+
+  const c1 = claim('a-1', { headline: 'First detailed claim headline' });
+  const c2 = claim('a-2', { headline: 'Second detailed claim headline' });
+  const nbhdRow = {
+    path: 'neighborhoods/clm/intake.md',
+    kbId: 'nbhd-intake',
+    title: 'Intake',
+    concept: { path: CLM },
+    members: ['a-1', 'a-2'],
+    products: [],
+    audience: 'client',
+    summarizedAt: T0,
+    content: body('Intake summary.', [`Orders arrive by email (${cite('a-1', 'a-2')}).`]),
+    findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }, { path: 'assertions/a-2.md' }] },
+  };
+  const ontologyQuery = async ({ query }) => {
+    if (query.includes('n: neighborhood(')) {
+      return { ok: true, payload: { data: { n: [nbhdRow], c: [{ path: CLM, kbId: 'c-clm', name: 'CLM', linkedAssertions: [c1, c2], linkingAssertions: [] }] } } };
+    }
+    if (query.includes('resolve(ref:')) {
+      return {
+        ok: true,
+        payload: {
+          data: {
+            r0: { found: true, path: 'assertions/a-1.md', resolvedType: 'Assertion' },
+            r1: { found: true, path: 'assertions/a-2.md', resolvedType: 'Assertion' },
+          },
+        },
+      };
+    }
+    throw new Error(`unexpected query: ${query.slice(0, 80)}`);
+  };
+
+  const code = readFileSync(new URL('reads/neighborhoods.js', scriptsDir), 'utf8');
+  const prevCwd = process.cwd();
+  process.chdir(root);
+  try {
+    const compact = await new AsyncFunction('input', 'rzm', code)({ concept: CLM }, { ontologyQuery });
+    assert.equal(compact.neighborhoods[0].findings[0].citations, undefined);
+    assert.equal(compact.neighborhoods[0].findings[0].citationCount, 2);
+    assert.equal(compact.neighborhoods[0].findings[0].ok, true);
+
+    const verbose = await new AsyncFunction('input', 'rzm', code)({ concept: CLM, includeCitations: true }, { ontologyQuery });
+    assert.equal(verbose.neighborhoods[0].findings[0].citationCount, undefined);
+    assert.equal(verbose.neighborhoods[0].findings[0].citations.length, 2);
+    assert.equal(verbose.neighborhoods[0].findings[0].citations[0].headline, 'First detailed claim headline');
+  } finally {
+    process.chdir(prevCwd);
+  }
 });

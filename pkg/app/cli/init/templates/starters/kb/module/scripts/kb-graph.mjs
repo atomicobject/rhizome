@@ -72,7 +72,7 @@ const COLLECTION_TO_TYPE = Object.freeze({
 const FIELD_ORDER_BY_COLLECTION = Object.freeze({
   items: [
     'id', 'kind', 'subkind', 'name', 'summary', 'surfaceKind', 'mode', 'order',
-    'status', 'maturity', 'horizon', 'owner', 'actor', 'protocol', 'direction',
+    'status', 'maturity', 'horizon', 'optionGroup', 'owner', 'actor', 'protocol', 'direction',
     'authScheme', 'autonomy', 'humanGate', 'canonicalKey', 'lifecycleStates',
     'formalSpecRefs', 'guidanceRefs', 'codeRefs', 'tags', 'sensitivity', 'products',
     'parent', 'concept', 'handledBy', 'dependsOn', 'enforces', 'governedBy',
@@ -80,7 +80,7 @@ const FIELD_ORDER_BY_COLLECTION = Object.freeze({
   ],
   claims: [
     'id', 'kind', 'subkind', 'headline', 'statement', 'predicate', 'status',
-    'confidence', 'attestation', 'severity', 'priority', 'horizon', 'optionGroup',
+    'confidence', 'attestation', 'severity', 'priority', 'horizon', 'validFrom', 'validUntil', 'optionGroup',
     'decidedOn', 'deciders', 'reopeningCondition', 'observed', 'expected',
     'codeRefs', 'sensitivity', 'products', 'provenance', 'subjects', 'objects', 'evidence',
   ],
@@ -146,7 +146,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
     boolean: [],
     string: [
       'id', 'kind', 'subkind', 'name', 'summary', 'surfaceKind', 'mode',
-      'status', 'maturity', 'horizon', 'owner', 'actor', 'protocol', 'direction',
+      'status', 'maturity', 'horizon', 'optionGroup', 'owner', 'actor', 'protocol', 'direction',
       'authScheme', 'autonomy', 'humanGate', 'canonicalKey', 'sensitivity',
     ],
     stringArray: [
@@ -170,7 +170,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
     boolean: [],
     string: [
       'id', 'kind', 'subkind', 'headline', 'statement', 'predicate', 'status',
-      'confidence', 'attestation', 'severity', 'priority', 'horizon', 'optionGroup',
+      'confidence', 'attestation', 'severity', 'priority', 'horizon', 'validFrom', 'validUntil', 'optionGroup',
       'decidedOn', 'reopeningCondition', 'observed', 'expected', 'sensitivity',
     ],
     stringArray: ['deciders', 'codeRefs', 'products', 'subjects', 'objects', 'evidence'],

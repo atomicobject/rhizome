@@ -282,8 +282,10 @@ export async function readAllCities(gql, { concept = null, memberSelection = MEM
 }
 
 /** The agent read's shape (US4): per neighborhood facts plus the concept's live unassigned pool
- * (headlines when small; restricted headlines redacted for a client reader). */
-export function cityReport(city, { audience = null } = {}) {
+ * (headlines when small; restricted headlines redacted for a client reader). Pass
+ * `includeCitations: false` for compact findings (`text`, `ok`, `citationCount`) that keep small
+ * cities inline under the 6 KiB stdout spill threshold; defaults to `true` for existing callers. */
+export function cityReport(city, { audience = null, includeCitations = true } = {}) {
   const redact = audience === 'client';
   return {
     concept: city.concept,
@@ -294,7 +296,13 @@ export function cityReport(city, { audience = null } = {}) {
     ...(city.unassignedCount >= UNASSIGNED_PROPOSAL && city.split ? { proposal: `${city.unassignedCount} unassigned claims: new neighborhood proposal for a person` } : {}),
     neighborhoods: city.neighborhoods.map((n) => ({
       kbId: n.kbId, path: n.path, title: n.title, concept: n.concept, audience: n.audience,
-      summary: n.summary, findings: n.findings.map((f) => ({ text: f.text, ok: f.ok, ...(f.withheld ? { withheld: true } : {}), citations: f.citations })),
+      summary: n.summary,
+      findings: n.findings.map((f) => ({
+        text: f.text,
+        ok: f.ok,
+        ...(f.withheld ? { withheld: true } : {}),
+        ...(includeCitations ? { citations: f.citations } : { citationCount: f.citations.length }),
+      })),
       summarizedAt: n.summarizedAt, membershipUpdatedAt: n.membershipUpdatedAt, membershipStale: n.membershipStale,
       memberCount: n.memberCount, newSince: n.newSince, editedMembers: n.editedMembers, retiredMembers: n.retiredMembers,
       newlyRestrictedMembers: n.newlyRestrictedMembers, failingFindings: n.failingFindings, restrictedCount: n.restrictedCount,

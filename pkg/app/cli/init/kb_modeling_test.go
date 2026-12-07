@@ -13,6 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
+	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
 	"github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 	"github.com/atomicobject/rhizome/pkg/validate"
@@ -170,6 +171,7 @@ claims:
   - id: opt-unified
     kind: option
     name: Unified CRM
+    optionGroup: crm-unification
     status: proposed
     products: [core]
   - id: opt-federated
@@ -183,9 +185,12 @@ claims:
     kind: hypothesis
     headline: Unified CRM eliminates duplicate customer records
     optionGroup: crm-unification
+    validFrom: "2026-03-01"
+    validUntil: "2026-12-31"
     status: open
     confidence: medium
     subjects: [opt-unified]
+    objects: [opt-federated]
     evidence: [intake-interview]
     products: [core]
   - id: clm-compete
@@ -585,6 +590,44 @@ checks:
 		require.True(t, gotRelations["OUTBOUND:objects"], "missing outbound objects edge: %+v", gotRelations)
 		require.True(t, gotRelations["OUTBOUND:evidence"], "missing outbound evidence edge: %+v", gotRelations)
 		require.True(t, gotRelations["INBOUND:objects"], "missing inbound disputing objects edge: %+v", gotRelations)
+	})
+
+	t.Run("kb-hypothesis-lineage returns optionGroup KbItems and validFrom/validUntil KbClaims", func(t *testing.T) {
+		recipes, loadIssues := queryrecipe.LoadPath(filepath.Join(root, ".rhizome", "modules", "kb", "recipes", "kb-modeling.yaml"))
+		require.Empty(t, loadIssues)
+		var lineage queryrecipe.Recipe
+		found := false
+		for _, r := range recipes {
+			if r.ID == "kb-hypothesis-lineage" {
+				lineage = r
+				found = true
+				break
+			}
+		}
+		require.True(t, found, "kb-hypothesis-lineage recipe must exist")
+		compiled, compileIssues := queryrecipe.Compile(lineage, executable, map[string]string{"group": "crm-unification"})
+		require.Empty(t, compileIssues)
+		res := ontologyquery.ExecutePrepared(context.Background(), deps, runtime.Schema, executable, compiled.Prepared)
+		require.Empty(t, res.Errors)
+
+		options := aoRows(res.Data["options"])
+		require.Len(t, options, 1)
+		require.Equal(t, "opt-unified", aoString(options[0]["kbId"]))
+		require.Equal(t, "crm-unification", aoString(options[0]["optionGroup"]))
+
+		claims := aoRows(res.Data["kbClaim"])
+		require.Len(t, claims, 1)
+		require.Equal(t, "clm-hyp-unified", aoString(claims[0]["kbId"]))
+		require.Equal(t, "crm-unification", aoString(claims[0]["optionGroup"]))
+		require.Equal(t, "2026-03-01", aoString(claims[0]["validFrom"]))
+		require.Equal(t, "2026-12-31", aoString(claims[0]["validUntil"]))
+		// Legacy options without optionGroup on KbItem still hydrate via ... on KbItem in objects/subjects.
+		claimObjects := aoRows(claims[0]["objects"])
+		require.Len(t, claimObjects, 1)
+		require.Equal(t, "opt-federated", aoString(claimObjects[0]["kbId"]))
+		require.Equal(t, "option", aoString(claimObjects[0]["kind"]))
+		require.Equal(t, "Federated CRM", aoString(claimObjects[0]["name"]))
+		require.Equal(t, "proposed", aoString(claimObjects[0]["status"]))
 	})
 
 	t.Run("INVARIANT_COVERAGE_QUERY from modeling.ts compiles and executes cleanly against the 4-archetype fixture", func(t *testing.T) {

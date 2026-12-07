@@ -60,7 +60,7 @@ tags:
 apiVersion: rhizome.query-recipe.v1
 id: kb-hypothesis-lineage
 name: Hypothesis lineage
-problem: Read all claims, tensions, falsifiers, and decisions in an optionGroup with hydrated endpoints and provenance for evidence-weighted comparison.
+problem: Read all options, claims, tensions, falsifiers, and decisions in an optionGroup with hydrated endpoints and provenance for evidence-weighted comparison.
 inputSpec:
   mode: required_anchor
   primaryInput: group
@@ -72,28 +72,35 @@ inputSpec:
 query:
   graphQL: |
     query KBHypothesisLineage($group: String!) {
+      options: kbItem(filters: [{ field: "optionGroup", op: eq, value: $group }], first: 50) {
+        kbId kind subkind name summary status horizon optionGroup owner products notePath
+        ref { ref notePath }
+      }
       kbClaim(filters: [{ field: "optionGroup", op: eq, value: $group }], first: 100) {
-        kbId kind subkind headline statement predicate status confidence attestation severity priority horizon optionGroup
+        kbId kind subkind headline statement predicate status confidence attestation severity priority horizon validFrom validUntil optionGroup
         decidedOn deciders reopeningCondition observed expected products notePath
         ref { ref notePath }
         provenanceSource passageLocator provenanceQuoteHash provenanceSpeaker provenanceSpeakerRole
         subjectIds objectIds evidenceIds
-        subjects { ... on KbEndpoint { kbId } ... on Node { title ref { ref notePath } } }
-        objects { ... on KbEndpoint { kbId } ... on Node { title ref { ref notePath } } }
+        subjects { ... on KbEndpoint { kbId } ... on Node { title ref { ref notePath } } ... on KbItem { kind name summary status optionGroup } }
+        objects { ... on KbEndpoint { kbId } ... on Node { title ref { ref notePath } } ... on KbItem { kind name summary status optionGroup } }
         evidence { ... on KbEndpoint { kbId } ... on Node { title ref { ref notePath } } }
       }
     }
 outputContract:
   expectedPaths:
+    - options.kbId
+    - options.optionGroup
     - kbClaim.kbId
     - kbClaim.optionGroup
-  empty: No claims found for that optionGroup; confirm the group name, selected product, and YAML index readiness.
-  partial: Claims are bounded at 100 rows; treat a full page as truncated and narrow by kind or status.
+  empty: No options or claims found for that optionGroup; confirm the group name, selected product, and YAML index readiness.
+  partial: Options are bounded at 50 rows and claims at 100 rows; treat a full page as truncated and narrow by kind or status.
   highVolume: Narrow by claim kind (hypothesis, tension, decision, falsifier) before widening.
 adaptationGuidance:
   summary: Tally supporting and challenging evidence by distinct provenanceSource so duplicate claims from one source do not inflate support, and surface open high-severity tensions beside any chooses decision.
   rules:
     - Always hydrate KbEndpoint fields (subjects, objects, evidence) via inline fragments (... on KbEndpoint { kbId } ... on Node { title ref { ref notePath } }).
+    - Options carrying optionGroup appear in the options root; legacy options without optionGroup still hydrate via ... on KbItem in kbClaim.subjects and kbClaim.objects.
     - Distinguish distinct-origin evidence count from raw claim count to expose DUPLICATE_ORIGIN_INFLATION.
     - Flag any chooses decision taken while a high or critical tension in the optionGroup remains open.
 tags:

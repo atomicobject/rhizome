@@ -71,6 +71,14 @@ func validateSchemaValue(path string, value any, schema map[string]any) error {
 			}
 			if len(unknown) > 0 {
 				sort.Strings(unknown)
+				if len(properties) > 0 {
+					allowed := make([]string, 0, len(properties))
+					for key := range properties {
+						allowed = append(allowed, key)
+					}
+					sort.Strings(allowed)
+					return fmt.Errorf("%s contains unknown field %q (allowed: %s)", path, unknown[0], strings.Join(allowed, ", "))
+				}
 				return fmt.Errorf("%s contains unknown field %q", path, unknown[0])
 			}
 		}
