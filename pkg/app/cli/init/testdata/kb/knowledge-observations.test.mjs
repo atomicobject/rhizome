@@ -13,7 +13,7 @@ const assertion = (path, extra = {}) => ({
   ...extra,
 });
 const data = {
-  assertion: [assertion("a.md", { frontmatterSupports: ["FIN-R04", "missing-id"] })],
+  assertion: [assertion("a.md", { frontmatterSupports: ["rule-42", "missing-id"] })],
   source: [{ path: "s.md", kbId: "s", title: "s", ref: { notePath: "s.md", kind: "NOTE" }, content: "", extractedAssertionIds: [] }],
   concept: [],
   artifact: [],
@@ -23,9 +23,9 @@ const dangling = (groups) =>
   groups["Dangling declared references"].map((o) => o.basis.match(/: (\S+) is unresolved/)[1]);
 
 test("observations leaves out declared targets that resolve outside the Markdown roots", () => {
-  assert.deepEqual(dangling(observations(data, "2026-12-06")), ["FIN-R04", "missing-id"]);
+  assert.deepEqual(dangling(observations(data, "2026-12-06")), ["rule-42", "missing-id"]);
   assert.deepEqual(
-    dangling(observations(data, "2026-12-06", (raw) => raw === "FIN-R04")),
+    dangling(observations(data, "2026-12-06", (raw) => raw === "rule-42")),
     ["missing-id"],
   );
 });
