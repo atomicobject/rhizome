@@ -11,6 +11,7 @@ import {
   shortDate,
   summaryBadge,
 } from "./model.ts";
+import { claimCite } from "../lib/cite.ts";
 
 /** Opens a card's board; the card element is where the zoom starts. */
 export type Open = (step: string, card: HTMLElement) => void;
@@ -165,7 +166,7 @@ const RESTRICTED = new Set(["team-only", "leadership"]);
 
 export function ClaimCard({ row }: { row: ClaimRow }) {
   return (
-    <article className="kbb-card kbb-claim">
+    <article className="kbb-card kbb-claim" {...claimCite(row)}>
       <span className="kbb-kicker">
         {kindLabel(row.kind)} · {confidenceLabel(row.confidence)}
         {row.createdAt && ` · ${shortDate(row.createdAt, new Date())}`}

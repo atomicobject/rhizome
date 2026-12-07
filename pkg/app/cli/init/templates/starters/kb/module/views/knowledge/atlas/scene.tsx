@@ -5,8 +5,11 @@
 // what is large enough on screen to be read, never a fixed zoom: a region's provinces once the
 // region fills the frame, the largest cities in view, a plan's quarters once it opens, a claim
 // once its ring is wide enough. No state.
+import { useMemo } from "react";
+import { areaCite, claimCite, claimsCite, conceptCite, type CiteProps } from "../lib/cite.ts";
+import type { ClaimDotVM } from "../vault/model.ts";
 import { boxOf, clamp, hash, inside, polyPath, type Pt } from "./geometry.ts";
-import { LEVELS, PLAN, TINTS, UNMAPPED, type Atlas, type City } from "./layout.ts";
+import { LEVELS, PLAN, TINTS, UNMAPPED, type Atlas, type City, type Territory } from "./layout.ts";
 import {
   arc,
   arcs,
@@ -26,6 +29,7 @@ import {
   levelDepth,
   placeLabels,
   priority,
+  quarterOf,
   quarters,
   showsAt,
   smooth,
@@ -38,6 +42,7 @@ import {
   type Rect,
   type TimeWindow,
 } from "./lens.ts";
+import { RETIRED, UNASSIGNED, splitOf, type CityNb } from "./neighborhoods.ts";
 import { isSample } from "./sample.ts";
 import {
   CityMark,
@@ -57,9 +62,23 @@ export type Terrain = Map<
   { g: Ground; tufts: Pt[]; fog: { x: number; y: number; r: number }[] }
 >;
 
-type Style = { cls: string; alpha: number; color?: string; sel?: string };
+type Style = { cls: string; alpha: number; color?: string; sel?: string; cite?: CiteProps };
 
 type Name = (l: LabelIn, s: Style) => void;
+
+const CLAIM_CITE_CACHE = new WeakMap<ClaimDotVM, CiteProps>();
+
+/** Memoized descriptor for a claim mark so pan/zoom frames never re-serialize JSON. */
+function cachedClaimCite(d: ClaimDotVM): CiteProps {
+  let c = CLAIM_CITE_CACHE.get(d);
+
+  if (!c) {
+    c = claimCite(d);
+    CLAIM_CITE_CACHE.set(d, c);
+  }
+
+  return c;
+}
 
 /** A region's ink: its tint darkened on the day chart, lightened on the night one. */
 const tintInk = (t: number) =>
@@ -101,7 +120,7 @@ function Plan({
   const r0 = (PLAN.r0 * u) / c.R / 1.6;
 
   return (
-    <g opacity={alpha} pointerEvents="none">
+    <g opacity={alpha} pointerEvents="none" aria-hidden="true">
       <circle
         cx={c.x}
         cy={c.y}
@@ -159,6 +178,7 @@ function streetNames(
   name: Name,
   compact: boolean,
   parts: Part[],
+  citeQuarter: (q: Part) => CiteProps | undefined,
   risksOpen?: number,
 ) {
   const Rpx = c.R * k;
@@ -199,6 +219,7 @@ function streetNames(
     const style: Style = {
       cls: "atlas-name atlas-name-street",
       alpha: alpha * smooth(80, 130, Rpx),
+      cite: citeQuarter(q),
     };
 
     // A neighborhood's name selects it.
@@ -235,7 +256,7 @@ function Ground({
   const near = patches.filter((p) => seen(p.x, p.y, p.r));
 
   return (
-    <g pointerEvents="none" clipPath="url(#atlas-land)">
+    <g pointerEvents="none" aria-hidden="true" clipPath="url(#atlas-land)">
       {(["soft", "marsh"] as const).map((kind) => (
         <g key={kind} opacity={kind === "soft" ? 0.17 : 0.36}>
           {near
@@ -265,7 +286,7 @@ function Graticule({ w, h, t }: { w: number; h: number; t: Xf }) {
 
   for (let sy = ((t.y % step) + step) % step; sy < h; sy += step) d += `M0,${sy}H${w}`;
 
-  return <path d={d} className="atlas-graticule" pointerEvents="none" />;
+  return <path d={d} className="atlas-graticule" pointerEvents="none" aria-hidden="true" />;
 }
 
 function Names({ placed, styles }: { placed: Placed[]; styles: Map<string, Style> }) {
@@ -282,6 +303,7 @@ function Names({ placed, styles }: { placed: Placed[]; styles: Map<string, Style
             key={p.key}
             className={st.cls}
             data-sel={st.sel}
+            {...st.cite}
             textAnchor={p.align === "l" ? "start" : p.align === "r" ? "end" : "middle"}
             style={{
               fontSize: p.size,
@@ -342,6 +364,9 @@ export function Scene({
   terrain,
   blocked,
   measure,
+  product = "",
+  unfiled = 0,
+  nbCity = null,
   quarter,
 }: {
   atlas: Atlas;
@@ -358,9 +383,149 @@ export function Scene({
   /** Screen rectangles the plates cover; names keep off them. */
   blocked: Rect[];
   measure: Measure;
+  /** Current product scope ("" = all products), carried in select-for-chat descriptors. */
+  product?: string;
+  /** Count of claims in no area, carried on the uncharted island's descriptor. */
+  unfiled?: number;
+  /** The focused city's neighborhoods when drawn split, for street-name descriptors. */
+  nbCity?: CityNb | null;
   /** The neighborhood selected in a city, if any. */
   quarter?: { cityId: string; id: string } | null;
 }) {
+  // Memoized descriptor caches so 60fps pan/zoom frames do zero JSON serialization.
+  const territoryCites = useMemo(
+    () => new Map<string, CiteProps>(),
+    [atlas, street, product, unfiled],
+  );
+  const cityCites = useMemo(() => new Map<string, CiteProps>(), [atlas, street, product]);
+  const quarterCites = useMemo(
+    () => new Map<string, CiteProps>(),
+    [atlas, street, product, nbCity],
+  );
+  const nbSplit = useMemo(() => splitOf(nbCity), [nbCity]);
+
+  const citeTerritory = (tr: Territory): CiteProps => {
+    let c = territoryCites.get(tr.id);
+
+    if (!c) {
+      if (tr.area) {
+        c = areaCite(tr.area, { product });
+      } else {
+        const claims = street
+          ? street.marks
+              .filter((mk) => mk.areaId === UNMAPPED && !isSample(mk.dot))
+              .slice(0, 41)
+              .map((mk) => mk.dot.path)
+          : [];
+        c = claimsCite("Not in any area", {
+          claims,
+          total: unfiled || claims.length,
+          values: { grouping: "unfiled", product },
+        });
+      }
+
+      territoryCites.set(tr.id, c);
+    }
+
+    return c;
+  };
+
+  const citeCity = (c: City): CiteProps => {
+    let cite = cityCites.get(c.id);
+
+    if (!cite) {
+      const real = street && holds(street, c.id);
+      const drawnMarks = real
+        ? (street.byCity.get(c.id) ?? []).filter((mk) => !isSample(mk.dot))
+        : [];
+      cite = conceptCite(c.concept, {
+        claims: drawnMarks.slice(0, 41).map((mk) => mk.dot.path),
+        product,
+        context: real ? { drawnHere: drawnMarks.length } : {},
+      });
+      cityCites.set(c.id, cite);
+    }
+
+    return cite;
+  };
+
+  const citeQuarter = (c: City, q: Part, risksOpen?: number): CiteProps => {
+    const key = `${c.id}|${q.id}|${q.count}|${risksOpen ?? ""}`;
+    let cite = quarterCites.get(key);
+
+    if (!cite) {
+      if (nbCity && nbCity.concept === c.id) {
+        if (q.id === UNASSIGNED) {
+          cite = claimsCite(`${c.concept.title} — Unassigned`, {
+            claims: nbCity.unassigned.slice(0, 41).map((r) => r.path),
+            total: nbCity.unassignedCount,
+            owner: c.id,
+            values: { grouping: "unassigned neighborhood", drawnHere: q.count, product },
+          });
+        } else if (q.id === RETIRED) {
+          const claims =
+            street && holds(street, c.id) && nbSplit
+              ? (street.byCity.get(c.id) ?? [])
+                  .filter((mk) => !isSample(mk.dot) && nbSplit.of(mk.dot) === RETIRED)
+                  .slice(0, 41)
+                  .map((mk) => mk.dot.path)
+              : [];
+          cite = claimsCite(`${c.concept.title} — Withdrawn or superseded`, {
+            claims,
+            total: q.count,
+            owner: c.id,
+            values: { grouping: "retired", drawnHere: q.count, product },
+          });
+        } else {
+          const n = nbCity.neighborhoods.find((x) => x.id === q.id);
+          cite = n
+            ? claimsCite(n.title, {
+                claims: n.memberPaths.slice(0, 41),
+                total: n.memberCount,
+                owner: c.id,
+                values: {
+                  grouping: "neighborhood",
+                  neighborhoodPath: n.path,
+                  drawnHere: q.count,
+                  claimsByKind: n.kinds,
+                  tooBig: n.tooBig || undefined,
+                  fresh: n.fresh,
+                  product,
+                },
+              })
+            : claimsCite(`${c.concept.title} — ${q.label}`, {
+                claims: [],
+                total: q.count,
+                owner: c.id,
+                values: { grouping: "neighborhood", product },
+              });
+        }
+      } else {
+        const claims =
+          street && holds(street, c.id)
+            ? (street.byCity.get(c.id) ?? [])
+                .filter((mk) => !isSample(mk.dot) && quarterOf(mk.dot.kind) === q.id)
+                .slice(0, 41)
+                .map((mk) => mk.dot.path)
+            : [];
+        cite = claimsCite(`${c.concept.title} — ${q.label}`, {
+          claims,
+          total: q.count,
+          owner: c.id,
+          values: {
+            grouping: "quarter",
+            kinds: q.kinds,
+            openRisks: q.id === "risks" ? risksOpen : undefined,
+            product,
+          },
+        });
+      }
+
+      quarterCites.set(key, cite);
+    }
+
+    return cite;
+  };
   const k = t.k,
     z = k / k0,
     depth = levelDepth(z, atlas.levels);
@@ -521,6 +686,7 @@ export function Scene({
           alpha: a * fade(tr.id),
           color: tintInk(tr.tint),
           sel: tr.area ? `area:${tr.id}` : undefined,
+          cite: citeTerritory(tr),
         },
       );
 
@@ -536,7 +702,7 @@ export function Scene({
             font: "italic",
             anchors: [0, 22, -22, 44].map((dy): Anchor => ({ dx: 0, dy, h: "c", v: "m" })),
           },
-          { cls: "atlas-name atlas-name-uncharted", alpha: a * 0.85 },
+          { cls: "atlas-name atlas-name-uncharted", alpha: a * 0.85, cite: citeTerritory(tr) },
         );
 
       continue;
@@ -567,6 +733,7 @@ export function Scene({
         alpha: (tr === selArea ? 1 : a) * fade(tr.id),
         color: tintInk(tr.tint),
         sel: `area:${tr.id}`,
+        cite: citeTerritory(tr),
       },
     );
   }
@@ -639,6 +806,7 @@ export function Scene({
         alpha: fade(`c:${c.id}`),
         color: c === selCity ? RED : undefined,
         sel: `city:${c.id}`,
+        cite: citeCity(c),
       },
     );
   }
@@ -651,7 +819,17 @@ export function Scene({
             .length
         : undefined;
 
-    streetNames(c, k, S, fade(`c:${c.id}`), name, compact, parts(c), risksOpen);
+    streetNames(
+      c,
+      k,
+      S,
+      fade(`c:${c.id}`),
+      name,
+      compact,
+      parts(c),
+      (q) => citeQuarter(c, q, risksOpen),
+      risksOpen,
+    );
   }
 
   // Claims: every visible mark is drawn; up close a claim carries its headline.
@@ -676,6 +854,7 @@ export function Scene({
   const stipples = new Map<number, { d: string; opacity: number }>();
   let claimTufts = "";
   const claimRects: Rect[] = [];
+  const claimHits: { mk: ClaimMark; x: number; y: number; r: number }[] = [];
 
   if (street)
     for (const mk of street.marks) {
@@ -716,6 +895,15 @@ export function Scene({
       if (!mk.cityId && d.confidence === "guess" && zu < 6 && hash(d.path) % 3 === 0)
         claimTufts += tuft(x + 3, y + sz + 3, 2.6);
 
+      if (!isSample(d) && (sz >= 2.5 || mk === selClaim)) {
+        claimHits.push({
+          mk,
+          x,
+          y,
+          r: Math.min(Math.max(sz * 1.4, 4), Math.max(7, sz + 3)),
+        });
+      }
+
       // The pixels between neighbours on its plan decide whether there is room for a name.
       const ring = PLAN.ds * mk.u * k;
 
@@ -753,6 +941,7 @@ export function Scene({
                 : smooth(CLAIM_NAMES_PX, CLAIM_READ_PX, ring) * (inside ? 1 : 0.4),
             color: d.path === sel?.id ? RED : undefined,
             sel: `claim:${d.path}`,
+            cite: cachedClaimCite(d),
           },
         );
       }
@@ -873,23 +1062,24 @@ export function Scene({
           )}
         </clipPath>
       </defs>
-      <rect width={w} height={h} fill="var(--atlas-sea)" />
+      <rect width={w} height={h} fill="var(--atlas-sea)" aria-hidden="true" />
       <Graticule w={w} h={h} t={t} />
       <g transform={`translate(${t.x} ${t.y}) scale(${k})`}>
-        {[58, 38, 20].map((sw, i) =>
-          atlas.territories.map((tr) =>
-            tr.coast && !tr.unwritten ? (
-              <path
-                key={`${sw}:${tr.id}`}
-                d={tr.coast.path}
-                fill="none"
-                stroke={`var(--atlas-shallow-${i + 1})`}
-                strokeWidth={sw}
-                pointerEvents="none"
-              />
-            ) : null,
-          ),
-        )}
+        <g pointerEvents="none" aria-hidden="true">
+          {[58, 38, 20].map((sw, i) =>
+            atlas.territories.map((tr) =>
+              tr.coast && !tr.unwritten ? (
+                <path
+                  key={`${sw}:${tr.id}`}
+                  d={tr.coast.path}
+                  fill="none"
+                  stroke={`var(--atlas-shallow-${i + 1})`}
+                  strokeWidth={sw}
+                />
+              ) : null,
+            ),
+          )}
+        </g>
         {atlas.territories.map((tr, i) => {
           if (!tr.coast) return null;
           const uncharted = tr.unwritten;
@@ -900,9 +1090,10 @@ export function Scene({
                 d={tr.coast.path}
                 className={uncharted ? "atlas-land atlas-land-uncharted" : "atlas-land"}
                 data-sel={tr.area && depth === 0 ? `area:${tr.id}` : undefined}
+                {...citeTerritory(tr)}
               />
               {tr.tint >= 0 && (
-                <g clipPath={`url(#atlas-coast-${i})`} pointerEvents="none">
+                <g clipPath={`url(#atlas-coast-${i})`} pointerEvents="none" aria-hidden="true">
                   <path
                     d={tr.coast.path}
                     fill="none"
@@ -923,6 +1114,7 @@ export function Scene({
                 strokeDasharray={uncharted ? "5 4" : undefined}
                 vectorEffect="non-scaling-stroke"
                 pointerEvents="none"
+                aria-hidden="true"
               />
             </g>
           );
@@ -946,6 +1138,8 @@ export function Scene({
                 strokeDasharray={tr.unwritten ? "3 4" : tr.depth === 1 ? "6 3 1.5 3" : "2 3"}
                 vectorEffect="non-scaling-stroke"
                 pointerEvents={clickable ? undefined : "none"}
+                aria-hidden={clickable ? undefined : true}
+                {...(clickable ? citeTerritory(tr) : {})}
               />
               {windowed && (
                 <path
@@ -953,6 +1147,7 @@ export function Scene({
                   fill="var(--atlas-sea)"
                   opacity={(1 - fade(tr.id)) * 0.6 * visible}
                   pointerEvents="none"
+                  aria-hidden="true"
                 />
               )}
             </g>
@@ -975,10 +1170,11 @@ export function Scene({
               fill="url(#atlas-marsh)"
               opacity={g.marsh * fade(`c:${c.id}`)}
               pointerEvents="none"
+              aria-hidden="true"
             />
           ) : null;
         })}
-        <g pointerEvents="none" fill="none">
+        <g pointerEvents="none" aria-hidden="true" fill="none">
           {ways.map((e) => {
             const d = curve(arc(e.from, e.to, 0, 0, `${e.a}|${e.b}`));
             const wt = (compact ? 0.55 : 0.7) + (compact ? 0.5 : 0.9) * Math.sqrt(e.w / topWay);
@@ -1060,6 +1256,7 @@ export function Scene({
               fill="url(#atlas-fog)"
               opacity={a}
               pointerEvents="none"
+              aria-hidden="true"
             />
           ));
         })}
@@ -1072,15 +1269,26 @@ export function Scene({
             className="atlas-selected"
             vectorEffect="non-scaling-stroke"
             pointerEvents="none"
+            aria-hidden="true"
           />
         )}
       </g>
-      <path d={tufts + claimTufts} className="atlas-tufts" pointerEvents="none" />
+      <path
+        d={tufts + claimTufts}
+        className="atlas-tufts"
+        pointerEvents="none"
+        aria-hidden="true"
+      />
       {links.map((l) => {
         const [x, y] = S(l.x, l.y);
+        const city = atlas.cityById.get(l.conceptId);
 
         return (
-          <g key={`${l.conceptId}@${l.areaId}`} data-sel={`city:${l.conceptId}`}>
+          <g
+            key={`${l.conceptId}@${l.areaId}`}
+            data-sel={`city:${l.conceptId}`}
+            {...(city ? citeCity(city) : {})}
+          >
             <circle cx={x} cy={y} r={8} fill="transparent" />
             <LinkMarkGlyph x={x} y={y} />
           </g>
@@ -1092,7 +1300,7 @@ export function Scene({
         const sz = symbolR(c);
 
         return (
-          <g key={c.id} data-sel={`city:${c.id}`} className="atlas-city">
+          <g key={c.id} data-sel={`city:${c.id}`} className="atlas-city" {...citeCity(c)}>
             <circle cx={x} cy={y} r={plan ? c.R * k : Math.max(sz + 6, 10)} fill="transparent" />
             {!plan && <CityMark x={x} y={y} s={sz} cls={c.cls} opacity={fade(`c:${c.id}`)} />}
             {c === selCity && (
@@ -1103,6 +1311,8 @@ export function Scene({
                 fill="none"
                 stroke={RED}
                 strokeWidth={2}
+                pointerEvents="none"
+                aria-hidden="true"
               />
             )}
           </g>
@@ -1115,6 +1325,7 @@ export function Scene({
           className="atlas-stipple"
           opacity={st.opacity}
           pointerEvents="none"
+          aria-hidden="true"
         />
       ))}
       {[...batches]
@@ -1122,6 +1333,21 @@ export function Scene({
         .map(([id, b]) => (
           <GlyphLayers key={id} L={b.L} w={b.w} opacity={b.opacity} />
         ))}
+      {claimHits.length > 0 && (
+        <g>
+          {claimHits.map(({ mk, x, y, r }) => (
+            <circle
+              key={mk.dot.path}
+              cx={f1(x)}
+              cy={f1(y)}
+              r={f1(r)}
+              fill="transparent"
+              data-sel={`claim:${mk.dot.path}`}
+              {...cachedClaimCite(mk.dot)}
+            />
+          ))}
+        </g>
+      )}
       {selClaim &&
         (() => {
           const [x, y] = S(selClaim.x, selClaim.y);
@@ -1134,6 +1360,8 @@ export function Scene({
               fill="none"
               stroke={RED}
               strokeWidth={2}
+              pointerEvents="none"
+              aria-hidden="true"
             />
           );
         })()}

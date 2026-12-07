@@ -329,6 +329,10 @@ export interface PageState {
   sidebarToggles?: number;
   /** The right pane's state, owned by the page. */
   paneCollapsed?: boolean;
+  /** Select for chat; absent where the page offers no picking. */
+  pick?: { on: boolean; disabled: boolean };
+  /** Whether the custom view on screen has the whole window; absent unless one is shown. */
+  fullWindow?: boolean;
   /** The repository's open task items that need the person; the app keeps the items. */
   tasks?: { needs: number };
   /** Non-blocking background processes active in the workspace. */
@@ -343,6 +347,8 @@ export type PageCommand =
   | { command: "find" }
   | { command: "pane" }
   | { command: "chat" }
+  | { command: "pick" }
+  | { command: "full-window" }
   /** Asks the app to store the sidebar state and send it to every window's page. */
   | { command: "sidebar"; collapsed: boolean };
 /** Choices a setup sheet passes to `rzm init`; see SPEC-0118. */

@@ -9,6 +9,14 @@ import { groupOf } from "../lib/kinds.ts";
 import { kindLabel, kindBreakdown, plural, findingProblems } from "./model.ts";
 import type { Slot } from "./layout.ts";
 import { cardPicks, countKinds, stickyText } from "./layout.ts";
+import {
+  areaCite,
+  claimCite,
+  claimsCite,
+  conceptCite,
+  findingCite,
+  type CiteProps,
+} from "../lib/cite.ts";
 
 /** What the detail panel shows: a claim, a source, an area's findings, or a list of claims (by
  * path when the board holds them, else by scope). A claim opened from a list keeps `from`. */
@@ -77,6 +85,7 @@ export function Cards({ dots, picked }: { dots: ClaimDotVM[]; picked: string }) 
             data-g={groupOf(d.kind)}
             data-on={picked === key || undefined}
             title={d.title}
+            {...claimCite(d)}
           >
             <small>{kindLabel(d.kind)}</small>
             <b>{d.title}</b>
@@ -109,6 +118,7 @@ export function Chips({
             data-g={groupOf(d.kind)}
             data-on={picked === key || undefined}
             title={`${kindLabel(d.kind)}: ${d.title}`}
+            {...claimCite(d)}
           >
             <b>{d.title}</b>
           </i>
@@ -141,6 +151,32 @@ export function Tiles({ byKind }: { byKind: Counts }) {
   );
 }
 
+/** What picking a sub-board for chat hands the agent: the child area or concept with the claims
+ * drawn in it, or, for a tag, the rest or a group, its claims under the board that owns it. */
+export function slotCite(slot: Slot, { product, owner }: { product: string; owner: string }) {
+  const claims = slot.dots?.map((d) => d.path) ?? [];
+  const values = { claimsByKind: slot.byKind, note: slot.note, product };
+
+  if (slot.kind === "child" && slot.id)
+    return areaCite(
+      { id: slot.id, title: slot.title, stats: { members: slot.total, byKind: slot.byKind } },
+      { product, context: { parentArea: owner } },
+    );
+
+  if (slot.kind === "concept" && slot.id)
+    return conceptCite(
+      { id: slot.id, title: slot.title, members: slot.total, byKind: slot.byKind },
+      { claims, product, context: { onBoardOf: owner } },
+    );
+
+  return claimsCite(slot.title, {
+    claims,
+    total: slot.total,
+    owner,
+    values: { ...values, grouping: slot.kind === "tag" ? "domain tag" : slot.kind },
+  });
+}
+
 /**
  * A board inside a board: a child area or concept, opening as its own board, or a tag's claims,
  * opening as a list. Size s is a miniature, chips up to CHIP_MAX claims and count tiles past
@@ -151,12 +187,14 @@ export function SubBoard({
   size,
   picked,
   cards = 6,
+  cite,
   onOpen,
 }: {
   slot: Slot;
   size: "s" | "m";
   picked: string;
   cards?: number;
+  cite: CiteProps;
   onOpen: ((el: HTMLElement) => void) | null;
 }) {
   const pick = usePick();
@@ -181,7 +219,7 @@ export function SubBoard({
   );
 
   return (
-    <section className="kbb-sub" data-kind={slot.kind}>
+    <section className="kbb-sub" data-kind={slot.kind} {...cite}>
       {open ? (
         <button
           type="button"
@@ -263,12 +301,21 @@ export function Sticky({
       data-on={(key && picked === key) || undefined}
       style={{ transform: `rotate(${TILT[tilt % TILT.length]}deg)` }}
       title={finding?.text}
+      {...(area !== undefined && finding && index !== undefined
+        ? findingCite(area, finding, index)
+        : {})}
     >
       {finding ? stickyText(finding.text) : children}
       {finding && finding.citations.length > 0 && (
         <span className="kbb-sticky-cites">
           {finding.citations.slice(0, STICKY_CITES).map((c) => (
-            <i key={c.path} data-pick={`claim:${c.path}`} data-problem={c.problem} title={c.title}>
+            <i
+              key={c.path}
+              data-pick={`claim:${c.path}`}
+              data-problem={c.problem}
+              title={c.title}
+              {...claimCite(c, { citationProblem: c.problem })}
+            >
               {c.title}
             </i>
           ))}

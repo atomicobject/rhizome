@@ -6,6 +6,7 @@ import { groupOf } from "../lib/kinds.ts";
 import { PHONE, useFrame, useMasonry, useWorld } from "./canvas.tsx";
 import { ledger, sourceBins, type LedgerGroup } from "./layout.ts";
 import { plural, shortDate } from "./model.ts";
+import { claimCite, sourceCite } from "../lib/cite.ts";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
@@ -80,6 +81,7 @@ export function LedgerSubBoard({
                 data-g={groupOf(d.kind)}
                 data-on={picked === key || undefined}
                 title={d.title}
+                {...claimCite(d)}
               >
                 {d.title}
               </li>
@@ -201,6 +203,7 @@ export function SourcesSubBoard({ sources, picked }: { sources: SourceVM[]; pick
                             data-pick={key}
                             data-on={picked === key || undefined}
                             data-shape={SHAPES[x.kind ?? ""] ?? "doc"}
+                            {...sourceCite(x)}
                             title={`${x.title}${x.date ? `, ${x.date}` : ""}: ${plural(x.claims, "claim")}`}
                           >
                             <b>{x.title}</b>
@@ -225,6 +228,7 @@ export function SourcesSubBoard({ sources, picked }: { sources: SourceVM[]; pick
                             data-pick={key}
                             data-on={picked === key || undefined}
                             data-shape={SHAPES[x.kind ?? ""] ?? "doc"}
+                            {...sourceCite(x)}
                             title={`${x.title}${x.date ? `, ${x.date}` : ""}: no claims yet`}
                           >
                             <b>{x.title}</b>

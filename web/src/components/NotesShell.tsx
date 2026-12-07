@@ -16,8 +16,8 @@ import { DiagnosticRegion } from "../diagnostics/DiagnosticRegion";
 import { vaultLabel } from "../lib/labels";
 import { nodeReadOnlyReason } from "../lib/readOnly";
 import { HomeTab } from "./HomeTab";
-import { CitePickToggle } from "./citations/CitationCapture";
-import { FullWindowToggle } from "./FullWindowToggle";
+import { setPicking } from "./citations/citeCapture";
+import { setPageTools } from "./pageTools";
 import { isFullWindow } from "../views/fullWindow";
 import { EDITOR_DRAFTS_CHANGED_EVENT, hasPersistedEditorDrafts } from "./editing/draftStorage";
 import { flushEditors } from "./editing/editorFlush";
@@ -888,6 +888,41 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   const soloHome = !tabs.tabs.some((tab) => tab.kind === "note");
   const [tabsRow, setTabsRow] = useState<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+
+  // The top bar's page tools: Full window while the active tab shows a custom view, and
+  // Select for chat off while the page is being edited.
+  useEffect(() => {
+    const check = () =>
+      setPageTools({
+        fullWindow:
+          active &&
+          frame?.querySelector(".notes-shell__panel.is-active .custom-view-frames") != null,
+      });
+
+    check();
+
+    if (!frame || !active) return;
+    const observer = new MutationObserver(check);
+    observer.observe(frame, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+
+    return () => {
+      observer.disconnect();
+      setPageTools({ fullWindow: false });
+    };
+  }, [frame, active]);
+
+  const pickDisabled = active && editSession.editing;
+
+  useEffect(() => {
+    setPageTools({ pickDisabled });
+
+    if (pickDisabled) setPicking(false);
+  }, [pickDisabled]);
   useWidthVariable(soloHome ? tabsRow : null, frame, "--shell-actions-pad");
 
   return (
@@ -946,9 +981,6 @@ export function NotesShell({ active = true }: { active?: boolean }) {
             onClose={closeTab}
             hidden={soloHome}
           />
-          {/* Shown while the active tab shows a custom view (notes-shell.css). */}
-          <FullWindowToggle className="notes-shell__full-window" />
-          <CitePickToggle disabled={editSession.editing} />
           {editApplies ? (
             <div className="notes-shell__session">
               <OntologyEditSessionPanel

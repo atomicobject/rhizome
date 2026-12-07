@@ -92,7 +92,7 @@ For a dashboard or interaction beyond the built-in views, use the `rhizome` skil
 
 > Use the rhizome skill's custom-views reference to build a dashboard for our open action items, grouped by assignee. Use the project's existing ActionItem data and verify that edits update the source notes.
 
-Custom views can use HTML or React with Rhizome's supplied UI components and data access. They live in the repository, so the team can review and share them. Check both the displayed information and any edits in the real interface. Each custom view fills its pane. The **Full window** button in the tab row gives it the whole window, and Esc or the same button returns.
+Custom views can use HTML or React with Rhizome's supplied UI components and data access. They live in the repository, so the team can review and share them. Check both the displayed information and any edits in the real interface. Each custom view fills its pane. The **Full window** button in the top bar gives it the whole window, and Esc or the same button returns.
 
 When several views belong together, such as a home page, record pages, and lists for one kind of work, an agent can build them as an experience: a folder of views that runs as one site, with a panel at the bottom of the Notes sidebar. The Delivery experience is one. [Build an experience](build-an-experience.md)
 

@@ -826,16 +826,11 @@
 }
 
 /* ---- Full window (SPEC-0145 US11) ----
-   The tab row's toggle shows while the active tab shows a custom view. In full
+   The top bar's toggle shows while the active tab shows a custom view. In full
    window the view takes the whole window: the top bar, sidebar, tab row and
    right pane go, the panel loses its inset, corner and edge, and the chrome
    above the view in its tab goes too: its header, node path, and controls.
    Notices still show above it, and the exit control floats below them. */
-.notes-shell__frame:not(:has(.notes-shell__panel.is-active .custom-view-frames))
-  .notes-shell__full-window {
-  display: none;
-}
-
 .app-shell[data-full-window]
   :is(
     .app-shell__nav,
@@ -867,7 +862,7 @@
   border: 0;
 }
 
-.notes-shell__full-window,
+.app-shell__full-window,
 .app-shell__full-window-exit {
   display: inline-flex;
   flex: none;
@@ -883,23 +878,18 @@
   cursor: pointer;
 }
 
-.notes-shell__full-window {
-  align-self: center;
-  margin-right: var(--sp-2);
-}
-
-.notes-shell__full-window:hover,
+.app-shell__full-window:hover,
 .app-shell__full-window-exit:hover {
   color: var(--text);
 }
 
-.notes-shell__full-window:focus-visible,
+.app-shell__full-window:focus-visible,
 .app-shell__full-window-exit:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
-.notes-shell__full-window svg,
+.app-shell__full-window svg,
 .app-shell__full-window-exit svg {
   width: 14px;
   height: 14px;

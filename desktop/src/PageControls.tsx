@@ -124,6 +124,43 @@ export function PageTools({
         </svg>
         <kbd>{shortcut({ key: "K" }).label}</kbd>
       </form>
+      {state.fullWindow !== undefined && (
+        <button
+          className="icon-button"
+          aria-label={state.fullWindow ? "Exit full window" : "Full window"}
+          aria-pressed={state.fullWindow}
+          title={state.fullWindow ? "Exit full window (Esc)" : "Full window"}
+          onClick={() => onCommand({ command: "full-window" })}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            {state.fullWindow ? (
+              <path d="M6.5 2.5v4h-4M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 13.5v-4h4" />
+            ) : (
+              <path d="M2.5 6V2.5H6M10 2.5h3.5V6M2.5 10v3.5H6M10 13.5h3.5V10" />
+            )}
+          </svg>
+        </button>
+      )}
+      {state.pick && (
+        <button
+          className="icon-button"
+          aria-label="Select for chat"
+          aria-pressed={state.pick.on}
+          disabled={state.pick.disabled}
+          title={
+            state.pick.disabled
+              ? "Finish editing to select items for chat"
+              : state.pick.on
+                ? "Stop selecting (Esc)"
+                : "Select items on this page to attach to chat"
+          }
+          onClick={() => onCommand({ command: "pick" })}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 2.5 12.5 9l-3.8.6 2.1 3.9-1.6.8-2.1-3.9L4 12.8z" />
+          </svg>
+        </button>
+      )}
       <ActivityBadge state={state} onOpen={() => onCommand({ command: "activity" })} />
       <IssueBadge state={state} onOpen={() => onCommand({ command: "issues" })} />
       <button

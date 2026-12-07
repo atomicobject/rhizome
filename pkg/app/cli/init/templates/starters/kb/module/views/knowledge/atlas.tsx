@@ -441,6 +441,9 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
           perMonth={dated?.perMonth ?? null}
           walk={walk}
           onSelect={select}
+          product={product}
+          unfiled={outline.unfiled}
+          nbCity={nb?.lens === "neighborhoods" ? nb.city : null}
           quarter={nb?.pick ? { cityId: nb.city.concept, id: nb.pick } : null}
           onQuarter={(cityId, id) => {
             setViewParams({ area: null, claim: null, concept: cityId, nbhd: id });

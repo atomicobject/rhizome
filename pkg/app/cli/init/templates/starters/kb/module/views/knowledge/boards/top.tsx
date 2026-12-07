@@ -24,7 +24,8 @@ import {
   type Rect,
   type Spacing,
 } from "./layout.ts";
-import { Sticky, SubBoard, usePick } from "./marks.tsx";
+import { Sticky, SubBoard, slotCite, usePick } from "./marks.tsx";
+import { areaCite, claimCite, findingCite, sourceCite } from "../lib/cite.ts";
 import { cardLayout, plural, shortDate, step, type CardsView } from "./model.ts";
 
 /** Opens the board `steps` further in; `el` is where the zoom starts. */
@@ -71,7 +72,7 @@ export function TopBoard({
       key: a.id,
       sticky: !phone && a.findings.length > 0,
       node: phone ? (
-        <PhoneArea area={a} dots={dots} picked={picked} onOpen={onOpen} />
+        <PhoneArea area={a} dots={dots} picked={picked} product={outline.product} onOpen={onOpen} />
       ) : (
         <AreaBoard
           area={a}
@@ -79,6 +80,7 @@ export function TopBoard({
           tilt={i}
           slots={areaSlots(a, areas, concepts, dots)}
           picked={picked}
+          product={outline.product}
           onOpen={onOpen}
         />
       ),
@@ -267,6 +269,7 @@ function AreaBoard({
   tilt,
   slots,
   picked,
+  product,
   onOpen,
 }: {
   area: AreaVM;
@@ -274,6 +277,7 @@ function AreaBoard({
   tilt: number;
   slots: ReturnType<typeof areaSlots>;
   picked: string;
+  product: string;
   onOpen: OpenSteps;
 }) {
   const s = area.stats;
@@ -285,6 +289,7 @@ function AreaBoard({
         className="kbb-b"
         data-kind="area"
         data-step={here}
+        {...areaCite(area, { product })}
         onClick={(e) => {
           if (e.target instanceof Element && e.target.closest("[data-pick], button")) return;
           onOpen([here], e.currentTarget);
@@ -312,6 +317,7 @@ function AreaBoard({
                 slot={slot}
                 size="s"
                 picked={picked}
+                cite={slotCite(slot, { product, owner: area.id })}
                 onOpen={
                   slot.id
                     ? (el) =>
@@ -360,11 +366,13 @@ function PhoneArea({
   area,
   dots,
   picked,
+  product,
   onOpen,
 }: {
   area: AreaVM;
   dots: ClaimDotVM[] | null;
   picked: string;
+  product: string;
   onOpen: OpenSteps;
 }) {
   const [more, setMore] = useState(false);
@@ -382,6 +390,7 @@ function PhoneArea({
       className="kbb-b kbb-pa"
       data-kind="area"
       data-step={here}
+      {...areaCite(area, { product })}
       onClick={(e) => {
         if (e.target instanceof Element && e.target.closest("[data-pick], button")) return;
         onOpen([here], e.currentTarget);
@@ -415,6 +424,7 @@ function PhoneArea({
                 data-pick={key}
                 data-tone="finding"
                 data-on={picked === key || undefined}
+                {...findingCite(area.id, f, i)}
               >
                 <small>Finding</small>
                 {stickyText(f.text)}
@@ -425,7 +435,13 @@ function PhoneArea({
             const key = `claim:${d.path}`;
 
             return (
-              <li key={key} data-pick={key} data-g="risks" data-on={picked === key || undefined}>
+              <li
+                key={key}
+                data-pick={key}
+                data-g="risks"
+                data-on={picked === key || undefined}
+                {...claimCite(d)}
+              >
                 <small>Risk</small>
                 {d.title}
               </li>
@@ -489,6 +505,7 @@ function LedgerBoard({
                 data-g={groupOf(d.kind)}
                 data-on={picked === key || undefined}
                 title={d.title}
+                {...claimCite(d)}
               >
                 {d.title}
               </li>
@@ -654,6 +671,7 @@ function SourcesBoard({
                         data-on={picked === key || undefined}
                         data-shape={SHAPES[x.kind ?? ""] ?? "doc"}
                         title={`${x.title}${x.date ? `, ${x.date}` : ""}: ${plural(x.claims, "claim")}`}
+                        {...sourceCite(x)}
                       >
                         <b>{x.title}</b>
                         <small>{plural(x.claims, "claim")}</small>

@@ -41,6 +41,10 @@ export type DesktopCommand =
   | { command: "task"; task: string }
   /** Toggles the floating background activity popover from the toolbar indicator. */
   | { command: "activity" }
+  /** Turns Select for chat on or off, from the toolbar button. */
+  | { command: "pick" }
+  /** Gives the custom view on screen the whole window, or returns it. */
+  | { command: "full-window" }
   /** The chat settings changed in the app's Settings, so the page reads them again. */
   | { command: "agent-settings" };
 
@@ -78,6 +82,10 @@ export type DesktopReport = {
   sidebarToggles?: number;
   /** The right pane's state; absent where a section has no right pane. */
   paneCollapsed?: boolean;
+  /** Select for chat; absent where the page offers no picking. */
+  pick?: { on: boolean; disabled: boolean };
+  /** Whether a custom view has the whole window; absent unless one is on screen. */
+  fullWindow?: boolean;
   /** The page's latest Tasks request; the app acts on each new `n` once. */
   request?: NumberedRequest;
   /** The repository's open task items that need the person, unsnoozed. */
@@ -138,6 +146,8 @@ function readCommand(event: Event): DesktopCommand | null {
     command === "pane" ||
     command === "chat" ||
     command === "activity" ||
+    command === "pick" ||
+    command === "full-window" ||
     command === "agent-settings"
   )
     return { command };

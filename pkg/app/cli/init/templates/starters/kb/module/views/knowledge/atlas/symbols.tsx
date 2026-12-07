@@ -191,7 +191,7 @@ export function addGlyph(
 /** Draw the layers; `w` is the line width of outlines. */
 export function GlyphLayers({ L, w = 1, opacity }: { L: Layers; w?: number; opacity?: number }) {
   return (
-    <g opacity={opacity} strokeLinejoin="round" pointerEvents="none">
+    <g opacity={opacity} strokeLinejoin="round" pointerEvents="none" aria-hidden="true">
       {L.marsh && <path d={L.marsh} className="atlas-g-marsh" />}
       {L.paper && <path d={L.paper} className="atlas-g-paper" strokeWidth={w} />}
       {L.ink && <path d={L.ink} className="atlas-g-ink" />}

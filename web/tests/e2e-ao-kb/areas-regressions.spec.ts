@@ -216,9 +216,7 @@ test.describe("booking only", () => {
     await expect(page).toHaveURL(/tab=log/);
   });
 
-  test("Select for chat picks tension cards on Decisions and clears the scrollbar gutter", async ({
-    page,
-  }) => {
+  test("Select for chat picks tension cards on Decisions from the top bar", async ({ page }) => {
     await page.goto(area("decisions"));
     const f = content(page);
 
@@ -229,25 +227,18 @@ test.describe("booking only", () => {
 
     await expect(tension).toBeVisible();
 
-    const toggle = page.getByRole("button", { name: "Select for chat", exact: true });
+    // The toggle lives in the top bar, so it never covers the view.
+    const toggle = page
+      .locator(".app-shell__nav")
+      .getByRole("button", { name: "Select for chat", exact: true });
+
     const iframe = page.locator("iframe.experience-frame[data-shown]");
-
-    const scrollbarWidth = await iframe.evaluate((element) => {
-      if (!(element instanceof HTMLIFrameElement)) return 0;
-      const doc = element.contentDocument;
-
-      if (!doc) return 0;
-      doc.body.style.minHeight = "2000px";
-
-      return element.clientWidth - doc.documentElement.clientWidth;
-    });
-
     const iframeBox = await iframe.boundingBox();
     const toggleBox = await toggle.boundingBox();
 
-    expect(
-      iframeBox && toggleBox ? iframeBox.x + iframeBox.width - (toggleBox.x + toggleBox.width) : 0,
-    ).toBeGreaterThanOrEqual(Math.max(24, scrollbarWidth + 8));
+    expect(toggleBox && iframeBox ? toggleBox.y + toggleBox.height : Infinity).toBeLessThanOrEqual(
+      iframeBox?.y ?? 0,
+    );
 
     await toggle.click();
     await tension.hover();

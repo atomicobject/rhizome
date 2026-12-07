@@ -175,3 +175,35 @@ it("shows the toolbar activity badge with hover details and sends the activity c
   fireEvent.click(badge);
   expect(command).toHaveBeenCalledWith({ command: "activity" });
 });
+
+it("draws Full window and Select for chat beside search only when the page reports them", () => {
+  const command = vi.fn();
+  const ref = { current: null };
+  const { rerender } = render(<PageTools state={state} searchRef={ref} onCommand={command} />);
+  expect(screen.queryByRole("button", { name: "Full window" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Select for chat" })).toBeNull();
+
+  rerender(
+    <PageTools
+      state={{ ...state, fullWindow: false, pick: { on: false, disabled: false } }}
+      searchRef={ref}
+      onCommand={command}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Full window" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select for chat" }));
+  expect(command.mock.calls).toEqual([[{ command: "full-window" }], [{ command: "pick" }]]);
+
+  rerender(
+    <PageTools
+      state={{ ...state, fullWindow: true, pick: { on: true, disabled: true } }}
+      searchRef={ref}
+      onCommand={command}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Exit full window" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "Select for chat" })).toBeDisabled();
+});

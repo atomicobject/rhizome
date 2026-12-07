@@ -521,6 +521,7 @@ describe("AppShell", () => {
           health: "current_issues",
           // Search has nothing for the pane until the person chooses Chat.
           paneCollapsed: true,
+          pick: { on: false, disabled: false },
         }),
       );
       // The vault title never replaces the report.
@@ -806,6 +807,22 @@ describe("AppShell", () => {
       expect(document.documentElement.dataset.theme).toBe("spruce");
       delete document.documentElement.dataset.theme;
       localStorage.removeItem("rhizome:desktop-theme");
+    });
+
+    it("turns Select for chat on and off from the toolbar and reports it", async () => {
+      http.json("GET", "/api/agent/sessions", { sessions: [] });
+      render(<AppShell />);
+      await send({ command: "section", section: "ontology" });
+      await waitFor(() => expect(report().pick).toEqual({ on: false, disabled: false }));
+      // Only a custom view on Notes offers Full window.
+      expect(report().fullWindow).toBeUndefined();
+
+      await send({ command: "pick" });
+      await waitFor(() => expect(report().pick).toEqual({ on: true, disabled: false }));
+      expect(screen.getByRole("region", { name: "Select for chat" })).toBeVisible();
+
+      await send({ command: "pick" });
+      await waitFor(() => expect(report().pick).toEqual({ on: false, disabled: false }));
     });
 
     it("toggles the right pane and Chat on app commands, and reports the pane", async () => {

@@ -28,6 +28,7 @@ import {
 } from "./lens.ts";
 import { ZMIN, altitudeName, focusTrail, stepOutTarget, worldCenter } from "./camera.ts";
 import { Cartouche, Inset, Legend, type Crumb } from "./chrome.tsx";
+import type { CityNb } from "./neighborhoods.ts";
 import { Scene, claimAt, type Terrain } from "./scene.tsx";
 import { useAtlasCamera, useSize, type Pad, type Selection } from "./view.ts";
 
@@ -163,6 +164,9 @@ export function AtlasMap({
   walk,
   onSelect,
   onFocus,
+  product = "",
+  unfiled = 0,
+  nbCity = null,
   quarter,
   onQuarter,
 }: {
@@ -191,6 +195,12 @@ export function AtlasMap({
   /** Past the cap: told the places the camera has come to rest in, widest first, so the
    * widest that fits under the cap can load its claims. */
   onFocus?: (scopes: Scope[]) => void;
+  /** Current product scope ("" = all products), carried in select-for-chat descriptors. */
+  product?: string;
+  /** Count of claims in no area, carried on the uncharted island's descriptor. */
+  unfiled?: number;
+  /** The focused city's neighborhoods when drawn split, for street-name descriptors. */
+  nbCity?: CityNb | null;
   /** The neighborhood selected in a city, washed on its plan. */
   quarter?: { cityId: string; id: string } | null;
   /** A neighborhood's street name was clicked. */
@@ -455,7 +465,8 @@ export function AtlasMap({
           <svg
             width={w}
             height={h}
-            aria-hidden="true"
+            role="group"
+            aria-label="Atlas map: regions, cities, and claims"
             onDoubleClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               cam.zoomAt(e.clientX - r.left, e.clientY - r.top, 2, "wheel");
@@ -475,6 +486,9 @@ export function AtlasMap({
               terrain={terrain}
               blocked={blocked}
               measure={measure}
+              product={product}
+              unfiled={unfiled}
+              nbCity={nbCity}
               quarter={quarter}
             />
           </svg>
