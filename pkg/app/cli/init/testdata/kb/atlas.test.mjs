@@ -19,6 +19,7 @@ import {
   inside,
   polyArea,
   shareWeights,
+  spaceHits,
   voronoi,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/geometry.ts";
 import {
@@ -1293,4 +1294,32 @@ test("S7/S16: splitOf places an eligible claim without a kbId into Unassigned ra
   const split = splitOf(read);
   assert.equal(split.of({ path: "assertions/a1.md" }), "nbhd-111111111111");
   assert.equal(split.of({ path: "assertions/noid.md" }), UNASSIGNED);
+});
+
+test("claim hit circles never overlap, even for marks closer than their plan spacing", () => {
+  // A risk and a question 3.51px apart with 4px circles: a pick at the risk's centre attached
+  // the question while a click opened the risk.
+  const hits = [
+    { id: "question", x: 103.51, y: 50, r: 4 },
+    { id: "risk", x: 100, y: 50, r: 4 },
+    { id: "far", x: 140, y: 50, r: 9 },
+    // A big circle past the small one's own reach (2 x 1px) still overlaps it.
+    { id: "small", x: 60, y: 50, r: 1 },
+    { id: "big", x: 65, y: 50, r: 9 },
+  ];
+
+  spaceHits(hits);
+  const by = Object.fromEntries(hits.map((h) => [h.id, h.r]));
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+
+  near(by.risk, 3.51 / 2);
+  near(by.question, 3.51 / 2);
+  near(by.small, 1);
+  near(by.big, 2.5);
+  near(by.far, 9);
+
+  for (const a of hits)
+    for (const b of hits)
+      if (a !== b)
+        assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - 1e-9, `${a.id}/${b.id}`);
 });

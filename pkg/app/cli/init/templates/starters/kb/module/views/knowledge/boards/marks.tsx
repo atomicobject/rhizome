@@ -157,7 +157,7 @@ export function Tiles({ byKind }: { byKind: Counts }) {
 export function slotCite(slot: Slot, { owner, outline }: { owner: string; outline: VaultOutline }) {
   const product = outline.product;
   const claims = slot.dots?.map((d) => d.path) ?? [];
-  const drawn = { onBoardOf: owner, drawnHere: slot.total };
+  const drawn = { onBoardOf: owner, drawnHere: slot.total, drawnClaimsByKind: slot.byKind };
   const area = slot.kind === "child" ? outline.areas.find((a) => a.id === slot.id) : undefined;
   const concept =
     slot.kind === "concept" ? outline.concepts.find((c) => c.id === slot.id) : undefined;

@@ -8,7 +8,7 @@
 import { useMemo } from "react";
 import { areaCite, claimCite, claimsCite, conceptCite, type CiteProps } from "../lib/cite.ts";
 import type { ClaimDotVM } from "../vault/model.ts";
-import { boxOf, clamp, hash, inside, polyPath, type Pt } from "./geometry.ts";
+import { boxOf, clamp, hash, inside, polyPath, spaceHits, type Pt } from "./geometry.ts";
 import { LEVELS, PLAN, TINTS, UNMAPPED, type Atlas, type City, type Territory } from "./layout.ts";
 import {
   arc,
@@ -948,6 +948,9 @@ export function Scene({
         );
       }
     }
+
+  // Marks from different plans can sit closer than their spacing.
+  spaceHits(claimHits);
 
   // Names keep off the plates, the claims up close, and the open city plans (three bands that
   // hug each ring, so street names can still sit just outside it).
