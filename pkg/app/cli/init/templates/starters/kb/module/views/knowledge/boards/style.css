@@ -139,6 +139,14 @@
   font-size: 18px;
   line-height: 1.5;
 }
+.kbb-area-head .kbb-headline {
+  margin: 0;
+  font: 600 22px/1.3 var(--font-sans);
+  color: var(--kbb-ink);
+}
+.kbb-area-head .kbb-caption {
+  font-size: 15px;
+}
 .kbb-area-head .rz-facts,
 .kbb-area-head .kbb-foot {
   zoom: 1.2;
@@ -317,6 +325,16 @@ button.kbb-sub-head:hover .kbb-sub-title {
 }
 .kbb-b > .kbb-sub .kbb-sub-n {
   font-size: 13px;
+}
+/* What a sub-board is about, under its title: enough to know what it is before its claims. */
+.kbb-sub-note {
+  margin: -2px 0 10px;
+  font: 400 15px/1.4 var(--font-sans);
+  color: var(--kbb-ink2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .kbb-none {
   margin: 0;

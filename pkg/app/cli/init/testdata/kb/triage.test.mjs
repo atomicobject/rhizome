@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,11 +77,11 @@ function world({ assertions, concepts, areas = [], vectors, cosines = {} }) {
   return { gql, calls };
 }
 
-function fakeCaller({ configured = true, jev = () => ({}), naming = () => ({ clusters: [] }) } = {}) {
+function fakeCaller({ configured = true, credential = null, jev = () => ({}), naming = () => ({ clusters: [] }) } = {}) {
   const calls = { evaluate: [], generate: [] };
   return {
     calls,
-    checkJevCredentials: async () => (configured ? { configured: true } : { configured: false, reason: 'TYPESAFE_API_KEY is not set' }),
+    checkJevCredentials: async () => credential ?? (configured ? { configured: true } : { configured: false, reason: 'TYPESAFE_API_KEY is not set' }),
     evaluate: async (req) => {
       calls.evaluate.push(req);
       return new Map(req.items.map((i) => [i.id, Object.fromEntries(Object.entries(jev(req.stage, i)).map(([k, v]) => [k, { noul: v }]))]));
@@ -250,6 +250,14 @@ test('unfiled: without Jev credentials, unscreened shortlists and zero model cal
   assert.ok(r.stageB.shortlists.every((s) => s.unscreened));
   assert.ok(r.stageC.clusters.every((c) => c.status === 'unscreened' && !c.name));
   assert.match(core.unfiledMarkdown(r), /\*\*Unscreened\.\*\* Jev is not configured \(TYPESAFE_API_KEY is not set\)/);
+
+  const hint = 'Rhizome session expired — run `rzm auth login`';
+  const withHint = await runUnfiled({
+    gql: unfiledWorld().gql,
+    caller: fakeCaller({ credential: { configured: false, source: 'none', reason: 'server_signed_out', hint }, jev, naming }),
+  });
+  assert.equal(withHint.credential.reason, hint);
+  assert.match(core.unfiledMarkdown(withHint), /Rhizome session expired — run `rzm auth login`/);
 });
 
 // ---- Hygiene fixture: one Concept with declarative claims and a question.
@@ -336,6 +344,15 @@ test('hygiene: without Jev credentials, unscreened cosine shortlist and zero mod
   assert.ok(r.pairs.length === 2 && r.pairs.every((p) => p.unscreened && !p.scores));
   assert.equal(r.pairs[0].cosine, 0.85);
   assert.match(core.hygieneMarkdown(r), /Unscreened/);
+
+  const hint = 'Rhizome session expired — run `rzm auth login`';
+  const withHint = await runHygiene({
+    gql: hygieneWorld().gql,
+    caller: fakeCaller({ credential: { configured: false, source: 'none', reason: 'server_signed_out', hint }, jev: hjev }),
+    scope: { concept: CONCEPT },
+  });
+  assert.equal(withHint.credential.reason, hint);
+  assert.match(core.hygieneMarkdown(withHint), /Rhizome session expired — run `rzm auth login`/);
 });
 
 test('cli: --out into a vault note folder is refused', () => {
@@ -593,4 +610,32 @@ test('S3: frontmatterDuplicate is queried by runHygiene and settles redundant pa
   assert.equal(r.skippedSettled, 1);
   assert.equal(caller.calls.evaluate.length, 0);
   assert.ok(w.calls.queries.some((q) => q.includes('frontmatterDuplicate')), 'detail query must project frontmatterDuplicate');
+});
+
+test('cli: triage logs resolved rzm binary to stderr without polluting stdout JSON', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-triage-rzm-'));
+  try {
+    mkdirSync(join(dir, 'bin'), { recursive: true });
+    const fake = join(dir, 'bin', 'rzm');
+    writeFileSync(fake, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === 'agent' && args[1] === 'evaluate-batch' && args.includes('--check-credentials')) {
+  process.stdout.write(JSON.stringify({ configured: false, source: 'none', reason: 'not_configured', hint: 'run rzm auth login' }));
+  process.exit(0);
+}
+process.stdout.write(JSON.stringify({ data: { r: [] } }));
+`);
+    chmodSync(fake, 0o755);
+    const env = { ...process.env };
+    delete env.RZM;
+    const cli = spawnSync(process.execPath, [SCRIPT, 'unfiled', '--json'], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    const resolvedFake = realpathSync(fake);
+    assert.match(cli.stderr, new RegExp(`using rzm: ${resolvedFake.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    const parsed = JSON.parse(cli.stdout);
+    assert.equal(parsed.command, 'unfiled');
+    assert.equal(parsed.credential.reason, 'run rzm auth login');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -197,6 +197,7 @@ export function SubBoard({
       ) : (
         <div className="kbb-sub-head">{head}</div>
       )}
+      {size === "m" && slot.note && <p className="kbb-sub-note">{slot.note}</p>}
       {!dots ? (
         <Tiles byKind={slot.byKind} />
       ) : !dots.length ? (

@@ -4,10 +4,13 @@
  * `rzm ontology query`, shares eligibility and freshness with Atlas and the agent read through
  * lib/neighborhoods-core.mjs, and calls Jev and models only through lib/model-calls.mjs.
  *
- *   neighborhoods.mjs propose-split --concept PATH [--apply] [--force] [--budget USD] [--out FILE]
- *                         Ward-clusters a dense concept from stored vectors, names and summarizes
+ *   neighborhoods.mjs propose-split --concept PATH [--concept PATH ...] [--force] [--budget USD] [--out FILE]
+ *                         Ward-clusters dense concept(s) from stored vectors, names and summarizes
  *                         each cluster, and prints (or writes to FILE and FILE.md) a proposal.
- *                         Writes neighborhoods/ only with --apply, a person's approval
+ *   neighborhoods.mjs propose-split --apply --from FILE [--concept PATH]
+ *                         Writes neighborhoods/ verbatim from a reviewed proposal JSON at zero
+ *                         model calls after checking the live index, refusing on any conflict.
+ *                         Plain --apply without --from re-proposes against the live index and warns.
  *   neighborhoods.mjs attach [--concept PATH] [--apply] [--budget USD]
  *                         prunes stale member ids, then attaches unassigned claims to accepted
  *                         neighborhoods by the two-band rule; rejections are remembered so an
@@ -355,6 +358,17 @@ function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+async function checkJev(caller) {
+  if (!caller) return { jev: false, jevUnavailable: null };
+  try {
+    const cred = await caller.checkJevCredentials();
+    if (cred?.configured) return { jev: true, jevUnavailable: null };
+    return { jev: false, jevUnavailable: cred?.hint || cred?.reason || cred?.error || 'Jev credentials are not configured' };
+  } catch (err) {
+    return { jev: false, jevUnavailable: err?.message || 'Jev credential check failed' };
+  }
+}
+
 const BELONGS = noul('Does the claim fit the neighborhood: the same topic or subtopic as its title, summary and sample claims, so a reader of the neighborhood would expect to find it there?');
 
 /** Prunes stale member ids, then attaches unassigned eligible claims of split concepts (US3):
@@ -367,8 +381,7 @@ export async function attach(root, gql, { concept, apply: write = false, caller 
   if (concept && !cities.length) throw new Error(`${concept} has no neighborhoods yet; run propose-split first`);
   const stateFile = join(stateRoot, REJECTIONS);
   const state = readJson(stateFile, { version: 1, entries: {} });
-  let jev = false;
-  if (caller) { try { jev = Boolean((await caller.checkJevCredentials()).configured); } catch { jev = false; } }
+  const { jev, jevUnavailable } = await checkJev(caller);
   const membersOf = new Map(cities.flatMap((c) => c.notes.map((n) => [n.path, n.members])));
   const beforeText = new Map();
   if (write) {
@@ -489,7 +502,7 @@ export async function attach(root, gql, { concept, apply: write = false, caller 
     }
     writeAtomic(stateFile, `${JSON.stringify(state, null, 1)}\n`);
   }
-  return { applied: write, jev, changed: changes.map((c) => c.path), concepts: report, ...(caller ? { spend: caller.spend() } : {}) };
+  return { applied: write, jev, ...(jevUnavailable ? { jevUnavailable } : {}), changed: changes.map((c) => c.path), concepts: report, ...(caller ? { spend: caller.spend() } : {}) };
 }
 
 // ---------------------------------------------------------------- propose-split
@@ -533,9 +546,13 @@ function citedMembers(findings, allowed) {
 }
 
 function proposalMarkdown(p) {
-  const lines = [`# Neighborhood proposal: ${p.concept}`, '', `${p.eligible} eligible claims, ${p.embedded} embedded; ${p.neighborhoods.length} neighborhoods; ${p.unassigned.length} left unassigned.`, ''];
+  const warningSummary = p.warningCount ? `; ${plural(p.warningCount, 'warning')}` : '';
+  const lines = [`# Neighborhood proposal: ${p.concept}`, '', `${p.eligible} eligible claims, ${p.embedded} embedded; ${p.neighborhoods.length} neighborhoods; ${p.unassigned.length} left unassigned${warningSummary}.`, ''];
+  if (p.jevUnavailable) lines.push(`> Jev unavailable (${p.jevUnavailable}); coherence and grounding were not screened.`, '');
   for (const n of p.neighborhoods) {
-    lines.push(`## ${n.title} (${n.members.length})`, '', `\`${n.id}\` → \`${n.path}\``, '', n.summary ?? '_No summary drafted._', '', ...n.findings.map((f) => `- ${f}`), '');
+    lines.push(`## ${n.title} (${n.members.length})`, '', `\`${n.id}\` → \`${n.path}\``, '');
+    if (n.warnings?.length) lines.push(`Warnings: ${n.warnings.join(', ')}`, '');
+    lines.push(n.summary ?? '_No summary drafted._', '', ...n.findings.map((f) => `- ${f}`), '');
     if (n.outliers.length) lines.push(`Outliers moved to unassigned: ${n.outliers.join(', ')}`, '');
     lines.push(`Members: ${n.members.join(', ')}`, '');
   }
@@ -550,10 +567,162 @@ function noteText({ id, title, concept, members, audience, summary, findings, no
   return `---\n${front.join('\n')}\n---\n${body}`;
 }
 
+/** Applies a previously written proposal JSON verbatim at zero model calls after verifying
+ * against the live index that nothing drifted and no target file exists. */
+async function applyProposalFrom(root, gql, { concept = null, from }) {
+  const proposal = JSON.parse(readFileSync(resolve(from), 'utf8'));
+  if (Array.isArray(proposal)) throw new Error(`--from applies to a single concept only (${from} contains an array)`);
+  if (!proposal || typeof proposal !== 'object' || typeof proposal.concept !== 'string' || !proposal.concept || !Array.isArray(proposal.neighborhoods)) {
+    throw new Error(`invalid proposal file ${from}: expected an object with concept and neighborhoods`);
+  }
+  const targetConcept = concept || proposal.concept;
+  const conflicts = [];
+  // Stamping notes with the proposal's time lets the usual freshness check flag members edited
+  // or newly restricted since review (and withhold a client summary), instead of hiding them.
+  const proposedAt = proposal.proposedAt;
+  if (typeof proposedAt !== 'string' || Number.isNaN(Date.parse(proposedAt))) conflicts.push('proposal has no proposedAt; rerun propose-split --out to make a new proposal');
+  if (concept && proposal.concept !== concept) {
+    conflicts.push(`concept mismatch: proposal is for ${proposal.concept}, --concept is ${concept}`);
+  }
+  let city = null;
+  try {
+    city = await core.readConceptNeighborhoods(gql, targetConcept);
+  } catch (err) {
+    conflicts.push(err.message);
+  }
+  if (!proposal.neighborhoods.length) conflicts.push('proposal contains no neighborhoods');
+
+  let liveConceptId = null;
+  const unassignedByKbId = new Map();
+  if (city) {
+    if (city.split) conflicts.push(`${targetConcept} already has ${plural(city.neighborhoods.length, 'neighborhood')}`);
+    liveConceptId = core.conceptStableId(city.conceptRow);
+    if (proposal.conceptId !== liveConceptId) {
+      conflicts.push(`conceptId mismatch: proposal has ${proposal.conceptId ?? '(none)'}, live concept has ${liveConceptId}`);
+    }
+    if (city.errors.ambiguous.length) {
+      conflicts.push(`ambiguous kbIds in ${targetConcept}: ${city.errors.ambiguous.join(', ')}`);
+    }
+    const allMemberIds = [...new Set(proposal.neighborhoods.flatMap((n) => (Array.isArray(n?.members) ? n.members : [])).filter((id) => typeof id === 'string' && id))];
+    const vaultAmbiguous = allMemberIds.length ? await ambiguousIds(gql, allMemberIds) : new Set();
+    if (vaultAmbiguous.size) conflicts.push(`ambiguous kbIds in the vault: ${[...vaultAmbiguous].sort().join(', ')}`);
+    const localAmbiguous = new Set(city.errors.ambiguous);
+    for (const r of city.unassigned) {
+      if (r.kbId && !localAmbiguous.has(r.kbId) && !vaultAmbiguous.has(r.kbId)) unassignedByKbId.set(r.kbId, r);
+    }
+  }
+
+  const digestChecks = [];
+  const seenPaths = new Set();
+  const seenIds = new Set();
+  const seenMembers = new Map();
+  const planned = [];
+  for (const [i, n] of proposal.neighborhoods.entries()) {
+    const label = n?.path || n?.id || `neighborhood #${i + 1}`;
+    let file = null;
+    if (!n?.path || typeof n.path !== 'string') {
+      conflicts.push(`${label}: missing path`);
+    } else {
+      const dir = `neighborhoods/${base(targetConcept)}/`;
+      if (!n.path.startsWith(dir) || !/^[a-z0-9-]+\.md$/.test(n.path.slice(dir.length))) conflicts.push(`${label}: path must be ${dir}<slug>.md`);
+      if (seenPaths.has(n.path)) conflicts.push(`duplicate target path in proposal: ${n.path}`);
+      seenPaths.add(n.path);
+      try {
+        file = notePath(root, n.path);
+        if (existsSync(file)) conflicts.push(`target file already exists: ${n.path}`);
+      } catch (err) {
+        conflicts.push(err.message);
+      }
+    }
+    if (!n?.id || typeof n.id !== 'string') {
+      conflicts.push(`${label}: missing id`);
+    } else if (seenIds.has(n.id)) {
+      conflicts.push(`duplicate neighborhood id in proposal: ${n.id}`);
+    } else {
+      seenIds.add(n.id);
+    }
+    if (!n?.title || typeof n.title !== 'string' || !n.title.trim()) {
+      conflicts.push(`${label}: missing title`);
+    }
+    const members = Array.isArray(n?.members) ? n.members.filter((m) => typeof m === 'string' && m) : [];
+    if (!members.length || members.length !== (n?.members?.length ?? 0)) {
+      conflicts.push(`${label}: members must be a non-empty list of kbIds`);
+    }
+    const localSeen = new Set();
+    const memberRows = [];
+    for (const kbId of members) {
+      if (localSeen.has(kbId)) {
+        conflicts.push(`${label}: duplicate member ${kbId}`);
+        continue;
+      }
+      localSeen.add(kbId);
+      if (seenMembers.has(kbId)) {
+        conflicts.push(`member ${kbId} appears in more than one neighborhood (${seenMembers.get(kbId)}, ${label})`);
+        continue;
+      }
+      seenMembers.set(kbId, label);
+      if (city) {
+        const row = unassignedByKbId.get(kbId);
+        if (!row) conflicts.push(`${label}: member ${kbId} is not an eligible unassigned claim of ${targetConcept}`);
+        else memberRows.push(row);
+      }
+    }
+    if (city && memberRows.length) {
+      // Summaries are drafted from visible claims only, so a claim restricted since review could
+      // have shaped client prose; refuse rather than rely on updatedAt to withhold it.
+      const wasRestricted = new Set(Array.isArray(n.restrictedMembers) ? n.restrictedMembers : []);
+      if (!Array.isArray(n.restrictedMembers)) conflicts.push(`${label}: proposal has no restrictedMembers; rerun propose-split --out to make a new proposal`);
+      else for (const r of memberRows) if (core.isRestricted(r) && !wasRestricted.has(r.kbId)) conflicts.push(`${label}: member ${r.kbId} became restricted after review`);
+      if (!n.memberDigests || typeof n.memberDigests !== 'object') conflicts.push(`${label}: proposal has no memberDigests; rerun propose-split --out to make a new proposal`);
+      else digestChecks.push(...memberRows.map((r) => ({ label, row: r, want: n.memberDigests[r.kbId] })));
+      const liveId = await core.neighborhoodId(liveConceptId, memberRows);
+      if (liveId !== n.id) {
+        conflicts.push(`${label}: neighborhood id mismatch (proposal has ${n.id}, recomputed ${liveId})`);
+      }
+    }
+    try {
+      const text = noteText({
+        id: n.id, title: n.title, concept: targetConcept, members: [...members].sort(),
+        audience: n.audience === 'team' ? 'team' : 'client',
+        summary: n.summary == null ? null : String(n.summary), findings: cleanFindings(n.findings), now: proposedAt,
+      });
+      planned.push({ file, text });
+    } catch (err) {
+      conflicts.push(`${label}: ${err.message}`);
+    }
+  }
+
+  // The summary was drafted from each member's content at proposal time; any edit since refuses.
+  if (digestChecks.length) {
+    const live = await readProse(gql, digestChecks.map((c) => c.row.path));
+    // Path is part of the digest: saved findings cite members by path, so a move breaks them.
+    for (const { label, row, want } of digestChecks) if (sha(`${row.path}\0${live.get(row.path)?.content ?? ''}`) !== want) conflicts.push(`${label}: member ${row.kbId} was edited or moved after review`);
+  }
+  if (conflicts.length) {
+    throw new Error(`refused to apply proposal ${from} (${plural(conflicts.length, 'conflict')}):\n- ${conflicts.join('\n- ')}`);
+  }
+
+  for (const { file, text } of planned) writeAtomic(file, text);
+  const result = {
+    ...proposal,
+    concept: targetConcept,
+    applied: true,
+    appliedFrom: from,
+    spend: { usd: 0, jevTokens: 0, llmInputTokens: 0, llmOutputTokens: 0, calls: 0, cached: 0 },
+  };
+  return result;
+}
+
 /** Proposes a split of one dense concept into neighborhoods (US3): stored-vector Ward clusters,
  * Jev coherence vetting, a model-drafted name, summary and findings from full claim prose, Jev
- * grounding and deterministic citation checks. Writes notes only with `apply`. */
-export async function proposeSplit(root, gql, { concept, apply: write = false, force = false, caller = null, out = null, now = new Date().toISOString() }) {
+ * grounding and deterministic citation checks. Writes notes only with `apply`; with `from`,
+ * applies a reviewed proposal JSON verbatim without clustering or model calls. */
+export async function proposeSplit(root, gql, { concept, apply: write = false, from = null, force = false, caller = null, out = null, now = new Date().toISOString() }) {
+  if (from) {
+    if (!write) throw new Error('--from requires --apply');
+    if (out) throw new Error('--out is not used with --from; the reviewed proposal is the record');
+    return applyProposalFrom(root, gql, { concept: concept ?? null, from });
+  }
   if (!concept) throw new Error('--concept is required');
   const city = await core.readConceptNeighborhoods(gql, concept, { memberSelection: WITH_NODE });
   if (city.split) throw new Error(`${concept} already has ${plural(city.neighborhoods.length, 'neighborhood')}; attach new claims with attach`);
@@ -571,7 +740,7 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
   let clusters = core.wardClusters(kept.length, cos).map((c) => c.map((i) => byNode.get(kept[i])));
   const prose = await readProse(gql, pool.map((r) => r.path));
   const conceptName = city.conceptRow.name || base(concept);
-  const jev = caller ? Boolean(await caller.checkJevCredentials().then((r) => r.configured, () => false)) : false;
+  const { jev, jevUnavailable } = await checkJev(caller);
 
   const outliersOf = new Map();
   if (jev) {
@@ -596,14 +765,17 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
     if (!c.length) continue;
     // A client neighborhood is named and summarized only from claims a client may read.
     const visible = c.filter((r) => !core.isRestricted(r));
-    let title = `${conceptName} ${k + 1}`;
+    const fallbackTitle = `${conceptName} ${k + 1}`;
+    let title = fallbackTitle;
     let summary = null;
     let findings = [];
     const dropped = [];
+    const warnings = [];
+    if (!visible.length) warnings.push('no-visible-claims');
     if (caller && visible.length) {
       const claims = visible.map((r) => ({ link: linkOf(r.path), ...prose.get(r.path) }));
       const { output } = await caller.generate({ stage: 'split-name', prompt: namePrompt(conceptName, claims), schema: NAME_SCHEMA });
-      title = String(output?.title ?? '').trim() || title;
+      title = String(output?.title ?? '').trim() || fallbackTitle;
       summary = String(output?.summary ?? '').trim() || null;
       let checked = citedMembers(cleanFindings(output?.findings), visible.map((r) => r.path));
       dropped.push(...checked.filter((f) => !f.ok).map((f) => ({ text: f.text, reason: 'citation' })));
@@ -615,21 +787,28 @@ export async function proposeSplit(root, gql, { concept, apply: write = false, f
         checked = checked.filter((_, i) => grounded(i));
       }
       findings = checked.map((f) => f.text);
-      if (!findings.length) summary = null;
+      if (!findings.length) {
+        if (summary) warnings.push('summary-withheld');
+        summary = null;
+      }
     }
+    if (title === fallbackTitle) warnings.push('unnamed');
     const id = await core.neighborhoodId(conceptId, c);
     let slug = slugify(title) || id;
     while (slugs.has(slug)) slug = `${slug}-${id.slice(5, 9)}`;
     slugs.add(slug);
-    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, summary, findings, dropped, outliers: outliersOf.get(k) ?? [] });
+    neighborhoods.push({ id, title, path: `neighborhoods/${base(concept)}/${slug}.md`, members: c.map((r) => r.kbId).sort(), restricted: c.length - visible.length, restrictedMembers: c.filter(core.isRestricted).map((r) => r.kbId).sort(), memberDigests: Object.fromEntries(c.map((r) => [r.kbId, sha(`${r.path}\0${prose.get(r.path)?.content ?? ''}`)])), summary, findings, dropped, outliers: outliersOf.get(k) ?? [], warnings });
   }
   const assignedIds = new Set(neighborhoods.flatMap((n) => n.members));
+  const warningCount = neighborhoods.reduce((sum, n) => sum + n.warnings.length, 0);
   const proposal = {
-    concept, conceptId, eligible: city.eligibleCount, embedded: kept.length,
+    concept, conceptId, proposedAt: now, eligible: city.eligibleCount, embedded: kept.length,
     unembedded: unembedded.map((id) => byNode.get(id).kbId),
     unassigned: [...pool.filter((r) => !assignedIds.has(r.kbId)).map((r) => r.kbId), ...idless],
     vectors,
     jev,
+    ...(jevUnavailable ? { jevUnavailable } : {}),
+    warningCount,
     neighborhoods,
     ...(caller ? { spend: caller.spend() } : {}),
     applied: false,
@@ -655,34 +834,42 @@ function readStdin() {
   try { return readFileSync(0, 'utf8'); } catch { return ''; }
 }
 
-const USAGE = 'usage: neighborhoods.mjs <propose-split|attach|check|packet|apply|verify> [--concept PATH] [--neighborhood PATH] [--apply] [--force] [--budget USD] [--out FILE] [--top K] [--input FILE|JSON] [--rewrite] [--full]';
+const USAGE = 'usage: neighborhoods.mjs <propose-split|attach|check|packet|apply|verify> [--concept PATH] [--neighborhood PATH] [--apply] [--from FILE] [--force] [--budget USD] [--out FILE] [--top K] [--input FILE|JSON] [--rewrite] [--full]';
+
+const COMMANDS = new Set(['check', 'verify', 'packet', 'apply', 'attach', 'propose-split']);
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
-      concept: { type: 'string' }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
+      concept: { type: 'string', multiple: true }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, from: { type: 'string' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
       top: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' },
     },
   });
   const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
+  const concepts = opts.concept == null ? [] : Array.isArray(opts.concept) ? opts.concept : [opts.concept];
   const root = process.cwd();
   const main = process.env.RZM_TASK_MAIN_CHECKOUT || root;
   const command = positionals[0];
-  // Detached preflight `check` reads the main checkout; commands in a prompt worktree read the edited checkout.
-  const gql = rzmQuery(command === 'check' ? main : root);
-  const modelCaller = () => makeModelCaller({
-    clients: rzmModelClients(resolveRzm(root), { cwd: root }),
-    cacheDir: join(main, MODEL_CACHE),
-    budgetUsd: parseBudget(opts.budget, null),
-    promptVersion: PROMPT_VERSION,
-  });
   try {
+    if (!COMMANDS.has(command)) throw new Error(USAGE);
+    const rzm = resolveRzm(root);
+    process.stderr.write(`using rzm: ${rzm}\n`);
+    // Detached preflight `check` reads the main checkout; commands in a prompt worktree read the edited checkout.
+    const gql = rzmQuery(command === 'check' ? main : root, rzm);
+    const modelCaller = () => makeModelCaller({
+      clients: rzmModelClients(rzm, { cwd: root }),
+      cacheDir: join(main, MODEL_CACHE),
+      budgetUsd: parseBudget(opts.budget, null),
+      promptVersion: PROMPT_VERSION,
+      progress: (line) => process.stderr.write(`${line}\n`),
+    });
     let out;
     if (command === 'check') out = await check(gql, { stateRoot: main });
     else if (command === 'verify') {
-      out = await verify(gql, { concept: opts.concept, neighborhood: opts.neighborhood, full: Boolean(opts.full) });
+      if (concepts.length > 1) throw new Error('verify accepts at most one --concept');
+      out = await verify(gql, { concept: concepts[0], neighborhood: opts.neighborhood, full: Boolean(opts.full) });
       if (!out.ok) {
         process.exitCode = 1;
         process.stderr.write(`${plural(out.errors.length, 'error')} and ${plural(out.failing, 'failing finding')}\n`);
@@ -694,9 +881,53 @@ if (isMain) {
       const input = JSON.parse(raw.startsWith('{') ? raw : readFileSync(resolve(raw), 'utf8'));
       out = await apply(root, gql, { neighborhood: opts.neighborhood ?? input.neighborhood, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
       if (!out.ok) process.exitCode = 1;
-    } else if (command === 'attach') out = await attach(root, gql, { concept: opts.concept, apply: Boolean(opts.apply), caller: modelCaller(), stateRoot: main });
-    else if (command === 'propose-split') out = await proposeSplit(root, gql, { concept: opts.concept, apply: Boolean(opts.apply), force: Boolean(opts.force), caller: modelCaller(), out: opts.out ?? null });
-    else throw new Error(USAGE);
+    } else if (command === 'attach') {
+      if (concepts.length > 1) throw new Error('attach accepts at most one --concept');
+      out = await attach(root, gql, { concept: concepts[0], apply: Boolean(opts.apply), caller: modelCaller(), stateRoot: main });
+    } else if (command === 'propose-split') {
+      if (opts.from) {
+        if (concepts.length > 1) throw new Error('--from applies to a single concept only');
+        out = await proposeSplit(root, gql, {
+          concept: concepts[0],
+          apply: Boolean(opts.apply),
+          from: opts.from,
+          force: Boolean(opts.force),
+          caller: null,
+          out: opts.out ?? null,
+        });
+      } else {
+        if (!concepts.length) throw new Error('--concept is required');
+        if (opts.apply) {
+          process.stderr.write('warning: propose-split --apply without --from re-proposes against the live index and may drift or spend; prefer --out <file> then --apply --from <file>\n');
+        }
+        const caller = modelCaller();
+        if (concepts.length === 1) {
+          out = await proposeSplit(root, gql, {
+            concept: concepts[0],
+            apply: Boolean(opts.apply),
+            force: Boolean(opts.force),
+            caller,
+            out: opts.out ?? null,
+          });
+        } else {
+          const results = [];
+          for (const concept of concepts) {
+            results.push(await proposeSplit(root, gql, {
+              concept,
+              apply: Boolean(opts.apply),
+              force: Boolean(opts.force),
+              caller,
+              out: null,
+            }));
+          }
+          out = results;
+          if (opts.out) {
+            writeAtomic(resolve(opts.out), `${JSON.stringify(results, null, 2)}\n`);
+            writeAtomic(resolve(`${opts.out.replace(/\.json$/i, '')}.md`), results.map(proposalMarkdown).join('\n'));
+          }
+        }
+      }
+    } else throw new Error(USAGE);
     process.stdout.write(`${JSON.stringify(out, null, command === 'check' ? 0 : 2)}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);

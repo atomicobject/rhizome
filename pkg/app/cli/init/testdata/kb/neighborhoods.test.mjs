@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -163,10 +163,10 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
 }
 
 /** A model caller over fake clients: `answer(stage, item)` returns Jev answers, `write(prompt)` a generation. */
-function fakeCaller({ jev = true, answer = () => ({}), write = () => ({}), cacheDir = null, budgetUsd = null } = {}) {
+function fakeCaller({ jev = true, credential = null, answer = () => ({}), write = () => ({}), cacheDir = null, budgetUsd = null, progress = null } = {}) {
   const log = { evaluate: [], generate: [] };
   const clients = {
-    checkJevCredentials: async () => ({ configured: jev, source: jev ? 'env' : 'none' }),
+    checkJevCredentials: async () => (typeof credential === 'function' ? credential() : credential ?? ({ configured: jev, source: jev ? 'env' : 'none' })),
     evaluateBatch: async (req) => {
       log.evaluate.push(req);
       return { items: req.items.map((it) => ({ id: it.id, status: 'succeeded', response: { answers: answer(it) } })), usage: { input_tokens: 1000 * req.items.length, output_tokens: 0 } };
@@ -176,7 +176,7 @@ function fakeCaller({ jev = true, answer = () => ({}), write = () => ({}), cache
       return { output: write(req.prompt, req), model: 'claude-sonnet-5-5', usage: { inputTokens: 2000, outputTokens: 300 } };
     },
   };
-  return { caller: makeModelCaller({ clients, cacheDir, budgetUsd }), log, clients };
+  return { caller: makeModelCaller({ clients, cacheDir, budgetUsd, progress }), log, clients };
 }
 
 // ---------------------------------------------------------------- a split concept
@@ -819,5 +819,434 @@ test('Greptile P1: attach --apply refuses to overwrite when on-disk members chan
     assert.match(readFileSync(join(dir, nbPath), 'utf8'), /"a-2"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('attach and proposeSplit surface jevUnavailable hint, reason, or check error instead of swallowing it', async () => {
+  const root = vault(attachFiles());
+  try {
+    const hint = 'Rhizome session expired — run `rzm auth login`';
+    const hinted = await attach(root, fixture(root, attachClaims(), { groupScore }).gql, {
+      caller: fakeCaller({ credential: { configured: false, source: 'none', reason: 'server_signed_out', hint } }).caller,
+    });
+    assert.equal(hinted.jev, false);
+    assert.equal(hinted.jevUnavailable, hint);
+
+    const errored = await attach(root, fixture(root, attachClaims(), { groupScore }).gql, {
+      caller: fakeCaller({ credential: () => { throw new Error('evaluate-batch --check-credentials: binary too old'); } }).caller,
+    });
+    assert.equal(errored.jev, false);
+    assert.match(errored.jevUnavailable, /binary too old/);
+
+    const ok = await attach(root, fixture(root, attachClaims(), { groupScore }).gql, {
+      caller: fakeCaller({ jev: true, answer: () => ({ belongs_to_neighborhood: { noul: 0.2 } }) }).caller,
+    });
+    assert.equal(ok.jev, true);
+    assert.equal(ok.jevUnavailable, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  const splitRoot = vault();
+  try {
+    const { claims, vectors } = bigCity();
+    const small = claims.slice(0, 20);
+    const { gql } = fixture(splitRoot, small, { vectors, concepts: [BIG] });
+    const out = join(splitRoot, 'proposal.json');
+    const hint = 'No TypeSafe credential configured — run `rzm auth login` or set TYPESAFE_API_KEY';
+    const p = await proposeSplit(splitRoot, gql, {
+      concept: BIG,
+      force: true,
+      out,
+      caller: fakeCaller({ credential: { configured: false, source: 'none', reason: 'not_configured', hint }, write: splitWriter }).caller,
+    });
+    assert.equal(p.jev, false);
+    assert.equal(p.jevUnavailable, hint);
+    assert.match(readFileSync(join(splitRoot, 'proposal.md'), 'utf8'), /Jev unavailable \(No TypeSafe credential configured/);
+  } finally {
+    rmSync(splitRoot, { recursive: true, force: true });
+  }
+});
+
+test('propose-split --apply --from writes the saved proposal verbatim at zero model calls and zero clustering', async () => {
+  const root = vault();
+  try {
+    const { claims, vectors } = bigCity();
+    const { gql } = fixture(root, claims, { vectors, concepts: [BIG] });
+    const { caller } = fakeCaller({
+      answer: (it) => (it.questions.coherent ? { coherent: { noul: it.id.endsWith('|s-05') ? 0.2 : 0.95 } } : { grounded: { noul: 0.9 } }),
+      write: splitWriter,
+    });
+    const proposalPath = join(root, 'proposal.json');
+    const proposed = await proposeSplit(root, gql, { concept: BIG, caller, out: proposalPath, now: '2026-12-05T00:00:00Z' });
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // Apply from file with no --concept (inherits proposal.concept), a caller that blows up on any model call, and assert no similarNodes calls.
+    const explodingCaller = {
+      checkJevCredentials: async () => { throw new Error('must not check Jev'); },
+      evaluate: async () => { throw new Error('must not call Jev'); },
+      generate: async () => { throw new Error('must not call LLM'); },
+      spend: () => { throw new Error('must not read caller spend'); },
+    };
+    const live = fixture(root, claims, { vectors, concepts: [BIG] });
+    const applied = await proposeSplit(root, live.gql, { apply: true, from: proposalPath, caller: explodingCaller, now: '2026-12-06T00:00:00Z' });
+    assert.equal(applied.applied, true);
+    assert.equal(applied.concept, BIG);
+    assert.deepEqual(applied.spend, { usd: 0, jevTokens: 0, llmInputTokens: 0, llmOutputTokens: 0, calls: 0, cached: 0 });
+    assert.ok(!live.calls.some((q) => q.includes('similarNodes')), 'apply-from never fetches vectors or clusters');
+    for (const n of proposed.neighborhoods) {
+      const text = readFileSync(join(root, n.path), 'utf8');
+      const fm = frontmatter(text);
+      assert.equal(fm.id, n.id);
+      assert.equal(fm.title, n.title);
+      assert.equal(fm.concept, '[[concepts/big]]');
+      assert.deepEqual(fm.members, n.members);
+      assert.equal(fm.audience, 'client');
+      // Stamped at proposal time, so edits or restrictions after review read as stale, not fresh.
+      assert.equal(fm.summarizedAt, '2026-12-05T00:00:00Z');
+      assert.equal(fm.membershipUpdatedAt, '2026-12-05T00:00:00Z');
+      assert.match(text, /## Summary\n\nA grounded summary\./);
+      for (const f of n.findings) assert.ok(text.includes(`- ${f}`), `finding ${f} written verbatim`);
+    }
+    const v = await verify(fixture(root, claims, { vectors, concepts: [BIG] }).gql, { full: true });
+    assert.equal(v.ok, true, JSON.stringify(v.errors));
+    assert.equal(v.neighborhoods.length, proposed.neighborhoods.length);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('propose-split --apply --from refuses on stale members or multi-conflict drift and writes nothing', async () => {
+  const root = vault();
+  try {
+    const { claims, vectors } = bigCity();
+    const { gql } = fixture(root, claims, { vectors, concepts: [BIG] });
+    const { caller } = fakeCaller({
+      answer: () => ({ coherent: { noul: 0.95 }, grounded: { noul: 0.9 } }),
+      write: splitWriter,
+    });
+    const proposalPath = join(root, 'proposal.json');
+    const proposed = await proposeSplit(root, gql, { concept: BIG, caller, out: proposalPath });
+
+    // --from without --apply is refused.
+    await assert.rejects(proposeSplit(root, gql, { from: proposalPath }), /--from requires --apply/);
+
+    // Stale (withdrawn) member refuses and writes nothing.
+    const staleMember = proposed.neighborhoods[0].members[0];
+    const withWithdrawn = claims.map((c) => (c.kbId === staleMember ? { ...c, withdrawnAt: '2026-12-01' } : c));
+    await assert.rejects(
+      proposeSplit(root, fixture(root, withWithdrawn, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
+      new RegExp(`member ${staleMember} is not an eligible unassigned claim`),
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false, 'no files written on stale member');
+
+    // Multiple conflicts (concept mismatch, conceptId mismatch, tampered neighborhood id, existing target file) reported in one error, writing nothing.
+    const tamperedPath = join(root, 'tampered.json');
+    const tampered = structuredClone(proposed);
+    tampered.conceptId = 'concepts/wrong-id';
+    tampered.neighborhoods[1].id = 'nbhd-000000000000';
+    writeFileSync(tamperedPath, JSON.stringify(tampered));
+    const existingTarget = join(root, proposed.neighborhoods[0].path);
+    const existingBody = noteFile({ id: 'nbhd-existing', title: 'Existing', concept: 'concepts/other', members: ['x-1'] });
+    mkdirSync(dirname(existingTarget), { recursive: true });
+    writeFileSync(existingTarget, existingBody);
+    let errMsg = '';
+    try {
+      await proposeSplit(root, fixture(root, claims, { vectors, concepts: [BIG, CLM] }).gql, { concept: CLM, apply: true, from: tamperedPath });
+    } catch (err) {
+      errMsg = err.message;
+    }
+    assert.match(errMsg, /concept mismatch/);
+    assert.match(errMsg, /conceptId mismatch/);
+    assert.match(errMsg, /target file already exists/);
+    assert.match(errMsg, /not an eligible unassigned claim/);
+    assert.equal(readFileSync(existingTarget, 'utf8'), existingBody, 'existing file untouched');
+    assert.equal(existsSync(join(root, proposed.neighborhoods[1].path)), false, 'no other target file written');
+
+    // Already-split concept is refused and writes nothing.
+    rmSync(join(root, 'neighborhoods'), { recursive: true, force: true });
+    const splitNote = join(root, 'neighborhoods/big/already.md');
+    mkdirSync(dirname(splitNote), { recursive: true });
+    writeFileSync(splitNote, noteFile({ id: 'nbhd-already', title: 'Already', concept: 'concepts/big', members: ['s-00'] }));
+    await assert.rejects(
+      proposeSplit(root, gql, { concept: BIG, apply: true, from: proposalPath }),
+      /already has 1 neighborhood/,
+    );
+    assert.equal(existsSync(join(root, proposed.neighborhoods[0].path)), false);
+
+    // Recomputed neighborhood id mismatch alone (with matching concept and live eligible members) is refused.
+    const badIdPath = join(root, 'bad-id.json');
+    const badId = structuredClone(proposed);
+    badId.neighborhoods[1].id = 'nbhd-deadbeefcafe';
+    writeFileSync(badIdPath, JSON.stringify(badId));
+    rmSync(join(root, 'neighborhoods'), { recursive: true, force: true });
+    await assert.rejects(
+      proposeSplit(root, gql, { concept: BIG, apply: true, from: badIdPath }),
+      /neighborhood id mismatch/,
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // A bad path or an unrenderable later neighborhood refuses before the first write.
+    const badShapePath = join(root, 'bad-shape.json');
+    const badShape = structuredClone(proposed);
+    badShape.neighborhoods[0].path = 'neighborhoods/big/../../escape.md';
+    badShape.neighborhoods[1].findings = 5;
+    writeFileSync(badShapePath, JSON.stringify(badShape));
+    let shapeErr = '';
+    try { await proposeSplit(root, gql, { concept: BIG, apply: true, from: badShapePath }); } catch (err) { shapeErr = err.message; }
+    assert.match(shapeErr, /path must be neighborhoods\/big\/<slug>\.md/);
+    assert.match(shapeErr, /is not a function|not iterable|map/);
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+    assert.equal(existsSync(join(root, '..', 'escape.md')), false);
+
+    // A member restricted after review (updatedAt unchanged) is refused before writing.
+    const victim = proposed.neighborhoods[0].members.find((m) => !proposed.neighborhoods[0].restrictedMembers.includes(m));
+    const restrictedLater = claims.map((c) => (c.kbId === victim ? { ...c, sensitivity: 'team-only' } : c));
+    await assert.rejects(
+      proposeSplit(root, fixture(root, restrictedLater, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
+      new RegExp(`member ${victim} became restricted after review`),
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // A member edited after review is refused before writing.
+    const edited = claims.map((c) => (c.kbId === victim ? { ...c, content: `${c.content}Sensitive prose removed.\n` } : c));
+    await assert.rejects(
+      proposeSplit(root, fixture(root, edited, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
+      new RegExp(`member ${victim} was edited or moved after review`),
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // A member moved after review (same kbId and content) is refused: saved findings cite its old path.
+    const moved = claims.map((c) => (c.kbId === victim ? { ...c, path: c.path.replace(/\.md$/, '-moved.md') } : c));
+    await assert.rejects(
+      proposeSplit(root, fixture(root, moved, { vectors, concepts: [BIG] }).gql, { concept: BIG, apply: true, from: proposalPath }),
+      new RegExp(`member ${victim} was edited or moved after review`),
+    );
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // A proposal without proposedAt and --out alongside --from are refused.
+    const oldPath = join(root, 'old.json');
+    const old = structuredClone(proposed);
+    delete old.proposedAt;
+    writeFileSync(oldPath, JSON.stringify(old));
+    await assert.rejects(proposeSplit(root, gql, { concept: BIG, apply: true, from: oldPath }), /no proposedAt/);
+    await assert.rejects(proposeSplit(root, gql, { concept: BIG, apply: true, from: proposalPath, out: join(root, 'o.json') }), /--out is not used with --from/);
+    assert.equal(existsSync(join(root, 'neighborhoods')), false);
+
+    // Array file rejected by --from.
+    const arrayPath = join(root, 'array.json');
+    writeFileSync(arrayPath, JSON.stringify([proposed]));
+    await assert.rejects(proposeSplit(root, gql, { apply: true, from: arrayPath }), /single concept only/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI plain propose-split --apply without --from prints a stderr warning recommending --out and --apply --from', { skip: process.platform === 'win32' && 'needs executable fake rzm' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-nbhd-warn-'));
+  try {
+    const fake = join(dir, 'rzm');
+    // Return a concept with too few claims so propose-split exits fast right after emitting the warning.
+    writeFileSync(fake, `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({ data: { n: [], c: [{ path: 'concepts/big.md', kbId: 'c-big', name: 'BIG', linkedAssertions: [], linkingAssertions: [] }] } }));\n`);
+    chmodSync(fake, 0o755);
+    const r = spawnSync(process.execPath, [SCRIPT, 'propose-split', '--concept', BIG, '--apply'], {
+      cwd: dir,
+      env: { ...process.env, RZM: fake },
+      encoding: 'utf8',
+    });
+    assert.match(r.stderr, /warning: propose-split --apply without --from re-proposes against the live index/);
+    assert.match(r.stderr, /--out <file> then --apply --from <file>/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('makeModelCaller emits progress lines after paid Jev batches and paid/cached generate calls only when enabled', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-model-progress-'));
+  try {
+    const lines = [];
+    const items = Array.from({ length: 150 }, (_, i) => ({ id: `i${i}`, state: { i }, questions: { q: { type: 'noul', instructions: 'q?' } } }));
+    const { caller } = fakeCaller({
+      cacheDir: dir,
+      answer: () => ({ q: { noul: 0.5 } }),
+      write: () => ({ title: 'T' }),
+      progress: (line) => lines.push(line),
+    });
+    await caller.evaluate({ stage: 'split-coherence', items });
+    // Second evaluate hits cache completely and emits no paid Jev batch lines.
+    await caller.evaluate({ stage: 'split-coherence', items });
+    await caller.generate({ stage: 'split-name', prompt: 'p1' });
+    await caller.generate({ stage: 'split-name', prompt: 'p1' });
+
+    assert.equal(lines.length, 4);
+    assert.match(lines[0], /^\[split-coherence\] jev batch 1 \(100 items\), 1 calls, 0 cached, \$\d+\.\d{4}$/);
+    assert.match(lines[1], /^\[split-coherence\] jev batch 2 \(50 items\), 2 calls, 0 cached, \$\d+\.\d{4}$/);
+    assert.match(lines[2], /^\[split-name\] generate claude-sonnet-5-5, 3 calls, 150 cached, \$\d+\.\d{4}$/);
+    assert.match(lines[3], /^\[split-name\] generate claude-sonnet-5-5 \(cached\), 3 calls, 151 cached, \$\d+\.\d{4}$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI propose-split handles multiple --concept flags sequentially, preserves single-concept shape, emits stderr progress, and rejects multiple --concept with --from', { skip: process.platform === 'win32' && 'needs executable fake rzm' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-nbhd-multi-'));
+  try {
+    const fake = join(dir, 'rzm');
+    writeFileSync(fake, `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const readStdin = () => fs.readFileSync(0, 'utf8');
+if (args[0] === 'agent' && args[1] === 'evaluate-batch' && args.includes('--check-credentials')) {
+  process.stdout.write(JSON.stringify({ configured: true, source: 'direct' }));
+  process.exit(0);
+}
+if (args[0] === 'agent' && args[1] === 'evaluate-batch') {
+  const req = JSON.parse(readStdin());
+  const items = req.items.map((it) => ({
+    id: it.id,
+    status: 'succeeded',
+    response: { answers: it.questions.coherent ? { coherent: { noul: 0.9 } } : { grounded: { noul: 0.9 } } },
+  }));
+  process.stdout.write(JSON.stringify({ items, usage: { input_tokens: 500, output_tokens: 0 } }));
+  process.exit(0);
+}
+if (args[0] === 'agent' && args[1] === 'generate') {
+  const prompt = readStdin();
+  const link = (/^### (\\[\\[[^\\]]+\\]\\])/m.exec(prompt) || [])[1] || '[[assertions/a-0]]';
+  const slug = link.replace(/\\W+/g, ' ').trim().split(' ').pop();
+  process.stdout.write(JSON.stringify({
+    output: { title: 'Quarter ' + slug, summary: 'Grounded summary.', findings: ['Supported claim ' + link + '.'] },
+    model: 'claude-sonnet-5-5',
+    usage: { inputTokens: 1000, outputTokens: 200 },
+  }));
+  process.exit(0);
+}
+if (args[0] === 'ontology' && args[1] === 'query') {
+  const q = args[args.indexOf('--query') + 1];
+  const vIdx = args.indexOf('--variables-json');
+  const vars = vIdx >= 0 ? JSON.parse(args[vIdx + 1]) : {};
+  const mkClaims = (prefix, conceptPath) => [0, 1, 2, 3].map((i) => ({
+    path: 'assertions/' + prefix + '-' + i + '.md',
+    kbId: prefix + '-' + i,
+    nodeId: 'n-' + prefix + '-' + i,
+    headline: 'Claim ' + prefix + '-' + i,
+    kind: 'fact',
+    confidence: 'validated',
+    createdAt: '2026-10-0' + (i + 1) + 'T00:00:00Z',
+    updatedAt: '2026-10-0' + (i + 1) + 'T00:00:00Z',
+    memberConcepts: [{ path: conceptPath }],
+    supersededBy: [],
+    content: '---\\nid: ' + prefix + '-' + i + '\\n---\\n\\nBody of ' + prefix + '-' + i + '.\\n',
+  }));
+  const all = [...mkClaims('alpha', 'concepts/alpha.md'), ...mkClaims('beta', 'concepts/beta.md')];
+  if (q.includes('similarNodes')) {
+    const seeds = vars.seeds || [];
+    const matches = [];
+    for (let i = 0; i < seeds.length; i++) {
+      for (let j = i + 1; j < seeds.length; j++) {
+        matches.push({ seedNodeId: seeds[i], targetNodeId: seeds[j], score: i % 2 === j % 2 ? 0.95 : 0.1 });
+      }
+    }
+    process.stdout.write(JSON.stringify({ data: { s: { matches, unembeddedCount: 0, unembeddedNodeIds: [], truncated: false, provider: 'fake', model: 'fake', dimensions: 8 } } }));
+    process.exit(0);
+  }
+  if (q.includes('n: neighborhood(filters:')) {
+    const at = /value: "([^"]+)"/.exec(q)[1];
+    const name = at.includes('alpha') ? 'Alpha' : 'Beta';
+    process.stdout.write(JSON.stringify({ data: { n: [], c: [{ path: at, kbId: null, name, linkedAssertions: [], linkingAssertions: all.filter((c) => c.memberConcepts[0].path === at) }] } }));
+    process.exit(0);
+  }
+  if (q.includes('field: "kbId"')) {
+    const vals = JSON.parse(/values: (\\[[^\\]]*\\])/.exec(q)[1]);
+    process.stdout.write(JSON.stringify({ data: { r: all.filter((c) => vals.includes(c.kbId)).map((c) => ({ path: c.path, kbId: c.kbId })) } }));
+    process.exit(0);
+  }
+  if (q.includes('field: "path"')) {
+    const vals = JSON.parse(/values: (\\[[^\\]]*\\])/.exec(q)[1]);
+    process.stdout.write(JSON.stringify({ data: { r: all.filter((c) => vals.includes(c.path)) } }));
+    process.exit(0);
+  }
+}
+process.stderr.write('unexpected args: ' + JSON.stringify(args));
+process.exit(1);
+`);
+    chmodSync(fake, 0o755);
+
+    // 1. Single --concept keeps single-object JSON shape and logs progress to stderr only.
+    const one = spawnSync(process.execPath, [SCRIPT, 'propose-split', '--concept', 'concepts/alpha.md', '--force'], {
+      cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8',
+    });
+    assert.equal(one.status, 0, one.stderr);
+    const oneJson = JSON.parse(one.stdout);
+    assert.equal(Array.isArray(oneJson), false);
+    assert.equal(oneJson.concept, 'concepts/alpha.md');
+    assert.match(one.stderr, new RegExp(`using rzm: ${fake.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    assert.match(one.stderr, /\[split-coherence\] jev batch 1/);
+    assert.match(one.stderr, /\[split-name\] generate claude-sonnet-5-5/);
+
+    // 2. Multiple --concept flags process sequentially and output a JSON array, writing both to --out.
+    const outFile = join(dir, 'batch.json');
+    const multi = spawnSync(process.execPath, [SCRIPT, 'propose-split', '--concept', 'concepts/alpha.md', '--concept', 'concepts/beta.md', '--force', '--out', outFile], {
+      cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8',
+    });
+    assert.equal(multi.status, 0, multi.stderr);
+    const multiJson = JSON.parse(multi.stdout);
+    assert.equal(Array.isArray(multiJson), true);
+    assert.deepEqual(multiJson.map((p) => p.concept), ['concepts/alpha.md', 'concepts/beta.md']);
+    assert.deepEqual(JSON.parse(readFileSync(outFile, 'utf8')).map((p) => p.concept), ['concepts/alpha.md', 'concepts/beta.md']);
+    const md = readFileSync(join(dir, 'batch.md'), 'utf8');
+    assert.match(md, /# Neighborhood proposal: concepts\/alpha\.md/);
+    assert.match(md, /# Neighborhood proposal: concepts\/beta\.md/);
+
+    // 3. --from with multiple --concept flags is rejected.
+    const bad = spawnSync(process.execPath, [SCRIPT, 'propose-split', '--apply', '--from', outFile, '--concept', 'concepts/alpha.md', '--concept', 'concepts/beta.md'], {
+      cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8',
+    });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /--from applies to a single concept only/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proposeSplit records unnamed, summary-withheld, and no-visible-claims warnings in JSON and proposalMarkdown', async () => {
+  const root = vault();
+  try {
+    const { claims, vectors } = bigCity();
+    // Make topic 0 entirely team-only (no visible claims).
+    const mixed = claims.map((c) => (c.topic === 0 ? { ...c, sensitivity: 'team-only' } : c));
+    const { gql } = fixture(root, mixed, { vectors, concepts: [BIG] });
+    let call = 0;
+    const { caller } = fakeCaller({
+      jev: false,
+      write: (prompt) => {
+        call++;
+        if (call === 1) return { title: '', summary: 'Valid summary.', findings: [`Valid ${/### (\[\[[^\]]+\]\])/.exec(prompt)[1]}.`] };
+        if (call === 2) return { title: 'Grounded Drop', summary: 'Will be withheld.', findings: ['Bad [[assertions/nonexistent]].'] };
+        return splitWriter(prompt);
+      },
+    });
+    const out = join(root, 'warn-proposal.json');
+    const p = await proposeSplit(root, gql, { concept: BIG, caller, out });
+    const allWarnings = p.neighborhoods.flatMap((n) => n.warnings);
+    assert.equal(p.warningCount, allWarnings.length);
+    assert.ok(p.warningCount >= 4, `expected warnings, got ${JSON.stringify(p.neighborhoods.map((n) => n.warnings))}`);
+    const restrictedOnly = p.neighborhoods.find((n) => n.restricted === n.members.length);
+    assert.deepEqual(restrictedOnly.warnings, ['no-visible-claims', 'unnamed']);
+    const fallbackNamed = p.neighborhoods.find((n) => n.summary === 'Valid summary.');
+    assert.deepEqual(fallbackNamed.warnings, ['unnamed']);
+    const withheld = p.neighborhoods.find((n) => n.title === 'Grounded Drop');
+    assert.equal(withheld.summary, null);
+    assert.deepEqual(withheld.warnings, ['summary-withheld']);
+    const clean = p.neighborhoods.find((n) => n.warnings.length === 0);
+    assert.ok(clean, 'clean neighborhood has empty warnings array');
+
+    const md = readFileSync(join(root, 'warn-proposal.md'), 'utf8');
+    assert.match(md, new RegExp(`${p.warningCount} warnings\\.`));
+    assert.match(md, /Warnings: no-visible-claims, unnamed/);
+    assert.match(md, /Warnings: summary-withheld/);
+    assert.match(md, /Warnings: unnamed/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

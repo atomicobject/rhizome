@@ -25,22 +25,43 @@ import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
+import { resolveRzm } from './lib/model-calls.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
 /** Packets stay under about 4,000 tokens. */
 export const PACKET_BYTES = 16000;
 const RESTRICTED = new Set(core.RESTRICTED);
 
-/** A GraphQL client over `rzm ontology query`, returning `data` or throwing its errors. */
-export function rzmQuery(root, rzm = process.env.RZM || 'rzm') {
-  return async (query, variables) => {
-    const args = ['ontology', 'query', '--query', query, ...(variables ? ['--variables-json', JSON.stringify(variables)] : [])];
+const TRANSIENT_QUERY_ERROR = /context canceled|yielded to an external priority/i;
+const MUTATION_QUERY = /^(?:\s|#[^\n]*\n)*mutation\b/i;
+
+/** A GraphQL client over `rzm ontology query`, returning `data` or throwing its errors.
+ * Retries read queries once when the error matches a transient context cancellation or
+ * external-priority yield. */
+export function rzmQuery(root, rzm = resolveRzm(root)) {
+  const runOnce = (args) => {
     const r = spawnSync(rzm, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 });
     if (r.error) throw new Error(`could not run ${rzm}: ${r.error.message}`);
     let payload;
-    try { payload = JSON.parse(r.stdout); } catch { throw new Error(`rzm ontology query exited ${r.status}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`); }
+    try {
+      payload = JSON.parse(r.stdout);
+    } catch {
+      const err = new Error(`rzm ontology query exited ${r.status}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
+      err.rawOutput = `${r.stderr || ''}\n${r.stdout || ''}`;
+      throw err;
+    }
     if (payload.errors?.length) throw new Error(payload.errors.map((e) => e.message).join('; '));
     return payload.data;
+  };
+  return async (query, variables) => {
+    const args = ['ontology', 'query', '--query', query, ...(variables ? ['--variables-json', JSON.stringify(variables)] : [])];
+    const isRead = !MUTATION_QUERY.test(String(query ?? ''));
+    try {
+      return runOnce(args);
+    } catch (err) {
+      if (!isRead || !TRANSIENT_QUERY_ERROR.test(`${err.message}\n${err.rawOutput ?? ''}`)) throw err;
+      return runOnce(args);
+    }
   };
 }
 

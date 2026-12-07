@@ -5,6 +5,7 @@ import {
   cardPicks,
   chainOrder,
   claimTimeline,
+  conceptSlots,
   clampCam,
   connectors,
   fitCam,
@@ -23,6 +24,7 @@ import {
   topOf,
   zoomAt,
 } from "../../templates/starters/kb/module/views/knowledge/boards/layout.ts";
+import { claimBody } from "../../templates/starters/kb/module/views/knowledge/lib/decisions.ts";
 
 const S = { colW: 100, colGap: 20, rowGap: 10, margin: 5 };
 
@@ -319,6 +321,62 @@ test("an area's claims sit once each: child areas, then concepts, then domain ta
     "without claims: the outline's counts, and no tag slots",
   );
   assert.equal(tagTitle("#domain/delivery"), "#delivery");
+});
+
+test("a note's prose drops HTML comments but keeps one quoted in code", () => {
+  const note =
+    "---\nid: x\n---\n\nUse `<!-- draft -->` or ``<!-- a `b` -->`` to hide text. <!-- TODO: cite --> Done.\n\n<!-- kb:state start -->\n## Current state\n";
+  assert.equal(claimBody(note).text, "Use `<!-- draft -->` or ``<!-- a `b` -->`` to hide text.  Done.");
+});
+
+test("packing nothing ends, whatever minimum column count it is given", () => {
+  const p = packToFit([], 1.4, S, 0, { min: Math.max(...[]), max: 4 }, []);
+  assert.deepEqual(p.rects, []);
+});
+
+test("a concept's board holds a board per kind, or per neighborhood when it is split", () => {
+  const c = concept("c", { members: 4, byKind: { fact: 1, question: 3 } });
+  const dots = [
+    dot("f1"),
+    dot("q1", { kind: "question" }),
+    dot("q2", { kind: "question" }),
+    dot("q3", { kind: "question" }),
+  ];
+  assert.deepEqual(
+    conceptSlots(c, dots, null).map((s) => [s.key, s.kind, s.title, s.total]),
+    [
+      ["k:question", "group", "Question", 3],
+      ["k:fact", "group", "Fact", 1],
+    ],
+    "biggest kind first; the key is the step that opens its claims",
+  );
+
+  const quarters = {
+    order: [
+      { id: "billing", label: "Billing" },
+      { id: "empty", label: "Empty" },
+      { id: "unassigned", label: "Unassigned" },
+    ],
+    of: (d) => (d.path === "f1" || d.path === "q1" ? "billing" : "unassigned"),
+  };
+  const split = conceptSlots(c, dots, quarters, new Map([["n:billing", "How invoices flow."]]));
+  assert.deepEqual(
+    split.map((s) => [s.key, s.title, s.note, s.dots.map((d) => d.path)]),
+    [
+      ["n:billing", "Billing", "How invoices flow.", ["f1", "q1"]],
+      ["n:unassigned", "Unassigned", null, ["q2", "q3"]],
+    ],
+    "neighborhoods in their order, empty ones dropped, claims grouped by kind",
+  );
+
+  assert.deepEqual(
+    conceptSlots(c, null, quarters).map((s) => [s.key, s.total, s.dots, s.byKind]),
+    [
+      ["k:question", 3, null, { question: 3 }],
+      ["k:fact", 1, null, { fact: 1 }],
+    ],
+    "without claims: the concept's counts by kind",
+  );
 });
 
 test("sources fall into week columns over their own range, empty weeks kept, undated last", () => {

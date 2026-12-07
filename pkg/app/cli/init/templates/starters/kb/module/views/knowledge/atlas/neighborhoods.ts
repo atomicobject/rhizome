@@ -31,6 +31,8 @@ export type Nb = {
   path: string;
   id: string;
   title: string;
+  /** The neighborhood's own products, as authored; empty is every product. */
+  products?: string[];
   summary: string | null;
   findings: Finding[];
   summarizedAt: string | null;
