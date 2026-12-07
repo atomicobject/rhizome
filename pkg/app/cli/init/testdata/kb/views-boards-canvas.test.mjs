@@ -24,6 +24,7 @@ import {
   topOf,
   zoomAt,
 } from "../../templates/starters/kb/module/views/knowledge/boards/layout.ts";
+import { claimBody } from "../../templates/starters/kb/module/views/knowledge/lib/decisions.ts";
 
 const S = { colW: 100, colGap: 20, rowGap: 10, margin: 5 };
 
@@ -320,6 +321,12 @@ test("an area's claims sit once each: child areas, then concepts, then domain ta
     "without claims: the outline's counts, and no tag slots",
   );
   assert.equal(tagTitle("#domain/delivery"), "#delivery");
+});
+
+test("a note's prose drops HTML comments but keeps one quoted in code", () => {
+  const note =
+    "---\nid: x\n---\n\nUse `<!-- draft -->` to hide text. <!-- TODO: cite --> Done.\n\n<!-- kb:state start -->\n## Current state\n";
+  assert.equal(claimBody(note).text, "Use `<!-- draft -->` to hide text.  Done.");
 });
 
 test("packing nothing ends, whatever minimum column count it is given", () => {

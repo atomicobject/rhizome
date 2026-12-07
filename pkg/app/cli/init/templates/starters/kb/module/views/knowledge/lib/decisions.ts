@@ -184,8 +184,12 @@ export const openQuestion = (c: Pick<Claim, "kind" | "status" | "resolved" | "su
 /** A claim note's prose and Connections lines, from its raw content (frontmatter included). */
 export function claimBody(content: string) {
   const body = noteBody(content);
-  // A concept's generated kb:state block opens with a `<!-- kb:... -->` marker; it is never prose.
-  const text = body.split(/^## /m)[0].replace(/<!--\s*kb:[\s\S]*?-->/g, "").trim();
+  // HTML comments (such as a concept's generated kb:state marker) never render, so they are not
+  // prose; one quoted inside a code span renders, so it stays.
+  const text = body
+    .split(/^## /m)[0]
+    .replace(/(`[^`]*`)|<!--[\s\S]*?-->/g, (_, code) => code ?? "")
+    .trim();
   const section = body.match(/^## Connections\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1] ?? "";
   const connections = [...section.matchAll(/^- ([a-z-]+)::\s*\[\[([^\]|#]+)/gm)].map((m) => ({
     relation: m[1],
