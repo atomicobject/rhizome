@@ -2,8 +2,16 @@
 // they cite, unresolved references, claims with no Sources link, and superseded or expired claims.
 // Contradictions and open questions live in Decisions. Each group with records carries a request
 // that names the gap and its records; nothing here writes.
+import { Children, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { NodeLink, Section, SectionBody, sectionStatus } from "@rhizome/kit";
+import {
+  NodeLink,
+  Section,
+  SectionBody,
+  sectionStatus,
+  typedRootCoverage,
+  useGraphQL,
+} from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
 import { observations } from "./lib/knowledge.ts";
 import type { Knowledge, Observation, RecordLink } from "./lib/knowledge.ts";
@@ -20,6 +28,7 @@ import { savedAssertion } from "./lib/saved-analysis.ts";
 import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
 import { ChatAction } from "./chat-action.tsx";
 import { ListLink } from "./site/data.tsx";
+import { makeResolver } from "./lib/relations.ts";
 import { artifactName, folderNote, notWritten as placeholder } from "./lib/artifact-name.ts";
 import "./knowledge.css";
 import "./curation.css";
@@ -79,7 +88,8 @@ function ModelFile({ group, unknown }: { group: ModelSync; unknown?: boolean }) 
   );
 }
 
-function Rows({
+/** One `<li>` per observation, returned as an array so `Group` can count and cap them. */
+function rowItems({
   rows,
   artifacts,
   group,
@@ -88,29 +98,27 @@ function Rows({
   artifacts?: boolean;
   group: string;
 }) {
-  return (
-    <>
-      {rows.map((o, i) => (
-        <li key={`${o.record.path}-${i}`} className="ak-observation">
-          <div className="ak-observation-head">
-            {artifacts ? <ArtifactRow record={o.record} /> : <Record record={o.record} />}
-            {o.related?.map((r) => (
-              <span key={r.path}>
-                {" "}
-                · <Record record={r} />
-              </span>
-            ))}
-            <span className={o.risk ? "text-risk text-sm" : "text-muted-foreground text-sm"}>
-              {o.reason}
-            </span>
-            <Basis id={`basis-${group}-${i}`}>{o.basis}</Basis>
-          </div>
-        </li>
-      ))}
-    </>
-  );
+  return rows.map((o, i) => (
+    <li key={`${o.record.path}-${i}`} className="ak-observation">
+      <div className="ak-observation-head">
+        {artifacts ? <ArtifactRow record={o.record} /> : <Record record={o.record} />}
+        {o.related?.map((r) => (
+          <span key={r.path}>
+            {" "}
+            · <Record record={r} />
+          </span>
+        ))}
+        <span className={o.risk ? "text-risk text-sm" : "text-muted-foreground text-sm"}>
+          {o.reason}
+        </span>
+        <Basis id={`basis-${group}-${i}`}>{o.basis}</Basis>
+      </div>
+    </li>
+  ));
 }
 
+/** Rows a drift group shows before "Show more": a large KB can have thousands. */
+const SHOWN = 20;
 function Group({
   title,
   count,
@@ -124,7 +132,9 @@ function Group({
   request?: { label: string; text: string };
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   if (!count) return null;
+  const rows = Children.toArray(children);
   return (
     <Section
       title={title}
@@ -132,19 +142,33 @@ function Group({
       caption={caption}
       controls={request && <ChatAction label={request.label} prompt={request.text} />}
     >
-      <ul className="ak-list">{children}</ul>
+      <ul className="ak-list">{open ? rows : rows.slice(0, SHOWN)}</ul>
+      {rows.length > SHOWN && (
+        <button type="button" className="akc-more" onClick={() => setOpen(!open)}>
+          {open ? "Show fewer" : `Show ${(rows.length - SHOWN).toLocaleString("en-US")} more`}
+        </button>
+      )}
     </Section>
   );
 }
 
-function DriftBody({ data }: { data: Knowledge }) {
+function DriftBody({
+  data,
+  resolvesElsewhere,
+  partial,
+}: {
+  data: Knowledge;
+  resolvesElsewhere: (raw: string) => boolean;
+  /** Some declared links went unchecked, so there is no all-clear to give. */
+  partial: boolean;
+}) {
   const bindings = useModelBindings(),
     ready = !!bindings.data?.ready,
     index = useModelIndex(ready);
   const model = index.data
     ? modelObservations(index.data.files, index.data.records, index.data.specs, data.assertion)
     : undefined;
-  const groups = observations(data, today());
+  const groups = observations(data, today(), resolvesElsewhere);
   const artifactOf = (path: string) => data.artifact.find((a) => a.path === path);
 
   // A deliverable not written yet has nothing to sync: one line that counts them stands for them all.
@@ -191,7 +215,7 @@ function DriftBody({ data }: { data: Knowledge }) {
 
   return (
     <>
-      {none && (!ready || index.data) && (
+      {none && !partial && (!ready || index.data) && (
         <p className="ak-empty">
           No drift in the records read: every artifact and model file is synced after the claims it
           cites, and every reference resolves.
@@ -220,7 +244,7 @@ function DriftBody({ data }: { data: Knowledge }) {
         {modelUpdated.map((g) => (
           <ModelFile key={g.file.notePath} group={g} />
         ))}
-        <Rows rows={updated} artifacts group="updated" />
+        {rowItems({ rows: updated, artifacts: true, group: "updated" })}
       </Group>
       <Group
         title="Sync date unknown"
@@ -243,7 +267,7 @@ function DriftBody({ data }: { data: Knowledge }) {
         {modelUnknown.map((g) => (
           <ModelFile key={g.file.notePath} group={g} unknown />
         ))}
-        <Rows rows={unknown} artifacts group="unknown" />
+        {rowItems({ rows: unknown, artifacts: true, group: "unknown" })}
       </Group>
       {notWritten.size > 0 && (
         <p className="akc-summary">
@@ -265,7 +289,7 @@ function DriftBody({ data }: { data: Knowledge }) {
           )}`,
         }}
       >
-        <Rows rows={dangling} group="dangling" />
+        {rowItems({ rows: dangling, group: "dangling" })}
       </Group>
       <Group
         title="Missing Sources links"
@@ -278,7 +302,7 @@ function DriftBody({ data }: { data: Knowledge }) {
           )}`,
         }}
       >
-        <Rows rows={missing} group="missing" />
+        {rowItems({ rows: missing, group: "missing" })}
       </Group>
       {retired.length > 0 && (
         <Fold title="Superseded, expired, or archived" count={retired.length} defaultOpen={false}>
@@ -287,7 +311,7 @@ function DriftBody({ data }: { data: Knowledge }) {
             for reference; nothing is asked.
           </p>
           <ul className="ak-list">
-            <Rows rows={retired} group="retired" />
+            {rowItems({ rows: retired, group: "retired" })}
           </ul>
         </Fold>
       )}
@@ -311,10 +335,26 @@ function DriftBody({ data }: { data: Knowledge }) {
   );
 }
 
+/** Every model record ID, built-in and project-defined types, in every product. */
+const MODEL_IDS_QUERY = `{ kbGraphRecord(first: 5000) { kbId } }`;
+
 export function Drift() {
   const state = useKnowledge();
+  // Declared links may name model records (rules, items, attributes), not only notes.
+  const native = useGraphQL<{ kbGraphRecord: { kbId?: string | null }[] }>(MODEL_IDS_QUERY);
+  const resolveNative = useMemo(
+    () =>
+      makeResolver(
+        (native.data?.kbGraphRecord ?? []).flatMap((r) =>
+          r.kbId ? [{ key: r.kbId, kbId: r.kbId, notePath: r.kbId }] : [],
+        ),
+      ),
+    [native.data],
+  );
+  const modelCapped =
+    !!native.data && typedRootCoverage(native.data)?.kbGraphRecord?.status !== "complete";
   return (
-    <SectionBody status={sectionStatus(state.query)} what="sync drift">
+    <SectionBody status={sectionStatus(state.query, native)} what="sync drift">
       {() =>
         state.data ? (
           <>
@@ -324,7 +364,17 @@ export function Drift() {
                 only the records read.
               </p>
             )}
-            <DriftBody data={state.data} />
+            {modelCapped && (
+              <p role="alert" className="text-risk">
+                Incomplete: not every model record was read, so declared links are not checked
+                for dangling targets.
+              </p>
+            )}
+            <DriftBody
+              data={state.data}
+              resolvesElsewhere={(raw) => modelCapped || !!resolveNative(raw)}
+              partial={modelCapped}
+            />
           </>
         ) : null
       }

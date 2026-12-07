@@ -29,7 +29,6 @@ export const QUERY = `{
     contradictsRows supportsRows
     frontmatterSupports frontmatterRefines frontmatterDependsOn frontmatterContradicts frontmatterSupersedes
     frontmatterResolves frontmatterRelatesTo frontmatterCorroboratedBy frontmatterSupportedBy frontmatterSupersededBy frontmatterResolvedBy
-    workspace { capabilities { readOnlyReason } }
     sourcesSection { citations { recordedLink sources { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline } } }
     connectionsSection { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } content workspace { fields { name values } } }
     concepts { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name }
@@ -37,7 +36,6 @@ export const QUERY = `{
   source(first: 5000) {
     ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }
     path kbId title name headline content frontmatter sourcePaths locatorScheme kind speakerRole ingestedAt extractedAssertionIds
-    workspace { capabilities { readOnlyReason } }
   }
   concept(first: 5000) {
     ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name

@@ -100,7 +100,7 @@ test("isNativeDecisionClaim excludes superseded/retracted/withdrawn/rejected/dro
 });
 
 test("NATIVE_MODEL_SNAPSHOT_QUERY fetches index-only Markdown assertions at NATIVE_ASSERTION_LIMIT without disk-projected sections", () => {
-  assert.equal(NATIVE_SNAPSHOT_LIMIT, 1000);
+  assert.equal(NATIVE_SNAPSHOT_LIMIT, 5000);
   assert.equal(NATIVE_ASSERTION_LIMIT, 5000);
   assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\bassertion\\(first:\\s*${NATIVE_ASSERTION_LIMIT}\\)`));
   assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\bkbItem\\(first:\\s*${NATIVE_SNAPSHOT_LIMIT}\\)`));
