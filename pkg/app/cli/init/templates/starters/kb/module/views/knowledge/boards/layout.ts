@@ -164,12 +164,14 @@ export function packToFit(
   { min = 1, max = 4 } = {},
   spans: number[] = [],
 ): Packed {
+  // A caller's `Math.max(...spans)` over no items is -Infinity, and `n++` never leaves it.
+  const lo = Number.isFinite(min) ? Math.max(1, min) : 1;
   const fill = heights.reduce((n, _, i) => n + (spans[i] ?? 1), 0);
-  const hi = Math.max(min, Math.min(max, fill));
+  const hi = Math.max(lo, Math.min(max, fill));
   let best: Packed | null = null;
   let k = -Infinity;
 
-  for (let n = min; n <= hi; n++) {
+  for (let n = lo; n <= hi; n++) {
     const p = pack(heights, n, s, top, spans);
     const fit = Math.min(aspect / p.W, 1 / p.H);
 

@@ -322,6 +322,11 @@ test("an area's claims sit once each: child areas, then concepts, then domain ta
   assert.equal(tagTitle("#domain/delivery"), "#delivery");
 });
 
+test("packing nothing ends, whatever minimum column count it is given", () => {
+  const p = packToFit([], 1.4, S, 0, { min: Math.max(...[]), max: 4 }, []);
+  assert.deepEqual(p.rects, []);
+});
+
 test("a concept's board holds a board per kind, or per neighborhood when it is split", () => {
   const c = concept("c", { members: 4, byKind: { fact: 1, question: 3 } });
   const dots = [

@@ -5,6 +5,7 @@ import { NoteLink } from "@rhizome/kit";
 import { useCityNeighborhoods } from "../atlas/nbhd-panel.tsx";
 import { splitOf } from "../atlas/neighborhoods.ts";
 import type { ClaimDotVM, ConceptVM, VaultOutline } from "../vault/model.ts";
+import { inProduct } from "../lib/decisions.ts";
 import { useClaimNote } from "../vault/data.ts";
 import { PaperBoard, slotUnits } from "./area.tsx";
 import { PHONE, READABLE, useFrame } from "./canvas.tsx";
@@ -32,8 +33,19 @@ export function ConceptCanvas({
   const s = spacingFor(frame.w, 400, 36);
   const most = frame.w < PHONE ? 1 : readableCols(frame.w, s, READABLE, { min: 1, max: 6 });
   const note = useClaimNote(c.id);
-  const read = useCityNeighborhoods(c.id, outline.product).data;
-  const city = read?.concept === c.id ? read : null;
+  const product = outline.product;
+  const read = useCityNeighborhoods(c.id, product).data;
+  // The read keeps a neighborhood tagged for another product (its claims show as stale there);
+  // the board drops it, so its title and summary never show under this product.
+  const city =
+    read?.concept === c.id
+      ? {
+          ...read,
+          neighborhoods: read.neighborhoods.filter(
+            (n) => !n.products?.length || inProduct(n.products, product),
+          ),
+        }
+      : null;
   // Neighborhoods need every claim to place; past the dot cap the board falls back to kinds.
   const split = dots ? splitOf(city) : null;
   const notes = new Map(
@@ -72,8 +84,8 @@ export function ConceptCanvas({
           <p className="kbb-caption">
             {plural(c.members, "claim")}
             {areas.length > 0 && ` · in ${areas.join(", ")}`}
-            {split && ` · ${plural(city!.neighborhoods.length, "neighborhood")}`}
           </p>
+          {dots && !slots.length && <p className="kbb-none">No claims yet</p>}
         </header>
       )}
     />
