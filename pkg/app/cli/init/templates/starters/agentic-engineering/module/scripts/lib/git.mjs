@@ -206,7 +206,8 @@ export async function graphRead(root, query, extra = []) {
   if (body.spilled && body.outputFile) {
     // A large result is written to a file and stdout carries only a summary naming it.
     try {
-      result = JSON.parse(readFileSync(body.outputFile, 'utf8'));
+      const spilled = JSON.parse(readFileSync(body.outputFile, 'utf8'));
+      result = spilled && typeof spilled === 'object' && Object.hasOwn(spilled, 'ok') && Object.hasOwn(spilled, 'result') ? spilled.result : spilled;
     } catch (error) {
       return fail(`code mode: spilled result not read: ${error.message}`);
     } finally {

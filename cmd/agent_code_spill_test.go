@@ -99,9 +99,15 @@ func TestAgentCodeSpillWritesLargeResultsToVaultState(t *testing.T) {
 	requirePrivateFile(t, envelope.OutputFile)
 	data, err := os.ReadFile(envelope.OutputFile)
 	require.NoError(t, err)
-	var indented bytes.Buffer
-	require.NoError(t, json.Indent(&indented, result.Result, "", "  "))
-	require.Equal(t, indented.String()+"\n", string(data))
+	var spilled struct {
+		OK          bool            `json:"ok"`
+		Result      json.RawMessage `json:"result"`
+		Diagnostics []string        `json:"diagnostics"`
+	}
+	require.NoError(t, json.Unmarshal(data, &spilled))
+	require.True(t, spilled.OK)
+	require.JSONEq(t, string(result.Result), string(spilled.Result))
+	require.Equal(t, []string{"console line"}, spilled.Diagnostics)
 	require.Equal(t, len(data), envelope.OutputBytes)
 	require.Equal(t, bytes.Count(data, []byte("\n")), envelope.OutputLines)
 	require.Equal(t, []string{"console line"}, envelope.Diagnostics)
@@ -146,7 +152,13 @@ func TestAgentCodeSpillExplicitOutputFile(t *testing.T) {
 	require.Equal(t, path, envelope.OutputFile)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.Equal(t, "{\n  \"answer\": 42\n}\n", string(data))
+	var spilled struct {
+		OK     bool           `json:"ok"`
+		Result map[string]any `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(data, &spilled))
+	require.True(t, spilled.OK)
+	require.EqualValues(t, 42, spilled.Result["answer"])
 	requirePrivateFile(t, path)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
@@ -253,7 +265,7 @@ func TestAgentCodeSpillBoundsDeepResults(t *testing.T) {
 	started := time.Now()
 	envelope := spill(t, agentcode.ExecuteResult{OK: true, Result: json.RawMessage(raw)}, t.TempDir(), spillDefaults)
 	require.Less(t, time.Since(started), 5*time.Second)
-	require.Equal(t, len(raw)+1, envelope.OutputBytes, "deep results spill compact")
+	require.Less(t, envelope.OutputBytes, len(raw)+200, "deep results spill compact")
 	require.Equal(t, 1, envelope.OutputLines)
 	at := "$"
 	for range 3200 {
@@ -364,7 +376,45 @@ func TestAgentCodeSpillFallsBackFromAnUnusableVaultPath(t *testing.T) {
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	vault := filepath.Join(blocker, "vault") // its state directory cannot be created
 	envelope := spill(t, spillTestResult(t, bigSpillValue()), vault, spillDefaults)
-	require.Equal(t, filepath.Join(temp, "rhizome-code-execute"), filepath.Dir(envelope.OutputFile))
+	require.Equal(t, filepath.Join(temp, tempSpillDirName()), filepath.Dir(envelope.OutputFile))
+}
+
+func TestAgentCodeSpillRejectsInsecureTempDirAndPreservesAllDiagnostics(t *testing.T) {
+	// Greptile P2: successful spill with >5 diagnostics keeps every untruncated diagnostic in the spill file.
+	vault := t.TempDir()
+	res := spillTestResult(t, bigSpillValue())
+	for i := range 6 {
+		res.Diagnostics = append(res.Diagnostics, fmt.Sprintf("warn-%d-%s", i, strings.Repeat("w", 300)))
+	}
+	envelope := spill(t, res, vault, spillDefaults)
+	require.True(t, envelope.OK)
+	data, err := os.ReadFile(envelope.OutputFile)
+	require.NoError(t, err)
+	var spilled struct {
+		Diagnostics []string `json:"diagnostics"`
+	}
+	require.NoError(t, json.Unmarshal(data, &spilled))
+	require.Equal(t, res.Diagnostics, spilled.Diagnostics, "all 6 full diagnostics preserved in spill file")
+
+	// Greptile P1 (Security): pre-created world-writable fallback temp dir is rejected on Unix.
+	if runtime.GOOS != "windows" {
+		temp := isolateTempDir(t)
+		insecure := filepath.Join(temp, tempSpillDirName())
+		require.NoError(t, os.MkdirAll(insecure, 0o777))
+		require.NoError(t, os.Chmod(insecure, 0o777))
+		blocker := filepath.Join(t.TempDir(), "blocker")
+		require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+		var stdout bytes.Buffer
+		require.NoError(t, writeAgentCodeResult(&stdout, spillTestResult(t, bigSpillValue()), filepath.Join(blocker, "vault"), spillDefaults, spillTestNow))
+		var inline agentcode.ExecuteResult
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &inline))
+		require.True(t, inline.OK)
+		require.NotEmpty(t, inline.Diagnostics)
+		require.Contains(t, inline.Diagnostics[len(inline.Diagnostics)-1], "insecure permissions")
+		entries, err := os.ReadDir(insecure)
+		require.NoError(t, err)
+		require.Empty(t, entries, "nothing written into insecure fallback temp directory")
+	}
 }
 
 func TestAgentCodeExecuteSpillsLargeResultsFromCLI(t *testing.T) {

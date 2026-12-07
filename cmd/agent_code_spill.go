@@ -114,32 +114,34 @@ func writeInlineWithDiagnostic(w io.Writer, result agentcode.ExecuteResult, diag
 	return err
 }
 
-// spillContent is the file body: the script's value when it returned, and
-// the whole failure (error details, diagnostics, timing) when it did not, so
-// a caller can judge whether a retry is safe.
+// spillContent is the file body: the full execution envelope (ok, result,
+// error, diagnostics, timing) so neither large results nor warnings/errors
+// are lost when stdout switches to a bounded summary.
 func spillContent(result agentcode.ExecuteResult) ([]byte, error) {
-	raw := []byte(result.Result)
-	if !result.OK {
-		failure := struct {
-			OK          bool                    `json:"ok"`
-			Result      json.RawMessage         `json:"result"`
-			Error       *agentcode.ExecuteError `json:"error,omitempty"`
-			Diagnostics []string                `json:"diagnostics,omitempty"`
-			Timing      map[string]float64      `json:"timing"`
-		}{Result: result.Result, Error: result.Error, Diagnostics: result.Diagnostics, Timing: map[string]float64{
+	envelope := struct {
+		OK          bool                    `json:"ok"`
+		Result      json.RawMessage         `json:"result"`
+		Error       *agentcode.ExecuteError `json:"error,omitempty"`
+		Diagnostics []string                `json:"diagnostics,omitempty"`
+		Timing      map[string]float64      `json:"timing"`
+	}{
+		OK:          result.OK,
+		Result:      result.Result,
+		Error:       result.Error,
+		Diagnostics: result.Diagnostics,
+		Timing: map[string]float64{
 			"startupMs": float64(result.Timing.Startup.Microseconds()) / 1000,
 			"scriptMs":  float64(result.Timing.Script.Microseconds()) / 1000,
-		}}
-		if len(bytes.TrimSpace(failure.Result)) == 0 {
-			failure.Result = json.RawMessage("null")
-		}
-		encoded, err := encodeJSONLine(failure)
-		if err != nil {
-			return nil, err
-		}
-		raw = encoded
+		},
 	}
-	return formatSpillJSON(raw)
+	if len(bytes.TrimSpace(envelope.Result)) == 0 {
+		envelope.Result = json.RawMessage("null")
+	}
+	encoded, err := encodeJSONLine(envelope)
+	if err != nil {
+		return nil, err
+	}
+	return formatSpillJSON(encoded)
 }
 
 // formatSpillJSON indents JSON two spaces so files read well by line range,
@@ -241,7 +243,7 @@ func spillAgentCodeResult(vaultPath string, result agentcode.ExecuteResult, data
 	if vaultPath != "" {
 		locations = append(locations, location{vaultPath, filepath.Join(vaultPath, ".rhizome", "state", spillDirName)})
 	}
-	locations = append(locations, location{os.TempDir(), filepath.Join(os.TempDir(), "rhizome-"+spillDirName)})
+	locations = append(locations, location{os.TempDir(), filepath.Join(os.TempDir(), tempSpillDirName())})
 	var errs []error
 	for _, loc := range locations {
 		envelope, path, err := spillInto(loc.root, loc.dir, result, data, now)
@@ -320,7 +322,7 @@ func ensureContainedSpillDir(root, dir string) error {
 	if resolvedDir != filepath.Join(resolvedRoot, rel) {
 		return fmt.Errorf("%s resolves outside %s", dir, filepath.Join(resolvedRoot, rel))
 	}
-	return nil
+	return verifyPrivateDir(dir)
 }
 
 // pruneSpillDir removes spills older than spillRetention and all but the

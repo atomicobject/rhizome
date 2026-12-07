@@ -288,7 +288,7 @@ test('graphRead reads inline results and results rzm spilled to a file', { skip:
   const prevRzm = process.env.RZM;
   t.after(() => { if (prevRzm === undefined) delete process.env.RZM; else process.env.RZM = prevRzm; });
   for (const [name, body] of [['inline', { ok: true, result }], ['spilled', { ok: true, spilled: true, outputFile: spill, outputBytes: 1, outputLines: 1, hint: '' }]]) {
-    writeFileSync(spill, JSON.stringify(result, null, 2));
+    writeFileSync(spill, JSON.stringify({ ok: true, result, diagnostics: ['warn'], timing: { startupMs: 1, scriptMs: 1 } }, null, 2));
     writeFileSync(join(dir, 'body.json'), JSON.stringify(body));
     writeFileSync(join(dir, 'rzm'), `#!/bin/sh\nexec /bin/cat '${join(dir, 'body.json')}'\n`);
     chmodSync(join(dir, 'rzm'), 0o755);
