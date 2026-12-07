@@ -752,12 +752,33 @@ test('S2: concepts match by resolved authored link target and refuse ambiguous r
 
 test('a Markdown concept link with parentheses in its path is matched and removed', (t) => {
   const root = makeVault(t, {
-    'assertions/p.md': '---\nid: "a-p"\nconcepts:\n  - "[Billing](../concepts/billing(v2).md)"\n---\nParens.\n',
+    'assertions/p.md': [
+      '---',
+      'id: "a-p"',
+      'concepts:',
+      '  - "[Billing](../concepts/billing(v2).md)"',
+      '  - "[Unbalanced Open](<../concepts/billing(v2.md>)"',
+      '  - "[Unbalanced Close](<../concepts/billing)v2.md>)"',
+      '---',
+      'Parens.',
+      '',
+    ].join('\n'),
     'concepts/billing(v2).md': '---\nid: "cpt-v2"\ntype: "concept"\n---\nBilling v2.\n',
+    'concepts/billing(v2.md': '---\nid: "cpt-open"\ntype: "concept"\n---\nOpen paren.\n',
+    'concepts/billing)v2.md': '---\nid: "cpt-close"\ntype: "concept"\n---\nClose paren.\n',
   });
-  const rem = applyAssertions(root, [{ assertion: 'assertions/p.md', removeConcepts: ['concepts/billing(v2).md'] }], { apply: true });
+  const add = applyAssertions(root, [{
+    assertion: 'assertions/p.md',
+    addConcepts: ['concepts/billing(v2).md', 'concepts/billing(v2.md', 'concepts/billing)v2.md'],
+  }], { apply: true });
+  assert.equal(add.ok, true, JSON.stringify(add.errors));
+  assert.equal(add.totals.conceptsAdded, 0);
+  const rem = applyAssertions(root, [{
+    assertion: 'assertions/p.md',
+    removeConcepts: ['concepts/billing(v2).md', 'concepts/billing(v2.md', 'concepts/billing)v2.md'],
+  }], { apply: true });
   assert.equal(rem.ok, true, JSON.stringify(rem.errors));
-  assert.equal(rem.totals.conceptsRemoved, 1);
+  assert.equal(rem.totals.conceptsRemoved, 3);
   assert.deepEqual(readFrontmatter(readFileSync(join(root, 'assertions/p.md'), 'utf8')).concepts, []);
 });
 
