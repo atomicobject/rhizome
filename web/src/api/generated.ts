@@ -2098,7 +2098,7 @@ export interface components {
        * @description Effective display role. The conventional `summary` field reports SUMMARY.
        * @enum {string}
        */
-      role?: "SUMMARY" | "PARENT" | "RANK";
+      role?: "SUMMARY" | "PARENT" | "RANK" | "TITLE";
       /** @enum {string} */
       importance?: "KEY" | "NORMAL" | "DETAIL";
       hideHover?: boolean;

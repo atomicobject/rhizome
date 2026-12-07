@@ -118,7 +118,7 @@ function fieldDisplay(value: JsonValue | undefined, where: string): FieldDisplay
     role:
       display.role === undefined
         ? undefined
-        : oneOf(["SUMMARY", "PARENT", "RANK"] as const, display.role, `${where}.role`),
+        : oneOf(["SUMMARY", "PARENT", "RANK", "TITLE"] as const, display.role, `${where}.role`),
     importance:
       display.importance === undefined
         ? undefined
