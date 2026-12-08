@@ -60,3 +60,12 @@ test('follow-ups: a claim citing a raw transcript finds the meeting that files i
   });
   assert.equal(f.meeting?.id, 's-wk1201');
 });
+
+test('follow-ups: an organization that owns a follow-up itself is its own organization', () => {
+  const [f] = shapeFollowUps({
+    followUps: [{ ...fu('org-owned', home), owner: [{ ...home, subkind: 'org' }] }],
+    closings: [],
+    source: [],
+  });
+  assert.deepEqual([f.owners[0].orgId, f.owners[0].home], ['act-org-acme', true]);
+});

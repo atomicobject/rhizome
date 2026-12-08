@@ -121,7 +121,8 @@ export function evidenceFor(s: Snapshot, subjectIds: readonly string[], cited: r
   const out = new Map<string, EvidenceRow>();
   for (const c of s.claims) {
     const kind = norm(c.kind);
-    if (kind === "tension" || kind === "risk" || kind === "decision" || isOpportunity(c) || !namesAny(c, set)) continue;
+    // Follow-ups are commitments, not evidence; record pages list them on their own.
+    if (kind === "tension" || kind === "risk" || kind === "decision" || kind === "follow-up" || isOpportunity(c) || !namesAny(c, set)) continue;
     out.set(idOf(c), { id: idOf(c), record: c, claim: c });
   }
   for (const id of cited) {
@@ -139,7 +140,7 @@ export function evidenceFor(s: Snapshot, subjectIds: readonly string[], cited: r
 
 /** Claims that support a rule (or other record), with the claims that say it is broken apart. */
 export function supportOf(s: Snapshot, id: string) {
-  const about = s.claims.filter((c) => names(c, id) && !["tension", "risk", "decision"].includes(norm(c.kind)));
+  const about = s.claims.filter((c) => names(c, id) && !["tension", "risk", "decision", "follow-up"].includes(norm(c.kind)));
   const breaks = about.filter((c) => norm(c.predicate) === "violates" || norm(c.kind) === "specimen");
   return { supports: about.filter((c) => !breaks.includes(c)), breaks };
 }

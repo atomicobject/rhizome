@@ -91,7 +91,7 @@ function Body({ snap, found, f, today }: { snap: Snapshot; found: FoundRecord & 
       }
     >
       {f.closings.length > 0 && (
-        <Block title={f.status === "dropped" ? "Dropped" : "Done"} note={f.closedOn ? `Closed ${shortDay(f.closedOn)}` : undefined}>
+        <Block title={f.status === "open" ? "Closing evidence" : f.status === "dropped" ? "Dropped" : "Done"} note={f.closedOn ? `Closed ${shortDay(f.closedOn)}` : undefined}>
           {f.closings.map((c) => (
             <div key={c.id} className="ak-fu-closing">
               <Link to={c.ref} className="rp-title-link">

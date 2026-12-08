@@ -4,7 +4,7 @@
 
 export type Ref = { notePath?: string; kind?: string; fragment?: string | null; nodeId?: string | null; typeName?: string | null };
 type Org = { kbId?: string | null; name?: string | null; tags?: string[] | null };
-type RawOwner = { kbId?: string | null; name?: string | null; ref?: Ref | null; organization?: Org | null };
+type RawOwner = Org & { subkind?: string | null; ref?: Ref | null; organization?: Org | null };
 type RawEndpoint = {
   kbId?: string | null;
   __typename?: string;
@@ -207,7 +207,7 @@ export function shapeFollowUps(read: FollowUpsRead): FollowUp[] {
   }
   const meeting = (raw?: string | null): Meeting | undefined => {
     const s = raw ? (sources.get(raw.trim()) ?? sources.get(stem(raw.trim()))) : undefined;
-    return s && { id: str(s.kbId) ?? s.path, title: str(s.title) ?? stem(s.path), date: str(s.recordedDate)?.slice(0, 10), path: s.path, ref: s.ref ?? undefined };
+    return s && { id: str(s.kbId) ?? s.path, title: str(s.title) ?? stem(s.path), date: /^\d{4}-\d{2}-\d{2}/.exec(s.recordedDate ?? "")?.[0], path: s.path, ref: s.ref ?? undefined };
   };
   const closings = new Map<string, Closing[]>();
   for (const rel of read.closings) {
@@ -243,14 +243,18 @@ export function shapeFollowUps(read: FollowUpsRead): FollowUp[] {
       speakerRole: str(r.provenanceSpeakerRole),
       provenanceSource: str(r.provenanceSource),
       meeting: meeting(r.provenanceSource),
-      owners: (r.owner ?? []).map((o) => ({
-        id: str(o.kbId) ?? "",
-        name: str(o.name) ?? str(o.kbId) ?? "Unnamed",
-        ref: o.ref ?? undefined,
-        orgId: str(o.organization?.kbId) ?? NO_ORG.id,
-        orgName: str(o.organization?.name) ?? NO_ORG.name,
-        home: (o.organization?.tags ?? []).includes(HOME_TAG),
-      })),
+      owners: (r.owner ?? []).map((o) => {
+        // An organization that owns a follow-up itself is its own organization.
+        const org = o.organization ?? (o.subkind === "org" ? o : undefined);
+        return {
+          id: str(o.kbId) ?? "",
+          name: str(o.name) ?? str(o.kbId) ?? "Unnamed",
+          ref: o.ref ?? undefined,
+          orgId: str(org?.kbId) ?? NO_ORG.id,
+          orgName: str(org?.name) ?? NO_ORG.name,
+          home: (org?.tags ?? []).includes(HOME_TAG),
+        };
+      }),
       advances: (r.subjects ?? []).map(linked),
       closings: closings.get(id) ?? [],
     } satisfies FollowUp;

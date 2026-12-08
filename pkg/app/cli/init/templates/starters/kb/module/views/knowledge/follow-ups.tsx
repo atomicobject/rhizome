@@ -17,7 +17,7 @@ export function useFollowUps() {
     ref { notePath kind fragment nodeId typeName }
     kbId headline statement status due when closedOn ticket legacyIds validFrom products
     provenanceSource passageLocator provenanceSpeaker provenanceSpeakerRole evidenceIds
-    owner { kbId name ref { notePath kind fragment nodeId typeName } organization { kbId name tags } }
+    owner { kbId name subkind tags ref { notePath kind fragment nodeId typeName } organization { kbId name tags } }
     subjects {
       kbId __typename
       ... on Assertion { headline kind status ref { notePath kind fragment nodeId typeName } }
@@ -85,8 +85,8 @@ export const REQUESTS = {
     ". For each, look in later Sources for the passage that shows it done or dropped, and close the ones that have one the way that section says. List the rest as still open.",
   close: (f: FollowUp) =>
     `Using the kb skill (references/curate.md, "Close Follow-ups on Evidence"), check whether ${where(f)} is done. ` +
-    `It was promised in ${promised(f)}. Look in Sources dated after ${f.promisedOn ?? "it was promised"} for the passage that shows it done or dropped. ` +
-    "If one does, write the evidence assertion if it is missing, re-send the whole follow-up through kb-graph.mjs apply with its new status and closedOn, and link it with a resolves relation. " +
+    `It was promised in ${promised(f)}. Look in Sources dated on or after ${f.promisedOn ?? "the day it was promised"} for the passage that shows it done or dropped; on the same day, it must come after the promise. ` +
+    "If one does, write the evidence assertion if it is missing, link it with a resolves relation, and then re-send the whole follow-up through kb-graph.mjs apply with its new status and closedOn. " +
     "If none does, say so and leave it open.",
   remind: (f: FollowUp, today: string) =>
     `Draft a short, friendly reminder to ${ownerNames(f.owners)} about ${where(f)}: ${f.statement ?? f.headline} ` +

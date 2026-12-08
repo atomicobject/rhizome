@@ -1472,6 +1472,7 @@ test('apply accepts a valid follow-up claim and rejects broken follow-up contrac
     [{ provenance: { source: 's-wk1208' } }, /provenance needs source and locator/],
     [{ status: 'done ', closedOn: '2026-12-09' }, /status must be open, done or dropped/],
     [{ due: undefined, when: 'this-week', validFrom: undefined }, /validFrom must be the ISO date/],
+    [{ validFrom: 'Dec 8' }, /validFrom must be an ISO date/],
   ];
   for (const [patch, message] of bad) {
     await assert.rejects(
@@ -1485,6 +1486,14 @@ test('apply accepts a valid follow-up claim and rejects broken follow-up contrac
     (err) => err.code === 'kb_ref_unresolved' && /owner/.test(err.message),
   );
   assert.equal(readFileSync(join(root, file), 'utf8'), before);
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/org/actors.yaml',
+        payload: { items: [{ id: 'act-kit-ray', kind: 'actor', subkind: 'person', name: 'Kit Ray', organization: 'act-org-nowhere' }] },
+      }),
+    (err) => err.code === 'kb_ref_unresolved' && /organization/.test(err.message),
+  );
 
   const closed = await applyModelBatch(root, {
     file,
