@@ -13,6 +13,7 @@ import { WorkflowRecord } from "./record-workflow.tsx";
 import { ComponentRecord } from "./record-component.tsx";
 import { RuleRecord } from "./record-rule.tsx";
 import { ClaimRecord } from "./record-claim.tsx";
+import { FollowUpRecord } from "./record-follow-up.tsx";
 import { GenericRecord } from "./record-generic.tsx";
 import "./knowledge.css";
 
@@ -50,6 +51,7 @@ function Body({ snap, found }: { snap: Snapshot; found: FoundRecord }) {
     case "rule":
       return <RuleRecord snap={snap} found={found} fields={fields} />;
     case "claim":
+      if (found.row.kind === "follow-up") return <FollowUpRecord snap={snap} found={found} />;
       return <ClaimRecord snap={snap} found={found} fields={fields} />;
     case "item":
       if (found.row.kind !== "step" && isComponentLike(snap, found.row))

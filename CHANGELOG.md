@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Knowledge Base follow-ups: commitments from meetings are `KbClaim(kind: follow-up)` records with owners, a due date or timeframe, and an open, done, or dropped status. `kb-graph.mjs apply` rejects malformed ones. **Definition & delivery → Follow-ups** groups them by when they are owed or by owner, Home shows what each organization owes, and follow-ups get their own record page and appear on the meetings, questions, and records they touch. Actors gain an `organization`; tag your own organization `home` to list what others owe first. The `kb` skill extracts, closes, and answers questions about follow-ups, and answers KB questions from the YAML graph rather than grep alone.
+
 ## [v0.58.0] - 2026-12-07
 
 - Knowledge Base concepts with up to 600 claims can be split into named `Neighborhood` notes. Review a proposed split and apply exactly that proposal with `neighborhoods.mjs propose-split --apply --from`, with no model calls. Atlas loads neighborhoods on demand and groups claims by neighborhood or kind.

@@ -127,6 +127,9 @@ JS
 **Semantic inquiry signal-to-noise & `hasMore`:**
 - **Exclude `kind: "relation"` during semantic `kbClaim` search** (as above) unless specifically tracing edges: `kind: "relation"` records reify graph edges (typically without `provenanceSource`) and crowd out substantive claims in top-K semantic results.
 - **Interpret `hasMore: true` on `semantic:` queries accurately:** on a ranked `semantic:` query, `hasMore: true` simply means additional lower-ranked matches exist past `first:`; it is not a failed or incomplete scan. When checking exhaustive absence or exact membership, use exact `filters:` or `text:` instead of relying on ranked `semantic:` pagination.
+- **Phrase the question two or three ways** in each `semantic:` array, including one specific phrasing in the words the source likely used ("year two renewal budgets award letter", not only "biggest pain points"). A broad phrasing alone can miss the one record that answers it.
+- **Names, acronyms, and quoted phrases need exact lanes.** `semantic:` is weak for a person or an acronym. Query the actor (`kbItem(text: "<name>", filters: [{ field: "kind", op: in, values: ["actor"] }])`), the claims that mention it (`kbClaim(text: "<name>")`) and the ones the person said (a `provenanceSpeaker` filter), and `assertion(text: "<name>")`. Grep assertion headlines and speakers only to add to those.
+- **Lists from a meeting.** For "what were the N things X said", read the cited raw passage (Call 2). A summary or a semantic hit can drop an item.
 
 ### Call 2 (optional): Verify a specific claim, resolve a citation, or slice a raw transcript
 
@@ -295,3 +298,33 @@ products: [<slug-or-star>]
 ```
 
 Include a **Scope & Coverage** block (product scope, recall mode, truncation state), separate **Authored Evidence** from **Computed Checks** and **Open Gaps**, and cite exact `kbId`s and verified `passageLocator`s.
+
+## 6. Who Owes What: Open and Overdue Follow-ups
+
+For "what's owed", "what's overdue", "what does Sam owe", or meeting prep, read `KbClaim(kind: "follow-up")` records (shape in `references/model.md`). `KbClaim` exposes `owner` (with each owner's `organization`), `due`, `when`, `status`, and `closedOn`, so one query answers it. Overdue is computed here (`due` before today, `status: open`); no record stores it. Optional inputs: `owner` (actor ID), `product` (slug), `today` (ISO date).
+
+```bash
+rzm agent code execute --input '{"owner":"act-sam-lee"}' <<'JS'
+const args = input?.input ?? input ?? {};
+const today = args.today ?? new Date().toLocaleDateString("en-CA"); // local YYYY-MM-DD
+const r = await rzm.ontologyQuery({ query: `{
+  kbClaim(first: 2000, filters: [{ field: "kind", op: in, values: ["follow-up"] }, { field: "status", op: in, values: ["open"] }]) {
+    kbId headline due when ownerIds subjectIds products provenanceSource passageLocator
+    owner { name organization { name } }
+  }
+}` });
+if (!r.ok || r.payload?.errors?.length) throw new Error(r.payload?.errors?.[0]?.message ?? r.stderr ?? "query failed");
+const open = r.payload.data.kbClaim
+  .filter((c) => !args.owner || (c.ownerIds ?? []).includes(args.owner))
+  .filter((c) => !args.product || (c.products ?? []).some((p) => p === "*" || p === args.product));
+const row = (c) => ({ id: c.kbId, headline: c.headline, owner: (c.owner ?? []).map((o) => [o.name, o.organization?.name].filter(Boolean).join(", ")), due: c.due ?? c.when ?? "unspecified", subjects: c.subjectIds, source: c.provenanceSource, locator: c.passageLocator });
+return {
+  today,
+  overdue: open.filter((c) => c.due && c.due < today).map(row),
+  upcoming: open.filter((c) => c.due && c.due >= today).sort((a, b) => a.due.localeCompare(b.due)).map(row),
+  undated: open.filter((c) => !c.due).map(row),
+};
+JS
+```
+
+Before calling one overdue in an answer, check the later Sources for evidence it was done that nobody has recorded yet, and say "open in the KB" rather than "not done". List recently closed ones with the same query filtered to `status` `done`, and follow each one's `resolves` relation to the closing passage.

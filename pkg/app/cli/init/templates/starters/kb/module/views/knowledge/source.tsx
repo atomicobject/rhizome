@@ -24,6 +24,7 @@ import { useOwnRecord, useSite } from "./site/data.tsx";
 import { SourceNote, SourceScope, TargetBanner, WithTarget } from "./source-site.tsx";
 import { FileLink } from "./evidence.tsx";
 import { AOHandoff } from "./record-parts.tsx";
+import { RelatedFollowUps } from "./follow-ups.tsx";
 import "./records.css";
 
 type Citer = Awaited<ReturnType<typeof loadSourceDocument>>["citers"][number];
@@ -260,6 +261,11 @@ export default function SourcePage() {
               {!embedded && o.workspace?.capabilities.readOnlyReason && (
                 <p className="ak-footnote">{o.workspace.capabilities.readOnlyReason}</p>
               )}
+              {/* A meeting's commitments first: they are what it produced that someone must act on. */}
+              <RelatedFollowUps
+                title="Follow-ups from this meeting"
+                match={(f) => f.meeting?.ref?.notePath === path || f.meeting?.path === path}
+              />
               {target && state.data ? (
                 <WithTarget source={path} assertion={target} data={state.data}>
                   {(t) => (

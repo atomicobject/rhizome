@@ -5,16 +5,16 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Fact, Facts, Section, SectionBody, sectionStatus, useMarkReady, usePageNavigation, useViewConfiguration, useViewParams } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
-import { today, useModel } from "./lib/lenses.ts";
-import type { ModelRow } from "./lib/lenses.ts";
-import { isOpenFollowUpStatus } from "./lib/model.ts";
+import { useModel } from "./lib/lenses.ts";
+import { bucketOf, isOpen } from "./lib/follow-ups.ts";
 import { inProduct, slugOf } from "./lib/decisions.ts";
 import { BRIEFINGS, OTHER_BRIEFS, REQUESTS, deliverables, uniq } from "./lib/delivery.ts";
 import { Incomplete, RecordTitle, useKbFacts, useSite } from "./site/data.tsx";
 import { plural } from "./lib/labels.ts";
 import { ModelFreshness } from "./parts.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
-import { FollowUps } from "./model-rows.tsx";
+import { useFollowUps } from "./follow-ups.tsx";
+import { FollowUpsTab } from "./delivery-follow-ups.tsx";
 import { ChatAction, ChatTray } from "./chat-action.tsx";
 import { Mark, Standing, day, modelRows, readDelivery, scopeRows } from "./delivery-parts.tsx";
 import type { Data, K, ScopeConfig } from "./delivery-parts.tsx";
@@ -26,72 +26,8 @@ import "./areas.css";
 import "./decisions.css";
 import "./delivery.css";
 
-// ---- Follow-ups
-const fact = (r: ModelRow, label: string) => r.facts.find((f) => f.label === label)?.value;
-const isOpen = (r: ModelRow) => isOpenFollowUpStatus(r.status);
-const isOverdue = (r: ModelRow) => r.facts.some((f) => f.tone === "risk");
-
-function FollowUpsTab({ rows }: { rows: ModelRow[] }) {
-  const open = rows.filter(isOpen);
-  const now = today();
-  const urgent = open
-    .filter((r) => isOverdue(r) || fact(r, "due") === now)
-    .sort((a, b) => (fact(a, "due") ?? "").localeCompare(fact(b, "due") ?? ""));
-  const overdue = open.filter(isOverdue).length;
-  const triaged = open.filter((r) => fact(r, "triage") && fact(r, "triage") !== "untriaged").length;
-  const unassigned = open.filter(
-    (r) => !fact(r, "owner") || /^unassigned$/i.test(fact(r, "owner")!),
-  ).length;
-  if (!rows.length)
-    return <p className="ak-empty">No follow-ups are recorded in the product model.</p>;
-  return (
-    <>
-      <dl className="ak-standing ak-dl-standing">
-        <div>
-          <dt>Open</dt>
-          <dd>{open.length}</dd>
-        </div>
-        <div>
-          <dt>Triaged</dt>
-          <dd>{triaged}</dd>
-        </div>
-        <div>
-          <dt>Overdue</dt>
-          <dd className={overdue ? "ak-risk" : undefined}>{overdue}</dd>
-        </div>
-        <div>
-          <dt>Due today</dt>
-          <dd>{urgent.length - overdue}</dd>
-        </div>
-        <div>
-          <dt>No due date</dt>
-          <dd>{open.filter((r) => !fact(r, "due")).length}</dd>
-        </div>
-        <div>
-          <dt>Unassigned</dt>
-          <dd className={unassigned ? "ak-risk" : undefined}>{unassigned}</dd>
-        </div>
-      </dl>
-      <div className="ak-d-btns">
-        <ChatAction
-          label="Propose a triage"
-          prompt={REQUESTS.triage(
-            urgent.map((r) => r.id ?? r.title),
-            open.length,
-          )}
-        />
-        <ChatAction label="Draft owner lists" prompt={REQUESTS.ownerLists()} />
-        <span className="ak-d-muted">
-          Triage is a request for now: the KB has no supported writer for it yet.
-        </span>
-      </div>
-      <FollowUps rows={rows} />
-    </>
-  );
-}
-
 // ---- Briefings
-function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
+function BriefingsTab({ k, overdue }: { k: K; overdue: number }) {
   const { d, product } = k;
   const artifacts = d.arts.filter((a) => inProduct(a.products, product));
   const shown = (kind: string) => scopeRows(k, kind);
@@ -104,7 +40,6 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
     (r) => r.v.gated_by,
   ).length;
   const contested = capabilities.filter((r) => r.v.agreement === "contested").length;
-  const overdue = followUps.filter((r) => isOpen(r) && isOverdue(r)).length;
   const notWritten = d.artifactsComplete && d.expected
     ? deliverables(d.expected, artifacts)
         .flatMap((g) => g.rows)
@@ -228,9 +163,7 @@ function Body({
   modelQuery: ReturnType<typeof useModel>;
 }) {
   const model = modelQuery.data?.rows;
-  const kinds = modelQuery.data?.kinds;
   const modelStatus = sectionStatus(modelQuery);
-  const modelReady = modelStatus.status === "ready";
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
   const product = typeof params.product === "string" ? params.product : "";
@@ -252,11 +185,8 @@ function Body({
     return out;
   }, [site]);
   const rowOf = useMemo(() => modelRows(model), [model]);
-  const followUps = (model ?? []).filter(
-    (r) =>
-      r.kind === "follow-up" &&
-      inProduct(r.productUnknown ? undefined : r.products, product, includeUntagged),
-  );
+  const fu = useFollowUps();
+  const followUps = (fu.list ?? []).filter((f) => inProduct(f.products, product, includeUntagged));
   const k: K = {
     site,
     d,
@@ -278,10 +208,10 @@ function Body({
     [d, product],
   );
   const open = followUps.filter(isOpen);
-  const overdue = open.filter(isOverdue).length;
+  const overdue = open.filter((f) => bucketOf(f, fu.today) === "overdue").length;
   const asked = String(params.tab ?? "");
-  // A KB with no follow-up kind has nothing to owe there, so the tab and its fact are left out.
-  const owed = !kinds || kinds.has("follow-up");
+  // A KB that records no follow-ups has nothing to owe, so the tab and its fact are left out.
+  const owed = !fu.list || fu.list.length > 0;
   const ids = owed ? TAB_IDS : TAB_IDS.filter((t) => t !== "followups");
   const { now, met } = standing(d);
   // With no tab asked for, open on the first tab that has something in it.
@@ -323,9 +253,9 @@ function Body({
         {d.artifactsComplete && made.length > 0 && (
           <Fact value={`${written} of ${made.length}`}>deliverables written</Fact>
         )}
-        {owed && modelReady && overdue > 0 && (
+        {overdue > 0 && (
           <Fact value={overdue} tone="risk">
-            follow-ups overdue
+            {overdue === 1 ? "follow-up" : "follow-ups"} overdue
           </Fact>
         )}
       </Facts>
@@ -338,7 +268,7 @@ function Body({
           { value: "readiness", label: "Readiness" },
           { value: "deliverables", label: "Deliverables", count: made.length || undefined },
           ...(owed
-            ? [{ value: "followups", label: "Follow-ups", count: modelReady ? open.length : undefined }]
+            ? [{ value: "followups", label: "Follow-ups", count: fu.list ? open.length : undefined }]
             : []),
           { value: "briefings", label: "Briefings" },
         ]}
@@ -352,15 +282,17 @@ function Body({
         <ReadinessTab k={k} />
       ) : tab === "deliverables" ? (
         <DeliverablesTab k={k} />
+      ) : tab === "followups" ? (
+        <SectionBody status={sectionStatus(fu.query)} what="follow-ups">
+          {() => <FollowUpsTab list={followUps} today={fu.today} />}
+        </SectionBody>
       ) : (
         <SectionBody status={modelStatus} what="the product model">
           {() =>
             tab === "scope" ? (
               <ScopeTab k={k} model={model ?? []} />
-            ) : tab === "followups" ? (
-              <FollowUpsTab rows={followUps} />
             ) : (
-              <BriefingsTab k={k} followUps={followUps} />
+              <BriefingsTab k={k} overdue={overdue} />
             )
           }
         </SectionBody>

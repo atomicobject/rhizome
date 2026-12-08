@@ -1429,6 +1429,68 @@ test('S3: apply validates field types and STRICT reference targets against propo
   assert.equal(valid.inserted, 3);
 });
 
+test('apply accepts a valid follow-up claim and rejects broken follow-up contracts without writing', async (t) => {
+  const root = makeTempVault(t, 'kb-follow-ups-');
+  mkdirSync(join(root, 'sources'), { recursive: true });
+  writeFileSync(
+    join(root, 'sources/s-wk1208.md'),
+    '---\nid: s-wk1208\n---\nSam: I will send the export sample tomorrow.\nLee: Thanks.\n',
+  );
+  await applyModelBatch(root, {
+    file: 'model/org/actors.yaml',
+    payload: {
+      items: [
+        { id: 'act-org-northwind', kind: 'actor', subkind: 'org', name: 'Northwind (NW)' },
+        { id: 'act-sam-lee', kind: 'actor', subkind: 'person', name: 'Sam Lee', organization: 'act-org-northwind' },
+      ],
+    },
+  });
+  const valid = {
+    id: 'fu-wk1208-sam-sends-export-sample',
+    kind: 'follow-up',
+    headline: 'Sam sends the export sample',
+    owner: ['act-sam-lee'],
+    due: '2026-12-09',
+    status: 'open',
+    validFrom: '2026-12-08',
+    provenance: { source: 's-wk1208', locator: 'L4', speaker: 'Sam Lee' },
+  };
+  const file = 'model/delivery/follow-ups.yaml';
+  const ok = await applyModelBatch(root, { file, payload: { claims: [valid] } });
+  assert.equal(ok.ok, true);
+  const before = readFileSync(join(root, file), 'utf8');
+  assert.match(before, /owner: \[act-sam-lee\]/);
+
+  const bad = [
+    [{ owner: [] }, /owner must list at least one actor ID/],
+    [{ due: undefined, when: 'soonish' }, /when must be one of/],
+    [{ when: 'today' }, /set due or when, not both/],
+    [{ due: '2026-02-30' }, /due must be an ISO date/],
+    [{ status: 'done' }, /closedOn is required when status is done/],
+    [{ closedOn: '2026-12-09' }, /closedOn must be absent while status is open/],
+    [{ status: 'waiting' }, /status must be open, done or dropped/],
+    [{ provenance: { source: 's-wk1208' } }, /provenance needs source and locator/],
+  ];
+  for (const [patch, message] of bad) {
+    await assert.rejects(
+      () => applyModelBatch(root, { file, payload: { claims: [{ ...valid, ...patch }] } }),
+      (err) => /kb_invalid_follow_up/.test(err.message) && message.test(err.message),
+      JSON.stringify(patch),
+    );
+  }
+  await assert.rejects(
+    () => applyModelBatch(root, { file, payload: { claims: [{ ...valid, owner: ['act-nobody'] }] } }),
+    (err) => err.code === 'kb_ref_unresolved' && /owner/.test(err.message),
+  );
+  assert.equal(readFileSync(join(root, file), 'utf8'), before);
+
+  const closed = await applyModelBatch(root, {
+    file,
+    payload: { claims: [{ ...valid, status: 'done', closedOn: '2026-12-09' }] },
+  });
+  assert.equal(closed.ok, true);
+});
+
 test('S3 regression: STRICT refs enforce exact keys (no path stripping), target types, and Markdown ambiguity', async (t) => {
   const root = makeTempVault(t, 'ao-kb-s3-strict-');
   mkdirSync(join(root, 'sources'), { recursive: true });

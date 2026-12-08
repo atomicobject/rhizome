@@ -1,5 +1,6 @@
 // A model claim as evidence: who said it, what it says, and the source passage it cites with the
 // cited lines highlighted. Passages come from lib/passage.ts, the same reader assertion pages use.
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NodeLink, graphql } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
@@ -69,8 +70,9 @@ function usePassage(claim: KbClaimRow, sources: Source[] | undefined) {
 
 const sourceName = (s: Source) => String(s.frontmatter?.headline || s.title || s.name || s.path.split("/").pop());
 
-/** One claim with its cited passage; `bare` shows only the source and passage. */
-export function ClaimCard({ claim, bare = false }: { claim: KbClaimRow; bare?: boolean }) {
+/** One claim with its cited passage; `bare` shows only the source and passage. `label` names the
+ * source link where the page has a better name for it than the note's headline. */
+export function ClaimCard({ claim, bare = false, label }: { claim: KbClaimRow; bare?: boolean; label?: ReactNode }) {
   const sources = useSources();
   const passage = usePassage(claim, sources.data);
   const p = passage.data?.passage;
@@ -102,12 +104,14 @@ export function ClaimCard({ claim, bare = false }: { claim: KbClaimRow; bare?: b
           <span>
             {note ? (
               <NodeLink node={note.ref} className="rp-link">
-                {sourceName(note)}
+                {label ?? sourceName(note)}
               </NodeLink>
             ) : (
               <span>{claim.provenanceSource}</span>
             )}
-            {p?.status === "resolved" && <span className="rp-m">Cited lines {p.startLine} to {p.endLine}</span>}
+            {p?.status === "resolved" && (
+              <span className="rp-m">{p.startLine === p.endLine ? `Line ${p.startLine}` : `Lines ${p.startLine} to ${p.endLine}`}</span>
+            )}
           </span>
         </div>
       )}

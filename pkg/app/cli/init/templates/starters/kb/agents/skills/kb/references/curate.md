@@ -18,6 +18,25 @@ Never delete an open `KbClaim(kind: "tension")` once resolved. Close it with tra
      --headline "Phased federated rollout resolves Q3 compliance cutoff tension"
    ```
 
+### Close Follow-ups on Evidence
+
+A `KbClaim(kind: "follow-up")` closes the same way, and only on evidence. After every ingest, list the open follow-ups (`references/inquire.md` §6) and check each against the new sources:
+
+1. Find the passage that shows the action done or explicitly dropped (dated after the follow-up's `validFrom`; a restated plan does not count) and the assertion or claim that cites it, writing that assertion first if none exists.
+2. Re-send the whole follow-up through `kb-graph.mjs apply` (a partial upsert drops list fields) with `status: done` or `dropped` and `closedOn` set to the evidence's date.
+3. Link the evidence:
+   ```bash
+   node .rhizome/modules/kb/scripts/kb-graph.mjs link \
+     --file model/delivery/follow-ups.yaml \
+     --id=rel-resolves-a-wk1209-sam-sent-export-sample-fu-wk1208-sam-sends-export-sample \
+     --from a-wk1209-sam-sent-export-sample \
+     --predicate resolves \
+     --to fu-wk1208-sam-sends-export-sample \
+     --headline "Sam's Dec 9 note that the sample went out closes the export-sample follow-up"
+   ```
+
+A follow-up with no closing evidence stays `open`, even past due.
+
 ## 2. Supersede Stale or Corrected Claims
 
 When newer verified evidence replaces an older `KbClaim`, first upsert the replacement claim (`clm-intake-gap-v2`) with its `provenance` via `kb-graph.mjs apply`, then run `kb-graph.mjs supersede` so the prior claim becomes `status: superseded` and a `predicate: "supersedes"` claim links them:

@@ -9,7 +9,7 @@ All 6 types live in top-level arrays inside any `model/**/*.yaml` file (`items`,
 | Type | YAML Array | Use For |
 | --- | --- | --- |
 | `KbItem` | `items:` | Workflows, ordered steps, system components, MCP servers, autonomous agents, contracts, entities, behaviors, states, events, commands, policies, options, actors |
-| `KbClaim` | `claims:` | Generalized cross-layer assertions, specimens, hypotheses, tensions, decisions, falsifiers, and attributed reified edges (`subjects --[predicate]--> objects`) |
+| `KbClaim` | `claims:` | Generalized cross-layer assertions, specimens, hypotheses, tensions, decisions, follow-ups, falsifiers, and attributed reified edges (`subjects --[predicate]--> objects`) |
 | `KbRule` | `rules:` | Cross-surface invariants, hard requirements, business/review/mapping rules, guardrails, UX constraints, and `modeling_convention` extensions |
 | `KbAttribute` | `attributes:` | Logical data model attributes owned by a `Concept` or entity `KbItem`, with explicit typed `referencesEntity` FKs and physical `sourceColumns` |
 | `KbTransition` | `transitions:` | Unified Event-Storm / Statechart / TLA+ transitions connecting `behavior`, `fromState`, `event`, `toState`, `emittedBy`, `handledBy`, and `enforces` |
@@ -81,6 +81,49 @@ claims:
     evidence: [ops-walkthrough]
     provenance: { source: ops-walkthrough, locator: L42-L49, quote_hash: "sha256:..." }
     products: [core]
+```
+
+### Follow-ups (`kind: follow-up`)
+
+A follow-up is a commitment made in a meeting or thread: a person or team says they will do a concrete thing, or accepts a request (the recipient owns it). Hopes, ideas, and questions nobody takes stay assertions. Keep all follow-ups in one file (`model/delivery/follow-ups.yaml` here):
+
+```yaml
+claims:
+  - id: fu-wk1208-sam-sends-export-sample   # fu-<source code>-<slug from meaning>
+    kind: follow-up
+    headline: Sam sends the reporting team a sample of last year's claims export   # owner, verb, object, present tense
+    statement: Sam will send the reporting team a sample of last year's claims export so they can check the field mapping
+    owner: [act-sam-lee]             # actor IDs of who commits; always a list
+    due: "2026-12-09"                # ISO date, resolved from the source date ("tomorrow" on a Dec 8 call)
+    # when: this-week                # only with no date: today | this-week | next-meeting | this-iteration | unspecified
+    status: open                     # open | done | dropped
+    # closedOn: "2026-12-09"         # only when done or dropped: the closing evidence's date
+    validFrom: "2026-12-08"          # the day it was promised
+    subjects: [q-claims-export-field-mapping]   # questions, milestones, tracks, decisions, risks it advances
+    evidence: [a-wk1208-sam-to-send-export-sample]   # assertions from the same passage
+    provenance: { source: s-Hn4sYb6zMq1d, locator: L120-L124, speaker: Sam Lee, speaker_role: data lead }
+    sensitivity: internal
+    products: [reporting]
+    # legacyIds: [fu-20261208-...]   # optional: a migrated tool's follow-up ID
+    # ticket: OPS-417                # optional: tracker key once filed
+```
+
+`provenance.speaker` is who commits, not who asked. Close a follow-up only on evidence (`references/curate.md` §1). Never store "overdue": readers compute it from `due` and `status: open` (`references/inquire.md` §6). `kb-graph.mjs apply` rejects a follow-up with no owner or an owner ID that names no model item, missing provenance, an unknown `status` or `when`, non-ISO dates, both `due` and `when`, and `closedOn` without a closed status (or the reverse).
+
+Give each person actor an `organization` (the organization actor's ID) so the views group owners by organization. Tag the vault's own organization `home`; the views list what other organizations owe ahead of what the home organization owes:
+
+```yaml
+items:
+  - id: act-org-acme
+    kind: actor
+    subkind: org
+    name: "Acme Consulting (Acme)"   # a trailing parenthetical is the short name rows show
+    tags: [home]
+  - id: act-sam-lee
+    kind: actor
+    subkind: person
+    name: "Sam Lee"
+    organization: act-org-northwind
 ```
 
 ### Logical Data Model Attributes (Explicit `referencesEntity` FK vs Prose)

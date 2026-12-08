@@ -38,6 +38,7 @@ import {
 import { CitationTable, conceptChips } from "./citations.tsx";
 import { KIND_GROUPS, NO_KIND, groupOf } from "./lib/kinds.ts";
 import { ListLink, useOwnRecord, useSite } from "./site/data.tsx";
+import { RelatedFollowUps } from "./follow-ups.tsx";
 import "./records.css";
 import type { Site } from "./lib/site.ts";
 import { Evidence } from "./evidence.tsx";
@@ -443,6 +444,7 @@ export default function AssertionPage() {
               <Section title="Claim">
                 <ClaimProse text={claimText(o)} graph={graph} />
               </Section>
+              <RelatedFollowUps here={(l) => l.ref?.notePath === path} />
               <SectionBody status={sectionStatus(state.query)} what="evidence and relationships">
                 {() =>
                   a && state.data ? (
