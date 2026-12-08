@@ -80,6 +80,8 @@ export type FollowUp = {
 
 const NO_ORG = { id: "", name: "No organization" };
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+/** A record under `products/<slug>/model/` belongs to that product whatever its `products` say. */
+const pathProduct = (path?: string) => (path ? /^products\/([^/]+)\/model\//.exec(path)?.[1] : undefined);
 const stem = (path: string) => path.split("/").pop()!.replace(/\.md$/i, "");
 
 /** Today's date where the reader is, as YYYY-MM-DD. */
@@ -234,7 +236,7 @@ export function shapeFollowUps(read: FollowUpsRead): FollowUp[] {
       ticket: str(r.ticket),
       legacyIds: (r.legacyIds ?? []).filter(Boolean),
       promisedOn: str(r.validFrom),
-      products: r.products ?? [],
+      products: pathProduct(r.ref?.notePath) ? [pathProduct(r.ref?.notePath)!] : (r.products ?? []),
       locator: str(r.passageLocator),
       speaker: str(r.provenanceSpeaker),
       speakerRole: str(r.provenanceSpeakerRole),
@@ -255,12 +257,12 @@ export function shapeFollowUps(read: FollowUpsRead): FollowUp[] {
 }
 
 /** Open first by when they are owed (overdue first), then closed, newest closing first. Within a
- * group, what others owe the home organization comes before what it owes. */
+ * group of open ones, what others owe the home organization comes before what it owes. */
 export function byOwed(today: string) {
   const rank = (f: FollowUp) => (isOpen(f) ? BUCKETS.findIndex((b) => b.id === bucketOf(f, today)) : 9);
   return (a: FollowUp, b: FollowUp) =>
     rank(a) - rank(b) ||
-    Number(owedToUs(b)) - Number(owedToUs(a)) ||
+    (isOpen(a) ? Number(owedToUs(b)) - Number(owedToUs(a)) : 0) ||
     (isOpen(a)
       ? (owedBy(a).date ?? "9").localeCompare(owedBy(b).date ?? "9")
       : (b.closedOn ?? "").localeCompare(a.closedOn ?? "")) ||

@@ -22,9 +22,8 @@ Never delete an open `KbClaim(kind: "tension")` once resolved. Close it with tra
 
 A `KbClaim(kind: "follow-up")` closes the same way, and only on evidence. After every ingest, list the open follow-ups (`references/inquire.md` §6) and check each against the new sources:
 
-1. Find the passage that shows the action done or explicitly dropped (dated after the follow-up's `validFrom`; a restated plan does not count) and the assertion or claim that cites it, writing that assertion first if none exists.
-2. Re-send the whole follow-up through `kb-graph.mjs apply` (a partial upsert drops list fields) with `status: done` or `dropped` and `closedOn` set to the evidence's date.
-3. Link the evidence:
+1. Find the passage that shows the action done or explicitly dropped (dated on or after the follow-up's `validFrom`; a restated plan does not count) and the assertion or claim that cites it, writing that assertion first if none exists.
+2. Link the evidence first, so an interrupted close leaves an open follow-up that the next sweep finds already linked, never a closed one with no evidence:
    ```bash
    node .rhizome/modules/kb/scripts/kb-graph.mjs link \
      --file model/delivery/follow-ups.yaml \
@@ -34,6 +33,7 @@ A `KbClaim(kind: "follow-up")` closes the same way, and only on evidence. After 
      --to fu-wk1208-sam-sends-export-sample \
      --headline "Sam's Dec 9 note that the sample went out closes the export-sample follow-up"
    ```
+3. Re-send the whole follow-up through `kb-graph.mjs apply` (a partial upsert drops list fields) with `status: done` or `dropped` and `closedOn` set to the evidence's date.
 
 A follow-up with no closing evidence stays `open`, even past due.
 

@@ -301,7 +301,7 @@ Include a **Scope & Coverage** block (product scope, recall mode, truncation sta
 
 ## 6. Who Owes What: Open and Overdue Follow-ups
 
-For "what's owed", "what's overdue", "what does Sam owe", or meeting prep, read `KbClaim(kind: "follow-up")` records (shape in `references/model.md`). `KbClaim` exposes `owner` (with each owner's `organization`), `due`, `when`, `status`, and `closedOn`, so one query answers it. Overdue is computed here (`due` before today, `status: open`); no record stores it. Optional inputs: `owner` (actor ID), `product` (slug), `today` (ISO date).
+For "what's owed", "what's overdue", "what does Sam owe", or meeting prep, read `KbClaim(kind: "follow-up")` records (shape in `references/model.md`). `KbClaim` exposes `owner` (with each owner's `organization`), `due`, `when`, `status`, and `closedOn`, so one query answers it. Overdue is computed here (the owed date before today, `status: open`, where "today" and "this-week" promises are owed that day and that week's Friday); no record stores it. Optional inputs: `owner` (actor ID), `product` (slug), `today` (ISO date).
 
 ```bash
 rzm agent code execute --input '{"owner":"act-sam-lee"}' <<'JS'
@@ -309,20 +309,27 @@ const args = input?.input ?? input ?? {};
 const today = args.today ?? new Date().toLocaleDateString("en-CA"); // local YYYY-MM-DD
 const r = await rzm.ontologyQuery({ query: `{
   kbClaim(first: 2000, filters: [{ field: "kind", op: in, values: ["follow-up"] }, { field: "status", op: in, values: ["open"] }]) {
-    kbId headline due when ownerIds subjectIds products provenanceSource passageLocator
+    kbId headline due when validFrom ownerIds subjectIds products provenanceSource passageLocator ref { notePath }
     owner { name organization { name } }
   }
 }` });
 if (!r.ok || r.payload?.errors?.length) throw new Error(r.payload?.errors?.[0]?.message ?? r.stderr ?? "query failed");
+if (r.payload.extensions?.typedRoots?.kbClaim?.hasMore) throw new Error("more than 2000 open follow-ups: page with offset");
+// A record under products/<slug>/model/ belongs to that product; "today" and "this-week" are owed
+// that day and that week's Friday.
+const scope = (c) => { const m = /^products\/([^/]+)\/model\//.exec(c.ref?.notePath ?? ""); return m ? [m[1]] : (c.products ?? []); };
+const friday = (iso) => { const d = new Date(`${iso}T12:00:00`), day = d.getDay(); d.setDate(d.getDate() + (day === 6 ? 6 : day === 0 ? 5 : 5 - day)); return d.toLocaleDateString("en-CA"); };
+const owed = (c) => c.due ?? (c.validFrom && c.when === "today" ? c.validFrom : c.validFrom && c.when === "this-week" ? friday(c.validFrom) : undefined);
 const open = r.payload.data.kbClaim
   .filter((c) => !args.owner || (c.ownerIds ?? []).includes(args.owner))
-  .filter((c) => !args.product || (c.products ?? []).some((p) => p === "*" || p === args.product));
-const row = (c) => ({ id: c.kbId, headline: c.headline, owner: (c.owner ?? []).map((o) => [o.name, o.organization?.name].filter(Boolean).join(", ")), due: c.due ?? c.when ?? "unspecified", subjects: c.subjectIds, source: c.provenanceSource, locator: c.passageLocator });
+  .filter((c) => !args.product || scope(c).some((p) => p === "*" || p === args.product))
+  .map((c) => ({ ...c, owedBy: owed(c) }));
+const row = (c) => ({ id: c.kbId, headline: c.headline, owner: (c.owner ?? []).map((o) => [o.name, o.organization?.name].filter(Boolean).join(", ")), owedBy: c.owedBy ?? c.when ?? "unspecified", inferred: !c.due && !!c.owedBy, subjects: c.subjectIds, source: c.provenanceSource, locator: c.passageLocator });
 return {
   today,
-  overdue: open.filter((c) => c.due && c.due < today).map(row),
-  upcoming: open.filter((c) => c.due && c.due >= today).sort((a, b) => a.due.localeCompare(b.due)).map(row),
-  undated: open.filter((c) => !c.due).map(row),
+  overdue: open.filter((c) => c.owedBy && c.owedBy < today).map(row),
+  upcoming: open.filter((c) => c.owedBy && c.owedBy >= today).sort((a, b) => a.owedBy.localeCompare(b.owedBy)).map(row),
+  undated: open.filter((c) => !c.owedBy).map(row),
 };
 JS
 ```

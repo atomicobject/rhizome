@@ -80,9 +80,11 @@ export function FollowUpsTab({ list, today }: { list: FollowUp[]; today: string 
   const group = useViewPreference<Group>("followUpsGroup", { defaultValue: "date", validate: isGroup });
   const [showClosed, setShowClosed] = useState(false);
   const sides = sidesOf(list, today);
-  const who = typeof params.owner === "string" ? params.owner : "";
-  const picked = (f: FollowUp) =>
-    !who || f.owners.some((o) => (who.startsWith(ORG) ? o.orgId === who.slice(ORG.length) : o.id === who));
+  const owns = (o: Owner, id: string) => (id.startsWith(ORG) ? o.orgId === id.slice(ORG.length) : o.id === id);
+  const asked = typeof params.owner === "string" ? params.owner : "";
+  // An owner left in the URL from another product owes nothing here, so it filters nothing.
+  const who = asked && list.some((f) => f.owners.some((o) => owns(o, asked))) ? asked : "";
+  const picked = (f: FollowUp) => !who || f.owners.some((o) => owns(o, who));
   const shown = list.filter(picked).sort(byOwed(today));
   const open = shown.filter(isOpen),
     closed = shown.filter((f) => !isOpen(f));
@@ -90,7 +92,7 @@ export function FollowUpsTab({ list, today }: { list: FollowUp[]; today: string 
   const owners = new Map<string, { owner: Owner; rows: FollowUp[] }>();
   for (const f of open)
     for (const o of f.owners)
-      if (!who || who.startsWith(ORG) || o.id === who) {
+      if (!who || owns(o, who)) {
         const g = owners.get(o.id) ?? { owner: o, rows: [] };
         g.rows.push(f);
         owners.set(o.id, g);

@@ -1470,6 +1470,8 @@ test('apply accepts a valid follow-up claim and rejects broken follow-up contrac
     [{ closedOn: '2026-12-09' }, /closedOn must be absent while status is open/],
     [{ status: 'waiting' }, /status must be open, done or dropped/],
     [{ provenance: { source: 's-wk1208' } }, /provenance needs source and locator/],
+    [{ status: 'done ', closedOn: '2026-12-09' }, /status must be open, done or dropped/],
+    [{ due: undefined, when: 'this-week', validFrom: undefined }, /validFrom must be the ISO date/],
   ];
   for (const [patch, message] of bad) {
     await assert.rejects(

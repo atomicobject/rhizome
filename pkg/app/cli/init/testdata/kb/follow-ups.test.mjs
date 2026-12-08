@@ -33,3 +33,21 @@ test('follow-ups: "this week" is owed by Friday and reads as a promise, not a de
   assert.equal(owedLabel(f, '2026-12-09').text, 'Promised for Fri, Dec 11');
   assert.equal(bucketOf(f, '2026-12-14'), 'overdue');
 });
+
+test('follow-ups: a record under products/<slug>/model/ belongs to that product, and closed ones sort newest first', () => {
+  const ref = (notePath) => ({ ref: { notePath, kind: 'record' } });
+  const list = shapeFollowUps({
+    followUps: [
+      fu('scoped', client, { ...ref('products/alpha/model/delivery/follow-ups.yaml'), products: ['beta'] }),
+      fu('shared', client, { ...ref('model/delivery/follow-ups.yaml'), products: ['*'] }),
+      fu('old-theirs', client, { status: 'done', closedOn: '2026-12-02' }),
+      fu('new-ours', home, { status: 'done', closedOn: '2026-12-10' }),
+    ],
+    closings: [],
+    source: [],
+  });
+  assert.deepEqual(list[0].products, ['alpha']);
+  assert.deepEqual(list[1].products, ['*']);
+  const closed = list.slice(2).sort(byOwed('2026-12-11')).map((f) => f.id);
+  assert.deepEqual(closed, ['new-ours', 'old-theirs']);
+});

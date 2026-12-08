@@ -453,7 +453,7 @@ export function followUpProblems(rec) {
   if (!String(prov.source ?? '').trim() || !String(prov.locator ?? '').trim()) {
     problems.push('provenance needs source and locator');
   }
-  const status = String(rec.status ?? '').trim();
+  const status = typeof rec.status === 'string' ? rec.status : '';
   if (!FOLLOW_UP_STATUSES.has(status)) problems.push(`status must be open, done or dropped (got "${status}")`);
   const hasClosedOn = rec.closedOn != null && String(rec.closedOn).trim() !== '';
   if ((status === 'done' || status === 'dropped') && !hasClosedOn) {
@@ -465,6 +465,10 @@ export function followUpProblems(rec) {
   if (rec.due != null && rec.when != null) problems.push('set due or when, not both');
   if (rec.when != null && !FOLLOW_UP_WHENS.has(rec.when)) {
     problems.push(`when must be one of ${[...FOLLOW_UP_WHENS].join(', ')} (got "${rec.when}")`);
+  }
+  // Readers date "today" and "this-week" promises from the day they were made.
+  if ((rec.when === 'today' || rec.when === 'this-week') && !isIsoDate(rec.validFrom)) {
+    problems.push(`validFrom must be the ISO date it was promised when "when" is ${rec.when}`);
   }
   return problems;
 }
