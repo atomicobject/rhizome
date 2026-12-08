@@ -17,6 +17,7 @@ Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown
 4. **Scope honesty & truncation abstention.** Always honor the selected product scope (`products/<slug>/` or account-wide). Whenever a GraphQL root hits its page limit (`first:`), a semantic lane degrades, or a `JudgePacket` truncates, disclose it explicitly and **abstain (`ABSTAIN_TRUNCATED`)** rather than claiming complete coverage or absence.
 5. **Canonical active-voice predicates.** Write graph mutations through `kb-graph.mjs` so IDs stay unique, references validate, product scope never leaks, and `KbClaim.predicate` uses the canonical vocabulary (`supports`, `challenges`, `contradicts`, `supersedes`, `refines`, `falsifies`, `annotates`, `blocks`, `resolves`, `chooses`, `rejects`, `competes_with`, `enforces`, `violates`, `depends_on`, `maps_to`, `owns`, `triggers`, `implements`, `verifies`) or a declared `KbRule(ruleKind: "modeling_convention")`.
 6. **Non-destructive lifecycle.** Never silently overwrite or delete disputed claims or historical decisions. Use `kb-graph.mjs supersede` to preserve lineage (`status: superseded` + `predicate: supersedes`) and `predicate: resolves` to close tensions with evidence.
+7. **Answer from the graph.** Every KB answer runs at least one `rzm` query over `kbClaim` and `kbItem` (`references/inquire.md` §1, Call 1). Grep and file reads can add to it but never replace it: decisions, tensions, risks, follow-ups, steps, and actors live only in the YAML graph, which a grep of `assertions/` or `concepts/` never reads.
 
 ## Execution Modes: Rhizome-First vs Standalone Fallback
 
@@ -34,14 +35,14 @@ Load only the reference for your current goal; add another only when it names it
 | Goal | Load |
 | --- | --- |
 | Migrate an existing `ao-kb` repository or legacy `_model/*.yaml` files cleanly into `kb` | `references/migrate.md` |
-| Answer cross-layer questions across evidence, workflows, data, rules, and code. Start at the right altitude (Areas → Neighborhoods → leaves, §0) before pulling raw assertions; inline code mode, no `--session-id`, `rhizome/SKILL.md`, or `code-mode.md` needed | `references/inquire.md` |
+| Answer cross-layer questions across evidence, workflows, data, rules, and code, including who owes what (open and overdue follow-ups, §6). Start at the right altitude (Areas → Neighborhoods → leaves, §0) before pulling raw assertions; inline code mode, no `--session-id`, `rhizome/SKILL.md`, or `code-mode.md` needed | `references/inquire.md` |
 | Process raw transcripts, interviews, SQL/CSV exports, or docs into grounded records | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
 | Steer execution ("steer our next slice"): capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |
 | Extend the ontology (Tier 1 zero-SDL / Tier 2 10-line SDL) or progressive-disclosure UX | `references/extend.md` |
 | Audit this KB: run deterministic checks + isolated Agent-as-Judge verification (`SOUND`/`THIN_ICE`/`CONTESTED`/`ABSTAIN_TRUNCATED`) | `references/challenge.md` |
-| Resolve tensions, supersede stale claims, apply assertion triage batches, refresh indexes, audit product scope | `references/curate.md` |
+| Resolve tensions, close follow-ups, supersede stale claims, apply assertion triage batches, refresh indexes, audit product scope | `references/curate.md` |
 | Read or maintain Area notes (the regions above concepts): live area facts, summary and findings refresh, citation checks, what needs a person | `references/areas.md` |
 | Read or maintain Neighborhood notes (topical quarters inside dense concepts): split proposals, attachment, summary refresh, verification; read-only unfiled and hygiene triage reports | `references/neighborhoods.md` |
 | Write grounded stakeholder briefs, migration specs, or decision memos (`Artifact`) | `references/brief.md` |

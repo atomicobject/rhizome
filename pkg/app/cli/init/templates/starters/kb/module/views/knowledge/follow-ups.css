@@ -1,0 +1,104 @@
+/* Follow-ups: rows (what is owed, who, where it was promised, when it is owed), the Delivery tab's
+   controls and groups, the compact block on record pages, and Home's owed lines. Flat: hairlines
+   and space. Red only for overdue. */
+.ak-fu-list { list-style: none; margin: 0; padding: 0; }
+.ak-fu-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 20px;
+  align-items: start;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.ak-fu-row:last-child { border-bottom: 0; }
+.ak-fu-main { display: grid; gap: 3px; min-width: 0; font-size: 14px; line-height: 1.4; }
+.ak-fu-row.is-closed .ak-fu-main > .link-title { color: var(--text-muted); }
+/* Each part carries its dot in the 16px to its left, and the box reaches 16px left of the column
+   with that strip clipped, so the dot that would start a wrapped line is hidden and no line ends in
+   one. A part's own wrapped text starts at the column, clear of the clip. */
+.ak-fu-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin-left: -16px;
+  clip-path: inset(-4px -4px -4px 16px);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-fu-meta > * { position: relative; margin-left: 16px; }
+.ak-fu-meta > ::before { content: "·"; position: absolute; left: -16px; width: 16px; text-align: center; color: var(--text-faint); }
+.ak-fu-who { color: var(--text); }
+.ak-fu-adv { min-width: 0; }
+.ak-fu-faint { color: var(--text-faint); }
+.ak-fu-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; }
+.ak-fu-when { font-size: 13px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ak-fu-when.is-risk, .ak-fu-risk { color: var(--accent-ink, var(--risk)); }
+.ak-fu-when.is-risk { font-weight: 500; }
+
+/* Delivery tab: who owes it, then the groups. */
+.ak-fu-controls { display: flex; margin-top: 14px; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.ak-fu-controls .rz-segmented-wrap, .ak-fu-controls .rz-segmented { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.ak-fu-controls input.sr-only { width: 1px; }
+.ak-fu-owner { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 8px; max-width: 100%; white-space: nowrap; font-size: 13px; color: var(--text-muted); }
+.ak-fu-owner select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg, transparent);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  min-width: 0;
+  max-width: 260px;
+}
+.ak-fu-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; gap: 12px 28px; margin: 16px 0 0; padding: 0 0 14px; border-bottom: 1px solid var(--border); }
+.ak-fu-side-sum { display: grid; gap: 2px; margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
+.ak-fu-side-sum dt { margin: 0; }
+.ak-fu-side-sum dd { margin: 0; }
+.ak-fu-sidebtn { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 8px; font: 600 14px/1.3 var(--font-sans); color: var(--text); }
+.ak-fu-sidebtn b { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ak-fu-sidebtn:hover span, .ak-fu-sidebtn:focus-visible span { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.ak-fu-sidebtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+.ak-fu-sidebtn span { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.ak-fu-side-sum.is-picked .ak-fu-sidebtn span { color: var(--link); text-decoration-color: var(--link-line); }
+.ak-fu-sides:has(.is-picked) .ak-fu-side-sum:not(.is-picked) { opacity: 0.6; }
+.ak-fu-grouphead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.ak-fu-grouphead .ak-fu-org { font-size: 13px; color: var(--text-faint); }
+.ak-fu-closed { margin: 18px 0 0; border-top: 1px solid var(--border-faint); }
+.ak-fu-closed > summary { cursor: pointer; padding: 6px 0; font-size: 13px; color: var(--text-muted); }
+.ak-fu-count { margin-left: 8px; font: 12px var(--font-mono); font-weight: 400; color: var(--text-faint); }
+
+/* Record pages: the follow-ups touching this record. */
+.ak-fu-related { margin-top: 28px; }
+.ak-fu-related-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font: 600 15px/1.3 var(--font-sans); color: var(--text); }
+.ak-fu-related-h .ak-fu-count { margin-left: 0; }
+.ak-fu-related-note { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--text-muted); }
+
+/* Home: what is owed, one line per organization. */
+.kb-owed { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-faint); }
+.kb-owed > li {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-faint);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.kb-owed-org { font-weight: 600; color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.kb-owed-org:hover { text-decoration-color: currentColor; }
+.kb-owed-next { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Narrow: the owed label moves up under the title, ahead of who and where. */
+@container knowledge (max-width: 640px) {
+  .ak-fu-row { grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: 14px; line-height: 1.4; }
+  .ak-fu-main { display: contents; }
+  .ak-fu-meta { order: 2; }
+  .ak-fu-side { order: 1; flex-direction: row; align-items: baseline; justify-content: space-between; }
+  .kb-owed > li { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* A follow-up's page. */
+.ak-fu-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rp-crumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; font-size: 13px; color: var(--text-faint); }
+.ak-fu-closing + .ak-fu-closing { margin-top: 14px; }
+.ak-fu-closing > .rp-title-link { display: inline-block; margin-bottom: 6px; }

@@ -458,7 +458,7 @@ function isSupportingClaim(claim) {
   if (!isActiveClaim(claim)) return false;
   const kind = normLower(claim.kind);
   const pred = normLower(claim.predicate);
-  if (kind === "tension" || kind === "falsifier" || kind === "risk" || kind === "question") return false;
+  if (kind === "tension" || kind === "falsifier" || kind === "risk" || kind === "question" || kind === "follow-up") return false;
   if (CHALLENGING_PREDICATES.has(pred) || pred === "rejects") return false;
   if (SUPPORTING_PREDICATES.has(pred)) return true;
   if (kind === "hypothesis") return false;

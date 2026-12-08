@@ -147,7 +147,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
     string: [
       'id', 'kind', 'subkind', 'name', 'summary', 'surfaceKind', 'mode',
       'status', 'maturity', 'horizon', 'optionGroup', 'owner', 'actor', 'protocol', 'direction',
-      'authScheme', 'autonomy', 'humanGate', 'canonicalKey', 'sensitivity',
+      'authScheme', 'autonomy', 'humanGate', 'canonicalKey', 'sensitivity', 'organization',
     ],
     stringArray: [
       'lifecycleStates', 'formalSpecRefs', 'guidanceRefs', 'codeRefs', 'tags', 'products',
@@ -163,6 +163,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
       governedBy: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
       automates: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
       carries: { types: null, allowYaml: true, allowMarkdown: true },
+      organization: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
     },
   },
   claims: {
@@ -172,9 +173,11 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
       'id', 'kind', 'subkind', 'headline', 'statement', 'predicate', 'status',
       'confidence', 'attestation', 'severity', 'priority', 'horizon', 'validFrom', 'validUntil', 'optionGroup',
       'decidedOn', 'reopeningCondition', 'observed', 'expected', 'sensitivity',
+      'due', 'when', 'closedOn', 'ticket',
     ],
-    stringArray: ['deciders', 'codeRefs', 'products', 'subjects', 'objects', 'evidence'],
+    stringArray: ['deciders', 'codeRefs', 'products', 'subjects', 'objects', 'evidence', 'owner', 'legacyIds'],
     strictRefs: {
+      owner: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
       subjects: { types: null, allowYaml: true, allowMarkdown: true },
       objects: { types: null, allowYaml: true, allowMarkdown: true },
       evidence: { types: null, allowYaml: true, allowMarkdown: true },
@@ -432,6 +435,44 @@ export function serializeModelYaml(doc) {
 
 function sha256Hex(bufOrStr) {
   return createHash('sha256').update(bufOrStr).digest('hex');
+}
+
+const FOLLOW_UP_STATUSES = new Set(['open', 'done', 'dropped']);
+const FOLLOW_UP_WHENS = new Set(['today', 'this-week', 'next-meeting', 'this-iteration', 'unspecified']);
+
+function isIsoDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+}
+
+/** Contract checks for a `KbClaim(kind: follow-up)`; returns one message per broken rule. */
+export function followUpProblems(rec) {
+  const problems = [];
+  if (toStringList(rec.owner).length === 0) problems.push('owner must list at least one actor ID');
+  const prov = rec.provenance && typeof rec.provenance === 'object' ? rec.provenance : {};
+  if (!String(prov.source ?? '').trim() || !String(prov.locator ?? '').trim()) {
+    problems.push('provenance needs source and locator');
+  }
+  const status = typeof rec.status === 'string' ? rec.status : '';
+  if (!FOLLOW_UP_STATUSES.has(status)) problems.push(`status must be open, done or dropped (got "${status}")`);
+  const hasClosedOn = rec.closedOn != null && String(rec.closedOn).trim() !== '';
+  if ((status === 'done' || status === 'dropped') && !hasClosedOn) {
+    problems.push(`closedOn is required when status is ${status}`);
+  }
+  if (status === 'open' && hasClosedOn) problems.push('closedOn must be absent while status is open');
+  if (hasClosedOn && !isIsoDate(rec.closedOn)) problems.push(`closedOn must be an ISO date (got "${rec.closedOn}")`);
+  if (rec.due != null && !isIsoDate(rec.due)) problems.push(`due must be an ISO date (got "${rec.due}")`);
+  if (rec.due != null && rec.when != null) problems.push('set due or when, not both');
+  if (rec.when != null && !FOLLOW_UP_WHENS.has(rec.when)) {
+    problems.push(`when must be one of ${[...FOLLOW_UP_WHENS].join(', ')} (got "${rec.when}")`);
+  }
+  if (rec.validFrom != null && !isIsoDate(rec.validFrom)) problems.push(`validFrom must be an ISO date (got "${rec.validFrom}")`);
+  // Readers date "today" and "this-week" promises from the day they were made.
+  else if ((rec.when === 'today' || rec.when === 'this-week') && rec.validFrom == null) {
+    problems.push(`validFrom must be the ISO date it was promised when "when" is ${rec.when}`);
+  }
+  return problems;
 }
 
 function toStringList(value) {
@@ -1563,8 +1604,8 @@ async function applyModelBatchUnlocked(
       const resolvedStrictTargets = new Map();
       if (colSchema?.strictRefs) {
         for (const [field, refSpec] of Object.entries(colSchema.strictRefs)) {
-          const targets = rec[field];
-          if (!Array.isArray(targets) || targets.length === 0) continue;
+          // A single-valued reference such as `organization` is checked like a one-item list.
+          const targets = toStringList(rec[field]);
           for (const rawTarget of targets) {
             const target = rawTarget.trim();
             const resolved = resolveStrictReference(target, refSpec, proposedYamlById, vault, {
@@ -1614,6 +1655,12 @@ async function applyModelBatchUnlocked(
               id: rec.id,
               message: `Decision claim "${rec.id}" should specify both decidedOn and deciders.`,
             });
+          }
+        }
+        if (kind === 'follow-up') {
+          const problems = followUpProblems(rec);
+          if (problems.length > 0) {
+            throw new Error(`kb_invalid_follow_up: follow-up claim "${rec.id}": ${problems.join('; ')}`);
           }
         }
         if (kind === 'specimen') {

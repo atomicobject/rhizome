@@ -37,6 +37,8 @@ import {
   componentFacts,
   stepCount,
 } from "./home-parts.tsx";
+import { Link, useFollowUps } from "./follow-ups.tsx";
+import { byOwed, isOpen, orgShort, owedLabel, sidesOf } from "./lib/follow-ups.ts";
 import "./knowledge.css";
 import "./areas.css";
 import "./home.css";
@@ -302,6 +304,47 @@ function NeedsYou({ native, d }: { native: NativeModelSnapshotResult; d?: Data }
   );
 }
 
+// ---- Owed: open follow-ups by organization, each with its most pressing one.
+function Owed() {
+  const { list, today } = useFollowUps();
+  const { open, sides } = useMemo(() => {
+    const open = (list ?? []).filter(isOpen).sort(byOwed(today));
+    const sides = sidesOf(open, today).map((s) => ({ ...s, next: open.find((f) => f.owners.some((o) => o.orgId === s.id)) }));
+    return { open, sides };
+  }, [list, today]);
+  if (!open.length) return null;
+  return (
+    <Section title="Follow-ups owed" count={open.length}>
+      {() => (
+        <ul className="kb-owed">
+          {sides.map((s) => {
+            const next = s.next && owedLabel(s.next, today);
+            return (
+              <li key={s.id}>
+                <ListLink view="kb.delivery" params={{ tab: "followups", owner: `org:${s.id}` }} className="kb-owed-org">
+                  {orgShort(s.name)} owes {s.open}
+                </ListLink>
+                <span>
+                  {s.overdue > 0 && <span className="ak-fu-risk">{s.overdue} overdue</span>}
+                  {s.overdue > 0 && s.week > 0 && ", "}
+                  {s.week > 0 && `${s.week} due this week`}
+                  {!s.overdue && !s.week && "Nothing due this week"}
+                  {s.next && next && (
+                    <span className="kb-owed-next">
+                      Next: <Link to={s.next.ref} className="ak-quiet-link">{s.next.headline}</Link>
+                      <span className={next.risk ? "ak-fu-risk" : undefined}> · {next.text}</span>
+                    </span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 // ---- Start here
 const KEY_COMPONENTS = 4;
 
@@ -391,6 +434,7 @@ export default function Home() {
         {() => (
           <>
             <NeedsYou native={native} d={decisions.data} />
+            <Owed />
             <StartHere native={native} />
             <Totals native={native} />
           </>

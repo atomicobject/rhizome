@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { Fact, Facts, NodeLink, RecordPage } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { ChatAction, ChatTray } from "./chat-action.tsx";
+import { RelatedFollowUps } from "./follow-ups.tsx";
 import { plural, sentence } from "./lib/labels.ts";
 import { conceptsOf, decisionsFor, evidenceFor, ids, idOf, nameOf } from "./lib/records.ts";
 import type { EvidenceRow, FoundRecord, Snapshot } from "./lib/records.ts";
@@ -222,6 +223,8 @@ export type ShellProps = {
   callout?: ReactNode;
   attention?: AttentionRow[];
   action: { label: string; ask: string };
+  /** Replaces the header's one action, for a record kind with requests of its own. */
+  actions?: ReactNode;
   /** Aside sections before the shared ones. */
   asideTop?: ReactNode;
   /** How many rows `asideTop` shows; the aside column is dropped when nothing fills it. */
@@ -230,6 +233,8 @@ export type ShellProps = {
   scope?: string[];
   /** `false` hides the aside's evidence (the body shows it). */
   evidence?: EvidenceRow[] | false;
+  /** A trail above the header, for a record kind that lives on a list. */
+  crumbs?: ReactNode;
   children?: ReactNode;
 };
 
@@ -274,6 +279,7 @@ export function Shell(p: ShellProps) {
   );
   return (
     <main className="ak-page rp-page">
+      {p.crumbs}
       <RecordPage
         className="rp-record"
         wrapTitle
@@ -288,13 +294,14 @@ export function Shell(p: ShellProps) {
             </Facts>
           )
         }
-        actions={<ChatAction label={p.action.label} prompt={prompt} item={{ id, title: p.title, task: p.action.label, prompt }} />}
+        actions={p.actions ?? <ChatAction label={p.action.label} prompt={prompt} item={{ id, title: p.title, task: p.action.label, prompt }} />}
         aside={aside || undefined}
       >
         {p.summary && <p className="rp-lede">{p.summary}</p>}
         {p.callout}
         <Attention rows={p.attention ?? []} />
         {p.children}
+        <RelatedFollowUps here={(l) => l.id === id} />
       </RecordPage>
       <AllFields fields={p.fields} />
       <ChatTray />

@@ -463,12 +463,4 @@ export const REQUESTS = {
     `Using the kb skill (references/brief.md), prepare a ${ask}${forProduct(product)}.`,
   brief: (label: string, product: string) =>
     `Using the kb skill (references/brief.md), prepare a ${label.toLowerCase()}${forProduct(product)}.`,
-  triage: (ids: string[], open: number) =>
-    `Using the kb skill (references/curate.md), go through the open follow-ups (${open} open). ` +
-    (ids.length
-      ? `Start with these ${ids.length} that are overdue or due today: ${ids.join(", ")}. `
-      : "") +
-    "For each, check later sources for whether it was done, and propose done, keep or drop with the evidence. Write nothing until I confirm.",
-  ownerLists: () =>
-    "Using the kb skill (references/brief.md), for each owner with open follow-ups, draft a short message listing their open follow-ups, overdue first, with the source each came from. Do not send anything.",
 };
