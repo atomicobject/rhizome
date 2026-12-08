@@ -33,7 +33,7 @@ export function useFollowUps() {
       ... on KbClaim { headline kind provenanceSource passageLocator provenanceSpeaker ref { notePath kind fragment nodeId typeName } }
     }
   }
-  source(first: 5000) { kbId title recordedDate path ref { notePath kind fragment nodeId typeName } }
+  source(first: 5000) { kbId title recordedDate path sourcePaths ref { notePath kind fragment nodeId typeName } }
 }`);
   const list = useMemo(() => (query.data ? shapeFollowUps(query.data) : undefined), [query.data]);
   return { query, list, today: localToday() };

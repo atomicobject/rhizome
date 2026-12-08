@@ -54,6 +54,20 @@ If the repository has legacy `artifacts/_assets/_model/*.yaml` (or `products/*/a
    - State machines, events, and causal policies → `KbTransition` (`transitions[]`)
    - Decisions, open questions, risks, tensions, and evidence links → `KbClaim` (`claims[]`, preserving `provenance.source`, `provenance.locator`, and `quote_hash`)
    - Verification checks, tests, or probes → `KbCheck` (`checks[]`)
+   - Follow-ups (`_model/follow-ups.yaml`, `follow_ups[]`) → `KbClaim(kind: "follow-up")` in `model/delivery/follow-ups.yaml` (shape in `references/model.md`), one per row:
+
+     | Legacy field | Native field |
+     | --- | --- |
+     | `id` | `legacyIds: [<id>]`; write a new `fu-<source code>-<slug>` id |
+     | `text` | `headline` (owner, verb, object) and `statement` |
+     | `owner` (a person slug) | `owner: [<actor id>]`; write the person `KbItem(kind: "actor")`, with its `organization`, first when none exists |
+     | `when`, `due` | `when` or `due` (never both; a `due` date wins) |
+     | `status` | `open`, `done` (also for `closed`), or `dropped`; a closed one also needs `closedOn`, the closing evidence's date, else the date `git log` shows the status changed |
+     | `source`, `quote` | `provenance.source` and the `provenance.locator` of the line span that holds the quote (find it in the raw file; `kb-graph.mjs cite` checks it) |
+     | `said_by`, `said_on` | `provenance.speaker` and `validFrom` |
+     | `external` | `ticket` |
+
+     Drop `triage`. When a source names the passage that closed a follow-up, link it with a `resolves` relation (`references/curate.md` §1).
 3. **Write atomically through `kb-graph.mjs apply`:**
    ```bash
    node .rhizome/modules/kb/scripts/kb-graph.mjs apply \

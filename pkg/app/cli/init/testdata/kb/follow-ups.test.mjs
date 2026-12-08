@@ -51,3 +51,12 @@ test('follow-ups: a record under products/<slug>/model/ belongs to that product,
   const closed = list.slice(2).sort(byOwed('2026-12-11')).map((f) => f.id);
   assert.deepEqual(closed, ['new-ours', 'old-theirs']);
 });
+
+test('follow-ups: a claim citing a raw transcript finds the meeting that files it', () => {
+  const [f] = shapeFollowUps({
+    followUps: [fu('raw', client, { provenanceSource: 'sources/_raw/meetings/weekly-check-in.txt' })],
+    closings: [],
+    source: [{ kbId: 's-wk1201', title: 'Weekly Check-in 2026-12-01', recordedDate: '2026-12-01', path: 'sources/weekly-check-in.md', sourcePaths: ['sources/_raw/meetings/weekly-check-in.txt'] }],
+  });
+  assert.equal(f.meeting?.id, 's-wk1201');
+});

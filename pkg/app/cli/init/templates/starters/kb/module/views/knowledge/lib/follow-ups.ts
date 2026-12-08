@@ -40,7 +40,8 @@ export type RawFollowUp = {
   owner?: RawOwner[] | null;
   subjects?: RawEndpoint[] | null;
 };
-export type RawSource = { kbId?: string | null; title?: string | null; recordedDate?: string | null; path: string; ref?: Ref | null };
+/** `sourcePaths` are the raw transcripts under `sources/_raw/` the note files, which a claim can cite directly. */
+export type RawSource = { kbId?: string | null; title?: string | null; recordedDate?: string | null; path: string; sourcePaths?: string[] | null; ref?: Ref | null };
 export type FollowUpsRead = {
   followUps: RawFollowUp[];
   closings: { kbId?: string | null; headline?: string | null; objectIds?: string[] | null; subjects?: RawEndpoint[] | null }[];
@@ -202,7 +203,7 @@ const linked = (e: RawEndpoint): Linked => ({
 export function shapeFollowUps(read: FollowUpsRead): FollowUp[] {
   const sources = new Map<string, RawSource>();
   for (const s of read.source) {
-    for (const key of [str(s.kbId), s.path, stem(s.path)]) if (key && !sources.has(key)) sources.set(key, s);
+    for (const key of [str(s.kbId), s.path, stem(s.path), ...(s.sourcePaths ?? [])]) if (key && !sources.has(key)) sources.set(key, s);
   }
   const meeting = (raw?: string | null): Meeting | undefined => {
     const s = raw ? (sources.get(raw.trim()) ?? sources.get(stem(raw.trim()))) : undefined;
