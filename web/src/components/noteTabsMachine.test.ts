@@ -662,12 +662,13 @@ function start(address: string, stored: string | null, named: boolean): Visit {
 }
 
 describe("note tabs machine", () => {
+  // About half a minute on a laptop; a GitHub runner has taken a minute and a half.
   it("keeps every rule on every step of the bounded tabs world", () => {
     const { states, steps } = explore(TABS);
 
     expect(states).toBeGreaterThan(10_000);
     expect(steps).toBeGreaterThan(states);
-  }, 60_000);
+  }, 180_000);
 
   it("keeps every rule on every step of the bounded searches world", () => {
     const { states, steps } = explore(SEARCHES);
