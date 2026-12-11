@@ -66,9 +66,9 @@ func noteFieldBinding(snapshot *DocumentSnapshot, doc *noteDoc, field *ontoschem
 		binding.ValueRangesExact = valueRangesExactlyMatch(snapshot.Content, binding.Values, binding.ValueRanges)
 		binding.Range = unionRanges(binding.ValueRanges)
 	default:
-		values := extractFieldValues(doc, field)
+		values, present := extractFieldValues(doc, field)
 		binding.Kind = BindingKindFrontmatterField
-		binding.Present = fieldPresent(doc, field)
+		binding.Present = present
 		binding.Values = normalizeFieldValues(field, values)
 		binding.Range = snapshot.FrontmatterRange
 		if field.SourcePath == "" {

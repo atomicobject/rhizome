@@ -342,17 +342,6 @@ func relationAssessmentHasStrictIssue(ok bool, relation ontology.RelationAssessm
 	return ok && len(relation.Issues) > 0
 }
 
-func unwrapSectionLinkValue(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if strings.HasPrefix(raw, "[[") && strings.HasSuffix(raw, "]]") {
-		raw = strings.TrimPrefix(strings.TrimSuffix(raw, "]]"), "[[")
-		if idx := strings.Index(raw, "|"); idx >= 0 {
-			raw = raw[:idx]
-		}
-	}
-	return strings.TrimSpace(raw)
-}
-
 func sectionLinkTypeMatchesOrImplements(schema *ontoschema.Schema, actual, expected string) bool {
 	actual = strings.TrimSpace(actual)
 	expected = strings.TrimSpace(expected)

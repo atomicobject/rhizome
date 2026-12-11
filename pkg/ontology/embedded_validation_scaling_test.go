@@ -60,13 +60,14 @@ func embeddedValidationFixture(count int) string {
 	return content.String()
 }
 
-func buildEmbeddedValidationCase(tb testing.TB, schema *ontoschema.Schema, notePath string, count int) (*DocumentSnapshot, *NodeProjection) {
+func buildEmbeddedValidationCase(tb testing.TB, schema *ontoschema.Schema, notePath string, count int) *projectedNote {
 	tb.Helper()
 	snapshot, err := BuildDocumentSnapshot(notePath, embeddedValidationFixture(count), time.Time{})
 	require.NoError(tb, err)
-	root, err := ProjectNodeFromSnapshot(snapshot, schema, NodeRef{NotePath: snapshot.NotePath, Kind: NodeKindNote})
+	doc := noteDocFromSnapshot(snapshot)
+	projected, err := projectResolvedNote(doc, schema, resolveNoteAssessment(doc, schema))
 	require.NoError(tb, err)
-	return snapshot, root
+	return projected
 }
 
 func expectedEmbeddedIssues(notePath string, count int) (owner, priority []string) {
@@ -102,8 +103,8 @@ func TestValidateEmbeddedProjectionFields_DiagnosticsAcrossScales(t *testing.T) 
 	for _, count := range []int{1, 10, 100, 500} {
 		t.Run(fmt.Sprintf("nodes=%d", count), func(t *testing.T) {
 			const notePath = "notes/scratch.md"
-			snapshot, root := buildEmbeddedValidationCase(t, schema, notePath, count)
-			got := validateEmbeddedProjectionFields(snapshot, schema, root)
+			projected := buildEmbeddedValidationCase(t, schema, notePath, count)
+			got := validateEmbeddedProjectionFields(projected, schema)
 			requireEmbeddedFixtureIssues(t, got, notePath, count)
 			if count == 1 {
 				require.Equal(t, ValidationIssue{
@@ -120,14 +121,14 @@ func TestValidateEmbeddedProjectionFields_DiagnosticsAcrossScales(t *testing.T) 
 
 func TestValidateEmbeddedProjectionFields_ContainsMinimum(t *testing.T) {
 	schema := loadEmbeddedValidationSchema(t)
-	snapshot, root := buildEmbeddedValidationCase(t, schema, "notes/daily/today.md", 2)
-	got := validateEmbeddedProjectionFields(snapshot, schema, root)
+	projected := buildEmbeddedValidationCase(t, schema, "notes/daily/today.md", 2)
+	got := validateEmbeddedProjectionFields(projected, schema)
 	require.Len(t, got, 3)
-	requireEmbeddedFixtureIssues(t, got[1:], snapshot.NotePath, 2)
+	requireEmbeddedFixtureIssues(t, got[1:], projected.doc.Path, 2)
 	require.Equal(t, ValidationIssue{
-		Code: "contains_min_not_met", NotePath: snapshot.NotePath,
-		TypeName: "DailyNote", FieldName: "actionItems", NodeRef: snapshot.NotePath,
-		Structural: root.Ref.Structural,
+		Code: "contains_min_not_met", NotePath: projected.doc.Path,
+		TypeName: "DailyNote", FieldName: "actionItems", NodeRef: projected.doc.Path,
+		Structural: projected.root.Ref.Structural,
 		Line:       1, Message: "field actionItems must contain at least 3 item(s)",
 		VariantKey: "DailyNote.actionItems", VariantLabel: "DailyNote · actionItems",
 	}, got[0])
@@ -147,36 +148,26 @@ func TestValidateEmbeddedProjectionFields_SkipsDuplicateRefsWithoutProjecting(t 
 	schema := loadEmbeddedValidationSchema(t)
 	// notes/daily/today.md is DailyNote, so every checkbox span is reachable
 	// both as a @contains item and as a global @source ref.
-	snapshot, root := buildEmbeddedValidationCase(t, schema, "notes/daily/today.md", 30)
-	require.NotEmpty(t, root.Collections["actionItems"].Items)
-	globalRefs, err := GlobalSourceNodeRefsFromSnapshot(snapshot, schema)
-	require.NoError(t, err)
-	require.NotEmpty(t, globalRefs)
+	projected := buildEmbeddedValidationCase(t, schema, "notes/daily/today.md", 30)
+	require.NotEmpty(t, projected.root.Collections["actionItems"].Items)
+	require.NotEmpty(t, projected.resolver.globalSourceNodeRefs())
 
-	got := validateEmbeddedProjectionFields(snapshot, schema, root)
-	requireEmbeddedFixtureIssues(t, got, snapshot.NotePath, 30)
-
-	counts := map[string]int{}
-	for _, issue := range got {
-		counts[issue.NodeRef+"|"+issue.Code+"|"+issue.FieldName]++
-	}
-	for key, n := range counts {
-		require.Equal(t, 1, n, "duplicate issue for %s", key)
-	}
+	got := validateEmbeddedProjectionFields(projected, schema)
+	requireEmbeddedFixtureIssues(t, got, projected.doc.Path, 30)
 }
 
 func TestValidateEmbeddedProjectionFields_ReportsPartialProjectionErrors(t *testing.T) {
 	schema := loadEmbeddedValidationSchema(t)
-	snapshot, root := buildEmbeddedValidationCase(t, schema, "notes/daily/today.md", 9)
+	projected := buildEmbeddedValidationCase(t, schema, "notes/daily/today.md", 9)
 
-	binding := root.Collections["actionItems"]
+	binding := projected.root.Collections["actionItems"]
 	binding.Items = append(binding.Items,
-		CollectionItem{Ref: NodeRef{NotePath: snapshot.NotePath, Kind: NodeKindSection, Fragment: "missing-999", NodeID: "nope"}},
+		CollectionItem{Ref: NodeRef{NotePath: projected.doc.Path, Kind: NodeKindSection, Fragment: "missing-999", NodeID: "nope"}},
 		CollectionItem{Ref: NodeRef{NotePath: "notes/other.md", Kind: NodeKindSection, Fragment: "elsewhere", NodeID: "elsewhere"}},
 	)
-	root.Collections["actionItems"] = binding
+	projected.root.Collections["actionItems"] = binding
 
-	got := validateEmbeddedProjectionFields(snapshot, schema, root)
+	got := validateEmbeddedProjectionFields(projected, schema)
 	var validation, failures []ValidationIssue
 	for _, issue := range got {
 		if issue.Code == "projection_failed" {
@@ -185,7 +176,7 @@ func TestValidateEmbeddedProjectionFields_ReportsPartialProjectionErrors(t *test
 			validation = append(validation, issue)
 		}
 	}
-	requireEmbeddedFixtureIssues(t, validation, snapshot.NotePath, 9)
+	requireEmbeddedFixtureIssues(t, validation, projected.doc.Path, 9)
 	require.Len(t, failures, 2)
 	require.Equal(t, "notes/daily/today.md#missing-999", failures[0].NodeRef)
 	require.Equal(t, "notes/other.md#elsewhere", failures[1].NodeRef)
@@ -200,9 +191,9 @@ func TestValidateEmbeddedProjectionFields_ReportsPartialProjectionErrors(t *test
 func TestValidateEmbeddedProjectionFields_ResolverConstructedOnce(t *testing.T) {
 	schema := loadEmbeddedValidationSchema(t)
 	allocsAt := func(count int) float64 {
-		snapshot, root := buildEmbeddedValidationCase(t, schema, "notes/scratch.md", count)
+		projected := buildEmbeddedValidationCase(t, schema, "notes/scratch.md", count)
 		allocs := testing.AllocsPerRun(1, func() {
-			embeddedValidationSink = validateEmbeddedProjectionFields(snapshot, schema, root)
+			embeddedValidationSink = validateEmbeddedProjectionFields(projected, schema)
 		})
 		require.NotEmpty(t, embeddedValidationSink)
 		return allocs
@@ -219,15 +210,15 @@ func BenchmarkEmbeddedValidationResolverScaling(b *testing.B) {
 	schema := loadEmbeddedValidationSchema(b)
 	for _, count := range []int{100, 500, 2000} {
 		b.Run(fmt.Sprintf("nodes=%d", count), func(b *testing.B) {
-			snapshot, root := buildEmbeddedValidationCase(b, schema, "notes/scratch.md", count)
-			issues := validateEmbeddedProjectionFields(snapshot, schema, root)
+			projected := buildEmbeddedValidationCase(b, schema, "notes/scratch.md", count)
+			issues := validateEmbeddedProjectionFields(projected, schema)
 			if want := count / 2; len(issues) < want {
 				b.Fatalf("got %d issues, want at least %d", len(issues), want)
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				embeddedValidationSink = validateEmbeddedProjectionFields(snapshot, schema, root)
+				embeddedValidationSink = validateEmbeddedProjectionFields(projected, schema)
 			}
 		})
 	}

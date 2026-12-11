@@ -429,7 +429,6 @@ func providerSelectionBoundaryFunction(path, function string) bool {
 		"pkg/anchors/note_source.go:ExtractAnchorDeclarations",
 		"pkg/app/codeintel/ingest.go:ingestMarkdownCandidateRun",
 		"pkg/app/codeintel/ingest_candidates.go:sealMarkdownCandidateSources",
-		"pkg/ontology/projection_source.go:projectMarkdownNoteSource",
 		"pkg/ontology/snapshot_selector.go:BuildMarkdownDocumentSnapshot",
 		"pkg/ontology/snapshot_selector.go:markdownEditView",
 		"pkg/validate/check_fragile_external.go:RunFragileExternal",

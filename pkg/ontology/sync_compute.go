@@ -16,60 +16,42 @@ import (
 
 func loadExternalOntologyTypes(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema, jobs []noteSyncJob, cache *obsidian.NotePathCache, replaceSet map[string]struct{}, graphRows []semdb.GraphDocEdge) (map[string]string, error) {
 	targets := make(map[string]struct{}, len(jobs)*4)
-	for _, job := range jobs {
-		if job.assessment == nil || job.assessment.ResolvedType == "" {
-			if docMatchesAnyGlobalSource(job.doc, schema) {
-				globalTargets, err := globalSourceLinkTargets(job.projected, schema, cache)
-				if err != nil {
-					return nil, err
-				}
-				for _, targetPath := range globalTargets {
-					if _, replacing := replaceSet[targetPath]; replacing {
-						continue
-					}
-					targets[targetPath] = struct{}{}
-				}
-			}
-			continue
+	addTarget := func(path string) {
+		if _, replacing := replaceSet[path]; !replacing {
+			targets[path] = struct{}{}
 		}
-		noteType := schema.Types[job.assessment.ResolvedType]
+	}
+	for _, job := range jobs {
+		var noteType *ontoschema.NoteType
+		if job.assessment != nil && job.assessment.ResolvedType != "" {
+			noteType = schema.Types[job.assessment.ResolvedType]
+		}
 		if noteType != nil {
 			for _, field := range noteType.Fields {
 				if field.Kind != ontoschema.FieldKindLink {
 					continue
 				}
-				for _, raw := range extractFieldValues(job.doc, field) {
-					targetPath, ok := cache.ResolveNote(UnwrapLinkValue(raw))
-					if !ok {
-						continue
+				values, _ := extractFieldValues(job.doc, field)
+				for _, raw := range values {
+					if targetPath, ok := cache.ResolveNote(UnwrapLinkValue(raw)); ok {
+						addTarget(targetPath)
 					}
-					if _, replacing := replaceSet[targetPath]; replacing {
-						continue
-					}
-					targets[targetPath] = struct{}{}
 				}
 			}
 		}
 		if docMatchesAnyGlobalSource(job.doc, schema) {
-			globalTargets, err := globalSourceLinkTargets(job.projected, schema, cache)
+			globalTargets, err := globalSourceLinkTargets(job.projected, cache)
 			if err != nil {
 				return nil, err
 			}
 			for _, targetPath := range globalTargets {
-				if _, replacing := replaceSet[targetPath]; replacing {
-					continue
-				}
-				targets[targetPath] = struct{}{}
+				addTarget(targetPath)
 			}
 		}
 	}
 	for _, row := range graphRows {
-		for _, path := range []string{row.SrcPath, row.DstPath} {
-			if _, replacing := replaceSet[path]; replacing {
-				continue
-			}
-			targets[path] = struct{}{}
-		}
+		addTarget(row.SrcPath)
+		addTarget(row.DstPath)
 	}
 
 	paths := make([]string, 0, len(targets))
@@ -88,7 +70,7 @@ func loadExternalOntologyTypes(ctx context.Context, store *semdb.Store, schema *
 	return out, nil
 }
 
-func globalSourceLinkTargets(note *projectedNote, schema *ontoschema.Schema, cache *obsidian.NotePathCache) ([]string, error) {
+func globalSourceLinkTargets(note *projectedNote, cache *obsidian.NotePathCache) ([]string, error) {
 	if note == nil || note.resolver == nil || cache == nil {
 		return nil, nil
 	}
@@ -291,7 +273,7 @@ func computeOntologyJob(job noteSyncJob, schema *ontoschema.Schema, cache *obsid
 	}
 	if job.doc.Snapshot != nil {
 		res.issues = append(res.issues, validationIssuesFromBlockIDs(job.doc, schema)...)
-		res.issues = append(res.issues, validateEmbeddedFieldsWithResolver(job.doc.Snapshot, schema, job.projected.root, job.projected.resolver)...)
+		res.issues = append(res.issues, validateEmbeddedProjectionFields(job.projected, schema)...)
 	}
 	if assessment.ResolvedType == "" || noteType == nil {
 		assessment.Issues = append(assessment.Issues, res.issues...)

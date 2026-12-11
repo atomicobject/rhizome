@@ -2,141 +2,53 @@ package ontology
 
 import (
 	"fmt"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"strings"
+
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
-func extractFieldValues(doc *noteDoc, field *ontoschema.Field) []string {
+func extractFieldValues(doc *noteDoc, field *ontoschema.Field) ([]string, bool) {
 	if doc == nil || field == nil {
-		return nil
+		return nil, false
 	}
 	if field.SourcePath != "" {
-		value, _ := ontoschema.FrontmatterPathValue(doc.Frontmatter, field.SourcePath)
-		return FieldTextValues(field, value)
+		value, present := ontoschema.FrontmatterPathValue(doc.Frontmatter, field.SourcePath)
+		return FieldTextValues(field, value), present
 	}
-	switch field.SourceKind {
-	case ontoschema.FieldSourceInline:
-		for _, name := range ontoschema.FieldSourceNames(field) {
-			if values := normalizeStringValues(caseInsensitiveInlineValues(doc.Inline, name)); len(values) > 0 {
-				return values
+	present := false
+	for _, name := range ontoschema.FieldSourceNames(field) {
+		if field.SourceKind == ontoschema.FieldSourceInline {
+			raw, ok := lookupProperty(doc.Inline, name)
+			present = present || ok
+			if values := normalizeStringValues(raw); len(values) > 0 {
+				return values, true
 			}
+			continue
 		}
-		return nil
-	default:
-		for _, name := range ontoschema.FieldSourceNames(field) {
-			value := caseInsensitiveFrontmatterValue(doc.Frontmatter, name)
-			if value == nil {
-				continue
-			}
-			values := FieldTextValues(field, value)
-			if len(values) > 0 || caseInsensitiveFrontmatterHasKey(doc.Frontmatter, name) {
-				return values
-			}
+		value, ok := lookupProperty(doc.Frontmatter, name)
+		present = present || ok
+		// A null key allows an alias to supply the value. An empty list does not.
+		if value != nil {
+			return FieldTextValues(field, value), true
 		}
-		return nil
 	}
+	return nil, present
 }
 
-func caseInsensitiveFrontmatterValue(values map[string]interface{}, key string) interface{} {
-	if len(values) == 0 {
-		return nil
-	}
+func lookupProperty[T any](values map[string]T, key string) (T, bool) {
 	if value, ok := values[key]; ok {
-		return value
+		return value, true
 	}
 	needle := strings.ToLower(strings.TrimSpace(key))
-	matched := ""
+	var matched string
+	var value T
 	found := false
-	for currentKey := range values {
-		if strings.ToLower(strings.TrimSpace(currentKey)) == needle && (!found || currentKey < matched) {
-			matched, found = currentKey, true
+	for name, candidate := range values {
+		if strings.ToLower(strings.TrimSpace(name)) == needle && (!found || name < matched) {
+			matched, value, found = name, candidate, true
 		}
 	}
-	if found {
-		return values[matched]
-	}
-
-	return nil
-}
-
-func caseInsensitiveInlineValues(values map[string][]string, key string) []string {
-	if len(values) == 0 {
-		return nil
-	}
-	if value, ok := values[key]; ok {
-		return value
-	}
-	needle := strings.ToLower(strings.TrimSpace(key))
-	matched := ""
-	found := false
-	for currentKey := range values {
-		if strings.ToLower(strings.TrimSpace(currentKey)) == needle && (!found || currentKey < matched) {
-			matched, found = currentKey, true
-		}
-	}
-	if found {
-		return values[matched]
-	}
-
-	return nil
-}
-
-func fieldPresent(doc *noteDoc, field *ontoschema.Field) bool {
-	if doc == nil || field == nil {
-		return false
-	}
-	if field.SourcePath != "" {
-		_, present := ontoschema.FrontmatterPathValue(doc.Frontmatter, field.SourcePath)
-		return present
-	}
-	switch field.SourceKind {
-	case ontoschema.FieldSourceInline:
-		for _, name := range ontoschema.FieldSourceNames(field) {
-			if caseInsensitiveInlineHasKey(doc.Inline, name) {
-				return true
-			}
-		}
-		return false
-	default:
-		for _, name := range ontoschema.FieldSourceNames(field) {
-			if caseInsensitiveFrontmatterHasKey(doc.Frontmatter, name) {
-				return true
-			}
-		}
-		return false
-	}
-}
-
-func caseInsensitiveFrontmatterHasKey(values map[string]interface{}, key string) bool {
-	if len(values) == 0 {
-		return false
-	}
-	if _, ok := values[key]; ok {
-		return true
-	}
-	needle := strings.ToLower(strings.TrimSpace(key))
-	for currentKey := range values {
-		if strings.ToLower(strings.TrimSpace(currentKey)) == needle {
-			return true
-		}
-	}
-	return false
-}
-
-func caseInsensitiveInlineHasKey(values map[string][]string, key string) bool {
-	if len(values) == 0 {
-		return false
-	}
-	if _, ok := values[key]; ok {
-		return true
-	}
-	needle := strings.ToLower(strings.TrimSpace(key))
-	for currentKey := range values {
-		if strings.ToLower(strings.TrimSpace(currentKey)) == needle {
-			return true
-		}
-	}
-	return false
+	return value, found
 }
 
 func normalizeStringValues(values []string) []string {

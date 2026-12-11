@@ -160,12 +160,12 @@ func candidateIdentifierGateSatisfied(doc *noteDoc, noteType *ontoschema.NoteTyp
 }
 
 func identifierFieldGateSatisfied(doc *noteDoc, field *ontoschema.Field) bool {
-	if !fieldPresent(doc, field) {
+	values, _ := extractFieldValues(doc, field)
+	if len(values) == 0 {
 		return false
 	}
-	values := extractFieldValues(doc, field)
 	if field.IdentifierFormat == nil {
-		return len(values) > 0
+		return true
 	}
 	strategy, err := field.IdentifierFormat.StrategyContract()
 	if err != nil {
@@ -240,10 +240,13 @@ func appendIssuesToAssessments(assessmentByPath map[string]*NoteAssessment, issu
 }
 
 func assessScalarField(doc *noteDoc, noteType *ontoschema.NoteType, field *ontoschema.Field, schema *ontoschema.Schema) (FieldAssessment, []ValidationIssue) {
-	assessment := AssessScalarFieldValues(doc.Path, noteType.Name, field, schema, extractFieldValues(doc, field), fieldPresent(doc, field))
+	var assessment FieldAssessment
 	if field.SourcePath != "" {
 		raw, present := ontoschema.FrontmatterPathValue(doc.Frontmatter, field.SourcePath)
 		assessment = AssessScalarFieldSource(doc.Path, noteType.Name, field, schema, raw, present)
+	} else {
+		values, present := extractFieldValues(doc, field)
+		assessment = AssessScalarFieldValues(doc.Path, noteType.Name, field, schema, values, present)
 	}
 	return assessment, assessment.Issues
 }
@@ -361,9 +364,9 @@ func assessSectionScalarField(notePath string, enclosingTypeName string, propert
 		return fieldAssessment, nil
 	}
 	propertyName := ontoschema.DefaultPropertyName(field.Name, propertyCase)
-	inline := SectionInlineProperties(SectionOwnContent(node))
-	values := normalizeFieldValues(field, normalizeStringValues(caseInsensitiveInlineValues(inline, propertyName)))
-	fieldAssessment.Present = caseInsensitiveInlineHasKey(inline, propertyName)
+	inline, present := lookupProperty(SectionInlineProperties(SectionOwnContent(node)), propertyName)
+	values := normalizeFieldValues(field, normalizeStringValues(inline))
+	fieldAssessment.Present = present
 	fieldAssessment.Values = append([]string(nil), values...)
 
 	if len(values) == 0 {
@@ -421,9 +424,9 @@ func assessSectionLinkField(notePath string, enclosingTypeName string, propertyC
 		return fieldAssessment, nil
 	}
 	propertyName := ontoschema.DefaultPropertyName(field.Name, propertyCase)
-	inline := SectionInlineProperties(SectionOwnContent(node))
-	values := normalizeStringValues(caseInsensitiveInlineValues(inline, propertyName))
-	fieldAssessment.Present = caseInsensitiveInlineHasKey(inline, propertyName)
+	inline, present := lookupProperty(SectionInlineProperties(SectionOwnContent(node)), propertyName)
+	values := normalizeStringValues(inline)
+	fieldAssessment.Present = present
 	fieldAssessment.Values = append([]string(nil), values...)
 
 	if len(values) == 0 {
@@ -456,9 +459,9 @@ func assessSectionLinkField(notePath string, enclosingTypeName string, propertyC
 }
 
 func assessLinkField(doc *noteDoc, field *ontoschema.Field, cache *obsidian.NotePathCache, resolveType func(string) string, schema *ontoschema.Schema, updatedAt int64) (FieldAssessment, RelationAssessment, []semdb.OntologyEdgeRow, []ValidationIssue) {
-	values := extractFieldValues(doc, field)
+	values, present := extractFieldValues(doc, field)
 	fieldAssessment := baseFieldAssessment(field)
-	fieldAssessment.Present = fieldPresent(doc, field)
+	fieldAssessment.Present = present
 	fieldAssessment.Values = append([]string(nil), values...)
 	relationAssessment := baseRelationAssessment(field)
 	relationAssessment.Present = fieldAssessment.Present

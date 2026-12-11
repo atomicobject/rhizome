@@ -5,18 +5,8 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
-func validateEmbeddedProjectionFields(snapshot *DocumentSnapshot, schema *ontoschema.Schema, root *NodeProjection) []ValidationIssue {
-	if snapshot == nil || schema == nil || root == nil {
-		return nil
-	}
-	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
-	if err != nil {
-		return []ValidationIssue{{Code: "projection_failed", NotePath: snapshot.NotePath, Message: err.Error()}}
-	}
-	return validateEmbeddedFieldsWithResolver(snapshot, schema, root, prepared.markdown)
-}
-
-func validateEmbeddedFieldsWithResolver(snapshot *DocumentSnapshot, schema *ontoschema.Schema, root *NodeProjection, resolver *projectionResolver) []ValidationIssue {
+func validateEmbeddedProjectionFields(note *projectedNote, schema *ontoschema.Schema) []ValidationIssue {
+	snapshot, root, resolver := note.doc.Snapshot, note.root, note.resolver
 	if snapshot == nil || schema == nil || root == nil {
 		return nil
 	}
