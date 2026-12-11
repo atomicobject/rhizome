@@ -13,6 +13,43 @@ import (
 
 var wikilinkPattern = regexp.MustCompile(`!?\[\[([^\]]+)\]\]`)
 
+func contextWikilinkTarget(raw string) string {
+	if i := strings.IndexAny(raw, "|#"); i >= 0 {
+		raw = raw[:i]
+	}
+	return strings.TrimSpace(raw)
+}
+
+func linkedNoteSet(linked []LinkedNoteContext) map[string]struct{} {
+	seen := make(map[string]struct{}, len(linked))
+	for _, note := range linked {
+		if note.Path != "" {
+			seen[note.Path] = struct{}{}
+		}
+	}
+	return seen
+}
+
+func resolveNewContextNote(raw string, cache *obsidian.NotePathCache, exclude, seen map[string]struct{}) (string, bool) {
+	target := contextWikilinkTarget(raw)
+	if target == "" {
+		return "", false
+	}
+	resolved, ok := cache.ResolveNote(target)
+	if !ok || resolved == "" {
+		return "", false
+	}
+	path := string(paths.NormalizeNotePath(resolved))
+	if _, skip := exclude[path]; skip {
+		return "", false
+	}
+	if _, duplicate := seen[path]; duplicate {
+		return "", false
+	}
+	seen[path] = struct{}{}
+	return path, true
+}
+
 func normalizeNotePath(path string, vaultDef obsidian.VaultDefinition, vaultPaths paths.VaultPaths) string {
 	if path == "" {
 		return ""
@@ -35,15 +72,9 @@ func expandFromMatchedNotes(linked []LinkedNoteContext, noteMgr obsidian.NoteRea
 		return linked
 	}
 
-	seen := make(map[string]struct{}, len(linked))
-	for _, ln := range linked {
-		if ln.Path != "" {
-			seen[ln.Path] = struct{}{}
-		}
-	}
-
-	added := 0
+	seen := linkedNoteSet(linked)
 	const hardCap = 25
+	maxNotes := len(linked) + min(limit, hardCap)
 
 	for _, src := range linked {
 		if src.Path == "" {
@@ -68,50 +99,19 @@ func expandFromMatchedNotes(linked []LinkedNoteContext, noteMgr obsidian.NoteRea
 			kind = "linkedFromMOC"
 		}
 
-		matches := wikilinkPattern.FindAllStringSubmatch(content, -1)
-		for _, m := range matches {
-			if len(m) < 2 {
+		for _, match := range wikilinkPattern.FindAllStringSubmatch(content, -1) {
+			path, ok := resolveNewContextNote(match[1], cache, exclude, seen)
+			if !ok {
 				continue
 			}
-			target := strings.TrimSpace(m[1])
-			if target == "" {
-				continue
-			}
-			if pipe := strings.Index(target, "|"); pipe >= 0 {
-				target = target[:pipe]
-			}
-			if hash := strings.Index(target, "#"); hash >= 0 {
-				target = target[:hash]
-			}
-			target = strings.TrimSpace(target)
-			if target == "" {
-				continue
-			}
-
-			resolved, ok := cache.ResolveNote(target)
-			if !ok || resolved == "" {
-				continue
-			}
-			resolved = string(paths.NormalizeNotePath(resolved))
-			if _, skip := exclude[resolved]; skip {
-				continue
-			}
-			if _, ok := seen[resolved]; ok {
-				continue
-			}
-			seen[resolved] = struct{}{}
-
-			fm := blessedFrontmatter(noteMgr, resolved)
 			linked = append(linked, LinkedNoteContext{
-				Path:        resolved,
-				Title:       paths.NoteTitle(resolved),
+				Path:        path,
+				Title:       paths.NoteTitle(path),
 				Kind:        kind,
 				Snippet:     src.Title,
-				Frontmatter: fm,
+				Frontmatter: blessedFrontmatter(noteMgr, path),
 			})
-
-			added++
-			if added >= limit || added >= hardCap {
+			if len(linked) >= maxNotes {
 				return linked
 			}
 		}

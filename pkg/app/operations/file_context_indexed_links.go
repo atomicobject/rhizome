@@ -252,17 +252,7 @@ func indexedWikilinkTargets(contents []string, limit int) ([]string, bool) {
 	targets := make([]string, 0, min(limit, len(contents)))
 	for _, content := range contents {
 		for _, match := range wikilinkPattern.FindAllStringSubmatch(content, -1) {
-			if len(match) < 2 {
-				continue
-			}
-			target := strings.TrimSpace(match[1])
-			if pipe := strings.Index(target, "|"); pipe >= 0 {
-				target = target[:pipe]
-			}
-			if hash := strings.Index(target, "#"); hash >= 0 {
-				target = target[:hash]
-			}
-			target = strings.TrimSpace(target)
+			target := contextWikilinkTarget(match[1])
 			if target == "" {
 				continue
 			}

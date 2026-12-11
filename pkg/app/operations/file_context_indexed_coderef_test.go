@@ -163,8 +163,8 @@ func TestBuildFileContext_IndexedCoderefResolvesTargetedAncestorAndExpansionLink
 	require.NoError(t, os.MkdirAll(filepath.Dir(codePath), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
 	require.NoError(t, os.WriteFile(codePath, []byte("// See [[HUB]].\npackage pkg\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "CONTEXT.md"), []byte("# Context\n\nFollow [[GUIDE.md]].\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(hubRel)), []byte("---\ntags: [type/hub]\nsummary: hub\n---\n# Hub\n\n- [[EXPANSION]]\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "CONTEXT.md"), []byte("# Context\n\nFollow [[#local]] ![[ GUIDE.md#intro|guide ]] and [[GUIDE.md]].\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(hubRel)), []byte("---\ntags: [type/hub]\nsummary: hub\n---\n# Hub\n\n- [[GUIDE.md]] [[EXPANSION|details]]\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(guidanceRel)), []byte("---\nsummary: ancestor guidance\n---\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(expansionRel)), []byte("---\nsummary: expanded guidance\n---\n"), 0o644))
 
@@ -206,6 +206,7 @@ func TestBuildFileContext_IndexedCoderefResolvesTargetedAncestorAndExpansionLink
 	require.NoError(t, err)
 	require.Zero(t, reader.listCalls)
 
+	require.Len(t, result.LinkedNotes, 3)
 	byPath := make(map[string]LinkedNoteContext, len(result.LinkedNotes))
 	for _, note := range result.LinkedNotes {
 		byPath[note.Path] = note
@@ -344,7 +345,7 @@ func TestBuildFileContext_IndexedLinkTargetCapMarksContextTruncated(t *testing.T
 	require.NoError(t, os.MkdirAll(targetDir, 0o755))
 
 	var contextDoc strings.Builder
-	contextDoc.WriteString("# Context\n")
+	contextDoc.WriteString("# Context\n[[#heading]] [[docs/Note-000.md|first]]\n")
 	notes := make([]semdb.NoteMetadataRow, 0, indexedFileContextLinkTargetLimit+1)
 	for i := 0; i <= indexedFileContextLinkTargetLimit; i++ {
 		notePath := fmt.Sprintf("docs/Note-%03d.md", i)
@@ -372,4 +373,5 @@ func TestBuildFileContext_IndexedLinkTargetCapMarksContextTruncated(t *testing.T
 	})
 	require.NoError(t, err)
 	require.True(t, result.Truncated)
+	require.Len(t, result.LinkedNotes, indexedFileContextLinkTargetLimit)
 }

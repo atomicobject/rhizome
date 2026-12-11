@@ -14,67 +14,24 @@ func mergeAncestorDocLinkedNotes(docs []AncestorDocContext, linked []LinkedNoteC
 	if len(docs) == 0 || noteMgr == nil || cache == nil {
 		return linked
 	}
-	linkedSet := make(map[string]struct{}, len(linked))
-	for _, ln := range linked {
-		if ln.Path != "" {
-			linkedSet[ln.Path] = struct{}{}
-		}
-	}
-	seen := make(map[string]struct{})
-	for p := range linkedSet {
-		seen[p] = struct{}{}
-	}
-
-	// Hard cap to avoid runaway expansion from very link-heavy CONTEXT docs.
+	seen := linkedNoteSet(linked)
 	const stubLimit = 25
+	maxNotes := len(linked) + stubLimit
 
+	// Ancestor docs can live outside the vault, so relative Markdown links have no vault base.
 	for _, doc := range docs {
-		if doc.Content == "" {
-			continue
-		}
-		matches := wikilinkPattern.FindAllStringSubmatch(doc.Content, -1)
-		for _, m := range matches {
-			if len(m) < 2 {
+		for _, match := range wikilinkPattern.FindAllStringSubmatch(doc.Content, -1) {
+			path, ok := resolveNewContextNote(match[1], cache, exclude, seen)
+			if !ok {
 				continue
 			}
-			target := strings.TrimSpace(m[1])
-			if target == "" {
-				continue
-			}
-			if pipe := strings.Index(target, "|"); pipe >= 0 {
-				target = target[:pipe]
-			}
-			if hash := strings.Index(target, "#"); hash >= 0 {
-				target = target[:hash]
-			}
-			target = strings.TrimSpace(target)
-			if target == "" {
-				continue
-			}
-
-			// Only wikilinks are supported here; CONTEXT.md is outside the vault,
-			// so markdown link relative resolution isn't meaningful.
-			resolved, ok := cache.ResolveNote(target)
-			if !ok || resolved == "" {
-				continue
-			}
-			resolved = string(paths.NormalizeNotePath(resolved))
-			if _, skip := exclude[resolved]; skip {
-				continue
-			}
-			if _, ok := seen[resolved]; ok {
-				continue
-			}
-			seen[resolved] = struct{}{}
-
-			fm := blessedFrontmatter(noteMgr, resolved)
 			linked = append(linked, LinkedNoteContext{
-				Path:        resolved,
-				Title:       paths.NoteTitle(resolved),
+				Path:        path,
+				Title:       paths.NoteTitle(path),
 				Kind:        "ancestorDoc",
-				Frontmatter: fm,
+				Frontmatter: blessedFrontmatter(noteMgr, path),
 			})
-			if len(seen) >= stubLimit+len(linkedSet) {
+			if len(linked) >= maxNotes {
 				return linked
 			}
 		}
