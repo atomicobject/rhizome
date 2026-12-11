@@ -11,7 +11,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
-func (s *NoteSyncer) planMetadataWrites(ctx context.Context, cancel context.CancelFunc, errCh chan<- error) (submit func(embeddings.NoteFileInfo, bool) error, finish func()) {
+func (s *NoteSyncer) planMetadataWrites(ctx context.Context, cancel context.CancelFunc, errCh chan<- error) (submit func(embeddings.NoteFileInfo) error, finish func()) {
 	type metaWrite struct {
 		info embeddings.NoteFileInfo
 		done chan error
@@ -84,7 +84,7 @@ func (s *NoteSyncer) planMetadataWrites(ctx context.Context, cancel context.Canc
 			}
 		}()
 	}
-	submitNoteMeta := func(info embeddings.NoteFileInfo, ignoreErr bool) error {
+	submitNoteMeta := func(info embeddings.NoteFileInfo) error {
 		return observeNoteMetricErr(ctx, indexingperf.NoteplanMetaSubmit, func() error {
 			if s.WriteQueue != nil {
 				submitStarted := time.Now()

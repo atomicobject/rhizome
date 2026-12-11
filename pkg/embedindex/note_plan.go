@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,20 +34,13 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 		sourceHighWaterUnix = meta.SourceHighWater.Unix()
 	}
 
-	// If index supports lazy pruning, increment generation before upserting notes.
-	// This marks all notes upserted in this sync with the new generation.
-	// We'll decide later whether to use lazy pruning based on how many notes changed.
-	lazyIndex, supportsLazy := s.Index.(embeddings.LazyPruningNoteIndex)
-
 	sources, err := s.loadNotePlanSources(ctx, sourceHighWaterUnix)
 	if err != nil {
 		return NotePlan{}, err
 	}
 	byPath, metaByPath := sources.byPath, sources.metaByPath
 	latestUpdated, changedPaths := sources.latestUpdated, sources.changedPaths
-	usingMeta := sources.usingMeta
 	paths, typedPaths := sources.paths, sources.typedPaths
-	var sections []codeanchor.IntelDocSection
 
 	existing, err := s.Index.ListNotes(ctx)
 	if err != nil {
@@ -70,36 +60,23 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 		}
 	}
 
-	// Decide on pruning strategy based on how many notes changed.
-	// If <30% changed, use explicit set comparison (faster for incremental syncs).
-	// Otherwise, use lazy pruning which requires updating metadata for all notes.
-	useLazyPruning := false
+	lazyIndex, supportsLazy := s.Index.(embeddings.LazyPruningNoteIndex)
 	changeRatio := float64(len(changedPaths)) / float64(max(len(paths), 1))
-	if supportsLazy && changeRatio >= 0.3 {
-		useLazyPruning = true
+	useLazyPruning := supportsLazy && changeRatio >= 0.3
+	if useLazyPruning {
 		if _, err := lazyIndex.IncrementSyncGeneration(ctx); err != nil {
 			return NotePlan{}, fmt.Errorf("increment sync generation: %w", err)
 		}
 	}
 
-	if usingMeta {
-		if _, ok := s.Intel.(noteIntelByPath); !ok {
-			s.progressf("Loading intel doc sections")
-			sections, err = observeNoteMetric(ctx, indexingperf.NoteplanLoadDocSections, func() ([]codeanchor.IntelDocSection, error) {
-				return s.Intel.IntelDocSections(ctx)
-			})
+	var byPathLookup noteIntelByPath
+	if sources.usingMeta {
+		byPathLookup, _ = s.Intel.(noteIntelByPath)
+		if byPathLookup == nil {
+			byPath, err = s.loadDocSectionsByPath(ctx, paths)
 			if err != nil {
-				return NotePlan{}, fmt.Errorf("read intel doc sections: %w", err)
+				return NotePlan{}, err
 			}
-			byPath = make(map[string][]codeanchor.IntelDocSection)
-			for _, sec := range sections {
-				path := filepath.ToSlash(sec.Path)
-				if strings.TrimSpace(path) == "" {
-					continue
-				}
-				byPath[path] = append(byPath[path], sec)
-			}
-			usingMeta = false
 		}
 	}
 
@@ -144,19 +121,20 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 	var totalWork atomic.Int64
 	var plannedNotes atomic.Int64
 	errCh := make(chan error, 1)
+	fail := func(err error) {
+		select {
+		case errCh <- err:
+		default:
+		}
+		cancel()
+	}
 
 	submitNoteMeta, finishMeta := s.planMetadataWrites(ctx, cancel, errCh)
 
 	var tasks []noteTask
 	var tasksMu sync.Mutex
 
-	workerCount := s.planConcurrent()
-	if workerCount > len(paths) {
-		workerCount = len(paths)
-	}
-	if workerCount < 1 {
-		workerCount = 1
-	}
+	workerCount := max(1, min(s.planConcurrent(), len(paths)))
 
 	buildProgressDone := make(chan struct{})
 	if s.OnProgress != nil {
@@ -191,163 +169,29 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 				}
 
 				noteID := embeddings.NoteID(path)
-				noteChanged := changedPaths[path]
-
-				if usingMeta {
-					noteMetas := metaByPath[path]
-					sort.Slice(noteMetas, func(i, j int) bool {
-						if noteMetas[i].StartByte == noteMetas[j].StartByte {
-							return noteMetas[i].SectionID < noteMetas[j].SectionID
-						}
-						return noteMetas[i].StartByte < noteMetas[j].StartByte
-					})
-
-					info := buildNoteFileInfoFromMeta(noteID, path, noteMetas, noteTitles)
-
-					// For unchanged notes: skip if not using lazy pruning (no sync_generation update needed).
-					// When using lazy pruning, we still need to update metadata for ALL notes.
-					if !noteChanged {
+				var info embeddings.NoteFileInfo
+				var noteSections []codeanchor.IntelDocSection
+				if byPathLookup != nil {
+					info = buildNoteFileInfoFromMeta(noteID, path, metaByPath[path], noteTitles)
+					if !changedPaths[path] {
 						if useLazyPruning {
-							// Update metadata to preserve sync_generation for lazy pruning.
-							_ = submitNoteMeta(info, true)
+							// Keep unchanged notes in the new sync generation.
+							_ = submitNoteMeta(info)
 						}
 						plannedNotes.Add(1)
 						continue
 					}
-
-					if err := submitNoteMeta(info, false); err != nil {
-						select {
-						case errCh <- fmt.Errorf("upsert meta %s: %w", path, err):
-						default:
-						}
-						cancel()
-						return
-					}
-
-					sectionMaxBytes := s.sectionMaxBytes()
-
-					var prevChunkHashes map[int]string
-					if chunkHashesByID != nil {
-						prevChunkHashes = chunkHashesByID[noteID]
-					} else {
-						prevChunkHashes, err = observeNoteMetric(ctx, indexingperf.NoteplanChunkHashLookup, func() (map[int]string, error) {
-							return s.Index.ChunkHashes(ctx, noteID)
-						})
-						if err != nil {
-							select {
-							case errCh <- fmt.Errorf("chunk hashes %s: %w", path, err):
-							default:
-							}
-							cancel()
-							return
-						}
-					}
-
-					var noteSections []codeanchor.IntelDocSection
-					if byPath != nil {
-						noteSections = byPath[path]
-					} else if byPathLookup, ok := s.Intel.(noteIntelByPath); ok {
-						scts, err := observeNoteMetric(ctx, indexingperf.NoteplanLoadDocSectionsByPath, func() ([]codeanchor.IntelDocSection, error) {
-							return byPathLookup.IntelDocSectionsByPath(ctx, path)
-						})
-						if err != nil {
-							select {
-							case errCh <- fmt.Errorf("read intel doc sections %s: %w", path, err):
-							default:
-							}
-							cancel()
-							return
-						}
-						noteSections = scts
-					} else {
-						select {
-						case errCh <- fmt.Errorf("read intel doc sections %s: missing intel doc section loader", path):
-						default:
-						}
-						cancel()
-						return
-					}
-
-					sort.Slice(noteSections, func(i, j int) bool {
-						if noteSections[i].StartByte == noteSections[j].StartByte {
-							return noteSections[i].SectionID < noteSections[j].SectionID
-						}
-						return noteSections[i].StartByte < noteSections[j].StartByte
-					})
-
-					allChunks, err := observeNoteMetric(ctx, indexingperf.NoteplanBuildChunks, func() ([]embeddings.ChunkInput, error) {
-						return buildSectionChunks(info.Title, noteSections, sectionMaxBytes), nil
-					})
-					if err != nil {
-						select {
-						case errCh <- err:
-						default:
-						}
-						cancel()
-						return
-					}
-					allChunkIdx := make([]int, 0, len(allChunks))
-					for _, ch := range allChunks {
-						allChunkIdx = append(allChunkIdx, ch.Index)
-					}
-
-					reuseChunks, reuseVecs, embedChunks, embedTexts, err := s.planChunkUpdates(ctx, noteID, allChunks, prevChunkHashes)
-					if err != nil {
-						select {
-						case errCh <- err:
-						default:
-						}
-						cancel()
-						return
-					}
-
-					needsChunkCleanup := hasChunkStragglers(prevChunkHashes, allChunkIdx)
-					if len(reuseChunks) == 0 && len(embedChunks) == 0 && !needsChunkCleanup {
-						plannedNotes.Add(1)
-						continue
-					}
-
-					work := len(embedChunks)
-					plannedNotes.Add(1)
-					totalWork.Add(int64(work))
-
-					task := noteTask{
-						id: noteID,
-						payload: noteTaskPayload{
-							info:        info,
-							sections:    noteSections,
-							allChunkIdx: allChunkIdx,
-							reuseChunks: reuseChunks,
-							reuseVecs:   reuseVecs,
-							embedChunks: embedChunks,
-							embedTexts:  embedTexts,
-						},
-					}
-					tasksMu.Lock()
-					tasks = append(tasks, task)
-					tasksMu.Unlock()
-					continue
+				} else {
+					noteSections = byPath[path]
+					sortNoteSections(noteSections)
+					info = buildNoteFileInfo(noteID, path, noteSections, noteTitles)
 				}
-				noteSections := byPath[path]
-				sort.Slice(noteSections, func(i, j int) bool {
-					if noteSections[i].StartByte == noteSections[j].StartByte {
-						return noteSections[i].SectionID < noteSections[j].SectionID
-					}
-					return noteSections[i].StartByte < noteSections[j].StartByte
-				})
-
-				info := buildNoteFileInfo(noteID, path, noteSections, noteTitles)
-				if err := submitNoteMeta(info, false); err != nil {
-					select {
-					case errCh <- fmt.Errorf("upsert meta %s: %w", path, err):
-					default:
-					}
-					cancel()
+				if err := submitNoteMeta(info); err != nil {
+					fail(fmt.Errorf("upsert meta %s: %w", path, err))
 					return
 				}
 
 				sectionMaxBytes := s.sectionMaxBytes()
-
 				var prevChunkHashes map[int]string
 				if chunkHashesByID != nil {
 					prevChunkHashes = chunkHashesByID[noteID]
@@ -356,63 +200,32 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 						return s.Index.ChunkHashes(ctx, noteID)
 					})
 					if err != nil {
-						select {
-						case errCh <- fmt.Errorf("chunk hashes %s: %w", path, err):
-						default:
-						}
-						cancel()
+						fail(fmt.Errorf("chunk hashes %s: %w", path, err))
 						return
 					}
 				}
 
-				allChunks, err := observeNoteMetric(ctx, indexingperf.NoteplanBuildChunks, func() ([]embeddings.ChunkInput, error) {
-					return buildSectionChunks(info.Title, noteSections, sectionMaxBytes), nil
-				})
-				if err != nil {
-					select {
-					case errCh <- err:
-					default:
+				if byPathLookup != nil {
+					noteSections, err = observeNoteMetric(ctx, indexingperf.NoteplanLoadDocSectionsByPath, func() ([]codeanchor.IntelDocSection, error) {
+						return byPathLookup.IntelDocSectionsByPath(ctx, path)
+					})
+					if err != nil {
+						fail(fmt.Errorf("read intel doc sections %s: %w", path, err))
+						return
 					}
-					cancel()
-					return
-				}
-				allChunkIdx := make([]int, 0, len(allChunks))
-				for _, ch := range allChunks {
-					allChunkIdx = append(allChunkIdx, ch.Index)
+					sortNoteSections(noteSections)
 				}
 
-				reuseChunks, reuseVecs, embedChunks, embedTexts, err := s.planChunkUpdates(ctx, noteID, allChunks, prevChunkHashes)
+				task, needed, err := s.planNoteTask(ctx, info, noteSections, prevChunkHashes, sectionMaxBytes)
 				if err != nil {
-					select {
-					case errCh <- err:
-					default:
-					}
-					cancel()
+					fail(err)
 					return
 				}
-
-				needsChunkCleanup := hasChunkStragglers(prevChunkHashes, allChunkIdx)
-				if len(reuseChunks) == 0 && len(embedChunks) == 0 && !needsChunkCleanup {
-					plannedNotes.Add(1)
+				plannedNotes.Add(1)
+				if !needed {
 					continue
 				}
-
-				work := len(embedChunks)
-				plannedNotes.Add(1)
-				totalWork.Add(int64(work))
-
-				task := noteTask{
-					id: noteID,
-					payload: noteTaskPayload{
-						info:        info,
-						sections:    noteSections,
-						allChunkIdx: allChunkIdx,
-						reuseChunks: reuseChunks,
-						reuseVecs:   reuseVecs,
-						embedChunks: embedChunks,
-						embedTexts:  embedTexts,
-					},
-				}
+				totalWork.Add(int64(len(task.payload.embedChunks)))
 				tasksMu.Lock()
 				tasks = append(tasks, task)
 				tasksMu.Unlock()
@@ -459,4 +272,37 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 		},
 		TotalWork: int(totalWork.Load()),
 	}, nil
+}
+
+func (s *NoteSyncer) planNoteTask(ctx context.Context, info embeddings.NoteFileInfo, sections []codeanchor.IntelDocSection, prevChunkHashes map[int]string, sectionMaxBytes int) (noteTask, bool, error) {
+	allChunks, err := observeNoteMetric(ctx, indexingperf.NoteplanBuildChunks, func() ([]embeddings.ChunkInput, error) {
+		return buildSectionChunks(info.Title, sections, sectionMaxBytes), nil
+	})
+	if err != nil {
+		return noteTask{}, false, err
+	}
+	allChunkIdx := make([]int, 0, len(allChunks))
+	for _, chunk := range allChunks {
+		allChunkIdx = append(allChunkIdx, chunk.Index)
+	}
+	reuseChunks, reuseVecs, embedChunks, embedTexts, err := s.planChunkUpdates(ctx, info.ID, allChunks, prevChunkHashes)
+	if err != nil {
+		return noteTask{}, false, err
+	}
+	needsChunkCleanup := hasChunkStragglers(prevChunkHashes, allChunkIdx)
+	if len(reuseChunks) == 0 && len(embedChunks) == 0 && !needsChunkCleanup {
+		return noteTask{}, false, nil
+	}
+	return noteTask{
+		id: info.ID,
+		payload: noteTaskPayload{
+			info:        info,
+			sections:    sections,
+			allChunkIdx: allChunkIdx,
+			reuseChunks: reuseChunks,
+			reuseVecs:   reuseVecs,
+			embedChunks: embedChunks,
+			embedTexts:  embedTexts,
+		},
+	}, true, nil
 }

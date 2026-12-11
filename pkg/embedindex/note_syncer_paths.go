@@ -82,12 +82,7 @@ func (s *NoteSyncer) PlanPaths(ctx context.Context, paths []string) (NotePlan, e
 			deleteIDs = append(deleteIDs, noteID)
 			continue
 		}
-		sort.Slice(sections, func(i, j int) bool {
-			if sections[i].StartByte == sections[j].StartByte {
-				return sections[i].SectionID < sections[j].SectionID
-			}
-			return sections[i].StartByte < sections[j].StartByte
-		})
+		sortNoteSections(sections)
 		infoByPath[path] = buildNoteFileInfo(noteID, path, sections, noteTitles)
 		liveIDs = append(liveIDs, noteID)
 		livePaths = append(livePaths, path)
@@ -183,37 +178,14 @@ func (s *NoteSyncer) PlanPaths(ctx context.Context, paths []string) (NotePlan, e
 			}
 		}
 
-		allChunks, err := observeNoteMetric(ctx, indexingperf.NoteplanBuildChunks, func() ([]embeddings.ChunkInput, error) {
-			return buildSectionChunks(info.Title, sections, sectionMaxBytes), nil
-		})
+		task, needed, err := s.planNoteTask(ctx, info, sections, prevChunkHashes, sectionMaxBytes)
 		if err != nil {
 			return NotePlan{}, err
 		}
-		allChunkIdx := make([]int, 0, len(allChunks))
-		for _, chunk := range allChunks {
-			allChunkIdx = append(allChunkIdx, chunk.Index)
+		if needed {
+			totalWork += len(task.payload.embedChunks)
+			tasks = append(tasks, task)
 		}
-		reuseChunks, reuseVecs, embedChunks, embedTexts, err := s.planChunkUpdates(ctx, noteID, allChunks, prevChunkHashes)
-		if err != nil {
-			return NotePlan{}, err
-		}
-		needsChunkCleanup := hasChunkStragglers(prevChunkHashes, allChunkIdx)
-		if len(reuseChunks) == 0 && len(embedChunks) == 0 && !needsChunkCleanup {
-			continue
-		}
-		totalWork += len(embedChunks)
-		tasks = append(tasks, noteTask{
-			id: noteID,
-			payload: noteTaskPayload{
-				info:        info,
-				sections:    sections,
-				allChunkIdx: allChunkIdx,
-				reuseChunks: reuseChunks,
-				reuseVecs:   reuseVecs,
-				embedChunks: embedChunks,
-				embedTexts:  embedTexts,
-			},
-		})
 	}
 
 	return NotePlan{

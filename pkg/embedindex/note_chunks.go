@@ -98,6 +98,15 @@ func buildNoteFileInfoFromMeta(id embeddings.NoteID, path string, sections []cod
 	}
 }
 
+func sortNoteSections(sections []codeanchor.IntelDocSection) {
+	sort.Slice(sections, func(i, j int) bool {
+		if sections[i].StartByte == sections[j].StartByte {
+			return sections[i].SectionID < sections[j].SectionID
+		}
+		return sections[i].StartByte < sections[j].StartByte
+	})
+}
+
 func buildSectionChunks(noteTitle string, sections []codeanchor.IntelDocSection, maxBytes int) []embeddings.ChunkInput {
 	// Build hierarchical breadcrumbs based on heading levels.
 	type levelTitle struct {
@@ -361,12 +370,7 @@ func buildIntelChunksForSections(noteTitle string, sections []codeanchor.IntelDo
 		return nil, nil
 	}
 	// Keep ordering stable and consistent with embedding chunk indices.
-	sort.Slice(sections, func(i, j int) bool {
-		if sections[i].StartByte == sections[j].StartByte {
-			return sections[i].SectionID < sections[j].SectionID
-		}
-		return sections[i].StartByte < sections[j].StartByte
-	})
+	sortNoteSections(sections)
 	desired := buildSectionChunks(noteTitle, sections, maxBytes)
 	ownerIDs = make([]string, 0, len(sections))
 	chunks = make([]codeanchor.IntelChunk, 0, len(sections))

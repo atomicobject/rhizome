@@ -8,54 +8,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 )
 
-type embedAggregator struct {
-	bar              ProgressBar
-	mu               sync.Mutex
-	totals           map[string]int
-	dones            map[string]int
-	lastRenderedDone int
-	lastRenderedTot  int
-}
-
-func (e *embedAggregator) forPhase(phase string) func(done, total int) {
-	return func(done, total int) {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		if e.totals == nil {
-			e.totals = make(map[string]int)
-			e.dones = make(map[string]int)
-		}
-		if total > 0 {
-			e.totals[phase] = total
-		}
-		if done < 0 {
-			done = 0
-		}
-		e.dones[phase] = done
-
-		sumDone := 0
-		sumTotal := 0
-		for _, d := range e.dones {
-			sumDone += d
-		}
-		for _, t := range e.totals {
-			sumTotal += t
-		}
-		if sumDone == e.lastRenderedDone && sumTotal == e.lastRenderedTot {
-			return
-		}
-		// Bulk code embedding discovers work incrementally. Suppress redraw spam
-		// while total work grows but no chunks have completed yet.
-		if sumDone == 0 && e.lastRenderedDone == 0 && e.lastRenderedTot > 0 && sumTotal > e.lastRenderedTot {
-			e.lastRenderedTot = sumTotal
-			return
-		}
-		e.lastRenderedDone = sumDone
-		e.lastRenderedTot = sumTotal
-		e.bar.Update(sumDone, sumTotal)
-	}
-}
-
 type errCollector struct {
 	mu  sync.Mutex
 	err error
