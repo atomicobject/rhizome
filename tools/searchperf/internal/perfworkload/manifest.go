@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -55,14 +54,6 @@ type Protocol struct {
 	WarmSamples   int   `json:"warmSamples"`
 	ColdSamples   int   `json:"coldSamples"`
 	Concurrencies []int `json:"concurrencies"`
-}
-
-func LoadManifest(path string) (Manifest, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return Manifest{}, err
-	}
-	return ParseManifest(b)
 }
 
 // ParseManifest decodes and validates one captured manifest snapshot.

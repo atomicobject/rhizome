@@ -32,6 +32,39 @@ EXACT_INDEX_RESPONSE_EVIDENCE = MODULE["exact_index_response_evidence"]
 EXACT_INDEX_BASELINE_CONTRACT = MODULE["exact_index_baseline_execution_contract"]
 
 
+def minimal_start_payload(nonzero_label=None):
+    return {
+        "sessionId": "session",
+        "surfaceCommand": "rzm agent surface",
+        "notes": [],
+        "vaultContext": {"text": "minimal guidance"},
+        "diagnostics": {"operations": [
+            {"label": label, "count": int(label == nonzero_label), "available": True}
+            for label in MODULE["MINIMAL_ZERO_OPERATIONS"]
+        ]},
+    }
+
+
+def rich_start_payload(nonzero_label=None):
+    payload = minimal_start_payload(nonzero_label)
+    payload["vaultContext"] = {
+        "text": "indexed guidance",
+        "indexedEnrichment": {"status": "available"},
+    }
+    payload["ontology"] = {
+        "available": True,
+        "ready": True,
+        "schemaHash": "abc123",
+        "totalNotes": 470,
+        "typeCounts": [{"typeName": "Spec", "count": 20}],
+    }
+    payload["diagnostics"]["phases"] = [
+        {"label": "agent_start.note.crawl", "count": 0},
+        {"label": "agent_start.coderef.discovery_read", "count": 0},
+    ]
+    return payload
+
+
 class AgentStartBenchmarkTest(unittest.TestCase):
     def test_exact_index_unavailable_accepts_typed_remediation(self):
         evidence = EXACT_INDEX_RESPONSE_EVIDENCE(
@@ -586,70 +619,18 @@ class AgentStartBenchmarkTest(unittest.TestCase):
     def test_minimal_contract_rejects_index_writes_and_session_work(self):
         for nonzero_label in ("agent_start.index.writes", "agent_start.session.cleanups"):
             with self.subTest(label=nonzero_label):
-                payload = {
-                    "sessionId": "session",
-                    "surfaceCommand": "rzm agent surface",
-                    "notes": [],
-                    "vaultContext": {"text": "minimal guidance"},
-                    "diagnostics": {"operations": [
-                        {
-                            "label": label,
-                            "count": int(label == nonzero_label),
-                            "available": True,
-                        }
-                        for label in MODULE["MINIMAL_ZERO_OPERATIONS"]
-                    ]},
-                }
+                payload = minimal_start_payload(nonzero_label)
                 with self.assertRaisesRegex(RuntimeError, f"{re.escape(nonzero_label)}=0"):
                     ASSERT_OUTPUT_CONTRACT("repeatedBare", payload)
 
     def test_explicit_rich_contract_rejects_minimal_fallback(self):
-        operations = [
-            {"label": label, "count": 0, "available": True}
-            for label in MODULE["MINIMAL_ZERO_OPERATIONS"]
-        ]
-        payload = {
-            "sessionId": "session",
-            "surfaceCommand": "rzm agent surface",
-            "notes": [],
-            "vaultContext": {
-                "text": "minimal guidance",
-                "indexedEnrichment": {"status": "available"},
-            },
-            "diagnostics": {"operations": operations},
-        }
+        payload = minimal_start_payload()
+        payload["vaultContext"]["indexedEnrichment"] = {"status": "available"}
         with self.assertRaisesRegex(RuntimeError, "meaningful ready ontology summary"):
             ASSERT_OUTPUT_CONTRACT("explicitRich", payload)
 
     def test_explicit_rich_contract_rejects_live_discovery_work(self):
-        operations = [
-            {"label": label, "count": 0, "available": True}
-            for label in MODULE["MINIMAL_ZERO_OPERATIONS"]
-        ]
-        operations[0]["count"] = 1
-        payload = {
-            "sessionId": "session",
-            "surfaceCommand": "rzm agent surface",
-            "notes": [],
-            "vaultContext": {
-                "text": "indexed guidance",
-                "indexedEnrichment": {"status": "available"},
-            },
-            "ontology": {
-                "available": True,
-                "ready": True,
-                "schemaHash": "abc123",
-                "totalNotes": 470,
-                "typeCounts": [{"typeName": "Spec", "count": 20}],
-            },
-            "diagnostics": {
-                "operations": operations,
-                "phases": [
-                    {"label": "agent_start.note.crawl", "count": 0},
-                    {"label": "agent_start.coderef.discovery_read", "count": 0},
-                ],
-            },
-        }
+        payload = rich_start_payload("agent_start.note.passes")
         with self.assertRaisesRegex(RuntimeError, "agent_start.note.passes=0"):
             ASSERT_OUTPUT_CONTRACT("explicitRich", payload)
 
@@ -661,33 +642,7 @@ class AgentStartBenchmarkTest(unittest.TestCase):
             "agent_start.sqlite.integrity_checks",
         ):
             with self.subTest(label=nonzero_label):
-                operations = [
-                    {"label": label, "count": int(label == nonzero_label), "available": True}
-                    for label in MODULE["MINIMAL_ZERO_OPERATIONS"]
-                ]
-                payload = {
-                    "sessionId": "session",
-                    "surfaceCommand": "rzm agent surface",
-                    "notes": [],
-                    "vaultContext": {
-                        "text": "indexed guidance",
-                        "indexedEnrichment": {"status": "available"},
-                    },
-                    "ontology": {
-                        "available": True,
-                        "ready": True,
-                        "schemaHash": "abc123",
-                        "totalNotes": 470,
-                        "typeCounts": [{"typeName": "Spec", "count": 20}],
-                    },
-                    "diagnostics": {
-                        "operations": operations,
-                        "phases": [
-                            {"label": "agent_start.note.crawl", "count": 0},
-                            {"label": "agent_start.coderef.discovery_read", "count": 0},
-                        ],
-                    },
-                }
+                payload = rich_start_payload(nonzero_label)
                 with self.assertRaisesRegex(
                     RuntimeError,
                     (
@@ -699,30 +654,8 @@ class AgentStartBenchmarkTest(unittest.TestCase):
                     ASSERT_OUTPUT_CONTRACT("explicitRich", payload)
 
     def test_explicit_rich_contract_rejects_missing_indexed_status(self):
-        operations = [
-            {"label": label, "count": 0, "available": True}
-            for label in MODULE["MINIMAL_ZERO_OPERATIONS"]
-        ]
-        payload = {
-            "sessionId": "session",
-            "surfaceCommand": "rzm agent surface",
-            "notes": [],
-            "vaultContext": {"text": "indexed guidance"},
-            "ontology": {
-                "available": True,
-                "ready": True,
-                "schemaHash": "abc123",
-                "totalNotes": 470,
-                "typeCounts": [{"typeName": "Spec", "count": 20}],
-            },
-            "diagnostics": {
-                "operations": operations,
-                "phases": [
-                    {"label": "agent_start.note.crawl", "count": 0},
-                    {"label": "agent_start.coderef.discovery_read", "count": 0},
-                ],
-            },
-        }
+        payload = rich_start_payload()
+        del payload["vaultContext"]["indexedEnrichment"]
         with self.assertRaisesRegex(RuntimeError, "indexed-enrichment status"):
             ASSERT_OUTPUT_CONTRACT("explicitRich", payload)
 
