@@ -1038,16 +1038,7 @@ func TestKbGraphActionContractAndExecution(t *testing.T) {
 		require.Contains(t, kbGraphAction.Inputs, name, "kb/kb-graph must declare input %q", name)
 	}
 
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later for kb/kb-graph action execution: %v", err)
-		}
-		t.Skipf("kb/kb-graph action execution needs Node 22 or later: %v", err)
-	}
+	starterNode(t, 22)
 
 	runAction := func(t *testing.T, action actiondef.Action, payload map[string]any) map[string]any {
 		t.Helper()
@@ -1135,16 +1126,7 @@ func installStandaloneKbVault(t *testing.T) string {
 
 func loadInvariantCoverageQuery(t *testing.T) string {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later for modeling.ts: %v", err)
-		}
-		t.Skipf("loading INVARIANT_COVERAGE_QUERY from modeling.ts needs Node 22 or later: %v", err)
-	}
+	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/kb/module/views/knowledge/lib/modeling.ts")
 	require.NoError(t, err)
 	script := `const m = await import((await import("node:url")).pathToFileURL(process.argv[1]).href); console.log(JSON.stringify(m.INVARIANT_COVERAGE_QUERY));`

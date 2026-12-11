@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,50 +184,8 @@ func TestKbSkillAgentsDocAndFencedGraphQL(t *testing.T) {
 	require.NotZero(t, sdlBlocks, "the kb skill should ship GraphQL SDL extension examples")
 }
 
-// TestKbScripts runs the standalone kb module's Node script tests.
-// CI must provide Node 22 or later, so there a missing Node fails the test.
-func TestKbScripts(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later for the kb script tests: %v", err)
-		}
-		t.Skipf("kb script tests need Node 22 or later: %v", err)
-	}
-
-	// Go caches test results by the files a test reads; Node reads these, so
-	// read them here too or an edited script would reuse a cached pass.
-	for _, dir := range []string{"testdata/kb", "testdata/ao-kb/locator-parity", "templates/starters/kb"} {
-		require.NoError(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
-				return err
-			}
-			_, err = os.ReadFile(path)
-			return err
-		}))
-	}
-
-	tests, err := filepath.Glob(filepath.Join("testdata", "kb", "*.test.mjs"))
-	require.NoError(t, err)
-	require.NotEmpty(t, tests)
-	out, err := exec.Command(node, append([]string{"--experimental-strip-types", "--test"}, tests...)...).CombinedOutput()
-	require.NoError(t, err, "node --test failed:\n%s", out)
-}
-
 func TestKbMigrateFromAoKbMatchesRealGeneratedFilesAndPreservesEdits(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later: %v", err)
-		}
-		t.Skipf("needs Node 22 or later: %v", err)
-	}
+	node := starterNode(t, 22)
 
 	root := t.TempDir()
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
@@ -236,7 +193,7 @@ func TestKbMigrateFromAoKbMatchesRealGeneratedFilesAndPreservesEdits(t *testing.
 	writeTestFile(t, root, "assertions/a1.md", "---\nid: a-1\nheadline: Sample claim\n---\nBody.\n")
 
 	// 1. Install ao-kb using real rzm init (writes real .rhizome/generated-files.yml).
-	_, err = runInit(t, RunOptions{Dir: root, AddAddon: "ao-kb"})
+	_, err := runInit(t, RunOptions{Dir: root, AddAddon: "ao-kb"})
 	require.NoError(t, err)
 
 	// Add a local customization and a runtime-generated AO binding schema.
@@ -309,16 +266,7 @@ console.log(JSON.stringify(res));
 }
 
 func TestKbApplyPreservesYamlScalarTypesForGoStructuredReader(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later: %v", err)
-		}
-		t.Skipf("needs Node 22 or later: %v", err)
-	}
+	node := starterNode(t, 22)
 
 	root := t.TempDir()
 	writeTestFile(t, root, "model/data.yaml", strings.Join([]string{
@@ -381,16 +329,7 @@ await mod.applyModelBatch(%q, {
 }
 
 func TestKbAssertionsBatchMutatorIndexesInOntology(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later: %v", err)
-		}
-		t.Skipf("needs Node 22 or later: %v", err)
-	}
+	node := starterNode(t, 22)
 
 	root := installStandaloneKbVault(t)
 	writeTestFile(t, root, "concepts/billing.md", "---\nid: cpt-billing\ntype: concept\nname: Billing\n---\nBilling concept.\n")

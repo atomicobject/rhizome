@@ -18,9 +18,8 @@ import (
 // action-items add-on: the portfolio query must compile either way, and the
 // separate action-items query only when the add-on is on.
 func TestAgenticEngineeringPortfolioQueriesValidate(t *testing.T) {
-	node, err := exec.LookPath("node")
+	node, err := findNode(22)
 	require.NoError(t, err, "the delivery model is a Node module")
-	require.NoError(t, requireNode22(node))
 	model, err := filepath.Abs("templates/starters/agentic-engineering/module/views/delivery/lib/model.mjs")
 	require.NoError(t, err)
 	out, err := exec.Command(node, "--input-type=module", "-e",

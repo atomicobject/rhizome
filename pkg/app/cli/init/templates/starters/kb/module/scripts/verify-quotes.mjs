@@ -25,43 +25,13 @@ import {
   sourceReference,
 } from './lib/locators-core.mjs';
 import { inSelectedProductScope } from './lib/modeling-core.mjs';
-import { parseModelYaml } from './lib/model-yaml.mjs';
+import { findUnquotedColon, parseModelYaml, stripInlineComment } from './lib/model-yaml.mjs';
 
 /**
  * Exact KB SHA-256 passage quote hash.
  */
 export function computeQuoteHash(passage) {
   return `sha256:${createHash('sha256').update(normalizePassageText(passage), 'utf8').digest('hex')}`;
-}
-
-// ---------------------------------------------------------------------------
-// Minimal zero-dependency YAML parser (handles frontmatter + model/*.yaml)
-// ---------------------------------------------------------------------------
-
-function stripInlineComment(raw) {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (inDouble) {
-      if (ch === '\\') { i++; continue; }
-      if (ch === '"') inDouble = false;
-      continue;
-    }
-    if (inSingle) {
-      if (ch === "'") {
-        if (raw[i + 1] === "'") { i++; continue; }
-        inSingle = false;
-      }
-      continue;
-    }
-    if (ch === '"') { inDouble = true; continue; }
-    if (ch === "'") { inSingle = true; continue; }
-    if (ch === '#' && (i === 0 || /\s/.test(raw[i - 1]))) {
-      return raw.slice(0, i).trimEnd();
-    }
-  }
-  return raw.trimEnd();
 }
 
 function splitFlowItems(inner) {
@@ -104,38 +74,6 @@ function splitFlowItems(inner) {
   return parts;
 }
 
-function findUnquotedColon(str) {
-  let inSingle = false;
-  let inDouble = false;
-  let depthBracket = 0;
-  let depthBrace = 0;
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i];
-    if (inDouble) {
-      if (ch === '\\') { i++; continue; }
-      if (ch === '"') inDouble = false;
-      continue;
-    }
-    if (inSingle) {
-      if (ch === "'") {
-        if (str[i + 1] === "'") { i++; continue; }
-        inSingle = false;
-      }
-      continue;
-    }
-    if (ch === '"') { inDouble = true; continue; }
-    if (ch === "'") { inSingle = true; continue; }
-    if (ch === '[') { depthBracket++; continue; }
-    if (ch === ']') { depthBracket--; continue; }
-    if (ch === '{') { depthBrace++; continue; }
-    if (ch === '}') { depthBrace--; continue; }
-    if (ch === ':' && depthBracket === 0 && depthBrace === 0) {
-      if (i + 1 === str.length || /\s/.test(str[i + 1])) return i;
-    }
-  }
-  return -1;
-}
-
 function parseScalar(raw) {
   const s = stripInlineComment(raw).trim();
   if (s === '' || s === 'null' || s === '~') return null;
@@ -169,7 +107,7 @@ function parseScalar(raw) {
   return s;
 }
 
-function parseYamlSubset(text) {
+function parseFrontmatterFields(text) {
   const rawLines = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
   const lines = [];
   for (let i = 0; i < rawLines.length; i++) {
@@ -633,7 +571,7 @@ function parseFrontmatter(markdown) {
   const clean = String(markdown ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(clean);
   if (!m) return {};
-  const parsed = parseYamlSubset(m[1]);
+  const parsed = parseFrontmatterFields(m[1]);
   const fm = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   const productsRes = parseFrontmatterProducts(m[1]);
   if (productsRes.present) {

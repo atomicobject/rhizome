@@ -31,16 +31,7 @@ func (q siteQueries) nodes(refs ...string) string {
 
 func loadSiteQueries(t *testing.T, args map[string]any) siteQueries {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later for the ao-kb query module: %v", err)
-		}
-		t.Skipf("the ao-kb query module needs Node 22 or later: %v", err)
-	}
+	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/ao-kb/module/views/knowledge/lib/queries.ts")
 	require.NoError(t, err)
 	input, err := json.Marshal(args)

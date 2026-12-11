@@ -3,7 +3,6 @@ package init
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -15,16 +14,7 @@ import (
 // and settled by the starter's own classifier, so a superseded, answered, or withdrawn question
 // reads the same from the real schema as the views show it.
 func TestAOKBDecisionsSettleQuestionsFromEveryDeclaration(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err == nil {
-		err = requireNode22(node)
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("CI must provide Node 22 or later for the ao-kb decisions module: %v", err)
-		}
-		t.Skipf("the ao-kb decisions module needs Node 22 or later: %v", err)
-	}
+	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/ao-kb/module/views/knowledge/lib/decisions.ts")
 	require.NoError(t, err)
 	load := `const d = await import((await import("node:url")).pathToFileURL(process.argv[1]).href);`
