@@ -34,11 +34,6 @@
   color: var(--text-faint);
 }
 
-.gv-strong {
-  color: var(--text);
-  font-weight: 700;
-}
-
 .gv-right,
 .gv-table .gv-right {
   text-align: right;
@@ -605,25 +600,6 @@
 
 /* In motion */
 
-.gv-mo-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin: 10px 0 2px;
-}
-
-/* "Changed" over the age column: a 13px muted label, right-aligned like the ages. */
-.gv-mo-col {
-  margin-left: auto;
-  color: var(--text-muted);
-  font: 500 13px / 1.4 var(--font-sans);
-}
-
-.gv-mo {
-  padding: 7px 0;
-  border-top: 1px solid var(--border-faint);
-}
-
 .gv-mo-more {
   padding: 4px 0 0 18px;
 }
@@ -781,15 +757,6 @@
   font-weight: 600;
 }
 
-.gv-out {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 8px;
-  padding: 4px 0;
-  border-top: 1px solid var(--border-faint);
-  font-size: var(--fs-xs);
-}
-
 .gv-typ-desc {
   display: -webkit-box;
   margin: 1px 0 0;
@@ -944,11 +911,6 @@
   font-size: var(--fs-xs);
 }
 
-.gv-label {
-  color: var(--text-muted);
-  font: 500 13px / 1.4 var(--font-sans);
-}
-
 .gv-default-dot {
   display: inline-block;
   width: 6px;
@@ -1010,13 +972,6 @@
   gap: 4px 16px;
   margin-left: auto;
   font: 500 13px / 1.4 var(--font-sans);
-}
-
-.gv-legend-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
 }
 
 .gv-trace th,
@@ -1384,22 +1339,6 @@
   margin-left: auto;
 }
 
-.gv-fill {
-  height: 3px;
-  margin: 4px 0 3px;
-  background: var(--border-faint);
-}
-
-.gv-fill i {
-  display: block;
-  height: 100%;
-  background: var(--link);
-}
-
-.gv-fill i[data-thin] {
-  background: var(--warning-ink);
-}
-
 /* A field's most common targets: name, then its count right-aligned. */
 .gv-tops li {
   display: grid;
@@ -1705,20 +1644,6 @@
   background: color-mix(in srgb, var(--type-8) 28%, var(--surface));
 }
 
-.gv-legend .gv-legend-composite {
-  box-sizing: border-box;
-  border: 2.5px solid transparent;
-  background:
-    linear-gradient(color-mix(in srgb, var(--type-8) 16%, var(--surface))) padding-box,
-    conic-gradient(var(--type-1) 0 40%, var(--type-6) 0 65%, var(--type-5) 0) border-box;
-}
-
-.gv-legend-loose {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-
 .gv-legend .gv-map-n {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -1987,21 +1912,6 @@
   font-size: var(--fs-xs);
 }
 
-/* Declared, unused: the name sized to content, the field list truncating beside it. */
-.gv-ov-unused {
-  grid-template-columns: 96px minmax(0, 1fr);
-  font-size: var(--fs-sm);
-}
-
-.gv-ov-unused > .gv-sub {
-  overflow: hidden;
-  color: var(--text-muted);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 500 13px / 1.4 var(--font-sans);
-}
-
 .gv-ov-kv {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -2017,27 +1927,6 @@
 
 .gv-ov-kv dd {
   margin: 0;
-}
-
-/* A healthy Needs attention is one status row: the heading and its verdict. */
-.gv-healthy {
-  margin-left: 6px;
-  color: var(--success-ink);
-  font-weight: 400;
-}
-
-.gv-healthy-block .rz-section-head {
-  margin-bottom: 0;
-}
-
-/* The verdict follows the heading instead of sitting at the far right. */
-.gv-healthy-block .rz-section-controls {
-  order: 1;
-  margin-left: 0;
-}
-
-.gv-healthy-block .rz-info {
-  order: 2;
 }
 
 /* A zero problem count is a fact, not a risk: muted ink, still a way in. */

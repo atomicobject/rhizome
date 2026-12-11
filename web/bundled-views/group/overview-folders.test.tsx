@@ -81,7 +81,7 @@ it("lists the eight largest folders before +N more", async () => {
     total: 20,
     untyped: 20 - index,
     typed: {},
-    untypedLinksTo: {},
+    untypedLinksTo: { Glossary: 53, Memo: 41 },
   }));
 
   await renderGroupView(loadOverview, {
@@ -100,6 +100,9 @@ it("lists the eight largest folders before +N more", async () => {
   });
 
   const folders = within(region("Untyped notes by folder"));
+  expect(rowNamed(folders.getByRole("table"), "F0/")).toHaveTextContent(
+    "Library glossaries 53, Library memos 41",
+  );
   expect(folders.getAllByRole("row")).toHaveLength(1 + 8);
   fireEvent.click(folders.getByRole("button", { name: "Show 3 more" }));
   expect(folders.getAllByRole("row")).toHaveLength(1 + 11);
