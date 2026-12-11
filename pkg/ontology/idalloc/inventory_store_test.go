@@ -5,12 +5,10 @@ import (
 	"fmt"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
-	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/internal/testkit"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -19,21 +17,13 @@ import (
 
 func indexedIdentifierPool(t *testing.T, sdl string, files map[string]string) (*ontoschema.Schema, *semdb.Store) {
 	t.Helper()
-	root := t.TempDir()
 	files[".rhizome/ontology/schema.graphql"] = sdl
 	files[".rhizome/config.yml"] = "vault:\n  notes:\n    include: ['**/*.md']\n"
-	for name, content := range files {
-		target := filepath.Join(root, filepath.FromSlash(name))
-		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
-		require.NoError(t, os.WriteFile(target, []byte(content), 0o644))
-	}
+	root := testkit.Vault(t, files)
 	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	formatRuntime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(formatRuntime)
-	require.NoError(t, err)
+	indexer := testkit.NoteMetadataIndexer(t)
 	vault := obsidian.VaultDefinition{Path: root}
 	ctx := context.Background()
 	_, err = indexer.EnsureIndexed(ctx, vault, &obsidian.Note{}, store)

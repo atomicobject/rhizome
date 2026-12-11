@@ -4,12 +4,10 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/validationproduct"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
+	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-
-	"github.com/stretchr/testify/require"
 )
 
 type namespaceVault struct{ path string }
@@ -23,11 +21,7 @@ func (v namespaceVault) Definition() (obsidian.VaultDefinition, error) {
 
 func namespaceTestMetadata(t *testing.T) notemeta.Indexer {
 	t.Helper()
-	runtime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(runtime)
-	require.NoError(t, err)
-	return indexer
+	return testkit.NoteMetadataIndexer(t)
 }
 
 func namespaceTestRefresher(t *testing.T, root string) validationproduct.ValidationProjectionPostApplyRefresher {

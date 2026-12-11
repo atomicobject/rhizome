@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
@@ -30,11 +30,6 @@ type Record @node(matches: ["tag:record"]) {
 	schema, err := ontoschema.LoadSchema(root)
 	require.NoError(tb, err)
 
-	rt, err := builtin.NewRuntime()
-	require.NoError(tb, err)
-	indexer, err := notemeta.NewIndexer(rt)
-	require.NoError(tb, err)
-
 	idPrefix := ""
 	if migrated {
 		idPrefix = "^"
@@ -45,7 +40,7 @@ type Record @node(matches: ["tag:record"]) {
 		fmt.Fprintf(&content, "\n## Item %d\nid:: %sitem-%d\nBody paragraph for item %d with representative specification prose.\n", i, idPrefix, i, i)
 	}
 	runCtx := RunContext{
-		NoteMetadata: indexer,
+		NoteMetadata: testkit.NoteMetadataIndexer(tb),
 		sourceSnapshot: &validationRunSnapshot{
 			sources: []notemeta.NoteSourceSnapshot{{
 				Path:    paths.NotePath("record.md"),

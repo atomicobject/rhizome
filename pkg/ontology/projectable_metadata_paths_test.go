@@ -5,8 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
-	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/internal/testkit"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
@@ -16,9 +15,8 @@ func TestProjectableMetadataPathsExcludesNonCurrentExecutableRows(t *testing.T) 
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	runtime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(runtime)
+	indexer := testkit.NoteMetadataIndexer(t)
+	runtime, err := indexer.FormatRuntime()
 	require.NoError(t, err)
 	markdown, ok := runtime.Provider("markdown")
 	require.True(t, ok)
