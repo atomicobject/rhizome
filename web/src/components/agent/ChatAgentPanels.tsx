@@ -119,7 +119,19 @@ export function ModelPicker({
   const groups = agentGroups(response, query, { all, chosen: choice });
   const rows = groups.flatMap((group) => group.rows);
   const isCurrent = (row: ModelRow) => row.harness === choice?.harness && row.id === choice.model;
-  const [active, setActive] = useState(() => Math.max(0, rows.findIndex(isCurrent)));
+  const [navigated, setActive] = useState<ModelRow | "first">();
+
+  const active = Math.max(
+    0,
+    rows.findIndex((row) => {
+      if (!navigated) return isCurrent(row);
+
+      if (navigated === "first") return true;
+
+      return row.harness === navigated.harness && (!navigated.id || row.id === navigated.id);
+    }),
+  );
+
   const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const style = usePlacement(anchor, 430);
@@ -170,7 +182,7 @@ export function ModelPicker({
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((index) => Math.max(0, Math.min(rows.length - 1, index + step)));
+      setActive(rows[Math.max(0, Math.min(rows.length - 1, active + step))]);
     } else if (event.key === "Enter") {
       event.preventDefault();
       pick(rows[active]);
@@ -229,7 +241,7 @@ export function ModelPicker({
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setActive("first");
           }}
           onKeyDown={onSearchKeyDown}
         />
@@ -261,7 +273,7 @@ export function ModelPicker({
                     role="option"
                     aria-selected={isCurrent(row)}
                     className={`chat-model-picker__row${at === active ? " is-active" : ""}`}
-                    onMouseMove={() => setActive(at)}
+                    onMouseMove={() => setActive(row)}
                     onClick={() => pick(row)}
                   >
                     <span className="chat-model-picker__check" aria-hidden="true">
@@ -318,7 +330,7 @@ export function ModelPicker({
           aria-expanded={all}
           onClick={() => {
             setAll(!all);
-            setActive(0);
+            setActive("first");
             search.current?.focus();
           }}
         >

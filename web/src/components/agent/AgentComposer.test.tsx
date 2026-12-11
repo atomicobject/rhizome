@@ -25,6 +25,7 @@ function makeAgent(skills: AgentSkill[] = []): ChatAgent {
     saved: () => Promise.resolve(true),
     startsNewChat: () => false,
     recheck: vi.fn(),
+    refreshModels: vi.fn(),
     skills,
     skillsLoading: false,
     skillsError: "",

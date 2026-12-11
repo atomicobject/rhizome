@@ -192,11 +192,9 @@ export function agentGroups(
             (model) => model.featured || (chosen?.harness === harness && chosen.model === model.id),
           );
 
-    // An agent that reported no models, such as one not installed, still
-    // offers itself, on its default model.
     const rows = curated.length
       ? curated.map((model) => ({ harness, id: model.id, label: model.displayName || model.id }))
-      : [{ harness, id: "", label: HARNESS_LABELS[harness] }];
+      : [{ harness, id: "", label: "Default model" }];
 
     const agentMatches = HARNESS_LABELS[harness].toLowerCase().includes(needle);
     const shown = rows.filter((row) => agentMatches || row.label.toLowerCase().includes(needle));
