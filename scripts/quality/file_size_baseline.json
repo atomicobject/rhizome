@@ -83,7 +83,6 @@
   "pkg/search/planner/planner.go": 1185,
   "pkg/search/qualityeval/evaluate.go": 906,
   "pkg/search/queryframe/frame.go": 652,
-  "pkg/search/retrieval/graph_ppr.go": 934,
   "pkg/search/retrieval/seed_vector.go": 614,
   "pkg/search/semantic/chunker.go": 547,
   "pkg/search/semantic/note_syncer.go": 1451,

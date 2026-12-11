@@ -113,9 +113,9 @@ flowchart TD
   - All paths are vault-root-relative + slash-normalized + cleaned before hashing — see [[Code Intel - IDs + path normalization]] and [[PathRef contract]]. IDs are stable-ish across formatting, not immutable across large renames.
 - **The `module` anchor**: every code file gets a synthetic `kind: module` anchor; each symbol anchor is linked back via a `defines` edge (`module → symbol`).
 - **Typed directed edges** (`IntelEdge{SrcID, DstID, Kind, MetaJSON}`): the spine's relationship layer.
-  - **Doc-domain** (high signal, weight 1.0): `wikilink`, `coderef`, `mentions`. `mentions` (section → anchor) is the primary docs-to-code attachment path; coderefs/code-anchors are inputs that *produce* `mentions`, not replacements.
-  - **Code-domain** (best-effort, PPR-weighted): `calls` (0.25), `type_ref` (0.15), `member_ref` (0.12), `imports` (0.10), `tests` (0.08). Structural `defines` edges exist but carry no PPR weight. See `pkg/anchors/edge_kinds.go` for the authoritative weight/clamp/priority registry.
-  - SPEC-0011 freezes only `defines`/`mentions`/`calls`/`tests` as the *durable minimum*; the live registry is a superset.
+  - **Document links** include `wikilink`, `coderef` and `mentions`. Code references and anchors produce `mentions` edges from sections to anchors.
+  - **Code references** include `calls`, `type_ref`, `member_ref`, `imports` and `tests`. Structural `defines` edges connect modules to symbols.
+  - SPEC-0011 requires at least `defines`, `mentions`, `calls` and `tests`.
 - **Chunks + embeddings**: chunks (`IntelChunk`) are first-class records with provenance (`owner_type` ∈ `anchor`/`doc_section`/`ontology_node`, `ChunkFamily`, `granularity`, ordinal) so embedding sync is deterministic and scoped. Ontology-node chunks sidecar their invalidation metadata in `ontology_node_embedding_state` rather than widening the shared chunk table.
 - **FTS**: `intel_fts` rows index both anchors and doc sections (`item_type` ∈ `anchor`/`doc_section`) so lexical retrieval hits the same handles as semantic/graph evidence.
 
@@ -123,7 +123,7 @@ flowchart TD
 
 - `pkg/anchors/intel.go` — every spine entity struct: `IntelAnchor`, `IntelDocSection`, `IntelChunk`, `IntelEdge`, `IntelFTSRow`, `IntelOntologyNode`, embedding-state sidecar
 - `pkg/anchors/intel_util.go` — `intelAnchorID`, `intelDocSectionID`, `IntelChunkID` (the canonical ID hashers)
-- `pkg/anchors/edge_kinds.go` — `EdgeKinds` registry: domain, PPR weight, clamp, priority per edge kind
+- `IsCodeRefEdge` in `pkg/anchors/edge_kinds.go` identifies the relationships stored as code references.
 - `pkg/anchors/intel_extract_code.go` — `extractIntelCodeFromSummary`: code file → module/symbol anchors + `defines` edges + FTS
 - `pkg/anchors/intel_extract_notes.go` — `extractIntelDocSections`: note → doc sections + FTS
 - `pkg/anchors/intel_mentions.go` — `extractMentionCandidates`: note text → `mentions` edge candidates

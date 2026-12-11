@@ -27,8 +27,7 @@ const (
 
 // GraphRetriever expands note seeds through the legacy note graph boundary:
 // persisted doc scores/edges when fresh, otherwise Obsidian wikilink graph analysis.
-// It intentionally emits note-level candidates only; ontology node diffusion lives
-// in OntologyRetriever and GraphPPRRetriever.
+// It emits note-level candidates only. OntologyRetriever handles ontology nodes.
 type GraphRetriever struct {
 	VaultDef     obsidian.VaultDefinition
 	NoteReader   obsidian.NoteReader

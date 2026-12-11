@@ -53,7 +53,7 @@ flowchart TD
     PLAN --> RET{Retrieval fan-out}
     RET --> R1[Lexical retrievers]
     RET --> R2[Semantic vector]
-    RET --> R3[Graph and PPR]
+    RET --> R3[Graph and ontology neighbors]
     RET --> R4[Code edge retrievers]
     R1 --> RANK[Ranking and shaping]
     R2 --> RANK
