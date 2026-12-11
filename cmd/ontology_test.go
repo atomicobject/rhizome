@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
 	"github.com/atomicobject/rhizome/pkg/app/queryengine/runtimeproviders"
@@ -83,7 +84,7 @@ code-anchors:
 		codeanchor.WithBasePath(vault.path),
 		codeanchor.WithWriteAccess(),
 	)
-	_, err = anchorService.IngestNoteSource(ctx, testNoteSourceSnapshot(t, vault.path, filepath.Join(vault.path, "docs", "Anchored.md"), anchorNote))
+	_, err = anchorService.IngestNoteSource(ctx, testkit.NoteSource(t, "docs/Anchored.md", anchorNote, 0))
 	require.NoError(t, err)
 	require.NoError(t, anchorService.RecomputeAnchorScopes(ctx))
 	require.NoError(t, store.Close())

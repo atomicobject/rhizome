@@ -1,13 +1,12 @@
 package cmd
 
-import "github.com/atomicobject/rhizome/internal/testkit"
-
 import (
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
@@ -25,9 +24,15 @@ func TestInitCommand_AdvertisesWorkflowChoices(t *testing.T) {
 	require.Nil(t, initCmd.Flags().Lookup("template"))
 }
 
-func TestInitCommand_ExplainsRemovedFlags(t *testing.T) {
-
+func runInitCommand(t *testing.T, dir string, flags ...string) error {
+	t.Helper()
 	t.Setenv(repoSkipDelegateEnv, "1")
+	root := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
+	root.SetArgs(append([]string{"init", "--path", dir}, flags...))
+	return root.Execute()
+}
+
+func TestInitCommand_ExplainsRemovedFlags(t *testing.T) {
 	for flag, want := range map[string]string{
 		"--yes":            "--yes was removed",
 		"--template=core":  "use --workflow",
@@ -35,26 +40,14 @@ func TestInitCommand_ExplainsRemovedFlags(t *testing.T) {
 		"--reject-all":     "remembers what you keep",
 		"--eject-template": "use --eject",
 	} {
-		rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-		rootCmd.SetArgs([]string{"init", "--path", t.TempDir(), flag})
-		err := rootCmd.Execute()
-		rootCmd.SetArgs([]string{})
-		require.ErrorContains(t, err, want, flag)
+		require.ErrorContains(t, runInitCommand(t, t.TempDir(), flag), want, flag)
 	}
 }
 
 func TestInitCommand_CheckExitsOneAndWritesNothing(t *testing.T) {
-	commandOptions := newInitOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	t.Setenv(repoSkipDelegateEnv, "1")
 	dir := t.TempDir()
-	defer func() { commandOptions.initCheck, commandOptions.initPath = false, "" }()
 
-	rootCmd.SetArgs([]string{"init", "--path", dir, "--check"})
-	err := rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
+	err := runInitCommand(t, dir, "--check")
 
 	var exit silentExitError
 	require.ErrorAs(t, err, &exit)
@@ -63,25 +56,12 @@ func TestInitCommand_CheckExitsOneAndWritesNothing(t *testing.T) {
 }
 
 func TestInitCommand_WritesConfig(t *testing.T) {
-	commandOptions := newInitOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	t.Setenv(repoSkipDelegateEnv, "1")
 	dir := t.TempDir()
-	docsDir := filepath.Join(dir, "docs")
-	require.NoError(t, os.MkdirAll(docsDir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(docsDir, "readme.md"), []byte("# Docs"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644))
+	writeCmdFixture(t, dir, "docs/readme.md", "# Docs")
+	writeCmdFixture(t, dir, "main.go", "package main\n")
 	seedCurrentPinnedBinary(t, dir)
 
-	origPath := commandOptions.initPath
-	defer func() { commandOptions.initPath = origPath }()
-
-	rootCmd.SetArgs([]string{"init", "--path", dir})
-	err := rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
-	require.NoError(t, err)
+	require.NoError(t, runInitCommand(t, dir))
 
 	configPath := filepath.Join(dir, ".rhizome", "config.yml")
 	data, err := os.ReadFile(configPath)
@@ -105,9 +85,7 @@ func TestInitCommand_WritesConfig(t *testing.T) {
 	}
 	require.True(t, cfg.Code.Enabled)
 
-	ignorePath := filepath.Join(dir, ".rhizome", "ignore")
-	_, err = os.Stat(ignorePath)
-	require.NoError(t, err)
+	require.FileExists(t, filepath.Join(dir, ".rhizome", "ignore"))
 
 	gitignorePath := filepath.Join(dir, ".rhizome", ".gitignore")
 	gitignore, err := os.ReadFile(gitignorePath)
@@ -117,31 +95,14 @@ func TestInitCommand_WritesConfig(t *testing.T) {
 	require.Contains(t, string(gitignore), "!workflows.yml")
 	require.Contains(t, string(gitignore), "!ignore")
 
-	agentsPath := filepath.Join(dir, "AGENTS.md")
-	agents, err := os.ReadFile(agentsPath)
-	require.NoError(t, err)
-	require.Contains(t, string(agents), "<!-- BEGIN RZM INIT RHIZOME BLOCK -->")
-	require.Contains(t, string(agents), "# Rhizome integration")
-	_, err = os.Stat(filepath.Join(dir, "RHIZOME.md"))
-	require.ErrorIs(t, err, os.ErrNotExist)
+	requireInitAgentFiles(t, dir)
 }
 
 func TestInitCommand_WritesExternalBinaryManager(t *testing.T) {
-	commandOptions := newInitOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	t.Setenv(repoSkipDelegateEnv, "1")
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("# repo\n"), 0o644))
+	writeCmdFixture(t, dir, "README.md", "# repo\n")
 
-	origPath, origBinaryManager := commandOptions.initPath, commandOptions.initBinaryManager
-	t.Cleanup(func() { commandOptions.initPath, commandOptions.initBinaryManager = origPath, origBinaryManager })
-
-	rootCmd.SetArgs([]string{"init", "--path", dir, "--binary-manager", "external"})
-	err := rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
-	require.NoError(t, err)
+	require.NoError(t, runInitCommand(t, dir, "--binary-manager", "external"))
 
 	data, err := os.ReadFile(filepath.Join(dir, ".rhizome", "config.yml"))
 	require.NoError(t, err)
@@ -163,20 +124,11 @@ func seedCurrentPinnedBinary(t *testing.T, dir string) {
 }
 
 func TestInitCommand_RerunKeepsConfigAndUpdatesGeneratedFiles(t *testing.T) {
-	commandOptions := newInitOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	t.Setenv(repoSkipDelegateEnv, "1")
 	dir := t.TempDir()
-	docsDir := filepath.Join(dir, "docs")
-	require.NoError(t, os.MkdirAll(docsDir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(docsDir, "readme.md"), []byte("# Docs"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644))
+	writeCmdFixture(t, dir, "docs/readme.md", "# Docs")
+	writeCmdFixture(t, dir, "main.go", "package main\n")
 
-	// Create an existing config to ensure it's not modified
 	rhizomeDir := filepath.Join(dir, ".rhizome")
-	require.NoError(t, os.MkdirAll(rhizomeDir, 0o755))
 	existingConfig := `rhizome:
   version: ` + version.Version + `
 notes:
@@ -189,23 +141,16 @@ agents:
   agentsmd: on
 `
 	configPath := filepath.Join(rhizomeDir, "config.yml")
-	require.NoError(t, os.WriteFile(configPath, []byte(existingConfig), 0o644))
+	writeCmdFixture(t, dir, ".rhizome/config.yml", existingConfig)
 
 	seedCurrentPinnedBinary(t, dir)
-	origPath := commandOptions.initPath
-	defer func() { commandOptions.initPath = origPath }()
 
-	rootCmd.SetArgs([]string{"init", "--path", dir})
-	err := rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
-	require.NoError(t, err)
+	require.NoError(t, runInitCommand(t, dir))
 
-	// Config should be unchanged
 	data, err := os.ReadFile(configPath)
 	require.NoError(t, err)
 	require.Equal(t, existingConfig, string(data))
 
-	// Managed .gitignore should still be refreshed.
 	gitignorePath := filepath.Join(rhizomeDir, ".gitignore")
 	gitignore, err := os.ReadFile(gitignorePath)
 	require.NoError(t, err)
@@ -213,7 +158,11 @@ agents:
 	require.Contains(t, string(gitignore), "!workflows.yml")
 	require.Contains(t, string(gitignore), "!generated-files.yml")
 
-	// But templates should be updated
+	requireInitAgentFiles(t, dir)
+}
+
+func requireInitAgentFiles(t *testing.T, dir string) {
+	t.Helper()
 	agentsPath := filepath.Join(dir, "AGENTS.md")
 	agents, err := os.ReadFile(agentsPath)
 	require.NoError(t, err)

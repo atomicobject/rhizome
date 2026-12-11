@@ -4,28 +4,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"testing"
+
+	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"os"
-	"path/filepath"
-	"testing"
-
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRunGraphPathUsesOntologyOnlyFacts(t *testing.T) {
-	commandOptions := newGraphOptionsForTest(t)
-
 	ctx := context.Background()
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "docs", "effort.md"), []byte("# Effort\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "docs", "spec.md"), []byte("# Spec\n"), 0o644))
+	root := testkit.Vault(t, map[string]string{
+		".rhizome/config.yml": "notes:\n  includes: [\"**/*.md\"]\n",
+		"docs/effort.md":      "# Effort\n",
+		"docs/spec.md":        "# Spec\n",
+	})
 
 	store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
@@ -46,14 +42,10 @@ func TestRunGraphPathUsesOntologyOnlyFacts(t *testing.T) {
 	}}))
 	require.NoError(t, store.Close())
 
-	origVaultName := commandOptions.vaultName
-	origMaxHops := commandOptions.graphPathMaxHops
-	t.Cleanup(func() {
-		commandOptions.vaultName = origVaultName
-		commandOptions.graphPathMaxHops = origMaxHops
-	})
-	commandOptions.vaultName = root
-	commandOptions.graphPathMaxHops = 4
+	commandOptions := graphInvocationOptions{
+		vaultCommandOptions: &vaultCommandOptions{vaultName: root},
+		graphPathMaxHops:    4,
+	}
 
 	var out bytes.Buffer
 	cmd := &cobra.Command{}
