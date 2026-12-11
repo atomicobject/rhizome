@@ -166,17 +166,6 @@ func (r Registry) Validate() error {
 	return nil
 }
 
-func (r Registry) HasFront(path string) bool {
-	for _, declaration := range r.declarations {
-		for _, front := range declaration.Fronts {
-			if front.Path == path {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (r Registry) OperationIDForFront(path string) (OperationID, bool) {
 	for _, declaration := range r.declarations {
 		for _, front := range declaration.Fronts {
@@ -215,15 +204,6 @@ func (r Registry) Declaration(id OperationID) (Declaration, bool) {
 	return Declaration{}, false
 }
 
-func (r Registry) HasFrontOrDescendant(prefix string) bool {
-	for _, path := range r.FrontsWithPrefix(prefix) {
-		if path == prefix || strings.HasPrefix(path, prefix+" ") {
-			return true
-		}
-	}
-	return false
-}
-
 func (r Registry) FrontsWithPrefix(prefix string) []string {
 	paths := make([]string, 0)
 	for _, declaration := range r.declarations {
@@ -241,7 +221,7 @@ func (r Registry) FrontsWithoutPrefix(prefix string) []string {
 	paths := make([]string, 0)
 	for _, declaration := range r.declarations {
 		for _, front := range declaration.Fronts {
-			if front.Path != prefix && !strings.HasPrefix(front.Path, prefix) {
+			if !strings.HasPrefix(front.Path, prefix) {
 				paths = append(paths, front.Path)
 			}
 		}
