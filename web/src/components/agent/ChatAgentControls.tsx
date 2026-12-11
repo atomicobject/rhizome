@@ -281,10 +281,8 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
 
       if (!refreshed) return;
 
-      queryClient.setQueryData<AgentSettingsResponse>(key, (latest) => {
-        if (!latest) return;
-
-        // The probe can predate a save. Keep the latest settings and fill only missing lists.
+      // The probe can predate a save. Fill the displayed and confirmed choices independently.
+      const recover = (latest: AgentSettingsResponse) => {
         const harnesses = latest.harnesses.map((item) => {
           if (!missing(latest, item)) return item;
 
@@ -293,9 +291,13 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
           return status?.installed && status.models?.length ? { ...item, status } : item;
         });
 
-        if (harnesses.some((item, index) => item !== latest.harnesses[index]))
-          return { ...latest, harnesses };
-      });
+        return { ...latest, harnesses };
+      };
+
+      const saved = confirmed.get(queryClient);
+
+      if (saved) confirmed.set(queryClient, recover(saved));
+      queryClient.setQueryData<AgentSettingsResponse>(key, (latest) => latest && recover(latest));
     },
     skills,
     skillsLoading,

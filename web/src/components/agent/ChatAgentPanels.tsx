@@ -128,7 +128,11 @@ export function ModelPicker({
 
       if (navigated === "first") return true;
 
-      return row.harness === navigated.harness && (!navigated.id || row.id === navigated.id);
+      if (row.harness !== navigated.harness) return false;
+
+      const target = navigated.id || modelFor(statusOf(response, row.harness), "")?.id || "";
+
+      return row.id === target;
     }),
   );
 

@@ -163,18 +163,26 @@ describe("chat's agent picker", () => {
     expect(await screen.findByRole("button", { name: /^Sonnet 5.5/ })).toBeVisible();
   });
 
-  it("goes back to the saved choice when a save fails and settings cannot be read", async () => {
+  it("keeps recovered models and the saved choice when a save fails and settings cannot be read", async () => {
     http.on("PUT", "/api/agent/settings", () => jsonReply({ error: "busy" }, 500));
-    render(<Composer />);
+    const recovered = structuredClone(response);
+    response.harnesses[0]!.status.models = [];
+    http.on("GET", "/api/agent/settings", () => jsonReply(recovered), {
+      when: (request) => request.query.get("refresh") === "1",
+    });
+    const { queryClient } = render(<Composer />);
     const picker = await openPicker();
+    await within(picker).findByRole("option", { name: "GPT Sol" });
     http.on("GET", "/api/agent/settings", () => jsonReply({ error: "busy" }, 500));
     const reads = http.count("GET", "/api/agent/settings");
 
     fireEvent.click(within(picker).getByRole("option", { name: /Sonnet 5.5/ }));
 
     await waitFor(() => expect(http.count("GET", "/api/agent/settings")).toBe(reads + 1));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    expect(screen.getByRole("button", { name: "Opus 5.5 · High" })).toBeVisible();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    const reopened = await openPicker();
+    expect(within(reopened).getByRole("option", { name: "GPT Sol" })).toBeVisible();
+    expect(refreshes()).toHaveLength(1);
   });
 
   it("restores what the server holds after a save whose reply was lost", async () => {
@@ -246,7 +254,10 @@ describe("chat's agent picker", () => {
         installed: true,
         loggedIn: true,
         capabilities: codex.status.capabilities,
-        models: [{ id: "gemini-pro", displayName: "Gemini Pro", default: true }],
+        models: [
+          { id: "gemini-flash", displayName: "Gemini Flash" },
+          { id: "gemini-pro", displayName: "Gemini Pro", default: true },
+        ],
       },
     } satisfies AgentSettingsResponse["harnesses"][number];
 
