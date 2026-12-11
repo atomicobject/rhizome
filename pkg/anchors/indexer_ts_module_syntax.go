@@ -2,11 +2,7 @@
 
 package codeanchor
 
-import (
-	"strings"
-
-	sitter "github.com/tree-sitter/go-tree-sitter"
-)
+import sitter "github.com/tree-sitter/go-tree-sitter"
 
 func (t *TSIndexer) applyTSImportNode(node *sitter.Node, content []byte, fileDir string, out *tsImportBindings) {
 	if node == nil || node.Kind() != "import_statement" {
@@ -33,7 +29,7 @@ func (t *TSIndexer) applyTSImportNode(node *sitter.Node, content []byte, fileDir
 		}
 		switch child.Kind() {
 		case "identifier":
-			alias := strings.TrimSpace(nodeText(child, content))
+			alias := nodeText(child, content)
 			if alias == "" {
 				continue
 			}
@@ -44,7 +40,7 @@ func (t *TSIndexer) applyTSImportNode(node *sitter.Node, content []byte, fileDir
 			out.idents[alias] = SymbolRef{Lang: LangTS, Pkg: pkg, Name: name}
 		case "namespace_import":
 			if ident := tsFirstDescendant(child, "identifier"); ident != nil {
-				alias := strings.TrimSpace(nodeText(ident, content))
+				alias := nodeText(ident, content)
 				if alias != "" {
 					out.namespaces[alias] = pkg
 				}
@@ -127,7 +123,7 @@ func tsDirectIdentifiers(node *sitter.Node, content []byte) []string {
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child != nil && child.Kind() == "identifier" {
-			if name := strings.TrimSpace(nodeText(child, content)); isTSStableName(name) {
+			if name := nodeText(child, content); isTSStableName(name) {
 				names = append(names, name)
 			}
 		}

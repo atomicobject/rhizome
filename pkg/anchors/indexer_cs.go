@@ -167,7 +167,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 				EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
 			}
 			summary.Symbols = append(summary.Symbols, sym)
-			owner := c.joinPkg(pkg, name)
+			owner := joinPkgStrings(pkg, name)
 			summary.Annotations = append(summary.Annotations, c.collectAttributes(n, imports, namespace, fallbackPkg, owner, content, generated, annotationBudget-len(summary.Annotations))...)
 			summary.TypeRefs = append(summary.TypeRefs, c.attributeTypeRefs(n, imports, owner, namespace, fallbackPkg, content, filePath, generated, annotationBudget-len(summary.TypeRefs))...)
 			summary.Supers = append(summary.Supers, c.baseEdges(n, sym.NormalizeFQN(), namespace, fallbackPkg, content)...)
@@ -347,7 +347,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 				break
 			}
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
-			owner := c.joinPkg(pkg, name)
+			owner := joinPkgStrings(pkg, name)
 			summary.Symbols = append(summary.Symbols, Symbol{
 				Lang:      LangCs,
 				Kind:      SymField,
@@ -692,36 +692,36 @@ func (c *CSharpIndexer) pkgForReceiver(recv string, imports csImportContext, nam
 		return c.currentPkg(namespace, fallback, typeStack)
 	}
 	if recv == "this" && env.thisType.Name != "" {
-		return c.joinPkg(env.thisType.Pkg, env.thisType.Name)
+		return joinPkgStrings(env.thisType.Pkg, env.thisType.Name)
 	}
 	if strings.HasPrefix(recv, "this.") {
 		member := strings.TrimPrefix(recv, "this.")
 		if ref, ok := env.thisMembers[member]; ok {
-			return c.joinPkg(ref.Pkg, ref.Name)
+			return joinPkgStrings(ref.Pkg, ref.Name)
 		}
 	}
 	if ref, ok := env.locals[recv]; ok {
-		return c.joinPkg(ref.Pkg, ref.Name)
+		return joinPkgStrings(ref.Pkg, ref.Name)
 	}
 	if ref, ok := env.thisMembers[recv]; ok {
-		return c.joinPkg(ref.Pkg, ref.Name)
+		return joinPkgStrings(ref.Pkg, ref.Name)
 	}
 	// If receiver already contains dots, treat it as a full package path.
 	if strings.Contains(recv, ".") {
 		if ref, ok := c.resolveTypeChain(recv, imports, namespace, fallback); ok {
-			return c.joinPkg(ref.Pkg, ref.Name)
+			return joinPkgStrings(ref.Pkg, ref.Name)
 		}
 		pkg, name := c.splitQualified(recv, namespace, fallback)
 		if name == "" {
 			return recv
 		}
-		return c.joinPkg(pkg, name)
+		return joinPkgStrings(pkg, name)
 	}
 	if recv[0] == '_' || (recv[0] >= 'a' && recv[0] <= 'z') {
 		return ""
 	}
 	if ref, ok := imports.resolveSimpleType(recv, namespace, fallback); ok {
-		return c.joinPkg(ref.Pkg, ref.Name)
+		return joinPkgStrings(ref.Pkg, ref.Name)
 	}
 	if namespace != "" {
 		return namespace + "." + recv
@@ -760,13 +760,13 @@ func (c *CSharpIndexer) addNameOfRefs(n *sitter.Node, content []byte, imports cs
 	if arg == nil {
 		return true
 	}
-	raw := strings.TrimSpace(nodeText(arg, content))
+	raw := nodeText(arg, content)
 	if raw == "" {
 		return true
 	}
 	if refs := c.memberRefsFromAccess(arg, content, imports, namespace, fallback, ownerFQN, filePath); len(refs) > 0 {
 		summary.MemberRefs = append(summary.MemberRefs, refs...)
-		if typeRef, ok := c.resolveTypeChain(strings.TrimSpace(nodeText(arg.ChildByFieldName("expression"), content)), imports, namespace, fallback); ok {
+		if typeRef, ok := c.resolveTypeChain(nodeText(arg.ChildByFieldName("expression"), content), imports, namespace, fallback); ok {
 			summary.TypeRefs = append(summary.TypeRefs, TypeRef{
 				File:     filePath,
 				OwnerFQN: ownerFQN,
@@ -893,17 +893,6 @@ func (c *CSharpIndexer) splitQualified(raw, namespace, fallback string) (pkg, na
 		return fallback, raw
 	}
 	return "", raw
-}
-
-func (c *CSharpIndexer) joinPkg(pkg, name string) string {
-	switch {
-	case pkg == "":
-		return name
-	case name == "":
-		return pkg
-	default:
-		return pkg + "." + name
-	}
 }
 
 type csTypeEnv struct {
@@ -1212,7 +1201,7 @@ func (c *CSharpIndexer) typeRefsFromNode(typeNode *sitter.Node, imports csImport
 			if ref, ok := c.typeRefFromText(base, imports, namespace, fallback); ok {
 				refs = append(refs, ref)
 			}
-			raw := strings.TrimSpace(nodeText(n, content))
+			raw := nodeText(n, content)
 			if lt := strings.Index(raw, "<"); lt >= 0 && strings.HasSuffix(raw, ">") {
 				for _, part := range splitCSharpTypeArgs(raw[lt+1 : len(raw)-1]) {
 					if ref, ok := c.typeRefFromText(part, imports, namespace, fallback); ok {
@@ -1350,7 +1339,7 @@ func (c *CSharpIndexer) operatorName(n *sitter.Node, content []byte) string {
 	}
 	if n.Kind() == "conversion_operator_declaration" {
 		modifier := "op_Explicit"
-		raw := strings.TrimSpace(nodeText(n, content))
+		raw := nodeText(n, content)
 		if strings.HasPrefix(raw, "implicit") || strings.Contains(raw, " implicit operator ") {
 			modifier = "op_Implicit"
 		}
@@ -1359,7 +1348,7 @@ func (c *CSharpIndexer) operatorName(n *sitter.Node, content []byte) string {
 		}
 		return modifier
 	}
-	raw := strings.TrimSpace(nodeText(n, content))
+	raw := nodeText(n, content)
 	for _, tok := range []string{"+", "-", "*", "/", "==", "!=", "true", "false", ">", "<", ">=", "<=", "%", "&", "|", "^", "<<", ">>"} {
 		if strings.Contains(raw, " operator "+tok) {
 			return "operator " + tok
@@ -1647,7 +1636,7 @@ func (c *CSharpIndexer) propagateAssignmentType(n *sitter.Node, imports csImport
 	if !ok {
 		return
 	}
-	name := strings.TrimSpace(nodeText(left, content))
+	name := nodeText(left, content)
 	if name == "" {
 		return
 	}

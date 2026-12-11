@@ -211,7 +211,7 @@ func (p *PythonIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSu
 				if child.Kind() == "class_definition" || child.Kind() == "function_definition" {
 					p.processDefinition(child, classStack, pkg, content, decorators, imports, &summary)
 					if child.Kind() == "class_definition" {
-						name := text(child.ChildByFieldName("name"), content)
+						name := nodeText(child.ChildByFieldName("name"), content)
 						if name != "" {
 							knownTypeFQNs[name] = pythonFQN(pkg, classStack, name)
 						}
@@ -222,7 +222,7 @@ func (p *PythonIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSu
 						return
 					}
 					if child.Kind() == "function_definition" {
-						newOwner := pythonFQN(pkg, classStack, text(child.ChildByFieldName("name"), content))
+						newOwner := pythonFQN(pkg, classStack, nodeText(child.ChildByFieldName("name"), content))
 						localTypeFQNs = pythonLocalTypeFQNs(child, content, pkg, imports, classStack)
 						// Extract type refs from function signature.
 						typeRefs := p.extractFunctionTypeRefs(child, content, pkg, imports, newOwner, summary.FilePath)
@@ -237,7 +237,7 @@ func (p *PythonIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSu
 			return
 		case "class_definition":
 			p.processDefinition(node, classStack, pkg, content, nil, imports, &summary)
-			name := text(node.ChildByFieldName("name"), content)
+			name := nodeText(node.ChildByFieldName("name"), content)
 			if name != "" {
 				knownTypeFQNs[name] = pythonFQN(pkg, classStack, name)
 			}
@@ -247,7 +247,7 @@ func (p *PythonIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSu
 			return
 		case "function_definition":
 			p.processDefinition(node, classStack, pkg, content, nil, imports, &summary)
-			newOwnerFQN := pythonFQN(pkg, classStack, text(node.ChildByFieldName("name"), content))
+			newOwnerFQN := pythonFQN(pkg, classStack, nodeText(node.ChildByFieldName("name"), content))
 			localTypeFQNs = pythonLocalTypeFQNs(node, content, pkg, imports, classStack)
 			// Extract type refs from function signature.
 			typeRefs := p.extractFunctionTypeRefs(node, content, pkg, imports, newOwnerFQN, summary.FilePath)
@@ -311,7 +311,7 @@ func (p *PythonIndexer) processDefinition(node *sitter.Node, classStack []string
 		return
 	}
 	nameNode := node.ChildByFieldName("name")
-	name := text(nameNode, content)
+	name := nodeText(nameNode, content)
 	if name == "" {
 		return
 	}
@@ -451,11 +451,11 @@ func (p *PythonIndexer) extractDataclassFields(classNode *sitter.Node, classStac
 				// Pattern: name: Type = value
 				left := expr.ChildByFieldName("left")
 				if left != nil && left.Kind() == "identifier" {
-					fieldName = text(left, content)
+					fieldName = nodeText(left, content)
 					fieldNode = expr
 					// Type annotation is on the left side for typed assignments.
 					if ann := expr.ChildByFieldName("type"); ann != nil {
-						fieldType = text(ann, content)
+						fieldType = nodeText(ann, content)
 					}
 				}
 			case "type":
@@ -463,13 +463,13 @@ func (p *PythonIndexer) extractDataclassFields(classNode *sitter.Node, classStac
 				// The tree-sitter node structure for `name: Type` is a "type" node.
 				nameNode := expr.NamedChild(0)
 				if nameNode != nil {
-					fieldName = text(nameNode, content)
+					fieldName = nodeText(nameNode, content)
 					fieldNode = expr
 				}
 				if expr.NamedChildCount() > 1 {
 					typeNode := expr.NamedChild(1)
 					if typeNode != nil {
-						fieldType = text(typeNode, content)
+						fieldType = nodeText(typeNode, content)
 					}
 				}
 			}
@@ -521,7 +521,7 @@ func (p *PythonIndexer) extractReExports(root *sitter.Node, pkg string, content 
 			return
 		}
 		if n.Kind() == "import_from_statement" {
-			raw := text(n, content)
+			raw := nodeText(n, content)
 			reExports := parseReExports(raw, pkg)
 			for _, re := range reExports {
 				sym := Symbol{
@@ -632,7 +632,7 @@ func pythonLeadingDocstring(decl *sitter.Node, content []byte) string {
 	if strNode == nil || strNode.Kind() != "string" {
 		return ""
 	}
-	raw := strings.TrimSpace(text(strNode, content))
+	raw := nodeText(strNode, content)
 	return strings.TrimSpace(unquotePythonString(raw))
 }
 
@@ -648,7 +648,7 @@ func pythonModuleDocstring(root *sitter.Node, content []byte) string {
 	if strNode == nil || strNode.Kind() != "string" {
 		return pythonLeadingComments(content)
 	}
-	raw := strings.TrimSpace(text(strNode, content))
+	raw := nodeText(strNode, content)
 	return strings.TrimSpace(unquotePythonString(raw))
 }
 
@@ -704,7 +704,7 @@ func (p *PythonIndexer) callSite(node *sitter.Node, content []byte, pkg string, 
 	if fnNode == nil {
 		return nil
 	}
-	ident := text(fnNode, content)
+	ident := nodeText(fnNode, content)
 	if ident == "" {
 		return nil
 	}
@@ -797,7 +797,7 @@ func pythonLocalTypeFQNs(fn *sitter.Node, content []byte, pkg string, imports ma
 		if param == nil {
 			continue
 		}
-		raw := text(param, content)
+		raw := nodeText(param, content)
 		if raw == "" {
 			continue
 		}
@@ -870,7 +870,7 @@ func (p *PythonIndexer) extractFunctionTypeRefs(fn *sitter.Node, content []byte,
 			if param == nil {
 				continue
 			}
-			raw := text(param, content)
+			raw := nodeText(param, content)
 			if raw == "" {
 				continue
 			}
@@ -897,7 +897,7 @@ func (p *PythonIndexer) extractFunctionTypeRefs(fn *sitter.Node, content []byte,
 	// Extract return type annotation.
 	retType := fn.ChildByFieldName("return_type")
 	if retType != nil {
-		typeExpr := text(retType, content)
+		typeExpr := nodeText(retType, content)
 		if typeExpr != "" {
 			addTypeRef(typeExpr)
 		}
@@ -1096,14 +1096,14 @@ func extractIdentifiers(node *sitter.Node, content []byte) []string {
 		}
 		switch n.Kind() {
 		case "identifier", "dotted_name":
-			if name := text(n, content); name != "" {
+			if name := nodeText(n, content); name != "" {
 				// Preserve full dotted name for proper resolution
 				out = append(out, name)
 			}
 			return // Don't descend into dotted_name children (they're parts)
 		case "attribute":
 			// Handle chained attribute access like module.submodule.Class
-			if name := text(n, content); name != "" {
+			if name := nodeText(n, content); name != "" {
 				out = append(out, name)
 			}
 			return
@@ -1120,18 +1120,6 @@ func walkChildren(node *sitter.Node, classStack []string, fn func(*sitter.Node, 
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		fn(node.NamedChild(i), classStack)
 	}
-}
-
-func text(node *sitter.Node, content []byte) string {
-	if node == nil {
-		return ""
-	}
-	start := node.StartByte()
-	end := node.EndByte()
-	if end <= start || int(end) > len(content) {
-		return ""
-	}
-	return string(bytes.TrimSpace(content[start:end]))
 }
 
 // pythonModuleFromPath converts a file path to a Python module name.
@@ -1212,7 +1200,7 @@ func collectImportsAndAliases(root *sitter.Node, content []byte, currentPkg stri
 		}
 		switch n.Kind() {
 		case "import_statement", "import_from_statement":
-			raw := text(n, content)
+			raw := nodeText(n, content)
 			parseImport(raw, currentPkg, aliases, &modules, isInitPy)
 		}
 		for i := uint(0); i < n.NamedChildCount(); i++ {
@@ -1493,7 +1481,7 @@ func decoratorName(dec *sitter.Node, content []byte) string {
 	if nameNode == nil && dec.NamedChildCount() > 0 {
 		nameNode = dec.NamedChild(0)
 	}
-	name := text(nameNode, content)
+	name := nodeText(nameNode, content)
 	if name == "" {
 		return ""
 	}
@@ -1515,7 +1503,7 @@ func parseDecoratorArgsNode(dec *sitter.Node, content []byte) map[string]string 
 		}
 	}
 	if argsNode == nil {
-		return parseDecoratorArgs(text(dec, content))
+		return parseDecoratorArgs(nodeText(dec, content))
 	}
 	args := make(map[string]string)
 	for i := uint(0); i < argsNode.NamedChildCount(); i++ {
@@ -1524,8 +1512,8 @@ func parseDecoratorArgsNode(dec *sitter.Node, content []byte) map[string]string 
 			continue
 		}
 		if arg.Kind() == "keyword_argument" {
-			key := text(arg.ChildByFieldName("name"), content)
-			val := text(arg.ChildByFieldName("value"), content)
+			key := nodeText(arg.ChildByFieldName("name"), content)
+			val := nodeText(arg.ChildByFieldName("value"), content)
 			if key != "" && val != "" {
 				args[key] = val
 			}

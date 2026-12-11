@@ -121,7 +121,7 @@ func (t *TSIndexer) analyzeTSLexicalScope(root *sitter.Node, content []byte, cur
 		}
 		if refs := t.tsKnownLexicalCandidates(fn, content, currentPkg, *imports, scope); len(refs) > 0 {
 			imports.lexicalCalls[fn.StartByte()] = refs
-		} else if fn.Kind() == "identifier" && scope.blocked(strings.TrimSpace(nodeText(fn, content))) {
+		} else if fn.Kind() == "identifier" && scope.blocked(nodeText(fn, content)) {
 			imports.lexicalCalls[fn.StartByte()] = nil
 		}
 	})
@@ -231,7 +231,7 @@ func (t *TSIndexer) tsKnownLexicalCandidates(node *sitter.Node, content []byte, 
 	var refs []SymbolRef
 	switch node.Kind() {
 	case "identifier":
-		name := strings.TrimSpace(nodeText(node, content))
+		name := nodeText(node, content)
 		if local, ok := scope.lookup(name); ok {
 			refs = local
 		} else if imported, ok := imports.idents[name]; ok {
@@ -276,7 +276,7 @@ func tsMethodIsStatic(node *sitter.Node, content []byte) bool {
 	if node == nil || node.Kind() != "method_definition" {
 		return false
 	}
-	raw := strings.TrimSpace(nodeText(node, content))
+	raw := nodeText(node, content)
 	return strings.HasPrefix(raw, "static ") || strings.HasPrefix(raw, "public static ") || strings.HasPrefix(raw, "private static ") || strings.HasPrefix(raw, "protected static ")
 }
 

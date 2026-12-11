@@ -3,6 +3,7 @@
 package codeanchor
 
 import (
+	"bytes"
 	"errors"
 	"time"
 
@@ -42,4 +43,16 @@ func parseTreeWithTimeout(parser *sitter.Parser, content []byte, timeout time.Du
 		return nil, false, errors.New("tree-sitter parse failed")
 	}
 	return tree, false, nil
+}
+
+func nodeText(node *sitter.Node, content []byte) string {
+	if node == nil {
+		return ""
+	}
+	start := node.StartByte()
+	end := node.EndByte()
+	if end <= start || int(end) > len(content) {
+		return ""
+	}
+	return string(bytes.TrimSpace(content[start:end]))
 }

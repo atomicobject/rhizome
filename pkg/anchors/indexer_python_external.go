@@ -79,7 +79,7 @@ func collectPythonLocalBindings(root *sitter.Node, content []byte) map[string]st
 			return
 		}
 		if node.Kind() == "identifier" {
-			if name := strings.TrimSpace(text(node, content)); name != "" {
+			if name := nodeText(node, content); name != "" {
 				bindings[name] = struct{}{}
 			}
 			return
@@ -99,7 +99,7 @@ func collectPythonLocalBindings(root *sitter.Node, content []byte) map[string]st
 				return
 			}
 		}
-		raw := text(node, content)
+		raw := nodeText(node, content)
 		if index := strings.LastIndex(raw, " as "); index >= 0 {
 			alias := strings.TrimSpace(raw[index+4:])
 			alias = strings.TrimRight(alias, ":),]")
@@ -119,7 +119,7 @@ func collectPythonLocalBindings(root *sitter.Node, content []byte) map[string]st
 				params := node.ChildByFieldName("parameters")
 				if params != nil {
 					for i := uint(0); i < params.NamedChildCount(); i++ {
-						raw := strings.TrimSpace(text(params.NamedChild(i), content))
+						raw := nodeText(params.NamedChild(i), content)
 						raw = strings.TrimSpace(strings.TrimLeft(raw, "*"))
 						raw = strings.TrimSpace(strings.SplitN(raw, "=", 2)[0])
 						if colon := strings.Index(raw, ":"); colon >= 0 {
