@@ -8,12 +8,9 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/app/answer"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
-
 	"github.com/atomicobject/rhizome/pkg/app/unifiedsearch"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/search"
-	"github.com/atomicobject/rhizome/pkg/search/knowledge"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/spf13/cobra"
 )
@@ -137,10 +134,6 @@ This command is designed to support "agent task context" style workflows:
 	}
 }
 
-func resolveSeedHandles(ctx context.Context, raw []string, vaultPath string, intelStore *semdb.Store, seedLimit int) ([]knowledge.Handle, error) {
-	return unifiedsearch.ResolveSeedHandles(ctx, raw, vaultPath, intelStore, seedLimit)
-}
-
 func (commandOptions *searchInvocationOptions) addUnifiedSearchFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&commandOptions.unifiedIntent, "mode", "", "Search mode: search|docs_for_code|related_to_seed|overview|subsystem_overview|code_for_docs|find_usages|go_to_def|explain_symbol|tests_for_code|refactor_impact|callers|callees|implementers|overrides|imports|data_flow|security_audit, or free-form text for inference")
 	cmd.Flags().StringArrayVar(&commandOptions.unifiedSeeds, "seed", nil, "Seed(s): note path, file path, canonical handle (note:/file:/anchor:), or fqn:/symbol: lookups (directory seeds are sampled)")
@@ -163,12 +156,4 @@ func (commandOptions *searchInvocationOptions) addUnifiedSearchFlags(cmd *cobra.
 func (commandOptions *searchInvocationOptions) registerCodeSearchCommands(codeSearchCmd, rootCmd *cobra.Command) {
 	commandOptions.addUnifiedSearchFlags(codeSearchCmd)
 	rootCmd.AddCommand(codeSearchCmd)
-}
-
-func joinQueries(primary string, extras []string) string {
-	return unifiedsearch.JoinQueries(primary, extras)
-}
-
-func mergeSeedTokens(seeds, files []string) []string {
-	return unifiedsearch.MergeSeedTokens(seeds, files)
 }

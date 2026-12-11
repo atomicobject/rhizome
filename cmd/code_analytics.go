@@ -16,6 +16,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/app/presentation"
 	"github.com/atomicobject/rhizome/pkg/app/provideraccess"
+	"github.com/atomicobject/rhizome/pkg/app/unifiedsearch"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -428,7 +429,7 @@ func runDocCoverageSearch(cmd *cobra.Command, vaultPath string, vaultDef obsidia
 		}
 	}()
 
-	seedHandles, err := resolveSeedHandles(cmd.Context(), pathArgs, vaultPath, intelStore, searchLimit)
+	seedHandles, err := unifiedsearch.ResolveSeedHandles(cmd.Context(), pathArgs, vaultPath, intelStore, searchLimit)
 	if err != nil {
 		return nil, nil, warnings, err
 	}

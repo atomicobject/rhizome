@@ -35,11 +35,11 @@ func TestNormalizeExplicitQueryInputsUsesEffectiveModeBeforeDedupe(t *testing.T)
 	}, got)
 }
 
-func TestResolveSeedHandlesWithPathKinds_PreservesResolvedKindAndExactPath(t *testing.T) {
-	handles, err := ResolveSeedHandlesWithPathKinds(context.Background(), []string{
+func TestResolveSeedHandles_PreservesResolvedKindAndExactPath(t *testing.T) {
+	handles, err := ResolveSeedHandles(context.Background(), []string{
 		"note:notes/Decision.MD",
 		"file:pkg/Decision.mD",
-	}, nil, nil, 10)
+	}, t.TempDir(), nil, 10)
 	require.NoError(t, err)
 	require.Equal(t, []knowledge.Handle{
 		knowledge.NoteHandle("notes/Decision.MD"),
@@ -60,6 +60,7 @@ func TestResolveSeedHandles_CanonicalizesDurableCodeFilesAndDirectories(t *testi
 	}))
 
 	handles, err := ResolveSeedHandles(ctx, []string{
+		filepath.Join(vaultPath, "pkg/search/seed.go"),
 		"pkg/search/seed.go",
 		"pkg/search",
 		filepath.Join(vaultPath, "pkg/search"),

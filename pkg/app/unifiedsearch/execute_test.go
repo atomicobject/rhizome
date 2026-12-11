@@ -68,14 +68,19 @@ func TestExecuteCanonicalizesExplicitQueriesForRetrievalAnswerAndContinuation(t 
 		}}, nil
 	}
 	duplicate := Options{NoteFormats: testNoteFormats(t), IntentInput: string(search.IntentSearch), QueryInputs: []QueryInput{{Text: "policy"}, {Text: " policy ", Mode: string(search.IntentSearch)}}, VaultPath: t.TempDir()}
+	duplicate.Seeds = []string{"a.md", "file1.go"}
+	duplicate.Files = []string{"file2.go", "file1.go", " "}
 	first, err := Execute(context.Background(), ApplicationOptions{Profile: ProfileInteractive, VisibleLimit: 1, Runtime: duplicate, runRuntime: runRuntime})
 	require.NoError(t, err)
 	require.Equal(t, []QueryInput{{Text: "policy", Mode: string(search.IntentSearch)}}, first.Request.Queries)
 	require.Equal(t, first.Request.Queries, received[0])
+	require.Equal(t, []string{"a.md", "file1.go", "file2.go"}, first.Request.Seeds)
 	require.Len(t, first.Answer.MustRead, 1, "equivalent raw facets must not require unavailable multi-query facet evidence")
 	require.NotEmpty(t, first.Continuation)
 
 	canonical := duplicate
+	canonical.Seeds = first.Request.Seeds
+	canonical.Files = nil
 	canonical.QueryInputs = []QueryInput{{Text: "policy", Mode: string(search.IntentSearch)}}
 	second, err := Execute(context.Background(), ApplicationOptions{Profile: ProfileInteractive, VisibleLimit: 1, Runtime: canonical, Continuation: first.Continuation, runRuntime: runRuntime})
 	require.NoError(t, err)

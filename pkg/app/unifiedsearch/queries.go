@@ -6,12 +6,9 @@ import (
 	"github.com/atomicobject/rhizome/pkg/search"
 )
 
-func JoinQueries(primary string, extras []string) string {
-	return JoinQueryInputs(NormalizeQueryInputs(primary, extras, ""))
-}
-
 func NormalizeQueryInputs(primary string, extras []string, mode string) []QueryInput {
-	items := make([]string, 0, 1+len(extras))
+	mode = strings.TrimSpace(mode)
+	out := make([]QueryInput, 0, 1+len(extras))
 	seen := make(map[string]struct{}, 1+len(extras))
 
 	add := func(s string) {
@@ -23,16 +20,12 @@ func NormalizeQueryInputs(primary string, extras []string, mode string) []QueryI
 			return
 		}
 		seen[s] = struct{}{}
-		items = append(items, s)
+		out = append(out, QueryInput{Text: s, Mode: mode})
 	}
 
 	add(primary)
 	for _, q := range extras {
 		add(q)
-	}
-	out := make([]QueryInput, 0, len(items))
-	for _, item := range items {
-		out = append(out, QueryInput{Text: item, Mode: strings.TrimSpace(mode)})
 	}
 	return out
 }
