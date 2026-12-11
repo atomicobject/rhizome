@@ -159,7 +159,7 @@ func previewFromHit(group semanticQueryGroup, vaultPath string, anchors map[stri
 		full, ok := safeJoinVaultPath(vaultPath, group.match.Path)
 		if ok {
 			if b, err := os.ReadFile(full); err == nil {
-				if span := strings.TrimSpace(extractSpan(b, a.StartByte, a.EndByte, a.StartLine, a.EndLine)); span != "" {
+				if span := strings.TrimSpace(codeanchor.ExtractSpan(b, a)); span != "" {
 					if isLowSignalSpan(span) {
 						continue
 					}
