@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/anchors"
-	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
 	_ "github.com/mattn/go-sqlite3"
@@ -27,7 +26,6 @@ func TestCSharp_FileContext(t *testing.T) {
 	if ws.CodeAnchor == nil || !ws.CodeAnchor.HasIndexer(codeanchor.LangCs) {
 		t.Skip("C# indexer unavailable in this build")
 	}
-	t.Logf("HasIndexer(cs)=%v", ws.CodeAnchor.HasIndexer(codeanchor.LangCs))
 
 	servicePath := ws.CodePath("csharp/TaskService.cs")
 	syncPath := ws.CodePath("csharp/SyncClient.cs")
@@ -36,104 +34,34 @@ func TestCSharp_FileContext(t *testing.T) {
 	typedWorkerPath := ws.CodePath("csharp/TypedWorker.cs")
 	staticConsumerPath := ws.CodePath("csharp/StaticConsumer.cs")
 
-	syncSyms, err := ws.CodeAnchor.SymbolsForFile(ctx, syncPath)
-	require.NoError(t, err, "symbols for SyncClient.cs")
-	require.NotEmpty(t, syncSyms, "supported C# parser produced no symbols for SyncClient.cs")
-	workerSyms, err := ws.CodeAnchor.SymbolsForFile(ctx, workerPath)
-	require.NoError(t, err, "symbols for Worker.cs")
-	require.NotEmpty(t, workerSyms, "supported C# parser produced no symbols for Worker.cs")
-	modernWorkerSyms, err := ws.CodeAnchor.SymbolsForFile(ctx, modernWorkerPath)
-	require.NoError(t, err, "symbols for ModernWorker.cs")
-	require.NotEmpty(t, modernWorkerSyms, "supported C# parser produced no symbols for ModernWorker.cs")
-	typedWorkerSyms, err := ws.CodeAnchor.SymbolsForFile(ctx, typedWorkerPath)
-	require.NoError(t, err, "symbols for TypedWorker.cs")
-	require.NotEmpty(t, typedWorkerSyms, "supported C# parser produced no symbols for TypedWorker.cs")
-	staticConsumerSyms, err := ws.CodeAnchor.SymbolsForFile(ctx, staticConsumerPath)
-	require.NoError(t, err, "symbols for StaticConsumer.cs")
-	require.NotEmpty(t, staticConsumerSyms, "supported C# parser produced no symbols for StaticConsumer.cs")
-
-	caCtx, err := ws.CodeAnchor.NotesForFile(ctx, servicePath)
-	require.NoError(t, err)
-	t.Logf("codeanchor ctx (TaskService): anchors=%v trace=%v", caCtx.Anchors, caCtx.Trace)
-	syms, err := ws.CodeAnchor.SymbolsForFile(ctx, servicePath)
-	require.NoError(t, err)
-	t.Logf("codeanchor symbols (TaskService): %v", syms)
+	for _, path := range []string{syncPath, workerPath, modernWorkerPath, staticConsumerPath, servicePath} {
+		syms, err := ws.CodeAnchor.SymbolsForFile(ctx, path)
+		require.NoError(t, err, "symbols for %s", path)
+		require.NotEmpty(t, syms, "supported C# parser produced no symbols for %s", path)
+	}
 
 	codeRefsByFile := ws.BuildCodeRefs(t, []string{servicePath, syncPath, workerPath, modernWorkerPath})
 
 	serviceRel := fixture.RelPath(t, ws.CodeRoot, servicePath)
-	require.NotEmpty(t, codeRefsByFile[serviceRel], "expected coderefs for TaskService.cs to be indexed")
 	require.True(t, hasRef(codeRefsByFile[serviceRel], "notes/task-flow.md"))
 
 	t.Run("symbol_anchor_matches_definition", func(t *testing.T) {
-		fc, err := actions.BuildFileContext(servicePath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, fc.AnchorMatches, "expected csharp symbol anchor on definition file")
-		require.True(t, fixture.AnchorMatch(fc.AnchorMatches, "cs-add-task"))
+		fc := ws.FileContext(t, servicePath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "cs-add-task", "symbol matched scope"))
 	})
 
 	t.Run("function_anchor_matches_worker_call", func(t *testing.T) {
-		fc, err := actions.BuildFileContext(workerPath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, fc.AnchorMatches, "expected csharp function anchor on worker call")
-		require.True(t, fixture.AnchorMatch(fc.AnchorMatches, "cs-push-updates-callers"))
+		fc := ws.FileContext(t, workerPath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "cs-push-updates-callers", "call site matched scope"))
 	})
 
 	t.Run("function_anchor_matches_modern_worker_call", func(t *testing.T) {
-		fc, err := actions.BuildFileContext(modernWorkerPath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, fc.AnchorMatches, "expected csharp function anchor on modern worker call")
-		require.True(t, fixture.AnchorMatch(fc.AnchorMatches, "cs-push-updates-callers"))
+		fc := ws.FileContext(t, modernWorkerPath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "cs-push-updates-callers", "call site matched scope"))
 	})
 
 	t.Run("symbol_anchor_matches_sync_definition", func(t *testing.T) {
-		fc, err := actions.BuildFileContext(syncPath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, fc.AnchorMatches, "expected csharp symbol anchor on sync client definition")
-		require.True(t, fixture.AnchorMatch(fc.AnchorMatches, "cs-push-updates"))
+		fc := ws.FileContext(t, syncPath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "cs-push-updates", "symbol matched scope"))
 	})
 

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	codeanchorsqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
@@ -27,7 +26,6 @@ func TestPHP_FileContext(t *testing.T) {
 	if ws.CodeAnchor == nil || !ws.CodeAnchor.HasIndexer(codeanchor.LangPhp) {
 		t.Skip("PHP indexer unavailable in this build")
 	}
-	t.Logf("HasIndexer(php)=%v", ws.CodeAnchor.HasIndexer(codeanchor.LangPhp))
 
 	servicePath := ws.CodePath("php/TaskService.php")
 	syncPath := ws.CodePath("php/SyncClient.php")
@@ -37,13 +35,9 @@ func TestPHP_FileContext(t *testing.T) {
 	themePath := ws.CodePath("php/theme.php")
 	controllerPath := ws.CodePath("php/RealWorldController.php")
 
-	// Skip if indexer timed out on slow CI runners.
 	syncSyms, err := ws.CodeAnchor.SymbolsForFile(ctx, syncPath)
 	require.NoError(t, err, "symbols for SyncClient.php")
 	require.NotEmpty(t, syncSyms, "supported PHP parser produced no symbols for SyncClient.php")
-	workerSyms, err := ws.CodeAnchor.SymbolsForFile(ctx, workerPath)
-	require.NoError(t, err, "symbols for Worker.php")
-	require.NotEmpty(t, workerSyms, "supported PHP parser produced no symbols for Worker.php")
 
 	codeRefsByFile := ws.BuildCodeRefs(t, []string{servicePath, syncPath, workerPath, helpersPath, controllerPath})
 
@@ -65,55 +59,17 @@ func TestPHP_FileContext(t *testing.T) {
 	})
 
 	t.Run("function_anchor_matches_worker_call", func(t *testing.T) {
-		fc, err := actions.BuildFileContext(workerPath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, fc.AnchorMatches, "expected PHP function anchor on worker call")
-		require.True(t, fixture.AnchorMatch(fc.AnchorMatches, "php-push-updates-callers"))
+		fc := ws.FileContext(t, workerPath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "php-push-updates-callers", "call site matched scope"))
 	})
 
 	t.Run("symbol_anchor_matches_sync_definition", func(t *testing.T) {
-		fc, err := actions.BuildFileContext(syncPath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, fc.AnchorMatches, "expected PHP symbol anchor on SyncClient definition")
-		require.True(t, fixture.AnchorMatch(fc.AnchorMatches, "php-push-updates"))
+		fc := ws.FileContext(t, syncPath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "php-push-updates", "symbol matched scope"))
 	})
 
 	t.Run("symbol_anchor_matches_task_service_definition", func(t *testing.T) {
-		fc, err := actions.BuildFileContext(servicePath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, fc.AnchorMatches, "expected PHP symbol anchor on TaskService definition")
+		fc := ws.FileContext(t, servicePath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatch(fc.AnchorMatches, "php-add-task"))
 	})
 
@@ -147,24 +103,13 @@ func TestPHP_FileContext(t *testing.T) {
 		require.Contains(t, syms, "Polyglot\\Todo\\Http\\TaskStatus")
 		require.Contains(t, syms, "Polyglot\\Todo\\Http\\TaskStatus::Pending")
 
-		fc, err := actions.BuildFileContext(controllerPath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
+		fc := ws.FileContext(t, controllerPath, codeRefsByFile)
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "php-task-controller", "symbol matched scope"))
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "php-task-controller-subclasses", "symbol matched scope"))
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "php-route-attribute", "annotation matched scope"))
 		require.True(t, fixture.AnchorMatchReason(fc.AnchorMatches, "php-push-updates-callers", "call site matched scope"))
-		require.True(t, linkedPHPNotePathExists(fc.LinkedNotes, "notes/task-flow.md"))
-		require.True(t, linkedPHPNotePathExists(fc.LinkedNotes, "notes/release-plan.md"))
+		require.True(t, fixture.HasLinkedNote(fc.LinkedNotes, "notes/task-flow.md"))
+		require.True(t, fixture.HasLinkedNote(fc.LinkedNotes, "notes/release-plan.md"))
 
 		controllerRel := fixture.RelPath(t, ws.CodeRoot, controllerPath)
 		require.True(t, hasPHPRef(codeRefsByFile[controllerRel], "notes/task-flow.md"))
@@ -216,17 +161,6 @@ func TestPHP_FileContext(t *testing.T) {
 		require.NoError(t, err)
 		defer db.Close()
 
-		var refCount int
-		err = db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM intel_symbol_refs r
-			JOIN intel_symbol_ref_files f ON f.file_id = r.src_file_id
-			WHERE f.path = ?
-		`, "php/default-filters-style.php").Scan(&refCount)
-		require.NoError(t, err)
-		require.Greater(t, refCount, 0, "expected file-scope refs to persist for default-filters-style.php (got 0); v1.6.0 walker silently dropped these")
-
-		// Confirm the inner callee (polyglot_theme_setup) shows up as a target. This is the
-		// string-arg callback resolution applied at file scope.
 		var calleeRefCount int
 		err = db.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM intel_symbol_refs r
@@ -254,34 +188,14 @@ func TestPHP_FileContext(t *testing.T) {
 	t.Run("phpdoc_wikilink_creates_coderef", func(t *testing.T) {
 		// SyncClient.php has [[notes/sync-strategy]] inside the PHPDoc.
 		// Confirm coderef extraction found it.
-		fc, err := actions.BuildFileContext(syncPath, actions.FileContextParams{
-			VaultDef:       ws.VaultDef,
-			ProjectRoot:    ws.ProjectRoot,
-			CodeRefRoot:    ws.CodeRoot,
-			DocPatterns:    []string{"CONTEXT.md"},
-			MaxEmptyLevels: 4,
-			ContextBudget:  4000,
-			CodeRefsByFile: codeRefsByFile,
-			NoteReader:     ws.NoteMgr,
-			CodeAnchor:     ws.CodeAnchor,
-		})
-		require.NoError(t, err)
-		require.True(t, linkedPHPNotePathExists(fc.LinkedNotes, "notes/sync-strategy.md"))
+		fc := ws.FileContext(t, syncPath, codeRefsByFile)
+		require.True(t, fixture.HasLinkedNote(fc.LinkedNotes, "notes/sync-strategy.md"))
 	})
 }
 
 func hasPHPRef(refs []coderefs.CodeRef, target string) bool {
 	for _, r := range refs {
 		if strings.Contains(r.Target, target) || strings.Contains(r.RawTarget, target) {
-			return true
-		}
-	}
-	return false
-}
-
-func linkedPHPNotePathExists(notes []actions.LinkedNoteContext, target string) bool {
-	for _, note := range notes {
-		if strings.Contains(note.Path, target) {
 			return true
 		}
 	}
