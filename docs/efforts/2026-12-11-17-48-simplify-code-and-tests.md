@@ -8,6 +8,7 @@ status: complete
 summary: "Remove unused paths, consolidate repeated logic and retire redundant tests while preserving behavior."
 governing-specs: ["[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
 closed-at: "2026-12-11T23:43:22Z"
+pull-requests: ["#243"]
 ---
 
 # Simplify Rhizome code and tests
@@ -68,8 +69,9 @@ One reviewed pull request with simpler code and tests, ready for human merge.
 | Round | Reviewer | Verdict | Open findings | Head |
 | --- | --- | --- | --- | --- |
 | sol-loop 1 | Gemini 4 Neon | Approved | None | `07f19bda5` |
+| greptile 1 | Greptile | 5/5 | None | `9fe330154` |
 
-S1 clarified the scope of the temporary probes. S2 records the potential impact on external Go importers below. S3 required no change. The original and current summary deduplication both keep the first blank key. The pull request records the final Greptile review and CI results.
+S1 clarified the scope of the temporary probes. S2 records the potential impact on external Go importers below. S3 required no change. The original and current summary deduplication both keep the first blank key. The [pull request](https://github.com/atomicobject/rhizome/pull/243) records the final Greptile review and CI results.
 
 ## Deviations
 
@@ -88,4 +90,4 @@ Check the owning spec alongside the call graph before retiring an exported helpe
 
 ## Status
 
-Local verification and independent review are complete. The pull request remains subject to Greptile review, CI and human merge.
+Local verification and independent review are complete. PR #243 carries the changes for human merge after CI and final review.
