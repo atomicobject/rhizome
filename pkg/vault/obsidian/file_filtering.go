@@ -5,6 +5,7 @@ package obsidian
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // FuzzyMatch determines if a file path matches a search pattern
@@ -14,91 +15,55 @@ func FuzzyMatch(pattern, path string) bool {
 		return false
 	}
 
-	hasDirectorySpecifier := strings.Contains(pattern, "/")
-
-	// Prevent patterns with multiple slashes (not supported)
-	if hasDirectorySpecifier && strings.Count(pattern, "/") > 1 {
-		return false
-	}
-
-	patternLower := strings.ToLower(pattern)
-	pathLower := strings.ToLower(path)
-
-	if hasDirectorySpecifier {
-		dirPattern, contentPattern, _ := strings.Cut(patternLower, "/")
-
-		if !matchesDirectory(dirPattern, pathLower) {
+	pattern = strings.ToLower(pattern)
+	path = strings.ToLower(path)
+	if dirPattern, contentPattern, ok := strings.Cut(pattern, "/"); ok {
+		if strings.Contains(contentPattern, "/") {
 			return false
 		}
-
-		if contentPattern != "" {
-			parts := strings.SplitN(pathLower, "/", 2)
-			if len(parts) < 2 {
-				return false
-			}
-
-			return matchesContent(contentPattern, parts[1])
+		dir, content, hasContent := strings.Cut(path, "/")
+		if !matchesDirectory(dirPattern, dir) {
+			return false
 		}
-
-		return true
+		return contentPattern == "" || (hasContent && matchesContent(contentPattern, content, true))
 	}
 
-	if strings.Contains(patternLower, ".") {
-		return matchesDottedPattern(patternLower, pathLower)
-	}
-	return matchesContentOnly(patternLower, pathLower)
-}
-
-// matchesDirectory checks if a directory pattern matches the beginning of a path
-// Handles single character prefix matching
-func matchesDirectory(dirPattern string, path string) bool {
-	pathParts := strings.Split(path, "/")
-	if len(pathParts) == 0 {
+	if strings.Contains(pattern, ".") {
+		for segment := range strings.SplitSeq(path, "/") {
+			if matchesContent(pattern, segment, false) {
+				return true
+			}
+		}
 		return false
 	}
-
-	firstPathSegment := pathParts[0]
-
-	if containsWildcards(dirPattern) {
-		return wildcardMatch(dirPattern, firstPathSegment)
-	}
-
-	// Single character directory match allows prefix matching
-	if len(dirPattern) == 1 {
-		return strings.HasPrefix(firstPathSegment, dirPattern)
-	}
-
-	return firstPathSegment == dirPattern
+	return matchesContent(pattern, path, false)
 }
 
-// matchesContent checks if content words match sequentially with word boundaries
-func matchesContent(contentPattern string, content string) bool {
-	// If pattern contains wildcards, use wildcard matching against the content
-	if containsWildcards(contentPattern) {
-		return wildcardMatch(contentPattern, content)
+func matchesDirectory(pattern, dir string) bool {
+	if strings.ContainsAny(pattern, "*?") {
+		return wildcardMatch(pattern, dir, true)
 	}
-
-	return matchesOrderedWords(contentPattern, content)
+	if len(pattern) == 1 {
+		return strings.HasPrefix(dir, pattern)
+	}
+	return dir == pattern
 }
 
-// matchesContentOnly checks if a pattern matches anywhere in the path
-func matchesContentOnly(pattern string, path string) bool {
-	// If pattern contains wildcards, use wildcard matching against the whole path (match anywhere)
-	if containsWildcards(pattern) {
-		return wildcardMatchAnywhere(pattern, path)
+func matchesContent(pattern, searchText string, anchorWildcards bool) bool {
+	if strings.ContainsAny(pattern, "*?") {
+		return wildcardMatch(pattern, searchText, anchorWildcards)
 	}
 
-	return matchesOrderedWords(pattern, path)
-}
-
-func matchesOrderedWords(pattern, searchText string) bool {
-	for _, word := range splitWords(pattern) {
+	words := strings.FieldsFunc(pattern, func(r rune) bool {
+		return r == '-' || r == '_' || r == '.' || unicode.IsSpace(r)
+	})
+	for _, word := range words {
 		for {
 			index := strings.Index(searchText, word)
 			if index == -1 {
 				return false
 			}
-			if isWordBoundary(searchText, index) {
+			if index == 0 || isDelimiter(searchText[index-1]) {
 				searchText = searchText[index+len(word):]
 				break
 			}
@@ -109,17 +74,6 @@ func matchesOrderedWords(pattern, searchText string) bool {
 	return true
 }
 
-// matchesDottedPattern ensures dotted patterns can match any individual path segment.
-func matchesDottedPattern(pattern, path string) bool {
-	for _, segment := range strings.Split(path, "/") {
-		if matchesContentOnly(pattern, segment) {
-			return true
-		}
-	}
-	return false
-}
-
-// isDelimiter checks if a byte is a delimiter character
 func isDelimiter(b byte) bool {
 	switch b {
 	case '/', '-', '_', ' ', '.', ',', '(', ')':
@@ -129,48 +83,11 @@ func isDelimiter(b byte) bool {
 	}
 }
 
-// isWordBoundary checks if a position represents a word boundary
-func isWordBoundary(text string, pos int) bool {
-	if pos == 0 {
-		return true
-	}
-	if pos >= len(text) {
-		return false
-	}
-	return isDelimiter(text[pos-1])
-}
-
-// splitWords splits text into words, treating hyphens, underscores, and dots as separators
-func splitWords(text string) []string {
-	parts := strings.Fields(text)
-	var result []string
-
-	for _, part := range parts {
-		for _, hp := range strings.Split(part, "-") {
-			for _, up := range strings.Split(hp, "_") {
-				for _, dp := range strings.Split(up, ".") {
-					if dp != "" {
-						result = append(result, dp)
-					}
-				}
-			}
-		}
-	}
-
-	return result
-}
-
-// containsWildcards returns true if the pattern contains '*' or '?'
-func containsWildcards(pattern string) bool {
-	return strings.ContainsAny(pattern, "*?")
-}
-
-// wildcardMatch matches text against a shell-style wildcard pattern supporting '*' and '?'
-// The match is anchored to the full string.
-func wildcardMatch(pattern string, text string) bool {
-	// Escape regex special characters except for '*' and '?'
+func wildcardMatch(pattern, text string, anchored bool) bool {
 	var builder strings.Builder
-	builder.WriteString("^")
+	if anchored {
+		builder.WriteString("^")
+	}
 	for _, ch := range pattern {
 		switch ch {
 		case '*':
@@ -184,35 +101,9 @@ func wildcardMatch(pattern string, text string) bool {
 			builder.WriteRune(ch)
 		}
 	}
-	builder.WriteString("$")
-
-	rx, err := regexp.Compile(builder.String())
-	if err != nil {
-		// Fallback: no match on invalid regex
-		return false
+	if anchored {
+		builder.WriteString("$")
 	}
-	return rx.MatchString(text)
-}
-
-// wildcardMatchAnywhere matches text if the wildcard pattern appears anywhere in the text
-func wildcardMatchAnywhere(pattern string, text string) bool {
-	var builder strings.Builder
-	for _, ch := range pattern {
-		switch ch {
-		case '*':
-			builder.WriteString(".*")
-		case '?':
-			builder.WriteString(".")
-		case '.', '+', '(', ')', '|', '[', ']', '{', '}', '^', '$', '\\':
-			builder.WriteString("\\")
-			builder.WriteRune(ch)
-		default:
-			builder.WriteRune(ch)
-		}
-	}
-	rx, err := regexp.Compile(builder.String())
-	if err != nil {
-		return false
-	}
-	return rx.MatchString(text)
+	matched, err := regexp.MatchString(builder.String(), text)
+	return err == nil && matched
 }

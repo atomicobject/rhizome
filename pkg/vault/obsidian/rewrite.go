@@ -1,13 +1,14 @@
 package obsidian
 
 import (
-	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 )
 
 // IsCaseInsensitiveFS returns true if the current OS typically uses a case-insensitive filesystem.
@@ -72,8 +73,7 @@ func restoreProtectedRegions(content string, regions []protectedRegion) string {
 
 // RewriteLinksInContent updates internal wikilinks and markdown links targeting oldPath to point to newPath.
 // It preserves alias text and fragments (headings/block refs) and returns the rewritten content plus count of replacements.
-// If basenameUnique is true, links matching just the basename (without folder) will also be rewritten.
-// Set basenameUnique to false if there are other notes with the same basename in different folders.
+// Use RewriteLinksInContentWithOptions to disable basename matching for ambiguous names.
 func RewriteLinksInContent(content, oldPath, newPath string) (string, int) {
 	return RewriteLinksInContentWithOptions(content, oldPath, newPath, true)
 }
@@ -94,6 +94,11 @@ func RewriteLinksInContentWithOptions(content, oldPath, newPath string, basename
 func RewriteLinksPreservingDisplay(content, oldPath, newPath string, basenameUnique bool) (string, int) {
 	return rewriteLinksInContent(content, oldPath, newPath, basenameUnique, true)
 }
+
+var (
+	rewriteWikiPattern     = regexp.MustCompile(`(!)?\[\[(.+?)\]\]`)
+	rewriteMarkdownPattern = regexp.MustCompile(`(!)?\[([^\]]*)\]\(([^)]+)\)`)
+)
 
 func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, preserveDisplay bool, oldPathAliases ...string) (string, int) {
 	// Protect code blocks and inline code from modification
@@ -129,164 +134,81 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		return false
 	}
 
-	// Wikilinks and embeds: ![[...]] or [[...]]
-	wikiPattern := regexp.MustCompile(`(!)?\[\[(.+?)\]\]`)
 	rewriteCount := 0
-
-	protectedContent = wikiPattern.ReplaceAllStringFunc(protectedContent, func(match string) string {
-		m := wikiPattern.FindStringSubmatch(match)
-		if len(m) < 3 {
-			return match
-		}
-		isEmbed := m[1] == "!"
-		inner := m[2]
-
-		targetPart := inner
-		aliasPart := ""
-		if pipeIdx := strings.Index(inner, "|"); pipeIdx != -1 {
-			targetPart = inner[:pipeIdx]
-			aliasPart = inner[pipeIdx+1:]
-		}
-
-		fragment := ""
-		base := targetPart
-		if hashIdx := strings.Index(base, "#"); hashIdx != -1 {
-			fragment = base[hashIdx:]
-			base = base[:hashIdx]
-		}
+	rewriteTarget := func(target string, markdown bool) (string, bool) {
+		base, fragment := splitRewriteFragment(target)
 		if (oldFragment != "" || preserveDisplay) && fragment != oldFragment {
-			return match
+			return "", false
 		}
 
-		ext := filepath.Ext(base)
+		decoded := base
+		if markdown {
+			decoded = markdownsyntax.DecodeMarkdownPath(base)
+		}
+		ext := filepath.Ext(decoded)
 		hadExt := ext != ""
-		if ext == "" {
+		if !hadExt {
 			ext = oldExt
 		}
-		targetNorm := NormalizeWithDefaultExt(base, ext)
-		targetBase := strings.TrimSuffix(targetNorm, ext)
-		// Match against full path OR just basename (Obsidian links often omit folder)
-		// Only match by basename if basenameUnique is true (no other notes share this basename)
-		// Use OS-appropriate case sensitivity (case-insensitive on macOS/Windows)
-		matchedByBasename := basenameUnique && pathsEqual(targetBase, oldBasename) && !pathsEqual(targetBase, oldBase)
-		matchedByFullPath := matchesFullPath(targetNorm, targetBase)
-		if !matchedByFullPath && !matchedByBasename {
-			return match
+		norm := NormalizeWithDefaultExt(decoded, ext)
+		stem := strings.TrimSuffix(norm, ext)
+
+		var replacement string
+		switch {
+		case basenameUnique && pathsEqual(stem, oldBasename) && !pathsEqual(stem, oldBase):
+			replacement = newBasename
+			if hadExt {
+				replacement += ext
+			}
+		case matchesFullPath(norm, stem):
+			replacement = newNorm
+			if !hadExt {
+				replacement = strings.TrimSuffix(replacement, newExt)
+			}
+		default:
+			return "", false
 		}
 
-		// If matched by basename only, use the new basename (preserve link style without folder)
-		var newBase string
-		if matchedByBasename {
-			newBase = newBasename
-			if hadExt {
-				newBase += ext
-			}
-		} else {
-			newBase = newNorm
-			if !hadExt {
-				newBase = strings.TrimSuffix(newBase, newExt)
-			}
+		if decoded != base {
+			replacement = url.PathEscape(replacement)
 		}
 		if newFragment != "" {
 			fragment = newFragment
 		}
-		newTarget := newBase + fragment
-		if preserveDisplay && aliasPart == "" && !isEmbed {
-			aliasPart = targetPart
-		}
-		if aliasPart != "" {
-			newTarget += "|" + aliasPart
-		}
 		rewriteCount++
-		prefix := ""
-		if isEmbed {
-			prefix = "!"
-		}
-		return prefix + "[[" + newTarget + "]]"
-	})
+		return replacement + fragment, true
+	}
 
-	// Markdown links and embeds: [text](...) or ![text](...)
-	mdPattern := regexp.MustCompile(`(!)?\[([^\]]*)\]\(([^)]+)\)`)
-	protectedContent = mdPattern.ReplaceAllStringFunc(protectedContent, func(match string) string {
-		m := mdPattern.FindStringSubmatch(match)
-		if len(m) < 4 {
+	protectedContent = rewriteWikiPattern.ReplaceAllStringFunc(protectedContent, func(match string) string {
+		parts := rewriteWikiPattern.FindStringSubmatch(match)
+		target, alias, _ := strings.Cut(parts[2], "|")
+		replacement, ok := rewriteTarget(target, false)
+		if !ok {
 			return match
 		}
-		isEmbed := m[1] == "!"
-		text := m[2]
-		href := strings.TrimSpace(m[3])
+		if preserveDisplay && alias == "" && parts[1] == "" {
+			alias = target
+		}
+		if alias != "" {
+			replacement += "|" + alias
+		}
+		return parts[1] + "[[" + replacement + "]]"
+	})
 
-		// Ignore external links
+	protectedContent = rewriteMarkdownPattern.ReplaceAllStringFunc(protectedContent, func(match string) string {
+		parts := rewriteMarkdownPattern.FindStringSubmatch(match)
+		href := strings.TrimSpace(parts[3])
 		if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
 			return match
 		}
-
-		fragment := ""
-		base := href
-		if hashIdx := strings.Index(base, "#"); hashIdx != -1 {
-			fragment = base[hashIdx:]
-			base = base[:hashIdx]
-		}
-		if (oldFragment != "" || preserveDisplay) && fragment != oldFragment {
+		replacement, ok := rewriteTarget(href, true)
+		if !ok {
 			return match
 		}
-
-		// Check if the path is URL-encoded and decode for matching
-		decodedBase := markdownsyntax.DecodeMarkdownPath(base)
-		wasEncoded := decodedBase != base
-
-		ext := filepath.Ext(decodedBase)
-		hadExt := ext != ""
-		if ext == "" {
-			ext = oldExt
-		}
-		targetNorm := NormalizeWithDefaultExt(decodedBase, ext)
-		targetBase := strings.TrimSuffix(targetNorm, ext)
-		// Match against full path OR just basename (Obsidian links often omit folder)
-		// Only match by basename if basenameUnique is true (no other notes share this basename)
-		// Use OS-appropriate case sensitivity (case-insensitive on macOS/Windows)
-		matchedByBasename := basenameUnique && pathsEqual(targetBase, oldBasename) && !pathsEqual(targetBase, oldBase)
-		matchedByFullPath := matchesFullPath(targetNorm, targetBase)
-		if !matchedByFullPath && !matchedByBasename {
-			return match
-		}
-
-		// If matched by basename only, use the new basename (preserve link style without folder)
-		var newBase string
-		if matchedByBasename {
-			newBase = newBasename
-			if hadExt {
-				newBase += ext
-			}
-		} else {
-			newBase = newNorm
-			if !hadExt {
-				newBase = strings.TrimSuffix(newBase, newExt)
-			}
-		}
-
-		// If the original was URL-encoded, encode the new path too
-		if wasEncoded {
-			newBase = url.PathEscape(newBase)
-		}
-
-		if newFragment != "" {
-			fragment = newFragment
-		}
-		newHref := newBase + fragment
-
-		rewriteCount++
-		prefix := ""
-		if isEmbed {
-			prefix = "!"
-		}
-		return prefix + "[" + text + "](" + newHref + ")"
+		return parts[1] + "[" + parts[2] + "](" + replacement + ")"
 	})
 
-	// Restore protected code blocks and inline code
-	result := restoreProtectedRegions(protectedContent, regions)
-
-	return result, rewriteCount
+	return restoreProtectedRegions(protectedContent, regions), rewriteCount
 }
 
 func splitRewriteFragment(target string) (string, string) {
