@@ -2,17 +2,6 @@ import type { GraphResponse } from "../api/types";
 import { encodeURLFragment } from "../lib/noteDeepLink";
 import { NOTES_ROOT_PATH } from "./notesRoute";
 
-export function moduleKey(path: string, depth: number) {
-  const cleaned = path.replace(/^\/+/, "");
-  const parts = cleaned.split("/");
-
-  if (parts.length === 0) return "root";
-
-  if (parts.length < depth) return parts.join("/");
-
-  return parts.slice(0, depth).join("/");
-}
-
 export function isNoteTarget(path: string, kind?: string): boolean {
   if (kind) return ["note", "section", "embedded"].includes(kind.toLowerCase());
   const barePath = path.split("#", 1)[0] || path;

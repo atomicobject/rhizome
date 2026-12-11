@@ -3,7 +3,6 @@ import type { ApiError } from "./client";
 import {
   executePublicView,
   fetchJSON,
-  getExpandedModuleGraph,
   getGlobalGraph,
   getLocalGraph,
   getNodeWorkspace,
@@ -652,7 +651,6 @@ describe("api client", () => {
     await getOntologyAtlas();
     await getGlobalGraph({ notesOnly: true });
     await getLocalGraph("docs/spec.md", 25, { diagnostics: true });
-    await getExpandedModuleGraph("src/app", 33);
 
     expect(fetchMock.mock.calls).toEqual([
       ["/api/v1/status", undefined],
@@ -666,7 +664,6 @@ describe("api client", () => {
       ["/api/v1/ontology/atlas", undefined],
       ["/api/v1/graphs/global?notesOnly=true", undefined],
       ["/api/v1/graphs/local?limit=25&path=docs%2Fspec.md&diagnostics=true", undefined],
-      ["/api/v1/graphs/expand?module=src%2Fapp&limit=33", undefined],
     ]);
   });
 

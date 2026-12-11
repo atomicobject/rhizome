@@ -64,7 +64,6 @@ describe("ExplorerWorkspace", () => {
       .json("GET", "/api/v1/files/tree", tree())
       .json("GET", "/api/v1/graphs/folders", folderOverview(graphWith()))
       .json("GET", "/api/v1/graphs/local", graphWith())
-      .json("GET", "/api/v1/graphs/expand", graphWith())
       .json("GET", "/api/v1/files/view", fileView(""))
       .json("GET", "/api/v1/suggest", { count: 0, matches: [] })
       .json("GET", "/api/v1/search", { count: 0, matches: [] })

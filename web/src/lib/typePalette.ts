@@ -63,7 +63,7 @@ function hashName(name: string) {
 }
 
 /** A type's palette slot, the same on every surface; a name the ontology does not list falls back to a hash. */
-export function typeSlot(summary: TypeSummaryInput, name: string): number {
+function typeSlot(summary: TypeSummaryInput, name: string): number {
   const order = typeOrder(summary);
   const canonical = order.interfaces.get(name) ?? name;
   const position = order.types.get(canonical) ?? hashName(canonical);

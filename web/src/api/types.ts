@@ -46,8 +46,6 @@ export type NoteSearchResponse = components["schemas"]["NoteSearchResponse"];
 
 export type NoteSearchMatch = components["schemas"]["NoteSearchMatch"];
 
-export type NodePreviewFieldValue = components["schemas"]["NodePreviewValue"];
-
 export type NodePreviewField = components["schemas"]["NodePreviewField"];
 
 export type NodePreview = components["schemas"]["NodePreview"];
@@ -212,12 +210,6 @@ export type OntologyEditSessionResponse = {
   createdAt: string;
   updatedAt: string;
   workspaces?: NodeWorkspace[];
-};
-
-export type OntologyNoteNode = {
-  path: string;
-  title: string;
-  tags?: string[];
 };
 
 export type NodeKind = components["schemas"]["NodeRef"]["kind"];
