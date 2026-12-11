@@ -13,6 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/eventstream"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/versioncache"
 )
 
 const (
@@ -35,12 +36,7 @@ type Driver struct {
 	cancelTimeout        time.Duration
 	shutdownTimeout      time.Duration
 	pluginRefreshTimeout time.Duration
-	versionMu            sync.Mutex
-	versionAt            time.Time
-	versionValue         string
-	versionErr           error
-	versionProbe         *versionProbe
-	versionGeneration    uint64
+	versions             versioncache.Cache
 }
 
 func New() *Driver {
