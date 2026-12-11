@@ -40,7 +40,7 @@ func RunViews(ctx context.Context, runCtx RunContext) CheckResult {
 		result.OK = false
 		result.Error = err.Error()
 		return result
-	} else if schema != nil {
+	} else {
 		if execSchema, err = ontologyquery.BuildExecutableSchema(schema); err != nil {
 			result.Notes = append(result.Notes, "query schema unavailable; skipping GraphQL validation: "+err.Error())
 		}
@@ -98,7 +98,7 @@ func normalizeViewIssues(vaultPath string, issues []viewconfig.Issue) []viewconf
 // silent rewrites.
 func RunQueryRecipes(ctx context.Context, runCtx RunContext) CheckResult {
 	result := CheckResult{Name: CheckQueryRecipes, OK: true}
-	recipes, loadIssues := loadRecipeValidationSources(runCtx.VaultPath)
+	recipes, loadIssues := queryrecipe.LoadDefaultSources(runCtx.VaultPath)
 	loadIssues = normalizeQueryRecipeIssues(runCtx.VaultPath, loadIssues)
 	if len(recipes) == 0 && len(loadIssues) == 0 {
 		result.NotApplicable = "no query recipes found"
@@ -133,21 +133,15 @@ func RunQueryRecipes(ctx context.Context, runCtx RunContext) CheckResult {
 	}
 	validation := queryrecipe.Validate(recipes, execSchema)
 	issues := append(loadIssues, normalizeQueryRecipeIssues(runCtx.VaultPath, validation.Issues)...)
-	if len(recipes) == 0 && len(issues) == 0 {
-		result.NotApplicable = "no query recipes found"
-		result.Summary = result.NotApplicable
-		return result
-	}
 	result.IssueCount = len(issues)
 	result.Summary = fmt.Sprintf("%d recipes checked", len(recipes))
 	if len(issues) > 0 {
 		result.OK = false
-		allIssues := make([]Issue, 0, len(issues))
+		result.Issues = make([]Issue, 0, len(issues))
 		for _, issue := range issues {
-			allIssues = append(allIssues, queryRecipeValidationIssue(issue))
+			result.Issues = append(result.Issues, queryRecipeValidationIssue(issue))
 		}
-		result.Buckets = BuildMigrationBuckets(allIssues)
-		result.Issues = append(result.Issues, allIssues...)
+		result.Buckets = BuildMigrationBuckets(result.Issues)
 		result.Fixes, err = buildQueryRecipeFixes(issues)
 		if err != nil {
 			result.Error = fmt.Sprintf("identify query-recipe issue: %v", err)
@@ -226,19 +220,17 @@ func RunCodeAnchorsWithStore(ctx context.Context, runCtx RunContext, store *semd
 		result.Error = "prepared code index store is unavailable"
 		return result
 	}
-	resolvedConfig1, configErr1 := repoconfig.Load(runCtx.VaultPath)
-	codeCfg, err := resolvedConfig1.Code, configErr1
+	config, err := repoconfig.Load(runCtx.VaultPath)
 	if err != nil {
 		result.OK = false
 		result.Error = err.Error()
 		return result
 	}
-	if !codeCfg.Enabled {
+	if !config.Code.Enabled {
 		result.NotApplicable = "code indexing disabled"
 		result.Summary = result.NotApplicable
 		return result
 	}
-	codeCfg.IndexPath = repoconfig.UnifiedIndexPath(runCtx.VaultPath, codeCfg.IndexPath)
 	tailIndex := codeanchor.NewPathTailIndex(5)
 	svc := codeanchor.NewServiceWithOptions(
 		store,
@@ -247,11 +239,6 @@ func RunCodeAnchorsWithStore(ctx context.Context, runCtx RunContext, store *semd
 		codeanchor.WithPathTailIndex(tailIndex),
 		codeanchor.WithoutWarmCache(),
 	)
-	if svc == nil {
-		result.OK = false
-		result.Error = "code anchor service unavailable"
-		return result
-	}
 	validationResults, err := svc.ValidateAnchors(ctx)
 	if err != nil {
 		result.OK = false
@@ -368,12 +355,8 @@ func CanonicalCheck(raw string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	for _, registration := range checkRegistry {
-		if registration.Name == canonical {
-			return canonical, true
-		}
-	}
-	return "", false
+	registration, ok := lookupCheck(canonical)
+	return registration.Name, ok
 }
 
 func validCheckNames() string {
@@ -382,8 +365,4 @@ func validCheckNames() string {
 		names = append(names, registration.CLIName)
 	}
 	return strings.Join(names, ", ")
-}
-
-func loadRecipeValidationSources(vaultPath string) ([]queryrecipe.Recipe, []queryrecipe.Issue) {
-	return queryrecipe.LoadDefaultSources(vaultPath)
 }
