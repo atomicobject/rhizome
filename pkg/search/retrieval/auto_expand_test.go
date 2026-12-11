@@ -38,7 +38,7 @@ func TestRunRetrieversGivesVectorLaneTimeAlongsideFiveFastLanes(t *testing.T) {
 	for _, path := range []string{"one", "two", "three", "four", "five"} {
 		retrievers = append(retrievers, delayedRetriever{name: path, result: []search.Candidate{{SourceRef: search.SourceRef{Path: path}, Handle: knowledge.NoteHandle(path), Owner: knowledge.NoteHandle(path), Type: "note"}}})
 	}
-	items, err := runRetrievers(ctx, retrievers, search.QuerySpec{Text: "query", Intent: search.IntentOverview, Limits: search.Limits{Total: 10}})
+	items, err := runRetrievers(ctx, retrievers, search.QuerySpec{Text: "query", Intent: search.IntentOverview, Limits: search.Limits{Total: 10}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestRunRetrieversPreservesScoreOrderAcrossCompletionOrder(t *testing.T) {
 		{delayedRetriever{name: "slow", delay: 5 * time.Millisecond, result: []search.Candidate{strong}}, delayedRetriever{name: "fast", result: []search.Candidate{weak}}},
 	}
 	for _, retrievers := range orders {
-		items, err := runRetrievers(context.Background(), retrievers, search.QuerySpec{Text: "query", Intent: search.IntentSearch})
+		items, err := runRetrievers(context.Background(), retrievers, search.QuerySpec{Text: "query", Intent: search.IntentSearch}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
