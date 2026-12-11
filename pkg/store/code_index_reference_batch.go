@@ -3,9 +3,25 @@ package store
 import (
 	"context"
 	"database/sql"
-	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"strings"
+
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
+
+// ReplaceIntelSymbolRefsForPathsBatch replaces symbol-ref rows for multiple paths in a single transaction.
+func (s *Store) ReplaceIntelSymbolRefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.SymbolRefRow) error {
+	if len(batches) == 0 {
+		return nil
+	}
+	ctx = indexingperf.WithOp(ctx, "intel.replace_symbol_refs")
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := s.replaceIntelSymbolRefsForPathsBatchTx(ctx, tx, batches); err != nil {
+			return err
+		}
+		return pruneOrphanReverseIndexTargetsTx(ctx, tx)
+	})
+}
 
 func (s *Store) replaceIntelSymbolRefsForPathsBatchTx(ctx context.Context, tx *sql.Tx, batches map[string][]codeanchor.SymbolRefRow) error {
 	if len(batches) == 0 {
@@ -123,6 +139,17 @@ func (s *Store) replaceIntelSymbolRefsForPathsBatchTx(ctx context.Context, tx *s
 	return err
 }
 
+// ReplaceIntelImportRefsForPathsBatch replaces import-ref rows for multiple paths in a single transaction.
+func (s *Store) ReplaceIntelImportRefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.ImportRefRow) error {
+	if len(batches) == 0 {
+		return nil
+	}
+	ctx = indexingperf.WithOp(ctx, "intel.replace_import_refs")
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		return s.replaceIntelImportRefsForPathsBatchTx(ctx, tx, batches)
+	})
+}
+
 func (s *Store) replaceIntelImportRefsForPathsBatchTx(ctx context.Context, tx *sql.Tx, batches map[string][]codeanchor.ImportRefRow) error {
 	if len(batches) == 0 {
 		return nil
@@ -190,6 +217,17 @@ func (s *Store) replaceIntelImportRefsForPathsBatchTx(ctx context.Context, tx *s
 		FROM temp_intel_import_ref_batch
 	`)
 	return err
+}
+
+// ReplaceIntelModuleDefsForPathsBatch replaces module-def rows for multiple paths in a single transaction.
+func (s *Store) ReplaceIntelModuleDefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.ModuleDefRow) error {
+	if len(batches) == 0 {
+		return nil
+	}
+	ctx = indexingperf.WithOp(ctx, "intel.replace_module_defs")
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		return s.replaceIntelModuleDefsForPathsBatchTx(ctx, tx, batches)
+	})
 }
 
 func (s *Store) replaceIntelModuleDefsForPathsBatchTx(ctx context.Context, tx *sql.Tx, batches map[string][]codeanchor.ModuleDefRow) error {
