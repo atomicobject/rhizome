@@ -4,6 +4,16 @@
 # app-instances-linux_test.sh instead.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+
+echo "Dev signing selects the first Developer ID fingerprint even when names repeat"
+identities='
+  1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Apple Development: Example"
+  2) BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB "Developer ID Application: Example (ABCDEFGHIJ)"
+  3) CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC "Developer ID Application: Example (ABCDEFGHIJ)"
+     3 valid identities found'
+identity="$(awk -f "$here/dev-signing-identity.awk" <<<"$identities")"
+[[ "$identity" == BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB ]]
+
 if [[ "$(uname)" == Linux ]]; then
   exec "$here/app-instances-linux_test.sh"
 fi
