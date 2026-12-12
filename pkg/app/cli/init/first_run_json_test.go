@@ -43,6 +43,60 @@ func setTestChannel(t *testing.T, channel string) {
 	t.Cleanup(func() { version.Channel = prev })
 }
 
+func TestSetupFileReviewMatchesSearchAndStarterFiles(t *testing.T) {
+	for _, addons := range []string{"none", "kb"} {
+		t.Run(addons, func(t *testing.T) {
+			env := testkit.Env(t)
+			env.LookupEnv = os.LookupEnv
+			root := machineRunRepo(t)
+			opts := RunOptions{Env: env, Dir: root, Workflow: "none", Addons: addons, Agents: "none", Search: "off"}
+			plan, err := Plan(opts)
+			require.NoError(t, err)
+			result, err := Apply(opts)
+			require.NoError(t, err)
+			require.ElementsMatch(t, plan.Writes.Files, result.Created)
+			for _, file := range []string{".gitignore", "config.yml", "ignore", "workflows.yml", "generated-files.yml"} {
+				rel := ".rhizome/" + file
+				_, err := os.Stat(filepath.Join(root, rel))
+				require.Equal(t, err == nil, slices.Contains(plan.Writes.Files, rel), rel)
+			}
+		})
+	}
+}
+
+func TestMachineReportsDistinguishSharedAgentFilesFromNoGuidance(t *testing.T) {
+	for _, mode := range []string{"none", "shared"} {
+		t.Run(mode, func(t *testing.T) {
+			env := testkit.Env(t)
+			env.LookupEnv = os.LookupEnv
+			root := machineRunRepo(t)
+			opts := RunOptions{Env: env, Dir: root, Workflow: "none", Agents: mode, Search: "off"}
+			check := func(opts RunOptions, want bool) {
+				t.Helper()
+				plan, err := Plan(opts)
+				require.NoError(t, err)
+				for _, agent := range plan.Agents {
+					require.False(t, agent.Enabled)
+				}
+				raw, err := json.Marshal(plan)
+				require.NoError(t, err)
+				var report map[string]any
+				require.NoError(t, json.Unmarshal(raw, &report))
+				require.Equal(t, want, report["agentFiles"])
+			}
+			check(opts, mode == "shared")
+			_, err := Apply(opts)
+			require.NoError(t, err)
+			check(RunOptions{Env: env, Dir: root}, mode == "shared")
+			if mode == "shared" {
+				require.FileExists(t, filepath.Join(root, "AGENTS.md"))
+			} else {
+				require.NoFileExists(t, filepath.Join(root, "AGENTS.md"))
+			}
+		})
+	}
+}
+
 func TestPlanReportsTheRecommendedSetupWithoutWriting(t *testing.T) {
 	setTestChannel(t, "release")
 	env := testkit.Env(t)

@@ -63,8 +63,8 @@ func choiceFlags(choices *SetupChoices) []string {
 	if choices.Workflow != "" {
 		args = append(args, "--workflow", choices.Workflow)
 	}
-	// No add-ons is none; no agent harness still writes AGENTS.md and the
-	// shared skills, which the sheet promises for every setup.
+	// An empty agent list retains the legacy shared-only choice. Desktop
+	// sends ["none"] to explicitly turn off shared instructions too.
 	for _, list := range []struct {
 		flag, empty string
 		values      []string
