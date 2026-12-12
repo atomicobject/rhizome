@@ -142,10 +142,6 @@ def _current_hashes(destination: Path) -> dict[str, str]:
     return hashes
 
 
-def _current_paths(destination: Path) -> set[str]:
-    return set(_current_hashes(destination))
-
-
 def _is_transient(relative: str) -> bool:
     return (
         relative.endswith(".pyc")

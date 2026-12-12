@@ -35,8 +35,8 @@ export function MotionList({
   const expanded = useRememberedOpen("briefing.expanded");
   const open = expanded.isOpen("in-motion", false);
   const shown = open ? entries : entries.slice(0, 8);
-  const metadata = useMotionMetadata(model, entries);
   const lines = shown.map(({ record }) => recordLine(model, record));
+  const metadata = commonMotionMetadata(lines);
 
   const mixed =
     new Set(
@@ -56,7 +56,7 @@ export function MotionList({
           return (
             <ChangeRow
               key={record.key}
-              line={recordLine(model, record)}
+              line={lines[index]}
               compact={
                 !!metadata &&
                 lines[index].type.toLowerCase() === metadata.type.toLowerCase() &&
@@ -356,24 +356,13 @@ function typeName(model: GroupModel, type: string, count: number) {
 const sentence = (label: string) => label.charAt(0).toUpperCase() + label.slice(1);
 
 /** A note type's label outside the records, or "untyped note". */
-function outsideLabel(model: GroupModel, type: string | null, count: number) {
+export function outsideLabel(model: GroupModel, type: string | null, count: number) {
   return type === null
     ? plural(count, "untyped note", "untyped notes")
     : typeName(model, type, count);
 }
 
-/**
- * Notes outside the records that link with them, as `boundary()` finds them:
- * counts by type, then the most connected notes.
- */
-export function OutsideNotes({
-  model,
-  outside,
-  title,
-  info,
-  empty,
-  limit = OUTSIDE_NOTES,
-}: {
+export type OutsideNotesProps = {
   model: GroupModel;
   outside: Boundary;
   title: string;
@@ -381,7 +370,59 @@ export function OutsideNotes({
   empty: string;
   /** Notes listed before "Show N more". */
   limit?: number;
-}) {
+};
+
+export function OutsideNoteRows({ model, notes }: { model: GroupModel; notes: Boundary["notes"] }) {
+  return (
+    <ul className="gv-list gv-changes">
+      {notes.map((note) => {
+        // A timestamped file name reads by its slug; the file name stays as evidence.
+        const readable = readableTitle(note.title);
+        const folder = folderOf(note.path);
+
+        return (
+          <li key={note.path} className="gv-change">
+            <span className="gv-change-main">
+              <button
+                type="button"
+                className="gv-inline gv-change-title"
+                title={note.path}
+                onClick={() => openNote(note.path)}
+              >
+                {readable ?? note.title}
+              </button>
+              <span className="gv-change-meta">
+                {sentence(outsideLabel(model, note.type, 1))}
+                {(readable || folder) && (
+                  <>
+                    {" · "}
+                    <span className="gv-path">{readable ? note.path : `${folder}/`}</span>
+                  </>
+                )}
+              </span>
+            </span>
+            <span className="gv-change-age">
+              {note.touches.length}
+              <span className="sr-only">
+                {" "}
+                linked {plural(note.touches.length, "record", "records")}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function OutsideNotes({
+  model,
+  outside,
+  title,
+  info,
+  empty,
+  limit = OUTSIDE_NOTES,
+}: OutsideNotesProps) {
   const expanded = useRememberedOpen("briefing.expanded");
   const open = expanded.isOpen("outside", false);
   const setOpen = (next: boolean) => expanded.setOpen("outside", next);
@@ -428,45 +469,7 @@ export function OutsideNotes({
         </p>
       )}
       {outside.notes.length === 0 && <p className="gv-quiet">{empty}</p>}
-      <ul className="gv-list gv-changes">
-        {shown.map((note) => {
-          // A timestamped file name reads by its slug; the file name stays as evidence.
-          const readable = readableTitle(note.title);
-
-          return (
-            <li key={note.path} className="gv-change">
-              <span className="gv-change-main">
-                <button
-                  type="button"
-                  className="gv-inline gv-change-title"
-                  title={note.path}
-                  onClick={() => openNote(note.path)}
-                >
-                  {readable ?? note.title}
-                </button>
-                <span className="gv-change-meta">
-                  {sentence(outsideLabel(model, note.type, 1))}
-                  {(readable || folderOf(note.path)) && (
-                    <>
-                      {" · "}
-                      <span className="gv-path">
-                        {readable ? note.path : `${folderOf(note.path)}/`}
-                      </span>
-                    </>
-                  )}
-                </span>
-              </span>
-              <span className="gv-change-age">
-                {note.touches.length}
-                <span className="sr-only">
-                  {" "}
-                  linked {plural(note.touches.length, "record", "records")}
-                </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      <OutsideNoteRows model={model} notes={shown} />
       {outside.notes.length > limit && (
         <MoreToggle
           hidden={outside.notes.length - limit}

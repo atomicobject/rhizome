@@ -375,27 +375,7 @@ func (s *Store) ReplaceIntelCodeFilesBatch(ctx context.Context, reps []codeancho
 		return nil
 	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		stmts, err := s.prepareIntelCodeInsertStmts(ctx, tx)
-		if err != nil {
-			return err
-		}
-		defer stmts.anchor.Close()
-		defer stmts.edge.Close()
-		now := time.Now().Unix()
-		var allFTS []codeanchor.IntelFTSRow
-		for _, r := range reps {
-			r.Path = normalizeCodeLookupPath(r.Path)
-			if err := s.replaceIntelCodeFileTx(ctx, tx, stmts, r, now); err != nil {
-				return err
-			}
-			if len(r.FTSRows) > 0 {
-				allFTS = append(allFTS, r.FTSRows...)
-			}
-		}
-		if err := s.upsertIntelFTSRowsTx(ctx, tx, allFTS); err != nil {
-			return err
-		}
-		return nil
+		return s.replaceIntelCodeFilesBatchTx(ctx, tx, reps)
 	})
 }
 

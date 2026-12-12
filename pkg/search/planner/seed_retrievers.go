@@ -64,15 +64,19 @@ func (p *Planner) seedRetrievers(ctx context.Context, spec search.QuerySpec, opt
 		})
 	}
 	if explicitRefs && !constrainedFilters {
-		retrieversOut = append(retrieversOut, &retrieval.CompositeRetriever{
-			Label: "refs",
-			Retrievers: []search.Retriever{
-				&retrieval.DocLinksRetriever{Store: p.Deps.IntelStore, VaultPath: p.Deps.VaultPath},
-				&retrieval.CodeAnchorNotesRetriever{Store: p.Deps.IntelStore, VaultPath: p.Deps.VaultPath},
-				&retrieval.CodeAnchorRefsRetriever{Store: p.Deps.IntelStore, VaultPath: p.Deps.VaultPath},
-				&retrieval.AnchorGraphRetriever{Store: p.Deps.IntelStore},
-			},
-		})
+		retrieversOut = append(retrieversOut, p.referenceRetriever())
 	}
 	return retrieversOut
+}
+
+func (p *Planner) referenceRetriever() *retrieval.CompositeRetriever {
+	return &retrieval.CompositeRetriever{
+		Label: "refs",
+		Retrievers: []search.Retriever{
+			&retrieval.DocLinksRetriever{Store: p.Deps.IntelStore, VaultPath: p.Deps.VaultPath},
+			&retrieval.CodeAnchorNotesRetriever{Store: p.Deps.IntelStore, VaultPath: p.Deps.VaultPath},
+			&retrieval.CodeAnchorRefsRetriever{Store: p.Deps.IntelStore, VaultPath: p.Deps.VaultPath},
+			&retrieval.AnchorGraphRetriever{Store: p.Deps.IntelStore},
+		},
+	}
 }

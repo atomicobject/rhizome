@@ -8,9 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
-	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -72,7 +71,7 @@ func TestBuildNotePathCacheUsesStoreWithoutListingDisk(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	indexer := testNoteMetaIndexer(t)
+	indexer := testkit.NoteMetadataIndexer(t)
 	_, err = indexer.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 
@@ -112,7 +111,7 @@ func TestSubtreeInboundRelationsReadsOnlyBacklinkedAndOverlayNotes(t *testing.T)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	indexer := testNoteMetaIndexer(t)
+	indexer := testkit.NoteMetadataIndexer(t)
 	_, err = indexer.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 
@@ -211,13 +210,4 @@ func TestSubtreeInboundRelationsReadsOnlyBacklinkedAndOverlayNotes(t *testing.T)
 		name := fmt.Sprintf("efforts/unrelated-%02d.md", i)
 		require.Zero(t, reader.readCount(name), "unrelated note %s must remain unread", name)
 	}
-}
-
-func testNoteMetaIndexer(t *testing.T) notemeta.Indexer {
-	t.Helper()
-	formats, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(formats)
-	require.NoError(t, err)
-	return indexer
 }

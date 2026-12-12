@@ -7,74 +7,23 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
 )
 
-const versionCacheTTL = 10 * time.Minute
-
 var versionPattern = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)\b`)
 
-// versionProbe is one in-flight --version run; done closes once version and
-// err are set.
-type versionProbe struct {
-	done    chan struct{}
-	version string
-	err     error
-}
-
-// checkedVersion runs at most one probe at a time, outside versionMu, so a
-// caller waiting on another caller's probe still honors its own ctx.
 func (d *Driver) checkedVersion(ctx context.Context, path string) (string, error) {
-	for {
-		d.versionMu.Lock()
-		if !d.versionAt.IsZero() && time.Since(d.versionAt) < versionCacheTTL {
-			version, err := d.versionValue, d.versionErr
-			d.versionMu.Unlock()
-			return version, err
-		}
-		probe := d.versionProbe
-		if probe == nil {
-			probe = &versionProbe{done: make(chan struct{})}
-			d.versionProbe = probe
-			generation := d.versionGeneration
-			d.versionMu.Unlock()
-			result, err := d.runner.Run(ctx, command.Spec{Path: path, Args: []string{"--version"}})
-			probe.version, probe.err = codexVersionResult(ctx, result, err)
-			d.versionMu.Lock()
-			if d.versionProbe == probe {
-				d.versionProbe = nil
-			}
-			if d.versionGeneration == generation && !errors.Is(probe.err, harness.ErrTimeout) {
-				d.versionAt, d.versionValue, d.versionErr = time.Now(), probe.version, probe.err
-			}
-			d.versionMu.Unlock()
-			close(probe.done)
-			return probe.version, probe.err
-		}
-		d.versionMu.Unlock()
-		select {
-		case <-probe.done:
-			// The leader's own deadline is not this caller's; probe again.
-			if !errors.Is(probe.err, harness.ErrTimeout) {
-				return probe.version, probe.err
-			}
-		case <-ctx.Done():
-			return "", harness.Phase(harness.ErrTimeout, ctx.Err())
-		}
-	}
+	return d.versions.Check(ctx, func() (string, error) {
+		result, err := d.runner.Run(ctx, command.Spec{Path: path, Args: []string{"--version"}})
+		return codexVersionResult(ctx, result, err)
+	})
 }
 
-// ForgetVersion drops the cached --version result, so the next status probe
-// runs the CLI again and sees an upgrade. A probe already running neither
-// serves later callers nor caches its result.
+// ForgetVersion makes the next status check probe the CLI again after an upgrade.
 func (d *Driver) ForgetVersion() {
-	d.versionMu.Lock()
-	d.versionAt, d.versionProbe = time.Time{}, nil
-	d.versionGeneration++
-	d.versionMu.Unlock()
+	d.versions.Forget()
 }
 
 func codexVersionResult(ctx context.Context, result command.Result, err error) (string, error) {

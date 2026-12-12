@@ -62,22 +62,6 @@ func projectRootNoteSource(source notemeta.NoteSourceSnapshot) (*noteDoc, error)
 	}, nil
 }
 
-func projectMarkdownNoteSource(source notemeta.NoteSourceSnapshot) (*noteDoc, error) {
-	if source.Format != noteformat.FormatID("markdown") {
-		return nil, fmt.Errorf("ontology Markdown projection requires Markdown source, got %q", source.Format)
-	}
-	doc, err := projectRootNoteSource(source)
-	if err != nil {
-		return nil, err
-	}
-	snapshot, err := BuildMarkdownDocumentSnapshot(doc.Root)
-	if err != nil {
-		return nil, err
-	}
-	doc.Snapshot = snapshot
-	return doc, nil
-}
-
 func cloneNoteInline(in map[string][]string) map[string][]string {
 	out := make(map[string][]string, len(in))
 	for key, values := range in {

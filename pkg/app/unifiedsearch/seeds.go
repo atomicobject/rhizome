@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -25,32 +25,19 @@ func ResolveSeedHandles(ctx context.Context, raw []string, vaultPath string, int
 	return resolveSeedHandlesWithCorpus(ctx, canonicalRaw, corpus.PathKinds, intelStore, seedLimit, corpus)
 }
 
-// ResolveSeedHandlesWithPathKinds preserves resolved handle identity. Raw
-// paths need caller-supplied configured or persisted ownership; explicit
-// Markdown remains the sole legacy raw-path compatibility boundary.
-func ResolveSeedHandlesWithPathKinds(ctx context.Context, raw []string, pathKinds map[string]search.PathKind, intelStore *semdb.Store, seedLimit int) ([]knowledge.Handle, error) {
-	corpus, err := search.LoadCorpusSnapshot(ctx, intelStore, search.CorpusMetadata)
-	if err != nil {
-		return nil, err
-	}
-	return resolveSeedHandlesWithCorpus(ctx, raw, pathKinds, intelStore, seedLimit, corpus)
-}
-
 func resolveSeedHandlesWithCorpus(ctx context.Context, raw []string, pathKinds map[string]search.PathKind, intelStore *semdb.Store, seedLimit int, corpus *search.CorpusSnapshot) ([]knowledge.Handle, error) {
 	out := make([]knowledge.Handle, 0, len(raw))
 	seen := make(map[string]struct{}, len(raw))
 	if seedLimit <= 0 {
 		seedLimit = 10
 	}
-	persistedNoteDirectories, err := persistedNoteDirectorySeeds(raw, seedLimit, corpus)
-	if err != nil {
-		return nil, err
-	}
+	persistedNoteDirectories := persistedNoteDirectorySeeds(raw, seedLimit, corpus)
 	add := func(h knowledge.Handle) {
-		if _, ok := seen[h.String()]; ok {
+		key := h.String()
+		if _, ok := seen[key]; ok {
 			return
 		}
-		seen[h.String()] = struct{}{}
+		seen[key] = struct{}{}
 		out = append(out, h)
 	}
 	for _, token := range raw {
@@ -58,55 +45,30 @@ func resolveSeedHandlesWithCorpus(ctx context.Context, raw []string, pathKinds m
 		if token == "" {
 			continue
 		}
-		if strings.HasPrefix(token, "fqn:") {
+		kind, value, typed := strings.Cut(token, ":")
+		if typed && (kind == "fqn" || kind == "symbol") {
 			if intelStore == nil {
 				return nil, fmt.Errorf("seed %q requires code intel index", token)
 			}
-			fqn := strings.TrimSpace(strings.TrimPrefix(token, "fqn:"))
-			ids, err := intelStore.IntelAnchorIDsByFQN(ctx, fqn, seedLimit)
+			lookup := intelStore.IntelAnchorIDsByFQN
+			if kind == "symbol" {
+				lookup = intelStore.IntelAnchorIDsBySymbol
+			}
+			ids, err := lookup(ctx, strings.TrimSpace(value), seedLimit)
 			if err != nil {
 				return nil, err
 			}
 			for _, id := range ids {
-				h := knowledge.AnchorHandle(id)
-				if _, ok := seen[h.String()]; ok {
-					continue
-				}
-				seen[h.String()] = struct{}{}
-				out = append(out, h)
+				add(knowledge.AnchorHandle(id))
 			}
 			continue
 		}
-		if strings.HasPrefix(token, "symbol:") {
-			if intelStore == nil {
-				return nil, fmt.Errorf("seed %q requires code intel index", token)
-			}
-			sym := strings.TrimSpace(strings.TrimPrefix(token, "symbol:"))
-			ids, err := intelStore.IntelAnchorIDsBySymbol(ctx, sym, seedLimit)
-			if err != nil {
-				return nil, err
-			}
-			for _, id := range ids {
-				h := knowledge.AnchorHandle(id)
-				if _, ok := seen[h.String()]; ok {
-					continue
-				}
-				seen[h.String()] = struct{}{}
-				out = append(out, h)
-			}
-			continue
-		}
-
-		if strings.Contains(token, ":") {
+		if typed {
 			h, err := knowledge.ParseHandle(token)
 			if err != nil {
 				return nil, err
 			}
-			if _, ok := seen[h.String()]; ok {
-				continue
-			}
-			seen[h.String()] = struct{}{}
-			out = append(out, h)
+			add(h)
 			continue
 		}
 
@@ -146,9 +108,9 @@ type persistedNoteDirectorySeed struct {
 // notes, sorted and capped to the caller's seed limit. Code
 // directories retain their file handle so explicit code-directory retrieval
 // continues to sample indexed code.
-func persistedNoteDirectorySeeds(raw []string, seedLimit int, corpus *search.CorpusSnapshot) (map[string]persistedNoteDirectorySeed, error) {
+func persistedNoteDirectorySeeds(raw []string, seedLimit int, corpus *search.CorpusSnapshot) map[string]persistedNoteDirectorySeed {
 	if corpus == nil {
-		return nil, nil
+		return nil
 	}
 	targets := make(map[string]struct{}, len(raw))
 	for _, token := range raw {
@@ -161,7 +123,7 @@ func persistedNoteDirectorySeeds(raw []string, seedLimit int, corpus *search.Cor
 		}
 	}
 	if len(targets) == 0 {
-		return nil, nil
+		return nil
 	}
 	out := make(map[string]persistedNoteDirectorySeed)
 	for _, note := range corpus.Notes {
@@ -179,7 +141,7 @@ func persistedNoteDirectorySeeds(raw []string, seedLimit int, corpus *search.Cor
 		}
 	}
 	if len(out) == 0 {
-		return nil, nil
+		return nil
 	}
 	for _, codePath := range corpus.CodePaths {
 		codePath = search.NormalizeLocalityPath(codePath)
@@ -191,21 +153,12 @@ func persistedNoteDirectorySeeds(raw []string, seedLimit int, corpus *search.Cor
 		}
 	}
 	for directory, entry := range out {
-		sort.Strings(entry.notePaths)
-		notePaths := entry.notePaths[:0]
-		for _, notePath := range entry.notePaths {
-			if len(notePaths) > 0 && notePath == notePaths[len(notePaths)-1] {
-				continue
-			}
-			notePaths = append(notePaths, notePath)
-		}
-		if len(notePaths) > seedLimit {
-			notePaths = notePaths[:seedLimit]
-		}
-		entry.notePaths = notePaths
+		slices.Sort(entry.notePaths)
+		notePaths := slices.Compact(entry.notePaths)
+		entry.notePaths = notePaths[:min(len(notePaths), seedLimit)]
 		out[directory] = entry
 	}
-	return out, nil
+	return out
 }
 
 // isExplicitMarkdownRawSeedCompatibilityPath is the sole raw-path extension

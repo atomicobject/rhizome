@@ -4,7 +4,7 @@ summary: "Persisted unified-graph ranking signals: per-doc HITS authority/hub + 
 reference-kind: analysis
 derived-from:
   - docs/reference-notes/Indexing pipeline - Graph signals (doc scores + anchor PageRank).md
-last-verified: 2026-10-17
+last-verified: 2026-12-11
 status: active
 ---
 
@@ -25,7 +25,6 @@ Persisted, graph-derived ranking signals over the **unified doc graph** (notes +
 
 - `GraphDocScoreRanker` — `graph_hits_authority`, `graph_hits_hub`, `same_community`, `graph_edge_confidence` evidence.
 - `GraphAnchorScoreRanker` — `graph_anchor_pagerank` evidence.
-- Query-time PPR (`GraphPPRRetriever`) reads `graph_doc_edges`, not these score tables.
 
 ## Contracts
 

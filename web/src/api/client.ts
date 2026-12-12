@@ -1,3 +1,4 @@
+import { joinNoteTarget } from "../lib/noteTarget";
 import { PUBLIC_LOCAL_GRAPH_QUERY, PUBLIC_NODE_DETAIL_QUERY } from "./graphql/operations";
 import { nodeWorkspaceFromPublicGraphQL } from "./nodeWorkspaceAdapter";
 import type { JsonObject } from "./parse";
@@ -412,8 +413,7 @@ export function getLocalGraph(
   const params = new URLSearchParams({ limit: String(limit) });
 
   if (!isString(path)) {
-    const ref = path.fragment ? `${path.notePath}#${path.fragment}` : path.notePath;
-    params.set("ref", ref);
+    params.set("ref", joinNoteTarget({ path: path.notePath, fragment: path.fragment }));
 
     if (path.kind) params.set("kind", path.kind);
 
@@ -435,17 +435,6 @@ export function getLocalGraph(
 
   return fetchJSON<GraphResponse>(
     `/api/v1/graphs/local?${params.toString()}`,
-    requestInit(requestOptions),
-  ).then(normalizeGraph);
-}
-
-export function getExpandedModuleGraph(
-  modulePath: string,
-  limit: number = 600,
-  requestOptions: RequestOptions = {},
-) {
-  return fetchJSON<GraphResponse>(
-    `/api/v1/graphs/expand?module=${encodeURIComponent(modulePath)}&limit=${limit}`,
     requestInit(requestOptions),
   ).then(normalizeGraph);
 }
@@ -881,25 +870,6 @@ export function getOntologyAtlas(options: RequestOptions = {}) {
   return fetchJSON<OntologyAtlasResponse>("/api/v1/ontology/atlas", requestInit(options));
 }
 
-function nodeWorkspaceParams(ref: string | NodeRef) {
-  if (isString(ref)) {
-    return new URLSearchParams({ ref });
-  }
-
-  const locator = ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath;
-  const params = new URLSearchParams({ ref: locator });
-
-  if (ref.nodeId) params.set("nodeId", ref.nodeId);
-
-  if (ref.structuralFingerprint) {
-    params.set("structural", ref.structuralFingerprint);
-  }
-
-  if (ref.kind) params.set("kind", ref.kind);
-
-  return params;
-}
-
 export function getNodePreview(ref: string, from?: string, options: PublicReadOptions = {}) {
   const params = new URLSearchParams({ ref });
 
@@ -942,19 +912,13 @@ export async function getNodeWorkspaceGraph(
 export function getNodeEventsUrl(refs: Array<string | NodeRef>) {
   const params = new URLSearchParams();
   refs.forEach((ref) => {
-    const refParams = nodeWorkspaceParams(ref);
-    const target = refParams.get("ref");
+    const node: NodeRef = isString(ref) ? { notePath: ref, kind: "" } : ref;
+    const target = joinNoteTarget({ path: node.notePath, fragment: node.fragment });
 
-    if (target) {
-      params.append("ref", target);
-    }
-
-    const nodeId = isString(ref) ? "" : ref.nodeId || "";
-    const structural = isString(ref) ? "" : ref.structuralFingerprint || "";
-    const kind = isString(ref) ? "" : ref.kind || "";
-    params.append("nodeId", nodeId);
-    params.append("structural", structural);
-    params.append("kind", kind);
+    if (target) params.append("ref", target);
+    params.append("nodeId", node.nodeId || "");
+    params.append("structural", node.structuralFingerprint || "");
+    params.append("kind", node.kind || "");
   });
 
   return `/api/v1/nodes/events?${params.toString()}`;

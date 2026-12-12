@@ -480,14 +480,8 @@ func canonicalRepairOperation(operation RepairOperation) (RepairOperation, error
 }
 
 func canonicalRepairPath(value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
 	rel, err := paths.CleanRelPath(value)
-	if err != nil {
-		return "", err
-	}
-	return rel.String(), nil
+	return rel.String(), err
 }
 
 func repairCollisionKey(value string) string {

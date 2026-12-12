@@ -1,7 +1,3 @@
-.gv-facts-jumps {
-  padding-right: 12px;
-  border-right: 1px solid var(--border-strong);
-}
 .gv-coverage .gv-sig-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

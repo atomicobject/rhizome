@@ -2,12 +2,10 @@ package health
 
 import (
 	"context"
+	"runtime"
+	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-
-	"runtime"
-
-	"sync"
 )
 
 // FindBrokenLinks scans the vault and returns all wikilinks whose target
@@ -59,46 +57,14 @@ func FindBrokenLinksContext(ctx context.Context, vaultDef obsidian.VaultDefiniti
 
 	brokenByNote := make([][]BrokenLink, len(allNotes))
 	readErrorsByNote := make([]NoteReadErrors, len(allNotes))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for worker := 0; worker < brokenLinkWorkerCount(len(allNotes)); worker++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				var idx int
-				select {
-				case <-ctx.Done():
-					return
-				case jobIdx, ok := <-jobs:
-					if !ok {
-						return
-					}
-					idx = jobIdx
-				}
-				notePath := allNotes[idx]
-				content := getContent(notePath)
-				if readErr := readErrByPath[notePath]; readErr != nil {
-					readErrorsByNote[idx] = NoteReadErrors{&NoteReadError{Source: notePath, Err: readErr}}
-					continue
-				}
-				broken, readErrors := scanBrokenLinksInNote(notePath, content, resolver, fragmentByPath, readErrByPath, options)
-				brokenByNote[idx] = broken
-				readErrorsByNote[idx] = readErrors
-			}
-		}()
-	}
-sendJobs:
-	for idx := range allNotes {
-		select {
-		case <-ctx.Done():
-			break sendJobs
-		case jobs <- idx:
+	err = forEachNote(ctx, allNotes, func(idx int, notePath string) {
+		if readErr := readErrByPath[notePath]; readErr != nil {
+			readErrorsByNote[idx] = NoteReadErrors{&NoteReadError{Source: notePath, Err: readErr}}
+			return
 		}
-	}
-	close(jobs)
-	wg.Wait()
-	if err := ctx.Err(); err != nil {
+		brokenByNote[idx], readErrorsByNote[idx] = scanBrokenLinksInNote(notePath, getContent(notePath), resolver, fragmentByPath, readErrByPath, options)
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -136,43 +102,15 @@ sendJobs:
 func loadNoteContents(ctx context.Context, vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, allNotes []string) (map[string]string, map[string]error, error) {
 	contents := make([]string, len(allNotes))
 	readErrors := make([]error, len(allNotes))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for worker := 0; worker < brokenLinkWorkerCount(len(allNotes)); worker++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				var idx int
-				select {
-				case <-ctx.Done():
-					return
-				case jobIdx, ok := <-jobs:
-					if !ok {
-						return
-					}
-					idx = jobIdx
-				}
-				body, err := getContentsContext(ctx, vaultDef, note, allNotes[idx])
-				if err != nil {
-					readErrors[idx] = err
-					continue
-				}
-				contents[idx] = body
-			}
-		}()
-	}
-sendJobs:
-	for idx := range allNotes {
-		select {
-		case <-ctx.Done():
-			break sendJobs
-		case jobs <- idx:
+	err := forEachNote(ctx, allNotes, func(idx int, notePath string) {
+		body, err := getContentsContext(ctx, vaultDef, note, notePath)
+		if err != nil {
+			readErrors[idx] = err
+			return
 		}
-	}
-	close(jobs)
-	wg.Wait()
-	if err := ctx.Err(); err != nil {
+		contents[idx] = body
+	})
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -201,19 +139,34 @@ func getContentsContext(ctx context.Context, vaultDef obsidian.VaultDefinition, 
 	return content, err
 }
 
-func brokenLinkWorkerCount(total int) int {
-	if total <= 1 {
-		return 1
+func forEachNote(ctx context.Context, notes []string, visit func(int, string)) error {
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	workers := min(len(notes), max(4, runtime.GOMAXPROCS(0)), 16)
+	for range workers {
+		wg.Go(func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case idx, ok := <-jobs:
+					if !ok {
+						return
+					}
+					visit(idx, notes[idx])
+				}
+			}
+		})
 	}
-	workers := runtime.GOMAXPROCS(0)
-	if workers < 4 {
-		workers = 4
+sendJobs:
+	for idx := range notes {
+		select {
+		case <-ctx.Done():
+			break sendJobs
+		case jobs <- idx:
+		}
 	}
-	if workers > 16 {
-		workers = 16
-	}
-	if workers > total {
-		workers = total
-	}
-	return workers
+	close(jobs)
+	wg.Wait()
+	return ctx.Err()
 }

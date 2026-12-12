@@ -2,30 +2,32 @@ package cmd
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"github.com/atomicobject/rhizome/internal/testkit"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	"github.com/atomicobject/rhizome/pkg/notemeta"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-
 	"github.com/stretchr/testify/require"
 )
 
+func runCodeAnchorsJSON(t *testing.T, vault string, args ...string) ([]byte, error) {
+	t.Helper()
+	root := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(io.Discard)
+	args = append([]string{"code", "anchors"}, args...)
+	root.SetArgs(append(args, "--vault", vault, "--json"))
+	err := root.Execute()
+	return out.Bytes(), err
+}
+
 func TestCodeExplain_NoteJSON(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	dir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0o644))
-	notePath := filepath.Join(dir, "anchors.md")
-	require.NoError(t, os.WriteFile(notePath, []byte(`---
+	dir := testkit.Vault(t, map[string]string{"anchors.md": `---
 title: "Anchors"
 code-anchors:
   py:
@@ -34,29 +36,8 @@ code-anchors:
       args:
         tag: billing
 ---
-`), 0o644))
-
-	out := &bytes.Buffer{}
-	errOut := &bytes.Buffer{}
-	origOut := rootCmd.OutOrStdout()
-	origErr := rootCmd.ErrOrStderr()
-	rootCmd.SetOut(out)
-	rootCmd.SetErr(errOut)
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		rootCmd.SetErr(origErr)
-		commandOptions.codeExplainJSON = false
-		commandOptions.codeAnchorsListJSON = false
-		commandOptions.codeAnchorsListLimit = 0
-		commandOptions.codeAnchorsMatchJSON = false
-		commandOptions.codeAnchorsMatchKind = ""
-		commandOptions.codeAnchorsMatchValue = ""
-		commandOptions.codeAnchorsMatchLimit = 0
-	})
-
-	rootCmd.SetArgs([]string{"code", "anchors", "explain", notePath, "--vault", dir, "--json"})
-	err := rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
+`})
+	out, err := runCodeAnchorsJSON(t, dir, "explain", filepath.Join(dir, "anchors.md"))
 	require.NoError(t, err)
 
 	var payload struct {
@@ -66,7 +47,7 @@ code-anchors:
 		} `json:"results"`
 		Count int `json:"count"`
 	}
-	require.NoError(t, json.Unmarshal(out.Bytes(), &payload))
+	require.NoError(t, json.Unmarshal(out, &payload))
 	require.Equal(t, 1, payload.Count)
 	require.Len(t, payload.Results, 1)
 	require.Equal(t, "note", payload.Results[0].Kind)
@@ -76,30 +57,12 @@ code-anchors:
 }
 
 func TestCodeExplainReportsConfiguredHTMLAsUnsupportedNoteFormat(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	vaultDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultDir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"notes/*.html\"]\n"), 0o644))
-	notePath := filepath.Join(vaultDir, "notes", "Reference.HTML")
-	require.NoError(t, os.MkdirAll(filepath.Dir(notePath), 0o755))
-	require.NoError(t, os.WriteFile(notePath, []byte("<h1>Reference</h1>\n"), 0o644))
-
-	out := &bytes.Buffer{}
-	origOut := rootCmd.OutOrStdout()
-	rootCmd.SetOut(out)
-	origVault := commandOptions.vaultName
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		commandOptions.vaultName = origVault
-		commandOptions.codeExplainJSON = false
+	dir := testkit.Vault(t, map[string]string{
+		".rhizome/config.yml":  "notes:\n  includes: [\"notes/*.html\"]\n",
+		"notes/Reference.HTML": "<h1>Reference</h1>\n",
 	})
-
-	rootCmd.SetArgs([]string{"code", "anchors", "explain", notePath, "--vault", vaultDir, "--json"})
-	require.NoError(t, rootCmd.Execute())
-	rootCmd.SetArgs([]string{})
+	out, err := runCodeAnchorsJSON(t, dir, "explain", filepath.Join(dir, "notes", "Reference.HTML"))
+	require.NoError(t, err)
 
 	var payload struct {
 		Results []struct {
@@ -108,7 +71,7 @@ func TestCodeExplainReportsConfiguredHTMLAsUnsupportedNoteFormat(t *testing.T) {
 			Error string           `json:"error"`
 		} `json:"results"`
 	}
-	require.NoError(t, json.Unmarshal(out.Bytes(), &payload))
+	require.NoError(t, json.Unmarshal(out, &payload))
 	require.Len(t, payload.Results, 1)
 	require.Equal(t, "note", payload.Results[0].Kind)
 	require.Nil(t, payload.Results[0].Note)
@@ -116,46 +79,14 @@ func TestCodeExplainReportsConfiguredHTMLAsUnsupportedNoteFormat(t *testing.T) {
 }
 
 func TestCodeExplainRejectsUnownedPath(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	vaultDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultDir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0o644))
-	unknownPath := filepath.Join(vaultDir, "notes", "Unknown.asset")
-	require.NoError(t, os.MkdirAll(filepath.Dir(unknownPath), 0o755))
-	require.NoError(t, os.WriteFile(unknownPath, []byte("unknown\n"), 0o644))
-
-	origOut := rootCmd.OutOrStdout()
-	origErr := rootCmd.ErrOrStderr()
-	rootCmd.SetOut(&bytes.Buffer{})
-	rootCmd.SetErr(&bytes.Buffer{})
-	origVault := commandOptions.vaultName
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		rootCmd.SetErr(origErr)
-		commandOptions.vaultName = origVault
-		commandOptions.codeExplainJSON = false
-	})
-	rootCmd.SetArgs([]string{"code", "anchors", "explain", unknownPath, "--vault", vaultDir, "--json"})
-	err := rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
+	dir := testkit.Vault(t, map[string]string{"notes/Unknown.asset": "unknown\n"})
+	_, err := runCodeAnchorsJSON(t, dir, "explain", filepath.Join(dir, "notes", "Unknown.asset"))
 	require.ErrorContains(t, err, "has no configured ownership")
 }
 
-func TestCodeExplain_FileJSON(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
+const codeConfigYAML = "code:\n  enabled: true\n"
 
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	vaultDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultDir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, ".rhizome", "config.yml"), []byte("code:\n  enabled: true\n"), 0o644))
-
-	// Seed a note with an annotation anchor.
-	notePath := filepath.Join(vaultDir, "Billing.md")
-	require.NoError(t, os.WriteFile(notePath, []byte(`---
+const billingAnchor = `---
 title: "Billing"
 anchors:
   - define:
@@ -166,62 +97,52 @@ anchors:
         symbol:
           pkg: ""
           name: "decorator"
-        argFilters:
+`
+
+const billingNote = billingAnchor + `        argFilters:
           tag: "billing"
 ---
-`), 0o644))
+`
 
-	codePath := filepath.Join(vaultDir, "svc", "invoice.py")
-	require.NoError(t, os.MkdirAll(filepath.Dir(codePath), 0o755))
-	require.NoError(t, os.WriteFile(codePath, []byte(`@decorator(tag="billing")
+func indexPythonAnchors(t *testing.T, vaultDir, notePath, codePath string) {
+	t.Helper()
+	store, err := semdb.Open(codeanchor.DefaultIndexPath(vaultDir))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	opts := []codeanchor.ServiceOption{codeanchor.WithoutWarmCache(), codeanchor.WithBasePath(vaultDir)}
+	if codePath != "" {
+		opts = append(opts, codeanchor.WithWriteAccess())
+	}
+	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})}, opts...)
+	noteContent, err := os.ReadFile(filepath.Join(vaultDir, notePath))
+	require.NoError(t, err)
+	_, err = svc.IngestNoteSource(t.Context(), testkit.NoteSource(t, notePath, string(noteContent), 0))
+	require.NoError(t, err)
+	if codePath != "" {
+		codeContent, err := os.ReadFile(codePath)
+		require.NoError(t, err)
+		require.NoError(t, svc.IndexCodeFile(t.Context(), codeanchor.LangPy, codePath, codeContent))
+		require.NoError(t, svc.RecomputeAnchorScopes(t.Context()))
+	}
+}
+
+func indexedInvoiceVault(t *testing.T) (string, string) {
+	t.Helper()
+	dir := testkit.Vault(t, map[string]string{
+		".rhizome/config.yml": codeConfigYAML,
+		"Billing.md":          billingNote,
+		"svc/invoice.py": `@decorator(tag="billing")
 class InvoiceService: pass
-`), 0o644))
-
-	// Build the code index backing the explain command.
-	dbPath := codeanchor.DefaultIndexPath(vaultDir)
-	store, err := semdb.Open(dbPath)
-	require.NoError(t, err)
-	svc := codeanchor.NewServiceWithOptions(
-		store,
-		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})},
-		codeanchor.WithoutWarmCache(),
-		codeanchor.WithBasePath(vaultDir),
-		codeanchor.WithWriteAccess(),
-	)
-	ctx := context.Background()
-	noteContent, err := os.ReadFile(notePath)
-	require.NoError(t, err)
-	_, err = svc.IngestNoteSource(ctx, testNoteSourceSnapshot(t, vaultDir, notePath, string(noteContent)))
-	require.NoError(t, err)
-	codeContent, err := os.ReadFile(codePath)
-	require.NoError(t, err)
-	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangPy, codePath, codeContent))
-	require.NoError(t, svc.RecomputeAnchorScopes(ctx))
-	require.NoError(t, store.Close())
-
-	out := &bytes.Buffer{}
-	errOut := &bytes.Buffer{}
-	origOut := rootCmd.OutOrStdout()
-	origErr := rootCmd.ErrOrStderr()
-	origVault := commandOptions.vaultName
-	rootCmd.SetOut(out)
-	rootCmd.SetErr(errOut)
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		rootCmd.SetErr(origErr)
-		commandOptions.vaultName = origVault
-		commandOptions.codeExplainJSON = false
-		commandOptions.codeAnchorsListJSON = false
-		commandOptions.codeAnchorsListLimit = 0
-		commandOptions.codeAnchorsMatchJSON = false
-		commandOptions.codeAnchorsMatchKind = ""
-		commandOptions.codeAnchorsMatchValue = ""
-		commandOptions.codeAnchorsMatchLimit = 0
+`,
 	})
+	path := filepath.Join(dir, "svc", "invoice.py")
+	indexPythonAnchors(t, dir, "Billing.md", path)
+	return dir, path
+}
 
-	rootCmd.SetArgs([]string{"code", "anchors", "explain", codePath, "--vault", vaultDir, "--json"})
-	err = rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
+func TestCodeExplain_FileJSON(t *testing.T) {
+	dir, codePath := indexedInvoiceVault(t)
+	out, err := runCodeAnchorsJSON(t, dir, "explain", codePath)
 	require.NoError(t, err)
 
 	var payload struct {
@@ -231,7 +152,7 @@ class InvoiceService: pass
 		} `json:"results"`
 		Count int `json:"count"`
 	}
-	require.NoError(t, json.Unmarshal(out.Bytes(), &payload))
+	require.NoError(t, json.Unmarshal(out, &payload))
 	require.Equal(t, 1, payload.Count)
 	require.Len(t, payload.Results, 1)
 	require.Equal(t, "file", payload.Results[0].Kind)
@@ -240,352 +161,62 @@ class InvoiceService: pass
 	require.NotEmpty(t, payload.Results[0].FileContext.Trace)
 }
 
-func TestCodeAnchorsList_JSON(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
+type listedAnchor struct {
+	Label     string   `json:"label"`
+	NotePaths []string `json:"notePaths"`
+	Symbols   []string `json:"symbols"`
+}
 
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	vaultDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultDir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, ".rhizome", "config.yml"), []byte("code:\n  enabled: true\n"), 0o644))
-
-	notePath := filepath.Join(vaultDir, "Billing.md")
-	require.NoError(t, os.WriteFile(notePath, []byte(`---
-title: "Billing"
-anchors:
-  - define:
-      label: "BillingDomain"
-      kind: "annotation"
-      lang: "py"
-      annotation:
-        symbol:
-          pkg: ""
-          name: "decorator"
-        argFilters:
-          tag: "billing"
----
-`), 0o644))
-
-	dbPath := codeanchor.DefaultIndexPath(vaultDir)
-	store, err := semdb.Open(dbPath)
+func singleCodeAnchor(t *testing.T, dir string, args ...string) listedAnchor {
+	t.Helper()
+	out, err := runCodeAnchorsJSON(t, dir, args...)
 	require.NoError(t, err)
-	svc := codeanchor.NewServiceWithOptions(
-		store,
-		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})},
-		codeanchor.WithoutWarmCache(),
-		codeanchor.WithBasePath(vaultDir),
-	)
-	ctx := context.Background()
-	noteContent, err := os.ReadFile(notePath)
-	require.NoError(t, err)
-	_, err = svc.IngestNoteSource(ctx, testNoteSourceSnapshot(t, vaultDir, notePath, string(noteContent)))
-	require.NoError(t, err)
-	require.NoError(t, store.Close())
-
-	out := &bytes.Buffer{}
-	errOut := &bytes.Buffer{}
-	origOut := rootCmd.OutOrStdout()
-	origErr := rootCmd.ErrOrStderr()
-	origVault := commandOptions.vaultName
-	rootCmd.SetOut(out)
-	rootCmd.SetErr(errOut)
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		rootCmd.SetErr(origErr)
-		commandOptions.vaultName = origVault
-		commandOptions.codeExplainJSON = false
-		commandOptions.codeAnchorsListJSON = false
-		commandOptions.codeAnchorsListLimit = 0
-		commandOptions.codeAnchorsMatchJSON = false
-		commandOptions.codeAnchorsMatchKind = ""
-		commandOptions.codeAnchorsMatchValue = ""
-		commandOptions.codeAnchorsMatchLimit = 0
-	})
-
-	rootCmd.SetArgs([]string{"code", "anchors", "list", "--vault", vaultDir, "--json"})
-	err = rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
-	require.NoError(t, err)
-
 	var payload struct {
-		Anchors []struct {
-			Label     string   `json:"label"`
-			NotePaths []string `json:"notePaths"`
-		} `json:"anchors"`
-		Count int `json:"count"`
+		Anchors []listedAnchor `json:"anchors"`
+		Count   int            `json:"count"`
 	}
-	require.NoError(t, json.Unmarshal(out.Bytes(), &payload))
+	require.NoError(t, json.Unmarshal(out, &payload))
 	require.Equal(t, 1, payload.Count)
 	require.Len(t, payload.Anchors, 1)
-	require.Equal(t, "BillingDomain", payload.Anchors[0].Label)
-	require.NotEmpty(t, payload.Anchors[0].NotePaths)
+	return payload.Anchors[0]
+}
+
+func TestCodeAnchorsList_JSON(t *testing.T) {
+	dir := testkit.Vault(t, map[string]string{".rhizome/config.yml": codeConfigYAML, "Billing.md": billingNote})
+	indexPythonAnchors(t, dir, "Billing.md", "")
+	anchor := singleCodeAnchor(t, dir, "list")
+	require.Equal(t, "BillingDomain", anchor.Label)
+	require.NotEmpty(t, anchor.NotePaths)
 }
 
 func TestCodeAnchorsMatch_DecoratorJSON(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	vaultDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultDir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, ".rhizome", "config.yml"), []byte("code:\n  enabled: true\n"), 0o644))
-
-	notePath := filepath.Join(vaultDir, "Billing.md")
-	require.NoError(t, os.WriteFile(notePath, []byte(`---
-title: "Billing"
-anchors:
-  - define:
-      label: "BillingDomain"
-      kind: "annotation"
-      lang: "py"
-      annotation:
-        symbol:
-          pkg: ""
-          name: "decorator"
----
-`), 0o644))
-
-	dbPath := codeanchor.DefaultIndexPath(vaultDir)
-	store, err := semdb.Open(dbPath)
-	require.NoError(t, err)
-	svc := codeanchor.NewServiceWithOptions(
-		store,
-		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})},
-		codeanchor.WithoutWarmCache(),
-		codeanchor.WithBasePath(vaultDir),
-	)
-	ctx := context.Background()
-	noteContent, err := os.ReadFile(notePath)
-	require.NoError(t, err)
-	_, err = svc.IngestNoteSource(ctx, testNoteSourceSnapshot(t, vaultDir, notePath, string(noteContent)))
-	require.NoError(t, err)
-	require.NoError(t, store.Close())
-
-	out := &bytes.Buffer{}
-	errOut := &bytes.Buffer{}
-	origOut := rootCmd.OutOrStdout()
-	origErr := rootCmd.ErrOrStderr()
-	origVault := commandOptions.vaultName
-	rootCmd.SetOut(out)
-	rootCmd.SetErr(errOut)
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		rootCmd.SetErr(origErr)
-		commandOptions.vaultName = origVault
-		commandOptions.codeExplainJSON = false
-		commandOptions.codeAnchorsListJSON = false
-		commandOptions.codeAnchorsListLimit = 0
-		commandOptions.codeAnchorsMatchJSON = false
-		commandOptions.codeAnchorsMatchKind = ""
-		commandOptions.codeAnchorsMatchValue = ""
-		commandOptions.codeAnchorsMatchLimit = 0
-	})
-
-	rootCmd.SetArgs([]string{
-		"code", "anchors", "match",
-		"--vault", vaultDir,
-		"--kind", "decorator",
-		"--value", "py:decorator",
-		"--json",
-	})
-	err = rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
-	require.NoError(t, err)
-
-	var payload struct {
-		Anchors []struct {
-			Label string `json:"label"`
-		} `json:"anchors"`
-		Count int `json:"count"`
-	}
-	require.NoError(t, json.Unmarshal(out.Bytes(), &payload))
-	require.Equal(t, 1, payload.Count)
-	require.Len(t, payload.Anchors, 1)
-	require.Equal(t, "BillingDomain", payload.Anchors[0].Label)
+	dir := testkit.Vault(t, map[string]string{".rhizome/config.yml": codeConfigYAML, "Billing.md": billingAnchor + "---\n"})
+	indexPythonAnchors(t, dir, "Billing.md", "")
+	anchor := singleCodeAnchor(t, dir, "match", "--kind", "decorator", "--value", "py:decorator")
+	require.Equal(t, "BillingDomain", anchor.Label)
 }
 
 func TestCodeAnchorsMatch_ByLabelShowsInstances(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	vaultDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultDir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, ".rhizome", "config.yml"), []byte("code:\n  enabled: true\n"), 0o644))
-
-	notePath := filepath.Join(vaultDir, "Billing.md")
-	require.NoError(t, os.WriteFile(notePath, []byte(`---
-title: "Billing"
-anchors:
-  - define:
-      label: "BillingDomain"
-      kind: "annotation"
-      lang: "py"
-      annotation:
-        symbol:
-          pkg: ""
-          name: "decorator"
-        argFilters:
-          tag: "billing"
----
-`), 0o644))
-
-	codePath := filepath.Join(vaultDir, "svc", "invoice.py")
-	require.NoError(t, os.MkdirAll(filepath.Dir(codePath), 0o755))
-	require.NoError(t, os.WriteFile(codePath, []byte(`@decorator(tag="billing")
-class InvoiceService: pass
-`), 0o644))
-
-	dbPath := codeanchor.DefaultIndexPath(vaultDir)
-	store, err := semdb.Open(dbPath)
-	require.NoError(t, err)
-	svc := codeanchor.NewServiceWithOptions(
-		store,
-		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})},
-		codeanchor.WithoutWarmCache(),
-		codeanchor.WithBasePath(vaultDir),
-		codeanchor.WithWriteAccess(),
-	)
-	ctx := context.Background()
-	noteContent, err := os.ReadFile(notePath)
-	require.NoError(t, err)
-	_, err = svc.IngestNoteSource(ctx, testNoteSourceSnapshot(t, vaultDir, notePath, string(noteContent)))
-	require.NoError(t, err)
-	codeContent, err := os.ReadFile(codePath)
-	require.NoError(t, err)
-	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangPy, codePath, codeContent))
-	require.NoError(t, svc.RecomputeAnchorScopes(ctx))
-	require.NoError(t, store.Close())
-
-	out := &bytes.Buffer{}
-	errOut := &bytes.Buffer{}
-	origOut := rootCmd.OutOrStdout()
-	origErr := rootCmd.ErrOrStderr()
-	origVault := commandOptions.vaultName
-	rootCmd.SetOut(out)
-	rootCmd.SetErr(errOut)
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		rootCmd.SetErr(origErr)
-		commandOptions.vaultName = origVault
-		commandOptions.codeExplainJSON = false
-		commandOptions.codeAnchorsListJSON = false
-		commandOptions.codeAnchorsListLimit = 0
-		commandOptions.codeAnchorsMatchJSON = false
-		commandOptions.codeAnchorsMatchKind = ""
-		commandOptions.codeAnchorsMatchValue = ""
-		commandOptions.codeAnchorsMatchLimit = 0
-	})
-
-	rootCmd.SetArgs([]string{"code", "anchors", "match", "BillingDomain", "--vault", vaultDir, "--json"})
-	err = rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
-	require.NoError(t, err)
-
-	var payload struct {
-		Anchors []struct {
-			Label   string   `json:"label"`
-			Symbols []string `json:"symbols"`
-		} `json:"anchors"`
-		Count int `json:"count"`
-	}
-	require.NoError(t, json.Unmarshal(out.Bytes(), &payload))
-	require.Equal(t, 1, payload.Count)
-	require.Len(t, payload.Anchors, 1)
-	require.Equal(t, "BillingDomain", payload.Anchors[0].Label)
-	require.NotEmpty(t, payload.Anchors[0].Symbols)
+	dir, _ := indexedInvoiceVault(t)
+	anchor := singleCodeAnchor(t, dir, "match", "BillingDomain")
+	require.Equal(t, "BillingDomain", anchor.Label)
+	require.NotEmpty(t, anchor.Symbols)
 }
 
 func TestCodeAnchorsMatch_KindDirMatchesDirAnchors(t *testing.T) {
-	commandOptions := newCodeOptionsForTest(t)
-
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-
-	vaultDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultDir, ".rhizome"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, ".rhizome", "config.yml"), []byte("code:\n  enabled: true\n"), 0o644))
-
-	// Create a directory target + file. glob/dir anchors match on path alone (no code indexing needed).
-	codeDir := filepath.Join(vaultDir, "src", "todoapp", "services")
-	require.NoError(t, os.MkdirAll(codeDir, 0o755))
-	codePath := filepath.Join(codeDir, "tasks.py")
-	require.NoError(t, os.WriteFile(codePath, []byte("# stub\n"), 0o644))
-
-	// Ingest a dir: anchor (stored as glob patterns resolved relative to basePath).
-	notePath := filepath.Join(vaultDir, "Notes", "DirAnchor.md")
-	require.NoError(t, os.MkdirAll(filepath.Dir(notePath), 0o755))
-	noteContent := `---
+	dir := testkit.Vault(t, map[string]string{
+		".rhizome/config.yml":           codeConfigYAML,
+		"src/todoapp/services/tasks.py": "# stub\n",
+		"Notes/DirAnchor.md": `---
 title: "Dir anchor"
 code-anchors:
   python:
     - dir: src/todoapp/services
 ---
-`
-	require.NoError(t, os.WriteFile(notePath, []byte(noteContent), 0o644))
-
-	dbPath := codeanchor.DefaultIndexPath(vaultDir)
-	store, err := semdb.Open(dbPath)
-	require.NoError(t, err)
-	svc := codeanchor.NewServiceWithOptions(
-		store,
-		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})},
-		codeanchor.WithoutWarmCache(),
-		codeanchor.WithBasePath(vaultDir),
-	)
-	ctx := context.Background()
-	_, err = svc.IngestNoteSource(ctx, testNoteSourceSnapshot(t, vaultDir, notePath, noteContent))
-	require.NoError(t, err)
-	require.NoError(t, store.Close())
-
-	out := &bytes.Buffer{}
-	errOut := &bytes.Buffer{}
-	origOut := rootCmd.OutOrStdout()
-	origErr := rootCmd.ErrOrStderr()
-	origVault := commandOptions.vaultName
-	rootCmd.SetOut(out)
-	rootCmd.SetErr(errOut)
-	t.Cleanup(func() {
-		rootCmd.SetOut(origOut)
-		rootCmd.SetErr(origErr)
-		commandOptions.vaultName = origVault
-		commandOptions.codeExplainJSON = false
-		commandOptions.codeAnchorsListJSON = false
-		commandOptions.codeAnchorsListLimit = 0
-		commandOptions.codeAnchorsMatchJSON = false
-		commandOptions.codeAnchorsMatchKind = ""
-		commandOptions.codeAnchorsMatchValue = ""
-		commandOptions.codeAnchorsMatchLimit = 0
+`,
 	})
-
-	rootCmd.SetArgs([]string{
-		"code", "anchors", "match",
-		"--vault", vaultDir,
-		"--kind", "dir",
-		"--value", codePath,
-		"--json",
-	})
-	err = rootCmd.Execute()
-	rootCmd.SetArgs([]string{})
-	require.NoError(t, err)
-
-	var payload struct {
-		Anchors []struct {
-			Label string `json:"label"`
-		} `json:"anchors"`
-		Count int `json:"count"`
-	}
-	require.NoError(t, json.Unmarshal(out.Bytes(), &payload))
-	require.Equal(t, 1, payload.Count)
-	require.Len(t, payload.Anchors, 1)
-	require.Equal(t, "src/todoapp/services", payload.Anchors[0].Label)
-}
-
-func testNoteSourceSnapshot(t *testing.T, root, path, content string) notemeta.NoteSourceSnapshot {
-	t.Helper()
-	if root == "" {
-		return testkit.NoteSource(t, path, content, 0)
-	}
-	rel, err := filepath.Rel(root, path)
-	require.NoError(t, err)
-	return testkit.NoteSource(t, filepath.ToSlash(rel), content, 0)
+	indexPythonAnchors(t, dir, "Notes/DirAnchor.md", "")
+	codePath := filepath.Join(dir, "src", "todoapp", "services", "tasks.py")
+	anchor := singleCodeAnchor(t, dir, "match", "--kind", "dir", "--value", codePath)
+	require.Equal(t, "src/todoapp/services", anchor.Label)
 }

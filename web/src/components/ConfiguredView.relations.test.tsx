@@ -3,14 +3,42 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { NodePreview, OntologyEditSessionResponse } from "../api/types";
+import type {
+  NodePreview,
+  OntologyEditSessionResponse,
+  ViewFieldCapability,
+  ViewTableRow,
+} from "../api/types";
 import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
+import type { EditCandidate } from "./ConfiguredTableCellHelpers";
 import { NodeEditableCell } from "./ConfiguredTableNodeEditor";
 import { relationDisplayValue } from "./ConfiguredTableCellReadOnly";
 import { ConfiguredViewCard } from "./ConfiguredViewCard";
 import { ConfiguredViewTable } from "./ConfiguredViewTable";
 import { actionItemRow, execution, rendererProps, renderView } from "./ConfiguredView.testFixtures";
+
+function actionItemTable(row: ViewTableRow, ...capabilities: ViewFieldCapability[]) {
+  return {
+    ...execution([row]),
+    capabilities,
+    columns: capabilities.map(({ key, label }) => ({ field: key, label })),
+  };
+}
+
+const assigneeColumn: ViewFieldCapability = {
+  key: "assignedTo",
+  label: "Assigned To",
+  sortable: true,
+  groupable: true,
+  filterOps: ["eq"],
+};
+
+const readOnlyAssignee: ViewFieldCapability = {
+  ...assigneeColumn,
+  valueKind: "relation",
+  importance: "NORMAL",
+};
 
 const relationPreview: NodePreview = {
   ref: "people/alice.md",
@@ -70,22 +98,7 @@ describe("Configured relation previews", () => {
       },
     };
 
-    const result = {
-      ...execution([row]),
-      groups: [],
-      capabilities: [
-        {
-          key: "assignedTo",
-          label: "Assigned To",
-          valueKind: "relation",
-          importance: "NORMAL" as const,
-          sortable: true,
-          groupable: true,
-          filterOps: ["eq"],
-        },
-      ],
-      columns: [{ field: "assignedTo", label: "Assigned To" }],
-    };
+    const result = { ...actionItemTable(row, readOnlyAssignee), groups: [] };
 
     function Wrapper({ children }: PropsWithChildren) {
       return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -261,6 +274,53 @@ describe("relationDisplayValue", () => {
   });
 });
 
+const titleField: ViewFieldCapability = {
+  key: "title",
+  label: "Title",
+  sortable: true,
+  groupable: false,
+  filterOps: ["contains"],
+};
+
+const doneField: ViewFieldCapability = {
+  key: "done",
+  label: "Done",
+  sortable: true,
+  groupable: true,
+  filterOps: ["eq"],
+  edit: {
+    kind: "boolean",
+    operation: "setField",
+    field: "done",
+    options: ["false", "true"],
+  },
+};
+
+const aliceCandidate: EditCandidate = {
+  ref: { notePath: "people/alice.md", kind: "NOTE" },
+  value: "[[Alice]]",
+  label: "Alice",
+  path: "people/alice.md",
+};
+
+const bobCandidate: EditCandidate = {
+  ref: { notePath: "people/bob.md", kind: "NOTE" },
+  value: "[[Bob]]",
+  label: "Bob",
+  path: "people/bob.md",
+};
+
+const assigneeEdit = {
+  kind: "node",
+  operation: "setLinkField",
+  field: "assignedTo",
+  targetType: "Person",
+};
+
+function assigneeField(candidates?: EditCandidate[]): ViewFieldCapability {
+  return { ...assigneeColumn, edit: { ...assigneeEdit, candidates } };
+}
+
 describe("ConfiguredView boolean and relation editing", () => {
   it("opens each resolved read-only relation without firing the source row click", () => {
     const onOpenRow = vi.fn();
@@ -289,22 +349,7 @@ describe("ConfiguredView boolean and relation editing", () => {
     };
 
     renderView({
-      execution: {
-        ...execution([row]),
-        groups: [],
-        capabilities: [
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            valueKind: "relation",
-            importance: "NORMAL",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-          },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+      execution: { ...actionItemTable(row, readOnlyAssignee), groups: [] },
       onOpenRow,
     });
 
@@ -337,26 +382,10 @@ describe("ConfiguredView boolean and relation editing", () => {
   it("stages false distinctly from an unset boolean", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     renderView({
-      execution: {
-        ...execution([{ ...actionItemRow, fields: { ...actionItemRow.fields, done: true } }]),
-        capabilities: [
-          {
-            key: "done",
-            label: "Done",
-            valueKind: "bool",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "boolean",
-              operation: "setField",
-              field: "done",
-              options: ["false", "true"],
-            },
-          },
-        ],
-        columns: [{ field: "done", label: "Done" }],
-      },
+      execution: actionItemTable(
+        { ...actionItemRow, fields: { ...actionItemRow.fields, done: true } },
+        { ...doneField, valueKind: "bool" },
+      ),
       onStageOps,
     });
 
@@ -370,28 +399,13 @@ describe("ConfiguredView boolean and relation editing", () => {
       }),
     ]);
   });
+
   it("treats a numeric zero as a set boolean without rendering its text", () => {
     renderView({
-      execution: {
-        ...execution([{ ...actionItemRow, fields: { ...actionItemRow.fields, done: 0 } }]),
-        capabilities: [
-          {
-            key: "done",
-            label: "Done",
-            valueKind: "bool",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "boolean",
-              operation: "setField",
-              field: "done",
-              options: ["false", "true"],
-            },
-          },
-        ],
-        columns: [{ field: "done", label: "Done" }],
-      },
+      execution: actionItemTable(
+        { ...actionItemRow, fields: { ...actionItemRow.fields, done: 0 } },
+        { ...doneField, valueKind: "bool" },
+      ),
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
@@ -400,38 +414,11 @@ describe("ConfiguredView boolean and relation editing", () => {
     // A present value keeps the ghost clear affordance in the DOM.
     expect(screen.getByRole("button", { name: "Clear Done" })).toBeInTheDocument();
   });
+
   it("rolls back optimistic boolean edits when staging fails", async () => {
     const onStageOps = vi.fn().mockRejectedValue(new Error("stage failed"));
     renderView({
-      execution: {
-        ...execution([actionItemRow]),
-        capabilities: [
-          {
-            key: "title",
-            label: "Title",
-            sortable: true,
-            groupable: false,
-            filterOps: ["contains"],
-          },
-          {
-            key: "done",
-            label: "Done",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "boolean",
-              operation: "setField",
-              field: "done",
-              options: ["false", "true"],
-            },
-          },
-        ],
-        columns: [
-          { field: "title", label: "Title" },
-          { field: "done", label: "Done" },
-        ],
-      },
+      execution: actionItemTable(actionItemRow, titleField, doneField),
       onStageOps,
     });
 
@@ -441,52 +428,15 @@ describe("ConfiguredView boolean and relation editing", () => {
     expect(checkbox).toBeChecked();
     await waitFor(() => expect(checkbox).not.toBeChecked());
   });
+
   it("stages relation edits from filterable node candidates", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     renderView({
-      execution: {
-        ...execution([actionItemRow]),
-        capabilities: [
-          {
-            key: "title",
-            label: "Title",
-            sortable: true,
-            groupable: false,
-            filterOps: ["contains"],
-          },
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-              candidates: [
-                {
-                  ref: { notePath: "people/alice.md", kind: "NOTE" },
-                  value: "[[Alice]]",
-                  label: "Alice",
-                  path: "people/alice.md",
-                },
-                {
-                  ref: { notePath: "people/bob.md", kind: "NOTE" },
-                  value: "[[Bob]]",
-                  label: "Bob",
-                  path: "people/bob.md",
-                },
-              ],
-            },
-          },
-        ],
-        columns: [
-          { field: "title", label: "Title" },
-          { field: "assignedTo", label: "Assigned To" },
-        ],
-      },
+      execution: actionItemTable(
+        actionItemRow,
+        titleField,
+        assigneeField([aliceCandidate, bobCandidate]),
+      ),
       onStageOps,
     });
 
@@ -510,83 +460,24 @@ describe("ConfiguredView boolean and relation editing", () => {
       },
     ]);
   });
+
   it("does not auto-select the first relation candidate", () => {
     renderView({
-      execution: {
-        ...execution([{ ...actionItemRow, fields: {} }]),
-        capabilities: [
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-              candidates: [
-                {
-                  ref: { notePath: "people/alice.md", kind: "NOTE" },
-                  value: "[[Alice]]",
-                  label: "Alice",
-                  path: "people/alice.md",
-                },
-                {
-                  ref: { notePath: "people/bob.md", kind: "NOTE" },
-                  value: "[[Bob]]",
-                  label: "Bob",
-                  path: "people/bob.md",
-                },
-              ],
-            },
-          },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+      execution: actionItemTable(
+        { ...actionItemRow, fields: {} },
+        assigneeField([aliceCandidate, bobCandidate]),
+      ),
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
     expect(screen.getByLabelText("Edit Assigned To")).toHaveValue("");
   });
+
   it("stages clearing a scalar relation as an explicit unset", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     renderView({
-      execution: {
-        ...execution([actionItemRow]),
-        capabilities: [
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-              candidates: [
-                {
-                  ref: { notePath: "people/alice.md", kind: "NOTE" },
-                  value: "[[Alice]]",
-                  label: "Alice",
-                  path: "people/alice.md",
-                },
-                {
-                  ref: { notePath: "people/bob.md", kind: "NOTE" },
-                  value: "[[Bob]]",
-                  label: "Bob",
-                  path: "people/bob.md",
-                },
-              ],
-            },
-          },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+      execution: actionItemTable(actionItemRow, assigneeField([aliceCandidate, bobCandidate])),
       onStageOps,
     });
 
@@ -603,56 +494,29 @@ describe("ConfiguredView boolean and relation editing", () => {
       }),
     ]);
   });
+
   it("adds and removes list relation values without replacing the rest", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     renderView({
-      execution: {
-        ...execution([
+      execution: actionItemTable(
+        {
+          ...actionItemRow,
+          fields: {
+            ...actionItemRow.fields,
+            assignedTo: ["people/bob.md", "people/alice.md"],
+          },
+        },
+        assigneeField([
+          aliceCandidate,
+          bobCandidate,
           {
-            ...actionItemRow,
-            fields: {
-              ...actionItemRow.fields,
-              assignedTo: ["people/bob.md", "people/alice.md"],
-            },
+            ref: { notePath: "people/carol.md", kind: "NOTE" },
+            value: "[[Carol]]",
+            label: "Carol",
+            path: "people/carol.md",
           },
         ]),
-        capabilities: [
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-              candidates: [
-                {
-                  ref: { notePath: "people/alice.md", kind: "NOTE" },
-                  value: "[[Alice]]",
-                  label: "Alice",
-                  path: "people/alice.md",
-                },
-                {
-                  ref: { notePath: "people/bob.md", kind: "NOTE" },
-                  value: "[[Bob]]",
-                  label: "Bob",
-                  path: "people/bob.md",
-                },
-                {
-                  ref: { notePath: "people/carol.md", kind: "NOTE" },
-                  value: "[[Carol]]",
-                  label: "Carol",
-                  path: "people/carol.md",
-                },
-              ],
-            },
-          },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+      ),
       onStageOps,
     });
 
@@ -681,6 +545,7 @@ describe("ConfiguredView boolean and relation editing", () => {
       }),
     ]);
   });
+
   it("keeps relation candidates usable while a staged edit refetches them", async () => {
     let calls = 0;
 
@@ -702,13 +567,6 @@ describe("ConfiguredView boolean and relation editing", () => {
       }),
     );
 
-    const edit = {
-      kind: "node",
-      operation: "setLinkField",
-      field: "assignedTo",
-      targetType: "Person",
-    };
-
     const session = (revision: number): OntologyEditSessionResponse => ({
       sessionId: "s1",
       status: "dirty",
@@ -723,7 +581,7 @@ describe("ConfiguredView boolean and relation editing", () => {
         viewID="specs.default"
         field="assignedTo"
         capability={undefined}
-        edit={edit}
+        edit={assigneeEdit}
         value=""
         list={false}
         dirty={false}
@@ -752,39 +610,14 @@ describe("ConfiguredView boolean and relation editing", () => {
       json: async () => ({
         field: "assignedTo",
         targetType: "Person",
-        candidates: [
-          {
-            ref: { notePath: "people/bob.md", kind: "NOTE" },
-            value: "[[Bob]]",
-            label: "Bob",
-            path: "people/bob.md",
-          },
-        ],
+        candidates: [bobCandidate],
       }),
     });
 
     vi.stubGlobal("fetch", fetchMock);
 
     renderView({
-      execution: {
-        ...execution([actionItemRow]),
-        capabilities: [
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-            },
-          },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+      execution: actionItemTable(actionItemRow, assigneeField()),
       onStageOps,
     });
 
@@ -821,35 +654,10 @@ describe("ConfiguredView boolean and relation editing", () => {
       },
     ]);
   });
+
   it("titles an unresolved relation from its edit candidates", () => {
     renderView({
-      execution: {
-        ...execution([actionItemRow]),
-        capabilities: [
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-              candidates: [
-                {
-                  ref: { notePath: "people/alice.md", kind: "NOTE" },
-                  value: "[[Alice]]",
-                  label: "Alice",
-                  path: "people/alice.md",
-                },
-              ],
-            },
-          },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+      execution: actionItemTable(actionItemRow, assigneeField([aliceCandidate])),
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
@@ -860,86 +668,32 @@ describe("ConfiguredView boolean and relation editing", () => {
 
   it("selects the current relation candidate from a title wikilink", () => {
     renderView({
-      execution: {
-        ...execution([
-          {
-            ...actionItemRow,
-            fields: { ...actionItemRow.fields, assignedTo: "[[Alice]]" },
-          },
-        ]),
-        capabilities: [
-          {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-              candidates: [
-                {
-                  ref: { notePath: "people/alice.md", kind: "NOTE" },
-                  value: "[[Alice]]",
-                  label: "Alice",
-                  path: "people/alice.md",
-                },
-                {
-                  ref: { notePath: "people/bob.md", kind: "NOTE" },
-                  value: "[[Bob]]",
-                  label: "Bob",
-                  path: "people/bob.md",
-                },
-              ],
-            },
-          },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+      execution: actionItemTable(
+        { ...actionItemRow, fields: { ...actionItemRow.fields, assignedTo: "[[Alice]]" } },
+        assigneeField([aliceCandidate, bobCandidate]),
+      ),
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
     expect(screen.getByLabelText("Edit Assigned To")).toHaveValue("[[Alice]]");
   });
+
   it("disambiguates duplicate relation candidate labels", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     renderView({
-      execution: {
-        ...execution([actionItemRow]),
-        capabilities: [
+      execution: actionItemTable(
+        actionItemRow,
+        assigneeField([
+          { ...aliceCandidate, value: "[[people/alice.md|Alex]]", label: "Alex" },
           {
-            key: "assignedTo",
-            label: "Assigned To",
-            sortable: true,
-            groupable: true,
-            filterOps: ["eq"],
-            edit: {
-              kind: "node",
-              operation: "setLinkField",
-              field: "assignedTo",
-              targetType: "Person",
-              candidates: [
-                {
-                  ref: { notePath: "people/alice.md", kind: "NOTE" },
-                  value: "[[people/alice.md|Alex]]",
-                  label: "Alex",
-                  path: "people/alice.md",
-                },
-                {
-                  ref: { notePath: "people/alex.md", kind: "NOTE" },
-                  value: "[[people/alex.md|Alex]]",
-                  label: "Alex",
-                  path: "people/alex.md",
-                },
-              ],
-            },
+            ref: { notePath: "people/alex.md", kind: "NOTE" },
+            value: "[[people/alex.md|Alex]]",
+            label: "Alex",
+            path: "people/alex.md",
           },
-        ],
-        columns: [{ field: "assignedTo", label: "Assigned To" }],
-      },
+        ]),
+      ),
       onStageOps,
     });
 

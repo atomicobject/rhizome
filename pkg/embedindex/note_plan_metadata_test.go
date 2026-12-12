@@ -41,14 +41,14 @@ func TestNoteMetadataBatchReleasesQueuedSubmitterOnFailureOrCancellation(t *test
 			submit, finish := syncer.planMetadataWrites(ctx, cancel, make(chan error, 1))
 			defer func() { cancel(); release(); finish() }()
 			first := make(chan error, 1)
-			go func() { first <- submit(embeddings.NoteFileInfo{ID: "first"}, false) }()
+			go func() { first <- submit(embeddings.NoteFileInfo{ID: "first"}) }()
 			select {
 			case <-index.started:
 			case <-time.After(time.Second):
 				t.Fatal("metadata batch did not begin")
 			}
 			second := make(chan error, 1)
-			go func() { second <- submit(embeddings.NoteFileInfo{ID: "second"}, false) }()
+			go func() { second <- submit(embeddings.NoteFileInfo{ID: "second"}) }()
 			// Admission is measured after the send. Two admissions while the
 			// first batch is held prove the second note is queued behind it.
 			require.Eventually(t, func() bool {

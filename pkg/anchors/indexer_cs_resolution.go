@@ -290,7 +290,7 @@ func (c *CSharpIndexer) preferLocalTypeDeclarations(root *sitter.Node, content [
 		next := stack
 		switch node.Kind() {
 		case "class_declaration", "struct_declaration", "interface_declaration", "enum_declaration", "record_declaration":
-			name := strings.TrimSpace(nodeText(node.ChildByFieldName("name"), content))
+			name := nodeText(node.ChildByFieldName("name"), content)
 			if name != "" {
 				ref := SymbolRef{Lang: LangCs, Pkg: c.currentPkg(namespace, fallback, stack), Name: name}
 				if prior, exists := locals[name]; exists && normalizeSymbol(prior) != normalizeSymbol(ref) {
@@ -347,7 +347,7 @@ func (c *CSharpIndexer) memberRefsFromAccess(n *sitter.Node, content []byte, imp
 	if isTypeContextMemberAccessNode(n) || isIntermediateMemberAccessNode(n) {
 		return nil
 	}
-	raw := strings.TrimSpace(nodeText(n, content))
+	raw := nodeText(n, content)
 	if raw == "" {
 		return nil
 	}

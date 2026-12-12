@@ -229,7 +229,7 @@ func readCodeExcerptWithTruncation(ctx context.Context, vaultPath string, group 
 			continue
 		}
 		seen[a.AnchorID] = struct{}{}
-		if span := strings.TrimSpace(extractSpan(b, a.StartByte, a.EndByte, a.StartLine, a.EndLine)); span != "" {
+		if span := strings.TrimSpace(codeanchor.ExtractSpan(b, a)); span != "" {
 			if isLowSignalSpan(span) {
 				continue
 			}
@@ -401,32 +401,6 @@ func trimSemanticBody(text string, maxChars int) (string, bool) {
 	text = strings.TrimSpace(text)
 	trimmed := contextpack.TrimToBudget(text, maxChars)
 	return trimmed, (maxChars <= 0 && text != "") || len(text) > maxChars
-}
-
-func extractSpan(content []byte, startByte, endByte, startLine, endLine int64) string {
-	if startByte >= 0 && endByte > startByte && int(endByte) <= len(content) {
-		return string(content[startByte:endByte])
-	}
-	if startLine > 0 && endLine >= startLine {
-		return extractLines(content, int(startLine), int(endLine))
-	}
-	return ""
-}
-
-func extractLines(content []byte, startLine, endLine int) string {
-	if startLine <= 0 || endLine < startLine {
-		return ""
-	}
-	lines := strings.SplitAfter(string(content), "\n")
-	start := startLine - 1
-	if start >= len(lines) {
-		return ""
-	}
-	end := endLine
-	if end > len(lines) {
-		end = len(lines)
-	}
-	return strings.TrimSpace(strings.Join(lines[start:end], ""))
 }
 
 func semanticMatchKey(m SemanticMatchPayload) string {

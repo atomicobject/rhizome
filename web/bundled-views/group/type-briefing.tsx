@@ -10,6 +10,7 @@ import {
   StatusMark,
   openNote,
   openView,
+  typeLabel,
   useViewContext,
   useTypeColors,
   type ViewContext,
@@ -26,7 +27,6 @@ import {
   RecentChanges,
 } from "./briefing-activity.tsx";
 import { NeedsAttention, type MemberAction } from "./briefing-attention.tsx";
-import { Implementors } from "./briefing-contents.tsx";
 import { MotionCount } from "./briefing-motion.tsx";
 import { Block, MoreToggle, lower, plural } from "./briefing-parts.tsx";
 import {
@@ -59,30 +59,27 @@ function InMotion({ model }: { model: GroupModel }) {
           <MotionCount count={entries.length} metadata={metadata} />
           {needsAttention(model, linkGraph(model), Date.now())
             .filter((signal) => signal.kind === "stale")
-            .map(
-              (signal) =>
-                signal.kind === "stale" && (
-                  <details className="gv-stale-review" key={signal.member}>
-                    <summary>
-                      <DisclosureIcon open={false} />
-                      {signal.records.length} unchanged
-                    </summary>
-                    <div>
-                      Active records unchanged for 30+ days. Review whether they still reflect
-                      current work.
-                      <ul>
-                        {signal.records.map((record) => (
-                          <li key={record.key}>
-                            <button className="gv-inline" onClick={() => openRecord(record)}>
-                              {record.title}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </details>
-                ),
-            )}
+            .map((signal) => (
+              <details className="gv-stale-review" key={signal.member}>
+                <summary>
+                  <DisclosureIcon open={false} />
+                  {signal.records.length} unchanged
+                </summary>
+                <div>
+                  Active records unchanged for 30+ days. Review whether they still reflect current
+                  work.
+                  <ul>
+                    {signal.records.map((record) => (
+                      <li key={record.key}>
+                        <button className="gv-inline" onClick={() => openRecord(record)}>
+                          {record.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </details>
+            ))}
         </>
       }
       info={{
@@ -216,6 +213,34 @@ function MonthChart({ chart }: { chart: DateMonths }) {
         </p>
       )}
     </div>
+  );
+}
+
+/** Records of an interface member by implementing type, most first. */
+function Implementors({ model, member }: { model: GroupModel; member: Member }) {
+  if (member.kind !== "interface") return null;
+  const counts = new Map<string, number>();
+
+  for (const record of member.records) counts.set(record.type, (counts.get(record.type) ?? 0) + 1);
+
+  const entries = [...counts].sort((a, b) => b[1] - a[1]);
+
+  if (!entries.length) return null;
+
+  return (
+    <p className="gv-kinds">
+      {entries.map(([type, count], index) => {
+        const labels = model.typeLabels.get(type);
+
+        return (
+          <span key={type}>
+            {index > 0 && <span aria-hidden="true"> · </span>}
+            {labels ? typeLabel(labels, { prefix: model.labelPrefix }) : fieldLabel(type)}{" "}
+            <span className="gv-num">{count}</span>
+          </span>
+        );
+      })}
+    </p>
   );
 }
 

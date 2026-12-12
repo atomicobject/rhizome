@@ -53,10 +53,7 @@ func (r *CodeAnchorRefsRetriever) Retrieve(ctx context.Context, spec search.Quer
 
 	const maxFilesToScanForGlobs = 4000
 
-	type pending struct {
-		noteRel string
-	}
-	var notes []pending
+	var notes []paths.NotePath
 	for _, seed := range spec.Seeds {
 		switch seed.Kind {
 		case knowledge.KindNote, knowledge.KindNoteChunk:
@@ -64,9 +61,7 @@ func (r *CodeAnchorRefsRetriever) Retrieve(ctx context.Context, spec search.Quer
 			if err != nil || noteRel == "" {
 				continue
 			}
-			notes = append(notes, pending{
-				noteRel: noteRel.String(),
-			})
+			notes = append(notes, noteRel)
 		}
 	}
 	if len(notes) == 0 {
@@ -74,15 +69,8 @@ func (r *CodeAnchorRefsRetriever) Retrieve(ctx context.Context, spec search.Quer
 	}
 
 	merged := make(map[string]search.Candidate)
-	relPathForAbs := func(abs string) string {
-		rel, err := vaultPaths.RelStrict(abs)
-		if err != nil || rel == "" {
-			return ""
-		}
-		return rel.String()
-	}
-	for _, n := range notes {
-		anchorIDs, err := r.Store.AnchorIDsForNotePath(ctx, n.noteRel)
+	for _, note := range notes {
+		anchorIDs, err := r.Store.AnchorIDsForNotePath(ctx, note.String())
 		if err != nil {
 			return nil, err
 		}
@@ -121,6 +109,24 @@ func (r *CodeAnchorRefsRetriever) Retrieve(ctx context.Context, spec search.Quer
 
 		targetsEmitted := 0
 		fileModuleEmitted := 0
+		emit := func(ref search.SourceRef, label string, score float64) {
+			h := knowledge.AnchorHandle(ref.AnchorID)
+			c := search.Candidate{
+				SourceRef: ref, Handle: h, Owner: h, Type: "anchor",
+				Evidence: []search.Evidence{{
+					Type: "code_anchor", RawScore: score, Source: "code_anchor_refs",
+					Details: map[string]string{
+						"seed": note.String(), "label": label, "snippet": "via code anchor: " + label,
+					},
+				}},
+			}
+			key := h.String()
+			if existing, ok := merged[key]; ok {
+				c = search.MergeCandidate(existing, c)
+			}
+			merged[key] = c
+			targetsEmitted++
+		}
 		for _, a := range anchors {
 			if targetsEmitted >= maxTargetsPerNote {
 				break
@@ -157,159 +163,48 @@ func (r *CodeAnchorRefsRetriever) Retrieve(ctx context.Context, spec search.Quer
 					if !ok {
 						continue
 					}
-					h := knowledge.AnchorHandle(id)
-					key := h.String()
-
-					c := search.Candidate{
-						SourceRef: search.SourceRef{
-							Path:       intel.Path,
-							Title:      intel.Symbol,
-							Symbol:     intel.Symbol,
-							FQN:        intel.FQN,
-							Kind:       intel.Kind,
-							AnchorID:   id,
-							ChunkIndex: -1,
-						},
-						Handle: h,
-						Owner:  h,
-						Evidence: []search.Evidence{{
-							Type:     "code_anchor",
-							RawScore: 0.7,
-							Source:   "code_anchor_refs",
-							Details: map[string]string{
-								"seed":    n.noteRel,
-								"label":   a.Label,
-								"snippet": "via code anchor: " + a.Label,
-							},
-						}},
-						Type: "anchor",
-					}
-
-					if existing, ok := merged[key]; ok {
-						merged[key] = search.MergeCandidate(existing, c)
-					} else {
-						merged[key] = c
-					}
-					targetsEmitted++
+					emit(search.SourceRef{
+						Path: intel.Path, Title: intel.Symbol, Symbol: intel.Symbol,
+						FQN: intel.FQN, Kind: intel.Kind, AnchorID: id, ChunkIndex: -1,
+					}, a.Label, 0.7)
 				}
-			case codeanchor.AnchorPath:
-				// For path anchors, expand to module anchors for the matched files (low fanout).
+			case codeanchor.AnchorPath, codeanchor.AnchorGlob:
 				if fileModuleEmitted >= 10 {
 					continue
 				}
-				files, err := r.Store.FilesByPathPrefix(ctx, a.PathPrefix, 50)
+				var files []string
+				if a.Kind == codeanchor.AnchorPath {
+					files, err = r.Store.FilesByPathPrefix(ctx, a.PathPrefix, 50)
+				} else {
+					if len(a.Globs) == 0 {
+						continue
+					}
+					files, err = r.Store.ListFiles(ctx, maxFilesToScanForGlobs)
+				}
 				if err != nil {
 					return nil, err
 				}
-				for _, absFile := range files {
+				for _, file := range files {
 					if fileModuleEmitted >= 10 || targetsEmitted >= maxTargetsPerNote {
 						break
 					}
-					rel := relPathForAbs(absFile)
-					if rel == "" {
+					rel, err := vaultPaths.RelCodeStrict(file)
+					if err != nil || rel == "" {
 						continue
 					}
-					if id, ok := r.moduleAnchorForAbsFile(ctx, vaultPaths, absFile); ok {
-						h := knowledge.AnchorHandle(id)
-						key := h.String()
-						c := search.Candidate{
-							SourceRef: search.SourceRef{
-								Path:       rel,
-								Title:      filepath.Base(absFile),
-								Symbol:     filepath.Base(absFile),
-								Kind:       "module",
-								AnchorID:   id,
-								ChunkIndex: -1,
-							},
-							Handle: h,
-							Owner:  h,
-							Evidence: []search.Evidence{{
-								Type:     "code_anchor",
-								RawScore: 0.5,
-								Source:   "code_anchor_refs",
-								Details: map[string]string{
-									"seed":    n.noteRel,
-									"label":   a.Label,
-									"snippet": "via code anchor: " + a.Label,
-								},
-							}},
-							Type: "anchor",
-						}
-						if existing, ok := merged[key]; ok {
-							merged[key] = search.MergeCandidate(existing, c)
-						} else {
-							merged[key] = c
-						}
-						fileModuleEmitted++
-						targetsEmitted++
-					}
-				}
-			case codeanchor.AnchorGlob:
-				if fileModuleEmitted >= 10 || len(a.Globs) == 0 {
-					continue
-				}
-				files, err := r.Store.ListFiles(ctx, maxFilesToScanForGlobs)
-				if err != nil {
-					return nil, err
-				}
-				for _, absFile := range files {
-					if fileModuleEmitted >= 10 || targetsEmitted >= maxTargetsPerNote {
-						break
-					}
-					relPath := relPathForAbs(absFile)
-					absPath := filepath.ToSlash(absFile)
-					matched := false
-					for _, pat := range a.Globs {
-						target := relPath
-						if filepath.IsAbs(filepath.FromSlash(pat)) {
-							target = absPath
-						}
-						ok, _ := doublestar.Match(pat, target)
-						if ok {
-							matched = true
-							break
-						}
-					}
-					if !matched {
+					if a.Kind == codeanchor.AnchorGlob && !matchesAnchorGlob(a.Globs, file, rel.String()) {
 						continue
 					}
-					if relPath == "" {
+					id, ok, err := r.Store.IntelModuleAnchorIDByPath(ctx, "", rel.String())
+					if err != nil || !ok {
 						continue
 					}
-					if id, ok := r.moduleAnchorForAbsFile(ctx, vaultPaths, absFile); ok {
-						h := knowledge.AnchorHandle(id)
-						key := h.String()
-						c := search.Candidate{
-							SourceRef: search.SourceRef{
-								Path:       relPath,
-								Title:      filepath.Base(absFile),
-								Symbol:     filepath.Base(absFile),
-								Kind:       "module",
-								AnchorID:   id,
-								ChunkIndex: -1,
-							},
-							Handle: h,
-							Owner:  h,
-							Evidence: []search.Evidence{{
-								Type:     "code_anchor",
-								RawScore: 0.5,
-								Source:   "code_anchor_refs",
-								Details: map[string]string{
-									"seed":    n.noteRel,
-									"label":   a.Label,
-									"snippet": "via code anchor: " + a.Label,
-								},
-							}},
-							Type: "anchor",
-						}
-						if existing, ok := merged[key]; ok {
-							merged[key] = search.MergeCandidate(existing, c)
-						} else {
-							merged[key] = c
-						}
-						fileModuleEmitted++
-						targetsEmitted++
-					}
+					name := filepath.Base(file)
+					emit(search.SourceRef{
+						Path: rel.String(), Title: name, Symbol: name,
+						Kind: "module", AnchorID: id, ChunkIndex: -1,
+					}, a.Label, 0.5)
+					fileModuleEmitted++
 				}
 			}
 		}
@@ -322,17 +217,15 @@ func (r *CodeAnchorRefsRetriever) Retrieve(ctx context.Context, spec search.Quer
 	return out, nil
 }
 
-func (r *CodeAnchorRefsRetriever) moduleAnchorForAbsFile(ctx context.Context, vaultPaths paths.VaultPaths, absFile string) (string, bool) {
-	if r.Store == nil || strings.TrimSpace(absFile) == "" || vaultPaths.Root() == "" {
-		return "", false
+func matchesAnchorGlob(patterns []string, file, rel string) bool {
+	for _, pattern := range patterns {
+		target := rel
+		if filepath.IsAbs(filepath.FromSlash(pattern)) {
+			target = filepath.ToSlash(file)
+		}
+		if ok, _ := doublestar.Match(pattern, target); ok {
+			return true
+		}
 	}
-	rel, err := vaultPaths.RelCodeStrict(absFile)
-	if err != nil || rel == "" {
-		return "", false
-	}
-	id, ok, err := r.Store.IntelModuleAnchorIDByPath(ctx, "", rel.String())
-	if err != nil || !ok {
-		return "", false
-	}
-	return id, true
+	return false
 }

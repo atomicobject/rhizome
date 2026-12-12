@@ -245,7 +245,7 @@ func inventoryTSExportNode(inv *tsExportInventory, node *sitter.Node, content []
 	}
 	if namespace := tsDirectNamedChild(node, "namespace_export"); namespace != nil {
 		if ident := tsFirstDescendant(namespace, "identifier"); ident != nil && source != "" {
-			inv.namespaces[strings.TrimSpace(nodeText(ident, content))] = source
+			inv.namespaces[nodeText(ident, content)] = source
 		}
 		return
 	}
@@ -257,7 +257,7 @@ func inventoryTSExportNode(inv *tsExportInventory, node *sitter.Node, content []
 	if declaration == nil {
 		return
 	}
-	raw := strings.TrimSpace(nodeText(node, content))
+	raw := nodeText(node, content)
 	if strings.HasPrefix(raw, "export default") {
 		name := tsStableBindingName(declaration.ChildByFieldName("name"), content)
 		if name == "" {

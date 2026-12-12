@@ -1,49 +1,10 @@
-import { openNote, openSearch, openView, typeLabel } from "@rhizome/kit";
-import { type Boundary } from "./activity.ts";
-import { readableTitle } from "./briefing-activity.tsx";
-import { Block, MoreToggle, lower, plural } from "./briefing-parts.tsx";
-import { fieldLabel, type GroupModel } from "./model.ts";
+import { openNote, openSearch, openView } from "@rhizome/kit";
+import { OutsideNoteRows, outsideLabel, type OutsideNotesProps } from "./briefing-activity.tsx";
+import { Block, MoreToggle, plural } from "./briefing-parts.tsx";
+import type { GroupModel } from "./model.ts";
 import { useRememberedOpen } from "./remembered.ts";
 
-const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
-
-/** A note type's label, lowercased and counted. */
-function typeName(model: GroupModel, type: string, count: number) {
-  const labels = model.typeLabels.get(type);
-
-  return lower(labels ? typeLabel(labels, { count }) : fieldLabel(type));
-}
-
-/** A label at the start of a line, in sentence case: "Technical spec". */
-const sentence = (label: string) => label.charAt(0).toUpperCase() + label.slice(1);
-
-/** A note type's label outside the records, or "untyped note". */
-function outsideLabel(model: GroupModel, type: string | null, count: number) {
-  return type === null
-    ? plural(count, "untyped note", "untyped notes")
-    : typeName(model, type, count);
-}
-
-/**
- * Notes outside the records that link with them, as `boundary()` finds them:
- * counts by type, then the most connected notes.
- */
-export function OutsideNotes({
-  model,
-  outside,
-  title,
-  info,
-  empty,
-  limit = 3,
-}: {
-  model: GroupModel;
-  outside: Boundary;
-  title: string;
-  info: string;
-  empty: string;
-  /** Notes listed before "Show N more". */
-  limit?: number;
-}) {
+export function OutsideNotes({ model, outside, title, info, empty, limit = 3 }: OutsideNotesProps) {
   const expanded = useRememberedOpen("briefing.expanded");
   const open = expanded.isOpen("outside", false);
   const setOpen = (next: boolean) => expanded.setOpen("outside", next);
@@ -72,45 +33,7 @@ export function OutsideNotes({
         </p>
       )}
       {outside.notes.length === 0 && <p className="gv-quiet">{empty}</p>}
-      <ul className="gv-list gv-changes">
-        {shown.map((note) => {
-          // A timestamped file name reads by its slug; the file name stays as evidence.
-          const readable = readableTitle(note.title);
-
-          return (
-            <li key={note.path} className="gv-change">
-              <span className="gv-change-main">
-                <button
-                  type="button"
-                  className="gv-inline gv-change-title"
-                  title={note.path}
-                  onClick={() => openNote(note.path)}
-                >
-                  {readable ?? note.title}
-                </button>
-                <span className="gv-change-meta">
-                  {sentence(outsideLabel(model, note.type, 1))}
-                  {(readable || folderOf(note.path)) && (
-                    <>
-                      {" · "}
-                      <span className="gv-path">
-                        {readable ? note.path : `${folderOf(note.path)}/`}
-                      </span>
-                    </>
-                  )}
-                </span>
-              </span>
-              <span className="gv-change-age">
-                {note.touches.length}
-                <span className="sr-only">
-                  {" "}
-                  linked {plural(note.touches.length, "record", "records")}
-                </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      <OutsideNoteRows model={model} notes={shown} />
       <div className="gv-outside-actions">
         {outside.notes.length > limit &&
           (!open && limit === 0 ? (
@@ -174,9 +97,4 @@ export function GuideAndViews({ model }: { model: GroupModel }) {
       ))}
     </Block>
   );
-}
-
-/** Keep every destination readable as the folder column wraps. */
-export function LinkSummary({ text }: { text: string }) {
-  return <span className="gv-ov-links-text">{text}</span>;
 }

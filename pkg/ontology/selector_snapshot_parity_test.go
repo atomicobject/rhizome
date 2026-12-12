@@ -57,7 +57,7 @@ func TestProviderSelectorFactsSurviveMarkdownSnapshotProjection(t *testing.T) {
 	require.NoError(t, err)
 	source := mixedFormatSource(t, markdown.New(), "notes/source.md", []byte("# Different source title\n"))
 	source.Title, source.Tags = "ProviderUnique", []string{"provider-only"}
-	doc, err := projectMarkdownNoteSource(source)
+	doc, err := projectNoteSource(source)
 	require.NoError(t, err)
 	projected, err := ProjectNodeFromSnapshot(doc.Snapshot, schema, NodeRef{NotePath: doc.Path, Kind: NodeKindNote})
 	require.NoError(t, err)

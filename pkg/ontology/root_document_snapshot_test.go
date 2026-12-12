@@ -51,7 +51,7 @@ func TestMarkdownProjectionAttachesGenuineMarkdownSnapshot(t *testing.T) {
 		Path: paths.NotePath("notes/example.md"), Format: "markdown",
 		Content: content, RawSource: []byte(content), Projection: projection, Frontmatter: map[string]any{"title": "Example"},
 	}
-	doc, err := projectMarkdownNoteSource(source)
+	doc, err := projectNoteSource(source)
 	require.NoError(t, err)
 	require.NotNil(t, doc.Snapshot)
 	assert.Equal(t, "Example", doc.Snapshot.Frontmatter["title"])

@@ -248,7 +248,7 @@ func (t *TSIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSummar
 			}
 			if n.Kind() == "export_statement" {
 				summary.Symbols = append(summary.Symbols, t.extractTSReExportSymbols(n, content, currentPkg, filePath)...)
-				if !strings.HasPrefix(strings.TrimSpace(nodeText(n, content)), "export default") {
+				if !strings.HasPrefix(nodeText(n, content), "export default") {
 					break
 				}
 			}
@@ -502,7 +502,7 @@ func tsObjectLiteralPropertyName(n *sitter.Node, content []byte) string {
 	if n == nil {
 		return ""
 	}
-	name := strings.TrimSpace(nodeText(n, content))
+	name := nodeText(n, content)
 	name = strings.Trim(name, `"'`)
 	if name == "" {
 		return ""
@@ -911,7 +911,7 @@ func (t *TSIndexer) resolveTSCallTarget(node *sitter.Node, content []byte, curre
 	}
 	switch node.Kind() {
 	case "identifier":
-		name := strings.TrimSpace(nodeText(node, content))
+		name := nodeText(node, content)
 		if name == "" {
 			return SymbolRef{}, false
 		}
@@ -931,7 +931,7 @@ func (t *TSIndexer) resolveTSMemberSymbol(node *sitter.Node, content []byte, cur
 	if node == nil {
 		return SymbolRef{}, false
 	}
-	prop := strings.TrimSpace(nodeText(node.ChildByFieldName("property"), content))
+	prop := nodeText(node.ChildByFieldName("property"), content)
 	if prop == "" {
 		return SymbolRef{}, false
 	}
@@ -941,7 +941,7 @@ func (t *TSIndexer) resolveTSMemberSymbol(node *sitter.Node, content []byte, cur
 	}
 	switch obj.Kind() {
 	case "identifier":
-		objName := strings.TrimSpace(nodeText(obj, content))
+		objName := nodeText(obj, content)
 		if objName == "" {
 			return SymbolRef{}, false
 		}
@@ -1078,13 +1078,13 @@ func (t *TSIndexer) resolveTSTypeSymbol(node *sitter.Node, content []byte, curre
 	}
 	switch node.Kind() {
 	case "type_identifier", "identifier":
-		name := strings.TrimSpace(nodeText(node, content))
+		name := nodeText(node, content)
 		if name == "" || tsBuiltinTypes[name] {
 			return SymbolRef{}, false
 		}
 		return t.resolveIdent(name, currentPkg, imports), true
 	case "nested_type_identifier":
-		text := strings.TrimSpace(nodeText(node, content))
+		text := nodeText(node, content)
 		if text == "" {
 			return SymbolRef{}, false
 		}
@@ -1160,7 +1160,7 @@ func (t *TSIndexer) extractTSSupers(n *sitter.Node, content []byte, currentPkg, 
 }
 
 func (t *TSIndexer) extractTSReExportSymbols(n *sitter.Node, content []byte, currentPkg, filePath string) []Symbol {
-	raw := strings.TrimSpace(nodeText(n, content))
+	raw := nodeText(n, content)
 	if raw == "" || !strings.HasPrefix(raw, "export") || !strings.Contains(raw, " from ") {
 		return nil
 	}
@@ -1270,18 +1270,6 @@ func utf8FirstRune(s string) (rune, int) {
 		return r, 1
 	}
 	return 0, 0
-}
-
-func nodeText(node *sitter.Node, content []byte) string {
-	if node == nil {
-		return ""
-	}
-	start := node.StartByte()
-	end := node.EndByte()
-	if end <= start || int(end) > len(content) {
-		return ""
-	}
-	return string(bytes.TrimSpace(content[start:end]))
 }
 
 func trimStringLiteral(s string) string {

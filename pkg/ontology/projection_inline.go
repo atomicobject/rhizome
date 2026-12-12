@@ -28,9 +28,6 @@ func scanSectionInlineFields(content string, ranges []ByteRange) []InlineFieldSp
 func scanInlineFieldsInListOwnContent(content string, ranges []ByteRange) []InlineFieldSpan {
 	return inlineSyntaxSpans(mdstructure.ScanInlineFieldsInListOwnContent(content, syntaxRanges(ranges)))
 }
-func scanInlineFieldsInSegment(content string, offset int) []InlineFieldSpan {
-	return inlineSyntaxSpans(mdstructure.ScanInlineFieldsInSegment(content, offset))
-}
 func scanInlineFieldsInListSegment(content string, offset int) []InlineFieldSpan {
 	return inlineSyntaxSpans(mdstructure.ScanInlineFieldsInListSegment(content, offset))
 }

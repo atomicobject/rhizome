@@ -4,7 +4,7 @@ summary: "Concise current-state map of the intel spine: canonical tables, update
 reference-kind: analysis
 derived-from:
   - docs/reference-notes/Intel Spine - Current State.md
-last-verified: 2026-04-12
+last-verified: 2026-12-11
 status: active
 ---
 
@@ -29,11 +29,11 @@ Ontology node chunks use `owner_type=ontology_node` in `intel_chunks`. Their vec
 
 ## Durable edge kinds
 
-SPEC-0011 freezes `defines`, `mentions`, `calls`, and `tests` as the durable *minimum*. The live `EdgeKinds` registry (`pkg/anchors/edge_kinds.go`) is a superset; consumers should treat the registry as authoritative for weights/priorities.
+SPEC-0011 freezes `defines`, `mentions`, `calls`, and `tests` as the durable *minimum*. The store uses `IsCodeRefEdge` in `pkg/anchors/edge_kinds.go` to select code references.
 
-- Doc-domain (weight 1.0): `wikilink`, `coderef`, `mentions`
-- Code-domain (PPR-weighted, best-effort): `calls`, `type_ref`, `member_ref`, `imports`, `tests`
-- Structural (no PPR weight): `defines` (module anchor → symbol anchors)
+- Document links include `wikilink`, `coderef` and `mentions`.
+- Code references include `calls`, `type_ref`, `member_ref`, `imports` and `tests`.
+- Structural `defines` edges connect module anchors to symbols.
 
 ## Related
 

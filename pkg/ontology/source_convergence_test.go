@@ -19,9 +19,9 @@ import (
 	"time"
 )
 
-func TestProjectMarkdownNoteSourcePreservesMarkdownIdentityAndMtime(t *testing.T) {
+func TestProjectNoteSourcePreservesMarkdownIdentityAndMtime(t *testing.T) {
 	content := "---\nname: Roadmap\n---\n\n## Stories\n\n### First\n^story-one\n"
-	doc, err := projectMarkdownNoteSource(notemeta.NoteSourceSnapshot{
+	doc, err := projectNoteSource(notemeta.NoteSourceSnapshot{
 		Path:        "projects/roadmap.md",
 		Projection:  noteformat.Projection{Facts: noteformat.ProjectionFacts{Structure: mdstructure.Parse("projects/roadmap.md", content)}},
 		Format:      noteformat.FormatID("markdown"),
@@ -38,13 +38,16 @@ func TestProjectMarkdownNoteSourcePreservesMarkdownIdentityAndMtime(t *testing.T
 	require.NotEmpty(t, doc.Snapshot.Sections)
 }
 
-func TestProjectMarkdownNoteSourceRejectsFutureProviderSource(t *testing.T) {
-	_, err := projectMarkdownNoteSource(notemeta.NoteSourceSnapshot{
+func TestProjectNoteSourceDoesNotParseOtherFormatsAsMarkdown(t *testing.T) {
+	doc, err := projectNoteSource(notemeta.NoteSourceSnapshot{
 		Path:    "docs/guide.future",
 		Format:  noteformat.FormatID("future"),
 		Content: "# This must not be parsed as Markdown\n",
 	})
-	require.ErrorContains(t, err, "requires Markdown source")
+	require.NoError(t, err)
+	require.Nil(t, doc.Snapshot)
+	_, err = BuildMarkdownDocumentSnapshot(doc.Root)
+	require.ErrorContains(t, err, "requires a Markdown source")
 }
 
 func TestFullAndIncrementalOntologyBuildsConvergeAcrossRenameDelete(t *testing.T) {
@@ -364,18 +367,46 @@ func stateMapSignatures(rows map[string]semdb.OntologyNoteStateRow) []string {
 func TestGlobalSourceLinkTargetDiscoveryScalesLinearly(t *testing.T) {
 	schema := loadEmbeddedValidationSchema(t)
 	measure := func(count int) float64 {
-		snapshot, _ := buildEmbeddedValidationCase(t, schema, "notes/scratch.md", count)
-		doc := &noteDoc{Path: snapshot.NotePath, Content: snapshot.Content, Frontmatter: snapshot.Frontmatter, Snapshot: snapshot}
-		cache := obsidian.BuildNotePathCache([]string{snapshot.NotePath})
+		doc := buildEmbeddedValidationCase(t, schema, "notes/scratch.md", count).doc
+		cache := obsidian.BuildNotePathCache([]string{doc.Path})
 		return testing.AllocsPerRun(1, func() {
 			projected, err := projectResolvedNote(doc, schema, resolveNoteAssessment(doc, schema))
 			require.NoError(t, err)
 			require.Len(t, projected.resolver.globalSourceNodeRefs(), count)
-			targets, err := globalSourceLinkTargets(projected, schema, cache)
+			targets, err := globalSourceLinkTargets(projected, cache)
 			require.NoError(t, err)
 			require.Empty(t, targets)
 		})
 	}
 	small, large := measure(500), measure(2000)
 	require.Less(t, large, small*6, "four times as many source nodes must not rebuild one whole-document resolver per node")
+}
+
+func TestBuildIndex_FieldSourcePrecedence(t *testing.T) {
+	root := t.TempDir()
+	writeOntologySchema(t, root, `
+type Project @node(paths: ["notes/*.md"]) {
+  exact: String @field(source: "name")
+  folded: String @field(source: "NAME")
+  missing: [String!]
+  authored: [String!]
+  fallback: String @field(sources: ["authored", "name"])
+  empty: [String!] @field(sources: ["items", "name"])
+  inline: String @field(sourceKind: INLINE, sources: ["draft", "status"])
+}`)
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	source := testkit.NoteSource(t, "notes/project.md", "---\nName: first\nname: exact\nauthored: null\nitems: []\n---\ndraft:: \nstatus:: active\n", 0)
+	result, err := BuildIndexFromNoteSources(t.Context(), obsidian.VaultDefinition{Path: root}, []notemeta.NoteSourceSnapshot{source}, schema, "notes")
+	require.NoError(t, err)
+	assessment := requireAssessment(t, result.Assessments, "notes/project.md", "Project")
+	for name, want := range map[string][]string{
+		"exact": {"exact"}, "folded": {"first"}, "missing": nil, "authored": nil,
+		"fallback": {"exact"}, "empty": nil, "inline": {"active"},
+	} {
+		field, ok := assessment.Field(name)
+		require.True(t, ok, name)
+		require.Equal(t, name != "missing", field.Present, name)
+		require.Equal(t, want, field.Values, name)
+	}
 }

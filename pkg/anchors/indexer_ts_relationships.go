@@ -23,7 +23,7 @@ func tsLiteralModuleCall(call *sitter.Node, content []byte) (string, bool) {
 	if fn == nil && call.NamedChildCount() > 0 {
 		fn = call.NamedChild(0)
 	}
-	callee := strings.TrimSpace(nodeText(fn, content))
+	callee := nodeText(fn, content)
 	if callee != "import" && callee != "require" {
 		return "", false
 	}
@@ -86,7 +86,7 @@ func (t *TSIndexer) applyTSModuleBinding(decl *sitter.Node, content []byte, file
 	}
 	switch name.Kind() {
 	case "identifier":
-		alias := strings.TrimSpace(nodeText(name, content))
+		alias := nodeText(name, content)
 		if alias != "" {
 			ref, resolved := t.resolveTSBarrelExport(target, "default")
 			if !resolved {
@@ -124,7 +124,7 @@ func tsDestructuredModuleBindings(pattern *sitter.Node, content []byte) []tsModu
 		var exported, local string
 		switch child.Kind() {
 		case "shorthand_property_identifier_pattern", "identifier":
-			exported = strings.TrimSpace(nodeText(child, content))
+			exported = nodeText(child, content)
 			local = exported
 		case "pair_pattern", "pair":
 			key := child.ChildByFieldName("key")
@@ -132,8 +132,8 @@ func tsDestructuredModuleBindings(pattern *sitter.Node, content []byte) []tsModu
 				key = child.ChildByFieldName("property")
 			}
 			value := child.ChildByFieldName("value")
-			exported = strings.TrimSpace(nodeText(key, content))
-			local = strings.TrimSpace(nodeText(value, content))
+			exported = nodeText(key, content)
+			local = nodeText(value, content)
 			if exported == "" || local == "" {
 				names := tsDirectIdentifiers(child, content)
 				if len(names) > 0 {

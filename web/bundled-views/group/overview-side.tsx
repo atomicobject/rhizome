@@ -6,8 +6,7 @@ import { openSearch } from "@rhizome/kit";
 import { Fragment, useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 
 import { boundary } from "./activity.ts";
-import { LinkSummary, OutsideNotes } from "./overview-side-parts.tsx";
-import { GuideAndViews } from "./overview-side-parts.tsx";
+import { GuideAndViews, OutsideNotes } from "./overview-side-parts.tsx";
 import { Block, BlockBody, ModelBlock, MoreToggle, Rebuilding } from "./briefing-parts.tsx";
 import { useGroupModel, type GroupRead } from "./load.ts";
 import { coverage, folderLines } from "./members.ts";
@@ -77,6 +76,7 @@ export function FolderBlock() {
                 <tbody>
                   {shown.map((line) => {
                     const percent = Math.round(line.share * 100);
+                    const links = linksText(line.linksTo);
 
                     return (
                       <tr key={line.folder}>
@@ -105,9 +105,9 @@ export function FolderBlock() {
                             <span className="gv-faint">—</span>
                           )}
                         </td>
-                        <td className="gv-ov-links" title={linksText(line.linksTo)}>
-                          {line.linksTo.length ? (
-                            <LinkSummary text={linksText(line.linksTo) ?? ""} />
+                        <td className="gv-ov-links" title={links}>
+                          {links ? (
+                            <span className="gv-ov-links-text">{links}</span>
                           ) : (
                             <span className="gv-faint">no typed notes</span>
                           )}
@@ -296,7 +296,7 @@ function GroupOutside({ model }: { model: GroupModel }) {
     const measure = () => {
       if (main.getBoundingClientRect().height === 0) return;
       const available = main.getBoundingClientRect().bottom - element.getBoundingClientRect().top;
-      setLimit(Math.max(0, Math.min(3, Math.floor((available - 155) / 64))));
+      setLimit(Math.max(0, Math.min(OVERVIEW_OUTSIDE_NOTES, Math.floor((available - 155) / 64))));
     };
 
     const observer = new ResizeObserver(measure);

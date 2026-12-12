@@ -75,7 +75,7 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 			if resolvedPaths[i] != "" {
 				continue
 			}
-			if targetPath, ok := cache.ResolveNote(unwrapSectionLinkValue(raw)); ok {
+			if targetPath, ok := cache.ResolveNote(ontology.UnwrapLinkValue(raw)); ok {
 				resolvedPaths[i] = targetPath
 			}
 		}

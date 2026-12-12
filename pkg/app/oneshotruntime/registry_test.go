@@ -119,7 +119,8 @@ func TestDefaultRegistryIncludesRequiredAdjacentControls(t *testing.T) {
 		"serve",
 		"index",
 	} {
-		assert.Truef(t, registry.HasFront(path), "missing adjacent front %q", path)
+		_, ok := registry.OperationIDForFront(path)
+		assert.Truef(t, ok, "missing adjacent front %q", path)
 	}
 }
 

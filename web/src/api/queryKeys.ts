@@ -29,16 +29,6 @@ export const queryKeys = {
   },
   search: {
     all: () => [...queryKeys.all, "search"] as const,
-    notes: (
-      query: string,
-      options: {
-        type?: string;
-        pathPrefix?: string;
-        tag?: string;
-        limit?: number;
-        offset?: number;
-      },
-    ) => [...queryKeys.search.all(), "notes", query, options] as const,
     suggestions: (query: string, limit: number) =>
       [...queryKeys.search.all(), "suggestions", query, limit] as const,
     paths: (query: string, limit: number) =>
@@ -79,8 +69,6 @@ export const queryKeys = {
       limit: number,
       options: { notesOnly?: boolean; diagnostics?: boolean },
     ) => [...queryKeys.graph.all(), "local", refIdentity(ref), limit, options] as const,
-    expanded: (modulePath: string, limit: number) =>
-      [...queryKeys.graph.all(), "expanded", modulePath, limit] as const,
   },
   nodes: {
     linkTargets: () => [...queryKeys.all, "nodes", "link-target"] as const,
@@ -120,8 +108,6 @@ export const queryKeys = {
     scope: ValidationScope,
     filter: ValidationDiagnosticFilter,
   ) => [...queryKeys.validationAll(), "issue-groups", generation, scope, filter] as const,
-  validationRepairReview: (id: string) =>
-    [...queryKeys.validationAll(), "repair-review", id] as const,
 } as const;
 
 // Diagnostic pages and scope counts are immutable within their generation.

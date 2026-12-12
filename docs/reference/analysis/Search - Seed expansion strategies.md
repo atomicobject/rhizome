@@ -12,7 +12,7 @@ derived-from:
   - pkg/app/unifiedsearch/run.go
   - pkg/app/mcp/semantic_query_unified.go
   - pkg/app/mcp/semantic_query_seeds.go
-last-verified: 2026-04-29
+last-verified: 2026-12-11
 status: active
 ---
 
@@ -85,14 +85,7 @@ Implicit seed derivation is intentionally conservative:
 - Candidates below `MinSeedSpecificity=0.25` are rejected unless they have strong direct lexical/title/doc evidence.
 - Expansion errors degrade to warnings for broad intents; non-broad expansion errors remain failures.
 
-Auto-expansion can include:
-
-- outgoing wikilinks from note seeds
-- indexed doclinks, code-anchor notes, code-anchor refs, and anchor graph refs
-- ontology structural and ambient context when ontology and note metadata snapshots are ready
-- bounded graph PPR diffusion when refs are ready and the vault is not too sparse or immature
-
-Auto-expansion must remain a bridge, not a silent global retry. A weak base hit should not become an implicit seed that drags the packet away from the query.
+When references are ready and sufficiently dense, auto-expansion follows indexed document links, notes with code anchors, code anchor references and anchor graph references. Graph and ontology retrieval require explicit seeds.
 
 ## Intent and weights
 
@@ -114,7 +107,7 @@ Important weight rules:
 - seed-only requests receive minimum semantic, graph, and refs weights so local expansion can contribute even without text.
 - `docs_for_code` and `code_for_docs` strongly favor refs and seed locality.
 - `overview` and `subsystem_overview` preserve semantic recall but add graph/ref/ontology/context-locality bias.
-- broad text-only modes keep graph/ref weights small until auto-expansion supplies credible implicit seeds.
+- broad text-only modes can expand references from credible implicit seeds.
 - signal inspection zeros channels that are unavailable and downweights graph/ref/ontology signals for sparse, immature, or code-first-docs vaults.
 
 ## Retriever selection contract
@@ -147,7 +140,7 @@ Acceptance checks:
 
 - auto-expansion remains off for explicit `subsystem_overview` seeds
 - `overview`, `code_for_docs`, and `docs_for_code` still wire auto-expansion for text-only no-seed broad searches
-- ontology and diffusion expansion share one `noderead.Scope`
+- ontology retrieval uses the request’s `noderead.Scope`
 - precision profile changes do not accidentally re-enable vector/graph fallback
 
 Useful tests: [pkg/search/planner/auto_expand_intents_test.go](../../../pkg/search/planner/auto_expand_intents_test.go), [pkg/search/planner/intent_profiles_test.go](../../../pkg/search/planner/intent_profiles_test.go), and [pkg/search/retrieval/auto_expand_test.go](../../../pkg/search/retrieval/auto_expand_test.go).

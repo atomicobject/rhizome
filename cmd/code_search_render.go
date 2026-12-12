@@ -324,39 +324,3 @@ func printUnifiedCodeBlock(w io.Writer, useColor bool, code string, startLine in
 	}
 	fmt.Fprintln(w)
 }
-
-func formatUnifiedEntryLine(useColor bool, idx int, score float64, typ, label, location, evidence string) string {
-	scoreStr := fmt.Sprintf("%.1f%%", score*100)
-	if strings.TrimSpace(evidence) == "" {
-		evidence = ""
-	} else {
-		evidence = " " + evidence
-	}
-
-	typColor := ""
-	switch strings.ToLower(strings.TrimSpace(typ)) {
-	case "anchor":
-		typColor = orange
-	case "code":
-		typColor = green
-	case "note", "doc_section":
-		typColor = teal
-	case "file":
-		typColor = dimWhite
-	default:
-		typColor = dimWhite
-	}
-
-	if !useColor {
-		return fmt.Sprintf("%2d. %s [%s] %s (%s)%s", idx, scoreStr, typ, label, location, evidence)
-	}
-
-	scoreStr = lightGreen + scoreStr + reset
-	typeStr := typColor + "[" + typ + "]" + reset
-	locStr := dimWhite + "(" + location + ")" + reset
-	evStr := ""
-	if evidence != "" {
-		evStr = " " + dimWhite + strings.TrimSpace(evidence) + reset
-	}
-	return fmt.Sprintf("%2d. %s %s %s %s%s", idx, scoreStr, typeStr, label, locStr, evStr)
-}

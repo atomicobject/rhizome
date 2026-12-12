@@ -258,7 +258,7 @@ describe("mounted collection defaults", () => {
       expect(http.count("GET", "/api/v1/ontology/types/Story")).toBeGreaterThan(0),
     );
     expect(screen.queryByText("avg links")).toBeNull();
-    expect(screen.queryByText("notes", { selector: ".ontology-home__stat span" })).toBeNull();
+    expect(screen.queryByText("notes")).toBeNull();
   });
 
   it("explains a summary failure on a group overview and retries", async () => {

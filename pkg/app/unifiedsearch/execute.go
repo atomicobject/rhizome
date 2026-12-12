@@ -71,7 +71,7 @@ func Execute(ctx context.Context, opts ApplicationOptions) (ApplicationResult, e
 	if intent == "" && !everyQueryHasExplicitMode(queries) {
 		// One default-intent heuristic for every caller; MCP and CLI must not
 		// route the same text differently.
-		decision := InferDefaultIntent(JoinQueryInputs(queries), MergeSeedTokens(opts.Runtime.Seeds, opts.Runtime.Files))
+		decision := InferDefaultIntent(JoinQueryInputs(queries), seedTokens)
 		intent = decision.Intent
 		intentSource = decision.Source
 		intentScore = decision.Score
@@ -99,7 +99,7 @@ func Execute(ctx context.Context, opts ApplicationOptions) (ApplicationResult, e
 		ctx = search.WithTimings(ctx, timings)
 	}
 	queries = NormalizeExplicitQueryInputs(queries, string(intent))
-	request := EffectiveRequest{Queries: queries, Intent: intent, IntentSource: intentSource, IntentScore: intentScore, Profile: policy.Profile, Seeds: MergeSeedTokens(opts.Runtime.Seeds, opts.Runtime.Files), Filters: opts.Runtime.Filters, Policy: policy}
+	request := EffectiveRequest{Queries: queries, Intent: intent, IntentSource: intentSource, IntentScore: intentScore, Profile: policy.Profile, Seeds: seedTokens, Filters: opts.Runtime.Filters, Policy: policy}
 	vaultIdentity := strings.TrimSpace(opts.VaultIdentity)
 	if vaultIdentity == "" {
 		vaultIdentity, err = filepath.Abs(opts.Runtime.VaultPath)

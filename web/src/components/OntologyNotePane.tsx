@@ -649,16 +649,6 @@ function parseAnchorFromPath(path: string | null | undefined): string | null {
   return path.slice(idx + 1);
 }
 
-function structuralNodeBadge(node: StructuralNode): string | null {
-  const directListChildren = structuralNodeDirectListChildren(node);
-
-  if (directListChildren.length > 0) {
-    return String(directListChildren.length);
-  }
-
-  return null;
-}
-
 // Collapsed sections keep their bodies mounted; open the target (when it is a
 // disclosure itself) and every disclosure around it so it can scroll into view.
 function openEnclosingDisclosures(target: HTMLElement) {
@@ -671,34 +661,10 @@ function openEnclosingDisclosures(target: HTMLElement) {
   }
 }
 
-function structuralNodeOwnMarkdown(node: StructuralNode): string {
-  return convertWikilinks(node.content || "");
-}
-
-function structuralNodeIsList(node: StructuralNode): boolean {
-  return Boolean(node.list);
-}
-
 function structuralNodeDirectListChildren(node: StructuralNode): StructuralNode[] {
   const children = node.children || [];
 
-  if (children.length === 0) return [];
-
-  if (structuralNodeIsList(node)) return children;
-
-  return children.filter((child) => child.list || child.fieldList);
-}
-
-function structuralNodeIsDeclaredSection(node: StructuralNode): boolean {
-  return Boolean(node.fieldName || node.fieldPath);
-}
-
-function structuralNodeDisplaysInline(node: StructuralNode): boolean {
-  return node.sectionDisplay === "INLINE";
-}
-
-function structuralNodeOpensPane(node: StructuralNode): boolean {
-  return structuralNodeIsDeclaredSection(node) && !structuralNodeDisplaysInline(node);
+  return node.list ? children : children.filter((child) => child.list || child.fieldList);
 }
 
 function findStructuralMatch(
@@ -798,207 +764,126 @@ function StructuralNodeView({
 
   if (rootNodes.length === 0) return null;
 
+  function renderChild(node: StructuralNode): ReactNode {
+    const listNodes = structuralNodeDirectListChildren(node);
+    const opensPane = (node.fieldName || node.fieldPath) && node.sectionDisplay !== "INLINE";
+    const citation = structuralCite(node);
+
+    const heading = (
+      <>
+        <span>{structuralNodeLabel(node)}</span>
+        {listNodes.length > 0 && (
+          <span className="ontology-struct__section-badge">{listNodes.length}</span>
+        )}
+      </>
+    );
+
+    return (
+      <section
+        key={node.nodeId}
+        className="ontology-struct__child-section"
+        data-rhizome-cite={opensPane ? citation : undefined}
+        data-reading-anchor={node.nodeId}
+        ref={(el) => {
+          if (el) sectionRefs.current.set(node.nodeId, el);
+          else sectionRefs.current.delete(node.nodeId);
+        }}
+      >
+        <h3
+          className="ontology-struct__section-title"
+          data-rhizome-cite={opensPane ? undefined : citation}
+        >
+          {opensPane ? (
+            <button
+              type="button"
+              className="ontology-struct__section-heading-link"
+              onClick={() => onOpenNode?.(node)}
+            >
+              {heading}
+            </button>
+          ) : (
+            heading
+          )}
+        </h3>
+        {!opensPane && renderBody(node, listNodes, true)}
+      </section>
+    );
+  }
+
+  function renderBody(
+    node: StructuralNode,
+    listNodes: StructuralNode[],
+    showSections: boolean,
+  ): ReactNode {
+    const markdown = convertWikilinks(node.content || "");
+
+    const sections = showSections
+      ? (node.children || []).filter(
+          (child) => !listNodes.some((item) => item.nodeId === child.nodeId),
+        )
+      : [];
+
+    return (
+      <>
+        {markdown && (
+          <div className="ontology-struct__section-body">
+            <Markdown urlTransform={keepUrl} components={markdownComponents}>
+              {markdown}
+            </Markdown>
+          </div>
+        )}
+        {listNodes.length > 0 && (
+          <div className="ontology-struct__section-collection">
+            <div className="ontology-struct__section-collection-label">Included nodes</div>
+            <ul className="ontology-struct__section-list">
+              {listNodes.map((child) => {
+                const type = publicTypeName(child.typeName);
+
+                return (
+                  <li key={child.nodeId} data-rhizome-cite={structuralCite(child)}>
+                    <button
+                      type="button"
+                      className="ontology-struct__section-list-item"
+                      onClick={() => onOpenNode?.(child)}
+                    >
+                      <span className="ontology-struct__section-list-title">
+                        {structuralNodeLabel(child)}
+                      </span>
+                      {type && <span className="ontology-struct__section-list-meta">{type}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {sections.length > 0 && (
+          <div className="ontology-struct__children">{sections.map(renderChild)}</div>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="ontology-struct ontology-struct--vertical">
       <div className="ontology-struct__sections">
-        {rootNodes.map((root) => {
-          const ownMarkdown = structuralNodeOwnMarkdown(root);
-          const rootListNodes = structuralNodeDirectListChildren(root);
-
-          const childSections =
-            root.locator === "FILE" || root.locator === "SECTION"
-              ? (root.children || []).filter(
-                  (child) => !rootListNodes.some((item) => item.nodeId === child.nodeId),
-                )
-              : [];
-
-          const renderChildSubtree = (node: StructuralNode): ReactNode => {
-            const nodeOwnMarkdown = structuralNodeOwnMarkdown(node);
-            const nodeListNodes = structuralNodeDirectListChildren(node);
-
-            const nodeChildSections = (node.children || []).filter(
-              (child) => !nodeListNodes.some((item) => item.nodeId === child.nodeId),
-            );
-
-            const nodeBadge = structuralNodeBadge(node);
-
-            return (
-              <section
-                key={node.nodeId}
-                className="ontology-struct__child-section"
-                data-reading-anchor={node.nodeId}
-                ref={(el) => {
-                  if (el) sectionRefs.current.set(node.nodeId, el);
-                  else sectionRefs.current.delete(node.nodeId);
-                }}
-              >
-                <h3
-                  className="ontology-struct__section-title"
-                  data-rhizome-cite={structuralCite(node)}
-                >
-                  <span>{structuralNodeLabel(node)}</span>
-                  {nodeBadge && <span className="ontology-struct__section-badge">{nodeBadge}</span>}
-                </h3>
-
-                {nodeOwnMarkdown && (
-                  <div className="ontology-struct__section-body">
-                    <Markdown urlTransform={keepUrl} components={markdownComponents}>
-                      {nodeOwnMarkdown}
-                    </Markdown>
-                  </div>
-                )}
-
-                {nodeListNodes.length > 0 && (
-                  <div className="ontology-struct__section-collection">
-                    <div className="ontology-struct__section-collection-label">Included nodes</div>
-                    <ul className="ontology-struct__section-list">
-                      {nodeListNodes.map((child) => (
-                        <li key={child.nodeId} data-rhizome-cite={structuralCite(child)}>
-                          <button
-                            type="button"
-                            className="ontology-struct__section-list-item"
-                            onClick={() => onOpenNode?.(child)}
-                          >
-                            <span className="ontology-struct__section-list-title">
-                              {structuralNodeLabel(child)}
-                            </span>
-                            {publicTypeName(child.typeName) && (
-                              <span className="ontology-struct__section-list-meta">
-                                {publicTypeName(child.typeName)}
-                              </span>
-                            )}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {nodeChildSections.length > 0 && (
-                  <div className="ontology-struct__children">
-                    {nodeChildSections.map((child) => {
-                      if (!structuralNodeOpensPane(child)) {
-                        return renderChildSubtree(child);
-                      }
-
-                      const childBadge = structuralNodeBadge(child);
-
-                      return (
-                        <section
-                          key={child.nodeId}
-                          className="ontology-struct__child-section"
-                          data-rhizome-cite={structuralCite(child)}
-                          data-reading-anchor={child.nodeId}
-                          ref={(el) => {
-                            if (el) sectionRefs.current.set(child.nodeId, el);
-                            else sectionRefs.current.delete(child.nodeId);
-                          }}
-                        >
-                          <h3 className="ontology-struct__section-title">
-                            <button
-                              type="button"
-                              className="ontology-struct__section-heading-link"
-                              onClick={() => onOpenNode?.(child)}
-                            >
-                              <span>{structuralNodeLabel(child)}</span>
-                              {childBadge && (
-                                <span className="ontology-struct__section-badge">{childBadge}</span>
-                              )}
-                            </button>
-                          </h3>
-                        </section>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          };
-
-          return (
-            <section
-              key={root.nodeId}
-              className="ontology-struct__section"
-              data-reading-anchor={root.nodeId}
-              ref={(el) => {
-                if (el) sectionRefs.current.set(root.nodeId, el);
-                else sectionRefs.current.delete(root.nodeId);
-              }}
-            >
-              {ownMarkdown && (
-                <div className="ontology-struct__section-body">
-                  <Markdown urlTransform={keepUrl} components={markdownComponents}>
-                    {ownMarkdown}
-                  </Markdown>
-                </div>
-              )}
-
-              {rootListNodes.length > 0 && (
-                <div className="ontology-struct__section-collection">
-                  <div className="ontology-struct__section-collection-label">Included nodes</div>
-                  <ul className="ontology-struct__section-list">
-                    {rootListNodes.map((child) => (
-                      <li key={child.nodeId} data-rhizome-cite={structuralCite(child)}>
-                        <button
-                          type="button"
-                          className="ontology-struct__section-list-item"
-                          onClick={() => onOpenNode?.(child)}
-                        >
-                          <span className="ontology-struct__section-list-title">
-                            {structuralNodeLabel(child)}
-                          </span>
-                          {publicTypeName(child.typeName) && (
-                            <span className="ontology-struct__section-list-meta">
-                              {publicTypeName(child.typeName)}
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {childSections.length > 0 && (
-                <div className="ontology-struct__children">
-                  {childSections.map((child) => {
-                    if (!structuralNodeOpensPane(child)) {
-                      return renderChildSubtree(child);
-                    }
-
-                    const childBadge = structuralNodeBadge(child);
-
-                    return (
-                      <section
-                        key={child.nodeId}
-                        className="ontology-struct__child-section"
-                        data-rhizome-cite={structuralCite(child)}
-                        data-reading-anchor={child.nodeId}
-                        ref={(el) => {
-                          if (el) sectionRefs.current.set(child.nodeId, el);
-                          else sectionRefs.current.delete(child.nodeId);
-                        }}
-                      >
-                        <h3 className="ontology-struct__section-title">
-                          <button
-                            type="button"
-                            className="ontology-struct__section-heading-link"
-                            onClick={() => onOpenNode?.(child)}
-                          >
-                            <span>{structuralNodeLabel(child)}</span>
-                            {childBadge && (
-                              <span className="ontology-struct__section-badge">{childBadge}</span>
-                            )}
-                          </button>
-                        </h3>
-                      </section>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          );
-        })}
+        {rootNodes.map((root) => (
+          <section
+            key={root.nodeId}
+            className="ontology-struct__section"
+            data-reading-anchor={root.nodeId}
+            ref={(el) => {
+              if (el) sectionRefs.current.set(root.nodeId, el);
+              else sectionRefs.current.delete(root.nodeId);
+            }}
+          >
+            {renderBody(
+              root,
+              structuralNodeDirectListChildren(root),
+              root.locator === "FILE" || root.locator === "SECTION",
+            )}
+          </section>
+        ))}
       </div>
     </div>
   );
@@ -1011,7 +896,7 @@ export function OntologyNotePane({
   error,
   onRetry,
   rendered: renderedProp = null,
-  workspace,
+  workspace: canonicalWorkspace,
   initialAnchor: initialAnchorProp,
   documentQuery,
   applicationHref,
@@ -1033,14 +918,13 @@ export function OntologyNotePane({
   validationHealth,
   onOpenIssues,
 }: Props) {
-  const readOnlyReason = nodeReadOnlyReason(workspace);
+  const readOnlyReason = nodeReadOnlyReason(canonicalWorkspace);
 
   const editing = requestedEditing && !readOnlyReason;
   const paneRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const revealedIssueNavigation = useRef<string | null>(null);
   const [focusUnavailable, setFocusUnavailable] = useState(false);
-  const canonicalWorkspace = workspace;
   const locator = useMemo(() => focusedNodeLocator(canonicalWorkspace), [canonicalWorkspace]);
   const [copyLinkMessage, setCopyLinkMessage] = useState<string | null>(null);
   // An HTML preview's Refresh and Open sit in its compact head row.

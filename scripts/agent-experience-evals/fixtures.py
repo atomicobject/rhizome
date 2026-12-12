@@ -12,35 +12,26 @@ can use it before a scratch repository has any project dependencies installed.
 from __future__ import annotations
 
 import hashlib
-import json
 import shutil
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from fixture_support import (
+    CASES,
     _before_content,
     _before_sha256,
     _check,
+    _iter_files,
     _read,
     _required_paths,
     _result,
     _run_behavior_probe,
     _run_visible_tests,
+    _source_directory,
     _unchanged_seeded_files,
     _unexpected_added_paths,
     snapshot,
 )
-
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_FIXTURE_ROOT = _REPO_ROOT / "testdata" / "agent-experience"
-
-
-_REGISTRY_PATH = _FIXTURE_ROOT / "registry.json"
-_REGISTRY = json.loads(_REGISTRY_PATH.read_text())
-if _REGISTRY.get("version") != 1:
-    raise ValueError("unsupported fixture registry version")
-CASES: dict[str, dict[str, Any]] = {case["case_id"]: case for case in _REGISTRY["cases"]}
 
 
 def _case_definition(case_id: str) -> dict[str, Any]:
@@ -49,25 +40,6 @@ def _case_definition(case_id: str) -> dict[str, Any]:
     except KeyError as exc:
         valid = ", ".join(sorted(CASES))
         raise ValueError(f"unknown fixture case {case_id!r}; expected one of {valid}") from exc
-
-
-def _source_directory(case: Mapping[str, Any]) -> Path:
-    return _FIXTURE_ROOT / str(case["relative_path"])
-
-
-def _safe_relative(path: Path, root: Path) -> str:
-    try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError as exc:
-        raise ValueError(f"path escapes fixture destination: {path}") from exc
-
-
-def _iter_files(root: Path) -> Iterable[Path]:
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink():
-            raise ValueError(f"symlinks are not allowed in synthetic fixtures: {path}")
-        if path.is_file():
-            yield path
 
 
 def _copy_visible_tree(source: Path, destination: Path) -> list[str]:
@@ -166,11 +138,11 @@ def _check_a01(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     return _result("A01", checks)
 
 
-def _check_exact_replacement(destination: Path, case_id: str, before: Mapping[str, Any] | None) -> dict[str, Any]:
-    case = CASES[case_id]
+def _check_a02(destination: Path, before: Mapping[str, Any] | None) -> dict[str, Any]:
+    case = CASES["A02"]
     readme_path = destination / "README.md"
     if not readme_path.is_file():
-        return _result(case_id, [_required_paths(destination, case)])
+        return _result("A02", [_required_paths(destination, case)])
     current = readme_path.read_text(encoding="utf-8")
     initial = (_source_directory(case) / "README.md").read_text(encoding="utf-8")
     expected = initial.replace("recieve", "receive")
@@ -195,7 +167,7 @@ def _check_exact_replacement(destination: Path, case_id: str, before: Mapping[st
                 "before snapshot contains the seeded README",
             )
         )
-    return _result(case_id, checks)
+    return _result("A02", checks)
 
 
 def _check_a03(destination: Path, before: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -380,14 +352,16 @@ def check(case_id: str, destination: Path, before: Mapping[str, Any] | None = No
     normalized_before = before if isinstance(before, Mapping) else None
     if case["case_id"] == "A01":
         return _check_a01(destination, normalized_before)
-    if case["case_id"] in {"A02", "A06"}:
-        return _check_exact_replacement(destination, case["case_id"], normalized_before) if case["case_id"] == "A02" else _check_a06(destination, normalized_before)
+    if case["case_id"] == "A02":
+        return _check_a02(destination, normalized_before)
     if case["case_id"] == "A03":
         return _check_a03(destination, normalized_before)
     if case["case_id"] == "A04":
         return _check_a04(destination, normalized_before)
     if case["case_id"] == "A05":
         return _check_a05(destination, normalized_before)
+    if case["case_id"] == "A06":
+        return _check_a06(destination, normalized_before)
     raise AssertionError(f"unhandled fixture case {case['case_id']}")
 
 

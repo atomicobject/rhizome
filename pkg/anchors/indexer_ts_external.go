@@ -141,9 +141,9 @@ func appendTSCJSBindingRefs(root *sitter.Node, content []byte, currentPkg string
 			callee = tsUnwrapExpr(callee)
 			if callee != nil && callee.Kind() == "member_expression" {
 				object := tsUnwrapExpr(callee.ChildByFieldName("object"))
-				property := strings.TrimSpace(nodeText(callee.ChildByFieldName("property"), content))
+				property := nodeText(callee.ChildByFieldName("property"), content)
 				if object != nil && object.Kind() == "identifier" && isTSStableName(property) {
-					if binding, ok := byLocal[strings.TrimSpace(nodeText(object, content))]; ok {
+					if binding, ok := byLocal[nodeText(object, content)]; ok {
 						summary.Calls = append(summary.Calls, CallSite{File: summary.FilePath, OwnerFQN: tsExternalOwner(node, content, currentPkg), CalleeSymbol: SymbolRef{Lang: LangTS, Pkg: binding.module, Name: property}})
 					}
 				}
@@ -248,7 +248,7 @@ func (t *TSIndexer) collectTSExternalBindings(root *sitter.Node, content []byte,
 			}
 			return
 		case "expression_statement":
-			raw := strings.TrimSpace(nodeText(node, content))
+			raw := nodeText(node, content)
 			if module := tsSideEffectRequire(raw); module != "" {
 				add(tsExternalBinding{module: module, kind: ExternalEvidenceCJSSideEffect})
 			}
@@ -271,17 +271,17 @@ func tsESMExternalBindings(node *sitter.Node, content []byte) []tsExternalBindin
 	if clause == nil {
 		return []tsExternalBinding{{module: module, kind: ExternalEvidenceESMSideEffect}}
 	}
-	statementTypeOnly := strings.HasPrefix(strings.TrimSpace(nodeText(node, content)), "import type ")
+	statementTypeOnly := strings.HasPrefix(nodeText(node, content), "import type ")
 	var out []tsExternalBinding
 	for i := uint(0); i < clause.NamedChildCount(); i++ {
 		child := clause.NamedChild(i)
 		switch child.Kind() {
 		case "identifier":
-			local := strings.TrimSpace(nodeText(child, content))
+			local := nodeText(child, content)
 			out = append(out, tsExternalBinding{module: module, imported: "default", local: local, kind: ExternalEvidenceESMDefault})
 		case "namespace_import":
 			ident := tsFirstDescendant(child, "identifier")
-			out = append(out, tsExternalBinding{module: module, local: strings.TrimSpace(nodeText(ident, content)), kind: ExternalEvidenceESMNamespace})
+			out = append(out, tsExternalBinding{module: module, local: nodeText(ident, content), kind: ExternalEvidenceESMNamespace})
 		case "named_imports":
 			for j := uint(0); j < child.NamedChildCount(); j++ {
 				spec := child.NamedChild(j)
@@ -293,7 +293,7 @@ func tsESMExternalBindings(node *sitter.Node, content []byte) []tsExternalBindin
 					continue
 				}
 				kind := ExternalEvidenceESMNamed
-				if statementTypeOnly || strings.HasPrefix(strings.TrimSpace(nodeText(spec, content)), "type ") {
+				if statementTypeOnly || strings.HasPrefix(nodeText(spec, content), "type ") {
 					kind = ExternalEvidenceESMType
 				}
 				out = append(out, tsExternalBinding{module: module, imported: names[0], local: names[len(names)-1], kind: kind})
@@ -430,7 +430,7 @@ func collectTSParameterIdentifiers(node *sitter.Node, content []byte, out map[st
 	}
 	switch node.Kind() {
 	case "identifier", "shorthand_property_identifier_pattern":
-		if name := strings.TrimSpace(nodeText(node, content)); isTSStableName(name) {
+		if name := nodeText(node, content); isTSStableName(name) {
 			out[name] = true
 		}
 		return

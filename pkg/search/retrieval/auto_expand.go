@@ -79,7 +79,11 @@ func (r *AutoExpandRetriever) Retrieve(ctx context.Context, spec search.QuerySpe
 	expSpec := spec
 	expSpec.Seeds = seeds
 
-	expanded, err := r.expandInParallel(ctx, expSpec)
+	var refs []search.Retriever
+	if r.Refs != nil {
+		refs = []search.Retriever{referenceExpansion{r.Refs}}
+	}
+	expanded, err := search.RunLanes(ctx, expSpec, refs, "auto_expand")
 	if err != nil {
 		return nil, err
 	}
@@ -87,42 +91,27 @@ func (r *AutoExpandRetriever) Retrieve(ctx context.Context, spec search.QuerySpe
 	return append(baseCandidates, expanded...), nil
 }
 
-type expansionStage struct {
-	key       string
-	retriever search.Retriever
-}
+type referenceExpansion struct{ retriever search.Retriever }
 
-func (s expansionStage) Name() string { return s.key }
+func (referenceExpansion) Name() string { return "refs" }
 
-func (s expansionStage) Retrieve(ctx context.Context, spec search.QuerySpec) ([]search.Candidate, error) {
+func (s referenceExpansion) Retrieve(ctx context.Context, spec search.QuerySpec) ([]search.Candidate, error) {
 	items, err := s.retriever.Retrieve(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
 	for i := range items {
 		items[i].Evidence = append(items[i].Evidence, search.Evidence{
-			Type: "auto_seed", Source: "auto_expand", Details: map[string]string{"stage": s.key},
+			Type: "auto_seed", Source: "auto_expand", Details: map[string]string{"stage": s.Name()},
 		})
 	}
 	return items, nil
 }
 
-func (r *AutoExpandRetriever) expandInParallel(ctx context.Context, spec search.QuerySpec) ([]search.Candidate, error) {
-	var retrievers []search.Retriever
-	if r.Refs != nil {
-		retrievers = append(retrievers, expansionStage{key: "refs", retriever: r.Refs})
-	}
-	return search.RunLanes(ctx, spec, retrievers, "auto_expand")
-}
-
-func runRetrievers(ctx context.Context, retrievers []search.Retriever, spec search.QuerySpec, weightOverrides ...map[search.EvidenceChannel]float64) ([]search.Candidate, error) {
-	out, err := (&CompositeRetriever{Retrievers: retrievers, Label: "auto_expand.base"}).Retrieve(ctx, spec)
+func runRetrievers(ctx context.Context, retrievers []search.Retriever, spec search.QuerySpec, weights map[search.EvidenceChannel]float64) ([]search.Candidate, error) {
+	out, err := search.RunLanes(ctx, spec, retrievers, "auto_expand.base")
 	if err != nil {
 		return nil, err
-	}
-	var weights map[search.EvidenceChannel]float64
-	if len(weightOverrides) > 0 {
-		weights = weightOverrides[0]
 	}
 	if len(weights) == 0 {
 		weights = search.DefaultChannelWeights()

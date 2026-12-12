@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	codeanchorsqlite "github.com/atomicobject/rhizome/pkg/store"
@@ -184,6 +185,41 @@ func (w *Workspace) BuildCodeRefs(t *testing.T, files []string) map[string][]cod
 		}
 	}
 	return out
+}
+
+func (w *Workspace) FileContext(t *testing.T, path string, refs map[string][]coderefs.CodeRef) operations.FileContext {
+	t.Helper()
+	fc, err := operations.BuildFileContext(path, operations.FileContextParams{
+		VaultDef:       w.VaultDef,
+		ProjectRoot:    w.ProjectRoot,
+		CodeRefRoot:    w.CodeRoot,
+		DocPatterns:    []string{"CONTEXT.md"},
+		MaxEmptyLevels: 4,
+		ContextBudget:  4000,
+		CodeRefsByFile: refs,
+		NoteReader:     w.NoteMgr,
+		CodeAnchor:     w.CodeAnchor,
+	})
+	require.NoError(t, err, "file context for %s", path)
+	return fc
+}
+
+func HasCodeRef(refs []coderefs.CodeRef, target string) bool {
+	for _, ref := range refs {
+		if strings.Contains(ref.Target, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func HasLinkedNote(notes []operations.LinkedNoteContext, target string) bool {
+	for _, note := range notes {
+		if strings.Contains(note.Path, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func PolyglotFixtureRoot(t *testing.T) string {

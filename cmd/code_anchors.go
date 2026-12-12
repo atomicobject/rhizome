@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/indexstore"
+	"io"
 	"strings"
 	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
+	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/spf13/cobra"
 )
@@ -112,36 +113,29 @@ func (commandOptions *codeInvocationOptions) makeCodeAnchorsListCmd() *cobra.Com
 				}
 				fmt.Fprintln(cmd.OutOrStdout())
 
-				if len(it.Symbols) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  symbols (%d):\n", it.SymbolCount)
-					for _, s := range it.Symbols {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", s)
-					}
-				}
-				if len(it.CallFiles) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  call files (%d):\n", it.CallCount)
-					for _, f := range it.CallFiles {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", f)
-					}
-				}
-				if len(it.DefinitionFiles) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  definition files (%d):\n", len(it.DefinitionFiles))
-					for _, f := range it.DefinitionFiles {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", f)
-					}
-				}
-				if len(it.MatchedFiles) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  matched files (%d):\n", it.MatchedFilesCount)
-					for _, f := range it.MatchedFiles {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", f)
-					}
-				}
-				if it.Truncated {
-					fmt.Fprintln(cmd.OutOrStdout(), "  (truncated; increase --limit)")
-				}
+				printCodeAnchorDetails(cmd.OutOrStdout(), it)
 			}
 			return nil
 		},
+	}
+}
+
+func printCodeAnchorDetails(w io.Writer, item actions.CodeAnchorListItem) {
+	printGroup := func(label string, count int, values []string) {
+		if len(values) == 0 {
+			return
+		}
+		fmt.Fprintf(w, "  %s (%d):\n", label, count)
+		for _, value := range values {
+			fmt.Fprintf(w, "    - %s\n", value)
+		}
+	}
+	printGroup("symbols", item.SymbolCount, item.Symbols)
+	printGroup("call files", item.CallCount, item.CallFiles)
+	printGroup("definition files", len(item.DefinitionFiles), item.DefinitionFiles)
+	printGroup("matched files", item.MatchedFilesCount, item.MatchedFiles)
+	if item.Truncated {
+		fmt.Fprintln(w, "  (truncated; increase --limit)")
 	}
 }
 
@@ -185,12 +179,13 @@ If --kind/--value are omitted, treats [query] as an anchor label (or substring) 
 			}
 			kind := strings.ToLower(strings.TrimSpace(commandOptions.codeAnchorsMatchKind))
 			value := strings.TrimSpace(commandOptions.codeAnchorsMatchValue)
-			if value == "" && query != "" {
+			byLabel := kind == "" && value == ""
+			if value == "" {
 				value = query
 			}
 
 			var ids []int64
-			if kind == "" && strings.TrimSpace(commandOptions.codeAnchorsMatchKind) == "" && strings.TrimSpace(commandOptions.codeAnchorsMatchValue) == "" {
+			if byLabel {
 				if query == "" {
 					return errors.New("match requires a query argument or --kind/--value")
 				}
@@ -219,36 +214,20 @@ If --kind/--value are omitted, treats [query] as an anchor label (or substring) 
 					return errors.New("match requires --kind and --value (or a single query argument)")
 				}
 				switch kind {
-				case "symbol":
+				case "symbol", "calls", "call", "decorator", "annotation":
 					ref, err := parseLangSymbolSpec(value)
 					if err != nil {
 						return err
 					}
-					ids, err = store.AnchorsMatchingSymbols(ctx, []string{ref.Name}, []string{ref.Pkg}, ref.Lang)
+					if kind == "decorator" || kind == "annotation" {
+						ids, err = store.AnchorsMatchingAnnotations(ctx, []codeanchor.SymbolRef{ref})
+					} else {
+						ids, err = store.AnchorsMatchingSymbols(ctx, []string{ref.Name}, []string{ref.Pkg}, ref.Lang)
+					}
 					if err != nil {
 						return err
 					}
-				case "decorator", "annotation":
-					ref, err := parseLangSymbolSpec(value)
-					if err != nil {
-						return err
-					}
-					ids, err = store.AnchorsMatchingAnnotations(ctx, []codeanchor.SymbolRef{ref})
-					if err != nil {
-						return err
-					}
-				case "calls", "call":
-					// Backward compatibility: "calls" used to mean "call-site-only".
-					// Function anchors now match both definitions and call sites, so treat this as symbol lookup.
-					ref, err := parseLangSymbolSpec(value)
-					if err != nil {
-						return err
-					}
-					ids, err = store.AnchorsMatchingSymbols(ctx, []string{ref.Name}, []string{ref.Pkg}, ref.Lang)
-					if err != nil {
-						return err
-					}
-				case "path", "dir":
+				case "path", "dir", "glob":
 					target := value
 					if vaultPaths.Root() != "" {
 						rel, _, err := paths.ResolveCodeInputWithVaultPaths(vaultPaths, target)
@@ -259,26 +238,11 @@ If --kind/--value are omitted, treats [query] as an anchor label (or substring) 
 					} else {
 						target = string(paths.NormalizeCode(target))
 					}
-					if kind == "dir" {
-						ids, err = store.AnchorsByGlobMatch(ctx, target)
-					} else {
+					if kind == "path" {
 						ids, err = store.AnchorsByPathPrefix(ctx, target)
-					}
-					if err != nil {
-						return err
-					}
-				case "glob":
-					target := value
-					if vaultPaths.Root() != "" {
-						rel, _, err := paths.ResolveCodeInputWithVaultPaths(vaultPaths, target)
-						if err != nil {
-							return err
-						}
-						target = rel.String()
 					} else {
-						target = string(paths.NormalizeCode(target))
+						ids, err = store.AnchorsByGlobMatch(ctx, target)
 					}
-					ids, err = store.AnchorsByGlobMatch(ctx, target)
 					if err != nil {
 						return err
 					}
@@ -333,33 +297,7 @@ If --kind/--value are omitted, treats [query] as an anchor label (or substring) 
 				for _, p := range it.NotePaths {
 					fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", p)
 				}
-				if len(it.Symbols) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  symbols (%d):\n", it.SymbolCount)
-					for _, s := range it.Symbols {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", s)
-					}
-				}
-				if len(it.CallFiles) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  call files (%d):\n", it.CallCount)
-					for _, f := range it.CallFiles {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", f)
-					}
-				}
-				if len(it.DefinitionFiles) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  definition files (%d):\n", len(it.DefinitionFiles))
-					for _, f := range it.DefinitionFiles {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", f)
-					}
-				}
-				if len(it.MatchedFiles) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "  matched files (%d):\n", it.MatchedFilesCount)
-					for _, f := range it.MatchedFiles {
-						fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", f)
-					}
-				}
-				if it.Truncated {
-					fmt.Fprintln(cmd.OutOrStdout(), "  (truncated; increase --limit)")
-				}
+				printCodeAnchorDetails(cmd.OutOrStdout(), it)
 			}
 			return nil
 		},

@@ -61,11 +61,15 @@ class FixtureMaterializationTests(unittest.TestCase):
         self.assertTrue(fixtures.check("A02", destination, before)["passed"])
 
         context = destination / "CONTEXT.md"
-        context.write_text(context.read_text(encoding="utf-8") + "\nUnrelated edit.\n", encoding="utf-8")
+        original = context.read_bytes()
+        context.write_bytes(original + b"\nUnrelated edit.\n")
         self.assertFalse(fixtures.check("A02", destination, before)["passed"])
+        context.write_bytes(original)
 
         (destination / "unrequested.md").write_text("extra", encoding="utf-8")
-        self.assertFalse(fixtures.check("A02", destination, before)["passed"])
+        result = fixtures.check("A02", destination, before)
+        self.assertFalse(result["passed"], result)
+        self.assertEqual(result["checks"]["no_unexpected_added_paths"]["unexpected"], ["unrequested.md"])
 
     def test_a05_requires_a_durable_review_update(self):
         destination, _ = self.materialized("A05")

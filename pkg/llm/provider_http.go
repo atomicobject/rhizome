@@ -23,18 +23,18 @@ func defaultHTTPClient() httpClient {
 	}
 }
 
-func doJSON(ctx context.Context, client httpClient, method, url string, headers map[string]string, body any, out any) error {
+func openProviderResponse(ctx context.Context, client httpClient, method, url string, headers map[string]string, body any, stream bool) (io.ReadCloser, error) {
 	var reader io.Reader
 	if body != nil {
 		payload, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		reader = bytes.NewReader(payload)
 	}
 	request, err := http.NewRequestWithContext(ctx, method, url, reader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for k, v := range headers {
 		request.Header.Set(k, v)
@@ -42,73 +42,49 @@ func doJSON(ctx context.Context, client httpClient, method, url string, headers 
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-
+	if stream {
+		request.Header.Set("Accept", "text/event-stream")
+	}
 	resp, err := client.Do(request)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp.Body, nil
 	}
 	defer resp.Body.Close()
+	message, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	trimmed := strings.TrimSpace(string(message))
+	if trimmed == "" {
+		trimmed = resp.Status
+	}
+	return nil, fmt.Errorf("provider request failed: %s", trimmed)
+}
 
-	respBody, err := io.ReadAll(resp.Body)
+func doJSON(ctx context.Context, client httpClient, method, url string, headers map[string]string, body any, out any) error {
+	response, err := openProviderResponse(ctx, client, method, url, headers, body, false)
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		trimmed := strings.TrimSpace(string(respBody))
-		if trimmed == "" {
-			trimmed = resp.Status
-		}
-		return fmt.Errorf("provider request failed: %s", trimmed)
-	}
-	if out == nil {
-		return nil
-	}
-	if err := json.Unmarshal(respBody, out); err != nil {
+	defer response.Close()
+	payload, err := io.ReadAll(response)
+	if err != nil || out == nil {
 		return err
 	}
-	return nil
+	return json.Unmarshal(payload, out)
 }
 
 func doSSE(ctx context.Context, client httpClient, method, url string, headers map[string]string, body any, onEvent func(string, []byte) error) error {
-	var reader io.Reader
-	if body != nil {
-		payload, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = bytes.NewReader(payload)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, url, reader)
+	response, err := openProviderResponse(ctx, client, method, url, headers, body, true)
 	if err != nil {
 		return err
 	}
-	for k, v := range headers {
-		request.Header.Set(k, v)
-	}
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	request.Header.Set("Accept", "text/event-stream")
+	defer response.Close()
 
-	resp, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, readErr := io.ReadAll(resp.Body)
-		if readErr != nil {
-			return readErr
-		}
-		trimmed := strings.TrimSpace(string(respBody))
-		if trimmed == "" {
-			trimmed = resp.Status
-		}
-		return fmt.Errorf("provider request failed: %s", trimmed)
-	}
-
-	scanner := bufio.NewScanner(resp.Body)
+	scanner := bufio.NewScanner(response)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	eventName := ""
 	var dataLines []string

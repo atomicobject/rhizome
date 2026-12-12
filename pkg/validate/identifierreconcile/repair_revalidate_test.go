@@ -7,9 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
-	"github.com/atomicobject/rhizome/pkg/notemeta"
-
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -25,11 +22,7 @@ func TestRepairAssemblyRevalidateCompleteSnapshotRejectsSchemaSourceAndInventory
 
 	vaultDef := obsidian.VaultDefinition{Path: root}
 	reader := &obsidian.Note{}
-	formatRuntime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	metadata, err := notemeta.NewIndexer(formatRuntime)
-	require.NoError(t, err)
-	sources, err := metadata.BuildNoteSourceSnapshots(context.Background(), vaultDef, reader)
+	sources, err := testNoteMetadata(t).BuildNoteSourceSnapshots(context.Background(), vaultDef, reader)
 	require.NoError(t, err)
 	assembly := &RepairAssembly{PlanFingerprint: "plan", SchemaHash: schema.Hash}
 	for _, source := range sources {

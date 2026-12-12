@@ -48,7 +48,7 @@ Data flows in one direction: the loader reads the APIs, the model turns the resp
 | `components.tsx` | Shared React pieces: state handling, the facts strip, record marks, titles, and links.                                           |
 | `group.css`      | Dense table and strip styling.                                                                                                   |
 
-Briefing's blocks are split across `briefing-attention.tsx` (Needs attention), `briefing-activity.tsx` (motion rows, stage hints, Recent changes, and notes outside the records, shared with the type Briefing and the group Overview), `briefing-contents.tsx` (the Overview's guide and views, and an interface's implementing types), and `briefing-parts.tsx` (the block frame, its loading and failure body, and the pieces they share); `briefing.tsx` holds In motion and the layout. `type-briefing.tsx` lays out the type Briefing from the same blocks. The group Briefing shows only activity: its former In this group and Connections blocks became the Overview's member table and Matrix, and Outside the group, Views, and Guide moved to the Overview's side column.
+Both Briefings use `briefing-attention.tsx` for Needs attention, `briefing-activity.tsx` for activity and outside notes, and `briefing-parts.tsx` for shared controls. `briefing.tsx` lays out the group Briefing. `type-briefing.tsx` lays out the type Briefing and lists the types that implement an interface. The group Overview shows the member table and Matrix. Its side column uses `overview-side-parts.tsx` for outside notes, the guide, and authored views.
 
 ## Scope pages: Overview and the All notes Briefing
 

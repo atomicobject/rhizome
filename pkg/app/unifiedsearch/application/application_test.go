@@ -456,12 +456,20 @@ func TestAggregateFacetsPreservesPrecisionFacetProof(t *testing.T) {
 	require.Equal(t, []FacetSupport{{Text: "who calls Target", Mode: search.IntentCallers, Relevance: RelevanceStrong, Eligibility: EvidencePrimary, Relationship: "caller", TargetEstablished: true, LeadsFacet: true, SupportedRoles: []string{"implementation"}}}, assessed[0].FacetSupport)
 }
 
+func withFacetSupport(source SourceAssessment, text string, mode search.Intent) SourceAssessment {
+	source.FacetSupport = append(source.FacetSupport, FacetSupport{
+		Text: text, Mode: mode, Relevance: source.Relevance, Eligibility: source.Eligibility,
+		Relationship: source.Relationship, SupportedRoles: source.SupportedRoles,
+	})
+	return source
+}
+
 func TestBuildAssessedAnswerForFacetsDoesNotClaimHighConfidenceWhenOneFacetIsUnsupported(t *testing.T) {
-	doc := BindFacetSupport(SourceAssessment{
+	doc := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "docs/design.md", Title: "Design"}, Handle: knowledge.NoteHandle("docs/design.md"), Type: "note"}, FinalScore: .9},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "how is it designed?", search.IntentSearch)
-	code := BindFacetSupport(SourceAssessment{
+	code := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "pkg/service.go", Symbol: "Service"}, Handle: knowledge.FileHandle("pkg/service.go"), Type: "code"}, FinalScore: .85},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"implementation"},
 	}, "how is it implemented?", search.IntentSearch)
@@ -489,11 +497,11 @@ func TestBuildAssessedAnswerForFacetsTreatsSingleQueryAsOrdinaryAnswer(t *testin
 }
 
 func TestBuildAssessedAnswerForFacetsSelectsEachSourceBoundProof(t *testing.T) {
-	owner := BindFacetSupport(SourceAssessment{
+	owner := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "people/maya.md"}, Handle: knowledge.NoteHandle("people/maya.md"), Type: "note", Evidence: []search.Evidence{{Type: "note_title_exact", RawScore: 1}}}, FinalScore: .7},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "who owns the mobile client?", search.IntentSearch)
-	outage := BindFacetSupport(SourceAssessment{
+	outage := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "projects/mobile.md"}, Handle: knowledge.NoteHandle("projects/mobile.md"), Type: "note", Evidence: []search.Evidence{{Type: "note_title_exact", RawScore: 1}}}, FinalScore: .9},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "what outage duration must it tolerate?", search.IntentSearch)
@@ -513,19 +521,19 @@ func TestBuildAssessedAnswerForFacetsSelectsEachSourceBoundProof(t *testing.T) {
 }
 
 func TestBuildAssessedAnswerForFacetsPrefersSeparateStrongProofsOverUsefulBroadMatch(t *testing.T) {
-	first := BindFacetSupport(SourceAssessment{
+	first := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "first.md"}, Handle: knowledge.NoteHandle("first.md"), Type: "note", Evidence: []search.Evidence{{Type: "note_title_exact", RawScore: 1}}}, FinalScore: .7},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "first facet", search.IntentSearch)
-	second := BindFacetSupport(SourceAssessment{
+	second := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "second.md"}, Handle: knowledge.NoteHandle("second.md"), Type: "note", Evidence: []search.Evidence{{Type: "note_title_exact", RawScore: 1}}}, FinalScore: .6},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "second facet", search.IntentSearch)
-	broad := BindFacetSupport(SourceAssessment{
+	broad := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "broad.md"}, Handle: knowledge.NoteHandle("broad.md"), Type: "note"}, FinalScore: 10},
 		Relevance: RelevanceUseful, SupportedRoles: []string{"documentation"},
 	}, "first facet", search.IntentSearch)
-	broad = BindFacetSupport(broad, "second facet", search.IntentSearch)
+	broad = withFacetSupport(broad, "second facet", search.IntentSearch)
 
 	packet := BuildAssessedAnswerForFacets(search.IntentSearch, "both facets", []RequiredFacet{
 		{Text: "first facet", Mode: search.IntentSearch}, {Text: "second facet", Mode: search.IntentSearch},
@@ -535,19 +543,19 @@ func TestBuildAssessedAnswerForFacetsPrefersSeparateStrongProofsOverUsefulBroadM
 }
 
 func TestBuildAssessedAnswerForFacetsPrefersDirectStrongProofForEachFacetOverBroadStrongMatch(t *testing.T) {
-	first := BindFacetSupport(SourceAssessment{
+	first := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "owners/mobile-owner.md", Title: "Mobile owner"}, Handle: knowledge.NoteHandle("owners/mobile-owner.md"), Type: "note", Evidence: []search.Evidence{{Type: "note_title_exact", RawScore: 1}}}, FinalScore: .7},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "mobile owner", search.IntentSearch)
-	second := BindFacetSupport(SourceAssessment{
+	second := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "recovery/card-return.md", Title: "Card return"}, Handle: knowledge.NoteHandle("recovery/card-return.md"), Type: "note", Evidence: []search.Evidence{{Type: "note_title_exact", RawScore: 1}}}, FinalScore: .6},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "card return", search.IntentSearch)
-	broad := BindFacetSupport(SourceAssessment{
+	broad := withFacetSupport(SourceAssessment{
 		Result:    search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "overview.md", Title: "Overview"}, Handle: knowledge.NoteHandle("overview.md"), Type: "note"}, FinalScore: 10},
 		Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
-	}, "mobile owner", search.IntentSearch)
-	broad = BindFacetSupport(broad, "card return", search.IntentSearch)
+	}, "card return", search.IntentSearch)
+	broad = withFacetSupport(broad, "mobile owner", search.IntentSearch)
 
 	packet := BuildAssessedAnswerForFacets(search.IntentSearch, "mobile owner and card return", []RequiredFacet{
 		{Text: "mobile owner", Mode: search.IntentSearch}, {Text: "card return", Mode: search.IntentSearch},
@@ -565,12 +573,12 @@ func TestBuildAssessedAnswerForFacetsPrefersFacetLocalStrengthBeforeIdentitySpec
 		FacetSupport:   []FacetSupport{{Text: owner, Mode: search.IntentSearch, Relevance: RelevanceStrong}},
 		SupportedRoles: []string{"documentation"},
 	}
-	namedButWeak := BindFacetSupport(SourceAssessment{
+	namedButWeak := withFacetSupport(SourceAssessment{
 		Result:         search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "mobile-owner.md"}, Handle: knowledge.NoteHandle("mobile-owner.md"), Type: "note"}, FinalScore: 10},
 		Relevance:      RelevanceUseful,
 		SupportedRoles: []string{"documentation"},
 	}, owner, search.IntentSearch)
-	card := BindFacetSupport(SourceAssessment{
+	card := withFacetSupport(SourceAssessment{
 		Result:         search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "card-return.md"}, Handle: knowledge.NoteHandle("card-return.md"), Type: "note"}, FinalScore: .8},
 		Relevance:      RelevanceStrong,
 		SupportedRoles: []string{"documentation"},
@@ -584,7 +592,7 @@ func TestBuildAssessedAnswerForFacetsPrefersFacetLocalStrengthBeforeIdentitySpec
 }
 
 func TestBuildAssessedAnswerForPrecisionFacetRequiresLocalRelationshipAndTargetProof(t *testing.T) {
-	context := BindFacetSupport(SourceAssessment{
+	context := withFacetSupport(SourceAssessment{
 		Result:      search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "context.md"}, Handle: knowledge.NoteHandle("context.md"), Type: "note"}, FinalScore: .9},
 		Eligibility: EvidenceSupporting, Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "who calls Target", search.IntentCallers)
@@ -703,7 +711,7 @@ func TestBuildAssessedAnswerRetainsEveryExactPrecisionFacetRelationship(t *testi
 			FacetSupport: []FacetSupport{{Text: facetText, Mode: search.IntentCallers, Relevance: RelevanceStrong, Eligibility: EvidencePrimary, Relationship: "caller", TargetEstablished: true}},
 		})
 	}
-	sources = append(sources, BindFacetSupport(SourceAssessment{
+	sources = append(sources, withFacetSupport(SourceAssessment{
 		Result:      search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "concept.md"}, Handle: knowledge.NoteHandle("concept.md"), Type: "note"}, FinalScore: .95},
 		Eligibility: EvidenceSupporting, Relevance: RelevanceStrong, SupportedRoles: []string{"documentation"},
 	}, "why it matters", search.IntentSearch))

@@ -714,20 +714,7 @@ func (s *Service) RebuildAllCallEdges(ctx context.Context) (returnErr error) {
 		return nil
 	}
 
-	total := len(list)
-
-	// Set up worker pool for parallel file reading and indexing.
-	workerCount := runtime.GOMAXPROCS(0)
-	if workerCount < 2 {
-		workerCount = 2
-	}
-	if workerCount > 32 {
-		workerCount = 32
-	}
-	if workerCount > total {
-		workerCount = total
-	}
-
+	workerCount := callEdgeWorkerCount(len(list))
 	items := make([]callEdgeRebuildItem, 0, len(list))
 	for _, f := range list {
 		if f.Lang == "" {
@@ -740,121 +727,7 @@ func (s *Service) RebuildAllCallEdges(ctx context.Context) (returnErr error) {
 		return err
 	}
 
-	rebuildCtx, cancelRebuild := context.WithCancel(ctx)
-	defer cancelRebuild()
-
-	workCh := make(chan callEdgeRebuildItem, workerCount*2)
-	resultCh := make(chan CallEdgesBatch, workerCount*2)
-	errCh := make(chan error, 1)
-	reportErr := func(err error) {
-		if err == nil {
-			return
-		}
-		cancelRebuild()
-		select {
-		case errCh <- err:
-		default:
-		}
-	}
-
-	// Writer goroutine: collects results and batches writes.
-	var writeWG sync.WaitGroup
-	var writeErr error
-	writeWG.Add(1)
-	go func() {
-		defer writeWG.Done()
-		var buffer callEdgeWriteBuffer
-		flushBatches := func() error {
-			if len(buffer.batches) == 0 {
-				return nil
-			}
-			if err := s.writeCallEdgeBatches(rebuildCtx, intel, buffer.batches); err != nil {
-				return err
-			}
-			buffer.reset()
-			return nil
-		}
-		for batch := range resultCh {
-			buffer.add(batch)
-			if buffer.shouldFlush() {
-				if err := flushBatches(); err != nil {
-					writeErr = err
-					cancelRebuild()
-					return
-				}
-			}
-		}
-		if err := flushBatches(); err != nil {
-			writeErr = err
-			cancelRebuild()
-		}
-	}()
-
-	// Worker goroutines: parallel file reading and edge building.
-	var wg sync.WaitGroup
-	for i := 0; i < workerCount; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range workCh {
-				select {
-				case <-rebuildCtx.Done():
-					return
-				default:
-				}
-
-				batch, preserveExisting, err := s.buildCallEdgesForItem(rebuildCtx, item, sources)
-				if err != nil {
-					reportErr(err)
-					return
-				}
-				if preserveExisting {
-					continue
-				}
-				if batch.Path == "" {
-					continue
-				}
-
-				select {
-				case resultCh <- batch:
-				case <-rebuildCtx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	// Feed work to workers.
-	go func() {
-		for _, item := range items {
-			select {
-			case workCh <- item:
-			case <-rebuildCtx.Done():
-				close(workCh)
-				return
-			}
-		}
-		close(workCh)
-	}()
-
-	// Wait for workers to finish, then close result channel.
-	wg.Wait()
-	close(resultCh)
-
-	// Wait for writer to finish.
-	writeWG.Wait()
-	if writeErr != nil {
-		return writeErr
-	}
-	select {
-	case err := <-errCh:
-		return err
-	default:
-	}
-
-	// Cancelled workers exit without reporting an error, so a cancelled caller
-	// may not have processed every file.
-	return ctx.Err()
+	return s.rebuildCallEdgesParallel(ctx, intel, items, sources, workerCount)
 }
 
 // CallEdgeRebuildSummary reports counts for a call-edge rebuild decision.
@@ -1176,34 +1049,20 @@ func (s *Service) RebuildParserCallEdgesForPaths(ctx context.Context, filePaths 
 		return s.writeCallEdgeBatches(ctx, intel, batches)
 	}
 
-	// For larger batches, use parallel processing (similar to RebuildAllCallEdges)
-	workerCount := runtime.GOMAXPROCS(0)
-	if workerCount < 2 {
-		workerCount = 2
-	}
-	if workerCount > 32 {
-		workerCount = 32
-	}
-	if workerCount > total {
-		workerCount = total
-	}
+	return s.rebuildCallEdgesParallel(ctx, intel, items, sources, callEdgeWorkerCount(total))
+}
 
+func callEdgeWorkerCount(total int) int {
+	return min(total, 32, max(2, runtime.GOMAXPROCS(0)))
+}
+
+func (s *Service) rebuildCallEdgesParallel(ctx context.Context, intel intelStore, items []callEdgeRebuildItem, sources callEdgeRebuildSources, workerCount int) error {
 	rebuildCtx, cancelRebuild := context.WithCancel(ctx)
 	defer cancelRebuild()
 
 	workCh := make(chan callEdgeRebuildItem, workerCount*2)
 	resultCh := make(chan CallEdgesBatch, workerCount*2)
 	errCh := make(chan error, 1)
-	reportErr := func(err error) {
-		if err == nil {
-			return
-		}
-		cancelRebuild()
-		select {
-		case errCh <- err:
-		default:
-		}
-	}
 
 	var writeWG sync.WaitGroup
 	var writeErr error
@@ -1251,7 +1110,11 @@ func (s *Service) RebuildParserCallEdgesForPaths(ctx context.Context, filePaths 
 
 				batch, preserveExisting, err := s.buildCallEdgesForItem(rebuildCtx, item, sources)
 				if err != nil {
-					reportErr(err)
+					cancelRebuild()
+					select {
+					case errCh <- err:
+					default:
+					}
 					return
 				}
 				if preserveExisting || batch.Path == "" {

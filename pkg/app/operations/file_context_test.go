@@ -300,7 +300,6 @@ code-anchors:
 
 func TestBuildFileContext_HubExpansionAddsStubNotes(t *testing.T) {
 	root := t.TempDir()
-	projectRoot := root
 
 	// Notes referenced from the hub
 	aPath := filepath.Join(root, "Notes", "A.md")
@@ -309,9 +308,11 @@ func TestBuildFileContext_HubExpansionAddsStubNotes(t *testing.T) {
 	require.NoError(t, os.WriteFile(aPath, []byte("---\nsummary: \"note a\"\n---\n\n# A\n"), 0o644))
 	require.NoError(t, os.WriteFile(bPath, []byte("---\nsummary: \"note b\"\n---\n\n# B\n"), 0o644))
 
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Notes", "C.md"), []byte("# C"), 0o644))
+
 	// Hub note linked from code
 	hubPath := filepath.Join(root, "Notes", "Hub.md")
-	hubContent := "---\ntags: [type/hub]\nsummary: \"hub\"\n---\n\n# Hub\n\n- [[A]]\n- [[B]]\n"
+	hubContent := "---\ntags: [type/hub]\nsummary: \"hub\"\n---\n\n# Hub\n\n- [[#local]] [[Hub]] [[A#Heading|label]] [[A]]\n- ![[ B ]] [[C]]\n"
 	require.NoError(t, os.WriteFile(hubPath, []byte(hubContent), 0o644))
 
 	codePath := filepath.Join(root, "src", "main.go")
@@ -326,37 +327,24 @@ func TestBuildFileContext_HubExpansionAddsStubNotes(t *testing.T) {
 
 	ctx, err := BuildFileContext(codePath, FileContextParams{
 		VaultDef:             obsidian.VaultDefinition{Path: root},
-		ProjectRoot:          projectRoot,
+		ProjectRoot:          root,
 		DocPatterns:          []string{"CONTEXT.md"},
 		MaxEmptyLevels:       3,
 		ContextBudget:        1000,
 		CodeRefsByFile:       codeRefs,
 		NoteReader:           newProjectedFilesystemFactReader(t, obsidian.VaultDefinition{Path: root}, &obsidian.Note{}),
 		ExpandNoteLinks:      []string{"tag:type/hub"},
-		ExpandNoteLinksLimit: 8,
+		ExpandNoteLinksLimit: 2,
 	})
 	require.NoError(t, err)
 
-	// Should include the hub itself + its linked notes as stubs.
-	require.GreaterOrEqual(t, len(ctx.LinkedNotes), 3)
-
-	// Find A and B from the expansion.
-	foundA := false
-	foundB := false
-	for _, ln := range ctx.LinkedNotes {
-		if ln.Path == "Notes/A.md" {
-			foundA = true
-			require.Equal(t, "linkedFromHub", ln.Kind)
-			require.Equal(t, "note a", ln.Frontmatter["summary"])
-		}
-		if ln.Path == "Notes/B.md" {
-			foundB = true
-			require.Equal(t, "linkedFromHub", ln.Kind)
-			require.Equal(t, "note b", ln.Frontmatter["summary"])
-		}
+	require.Len(t, ctx.LinkedNotes, 3)
+	require.Equal(t, []string{"Notes/Hub.md", "Notes/A.md", "Notes/B.md"}, ctx.ReturnedNotePaths)
+	for i, summary := range []string{"note a", "note b"} {
+		note := ctx.LinkedNotes[i+1]
+		require.Equal(t, "linkedFromHub", note.Kind)
+		require.Equal(t, summary, note.Frontmatter["summary"])
 	}
-	require.True(t, foundA)
-	require.True(t, foundB)
 }
 
 func TestBuildFileContextText_UsesCodeAnchorsFromConfig(t *testing.T) {

@@ -1,5 +1,5 @@
 ---
-summary: "Navigation hub for graph analysis: wikilink/call graph build, label-propagation communities, HITS authority on docs, anchor PageRank, query-time PPR, persisted scores, and how those signals feed ranking and context."
+summary: "Navigation hub for graph analysis: wikilink/call graph build, label-propagation communities, HITS authority on docs, anchor PageRank, persisted scores, and how those signals feed ranking and context."
 tags: [type/hub, subsystem/obsidian]
 ---
 
@@ -28,19 +28,19 @@ flowchart TD
     subgraph Query[Query time]
         PERSIST --> DRANK[GraphDocScoreRanker]
         PERSIST2 --> ARANK[GraphAnchorScoreRanker]
-        EDGESQ[graph_doc_edges] --> PPR[GraphPPRRetriever]
+        EDGESQ[graph_doc_edges] --> GRAPH[GraphRetriever]
         DRANK --> RANK[Ranking and context]
         ARANK --> RANK
-        PPR --> RANK
+        GRAPH --> RANK
     end
 ```
 
-Edges and call topology are persisted at index time; `ComputeDocScores` and `ComputeAnchorPageRank` run in the graph phase and write read-only score tables. Query time only reads those tables, plus runs personalized PageRank over a bounded induced subgraph for seed-local diffusion.
+Indexing stores the graph edges, then `ComputeDocScores` and `ComputeAnchorPageRank` write the score tables. For explicit note seeds, search reads the stored scores and expands graph neighbors through `GraphRetriever`.
 
 ### Reading order
 
 1. [[Indexing pipeline - Graph signals (doc scores + anchor PageRank)]] — what the persisted signals are and their build/delete contracts.
-2. [[pkg/graph/algorithms/CONTEXT|Graph algorithms]] — the stateless algorithm layer (HITS, PageRank, PPR, label prop, surprise, paths).
+2. [[pkg/graph/algorithms/CONTEXT|Graph algorithms]] covers HITS, PageRank, label propagation, surprise scoring and paths.
 3. [[pkg/graph/index/CONTEXT|Graph persistence]] — how indexed facts become persisted scores + edges.
 4. [[Graph analysis (wikilinks + communities + authority)]] — the separate Obsidian vault graph (recency, bridges, components).
 5. [[Search (Hub)]] — where graph evidence merges with lexical/vector evidence in ranking.
@@ -50,7 +50,6 @@ Edges and call topology are persisted at index time; `ComputeDocScores` and `Com
 - **HITS (doc authority/hub)** — `ComputeHITS` runs 30 alternating, L2-normalized iterations over a directed **doc-domain** adjacency (wikilinks, mentions, coderefs). Code→code `calls` edges are deliberately excluded: HITS models knowledge curation, not structural coupling. Produces `Hub` + `Authority` per doc path.
 - **Communities** — `weightedLabelPropagation` (in `graphdb`) runs degree-normalized label propagation over the **full undirected** adjacency (including calls), 20 iterations, lexical tie-break for determinism. The pure `graphalg.LabelPropagation` is the unweighted set-based variant. Same-community membership becomes a ranking boost.
 - **Anchor PageRank** — `PageRank` (damping 0.85, 30 iterations, dangling-mass redistribution) over the anchor→anchor `calls` graph built in `ComputeAnchorPageRank`. Boosts frequently-called code anchors.
-- **Personalized PageRank (PPR)** — query-time random-walk-with-restarts (`PersonalizedPageRank`, damping 0.85, 15 iters) seeded from query seeds over a bounded induced subgraph. Implemented by `GraphPPRRetriever`, not persisted. No search plan runs it: text-query auto-expansion follows references only, because graph features stay seed-only for text queries (see the search subsystem note).
 - **Confidence weighting** — `ConfidenceValue`/`ConfidenceCost`/`ConfidenceSurpriseMultiplier` map edge confidence labels (`inferred` 0.7, `ambiguous` 0.2) and numeric scores into 0..1; used for edge weights, path cost, and surprise scoring.
 - **Surprising connections** — `FindSurprisingConnections` scores edges by cross-community / cross-type / peripheral→hub / low-authority signals (Mode 1), falling back to edge betweenness centrality (Brandes) when no scores exist. Skips explicit author links (wikilink/mdlink/note_link) and pure-hub endpoints.
 - **Shortest path** — `ShortestPath` finds the lowest-confidence-cost route (then fewest hops) between two doc nodes over the undirected edge set, bounded by max hops.
@@ -60,7 +59,6 @@ Edges and call topology are persisted at index time; `ComputeDocScores` and `Com
 - `pkg/graph/algorithms/hits.go` — `ComputeHITS` directed hub/authority iteration
 - `pkg/graph/algorithms/labelprop.go` — `LabelPropagation` unweighted community labels
 - `pkg/graph/algorithms/pagerank.go` — `PageRank` over a directed call graph
-- `pkg/graph/algorithms/ppr.go` — `PersonalizedPageRank` random-walk-with-restarts
 - `pkg/graph/algorithms/surprise.go` — `FindSurprisingConnections` community/bridge scoring
 - `pkg/graph/algorithms/betweenness.go` — `edgeBetweennessFallback` Brandes bridge detection
 - `pkg/graph/algorithms/shortest_path.go` — `ShortestPath` + `ResolvePathFuzzy`
@@ -70,7 +68,7 @@ Edges and call topology are persisted at index time; `ComputeDocScores` and `Com
 - `pkg/graph/index/anchor_pagerank.go` — `ComputeAnchorPageRank` over `intel_edges(kind='calls')`
 - `pkg/search/relevance/graph_doc_score_ranker.go` — `GraphDocScoreRanker` injects `graph_hits_authority`, `graph_hits_hub`, `same_community`, `graph_edge_confidence` evidence
 - `pkg/search/relevance/graph_anchor_score_ranker.go` — `GraphAnchorScoreRanker` injects `graph_anchor_pagerank` evidence
-- `pkg/search/retrieval/graph_ppr.go` — `GraphPPRRetriever` query-time diffusion over induced doc graph
+- `pkg/search/retrieval/graph.go` expands note seeds using graph neighbors and communities.
 
 ### Integration points
 
@@ -85,7 +83,7 @@ Edges and call topology are persisted at index time; `ComputeDocScores` and `Com
 ### Invariants / rules of thumb
 
 - **graphalg is pure**: algorithms take adjacency/score maps and return maps — no I/O, no store access. Keep persistence in `graphdb`.
-- **HITS uses doc-domain edges only**; `calls` edges are excluded from HITS but included in communities, PPR, and degree counts.
+- **HITS uses only document edges**. Community detection and degree counts also include `calls` edges.
 - **Embedded/section endpoints roll up to their owner note** for the doc-level score table (`graphScoreDocNode`).
 - **Persisted scores are read-only request inputs** once written; structure can return without scores, and scores backfill asynchronously.
 - **Note deletions must clear persisted edges before recompute** (edge rebuild replaces per-path edge sets, including empty sets to clear stale links).
@@ -94,7 +92,6 @@ Edges and call topology are persisted at index time; `ComputeDocScores` and `Com
 
 ### Tests + fixtures
 
-- `pkg/graph/algorithms/ppr_test.go` — PPR diffusion behavior
 - `pkg/graph/algorithms/shortest_path_test.go` — path selection + fuzzy resolution
 - `pkg/graph/algorithms/surprise_test.go` — surprise scoring + betweenness fallback
 - `pkg/graph/index/doc_scores_test.go` — doc-score build over intel tables

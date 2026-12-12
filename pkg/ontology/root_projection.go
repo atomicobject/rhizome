@@ -75,11 +75,12 @@ func ProjectRootDocumentSnapshot(root *RootDocumentSnapshot, schema *ontoschema.
 }
 
 func rootMetadataFieldBinding(doc *noteDoc, field *ontoschema.Field) FieldBinding {
+	values, present := extractFieldValues(doc, field)
 	binding := FieldBinding{
 		FieldName: field.Name, Kind: BindingKindFrontmatterField,
 		SourceKind: field.SourceKind,
-		Present:    fieldPresent(doc, field),
-		Values:     normalizeFieldValues(field, extractFieldValues(doc, field)),
+		Present:    present,
+		Values:     normalizeFieldValues(field, values),
 	}
 	if doc == nil || doc.Root == nil || field.SourceKind == ontoschema.FieldSourceInline {
 		return binding

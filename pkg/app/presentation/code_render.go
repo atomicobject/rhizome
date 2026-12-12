@@ -22,45 +22,10 @@ func renderCodeSpan(ctx context.Context, codeRoot string, anchor codeanchor.Inte
 	indexingperf.AddCount(ctx, indexingperf.SemanticQueryOpBodyReads, 1)
 	indexingperf.AddCount(ctx, indexingperf.SemanticQueryOpBodyReadBytes, int64(len(data)))
 
-	var text string
 	if isModule || strings.EqualFold(anchor.Kind, "module") {
-		text = strings.TrimSpace(string(data))
-		// Keep module renders compact by default; full small files still fit.
-		return truncateCode(text, 3200)
+		return truncateCode(string(data), 3200)
 	}
-
-	text = strings.TrimSpace(extractSpan(data, anchor))
-	if text == "" {
-		return ""
-	}
-	return truncateCode(text, 2000)
-}
-
-func extractSpan(content []byte, anchor codeanchor.IntelAnchor) string {
-	if anchor.StartByte >= 0 && anchor.EndByte > anchor.StartByte && int(anchor.EndByte) <= len(content) {
-		return string(content[anchor.StartByte:anchor.EndByte])
-	}
-	// fallback to line-based extraction if byte spans are missing
-	if anchor.StartLine > 0 && anchor.EndLine >= anchor.StartLine {
-		return extractLines(content, int(anchor.StartLine), int(anchor.EndLine))
-	}
-	return ""
-}
-
-func extractLines(content []byte, startLine, endLine int) string {
-	if startLine <= 0 || endLine < startLine {
-		return ""
-	}
-	lines := strings.SplitAfter(string(content), "\n")
-	start := startLine - 1
-	if start >= len(lines) {
-		return ""
-	}
-	end := endLine
-	if end > len(lines) {
-		end = len(lines)
-	}
-	return strings.TrimSpace(strings.Join(lines[start:end], ""))
+	return truncateCode(codeanchor.ExtractSpan(data, anchor), 2000)
 }
 
 func truncateCode(s string, maxChars int) string {

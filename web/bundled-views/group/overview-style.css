@@ -105,29 +105,6 @@
 .gv-map-legend s[data-kind="outside"] {
   border-top-style: dotted;
 }
-.gv-map-legend .gv-legend-family {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 8px;
-  width: 100%;
-}
-.gv-legend-family-name {
-  color: var(--text-muted);
-  font: 500 13px/1.35 var(--font-sans);
-}
-.gv-legend-family-types {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.gv-legend-family-types > span {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-.gv-legend-family:not(:has(.gv-legend-family-name)) {
-  grid-template-columns: minmax(0, 1fr);
-}
 .gv-ov-side > .rz-section {
   margin-top: 0;
 }
@@ -185,11 +162,6 @@
   .gv-ov-below {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.gv-ov:not(.gv-ov--group) .gv-legend-family:not(:has(.gv-legend-family-name)) {
-  padding-left: 72px;
-  box-sizing: border-box;
 }
 
 /* Compact, wrapping group keys keep every type beside its group label. */

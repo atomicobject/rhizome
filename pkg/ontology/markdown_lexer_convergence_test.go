@@ -21,7 +21,7 @@ func TestOntologyLexersRespectExactFenceBoundaries(t *testing.T) {
 			require.Equal(t, "Visible", sections[0].Title)
 			props := SectionInlineProperties(content)
 			require.Equal(t, []string{"visible"}, props["status"])
-			spans := scanInlineFieldsInSegment(content, 0)
+			spans := scanInlineFields(content, []ByteRange{{End: len(content)}})
 			require.Len(t, spans, 1)
 			require.Equal(t, "visible", spans[0].Value)
 			links := ScanMarkdownBodyLinks(content, markdownsyntax.DefaultWikilinkOptions, markdownsyntax.DefaultMdLinkOptions)
