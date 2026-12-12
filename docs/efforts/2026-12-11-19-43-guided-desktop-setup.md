@@ -4,9 +4,10 @@ id: "EFF-2026-12-11-19-43"
 aliases: ["EFF-2026-12-11-19-43"]
 name: "Guide Desktop setup and starter choices"
 created-at: "2026-12-12T00:43:45Z"
-status: active
+status: complete
 summary: "Compare search, Knowledge Base and Agentic Engineering before setup or from project Settings."
 governing-specs: ["[[docs/specs/experience/desktop-repository-setup|SPEC-0118]]"]
+closed-at: "2026-12-12T01:31:44Z"
 ---
 
 # Guide Desktop setup and starter choices
@@ -51,7 +52,6 @@ Desktop now starts with one folder action. It offers local search without an acc
 ## Execution Notes
 
 - 2026-12-12T00:45:22Z | The setup report previously returned the same disabled list of named agents for both shared guidance and no agent files. A failing report test now passes for each choice on first run and after setup.
-
 - 2026-12-12T01:01:13Z | Compared `rzm init --check --json`, `rzm init --json` and Git on four disposable fixtures. Corrected a nonexistent workflow file in search-only plans and missing ignore and generated-file records. Reviewed and created paths matched for all four choices. Disabling guidance stops updates to existing agent files and leaves them in place.
 - 2026-12-12T01:01:14Z | `make check` passed. The integration suite for Desktop caught a delay that disabled successive scope edits. Fixed the timing and verified all 39 tests for setup and project Settings. The first `make desktop-check` could not find Rust. Restored the installed toolchain to PATH and used the loopback team service origin for the test build.
 
@@ -59,16 +59,25 @@ Desktop now starts with one folder action. It offers local search without an acc
 - 2026-12-12T01:10:31Z | Chose both starters, included an ignored nested repository and kept test data indexed. All 364 paths and contents matched the equivalent terminal setup, including `.rhizome/ignore`. Opened the indexed workspace without another trust prompt. Skipped a file, then chose Index again and confirmed the resulting keep rule. Staged guidance in the same guide and discarded the proposed 68 writes.
 - 2026-12-12T01:10:32Z | The local development override selected an earlier executable that omitted the shared guidance flag. Desktop now displays the uncertainty and preserves it on unrelated edits. Selecting the test build confirmed guidance was off. Moved example actions up for smaller windows and collapsed executable details when no action is needed.
 
+- 2026-12-12T01:16:16Z | After rebasing onto 6bfae9350, the targeted init, Desktop and bridge Go tests passed. A Knowledge Base setup in the macOS test bundle created the 254 reviewed files, with no engineering workflow or agent instructions. Verified the resulting settings and both window sizes. The Mac was locked, so the visual checks used offline renders of the test WebView's DOM and built styles.
+- 2026-12-12T01:31:28Z | After review fixes, `make check` passed with 2,616 web tests passing and four expected failures. `make desktop-check` passed with 266 frontend tests, 232 native passes and one ignored signed-update test. `make desktop-build` produced the macOS bundle. Used the bundled CLI to verify reports and writes for an existing project without preferences, a project using only Claude files and search with shared guidance.
+
+## Review Ledger
+
+- Gemini 4 Neon (Antigravity, xhigh) reviewed the branch at `c6ae7a8a5`. Reproduced four issues and one minor display problem with failing regression tests.
+- `4aa6b8a33` reports disabled guidance accurately (S1), preserves named agents configured without shared files (S2), excludes ownership records from the schema summary (S3), keeps Settings sections open after Undo (S4) and immediately shows staged starters (S5). The regression tests passed. Neon rechecked all five and returned PASS with no new findings.
+- Greptile and hosted checks are tracked on the pull request.
+
 ## Deviations
 
 None.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
@@ -76,4 +85,4 @@ First-run and configured reports need to match the files people actually review.
 
 ## Status
 
-Integrating and verifying the Desktop changes.
+Implementation, local verification and independent review complete. Leave the pull request open for the user to merge.

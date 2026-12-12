@@ -48,7 +48,7 @@ The app does not reimplement setup. Each step runs the Rhizome executable that o
 
 - id:: ^SPEC-0118-US1
 - summary:: A person who opens an unconfigured folder in Rhizome Desktop reviews what Rhizome found, adjusts the preselected choices, and sets up the worktree with one button, then sees what was written.
-- status:: draft
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -92,7 +92,7 @@ The app does not reimplement setup. Each step runs the Rhizome executable that o
 
 - id:: ^SPEC-0118-US3
 - summary:: A person changes a set-up repository's workflow, add-ons, agents, or search provider from a Settings tab for that repository, reviews the files the change writes, and applies it in one step.
-- status:: draft
+- status:: satisfied
 
 #### Acceptance Criteria
 
