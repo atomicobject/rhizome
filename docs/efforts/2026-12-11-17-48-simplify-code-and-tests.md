@@ -63,6 +63,8 @@ One reviewed pull request with simpler code and tests, ready for human merge.
 - 2026-12-11T23:28:12Z. Compared `rzm search --raw --json` on the same index for text, a note, a module glob, mixed seeds and a code file. All five responses matched byte for byte. A clean KB installation passed `rzm init --check`. Its verifier accepted an exact quote and rejected the same quote after an edit to the source.
 - 2026-12-11T23:42:48Z. After integration, all 47 evaluation tests passed with `python3 -B -m unittest discover -s scripts/agent-experience-evals/tests -q`. Each CLI indexed a fresh copy of the same fixture. All 891 logical records compared across 15 tables matched after excluding generated row IDs and update times. All 173 search results kept their order. Retriever names varied in diagnostic order. The maximum absolute score difference was 2.23e-16 or less, also seen when comparing two builds of the index with the original CLI.
 - 2026-12-11T23:42:58Z. Checked the remaining survey candidates. Version comparisons differ on whitespace. The graph commands and health summaries handle failures and output differently. Kept those paths separate pending evidence that sharing more code would preserve those differences.
+- 2026-12-11T23:56:11Z. The [required gateway job](https://github.com/atomicobject/rhizome/actions/runs/48901014261/job/150391977086) failed on ten binary scan findings from Go 1.27.4 and go-jose 4.1.4. Updated the gateway Docker builder to Go 1.27.5 and the gateway module to go-jose 4.1.6. The uncached `docker build --pull --no-cache -f services/team-api/Dockerfile` with the repository root as context passed with no findings. `make team-api-dynamodb-check` passed with DynamoDB Local.
+- 2026-12-12T00:11:48Z. The [web unit tests](https://github.com/atomicobject/rhizome/actions/runs/48901014261/job/150391977090) exceeded the tab test’s 60 second limit. The test now checks load rules only on loads and reuses parsed inputs. Under the same single-worker CPU profiler, the local tab walk went from 23.426 to 15.394 seconds and the search walk from 2.722 to 1.557 seconds. The timeout stayed at 60 seconds. The old and new walks produced matching hashes of all 142,333 visited states and 2,938,155 move labels in order. Both caught the same errors in 14 deliberately invalid outcomes. `make check` passed with six cached gateway packages and 2,613 web tests passing, plus four expected failures.
 
 ## Review Ledger
 
@@ -70,12 +72,16 @@ One reviewed pull request with simpler code and tests, ready for human merge.
 | --- | --- | --- | --- | --- |
 | sol-loop 1 | Gemini 4 Neon | Approved | None | `07f19bda5` |
 | greptile 1 | Greptile | 5/5 | None | `9fe330154` |
+| greptile 2 | Greptile | 5/5 | None | `039cd9264` |
+| sol-loop 2 | Gemini 4 Neon | Approved | None | `c16a730ea` |
 
-S1 clarified the scope of the temporary probes. S2 records the potential impact on external Go importers below. S3 required no change. The original and current summary deduplication both keep the first blank key. The [pull request](https://github.com/atomicobject/rhizome/pull/243) records the final Greptile review and CI results.
+S1 clarified the scope of the temporary probes. S2 records the potential impact on external Go importers below. S3 required no change. Both versions keep a slot for a blank key. Neon verified the gateway and tab test changes and closed S1 through S3 in the second round. The [pull request](https://github.com/atomicobject/rhizome/pull/243) records the final Greptile review and CI results.
 
 ## Deviations
 
-No product or schema change. The removed Go helpers include exported identifiers. No in-tree caller or documented external extension point relies on them. Unknown downstream imports cannot be ruled out.
+The full-stop request covers fixes to required CI checks. The only dependency updates outside the original cleanup scope are the two gateway patches required by the binary scan. The scanner, release process and deployment settings are unchanged.
+
+The removed Go helpers include exported identifiers. No in-tree caller or documented external extension point relies on them. Unknown downstream imports cannot be ruled out.
 
 ## Closure Checklist
 
