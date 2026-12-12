@@ -44,7 +44,7 @@ func argv(t *testing.T, path string) []string {
 func TestSetupReportPreservesJSONAndChoiceFlags(t *testing.T) {
 	// A setup plan names its pin as a string, unlike a setup result.
 	const doc = `{"schema":1,"configured":false,"pin":"v0.50.5","unknownFutureField":{"value":42}}`
-	for _, choices := range []*SetupChoices{nil, {}, {
+	for _, choices := range []*SetupChoices{nil, {}, {Workflow: "none", Agents: []string{"none"}, Search: "off"}, {
 		Workflow: "agentic-engineering", Addons: []string{"action-items"}, Agents: []string{"claude", "codex"}, Search: "off",
 		Skip: []string{"build", "dist"}, KeepIndexed: []string{"testdata"}, IncludeIgnored: []string{"nested"},
 	}} {
@@ -57,7 +57,9 @@ func TestSetupReportPreservesJSONAndChoiceFlags(t *testing.T) {
 			require.JSONEq(t, doc, string(response.Result.(json.RawMessage)))
 			want := []string{"init", "--path", req.Folder, "--check", "--json"}
 			if choices != nil {
-				if choices.Workflow == "" {
+				if choices.Workflow == "none" {
+					want = append(want, "--workflow", "none", "--addons", "none", "--agents", "none", "--search", "off")
+				} else if choices.Workflow == "" {
 					want = append(want, "--addons", "none", "--agents", "shared")
 				} else {
 					want = append(want, "--workflow", "agentic-engineering", "--addons", "action-items", "--agents", "claude,codex", "--search", "off", "--skip", "build", "--skip", "dist", "--keep-indexed", "testdata", "--include-ignored", "nested")

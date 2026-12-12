@@ -15,15 +15,26 @@ import (
 // Later rules override earlier rules, including via gitignore-style negations (!pattern).
 func LoadUnifiedMatcher(root string, userPatterns []string) *Matcher {
 	root = resolveRoot(root)
-	rhizomeLines := readIgnoreLines(filepath.Join(root, ".rhizome", "ignore"))
+	return LoadUnifiedMatcherWithReader(root, userPatterns, func(rel string) []string {
+		return readIgnoreLines(filepath.Join(root, filepath.FromSlash(rel)))
+	})
+}
+
+// LoadUnifiedMatcherWithReader lets a bounded scan supply the ignore files
+// under its resolved root. read receives slash-separated relative paths and
+// is also used for nested .gitignore files as matching reaches them.
+func LoadUnifiedMatcherWithReader(root string, userPatterns []string, read func(string) []string) *Matcher {
+	rhizomeLines := read(".rhizome/ignore")
 	rhizomePatterns := parsePatternsWithSource(rhizomeLines, nil, LayerRhizome, ".rhizome/ignore")
 	if len(rhizomePatterns) == 0 {
 		// Legacy compatibility: .rhizome/ignore is the source of truth when
 		// present; .obsidianignore is only consulted for older vaults.
-		rhizomeLines = readIgnoreLines(filepath.Join(root, ".obsidianignore"))
+		rhizomeLines = read(".obsidianignore")
 		rhizomePatterns = parsePatternsWithSource(rhizomeLines, nil, LayerRhizome, ".obsidianignore")
 	}
-	return newUnifiedMatcher(root, rhizomePatterns, userPatterns)
+	m := newUnifiedMatcher(root, rhizomePatterns, userPatterns)
+	m.readIgnore = read
+	return m
 }
 
 // LoadMatcherWithRhizomeLines is LoadUnifiedMatcher with the lines of

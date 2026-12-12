@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
@@ -38,10 +39,12 @@ type SetupPlan struct {
 	Configured bool          `json:"configured"`
 	Findings   SetupFindings `json:"findings"`
 	// Workflow is the id of the chosen workflow.
-	Workflow            string              `json:"workflow"`
-	Workflows           []WorkflowOption    `json:"workflows"`
-	Addons              []AddonOption       `json:"addons"`
-	Agents              []AgentOption       `json:"agents"`
+	Workflow  string           `json:"workflow"`
+	Workflows []WorkflowOption `json:"workflows"`
+	Addons    []AddonOption    `json:"addons"`
+	Agents    []AgentOption    `json:"agents"`
+	// AgentFiles distinguishes shared guidance without a named agent from --agents none.
+	AgentFiles          bool                `json:"agentFiles"`
 	Search              SearchOptions       `json:"search"`
 	IgnoredRepositories []IgnoredRepository `json:"ignoredRepositories"`
 	// Pin is the Rhizome version setup pins, or "" when none is pinned.
@@ -216,7 +219,7 @@ func Apply(opts RunOptions) (SetupResult, error) {
 	if err != nil {
 		return result, err
 	}
-	created, updated, err := supportWrites(r.layout.ProjectRoot, s)
+	created, updated, err := r.supportWrites(s, res)
 	if err != nil {
 		return result, err
 	}
@@ -275,6 +278,7 @@ func (r *initRun) setupPlan(s setup, res resolved, outcome firstRunOutcome) (Set
 		return SetupPlan{}, err
 	}
 	writer := currentInitWriter()
+	agents := res.harnesses
 	plan := SetupPlan{
 		Schema:              SetupSchema,
 		Root:                root,
@@ -283,7 +287,8 @@ func (r *initRun) setupPlan(s setup, res resolved, outcome firstRunOutcome) (Set
 		Workflow:            workflowChoiceFor(s.workflows).id,
 		Workflows:           workflows,
 		Addons:              addons,
-		Agents:              r.agentOptions(s.cfg),
+		Agents:              r.agentOptions(agents),
+		AgentFiles:          agents.sharedGuidance(),
 		Search:              r.searchOptions(outcome),
 		IgnoredRepositories: []IgnoredRepository{},
 		Pin:                 pinVersion(res.cfg),
@@ -301,7 +306,7 @@ func (r *initRun) setupPlan(s setup, res resolved, outcome firstRunOutcome) (Set
 		}
 		plan.IgnoredRepositories = append(plan.IgnoredRepositories, repo)
 	}
-	created, updated, err := supportWrites(root, s)
+	created, updated, err := r.supportWrites(s, res)
 	if err != nil {
 		return SetupPlan{}, err
 	}
@@ -316,9 +321,13 @@ func (r *initRun) setupPlan(s setup, res resolved, outcome firstRunOutcome) (Set
 
 // supportWrites lists the Rhizome support files a first run creates or
 // updates besides its generated files: the configuration, workflow state,
-// and .rhizome/ignore when it changes.
-func supportWrites(root string, s setup) (created, updated []string, err error) {
-	created = []string{".rhizome/config.yml", ".rhizome/workflows.yml"}
+// and ignore files when they change.
+func (r *initRun) supportWrites(s setup, res resolved) (created, updated []string, err error) {
+	root := r.layout.ProjectRoot
+	created = []string{".rhizome/config.yml"}
+	if slices.Contains(r.configFiles(res.cfg), ".rhizome/workflows.yml") {
+		created = append(created, ".rhizome/workflows.yml")
+	}
 	planned, current, exists, err := plannedIgnore(root, s)
 	switch {
 	case err != nil:
@@ -328,6 +337,7 @@ func supportWrites(root string, s setup) (created, updated []string, err error) 
 	case planned != current:
 		updated = append(updated, ".rhizome/ignore")
 	}
+	created, updated = gitIgnoreWrites(root, created, updated)
 	return created, orEmpty(updated), nil
 }
 
@@ -425,8 +435,11 @@ func defaultForWorkflows(id string, registry map[string]starterTemplateMetadata)
 	return out
 }
 
-func (r *initRun) agentOptions(cfg repoconfig.LocalConfig) []AgentOption {
-	enabled := r.harnessesFor(cfg)
+func (h AgentHarnesses) sharedGuidance() bool {
+	return h.HasAgents || h.HasAgentSkills
+}
+
+func (r *initRun) agentOptions(enabled AgentHarnesses) []AgentOption {
 	agents := []struct {
 		id, label         string
 		detected, enabled bool

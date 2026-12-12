@@ -361,17 +361,26 @@ describe("desktop shell", () => {
 
   it("shows the setup sheet for a worktree that needs setup", async () => {
     start(undefined, (operation) => {
+      if (operation === "preview") return { root: main, notes: [] };
       if (operation === "setup-report") throw { code: "setup_unsupported", message: "Too old" };
       return undefined;
     });
     await waitFor(() => expect(opened()).toHaveLength(1));
     report({ step: "setup" });
+    expect(await screen.findByText("Read-only preview")).toBeVisible();
+    expect(call).toHaveBeenCalledWith("preview", { id: repository.id, worktree: main });
+    expect(call).not.toHaveBeenCalledWith("setup-report", expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "Review setup…" }));
     expect(
       await screen.findByRole("heading", {
         name: "Rhizome needs an update to set up from the app",
       }),
     ).toBeVisible();
-    expect(call).toHaveBeenCalledWith("setup-report", { id: repository.id, worktree: main });
+    expect(call).toHaveBeenCalledWith("setup-report", {
+      id: repository.id,
+      worktree: main,
+      choices: expect.objectContaining({ workflow: "none", addons: [], agents: ["none"] }),
+    });
   });
 
   it("opens the current repository settings for a starter recovery request", async () => {
@@ -414,19 +423,13 @@ describe("desktop shell", () => {
       expect(call).toHaveBeenCalledWith("layout", expect.objectContaining({ covered: true })),
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: "Rhizome on this Mac" }));
-    expect(screen.getByRole("tab", { name: "Rhizome on this Mac" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    fireEvent.click(screen.getByRole("tab", { name: "App" }));
+    expect(screen.getByRole("tab", { name: "App" })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
     // The gear opens Settings on the tab last chosen.
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(screen.getByRole("tab", { name: "Rhizome on this Mac" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.getByRole("tab", { name: "App" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("returns from the rules page to the repository tab that opened it", async () => {
@@ -440,6 +443,7 @@ describe("desktop shell", () => {
         { id: "none", label: "Search and agent guidance only", description: "", recommended: true },
       ],
       addons: [],
+      agentFiles: false,
       agents: [{ id: "claude", label: "Claude Code", enabled: false }],
       search: {
         provider: "off",
@@ -485,13 +489,13 @@ describe("desktop shell", () => {
     );
   });
 
-  it("adds a repository from the empty state without running it", async () => {
+  it("opens a folder from the first window without running or changing it", async () => {
     start({}, (operation) => {
       if (operation === "list") return { version: 3, repositories: [], revision: 0 };
       if (operation === "add") return { library, id: repository.id };
     });
     pick.mockResolvedValue(feature);
-    fireEvent.click(await screen.findByRole("button", { name: "Add Repository…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open a Folder…" }));
     await waitFor(() => expect(opened()).toHaveLength(1));
     expect(call).toHaveBeenCalledWith("add", { path: feature });
     expect(call.mock.calls.map(([operation]) => operation)).not.toContain("initialize");

@@ -321,6 +321,27 @@ own offer, so linked worktrees with different pins may show different states.
 The same shape appears under `status` results at
 `repositories[].repository.worktrees[]`. Unavailable worktrees omit `pinOffer`.
 
+### Preview
+
+Request: `{"protocol":1,"operation":"preview","folder":"/repo"}`.
+
+Result: `{"root":"/repo","notes":[{"path":"docs/sync.md","title":"Sync","text":"...","links":[{"path":"app/merge.ts","kind":"code","line":18,"snippet":"..."}]}]}`.
+Preview is available for unconfigured folders with recorded trust
+(`trust_required` otherwise). It runs entirely in the bridge: no repository
+executable, network, index, cache, or write. It walks the canonical folder
+through an `os.Root`, so no read leaves it, and offers only regular files that
+are not hidden, not ignored by the unified ignore rules, and not symlinks; a
+note's links resolve only to those files, and key-like file names are never
+linked. Notes are Markdown files. A link's `kind` is `note` or `code`; code
+carries a few lines from its `#L<n>` fragment or the top. An unavailable
+line keeps its number without a snippet. Scans stop at ten seconds, 50,000
+entries, 200 notes, and 2 MiB of text. Reads are capped at 256 KiB per file.
+Ignore rules have a separate 2 MiB total limit. Unreadable or oversized
+ignore files exclude the affected subtree or stop preview for root rules. A partial scan or
+read failure sets `truncated`. Each note reports `clipped` for shortened
+text and `linksClipped` for connections beyond the first twelve. The native
+action accepts only a saved repository's current worktree.
+
 ### Global status
 
 Request: `{"protocol":1,"operation":"global-status"}`. Optional

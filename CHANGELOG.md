@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Desktop lets you preview a trusted folder, start with local search or compare Knowledge Base and Agentic Engineering using one example. Review the proposed files before setup. Revisit the guide in project Settings. App settings group technical controls under Services and tools.
+
 - Opening the chat model picker retries missing model lists. If a list is still unavailable, the picker shows “Default model” under the agent’s name.
 - Knowledge Base follow-ups: commitments from meetings are `KbClaim(kind: follow-up)` records with owners, a due date or timeframe, and an open, done, or dropped status. `kb-graph.mjs apply` rejects malformed ones. **Definition & delivery → Follow-ups** groups them by when they are owed or by owner, Home shows what each organization owes, and follow-ups get their own record page and appear on the meetings, questions, and records they touch. Actors gain an `organization`; tag your own organization `home` to list what others owe first. The `kb` skill extracts, closes, and answers questions about follow-ups, and answers KB questions from the YAML graph rather than grep alone.
 

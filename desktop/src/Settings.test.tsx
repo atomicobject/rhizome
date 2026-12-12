@@ -36,6 +36,12 @@ const link = (state: LinkInfo["state"], shell: LinkInfo["shell"] = { isApp: fals
   shell,
 });
 
+/** Opens a closed group of technical settings by its summary, as a person would. */
+function openGroup(title: string) {
+  fireEvent.click(screen.getByText(title));
+  expect(screen.getByText(title).closest("details")).toHaveAttribute("open");
+}
+
 function portableWindow() {
   window.__RHIZOME_MACOS__ = false;
   onTestFinished(() => {
@@ -86,6 +92,7 @@ it("removes portable desktop integration through the explicit action and refresh
   );
   const base = props();
   render(<Settings {...base} link={link("installed")} />);
+  openGroup("Command-line tool");
   const button = screen.getByRole("button", { name: "Remove Desktop Integration" });
   fireEvent.click(button);
   expect(button).toBeDisabled();
@@ -187,6 +194,7 @@ it("records render timings in new windows once turned on", async () => {
       : { enabled: false, always: false },
   );
   render(<Settings {...props()} />);
+  openGroup("Diagnostics");
   const box = screen.getByRole("checkbox", { name: "Record render timings" });
   await waitFor(() => expect(box).toBeEnabled());
   expect(box).not.toBeChecked();
@@ -199,6 +207,7 @@ it("records render timings in new windows once turned on", async () => {
 it("keeps render timings on in Rhizome Dev", async () => {
   call.mockResolvedValue({ enabled: true, always: true });
   render(<Settings {...props()} />);
+  openGroup("Diagnostics");
   expect(await screen.findByText("Always on in Rhizome Dev.")).toBeVisible();
   const box = screen.getByRole("checkbox", { name: "Record render timings" });
   expect(box).toBeChecked();
@@ -219,6 +228,7 @@ it("shows the signed-in team account with its sign-out action", async () => {
       : { enabled: false, always: false },
   );
   render(<Settings {...props()} />);
+  openGroup("Search and evaluation services");
   expect(await screen.findByText("ada@example.test")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Atomic Object server" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
@@ -289,4 +299,56 @@ it("displays Rhizome Dev build identity and branch in the header", () => {
   );
   expect(screen.getByText(/Rhizome Dev v0\.56\.0 \(abc1234\)/)).toBeVisible();
   expect(screen.getByText(/feat\/dev-pinning/)).toBeVisible();
+});
+
+it("keeps technical groups closed and opens one that needs attention", () => {
+  const { rerender } = render(<Settings {...props()} link={link("absent")} />);
+  const group = (title: string) => screen.getByText(title).closest("details");
+  for (const title of [
+    "Search and evaluation services",
+    "Command-line tool",
+    "Rhizome runtime",
+    "Diagnostics",
+  ])
+    expect(group(title)).not.toHaveAttribute("open");
+  expect(screen.getByText("Not installed")).toBeVisible();
+  rerender(<Settings {...props()} link={link("dangling")} />);
+  expect(group("Command-line tool")).toHaveAttribute("open");
+  expect(screen.getByText("Needs repair")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Repair Command-Line Tool" })).toBeVisible();
+});
+
+it("tells an rzm the shell already runs apart from this app's missing copy", () => {
+  render(
+    <Settings
+      {...props()}
+      link={link("absent", { path: "/opt/homebrew/bin/rzm", version: "v0.50.0", isApp: false })}
+    />,
+  );
+  expect(screen.getByText("Not installed. Your shell already runs another rzm.")).toBeVisible();
+  expect(screen.getByText("Command-line tool").closest("details")).not.toHaveAttribute("open");
+});
+
+it("opens the runtime group when no Rhizome executable is found", () => {
+  render(<Settings {...props()} info={{ path: "", version: "", bundled: false }} />);
+  expect(screen.getByRole("heading", { name: "No Rhizome executable found" })).toBeVisible();
+  expect(screen.getByLabelText("Global executable path")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Browse…" })).toBeVisible();
+});
+
+it("names the App tab and the project tab with its changes", () => {
+  const onTab = vi.fn();
+  render(
+    <Settings
+      {...props()}
+      onTab={onTab}
+      repository={{ name: "birdlog", branch: "main", changed: true, content: <p>Project</p> }}
+    />,
+  );
+  expect(screen.getByRole("tab", { name: "App" })).toHaveAttribute("aria-selected", "true");
+  const project = screen.getByRole("tab", { name: /This project · birdlog/ });
+  expect(within(project).getByRole("img", { name: "Changes not applied" })).toBeVisible();
+  expect(screen.getByText(/Settings stored in birdlog are under This project/)).toBeVisible();
+  fireEvent.keyDown(project, { key: "ArrowRight" });
+  expect(onTab).toHaveBeenCalledWith("repository");
 });

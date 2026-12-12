@@ -368,15 +368,14 @@ func (p *preparedFiles) pending() pendingFiles {
 }
 
 // recordStale reports whether applying would rewrite generated-files.yml
-// even when every file is current: the record is missing, unreadable, or
-// lacks a current file.
+// for a generated file change or to repair an incomplete record.
 func (p *preparedFiles) recordStale() bool {
 	if p.record.unreadable || len(p.choices) > 0 {
 		return true
 	}
 	known := 0
 	for _, c := range p.changes {
-		if c.removal || c.state != stateCurrent {
+		if c.removal || (c.state != stateCurrent && c.state != stateMissing && c.state != stateUnedited) {
 			continue
 		}
 		if p.record.Written[c.key] != c.desiredF {

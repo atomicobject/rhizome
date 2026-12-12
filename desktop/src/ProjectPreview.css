@@ -1,0 +1,183 @@
+/* Read-only project preview. It fills its container and scrolls each column
+   on its own, so the setup actions in the footer never leave the window. */
+.project-preview {
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface);
+}
+.preview-bar,
+.preview-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+.preview-bar {
+  border-bottom: 1px solid var(--border);
+}
+.preview-identity {
+  min-width: 0;
+  flex: 1;
+}
+.preview-identity h1 {
+  font-size: var(--fs-lg);
+  letter-spacing: 0;
+}
+.preview-identity .path {
+  overflow: hidden;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.preview-bar input {
+  width: min(280px, 34%);
+}
+.preview-message {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 10px;
+  max-width: 62ch;
+  padding: 28px 24px;
+  overflow-y: auto;
+}
+.preview-columns {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 300px;
+  min-height: 0;
+}
+.preview-columns > * {
+  min-height: 0;
+  overflow-y: auto;
+}
+.preview-columns nav,
+.preview-columns article {
+  border-right: 1px solid var(--border);
+}
+.preview-columns ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.preview-columns nav {
+  padding: 10px 8px;
+}
+.preview-columns nav .hint {
+  padding: 0 8px 6px;
+}
+.preview-columns nav button {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}
+.preview-columns nav button[aria-current="true"] {
+  background: var(--bg-tint);
+}
+.preview-columns nav strong {
+  font-weight: 600;
+}
+.preview-columns nav .path,
+.preview-excerpt {
+  color: var(--text-faint);
+}
+.preview-excerpt {
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.preview-columns article,
+.preview-columns aside {
+  padding: 18px 20px;
+}
+.preview-columns article .path {
+  margin-top: 2px;
+  color: var(--text-faint);
+}
+.preview-text,
+.preview-snippet {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.preview-text {
+  max-width: 78ch;
+  margin: 14px 0 10px;
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.preview-columns aside li {
+  display: grid;
+  /* Lets a wide snippet scroll inside the column. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  justify-items: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.preview-columns aside ul {
+  margin-top: 10px;
+}
+.preview-columns aside .path {
+  color: var(--text-muted);
+}
+.preview-snippet {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--surface-sunk);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.preview-foot {
+  border-top: 1px solid var(--border);
+  background: var(--bg-tint);
+}
+.preview-foot div {
+  min-width: 0;
+  flex: 1;
+}
+.preview-foot h2 {
+  font-size: var(--fs-base);
+}
+.preview-foot p {
+  font-size: var(--fs-sm);
+}
+/* Below three comfortable columns, connections follow the note. */
+@container (max-width: 880px) {
+  .preview-columns {
+    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .preview-columns nav {
+    grid-row: 1 / span 2;
+  }
+  .preview-columns aside {
+    border-top: 1px solid var(--border);
+  }
+  .preview-foot {
+    flex-wrap: wrap;
+  }
+  .preview-foot div {
+    flex-basis: 100%;
+  }
+}

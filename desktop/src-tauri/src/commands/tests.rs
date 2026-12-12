@@ -96,6 +96,21 @@ fn every_library_save_advances_the_revision_shells_receive() {
     assert_eq!(desktop.snapshot(&library), saved);
 }
 #[test]
+fn preview_names_only_a_saved_worktree() {
+    let input = json!({"operation":"preview", "id":"repo", "worktree":"/worktree"});
+    assert!(matches!(
+        serde_json::from_value::<Action>(input.clone()).unwrap(),
+        Action::Preview { id, worktree } if id == "repo" && worktree == "/worktree"
+    ));
+    for (field, value) in [("path", "/etc"), ("folder", "/etc"), ("query", "x")] {
+        let mut extra = input.clone();
+        extra[field] = value.into();
+        assert!(serde_json::from_value::<Action>(extra).is_err());
+    }
+    assert!(serde_json::from_value::<Action>(json!({"operation":"preview", "id":"repo"})).is_err());
+}
+
+#[test]
 fn setup_and_scope_actions_decode_the_shell_contract() {
     let choices = json!({"workflow":"agentic-engineering", "addons":["action-items"], "agents":["codex"], "search":"off", "skip":["dist"], "keepIndexed":["testdata"], "includeIgnored":["nested"]});
     for operation in ["setup-report", "initialize", "scope", "scope-edit"] {

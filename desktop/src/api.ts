@@ -423,6 +423,8 @@ export interface SetupPlan {
     defaultFor: string[];
     enabled: boolean;
   }[];
+  /** Older reports omit whether shared guidance is enabled without a named agent. */
+  agentFiles?: boolean;
   agents: { id: string; label: string; enabled: boolean; detected?: "marker" | "installed" }[];
   search: { provider: string; ready: boolean; hint?: string; providers: SearchProvider[] };
   ignoredRepositories: { path: string; included: boolean; source?: string; line?: number }[];
@@ -503,6 +505,31 @@ export type PopupItem = Omit<MenuEntry, "id" | "items"> & {
   run?: () => void;
   items?: PopupItem[];
 };
+/** A link from a previewed note to another file in the same folder. */
+export interface PreviewLink {
+  path: string;
+  kind: "note" | "code";
+  /** Requested line. A missing snippet means that line could not be shown. */
+  line?: number;
+  snippet?: string;
+}
+export interface PreviewNote {
+  /** Relative to the snapshot root, with forward slashes. */
+  path: string;
+  title: string;
+  text: string;
+  /** `text` is only the start of the note. */
+  clipped?: boolean;
+  linksClipped?: boolean;
+  links?: PreviewLink[];
+}
+/** A read-only snapshot of a trusted worktree's notes, kept only in memory. */
+export interface ProjectSnapshot {
+  root: string;
+  notes: PreviewNote[];
+  /** A limit or a read error left the scan incomplete. */
+  truncated?: boolean;
+}
 type Results = {
   "provider-preference-set": CredentialStatus;
   "provider-key-set": CredentialStatus;
@@ -549,6 +576,7 @@ type Results = {
   "settings-apply": SetupResult;
   scope: Scope & { root: string };
   "scope-edit": Scope & { root: string };
+  preview: ProjectSnapshot;
   open: { generation: number; library: Library };
   deselect: null;
   restart: null;
@@ -621,6 +649,8 @@ type Args = {
   "settings-apply": { id: string; worktree: string; choices: SettingsChoices };
   scope: { id: string; worktree: string };
   "scope-edit": { id: string; worktree: string; edits: ScopeEdits };
+  /** Needs trust; reads notes in the app's own Rhizome and writes nothing. */
+  preview: { id: string; worktree: string };
   /** `selection` numbers the user's choices in this window, oldest first. */
   open: { id: string; worktree: string; skipSeed?: boolean; selection: number };
   deselect: { selection: number };
@@ -665,7 +695,7 @@ export async function pickPath(directory: boolean): Promise<string | null> {
   const value = await open({
     directory,
     multiple: false,
-    title: directory ? "Add a repository" : "Choose a Rhizome executable",
+    title: directory ? "Open a folder" : "Choose a Rhizome executable",
   });
   return typeof value === "string" ? value : null;
 }

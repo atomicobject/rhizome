@@ -1,0 +1,299 @@
+/* Starter guide, quick setup, and grouped project settings (SPEC-0118). */
+
+/* The guide needs room for three columns side by side. */
+.settings:has(.starter-guide) {
+  max-width: 1080px;
+}
+.starter-guide {
+  container-type: inline-size;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px clamp(20px, 4vw, 32px) 0;
+}
+.settings .starter-guide {
+  padding: 0;
+}
+.starter-guide > h2 {
+  font-size: var(--fs-xl);
+  letter-spacing: -0.02em;
+}
+.guide-lede {
+  margin: 4px 0 20px;
+  color: var(--text-muted);
+}
+.guide-body {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.guide-paths {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: clamp(16px, 3cqi, 40px);
+}
+/* Subgrid rows line the examples and terms up across the columns. */
+.guide-path {
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  border-top: 2px solid var(--link);
+}
+.guide-path h3 {
+  display: flex;
+  align-items: center;
+  margin: 12px 0 4px;
+  font-size: var(--fs-lg);
+}
+.guide-path > p {
+  line-height: 1.45;
+}
+.guide-example {
+  margin: 12px 0 10px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--surface-sunk);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.guide-example b {
+  color: var(--link);
+  font-weight: 600;
+}
+.guide-tag {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.guide-question {
+  margin: 2px 0 6px;
+  font-weight: 700;
+}
+.guide-terms {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.guide-terms dt {
+  margin-top: 8px;
+  font-weight: 600;
+}
+.guide-terms dd {
+  margin: 1px 0 0;
+  color: var(--text-muted);
+}
+.guide-path > button {
+  justify-self: start;
+  align-self: start;
+  margin-bottom: 6px;
+}
+.guide-followup {
+  margin-top: 22px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.guide-followup h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.guide-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+label.guide-option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-content: start;
+  column-gap: 8px;
+  row-gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-weight: 400;
+  cursor: pointer;
+}
+label.guide-option:has(input:checked) {
+  border-color: var(--link);
+  background: var(--bg-tint);
+}
+label.guide-option.blocked {
+  cursor: default;
+}
+.guide-option input {
+  margin: 3px 0 0;
+  accent-color: var(--text);
+}
+.guide-option-detail {
+  grid-column: 2;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.guide-option.blocked .guide-option-detail:last-child {
+  color: var(--warning-ink);
+}
+.guide-both {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.guide-agents {
+  padding: 16px 0 8px;
+}
+.guide-agents h3 {
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-md);
+}
+.guide-agents > .hint {
+  margin: 2px 0 10px;
+}
+.guide-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.guide-foot .hint {
+  display: block;
+}
+@container (max-width: 560px) {
+  .guide-paths {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 18px;
+  }
+  .guide-path {
+    display: block;
+  }
+}
+
+.agent-choices {
+  display: grid;
+  gap: 8px;
+}
+.agent-choices .inline-choices {
+  padding-left: 24px;
+}
+
+/* Quick setup: what a first run writes, with every other choice one
+   disclosure away. */
+.setup-quick {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.setup-quick .findings {
+  row-gap: 6px;
+}
+.setup-quick .setup-actions {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.setup-quick .writes summary {
+  margin-top: 0;
+}
+.setup-more {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.setup-more > summary,
+.settings-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.setup-more > summary::-webkit-details-marker,
+.settings-group > summary::-webkit-details-marker {
+  display: none;
+}
+.setup-more > summary::before,
+.settings-group > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 3px;
+  border-right: 1.5px solid var(--text-faint);
+  border-bottom: 1.5px solid var(--text-faint);
+  transform: rotate(-45deg);
+  transition: transform 120ms var(--ease);
+}
+.setup-more[open] > summary::before,
+.settings-group[open] > summary::before {
+  transform: rotate(45deg);
+}
+.setup-more > summary {
+  font-weight: 600;
+}
+.setup-more > summary .hint {
+  margin: 0;
+  font-weight: 400;
+}
+.setup-next {
+  margin: 16px 0 4px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--link);
+  background: var(--surface-sunk);
+}
+.setup-next h2 {
+  font-size: var(--fs-sm);
+}
+
+/* Project settings: one row per choice with its current value; details open
+   on demand and stay open while a change is staged. */
+.settings-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+.settings-head p {
+  margin: 0;
+}
+.settings-group {
+  border-top: 1px solid var(--border);
+}
+.settings-group > summary {
+  display: grid;
+  grid-template-columns: 12px 112px minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.settings-group-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.settings-group-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.settings-group-body {
+  padding: 0 0 14px 136px;
+}
+.settings-group .undo {
+  padding: 0 4px;
+  font-size: var(--fs-sm);
+}

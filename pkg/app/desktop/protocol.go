@@ -125,6 +125,8 @@ func (s *Service) Handle(ctx context.Context, req Request) Response {
 			response.Result, err = s.Open(ctx, req)
 		case "stop":
 			response.Result, err = s.Stop(ctx, req)
+		case "preview":
+			response.Result, err = s.Preview(ctx, req)
 		case "setup-report":
 			response.Result, err = s.SetupReport(ctx, req)
 		case "scope", "scope-edit":

@@ -36,6 +36,7 @@ func (r *initRun) settingsPlan(s setup) (SetupPlan, error) {
 	writer := currentInitWriter()
 	writes := r.settingsWrites(plan)
 	writes.PlanDigest = computePlanDigest(plan, writer)
+	agents := plan.res.harnesses
 	doc := SetupPlan{
 		Schema:              SetupSchema,
 		Root:                root,
@@ -45,7 +46,8 @@ func (r *initRun) settingsPlan(s setup) (SetupPlan, error) {
 		Workflow:            workflowChoiceFor(plan.setup.workflows).id,
 		Workflows:           workflows,
 		Addons:              addons,
-		Agents:              r.agentOptions(plan.setup.cfg),
+		Agents:              r.agentOptions(agents),
+		AgentFiles:          agents.sharedGuidance(),
 		Search:              r.searchOptions(firstRunOutcome{provider: provider, ready: ready}),
 		IgnoredRepositories: []IgnoredRepository{},
 		Pin:                 pinVersion(cfg),
@@ -155,12 +157,7 @@ func (r *initRun) settingsSupportFiles(plan rerunPlan) (created, updated []strin
 	}
 	updated = append(updated, r.configFiles(plan.res.cfg)...)
 	root := r.layout.ProjectRoot
-	switch data, err := os.ReadFile(filepath.Join(root, ".rhizome", ".gitignore")); {
-	case err != nil:
-		created = append(created, ".rhizome/.gitignore")
-	case string(data) != rhizomeGitIgnoreBody():
-		updated = append(updated, ".rhizome/.gitignore")
-	}
+	created, updated = gitIgnoreWrites(root, created, updated)
 	if planned, current, exists, err := plannedIgnore(root, plan.setup); err == nil && !exists {
 		created = append(created, ".rhizome/ignore")
 	} else if err == nil && planned != current {
@@ -177,4 +174,14 @@ func currentSearch(r *initRun, s setup) (string, bool) {
 	}
 	provider := searchProviderOf(s.cfg)
 	return provider, provider != searchOff && searchReady(provider, r.session, s.cfg.NoteEmbeddings)
+}
+
+func gitIgnoreWrites(root string, created, updated []string) ([]string, []string) {
+	switch data, err := os.ReadFile(filepath.Join(root, ".rhizome", ".gitignore")); {
+	case err != nil:
+		created = append(created, ".rhizome/.gitignore")
+	case string(data) != rhizomeGitIgnoreBody():
+		updated = append(updated, ".rhizome/.gitignore")
+	}
+	return created, updated
 }

@@ -110,7 +110,9 @@ export function ChatSettings() {
   return (
     <section className="setting-group chat-settings" aria-labelledby="chat-settings-title">
       <h2 id="chat-settings-title">Chat</h2>
-      <p>Chat runs the coding agents installed on this Mac, signed in with your own accounts.</p>
+      <p>
+        Chat runs the coding agents installed on this computer, signed in with your own accounts.
+      </p>
       {report ? (
         <div className="chat-agents">
           {rows.map(({ kind, status }) => {

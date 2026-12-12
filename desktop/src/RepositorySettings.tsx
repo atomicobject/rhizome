@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   failure,
   request,
@@ -10,6 +10,10 @@ import {
 import { onProviderAccessChanged } from "./ProviderAccess";
 import { Elapsed } from "./Status";
 import { RepositoryRhizome, type RepositoryRhizomeProps } from "./RepositoryRhizome";
+import { AgentChoices } from "./guide/AgentChoices";
+import { agentSummary, agentsFrom, joinWords, workflowChoices, type Stage } from "./guide/choices";
+import { StarterGuide } from "./guide/StarterGuide";
+import "./guide/guide.css";
 
 /** How long the tab waits after a change before asking for a fresh report. */
 const REFRESH_MS = 250;
@@ -17,7 +21,8 @@ const REFRESH_MS = 250;
 /** What the person changed: unchanged settings are left out of requests. */
 interface Draft {
   workflow: string;
-  agents: string[];
+  agents: string[] | undefined;
+  namedOnly: boolean;
   search: string;
   add: string[];
   remove: string[];
@@ -28,21 +33,23 @@ type Row = "workflow" | "addons" | "agents" | "search";
 function draftFrom(plan: SetupPlan): Draft {
   return {
     workflow: plan.workflow,
-    agents: plan.agents.filter((a) => a.enabled).map((a) => a.id),
+    agents: agentsFrom(plan),
+    namedOnly: plan.agentFiles === false && plan.agents.some((agent) => agent.enabled),
     search: plan.search.provider,
     add: [],
     remove: [],
   };
 }
 
-const sameSet = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((value) => b.includes(value));
+const sameSet = (a: string[] | undefined, b: string[] | undefined) =>
+  a === b || (!!a && !!b && a.length === b.length && a.every((value) => b.includes(value)));
 
 function changedRows(saved: Draft, draft: Draft): Row[] {
   const rows: Row[] = [];
   if (draft.workflow !== saved.workflow) rows.push("workflow");
   if (draft.add.length + draft.remove.length > 0) rows.push("addons");
-  if (!sameSet(draft.agents, saved.agents)) rows.push("agents");
+  if (draft.namedOnly !== saved.namedOnly || !sameSet(draft.agents, saved.agents))
+    rows.push("agents");
   if (draft.search !== saved.search) rows.push("search");
   return rows;
 }
@@ -62,17 +69,24 @@ function without(list: string[], value: string) {
   return list.filter((v) => v !== value);
 }
 
+/** An explicit add-on override, since a workflow change can turn default
+ * add-ons on or off; change() drops the ones that change nothing. */
+function overrideAddon(draft: Draft, id: string, on: boolean): Draft {
+  return {
+    ...draft,
+    add: on ? [...without(draft.add, id), id] : without(draft.add, id),
+    remove: on ? without(draft.remove, id) : [...without(draft.remove, id), id],
+  };
+}
+
 function plural(n: number, noun: string) {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
-/** "a", "a and b", "a, b, and c". */
-function joinWords(words: string[]) {
-  if (words.length < 3) return words.join(" and ");
-  return `${words.slice(0, -1).join(", ")}, and ${words[words.length - 1]}`;
+// Open newly staged rows without closing them when edits are undone.
+function openGroup(group: HTMLDetailsElement | null) {
+  if (group) group.open = true;
 }
-
-const detected = { marker: "in this repository", installed: "installed" };
 
 function ChangedMark() {
   return <span className="changed-mark" role="img" aria-label="Changed" />;
@@ -104,6 +118,9 @@ export function RepositorySettings({
   const [draft, setDraft] = useState<Draft | null>(null);
   /** The latest report for the draft: what applying it would write. */
   const [plan, setPlan] = useState<SetupPlan | null>(null);
+  /** The draft the plan describes; Apply waits for a report of any other. */
+  const [planFor, setPlanFor] = useState<Draft | null>(null);
+  const [guide, setGuide] = useState(false);
   const [problem, setProblem] = useState<Failure | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [changingVersion, setChangingVersion] = useState(false);
@@ -125,9 +142,11 @@ export function RepositorySettings({
     try {
       const fresh = await request("settings-report", { id, worktree });
       if (!alive.current || ticket !== reports.current) return;
+      const loaded = draftFrom(fresh);
       setCurrent(fresh);
       setPlan(fresh);
-      setDraft(draftFrom(fresh));
+      setDraft(loaded);
+      setPlanFor(loaded);
       setProblem(null);
     } catch (cause) {
       if (alive.current && ticket === reports.current) setProblem(failure(cause));
@@ -171,6 +190,7 @@ export function RepositorySettings({
       setRefreshing(false);
       setProblem(null);
       setPlan(current);
+      setPlanFor(draft);
       return;
     }
     const ticket = ++reports.current;
@@ -180,6 +200,7 @@ export function RepositorySettings({
         .then((fresh) => {
           if (!alive.current || ticket !== reports.current) return;
           setPlan(fresh);
+          setPlanFor(draft);
           setProblem(null);
         })
         .catch((cause) => {
@@ -208,9 +229,20 @@ export function RepositorySettings({
     setDraft(next);
   }
 
+  /** Applies a guide answer on top of what is staged. */
+  function stage(answer: Stage) {
+    if (!draft) return;
+    let next = answer.workflow === undefined ? draft : { ...draft, workflow: answer.workflow };
+    for (const [addon, on] of Object.entries(answer.addons ?? {}))
+      next = overrideAddon(next, addon, on);
+    change(answer.agents ? { ...next, agents: answer.agents, namedOnly: false } : next);
+  }
+
   function undo(row: Row) {
     if (!saved || !draft) return;
     if (row === "addons") change({ ...draft, add: [], remove: [] });
+    else if (row === "agents")
+      change({ ...draft, agents: saved.agents, namedOnly: saved.namedOnly });
     else change({ ...draft, [row]: saved[row] });
   }
 
@@ -244,28 +276,31 @@ export function RepositorySettings({
     }
   }
 
+  // Hidden rather than unmounted under the guide, so it keeps its state.
   const versionSection = (
-    <RepositoryRhizome
-      {...rhizome}
-      worktree={{
-        ...rhizome.worktree,
-        trusted: rhizome.worktree.trusted || trustedHere,
-      }}
-      unsupported={problem?.code === "setup_unsupported"}
-      disabled={running || refreshing || rows.length > 0}
-      note={rows.length > 0 ? "Apply or discard your changes to change Rhizome." : undefined}
-      onChanging={setChangingVersion}
-      onTrust={problem?.code === "trust_required" ? undefined : trust}
-      onReload={async () => {
-        reports.current++;
-        setCurrent(null);
-        setPlan(null);
-        setDraft(null);
-        setResult(null);
-        setApplyError(null);
-        await load();
-      }}
-    />
+    <div hidden={guide}>
+      <RepositoryRhizome
+        {...rhizome}
+        worktree={{
+          ...rhizome.worktree,
+          trusted: rhizome.worktree.trusted || trustedHere,
+        }}
+        unsupported={problem?.code === "setup_unsupported"}
+        disabled={running || refreshing || rows.length > 0}
+        note={rows.length > 0 ? "Apply or discard your changes to change Rhizome." : undefined}
+        onChanging={setChangingVersion}
+        onTrust={problem?.code === "trust_required" ? undefined : trust}
+        onReload={async () => {
+          reports.current++;
+          setCurrent(null);
+          setPlan(null);
+          setDraft(null);
+          setResult(null);
+          setApplyError(null);
+          await load();
+        }}
+      />
+    </div>
   );
 
   if (!current || !draft || !plan || !saved) {
@@ -324,24 +359,57 @@ export function RepositorySettings({
   const addonOn = (addonId: string) =>
     draft.add.includes(addonId) ||
     (!draft.remove.includes(addonId) && !!plan.addons.find((a) => a.id === addonId)?.enabled);
-  // Each toggle is an explicit override, since a workflow change can turn
-  // default add-ons on or off; change() drops the ones that change nothing.
-  const toggleAddon = (addonId: string, on: boolean) =>
-    change({
-      ...draft,
-      add: on ? [...without(draft.add, addonId), addonId] : without(draft.add, addonId),
-      remove: on ? without(draft.remove, addonId) : [...without(draft.remove, addonId), addonId],
-    });
+  const toggleAddon = (addonId: string, on: boolean) => change(overrideAddon(draft, addonId, on));
   const provider = current.search.providers.find((p) => p.id === draft.search);
   const pending = plan.writes.summary.length > 0;
   const kept = plan.writes.kept ?? [];
-  const rowClass = (row: Row) => (rows.includes(row) ? "setup-row changed" : "setup-row");
-  const undoButton = (row: Row, label: string) =>
-    rows.includes(row) && (
-      <button className="text-button undo" aria-label={`Undo ${label}`} onClick={() => undo(row)}>
-        Undo
-      </button>
+  const locked = running || changingVersion || problem?.code === "setup_unsupported";
+  const onAddons = plan.addons.filter((a) => addonOn(a.id));
+  const group = (row: Row, title: string, value: string, body: ReactNode) => (
+    <details key={row} className="settings-group" ref={rows.includes(row) ? openGroup : undefined}>
+      <summary>
+        <span className="settings-group-title" id={`repo-${row}`}>
+          {title} {rows.includes(row) && <ChangedMark />}
+        </span>
+        <span className="settings-group-value">{value}</span>
+        {rows.includes(row) && (
+          <button
+            className="text-button undo"
+            aria-label={`Undo ${title.toLowerCase()}`}
+            onClick={(e) => {
+              e.preventDefault();
+              undo(row);
+            }}
+          >
+            Undo
+          </button>
+        )}
+      </summary>
+      <div className="settings-group-body">{body}</div>
+    </details>
+  );
+
+  if (guide) {
+    return (
+      <>
+        {versionSection}
+        <StarterGuide
+          plan={plan}
+          selection={{
+            workflow: draft.workflow,
+            addons: onAddons.map((a) => a.id),
+            agents: draft.agents,
+            namedOnly: draft.namedOnly,
+          }}
+          disabled={locked}
+          onStage={stage}
+          onClose={() => setGuide(false)}
+          closeLabel="Back to settings"
+          applyLabel="apply changes"
+        />
+      </>
     );
+  }
 
   // Every state renders the version section first in a fragment, so it keeps
   // its state, such as a restart error, across reloads.
@@ -349,10 +417,15 @@ export function RepositorySettings({
     <>
       {versionSection}
       <div className="repo-settings">
-        <p className="repo-settings-lede">
-          Saved in this worktree's files, so everyone who opens the repository gets the same setup.
-          Commit the changes after you apply them.
-        </p>
+        <div className="settings-head">
+          <p className="repo-settings-lede">
+            Saved in this worktree's files, so everyone who opens the repository gets the same
+            setup. Commit the changes after you apply them.
+          </p>
+          <button className="link-button" disabled={locked} onClick={() => setGuide(true)}>
+            Compare starters…
+          </button>
+        </div>
         {result && (
           <div className="repo-settings-result" role="status">
             <ul className="setup-summary">
@@ -384,14 +457,13 @@ export function RepositorySettings({
             )}
           </div>
         )}
-        <fieldset
-          className="setup-form"
-          disabled={running || changingVersion || problem?.code === "setup_unsupported"}
-        >
-          <div className={rowClass("workflow")} role="radiogroup" aria-labelledby="repo-workflow">
-            <h2 id="repo-workflow">Workflow {rows.includes("workflow") && <ChangedMark />}</h2>
-            <div className="choices">
-              {current.workflows.map((workflow) => (
+        <fieldset className="setup-form" disabled={locked}>
+          {group(
+            "workflow",
+            "Workflow",
+            workflowChoices(current).find((w) => w.id === draft.workflow)?.label ?? draft.workflow,
+            <div className="choices" role="radiogroup" aria-labelledby="repo-workflow">
+              {workflowChoices(current).map((workflow) => (
                 <label key={workflow.id} className="choice">
                   <input
                     type="radio"
@@ -414,13 +486,13 @@ export function RepositorySettings({
                   keep them for your team instead, run <code>rzm init</code> in a terminal.
                 </p>
               )}
-            </div>
-            {undoButton("workflow", "workflow")}
-          </div>
-
-          <div className={rowClass("addons")} role="group" aria-labelledby="repo-addons">
-            <h2 id="repo-addons">Add-ons {rows.includes("addons") && <ChangedMark />}</h2>
-            <div className="choices">
+            </div>,
+          )}
+          {group(
+            "addons",
+            "Add-ons",
+            onAddons.map((a) => a.label).join(", ") || "None",
+            <div className="choices" role="group" aria-labelledby="repo-addons">
               {plan.addons.map((addon) => (
                 <label key={addon.id} className="choice">
                   <input
@@ -437,49 +509,34 @@ export function RepositorySettings({
                   </span>
                 </label>
               ))}
-            </div>
-            {undoButton("addons", "add-ons")}
-          </div>
-
-          <div className={rowClass("agents")} role="group" aria-labelledby="repo-agents">
-            <h2 id="repo-agents">Agents {rows.includes("agents") && <ChangedMark />}</h2>
-            <div>
-              <div className="inline-choices">
-                {current.agents.map((agent) => (
-                  <label key={agent.id}>
-                    <input
-                      type="checkbox"
-                      checked={draft.agents.includes(agent.id)}
-                      onChange={(e) =>
-                        change({
-                          ...draft,
-                          agents: e.target.checked
-                            ? [...without(draft.agents, agent.id), agent.id]
-                            : without(draft.agents, agent.id),
-                        })
-                      }
-                    />
-                    {agent.label}
-                    {agent.detected && <span className="muted"> · {detected[agent.detected]}</span>}
-                  </label>
-                ))}
-              </div>
+            </div>,
+          )}
+          {group(
+            "agents",
+            "Agent guidance",
+            agentSummary(current, draft.agents, draft.namedOnly),
+            <div role="group" aria-labelledby="repo-agents">
               <p className="hint">
-                AGENTS.md and shared skills in .agents/ are always written; most agents read them.
+                Turning off guidance leaves existing files in place and stops updating them.
               </p>
-            </div>
-            {undoButton("agents", "agents")}
-          </div>
-
-          <div className={rowClass("search")}>
-            <h2>
-              <label htmlFor="repo-search">Search</label>{" "}
-              {rows.includes("search") && <ChangedMark />}
-            </h2>
+              <AgentChoices
+                agents={current.agents}
+                value={draft.agents}
+                namedOnly={draft.namedOnly}
+                onChange={(agents) => stage({ agents })}
+              />
+            </div>,
+          )}
+          {group(
+            "search",
+            "Search",
+            draft.search === "off"
+              ? "Keywords and filenames"
+              : `${provider?.label ?? draft.search}${provider && !provider.ready ? ", not ready" : ""}`,
             <div>
               <div className="search-choice">
                 <select
-                  id="repo-search"
+                  aria-labelledby="repo-search"
                   value={draft.search}
                   onChange={(e) => change({ ...draft, search: e.target.value })}
                 >
@@ -505,16 +562,15 @@ export function RepositorySettings({
                 <p className="hint">
                   Without a key, semantic search stays off.{" "}
                   <button className="link-button" onClick={onProviderSettings}>
-                    Save a key in Rhizome on this Mac
+                    Save a key in App settings
                   </button>
                 </p>
               )}
               {provider && !provider.ready && !provider.key && provider.hint && (
                 <p className="hint">{provider.hint}</p>
               )}
-            </div>
-            {undoButton("search", "search")}
-          </div>
+            </div>,
+          )}
 
           <div className="setup-row">
             <h2>What gets indexed</h2>
@@ -593,7 +649,9 @@ export function RepositorySettings({
                   {(rows.length > 0 || pending) && (
                     <button
                       className="primary"
-                      disabled={refreshing || changingVersion || !pending || !!problem}
+                      disabled={
+                        refreshing || changingVersion || !pending || !!problem || planFor !== draft
+                      }
                       onClick={() => void apply()}
                     >
                       {rows.length > 0 ? "Apply changes" : "Update files"}

@@ -17,6 +17,7 @@ import (
 // re-included while its own nested .gitignore files keep applying (SPEC-0064).
 type Matcher struct {
 	root            string
+	readIgnore      func(string) []string
 	defaultPatterns []patternWithMeta
 	rhizomePatterns []patternWithMeta
 	userPatterns    []patternWithMeta
@@ -292,15 +293,16 @@ func (m *Matcher) gitignorePatternsForDir(relDir string) []patternWithMeta {
 	}
 	m.mu.RUnlock()
 
-	dirPath := m.root
-	if relDir != "" {
-		dirPath = filepath.Join(m.root, filepath.FromSlash(relDir))
-	}
 	sourceFile := ".gitignore"
 	if relDir != "" {
 		sourceFile = relDir + "/.gitignore"
 	}
-	lines := readIgnoreLines(filepath.Join(dirPath, ".gitignore"))
+	var lines []string
+	if m.readIgnore != nil {
+		lines = m.readIgnore(sourceFile)
+	} else {
+		lines = readIgnoreLines(filepath.Join(m.root, filepath.FromSlash(sourceFile)))
+	}
 	var patterns []patternWithMeta
 	if len(lines) > 0 {
 		patterns = parsePatternsWithSource(lines, splitDomain(relDir), LayerGitignore, sourceFile)

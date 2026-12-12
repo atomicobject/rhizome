@@ -26,6 +26,8 @@ function show(p = props(), unsupported = true) {
   const view = render(
     <RepositoryRhizome {...p} unsupported={unsupported} disabled={false} onReload={onReload} />,
   );
+  const version = screen.getByText("Rhizome version").closest("details")!;
+  if (!version.open) fireEvent.click(screen.getByText("Rhizome version"));
   return { ...view, onReload };
 }
 

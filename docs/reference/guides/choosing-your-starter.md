@@ -3,14 +3,24 @@ type: ReferenceDoc
 summary: "Decision guide for selecting and combining Rhizome starters."
 reference-kind: guide
 status: active
-last-verified: 2026-11-15
+last-verified: 2026-12-11
 ---
 
 # Choosing Your Starter
 
-Each starter combines an ontology, skills, and scaffolds for a different kind of repository. Choose the smallest combination that matches the work you need to make recoverable.
+Imagine a phone and a tablet edit the same record offline. Both edits have the same timestamp. Which question do you need to answer?
 
-Rhizome Desktop's setup sheet asks which workflow to install under **Workflow**, as does `rzm init` in a terminal. Each choice maps to a `--workflow` value for scripted setup:
+| Question | Start with | What you do next |
+| --- | --- | --- |
+| Which edit wins today? | **Search** | Look up the sync note and follow its reference to the test. Keep writing ordinary notes. |
+| Do the design, the test and the support team agree? | **Knowledge Base** | Link each claim about the tie rule to its sources. Have your agent update the model as new evidence arrives and review the discrepancies. |
+| How do we let the user choose which edit to keep? | **Agentic Engineering** | Write the intended behavior, agree on a plan with the agent, then check the implementation and record the test results. |
+
+Start with Search if you want to understand your application and keep your own development process. Choose Knowledge Base when maintaining an account of the product across sources is part of your work. Choose Agentic Engineering when you want to change how you deliver software. Use both to carry evidence about the existing rule into work on the next version.
+
+Desktop starts a new project with local keyword search. Compare the choices during setup or in project Settings. Agent instructions are a separate choice. Select your agent if you want its project skills installed. Review the proposed files before applying.
+
+In a terminal, `rzm init` still defaults to Agentic Engineering. The workflow flag controls delivery practices. Knowledge Base is an add-on, so you can combine it with any workflow. For example, `rzm init --workflow none --addons kb` starts a new knowledge base without planning documents. For an existing AO KB, use its own integration until you migrate. The two knowledge base starters define overlapping types.
 
 | Workflow choice | Flag | Installs |
 | --- | --- | --- |
@@ -24,6 +34,7 @@ Rhizome Desktop's setup sheet asks which workflow to install under **Workflow**,
 
 | If you need | Use | Requires |
 | --- | --- | --- |
+| A model of a product, its behavior, claims and sources | `kb` | `core` |
 | A base identity layer and shared Rhizome guidance | `core` | None |
 | Action-item tracking | `action-items` | `core` |
 | Agentic software delivery with specs, efforts, and phase routing | `agentic-engineering` | `core` |
@@ -58,7 +69,7 @@ Choose Agentic Engineering when the repository needs intended behavior, bounded 
 - the specification-delivery ontology and query recipes, retaining domain-accurate names such as `spec-driven.graphql`
 - create-only team extension docs under `docs/engineering/`
 - the `agentic-engineering` router plus manual adapters for specification, effort setup, planning, implementation, foundation review, transcript ingestion, and closure
-- the **Delivery** experience, which maps specs, stories, and efforts from shaping to settled work and copies the prompt that continues each one
+- the **Agentic Engineering** group in the Notes sidebar, which maps specs, stories, and efforts from shaping to settled work and copies the prompt that continues each one
 - managed guidance in `AGENTS.md` and enabled harness mirrors
 
 Use it for a repository harness, not as an instruction to force every activity through a specification. Team policy belongs in the generated `docs/engineering/` documents.

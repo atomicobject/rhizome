@@ -195,6 +195,11 @@ pub enum Action {
         id: String,
         worktree: String,
     },
+    /// Reads a trusted worktree's notes in the app's own Rhizome; nothing is written.
+    Preview {
+        id: String,
+        worktree: String,
+    },
     ScopeEdit {
         id: String,
         worktree: String,
@@ -803,6 +808,18 @@ pub async fn desktop_request(
             )
             .await
         }
+        Action::Preview { id, worktree } => {
+            worktree_action(
+                &state,
+                &id,
+                &worktree,
+                Request {
+                    operation: "preview",
+                    ..Request::default()
+                },
+            )
+            .await
+        }
         Action::ScopeEdit {
             id,
             worktree,
@@ -939,8 +956,8 @@ pub async fn desktop_request(
     }
 }
 
-/// Trust, setup, settings, and scope run the worktree's selected executable only for a current
-/// worktree of a saved repository.
+/// Trust, setup, settings, scope, and preview act only on a current worktree of a saved
+/// repository, so the shell cannot name an arbitrary folder.
 async fn worktree_action(
     state: &Desktop,
     id: &str,

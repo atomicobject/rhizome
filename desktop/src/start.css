@@ -1,0 +1,25 @@
+/* The first window with no projects: one action, with what it is for. */
+.start-project {
+  max-width: 520px;
+  margin: 14vh auto 0;
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+.start-project h1 {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+.start-value {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+}
+.start-value li + li {
+  margin-top: 4px;
+}
+.start-project .hint {
+  margin: 0;
+}
