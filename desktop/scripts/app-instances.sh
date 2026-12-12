@@ -204,7 +204,7 @@ stop_app() {
   fi
   pids="$(app_pids "$bundle_id" "$bundle")"
   [[ -n "$pids" ]] || return 0
-  echo "Quitting $name…"
+  echo "Quitting ${name}…"
   quit_launched "$bundle_id"
   # shellcheck disable=SC2046 # one PID per word
   wait_exited "$APP_QUIT_SECONDS" $(launched_pids "$bundle_id") || true

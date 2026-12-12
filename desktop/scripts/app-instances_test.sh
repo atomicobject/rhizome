@@ -6,13 +6,12 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 
 echo "Dev signing selects the first Developer ID fingerprint even when names repeat"
-identity="$(awk -f "$here/dev-signing-identity.awk" <<'EOF'
+identities='
   1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Apple Development: Example"
   2) BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB "Developer ID Application: Example (ABCDEFGHIJ)"
   3) CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC "Developer ID Application: Example (ABCDEFGHIJ)"
-     3 valid identities found
-EOF
-)"
+     3 valid identities found'
+identity="$(awk -f "$here/dev-signing-identity.awk" <<<"$identities")"
 [[ "$identity" == BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB ]]
 
 if [[ "$(uname)" == Linux ]]; then
