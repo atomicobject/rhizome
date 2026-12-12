@@ -65,7 +65,7 @@ require_web_ui() {
 }
 
 install_macos() {
-  local apps installed built ids
+  local apps installed built
   apps="${RHIZOME_DEV_APP_DIR:-/Applications}"
   mkdir -p "$apps"
   apps="$(cd "$apps" && pwd -P)"
@@ -78,8 +78,7 @@ install_macos() {
   # with APPLE_SIGNING_IDENTITY, which defaults to this Mac's first Developer ID
   # Application or Apple Development identity.
   if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
-    ids="$(security find-identity -v -p codesigning)"
-    APPLE_SIGNING_IDENTITY="$({ grep -o '"Developer ID Application: [^"]*"' <<<"$ids"; grep -o '"Apple Development: [^"]*"' <<<"$ids"; } | head -1 | tr -d '"' || true)"
+    APPLE_SIGNING_IDENTITY="$(security find-identity -v -p codesigning | awk -f "$root/desktop/scripts/dev-signing-identity.awk")"
   fi
   if [[ -n "$APPLE_SIGNING_IDENTITY" ]]; then
     export APPLE_SIGNING_IDENTITY
