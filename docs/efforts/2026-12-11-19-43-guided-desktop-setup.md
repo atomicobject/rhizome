@@ -8,6 +8,7 @@ status: complete
 summary: "Compare search, Knowledge Base and Agentic Engineering before setup or from project Settings."
 governing-specs: ["[[docs/specs/experience/desktop-repository-setup|SPEC-0118]]"]
 closed-at: "2026-12-12T01:31:44Z"
+pull-requests: ["#244"]
 ---
 
 # Guide Desktop setup and starter choices
