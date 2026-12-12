@@ -446,6 +446,14 @@ describe("setup sheet", () => {
     expect(calls("trust")).toEqual([{ id, worktree }]);
   });
 
+  it("can leave a slow setup check and return to the preview", async () => {
+    serve({ "setup-report": () => new Promise(() => {}) });
+    sheet();
+    fireEvent.click(await screen.findByRole("button", { name: "Back to preview" }));
+    expect(await screen.findByText("Read-only preview")).toBeVisible();
+    expect(calls("initialize")).toHaveLength(0);
+  });
+
   it("explains an executable that cannot set up from the app", async () => {
     serve({
       "setup-report": () => {
@@ -463,6 +471,9 @@ describe("setup sheet", () => {
     ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Manage installation" }));
     expect(onManageInstallation).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Back to preview" }));
+    expect(await screen.findByText("Read-only preview")).toBeVisible();
+    expect(calls("initialize")).toHaveLength(0);
   });
 
   it("reports a pinned install that failed after setup wrote its files", async () => {

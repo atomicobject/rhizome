@@ -333,9 +333,13 @@ through an `os.Root`, so no read leaves it, and offers only regular files that
 are not hidden, not ignored by the unified ignore rules, and not symlinks; a
 note's links resolve only to those files, and key-like file names are never
 linked. Notes are Markdown files. A link's `kind` is `note` or `code`; code
-carries a few lines from its `#L<n>` fragment or the top. Scans stop at ten
-seconds, 50,000 entries, 200 notes, and 2 MiB of text, each file read is
-capped, and `truncated` or a note's `clipped` reports a bound. The native
+carries a few lines from its `#L<n>` fragment or the top. An unavailable
+line keeps its number without a snippet. Scans stop at ten seconds, 50,000
+entries, 200 notes, and 2 MiB of text. Reads are capped at 256 KiB per file.
+Ignore rules have a separate 2 MiB total limit. Unreadable or oversized
+ignore files exclude the affected subtree or stop preview for root rules. A partial scan or
+read failure sets `truncated`. Each note reports `clipped` for shortened
+text and `linksClipped` for connections beyond the first twelve. The native
 action accepts only a saved repository's current worktree.
 
 ### Global status

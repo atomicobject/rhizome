@@ -44,10 +44,19 @@ func tree(t *testing.T, folder string) []string {
 	t.Helper()
 	var paths []string
 	require.NoError(t, filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
-		info, statErr := d.Info()
-		require.NoError(t, statErr)
-		paths = append(paths, fmt.Sprintf("%s %d %s", p, info.Size(), info.ModTime()))
-		return err
+		require.NoError(t, err)
+		// Windows directory entries can report a delayed timestamp after
+		// fixture creation. Compare the tree and the files themselves.
+		if d.IsDir() {
+			paths = append(paths, p+"/")
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		require.NoError(t, err)
+		info, err := os.Stat(p)
+		require.NoError(t, err)
+		paths = append(paths, fmt.Sprintf("%s %s %s %q", p, info.Mode(), info.ModTime(), data))
+		return nil
 	}))
 	return paths
 }
@@ -146,6 +155,67 @@ func TestPreviewBoundsWhatItReturns(t *testing.T) {
 	require.True(t, big.Clipped)
 	require.LessOrEqual(t, len(big.Text), previewMaxTextBytes)
 	require.True(t, strings.HasSuffix(big.Text, "é"), "text is cut on a character boundary")
+}
+
+func TestPreviewRejectsUnsafeIgnoreFilesBeforeShowingNotes(t *testing.T) {
+	for _, name := range []string{".rhizome/ignore", ".obsidianignore", ".gitignore", "docs/.gitignore"} {
+		t.Run(name, func(t *testing.T) {
+			dir := previewFolder(t, testService(t), map[string]string{
+				"public.md": "# Public", "docs/example.md": "# Private", name: strings.Repeat(" ", previewMaxFileBytes+1) + "\nexample.md\n",
+			})
+			result, err := scanPreview(context.Background(), dir)
+			if name == "docs/.gitignore" {
+				require.NoError(t, err)
+				require.True(t, result.Truncated)
+				require.Len(t, result.Notes, 1)
+				require.Equal(t, "public.md", result.Notes[0].Path)
+				return
+			}
+			code(t, err, "preview_failed")
+			require.Empty(t, result.Notes)
+		})
+	}
+}
+
+func TestPreviewReportsUnreadableSubtreesAndRoot(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires Unix permission enforcement")
+	}
+	dir := previewFolder(t, testService(t), map[string]string{"docs/note.md": "# Test"})
+	for _, name := range []string{"docs", "."} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(dir, name)
+			require.NoError(t, os.Chmod(p, 0o111))
+			t.Cleanup(func() { require.NoError(t, os.Chmod(p, 0o755)) })
+			result, err := scanPreview(context.Background(), dir)
+			if name == "." {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.True(t, result.Truncated)
+			}
+			require.Empty(t, result.Notes)
+		})
+	}
+}
+
+func TestPreviewDoesNotSubstituteUnrelatedLinesOrHidePartialConnections(t *testing.T) {
+	files := map[string]string{"large.ts": "line one\n" + strings.Repeat("x", previewMaxFileBytes) + "\nline three\n"}
+	var note strings.Builder
+	note.WriteString("# Example\n[definition](large.ts#L3)\n")
+	for i := range previewMaxLinks {
+		name := fmt.Sprintf("file%d.ts", i)
+		files[name] = "const x = 1"
+		fmt.Fprintf(&note, "[link](%s)\n", name)
+	}
+	files["example.md"] = note.String()
+	result, err := scanPreview(context.Background(), previewFolder(t, testService(t), files))
+	require.NoError(t, err)
+	got := previewNote(t, result, "example.md")
+	require.Len(t, got.Links, previewMaxLinks)
+	require.True(t, got.LinksClipped)
+	require.Equal(t, 3, got.Links[0].Line)
+	require.Empty(t, got.Links[0].Snippet)
 }
 
 func TestPreviewReportsAFolderWithoutNotesAndAMissingFolder(t *testing.T) {

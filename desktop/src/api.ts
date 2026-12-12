@@ -509,7 +509,7 @@ export type PopupItem = Omit<MenuEntry, "id" | "items"> & {
 export interface PreviewLink {
   path: string;
   kind: "note" | "code";
-  /** The line the snippet starts on. */
+  /** Requested line. A missing snippet means that line could not be shown. */
   line?: number;
   snippet?: string;
 }
@@ -520,13 +520,14 @@ export interface PreviewNote {
   text: string;
   /** `text` is only the start of the note. */
   clipped?: boolean;
+  linksClipped?: boolean;
   links?: PreviewLink[];
 }
 /** A read-only snapshot of a trusted worktree's notes, kept only in memory. */
 export interface ProjectSnapshot {
   root: string;
   notes: PreviewNote[];
-  /** A bound stopped the scan, so notes or links are missing. */
+  /** A limit or a read error left the scan incomplete. */
   truncated?: boolean;
 }
 type Results = {

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -34,7 +35,7 @@ const (
 type PreviewResult struct {
 	Root  string        `json:"root"`
 	Notes []PreviewNote `json:"notes"`
-	// Truncated means a bound stopped the scan, so notes or links are missing.
+	// Truncated means a limit or a read error left the scan incomplete.
 	Truncated bool `json:"truncated,omitempty"`
 }
 
@@ -44,8 +45,9 @@ type PreviewNote struct {
 	Title string `json:"title"`
 	Text  string `json:"text"`
 	// Clipped means Text is only the start of the note.
-	Clipped bool          `json:"clipped,omitempty"`
-	Links   []PreviewLink `json:"links,omitempty"`
+	Clipped      bool          `json:"clipped,omitempty"`
+	LinksClipped bool          `json:"linksClipped,omitempty"`
+	Links        []PreviewLink `json:"links,omitempty"`
 }
 
 // PreviewLink is a link from a note to another previewable file.
@@ -77,10 +79,41 @@ func (s *Service) Preview(ctx context.Context, req Request) (PreviewResult, erro
 	return scanPreview(ctx, info.Path)
 }
 
+// Root and nested ignore files need the same confinement and read limits
+// as notes. Never display a result based on missing or partial rules.
+type previewRules struct {
+	ctx        context.Context
+	root       *os.Root
+	remaining  int
+	unreadable string
+}
+
+func (r *previewRules) read(p string) []string {
+	if r.unreadable != "" || r.ctx.Err() != nil {
+		return nil
+	}
+	info, err := r.root.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err == nil && info.Mode().IsRegular() && info.Size() <= int64(min(r.remaining, previewMaxFileBytes)) {
+		text, clipped, ok := readText(r.root, p)
+		if ok && !clipped && len(text) <= r.remaining {
+			r.remaining -= len(text)
+			return strings.Split(text, "\n")
+		}
+	}
+	r.unreadable = p
+	return nil
+}
+
 func scanPreview(ctx context.Context, dir string) (PreviewResult, error) {
 	result := PreviewResult{Root: dir, Notes: []PreviewNote{}}
 	// The root refuses any path that leaves the folder, including by symlink.
 	root, err := os.OpenRoot(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return result, problem("preview_failed", "Rhizome couldn’t open this folder. Check that you can open it and try again.")
+	}
 	if err != nil {
 		return result, problem("folder_missing", "This folder is unavailable. Restore it or choose another folder.")
 	}
@@ -89,19 +122,35 @@ func scanPreview(ctx context.Context, dir string) (PreviewResult, error) {
 	// files holds every path a note may link to: regular, visible, not ignored.
 	files := map[string]struct{}{}
 	var notes []string
-	matcher := ignore.LoadUnifiedMatcher(dir, nil)
+	rules := previewRules{ctx: ctx, root: root, remaining: previewMaxBytes}
+	matcher := ignore.LoadUnifiedMatcherWithReader(dir, nil, rules.read)
 	entries := 0
-	_ = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if p == "." {
 			return err
+		}
+		if err != nil {
+			result.Truncated = true
+			return fs.SkipDir
 		}
 		if entries++; entries > previewMaxEntries || ctx.Err() != nil {
 			result.Truncated = true
 			return fs.SkipAll
 		}
-		skip := err != nil || strings.HasPrefix(d.Name(), ".") || matcher.IsIgnoredShallow(p, d.IsDir())
+		skip := strings.HasPrefix(d.Name(), ".") || matcher.IsIgnoredShallow(p, d.IsDir())
+		// Nested rules apply only inside their own directory. Prune that
+		// subtree before reading any of its files and keep other results.
+		if d.IsDir() && rules.unreadable == p+"/.gitignore" {
+			rules.unreadable = ""
+			result.Truncated = true
+			return fs.SkipDir
+		}
+		if rules.unreadable != "" || ctx.Err() != nil {
+			result.Truncated = true
+			return fs.SkipAll
+		}
 		switch {
-		case d != nil && d.IsDir():
+		case d.IsDir():
 			if skip {
 				return fs.SkipDir
 			}
@@ -114,6 +163,12 @@ func scanPreview(ctx context.Context, dir string) (PreviewResult, error) {
 		}
 		return nil
 	})
+	if rules.unreadable != "" {
+		return result, problem("preview_failed", "Rhizome couldn’t read "+rules.unreadable+". Check that it’s a regular text file within the preview size limit.")
+	}
+	if err != nil {
+		return result, problem("preview_failed", "Rhizome couldn’t list this folder. Check that you can open it and try again.")
+	}
 
 	byName := map[string]string{}
 	for _, p := range notes {
@@ -130,6 +185,7 @@ func scanPreview(ctx context.Context, dir string) (PreviewResult, error) {
 		}
 		content, clipped, ok := readText(root, p)
 		if !ok {
+			result.Truncated = true
 			continue
 		}
 		frontmatter, _ := markdownsyntax.ExtractFrontmatter(content)
@@ -149,12 +205,13 @@ func scanPreview(ctx context.Context, dir string) (PreviewResult, error) {
 				result.Truncated = true
 				break
 			}
-			if len(note.Links) == previewMaxLinks {
-				break
-			}
 			target, found := resolvePreviewLink(files, byName, p, link)
 			if !found || seen[target] {
 				continue
+			}
+			if len(note.Links) == previewMaxLinks {
+				note.LinksClipped = true
+				break
 			}
 			seen[target] = true
 			out := PreviewLink{Path: target, Kind: "note"}
@@ -242,13 +299,17 @@ func clip(text string, limit int) (string, bool) {
 }
 
 // snippet returns a few lines of source starting at a `#L<n>` fragment's
-// line, or at the top when the fragment names no line in the file.
+// line. Keep a requested line outside the available prefix without showing
+// unrelated code from the top of the file.
 func snippet(source, fragment string) (int, string) {
 	lines := strings.Split(strings.TrimRight(source, "\n"), "\n")
 	number, _, _ := strings.Cut(strings.TrimPrefix(fragment, "L"), "-")
 	start, err := strconv.Atoi(number)
-	if err != nil || !strings.HasPrefix(fragment, "L") || start < 1 || start > len(lines) {
+	if err != nil || !strings.HasPrefix(fragment, "L") || start < 1 {
 		start = 1
+	}
+	if start > len(lines) {
+		return start, ""
 	}
 	lines = lines[start-1 : min(len(lines), start-1+previewSnippetLines)]
 	for i, line := range lines {

@@ -143,7 +143,8 @@ export function SetupSheet({
   }
 
   if (!plan) {
-    if (!problem) return <Notice title="Checking what Rhizome would set up…" />;
+    const back = <button onClick={() => setView("preview")}>Back to preview</button>;
+    if (!problem) return <Notice title="Checking what Rhizome would set up…">{back}</Notice>;
     if (problem.code === "trust_required") {
       return (
         <Notice title="Trust this worktree?">
@@ -163,6 +164,7 @@ export function SetupSheet({
           >
             Trust and continue
           </button>
+          {back}
         </Notice>
       );
     }
@@ -184,6 +186,7 @@ export function SetupSheet({
         )}
         <p className="path">{worktree}</p>
         <div className="actions">
+          {back}
           {(unsupported || problem.code === "missing_executable") && (
             <button onClick={onManageInstallation}>Manage installation</button>
           )}

@@ -72,7 +72,27 @@ it("shows the project's own notes and follows their links to code and notes", as
   expect(screen.getByRole("heading", { name: "Photo retries" })).toBeVisible();
   expect(screen.getByText("Try the upload again after five seconds.")).toBeVisible();
   expect(screen.getByText("This is the start of a longer note.")).toBeVisible();
-  expect(screen.getByText(/no links to notes or code in this folder/)).toBeVisible();
+  expect(screen.getByText(/No connections found in this preview/)).toBeVisible();
+});
+
+it("identifies a partial connection list and keeps an unavailable source location", async () => {
+  call.mockResolvedValueOnce({
+    root: worktree,
+    notes: [
+      {
+        ...snapshot.notes[1],
+        linksClipped: true,
+        links: [
+          { kind: "code", path: "app/sync/merge.ts", line: 8750 },
+          { kind: "note", path: "README.md" },
+        ],
+      },
+    ],
+  });
+  show();
+  expect(await screen.findByText("Showing the first 2 connections.")).toBeVisible();
+  expect(screen.getByText("app/sync/merge.ts:8750")).toBeVisible();
+  expect(screen.getByText("Code unavailable in this preview.")).toBeVisible();
 });
 
 it("searches note text in memory without another request", async () => {
@@ -161,8 +181,15 @@ it("is honest about a folder without notes and about a partial snapshot", async 
     <ProjectPreview repository={id} worktree="/code/other" onSetup={vi.fn()} onCompare={vi.fn()} />,
   );
   expect(
-    await screen.findByText("The first 3 notes. Set up search to include the rest."),
+    await screen.findByText("3 notes. Preview incomplete. Some files may be missing."),
   ).toBeVisible();
+});
+
+it("does not call an incomplete empty scan a folder without notes", async () => {
+  call.mockResolvedValueOnce({ root: worktree, notes: [], truncated: true });
+  show();
+  expect(await screen.findByRole("heading", { name: "Preview incomplete" })).toBeVisible();
+  expect(screen.queryByText(/No notes found/)).toBeNull();
 });
 
 it("ignores a slow answer for a worktree it no longer shows", async () => {

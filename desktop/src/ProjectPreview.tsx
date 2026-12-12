@@ -139,24 +139,34 @@ export function ProjectPreview({
           <button onClick={() => setAttempt((count) => count + 1)}>Try again</button>
         </div>
       )}
-      {notes?.length === 0 && (
-        <div className="preview-message">
-          <h2>No notes found in {name}</h2>
-          <p>
-            Rhizome looked for Markdown files outside hidden and ignored folders and found none.
-            Setup still works, and search fills in as you add notes.
-          </p>
-        </div>
-      )}
+      {notes?.length === 0 &&
+        state.phase === "ready" &&
+        (state.snapshot.truncated ? (
+          <div className="preview-message">
+            <h2>Preview incomplete</h2>
+            <p>
+              Rhizome couldn’t finish reading this folder. Check file access or try a smaller
+              folder.
+            </p>
+            <button onClick={() => setAttempt((count) => count + 1)}>Try again</button>
+          </div>
+        ) : (
+          <div className="preview-message">
+            <h2>No notes found in {name}</h2>
+            <p>
+              Rhizome looked for Markdown files outside hidden and ignored folders and found none.
+              Setup still works, and search fills in as you add notes.
+            </p>
+          </div>
+        ))}
       {state.phase === "ready" && notes && notes.length > 0 && (
         <div className="preview-columns">
           <nav aria-label="Notes">
             <p className="hint" aria-live="polite">
               {needle
                 ? `${visible.length} of ${notes.length} notes match`
-                : state.snapshot.truncated
-                  ? `The first ${notes.length} notes. Set up search to include the rest.`
-                  : `${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
+                : `${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
+              {state.snapshot.truncated && ". Preview incomplete. Some files may be missing."}
             </p>
             <ul>
               {visible.map((candidate) => (
@@ -185,6 +195,9 @@ export function ProjectPreview({
               </article>
               <aside aria-labelledby="project-preview-links">
                 <h2 id="project-preview-links">Connections</h2>
+                {note.linksClipped && (
+                  <p className="hint">Showing the first {note.links?.length} connections.</p>
+                )}
                 {note.links?.length ? (
                   <ul>
                     {note.links.map((link) => {
@@ -207,14 +220,17 @@ export function ProjectPreview({
                             {link.line ? `:${link.line}` : ""}
                           </span>
                           {link.snippet && <pre className="preview-snippet">{link.snippet}</pre>}
+                          {link.kind === "code" && !link.snippet && (
+                            <span className="hint">Code unavailable in this preview.</span>
+                          )}
                         </li>
                       );
                     })}
                   </ul>
                 ) : (
                   <p className="hint">
-                    This note has no links to notes or code in this folder. Rhizome follows Markdown
-                    links and wikilinks to files it can read here.
+                    No connections found in this preview. Rhizome follows Markdown links and
+                    wikilinks to files it can read here.
                   </p>
                 )}
               </aside>
