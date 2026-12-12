@@ -4,11 +4,13 @@ id: EFF-2026-12-05-10-15
 aliases: [EFF-2026-12-05-10-15]
 name: General query engine performance
 created-at: 2026-12-05T15:15:00Z
-status: active
+status: complete
 summary: Eliminate four general query and view-loading bottlenecks across Rhizome's GraphQL executor, noderead hydration, server read cache, SQLite write lanes, and web kit freshness without any starter-specific logic.
 governing-specs:
   - "[[docs/specs/technical/experiences]]"
   - "[[ontology-graphql-query-contract]]"
+pull-requests: ["#212"]
+closed-at: "2026-12-07T19:12:34Z"
 ---
 
 # General query engine performance
@@ -96,6 +98,8 @@ Implemented all four general query and view-loading performance improvements acr
 | `BenchmarkWebGraphQL_RecordMultiRootCachedRepeat` (400+80) | 12.7 ms (14.4 MB) | **0.17 ms** (96 KB) | **77×** |
 | `BenchmarkWebGraphQL_ReadDuringValidationChurn` (400 notes) | 13.8 ms (12.6 MB) | **0.23 ms** (69 KB) | **61×** |
 
+- 2026-12-07T19:12:34Z: Closed after the merge of PR #212 on authority of Drew Colthorp in chat on 2026-12-07: "OK close those out." The closure pass was skipped on the branch; delivery, checklist, and review evidence above were already complete. No stories marked `satisfied` (see Status).
+
 ## Deviations
 
 - Added a 32 MiB estimated retained-byte budget alongside the 4,096-entry cap on `noteformat.projectionMemo` so long-lived `rzm serve` processes bound resident heap even on large vaults.
@@ -116,4 +120,4 @@ Implemented all four general query and view-loading performance improvements acr
 
 ## Status
 
-Ready for PR — full verification gates, TLA+ checks, and Sol/Astra/Carbon review fixes complete.
+Complete. Delivered in PR #212 (`c29f4fed1`, merged 2026-12-05). Closed after the merge on 2026-12-07: the work was finished and verified before the PR, but `effort-close` was not run on the branch. SPEC-0136-US5 and SPEC-0136-US8 stay `draft` because this effort delivered only their query-engine share; their frame-reuse and CI-regression criteria belong to other SPEC-0136 work.
