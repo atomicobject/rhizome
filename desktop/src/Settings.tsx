@@ -1,4 +1,11 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { THEMES } from "../../web/src/lib/themes";
 import { ChatSettings } from "./ChatSettings";
 import { ProviderAccess } from "./ProviderAccess";
@@ -14,6 +21,7 @@ import {
   type RenderProfiling,
   type UpdateStatus,
 } from "./api";
+import "./settings.css";
 
 const linkText: Record<LinkInfo["state"], string> = {
   absent: "Not installed. Install it to run rzm from terminals and coding agents.",
@@ -23,6 +31,27 @@ const linkText: Record<LinkInfo["state"], string> = {
   foreign: "Another rzm is installed here. Rhizome leaves it alone.",
   unsupported: "Available in the released Rhizome app.",
 };
+
+/** The command-line tool's state at a glance, in its group's summary line. */
+const linkBrief: Record<LinkInfo["state"], string> = {
+  absent: "Not installed",
+  installed: "Installed",
+  "other-bundle": "Points to another copy of Rhizome",
+  dangling: "Needs repair",
+  foreign: "Another rzm is installed",
+  unsupported: "Available in the released app",
+};
+
+/** Separates an rzm the login shell already finds from this app's managed link. */
+function linkSummary(link: LinkInfo | null): string {
+  if (!link) return "Checking…";
+  const other = !!link.shell?.path && !link.shell.isApp;
+  if (other && link.state === "absent")
+    return "Not installed. Your shell already runs another rzm.";
+  if (other && link.state === "installed")
+    return "Installed, but your shell runs another rzm first";
+  return linkBrief[link.state];
+}
 
 const linkAction: Partial<Record<LinkInfo["state"], string>> = {
   absent: "Install Command-Line Tool",
@@ -78,8 +107,7 @@ function Diagnostics() {
     }
   }
   return (
-    <div className="setting-group">
-      <h2>Diagnostics</h2>
+    <>
       <p>
         Render timings measure how often parts of the page re-render, for rzm diagnostics perf. They
         add noticeable overhead while on.
@@ -105,7 +133,36 @@ function Diagnostics() {
           {error}
         </p>
       )}
-    </div>
+    </>
+  );
+}
+
+/** A closed group of technical settings that opens itself when it needs attention. */
+function Disclosure({
+  title,
+  summary,
+  attention = false,
+  children,
+}: {
+  title: string;
+  summary: string;
+  attention?: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (attention && ref.current) ref.current.open = true;
+  }, [attention]);
+  return (
+    <details ref={ref} className="settings-disclosure">
+      <summary>
+        <span className="settings-disclosure-title">{title}</span>
+        <span className={`settings-disclosure-summary${attention ? " attention" : ""}`}>
+          {summary}
+        </span>
+      </summary>
+      <div className="settings-disclosure-body">{children}</div>
+    </details>
   );
 }
 
@@ -266,7 +323,7 @@ export function Settings({
   developmentBuilds?: { repository: string; worktree: string; executable: string }[];
   providerRuntimes?: ProviderRuntime[];
   onProviderRestart?: (repository: string, worktree: string) => Promise<void>;
-  /** With a repository, Settings has a tab for this Mac and one for it. */
+  /** With a repository, Settings has an App tab and one for the project. */
   repository?: RepositoryTab;
   tab?: SettingsTab;
   onTab?: (tab: SettingsTab) => void;
@@ -305,14 +362,44 @@ export function Settings({
   const action = link && linkAction[link.state];
   const shell = link?.shell;
   const updating = update?.state === "checking" || update?.state === "downloading";
+  const macOS = window.__RHIZOME_MACOS__ !== false;
+  const dev = !!info && (info.isDevApp || info.channel === "dev");
+  const linkAttention =
+    link?.state === "dangling" ||
+    link?.state === "other-bundle" ||
+    !!link?.desktopIntegrationError ||
+    (link?.state === "installed" && !!shell?.path && !shell.isApp);
+  const restarts = providerRuntimes.filter(
+    (item) =>
+      item.runtime.state === "running" &&
+      item.runtime.providerAccess?.some((report) => report.restartRequired),
+  ).length;
+  const runtimeSummary = [
+    !info
+      ? "Checking…"
+      : !info.path
+        ? "No Rhizome executable found"
+        : selected
+          ? "Uses an executable you chose"
+          : "Uses the app's Rhizome",
+    developmentBuilds.length > 0 &&
+      `${developmentBuilds.length} developer ${developmentBuilds.length === 1 ? "build" : "builds"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const appSettings = (
     <>
+      <p className="settings-scope">
+        These settings apply to Rhizome on this computer, in every window. They change no project
+        files.
+        {repository && ` Settings stored in ${repository.name} are under This project.`}
+      </p>
       <div className="installation-status">
         <div>
           <h2>
             {info
               ? info.path
-                ? info.isDevApp || info.channel === "dev"
+                ? dev
                   ? `Rhizome Dev ${info.version || "(version unavailable)"}${
                       info.commit ? ` (${info.commit}${info.dirty ? "+dirty" : ""})` : ""
                     }`
@@ -320,26 +407,9 @@ export function Settings({
                 : "No Rhizome executable found"
               : "Checking installation…"}
           </h2>
-          {info?.branch && (info.isDevApp || info.channel === "dev") && (
-            <p className="hint">Branch: {info.branch}</p>
-          )}
-          <p className="path">{info?.path}</p>
+          {info?.branch && dev && <p className="hint">Branch: {info.branch}</p>}
+          <p role="status">{updateText(update)}</p>
         </div>
-        {info?.path && (
-          <span className="badge">
-            {info.isDevApp || info.channel === "dev"
-              ? "Dev"
-              : info.bundled
-                ? "Bundled"
-                : "Selected"}
-          </span>
-        )}
-      </div>
-      <Appearance settings={appearance} onChange={onAppearance} />
-      {window.__RHIZOME_MACOS__ !== false && <MenuBar />}
-      <div className="setting-group">
-        <h2>Updates</h2>
-        <p role="status">{updateText(update)}</p>
         <div className="actions">
           {update?.state === "ready" ? (
             <button className="primary" onClick={onInstallUpdate}>
@@ -352,141 +422,172 @@ export function Settings({
           )}
         </div>
       </div>
-      <div className="setting-group">
-        <h2>Command-line tool</h2>
-        <p>
-          {link ? linkText[link.state] : "Checking the command-line tool…"}
-          {link?.target && link.state !== "installed" && (
-            <>
-              {" "}
-              <span className="path">{link.target}</span>
-            </>
-          )}
-        </p>
-        {link && <p className="path">{link.linkPath}</p>}
-        {shell?.error && <p className="hint">Could not check your login shell: {shell.error}</p>}
-        {shell && !shell.error && (
-          <p className="hint">
-            {shell.path ? (
+      <Appearance settings={appearance} onChange={onAppearance} />
+      {macOS && <MenuBar />}
+      <ChatSettings />
+      <div className="settings-technical">
+        <h2>Services and tools</h2>
+        <p>Most people can leave these as they are. A group opens when it needs attention.</p>
+        <Disclosure
+          title="Search and evaluation services"
+          summary={
+            restarts
+              ? `${restarts} running ${restarts === 1 ? "repository needs" : "repositories need"} a restart to use a new source`
+              : "Team sign-in, provider keys, and where requests go"
+          }
+          attention={restarts > 0}
+        >
+          <ProviderAccess
+            version={info?.version}
+            repositories={providerRuntimes}
+            onRestart={onProviderRestart}
+          />
+        </Disclosure>
+        <Disclosure title="Command-line tool" summary={linkSummary(link)} attention={linkAttention}>
+          <p>
+            {link ? linkText[link.state] : "Checking the command-line tool…"}
+            {link?.target && link.state !== "installed" && (
               <>
-                Your login shell runs <span className="path">{shell.path}</span>
-                {shell.version ? ` (${shell.version})` : ""}.
-                {!shell.isApp && link?.state === "installed" && shadowHint(shell.path)}
+                {" "}
+                <span className="path">{link.target}</span>
               </>
-            ) : (
-              "Your login shell finds no rzm."
             )}
           </p>
-        )}
-        {link && (action || link.state === "installed") && (
-          <div className="actions">
-            {action ? (
-              <button className="primary" disabled={busy} onClick={() => onLink("install")}>
-                {action}
+          {link && <p className="path">{link.linkPath}</p>}
+          {shell?.error && <p className="hint">Could not check your login shell: {shell.error}</p>}
+          {shell && !shell.error && (
+            <p className="hint">
+              {shell.path ? (
+                <>
+                  Your login shell runs <span className="path">{shell.path}</span>
+                  {shell.version ? ` (${shell.version})` : ""}.
+                  {!shell.isApp && link?.state === "installed" && shadowHint(shell.path)}
+                </>
+              ) : (
+                "Your login shell finds no rzm."
+              )}
+            </p>
+          )}
+          {link && (action || link.state === "installed") && (
+            <div className="actions">
+              {action ? (
+                <button className="primary" disabled={busy} onClick={() => onLink("install")}>
+                  {action}
+                </button>
+              ) : (
+                <button disabled={busy} onClick={() => onLink("remove")}>
+                  Remove Command-Line Tool
+                </button>
+              )}
+            </div>
+          )}
+          {action && macOS && (
+            <p className="hint">macOS asks for an administrator password when needed.</p>
+          )}
+          {!macOS && link && (
+            <div className="setting-group">
+              <h3>Desktop integration</h3>
+              <p>
+                Remove this app's desktop and terminal integration before deleting the app. Your
+                repositories and preferences stay in place.
+              </p>
+              {link.desktopIntegrationError && (
+                <p className="error-text" role="alert">
+                  {link.desktopIntegrationError}
+                </p>
+              )}
+              <button
+                disabled={busy || removingIntegration}
+                onClick={() => void removeIntegration()}
+              >
+                Remove Desktop Integration
               </button>
-            ) : (
-              <button disabled={busy} onClick={() => onLink("remove")}>
-                Remove Command-Line Tool
+              {integrationNotice && <p role="status">{integrationNotice}</p>}
+              {integrationError && (
+                <p className="error-text" role="alert">
+                  {integrationError}
+                </p>
+              )}
+            </div>
+          )}
+        </Disclosure>
+        <Disclosure
+          title="Rhizome runtime"
+          summary={runtimeSummary}
+          attention={!!info && !info.path}
+        >
+          <p>
+            Each repository keeps its pinned Rhizome version. The app's Rhizome sets up new
+            repositories and runs worktrees that select no version of their own.
+          </p>
+          {info?.path && (
+            <p className="settings-runtime-path">
+              <span className="path">{info.path}</span>
+              <span className="badge">{dev ? "Dev" : info.bundled ? "Bundled" : "Selected"}</span>
+            </p>
+          )}
+          <div className="setting-group">
+            <h3>Use an existing executable</h3>
+            <p>Choose an installed or locally built Rhizome binary instead of the app's.</p>
+            <label htmlFor="global-executable">Global executable path</label>
+            <div className="input-actions">
+              <input
+                id="global-executable"
+                className="path"
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                placeholder="/absolute/path/to/rzm"
+              />
+              <button disabled={busy} onClick={onPick}>
+                Browse…
               </button>
+              <button disabled={busy || !path.trim()} onClick={() => onSelect(path.trim())}>
+                Use executable
+              </button>
+            </div>
+            {selected && (
+              <p className="hint">
+                Selected: <span className="path">{selected}</span>{" "}
+                <button
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setPath("");
+                    onSelect(null);
+                  }}
+                >
+                  Use the app's Rhizome
+                </button>
+              </p>
             )}
           </div>
-        )}
-        {action && window.__RHIZOME_MACOS__ !== false && (
-          <p className="hint">macOS asks for an administrator password when needed.</p>
-        )}
-      </div>
-      {window.__RHIZOME_MACOS__ === false && link && (
-        <div className="setting-group">
-          <h2>Desktop integration</h2>
-          <p>
-            Remove this app's desktop and terminal integration before deleting the app. Your
-            repositories and preferences stay in place.
-          </p>
-          {link.desktopIntegrationError && (
-            <p className="error-text" role="alert">
-              {link.desktopIntegrationError}
-            </p>
+          {developmentBuilds.length > 0 && (
+            <div className="setting-group development-builds">
+              <h3>Developer builds</h3>
+              <p>
+                These worktrees run a development build instead of the global installation. When a
+                build changes, its running worktrees restart on it.
+              </p>
+              <ul>
+                {developmentBuilds.map((build) => (
+                  <li key={`${build.repository}\0${build.worktree}`}>
+                    <span>
+                      <strong>{build.repository}</strong>{" "}
+                      <span className="branch">{build.worktree}</span>
+                    </span>
+                    <span className="path">{build.executable}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
-          <button disabled={busy || removingIntegration} onClick={() => void removeIntegration()}>
-            Remove Desktop Integration
-          </button>
-          {integrationNotice && <p role="status">{integrationNotice}</p>}
-          {integrationError && (
-            <p className="error-text" role="alert">
-              {integrationError}
-            </p>
-          )}
-        </div>
-      )}
-      <ProviderAccess
-        version={info?.version}
-        repositories={providerRuntimes}
-        onRestart={onProviderRestart}
-      />
-      <ChatSettings />
-      <Diagnostics />
-      {developmentBuilds.length > 0 && (
-        <div className="development-builds">
-          <h2>Developer builds</h2>
-          <p>
-            These worktrees run a development build instead of the global installation. When a build
-            changes, its running worktrees restart on it.
-          </p>
-          <ul>
-            {developmentBuilds.map((build) => (
-              <li key={`${build.repository}\0${build.worktree}`}>
-                <span>
-                  <strong>{build.repository}</strong>{" "}
-                  <span className="branch">{build.worktree}</span>
-                </span>
-                <span className="path">{build.executable}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <p>
-        Each repository keeps its pinned Rhizome version. The app's Rhizome sets up new repositories
-        and runs worktrees that select no version of their own.
-      </p>
-      <div className="setting-group">
-        <h2>Use an existing executable</h2>
-        <p>Choose an installed or locally built Rhizome binary instead of the app's.</p>
-        <label htmlFor="global-executable">Global executable path</label>
-        <div className="input-actions">
-          <input
-            id="global-executable"
-            className="path"
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder="/absolute/path/to/rzm"
-          />
-          <button disabled={busy} onClick={onPick}>
-            Browse…
-          </button>
-          <button disabled={busy || !path.trim()} onClick={() => onSelect(path.trim())}>
-            Use executable
-          </button>
-        </div>
-        {selected && (
-          <p className="hint">
-            Selected: <span className="path">{selected}</span>{" "}
-            <button
-              className="text-button"
-              disabled={busy}
-              onClick={() => {
-                setPath("");
-                onSelect(null);
-              }}
-            >
-              Use the app's Rhizome
-            </button>
-          </p>
-        )}
+        </Disclosure>
+        <Disclosure title="Diagnostics" summary="Render timings for performance reports">
+          <Diagnostics />
+        </Disclosure>
       </div>
     </>
   );
-  const about = "The app, its command-line tool, and the runtime your repositories use.";
   const actions = (
     <div className="actions">
       {(!repository || tab === "app") && (
@@ -499,12 +600,9 @@ export function Settings({
   );
   if (!repository) {
     return (
-      <section className="settings" aria-labelledby="installation-title">
+      <section className="settings" aria-labelledby="settings-title">
         <div className="section-heading">
-          <div>
-            <h1 id="installation-title">Rhizome</h1>
-            <p>{about}</p>
-          </div>
+          <h1 id="settings-title">Settings</h1>
           {actions}
         </div>
         {appSettings}
@@ -533,7 +631,7 @@ export function Settings({
           tabIndex={tab === "app" ? 0 : -1}
           onClick={() => onTab?.("app")}
         >
-          Rhizome on this Mac
+          App
         </button>
         <button
           id="settings-tab-repository"
@@ -543,7 +641,7 @@ export function Settings({
           tabIndex={tab === "repository" ? 0 : -1}
           onClick={() => onTab?.("repository")}
         >
-          {repository.name}
+          This project · {repository.name}
           {repository.branch && <span className="branch">{repository.branch}</span>}
           {repository.changed && (
             <span className="changed-mark" role="img" aria-label="Changes not applied" />
@@ -556,7 +654,6 @@ export function Settings({
         aria-labelledby="settings-tab-app"
         hidden={tab !== "app"}
       >
-        <p className="settings-lede">{about}</p>
         {appSettings}
       </div>
       <div

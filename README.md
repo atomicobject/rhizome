@@ -7,11 +7,9 @@
 
 # Rhizome
 
-**Bring Atomic Object's Agentic Engineering process into your repository.**
+**Find out how a project works and guide changes to it.**
 
-Rhizome gives your team shared skills for defining work, planning implementation, building, and reviewing with AI agents. Specs, decisions, and delivery records live alongside your code, so the next developer or agent can pick up the context.
-
-Setup installs the [Agentic Engineering](https://atomicobject.com/agentic-engineering) workflow by default. It gives your team defaults to adapt: how much planning a task needs, which checks prove it works, and when a person needs to make a decision. Small fixes stay small. The [process guide](https://atomicobject.com/agentic-engineering/overview) explains how the team works together.
+Rhizome connects notes and code in your repository. Start with local search. Add a [Knowledge Base](docs/reference/guides/choosing-your-starter.md) to track the evidence behind what you know, or use [Agentic Engineering](https://atomicobject.com/agentic-engineering) to plan and verify changes with a coding agent. You can use both.
 
 ## Get started
 
@@ -19,8 +17,7 @@ You'll need:
 
 - A Mac with Apple silicon, or Ubuntu 24.04 with GNOME.
 - A Git repository.
-- Claude Code or Codex, installed and signed in on your computer.
-- [Node.js](https://nodejs.org), available to your agent. Agents use it to run Rhizome scripts.
+- For agent work, an installed, signed-in coding agent such as Claude Code or Codex and [Node.js](https://nodejs.org) for running skills.
 
 You don't need any API keys to begin.
 
@@ -53,17 +50,15 @@ Repository files update separately. Choose **Update Rhizome files** in the app t
 
 ### 2. Add your repository
 
-Choose **Add Repository…** and pick your repository's folder. Rhizome inspects it and shows what it found and every file setup would write. Nothing is written until you confirm.
+Open the project folder in Rhizome Desktop. For a new project, start with local keyword search or [compare starters](docs/reference/guides/choosing-your-starter.md). Choose agent instructions if you want to give your coding agent access to Rhizome skills. Review the proposed files before setup. You can revisit these choices in the project's Settings.
 
-The defaults suit most projects: the Agentic Engineering workflow, guidance for the coding agents Rhizome finds, and keyword search. Semantic search needs a Voyage AI key, which you can paste now or add later.
-
-Choose **Set up Rhizome**. When it finishes, commit the files it lists so your teammates get the same setup, then choose **Open workspace**. [What each choice means](docs/reference/guides/getting-started.md#set-up-a-new-repository)
+Open the workspace and search for a term from the project. Check the matching notes and code. Review and commit the generated files to share the setup with teammates. [What setup writes](docs/reference/guides/getting-started.md#what-setup-installs)
 
 If the repository already uses Rhizome, the app asks **Trust this worktree?** instead of showing setup. A worktree is your checkout of the repository. Choose **Trust and open**. [Joining a project](docs/reference/guides/getting-started.md#join-a-project-your-team-already-uses)
 
 ### 3. Start a new agent session
 
-Setup wrote `AGENTS.md` and agent skills into the repository, plus `CLAUDE.md` for Claude Code. Your agent reads them and runs `rzm` to search the project, read its notes, and check its changes.
+If you opted into shared agent instructions, setup writes `AGENTS.md` and skills into the repository, plus `CLAUDE.md` for Claude Code. Otherwise you can enable them in project Settings when you need them. Your agent reads them and runs `rzm` to search the project, read its notes, and check its changes.
 
 Close any agent session already open in the repository and start a new one, so the agent finds the new skills. Or use the **Agent** tab in the app, which runs Claude Code or Codex in the repository for you.
 
@@ -71,11 +66,11 @@ Ask:
 
 > Use the rhizome skill to orient me to this repository. Show me the available workflow and any setup gaps before we start work.
 
-The agent should describe the Agentic Engineering workflow. If it can't find `rzm`, or Codex can't reach Rhizome, see [Make Rhizome available to your agent](docs/reference/guides/getting-started.md#make-rhizome-available-to-your-agent).
+The agent should describe the setup you chose. If it can't find `rzm`, or Codex can't reach Rhizome, see [Make Rhizome available to your agent](docs/reference/guides/getting-started.md#make-rhizome-available-to-your-agent).
 
 ### 4. Give your agent a task
 
-To shape new work:
+With Agentic Engineering and its agent instructions enabled, try shaping a change.
 
 > Use the agentic-engineering skill to help me add password reset. Start with the intended behavior and the decisions we need to make.
 
@@ -89,7 +84,7 @@ The skill sizes the work and follows your team's policy. Before you delegate imp
 
 Each window shows one repository. Three tabs matter at first:
 
-- **Notes** shows the project's Markdown and the **Delivery** view, which tracks specs, stories, and efforts from shaping to done. On any piece of work, **Copy workflow prompt** copies the prompt that continues it. Paste it into your agent.
+- **Notes** shows the project's Markdown. The **Agentic Engineering** group tracks specs, stories, and efforts from shaping to done. On any piece of work, **Copy workflow prompt** copies the prompt that continues it. Paste it into your agent.
 - **Agent** runs Claude Code or Codex in the repository.
 - **Tasks** lists scheduled agent work that needs you.
 
@@ -97,7 +92,7 @@ Press ⌘K to search the project and ? to see every shortcut. [A tour of the app
 
 ## Make it your team's process
 
-The setup gives you starting points to change. Edit `docs/engineering/` with your team's test commands, review expectations, and release steps; the skills consult those documents as they work. Change workflows and add-ons from the repository's tab in **Settings**. As you learn, improve the skills or ask an agent to build views for your project. [Adapting Rhizome](docs/reference/guides/adapting-rhizome.md)
+With Agentic Engineering, edit `docs/engineering/` with your team's test commands, review expectations, and release steps; the skills consult those documents as they work. Change workflows and add-ons from the repository's tab in **Settings**. As you learn, improve the skills or ask an agent to build views for your project. [Adapting Rhizome](docs/reference/guides/adapting-rhizome.md)
 
 ## Go deeper
 
@@ -106,7 +101,7 @@ The setup gives you starting points to change. Edit `docs/engineering/` with you
 | Install on Linux, join a project, connect an agent, or set up search keys | [Getting started](docs/reference/guides/getting-started.md) |
 | Define work, implement a spec, or capture meeting context | [Using the skills](docs/reference/guides/using-skills.md) |
 | Change team policy, skills, data, or views | [Adapting Rhizome](docs/reference/guides/adapting-rhizome.md) |
-| Build an experience: several views that run as one site, like Delivery | [Build an experience](docs/reference/guides/build-an-experience.md) |
+| Build an experience: several views that run as one site, like Agentic Engineering | [Build an experience](docs/reference/guides/build-an-experience.md) |
 | Schedule recurring agent work that commits in your checkout or on a review branch, run from the menu bar on one machine, and alerts you off-machine (check with `rzm tasks notify-test`) | [Scheduled tasks](docs/reference/guides/scheduled-tasks-guide.md) |
 | Let Rhizome learn from your agent sessions | [Compounding](docs/reference/guides/compounding.md) |
 | Browse and edit an existing AO KB's knowledge | [AO KB knowledge](pkg/app/cli/init/templates/starters/ao-kb/repo/docs/reference/guides/ao-kb.md) |
@@ -157,7 +152,7 @@ Use the following steps for a direct DMG installation when Homebrew is unavailab
    ```
 
    If another path comes first, Settings names it. Tell the user, for example to run `brew uninstall --formula atomicobject/tap/rhizome` for the CLI-only formula.
-5. Report the installed version. Tell the user to set up a repository by choosing Add Repository… in the app.
+5. Report the installed version. Tell the user to set up a repository by choosing Open a Folder… or File › Add Repository… in the app.
 
 </details>
 

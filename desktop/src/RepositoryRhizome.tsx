@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   failure,
   type BuildIdentity,
@@ -156,6 +156,19 @@ export function RepositoryRhizome({
           selectedVersion &&
           normalizeVersion(serving.version) !== normalizeVersion(selectedVersion)));
 
+  const versionDetails = useRef<HTMLDetailsElement>(null);
+  const needsAttention = !!(
+    unsupported ||
+    offer ||
+    differentBuild ||
+    override?.missing ||
+    !worktree.trusted ||
+    error
+  );
+  useEffect(() => {
+    if (needsAttention && versionDetails.current) versionDetails.current.open = true;
+  }, [needsAttention]);
+
   async function change(action: () => Promise<LocalOverrideResult | void | boolean>) {
     setBusy(true);
     onChanging?.(true);
@@ -209,8 +222,14 @@ export function RepositoryRhizome({
 
   return (
     <>
-      <section className="repo-rhizome" aria-labelledby="repo-rhizome-title">
-        <h2 id="repo-rhizome-title">Rhizome version</h2>
+      <details ref={versionDetails} className="repo-rhizome settings-group">
+        <summary>
+          <span className="settings-group-title">Rhizome version</span>
+          <span className="settings-group-value">
+            {selectedBuild?.version || selectedVersion || "Version details"}
+            {worktree.trusted ? " · Trusted" : ""}
+          </span>
+        </summary>
         {sourceDevelopment ? (
           <p>
             Development source checkout {unavailable}
@@ -342,7 +361,7 @@ export function RepositoryRhizome({
           </p>
         )}
         {busy && <p role="status">Changing Rhizome…</p>}
-      </section>
+      </details>
       {unsupported && (
         <div className="repo-settings-status" role="alert">
           <h2>This repository's Rhizome is too old to change settings here</h2>

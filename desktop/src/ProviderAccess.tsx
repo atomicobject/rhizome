@@ -205,7 +205,7 @@ export function ProviderAccess({
       <ProviderRuntimes repositories={repositories} onRestart={onRestart} />
       {providers?.length ? (
         <div className="provider-subsection">
-          <h3>Keys on this Mac</h3>
+          <h3>Keys on this computer</h3>
           <p className="hint">
             Keys are saved as plaintext in your private user configuration. Existing key values are
             never displayed.

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { request, type Scope, type SetupPlan, type SetupResult } from "./api";
+import { request, type Scope, type SetupChoices, type SetupPlan, type SetupResult } from "./api";
 import { ScopePage } from "./IndexScope";
 import { SetupSheet } from "./SetupSheet";
 
@@ -105,18 +105,34 @@ const done: SetupResult = {
   pin: { version: "v0.50.5" },
 };
 
+/** What the worktree's Rhizome reports for the choices it is asked about. */
+function reportFor(base: SetupPlan, choices?: SetupChoices): SetupPlan {
+  if (!choices) return base;
+  const reported = {
+    ...base,
+    workflow: choices.workflow,
+    addons: base.addons.map((a) => ({ ...a, enabled: choices.addons.includes(a.id) })),
+    agents: base.agents.map((a) => ({ ...a, enabled: choices.agents.includes(a.id) })),
+    search: { ...base.search, provider: choices.search },
+    agentFiles: !choices.agents.includes("none"),
+  };
+  return reported;
+}
+
 function serve(overrides: Partial<Record<string, (args: unknown) => unknown>> = {}) {
   call.mockImplementation(async (operation, args) => {
     const handle = overrides[operation];
     if (handle) return handle(args) as never;
+    if (operation === "preview") return { root: worktree, notes: [] };
     if (operation === "credential-status") return { available: true, ready: [] };
     if (operation === "team-status") return { signed_in: false, origin: "https://team.test" };
-    if (operation === "setup-report") return plan;
+    if (operation === "setup-report")
+      return reportFor(plan, (args as { choices?: SetupChoices }).choices) as never;
     if (operation === "initialize") return { result: done, folder: {} };
     throw new Error(`Unexpected operation: ${operation}`);
   });
 }
-function sheet(onOpen = vi.fn(), onManageInstallation = vi.fn()) {
+function sheet(onOpen = vi.fn(), onManageInstallation = vi.fn(), compare = false) {
   render(
     <SetupSheet
       repository={id}
@@ -125,68 +141,193 @@ function sheet(onOpen = vi.fn(), onManageInstallation = vi.fn()) {
       onManageInstallation={onManageInstallation}
     />,
   );
+  fireEvent.click(
+    screen.getByRole("button", { name: compare ? "Compare starters" : "Review setup…" }),
+  );
   return { onOpen, onManageInstallation };
 }
 function calls(operation: string) {
   return call.mock.calls.filter(([name]) => name === operation).map(([, args]) => args);
 }
+function disclose(name: string) {
+  const summary = screen.getByText(name, { selector: "summary" });
+  (summary.parentElement as HTMLDetailsElement).open = true;
+}
+/** Waits for the report of the latest choices, which Set up needs. */
+async function setUp() {
+  const button = screen.getByRole("button", { name: "Set up Rhizome" });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
+const quick = {
+  workflow: "none",
+  addons: [],
+  agents: ["none"],
+  search: "off",
+  skip: [],
+  keepIndexed: [],
+  includeIgnored: [],
+};
 beforeEach(() => vi.resetAllMocks());
 
 describe("setup sheet", () => {
-  it("sets up with the changed choices and sends the key only with setup", async () => {
+  it("compares starters from the preview and preserves the draft when revisiting notes", async () => {
+    serve();
+    sheet(undefined, undefined, true);
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Shared guidance/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review setup…" }));
+    await waitFor(() =>
+      expect(calls("setup-report").at(-1)).toMatchObject({ choices: { agents: [] } }),
+    );
+    expect(calls("initialize")).toHaveLength(0);
+  });
+
+  it("starts with search alone and writes no starter or agent files", async () => {
     serve();
     const { onOpen } = sheet();
     expect(await screen.findByRole("heading", { name: "Set up Rhizome in acme" })).toBeVisible();
-    expect(screen.getByText("all Markdown (3 notes in docs/)")).toBeVisible();
+    expect(calls("setup-report")).toEqual([{ id, worktree, choices: quick }]);
+    const summary = screen.getByRole("region", { name: "Quick setup" });
+    expect(
+      within(summary).getByText("all Markdown (3 notes in docs/). Go (2 files)."),
+    ).toBeVisible();
+    expect(within(summary).getByText("Search only")).toBeVisible();
+    expect(within(summary).getByText("Off")).toBeVisible();
+    expect(
+      within(summary).getByText("Keywords and filenames. Search by meaning stays off."),
+    ).toBeVisible();
     expect(
       screen.getByText(
         "Pins Rhizome v0.50.5 for this repository and trusts this worktree to run it.",
       ),
     ).toBeVisible();
 
+    await setUp();
+    expect(await screen.findByRole("heading", { name: "Rhizome is set up in acme" })).toBeVisible();
+    expect(calls("initialize")).toEqual([{ id, worktree, choices: quick }]);
+    expect(
+      screen.getByText(
+        "Open the workspace and search for a term you know is in your notes or code.",
+      ),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open workspace" }));
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("sets up with the changed choices and sends the key only with setup", async () => {
+    serve();
+    sheet();
+    await screen.findByRole("heading", { name: "Set up Rhizome in acme" });
+    disclose("Change choices");
     fireEvent.click(screen.getByRole("checkbox", { name: /Action items/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Codex/ }));
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "voyage" } });
     fireEvent.change(screen.getByLabelText("Voyage API Key"), { target: { value: "  pa-test  " } });
     await waitFor(() => expect(calls("setup-report")).toHaveLength(2));
     expect(calls("setup-report")[1]).toMatchObject({
-      choices: { addons: [], agents: ["claude", "codex"] },
+      choices: { addons: ["action-items"], agents: ["codex"], search: "voyage" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Set up Rhizome" }));
+    await setUp();
     expect(await screen.findByRole("heading", { name: "Rhizome is set up in acme" })).toBeVisible();
     expect(calls("initialize")).toEqual([
       {
         id,
         worktree,
         key: "pa-test",
-        choices: {
-          workflow: "agentic-engineering",
-          addons: [],
-          agents: ["claude", "codex"],
-          search: "voyage",
-          skip: [],
-          keepIndexed: [],
-          includeIgnored: [],
-        },
+        choices: { ...quick, addons: ["action-items"], agents: ["codex"], search: "voyage" },
       },
     ]);
     expect(JSON.stringify(calls("setup-report"))).not.toContain("pa-test");
     expect(screen.getByText("Voyage API Key saved to ~/.config/rhizome/config.yml")).toBeVisible();
+    expect(screen.getByText(/Commit .rhizome\/ and AGENTS.md so your team shares/)).toBeVisible();
     expect(
-      screen.getByText("Commit .rhizome/ and AGENTS.md so your team shares this setup."),
+      screen.getByText("Add a Person note for each assignee before you assign a checkbox to them."),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Open workspace" }));
-    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("holds Set up until the report describes the latest choices", async () => {
+    let answer: (plan: SetupPlan) => void = () => {};
+    serve({
+      "setup-report": (args) => {
+        const { choices } = args as { choices: SetupChoices };
+        if (choices.agents.includes("none")) return reportFor(plan, choices);
+        return new Promise<SetupPlan>((resolve) => (answer = resolve));
+      },
+    });
+    sheet();
+    const button = await screen.findByRole("button", { name: "Set up Rhizome" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(screen.getByRole("checkbox", { name: /Shared guidance/ }));
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(calls("setup-report")).toHaveLength(2));
+    expect(button).toBeDisabled();
+    answer(reportFor(plan, { ...quick, agents: [] }));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByText("Shared files only")).toBeVisible();
+    fireEvent.click(button);
+    await screen.findByRole("heading", { name: "Rhizome is set up in acme" });
+    expect(calls("initialize")[0]).toMatchObject({ choices: { agents: [] } });
+  });
+
+  it("stages both starters from the guide and keeps other choices", async () => {
+    const kb = {
+      id: "kb",
+      label: "Knowledge Base",
+      description: "Claims and sources",
+      defaultFor: [],
+      enabled: false,
+    };
+    const withKb = { ...plan, addons: [...plan.addons, kb] };
+    serve({
+      "setup-report": (args) => reportFor(withKb, (args as { choices: SetupChoices }).choices),
+    });
+    sheet();
+    await screen.findByRole("heading", { name: "Set up Rhizome in acme" });
+    disclose("Change choices");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Cursor/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare starters…" }));
+
+    expect(screen.getByRole("heading", { name: "Search Selected" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Knowledge Base" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Agentic Engineering" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Use both" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Selected · Agentic Engineering, Action items, and Knowledge Base",
+    );
+    expect(calls("initialize")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Back to setup" }));
+
+    const summary = screen.getByRole("region", { name: "Quick setup" });
+    await waitFor(() =>
+      expect(
+        within(summary).getByText("Agentic Engineering, Action items, and Knowledge Base"),
+      ).toBeVisible(),
+    );
+    expect(within(summary).getByText("Shared files and Cursor")).toBeVisible();
+    await setUp();
+    await screen.findByRole("heading", { name: "Rhizome is set up in acme" });
+    expect(calls("initialize")[0]).toMatchObject({
+      choices: {
+        workflow: "agentic-engineering",
+        addons: ["action-items", "kb"],
+        agents: ["cursor"],
+      },
+    });
+    expect(screen.getByText(/Record the current behavior as claims/)).toBeVisible();
   });
 
   it("never sends a key typed for another provider", async () => {
     serve();
     sheet();
-    fireEvent.change(await screen.findByLabelText("Voyage API Key"), {
+    fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "voyage" } });
+    fireEvent.change(screen.getByLabelText("Voyage API Key"), {
       target: { value: "pa-voyage" },
     });
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "off" } });
-    fireEvent.click(screen.getByRole("button", { name: "Set up Rhizome" }));
+    await setUp();
     await screen.findByRole("heading", { name: "Rhizome is set up in acme" });
     expect(calls("initialize")[0]).not.toHaveProperty("key");
     expect(calls("initialize")[0]).toMatchObject({ choices: { search: "off" } });
@@ -195,10 +336,10 @@ describe("setup sheet", () => {
   it("follows a workflow's default add-ons when the workflow changes", async () => {
     serve();
     sheet();
-    fireEvent.click(await screen.findByRole("radio", { name: /Search and agent guidance only/ }));
-    expect(screen.getByRole("checkbox", { name: /Action items/ })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("radio", { name: /Agentic Engineering/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Agentic Engineering/ }));
     expect(screen.getByRole("checkbox", { name: /Action items/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: /No engineering workflow/ }));
+    expect(screen.getByRole("checkbox", { name: /Action items/ })).not.toBeChecked();
   });
 
   it("offers an optional add-on unchecked and sets it up only when checked", async () => {
@@ -210,12 +351,18 @@ describe("setup sheet", () => {
       optional: true,
       enabled: false,
     };
-    serve({ "setup-report": () => ({ ...plan, addons: [...plan.addons, compounding] }) });
+    const withCompounding = { ...plan, addons: [...plan.addons, compounding] };
+    serve({
+      "setup-report": (args) =>
+        reportFor(withCompounding, (args as { choices: SetupChoices }).choices),
+    });
     sheet();
     const box = await screen.findByRole("checkbox", { name: /Compounding/ });
     expect(box).not.toBeChecked();
+    disclose("Change choices");
     expect(screen.getByText("Review agent sessions for recurring friction.")).toBeVisible();
-    fireEvent.click(screen.getByRole("radio", { name: /Search and agent guidance only/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Agentic Engineering/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /No engineering workflow/ }));
     fireEvent.click(screen.getByRole("radio", { name: /Agentic Engineering/ }));
     expect(box).not.toBeChecked();
 
@@ -225,7 +372,7 @@ describe("setup sheet", () => {
         choices: { addons: ["action-items", "compounding"] },
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Set up Rhizome" }));
+    await setUp();
     await screen.findByRole("heading", { name: "Rhizome is set up in acme" });
     expect(calls("initialize")[0]).toMatchObject({
       choices: { addons: ["action-items", "compounding"] },
@@ -240,15 +387,20 @@ describe("setup sheet", () => {
       defaultFor: [],
       enabled: false,
     };
-    serve({ "setup-report": () => ({ ...plan, addons: [...plan.addons, knowledge] }) });
+    const withKnowledge = { ...plan, addons: [...plan.addons, knowledge] };
+    serve({
+      "setup-report": (args) =>
+        reportFor(withKnowledge, (args as { choices: SetupChoices }).choices),
+    });
     sheet();
-    const box = await screen.findByRole("checkbox", { name: /AO KB knowledge/ });
+    fireEvent.click(await screen.findByRole("radio", { name: /Agentic Engineering/ }));
+    const box = screen.getByRole("checkbox", { name: /AO KB knowledge/ });
     fireEvent.click(box);
-    fireEvent.click(screen.getByRole("radio", { name: /Search and agent guidance only/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /No engineering workflow/ }));
     expect(box).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Action items/ })).not.toBeChecked();
 
-    fireEvent.click(screen.getByRole("button", { name: "Set up Rhizome" }));
+    await setUp();
     await screen.findByRole("heading", { name: "Rhizome is set up in acme" });
     expect(calls("initialize")[0]).toMatchObject({
       choices: { workflow: "none", addons: ["aokb"] },
@@ -270,7 +422,7 @@ describe("setup sheet", () => {
     fireEvent.change(screen.getByLabelText("Folder or file"), { target: { value: "tools/sdk" } });
     fireEvent.click(screen.getByRole("button", { name: "Index ignored folder" }));
     fireEvent.click(screen.getByRole("button", { name: "Back to setup" }));
-    fireEvent.click(screen.getByRole("button", { name: "Set up Rhizome" }));
+    await setUp();
 
     await screen.findByRole("heading", { name: "Rhizome is set up in acme" });
     expect(calls("initialize")[0]).toMatchObject({
@@ -339,7 +491,7 @@ describe("setup sheet", () => {
             message: "nope is not a folder or file in this repository",
           };
         }
-        return plan;
+        return reportFor(plan, choices as SetupChoices);
       },
     });
     sheet();
@@ -351,7 +503,9 @@ describe("setup sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo skip: nope" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Back to setup" }));
-    expect(screen.getByRole("button", { name: "Set up Rhizome" })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Set up Rhizome" })).toBeEnabled(),
+    );
   });
 
   it("offers only Open workspace when setup wrote part of the configuration", async () => {
@@ -377,9 +531,9 @@ describe("setup sheet", () => {
     });
     sheet();
     fireEvent.click(await screen.findByRole("checkbox", { name: /Action items/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Set up Rhizome" }));
+    await setUp();
     expect(await screen.findByText("Setup failed: disk full")).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: /Action items/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Action items/ })).toBeChecked();
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 });
@@ -459,15 +613,15 @@ it("refreshes current setup choices when an earlier import completes", async () 
   });
   sheet();
   fireEvent.click(await screen.findByRole("button", { name: "Re-import selected keys" }));
-  fireEvent.click(screen.getByRole("radio", { name: /Search and agent guidance only/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Agentic Engineering/ }));
   await waitFor(() => expect(calls("setup-report")).toHaveLength(2));
   finishImport();
   await waitFor(() => expect(calls("setup-report")).toHaveLength(3));
-  expect(calls("setup-report")[2]).toMatchObject({ choices: { workflow: "none", addons: [] } });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Set up Rhizome" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Set up Rhizome" }));
+  const staged = { workflow: "agentic-engineering", addons: ["action-items"] };
+  expect(calls("setup-report")[2]).toMatchObject({ choices: staged });
+  await setUp();
   await screen.findByRole("heading", { name: "Rhizome is set up in acme" });
-  expect(calls("initialize")[0]).toMatchObject({ choices: { workflow: "none", addons: [] } });
+  expect(calls("initialize")[0]).toMatchObject({ choices: staged });
 });
 
 it.each(["failure", "cancel"])("preserves a typed search key after import %s", async (outcome) => {
@@ -493,13 +647,15 @@ it.each(["failure", "cancel"])("preserves a typed search key after import %s", a
     },
   });
   sheet();
-  fireEvent.change(await screen.findByLabelText("Voyage API Key"), {
+  fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "voyage" } });
+  fireEvent.change(screen.getByLabelText("Voyage API Key"), {
     target: { value: "synthetic-manual-key" },
   });
+  await waitFor(() => expect(calls("setup-report")).toHaveLength(2));
   fireEvent.click(await screen.findByRole("button", { name: "Re-import selected keys" }));
   if (outcome === "cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel import" }));
   else rejectImport();
-  await waitFor(() => expect(calls("setup-report")).toHaveLength(2));
+  await waitFor(() => expect(calls("setup-report")).toHaveLength(3));
   expect(screen.getByLabelText("Voyage API Key")).toHaveValue("synthetic-manual-key");
 });
 
@@ -518,6 +674,8 @@ it("offers team sign-in beside key import and refreshes the plan after it", asyn
     }),
   });
   sheet();
+  await screen.findByRole("heading", { name: "Set up Rhizome in acme" });
+  disclose("Search keys and sign-in");
   expect(await screen.findByText(/import your own keys from 1Password below/)).toBeVisible();
   await waitFor(() => expect(calls("setup-report")).toHaveLength(1));
   const signIn = screen.getByRole("button", { name: "Sign in with Atomic Object" });

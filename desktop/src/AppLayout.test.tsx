@@ -21,7 +21,7 @@ afterEach(() => {
 
 it("reasserts native layout on resize even when the DOM rectangle is unchanged", async () => {
   render(<App />);
-  await screen.findByRole("button", { name: "Add Repository…" });
+  await screen.findByRole("button", { name: "Open a Folder…" });
   const layouts = () => vi.mocked(request).mock.calls.filter(([op]) => op === "layout");
   await waitFor(() => expect(layouts().length).toBeGreaterThan(0));
   const before = layouts().length;

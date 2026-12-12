@@ -194,11 +194,26 @@ describe("repository settings", () => {
     expect(screen.getByRole("checkbox", { name: /Compounding/ })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Claude Code/ })).toBeChecked();
     expect(screen.getByLabelText("Search")).toHaveValue("voyage");
+    const version = screen.getByText("Rhizome version");
+    expect(version.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(version);
     expect(screen.getByRole("radio", { name: /Pinned version, v0.51.0/ })).toBeChecked();
     expect(screen.queryByRole("region", { name: "Unapplied changes" })).toBeNull();
     expect(calls("settings-report")).toEqual([{ id, worktree }]);
     fireEvent.click(screen.getByRole("button", { name: "Edit rules…" }));
     expect(onEditRules).toHaveBeenCalled();
+  });
+
+  it("groups each setting with its current value", async () => {
+    serve();
+    tab();
+    await screen.findByRole("radio", { name: /Agentic Engineering/ });
+    const value = (title: string) =>
+      screen.getByText(title, { selector: ".settings-group-title" }).nextElementSibling;
+    expect(value("Workflow")).toHaveTextContent("Agentic Engineering");
+    expect(value("Add-ons")).toHaveTextContent("Action items");
+    expect(value("Agent guidance")).toHaveTextContent("Shared files and Claude Code");
+    expect(value("Search")).toHaveTextContent("Voyage AI");
   });
 
   it("stages changes, lists what they write, and applies only what changed", async () => {
@@ -207,6 +222,7 @@ describe("repository settings", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: /Cursor/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Compounding/ }));
     const bar = screen.getByRole("region", { name: "Unapplied changes" });
+    expect(within(bar).getByRole("button", { name: "Apply changes" })).toBeDisabled();
     expect(within(bar).getByText("2 changes not applied")).toBeVisible();
     expect(screen.getAllByRole("img", { name: "Changed" }).length).toBeGreaterThanOrEqual(2);
     expect(onChanged).toHaveBeenLastCalledWith(true);
@@ -238,6 +254,7 @@ describe("repository settings", () => {
     serve();
     tab();
     fireEvent.click(await screen.findByRole("checkbox", { name: /Cursor/ }));
+    fireEvent.click(screen.getByText("Rhizome version"));
     expect(screen.getByRole("radio", { name: /The app's Rhizome/ })).toBeDisabled();
     expect(screen.getByText("Apply or discard your changes to change Rhizome.")).toBeVisible();
   });
@@ -245,9 +262,10 @@ describe("repository settings", () => {
   it("keeps a failed Rhizome change's error after the settings reload", async () => {
     serve();
     tab({}, { onSelect: vi.fn().mockRejectedValue(new Error("Could not restart the runtime.")) });
+    fireEvent.click(await screen.findByText("Rhizome version"));
     fireEvent.click(await screen.findByRole("radio", { name: /The app's Rhizome/ }));
     await waitFor(() => expect(calls("settings-report").length).toBeGreaterThan(1));
-    expect(await screen.findByRole("checkbox", { name: /Cursor/ })).toBeVisible();
+    expect(await screen.findByRole("checkbox", { name: /Cursor/ })).toBeInTheDocument();
     expect(screen.getByText("Could not restart the runtime.")).toBeVisible();
   });
 
@@ -258,7 +276,7 @@ describe("repository settings", () => {
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "off" } });
     expect(screen.getByText("2 changes not applied")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Undo agents" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo agent guidance" }));
     expect(screen.getByRole("checkbox", { name: /Cursor/ })).not.toBeChecked();
     expect(screen.getByText("1 change not applied")).toBeVisible();
 
@@ -304,7 +322,7 @@ describe("repository settings", () => {
       }),
     );
     // Back on the current workflow, the override changes nothing.
-    fireEvent.click(screen.getByRole("radio", { name: /Search and agent guidance only/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /No engineering workflow/ }));
     expect(screen.queryByRole("region", { name: "Unapplied changes" })).toBeNull();
   });
 
@@ -331,7 +349,7 @@ describe("repository settings", () => {
     const { onProviderSettings } = tab();
     fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "openai" } });
     expect(screen.getByText("Needs a key on this Mac")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Save a key in Rhizome on this Mac" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save a key in App settings" }));
     expect(onProviderSettings).toHaveBeenCalled();
   });
 
@@ -462,5 +480,94 @@ describe("repository settings", () => {
       screen.getByRole("button", { name: "Use the app's Rhizome for this repository" }),
     ).toHaveClass("primary");
     expect(calls("trust")).toEqual([{ id, worktree }]);
+  });
+
+  it("stages guide answers on top of other changes and applies them together", async () => {
+    const kb = {
+      id: "kb",
+      label: "Knowledge Base",
+      description: "Claims and sources",
+      defaultFor: [],
+      enabled: false,
+    };
+    serve({
+      "settings-report": (args) => {
+        const plan = report((args as { choices?: SettingsChoices }).choices);
+        const add = (args as { choices?: SettingsChoices }).choices?.addAddons ?? [];
+        return { ...plan, addons: [...plan.addons, { ...kb, enabled: add.includes("kb") }] };
+      },
+    });
+    tab();
+    fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "off" } });
+    fireEvent.click(screen.getByRole("button", { name: "Compare starters…" }));
+    expect(screen.getByRole("heading", { name: "Agentic Engineering Selected" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore Knowledge Base" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Claims and the sources behind them/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Shared guidance/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("Agent guidance · Off");
+    expect(calls("settings-apply")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Back to settings" }));
+
+    const bar = screen.getByRole("region", { name: "Unapplied changes" });
+    expect(within(bar).getByText("3 changes not applied")).toBeVisible();
+    const apply = within(bar).getByRole("button", { name: "Apply changes" });
+    await waitFor(() => expect(apply).toBeEnabled());
+    fireEvent.click(apply);
+    await waitFor(() =>
+      expect(calls("settings-apply")).toEqual([
+        { id, worktree, choices: { agents: ["none"], search: "off", addAddons: ["kb"] } },
+      ]),
+    );
+  });
+
+  it("leaves shared guidance alone when an older report cannot tell whether it is enabled", async () => {
+    serve({
+      "settings-report": (args) => {
+        const choices = (args as { choices?: SettingsChoices }).choices;
+        return {
+          ...report(choices),
+          agents: current.agents.map((a) => ({ ...a, enabled: false })),
+        };
+      },
+    });
+    tab();
+    expect(await screen.findByText("Shared guidance unknown")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "off" } });
+    await waitFor(() =>
+      expect(calls("settings-report").at(-1)).toEqual({ id, worktree, choices: { search: "off" } }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Enable shared guidance" }));
+    await waitFor(() =>
+      expect(calls("settings-report").at(-1)).toEqual({
+        id,
+        worktree,
+        choices: { search: "off", agents: [] },
+      }),
+    );
+  });
+
+  it("reads agent files that are off and turns shared files back on", async () => {
+    serve({
+      "settings-report": (args) => {
+        const choices = (args as { choices?: SettingsChoices }).choices;
+        const off = {
+          ...current,
+          agents: current.agents.map((a) => ({ ...a, enabled: false })),
+          agentFiles: false,
+        };
+        return choices ? { ...report(choices), agentFiles: true } : off;
+      },
+    });
+    tab();
+    const shared = await screen.findByRole("checkbox", { name: /Shared guidance/ });
+    expect(shared).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Claude Code/ })).not.toBeChecked();
+    fireEvent.click(shared);
+    await waitFor(() =>
+      expect(calls("settings-report").at(-1)).toEqual({ id, worktree, choices: { agents: [] } }),
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: /Shared guidance/ }));
+    expect(screen.queryByRole("region", { name: "Unapplied changes" })).toBeNull();
   });
 });

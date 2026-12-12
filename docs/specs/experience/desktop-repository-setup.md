@@ -1,9 +1,9 @@
 ---
 type: ExperienceSpec
 id: SPEC-0118
-summary: "Rhizome Desktop sets up an unconfigured worktree from one review sheet backed by rzm init's machine-readable report, lets a person change a set-up repository's workflow, add-ons, agents, and search provider from a Settings tab, and gives every repository a page for administering what gets indexed, including rules inherited from .gitignore."
+summary: "Preview a folder in Rhizome Desktop, compare starter choices, review setup files and change repository settings and indexing rules later."
 spec-status: active
-last-updated: 2026-11-15
+last-updated: 2026-12-11
 aliases:
   - SPEC-0118
 ---
@@ -12,7 +12,7 @@ aliases:
 
 ## Summary
 
-Opening a folder that has no Rhizome configuration in [[rhizome-desktop|Rhizome Desktop]] today shows one button that runs `rzm init` with every default, and that button reports only an exit status when something fails. This spec replaces it with a setup sheet that does in the app what the first run of [[init-starter-workflow|rzm init]] does in a terminal. The sheet shows what Rhizome found and preselects the recommended choices: a workflow and its add-ons, the agents to set up, a semantic search provider with an optional key, and ignored nested repositories to include. It lists what setup will write. One button writes everything, trusts the worktree, and shows the summary the terminal prints.
+In [[rhizome-desktop|Rhizome Desktop]], someone opening a new folder can preview a sample of their work after trust, start with local search, or compare workflows before setup. One example shows how to find a decision, maintain a sourced answer in a Knowledge Base, or plan and verify a change with Agentic Engineering. A person can combine both starters. Connecting an agent is a separate choice. The sheet reviews the changes [[init-starter-workflow|rzm init]] will make before applying them.
 
 The same app also gets a "What gets indexed" page. It shows every rule that decides which paths Rhizome indexes: the rules in `.rhizome/ignore`, the rules inherited from `.gitignore` files, the built-in list, and configuration excludes. It lets the user add and remove Rhizome's own rules. The setup sheet opens the page before anything is written, and a repository's options open it at any time afterward.
 
@@ -52,11 +52,13 @@ The app does not reimplement setup. Each step runs the Rhizome executable that o
 
 #### Acceptance Criteria
 
-- An unconfigured worktree shows the setup sheet instead of the current setup panel. Opening the sheet writes nothing. When the executable that would set up the folder is repository-selected, as in a Rhizome source checkout, the existing trust step comes first, and the sheet follows it.
+- An empty library offers a folder picker. For an unconfigured worktree, the person can preview real project content after trust. The preview reads a bounded sample in memory, respects exclusions and creates no project files or persistent index. An empty or unavailable sample leaves setup accessible. Running a repository-selected executable still requires trust.
+- Quick setup starts with local search, without a workflow, add-ons, agent files, provider key or sign-in. The person can inspect the files and adjust the draft before applying it.
+- The guide compares search alone, Knowledge Base, Agentic Engineering and both together on one example. Each explains when it fits, what the person maintains and what they get back. Choosing a combination stages the corresponding available workflow and add-ons for review.
 - The sheet names the folder and path and reports the docs, code, and suggested skips in the plain words `rzm init` prints, without config keys or glob syntax.
 - Workflow choices, their descriptions, and the recommended choice come from the executable's report. The default add-on for each workflow (today, Action items) appears as a checkbox. It is checked when the chosen workflow activates it by default, and it can be turned on when the workflow does not include it.
-- Agents appear as checkboxes for Claude Code, Codex, and Cursor. Each is preselected the way the terminal infers it and shows why: a repository marker or an installed command. The sheet says that AGENTS.md and shared skills are always written.
-- Search offers Voyage AI, OpenAI, Ollama, and Off. It preselects the recommended provider and shows each provider's readiness as the app's environment and the global Rhizome configuration see it. That is what the runtime the app starts will see. When the chosen provider needs a key, a password field accepts it. When the executable bundles Atomic Object team keys, the field also accepts the Atomic Object Rhizome key, as the terminal prompt does. Leaving the field empty sets up without semantic search and says how to add a key later.
+- Agent guidance is optional. The person can distinguish shared instructions and skills from support for named agents and from skipping agent files entirely.
+- Search offers Voyage AI, OpenAI, Ollama, and Off. It starts off for local search and shows each provider's readiness as the app's environment and the global Rhizome configuration see it. That is what the runtime the app starts will see. When the chosen provider needs a key, a password field accepts it. When the executable bundles Atomic Object team keys, the field also accepts the Atomic Object Rhizome key, as the terminal prompt does. Leaving the field empty sets up without semantic search and says how to add a key later.
 - Each ignored nested Git repository that init would ask about appears as an unchecked option to include it.
 - A Writes row summarizes the files setup will create for the current choices and can expand to list all of them. It refreshes when a choice changes and shows that it is refreshing.
 - The Skip row opens the What gets indexed page (US2) for this worktree. Edits made there before setup are part of the same Set up.
@@ -94,9 +96,10 @@ The app does not reimplement setup. Each step runs the Rhizome executable that o
 
 #### Acceptance Criteria
 
-- Settings has two tabs when the window shows a repository: one for Rhizome on this Mac, holding the existing app settings, and one named for the repository and its worktree. The repository's options menu has "Repository Settings…" in place of "What Gets Indexed…", and it opens Settings on the repository tab. Settings opened another way shows the tab last chosen.
+- When the window shows a repository, Settings has an App tab for this computer and a This project tab with the repository and worktree name. The repository's options menu has "Repository Settings…" in place of "What Gets Indexed…", and it opens Settings on the repository tab. Settings opened another way shows the tab last chosen.
+- Settings groups common choices ahead of advanced controls. The same guide can revise the project's starter choices. Opening or dismissing it preserves the current settings. Selecting a recommendation updates the draft, keeping unrelated choices until the person reviews and applies the changes.
 - The repository tab reads the current choices from the worktree's selected executable and shows them in the setup sheet's rows: workflow, add-ons (optional add-ons included, so an installed one is never hidden), agents, and semantic search with each provider's readiness. It also shows a What gets indexed row whose Edit rules action opens the page from US2.
-- A Rhizome version section stays at the top even when the settings report fails. Managed worktrees offer Pinned version with the version from `.rhizome/config.yml`, The app's Rhizome, and Another executable through the existing file picker. The active choice shows a capability warning when it cannot report settings. Trusted worktrees say "Trusted on this Mac". Source checkouts show their development build without ineffective choices; external and global authority name their default execution instead of offering a pin. The app choice uses the bundled executable even when a global override exists, falls back to the app's global executable for portable installs, and is hidden when neither exists. An advance offer also appears inline when settings are readable.
+- The Rhizome version row starts collapsed at the top. It opens for trust, updates, version problems and recovery, including when the selected executable lacks settings support. Managed worktrees offer Pinned version with the version from `.rhizome/config.yml`, The app's Rhizome, and Another executable through the existing file picker. The active choice shows a capability warning when it cannot report settings. Trusted worktrees say "Trusted on this Mac". Source checkouts show their development build without ineffective choices; external and global authority name their default execution instead of offering a pin. The app choice uses the bundled executable even when a global override exists, falls back to the app's global executable for portable installs, and is hidden when neither exists. An advance offer also appears inline when settings are readable.
 - Changing a choice marks its row as changed and offers Undo for that row. A bar at the bottom names the number of changed rows, lists the changes and every file they write, and offers Discard and Apply changes. The list refreshes when a choice changes and shows that it is refreshing. Generated files that are out of date are listed too, so the bar also appears when there is nothing to change but Rhizome has updates for this repository.
 - Choosing a provider that is not ready says why and links to the app's provider settings, where its key is saved.
 - Apply changes runs the worktree's selected executable once with the chosen options. While it runs, other changes are disabled. On success, the tab reloads the choices, shows what was written in the summary lines the terminal prints, names files someone edited that were kept, and asks the person to commit the changed paths.
@@ -113,6 +116,7 @@ The app does not reimplement setup. Each step runs the Rhizome executable that o
   - the workflow choices with labels, descriptions, and the recommended choice
   - the add-on starters, optional add-ons included and marked optional but not enabled unless chosen, with labels, descriptions, and which workflows activate each by default
   - for each workflow choice and add-on, the repository signals that suggest it (`fit`) and its cautions (`cautions`) when its starter declares them, and the sorted type names its starters' module ontologies declare (`types`), including the starters they require
+  - whether shared agent guidance is enabled (`agentFiles`), even when no named agent is selected
   - for each of Claude Code, Codex, and Cursor: whether it would be enabled and why (repository marker or installed command)
   - each search provider's label and readiness, the name of the key it needs, whether team keys are offered, and the recommended provider
   - ignored nested repository candidates

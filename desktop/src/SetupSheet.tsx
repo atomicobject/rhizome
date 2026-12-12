@@ -12,75 +12,68 @@ import { CredentialImport } from "./CredentialImport";
 import { TeamAccount } from "./TeamAccount";
 import { IndexScope, rulePath, type RuleAction } from "./IndexScope";
 import { Elapsed, Notice } from "./Status";
+import { ProjectPreview } from "./ProjectPreview";
+import { AgentChoices } from "./guide/AgentChoices";
+import {
+  QUICK_SETUP,
+  agentSummary,
+  firstAction,
+  joinWords,
+  stageChoices,
+  starterSummary,
+  toggle,
+  withWorkflow,
+  workflowChoices,
+} from "./guide/choices";
+import { StarterGuide } from "./guide/StarterGuide";
+import "./guide/guide.css";
 
 /** How long the sheet waits after a change before asking for a fresh report. */
 const REFRESH_MS = 250;
 
-function choicesFrom(plan: SetupPlan): SetupChoices {
-  return {
-    workflow: plan.workflow,
-    addons: plan.addons.filter((a) => a.enabled).map((a) => a.id),
-    agents: plan.agents.filter((a) => a.enabled).map((a) => a.id),
-    search: plan.search.provider,
-    skip: [],
-    keepIndexed: [],
-    includeIgnored: plan.ignoredRepositories.filter((r) => r.included).map((r) => r.path),
-  };
-}
-
-function toggle(list: string[], value: string, on: boolean) {
-  return on ? [...list.filter((v) => v !== value), value] : list.filter((v) => v !== value);
-}
-
-/** "a", "a and b", "a, b, and c". */
-function joinWords(words: string[]) {
-  if (words.length < 3) return words.join(" and ");
-  return `${words.slice(0, -1).join(", ")}, and ${words[words.length - 1]}`;
-}
-
-const detected = { marker: "in this repository", installed: "installed" };
-
-/** The first-run setup of one unconfigured worktree: everything rzm init
- * asks in a terminal, preselected from its report, then one Set up. */
+/** The first-run setup of one unconfigured worktree. It starts with search
+ * alone; every choice rzm init asks in a terminal is a disclosure or the
+ * starter guide away, and nothing is written until Set up. */
 export function SetupSheet({
   repository,
   worktree,
   onOpen,
   onManageInstallation,
+  onTrusted,
 }: {
   repository: string;
   worktree: string;
   /** Continues into the normal open steps. */
   onOpen: () => void;
   onManageInstallation: () => void;
+  onTrusted?: () => void;
 }) {
   const [plan, setPlan] = useState<SetupPlan | null>(null);
-  const [choices, setChoices] = useState<SetupChoices | null>(null);
+  const [choices, change] = useState<SetupChoices>(QUICK_SETUP);
+  /** The choices the plan describes; any others are not reported yet. */
+  const [reported, setReported] = useState<SetupChoices | null>(null);
   const [problem, setProblem] = useState<Failure | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [key, setKey] = useState("");
   const [credentialRevision, setCredentialRevision] = useState(0);
-  const [view, setView] = useState<"sheet" | "scope">("sheet");
+  const [view, setView] = useState<"preview" | "sheet" | "scope" | "guide">("preview");
+  const previewing = view === "preview";
   const [started, setStarted] = useState<number | null>(null);
   const [setupError, setSetupError] = useState<Failure | null>(null);
   const [result, setResult] = useState<SetupResult | null>(null);
   const alive = useRef(true);
   const reports = useRef(0);
-  const edited = useRef(false);
   const id = repository;
 
-  async function report(next?: SetupChoices) {
+  async function report(next: SetupChoices) {
     const ticket = ++reports.current;
     setRefreshing(true);
     try {
-      const fresh = await request(
-        "setup-report",
-        next ? { id, worktree, choices: next } : { id, worktree },
-      );
+      const fresh = await request("setup-report", { id, worktree, choices: next });
       if (!alive.current || ticket !== reports.current) return;
       setPlan(fresh);
+      setReported(next);
       setProblem(null);
-      if (!next) setChoices(choicesFrom(fresh));
     } catch (cause) {
       if (alive.current && ticket === reports.current) setProblem(failure(cause));
     } finally {
@@ -90,26 +83,26 @@ export function SetupSheet({
 
   useEffect(() => {
     alive.current = true;
-    void report();
     return () => {
       alive.current = false;
     };
-    // One sheet per worktree; the caller keys it by worktree.
   }, []);
 
+  // Preview needs no init report. Invalidate the last report as soon as the
+  // draft changes, including while a newer request is waiting to start.
   useEffect(() => {
-    if (!choices || (!edited.current && credentialRevision === 0)) return;
-    const timer = window.setTimeout(() => void report(choices), REFRESH_MS);
-    return () => window.clearTimeout(timer);
-  }, [choices, credentialRevision]);
-
-  function change(next: SetupChoices) {
-    edited.current = true;
-    setChoices(next);
-  }
+    if (previewing) return;
+    let timer: number | undefined;
+    if (!plan) void report(choices);
+    else timer = window.setTimeout(() => void report(choices), REFRESH_MS);
+    return () => {
+      ++reports.current;
+      window.clearTimeout(timer);
+    };
+  }, [previewing, choices, credentialRevision]);
 
   async function setUp() {
-    if (!choices || !plan) return;
+    if (!plan) return;
     const chosen = plan.search.providers.find((p) => p.id === choices.search);
     // Only a provider that still needs a key receives one.
     const typed = chosen?.key && !chosen.ready ? key.trim() : "";
@@ -137,7 +130,19 @@ export function SetupSheet({
     }
   }
 
-  if (!plan || !choices) {
+  if (previewing) {
+    return (
+      <ProjectPreview
+        repository={repository}
+        worktree={worktree}
+        onSetup={() => setView("sheet")}
+        onCompare={() => setView("guide")}
+        onTrusted={onTrusted}
+      />
+    );
+  }
+
+  if (!plan) {
     if (!problem) return <Notice title="Checking what Rhizome would set up…" />;
     if (problem.code === "trust_required") {
       return (
@@ -152,7 +157,7 @@ export function SetupSheet({
             disabled={refreshing}
             onClick={() =>
               void request("trust", { id, worktree })
-                .then(() => report())
+                .then(() => report(choices))
                 .catch((cause) => setProblem(failure(cause)))
             }
           >
@@ -182,7 +187,7 @@ export function SetupSheet({
           {(unsupported || problem.code === "missing_executable") && (
             <button onClick={onManageInstallation}>Manage installation</button>
           )}
-          <button className="primary" disabled={refreshing} onClick={() => void report()}>
+          <button className="primary" disabled={refreshing} onClick={() => void report(choices)}>
             Try again
           </button>
         </div>
@@ -195,6 +200,10 @@ export function SetupSheet({
       <section className="setup-sheet" aria-labelledby="setup-title">
         <h1 id="setup-title">Rhizome is set up in {plan.name}</h1>
         <p className="path">{plan.root}</p>
+        <div className="setup-next">
+          <h2>Start here</h2>
+          <p>{firstAction(choices, plan.name)}</p>
+        </div>
         <ul className="setup-summary">
           {result.summary.map((line) => (
             <li key={line}>
@@ -220,7 +229,10 @@ export function SetupSheet({
           </p>
         ))}
         {result.searchHint && <p>{result.searchHint}</p>}
-        <p>Commit {joinWords(result.commit)} so your team shares this setup.</p>
+        <p>
+          Commit {joinWords(result.commit)} so your team shares this setup. You can change these
+          choices later in project settings.
+        </p>
         <div className="setup-actions">
           <button className="primary" onClick={onOpen}>
             Open workspace
@@ -305,217 +317,76 @@ export function SetupSheet({
     );
   }
 
+  const running = started !== null;
+  if (view === "guide") {
+    return (
+      <StarterGuide
+        plan={plan}
+        selection={choices}
+        disabled={running}
+        onStage={(stage) => change(stageChoices(plan, choices, stage))}
+        onClose={() => setView("sheet")}
+        closeLabel="Back to setup"
+        applyLabel="choose Set up Rhizome"
+      />
+    );
+  }
+
   const provider = plan.search.providers.find((p) => p.id === choices.search);
   const needsKey = !!provider?.key && !provider.ready;
-  const running = started !== null;
   // Setup wrote part of the configuration, so it cannot run again here.
   const partial = setupError?.code === "setup_partial";
+  const reportedAddons = plan.addons.filter((a) => a.enabled).map((a) => a.id);
+  const searchStatus =
+    choices.search === "off"
+      ? "Keywords and filenames. Search by meaning stays off."
+      : `${provider?.label ?? choices.search}${
+          provider?.ready ? "" : provider?.key ? ", needs a key" : ", not installed"
+        }`;
 
   return (
     <section className="setup-sheet" aria-labelledby="setup-title">
+      <button
+        className="link-button"
+        disabled={running || partial}
+        onClick={() => setView("preview")}
+      >
+        Back to preview
+      </button>
       <h1 id="setup-title">Set up Rhizome in {plan.name}</h1>
       <p className="path">{plan.root}</p>
       <p className="lede">
-        Rhizome indexes this repository's docs and code so agents can search them, and installs
-        guidance that teaches your agents to use it. Repository files are written when you choose
-        Set up Rhizome. Provider imports save only to your user configuration.
+        Start with search. Rhizome indexes this repository's notes and code on this computer and
+        keeps the index current as files change. Starters and agent guidance are optional, and you
+        can add them now or later in project settings.
       </p>
-      <fieldset className="setup-form" disabled={running}>
-        <div className="setup-row">
-          <h2>Found</h2>
-          <dl className="findings">
-            <dt>Docs</dt>
-            <dd>{plan.findings.docs}</dd>
-            <dt>Code</dt>
-            <dd>{plan.findings.code}</dd>
-            <dt>Skip</dt>
-            <dd>
-              {plan.findings.skip ?? "nothing suggested"}{" "}
-              <button className="link-button" onClick={() => setView("scope")}>
-                What gets indexed…
-              </button>
-            </dd>
-          </dl>
-        </div>
-
-        <div className="setup-row" role="radiogroup" aria-labelledby="setup-workflow">
-          <h2 id="setup-workflow">Workflow</h2>
-          <div className="choices">
-            {plan.workflows.map((workflow) => (
-              <label key={workflow.id} className="choice">
-                <input
-                  type="radio"
-                  name="workflow"
-                  checked={choices.workflow === workflow.id}
-                  onChange={() =>
-                    change({
-                      ...choices,
-                      workflow: workflow.id,
-                      // Defaults follow the workflow; add-ons the person chose stay.
-                      addons: plan.addons
-                        .filter(
-                          (a) =>
-                            a.defaultFor.includes(workflow.id) ||
-                            (choices.addons.includes(a.id) &&
-                              !a.defaultFor.includes(choices.workflow)),
-                        )
-                        .map((a) => a.id),
-                    })
-                  }
-                />
-                <span className="choice-label">
-                  {workflow.label}
-                  {workflow.recommended && <span className="recommended">Recommended</span>}
-                </span>
-                <span className="choice-detail">{workflow.description}</span>
-              </label>
-            ))}
-            {plan.addons.map((addon) => (
-              <label key={addon.id} className="choice addon">
-                <input
-                  type="checkbox"
-                  checked={choices.addons.includes(addon.id)}
-                  onChange={(e) =>
-                    change({
-                      ...choices,
-                      addons: toggle(choices.addons, addon.id, e.target.checked),
-                    })
-                  }
-                />
-                <span className="choice-label">{addon.label}</span>
-                <span className="choice-detail">
-                  {addon.description}.
-                  {addon.defaultFor.includes(choices.workflow)
-                    ? " Included with this workflow by default."
-                    : ""}
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        <div className="setup-row" role="group" aria-labelledby="setup-agents">
-          <h2 id="setup-agents">Agents</h2>
-          <div>
-            <div className="inline-choices">
-              {plan.agents.map((agent) => (
-                <label key={agent.id}>
-                  <input
-                    type="checkbox"
-                    checked={choices.agents.includes(agent.id)}
-                    onChange={(e) =>
-                      change({
-                        ...choices,
-                        agents: toggle(choices.agents, agent.id, e.target.checked),
-                      })
-                    }
-                  />
-                  {agent.label}
-                  {agent.detected && <span className="muted"> · {detected[agent.detected]}</span>}
-                </label>
-              ))}
-            </div>
-            <p className="hint">
-              AGENTS.md and shared skills in .agents/ are always written; most agents read them.
-            </p>
-          </div>
-        </div>
-
-        <div className="setup-row">
-          <h2>
-            <label htmlFor="setup-search">Search</label>
-          </h2>
-          <div>
-            <div className="search-choice">
-              <select
-                id="setup-search"
-                value={choices.search}
-                onChange={(e) => {
-                  // A key typed for one provider never goes to another.
-                  setKey("");
-                  change({ ...choices, search: e.target.value });
-                }}
-              >
-                {plan.search.providers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              <span className={needsKey ? "warning-ink" : "muted"}>
-                {choices.search === "off"
-                  ? "Semantic search stays off; keyword search still works."
-                  : provider?.ready
-                    ? provider.key
-                      ? "Key found"
-                      : "Installed"
-                    : provider?.key
-                      ? "Needs a key"
-                      : "Not installed"}
-              </span>
-            </div>
-            {needsKey && provider && (
-              <>
-                <input
-                  className="key-input"
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label={
-                    provider.teamKey
-                      ? `Atomic Object Rhizome key or ${provider.keyLabel}`
-                      : provider.keyLabel
-                  }
-                  placeholder={
-                    provider.teamKey
-                      ? `Atomic Object Rhizome key or ${provider.keyLabel}`
-                      : provider.keyLabel
-                  }
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                />
-                <p className="hint">
-                  Saved to ~/.config/rhizome/config.yml when you set up, never in this repository.
-                  Leave it empty to set up without semantic search and add a key later.
-                </p>
-              </>
-            )}
-            {!provider?.ready && provider?.hint && <p className="hint">{provider.hint}</p>}
-          </div>
-        </div>
-
-        {plan.ignoredRepositories.length > 0 && (
-          <div className="setup-row" role="group" aria-labelledby="setup-nested">
-            <h2 id="setup-nested">Ignored repos</h2>
-            <div className="choices">
-              {plan.ignoredRepositories.map((repo) => (
-                <label key={repo.path} className="choice">
-                  <input
-                    type="checkbox"
-                    checked={choices.includeIgnored.includes(repo.path)}
-                    onChange={(e) =>
-                      change({
-                        ...choices,
-                        includeIgnored: toggle(choices.includeIgnored, repo.path, e.target.checked),
-                      })
-                    }
-                  />
-                  <span className="choice-label">
-                    Index <code>{repo.path}</code>
-                  </span>
-                  <span className="choice-detail">
-                    A Git repository inside this one that Git ignores
-                    {repo.source ? ` (${repo.source}:${repo.line})` : ""}.
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="setup-row">
-          <h2>Writes</h2>
-          <div className={refreshing ? "writes refreshing" : "writes"} aria-busy={refreshing}>
+      <section className="setup-quick" aria-label="Quick setup">
+        <dl className="findings">
+          <dt>Found</dt>
+          <dd>
+            {plan.findings.docs}. {plan.findings.code}.
+          </dd>
+          <dt>Skip</dt>
+          <dd>
+            {plan.findings.skip ?? "nothing suggested"}{" "}
+            <button
+              className="link-button"
+              disabled={running || partial}
+              onClick={() => setView("scope")}
+            >
+              What gets indexed…
+            </button>
+          </dd>
+          <dt>Starters</dt>
+          <dd>
+            {starterSummary(plan, { ...choices, workflow: plan.workflow, addons: reportedAddons })}
+          </dd>
+          <dt>Agent guidance</dt>
+          <dd>{agentSummary(plan, choices.agents)}</dd>
+          <dt>Search</dt>
+          <dd className={needsKey ? "warning-ink" : undefined}>{searchStatus}</dd>
+          <dt>Writes</dt>
+          <dd className={refreshing ? "writes refreshing" : "writes"} aria-busy={refreshing}>
             <ul className="writes-summary">
               {plan.writes.summary.map((line) => (
                 <li key={line}>{line}</li>
@@ -532,60 +403,235 @@ export function SetupSheet({
                 ))}
               </ul>
             </details>
+          </dd>
+        </dl>
+        {problem && (
+          <p className="error-text" role="alert">
+            {problem.message}
+          </p>
+        )}
+        {setupError && (
+          <div className="setup-error" role="alert">
+            <p className="error-text">Setup failed: {setupError.message}</p>
+            {partial && (
+              <button className="primary" onClick={onOpen}>
+                Open workspace
+              </button>
+            )}
           </div>
-        </div>
-      </fieldset>
-
-      <TeamAccount
-        setup
-        disabled={running || partial}
-        onChange={() => {
-          setRefreshing(true);
-          setCredentialRevision((revision) => revision + 1);
-        }}
-      />
-      <CredentialImport
-        disabled={running || partial}
-        onImported={() => {
-          setRefreshing(true);
-          setCredentialRevision((revision) => revision + 1);
-        }}
-      />
-      {problem && (
-        <p className="error-text" role="alert">
-          {problem.message}
-        </p>
-      )}
-      {setupError && (
-        <div className="setup-error" role="alert">
-          <p className="error-text">Setup failed: {setupError.message}</p>
-          {partial && (
-            <button className="primary" onClick={onOpen}>
-              Open workspace
+        )}
+        <div className="setup-actions">
+          {partial ? null : running ? (
+            <span className="setup-running" role="status" aria-live="polite">
+              <span className="spinner" aria-hidden="true" />
+              Setting up Rhizome… <Elapsed started={started} />
+            </span>
+          ) : (
+            <button
+              className="primary"
+              disabled={refreshing || !!problem || reported !== choices}
+              onClick={() => void setUp()}
+            >
+              {setupError ? "Try again" : "Set up Rhizome"}
             </button>
           )}
-        </div>
-      )}
-      <div className="setup-actions">
-        {partial ? null : running ? (
-          <span className="setup-running" role="status" aria-live="polite">
-            <span className="spinner" aria-hidden="true" />
-            Setting up Rhizome… <Elapsed started={started} />
-          </span>
-        ) : (
-          <button
-            className="primary"
-            disabled={refreshing || !!problem}
-            onClick={() => void setUp()}
-          >
-            {setupError ? "Try again" : "Set up Rhizome"}
+          <button disabled={running || partial} onClick={() => setView("guide")}>
+            Compare starters…
           </button>
-        )}
-        <span className="hint">
-          {plan.pin ? `Pins Rhizome ${plan.pin} for this repository and trusts` : "Trusts"} this
-          worktree to run it.
-        </span>
-      </div>
+          <span className="hint">
+            {plan.pin ? `Pins Rhizome ${plan.pin} for this repository and trusts` : "Trusts"} this
+            worktree to run it.
+          </span>
+        </div>
+      </section>
+
+      <details className="setup-more">
+        <summary>
+          Change choices
+          <span className="hint">Starters, add-ons, agents, search provider</span>
+        </summary>
+        <fieldset className="setup-form" disabled={running || partial}>
+          <div className="setup-row" role="radiogroup" aria-labelledby="setup-workflow">
+            <h2 id="setup-workflow">Workflow</h2>
+            <div className="choices">
+              {workflowChoices(plan).map((workflow) => (
+                <label key={workflow.id} className="choice">
+                  <input
+                    type="radio"
+                    name="workflow"
+                    checked={choices.workflow === workflow.id}
+                    onChange={() =>
+                      change({
+                        ...choices,
+                        workflow: workflow.id,
+                        addons: withWorkflow(plan, choices.addons, choices.workflow, workflow.id),
+                      })
+                    }
+                  />
+                  <span className="choice-label">{workflow.label}</span>
+                  <span className="choice-detail">{workflow.description}</span>
+                </label>
+              ))}
+              {plan.addons.map((addon) => {
+                const chosen = choices.addons.includes(addon.id);
+                // Another add-on needs it: the report turns it on regardless.
+                const needed = !chosen && reported === choices && addon.enabled;
+                return (
+                  <label key={addon.id} className="choice addon">
+                    <input
+                      type="checkbox"
+                      checked={chosen || needed}
+                      disabled={needed}
+                      onChange={(e) =>
+                        change({
+                          ...choices,
+                          addons: toggle(choices.addons, addon.id, e.target.checked),
+                        })
+                      }
+                    />
+                    <span className="choice-label">{addon.label}</span>
+                    <span className="choice-detail">
+                      {addon.description}.
+                      {needed
+                        ? " Included because another add-on needs it."
+                        : addon.defaultFor.includes(choices.workflow)
+                          ? " Included with this workflow by default."
+                          : ""}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="setup-row" role="group" aria-labelledby="setup-agents">
+            <h2 id="setup-agents">Agents</h2>
+            <AgentChoices
+              agents={plan.agents}
+              value={choices.agents}
+              onChange={(agents) => change({ ...choices, agents })}
+            />
+          </div>
+
+          <div className="setup-row">
+            <h2>
+              <label htmlFor="setup-search">Search</label>
+            </h2>
+            <div>
+              <div className="search-choice">
+                <select
+                  id="setup-search"
+                  value={choices.search}
+                  onChange={(e) => {
+                    // A key typed for one provider never goes to another.
+                    setKey("");
+                    change({ ...choices, search: e.target.value });
+                  }}
+                >
+                  {plan.search.providers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <span className={needsKey ? "warning-ink" : "muted"}>
+                  {choices.search === "off"
+                    ? "Semantic search stays off; keyword search still works."
+                    : provider?.ready
+                      ? provider.key
+                        ? "Key found"
+                        : "Installed"
+                      : provider?.key
+                        ? "Needs a key"
+                        : "Not installed"}
+                </span>
+              </div>
+              {needsKey && provider && (
+                <>
+                  <input
+                    className="key-input"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label={
+                      provider.teamKey
+                        ? `Atomic Object Rhizome key or ${provider.keyLabel}`
+                        : provider.keyLabel
+                    }
+                    placeholder={
+                      provider.teamKey
+                        ? `Atomic Object Rhizome key or ${provider.keyLabel}`
+                        : provider.keyLabel
+                    }
+                    value={key}
+                    onChange={(e) => setKey(e.target.value)}
+                  />
+                  <p className="hint">
+                    Saved to ~/.config/rhizome/config.yml when you set up, never in this repository.
+                    Leave it empty to set up without semantic search and add a key later.
+                  </p>
+                </>
+              )}
+              {!provider?.ready && provider?.hint && <p className="hint">{provider.hint}</p>}
+            </div>
+          </div>
+
+          {plan.ignoredRepositories.length > 0 && (
+            <div className="setup-row" role="group" aria-labelledby="setup-nested">
+              <h2 id="setup-nested">Ignored repos</h2>
+              <div className="choices">
+                {plan.ignoredRepositories.map((repo) => (
+                  <label key={repo.path} className="choice">
+                    <input
+                      type="checkbox"
+                      checked={choices.includeIgnored.includes(repo.path)}
+                      onChange={(e) =>
+                        change({
+                          ...choices,
+                          includeIgnored: toggle(
+                            choices.includeIgnored,
+                            repo.path,
+                            e.target.checked,
+                          ),
+                        })
+                      }
+                    />
+                    <span className="choice-label">
+                      Index <code>{repo.path}</code>
+                    </span>
+                    <span className="choice-detail">
+                      A Git repository inside this one that Git ignores
+                      {repo.source ? ` (${repo.source}:${repo.line})` : ""}.
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </fieldset>
+      </details>
+
+      <details className="setup-more">
+        <summary>
+          Search keys and sign-in
+          <span className="hint">Optional, for search by meaning</span>
+        </summary>
+        <TeamAccount
+          setup
+          disabled={running || partial}
+          onChange={() => {
+            setRefreshing(true);
+            setCredentialRevision((revision) => revision + 1);
+          }}
+        />
+        <CredentialImport
+          disabled={running || partial}
+          onImported={() => {
+            setRefreshing(true);
+            setCredentialRevision((revision) => revision + 1);
+          }}
+        />
+      </details>
     </section>
   );
 }

@@ -36,6 +36,7 @@ import { ScopePage } from "./IndexScope";
 import { PageSections, PageTools } from "./PageControls";
 import { RepositorySettings } from "./RepositorySettings";
 import { Settings, type SettingsTab } from "./Settings";
+import "./start.css";
 import { providerAccessChanged } from "./ProviderAccess";
 import { chatSettingsChanged } from "./ChatSettings";
 import { SetupSheet } from "./SetupSheet";
@@ -1007,9 +1008,12 @@ export function App() {
           }}
           onProviderSettings={() => {
             setSettingsTab("app");
-            requestAnimationFrame(() =>
-              document.getElementById("provider-access-title")?.scrollIntoView({ block: "start" }),
-            );
+            requestAnimationFrame(() => {
+              const title = document.getElementById("provider-access-title");
+              const group = title?.closest("details");
+              if (group) group.open = true;
+              title?.scrollIntoView({ block: "start" });
+            });
           }}
         />
       ),
@@ -1177,15 +1181,20 @@ export function App() {
     if (!library) return <Notice title="Loading your repositories…" />;
     if (repositories.length === 0) {
       return (
-        <Notice title="Add a repository to begin">
-          <p>
-            Rhizome opens each repository with the version it configures. Its Git worktrees appear
-            together, and you can switch between them from the toolbar.
-          </p>
+        <section className="start-project" aria-labelledby="start-title">
+          <h1 id="start-title">See how your notes connect to your code</h1>
+          <ul className="start-value">
+            <li>Search notes and code in one place.</li>
+            <li>Follow a note to the code it describes.</li>
+          </ul>
           <button className="primary" disabled={!!busy} onClick={addRepository}>
-            Add Repository…
+            Open a Folder…
           </button>
-        </Notice>
+          <p className="hint">
+            Choose a project you already have, or make a new folder in the dialog. Adding a folder
+            changes nothing in it. You choose what to set up next.
+          </p>
+        </section>
       );
     }
     if (!selected) return <Notice title="Choose a repository" />;
@@ -1212,6 +1221,7 @@ export function App() {
           key={open.worktree}
           repository={open.repository}
           worktree={open.worktree}
+          onTrusted={() => void discover(selected)}
           onOpen={() => void openWorktree(open.repository, open.worktree)}
           onManageInstallation={openSettings}
         />

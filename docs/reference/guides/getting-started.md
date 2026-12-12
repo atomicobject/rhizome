@@ -2,7 +2,7 @@
 type: ReferenceDoc
 reference-kind: guide
 summary: "Install Rhizome Desktop, set up a repository or join one your team already uses, connect a coding agent, find your way around the app, and configure optional providers."
-last-verified: 2026-11-15
+last-verified: 2026-12-11
 status: active
 ---
 
@@ -16,8 +16,7 @@ Rhizome Desktop sets up your repository, runs Rhizome for it, and gives you a wo
 
 - A Mac with Apple silicon, or Ubuntu 24.04 LTS with GNOME on x64 or Arm64.
 - A Git repository. Rhizome also works in a plain folder of Markdown.
-- Claude Code or Codex, installed and signed in on your computer. Cursor can use the installed skills too.
-- Node.js, available to your agent as `node`. Agents use it to run Rhizome scripts.
+- For work with a coding agent, install Claude Code or Codex and sign in. Cursor can also use the skills. Agent scripts use Node.js.
 
 You don't need any API keys to begin; semantic search is [optional](#optional-providers). Obsidian is optional too. Project documents are ordinary Markdown files that you can read in the app, your editor, or on GitHub.
 
@@ -63,23 +62,23 @@ The first launch adds Rhizome to your applications menu. Then open **Settings** 
 
 ## Set up a new repository
 
-Choose **Add Repository…** and pick the repository's root folder. Adding a repository only inspects it. A folder that Rhizome hasn't set up shows **Set up Rhizome in** *name*, and nothing is written until you confirm.
+Open the repository's root folder in Desktop. You can look at a local preview of a trusted folder before you write any setup files. For a project that already uses Rhizome, follow [the joining instructions](#join-a-project-your-team-already-uses).
 
-| Row | What it shows and lets you change |
-| --- | --- |
-| **Found** | How many notes and which code languages Rhizome found. Rhizome indexes all Markdown, so docs you add later are indexed too. **Skip** suggests bulky checked-in content to leave out, such as vendored code or minified bundles. **What gets indexed…** opens the full list of rules, including the ones inherited from `.gitignore`. |
-| **Workflow** | **Agentic Engineering** (recommended), **Agentic Engineering with domain modeling**, or **Search and agent guidance only**. [Choosing a starter](choosing-your-starter.md) compares them. Below the choices, check the add-ons you want, such as **Action items**. Optional add-ons, such as **Compounding**, start unchecked. |
-| **Agents** | **Claude Code**, **Codex**, and **Cursor**. Rhizome preselects the agents it finds in the repository or on your computer. `AGENTS.md` and the shared skills in `.agents/` are always written, and most agents read them. |
-| **Search** | The semantic search provider: **Voyage AI** (recommended), **OpenAI**, **Ollama**, or **Off**. When a key is needed, paste it here. It is saved in your user configuration, never in the repository. Leave it empty to set up without semantic search and add a key later. Keyword search works either way. |
-| **Writes** | Every file setup will create or change. |
+Start with keyword search to find notes and code. You can leave agent instructions, workflows and semantic search off. To go further, [compare starters](choosing-your-starter.md) during setup or later in project Settings.
 
-Atomic Object employees can choose **Sign in with Atomic Object** under **Team account**, or import keys from the team's 1Password Environment, before setting up.
+- Choose **Knowledge Base** to keep track of what the product does and the sources that support or contradict each claim.
+- Choose **Agentic Engineering** to have an agent work from specs and plans, then record how it checked the result. You can also add Knowledge Base to this workflow.
+- Enable agent instructions if your agent should use the installed skills. Shared instructions include `AGENTS.md` and skills under `.agents/`. Select the specific agents you use for their additional files. Turning off guidance later stops updates to existing agent files and leaves the files in place.
+- Review indexing rules, suggested skips and ignored nested repositories. You can change which paths to include before setup.
+- Choose a provider if you want semantic search. Keyword search works without an account or API key.
 
-Choose **Set up Rhizome**. Setup pins this Rhizome release in the repository, so every teammate runs the same version, and records that you trust this worktree on this computer. When it finishes, the sheet lists what it did and the files to commit. Choose **Open workspace**. Rhizome starts and builds the search index in the background.
+Review the proposed writes before confirming. Setup records trust for this checkout and pins the version for a managed repository. Open the workspace to build the index.
 
 Then [check that it works](#check-that-it-works).
 
 ### What setup installs
+
+The file list depends on the options you choose. Basic search creates project configuration under `.rhizome/`. The table includes optional files for Agentic Engineering and agent instructions.
 
 | Location | What your team uses it for |
 | --- | --- |
@@ -89,11 +88,11 @@ Then [check that it works](#check-that-it-works).
 | `docs/meetings/` and `docs/reference/` | Source material, decisions, and project context |
 | `.agents/skills/` | Shared agent workflow instructions, plus a `.claude/skills/` mirror for Claude Code |
 | `AGENTS.md` and, for Claude Code, `CLAUDE.md` | Guidance that routes agents into those skills |
-| `.rhizome/` | Shared configuration, schema, saved queries, views, and the Delivery experience, plus ignored local caches |
+| `.rhizome/` | Shared configuration, schema, saved queries, views, and the Agentic Engineering experience, plus ignored local caches |
 
 The Agentic Engineering workflow also includes the base identity and action-item starters.
 
-So that sandboxed agents can reach Rhizome on `127.0.0.1` while staying sandboxed, setup adds `sandbox.network.allowLocalBinding` to `.claude/settings.json` for Claude Code on macOS, and a loopback-only `rhizome` permission profile to `.codex/config.toml`. Codex loads that profile only in projects you have trusted in Codex.
+If you enable Claude Code on macOS, setup adds `sandbox.network.allowLocalBinding` to `.claude/settings.json` so the sandbox can reach Rhizome on `127.0.0.1`. Enabling Codex adds a loopback-only `rhizome` permission profile to `.codex/config.toml`. Codex loads that profile only in projects you have trusted in Codex.
 
 ### Share the setup
 
@@ -106,7 +105,7 @@ Before delegating much work, fill in your actual commands in `docs/engineering/q
 If the repository already has `.rhizome/config.yml`, its skills, and its guidance, you don't set it up again.
 
 1. Clone the repository and install Rhizome Desktop.
-2. Choose **Add Repository…** and pick your clone.
+2. Choose **Open a Folder…** or **File › Add Repository…** and pick your clone.
 3. The app asks **Trust this worktree?**, because opening the repository runs the Rhizome version it pins. A worktree is your checkout of the repository. If you don't know where the checkout came from, review it first. Then choose **Trust and open**. Trust is recorded on this computer, and other Git worktrees of this checkout share it.
 4. Rhizome downloads the pinned version if you don't have it, starts it, and builds your index.
 5. If the team uses semantic search, add a key under [Optional providers](#optional-providers).
@@ -115,13 +114,13 @@ Then [check that it works](#check-that-it-works).
 
 ## Check that it works
 
-Close any agent session that was already open in the repository and start a new one, so the agent discovers the installed skills. Then ask:
+Try searching for a word in an existing note or code file. If you enabled agent instructions, close any agent session that was already open in the repository and start a new one, so the agent discovers the installed skills. Then ask:
 
 > Use the rhizome skill to orient me to this repository. Show me the available workflow and any setup gaps before we start work.
 
 The agent should describe the installed workflow without errors about `rzm`. You can ask the same question in the app's **Agent** tab instead: choose the **Harness** and **Model**, and Rhizome runs that agent in the repository.
 
-In the app, the **Notes** sidebar should list your notes and, for the Agentic Engineering workflow, the **Delivery** experience.
+Look in the **Notes** sidebar for your notes and any starters you chose, such as **Knowledge Base** or **Agentic Engineering**.
 
 If the agent can't run `rzm`, read the next section.
 
@@ -147,7 +146,7 @@ The toolbar's section switcher (or ⌥⌘1–⌥⌘6; Ctrl+Shift+1–6 on Window
 
 | Section | What it's for |
 | --- | --- |
-| **Notes** | Read and edit the project's Markdown, browse views, and open experiences such as Delivery |
+| **Notes** | Read and edit the project's Markdown, browse views, and open experiences such as Agentic Engineering |
 | **Ontology** | The types and relationships your project's notes use |
 | **Explorer** | A graph of how notes, files, and code link together |
 | **Agent** | Chat with Claude Code or Codex in this repository |
@@ -156,7 +155,7 @@ The toolbar's section switcher (or ⌥⌘1–⌥⌘6; Ctrl+Shift+1–6 on Window
 
 Press ⌘K to search the project, ⌘P to open a note or file, ⌥⌘1–⌥⌘6 to switch sections (see above for Windows and Linux), ⌘1–⌘9 to jump between note tabs in Rhizome Desktop, and ? to see every shortcut.
 
-**Delivery.** The Agentic Engineering workflow adds a **Delivery** experience to the **Notes** sidebar: a set of views that maps specs, stories, and efforts from shaping through building to settled work. Its pages show where each piece of work stands, and **Send to Rhizome chat** sends the prompt that continues it to the chat pane, or its menu copies the prompt for another agent. Delivery starts no agent until you send a prompt.
+**Agentic Engineering.** This group in the **Notes** sidebar tracks specs, stories and efforts from planning through completion. Its pages show where each piece of work stands, and **Send to Rhizome chat** sends the prompt that continues it to the chat pane, or its menu copies the prompt for another agent. You decide when to send the prompt.
 
 **Editing.** Choose **Edit** above a note to start an editing session. Rhizome tracks your changes across notes until you choose **Save** or **Discard**, and **Review** shows the diff first.
 
@@ -173,7 +172,7 @@ Rhizome's workflow skills use your installed coding agent and need no separate k
 
 Without embeddings, keyword search, code navigation, and structured queries still work.
 
-Manage both in **Settings › Rhizome on this Mac › Provider access**:
+Manage both in **Settings › App › Search and evaluation services › Provider access**:
 
 - **Keys on this Mac.** Add, replace, or clear your own Voyage and TypeSafe keys. Saved keys are never displayed again.
 - **Import from 1Password.** Enter your team's 1Password account and Environment ID, choose the keys to import, and choose **Import selected keys**. This needs the 1Password CLI installed and signed in. The keys are saved on your computer, and ordinary use needs no 1Password prompt. Reimport after a key rotation.
