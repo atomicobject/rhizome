@@ -455,8 +455,10 @@ describe("setup sheet", () => {
   });
 
   it("explains an executable that cannot set up from the app", async () => {
+    let retrying = false;
     serve({
       "setup-report": () => {
+        if (retrying) return new Promise(() => {});
         throw {
           code: "setup_unsupported",
           message: "This Rhizome version cannot set up from the app.",
@@ -473,6 +475,9 @@ describe("setup sheet", () => {
     expect(onManageInstallation).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Back to preview" }));
     expect(await screen.findByText("Read-only preview")).toBeVisible();
+    retrying = true;
+    fireEvent.click(screen.getByRole("button", { name: "Review setup…" }));
+    expect(screen.getByText("Checking what Rhizome would set up…")).toBeVisible();
     expect(calls("initialize")).toHaveLength(0);
   });
 

@@ -143,7 +143,16 @@ export function SetupSheet({
   }
 
   if (!plan) {
-    const back = <button onClick={() => setView("preview")}>Back to preview</button>;
+    const back = (
+      <button
+        onClick={() => {
+          setProblem(null);
+          setView("preview");
+        }}
+      >
+        Back to preview
+      </button>
+    );
     if (!problem) return <Notice title="Checking what Rhizome would set up…">{back}</Notice>;
     if (problem.code === "trust_required") {
       return (

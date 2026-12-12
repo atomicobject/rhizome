@@ -67,7 +67,9 @@ Desktop now starts with one folder action. It offers local search without an acc
 
 - Gemini 4 Neon (Antigravity, xhigh) reviewed the branch at `c6ae7a8a5`. Reproduced four issues and one minor display problem with failing regression tests.
 - `4aa6b8a33` reports disabled guidance accurately (S1), preserves named agents configured without shared files (S2), excludes ownership records from the schema summary (S3), keeps Settings sections open after Undo (S4) and immediately shows staged starters (S5). The regression tests passed. Neon rechecked all five and returned PASS with no new findings.
-- Greptile and hosted checks are tracked on the pull request.
+- Windows CI caught a directory timestamp change of less than a millisecond in the preview fixture. The test now compares the directory tree and each file's bytes, mode and modification time. It no longer relies on directory timestamps.
+- `932e43d89` addressed the Windows test and Greptile's findings on partial reads, connection limits, setup recovery, ignore files and unavailable source lines. Neon passed the third round. Returning to preview now also clears the previous setup error, as Neon suggested.
+- `make check`, `make desktop-check`, `make desktop-build` and validation passed after the preview fixes. Verified the bundled bridge with a named pipe, an external symlink, a nested ignore file, thirteen connections and a source line beyond the read limit. Hosted checks are tracked on the pull request.
 
 ## Deviations
 
