@@ -2,7 +2,7 @@
 // reasoning effort and a permission mode menu, which the right pane and the
 // Agent page share. A choice saves the agent and model new chats use.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { getAgentSettings, getAgentSkills, saveAgentSettings } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
@@ -259,6 +259,46 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
       return Boolean(harness && saved && harness !== saved.harness);
     },
     recheck: () => recheck.mutate(),
+    refreshModels: async () => {
+      const current = queryClient.getQueryData<AgentSettingsResponse>(key);
+
+      const missing = (
+        response: AgentSettingsResponse,
+        { kind, status }: AgentSettingsResponse["harnesses"][number],
+      ) =>
+        !response.settings.harnesses[kind]?.disabled && status.installed && !status.models?.length;
+
+      if (!current?.harnesses.some((item) => missing(current, item))) return;
+
+      const refreshed = await queryClient
+        .fetchQuery({
+          queryKey: queryKeys.agent.models(),
+          queryFn: ({ signal }) => getAgentSettings({ refresh: true, signal }),
+          retry: false,
+          staleTime: 0,
+        })
+        .catch(() => undefined);
+
+      if (!refreshed) return;
+
+      // The probe can predate a save. Fill the displayed and confirmed choices independently.
+      const recover = (latest: AgentSettingsResponse) => {
+        const harnesses = latest.harnesses.map((item) => {
+          if (!missing(latest, item)) return item;
+
+          const status = statusOf(refreshed, item.kind);
+
+          return status?.installed && status.models?.length ? { ...item, status } : item;
+        });
+
+        return { ...latest, harnesses };
+      };
+
+      const saved = confirmed.get(queryClient);
+
+      if (saved) confirmed.set(queryClient, recover(saved));
+      queryClient.setQueryData<AgentSettingsResponse>(key, (latest) => latest && recover(latest));
+    },
     skills,
     skillsLoading,
     skillsError,
@@ -291,6 +331,8 @@ function Chevron() {
 
 export type Open = "" | "models" | "reasoning" | "modes";
 
+const isModelPicker = (open: Open) => open === "models" || open === "reasoning";
+
 /** ⇧⌘M opens the picker, ⇧⌘E its Reasoning column, and ⇧⌘A the mode menu. */
 function shortcutPanel(code: string): Open {
   switch (code) {
@@ -318,9 +360,13 @@ export function ChatAgentControls({ agent }: { agent: ChatAgent }) {
     // Closing returns focus to where it was before the first panel opened.
     if (!openRef.current && document.activeElement instanceof HTMLElement)
       returnFocus.current = document.activeElement;
+
+    if (isModelPicker(which) && !isModelPicker(openRef.current)) void agent.refreshModels();
     openRef.current = which;
     setOpen(which);
   };
+
+  const showFromShortcut = useEffectEvent(show);
 
   const close = (restoreFocus: boolean) => {
     openRef.current = "";
@@ -346,7 +392,7 @@ export function ChatAgentControls({ agent }: { agent: ChatAgent }) {
       if (which === "reasoning" && !inChatComposer(event.target)) return;
 
       event.preventDefault();
-      show(which);
+      showFromShortcut(which);
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -359,7 +405,7 @@ export function ChatAgentControls({ agent }: { agent: ChatAgent }) {
   const label = choice ? choiceLabel(response, choice) : { model: "Choose a model", effort: "" };
   const named = label.effort ? `${label.model} · ${label.effort}` : label.model;
   const mode = choice && PERMISSION_MODES.find((item) => item.mode === choice.permissionMode);
-  const pickerOpen = open === "models" || open === "reasoning";
+  const pickerOpen = isModelPicker(open);
 
   return (
     <div className="chat-agent-controls">

@@ -21,9 +21,9 @@ describe("chat's agent choice", () => {
     expect(agentGroups(response).map((group) => group.harness)).toEqual(["claude"]);
   });
 
-  it("offers an agent that reported no models as itself, on its default model", () => {
-    expect(agentGroups(both()).find((group) => group.harness === "claude")?.rows).toEqual([
-      { harness: "claude", id: "", label: "Claude Code" },
+  it("finds the default model of an agent without a list by the agent's name", () => {
+    expect(agentGroups(both(), "Claude Code").flatMap((group) => group.rows)).toEqual([
+      { harness: "claude", id: "", label: "Default model" },
     ]);
   });
 
@@ -61,7 +61,7 @@ describe("chat's agent choice", () => {
     expect(hasMoreModels(both())).toBe(false);
     expect(
       agentGroups(both(), "", { all: false }).flatMap((group) => group.rows.map((r) => r.label)),
-    ).toEqual(["Claude Code", "GPT Standard", "GPT Fast"]);
+    ).toEqual(["Default model", "GPT Standard", "GPT Fast"]);
   });
 
   it("blocks with nothing installed, and says so differently when every agent is off", () => {

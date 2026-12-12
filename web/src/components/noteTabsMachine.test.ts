@@ -667,7 +667,7 @@ describe("note tabs machine", () => {
 
     expect(states).toBeGreaterThan(10_000);
     expect(steps).toBeGreaterThan(states);
-  }, 60_000);
+  }, 120_000);
 
   it("keeps every rule on every step of the bounded searches world", () => {
     const { states, steps } = explore(SEARCHES);

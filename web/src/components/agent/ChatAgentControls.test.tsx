@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { AgentHarnessKind, AgentSettings, AgentSettingsResponse } from "../../api/types";
 import { queryKeys } from "../../api/queryKeys";
-import { decodeJSONBody, jsonReply, withFakeFetch } from "../../test/fakeFetch";
+import { decodeJSONBody, deferredReply, jsonReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
 import { capabilities } from "../AgentWorkspace.test-support";
 import { ChatAgentControls, resetChatAgentForTests, useChatAgent } from "./ChatAgentControls";
@@ -101,6 +101,9 @@ describe("chat's agent picker", () => {
   const saved = () =>
     decodeJSONBody(http.requests("PUT", "/api/agent/settings").at(-1)!, isSettingsBody).settings;
 
+  const refreshes = () =>
+    http.requests("GET", "/api/agent/settings").filter((request) => request.query.has("refresh"));
+
   const openPicker = async () => {
     fireEvent.click(await screen.findByRole("button", { name: "Opus 5.5 · High" }));
 
@@ -160,18 +163,26 @@ describe("chat's agent picker", () => {
     expect(await screen.findByRole("button", { name: /^Sonnet 5.5/ })).toBeVisible();
   });
 
-  it("goes back to the saved choice when a save fails and settings cannot be read", async () => {
+  it("keeps recovered models and the saved choice when a save fails and settings cannot be read", async () => {
     http.on("PUT", "/api/agent/settings", () => jsonReply({ error: "busy" }, 500));
-    render(<Composer />);
+    const recovered = structuredClone(response);
+    response.harnesses[0]!.status.models = [];
+    http.on("GET", "/api/agent/settings", () => jsonReply(recovered), {
+      when: (request) => request.query.get("refresh") === "1",
+    });
+    const { queryClient } = render(<Composer />);
     const picker = await openPicker();
+    await within(picker).findByRole("option", { name: "GPT Sol" });
     http.on("GET", "/api/agent/settings", () => jsonReply({ error: "busy" }, 500));
     const reads = http.count("GET", "/api/agent/settings");
 
     fireEvent.click(within(picker).getByRole("option", { name: /Sonnet 5.5/ }));
 
     await waitFor(() => expect(http.count("GET", "/api/agent/settings")).toBe(reads + 1));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    expect(screen.getByRole("button", { name: "Opus 5.5 · High" })).toBeVisible();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    const reopened = await openPicker();
+    expect(within(reopened).getByRole("option", { name: "GPT Sol" })).toBeVisible();
+    expect(refreshes()).toHaveLength(1);
   });
 
   it("restores what the server holds after a save whose reply was lost", async () => {
@@ -232,6 +243,121 @@ describe("chat's agent picker", () => {
         .map((radio) => radio.textContent),
     ).toEqual(["Default", "Low", "High✓", "Max"]);
     expect(within(picker).getByRole("combobox", { name: "Search models" })).toHaveFocus();
+  });
+
+  it("recovers missing model lists when the picker opens by shortcut with Claude already resolved", async () => {
+    const codex = response.harnesses[0]!;
+
+    const antigravity = {
+      kind: "antigravity",
+      status: {
+        installed: true,
+        loggedIn: true,
+        capabilities: codex.status.capabilities,
+        models: [
+          { id: "gemini-flash", displayName: "Gemini Flash" },
+          { id: "gemini-pro", displayName: "Gemini Pro", default: true },
+        ],
+      },
+    } satisfies AgentSettingsResponse["harnesses"][number];
+
+    const timedOut = (agent: AgentSettingsResponse["harnesses"][number]) => ({
+      ...agent,
+      status: { ...agent.status, loggedIn: false, lastError: "status probe timed out", models: [] },
+    });
+
+    response.settings.harness = undefined;
+
+    const recovered = {
+      ...response,
+      resolved: { harness: "antigravity", model: "gemini-pro", reason: "first available" },
+      harnesses: [codex, timedOut(response.harnesses[1]!), antigravity],
+    } satisfies AgentSettingsResponse;
+
+    response = {
+      ...response,
+      harnesses: [timedOut(codex), response.harnesses[1]!, timedOut(antigravity)],
+    };
+    const refresh = deferredReply<AgentSettingsResponse>();
+    http.on("GET", "/api/agent/settings", () => refresh.promise, {
+      when: (request) => request.query.get("refresh") === "1",
+    });
+    render(<Composer />);
+    await screen.findByRole("button", { name: "Opus 5.5 · High" });
+    expect(refreshes()).toHaveLength(0);
+
+    fireEvent.keyDown(window, { key: "M", code: "KeyM", shiftKey: true, ctrlKey: true });
+    const picker = screen.getByRole("dialog", { name: "Choose a model" });
+    const modelsUnder = (name: string) => within(within(picker).getByRole("group", { name }));
+
+    const search = within(picker).getByRole("combobox", { name: "Search models" });
+
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(search).toHaveAttribute(
+      "aria-activedescendant",
+      modelsUnder("Antigravity").getByRole("option", { name: "Default model" }).id,
+    );
+    refresh.resolve(recovered);
+    expect(await modelsUnder("Codex").findByRole("option", { name: "GPT Sol" })).toBeVisible();
+    expect(modelsUnder("Antigravity").getByRole("option", { name: "Gemini Pro" })).toBeVisible();
+    expect(modelsUnder("Claude Code").getByRole("option", { name: "Opus 5.5" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(refreshes()).toHaveLength(1);
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
+    expect(saved().harnesses.antigravity.model).toBe("gemini-pro");
+  });
+
+  it("keeps Enter on the saved model when its list arrives", async () => {
+    response.settings.harness = "codex";
+    response.settings.harnesses.codex.model = "terra";
+    const recovered = structuredClone(response);
+    response.harnesses[0]!.status.models = [];
+    http.on("GET", "/api/agent/settings", () => jsonReply(recovered), {
+      when: (request) => request.query.get("refresh") === "1",
+    });
+    render(<Composer />);
+    fireEvent.click(await screen.findByRole("button", { name: "Codex" }));
+    const selected = await screen.findByRole("option", { name: "GPT Terra" });
+    const search = screen.getByRole("combobox", { name: "Search models" });
+    expect(search).toHaveAttribute("aria-activedescendant", selected.id);
+  });
+
+  it("keeps a newer model choice when recovery finishes after its save", async () => {
+    const codex = response.harnesses[0]!;
+    const recovered = response;
+    response = {
+      ...response,
+      harnesses: [{ ...codex, status: { ...codex.status, models: [] } }, response.harnesses[1]!],
+    };
+    const refresh = deferredReply<AgentSettingsResponse>();
+    http.on("GET", "/api/agent/settings", () => refresh.promise, {
+      when: (request) => request.query.get("refresh") === "1",
+    });
+    const { queryClient } = render(<Composer />);
+    const picker = await openPicker();
+    const search = within(picker).getByRole("combobox", { name: "Search models" });
+
+    fireEvent.keyDown(search, { key: "E", code: "KeyE", shiftKey: true, ctrlKey: true });
+    expect(refreshes()).toHaveLength(1);
+    response.harnesses[0]!.status.lastError = "probe still unavailable";
+    fireEvent.click(within(picker).getByRole("option", { name: "Sonnet 5.5" }));
+    await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+
+    refresh.resolve(recovered);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    fireEvent.click(await screen.findByRole("button", { name: "Sonnet 5.5 · High" }));
+    const reopened = screen.getByRole("dialog", { name: "Choose a model" });
+
+    expect(within(reopened).getByRole("option", { name: "GPT Sol" })).toBeVisible();
+    expect(within(reopened).getByRole("option", { name: "Sonnet 5.5" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(saved().harnesses.claude).toMatchObject({ model: "sonnet" });
   });
 
   it("lists the featured models until Show all models, and a search finds every model", async () => {
@@ -468,9 +594,11 @@ describe("chat's agent picker", () => {
       within(picker)
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(["Claude CodeCtrl+1", "CodexCtrl+2"]);
-    expect(within(picker).getAllByRole("group")[1]).toHaveTextContent(/^Codex· not installed/);
-    fireEvent.click(within(picker).getByRole("option", { name: /Codex/ }));
+    ).toEqual(["Default modelCtrl+1", "Default modelCtrl+2"]);
+    const codex = within(picker).getByRole("group", { name: "Codex" });
+    expect(codex).toHaveTextContent(/^Codex· not installed/);
+    expect(refreshes()).toHaveLength(0);
+    fireEvent.click(within(codex).getByRole("option", { name: "Default model" }));
 
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
     expect(saved()).toMatchObject({ harness: "codex", harnesses: { codex: { model: "" } } });
@@ -481,6 +609,7 @@ describe("chat's agent picker", () => {
 
   it("hides an agent turned off in Settings", async () => {
     response.settings.harnesses.codex.disabled = true;
+    response.harnesses[0]!.status.models = [];
     render(<Composer />);
     const picker = await openPicker();
 
@@ -489,7 +618,7 @@ describe("chat's agent picker", () => {
         .getAllByRole("group")
         .map((group) => group.getAttribute("aria-label")),
     ).toEqual(["Claude Code"]);
-    expect(within(picker).queryByText("GPT Sol")).toBeNull();
+    expect(refreshes()).toHaveLength(0);
   });
 
   it("says the next message starts a new chat when the open one runs another agent", async () => {
