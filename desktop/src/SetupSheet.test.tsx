@@ -301,11 +301,9 @@ describe("setup sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to setup" }));
 
     const summary = screen.getByRole("region", { name: "Quick setup" });
-    await waitFor(() =>
-      expect(
-        within(summary).getByText("Agentic Engineering, Action items, and Knowledge Base"),
-      ).toBeVisible(),
-    );
+    expect(
+      within(summary).getByText("Agentic Engineering, Action items, and Knowledge Base"),
+    ).toBeVisible();
     expect(within(summary).getByText("Shared files and Cursor")).toBeVisible();
     await setUp();
     await screen.findByRole("heading", { name: "Rhizome is set up in acme" });

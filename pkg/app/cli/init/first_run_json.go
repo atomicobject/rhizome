@@ -436,7 +436,7 @@ func defaultForWorkflows(id string, registry map[string]starterTemplateMetadata)
 }
 
 func (h AgentHarnesses) sharedGuidance() bool {
-	return !h.AgentsMdDisabled || h.HasAgentSkills
+	return h.HasAgents || h.HasAgentSkills
 }
 
 func (r *initRun) agentOptions(enabled AgentHarnesses) []AgentOption {

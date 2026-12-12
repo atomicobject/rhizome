@@ -22,6 +22,7 @@ const REFRESH_MS = 250;
 interface Draft {
   workflow: string;
   agents: string[] | undefined;
+  namedOnly: boolean;
   search: string;
   add: string[];
   remove: string[];
@@ -33,6 +34,7 @@ function draftFrom(plan: SetupPlan): Draft {
   return {
     workflow: plan.workflow,
     agents: agentsFrom(plan),
+    namedOnly: plan.agentFiles === false && plan.agents.some((agent) => agent.enabled),
     search: plan.search.provider,
     add: [],
     remove: [],
@@ -46,7 +48,8 @@ function changedRows(saved: Draft, draft: Draft): Row[] {
   const rows: Row[] = [];
   if (draft.workflow !== saved.workflow) rows.push("workflow");
   if (draft.add.length + draft.remove.length > 0) rows.push("addons");
-  if (!sameSet(draft.agents, saved.agents)) rows.push("agents");
+  if (draft.namedOnly !== saved.namedOnly || !sameSet(draft.agents, saved.agents))
+    rows.push("agents");
   if (draft.search !== saved.search) rows.push("search");
   return rows;
 }
@@ -78,6 +81,11 @@ function overrideAddon(draft: Draft, id: string, on: boolean): Draft {
 
 function plural(n: number, noun: string) {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+// Open newly staged rows without closing them when edits are undone.
+function openGroup(group: HTMLDetailsElement | null) {
+  if (group) group.open = true;
 }
 
 function ChangedMark() {
@@ -227,12 +235,14 @@ export function RepositorySettings({
     let next = answer.workflow === undefined ? draft : { ...draft, workflow: answer.workflow };
     for (const [addon, on] of Object.entries(answer.addons ?? {}))
       next = overrideAddon(next, addon, on);
-    change(answer.agents ? { ...next, agents: answer.agents } : next);
+    change(answer.agents ? { ...next, agents: answer.agents, namedOnly: false } : next);
   }
 
   function undo(row: Row) {
     if (!saved || !draft) return;
     if (row === "addons") change({ ...draft, add: [], remove: [] });
+    else if (row === "agents")
+      change({ ...draft, agents: saved.agents, namedOnly: saved.namedOnly });
     else change({ ...draft, [row]: saved[row] });
   }
 
@@ -356,12 +366,7 @@ export function RepositorySettings({
   const locked = running || changingVersion || problem?.code === "setup_unsupported";
   const onAddons = plan.addons.filter((a) => addonOn(a.id));
   const group = (row: Row, title: string, value: string, body: ReactNode) => (
-    <details
-      key={row}
-      className="settings-group"
-      // A staged change keeps its row open so the change stays in view.
-      open={rows.includes(row) || undefined}
-    >
+    <details key={row} className="settings-group" ref={rows.includes(row) ? openGroup : undefined}>
       <summary>
         <span className="settings-group-title" id={`repo-${row}`}>
           {title} {rows.includes(row) && <ChangedMark />}
@@ -394,6 +399,7 @@ export function RepositorySettings({
             workflow: draft.workflow,
             addons: onAddons.map((a) => a.id),
             agents: draft.agents,
+            namedOnly: draft.namedOnly,
           }}
           disabled={locked}
           onStage={stage}
@@ -508,7 +514,7 @@ export function RepositorySettings({
           {group(
             "agents",
             "Agent guidance",
-            agentSummary(current, draft.agents),
+            agentSummary(current, draft.agents, draft.namedOnly),
             <div role="group" aria-labelledby="repo-agents">
               <p className="hint">
                 Turning off guidance leaves existing files in place and stops updating them.
@@ -516,7 +522,8 @@ export function RepositorySettings({
               <AgentChoices
                 agents={current.agents}
                 value={draft.agents}
-                onChange={(agents) => change({ ...draft, agents })}
+                namedOnly={draft.namedOnly}
+                onChange={(agents) => stage({ agents })}
               />
             </div>,
           )}

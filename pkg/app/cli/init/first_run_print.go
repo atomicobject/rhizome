@@ -181,7 +181,7 @@ func setupSummaryLines(report syncReport, templates []string, skips []skip, save
 			parts := strings.Split(path, "/")
 			skillNames = appendUnique(skillNames, parts[2])
 			harnesses = appendUnique(harnesses, parts[0])
-		case strings.HasPrefix(path, ".rhizome/"):
+		case strings.HasPrefix(path, ".rhizome/") && path != repoconfig.RhizomeDirName+"/"+generatedFilesName:
 			schema = true
 		case strings.HasPrefix(path, "docs/"):
 			parts := strings.Split(path, "/")

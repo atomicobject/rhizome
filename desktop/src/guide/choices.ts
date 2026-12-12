@@ -7,6 +7,8 @@ export interface Selection {
   workflow: string;
   addons: string[];
   agents: string[] | undefined;
+  /** Existing configuration can disable shared guidance independently. */
+  namedOnly?: boolean;
 }
 
 /** What one guide answer changes. Everything it leaves out stays as staged. */
@@ -42,9 +44,10 @@ const NEEDED_BY: Record<string, string[]> = { "action-items": ["legacy-assessmen
 export const agentFilesOff = (agents: string[] | undefined) => agents?.includes("none") ?? true;
 
 export function agentsFrom(plan: SetupPlan): string[] | undefined {
-  if (plan.agentFiles === false) return NO_AGENT_FILES;
   const named = plan.agents.filter((a) => a.enabled).map((a) => a.id);
-  return plan.agentFiles === undefined && !named.length ? undefined : named;
+  if (named.length) return named;
+  if (plan.agentFiles === false) return NO_AGENT_FILES;
+  return plan.agentFiles === undefined ? undefined : [];
 }
 
 /** The terminal's "none" label assumes shared agent files. Desktop offers them separately. */
@@ -128,10 +131,11 @@ export function starterSummary(plan: SetupPlan, selection: Selection) {
   return names.length ? joinWords(names) : "Search only";
 }
 
-export function agentSummary(plan: SetupPlan, agents: string[] | undefined) {
+export function agentSummary(plan: SetupPlan, agents: string[] | undefined, namedOnly = false) {
   if (!agents) return "Shared guidance unknown";
   if (agentFilesOff(agents)) return "Off";
   const names = plan.agents.filter((a) => agents.includes(a.id)).map((a) => a.label);
+  if (namedOnly) return joinWords(names);
   return names.length ? `Shared files and ${joinWords(names)}` : "Shared files only";
 }
 

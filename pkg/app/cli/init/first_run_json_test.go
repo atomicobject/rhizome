@@ -64,6 +64,25 @@ func TestSetupFileReviewMatchesSearchAndStarterFiles(t *testing.T) {
 	}
 }
 
+func TestSettingsWithoutAgentPreferencesReportsNoGuidance(t *testing.T) {
+	env := testkit.Env(t)
+	env.LookupEnv = os.LookupEnv
+	root := machineRunRepo(t)
+	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
+	opts := RunOptions{Env: env, Dir: root}
+	plan, err := Plan(opts)
+	require.NoError(t, err)
+	require.True(t, plan.Configured)
+	require.False(t, plan.AgentFiles)
+	require.NotContains(t, plan.Writes.Files, "AGENTS.md")
+
+	opts.Agents = "shared"
+	plan, err = Plan(opts)
+	require.NoError(t, err)
+	require.True(t, plan.AgentFiles)
+	require.Contains(t, plan.Writes.Files, "AGENTS.md")
+}
+
 func TestMachineReportsDistinguishSharedAgentFilesFromNoGuidance(t *testing.T) {
 	for _, mode := range []string{"none", "shared"} {
 		t.Run(mode, func(t *testing.T) {
@@ -71,7 +90,7 @@ func TestMachineReportsDistinguishSharedAgentFilesFromNoGuidance(t *testing.T) {
 			env.LookupEnv = os.LookupEnv
 			root := machineRunRepo(t)
 			opts := RunOptions{Env: env, Dir: root, Workflow: "none", Agents: mode, Search: "off"}
-			check := func(opts RunOptions, want bool) {
+			check := func(opts RunOptions, want bool) SetupPlan {
 				t.Helper()
 				plan, err := Plan(opts)
 				require.NoError(t, err)
@@ -83,10 +102,14 @@ func TestMachineReportsDistinguishSharedAgentFilesFromNoGuidance(t *testing.T) {
 				var report map[string]any
 				require.NoError(t, json.Unmarshal(raw, &report))
 				require.Equal(t, want, report["agentFiles"])
+				return plan
 			}
-			check(opts, mode == "shared")
-			_, err := Apply(opts)
+			plan := check(opts, mode == "shared")
+			result, err := Apply(opts)
 			require.NoError(t, err)
+			for _, summary := range [][]string{plan.Writes.Summary, result.Summary} {
+				require.NotContains(t, summary, "Schema, saved queries, and views in .rhizome/")
+			}
 			check(RunOptions{Env: env, Dir: root}, mode == "shared")
 			if mode == "shared" {
 				require.FileExists(t, filepath.Join(root, "AGENTS.md"))

@@ -278,6 +278,9 @@ describe("repository settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Undo agent guidance" }));
     expect(screen.getByRole("checkbox", { name: /Cursor/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Cursor/ }).closest("details")).toHaveAttribute(
+      "open",
+    );
     expect(screen.getByText("1 change not applied")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -543,6 +546,37 @@ describe("repository settings", () => {
         id,
         worktree,
         choices: { search: "off", agents: [] },
+      }),
+    );
+  });
+
+  it("keeps named agents when the project disabled shared files separately", async () => {
+    serve({
+      "settings-report": (args) => {
+        const choices = (args as { choices?: SettingsChoices }).choices;
+        return choices ? report(choices) : { ...current, agentFiles: false };
+      },
+    });
+    tab();
+    expect(await screen.findByRole("checkbox", { name: /Claude Code/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Shared guidance/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Codex/ }));
+    expect(screen.getByRole("checkbox", { name: /Shared guidance/ })).toBeChecked();
+    await waitFor(() =>
+      expect(calls("settings-report").at(-1)).toEqual({
+        id,
+        worktree,
+        choices: { agents: ["claude", "codex"] },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Undo agent guidance" }));
+    expect(screen.getByRole("checkbox", { name: /Shared guidance/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Shared guidance/ }));
+    await waitFor(() =>
+      expect(calls("settings-report").at(-1)).toEqual({
+        id,
+        worktree,
+        choices: { agents: ["claude"] },
       }),
     );
   });

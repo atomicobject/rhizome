@@ -3,15 +3,17 @@ import { NO_AGENT_FILES, agentFilesOff } from "./choices";
 
 const detected = { marker: "in this repository", installed: "installed" };
 
-/** Agent guidance: the shared AGENTS.md and skills, and each agent's own
- * files, which need the shared ones. */
+/** Desktop enables shared guidance when choosing named agents. A project
+ * configured outside Desktop can have named agents alone. */
 export function AgentChoices({
   agents,
   value,
+  namedOnly = false,
   onChange,
 }: {
   agents: SetupPlan["agents"];
   value: string[] | undefined;
+  namedOnly?: boolean;
   onChange: (agents: string[]) => void;
 }) {
   if (!value) {
@@ -32,14 +34,22 @@ export function AgentChoices({
       </div>
     );
   }
-  const shared = !agentFilesOff(value);
+  const shared = !namedOnly && !agentFilesOff(value);
   return (
     <div className="agent-choices">
+      {namedOnly && (
+        <p className="hint">
+          This project uses separate agent files. Changing the agent list here also enables shared
+          guidance for any agents you keep.
+        </p>
+      )}
       <label className="choice">
         <input
           type="checkbox"
           checked={shared}
-          onChange={(e) => onChange(e.target.checked ? [] : NO_AGENT_FILES)}
+          onChange={(e) =>
+            onChange(e.target.checked ? value.filter((id) => id !== "none") : NO_AGENT_FILES)
+          }
         />
         <span className="choice-label">Shared guidance</span>
         <span className="choice-detail">
@@ -51,12 +61,14 @@ export function AgentChoices({
           <label key={agent.id}>
             <input
               type="checkbox"
-              checked={shared && value.includes(agent.id)}
+              checked={value.includes(agent.id)}
               onChange={(e) =>
                 onChange(
                   e.target.checked
                     ? [...value.filter((v) => v !== "none" && v !== agent.id), agent.id]
-                    : value.filter((v) => v !== agent.id),
+                    : namedOnly && value.length === 1
+                      ? NO_AGENT_FILES
+                      : value.filter((v) => v !== agent.id),
                 )
               }
             />

@@ -306,6 +306,7 @@ export function StarterGuide({
           <AgentChoices
             agents={plan.agents}
             value={selection.agents}
+            namedOnly={selection.namedOnly}
             onChange={(agents) => onStage({ agents })}
           />
         </div>
@@ -314,7 +315,7 @@ export function StarterGuide({
       <div className="guide-foot" role="status">
         <p>
           <b>Selected</b> · {starterSummary(plan, selection)} · Agent guidance ·{" "}
-          {agentSummary(plan, selection.agents)}.
+          {agentSummary(plan, selection.agents, selection.namedOnly)}.
           <span className="hint"> Nothing changes until you {applyLabel}.</span>
         </p>
         <button className="primary" onClick={onClose}>

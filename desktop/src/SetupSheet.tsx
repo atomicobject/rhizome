@@ -379,7 +379,12 @@ export function SetupSheet({
           </dd>
           <dt>Starters</dt>
           <dd>
-            {starterSummary(plan, { ...choices, workflow: plan.workflow, addons: reportedAddons })}
+            {starterSummary(
+              plan,
+              reported === choices
+                ? { ...choices, workflow: plan.workflow, addons: reportedAddons }
+                : choices,
+            )}
           </dd>
           <dt>Agent guidance</dt>
           <dd>{agentSummary(plan, choices.agents)}</dd>
