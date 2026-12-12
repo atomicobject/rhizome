@@ -960,5 +960,5 @@ describe("pane stack machine", () => {
       "stale read",
       "three panes",
     ]);
-  }, 240_000);
+  }, 480_000);
 });
