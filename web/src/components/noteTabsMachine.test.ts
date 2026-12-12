@@ -95,31 +95,15 @@ type Step = {
     | { type: "scrolledTo"; id: string; scrollTop: number };
 };
 
-type Outcome = {
-  world: World;
-  /** Tabs on screen that the vault name's arrival removed. */
-  lost: string[];
-  /** Tabs from `left` that the vault name's arrival brought back. */
-  revived: string[];
-  /** After the user worked in the strip: tabs whose screen copy the vault name's arrival replaced. */
-  unkept: string[];
-  /** Otherwise: stored tabs the screen also had that did not come back as storage has them. */
-  unrestored: string[];
-  /** Tabs whose placeholder title the load kept over the stored one. */
-  unfilled: string[];
-  /** Searches the load gave another scroll than the old hook did. */
-  misscrolled: string[];
-  /** The most address writes one machine step asked for. */
-  writes: number;
-};
-
 const url = (address: string) => {
   const parsed = new URL(address, "http://localhost");
 
   return { pathname: parsed.pathname, search: parsed.search, hash: parsed.hash };
 };
 
-const ids = (state: State) => new Set(state.tabs.map((tab) => tab.id));
+const noClosedTabs: ReadonlySet<string> = new Set();
+
+const tabById = (state: State, id: string) => state.tabs.find((tab) => tab.id === id);
 
 const isNote = (id: string) => id.startsWith("note:");
 
@@ -151,7 +135,7 @@ function intern(text: string | null): number {
 
 const objectIds = new WeakMap<object, number>();
 
-function idOf(value: State["tabs"] | State["home"]): number {
+function idOf(value: Tab | State["home"]): number {
   const known = objectIds.get(value);
 
   if (known !== undefined) return known;
@@ -163,7 +147,7 @@ function idOf(value: State["tabs"] | State["home"]): number {
 
 const key = (world: World) =>
   [
-    idOf(world.state.tabs),
+    world.state.tabs.map(idOf).join(","),
     world.state.url,
     idOf(world.state.home),
     world.state.vault.phase === "waiting"
@@ -242,7 +226,7 @@ function settleScroll(world: World, id: string, scrollTop: number): Settled {
   return { world: settled.world, writes: Math.max(scrolled.writes, settled.writes) };
 }
 
-function apply(world: World, { event }: Step): Outcome {
+function apply(world: World, { event }: Step) {
   const waiting = world.state.vault.phase === "waiting";
   const loads = event.type === "vaultNamed" && waiting;
 
@@ -262,95 +246,87 @@ function apply(world: World, { event }: Step): Outcome {
             event,
           );
 
-  const before = ids(screen);
-  const after = ids(next.state);
-
-  // What left the strip before the load, counting what the load's own address closed.
-  const leftBefore = new Set([
-    ...world.left,
-    ...[...ids(world.state)].filter((id) => !before.has(id)),
-  ]);
-
   const resets = next.state.vault.phase === "loaded" || event.type === "vaultNameLost";
-  const copyIn = (state: State, id: string) => state.tabs.find((tab) => tab.id === id);
-  const stored = loads ? event.stored : [];
-  const shown = shownId(next.address);
+  const left = resets ? noClosedTabs : closedSince(world, next.state);
 
-  // Tabs the screen showed at the load that are still on the strip, with the copy kept.
-  const kept = [...before].flatMap((id) => {
-    const restored = copyIn(next.state, id);
-
-    return restored ? [{ id, restored }] : [];
-  });
-
-  // Kept tabs with the copy the screen showed and the stored copy that was not closed.
-  const placeheld = loads
-    ? kept.flatMap(({ id, restored }) => {
-        const copy = copyIn(screen, id);
-        const saved = leftBefore.has(id) ? undefined : stored.find((tab) => tab.id === id);
-
-        return copy ? [{ id, copy, saved, restored }] : [];
-      })
-    : [];
-
-  return {
-    world: {
-      ...next,
-      left: resets
-        ? new Set()
-        : new Set([...leftBefore, ...[...before].filter((id) => !after.has(id))]),
-      acted: !resets && (world.acted || USER_COMMANDS.has(event.type)),
-      named: world.named || next.state.vault.phase === "loaded",
-    },
-    lost: loads ? [...before].filter((id) => !after.has(id)) : [],
-    revived: loads ? [...after].filter((id) => !before.has(id) && leftBefore.has(id)) : [],
-    unkept:
-      loads && world.acted
-        ? kept.flatMap(({ id, restored }) => {
-            const copy = copyIn(screen, id);
-
-            return copy && !sameShown(copy, restored) ? [id] : [];
-          })
-        : [],
-    unrestored:
-      loads && !world.acted
-        ? kept.flatMap(({ id, restored }) => {
-            const saved = stored.find((tab) => tab.id === id);
-
-            return saved && id !== shown && !leftBefore.has(id) && !sameShown(saved, restored)
-              ? [id]
-              : [];
-          })
-        : [],
-    unfilled: placeheld.flatMap(({ id, copy, saved, restored }) =>
-      saved && placeholderTitle(copy) && titleOf(restored) !== titleOf(saved) ? [id] : [],
-    ),
-    // The old hook's rule for a search on screen that stays the same search:
-    // before the first load a user command let the screen's copy win, scroll
-    // included. Otherwise, and after any drop, the search took storage's
-    // scroll for the same search under the same id, the screen's when storage
-    // lacked it (or had it closed while waiting). A search the load's own address opens or
-    // renames starts where the address puts it.
-    misscrolled: placeheld.flatMap(({ id, restored }) => {
-      const shown = copyIn(world.state, id);
-
-      if (!shown || identityOf(shown) === null || identityOf(shown) !== identityOf(restored)) {
-        return [];
-      }
-
-      const saved = stored.find(
-        (tab) => tab.id === id && !leftBefore.has(id) && identityOf(tab) === identityOf(restored),
-      );
-
-      const source = world.acted && !world.named ? shown : (saved ?? shown);
-
-      return scrollOf(restored) === scrollOf(source) ? [] : [id];
-    }),
-    writes,
+  const result: World = {
+    ...next,
+    left,
+    acted: !resets && (world.acted || USER_COMMANDS.has(event.type)),
+    named: world.named || next.state.vault.phase === "loaded",
   };
+
+  const broken = checkRules(result, writes);
+
+  if (loads) checkLoad(world, screen, next, event.stored, broken);
+
+  return { world: result, broken };
 }
 
-const routeOf = (address: string) => ({ url: url(address), changesAvailable: false });
+function closedSince(world: World, screen: State): ReadonlySet<string> {
+  if (world.state.tabs === screen.tabs) return world.left;
+  const left = new Set(world.left);
+
+  for (const { id } of world.state.tabs) {
+    if (!tabById(screen, id)) left.add(id);
+  }
+
+  return left;
+}
+
+function checkLoad(
+  world: World,
+  screen: State,
+  next: World,
+  stored: readonly Tab[],
+  broken: string[],
+) {
+  const left = closedSince(world, screen);
+  const shown = shownId(next.address);
+
+  for (const copy of screen.tabs) {
+    const { id } = copy;
+    const restored = tabById(next.state, id);
+
+    if (!restored) {
+      broken.push(isNote(id) ? "LoadKeepsOpenNote" : "LoadKeepsOpenPage");
+      continue;
+    }
+
+    const saved = left.has(id) ? undefined : stored.find((tab) => tab.id === id);
+
+    if (world.acted) {
+      if (!sameShown(copy, restored)) broken.push("LoadKeepsWorkedStrip");
+    } else if (saved && id !== shown && !sameShown(saved, restored)) {
+      broken.push("LoadRestoresUntouchedTab");
+    }
+
+    if (saved && placeholderTitle(copy) && titleOf(restored) !== titleOf(saved)) {
+      broken.push("LoadFillsPlaceholdersFromStorage");
+    }
+
+    if (!isSearchTab(restored)) continue;
+    const prior = tabById(world.state, id);
+
+    if (!prior || identityOf(prior) !== identityOf(restored)) continue;
+
+    const savedSearch = saved && identityOf(saved) === identityOf(restored) ? saved : undefined;
+    const source = world.acted && !world.named ? prior : (savedSearch ?? prior);
+
+    if (scrollOf(restored) !== scrollOf(source)) broken.push("LoadScrollsAsTheOldHook");
+  }
+
+  for (const { id } of next.state.tabs) {
+    if (!tabById(screen, id) && left.has(id)) {
+      broken.push(isNote(id) ? "LoadKeepsClosedNoteClosed" : "LoadKeepsClosedPageClosed");
+    }
+  }
+}
+
+const routeOf = (address: string) => ({
+  url: addresses.get(address)?.url ?? url(address),
+  changesAvailable: false,
+});
 
 function enabled({ state, address }: World, scope: Scope): Step[] {
   const steps: Step[] = scope.addresses.flatMap((candidate) =>
@@ -387,7 +363,8 @@ function enabled({ state, address }: World, scope: Scope): Step[] {
     });
   }
 
-  const shown = state.tabs.find((tab) => tab.id === activeIdOf(state));
+  const active = activeIdOf(state);
+  const shown = tabById(state, active);
 
   if (shown && isSearchTab(shown)) {
     for (const scrollTop of [0, 123]) {
@@ -406,7 +383,7 @@ function enabled({ state, address }: World, scope: Scope): Step[] {
   }
 
   for (const tab of state.tabs) {
-    if (tab.id !== activeIdOf(state)) {
+    if (tab.id !== active) {
       steps.push({ label: `activate ${tab.id}`, event: { type: "activate", id: tab.id } });
     }
 
@@ -425,10 +402,13 @@ function enabled({ state, address }: World, scope: Scope): Step[] {
   return steps;
 }
 
-function vaultNamed(world: World, address = world.address): Step {
+function vaultLoads(world: World, routes: string[]): Step[] {
   const home = world.storedHome ? url(world.storedHome) : null;
 
-  return {
+  const stored = parseStoredTabs(world.stored);
+  const storedHome = home ? parseNotesLocation(home.pathname, home.search, home.hash) : null;
+
+  return routes.map((address) => ({
     label:
       address === world.address
         ? "the vault name arrives"
@@ -436,11 +416,11 @@ function vaultNamed(world: World, address = world.address): Step {
     event: {
       type: "vaultNamed",
       vault: VAULT,
-      stored: parseStoredTabs(world.stored),
-      storedHome: home ? parseNotesLocation(home.pathname, home.search, home.hash) : null,
+      stored,
+      storedHome,
       ...routeOf(address),
     },
-  };
+  }));
 }
 
 const STORED_PAGE_Q_AND_NOTE_A = serializeTabs([
@@ -489,13 +469,14 @@ const SEARCHES: Scope = {
 
 const addresses = new Map(
   [...TABS.addresses, ...SEARCHES.addresses, ...WRITTEN].map((address) => {
-    const { pathname, search, hash } = url(address);
+    const parsed = url(address);
 
     return [
       address,
       {
-        key: urlKey({ pathname, search, hash }),
-        location: parseNotesLocation(pathname, search, hash),
+        url: parsed,
+        key: urlKey(parsed),
+        location: parseNotesLocation(parsed.pathname, parsed.search, parsed.hash),
       },
     ];
   }),
@@ -521,23 +502,20 @@ function carriesAddress(tab: Tab, location: NotesLocation): boolean {
   return tab.kind === "view" || (tab.presentation ?? null) === (location.presentation ?? null);
 }
 
-function checkRules(outcome: Outcome): string[] {
-  const { world, lost, revived, unkept, unrestored, unfilled, misscrolled, writes } = outcome;
+function checkRules(world: World, writes: number): string[] {
   const { state } = world;
   const address = addresses.get(world.address);
   const broken: string[] = [];
 
   if (!address) return [`the address ${world.address} is outside the world`];
   const { location } = address;
-  const open = ids(state);
 
   if (state.url !== address.key) broken.push("TabsFollowTheAddress");
 
   const shown = shownId(world.address);
+  const shownTab = shown ? tabById(state, shown) : undefined;
 
-  if (shown && !open.has(shown)) broken.push("ShownTabIsOpen");
-
-  const shownTab = state.tabs.find((tab) => tab.id === shown);
+  if (shown && !shownTab) broken.push("ShownTabIsOpen");
 
   if (shownTab && !carriesAddress(shownTab, location)) broken.push("ShownTabCarriesAddress");
 
@@ -546,22 +524,6 @@ function checkRules(outcome: Outcome): string[] {
   if (state.vault.phase === "loaded" && world.stored !== serialize(state.tabs)) {
     broken.push("StorageMatchesTabs");
   }
-
-  if (lost.some(isNote)) broken.push("LoadKeepsOpenNote");
-
-  if (lost.some((id) => !isNote(id))) broken.push("LoadKeepsOpenPage");
-
-  if (revived.some(isNote)) broken.push("LoadKeepsClosedNoteClosed");
-
-  if (revived.some((id) => !isNote(id))) broken.push("LoadKeepsClosedPageClosed");
-
-  if (unkept.length > 0) broken.push("LoadKeepsWorkedStrip");
-
-  if (unrestored.length > 0) broken.push("LoadRestoresUntouchedTab");
-
-  if (unfilled.length > 0) broken.push("LoadFillsPlaceholdersFromStorage");
-
-  if (misscrolled.length > 0) broken.push("LoadScrollsAsTheOldHook");
 
   if (writes > 1) broken.push("OneAddressWritePerStep");
 
@@ -589,7 +551,6 @@ function explore(scope: Scope) {
   );
 
   const seen = new Map<string, Visit>();
-  const queue: string[] = [];
   let steps = 0;
 
   for (const visit of starts) {
@@ -597,35 +558,27 @@ function explore(scope: Scope) {
 
     if (seen.has(id)) continue;
     seen.set(id, visit);
-    queue.push(id);
   }
 
-  for (const id of queue) {
-    const { world } = seen.get(id) ?? { world: null };
-
-    if (!world) continue;
+  for (const [id, { world }] of seen) {
     const moves = enabled(world, scope);
 
     if (world.state.vault.phase === "waiting") {
-      moves.push(
-        ...[world.address, ...scope.addresses].map((address) => vaultNamed(world, address)),
-      );
+      moves.push(...vaultLoads(world, [world.address, ...scope.addresses]));
     }
 
     for (const move of moves) {
-      const outcome = apply(world, move);
+      const { world: next, broken } = apply(world, move);
       steps += 1;
-      const broken = checkRules(outcome);
 
       if (broken.length > 0) {
         expect.fail(`${broken.join(", ")} breaks after:\n${trace(seen, id, move.label)}`);
       }
 
-      const nextId = key(outcome.world);
+      const nextId = key(next);
 
       if (!seen.has(nextId)) {
-        seen.set(nextId, { world: outcome.world, parent: id, label: move.label });
-        queue.push(nextId);
+        seen.set(nextId, { world: next, parent: id, label: move.label });
       }
     }
   }
@@ -643,7 +596,7 @@ function start(address: string, stored: string | null, named: boolean): Visit {
     address,
     stored,
     storedHome: null,
-    left: new Set(),
+    left: noClosedTabs,
     acted: false,
     named: false,
   };
@@ -651,14 +604,14 @@ function start(address: string, stored: string | null, named: boolean): Visit {
   const label = `start at ${address} with ${stored ? "tabs in storage" : "empty storage"}`;
 
   if (!named) return { world: changeAddress(mounted, address).world, parent: null, label };
-  const outcome = apply(mounted, vaultNamed(mounted));
-  const broken = checkRules(outcome);
+  const [load] = vaultLoads(mounted, [address]);
+  const { world, broken } = apply(mounted, load);
 
   if (broken.length > 0) {
     expect.fail(`${broken.join(", ")} breaks after:\n0. ${label} and the vault name known`);
   }
 
-  return { world: outcome.world, parent: null, label: `${label} and the vault name known` };
+  return { world, parent: null, label: `${label} and the vault name known` };
 }
 
 describe("note tabs machine", () => {
