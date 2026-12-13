@@ -157,6 +157,8 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   const paramKey = `${spanKey}|${params.from ?? ""}|${params.to ?? ""}`;
   const lastCommittedRef = useRef<string | null>(paramKey);
   const lastSpanKeyRef = useRef(spanKey);
+  const place = params.area ?? params.concept;
+  const lastPlaceRef = useRef(place);
 
   if (!winRef.current && win) winRef.current = win;
   if (!goalRef.current && win) goalRef.current = win;
@@ -182,20 +184,24 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   useEffect(() => {
-    if (spanKey !== lastSpanKeyRef.current) {
+    // A zoom sets the local band before the host echoes its URL. Only a different
+    // destination (for example Back) should undo that zoom and its pending camera move.
+    const leftBand = place !== lastPlaceRef.current && bandKey !== null && bandKey !== pinned;
+    lastPlaceRef.current = place;
+    if (spanKey !== lastSpanKeyRef.current || leftBand) {
       lastSpanKeyRef.current = spanKey;
       setBandKey(null);
       setHistory([]);
     }
 
-    if (paramKey === lastCommittedRef.current) return;
+    if (paramKey === lastCommittedRef.current && !leftBand) return;
     stopAnim();
     clearSync();
     lastCommittedRef.current = paramKey;
     winRef.current = paramWin;
     goalRef.current = paramWin;
     setCamWin(paramWin);
-  }, [paramKey, paramWin, spanKey, stopAnim, clearSync]);
+  }, [paramKey, paramWin, spanKey, place, bandKey, pinned, stopAnim, clearSync]);
 
   const commitParams = useCallback(
     (next: Span) => {
