@@ -105,8 +105,11 @@ export function TasksWorkspace({
 
     const id = (latest(candidates) ?? latest(initial))?.id;
 
-    if (!id) return;
-    setPinned((previous) => (previous?.task === task && previous.id ? previous : { task, id }));
+    if (!id) {
+      setInstructions(true);
+    } else {
+      setPinned((previous) => (previous?.task === task && previous.id ? previous : { task, id }));
+    }
   }, [initial, scheduled, location.task, location.run]);
   const [pending, setPending] = useState<PendingAction>("");
   // Which action failed: an item ID, "mode", "pause", "run", "machine", or "test:<task>".
