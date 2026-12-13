@@ -95,6 +95,52 @@ describe("citing into chat", () => {
     return { pane, composer };
   }
 
+  it("sends a pasted file with its private path and shows its chip in the transcript", async () => {
+    const name = "report.txt";
+    const path = ".rhizome/agent/attachments/a/report.txt";
+
+    http
+      .json("POST", "/api/agent/attachments", { name, size: 4, path })
+      .json("POST", MESSAGES, { session: session({ turnRunning: true }) }, 202);
+    toggleChat(false);
+    render(<Page />);
+    const composer = screen.getByRole("textbox", { name: "Message" });
+
+    fireEvent.change(composer, { target: { value: "Ingest " } });
+    expect(
+      fireEvent.paste(composer, { clipboardData: { files: [new File(["test"], name)] } }),
+    ).toBe(false);
+    expect(await screen.findByRole("button", { name: "Citation 1: report.txt" })).toBeVisible();
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", MESSAGES)).toBe(1));
+
+    const body = JSON.parse(http.requests("POST", MESSAGES)[0]?.body ?? "{}");
+
+    expect(body).toMatchObject({
+      content: "Ingest 📎 report.txt [1]",
+      citations: [
+        {
+          kind: "file",
+          number: 1,
+          label: name,
+          text: "",
+          source: { kind: "file", title: name, path },
+        },
+      ],
+    });
+    expect(body.citations[0]).not.toHaveProperty("inspection");
+    const log = screen.getByRole("log", { name: "Conversation" });
+    const chip = within(log).getByRole("button", { name: "Citation 1: report.txt" });
+
+    expect(chip.querySelector("svg")).not.toBeNull();
+    fireEvent.click(chip);
+    const details = within(log).getByRole("region", { name: "Citation 1: report.txt" });
+
+    expect(details.querySelector("blockquote")).toBeNull();
+    expect(within(details).queryByText("View data")).toBeNull();
+    expect(within(details).queryByText("Open source")).toBeNull();
+  });
+
   it("collects items into the draft and sends them with the message", async () => {
     http.json("POST", MESSAGES, { session: session({ turnRunning: true }) }, 202);
     const { pane, composer } = await compose();

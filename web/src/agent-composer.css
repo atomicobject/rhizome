@@ -21,6 +21,17 @@
   border-color: var(--text-faint);
 }
 
+.agent-composer__frame.is-dragging {
+  border-color: var(--info);
+  background: color-mix(in srgb, var(--info) 7%, var(--surface));
+}
+
+.agent-composer__upload {
+  margin: 0 12px 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
 .agent-composer textarea {
   display: block;
   width: 100%;
@@ -37,14 +48,28 @@
 .agent-composer__bar {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--sp-1);
   min-height: 40px;
-  padding: 0 6px 6px 12px;
+  padding: 0 6px 6px;
 }
 
-.agent-composer__bar > :first-child {
+.agent-composer__bar > .chat-agent-controls {
   flex: 1;
   min-width: 0;
+}
+
+.agent-composer__bar > :last-child {
+  margin-left: auto;
+}
+
+.agent-composer__bar .agent-composer__attach {
+  flex: none;
+  padding: 0 6px;
+}
+
+.agent-composer__bar .agent-composer__attach svg {
+  width: 16px;
+  height: 16px;
 }
 
 .agent-composer__bar kbd {

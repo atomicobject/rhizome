@@ -4,18 +4,27 @@
 // The textarea stays native, so typing, selection, undo, dictation, and
 // composition behave as they always do; an icon inside it would shift the
 // text away from its marks, so a skill's icon sits on its chip below.
-import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { SkillAutocomplete } from "../agent/SkillAutocomplete";
 import type { SkillInvocation } from "../agent/skillMatch";
 import { citationName } from "./citation";
 import type { ChatDraft } from "./chatDraft";
-import { CitationTray } from "./CitationParts";
+import { CitationTray, KindIcon } from "./CitationParts";
 import {
   chatDraftKey,
   isRecoveredDraft,
   openRecoveredDraft,
   setChatDraftText,
+  uploadChatFile,
   useChatDraft,
   useChatPane,
 } from "./chatSession";
@@ -155,6 +164,7 @@ function OtherDrafts() {
 }
 
 export function DraftField({
+  children,
   draftKey,
   fieldRef,
   skills,
@@ -165,6 +175,7 @@ export function DraftField({
   disabled = false,
   onKeyDown,
 }: {
+  children: ReactNode;
   draftKey: string;
   fieldRef: RefObject<HTMLTextAreaElement | null>;
   /** The skill picker, where the composer knows its agent. */
@@ -180,11 +191,62 @@ export function DraftField({
 }) {
   const draft = useChatDraft(draftKey);
   const layer = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const pending = useRef(draft.uploads);
   const describedBy = useId();
   const marks = draftMarks(draft, skills?.invocations ?? []);
 
+  useLayoutEffect(() => {
+    const previous = pending.current;
+
+    pending.current = draft.uploads;
+    const field = fieldRef.current;
+
+    if (!previous.length || !field || document.activeElement !== field) return;
+
+    const inserted = draft.mentions
+      .filter((mention) => previous.some(({ id }) => id === mention.citationId))
+      .at(-1);
+
+    if (inserted) field.setSelectionRange(inserted.end, inserted.end);
+  }, [draft, fieldRef]);
+
+  function attach(files: FileList) {
+    if (disabled || !files.length) return;
+    const field = fieldRef.current;
+    const at = field?.selectionStart ?? draft.text.length;
+
+    field?.focus();
+
+    for (const file of files) void uploadChatFile(draftKey, file, at);
+  }
+
   return (
-    <>
+    <div
+      className={`agent-composer__frame${dragging ? " is-dragging" : ""}`}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+        setDragging(!disabled);
+      }}
+      onDragLeave={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return;
+        setDragging(false);
+      }}
+      onDrop={(event) => {
+        setDragging(false);
+
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        attach(event.dataTransfer.files);
+      }}
+    >
       {draftKey === chatDraftKey("") && <OtherDrafts />}
       <CitationTray draftKey={draftKey} draft={draft} fieldRef={fieldRef} leading={leading} />
       <div className="draft-field">
@@ -203,6 +265,11 @@ export function DraftField({
           onFocus={(event) => skills?.onFocus(event.currentTarget)}
           onBlur={(event) => skills?.onBlur(event.relatedTarget)}
           onSelect={(event) => skills?.onSelect(event.currentTarget)}
+          onPaste={(event) => {
+            if (!event.clipboardData.files.length) return;
+            event.preventDefault();
+            attach(event.clipboardData.files);
+          }}
           onScroll={(event) => {
             if (layer.current) layer.current.scrollTop = event.currentTarget.scrollTop;
           }}
@@ -223,6 +290,35 @@ export function DraftField({
       </div>
       <SkillChips text={draft.text} invocations={skills?.invocations ?? []} />
       {skills?.popover}
-    </>
+      <input
+        type="file"
+        multiple
+        hidden
+        disabled={disabled}
+        ref={picker}
+        onChange={(event) => {
+          if (event.target.files) attach(event.target.files);
+          event.target.value = "";
+        }}
+      />
+      {draft.uploads.length ? (
+        <p className="agent-composer__upload" role="status">
+          Uploading {draft.uploads.length === 1 ? "file" : `${draft.uploads.length} files`}…
+        </p>
+      ) : null}
+      <div className="agent-composer__bar">
+        <button
+          type="button"
+          className="chat-agent-trigger agent-composer__attach"
+          title="Attach files"
+          aria-label="Attach files"
+          disabled={disabled}
+          onClick={() => picker.current?.click()}
+        >
+          <KindIcon kind="file" />
+        </button>
+        {children}
+      </div>
+    </div>
   );
 }
