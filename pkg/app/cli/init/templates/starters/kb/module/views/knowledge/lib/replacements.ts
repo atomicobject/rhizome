@@ -88,14 +88,15 @@ export async function readDecisionChain<T extends Superseding>(
 ) {
   const read = new Map<string, T>();
   let short = false;
-  for (let next = paths, round = 0; next.length && round < CHAIN_ROUNDS; round++) {
+  let next = paths;
+  for (let round = 0; next.length && round < CHAIN_ROUNDS; round++) {
     const r = await readBatch(next);
     short ||= !r.complete;
     for (const n of r.nodes) if (n?.path) read.set(n.path, n);
     const rows = [...read.values()];
     next = unreadEnds(rows, supersedesEdges(rows, universe));
   }
-  return { records: [...read.values()], short };
+  return { records: [...read.values()], short: short || next.length > 0 };
 }
 
 /** The replacements a claim takes part in, on either side. */

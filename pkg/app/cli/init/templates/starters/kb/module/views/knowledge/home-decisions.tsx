@@ -89,12 +89,14 @@ const pairLink = (r: Pair, scope: Record<string, string>, matched: Set<string>) 
 function DecisionRow({
   a,
   all,
+  complete,
   scope,
   matched,
   text,
 }: {
   a: DecisionRecord;
   all: Pair[];
+  complete: boolean;
   scope: Record<string, string>;
   matched: Set<string>;
   text?: string;
@@ -103,7 +105,7 @@ function DecisionRow({
   const replacedBy = mine.find((r) => r.replaced.path === a.path);
   if (replacedBy) {
     const next = replacedBy.current;
-    const head = laterThan(next.path, all).at(-1)?.current;
+    const head = complete && laterThan(next.path, all).at(-1)?.current;
     return (
       <Row
         glyph={<GitCompareArrows size={17} />}
@@ -360,6 +362,7 @@ function TopicSearch({ handle }: { handle?: RefObject<SearchHandle | null> }) {
                     key={a.path}
                     a={a}
                     all={all}
+                    complete={!scoped.short}
                     scope={scope}
                     matched={matched}
                     text={site ? origin(site, a.path) : undefined}
