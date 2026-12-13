@@ -4,10 +4,11 @@ id: "EFF-2026-12-13-17-51"
 aliases: ["EFF-2026-12-13-17-51"]
 name: "Remembered vault views"
 created-at: "2026-12-13T22:51:07Z"
-status: active
+status: complete
 plan-approved-by: "[[Drew Colthorp]]"
 summary: "Rhizome Desktop remembers each repository worktree's last page and tabs and restores them when a window returns, including after relaunch."
 governing-specs: ["[[docs/specs/experience/remembered-vault-views|SPEC-0147]]"]
+closed-at: "2026-12-13T23:13:34Z"
 ---
 
 # Remembered vault views
@@ -55,7 +56,7 @@ Automatic, local remembering of vault views per repository worktree in Rhizome D
 
 ## Actual Delivered
 
-Delivered as planned on branch `feature/remember-vault-views`. Direct app proof in the packaged app, independent review, and the pull request belong to the parent thread.
+Desktop remembers the sidebar selection, active page and ordered tabs for the last 32 repository worktrees in local session data. A new window takes a copy of the open view. Subsequent edits to the tab list stay in that window. Only the last window to leave a worktree saves its view for later.
 
 ## Execution Notes
 
@@ -66,32 +67,42 @@ Delivered as planned on branch `feature/remember-vault-views`. Direct app proof 
 
 ## Verification
 
-Automated: the Execution Notes commands. Not run here: the packaged app with real worktrees (parent thread) and `make desktop-build`.
+The packaged macOS app ran with a separate data directory, two disposable repositories and a second Git worktree. The baseline lost Recently changed and both tabs after switching to Birch, quitting and returning to Amber. At 354a22c85, accessibility inspection and session snapshots confirmed Recently changed, First then Second, and Second active after the same sequence and after switching without quitting.
+
+The alternate worktree opened with its own empty tab list. Returning to main restored both tabs. Two windows reopened with different active notes and their own sizes (1140 × 750 and 1320 × 860). A return to the same running vault copied the other window's current tabs over stale local tabs. Closing a tab left the other window unchanged. After one window closed, switching away and back restored the survivor's view. Opening main through the worktree picker in a second window copied that view.
+
+Desktop dependencies, packaged build and desktop checks passed. Web lint, typecheck and 58 focused tests passed under Node 22.
+
+At f0f75751b the rebuilt app repeated the cold and warm switches, worktree picker copy, independent tab close, two-window relaunch and last-departure checks successfully. The omitted-key regression failed before the correction and passed after it. Reload kept live storage.
 
 ## Review Ledger
 
-Self-review of the full diff by the implementing delegate. The parent thread runs the independent review and records it here.
+| Round | Reviewer | Verdict | Open findings | Head |
+| --- | --- | --- | --- | --- |
+| 1 | Neon | Changes requested | Remove omitted storage keys and capture the live page before leaving | 354a22c85 |
+| 2 | Neon | Approved | None | f0f75751b |
+
+Neon replaced Sol at Drew's request. The lead reviewed the full diff and verified both corrections. Greptile results belong on the PR for the pushed head.
 
 ## Owed Checks
 
-- [ ] **Click-through**: In the packaged app, open a repository with two worktrees, open tabs in one, switch to the other and back, close one of two windows, relaunch, and open the same worktree in a second window; confirm the page, tab order, and active tab return and that window sizes stay per window. #action-item
-  assignee:: [[Drew Colthorp]]
+None. The packaged app check ran against disposable vaults.
 
 ## Deviations
 
-None.
+The worktree picker can open a preselected target, so it also uses the view lookup. The web UI requests the native snapshot on a return to a running origin because the prior window-local storage can be stale. No new protocol or setting was needed.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-Record recurring friction and the smallest durable improvement.
+Verify a return to the same running origin as well as a cold launch. A fresh origin alone cannot reveal stale tab storage.
 
 ## Status
 
-Implemented and committed on `feature/remember-vault-views`. Next: the parent thread's independent review, direct app proof, closure, and pull request.
+Delivered on the branch. Packaged app verification and Neon review passed.

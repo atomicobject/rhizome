@@ -35,7 +35,7 @@ This spec makes the desktop app remember the view each repository worktree was l
 
 - id:: ^SPEC-0147-US1
 - summary:: When a window comes back to a repository worktree, it shows the page and tabs that worktree was last left with, even after a relaunch.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -50,7 +50,7 @@ This spec makes the desktop app remember the view each repository worktree was l
 
 - id:: ^SPEC-0147-US2
 - summary:: A window that opens a worktree another window is showing starts from a copy of that window's current view and then goes its own way.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
