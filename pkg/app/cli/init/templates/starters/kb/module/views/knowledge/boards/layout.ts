@@ -52,17 +52,29 @@ export const zoomAt = (c: Cam, px: number, py: number, k: number): Cam => ({
 });
 
 /**
- * Keep the world in view: on each axis a world bigger than the frame may not pull its edge more
- * than `margin` px inside the frame's, and a smaller one stays within the frame.
+ * Pan between the two edge alignments on each axis. At fit, only a board taller than the
+ * available height can move.
  */
-export function clampCam(c: Cam, W: number, H: number, w: number, h: number, margin = 80): Cam {
-  const lim = (v: number, size: number, frame: number) => {
-    const a = frame - size - margin;
+export function clampCam(
+  c: Cam,
+  W: number,
+  H: number,
+  w: number,
+  h: number,
+  fit: Cam,
+  pad = 12,
+  top = pad,
+): Cam {
+  const limit = (value: number, start: number, end: number) =>
+    Math.min(Math.max(start, end), Math.max(Math.min(start, end), value));
+  const fitted = Math.abs(c.k / fit.k - 1) < 1e-6;
+  const bottom = h - pad - H * c.k;
 
-    return Math.min(Math.max(a, margin), Math.max(Math.min(a, margin), v));
+  return {
+    k: c.k,
+    x: fitted ? fit.x : limit(c.x, pad, w - pad - W * c.k),
+    y: fitted && bottom >= top ? fit.y : limit(c.y, top, bottom),
   };
-
-  return { k: c.k, x: lim(c.x, W * c.k, w), y: lim(c.y, H * c.k, h) };
 }
 
 // ---------- packing

@@ -242,10 +242,6 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		fieldRowsWritten = 0
 		if delta.FullRebuild {
-			// Full rebuild = clean slate (see pkg/ontology/sync.go FullRebuild path).
-			// ontology_node_field_values has FK ON DELETE CASCADE on ontology_nodes,
-			// so order matters; we explicitly truncate both to keep behavior obvious
-			// regardless of FK enforcement state.
 			for _, stmt := range []string{
 				`DELETE FROM ontology_note_assessments`,
 				`DELETE FROM ontology_note_state`,
@@ -253,16 +249,17 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 				`DELETE FROM ontology_edges`,
 				`DELETE FROM ontology_type_policies`,
 				`DELETE FROM ontology_schema_state`,
-				`DELETE FROM ontology_node_field_value_dependencies`,
-				`DELETE FROM ontology_node_field_values`,
-				`DELETE FROM ontology_nodes`,
 			} {
 				if _, err := tx.ExecContext(ctx, stmt); err != nil {
 					return err
 				}
 			}
-			if err := deleteAllOntologyRecordFTSTx(ctx, tx); err != nil {
-				return err
+			// A full model reconciles the existing catalog in place. Schema
+			// removal and rebuilds with only partial models start from empty.
+			if !slices.ContainsFunc(delta.ReadModels, func(m readmodel.NodeReadModel) bool { return m.FullReplace }) {
+				if _, err := replaceOntologyNodeReadModelTx(ctx, tx, readmodel.NodeReadModel{FullReplace: true}, preserveSemantic); err != nil {
+					return err
+				}
 			}
 		} else {
 			if err := deleteOntologyForPathsTx(ctx, tx, delta.DeletePaths, true); err != nil {

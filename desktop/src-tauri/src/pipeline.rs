@@ -105,6 +105,7 @@ pub async fn open(
             .to_string()
             .into());
     }
+    windows::capture_departure(&window, Some(&worktree));
     let (generation, cleared) = app
         .state::<Panes>()
         .with(window.label(), |pane| {
@@ -528,6 +529,7 @@ pub fn abandon(app: &AppHandle, window: &str, generation: u64) {
 /// page, so its event stream no longer keeps that runtime alive, and the app
 /// stops supervising it.
 pub fn deselect(app: &AppHandle, window: &Window, selection: u64) -> Result<(), Failure> {
+    windows::capture_departure(window, None);
     let cleared = app
         .state::<Panes>()
         .with(window.label(), |pane| {

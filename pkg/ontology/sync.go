@@ -375,6 +375,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	catalogPaths = normalizeStringSet(append(catalogPaths, plan.DeletePaths...))
 	indexingperf.AddCount(indexingperf.WithPhase(ctx, "compute_ontology"), indexingperf.OntologyRelations, int64(relations))
 
+	catalogReadModel.FullReplace = fullRebuild
 	catalogReadModel.NotePaths = catalogPaths
 	delta.ReadModels = []readmodel.NodeReadModel{catalogReadModel}
 	delta.Readiness = ontologyReadinessPublication(schema, formats, *delta.SchemaState, noteState)

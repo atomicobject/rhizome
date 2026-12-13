@@ -673,49 +673,58 @@ describe("AppShell", () => {
       expect(report().tasks.items[0]?.id).toBe(items[replacement.tasks.items.length].id);
     });
 
-    it("restores open note tabs, their Home location, and the rail before Notes mounts", async () => {
-      noteReplies();
-      window.history.replaceState({}, "", "/notes?note=docs%2Fa.md");
-      window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;
+    it.each(["fresh", "returning"])(
+      "restores the selected window's tabs and Home before Notes mounts (%s)",
+      async (visit) => {
+        if (visit === "returning") {
+          sessionStorage.setItem("__rhizome_desktop_restored__", "1");
+          sessionStorage.setItem(tabsKey, JSON.stringify({ v: 3, tabs: [] }));
+          sessionStorage.setItem(homeKey, "/notes");
+        }
 
-      render(<AppShell />);
+        noteReplies();
+        window.history.replaceState({}, "", "/notes?note=docs%2Fa.md");
+        window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;
 
-      await waitFor(() => expect(document.title).toBe("rhizome-desktop:view-state"));
+        render(<AppShell />);
 
-      await act(async () => {
-        window.dispatchEvent(
-          new CustomEvent("rhizome:desktop", {
-            detail: {
-              command: "view-state",
-              worktree: "/tmp/x/",
-              entries: {
-                [tabsKey]: JSON.stringify({
-                  v: 3,
-                  tabs: [
-                    { kind: "note", path: "docs/a.md", title: "First note" },
-                    { kind: "note", path: "docs/b.md", title: "Second note" },
-                  ],
-                }),
-                [homeKey]: "/notes/spec",
-                [railKey]: "outline",
+        await waitFor(() => expect(document.title).toBe("rhizome-desktop:view-state"));
+
+        await act(async () => {
+          window.dispatchEvent(
+            new CustomEvent("rhizome:desktop", {
+              detail: {
+                command: "view-state",
+                worktree: "/tmp/x/",
+                entries: {
+                  [tabsKey]: JSON.stringify({
+                    v: 3,
+                    tabs: [
+                      { kind: "note", path: "docs/a.md", title: "First note" },
+                      { kind: "note", path: "docs/b.md", title: "Second note" },
+                    ],
+                  }),
+                  [homeKey]: "/notes/spec",
+                  [railKey]: "outline",
+                },
               },
-            },
-          }),
-        );
-      });
+            }),
+          );
+        });
 
-      expect(await screen.findByRole("tab", { name: "Second note" })).toBeVisible();
-      expect(screen.getByRole("tab", { name: "First note" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-      expect(sessionStorage.getItem(railKey)).toBe("outline");
-      await act(async () => {
-        fireEvent.click(screen.getByRole("tab", { name: "Home" }));
-      });
-      expect(window.location.pathname).toBe("/notes/spec");
-      await waitFor(() => expect(report().location).toBe("/notes/spec"));
-    });
+        expect(await screen.findByRole("tab", { name: "Second note" })).toBeVisible();
+        expect(screen.getByRole("tab", { name: "First note" })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+        expect(sessionStorage.getItem(railKey)).toBe("outline");
+        await act(async () => {
+          fireEvent.click(screen.getByRole("tab", { name: "Home" }));
+        });
+        expect(window.location.pathname).toBe("/notes/spec");
+        await waitFor(() => expect(report().location).toBe("/notes/spec"));
+      },
+    );
 
     it("keeps a restored Home location when the window reopens outside Notes", async () => {
       noteReplies();

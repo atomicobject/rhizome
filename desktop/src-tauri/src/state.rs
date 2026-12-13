@@ -416,6 +416,27 @@ pub struct WindowSession {
     pub view_state: BTreeMap<String, String>,
 }
 
+/// The page and view state a window left in one worktree, restored when a
+/// window next selects that worktree.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RememberedView {
+    pub repository: String,
+    pub worktree: String,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub page: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub view_state: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Session {
     pub windows: Vec<WindowSession>,
@@ -427,6 +448,13 @@ pub struct Session {
     /// opened none, rather than open when this was saved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pending: bool,
+    /// The view each worktree was last left with, least recent first.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub views: Vec<RememberedView>,
 }
 
 impl Session {

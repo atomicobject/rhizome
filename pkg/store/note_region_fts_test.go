@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -93,4 +95,48 @@ func TestSearchIntelFTSNoteScopesIncludeProviderRegions(t *testing.T) {
 			require.Equal(t, "reports/visible.html", rows[0].Path)
 		})
 	}
+}
+
+func TestNoteRegionFTSLookupSeeksItemRanges(t *testing.T) {
+	store := newOwnershipTransitionStore(t)
+	for _, count := range []int{1, 400} {
+		args := make([]any, count)
+		for i := range args {
+			args[i] = fmt.Sprintf("notes/%d.html", i)
+		}
+		plan := explainQueryPlan(t, store, noteRegionFTSLookupSQL(count), args)
+		t.Log(plan)
+		require.Contains(t, plan, "idx_intel_fts_rowid_item")
+		require.Contains(t, plan, "item_type=? AND item_id>? AND item_id<?")
+		require.NotContains(t, plan, "SCAN intel_fts")
+		require.NotContains(t, plan, "VIRTUAL TABLE")
+	}
+}
+
+func TestNoteRegionFTSReplacementOnlyDeletesExactPath(t *testing.T) {
+	ctx := context.Background()
+	store := newOwnershipTransitionStore(t)
+	paths := []string{"notes/α.md", "notes/α.md:1", "notes/α.md:extra.md", "notes/α.md;other", "notes/α.md:1:2"}
+	var regions []NoteSearchRegionRow
+	for _, path := range paths {
+		for i, kind := range []string{"visible", "supplemental"} {
+			regions = append(regions, NoteSearchRegionRow{NotePath: path, Ordinal: 10 + i, Origin: "derived", Kind: kind, Text: "needle"})
+		}
+	}
+	require.NoError(t, store.withWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := store.replaceAllNoteRegionFTSTx(ctx, tx, nil, regions); err != nil {
+			return err
+		}
+		return store.replaceNoteRegionFTSPathsTx(ctx, tx, paths[:1], paths[1:2], nil, nil)
+	}))
+	hits, err := store.SearchIntelFTS(ctx, "needle", 20)
+	require.NoError(t, err)
+	var got []string
+	for _, hit := range hits {
+		got = append(got, hit.Path)
+	}
+	require.ElementsMatch(t, append(paths[2:], paths[2:]...), got)
+	var mapped int
+	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT count(*) FROM intel_fts_rowid").Scan(&mapped))
+	require.Equal(t, len(got), mapped)
 }

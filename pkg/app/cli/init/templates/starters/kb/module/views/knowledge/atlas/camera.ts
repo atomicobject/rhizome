@@ -1,9 +1,9 @@
 // Pure Atlas camera math, altitude naming, focus trail, and hierarchical step-out targets.
 // Kept React-free so Node tests import and verify it directly.
-import { boxOf, clamp, type Box } from "./geometry.ts";
+import { boxOf, clamp, type Box, type Pt } from "./geometry.ts";
 import { PLAN, type Atlas, type Levels } from "./layout.ts";
 import { focusOf, type Scope } from "./claims.ts";
-import { CLAIM_READ_PX } from "./lens.ts";
+import { CLAIM_READ_PX, type Rect } from "./lens.ts";
 
 export type Xf = { k: number; x: number; y: number };
 
@@ -58,7 +58,8 @@ export function zoomXfAt(
   minK: number,
   maxK: number,
 ): Xf {
-  const nk = clamp(base.k * factor, minK, maxK);
+  // A guide resize can leave the current scale outside the new limits. Allow a gradual return.
+  const nk = clamp(base.k * factor, Math.min(minK, base.k), Math.max(maxK, base.k));
   const wx = (px - base.x) / base.k;
   const wy = (py - base.y) / base.k;
 
@@ -68,6 +69,16 @@ export function zoomXfAt(
 /** Translate a camera transform by screen pixels `(dx, dy)`. */
 export function panXfBy(base: Xf, dx: number, dy: number): Xf {
   return { k: base.k, x: base.x + dx, y: base.y + dy };
+}
+
+/** Move a picked point just clear of a guide that covers it. */
+export function revealPoint(cur: Xf, point: Pt, guide: Rect): Xf {
+  const x = point[0] * cur.k + cur.x;
+  const y = point[1] * cur.k + cur.y;
+  if (x < guide.x0 || x > guide.x1 || y < guide.y0 || y > guide.y1) return cur;
+  return guide.y0 > 0
+    ? panXfBy(cur, 0, guide.y0 - y - 16)
+    : panXfBy(cur, guide.x0 - x - 16, 0);
 }
 
 /** Interpolate between two transforms with log-scale zoom that keeps a zoom focal point fixed. */
@@ -137,16 +148,20 @@ export function targetFor(atlas: Atlas, sel: Selection, w: number, h: number, p:
   return at((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, k0, w, h, p);
 }
 
-/** Current altitude word (World / Region / City / Street) for a zoom factor `z = k / k0`. */
-export function altitudeName(levels: Levels, z: number, override?: number): string {
-  if (override !== undefined && levels[override]) return levels[override].name;
+export function altitudeLevel(levels: Levels, z: number): number {
   let on = 0;
 
   levels.forEach((l, i) => {
     if (z >= l.z * 0.8) on = i;
   });
 
-  return levels[on]?.name ?? "World";
+  return on;
+}
+
+/** Current altitude word (World / Region / City / Street) for a zoom factor `z = k / k0`. */
+export function altitudeName(levels: Levels, z: number, override?: number): string {
+  if (override !== undefined && levels[override]) return levels[override].name;
+  return levels[altitudeLevel(levels, z)]?.name ?? "World";
 }
 
 /** Zoom path crumbs derived from the places the camera currently sits inside. */

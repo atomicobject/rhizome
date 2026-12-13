@@ -193,15 +193,11 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   // Lowered, the sheet is its title row alone.
   const sheetH = narrow ? (sheet ? Math.round(Math.min(h * 0.72, 560)) : 46) : 0;
 
-  // Keep the initial fit clear of top-left crumbs + cartouche and the bottom chrome / sheet.
+  // The sheet shape follows the frame. A guide covers the map without repacking it.
+  const layoutPad: Pad = narrow ? { t: 108, r: 8, b: 100, l: 8 } : { t: 108, r: 12, b: 84, l: 12 };
   const pad: Pad = narrow
-    ? { t: 108, r: 8, b: sheetH + 54, l: 8 }
-    : {
-        t: 108,
-        r: guide ? panelW + 24 : 12,
-        b: 84,
-        l: 12,
-      };
+    ? { ...layoutPad, b: sheetH + 54 }
+    : { ...layoutPad, r: guide ? panelW + 24 : layoutPad.r };
 
   const covered: Rect | null = narrow
     ? { x0: 0, y0: h - sheetH, x1: w, y1: h }
@@ -209,7 +205,9 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
       ? { x0: w - panelW - 18, y0: 0, x1: w, y1: h }
       : null;
 
-  const shape = sheetFor(w && h ? (w - pad.l - pad.r) / Math.max(1, h - pad.t - pad.b) : undefined);
+  const shape = sheetFor(
+    w && h ? (w - layoutPad.l - layoutPad.r) / Math.max(1, h - layoutPad.t - layoutPad.b) : undefined,
+  );
   const atlas = useMemo(() => buildAtlas(outline, shape.w / shape.h), [outline, shape]);
 
   const cap = /^\d+$/.test(String(params.dots ?? "")) ? Number(params.dots) : DOT_CAP;

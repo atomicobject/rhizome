@@ -3,7 +3,7 @@ type: TechnicalSpec
 id: SPEC-0113
 aliases: [SPEC-0113]
 spec-status: active
-last-updated: 2026-10-26
+last-updated: 2026-12-13
 summary: "A desktop app presents each Rhizome repository as one unit with switchable worktrees, starts the selected worktree's configured runtime with visible loading states, and manages the user installation."
 ---
 
@@ -51,6 +51,8 @@ Before starting a runtime in a configured worktree whose Rhizome database is mis
 Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US2, US9, US10). The repository sidebar, its reorder, and its saved collapsed state are gone; sessions no longer record a sidebar state.
 
 Amended by [[workbench-sidebar|SPEC-0128]] on 2026-10-26: the toolbar's sidebar toggle now shows or hides the page's workbench sidebar, and the app keeps that choice in its app-wide preferences rather than per window.
+
+Amended by [[remembered-vault-views|SPEC-0147]] on 2026-12-13: each repository worktree remembers the page and open tabs a window last left there, and a window that returns to it, in this launch or after a relaunch, restores that view.
 - **Toolbar:** it names the window's repository and worktree as separate targets. The repository opens a repository finder (⌘O) that lists known repositories by most recent use and opens one's primary checkout; ⌘Enter opens it in a new window, and ⌘1–⌘9 open the first nine. The worktree opens a worktree finder (⇧⌘O).
 - **Finders:** they draw in a transparent `shell-finder-N` overlay webview above the content view, which holds the shell's capabilities and nothing more.
 - **Repository actions:** they live in the repository name's context menu and the repository finder rows' actions. Add Repository has no shortcut.

@@ -90,8 +90,9 @@ func withProgressBar(p ProgressBar) ProgressBar {
 	return p
 }
 
-func ontologyFollowupNeeded(result *ontology.SyncResult, changedPaths, deletedPaths []string) bool {
-	if result == nil {
+func ontologyFollowupNeeded(result *ontology.SyncResult, changedPaths, deletedPaths []string, streamedBodies bool) bool {
+	// Publish drained the catalog before the body stream consumed its schema.
+	if result == nil || (result.Schema != nil && streamedBodies) {
 		return false
 	}
 	if result.Dirty || result.Rebuilt {
@@ -309,7 +310,8 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	finalOntologyWG.Add(1)
 	go func() {
 		defer finalOntologyWG.Done()
-		if !ontologyFollowupNeeded(initialOntologyResult, noteResult.ChangedPaths, noteResult.DeletedPaths) {
+		bodiesSettled := semanticResources == nil || semanticResources.noteSyncer == nil || (ontologyMode && streaming.noteProcessed)
+		if !ontologyFollowupNeeded(initialOntologyResult, noteResult.ChangedPaths, noteResult.DeletedPaths, bodiesSettled) {
 			return
 		}
 		ontologyResult, err := ontology.SyncPublishedPaths(ctx, opts.NoteMetadata, opts.VaultDef, &obsidian.Note{}, intelStore, writeQueue, noteResult.ChangedPaths, noteResult.DeletedPaths)
