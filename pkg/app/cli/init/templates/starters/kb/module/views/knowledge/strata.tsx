@@ -613,7 +613,8 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
                   onFollow={follow}
                   followed={activeBand?.key ?? pinned}
                   expanded={expanded && !focusInOther}
-                  onExpand={() => setExpanded((e) => !e)}
+                  // The URL's focus holds small areas open; the toggle returns once focus leaves Other.
+                  onExpand={focusInOther ? undefined : () => setExpanded((e) => !e)}
                 />
               )}
             </div>
@@ -728,7 +729,7 @@ function Legend({
   onFollow: (key: string) => void;
   followed: string | null;
   expanded: boolean;
-  onExpand: () => void;
+  onExpand?: () => void;
 }) {
   const folded = bands.some((b) => b.key === OTHER),
     from = since - span.start;
@@ -772,10 +773,12 @@ function Legend({
           >
             <span className="st-swatch" style={{ background: band.color }} />
             <span className="st-row-title">
-              {band.key === OTHER ? (
+              {band.key === OTHER && onExpand ? (
                 <button type="button" className="st-crumb" onClick={onExpand}>
                   {band.title} ▸ expand
                 </button>
+              ) : band.key === OTHER ? (
+                band.title
               ) : (
                 <NoteLink path={band.key} className="link-title">
                   {band.title}
