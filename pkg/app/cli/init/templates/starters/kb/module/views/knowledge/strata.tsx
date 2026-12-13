@@ -65,6 +65,8 @@ type Params = {
 
 type ZoomStop = { win: Span; bandKey: string | null };
 
+const bandArea = (key: string | null) => (key === OTHER ? null : key);
+
 const nf = (n: number) => n.toLocaleString("en-US");
 
 const plural = (n: number, word: string) => `${nf(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -120,7 +122,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     return (root && bandOf.get(root)) ?? null;
   }, [exploring, localPin, params.area, params.concept, outline, bandOf]);
   const selectBand = (key: string | null) => {
-    if (exploring) setViewParams({ area: key === OTHER ? null : key, concept: null });
+    if (exploring) setViewParams({ area: bandArea(key), concept: null });
     setLocalPin(key === OTHER || !exploring ? key : null);
   };
 
@@ -157,7 +159,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   const paramKey = `${spanKey}|${params.from ?? ""}|${params.to ?? ""}`;
   const lastCommittedRef = useRef<string | null>(paramKey);
   const lastSpanKeyRef = useRef(spanKey);
-  const place = params.area ?? params.concept;
+  const place = params.area ?? params.concept ?? null;
   const lastPlaceRef = useRef(place);
 
   if (!winRef.current && win) winRef.current = win;
@@ -184,9 +186,10 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   useEffect(() => {
-    // A zoom sets the local band before the host echoes its URL. Only a different
-    // destination (for example Back) should undo that zoom and its pending camera move.
-    const leftBand = place !== lastPlaceRef.current && bandKey !== null && bandKey !== pinned;
+    // Only the exact area written by the zoom is its echo. Back can restore a
+    // subarea or topic that still pins the same band.
+    const leftBand =
+      place !== lastPlaceRef.current && bandKey !== null && place !== bandArea(bandKey);
     lastPlaceRef.current = place;
     if (spanKey !== lastSpanKeyRef.current || leftBand) {
       lastSpanKeyRef.current = spanKey;
@@ -201,7 +204,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     winRef.current = paramWin;
     goalRef.current = paramWin;
     setCamWin(paramWin);
-  }, [paramKey, paramWin, spanKey, place, bandKey, pinned, stopAnim, clearSync]);
+  }, [paramKey, paramWin, spanKey, place, bandKey, stopAnim, clearSync]);
 
   const commitParams = useCallback(
     (next: Span) => {
