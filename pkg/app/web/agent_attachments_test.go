@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -54,19 +55,25 @@ func TestAgentAttachments(t *testing.T) {
 	require.Equal(t, content, string(data))
 	dir := filepath.Dir(file)
 	store := filepath.Dir(dir)
-	for path, mode := range map[string]os.FileMode{store: 0o700, dir: 0o700, file: 0o600} {
-		info, err := os.Stat(path)
-		require.NoError(t, err)
-		require.Equal(t, mode, info.Mode().Perm())
+	// Windows reports every mode as 0777 and ignores a directory's read-only bit.
+	unix := runtime.GOOS != "windows"
+	if unix {
+		for path, mode := range map[string]os.FileMode{store: 0o700, dir: 0o700, file: 0o600} {
+			info, err := os.Stat(path)
+			require.NoError(t, err)
+			require.Equal(t, mode, info.Mode().Perm())
+		}
 	}
 
 	for _, bad := range []string{"", " ", ".", "..", "a/b", "/file", `a\b`, "a\x00b", strings.Repeat("é", 128), "\xff"} {
 		upload(bad, nil, http.StatusBadRequest)
 	}
 	upload(name, io.LimitReader(rand.Reader, (50<<20)+1), http.StatusRequestEntityTooLarge)
-	require.NoError(t, os.Chmod(vault, 0o555))
-	t.Cleanup(func() { require.NoError(t, os.Chmod(vault, 0o700)) })
-	upload(name, strings.NewReader("new content"), http.StatusForbidden)
+	if unix {
+		require.NoError(t, os.Chmod(vault, 0o555))
+		t.Cleanup(func() { require.NoError(t, os.Chmod(vault, 0o700)) })
+		upload(name, strings.NewReader("new content"), http.StatusForbidden)
+	}
 	entries, err := os.ReadDir(store)
 	require.NoError(t, err)
 	require.Len(t, entries, 1, "failed uploads leave no partial files or directories")
