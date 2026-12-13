@@ -9,6 +9,7 @@ plan-approved-by: "Drew Colthorp"
 summary: "Drop, paste, or pick files in either chat composer; Rhizome stores them under .rhizome/agent/attachments and sends them to the agent as file citations."
 governing-specs: ["[[docs/specs/product/in-app-chat|SPEC-0140]]"]
 closed-at: "2026-12-13T23:03:49Z"
+pull-requests: ["#251"]
 ---
 
 # Chat file attachments
