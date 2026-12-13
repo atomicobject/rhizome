@@ -134,6 +134,56 @@ test("Back in Strata restores the previous area after zooming a different band",
   );
 });
 
+test("Back and Forward restore a Strata zoom into an area folded into Other", async ({ page }) => {
+  // Give nine areas more claims than Orders and widen the timeline beyond its source.
+  await page.route("**/api/v1/graphql", async (route) => {
+    const { query } = route.request().postDataJSON();
+
+    if (!/area\(first:|homeWeeks|src: source\(/.test(query)) return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+
+    for (let i = 1; i <= 9; i++) {
+      const path = `areas/area-${i}.md`;
+      json.data.area?.push({ path, title: `Area ${i}`, content: "" });
+      json.data.homeWeeks?.groups.push({ values: [[path], ["2026-11-02"]], count: 2 });
+    }
+
+    json.data.src?.push({ path: "sources/early.md", title: "Early", recordedDate: "2026-11-01" });
+    await route.fulfill({ response, json });
+  });
+  await page.goto(area("explore", { mode: "strata" }));
+  const view = content(page);
+  const river = view.getByRole("img", { name: /River of/ });
+  const orders = view.getByRole("button", { name: "Select Orders" });
+  await expect(river).toHaveAccessibleName(/River of 9 bands/);
+  await expect(orders).toHaveCount(0);
+  await view.getByRole("button", { name: /Other areas .*expand/ }).click();
+  await river.locator('[data-band="areas/orders.md"]').dispatchEvent("click");
+  await expect(page).toHaveURL(
+    ({ searchParams }) =>
+      searchParams.get("focus") === "areas/orders.md" &&
+      searchParams.has("from") &&
+      searchParams.has("to"),
+  );
+  const zoomed = page.url();
+
+  const expectOrdersZoom = async () => {
+    await expect(page).toHaveURL(zoomed);
+    await expect(river).toHaveAccessibleName(/River of 1 band /);
+    await expect(orders).toHaveAttribute("aria-pressed", "true");
+  };
+
+  await view.getByRole("tab", { name: "Boards" }).click();
+  await expect(view.getByRole("navigation", { name: "Board path" })).toContainText("Orders");
+  await page.goBack();
+  await expectOrdersZoom();
+  await page.goBack();
+  await expect(river).toHaveAccessibleName(/River of 9 bands/);
+  await page.goForward();
+  await expectOrdersZoom();
+});
+
 test("Back in Strata restores the full river after zooming a subarea's own band", async ({
   page,
 }) => {

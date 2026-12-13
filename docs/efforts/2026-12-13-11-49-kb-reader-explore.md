@@ -85,6 +85,10 @@ The implementation brief allowed dropping the miniature. No other scope changes.
 
 Carried forward on 2026-12-13: The implementation brief requests branch closure after the focused KB checks. The integration lead owns independent review and full CI on the combined change before merge.
 
+## Follow-ups
+
+- Strata: a Space-pinned band selection lives in local state and is lost on Back/Forward.
+
 ## Compounding Follow-ups
 
 The KB browser suite now exercises the group default and returns to it after testing Decision check. No remaining follow-ups for this slice.

@@ -110,9 +110,19 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     [history, setHistory] = useState<ZoomStop[]>([]),
     layout = useRef<HTMLDivElement>(null);
 
+  const bandKey = params.focus ?? null;
+  const foldedBands = useMemo(
+    () => (span ? buildBands(outline, sources, span, false) : []),
+    [outline, sources, span],
+  );
+  const focusInOther = useMemo(
+    () => !!bandKey && bandIndex(foldedBands).get(bandKey) === OTHER,
+    [foldedBands, bandKey],
+  );
+  const showSmallAreas = expanded || focusInOther;
   const bands = useMemo(
-    () => (span ? buildBands(outline, sources, span, expanded) : []),
-    [outline, sources, span, expanded],
+    () => (span && showSmallAreas ? buildBands(outline, sources, span, true) : foldedBands),
+    [outline, sources, span, showSmallAreas, foldedBands],
   );
 
   const bandOf = useMemo(() => bandIndex(bands), [bands]),
@@ -122,7 +132,6 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   // Strata draws top-level bands. Keep a deeper area or topic in the URL until a
   // reader chooses a different band, so switching modes restores the exact place.
   const exploring = params.mode === "strata";
-  const bandKey = params.focus ?? null;
   const pinned = useMemo(() => {
     if (!exploring) return localPin;
     const area = params.area ?? outline.concepts.find((c) => c.id === params.concept)?.areaIds[0];
@@ -603,7 +612,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
                   onFocus={setHovered}
                   onFollow={follow}
                   followed={activeBand?.key ?? pinned}
-                  expanded={expanded}
+                  expanded={expanded && !focusInOther}
                   onExpand={() => setExpanded((e) => !e)}
                 />
               )}
