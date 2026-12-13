@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { HOME, area, content, overflows } from "./kb";
 
 test("Home browses filed and unfiled topics without fetching the visual outline or decision details", async ({
@@ -134,9 +134,33 @@ test("Back in Strata restores the previous area after zooming a different band",
   );
 });
 
-test("Atlas follows the shared board when a product filter excludes its topic", async ({
+test("Back in Strata restores the full river after zooming a subarea's own band", async ({
   page,
 }) => {
+  await page.goto(area("explore", { mode: "strata", area: "areas/intake.md" }));
+  const view = content(page);
+
+  const current = view
+    .getByRole("navigation", { name: "Time window" })
+    .locator('[aria-current="location"]');
+
+  await expect(current).toHaveText("All time");
+  await view
+    .getByRole("img", { name: /River of/ })
+    .locator('[data-band="areas/orders.md"]')
+    .dispatchEvent("click");
+  await expect(page).toHaveURL(/area=areas%2Forders.md/i);
+  await expect(current).toHaveText("Orders");
+  await page.goBack();
+  await expect(page).toHaveURL(/area=areas%2Fintake.md/i);
+  await expect(current).toHaveText("All time");
+  await expect(view.getByRole("button", { name: "Select Orders" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+async function openProductBoard(page: Page) {
   await page.route("**/api/v1/graphql", async (route) => {
     if (!route.request().postDataJSON().query.includes("area(first:")) return route.continue();
     const response = await route.fetch();
@@ -152,6 +176,14 @@ test("Atlas follows the shared board when a product filter excludes its topic", 
   const view = content(page);
   const path = view.getByRole("navigation", { name: "Board path" });
   await expect(path).toContainText("Order Intake");
+
+  return { view, path };
+}
+
+test("Atlas follows the shared board when a product filter excludes its topic", async ({
+  page,
+}) => {
+  const { view, path } = await openProductBoard(page);
   await view.getByText("Billing", { exact: true }).click();
   await expect(path.getByText("Intake", { exact: true })).toHaveAttribute(
     "aria-current",
@@ -160,5 +192,30 @@ test("Atlas follows the shared board when a product filter excludes its topic", 
   await view.getByRole("tab", { name: "Atlas" }).click();
   await expect(page).toHaveURL(/area=areas%2Fintake.md/i);
   await expect(page).toHaveURL(/product=billing/);
+  await expect(view.locator(".atlas-head")).toContainText("Intake");
+});
+
+test("switching to Atlas while the product outline loads leaves the excluded topic behind", async ({
+  page,
+}) => {
+  const { view, path } = await openProductBoard(page);
+  let release!: () => void;
+
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await page.route("**/api/v1/graphql", async (route) => {
+    if (route.request().postDataJSON().query.includes("area(first:")) await pending;
+    await route.fallback();
+  });
+  await view.getByText("Billing", { exact: true }).click();
+  await expect(path).toHaveCount(0);
+  await view.getByRole("tab", { name: "Atlas" }).click();
+  release();
+  await expect(page).toHaveURL(/mode=atlas/);
+  await expect(page).toHaveURL(/product=billing/);
+  await expect(page).not.toHaveURL(/concept=/);
+  await expect(page).toHaveURL(/area=areas%2Fintake.md/i);
   await expect(view.locator(".atlas-head")).toContainText("Intake");
 });
