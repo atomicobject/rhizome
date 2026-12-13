@@ -120,6 +120,45 @@ describe("AgentComposer", () => {
     expect(field.selectionStart).toBe("Use 📎 a.txt [1] then summarize".length);
   });
 
+  it("puts the caret after a file attached to a draft that was never clicked", async () => {
+    const upload = deferredReply();
+
+    vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
+    act(() => setChatDraftText(props.draftKey, "Read this"));
+    const { container } = render(<AgentComposer {...props} />);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+
+    field.setSelectionRange(9, 9);
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["x"], "b.txt")] },
+    });
+    await act(async () =>
+      upload.resolve({ name: "b.txt", size: 1, path: ".rhizome/agent/attachments/id/b.txt" }),
+    );
+    expect(field).toHaveValue("Read this📎 b.txt [1]");
+    expect(field.selectionStart).toBe("Read this📎 b.txt [1]".length);
+  });
+
+  it("keeps a selection that ends where a file lands off the new reference", async () => {
+    const upload = deferredReply();
+
+    vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
+    render(<AgentComposer {...props} />);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+
+    fireEvent.change(field, { target: { value: "Review notes soon" } });
+    field.focus();
+    field.setSelectionRange(12, 12);
+    fireEvent.select(field);
+    fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "d.pdf")] } });
+    field.setSelectionRange(7, 12);
+    fireEvent.select(field);
+    await act(async () =>
+      upload.resolve({ name: "d.pdf", size: 1, path: ".rhizome/agent/attachments/id/d.pdf" }),
+    );
+    expect([field.selectionStart, field.selectionEnd]).toEqual([7, 12]);
+  });
+
   it("cancels a stalled upload so the message can still be sent", async () => {
     const upload = deferredReply();
 

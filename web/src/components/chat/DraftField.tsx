@@ -214,6 +214,7 @@ export function DraftField({
 
     if (!inserted.length) return;
     let { start, end } = caret.current;
+    const collapsed = start === end;
 
     // Text inserted at or before the caret pushes it along; text after leaves it.
     for (const mention of inserted) {
@@ -221,7 +222,8 @@ export function DraftField({
 
       if (mention.start <= start) start += length;
 
-      if (mention.start <= end) end += length;
+      // A selection ending at the insertion point stays off the new reference.
+      if (collapsed ? mention.start <= end : mention.start < end) end += length;
     }
 
     field.setSelectionRange(start, end);
@@ -233,7 +235,10 @@ export function DraftField({
     const field = fieldRef.current;
     const at = field?.selectionStart ?? draft.text.length;
 
-    field?.focus();
+    if (field) {
+      field.focus();
+      caret.current = { start: field.selectionStart, end: field.selectionEnd };
+    }
 
     for (const file of files) void uploadChatFile(draftKey, file, at);
   }
@@ -278,7 +283,13 @@ export function DraftField({
           rows={rows}
           disabled={disabled}
           {...skills?.ariaProps}
-          onFocus={(event) => skills?.onFocus(event.currentTarget)}
+          onFocus={(event) => {
+            caret.current = {
+              start: event.currentTarget.selectionStart,
+              end: event.currentTarget.selectionEnd,
+            };
+            skills?.onFocus(event.currentTarget);
+          }}
           onBlur={(event) => skills?.onBlur(event.relatedTarget)}
           onSelect={(event) => {
             caret.current = {
