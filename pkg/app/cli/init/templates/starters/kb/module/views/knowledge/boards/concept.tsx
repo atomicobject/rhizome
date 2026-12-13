@@ -80,7 +80,7 @@ export function ConceptCanvas({
           {...conceptCite(c, { claims: dots?.map((d) => d.path), product })}
         >
           <div className="kbb-head">
-            <h2 id="kbb-title" tabIndex={-1} data-board-title className="kbb-hand">
+            <h2 id="kbb-title" tabIndex={-1} data-board-title>
               {c.title}
             </h2>
             <NoteLink path={c.id} className="kbb-open">

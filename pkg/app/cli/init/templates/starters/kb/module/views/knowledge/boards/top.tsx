@@ -2,6 +2,7 @@
 // and tags; labelled connectors between areas that share claims, the strongest pairs side by
 // side; stickies with the areas' findings; and boards for what is decided or open and where the
 // claims came from. On a phone each area is a compact card in a scrolling column instead.
+import { ArrowUpRight, ChevronRight, Link2 } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { AreaVM, ClaimDotVM, SourceVM, VaultOutline } from "../vault/model.ts";
 import { groupOf } from "../lib/kinds.ts";
@@ -34,23 +35,21 @@ export type OpenSteps = (steps: string[], el: HTMLElement) => void;
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** A phone's single column, or columns `colW` wide with room for connector labels between. */
-export function spacingFor(w: number, colW = 420, colGap = 96): Spacing {
+export function spacingFor(w: number, colW = 420, colGap = 108): Spacing {
   return w < PHONE
     ? { colW: Math.max(280, w - 24), colGap: 0, rowGap: 24, margin: 12 }
-    : { colW, colGap, rowGap: 40, margin: 34 };
+    : { colW, colGap, rowGap: 30, margin: 14 };
 }
 
 export function TopBoard({
   outline,
   view,
-  title,
   dots,
   picked,
   onOpen,
 }: {
   outline: VaultOutline;
   view: CardsView;
-  title: string;
   dots: ClaimDotVM[] | null;
   picked: string;
   onOpen: OpenSteps;
@@ -64,11 +63,9 @@ export function TopBoard({
   const layout = cardLayout(view);
   const top = !view.group;
   const pairs = links(layout.areas.items);
-  const now = new Date();
-  const days = outline.sources.flatMap((x) => (x.date ? [x.date.slice(0, 10)] : [])).sort();
 
   const items: { key: string; sticky: boolean; span?: number; node: ReactNode }[] = [
-    ...chainOrder(layout.areas.items, pairs).map((a, i) => ({
+    ...chainOrder(layout.areas.items, pairs).map((a) => ({
       key: a.id,
       sticky: !phone && a.findings.length > 0,
       node: phone ? (
@@ -77,7 +74,6 @@ export function TopBoard({
         <AreaBoard
           area={a}
           areas={areas}
-          tilt={i}
           slots={areaSlots(a, areas, concepts, dots)}
           picked={picked}
           outline={outline}
@@ -121,7 +117,7 @@ export function TopBoard({
             key: "under",
             sticky: false,
             node: (
-              <Sticky tilt={3}>
+              <Sticky>
                 Underneath it all: {plural(outline.total, "claim")}, from{" "}
                 {plural(outline.sources.length, "source")}
                 {outline.unfiled > 0 && `; ${fmt(outline.unfiled)} in no area yet`}.
@@ -151,7 +147,7 @@ export function TopBoard({
     items.map((i) => i.key),
     s,
     {
-      top: head.h,
+      top: top ? 0 : head.h,
       spans: items.map((i) => i.span ?? 1),
       cols: { min: Math.min(most, 2), max: most },
     },
@@ -172,22 +168,20 @@ export function TopBoard({
   return (
     <div
       className="kbb-canvas-board"
-      style={{ height: m.packed.H, visibility: m.ready && head.h ? undefined : "hidden" }}
+      style={{ height: m.packed.H, visibility: m.ready && (top || head.h) ? undefined : "hidden" }}
     >
-      <header
-        ref={head.ref}
-        className="kbb-top-head"
-        style={{ left: s.margin, top: s.margin, width: phone ? s.colW : 2 * s.colW + s.colGap }}
-      >
-        <h2 id="kbb-title" tabIndex={-1} data-board-title className="kbb-hand">
-          {top ? title : view.group}
-        </h2>
-        <p>
-          {top
-            ? `What we know, in ${plural(view.areas.length, "area")} and ${plural(outline.concepts.length, "concept")}${days.length ? `, as of ${shortDate(days[days.length - 1], now)}` : ""}`
-            : `${plural(view.areas.length, "area")} folded together`}
-        </p>
-      </header>
+      {!top && (
+        <header
+          ref={head.ref}
+          className="kbb-top-head"
+          style={{ left: s.margin, top: s.margin, width: m.packed.W - 2 * s.margin }}
+        >
+          <h2 id="kbb-title" tabIndex={-1} data-board-title>
+            {view.group}
+          </h2>
+          <p>{plural(view.areas.length, "area")} folded together</p>
+        </header>
+      )}
       <svg className="kbb-ink" width={m.packed.W} height={m.packed.H} aria-hidden="true">
         {cons.map((c) => (
           <g key={`${c.a}|${c.b}`}>
@@ -252,13 +246,15 @@ function MostShared({
       type="button"
       className="kbb-best"
       data-step={to}
-      title={`Open ${areas.get(best.id)!.title}`}
+      title={`Shares the most claims with ${areas.get(best.id)!.title}. Open this area.`}
       onClick={(e) => {
         e.stopPropagation();
         onOpen([to], e.currentTarget);
       }}
     >
-      Shares the most with <b>{areas.get(best.id)!.title}</b> · {fmt(best.shared)}
+      <Link2 size={19} aria-hidden="true" />
+      <b>{areas.get(best.id)!.title}</b>
+      <span>{fmt(best.shared)} shared</span>
     </button>
   );
 }
@@ -266,7 +262,6 @@ function MostShared({
 function AreaBoard({
   area,
   areas,
-  tilt,
   slots,
   picked,
   outline,
@@ -274,7 +269,6 @@ function AreaBoard({
 }: {
   area: AreaVM;
   areas: Map<string, AreaVM>;
-  tilt: number;
   slots: ReturnType<typeof areaSlots>;
   picked: string;
   outline: VaultOutline;
@@ -307,6 +301,7 @@ function AreaBoard({
             }}
           >
             {area.title}
+            <ArrowUpRight size={22} aria-hidden="true" />
           </button>
           <p className="kbb-b-sub">{firstSentence(area.summary) ?? "No summary yet."}</p>
         </header>
@@ -354,7 +349,6 @@ function AreaBoard({
           finding={area.findings[0]}
           index={0}
           more={area.findings.length - 1}
-          tilt={tilt}
           picked={picked}
         />
       )}
@@ -451,7 +445,7 @@ function PhoneArea({
         </ul>
       )}
       <span className="kbb-pa-open" aria-hidden="true">
-        Open {area.title} ›
+        Open {area.title} <ChevronRight size={16} aria-hidden="true" />
       </span>
     </article>
   );

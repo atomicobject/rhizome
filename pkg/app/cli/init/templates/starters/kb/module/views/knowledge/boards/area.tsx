@@ -102,7 +102,7 @@ export function AreaCanvas({
     ...area.findings.map((f, i) => ({
       key: `finding:${i}`,
       span: 1,
-      node: <Sticky area={area.id} finding={f} index={i} tilt={i + 1} picked={picked} />,
+      node: <Sticky area={area.id} finding={f} index={i} picked={picked} />,
     })),
     ...(related.length
       ? [
@@ -153,7 +153,7 @@ export function AreaCanvas({
           style={{ left: s.margin, top: s.margin, width }}
           {...(view.group ? {} : areaCite(area, { product }))}
         >
-          <h2 id="kbb-title" tabIndex={-1} data-board-title className="kbb-hand">
+          <h2 id="kbb-title" tabIndex={-1} data-board-title>
             {view.group ?? area.title}
           </h2>
           {view.group ? (

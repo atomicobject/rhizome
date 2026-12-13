@@ -4,6 +4,7 @@
 // (`useClaimDots` complete) each one is a mark. Past the cap the world is drawn at a smaller
 // scale, so there is further to zoom, its marks are a sample (one for every so many claims),
 // and the place the camera comes to rest in loads its own claims.
+import { BookOpen } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   SectionBody,
@@ -198,7 +199,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
     : {
         t: 108,
         r: guide ? panelW + 24 : 12,
-        b: 64,
+        b: 84,
         l: 12,
       };
 
@@ -365,7 +366,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   const labels = useProductLabels();
   const vault = (getViewInvocation().vaultKey ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
   const named = product || (outline.products.length === 1 ? outline.products[0] : "");
-  const title = `An Atlas of ${named ? productLabel(labels, named) : vault || "the KB"}`;
+  const title = named ? productLabel(labels, named) : vault || "Knowledge base";
   const solid = Math.round(
     (100 * (outline.byConfidence.validated ?? 0)) / Math.max(1, outline.total),
   );
@@ -393,13 +394,11 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
           ) : (
             <>
               <p>
-                <b>This KB has no areas yet, so there is nothing to map.</b> Areas are the regions
-                of the atlas: about five or six notes under <code>areas/</code>, each linking the
-                concepts it covers and naming its domain tags. Child areas become sub-regions.
+                <b>No areas to map yet</b>
               </p>
               <p>
-                The Areas reference in the kb skill explains how to write them and what an agent may
-                change.
+                Ask your agent to use the kb skill to propose areas for the concepts in this
+                knowledge base.
               </p>
             </>
           )}
@@ -487,6 +486,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
             data-camera-ignore="pointer"
             onClick={() => setGuide(true)}
           >
+            <BookOpen size={15} aria-hidden="true" />
             Field guide
           </button>
         )}
@@ -508,8 +508,7 @@ export default function AtlasView() {
   return (
     <main className="ak-page atlas">
       <AreaHeader title="Atlas">
-        Regions are areas, cities are concepts, marks are claims, and the ground is how sure the KB
-        is.
+        Areas form regions. Cities group claims by concept. Terrain shows confidence.
       </AreaHeader>
       <SectionBody status={sectionStatus(outline)} what="the atlas">
         {() => o && <AtlasBody outline={o} product={product} />}

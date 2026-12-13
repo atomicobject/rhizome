@@ -12,7 +12,16 @@ import { ClaimPager } from "./cards.tsx";
 import { ConceptCanvas } from "./concept.tsx";
 import { Detail } from "./detail.tsx";
 import { PickProvider, pickKey, pickOf, type Pick } from "./marks.tsx";
-import { joinPath, kindLabel, plural, resolveBoard, splitPath, step, type Board } from "./model.ts";
+import {
+  joinPath,
+  kindBreakdown,
+  kindLabel,
+  plural,
+  resolveBoard,
+  splitPath,
+  step,
+  type Board,
+} from "./model.ts";
 import { LedgerSubBoard, SourcesSubBoard } from "./overview-sub.tsx";
 import { TopBoard } from "./top.tsx";
 import { useZoomLanding, zoomTo } from "./zoom.ts";
@@ -21,12 +30,12 @@ import "./style.css";
 export function BoardScreen({
   outline,
   path,
-  title,
+  productTitle,
   cap,
 }: {
   outline: VaultOutline;
   path: string;
-  title: string;
+  productTitle: string;
   cap?: number;
 }) {
   const board = useMemo(() => resolveBoard(outline, path), [outline, path]);
@@ -104,14 +113,31 @@ export function BoardScreen({
         onBackOut={depth > 1 ? () => back(depth - 2) : undefined}
         overlay={(zoom) => (
           <>
-            <Crumbs
-              label="Board path"
-              items={board.crumbs.map((c, i) => ({
-                key: c.path,
-                label: c.label,
-                onClick: i < depth - 1 ? () => back(i) : undefined,
-              }))}
-            />
+            {v.kind === "cards" && !v.area && !v.group ? (
+              <header className="kbb-overview">
+                <h2 id="kbb-title" tabIndex={-1} data-board-title>
+                  {productTitle || "Areas"}{" "}
+                  <span>{productTitle ? plural(v.areas.length, "area") : v.areas.length}</span>
+                </h2>
+                <div className="kbb-legend">
+                  {kindBreakdown(outline.byKind).map((g) => (
+                    <span key={g.group} title={plural(g.total, "claim")}>
+                      <i data-group={g.group} />
+                      {g.label}
+                    </span>
+                  ))}
+                </div>
+              </header>
+            ) : (
+              <Crumbs
+                label="Board path"
+                items={board.crumbs.map((c, i) => ({
+                  key: c.path,
+                  label: c.label,
+                  onClick: i < depth - 1 ? () => back(i) : undefined,
+                }))}
+              />
+            )}
             <DesktopChrome level={level} zoom={zoom} />
             {pick && <Detail pick={pick} outline={outline} dots={byPath} onPick={setPick} />}
           </>
@@ -130,7 +156,6 @@ export function BoardScreen({
             <Contents
               board={board}
               outline={outline}
-              title={title}
               dots={complete}
               picked={picked}
               onOpen={open}
@@ -167,7 +192,6 @@ function DesktopChrome({ level, zoom }: { level: string; zoom: Zoom }) {
 function Contents({
   board,
   outline,
-  title,
   dots,
   picked,
   onOpen,
@@ -175,7 +199,6 @@ function Contents({
 }: {
   board: Board;
   outline: VaultOutline;
-  title: string;
   dots: ClaimDotVM[] | null;
   picked: string;
   onOpen: (steps: string[], el: HTMLElement) => void;
@@ -228,9 +251,9 @@ function Contents({
 
   return (
     <TopBoard
+      key={board.path}
       outline={outline}
       view={v}
-      title={title}
       dots={dots}
       picked={picked}
       onOpen={onOpen}
@@ -241,7 +264,7 @@ function Contents({
 function Head({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className="kbb-head">
-      <h2 id="kbb-title" tabIndex={-1} data-board-title className="kbb-hand">
+      <h2 id="kbb-title" tabIndex={-1} data-board-title>
         {title}
       </h2>
       {children && <p className="kbb-caption">{children}</p>}
