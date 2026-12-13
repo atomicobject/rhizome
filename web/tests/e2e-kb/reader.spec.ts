@@ -160,6 +160,54 @@ test("Back in Strata restores the full river after zooming a subarea's own band"
   );
 });
 
+for (const [place, kind, path] of [
+  ["subarea", "area", "areas/intake.md"],
+  ["topic", "concept", "concepts/order-intake.md"],
+]) {
+  test(`Back in Strata restores the ${place} and full river after an animated band zoom`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    // Widen the timeline beyond Orders and give the river a second band.
+    await page.route("**/api/v1/graphql", async (route) => {
+      const { query } = route.request().postDataJSON();
+
+      if (!query.includes("area(first:") && !query.includes("src: source("))
+        return route.continue();
+      const response = await route.fetch();
+      const json = await response.json();
+      json.data.area?.push({ path: "areas/billing.md", title: "Billing", content: "" });
+      json.data.src?.push({ path: "sources/early.md", title: "Early", recordedDate: "2026-11-01" });
+      await route.fulfill({ response, json });
+    });
+    await page.goto(area("explore", { mode: "strata", [kind]: path }));
+    const view = content(page);
+    const river = view.getByRole("img", { name: /River of/ });
+    const orders = view.getByRole("button", { name: "Select Orders" });
+    const zoomOut = view.getByRole("button", { name: "Zoom out" });
+    await expect(river).toHaveAccessibleName(/River of 2 bands/);
+    await expect(orders).toHaveAttribute("aria-pressed", "true");
+    const before = page.url();
+
+    await river.locator('[data-band="areas/orders.md"]').dispatchEvent("click");
+    await page.clock.runFor(500);
+    await expect(page).toHaveURL(
+      ({ searchParams }) =>
+        searchParams.get("area") === "areas/orders.md" &&
+        !searchParams.has("concept") &&
+        searchParams.has("from") &&
+        searchParams.has("to"),
+    );
+    await expect(zoomOut).toBeEnabled();
+    await expect(river).toHaveAccessibleName(/River of 1 band/);
+    await page.goBack();
+    await expect(page).toHaveURL(before);
+    await expect(river).toHaveAccessibleName(/River of 2 bands/);
+    await expect(orders).toHaveAttribute("aria-pressed", "true");
+    await expect(zoomOut).toBeDisabled();
+  });
+}
+
 async function openProductBoard(page: Page) {
   await page.route("**/api/v1/graphql", async (route) => {
     if (!route.request().postDataJSON().query.includes("area(first:")) return route.continue();
