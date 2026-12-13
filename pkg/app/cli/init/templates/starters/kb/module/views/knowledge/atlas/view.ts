@@ -83,6 +83,8 @@ export function useAtlasCamera(
     const p = prev.current;
     prev.current = { w, h, pad, atlas };
     const cur = tRef.current;
+    // Opening a guide changes future framing, while the drawn map stays in place.
+    if (cur && p.w === w && p.h === h && p.atlas === atlas) return;
     const flying = cancelRef.current !== null;
     stop();
 

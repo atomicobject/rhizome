@@ -26,7 +26,15 @@ import {
   type Rect,
   type TimeWindow,
 } from "./lens.ts";
-import { ZMIN, altitudeName, focusTrail, stepOutTarget, worldCenter } from "./camera.ts";
+import {
+  ZMIN,
+  altitudeLevel,
+  altitudeName,
+  focusTrail,
+  revealPoint,
+  stepOutTarget,
+  worldCenter,
+} from "./camera.ts";
 import { Cartouche, Inset, Legend, type Crumb } from "./chrome.tsx";
 import type { CityNb } from "./neighborhoods.ts";
 import { Scene, claimAt, type Terrain } from "./scene.tsx";
@@ -238,19 +246,29 @@ export function AtlasMap({
     return out;
   }, [atlas, lens, perMonth]);
 
-  const quiet = useRef("");
+  const pick = useRef<{ key: string; point: Pt | null; close: boolean } | null>(null);
   const shown = useRef(selKey(sel));
 
-  // A selection made elsewhere (panel, trail, link) flies there; a click that was already
-  // close selects in place.
+  // A selection from the map waits for the guide so any flight uses the space it leaves free.
   const key = selKey(sel);
   useEffect(() => {
+    if (sel && pick.current?.key === `${sel.kind}:${sel.id}`) {
+      const local = pick.current;
+      const cur = cam.current();
+      shown.current = key;
+      if (!cur || !covered || !local.point) return;
+      const target = cam.target(sel);
+      const next = local.close || target.k <= cur.k ? revealPoint(cur, local.point, covered) : target;
+      local.point = null;
+      if (next !== cur) cam.fly(next);
+      return;
+    }
+
     if (key === shown.current) return;
     shown.current = key;
-
-    if (sel && quiet.current !== `${sel.kind}:${sel.id}`) cam.fly(cam.target(sel));
-    quiet.current = "";
-  }, [key, sel, cam]);
+    pick.current = null;
+    if (sel) cam.fly(cam.target(sel));
+  }, [key, sel, cam, covered]);
 
   const stepOut = () => {
     if (sel || guideOpen) {
@@ -285,26 +303,30 @@ export function AtlasMap({
     if (!cur || !el) return;
     const target = e.target instanceof Element ? e.target.closest("[data-sel]") : null;
     let hit = target?.getAttribute("data-sel") ?? null;
+    const r = (el.querySelector("svg") ?? el).getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const py = e.clientY - r.top;
+    const point: Pt = [(px - cur.x) / cur.k, (py - cur.y) / cur.k];
 
     // Up close a claim under the pointer wins over the city it stands in, but never
     // over a name.
     if (street && target?.tagName !== "text") {
-      const r = (el.querySelector("svg") ?? el).getBoundingClientRect();
-
-      const path = claimAt(street, cur, e.clientX - r.left, e.clientY - r.top, (sz) =>
-        Math.max(7, sz + 3),
-      );
+      const path = claimAt(street, cur, px, py, (sz) => Math.max(7, sz + 3));
 
       if (path) hit = `claim:${path}`;
     }
 
-    if (!hit) return onSelect(null);
+    if (!hit) {
+      pick.current = null;
+      return onSelect(null);
+    }
     const at = hit.indexOf(":");
     const kind = hit.slice(0, at);
 
     if (kind === "quarter") {
       const [cityId, id] = hit.slice(at + 1).split("|");
-      quiet.current = `city:${cityId}`;
+      pick.current = { key: `city:${cityId}`, point, close: true };
+      cam.fly(cur);
 
       return onQuarter?.(cityId, id);
     }
@@ -317,13 +339,18 @@ export function AtlasMap({
     const city = next.kind === "city" ? atlas.cityById.get(next.id) : undefined;
 
     const close =
-      next.kind === "claim"
-        ? true
-        : city
-          ? city.R * 2 * cur.k >= 120
-          : cur.k / cam.k0 >= atlas.levels[1].z;
+      next.kind === "claim" ||
+      altitudeLevel(atlas.levels, cur.k / cam.k0) >= 1 ||
+      (city !== undefined && city.R * 2 * cur.k >= 120);
 
-    quiet.current = close ? `${next.kind}:${next.id}` : "";
+    let anchor = point;
+    if (city) {
+      const x = city.x * cur.k + cur.x;
+      const y = city.y * cur.k + cur.y;
+      if (x >= 0 && x <= w && y >= 0 && y <= h) anchor = [city.x, city.y];
+    }
+    pick.current = { key: `${next.kind}:${next.id}`, point: anchor, close };
+    cam.fly(cur);
     onSelect(next);
   };
 
@@ -440,7 +467,7 @@ export function AtlasMap({
               if (sel) onSelect(null);
               cam.fit();
             } else if (sel) {
-              quiet.current = "";
+              pick.current = null;
               onSelect(c.sel);
 
               if (selKey(c.sel) === shown.current) cam.fly(cam.target(c.sel));
