@@ -246,7 +246,12 @@ export function AtlasMap({
     return out;
   }, [atlas, lens, perMonth]);
 
-  const pick = useRef<{ key: string; point: Pt | null; close: boolean } | null>(null);
+  const pick = useRef<{
+    key: string;
+    point: Pt;
+    close: boolean;
+    guideOpen?: boolean;
+  } | null>(null);
   const shown = useRef(selKey(sel));
 
   // A selection from the map waits for the guide so any flight uses the space it leaves free.
@@ -256,10 +261,13 @@ export function AtlasMap({
       const local = pick.current;
       const cur = cam.current();
       shown.current = key;
-      if (!cur || !covered || !local.point) return;
-      const target = cam.target(sel);
-      const next = local.close || target.k <= cur.k ? revealPoint(cur, local.point, covered) : target;
-      local.point = null;
+      if (!cur || !covered || local.guideOpen === guideOpen) return;
+      const first = local.guideOpen === undefined;
+      local.guideOpen = guideOpen;
+      if (!first && !guideOpen) return;
+
+      const target = first && !local.close ? cam.target(sel) : null;
+      const next = target && target.k > cur.k ? target : revealPoint(cur, local.point, covered);
       if (next !== cur) cam.fly(next);
       return;
     }
@@ -268,7 +276,7 @@ export function AtlasMap({
     shown.current = key;
     pick.current = null;
     if (sel) cam.fly(cam.target(sel));
-  }, [key, sel, cam, covered]);
+  }, [key, sel, cam, covered, guideOpen]);
 
   const stepOut = () => {
     if (sel || guideOpen) {

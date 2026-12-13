@@ -892,6 +892,14 @@ test("camera zoom, pan and interpolation pin the focal point and clamp to [ZMIN,
   });
 });
 
+test("changing guide limits never reverses a zoom gesture or snaps to the new boundary", () => {
+  const base = { k: 10, x: 0, y: 0 };
+  assert.equal(zoomXfAt(base, 0, 0, 1.4, 1, 5).k, 10);
+  assert.equal(zoomXfAt(base, 0, 0, 0.9, 1, 5).k, 9);
+  assert.equal(zoomXfAt(base, 0, 0, 0.8, 15, 30).k, 10);
+  assert.equal(zoomXfAt(base, 0, 0, 1.2, 15, 30).k, 12);
+});
+
 test("opening a field guide only pans when it obscures the picked point and preserves zoom", () => {
   const close = { k: 3, x: -100, y: -140 };
   const side = { x0: 570, y0: 0, x1: 900, y1: 680 };

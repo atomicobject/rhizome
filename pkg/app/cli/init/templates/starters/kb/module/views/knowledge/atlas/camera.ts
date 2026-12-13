@@ -58,7 +58,8 @@ export function zoomXfAt(
   minK: number,
   maxK: number,
 ): Xf {
-  const nk = clamp(base.k * factor, minK, maxK);
+  // A guide resize can leave the current scale outside the new limits. Allow a gradual return.
+  const nk = clamp(base.k * factor, Math.min(minK, base.k), Math.max(maxK, base.k));
   const wx = (px - base.x) / base.k;
   const wy = (py - base.y) / base.k;
 

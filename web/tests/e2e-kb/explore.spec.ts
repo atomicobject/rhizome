@@ -158,3 +158,31 @@ test("an Atlas city opens closer from the overview", async ({ page }) => {
   await expect(view.locator(".atlas-head")).toContainText(/Account/i);
   await expect.poll(async () => (await city.boundingBox())!.width).toBeGreaterThan(overview.width);
 });
+
+test("expanding the narrow Field guide reveals the selected city without zooming out", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 920, height: 950 });
+  await page.goto(area("explore", { mode: "atlas" }));
+  const view = content(page);
+  const city = view.locator('.atlas-city[data-sel="city:concepts/account.md"] > circle').first();
+  await expect(city).toBeVisible();
+  const marker = (await city.boundingBox())!;
+  await page.mouse.click(marker.x + marker.width / 2, marker.y + marker.height / 2);
+  const handle = view.locator(".atlas-sheet-handle");
+  await expect(handle).toContainText(/Account/i);
+  await expect.poll(async () => (await city.boundingBox())!.width).toBeGreaterThan(marker.width);
+  const before = (await city.boundingBox())!;
+  await handle.click();
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  const top = (await handle.boundingBox())!.y;
+  expect(before.y + before.height / 2).toBeGreaterThan(top);
+  await expect
+    .poll(async () => {
+      const after = (await city.boundingBox())!;
+
+      return after.y + after.height / 2;
+    })
+    .toBeLessThan(top);
+  expect((await city.boundingBox())!.width).toBeCloseTo(before.width, 0);
+});
