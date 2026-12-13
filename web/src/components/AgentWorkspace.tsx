@@ -115,11 +115,13 @@ export function AgentWorkspace({
   const savedReturn = useChatReturnTo();
   const returnTo = window.history.state?.returnTo || savedReturn;
   const sidebarIDs = useSidebarSessionIDs();
-  const expandedKey = expandingChat ? window.history.state?.draftKey : undefined;
+  const expandedKey = newChatLink ? window.history.state?.draftKey : undefined;
 
-  const expandedSession = expandedKey
-    ? tabs.find((tab) => chatDraftKey("", tab.id) === expandedKey)?.sessionID
-    : paneSessionID;
+  const expandedSession = expandingChat
+    ? expandedKey
+      ? tabs.find((tab) => chatDraftKey("", tab.id) === expandedKey)?.sessionID
+      : paneSessionID
+    : undefined;
 
   const listed = sessions.find((session) => session.id === selectedID);
 

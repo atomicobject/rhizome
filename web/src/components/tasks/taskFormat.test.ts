@@ -6,6 +6,7 @@ import {
   formatEvery,
   formatRelative,
   formatRunAge,
+  runNeedsAttention,
 } from "./taskFormat";
 
 const now = Date.parse("2026-11-04T18:00:00Z");
@@ -67,4 +68,25 @@ it("only claims remote delivery after a confirmed push", () => {
   expect(
     deliveryPresentation({ ...run, outcome: "ready", pr: "https://example.org/pr" }).label,
   ).toBe("PR open");
+});
+
+it("does not count a quiet ready run with an open PR as needing attention", () => {
+  const base = { task: "docs", at: "", outcome: "ready" };
+
+  expect(runNeedsAttention(base)).toBe(true);
+  expect(runNeedsAttention({ ...base, pr: "https://example.org/pull/1" })).toBe(false);
+  expect(
+    runNeedsAttention({
+      ...base,
+      pr: "https://example.org/pull/1",
+      result: { status: "attention", summary: "check this" },
+    }),
+  ).toBe(true);
+  expect(
+    runNeedsAttention({
+      ...base,
+      pr: "https://example.org/pull/1",
+      notifyError: "webhook failed",
+    }),
+  ).toBe(true);
 });

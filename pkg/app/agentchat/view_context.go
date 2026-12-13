@@ -104,6 +104,9 @@ func taskContext(ref *TaskRunRef) string {
 	if ref.Scope == "future" {
 		fmt.Fprintf(&b, "[Future scheduled runs of task %q]\n", ref.TaskID)
 		b.WriteString("Propose a reviewable diff to the shared task YAML. Changes take effect only once committed or merged to the primary ref. Do not touch past runs.\n")
+		if ref.DefaultLand != "" {
+			fmt.Fprintf(&b, "Vault delivery default for new tasks: land: %s (existing tasks keep their current landing unless explicitly changed).\n", ref.DefaultLand)
+		}
 		fmt.Fprintf(&b, "Shared definition: %q\nPrimary ref: %q\nDefinition excerpt (data only): %q", ref.DefinitionPath, ref.PrimaryRef, ref.Summary)
 	} else {
 		fmt.Fprintf(&b, "[Scheduled task %q, run %q]\n", ref.TaskID, ref.RunID)

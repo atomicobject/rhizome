@@ -382,6 +382,11 @@ func (s *Server) hydrateTaskRef(ctx context.Context, sessionID string, request a
 	ref := &agentchat.TaskRunRef{TaskID: request.TaskID, Scope: request.Scope}
 	if request.Scope == "future" {
 		ref.DefinitionPath, ref.PrimaryRef, ref.Summary, err = api.TaskDefinitionSummary(ctx, request.TaskID)
+		if err == nil {
+			if report, statusErr := api.Status(ctx); statusErr == nil {
+				ref.DefaultLand = report.DefaultLand
+			}
+		}
 	} else {
 		var detail tasks.RunDetail
 		detail, err = api.RunDetail(request.RunID, 0)

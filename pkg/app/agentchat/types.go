@@ -99,6 +99,7 @@ type TaskRunRef struct {
 	SourceCheckout string   `json:"sourceCheckout,omitempty"`
 	DefinitionPath string   `json:"definitionPath,omitempty"`
 	PrimaryRef     string   `json:"primaryRef,omitempty"`
+	DefaultLand    string   `json:"defaultLand,omitempty"`
 }
 
 type Message struct {

@@ -1,13 +1,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { interruptAgentSession } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
 import { ensureTaskChat, getTaskChat, type TaskRunView } from "../../api/tasks";
 import type { TaskRunRef, AgentSession } from "../../api/types";
+import { useAttention } from "../agent/attentionStore";
+import { AttentionDock } from "../agent/AttentionDock";
 import { AgentTimeline } from "../agent/AgentTimeline";
+import { openRequests, ownFlow } from "../agent/subagentTree";
 import { useAgentThread } from "../agent/useAgentThread";
+import { useSubagentTree } from "../agent/useSubagentTree";
 import { hasUnconfirmedSend } from "../chat/chatDraft";
 import {
   beginChatSend,
+  cancelChatSend,
   endChatSend,
   openSidebarTab,
   postChatSend,
@@ -18,6 +24,7 @@ import {
   useChatPane,
   useSidebarSessionIDs,
 } from "../chat/chatSession";
+import { notifyLocationChange } from "../locationStore";
 import { toggleChat } from "../shellPanes";
 import { formatDateTime } from "./taskFormat";
 
@@ -123,16 +130,28 @@ export function TaskConversation({
 
   const draft = useChatDraft(key);
   const { sending } = useChatPane();
+  const sessionID = chat.session?.id ?? "";
+  const tree = useSubagentTree(sessionID, false);
 
-  const thread = useAgentThread(chat.session?.id ?? "", () => ({
-    title: taskId,
-    route: window.location.pathname,
-  }));
+  const thread = useAgentThread(
+    sessionID,
+    () => ({
+      title: taskId,
+      route: window.location.pathname,
+    }),
+    tree.applyEvent,
+  );
+
+  const events = useMemo(() => ownFlow(thread.events), [thread.events]);
+  const { closed } = useAttention();
+  const requests = openRequests(sessionID, thread.events, tree.pending, closed);
+  const [stopError, setStopError] = useState("");
+  const ownSend = useRef(0);
 
   const timeline = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
-  }, [thread.messages, thread.events]);
+  }, [thread.messages, events]);
   const retry = hasUnconfirmedSend(draft);
 
   const busy =
@@ -148,6 +167,8 @@ export function TaskConversation({
     if (!attempt) return;
     const { id, submission } = attempt;
 
+    ownSend.current = id;
+    setStopError("");
     let delivered = false;
     let failure: unknown;
 
@@ -169,8 +190,26 @@ export function TaskConversation({
       failure = cause;
       setChatDraftError(key, cause instanceof Error ? cause.message : String(cause));
     } finally {
+      if (ownSend.current === id) ownSend.current = 0;
       settleChatSubmission(submission, delivered, failure);
       endChatSend(id);
+    }
+  };
+
+  const stop = async () => {
+    if (ownSend.current && cancelChatSend()) {
+      ownSend.current = 0;
+
+      return;
+    }
+
+    if (!sessionID) return;
+    setStopError("");
+
+    try {
+      await interruptAgentSession(sessionID);
+    } catch (cause) {
+      setStopError(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
@@ -178,9 +217,21 @@ export function TaskConversation({
     <section className="task-conversation" aria-label="Private task conversation">
       <div className="task-messages" ref={timeline}>
         <h3>Private conversation</h3>
-        <AgentTimeline messages={thread.messages} events={thread.events} />
+        <AgentTimeline messages={thread.messages} events={events} />
         {thread.sessionQuery.error && <p role="alert">{thread.sessionQuery.error.message}</p>}
       </div>
+      <AttentionDock
+        rootID={sessionID}
+        requests={requests}
+        nodes={tree.nodes}
+        onInspect={(node) => {
+          if (!sessionID) return;
+          const params = new URLSearchParams({ session: sessionID, subagent: node.id });
+
+          window.history.pushState({ subagent: true }, "", `/agent?${params.toString()}`);
+          notifyLocationChange();
+        }}
+      />
       <form
         className="task-reply"
         onSubmit={(event) => {
@@ -228,7 +279,7 @@ export function TaskConversation({
             ) : null}
           </div>
         )}
-        {draft.sendError && <p role="alert">{draft.sendError}</p>}
+        {(stopError || draft.sendError) && <p role="alert">{stopError || draft.sendError}</p>}
         <div className="task-compose">
           <textarea
             aria-label="Message task"
@@ -242,13 +293,19 @@ export function TaskConversation({
               }
             }}
           />
-          <button
-            className="task-button task-button--primary"
-            type="submit"
-            disabled={busy || (!retry && !draft.text.trim())}
-          >
-            {retry ? "Retry send" : "Send"}
-          </button>
+          {busy ? (
+            <button className="task-button" type="button" onClick={() => void stop()}>
+              Stop
+            </button>
+          ) : (
+            <button
+              className="task-button task-button--primary"
+              type="submit"
+              disabled={!retry && !draft.text.trim()}
+            >
+              {retry ? "Retry send" : "Send"}
+            </button>
+          )}
         </div>
       </form>
     </section>

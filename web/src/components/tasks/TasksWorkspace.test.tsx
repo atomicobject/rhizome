@@ -6,6 +6,7 @@ import type { TaskRunDetail, TasksLiveState } from "../../api/tasks";
 import { deferredReply, jsonReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
 import { withFakeEventSource } from "../../test/fakeEventSource";
+import { readChatDraft, setChatDraftText } from "../chat/chatSession";
 import { useDesktopRequest } from "../desktopHost";
 import {
   CODEX_RUN_ID,
@@ -209,6 +210,74 @@ describe("TasksWorkspace", () => {
     fireEvent.click(screen.getByText("Open in sidebar"));
     expect(await screen.findByText("In sidebar")).toBeVisible();
     expect(http.count("POST", "/api/tasks/chat/docs-drift")).toBe(0);
+  });
+
+  it("answers pending approval requests and interrupts a running turn in task chat", async () => {
+    const session = {
+      id: "task-chat-1",
+      title: "Docs drift check",
+      scheduledTaskId: "docs-drift",
+      turnRunning: true,
+    };
+
+    const snapshot = {
+      session,
+      messages: [],
+      events: [
+        {
+          id: 7,
+          sessionId: "task-chat-1",
+          type: "approval-requested",
+          createdAt: new Date(NOW).toISOString(),
+          result: {
+            requestId: "req-1",
+            name: "Run command",
+            command: "git diff",
+            reason: "Inspect changes",
+          },
+        },
+      ],
+    };
+
+    http
+      .json("GET", "/api/tasks/chat/docs-drift", snapshot)
+      .json("GET", "/api/agent/sessions/task-chat-1", snapshot)
+      .json("GET", "/api/agent/sessions/task-chat-1/tree", { nodes: [], pending: [], cursor: 7 })
+      .json("POST", "/api/agent/sessions/task-chat-1/requests/req-1", { responded: true })
+      .json("POST", "/api/agent/sessions/task-chat-1/interrupt", { interrupted: true });
+    open("/tasks/docs-drift");
+    render(<TasksWorkspace />);
+
+    const dock = await screen.findByRole("region", { name: "Needs your attention" });
+    fireEvent.click(within(dock).getByRole("button", { name: "Allow" }));
+    await waitFor(() =>
+      expect(http.count("POST", "/api/agent/sessions/task-chat-1/requests/req-1")).toBe(1),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() =>
+      expect(http.count("POST", "/api/agent/sessions/task-chat-1/interrupt")).toBe(1),
+    );
+  });
+
+  it("drafts a new task with the vault default delivery mode without overwriting existing chat drafts", async () => {
+    setChatDraftText("new", "Existing blank draft");
+    http.json("GET", "/api/tasks", {
+      ...reportFixture(NOW),
+      ref: "origin/main",
+      defaultLand: "in-place",
+    });
+    open("/tasks");
+    render(<TasksWorkspace />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Draft new task" }));
+    expect(window.location.pathname).toBe("/agent");
+    expect(window.location.search).toBe("?session=");
+    const draftKey = String(window.history.state?.draftKey ?? "");
+    expect(draftKey).toMatch(/^new:task-draft-/);
+    expect(readChatDraft(draftKey).text).toContain("land: in-place");
+    expect(readChatDraft(draftKey).text).toContain("origin/main");
+    expect(readChatDraft("new").text).toBe("Existing blank draft");
   });
 
   it("counts failed last runs with a plural label in the header", async () => {

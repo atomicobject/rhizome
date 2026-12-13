@@ -269,7 +269,7 @@ func TestScheduledTaskChatHydratesEvidence(t *testing.T) {
 	service, err := agentchat.NewService(ctx, t.TempDir(), map[harness.Kind]harness.Harness{harness.KindCodex: fake})
 	require.NoError(t, err)
 	defer service.Close()
-	api := &fakeTasks{report: tasks.Report{Tasks: []tasks.TaskStatus{{ID: "tend", Name: "Tend notes"}}}}
+	api := &fakeTasks{report: tasks.Report{DefaultLand: "in-place", Tasks: []tasks.TaskStatus{{ID: "tend", Name: "Tend notes"}}}}
 	server, _ := newTasksTestServer(api)
 	server.agentService = service
 	getCode, _ := serveTasks(t, server, http.MethodGet, "/api/tasks/chat/tend", "")
@@ -313,6 +313,7 @@ func TestScheduledTaskChatHydratesEvidence(t *testing.T) {
 	require.False(t, future.Pushed)
 	require.Equal(t, ".rhizome/tasks/tend.yml", future.DefinitionPath)
 	require.Equal(t, "origin/main", future.PrimaryRef)
+	require.Equal(t, "in-place", future.DefaultLand)
 	fake.StatusResult = harness.Status{}
 	service.ForgetHarnessStatus()
 	reopened, err := service.EnsureTaskSession(ctx, "tend", "Tend notes")

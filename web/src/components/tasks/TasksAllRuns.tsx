@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { queryKeys } from "../../api/queryKeys";
 import { setTasksDefaultLand, type TasksReport } from "../../api/tasks";
+import { setChatDraftText } from "../chat/chatSession";
+import { notifyLocationChange } from "../locationStore";
 import { StatusMark } from "../StatusMark";
 import {
   deliveryPresentation,
@@ -12,6 +14,20 @@ import {
 import { navigateTasks } from "./tasksRoute";
 import { useTaskRuns } from "./useTasksData";
 
+function newTaskDraftPrompt(report: TasksReport): string {
+  const ref = report.ref || "main";
+
+  if (report.defaultLand === "in-place") {
+    return `Draft a new scheduled task YAML file under .rhizome/tasks/ with explicit \`land: in-place\` targeting \`${ref}\` and explicit \`writes:\` patterns for the files it may commit. Leave existing task definitions unchanged.`;
+  }
+
+  if (report.defaultLand === "pr") {
+    return `Draft a new scheduled task YAML file under .rhizome/tasks/ with explicit \`land: pr\` targeting \`${ref}\` for pull-request review. Leave existing task definitions unchanged.`;
+  }
+
+  return `Draft a new scheduled task YAML file under .rhizome/tasks/ targeting \`${ref}\` with an explicit \`land:\` value. Leave existing task definitions unchanged.`;
+}
+
 export function DeliveryDefault({ report }: { report: TasksReport }) {
   const client = useQueryClient();
 
@@ -20,24 +36,37 @@ export function DeliveryDefault({ report }: { report: TasksReport }) {
     onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.tasks.report() }),
   });
 
+  const draftNewTask = () => {
+    const draftKey = `new:task-draft-${Date.now().toString(36)}`;
+
+    setChatDraftText(draftKey, newTaskDraftPrompt(report));
+    window.history.pushState({ draftKey }, "", "/agent?session=");
+    notifyLocationChange();
+  };
+
   return (
     <div className="task-default">
-      <label>
-        Delivery default for new tasks
-        <select
-          disabled={save.isPending}
-          value={report.defaultLand || ""}
-          onChange={(event) => {
-            const value = event.target.value;
+      <div className="task-toolbar">
+        <label>
+          Delivery default for new tasks
+          <select
+            disabled={save.isPending}
+            value={report.defaultLand || ""}
+            onChange={(event) => {
+              const value = event.target.value;
 
-            if (value === "pr" || value === "in-place" || value === "") save.mutate(value);
-          }}
-        >
-          <option value="">No vault default</option>
-          <option value="pr">Review by pull request</option>
-          <option value="in-place">Commit on {report.ref || "main"}</option>
-        </select>
-      </label>
+              if (value === "pr" || value === "in-place" || value === "") save.mutate(value);
+            }}
+          >
+            <option value="">No vault default</option>
+            <option value="pr">Review by pull request</option>
+            <option value="in-place">Commit on {report.ref || "main"}</option>
+          </select>
+        </label>
+        <button type="button" className="task-button" onClick={draftNewTask}>
+          Draft new task
+        </button>
+      </div>
       <p>Applies to new tasks only. Existing task files and push settings stay unchanged.</p>
       {save.error && <p role="alert">{save.error.message}</p>}
     </div>

@@ -228,8 +228,10 @@ func TestTaskRunRefValidationAndPrompt(t *testing.T) {
 	}
 	ref.Scope = "future"
 	ref.DefinitionPath = "tend.yml"
+	ref.DefaultLand = "pr"
 	prompt = turnText(Message{TaskRunRef: ref, Content: "adjust"}, nil)
 	require.Contains(t, prompt, "reviewable diff")
 	require.Contains(t, prompt, "tend.yml")
+	require.Contains(t, prompt, "land: pr")
 	require.NotContains(t, prompt, "pending.md")
 }

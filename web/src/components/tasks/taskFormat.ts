@@ -194,7 +194,8 @@ export function runNeedsAttention(run: TaskRunRecord) {
     run.result?.status === "attention" ||
     run.notifyError ||
     run.missing?.length ||
-    ["failed", "interrupted", "ready"].includes(run.outcome) ||
+    ["failed", "interrupted"].includes(run.outcome) ||
+    (run.outcome === "ready" && !run.pr) ||
     (run.outcome === "landed" && !run.pushed),
   );
 }
