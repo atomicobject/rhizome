@@ -37,14 +37,15 @@
 .kx-explore .ak-page.st-page {
   min-height: calc(100dvh - var(--explore-height));
 }
-.kx-explore .ak-area-head,
+.kx-explore :is(.atlas, .ks-page) .ak-area-head,
+.kx-explore .kbb-bar h1,
 .kx-explore .st-head h1 {
   display: none;
 }
 .kx-explore .ak-page.atlas > .atlas-controls {
   margin-top: 0;
 }
-.kx-explore .kbb-bar:empty {
+.kx-explore .kbb-bar:not(:has(p, .ak-filters)) {
   display: none;
 }
 .kx-explore .st-head {
