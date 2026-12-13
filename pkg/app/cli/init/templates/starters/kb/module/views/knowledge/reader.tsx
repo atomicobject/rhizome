@@ -5,10 +5,14 @@ import {
   sectionStatus,
   useMarkReady,
   usePageNavigation,
+  useViewActive,
+  useViewLocation,
   useViewParams,
+  workspaceViewHref,
 } from "@rhizome/kit";
 import { ArrowUpRight, LayoutDashboard, Map as MapIcon, Search, ChevronRight } from "lucide-react";
 import { step } from "./boards/model.ts";
+import { GROUP } from "./lib/contexts.ts";
 import type { DirectoryGroup } from "./lib/directory.ts";
 import { byKindGroup, type OAssertion, type OConcept, type Site } from "./lib/site.ts";
 import { Incomplete, ListLink, RefLink, plural, useSite } from "./site/data.tsx";
@@ -115,6 +119,20 @@ function ReadingList({
 }
 
 export default function Reader() {
+  const { params, tabId } = useViewLocation();
+  const active = useViewActive();
+  const legacy = "find" in params || "concept" in params;
+  useEffect(() => {
+    if (!active || !legacy) return;
+    // The old Home omitted the presentation ID. Pushing a new URL traps Back on this redirect.
+    const workspace = tabId ? window.parent : window;
+    workspace.location.replace(workspaceViewHref("kb.home", GROUP, params));
+  }, [active, legacy, params, tabId]);
+
+  return legacy ? null : <AreaReader />;
+}
+
+function AreaReader() {
   const { site, query } = useSite();
   const { area } = useViewParams();
   const { setViewParams } = usePageNavigation();

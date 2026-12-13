@@ -11,3 +11,5 @@ mount:
   default: true
 params:
   - { name: area, kind: string }
+  - { name: find, kind: string }
+  - { name: concept, kind: string }

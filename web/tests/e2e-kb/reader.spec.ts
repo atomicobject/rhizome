@@ -56,6 +56,8 @@ test("legacy decision filters on Home open Decision check with the original sear
   page,
 }) => {
   const view = content(page);
+  await page.goto(`${HOME}?presentation=kb.reader`);
+  await expect(view.getByRole("searchbox", { name: "Find a topic" })).toBeVisible();
 
   for (const query of [
     "find=retries",
@@ -73,10 +75,7 @@ test("legacy decision filters on Home open Decision check with the original sear
       await expect(view.getByLabel("Topic", { exact: true })).toHaveValue(
         "concepts/order-intake.md",
       );
-    await page
-      .getByRole("toolbar", { name: "Workspace view" })
-      .getByRole("button", { name: "Home", exact: true })
-      .click();
+    await page.goBack();
     await expect(view.getByRole("searchbox", { name: "Find a topic" })).toBeVisible();
   }
 });
