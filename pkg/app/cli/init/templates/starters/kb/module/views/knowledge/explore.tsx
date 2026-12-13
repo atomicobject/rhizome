@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { useFullWindow, usePageNavigation, useViewParams } from "@rhizome/kit";
 import { AreaTabs } from "./area-tabs.tsx";
 import { changeMode } from "./lib/explore.ts";
+import { useVaultOutline } from "./vault/data.ts";
 import Boards from "./boards.tsx";
 import "./explore.css";
 
@@ -34,6 +35,7 @@ const modes = [
 
 export default function Explore() {
   const params = useViewParams();
+  const { data: outline } = useVaultOutline(String(params.product ?? ""));
   const { setViewParams } = usePageNavigation();
   const { full } = useFullWindow();
   const { value, description, page: Page } = modes.find((m) => m.value === params.mode) ?? modes[0];
@@ -47,7 +49,7 @@ export default function Explore() {
             value={value}
             options={modes}
             onChange={(mode) => {
-              if (mode !== value) setViewParams(changeMode(params, mode));
+              if (mode !== value) setViewParams(changeMode(params, mode, outline));
             }}
           />
           <span>{description}</span>
