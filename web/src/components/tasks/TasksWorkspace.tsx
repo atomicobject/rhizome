@@ -87,7 +87,7 @@ export function TasksWorkspace({
   const fromRuns = window.history.state?.from === "runs";
   const [instructions, setInstructions] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [pinned, setPinned] = useState<{ task: string; id?: string }>();
+  const [pinned, setPinned] = useState<{ task: string; id: string }>();
   useEffect(() => {
     setCollapsed(false);
     setInstructions(false);
@@ -104,7 +104,9 @@ export function TasksWorkspace({
       list.find((run) => run.id && run.outcome !== "not-needed") ?? list.find((run) => run.id);
 
     const id = (latest(candidates) ?? latest(initial))?.id;
-    setPinned((previous) => previous ?? { task, id });
+
+    if (!id) return;
+    setPinned((previous) => (previous?.task === task && previous.id ? previous : { task, id }));
   }, [initial, scheduled, location.task, location.run]);
   const [pending, setPending] = useState<PendingAction>("");
   // Which action failed: an item ID, "mode", "pause", "run", "machine", or "test:<task>".

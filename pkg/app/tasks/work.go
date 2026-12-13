@@ -119,13 +119,13 @@ func (s *Service) work(ctx context.Context, def Definition, a attempt, itemID st
 	committed := landed != ""
 	outcome := OutcomeReady
 	var cleanupErr error
-	var pr, notice string
+	var pr, pushedRef, notice string
 	var pushed bool
 	if !committed {
 		outcome = OutcomeNoChanges
 		cleanupErr = s.removeWorktree(ctx, branch, dir)
 	} else if s.pushAllowed() {
-		pr, pushed, notice = s.pushPR(ctx, def, a, ref, branch, dir, message)
+		pr, pushed, pushedRef, notice = s.pushPR(ctx, def, a, ref, branch, dir, message)
 	}
 	// A local task branch waits for the person's review; a pushed pull
 	// request is the review surface itself, so a quiet or ok run's item
@@ -176,10 +176,10 @@ func (s *Service) work(ctx context.Context, def Definition, a attempt, itemID st
 		r.Tokens, r.Message, r.Item, r.Commit, r.Changed = res.Tokens, firstLine(message), itemID, commit, changed
 		r.Landing, r.PR = def.Land, pr
 		if committed {
-			r.Landed, r.Destination = landed, ref
+			r.Landed = landed
 		}
 		if pushed {
-			r.Pushed, r.PushedAt = true, now
+			r.Pushed, r.PushedAt, r.Destination = true, now, pushedRef
 		}
 		switch {
 		case reviewed:

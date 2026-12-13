@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,7 +118,7 @@ func TestPRLandingPushesTheBranchAndOpensAPullRequest(t *testing.T) {
 	// The pull request is the review surface, so an ok run leaves no item
 	// and no local worktree (SPEC-0127 US14).
 	r := lastRun(t, f.svc, "tend")
-	if !r.Pushed || !r.PushedAt.Equal(f.now) || r.Destination != "origin/main" || r.Landed != run(t, f.remote, "rev-parse", r.Branch) {
+	if !r.Pushed || !r.PushedAt.Equal(f.now) || r.Destination != "origin/"+r.Branch || r.Landed != run(t, f.remote, "rev-parse", r.Branch) {
 		t.Fatalf("PR delivery: %+v", r)
 	}
 	if r.PR != "https://example.test/pull/1" || r.Landing != "pr" || r.Branch == "" || r.Worktree != "" {
@@ -134,6 +135,23 @@ func TestPRLandingPushesTheBranchAndOpensAPullRequest(t *testing.T) {
 	}
 	if f.status() != "" {
 		t.Fatal("a pr run never touches the open checkout")
+	}
+}
+
+func TestPRLandingPushSuccessWithPRFailureRecordsPushedBranch(t *testing.T) {
+	f := newLandFixture(t, "name: Tend notes\nevery: 1h\nland: pr\nprompt: Tend the notes.\n")
+	saved := openPullRequest
+	t.Cleanup(func() { openPullRequest = saved })
+	openPullRequest = func(context.Context, string, string, string, string, string) (string, error) {
+		return "", errors.New("gh not logged in")
+	}
+	f.edits(map[string]string{"notes/a.md": "a\n"}, nil)
+	if o := f.pass(); o.Outcome != OutcomeReady {
+		t.Fatalf("%+v", o)
+	}
+	r := lastRun(t, f.svc, "tend")
+	if !r.Pushed || !r.PushedAt.Equal(f.now) || r.PR != "" || r.Branch == "" || r.Destination != "origin/"+r.Branch || r.Landed != run(t, f.remote, "rev-parse", r.Branch) {
+		t.Fatalf("pushed PR branch without PR URL: %+v", r)
 	}
 }
 

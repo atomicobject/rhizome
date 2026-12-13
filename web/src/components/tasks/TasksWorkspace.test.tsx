@@ -1058,4 +1058,19 @@ describe("TasksWorkspace", () => {
     expect(await screen.findByRole("heading", { name: "Could not load tasks" })).toBeVisible();
     expect(screen.getByText("state.json is unreadable")).toBeVisible();
   });
+
+  it("auto-selects the first run when a task starts with empty history", async () => {
+    http.json("GET", "/api/tasks/runs", { runs: [] });
+    open("/tasks/docs-drift");
+    const { queryClient } = render(<TasksWorkspace />);
+
+    const history = await screen.findByRole("region", { name: "Run history" });
+    expect(await within(history).findByText(/No runs yet\./)).toBeVisible();
+
+    const first = runsFixture(NOW)[0]!;
+    act(() => queryClient.setQueryData(queryKeys.tasks.runs("docs-drift"), { runs: [first] }));
+
+    const result = await screen.findByRole("region", { name: "Result" });
+    expect(within(result).getByText(/Replaced the removed/)).toBeVisible();
+  });
 });
