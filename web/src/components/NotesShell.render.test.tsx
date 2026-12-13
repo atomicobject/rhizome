@@ -67,6 +67,10 @@ describe("NotesShell render boundaries", () => {
     window.history.replaceState({}, "", "/notes");
     window.localStorage.clear();
     window.sessionStorage.clear();
+    // All notes Home reads display titles and descriptions for the notes it lists.
+    http
+      .onGraphQL("HomeTitles", () => jsonReply({ data: { nodes: { items: [] } } }))
+      .onGraphQL("HomeNotes", () => jsonReply({ data: { nodes: { items: [] } } }));
     // The sidebar's Files panel reads the folder graph.
     http.json("GET", "/api/v1/graphs/folders", {
       files: [],

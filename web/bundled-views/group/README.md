@@ -1,17 +1,19 @@
 # Scope, group, and type views
 
-Overview, Briefing, Trace, and Sections are the pages Rhizome opens for a display group; Overview and Briefing are also the pages for All notes; and the type Briefing is the first choice for every type and interface collection. They read only schema metadata, aggregate counts, and records, so they work for any vault, group, or collection without per-type code. They are ordinary custom views: the same kit, APIs, and file rules apply to them as to any view in `.rhizome/views/`.
+All notes opens on the native Home (`builtin:home`) unless a saved or authored choice takes precedence. It also offers the bundled Briefing and Overview. Groups add Trace and Sections where applicable. Type and interface collections list Briefing first.
 
-| View                                                                                                                 | Definition                | Entry                    |
-| -------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------ |
-| Overview (`group: "*"`): what the group holds, how its members link, and how complete they are                       | `overview.yaml`           | `overview.tsx`           |
-| All notes Overview (`workspace`): the same page for the whole vault, untyped notes included                          | `workspace-overview.yaml` | `overview.tsx`           |
-| All notes Briefing (`workspace`): issues by variant, work in motion, and recent changes across every note            | `workspace-briefing.yaml` | `workspace-briefing.tsx` |
-| Briefing: what needs attention, what is moving, and what changed in the group                                        | `briefing.yaml`           | `briefing.tsx`           |
-| Trace: records of one member type as rows, with everything they connect to as columns                                | `trace.yaml`              | `trace.tsx`              |
-| Sections: each member type as a compact table                                                                        | `sections.yaml`           | `sections.tsx`           |
-| Type Briefing (`type: "*"`): what needs attention, what is moving, what changed, and how the records spread and link | `type-briefing.yaml`      | `type-briefing.tsx`      |
-| Interface Briefing (`interface: "*"`): the same page for an interface's implementing records                         | `interface-briefing.yaml` | `type-briefing.tsx`      |
+These bundled views use the public kit, APIs and file rules available to custom views in `.rhizome/views/`.
+
+| View                                                                                                                | Definition                | Entry                    |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------ |
+| Overview (`group: "*"`): what the group holds, how its members link, and how complete they are                      | `overview.yaml`           | `overview.tsx`           |
+| All notes Overview (`workspace`): the same page for the whole vault, untyped notes included                         | `workspace-overview.yaml` | `overview.tsx`           |
+| All notes Briefing (`workspace`): validation findings named and counted, work in motion, and recent notes           | `workspace-briefing.yaml` | `workspace-briefing.tsx` |
+| Briefing: the group's findings by record (or by check), active work, optional checks, and recent changes            | `briefing.yaml`           | `briefing.tsx`           |
+| Trace: records of one member type as rows, with everything they connect to as columns                               | `trace.yaml`              | `trace.tsx`              |
+| Sections: each member type as a compact table                                                                       | `sections.yaml`           | `sections.tsx`           |
+| Type Briefing (`type: "*"`): findings, unfinished work split by stage, stages, flagged values, and how records link | `type-briefing.yaml`      | `type-briefing.tsx`      |
+| Interface Briefing (`interface: "*"`): the same page for an interface's implementing records                        | `interface-briefing.yaml` | `type-briefing.tsx`      |
 
 ## Customizing them
 
@@ -48,7 +50,7 @@ Data flows in one direction: the loader reads the APIs, the model turns the resp
 | `components.tsx` | Shared React pieces: state handling, the facts strip, record marks, titles, and links.                                           |
 | `group.css`      | Dense table and strip styling.                                                                                                   |
 
-Both Briefings use `briefing-attention.tsx` for Needs attention, `briefing-activity.tsx` for activity and outside notes, and `briefing-parts.tsx` for shared controls. `briefing.tsx` lays out the group Briefing. `type-briefing.tsx` lays out the type Briefing and lists the types that implement an interface. The group Overview shows the member table and Matrix. Its side column uses `overview-side-parts.tsx` for outside notes, the guide, and authored views.
+Every Briefing is a reading column and a side column (`briefing-guide.tsx` and `briefing-guide.css`: the lead, rows, actions, and the Records/Checks switch). The lead says what was found in a sentence, and each row says why it is listed and offers one action. `findings.ts` (pure) gathers each record's findings once, writes the leads, and splits a blank field's records by lifecycle stage when the schema declares done or dropped stages. `briefing-findings.tsx` renders findings by record (reading each record's diagnostics), active work, optional checks, and recent changes. `issue-text.ts` names and explains each validation code. The group and type Briefings also use `briefing-attention.tsx` for the Checks view, `briefing-activity.tsx` for activity and outside notes, and `briefing-parts.tsx` for shared controls. `briefing.tsx` lays out the group Briefing. `type-briefing.tsx` lays out the type Briefing and lists the types that implement an interface. The group Overview shows the member table and Matrix. Its side column uses `overview-side-parts.tsx` for outside notes, the guide, and authored views.
 
 ## Scope pages: Overview and the All notes Briefing
 
@@ -66,6 +68,7 @@ The scope pages are SPEC-0117's. A scope is the rail node above a type: All note
 | `overview-tables.tsx`    | The Matrix and the member table.                                                                                                                                               |
 | `overview-side.tsx`      | Untyped notes by folder (activating a row opens project search for the folder), coverage, Declared unused, Outside the group, and Guide and views.                             |
 | `workspace-activity.ts`  | The All notes Briefing's parsers and its active-stage records query.                                                                                                           |
+| `issue-sections.ts`      | The All notes Briefing's findings by check and code: the variants worth naming, the folded tail, the lead, and recent notes grouped by type.                                   |
 | `workspace-briefing.tsx` | The All notes Briefing.                                                                                                                                                        |
 
 The Overview reads:
@@ -75,7 +78,7 @@ The Overview reads:
 - On a group, Outside the group reads the neighbors of each member's 20 newest records, 10 each, so at most 200 notes per member, and says its list is partial when a record or member has more; Guide and views reads only the guide note and the view catalog. Each is its own request.
 - At All notes, the published global issue count for the facts strip.
 
-The All notes Briefing reads the published validation generation and `POST /api/v1/validation/groups` for issues by variant, the aggregate's members part with type documentation and one GraphQL query for each type's newest records in an active lifecycle value (at most five per type, one more read to tell there are more), and `GET /api/v1/ontology/types/__all__?limit=12` for the newest notes, untyped included.
+The All notes Briefing reads the published validation generation and `POST /api/v1/validation/groups` for issues by variant (each group opens Problems on its exact check, code, and variant), the aggregate's members part with type documentation and one GraphQL query for each type's newest records in an active lifecycle value (at most five per type, one more read to tell there are more), and `GET /api/v1/ontology/types/__all__?limit=12` for the newest notes, untyped included.
 
 Each member's lifecycle field, gap fields, and key text fields come from the `profile` in its type documentation; an interface member reads the interface's own documentation. Lifecycle values are read by their `stage`: `active` values are in motion and can go stale, `done` and `dropped` values are terminal, and a lifecycle with no `active` stage gets a hint to declare one. Tone only colors marks and flags `warning`, `risk`, and `danger` values. The views never guess a lifecycle from a field's name or tones.
 
@@ -87,7 +90,7 @@ The type Briefing models its collection as a group of one member: the type's or 
 
 - `GET /api/v1/display-groups` (via `useDisplayGroups`) for membership.
 - Type documentation (via `useTypeDocs`) for every member and every concrete member type.
-- One GraphQL query for at most 500 records of each type, most recently changed first, with their links, neighbors, `updatedAt`, and `issueCount`, plus the guide note. It reads with `partial: true`, so a record missing a required field stays on the page with its issue count instead of failing the load. A type with more records shows its 500 most recently changed and says so. A `read` (`GroupRead`) narrows the query: fewer records per member or type, no neighbors, links, or scalar fields, or only the guide note. The group Briefing's facts strip and each of its blocks read only what they show, each in its own request, so one block's failure or slow read leaves the others: Needs attention reads values and links without neighbors, In motion values without links, and Recent changes the 100 newest records of each type.
+- One GraphQL query for at most 500 records of each type, most recently changed first, with their links, neighbors, `updatedAt`, and `issueCount`, plus the guide note. It reads with `partial: true`, so a record missing a required field stays on the page with its issue count instead of failing the load. A type with more records shows its 500 most recently changed and says so. A `read` (`GroupRead`) narrows the query: fewer records per member or type, no neighbors, links, or scalar fields, or only the guide note. The group Briefing's facts strip and each of its blocks read only what they show, each in its own request, so one block's failure or slow read leaves the others: the findings and optional checks read values and links without neighbors, active work values without links, and Recent changes the 100 newest records of each type.
 - `GET /api/v1/views` for the authored views the switcher offers, generic views included, and for a collection, its Table choice.
 - `GET /api/v1/ontology/types` for labels of types outside the group; interface labels come from the display groups.
 

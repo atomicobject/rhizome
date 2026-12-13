@@ -1,9 +1,9 @@
+import type { ProblemsTarget } from "../components/notesRoute";
 import type { ComponentType } from "react";
 import type {
   NodeRef,
   OntologyEditOp,
   OntologyEditSessionResponse,
-  ValidationScope,
   ViewCatalogEntry,
   ViewChoice,
 } from "../api/types";
@@ -25,11 +25,13 @@ export type ViewServices = {
   busy?: boolean;
   unacknowledged?: boolean;
   onSelectCollection?: (typeName: string) => void;
+  /** Opens a display group as the rail does, at its default view. */
+  onSelectGroup?: (group: string) => void;
   onOpenNote: (path: string, mode?: OpenMode) => void;
   onOpenNode?: (ref: NodeRef, options: OpenNodeOptions) => void;
   onOpenView?: (id: string, context: ViewContext, params?: Record<string, ViewParamValue>) => void;
   onStageOps: (ops: OntologyEditOp[]) => Promise<void>;
-  onOpenIssues?: (scope?: ValidationScope) => void;
+  onOpenIssues?: (scope?: ProblemsTarget) => void;
   onOpenSearch?: (search: OpenSearchRequest) => void;
 };
 
@@ -39,6 +41,8 @@ export type ViewRuntimeProps = ViewModuleProps & {
   active: boolean;
   services: ViewServices;
   embedded?: boolean;
+  /** The location's view params, for a native view's one-visit records limit (recordsFilter.ts). */
+  viewParams?: string | null;
 };
 
 /**
@@ -98,7 +102,9 @@ function PreferencesBar(props: ViewRuntimeProps) {
 
 export function ViewHost(
   props: ViewRuntimeProps & {
-    renderers?: Partial<Record<"overview" | "read" | "source", ComponentType<ViewRuntimeProps>>>;
+    renderers?: Partial<
+      Record<"home" | "overview" | "read" | "source", ComponentType<ViewRuntimeProps>>
+    >;
   },
 ) {
   const { choice, definition, context, active, services, renderers } = props;

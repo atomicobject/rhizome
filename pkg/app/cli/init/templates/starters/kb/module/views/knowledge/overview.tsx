@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Section,
   SectionBody,
+  Segmented,
   graphql,
   sectionStatus,
   useMarkReady,
@@ -25,7 +26,12 @@ import {
 } from "./lib/site.ts";
 import type { OConcept, Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
-import { inProduct, knowledgeProductOwner, knowledgeProducts, productLabel } from "./lib/decisions.ts";
+import {
+  inProduct,
+  knowledgeProductOwner,
+  knowledgeProducts,
+  productLabel,
+} from "./lib/decisions.ts";
 import {
   GapLink,
   Incomplete,
@@ -41,7 +47,9 @@ import { KindLegend, TopicMap } from "./site/map.tsx";
 import { MarkLegend, Timeline } from "./site/timeline.tsx";
 import { Matrix } from "./site/matrix.tsx";
 import "./knowledge.css";
-import { AreaHeader, AreaTabs, ProductFilter, useProductLabels } from "./area-tabs.tsx";
+import { AreaTabs, ProductFilter, useProductLabels } from "./area-tabs.tsx";
+import { TopicDirectory } from "./directory.tsx";
+import { List } from "lucide-react";
 
 // Use the site's displayed counts and contributors. The live lookup reads the
 // concept's full relations, which can include records outside a product filter.
@@ -62,7 +70,8 @@ function topicTarget(site: Site, concept: OConcept, product: string) {
     inspection: {
       primary: concept.ref,
       related,
-      coverage: inputs.length === related.length && !site.incomplete.length ? "complete" : "partial",
+      coverage:
+        inputs.length === related.length && !site.incomplete.length ? "complete" : "partial",
       values: {
         members: members.length,
         relatedConcepts: neighbors.length,
@@ -90,15 +99,20 @@ type Tagged = { path: string; products: string[] | null };
 /** The site narrowed to one product's claims and sources (and those tagged for every product), with
  * only the concepts that hold any of the claims. Artifacts and maps of content stay whole. */
 function productSite(
-  site: Site, productsOf: Map<string, string[]>, product: string, owners: readonly string[] = [],
+  site: Site,
+  productsOf: Map<string, string[]>,
+  product: string,
+  owners: readonly string[] = [],
 ): Site {
   const tagged = (path: string) => inProduct(productsOf.get(path) ?? [], product);
   const assertion = site.assertions.filter((a) => tagged(a.path));
   const keep = new Set(assertion.map((a) => a.path));
   const concept = site.concepts.filter((c) => {
     const owner = knowledgeProductOwner(c.path, owners);
-    return (!owner || owner === product) &&
-      [...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].some((l) => keep.has(l.path));
+    return (
+      (!owner || owner === product) &&
+      [...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].some((l) => keep.has(l.path))
+    );
   });
   const coverage = Object.fromEntries(
     ROOTS.map((root) => {
@@ -116,8 +130,23 @@ function productSite(
   );
 }
 
-function Topics({ site, product, dropped }: { site: Site; product: string; dropped: number }) {
+function Topics({
+  site,
+  product,
+  dropped,
+  focus,
+}: {
+  site: Site;
+  product: string;
+  dropped: number;
+  focus: string;
+}) {
   const labels = useProductLabels();
+  const { setViewParams } = usePageNavigation();
+  // A topic chosen in the directory, with recorded relationships, centres the map on its
+  // neighbourhood; "Show every topic" returns to the whole map.
+  const near = focus ? site.related.get(focus) : undefined;
+  const scope = near?.length ? new Set([focus, ...near]) : undefined;
   const n = site.concepts.length,
     members = (c: string) => site.members.get(c)!.length;
   if (!drawable(site).map)
@@ -164,7 +193,29 @@ function Topics({ site, product, dropped }: { site: Site; product: string; dropp
     >
       <KindLegend site={site} />
       <div className="ak-overmap">
-        <TopicMap site={site} label={`Topic map, ${plural(n, "concept")}`} />
+        {scope ? (
+          <div>
+            <p className="ak-coverage-line">
+              <RecordTitle site={site} path={focus} /> and its{" "}
+              {plural(near!.length, "connected topic")}.{" "}
+              <button
+                type="button"
+                className="kb-act"
+                onClick={() => setViewParams({ concept: null })}
+              >
+                Show every topic
+              </button>
+            </p>
+            <TopicMap
+              site={site}
+              scope={scope}
+              mark={focus}
+              label={`Topics connected to ${label(site.byPath.get(focus)!)}`}
+            />
+          </div>
+        ) : (
+          <TopicMap site={site} label={`Topic map, ${plural(n, "concept")}`} />
+        )}
         <div>
           <p className="ak-coverage-line">
             <b>{inAny.toLocaleString("en-US")}</b> of {plural(site.assertions.length, "assertion")}{" "}
@@ -326,6 +377,11 @@ function Holdings({ site, product }: { site: Site; product: string }) {
   );
 }
 
+const LAYOUTS = [
+  { value: "directory", label: "Directory" },
+  { value: "map", label: "Map" },
+] as const;
+
 const TABS = [
   { value: "topics", label: "Topics" },
   { value: "holdings", label: "Holdings by topic" },
@@ -338,6 +394,7 @@ function OverviewBody({ site }: { site: Site }) {
   const facts = useKbFacts();
   const owners = facts.data?.knowledgeOwners;
   const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "topics";
+  const layout = params.layout === "map" ? "map" : "directory";
   const product = typeof params.product === "string" ? params.product : "";
   // Claims and sources each carry products:; one read tags both by path.
   const claims = useQuery({
@@ -368,11 +425,13 @@ function OverviewBody({ site }: { site: Site }) {
   );
   const products = useMemo(
     () =>
-      [...new Set([
-        ...(owners ?? []),
-        ...(claims.data?.assertion ?? []).flatMap((a) => a.products ?? []),
-        ...[...productsOf.values()].flat(),
-      ])]
+      [
+        ...new Set([
+          ...(owners ?? []),
+          ...(claims.data?.assertion ?? []).flatMap((a) => a.products ?? []),
+          ...[...productsOf.values()].flat(),
+        ]),
+      ]
         .filter((p) => p !== "*")
         .sort(),
     [productsOf, owners, claims.data],
@@ -384,18 +443,45 @@ function OverviewBody({ site }: { site: Site }) {
   );
   return (
     <>
-      <AreaHeader title="Knowledge">
-        What the KB holds:{" "}
-        <ListLink view="kb.assertions">{plural(site.assertions.length, "assertion")}</ListLink>,{" "}
-        <ListLink view="kb.concepts">{plural(site.concepts.length, "concept")}</ListLink>,{" "}
-        <ListLink view="kb.sources">{plural(site.sources.length, "source")}</ListLink>.
-      </AreaHeader>
-      <AreaTabs
-        label="Knowledge perspective"
-        value={tab}
-        onChange={(value: string) => setViewParams({ tab: value === "topics" ? null : value })}
-        options={TABS.map((t) => ({ value: t.value, label: t.label }))}
-      />
+      <header className="kb-viewhead">
+        <h1>Knowledge</h1>
+        <span className="kb-subtitle">{plural(site.concepts.length, "topic")}</span>
+        <span className="kb-headlinks">
+          <ListLink view="kb.concepts" className="kb-act">
+            Concepts
+          </ListLink>
+          <ListLink view="kb.sources" className="kb-act">
+            {plural(site.sources.length, "source")}
+          </ListLink>
+        </span>
+        <ListLink view="kb.assertions" className="kb-btn">
+          <List size={15} aria-hidden />
+          Browse all {plural(site.assertions.length, "assertion")}
+        </ListLink>
+      </header>
+      <div className="kb-tabsrow">
+        <AreaTabs
+          label="Knowledge perspective"
+          value={tab}
+          onChange={(value: string) =>
+            setViewParams({
+              tab: value === "topics" ? null : value,
+              layout: null,
+              find: null,
+              open: null,
+            })
+          }
+          options={TABS.map((t) => ({ value: t.value, label: t.label }))}
+        />
+        {tab === "topics" && (
+          <Segmented
+            label="Show topics as"
+            value={layout}
+            options={LAYOUTS}
+            onChange={(v) => setViewParams({ layout: v === "directory" ? null : v })}
+          />
+        )}
+      </div>
       <Incomplete site={site} />
       <ProductFilter
         products={products}
@@ -415,11 +501,15 @@ function OverviewBody({ site }: { site: Site }) {
           </p>
         )
       ) : null}
-      {(!product || productRead.status === "ready") && tab === "topics" && (
+      {(!product || productRead.status === "ready") &&
+        tab === "topics" &&
+        layout === "directory" && <TopicDirectory site={shown} product={product} />}
+      {(!product || productRead.status === "ready") && tab === "topics" && layout === "map" && (
         <Topics
           site={shown}
           product={product}
           dropped={site.concepts.length - shown.concepts.length}
+          focus={typeof params.concept === "string" ? params.concept : ""}
         />
       )}
       {(!product || productRead.status === "ready") && tab === "holdings" && (

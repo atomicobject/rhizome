@@ -5,7 +5,6 @@ import { FakeFetch, jsonReply } from "../../src/test/fakeFetch";
 import { preferenceServer } from "../../src/viewPreferences/testServer";
 import { DISPLAY_GROUPS, NOW, PATHS, RECORDS_DATA } from "./__fixtures__/groups.ts";
 import { groupRoutes, renderGroupView } from "./__fixtures__/harness.tsx";
-import { isJsonObject, type JsonValue } from "./api.ts";
 import { withChoice } from "./remembered.ts";
 
 const loadTrace = () => import("./trace.tsx");
@@ -110,43 +109,17 @@ it("ignores a remembered row type the group no longer has", async () => {
   expect(checked(/^Areas/)).toBeChecked();
 });
 
-it("keeps a Briefing signal's records revealed after a reload", async () => {
-  // Areas without parents link with nothing else, so Not linked has more than it names.
-  const areas: JsonValue[] = (Array.isArray(RECORDS_DATA.Area) ? RECORDS_DATA.Area : []).map(
-    (area) => (isJsonObject(area) ? { ...area, parent: null } : area),
-  );
-
-  areas.push({
-    path: "areas/extra.md",
-    title: "Extra area",
-    parent: null,
-    updatedAt: NOW / 1000,
-    issueCount: 0,
-  });
-
-  const routes = groupRoutes({
-    "POST /api/v1/graphql": () => jsonReply({ data: { ...RECORDS_DATA, Area: areas } }),
-  });
-
-  const unlinked = async () => {
-    const context = await screen.findByRole("region", { name: "Link coverage" });
-
-    const found = [...context.querySelectorAll("li")].find((entry) =>
-      entry.textContent?.includes("Not linked"),
-    );
-
-    if (!found) throw new Error("no Not linked signal");
-
-    return within(found);
-  };
+it("keeps the Briefing's Checks view after a reload", async () => {
+  const routes = groupRoutes();
 
   const first = await renderGroupView(loadBriefing, { routes, http });
-  fireEvent.click((await unlinked()).getByRole("button", { name: "Show 1 more" }));
+  const block = await screen.findByRole("region", { name: "Findings by record" });
+  fireEvent.click(within(block).getByRole("button", { name: "Checks" }));
   await waitFor(() => expect(server.read(SCOPE).values).toHaveProperty("briefing.expanded"));
   first.unmount();
 
   await renderGroupView(loadBriefing, { routes, http });
-  expect(await (await unlinked()).findByRole("button", { name: "Show fewer" })).toBeVisible();
+  expect(await screen.findByRole("region", { name: "Findings by check" })).toBeVisible();
 });
 
 it("keeps Trace's remembered rows storable when row keys are long multibyte text", () => {

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { OntologySummaryResponse, ViewCatalog, ViewCatalogEntry } from "../api/types";
 import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
@@ -318,17 +318,15 @@ describe("mounted collection defaults", () => {
     expect(http.count("GET", "/api/v1/ontology/types/__all__")).toBe(0);
   });
 
-  it("shows an error with retry instead of a graph when All notes cannot load its views", async () => {
+  it("keeps Home, not a graph, when All notes cannot load its views", async () => {
     registerReads();
     http.json("GET", "/api/v1/views", { error: "offline" }, 503);
+    http.json("GET", "/api/v1/ontology/types/__all__", { count: 0, notes: [] });
     renderAll();
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("All notes views could not be loaded.");
+    expect(await screen.findByText(/Home remains available/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "No notes yet" })).toBeVisible();
     expect(http.count("GET", "/api/v1/graphs/global")).toBe(0);
-    const before = http.count("GET", "/api/v1/views");
-    act(() => within(alert).getByRole("button", { name: "Retry" }).click());
-    await waitFor(() => expect(http.count("GET", "/api/v1/views")).toBeGreaterThan(before));
   });
 
   it("labels a group's built-in fallback Types when the catalog cannot load", async () => {

@@ -16,6 +16,7 @@ import "./configured-view.css";
 import "./markdown-editor.css";
 import "./workbench.css";
 import "./notes-shell.css";
+import "./workspace-home.css";
 import "./chat-drawer.css";
 import "./request-button.css";
 import "./note-reader.css";

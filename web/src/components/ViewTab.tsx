@@ -126,6 +126,7 @@ export const ViewTab = memo(function ViewTab({
         }
         countRef={header.countRef}
         toolsRef={header.toolsRef}
+        tabToolsRef={header.tabToolsRef}
         tabs={
           <ViewSelector
             target={viewTarget}

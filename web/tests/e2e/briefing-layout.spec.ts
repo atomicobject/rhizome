@@ -8,7 +8,7 @@ test("Briefing stays readable on wide and narrow screens while Table and Cards f
   await page.goto("/notes/tv-guide");
   await chooseView(page, "Briefing");
   const frame = page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
-  await expect(frame.getByRole("region", { name: "Needs attention", exact: true })).toBeVisible();
+  await expect(frame.getByRole("region", { name: "Recent changes", exact: true })).toBeVisible();
   const main = frame.getByRole("main");
 
   for (const width of [2400, 800]) {

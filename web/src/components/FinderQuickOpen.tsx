@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { findItems, recordFinderOpen } from "../api/client";
+import { useRecordFinderOpen } from "./useRecordFinderOpen";
+import { findItems } from "../api/client";
 import type { FindItem } from "../api/types";
 import { useDesktopCommands } from "./desktopHost";
 import { FinderPalette, type FinderPaletteItem, IS_MAC } from "./FinderPalette";
@@ -64,6 +65,7 @@ function openCodeFile(path: string) {
  * so tabs and Explorer files opened any way rank in ⌘P.
  */
 function useRecordLocationOpens() {
+  const recordOpen = useRecordFinderOpen();
   const snapshot = useLocationSnapshot();
   const last = useRef<string | null>(null);
 
@@ -88,8 +90,8 @@ function useRecordLocationOpens() {
 
     if (path === last.current) return;
     last.current = path;
-    void recordFinderOpen(path);
-  }, [snapshot.pathname, snapshot.search]);
+    recordOpen(path);
+  }, [recordOpen, snapshot.pathname, snapshot.search]);
 }
 
 /** ⌘P (Ctrl+P off macOS): find any note or code file. */
@@ -169,19 +171,24 @@ function QuickOpenPalette({ onClose }: { onClose: () => void }) {
     [accentKey],
   );
 
-  const onOpen = useCallback((row: QuickOpenItem, { beside }: { beside: boolean }) => {
-    // Explorer shows one file at a time, so a code file has no "beside";
-    // the palette hides that hint for code rows.
-    if (row.kind === "code") {
-      openCodeFile(row.path);
+  const recordOpen = useRecordFinderOpen();
 
-      return;
-    }
+  const onOpen = useCallback(
+    (row: QuickOpenItem, { beside }: { beside: boolean }) => {
+      // Explorer shows one file at a time, so a code file has no "beside";
+      // the palette hides that hint for code rows.
+      if (row.kind === "code") {
+        openCodeFile(row.path);
 
-    const locationUnchanged = openNote(row.path, beside ? "beside" : "activate");
+        return;
+      }
 
-    if (locationUnchanged) void recordFinderOpen(row.path);
-  }, []);
+      const locationUnchanged = openNote(row.path, beside ? "beside" : "activate");
+
+      if (locationUnchanged) recordOpen(row.path);
+    },
+    [recordOpen],
+  );
 
   return (
     <FinderPalette

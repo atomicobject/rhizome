@@ -26,6 +26,8 @@ export type IssueGroup = {
   key: string;
   check: string;
   code: string | null;
+  /** The variant's key, for filtering Problems; null on a code's variant-free or roll-up row. */
+  variant: string | null;
   /** The variant's label, else the code, else the check. */
   label: string;
   issueCount: number;
@@ -55,6 +57,7 @@ export function parseIssueGroups(json: JsonValue): IssueGroup[] {
       key: [check, code ?? "", variantKey ?? ""].join("\u0000"),
       check,
       code,
+      variant: variantKey,
       label: text(variant?.label) ?? code ?? check,
       issueCount: count(group.issueCount),
       affectedFileCount: count(group.affectedFileCount),

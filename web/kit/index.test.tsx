@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, expect, expectTypeOf, it, onTestFinished, vi } from "vitest";
 
 import type { OntologyEditSessionResponse } from "../src/api/types";
 import { INITIAL_EDIT_READ_LIFECYCLE } from "../src/staging/stagedQuery";
 import { deferredReply, graphQLRequestBody, jsonReply, withFakeFetch } from "../src/test/fakeFetch";
 import { withFakeEventSource } from "../src/test/fakeEventSource";
-import { mountView } from "./index";
+import { mountView, type IssueScope } from "./index";
 import {
   CHAT_RESULT_MESSAGE,
   EDIT_SESSION_MESSAGE,
@@ -22,6 +22,12 @@ import {
 } from "../src/lib/customViewMessages";
 
 const http = withFakeFetch();
+
+it("keeps IssueScope a keyed validation scope that consumers can read", () => {
+  // Issue groups widen openIssues' IssueTarget, never the exported IssueScope.
+  expectTypeOf<IssueScope["key"]>().toEqualTypeOf<string>();
+  expectTypeOf<IssueScope["kind"]>().toEqualTypeOf<"type" | "interface" | "note">();
+});
 
 const events = withFakeEventSource();
 

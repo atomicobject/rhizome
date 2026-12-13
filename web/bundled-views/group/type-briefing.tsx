@@ -1,33 +1,51 @@
-// The type Briefing (SPEC-0112): for one type or interface collection, what
-// needs attention, what is in motion, and what changed; how its records spread
-// across each enum field and by month; how each relation and reverse field is
-// filled; the notes of other types that link in; and its guide. It is the group
-// Briefing's loader and blocks over a one-member model, in the same three
-// columns.
+// The type Briefing (SPEC-0112): for one type or interface collection, a short
+// guide in the approved comps' form. The lead names what needs doing: findings
+// on records first, else the first blank key field on unfinished records,
+// split from finished or dropped ones only when the lifecycle declares those
+// stages. Below it, the other optional checks and recent changes; beside it,
+// validation state, records by stage, flagged values, connections, the notes
+// of other types that link in, and the guide. It is the group Briefing's
+// loader and blocks over a one-member model.
 import {
-  DisclosureIcon,
   HighlightProvider,
   StatusMark,
+  openIssues,
   openNote,
   openView,
+  recordsParams,
   typeLabel,
+  useValidationSummaries,
   useViewContext,
   useTypeColors,
+  validationScopeKey,
   type ViewContext,
   type ViewModuleProps,
 } from "@rhizome/kit";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  FileText,
+  Flag,
+  Folder,
+  ListFilter,
+  UserRound,
+} from "lucide-react";
 import { useMemo } from "react";
 
-import { boundary, inMotion, needsAttention, reverseGaps } from "./activity.ts";
+import { boundary, needsAttention, reverseGaps, type AttentionSignal } from "./activity.ts";
 import { REVERSE_SAMPLE } from "./api.ts";
+import { OutsideNotes, typeLabelOf } from "./briefing-activity.tsx";
+import { isAttention } from "./briefing-attention.tsx";
 import {
-  useMotionMetadata,
-  MotionList,
-  OutsideNotes,
-  RecentChanges,
-} from "./briefing-activity.tsx";
-import { NeedsAttention, type MemberAction } from "./briefing-attention.tsx";
-import { MotionCount } from "./briefing-motion.tsx";
+  ActiveWork,
+  CheckRows,
+  FindingsByRecord,
+  RecentRows,
+  ReverseGlyph,
+} from "./briefing-findings.tsx";
+import { Act, Glyph, Guide, GuideRow, GuideRows, Reading, StageBars } from "./briefing-guide.tsx";
 import { Block, MoreToggle, lower, plural } from "./briefing-parts.tsx";
 import {
   dateMonths,
@@ -37,64 +55,33 @@ import {
   type Distribution,
   type FieldConnection,
 } from "./collection.ts";
-import { GroupFacts, GroupPage, openRecord } from "./components.tsx";
+import { GroupFacts, GroupPage, openPair, openRecord } from "./components.tsx";
+import {
+  closedWords,
+  findingsByRecord,
+  findingsLead,
+  gapLead,
+  listWords,
+  recordContext,
+  splitByStage,
+} from "./findings.ts";
 import { linkGraph } from "./graph.ts";
 import { useCollectionModel } from "./load.ts";
-import { fieldLabel, type GroupModel, type Member } from "./model.ts";
+import {
+  fieldLabel,
+  lifecycleValue,
+  memberLabel,
+  type GroupModel,
+  type GroupRecord,
+  type Member,
+} from "./model.ts";
 import { useRememberedOpen } from "./remembered.ts";
-
-function InMotion({ model }: { model: GroupModel }) {
-  const motion = useMemo(() => inMotion(model), [model]);
-  const entries = motion.groups[0]?.entries ?? [];
-
-  const metadata = useMotionMetadata(model, entries);
-
-  return (
-    <Block
-      title="In motion"
-      className="gv-motion"
-      controls={<span className="gv-motion-age-label">Last changed</span>}
-      count={
-        <>
-          <MotionCount count={entries.length} metadata={metadata} />
-          {needsAttention(model, linkGraph(model), Date.now())
-            .filter((signal) => signal.kind === "stale")
-            .map((signal) => (
-              <details className="gv-stale-review" key={signal.member}>
-                <summary>
-                  <DisclosureIcon open={false} />
-                  {signal.records.length} unchanged
-                </summary>
-                <div>
-                  Active records unchanged for 30+ days. Review whether they still reflect current
-                  work.
-                  <ul>
-                    {signal.records.map((record) => (
-                      <li key={record.key}>
-                        <button className="gv-inline" onClick={() => openRecord(record)}>
-                          {record.title}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </details>
-            ))}
-        </>
-      }
-      info={{
-        text: "Records whose lifecycle value is in the active stage, newest change first. Unchanged records have had no update for 30 days; review whether they still reflect current work.",
-        display: "title",
-      }}
-    >
-      {entries.length === 0 && <p className="gv-quiet">Nothing in an active stage.</p>}
-      <MotionList model={model} entries={entries} />
-    </Block>
-  );
-}
+import { NoIssues, ValidationFreshness } from "./validation-freshness.tsx";
 
 const valueLabel = (value: { name: string; label?: string }) =>
   value.label ?? fieldLabel(value.name);
+
+type Scopes = Parameters<typeof useValidationSummaries>[0];
 
 /** One enum field's spread: a bar of its values, in enum order, and their counts. */
 function DistributionRow({ distribution }: { distribution: Distribution }) {
@@ -244,10 +231,27 @@ function Implementors({ model, member }: { model: GroupModel; member: Member }) 
   );
 }
 
-function SpreadBlock({ model, member }: { model: GroupModel; member: Member }) {
-  const spreads = useMemo(() => distributions(member), [member]);
+/**
+ * Each enum field's spread and the primary date by month. `folded`, beside
+ * Items by stage: the other fields only, behind Show, below the comp's blocks.
+ */
+function SpreadBlock({
+  model,
+  member,
+  folded = false,
+}: {
+  model: GroupModel;
+  member: Member;
+  folded?: boolean;
+}) {
+  const expanded = useRememberedOpen("briefing.expanded");
+  const every = useMemo(() => distributions(member), [member]);
+  const spreads = folded ? every.filter((spread) => spread.role !== "lifecycle") : every;
   const months = useMemo(() => dateMonths(member, Date.now()), [member]);
   const records = member.records.length;
+  const open = !folded || expanded.isOpen("composition", false);
+
+  if (folded && !spreads.length && !months) return null;
 
   return (
     <Block
@@ -256,18 +260,31 @@ function SpreadBlock({ model, member }: { model: GroupModel; member: Member }) {
         text: `How the ${records} ${plural(records, "record", "records")} spread across each enum field${months ? " and by month" : ""}.`,
         display: "title",
       }}
+      controls={
+        folded ? (
+          <Act expanded={open} onClick={() => expanded.setOpen("composition", !open)}>
+            {open ? "Hide" : "Show"}
+          </Act>
+        ) : undefined
+      }
     >
-      {member.kind === "interface" && (
-        <div className="gv-spread">
-          <h3 className="gv-spread-head">{member.label} types</h3>
-          <Implementors model={model} member={member} />
-        </div>
+      {open && (
+        <>
+          {!folded && member.kind === "interface" && (
+            <div className="gv-spread">
+              <h3 className="gv-spread-head">{member.label} types</h3>
+              <Implementors model={model} member={member} />
+            </div>
+          )}
+          {spreads.map((spread) => (
+            <DistributionRow key={spread.field} distribution={spread} />
+          ))}
+          {months && <MonthChart chart={months} />}
+          {!spreads.length && !months && (
+            <p className="gv-quiet">No enum or date fields to chart.</p>
+          )}
+        </>
       )}
-      {spreads.map((spread) => (
-        <DistributionRow key={spread.field} distribution={spread} />
-      ))}
-      {months && <MonthChart chart={months} />}
-      {!spreads.length && !months && <p className="gv-quiet">No enum or date fields to chart.</p>}
     </Block>
   );
 }
@@ -342,28 +359,7 @@ function ConnectionRow({ model, connection }: { model: GroupModel; connection: F
   );
 }
 
-function Connections({ model, member }: { model: GroupModel; member: Member }) {
-  const connections = useMemo(() => fieldConnections(member), [member]);
-
-  return (
-    <Block
-      title="Connections"
-      info={{
-        text: "Each people, relation, and reverse field: how many records fill it, and its most common targets.",
-        display: "title",
-      }}
-    >
-      {connections.length === 0 && <p className="gv-quiet">No relation or reverse fields.</p>}
-      <ul className="gv-list">
-        {connections.map((connection) => (
-          <ConnectionRow key={connection.field} model={model} connection={connection} />
-        ))}
-      </ul>
-    </Block>
-  );
-}
-
-function Guide({ model, context }: { model: GroupModel; context: ViewContext }) {
+function CompanionGuide({ model, context }: { model: GroupModel; context: ViewContext }) {
   const { guide, views } = model;
 
   return (
@@ -397,8 +393,321 @@ function Guide({ model, context }: { model: GroupModel; context: ViewContext }) 
   );
 }
 
+/** The gap the lead names: one with a policy, else the one with the most unfinished records. */
+function leadGap(model: GroupModel, signals: readonly AttentionSignal[]) {
+  const gaps = signals.flatMap((signal) => (signal.kind === "gap" ? [signal] : []));
+
+  const scored = gaps.flatMap((signal) => {
+    const member = model.memberIndex.get(signal.member);
+
+    if (!member) return [];
+    const split = splitByStage(member, signal.records);
+
+    return [{ signal, member, split, open: split ? split.open.length : signal.records.length }];
+  });
+
+  return (
+    scored
+      .filter((entry) => entry.open > 0)
+      .sort(
+        (a, b) =>
+          Number(!!b.signal.policyReason) - Number(!!a.signal.policyReason) || b.open - a.open,
+      )[0] ?? null
+  );
+}
+
+type Lead = NonNullable<ReturnType<typeof leadGap>>;
+
+/** The lifecycle mark and label at a row's end. */
+function StageMark({ member, record }: { member: Member; record: GroupRecord }) {
+  const value = lifecycleValue(member, record);
+
+  if (!member.lifecycle || value === null) return null;
+
+  return <StatusMark value={value} values={member.lifecycle.values} className="gv-stage" />;
+}
+
+function BlankRow({
+  model,
+  member,
+  record,
+}: {
+  model: GroupModel;
+  member: Member;
+  record: GroupRecord;
+}) {
+  return (
+    <GuideRow
+      icon={<Glyph icon={FileText} />}
+      title={
+        <button type="button" onClick={() => openRecord(record)}>
+          {record.title}
+        </button>
+      }
+      detail={recordContext(member, record) ?? typeLabelOf(model, record)}
+      edge={<StageMark member={member} record={record} />}
+    />
+  );
+}
+
+/** The blank field's unfinished records, the finished ones folded, and the policy behind it. */
+function UnfinishedWork({ model, lead, all }: { model: GroupModel; lead: Lead; all: boolean }) {
+  const expanded = useRememberedOpen("briefing.expanded");
+  const { signal, split, member } = lead;
+  const closedKey = `unfinished:${signal.field}:closed`;
+  const showClosed = expanded.isOpen(closedKey, false);
+  const closed = split?.closed.flatMap((entry) => entry.records) ?? [];
+  const field = lower(fieldLabel(signal.field));
+  const listed = all || !split ? signal.records : split.open;
+
+  return (
+    <Block
+      title={all || !split ? `Blank ${field}` : "Unfinished work"}
+      count={all || !split ? signal.records.length : undefined}
+      controls={
+        split && closed.length > 0 ? (
+          <Act
+            icon={ListFilter}
+            onClick={() => expanded.setOpen(`unfinished:${signal.field}:all`, !all)}
+          >
+            Change scope
+          </Act>
+        ) : undefined
+      }
+    >
+      <GuideRows>
+        {listed.map((record) => (
+          <BlankRow key={record.key} model={model} member={member} record={record} />
+        ))}
+        {!all && split && closed.length > 0 && (
+          <GuideRow
+            icon={
+              <button
+                type="button"
+                className="gv-row-fold"
+                aria-expanded={showClosed}
+                aria-label={`${showClosed ? "Hide" : "Show"} the ${closedWords(split)} records`}
+                onClick={() => expanded.setOpen(closedKey, !showClosed)}
+              >
+                <Glyph icon={ChevronRight} />
+              </button>
+            }
+            title={
+              <>
+                {closedWords(split).replace(/^./, (letter) => letter.toUpperCase())}{" "}
+                <span className="gv-num gv-row-count">{closed.length}</span>
+              </>
+            }
+            detail={listWords(closed.slice(0, 3).map((record) => record.title))}
+            edge={
+              <Act expanded={showClosed} onClick={() => expanded.setOpen(closedKey, !showClosed)}>
+                {showClosed ? "Hide" : closed.length === 2 ? "Show both" : `Show ${closed.length}`}
+              </Act>
+            }
+          >
+            {showClosed && (
+              <ul className="gv-row-list gv-row-list-stack">
+                {closed.map((record) => (
+                  <li key={record.key}>
+                    <button type="button" onClick={() => openRecord(record)}>
+                      {record.title}
+                    </button>
+                    <StageMark member={member} record={record} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </GuideRow>
+        )}
+      </GuideRows>
+      {signal.policyReason && (
+        <p className="gv-policy">
+          <Glyph icon={BookOpen} />
+          <span>
+            “{signal.policyReason.replace(/^[“"]|[”"]$/g, "")}”
+            {model.guide && (
+              <>
+                <span className="gv-sep">·</span>
+                <Act onClick={() => openNote(model.guide?.path ?? "")}>Read policy</Act>
+              </>
+            )}
+          </span>
+        </p>
+      )}
+    </Block>
+  );
+}
+
+/** Records holding a value the schema flags, one list per value: "High priority". */
+function FlaggedValues({
+  member,
+  signal,
+}: {
+  member: Member;
+  signal: Extract<AttentionSignal, { kind: "tone" }>;
+}) {
+  const lifecycle = member.lifecycle?.field === signal.field;
+  const label = signal.value.label ?? fieldLabel(signal.value.name);
+
+  return (
+    <Block
+      title={lifecycle ? `${label} work` : `${label} ${lower(fieldLabel(signal.field))}`}
+      count={signal.records.length}
+      info={{ text: `The schema marks this value as a ${signal.tone}.`, display: "title" }}
+    >
+      <GuideRows>
+        {signal.records.slice(0, 5).map((record) => {
+          const stage = member.lifecycle?.values.find(
+            (value) => value.name === lifecycleValue(member, record),
+          );
+
+          const context = recordContext(member, record);
+
+          return (
+            <GuideRow
+              key={record.key}
+              icon={<Glyph icon={Flag} />}
+              title={
+                <button type="button" onClick={() => openRecord(record)}>
+                  {record.title}
+                </button>
+              }
+              detail={[stage && !lifecycle ? (stage.label ?? stage.name) : null, context]
+                .filter(Boolean)
+                .join(" · ")}
+              edge={
+                <button
+                  type="button"
+                  className="gv-chev"
+                  aria-label={`Open ${record.title}`}
+                  onClick={() => openRecord(record)}
+                >
+                  <Glyph icon={ArrowUpRight} size={15} />
+                </button>
+              }
+            />
+          );
+        })}
+      </GuideRows>
+      {signal.records.length > 5 && (
+        <p className="gv-guide-note">and {signal.records.length - 5} more</p>
+      )}
+    </Block>
+  );
+}
+
+/** Each people, relation, and reverse field as one line; "See all" shows their targets. */
+function ConnectionSummary({ model, member }: { model: GroupModel; member: Member }) {
+  const connections = useMemo(() => fieldConnections(member), [member]);
+  const expanded = useRememberedOpen("briefing.expanded");
+  const open = expanded.isOpen("connections:all", false);
+
+  if (!connections.length) return null;
+
+  return (
+    <Block
+      title="Connections"
+      info={{
+        text: "Each people, relation, and reverse field: how many records fill it, and its most common targets.",
+        display: "title",
+      }}
+      controls={
+        <Act expanded={open} onClick={() => expanded.setOpen("connections:all", !open)}>
+          {open ? "Summary" : "See all"}
+        </Act>
+      }
+    >
+      {open ? (
+        <ul className="gv-list">
+          {connections.map((connection) => (
+            <ConnectionRow key={connection.field} model={model} connection={connection} />
+          ))}
+        </ul>
+      ) : (
+        <GuideRows>
+          {connections.map((connection) => (
+            <GuideRow
+              key={connection.field}
+              className="gv-row-tight"
+              icon={
+                connection.people ? (
+                  <Glyph icon={UserRound} />
+                ) : connection.direction === "forward" ? (
+                  <Glyph icon={Folder} />
+                ) : (
+                  <ReverseGlyph type={connection.targetType} />
+                )
+              }
+              title={
+                connection.people
+                  ? `${fieldLabel(connection.field)} assigned`
+                  : connection.direction === "forward"
+                    ? `${fieldLabel(connection.field)} linked`
+                    : `${model.typeLabels.get(connection.targetType)?.label ?? fieldLabel(connection.field)} linked`
+              }
+              edge={`${connection.filled} of ${connection.total}`}
+            />
+          ))}
+        </GuideRows>
+      )}
+    </Block>
+  );
+}
+
+/** Records by lifecycle value, colored by stage. */
+function ItemsByStage({ model, member }: { model: GroupModel; member: Member }) {
+  const context = useViewContext();
+
+  const spread = useMemo(
+    () => distributions(member).find((entry) => entry.role === "lifecycle"),
+    [member],
+  );
+
+  if (!spread) return <SpreadBlock model={model} member={member} />;
+
+  return (
+    <Block
+      title={`${lower(memberLabel(model, member, { plural: true })).replace(/^./, (letter) => letter.toUpperCase())} by stage`}
+      controls={
+        model.boardChoice ? (
+          <Act onClick={() => openView(model.boardChoice ?? "", context)}>Open Board</Act>
+        ) : undefined
+      }
+    >
+      <StageBars
+        bars={spread.values.map(({ value, count }) => ({
+          key: value.name,
+          label: value.label ?? fieldLabel(value.name),
+          count,
+          stage: value.stage === "active" ? "active" : value.stage === "done" ? "done" : "other",
+        }))}
+      />
+      {spread.empty > 0 && (
+        <p className="gv-guide-note">
+          {spread.empty} with no {lower(fieldLabel(spread.field))}
+        </p>
+      )}
+    </Block>
+  );
+}
+
+function ValidationLine({ model, typeIssues }: { model: GroupModel; typeIssues: number | null }) {
+  const failing = [...model.records.values()].filter((record) => record.issueCount > 0).length;
+
+  // A truncated read cannot see older records, so only the type's own count may call it clean.
+  if (failing > 0 || (model.truncated && typeIssues !== 0)) return null;
+
+  return (
+    <p className="gv-guide-status">
+      <NoIssues />
+      <ValidationFreshness />
+    </p>
+  );
+}
+
 function BriefingBody({ model, member }: { model: GroupModel; member: Member }) {
   const context = useViewContext();
+  const expanded = useRememberedOpen("briefing.expanded");
   const graph = useMemo(() => linkGraph(model), [model]);
 
   const signals = useMemo(
@@ -408,46 +717,199 @@ function BriefingBody({ model, member }: { model: GroupModel; member: Member }) 
 
   const linkedIn = useMemo(() => boundary(model, { links: false }), [model]);
   const { tableChoice } = model;
+  const openTable = tableChoice ? () => openView(tableChoice, context) : null;
+  const issueSignals = signals.filter((signal) => signal.kind === "issues");
+  const toneSignals = signals.flatMap((signal) => (signal.kind === "tone" ? [signal] : []));
+  const rows = useMemo(() => findingsByRecord(model, issueSignals), [model, issueSignals]);
+  const lead = leadGap(model, signals);
+  const all = lead ? expanded.isOpen(`unfinished:${lead.signal.field}:all`, false) : false;
+  const others = signals.filter((signal) => !isAttention(signal) && signal !== lead?.signal);
 
-  // The collection is already open, so a signal's action opens its Table.
-  const openTable: MemberAction | undefined = tableChoice
-    ? { label: () => "Open table", run: () => openView(tableChoice, context) }
+  // Only a truncated read needs the type's whole count to know it is clean.
+  const typeScope = useMemo<Scopes>(
+    () => (member.truncated ? [{ kind: member.kind, key: member.name }] : []),
+    [member],
+  );
+
+  const { health, summaries } = useValidationSummaries(typeScope);
+  const current = health === "current_clean" || health === "current_issues";
+
+  const typeIssues = typeScope[0]
+    ? (summaries.get(validationScopeKey(typeScope[0]))?.issueCount ?? null)
+    : null;
+
+  // Items by stage stands in for Composition, which then folds below.
+  const hasStages = useMemo(
+    () => distributions(member).some((entry) => entry.role === "lifecycle"),
+    [member],
+  );
+
+  const active = !!member.lifecycle?.values.some((value) => value.stage === "active");
+  // The records the lead lists, which its Table link opens alone, unsaved.
+  const leadRecords = lead ? (all || !lead.split ? lead.signal.records : lead.split.open) : [];
+
+  // A note path names every record embedded in it, so embedded ones open the whole Table.
+  const leadParams = leadRecords.every((record) => record.ref.kind === "NOTE")
+    ? recordsParams(leadRecords.map((record) => record.ref.notePath))
     : undefined;
+
+  const reading = (() => {
+    if (rows.length) {
+      const { title, lead: text } = findingsLead(model, rows);
+
+      return <Reading title={title}>{text}</Reading>;
+    }
+
+    if (lead) {
+      const text = gapLead(model, member, lead.signal, lead.split);
+
+      return (
+        <Reading
+          title={text.title}
+          actions={
+            <>
+              {tableChoice && leadParams ? (
+                <Act icon={ArrowRight} onClick={() => openView(tableChoice, context, leadParams)}>
+                  Open {leadRecords.length === 1 ? "this one" : `these ${leadRecords.length}`} in
+                  Table
+                </Act>
+              ) : (
+                openTable && (
+                  <Act icon={ArrowRight} onClick={openTable}>
+                    Open {lower(memberLabel(model, member, { plural: true }))} in Table
+                  </Act>
+                )
+              )}
+              {lead.split && lead.split.closed.length > 0 && (
+                <Act
+                  expanded={all}
+                  onClick={() => expanded.setOpen(`unfinished:${lead.signal.field}:all`, !all)}
+                >
+                  {all
+                    ? `Unfinished ${lower(fieldLabel(lead.signal.field))} only`
+                    : `All ${lead.signal.records.length} blanks`}
+                </Act>
+              )}
+            </>
+          }
+        >
+          {text.lead || undefined}
+        </Reading>
+      );
+    }
+
+    // Only a current run may call the type clean, and blanks left on finished
+    // records are listed below, so the lead never says every record is filled.
+    // A truncated read says which records it checked, never every one.
+    const one = lower(memberLabel(model, member, { count: 1 }));
+    const many = lower(memberLabel(model, member, { plural: true }));
+    const finishedBlanks = signals.some((signal) => signal.kind === "gap");
+    const read = member.records.length;
+
+    const fields = member.truncated
+      ? `${finishedBlanks ? `Every unfinished one of the ${read} most recently changed ${many}` : `Each of the ${read} most recently changed ${many}`} fills its key fields; older ones were not read.`
+      : finishedBlanks
+        ? `Every unfinished ${one} fills its key fields; the blanks left on finished ones are listed below.`
+        : `Every ${one} fills its key fields.`;
+
+    if (member.truncated && typeIssues !== 0)
+      return typeIssues === null ? (
+        <Reading title="Checking validation">{fields}</Reading>
+      ) : (
+        <Reading
+          title={`${typeIssues} validation ${plural(typeIssues, "issue", "issues")} on older ${many}`}
+          actions={
+            <Act
+              icon={ArrowRight}
+              onClick={() => openIssues({ kind: member.kind, key: member.name })}
+            >
+              Inspect {typeIssues === 1 ? "issue" : `all ${typeIssues}`}
+            </Act>
+          }
+        >
+          The {read} most recently changed {many} show none. {fields}
+        </Reading>
+      );
+
+    return current ? (
+      <Reading title="Nothing needs attention">No validation issues. {fields}</Reading>
+    ) : (
+      <Reading title="Validation out of date">
+        No {many} show validation issues, but the last validation run is out of date or unfinished,
+        so it may have missed some. {fields}
+      </Reading>
+    );
+  })();
 
   return (
     <HighlightProvider>
-      <GroupFacts model={model} collection />
-      <div className="gv-brief gv-brief-split">
-        <div className="gv-brief-col">
-          <NeedsAttention
-            model={model}
-            signals={signals.filter((signal) => signal.kind !== "stale")}
-            info="Validation issues and declared warning values."
-            memberAction={openTable}
-          />
-          {/* A lifecycle without an active stage (a contract) has nothing in motion by design. */}
-          {member.lifecycle?.values.some((value) => value.stage === "active") && (
-            <InMotion model={model} />
-          )}
-          <RecentChanges
-            model={model}
-            info="Newest first. Four or more records changed in the same minute collapse into one line."
-          />
-        </div>
-        {/* Current work takes about 60%; the collection's shape and links stack beside it. */}
-        <div className="gv-brief-col gv-brief-side">
-          <SpreadBlock model={model} member={member} />
-          <Connections model={model} member={member} />
-          <OutsideNotes
-            model={model}
-            outside={linkedIn}
-            title="Linked from outside"
-            info={`Notes of other types that link to these ${lower(member.pluralLabel)}, most connected first.`}
-            empty="No notes of other types link here."
-          />
-          <Guide model={model} context={context} />
-        </div>
-      </div>
+      <GroupFacts model={model} collection warningsOnly />
+      <Guide
+        className="gv-guide-type"
+        main={
+          <>
+            {reading}
+            {rows.length > 0 && (
+              <Block title="Findings by record">
+                <FindingsByRecord model={model} rows={rows} />
+              </Block>
+            )}
+            {lead && <UnfinishedWork model={model} lead={lead} all={all} />}
+            {others.length > 0 && (
+              <Block
+                title="Other observations"
+                info={{
+                  text: "Optional fields, connections, and update age. These observations do not imply required work.",
+                  display: "title",
+                }}
+              >
+                <CheckRows
+                  model={model}
+                  signals={others}
+                  action={(records) =>
+                    records.length === 1
+                      ? { label: "View item", run: () => openRecord(records[0]) }
+                      : { label: "View both", run: () => openPair([records[0], records[1]]) }
+                  }
+                />
+              </Block>
+            )}
+            <Block title="Recent changes">
+              <RecentRows model={model} limit={5} />
+            </Block>
+            {/* A lifecycle without an active stage (a contract) has nothing active by design. */}
+            {active && <ActiveWork model={model} />}
+          </>
+        }
+        side={
+          <>
+            <ValidationLine model={model} typeIssues={typeIssues} />
+            {member.kind === "interface" && (
+              <Block title={`${member.label} types`}>
+                <Implementors model={model} member={member} />
+              </Block>
+            )}
+            <ItemsByStage model={model} member={member} />
+            {toneSignals.map((signal) => (
+              <FlaggedValues
+                key={`${signal.field}:${signal.value.name}`}
+                member={member}
+                signal={signal}
+              />
+            ))}
+            <ConnectionSummary model={model} member={member} />
+            <OutsideNotes
+              model={model}
+              outside={linkedIn}
+              title="Linked from outside"
+              info={`Notes of other types that link to these ${lower(member.pluralLabel)}, most connected first.`}
+              empty="No notes of other types link here."
+            />
+            <CompanionGuide model={model} context={context} />
+            {hasStages && <SpreadBlock model={model} member={member} folded />}
+          </>
+        }
+      />
     </HighlightProvider>
   );
 }

@@ -6,6 +6,8 @@ import {
   CHAT_RESULT_MESSAGE,
   EDIT_SESSION_HELLO_MESSAGE,
   EDIT_SESSION_MESSAGE,
+  HEADER_ACTION_MESSAGE,
+  HEADER_SHOWN_MESSAGE,
   OPEN_COLLECTION_MESSAGE,
   OPEN_ISSUES_MESSAGE,
   OPEN_NOTE_MESSAGE,
@@ -15,6 +17,7 @@ import {
   PARAMS_CHANGED_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
   SET_FULL_WINDOW_MESSAGE,
+  SET_HEADER_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   VAULT_EVENT_MESSAGE,
@@ -26,6 +29,32 @@ import { isPlainObject } from "../api/parse";
 import { publishVaultEvent } from "../query/vaultEvents";
 import { setChatAvailable } from "./chat/chatSession";
 import { CustomViewFrame } from "./CustomViewFrame";
+import { TypeWorkspaceHeader } from "./TypeWorkspaceHeader";
+import { useViewHeaderSlotRefs, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
+
+/** A group's header above a framed view, as HomeTab draws it. */
+function GroupPage() {
+  const header = useViewHeaderSlotRefs();
+
+  return (
+    <ViewHeaderSlotsProvider value={header.slots}>
+      <TypeWorkspaceHeader
+        typeName=""
+        label="Knowledge Base"
+        eyebrow="Display group"
+        totalNotes={null}
+        issueCount={undefined}
+        meanRelations={null}
+        showStats={false}
+        toolsRef={header.toolsRef}
+        subtitleRef={header.subtitleRef}
+        tabToolsRef={header.tabToolsRef}
+        viewSelector={<span>Home</span>}
+      />
+      <CustomViewFrame view={view} session={null} onOpenNote={vi.fn()} onStageOps={vi.fn()} />
+    </ViewHeaderSlotsProvider>
+  );
+}
 
 const view: ViewCatalogEntry = {
   id: "poc.action-board",
@@ -55,6 +84,84 @@ function newestFrame() {
 }
 
 describe("CustomViewFrame", () => {
+  it("draws the view's header chrome in the header above it and sends choices back", () => {
+    const { container } = render(<GroupPage />);
+    const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
+    const sent = vi.spyOn(frame.contentWindow!, "postMessage");
+    const subtitle = container.querySelector(".view-header__subtitle")!;
+
+    // The kind shows until the view names its own subtitle.
+    expect(subtitle).toHaveAttribute("data-fallback", "Display group");
+    expect(subtitle).toBeEmptyDOMElement();
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, {
+        type: SET_HEADER_MESSAGE,
+        header: {
+          subtitle: "Harborview",
+          actions: [
+            { id: "search", label: "Search the KB", icon: "search" },
+            { id: "home", label: "Back to vault Home", icon: "arrow-up-left", place: "tabs" },
+          ],
+          switch: {
+            id: "mode",
+            label: "Read the decision as",
+            value: "answer",
+            options: [
+              { value: "answer", label: "Answer" },
+              { value: "compare", label: "Compare" },
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(sent).toHaveBeenCalledWith(
+      { type: HEADER_SHOWN_MESSAGE, shown: true },
+      window.location.origin,
+    );
+    expect(subtitle).toHaveTextContent("Harborview");
+    const tabRow = container.querySelector(".view-header__tab-tools")!;
+    expect(tabRow).toContainElement(screen.getByRole("button", { name: "Back to vault Home" }));
+    expect(screen.getByRole("radio", { name: "Answer" })).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Search the KB" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Compare" }));
+    expect(sent).toHaveBeenCalledWith(
+      { type: HEADER_ACTION_MESSAGE, id: "search" },
+      window.location.origin,
+    );
+    expect(sent).toHaveBeenCalledWith(
+      { type: HEADER_ACTION_MESSAGE, id: "mode", value: "compare" },
+      window.location.origin,
+    );
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, { type: SET_HEADER_MESSAGE, header: null }),
+    );
+    expect(subtitle).toBeEmptyDOMElement();
+    expect(screen.queryByRole("button", { name: "Search the KB" })).toBeNull();
+  });
+
+  it("tells a view without a header above it to draw its own controls", () => {
+    render(
+      <CustomViewFrame view={view} session={null} onOpenNote={vi.fn()} onStageOps={vi.fn()} />,
+    );
+    const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
+    const sent = vi.spyOn(frame.contentWindow!, "postMessage");
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, {
+        type: SET_HEADER_MESSAGE,
+        header: { subtitle: "Harborview" },
+      }),
+    );
+    expect(sent).toHaveBeenCalledWith(
+      { type: HEADER_SHOWN_MESSAGE, shown: false },
+      window.location.origin,
+    );
+  });
+
   it("frames the view's standalone URL and opens notes the view asks for", () => {
     const onOpenNote = vi.fn();
     render(
@@ -536,6 +643,10 @@ describe("CustomViewFrame", () => {
     post(frame, "https://elsewhere.example", collection);
     post(frame, origin, { type: OPEN_ISSUES_MESSAGE, scope: { kind: "global" } });
     post(frame, origin, { type: OPEN_ISSUES_MESSAGE, scope: { kind: "note", key: " " } });
+    post(frame, origin, {
+      type: OPEN_ISSUES_MESSAGE,
+      scope: { kind: "group", check: "ontology", code: "missing", variant: 7 },
+    });
     post(frame, origin, { type: OPEN_COLLECTION_MESSAGE, name: 7 });
     post(frame, origin, { type: OPEN_COLLECTION_MESSAGE, name: "" });
     post(frame, origin, { type: OPEN_COLLECTION_MESSAGE, name: "__issues__" });
@@ -545,7 +656,20 @@ describe("CustomViewFrame", () => {
     post(frame, origin, scoped);
     post(frame, origin, { type: OPEN_ISSUES_MESSAGE });
     post(frame, origin, collection);
-    expect(onOpenIssues.mock.calls).toEqual([[{ kind: "type", key: "Spec" }], [undefined]]);
+
+    const group = {
+      kind: "group",
+      check: "ontology",
+      code: "missing_required_field",
+      variant: "Bug.severity",
+    };
+
+    post(frame, origin, { type: OPEN_ISSUES_MESSAGE, scope: group });
+    expect(onOpenIssues.mock.calls).toEqual([
+      [{ kind: "type", key: "Spec" }],
+      [undefined],
+      [group],
+    ]);
     expect(onSelectCollection).toHaveBeenCalledExactlyOnceWith("Spec");
   });
 

@@ -7,6 +7,7 @@ import type { NoteTarget } from "../lib/noteTarget";
 import type { NodeRef } from "../api/types";
 import {
   buildNotesLocation,
+  sameProblemsTarget,
   normalizeNotePath,
   normalizeSearchTabID,
   type NotesLocation,
@@ -294,11 +295,7 @@ function addCollectionTab(
     const issueScope = problems.issueScope ?? null;
     const issueKey = problems.issueKey ?? null;
 
-    if (
-      existing.issueScope?.kind === issueScope?.kind &&
-      existing.issueScope?.key === issueScope?.key &&
-      existing.issueKey === issueKey
-    ) {
+    if (sameProblemsTarget(existing.issueScope, issueScope) && existing.issueKey === issueKey) {
       return { tabs, activeId: existing.id };
     }
 
@@ -418,9 +415,7 @@ export function sameTabs(left: Tab[], right: Tab[]): boolean {
       if (tab.collection === "modified" || other.collection === "modified") return true;
 
       return (
-        tab.issueScope?.kind === other.issueScope?.kind &&
-        tab.issueScope?.key === other.issueScope?.key &&
-        tab.issueKey === other.issueKey
+        sameProblemsTarget(tab.issueScope, other.issueScope) && tab.issueKey === other.issueKey
       );
     }
 

@@ -13,12 +13,15 @@ import {
   useViewPreference,
   workspaceViewHref,
 } from "@rhizome/kit";
-import { Button, Input } from "@rhizome/ui";
+import { Button } from "@rhizome/ui";
+import { ChevronDown, Search, X } from "lucide-react";
 import { badges, name, refKey } from "./lib/knowledge.ts";
 import type { Assertion, Knowledge, RecordLink } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
 import { useBindingFreshness, useKnowledge } from "./data.tsx";
-import { membership } from "./lib/site.ts";
+import { GAPS, membership } from "./lib/site.ts";
+import { STORED_LABEL } from "./lib/kinds.ts";
+import { sentence } from "./lib/labels.ts";
 import { useProductLabels } from "./area-tabs.tsx";
 import { productLabel } from "./lib/decisions.ts";
 import "./knowledge.css";
@@ -155,14 +158,42 @@ export function useFilters() {
     product: text(params.product),
   };
 }
+/** One active filter as a removable chip. */
+function Chip({
+  children,
+  onClear,
+  label,
+}: {
+  children: ReactNode;
+  onClear: () => void;
+  label: string;
+}) {
+  return (
+    <span className="kb-chip">
+      {children}
+      <button type="button" aria-label={`Remove ${label}`} onClick={onClear}>
+        <X size={13} aria-hidden />
+      </button>
+    </span>
+  );
+}
+/** The filter bar: a search term, a chip per active filter (each removable), a topic and product
+ * picker while none is chosen, Clear filters, and at the right the result count and `trailing`. */
 export function Filters({
   data,
   concepts = true,
   products = [],
+  count,
+  trailing,
+  pinned,
 }: {
   data: Knowledge;
   concepts?: boolean;
   products?: string[];
+  count?: number;
+  trailing?: ReactNode;
+  /** A pin the list holds beside its filters (a comparison), shown and cleared as one. */
+  pinned?: { label: ReactNode; clear: Record<string, null> };
 }) {
   const productLabels = useProductLabels();
   const { find, concept, assertionKind, confidence, gap, product } = useFilters();
@@ -178,11 +209,26 @@ export function Filters({
     const timer = setTimeout(() => setViewParams({ find: draft || null }), 400);
     return () => clearTimeout(timer);
   }, [draft, find]);
+  const chosen = concept ? data.concept.find((c) => c.path === concept) : undefined;
+  const gapLabel = GAPS.find((g) => g.id === gap)?.label ?? gap;
+  const confidenceLabel =
+    confidence === "hypothesis,guess"
+      ? STORED_LABEL
+      : `Stored confidence: ${confidence.split(",").join(" or ")}`;
+  const active =
+    pinned ||
+    find ||
+    concept ||
+    assertionKind ||
+    confidence ||
+    gap ||
+    (product && products.includes(product));
   return (
-    <div className="ak-filters">
-      <label>
-        Find text
-        <Input
+    <div className="ak-filters kb-filterbar">
+      <label className="kb-term">
+        <Search size={15} aria-hidden />
+        <input
+          aria-label="Find text"
           value={draft}
           placeholder="Find in knowledge"
           onChange={(e) => setDraft(e.target.value)}
@@ -190,69 +236,135 @@ export function Filters({
             if (e.key === "Enter") setViewParams({ find: draft || null });
           }}
         />
-      </label>
-      {concepts && (
-        <div className="ak-filter-field">
-          <label htmlFor={conceptId}>Concept</label>
-          <select
-            id={conceptId}
-            value={concept}
-            onChange={(e) => setViewParams({ concept: e.target.value || null })}
+        {draft && (
+          <button
+            type="button"
+            aria-label="Clear the search"
+            onClick={() => {
+              setDraft("");
+              setViewParams({ find: null });
+            }}
           >
-            <option value="">All concepts</option>
-            {[...data.concept]
-              .sort((a, b) => (a.title || name(a)).localeCompare(b.title || name(b)))
-              .map((c) => (
-                <option key={c.path} value={c.path}>
-                  {c.title || name(c)}
+            <X size={13} aria-hidden />
+          </button>
+        )}
+      </label>
+      {concepts &&
+        (concept ? (
+          <Chip label="the topic filter" onClear={() => setViewParams({ concept: null })}>
+            {chosen ? chosen.name || chosen.title || name(chosen) : concept}
+          </Chip>
+        ) : (
+          <span className="kb-pick">
+            <label htmlFor={conceptId} className="sr-only">
+              Topic
+            </label>
+            <select
+              id={conceptId}
+              value=""
+              onChange={(e) => setViewParams({ concept: e.target.value || null })}
+            >
+              <option value="">All topics</option>
+              {[...data.concept]
+                .sort((a, b) =>
+                  (a.name || a.title || name(a)).localeCompare(b.name || b.title || name(b)),
+                )
+                .map((c) => (
+                  <option key={c.path} value={c.path}>
+                    {c.name || c.title || name(c)}
+                  </option>
+                ))}
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </span>
+        ))}
+      {assertionKind && (
+        <Chip label="the kind filter" onClear={() => setViewParams({ assertionKind: null })}>
+          {sentence(assertionKind)}
+        </Chip>
+      )}
+      {confidence && (
+        <Chip label="the confidence filter" onClear={() => setViewParams({ confidence: null })}>
+          {confidenceLabel}
+        </Chip>
+      )}
+      {gap && (
+        <Chip label="the gap filter" onClear={() => setViewParams({ gap: null })}>
+          {gapLabel}
+        </Chip>
+      )}
+      {products.length > 0 &&
+        (product && products.includes(product) ? (
+          <Chip label="the product filter" onClear={() => setViewParams({ product: null })}>
+            {productLabel(productLabels, product)}
+          </Chip>
+        ) : (
+          <span className="kb-pick">
+            <label htmlFor={productId} className="sr-only">
+              Product tag
+            </label>
+            <select
+              id={productId}
+              value=""
+              onChange={(e) => setViewParams({ product: e.target.value || null })}
+            >
+              <option value="">All products</option>
+              {products.map((slug) => (
+                <option key={slug} value={slug}>
+                  {productLabel(productLabels, slug)}
                 </option>
               ))}
-          </select>
-        </div>
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </span>
+        ))}
+      {pinned && (
+        <Chip label="the comparison" onClear={() => setViewParams(pinned.clear)}>
+          {pinned.label}
+        </Chip>
       )}
-      {products.length > 0 && (
-        <div className="ak-filter-field">
-          <label htmlFor={productId}>Product tag</label>
-          <select
-            id={productId}
-            value={products.includes(product) ? product : ""}
-            onChange={(e) => setViewParams({ product: e.target.value || null })}
-          >
-            <option value="">All products</option>
-            {products.map((slug) => (
-              <option key={slug} value={slug}>
-                {productLabel(productLabels, slug)}
-              </option>
-            ))}
-          </select>
-        </div>
+      {active && <ClearFilters link />}
+      {(count !== undefined || trailing) && (
+        <span className="kb-filtertail">
+          {count !== undefined && (
+            <span className="kb-results" role="status">
+              {count.toLocaleString("en-US")} {count === 1 ? "result" : "results"}
+            </span>
+          )}
+          {trailing}
+        </span>
       )}
-      {(find ||
-        concept ||
-        assertionKind ||
-        confidence ||
-        gap ||
-        (product && products.includes(product))) && <ClearFilters />}
     </div>
   );
 }
-export function ClearFilters() {
+export function ClearFilters({ link = false }: { link?: boolean }) {
   const { setViewParams } = usePageNavigation();
   const declared = useViewParams();
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={() =>
-        setViewParams(
-          Object.fromEntries(
-            ["find", "concept", "assertionKind", "confidence", "gap", "product"]
-              .filter((k) => k in declared)
-              .map((k) => [k, null]),
-          ),
-        )
-      }
-    >
+  const clear = () =>
+    setViewParams(
+      Object.fromEntries(
+        [
+          "find",
+          "concept",
+          "assertionKind",
+          "confidence",
+          "gap",
+          "product",
+          "compare",
+          "with",
+          "mode",
+          "match",
+        ]
+          .filter((k) => k in declared)
+          .map((k) => [k, null]),
+      ),
+    );
+  return link ? (
+    <button type="button" className="kb-act" onClick={clear}>
+      Clear filters
+    </button>
+  ) : (
+    <Button size="sm" variant="ghost" onClick={clear}>
       Clear filters
     </Button>
   );

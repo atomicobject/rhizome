@@ -139,7 +139,14 @@ export function useCurrentUser(enabled = true): User | null {
  * only the index. The context rebuilds when any read lands; until the live read answers, the
  * default branch alone places records.
  */
-export function useDelivery(options: { live?: boolean; history?: boolean } = {}) {
+export function useDelivery(
+  options: {
+    live?: boolean;
+    history?: boolean;
+    /** False when the page says what Git and pull requests it read in a block of its own. */
+    readNotices?: boolean;
+  } = {},
+) {
   const { query, portfolio, partial, owedReason } = usePortfolio();
   const live = useLive(options.live ?? true);
   const history = useHistory(options.history ?? false);
@@ -150,11 +157,12 @@ export function useDelivery(options: { live?: boolean; history?: boolean } = {})
   const notices: string[] = [...partial];
   const unread = ctx && !ctx.reads.owed ? (ctx.reads.owedReason ?? "owed checks not read") : null;
   if (unread) notices.push(`${unread[0].toUpperCase()}${unread.slice(1)}.`);
-  if (options.live !== false) {
+  const reads = options.readNotices !== false;
+  if (reads && options.live !== false) {
     if (live.read.git) notices.push(`Showing the default branch only: ${live.read.git}.`);
     else if (live.read.gh) notices.push(`Pull request state not read: ${live.read.gh}.`);
   }
-  if (options.history && history.reason)
+  if (reads && options.history && history.reason)
     notices.push(`Landing dates are authored, not read from Git: ${history.reason}.`);
   return { query, ctx, notices, live, history };
 }

@@ -122,10 +122,34 @@ func TestHiddenViewsRemainDirectlyAddressable(t *testing.T) {
 	require.Empty(t, catalog.Views)
 	require.Len(t, catalog.Targets, 1)
 	require.Equal(t, viewconfig.MountKindWorkspace, catalog.Targets[0].Kind)
-	require.Empty(t, catalog.Targets[0].Choices)
+	require.Equal(t, []ViewChoice{{ID: HomeChoiceID, Name: "Home", Renderer: "home"}}, catalog.Targets[0].Choices, "a hidden view adds no choice beside Home")
 	view, err := service.View(context.Background(), "hidden")
 	require.NoError(t, err)
 	require.Equal(t, "hidden", view.ID)
+}
+
+func choiceIDs(target ViewTarget) []string {
+	var ids []string
+	for _, choice := range target.Choices {
+		ids = append(ids, choice.ID)
+	}
+	return ids
+}
+
+func TestWorkspaceOpensHomeUnlessAnAuthoredViewIsDefault(t *testing.T) {
+	plain := customDefinition("dashboard", viewconfig.MountSpec{Kind: viewconfig.MountKindWorkspace})
+	catalog, err := New(ServiceOptions{Views: []viewconfig.ViewDefinition{plain}}).Catalog(context.Background())
+	require.NoError(t, err)
+	workspace := findTarget(t, catalog, viewconfig.MountKindWorkspace, "")
+	require.Equal(t, []string{HomeChoiceID, viewChoiceID("dashboard", "custom")}, choiceIDs(workspace), "Home leads; authored views follow")
+	require.Equal(t, HomeChoiceID, workspace.DefaultChoiceID)
+
+	chosen := customDefinition("dashboard", viewconfig.MountSpec{Kind: viewconfig.MountKindWorkspace, Default: true})
+	catalog, err = New(ServiceOptions{Views: []viewconfig.ViewDefinition{chosen}}).Catalog(context.Background())
+	require.NoError(t, err)
+	workspace = findTarget(t, catalog, viewconfig.MountKindWorkspace, "")
+	require.Equal(t, viewChoiceID("dashboard", "custom"), workspace.DefaultChoiceID, "an authored default keeps All notes")
+	require.Equal(t, HomeChoiceID, workspace.Choices[0].ID, "Home stays selectable")
 }
 
 func TestChoiceIDsPreserveDelimiterIdentity(t *testing.T) {
@@ -164,7 +188,7 @@ func TestInvalidConfigurationDoesNotBreakCatalogSerialization(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, catalog.Targets, 1)
 	require.Equal(t, viewconfig.MountKindWorkspace, catalog.Targets[0].Kind)
-	require.Empty(t, catalog.Targets[0].Choices)
+	require.Equal(t, []string{HomeChoiceID}, choiceIDs(catalog.Targets[0]), "an invalid view adds no choice beside Home")
 	require.Equal(t, "invalid_view_configuration", catalog.Issues[0].Code)
 	_, err = json.Marshal(catalog)
 	require.NoError(t, err)

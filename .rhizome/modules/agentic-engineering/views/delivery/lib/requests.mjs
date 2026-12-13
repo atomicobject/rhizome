@@ -112,6 +112,19 @@ export const settleStories = (
     write: true,
   });
 
+/** Check one delivered story against its criteria before anyone settles it; changes nothing. */
+export const reviewStory = (
+  /** @type {Locator} */ story,
+  /** @type {Locator[]} */ efforts,
+  /** @type {string | undefined} */ evidence = undefined,
+) =>
+  request({
+    route: "settle",
+    ask: "Review this story before it is settled: compare each acceptance criterion with what its effort reports and any later work, then say which criteria are met and what still needs verification.",
+    records: [story, ...efforts],
+    evidence,
+  });
+
 /** Work through one owed check, or prepare it for the person who must do it. */
 export const owedCheck = (
   /** @type {Locator} */ effort,
@@ -127,10 +140,7 @@ export const owedCheck = (
   });
 
 /** Work through one effort's owed checks together, one at a time. */
-export const owedChecksOn = (
-  /** @type {Locator} */ effort,
-  /** @type {string[]} */ texts,
-) =>
+export const owedChecksOn = (/** @type {Locator} */ effort, /** @type {string[]} */ texts) =>
   texts.length === 1
     ? owedCheck(effort, texts[0], null)
     : request({

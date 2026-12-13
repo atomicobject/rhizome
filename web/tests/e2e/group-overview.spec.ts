@@ -97,12 +97,24 @@ test("group Overview maps member types, lists members and outside notes, and swi
   await expect(page.getByRole("heading", { name: "Areas", exact: true })).toBeVisible();
 });
 
-test("All notes opens on its Briefing and offers the Overview", async ({ page }) => {
+test("All notes opens on Home, which opens a group, and offers Briefing and Overview", async ({
+  page,
+}) => {
   await page.goto("/notes");
+  await expectView(page, "Home");
+  // A vault with areas leads with them; its groups are among the map's other ways in.
+  await page.getByRole("button", { name: "Browse all notes" }).click();
+  const ways = page.getByRole("region", { name: "Other ways in" });
+  await ways.getByRole("button", { name: "E2E Planning", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "E2E Planning", exact: true })).toBeVisible();
   await expectView(page, "Briefing");
+
+  await page.goto("/notes");
+  await expectView(page, "Home");
+  await chooseView(page, "Briefing");
   const frame = customFrame(page);
 
-  for (const name of ["Needs attention", "In motion", "Recent changes"])
+  for (const name of ["Last validation", "Recently changed"])
     await expect(frame.getByRole("region", { name })).toBeVisible();
 
   await expect(page.locator("canvas")).toHaveCount(0);

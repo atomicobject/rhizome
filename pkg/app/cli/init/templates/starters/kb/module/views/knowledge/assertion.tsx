@@ -44,6 +44,7 @@ import type { Site } from "./lib/site.ts";
 import { Evidence } from "./evidence.tsx";
 import { AOHandoff, Conflicts, History, SavedAssessment } from "./record-parts.tsx";
 import { sentence } from "./lib/labels.ts";
+import { ReplacementNote } from "./decision.tsx";
 
 /** The claims this one contradicts, and the registry entries that hold the pair. */
 function contradictionOf(a: Assertion, data: Knowledge, graph: ReturnType<typeof relationships>) {
@@ -176,6 +177,7 @@ function AssertionRecord({ a, data, site }: { a: Assertion; data: Knowledge; sit
   const contested = contradiction.others.length > 0 || contradiction.conflicts.length > 0;
   return (
     <>
+      <ReplacementNote a={a} data={data} edges={graph.edges} />
       <Evidence a={a} data={data} />
       <CitationTable a={a} data={data} graph={graph} site={site} />
       {contested && <ContradictionSummary data={data} found={contradiction} />}
@@ -267,9 +269,7 @@ function CitedBy({
       caption="Artifacts and product-model records that name this claim. Extraction is separate, on the source."
       status={ready ? sectionStatus(bindings, model, freshness) : sectionStatus(bindings)}
       what="citing records"
-      empty={
-        count || (ready && !current) ? undefined : "None recorded"
-      }
+      empty={count || (ready && !current) ? undefined : "None recorded"}
     >
       {() => (
         <>
@@ -376,9 +376,7 @@ function InlineFacts({ own, a, data }: { own: Own; a?: Assertion; data?: Knowled
             aria-hidden="true"
           />
           {own.kind ?? NO_KIND} · {group.label}
-          {own.legacyKind &&
-            own.legacyKind !== own.kind &&
-            ` (also recorded as ${own.legacyKind})`}
+          {own.legacyKind && own.legacyKind !== own.kind && ` (also recorded as ${own.legacyKind})`}
         </Fact>
         {own.confidence && <Fact>{sentence(own.confidence)}</Fact>}
       </Facts>

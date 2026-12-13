@@ -48,6 +48,11 @@ func TestFindServesIndexedNotesAndCodeWithFrecency(t *testing.T) {
 
 	getJSONStatus(t, httpSrv.URL+"/api/v1/find?kind=folder", http.StatusBadRequest, &map[string]any{})
 	getJSONStatus(t, httpSrv.URL+"/api/v1/find?limit=0", http.StatusBadRequest, &map[string]any{})
+	getJSONStatus(t, httpSrv.URL+"/api/v1/find?opened=true", http.StatusBadRequest, &map[string]any{})
+	getJSONStatus(t, httpSrv.URL+"/api/v1/find?kind=note&q=sync&opened=true", http.StatusBadRequest, &map[string]any{})
+
+	getJSON(t, httpSrv.URL+"/api/v1/find?kind=note&opened=true", &found)
+	require.Empty(t, found.Items, "with no recorded opens, opened-only lists nothing rather than recent changes")
 
 	resp, err := http.Post(httpSrv.URL+"/api/v1/find/opens", "application/json", bytes.NewReader([]byte(`{"path":"notes/release-plan.md"}`)))
 	require.NoError(t, err)
@@ -61,6 +66,10 @@ func TestFindServesIndexedNotesAndCodeWithFrecency(t *testing.T) {
 	getJSON(t, httpSrv.URL+"/api/v1/find?limit=3", &found)
 	require.Len(t, found.Items, 3)
 	require.Equal(t, "notes/release-plan.md", found.Items[0].Path, "an empty query lists recent opens first")
+
+	getJSON(t, httpSrv.URL+"/api/v1/find?kind=note&opened=true", &found)
+	require.Equal(t, []string{"notes/release-plan.md"}, []string{found.Items[0].Path})
+	require.Len(t, found.Items, 1, "opened-only lists recorded opens alone")
 }
 
 func TestFindCatalogRebuildsOnIndexEvents(t *testing.T) {

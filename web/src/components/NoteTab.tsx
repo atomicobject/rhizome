@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import type { ProblemsTarget } from "./notesRoute";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { EditReadLifecycle } from "../staging/stagedQuery";
 
 import { publicWorkspaceRef } from "../api/client";
@@ -9,7 +10,6 @@ import type {
   OntologyEditSessionResponse,
   StructuralNode,
   ValidationHealth,
-  ValidationScope,
   ViewCatalog,
   ViewTarget,
 } from "../api/types";
@@ -25,6 +25,7 @@ import { ViewPreferenceReset, type ViewServices } from "../views/ViewHost";
 import { flushEditors } from "./editing/editorFlush";
 import { noteCitationRoute } from "./citations/noteCitationRoute";
 import { OntologyNotePane } from "./OntologyNotePane";
+import { setPaneViewPage } from "./shellPanes";
 import { buildNoteWebHref, normalizeNotePath } from "../lib/content";
 import { joinNoteTarget, splitNoteTarget } from "../lib/noteTarget";
 import type { NoteTab as NoteTabModel, OpenMode } from "./useNoteTabs";
@@ -96,7 +97,7 @@ export const NoteTab = memo(function NoteTab({
   validationHealth?: ValidationHealth;
   onOpenIssues?: () => void;
   /** Opens issues for a scope a presentation names; without one, the note's own issues. */
-  onSelectIssues?: (scope: ValidationScope) => void;
+  onSelectIssues?: (scope: ProblemsTarget) => void;
   onSelectCollection?: (typeName: string) => void;
   onOpenNode?: (ref: NodeRef, options: OpenNodeOptions) => void;
   onOpenView?: (id: string, context: ViewContext) => void;
@@ -273,6 +274,17 @@ export const NoteTab = memo(function NoteTab({
     choice?.renderer === "source" ? "source" : choice?.renderer === "custom" ? "custom" : "read";
 
   const definition = views?.views.find((view) => view.id === choice?.viewId) ?? null;
+
+  // A view on screen takes the full width; the pane stays one click away. Set
+  // before paint, so the view never lays out beside a pane that then closes.
+  const viewPage = active && viewMode === "custom";
+
+  useLayoutEffect(() => {
+    if (!viewPage) return;
+    setPaneViewPage(true);
+
+    return () => setPaneViewPage(false);
+  }, [viewPage]);
   const [presentationError, setPresentationError] = useState<string | null>(null);
 
   const changePresentation = async (id: string) => {

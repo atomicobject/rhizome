@@ -198,7 +198,7 @@ function groupByMember(model: GroupModel, records: readonly GroupRecord[]): Memb
 }
 
 // Presence in a profile makes a field useful to describe, not an obligation.
-function isAttention(signal: AttentionSignal) {
+export function isAttention(signal: AttentionSignal) {
   return signal.kind === "issues" || signal.kind === "tone";
 }
 
@@ -462,6 +462,30 @@ export function NeedsAttention({
           </ul>
         </Block>
       )}
+    </MemberActionContext.Provider>
+  );
+}
+
+/**
+ * Signals as rows by check, each with its records: the Briefings' Checks
+ * view, for a maintainer following one rule across many records.
+ */
+export function SignalList({
+  model,
+  signals,
+  memberAction = OPEN_COLLECTION,
+}: {
+  model: GroupModel;
+  signals: readonly AttentionSignal[];
+  memberAction?: MemberAction;
+}) {
+  return (
+    <MemberActionContext.Provider value={memberAction}>
+      <ul className="gv-list">
+        {signals.map((signal) => (
+          <Signal key={signalKey(signal)} model={model} signal={signal} />
+        ))}
+      </ul>
     </MemberActionContext.Provider>
   );
 }

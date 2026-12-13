@@ -16,3 +16,7 @@ params:
   - { name: confidence, kind: string }
   - { name: gap, kind: string }
   - { name: product, kind: string }
+  - { name: compare, kind: string }
+  - { name: with, kind: string }
+  - { name: mode, kind: string }
+  - { name: match, kind: string }

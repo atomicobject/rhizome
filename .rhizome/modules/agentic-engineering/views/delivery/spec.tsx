@@ -2,7 +2,7 @@
 // places each story by evidence: authored and derived state side by side, full criteria, the
 // efforts and pull requests that delivered it, the spec's decisions and open questions, and where
 // the spec sits among all specs. `story` and `decision` params focus one item.
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Fact,
   Facts,
@@ -15,26 +15,29 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import {
-  bareId,
   deliveredWith,
+  driftGrid,
   ledgerRows,
   liveEntry,
   sharedStoryEfforts,
   storyEfforts,
   storyState,
 } from "./lib/model.mjs";
-import { openEffort, recordDecision, request } from "./lib/requests.mjs";
+import { openEffort, recordDecision, request, settleStories } from "./lib/requests.mjs";
 import { useDelivery, type Context, type Effort } from "./data.tsx";
 import { Locator, kindLabel } from "./atlas.tsx";
-import { questionsOf } from "./decisions.tsx";
 import {
-  DecisionItems,
-  Fold,
-  LinkSource,
-  MarkdownBody,
-  refArg,
-  type DecisionItem,
-} from "./record-parts.tsx";
+  SPEC_QUERY,
+  Unreadable,
+  criterionText,
+  unalias,
+  useStoryEvidence,
+  type Evidence,
+  type StoryRead,
+} from "./evidence.tsx";
+import { questionsOf } from "./decisions.tsx";
+import { StoryGuide } from "./guide.tsx";
+import { DecisionItems, Fold, LinkSource, MarkdownBody, refArg } from "./record-parts.tsx";
 import {
   EffortLink,
   InlineText,
@@ -44,93 +47,140 @@ import {
   StateMark,
   VIEW,
   ViewLink,
+  WritePreview,
   day,
   idInTitle,
   plural,
 } from "./parts.tsx";
 
-const SPEC_TYPES = [
-  "ProcessSpec",
-  "ProductSpec",
-  "TechnicalSpec",
-  "ExperienceSpec",
-  "OperationsSpec",
-];
-const STORY_TYPES = SPEC_TYPES.filter((t) => t !== "ProcessSpec");
-
-type Criterion = { summary: string; content?: string | null; verification?: string | null };
-type StoryRead = {
-  id: string;
-  title: string;
-  summary?: string | null;
-  status: string;
-  acceptanceCriteria?: { criteria?: Criterion[] | null } | null;
-};
-type Body = { content?: string | null } | null;
-type SpecRead = {
-  title: string;
-  ref: { notePath: string; typeName?: string | null };
-  id?: string;
-  summary?: string;
-  specStatus?: string;
-  lastUpdated?: string | null;
-  successor?: { id: string; title?: string; ref?: { notePath: string } } | null;
-  goals?: Body;
-  nonGoals?: Body;
-  requirements?: Body;
-  openQuestions?: Body;
-  decisions?: { decisions?: DecisionItem[] | null } | null;
-  userStories?: { stories?: StoryRead[] | null } | null;
-};
-
-// A section can be required in one spec type and optional in another, and GraphQL rejects
-// same-named fields of different nullability across fragments, so each type's fields are aliased
-// `<Type>_<field>` and `unalias` folds them back.
-const SECTIONS: Record<string, string> = {
-  goals: "{ content }",
-  nonGoals: "{ content }",
-  requirements: "{ content }",
-  openQuestions: "{ content }",
-  decisions:
-    "{ decisions { title status decided question why supersedes by { displayName } ref { ref } } }",
-  userStories:
-    "{ stories { id title summary status acceptanceCriteria { criteria { summary content verification } } } }",
-};
-const typed = (t: string) =>
-  `... on ${t} { ${Object.entries(SECTIONS)
-    .filter(([f]) => f !== "userStories" || STORY_TYPES.includes(t))
-    .map(([f, sel]) => `${t}_${f}: ${f} ${sel}`)
-    .join(" ")} }`;
-
-const SPEC_QUERY = `query AgenticEngineeringSpec($ref: String!) {
-  node(ref: $ref) {
-    title ref { notePath typeName }
-    ... on SpecLike { id summary specStatus lastUpdated successor { id ... on Node { title ref { notePath } } } }
-    ${SPEC_TYPES.map(typed).join("\n    ")}
-  }
-}`;
-
-function unalias(node: Record<string, unknown> | null): SpecRead | null {
-  if (!node) return null;
-  const out: Record<string, unknown> = { ...node };
-  for (const t of SPEC_TYPES)
-    for (const f of Object.keys(SECTIONS))
-      if (node[`${t}_${f}`] != null) out[f] = node[`${t}_${f}`];
-  // Section items carry their block anchor (`^SPEC-1-US2`); the model keys stories by the bare id.
-  const stories = (out.userStories as SpecRead["userStories"])?.stories;
-  if (stories) out.userStories = { stories: stories.map((st) => ({ ...st, id: bareId(st.id) })) };
-  return out as SpecRead;
+/** The effort reports beside a story's criteria: partial delivery and exceptions, as authored. */
+function EffortReports({ evidence, ctx }: { evidence: Evidence; ctx: Context }) {
+  if (evidence.pending) return <p className="aed-cap">Reading what the efforts report…</p>;
+  return (
+    <>
+      {evidence.reports.map((r) => {
+        const said = r.delivered.length + r.deviations.length;
+        return (
+          <section key={r.effort.path} className="aed-evidence" aria-label={r.effort.name}>
+            <h4 className="aed-row-head">
+              <RecordLink path={r.effort.path}>{r.effort.name}</RecordLink>
+              <span className="aed-id">{r.effort.id}</span>
+              <span className="aed-row-end aed-faint">
+                {ctx.positions.get(r.effort.path)?.label.toLowerCase()}
+              </span>
+            </h4>
+            {r.unavailable && <Unreadable evidence={evidence} />}
+            {!said && !r.unavailable && (
+              <p className="aed-cap">
+                Its Actual Delivered and Deviations do not name this story; landing complete is the
+                only evidence.
+              </p>
+            )}
+            {r.delivered.length > 0 && (
+              <div className="aed-evidence-part">
+                <p className="aed-evidence-head">
+                  {r.partial ? (
+                    <span className="aed-tag">Partial delivery</span>
+                  ) : (
+                    <span className="aed-tag aed-tag-faint">Delivered</span>
+                  )}{" "}
+                  <span className="aed-muted">from Actual Delivered</span>
+                </p>
+                {r.delivered.map((text) => (
+                  <MarkdownBody key={text} source={text} from={r.effort.path} />
+                ))}
+              </div>
+            )}
+            {r.deviations.length > 0 && (
+              <div className="aed-evidence-part">
+                <p className="aed-evidence-head">
+                  <span className="aed-tag">{plural(r.deviations.length, "exception")}</span>{" "}
+                  <span className="aed-muted">from Deviations</span>
+                </p>
+                <ul className="aed-rows">
+                  {r.deviations.map((text) => (
+                    <li key={text}>
+                      <MarkdownBody source={text} from={r.effort.path} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </>
+  );
 }
 
-/** A criterion's whole list item as Markdown: marker dropped, continuation lines dedented, and
- * the `verification::` hint and block anchors (`^id`) left out. The `summary` field is cut short. */
-function criterionText(content: string) {
-  const [first, ...rest] = content.split("\n");
-  const indent = first.match(/^\s*[-*+]\s+/)?.[0].length ?? 0;
-  return [first.slice(indent), ...rest.map((l) => l.replace(new RegExp(`^ {0,${indent}}`), ""))]
-    .filter((l) => !/^\s*verification::/.test(l))
-    .map((l) => l.replace(/\s+\^[\w-]+\s*$/, ""))
-    .join("\n");
+/**
+ * The decision on a story delivered but not settled. A person reads the criteria and the effort
+ * reports, then leaves it as authored (no edit) or previews marking it satisfied; nothing is written
+ * from the page. `cell` is the Drift selection the reader came from, kept so they can go back to it.
+ */
+function StoryDecision({
+  ctx,
+  story,
+  specPath,
+  evidence,
+  cell,
+}: {
+  ctx: Context;
+  story: StoryRead;
+  specPath: string;
+  evidence: Evidence;
+  cell: string | null;
+}) {
+  const [left, setLeft] = useState(false);
+  const exceptions = evidence.reports.reduce((n, r) => n + r.deviations.length, 0);
+  const partial = evidence.reports.some((r) => r.partial);
+  const unavailable = evidence.reports.some((r) => r.unavailable);
+  const [row, col] = cell?.split(":") ?? [];
+  const selected = row && col ? driftGrid(ctx).cells[row]?.[col] : undefined;
+  return (
+    <div className="aed-decide">
+      <p className="aed-cap">
+        {partial || exceptions
+          ? `The effort reports ${[partial && "a partial delivery", exceptions && plural(exceptions, "exception")].filter(Boolean).join(" and ")}. Check whether later work covered ${exceptions === 1 ? "it" : "them"}; if the evidence is incomplete, leave it ${story.status}.`
+          : unavailable
+            ? `The effort report could not be read, so its exceptions are unknown. Check the criteria before marking it satisfied.`
+            : `Its effort landed complete. Check the criteria before marking it satisfied.`}
+      </p>
+      <div className="aed-acts">
+        <button
+          type="button"
+          className="aed-row-req aed-row-req-on"
+          aria-pressed={left}
+          onClick={() => setLeft(true)}
+        >
+          Leave {story.status}
+        </button>
+        <WritePreview
+          action="settle"
+          input={{ stories: [story.id] }}
+          route="settle"
+          label="Preview marking it satisfied"
+          fallback={settleStories(
+            [{ id: story.id, title: story.title, path: specPath }],
+            story.id,
+            evidence.reports
+              .flatMap((r) => [...r.delivered, ...r.deviations.map((d) => `Deviation: ${d}`)])
+              .join(" ") || undefined,
+          )}
+        />
+        {selected && (
+          <ViewLink view={VIEW.upkeep} params={{ tab: "settle", cell: cell ?? "" }}>
+            Back to the {selected.length} selected
+          </ViewLink>
+        )}
+      </div>
+      {left && (
+        <p className="aed-cap" role="status">
+          Left {story.status}. Nothing was written.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Story({
@@ -139,6 +189,7 @@ function Story({
   specPath,
   focused,
   shared,
+  cell,
 }: {
   ctx: Context | null;
   story: StoryRead;
@@ -146,6 +197,7 @@ function Story({
   focused: boolean;
   /** The stories' efforts are named once above, so the row leaves them out. */
   shared: boolean;
+  cell: string | null;
 }) {
   const derived = ctx
     ? storyState(
@@ -162,6 +214,10 @@ function Story({
     : null;
   const efforts = shared || !ctx ? [] : storyEfforts(ctx, story.id);
   const criteria = story.acceptanceCriteria?.criteria ?? [];
+  const evidence = useStoryEvidence(ctx?.deliveredBy.get(story.id) ?? [], story.id);
+  const reported = evidence.reports.some((r) => r.partial || r.deviations.length);
+  const exceptions = evidence.reports.reduce((n, r) => n + r.deviations.length, 0);
+  const deciding = derived?.key === "delivered";
   return (
     <article
       id={story.id}
@@ -186,23 +242,61 @@ function Story({
           ))}
         </div>
       )}
-      {criteria.length > 0 && (
-        <details className="aed-fold" open={focused}>
+      {(criteria.length > 0 || evidence.reports.length > 0) && (
+        <details className="aed-fold" open={focused || (deciding && reported)}>
           <summary>
             Acceptance criteria <span className="aed-muted">{criteria.length}</span>
+            {reported && (
+              <span className="aed-muted">
+                {" "}
+                · effort reports{" "}
+                {[
+                  evidence.reports.some((r) => r.partial) && "partial delivery",
+                  exceptions && plural(exceptions, "exception"),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+            )}
           </summary>
-          <ol className="aed-criteria">
-            {criteria.map((c, i) => (
-              <li key={i}>
-                {c.content ? (
-                  <MarkdownBody source={criterionText(c.content)} />
-                ) : (
-                  <span className="aed-prose">{c.summary}</span>
-                )}
-                {c.verification && <span className="aed-sub">Verified by: {c.verification}</span>}
-              </li>
-            ))}
-          </ol>
+          <div className={evidence.reports.length || deciding ? "aed-two" : undefined}>
+            <div>
+              {criteria.length > 0 ? (
+                <ol className="aed-criteria">
+                  {criteria.map((c, i) => (
+                    <li key={i}>
+                      {c.content ? (
+                        <MarkdownBody source={criterionText(c.content)} />
+                      ) : (
+                        <span className="aed-prose">{c.summary}</span>
+                      )}
+                      {c.verification && (
+                        <span className="aed-sub">Verified by: {c.verification}</span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="aed-cap">This story lists no acceptance criteria.</p>
+              )}
+              {deciding && ctx && (
+                <StoryDecision
+                  ctx={ctx}
+                  story={story}
+                  specPath={specPath}
+                  evidence={evidence}
+                  cell={cell}
+                />
+              )}
+            </div>
+            {(evidence.reports.length > 0 || (ctx?.deliveredBy.get(story.id)?.length ?? 0) > 0) &&
+              ctx && (
+                <aside aria-label="What the effort reports">
+                  <h4 className="aed-evidence-title">What the effort reports</h4>
+                  <EffortReports evidence={evidence} ctx={ctx} />
+                </aside>
+              )}
+          </div>
         </details>
       )}
     </article>
@@ -299,6 +393,7 @@ export default function SpecPage() {
   }, [own.data, markReady]);
   const focusStory = typeof params.story === "string" ? params.story : null;
   const focusDecision = typeof params.decision === "string" ? params.decision : null;
+  const cell = typeof params.cell === "string" ? params.cell : null;
   useEffect(() => {
     const id = focusStory ?? (focusDecision ? `decision-${focusDecision}` : null);
     if (spec && id) document.getElementById(id)?.scrollIntoView({ block: "start" });
@@ -322,6 +417,22 @@ export default function SpecPage() {
           (s) => storyState({ ...s, specId: spec?.id ?? "", n: 0, path }, ctx).key === "ready",
         )
       : [];
+  // A story a completed effort included that is still draft or ready opens as its review: criteria
+  // beside the effort's report. Open spec clears the story and shows the whole contract.
+  const guided = ctx && focusStory ? stories.find((s) => s.id === focusStory) : undefined;
+  if (
+    ctx &&
+    guided &&
+    storyState({ ...guided, specId: spec?.id ?? "", n: 0, path }, ctx).key === "delivered"
+  )
+    return (
+      <main className="aed-page">
+        <LinkSource.Provider value={path || undefined}>
+          <Notices items={notices} />
+          <StoryGuide ctx={ctx} story={guided} specPath={path} stories={stories} cell={cell} />
+        </LinkSource.Provider>
+      </main>
+    );
   return (
     <main className="aed-page">
       <LinkSource.Provider value={path || undefined}>
@@ -435,6 +546,7 @@ export default function SpecPage() {
                           specPath={path}
                           focused={s.id === focusStory}
                           shared={Boolean(sharedEfforts)}
+                          cell={cell}
                         />
                       ))}
                     </div>

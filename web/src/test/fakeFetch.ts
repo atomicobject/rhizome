@@ -340,6 +340,18 @@ export function withFakeFetch(): FakeFetch {
     fake.on("GET", "/api/agent/skills", (request) =>
       jsonReply({ harness: request.query.get("harness") ?? "", skills: [] }),
     );
+    // All notes opens Home, which reads the vault root, opened notes, and
+    // the folders of untyped notes. Tests override them.
+    fake.json("GET", "/api/v1/files/tree", { path: "", entries: [] });
+    fake.json("GET", "/api/v1/find", { items: [] });
+    fake.json("GET", "/api/v1/ontology/shape", {
+      rebuilding: false,
+      totalNotes: 0,
+      typedNotes: 0,
+      untypedNotes: 0,
+      ambiguousNotes: 0,
+      folders: { rows: [] },
+    });
   });
   afterEach(() => {
     // Unmount first: a throwing hook would otherwise leave this test's tree

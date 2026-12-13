@@ -14,7 +14,7 @@ import {
   OPEN_VIEW_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
   type ChatMode,
-  type IssueScope,
+  type IssueTarget,
   type ViewMessage,
 } from "../src/lib/customViewMessages";
 import { buildNotesLocation, buildNotesPath } from "../src/components/notesRoute";
@@ -151,7 +151,7 @@ function pageNavigation(page: () => Page) {
       window.location.assign(workspaceViewHref(id, parsedContext, params));
     },
 
-    openIssues(scope?: IssueScope) {
+    openIssues(scope?: IssueTarget) {
       if (embedded) {
         send(page(), scope ? { type: OPEN_ISSUES_MESSAGE, scope } : { type: OPEN_ISSUES_MESSAGE });
 

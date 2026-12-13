@@ -5,19 +5,22 @@ import type {
   NodeRef,
   OntologyEditOp,
   OntologyEditSessionResponse,
-  ValidationScope,
   ViewCatalogEntry,
 } from "../api/types";
 import {
   EDIT_SESSION_MESSAGE,
+  HEADER_ACTION_MESSAGE,
+  HEADER_SHOWN_MESSAGE,
   VAULT_EVENT_MESSAGE,
   VIEW_PARAMS_MESSAGE,
   type HostMessage,
+  type ViewHeaderChrome,
 } from "../lib/customViewMessages";
 import { subscribeVaultEvents } from "../query/vaultEvents";
 import { frameCitation } from "./citations/frameCitation";
+import { useViewHeaderSlots } from "./ConfiguredViewHeader";
 import { useLocationSnapshot } from "./locationStore";
-import { NOTES_ROOT_PATH } from "./notesRoute";
+import { NOTES_ROOT_PATH, type ProblemsTarget } from "./notesRoute";
 import type { OpenMode } from "./useNoteTabs";
 
 import { customViewHref, type OpenNodeOptions, type ViewContext } from "../views/context";
@@ -36,6 +39,8 @@ import {
   viewRequest,
   type OpenSearchRequest,
 } from "../views/viewBridge";
+import { ViewHeaderChromePortals } from "../views/ViewHeaderChrome";
+import { trackFrameScroll } from "../views/frameScroll";
 
 type Props = {
   context?: ViewContext;
@@ -48,7 +53,7 @@ type Props = {
   readLifecycle?: EditReadLifecycle;
   onOpenNote: (path: string, mode?: OpenMode) => void;
   onStageOps: (ops: OntologyEditOp[]) => Promise<void>;
-  onOpenIssues?: (scope?: ValidationScope) => void;
+  onOpenIssues?: (scope?: ProblemsTarget) => void;
   onSelectCollection?: (name: string) => void;
   onOpenSearch?: (search: OpenSearchRequest) => void;
 };
@@ -156,6 +161,12 @@ export function CustomViewFrame({
     return () => window.clearTimeout(limit);
   }, [shown.key, key]);
 
+  // The newest frame's header chrome, drawn in the header above it.
+  const [header, setHeader] = useState<{ key: string; header: ViewHeaderChrome | null }>();
+  const headerShown = Boolean(useViewHeaderSlots());
+  const headerShownRef = useRef(headerShown);
+  headerShownRef.current = headerShown;
+
   const sessionRef = useRef({ session, readLifecycle });
   sessionRef.current = { session, readLifecycle };
 
@@ -195,6 +206,12 @@ export function CustomViewFrame({
         source !== frameRef.current?.contentWindow || frameRef.current.closest("[hidden], [inert]");
 
       if (request.kind === "full-window" && !offScreen) setFullWindow(request.full);
+
+      if (request.kind === "header" && source === frameRef.current?.contentWindow) {
+        setHeader({ key: currentRef.current.key, header: request.header });
+        const shown: HostMessage = { type: HEADER_SHOWN_MESSAGE, shown: headerShownRef.current };
+        source.postMessage(shown, window.location.origin);
+      }
 
       if (!isServiceRequest(request)) return;
 
@@ -237,8 +254,20 @@ export function CustomViewFrame({
     frameRef.current?.contentWindow?.postMessage(message, window.location.origin);
   }, [declarations, paramsJSON]);
 
+  const headerAction = (id: string, value?: string) => {
+    const message: HostMessage =
+      value === undefined
+        ? { type: HEADER_ACTION_MESSAGE, id }
+        : { type: HEADER_ACTION_MESSAGE, id, value };
+
+    frameRef.current?.contentWindow?.postMessage(message, window.location.origin);
+  };
+
   return (
     <div ref={framesRef} className="custom-view-frames">
+      {header?.key === key && (
+        <ViewHeaderChromePortals header={header.header} onAction={headerAction} />
+      )}
       {(shown.key === key ? [current] : [presented.current, current]).map((frame) => {
         const incoming = frame.key !== shown.key;
 
@@ -254,6 +283,8 @@ export function CustomViewFrame({
             src={frame.src}
             onLoad={(event) => {
               const loaded = event.currentTarget.contentWindow;
+
+              if (loaded) trackFrameScroll(loaded, view.id);
 
               // Params that changed while the newest frame loaded.
               if (declarations.length > 0 && frame.key === currentRef.current.key) {

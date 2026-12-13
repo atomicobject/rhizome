@@ -156,6 +156,25 @@ describe("usePaneStack", () => {
     });
   });
 
+  it("opens Markdown in a vault without a schema using the rendered file", async () => {
+    const client = new QueryClient();
+    http.json("GET", "/api/v1/ontology/summary", { schemaPresent: false });
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    http.json("GET", "/api/v1/files/rendered", {
+      path: "A note.md",
+      title: "A note",
+      rendered: "Read this.",
+    });
+    const { result } = renderHook(() => usePaneStack(), { wrapper });
+    await act(async () => result.current.openRootPane("A note.md"));
+    expect(result.current.paneStack[0]?.workspace?.content.markdown).toBe("Read this.");
+    expect(workspaceReads()).toHaveLength(0);
+  });
+
   it.each(["before failure", "after failure"])(
     "recovers a failed pane when indexing finishes %s",
     async (timing) => {

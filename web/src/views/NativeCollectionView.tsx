@@ -23,6 +23,8 @@ import {
 import { sanitizeNativePreferences } from "../viewPreferences/sanitize";
 import type { PreferenceStore } from "../viewPreferences/store";
 import { preferenceScopeKey } from "../viewPreferences/types";
+import { notifyLocationChange } from "../components/locationStore";
+import { recordsFilter, recordsFromViewParams, withoutRecords } from "./recordsFilter";
 
 /** Query overrides naming fields or presets the view may no longer offer. */
 const FIELD_KEYS = ["filters", "filterPreset", "sort", "group", "columnField", "laneField"].map(
@@ -124,6 +126,7 @@ export function NativeCollectionView({
   embedded,
   context,
   preferenceSlot,
+  viewParams,
 }: ViewRuntimeProps & { definition: ViewCatalogEntry }) {
   const queryClient = useQueryClient();
 
@@ -163,9 +166,27 @@ export function NativeCollectionView({
       : next;
   }, [checked.state, variant, definition]);
 
+  // Records named on the URL limit this visit's query only; `state` stays what is remembered.
+  const recordsKey = recordsFromViewParams(viewParams).join("\n");
+
+  const request = useMemo(() => {
+    const records = recordsKey ? recordsKey.split("\n") : [];
+
+    return records.length
+      ? {
+          ...state,
+          // A request's filters replace the definition's, so carry its shared ones along.
+          filters: [
+            ...(state.filters ?? definition.defaults.filters ?? []),
+            recordsFilter(records),
+          ],
+        }
+      : state;
+  }, [state, recordsKey, definition.defaults.filters]);
+
   const query = useViewExecutionQuery(
     definition.id,
-    state,
+    request,
     services.session,
     // Remembered filters and sort decide the query, so it waits for them (SPEC-0114).
     active && checked.ready,
@@ -216,6 +237,25 @@ export function NativeCollectionView({
       active={active}
       context={context}
       preferenceSlot={preferenceSlot}
+      notice={
+        recordsKey && (
+          <>
+            {recordsKey.includes("\n")
+              ? `Showing only the ${recordsKey.split("\n").length} records you chose.`
+              : "Showing only the record you chose."}
+            <button
+              type="button"
+              className="configured-view__status-action"
+              onClick={() => {
+                window.history.pushState({}, "", withoutRecords(window.location.href));
+                notifyLocationChange();
+              }}
+            >
+              Show all
+            </button>
+          </>
+        )
+      }
       onViewSaved={async (response) => {
         await queryClient.invalidateQueries({ queryKey: queryKeys.views.all() });
 

@@ -73,7 +73,7 @@ test("opens an embedded user story pane with its title and body", async ({ page 
   await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
     "Stable typed retrieval",
   );
-  await expect(page.getByText("Choose a note")).toHaveCount(0);
+  await expect(page.getByText("Choose a note").filter({ visible: true })).toHaveCount(0);
   await expect(
     page.getByText(/retrieve typed story sections with bounded parent context/),
   ).toBeVisible();
@@ -86,7 +86,7 @@ test("opens an embedded user story pane from a percent-encoded fragment", async 
   await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
     "Stable typed retrieval",
   );
-  await expect(page.getByText("Choose a note")).toHaveCount(0);
+  await expect(page.getByText("Choose a note").filter({ visible: true })).toHaveCount(0);
 });
 
 test("refreshes a node pane without reopening its live subscription", async ({ page }) => {

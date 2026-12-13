@@ -15,7 +15,15 @@ import {
 import type { ViewNodeRef, ViewParamValue } from "@rhizome/kit";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
 import type { MarkdownLinkTo, MarkdownMark } from "@rhizome/kit/markdown";
-import { CITATION_SELECTION, ORIENTATION_QUERY, RELATED_CONCEPTS_QUERY } from "../lib/queries.ts";
+import {
+  AREAS_QUERY,
+  CITATION_SELECTION,
+  DECISION_SELECTION,
+  ORIENTATION_QUERY,
+  RELATED_CONCEPTS_QUERY,
+} from "../lib/queries.ts";
+import { replacements, supersedesEdges, unreadEnds } from "../lib/replacements.ts";
+import type { Superseding } from "../lib/replacements.ts";
 import { GAPS, buildSite, folderLabel } from "../lib/site.ts";
 import type { CitationRead, OConcept, Orientation, Root, Site } from "../lib/site.ts";
 import { makeResolver, resolvedNoteLinks } from "../lib/relations.ts";
@@ -68,6 +76,77 @@ export function useSite() {
   return { query, site };
 }
 
+type Read = { incomplete: { root: string; status: string; returned: number }[] };
+/** A typed root's coverage as the site's `Incomplete` notice reads it: a short or unreported read
+ * is never taken as complete (R2c). */
+function shortRoots(data: object | undefined, roots: string[]): Read["incomplete"] {
+  if (!data) return [];
+  const coverage = typedRootCoverage(data);
+  return roots.flatMap((root) => {
+    const c = coverage?.[root],
+      status = c?.status ?? "not reported";
+    const rows = (data as Record<string, unknown[] | undefined>)[root];
+    return status === "complete"
+      ? []
+      : [{ root, status, returned: c?.returnedCount ?? rows?.length ?? 0 }];
+  });
+}
+
+export type DecisionRecord = Superseding & {
+  ref: ViewNodeRef;
+  title: string;
+  headline?: string | null;
+  kind?: string | null;
+  confidence?: string | null;
+  validFrom?: string | null;
+  provenanceSource?: string | null;
+};
+const CHAIN_ROUNDS = 8;
+/** The decision scope read (R5) for `paths`: their dates and supersedes links, then the records at
+ * the other end of each link, and so on along the chain, so every pair and the record holding the
+ * position now are named. Raw links resolve against the orientation query's assertions.
+ * shortcut: a frontmatter or declared-inverse link authored only on a record outside the read is
+ * not found (no reverse field exists for those); add one to the ontology if vaults rely on them. */
+export function useDecisionScope(paths: string[], site: Site | undefined) {
+  const key = useMemo(() => [...new Set(paths)].sort(), [paths.join("\n")]);
+  const universe = site?.assertions;
+  const query = useQuery({
+    queryKey: ["kb", "decision-scope", key],
+    enabled: !!universe && key.length > 0,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const read = new Map<string, DecisionRecord>();
+      let short = false;
+      for (let next = key, round = 0; next.length && round < CHAIN_ROUNDS; round++) {
+        const r = await readNodes<DecisionRecord>(next, DECISION_SELECTION, { signal });
+        short ||= !r.complete;
+        for (const n of r.nodes) if (n?.path) read.set(n.path, n);
+        const rows = [...read.values()];
+        next = unreadEnds(rows, supersedesEdges(rows, universe)).filter((p) => !read.has(p));
+      }
+      return { records: [...read.values()], short };
+    },
+  });
+  const records = query.data?.records;
+  const all = useMemo(
+    () => (records && universe ? replacements(records, supersedesEdges(records, universe)) : []),
+    [records, universe],
+  );
+  return { query, records, all, short: !!query.data?.short };
+}
+
+export type AreaRow = {
+  path: string;
+  title: string;
+  parent?: { path: string } | null;
+  concepts?: { path: string }[] | null;
+};
+/** The area tree, every area, with its coverage. */
+export function useAreas() {
+  const query = useGraphQL<{ area: AreaRow[] }>(AREAS_QUERY);
+  return { query, areas: query.data?.area, incomplete: shortRoots(query.data, ["area"]) };
+}
+
 /** The Sources-section citations of `refs`, batched by the kit's `readNodes`. */
 export function readCitations(refs: string[], signal?: AbortSignal) {
   return readNodes<CitationRead>(refs, CITATION_SELECTION, { signal });
@@ -98,8 +177,10 @@ export function useKbFacts() {
       const data = context && typeof context === "object" ? context : undefined;
       const knownContext =
         !!data &&
-        "accountRoot" in data && data.accountRoot === "." &&
-        "product" in data && "productRoot" in data &&
+        "accountRoot" in data &&
+        data.accountRoot === "." &&
+        "product" in data &&
+        "productRoot" in data &&
         ((data.product === null && data.productRoot === ".") ||
           (productSlug(data.product) && data.productRoot === `products/${data.product}`));
       // The compiler omits products in a single or selected product context. A shared context
@@ -113,14 +194,16 @@ export function useKbFacts() {
         data.products.every(productSlug) &&
         new Set(data.products).size === data.products.length
           ? data.products
-          : includeUntagged ? [] : undefined;
+          : includeUntagged
+            ? []
+            : undefined;
       const selectedProduct = knownContext && productSlug(data.product) ? data.product : undefined;
       return {
         profile:
           data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
         products,
         selectedProduct,
-        knowledgeOwners: selectedProduct ? [selectedProduct] : products ?? [],
+        knowledgeOwners: selectedProduct ? [selectedProduct] : (products ?? []),
         includeUntagged,
         // A vault registered by path shows its folder name, as the workspace shows it.
         vault:
@@ -203,29 +286,35 @@ export function RecordTitle({
 }
 
 /** A link to one of the Knowledge group's lists with its params; the count it shows is the list's count. */
+/** `node` opens a record page instead, so the link can carry params such as the product. */
 export function ListLink({
   view,
   params,
   children,
   className = "ak-quiet-link",
   label,
+  node,
 }: {
   view: string;
   params?: Record<string, ViewParamValue>;
   children: ReactNode;
   className?: string;
   label?: string;
+  node?: ViewNodeRef;
 }) {
   const { openView } = usePageNavigation();
+  const context = node
+    ? ({ kind: "node", type: node.typeName ?? "", ref: node } as const)
+    : contextOf(view);
   return (
     <a
       className={className}
       aria-label={label}
-      href={workspaceViewHref(view, contextOf(view), params)}
+      href={workspaceViewHref(view, context, params)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();
-        openView(view, contextOf(view), params);
+        openView(view, context, params);
       }}
     >
       {children}
@@ -293,7 +382,9 @@ function useNoteLinks(from: string | undefined) {
       if (!data || typeof data !== "object") return NO_LINKS;
       const links: FileLink[] = "links" in data && Array.isArray(data.links) ? data.links : [];
       const definitions: FileLink[] =
-        "linkDefinitions" in data && Array.isArray(data.linkDefinitions) ? data.linkDefinitions : [];
+        "linkDefinitions" in data && Array.isArray(data.linkDefinitions)
+          ? data.linkDefinitions
+          : [];
       return resolvedNoteLinks([...links, ...definitions]);
     },
   });

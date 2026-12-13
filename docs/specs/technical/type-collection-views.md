@@ -4,7 +4,7 @@ id: SPEC-0112
 aliases: [SPEC-0112, Type collection views]
 summary: "Every type and interface collection gets Table, Board, and Cards views whose defaults come from a schema-derived profile, enum values declare lifecycle stages that drive behavior while tone stays presentation, and a type Briefing replaces Overview."
 spec-status: active
-last-updated: 2026-11-14
+last-updated: 2026-12-13
 last-verified: 2026-11-04 # Round 7
 ---
 
@@ -129,6 +129,7 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US3):
 
 - A type Briefing MUST replace Overview as a selectable view for every type and interface, built as a bundled kit view mounted on `type: "*"` and `interface: "*"` that shares modules with SPEC-0111's group Briefing.
 - It MUST show: needs attention (validation issues; warning and risk enum values; stale records; KEY fields empty on some records with policy reasons; reverse fields that more than half the records fill but some do not); in motion (`active` lifecycle values, newest first in one flat list using the Recent changes two-line row template with type and folder metadata, with status marks only when statuses mix); recent changes with bursts of four or more same-minute changes collapsed; a distribution bar per lifecycle, ordered, and category field; a per-month chart of the primary date; per relation and reverse field, how many records fill it and its most common targets; notes of other types that link in; and the type's companion guide.
+- A blank field MUST show its count on unfinished records separately from blanks on records whose lifecycle values explicitly declare `done` or `dropped`. Keep the latter records reachable. Without declared terminal stages, show all blanks together. Opening a set in Table MUST include the records beyond the preview.
 - Overview MUST remain selectable until the Briefing ships.
 
 ### Starters

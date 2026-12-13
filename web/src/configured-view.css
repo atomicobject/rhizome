@@ -130,6 +130,128 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* A group's subtitle beside its title: what its view sets, else the kind. */
+.view-header__subtitle {
+  font-size: var(--fs-base);
+}
+
+.view-header__subtitle:empty:not([data-fallback]) {
+  display: none;
+}
+
+.view-header__subtitle[data-fallback]:empty::before {
+  content: attr(data-fallback);
+}
+
+/* The end of the tab row, which a framed view's header chrome fills. */
+.view-header__tab-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-5);
+  margin-left: auto;
+}
+
+/* The switcher's fit counts its siblings' margins as taken, so its own margin pushes the tools right. */
+.view-header__tabs .view-selector:has(~ .view-header__tab-tools) {
+  margin-right: auto;
+}
+
+.view-header__tabs .view-selector ~ .view-header__tab-tools {
+  margin-left: 0;
+}
+
+.view-header-chrome__button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-header-chrome__button svg {
+  color: var(--text-muted);
+}
+
+.view-header-chrome__button--quiet {
+  padding: 0 var(--sp-2);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.view-header-chrome__button:hover {
+  background: var(--surface-strong);
+}
+
+.view-header-chrome__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: 500 var(--fs-sm) / 20px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-header-chrome__link:hover {
+  text-decoration: underline;
+}
+
+.view-header-chrome__button:focus-visible,
+.view-header-chrome__link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.view-header-chrome__switch {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.view-header-chrome__segment {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: var(--r);
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-header-chrome__segment:hover {
+  color: var(--text);
+}
+
+.view-header-chrome__segment:has(:checked) {
+  background: var(--surface-strong);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+}
+
+.view-header-chrome__segment:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 /* Presentations as text tabs with an underline (the selector keeps its toolbar
    semantics: one Tab stop, arrow keys, pressed state). */
 .view-tabs {

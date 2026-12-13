@@ -10,16 +10,19 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   const errors = consoleErrors(page);
   const view = content(page);
 
-  // 1. Home: the items that need you, links to the rest, and where to start.
+  // 1. Home: the decision check, project risks, open work, and where to start.
   await page.goto(HOME);
-  const needsYou = view.getByRole("region", { name: "Needs you" });
-  await expect(needsYou.getByRole("heading", { name: "Needs you 2" })).toBeVisible();
-  await expect(needsYou.getByRole("listitem")).toHaveCount(2);
+  await expect(view.getByRole("heading", { name: "Check a product decision" })).toBeVisible();
+  const risks = view.getByRole("region", { name: "Project risks" });
+  await expect(risks).toContainText("The first two items include two critical rules.");
+  await risks.getByRole("button", { name: "Review 2" }).click();
+  await expect(risks.getByRole("listitem")).toHaveCount(2);
   await expect(
-    needsYou.getByRole("listitem").filter({ hasText: "Validate schema before persistence" }),
+    risks.getByRole("listitem").filter({ hasText: "Validate schema before persistence" }),
   ).toContainText("Critical rule · No check recorded");
-  await expect(needsYou.getByRole("link", { name: "3 tensions" })).toBeVisible();
-  await expect(needsYou.getByRole("link", { name: "2 rule gaps" })).toBeVisible();
+  const openWork = view.getByRole("region", { name: "Open questions and gaps" });
+  await expect(openWork.getByRole("link", { name: "Tensions: 3" })).toBeVisible();
+  await expect(openWork.getByRole("link", { name: "Rule gaps: 2" })).toBeVisible();
   const startHere = view.getByRole("region", { name: "Start here" });
   await expect(
     startHere.getByRole("listitem").filter({ hasText: "Order Intake Flow" }),
@@ -27,10 +30,8 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   await expect(startHere.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
 
   // Selecting items fills the tray, which hands them to chat as one request with a note.
-  await needsYou
-    .getByRole("checkbox", { name: "Select Validate schema before persistence" })
-    .check();
-  await needsYou.getByRole("checkbox", { name: "Select No silent drop of failed intakes" }).check();
+  await risks.getByRole("checkbox", { name: "Select Validate schema before persistence" }).check();
+  await risks.getByRole("checkbox", { name: "Select No silent drop of failed intakes" }).check();
   const tray = view.getByRole("region", { name: "Selected for chat" });
   await expect(tray).toContainText("2 for chat");
   await tray

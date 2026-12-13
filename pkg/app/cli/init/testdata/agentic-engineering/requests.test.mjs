@@ -15,6 +15,7 @@ import {
   owedChecksOn,
   request,
   reviewChange,
+  reviewStory,
   settleStories,
 } from "../../templates/starters/agentic-engineering/module/views/delivery/lib/requests.mjs";
 
@@ -113,4 +114,17 @@ test("model requests keep the route and name their records", () => {
   );
   assert.match(text, /\nRecord: EFF-2 \(docs\/efforts\/b\.md\)\n/);
   assert.match(text, /Guard: Preview every edit/);
+});
+
+test("a story review request names the story and its efforts, and changes nothing", () => {
+  const text = reviewStory(
+    { id: "SPEC-1-US2", title: "Install", path: "docs/specs/one.md" },
+    [effort],
+    "Deviation: Typed links deferred",
+  );
+  assert.match(text, /route settle\. Review this story before it is settled/);
+  assert.match(text, /- SPEC-1-US2 "Install" \(docs\/specs\/one\.md\)/);
+  assert.match(text, /- EFF-1 "Harbor"/);
+  assert.match(text, /Evidence: Deviation: Typed links deferred/);
+  assert.ok(text.endsWith(`Guard: ${READ_GUARD}`));
 });

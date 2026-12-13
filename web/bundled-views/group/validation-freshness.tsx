@@ -40,7 +40,23 @@ export function checkedAge(date: Date, now = Date.now()): string {
 
 const NO_SCOPES: Parameters<typeof useValidationSummaries>[0] = [];
 
-export function ValidationFreshness() {
+/** "6 minutes ago", for a sentence; the date and time past two days. */
+export function checkedPhrase(date: Date, now = Date.now()): string {
+  const seconds = Math.max(0, Math.round((now - date.getTime()) / 1000));
+
+  if (seconds < 60) return "just now";
+  const minutes = Math.round(seconds / 60);
+
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.round(minutes / 60);
+
+  if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+
+  return `on ${checkedAge(date, now)}`;
+}
+
+/** When the published validation run finished; null until it is known. */
+export function useCheckedTime() {
   // The kit's envelope follows validation events; its published generation
   // keys this read so a new run refreshes the time.
   const { generation } = useValidationSummaries(NO_SCOPES);
@@ -50,7 +66,11 @@ export function ValidationFreshness() {
     queryFn: ({ signal }) => getJSON("/api/v2/validate", signal),
   });
 
-  const time = data === undefined ? null : checkedTime(data);
+  return data === undefined ? null : checkedTime(data);
+}
+
+export function ValidationFreshness() {
+  const time = useCheckedTime();
 
   return time ? <span className="gv-sub">Checked {checkedAge(time)}</span> : null;
 }

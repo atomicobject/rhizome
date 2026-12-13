@@ -26,6 +26,7 @@ import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { readyStatus, settingsWith } from "./AgentWorkspace.test-support";
 import { PaneToggle, useChatShortcut } from "./ChatDrawer";
 import { NotesShell } from "./NotesShell";
+import { buildNotesLocation, selectionForType } from "./notesRoute";
 import { resetPanesForTests } from "./shellPanes";
 import { viewSegment } from "../test/workspaceView";
 import { nativeRecordNode } from "../test/nativeRecordFixture";
@@ -196,9 +197,10 @@ describe("NotesShell", () => {
       .json("GET", "/api/v1/graphs/global", emptyGraph)
       .json("GET", "/api/v1/views", { views: [] })
       .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
-      .onGraphQL("PublicNodeDetail", (request) =>
-        jsonReply(nodeDetailReply(requestedRef(request))),
-      );
+      .onGraphQL("PublicNodeDetail", (request) => jsonReply(nodeDetailReply(requestedRef(request))))
+      // All notes Home reads display titles and descriptions for the notes it lists.
+      .onGraphQL("HomeTitles", () => jsonReply({ data: { nodes: { items: [] } } }))
+      .onGraphQL("HomeNotes", () => jsonReply({ data: { nodes: { items: [] } } }));
   });
 
   it("hides Edit for an owned record using workspace capabilities", async () => {
@@ -451,6 +453,65 @@ describe("NotesShell", () => {
       "aria-selected",
       "true",
     );
+  });
+
+  it("opens a group and a type from All notes Home as the rail does", async () => {
+    http
+      .json("GET", "/api/v1/ontology/summary", {
+        ...summary,
+        types: summary.types?.map((type) => ({ ...type, displayGroup: "Delivery" })),
+      })
+      .json("GET", "/api/v1/views", {
+        views: [],
+        targets: [
+          {
+            kind: "workspace",
+            name: "",
+            choices: [{ id: "builtin:home", name: "Home", renderer: "home" }],
+            defaultChoiceId: "builtin:home",
+            panel: { kind: "none" },
+          },
+        ],
+      });
+    render(<NotesShell />);
+
+    const explore = await screen.findByRole("region", { name: "Explore the vault" });
+    fireEvent.click(within(explore).getByRole("button", { name: "Delivery" }));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(
+        new URL(buildNotesLocation({ selection: { kind: "group", group: "Delivery" } }), "http://x")
+          .pathname,
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^All notes/ }));
+    fireEvent.click(
+      within(await screen.findByRole("region", { name: "From Delivery" })).getByRole("button", {
+        name: /plan$/,
+      }),
+    );
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(
+        new URL(buildNotesLocation({ selection: selectionForType("Plan") }), "http://x").pathname,
+      ),
+    );
+  });
+
+  it("opens Recently changed as Home's catch-up and leaves it from All notes", async () => {
+    render(<NotesShell />);
+
+    const rail = await screen.findByRole("button", { name: "Recently changed" });
+    fireEvent.click(rail);
+    await waitFor(() => expect(rail).toHaveAttribute("aria-current", "page"));
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("presentation")).toBe("builtin:home");
+    expect(params.get("home")).toBe("recent");
+    expect(await screen.findByRole("button", { name: "Mark caught up" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^All notes/ })).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(screen.getByRole("button", { name: /^All notes/ }));
+    await waitFor(() => expect(rail).not.toHaveAttribute("aria-current"));
+    expect(new URLSearchParams(window.location.search).get("home")).toBeNull();
   });
 
   it("opens Problems in place of Home from the left rail, with no tab strip", async () => {

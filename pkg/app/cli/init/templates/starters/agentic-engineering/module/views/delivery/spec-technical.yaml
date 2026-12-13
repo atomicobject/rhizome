@@ -9,3 +9,4 @@ mount:
 params:
   - { name: story, kind: string }
   - { name: decision, kind: string }
+  - { name: cell, kind: string }

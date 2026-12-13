@@ -1,6 +1,6 @@
 // Shared page parts: area anatomy, links that carry their scope, state marks, the gate track,
 // requests, and the write preview sheet. Every link here opens exactly what its label names.
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import {
   SendToChatButton,
@@ -12,11 +12,12 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
-import { Eye, MessageSquare } from "lucide-react";
+import { ChevronRight, Eye, MessageSquare, type LucideIcon } from "lucide-react";
 import { byPrNumber } from "./lib/model.mjs";
 import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
 import "./parts.css";
+import "./review.css";
 
 export const GROUP = { kind: "group", group: "Agentic Engineering" } as const;
 export const STANDALONE = { kind: "standalone" } as const;
@@ -308,12 +309,15 @@ export function StoryLink({
   story,
   specKind,
   specPath,
+  params,
   children,
   className,
 }: {
   story: { id: string; path: string };
   specKind?: string | null;
   specPath?: string;
+  /** More scope to carry, such as the Drift cell the story was picked from. */
+  params?: Record<string, string>;
   children: ReactNode;
   className?: string;
 }) {
@@ -321,7 +325,7 @@ export function StoryLink({
     <RecordLink
       path={specPath ?? story.path}
       kind={specKind ?? null}
-      params={{ story: story.id }}
+      params={{ ...params, story: story.id }}
       className={className}
     >
       {children}
@@ -559,7 +563,29 @@ type Preview = {
   edits?: { path: string; summary: string }[];
   refused?: unknown;
   notes?: string[];
+  /** Settle's rows: the stories the dry run would mark. */
+  stories?: { story: string }[];
 };
+
+/** Ids, the first eight shown and the rest behind a toggle. */
+function IdList({ ids }: { ids: string[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? ids : ids.slice(0, 8);
+  return (
+    <p className="aed-ids">
+      {shown.map((id) => (
+        <span key={id} className="aed-id">
+          {id}
+        </span>
+      ))}
+      {ids.length > shown.length && (
+        <button type="button" className="aed-pl" onClick={() => setAll(true)}>
+          {ids.length - shown.length} more
+        </button>
+      )}
+    </p>
+  );
+}
 
 /**
  * Runs a write action as a dry run and shows its edits in a sheet, then hands the change to an
@@ -572,14 +598,21 @@ export function WritePreview({
   route,
   label,
   fallback,
+  scope,
+  trigger,
 }: {
   action: string;
   input: Record<string, unknown>;
   route: string;
   label: string;
   fallback: string;
+  /** Where the stories came from, said beside the exact count ("authored ready, from Drift"). */
+  scope?: string;
+  /** The opener's text when it reads as an action link rather than a request button. */
+  trigger?: ReactNode;
 }) {
   const command = useActionCommand<Preview>(`agentic-engineering/${action}`);
+  const asked = Array.isArray(input.stories) ? (input.stories as string[]) : null;
   const [open, setOpen] = useState(false);
   const run = () => {
     setOpen(true);
@@ -592,27 +625,54 @@ export function WritePreview({
   // to run it at all (untrusted repository, action not installed), which falls back to a request.
   const refused = result?.refused ?? null;
   const notRun = command.error ? (command.error.reason ?? command.error.message) : null;
+  const missing =
+    asked && result?.stories
+      ? asked.filter((id) => !result.stories?.some((r) => r.story === id))
+      : [];
   return (
     <>
-      <button type="button" className="aed-row-req aed-row-req-on" onClick={run}>
-        <Eye aria-hidden="true" size={13} strokeWidth={1.75} />
-        {label}
-      </button>
+      {trigger ? (
+        <button type="button" className="aed-link" onClick={run}>
+          {trigger}
+          <Icon of={Eye} size={14} />
+        </button>
+      ) : (
+        <button type="button" className="aed-row-req aed-row-req-on" onClick={run}>
+          <Eye aria-hidden="true" size={13} strokeWidth={1.75} />
+          {label}
+        </button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>
-              A dry run of {action}. Nothing has been written; an agent applies it on a branch after
-              you check the edits.
+              This preview of {action} makes no edits. You can ask an agent to apply the changes
+              after review.
             </DialogDescription>
           </DialogHeader>
           <div className="aed-sheet">
+            {asked && (
+              <>
+                <p>
+                  Scope: exactly {plural(asked.length, "story", "stories")}
+                  {scope ? `, ${scope}` : ""}.
+                </p>
+                <IdList ids={asked} />
+              </>
+            )}
             {command.isPending && <p className="aed-muted">Running the dry run…</p>}
             {refused != null && (
-              <p className="aed-refused">
-                Refused: {Array.isArray(refused) ? refused.join("; ") : String(refused)}
-              </p>
+              <>
+                <p className="aed-refused">
+                  Refused: {Array.isArray(refused) ? refused.join("; ") : String(refused)}
+                </p>
+                <p className="aed-muted">
+                  Nothing was previewed. An agent can preview the same set where the evidence can be
+                  read.
+                </p>
+                <Request text={fallback} />
+              </>
             )}
             {notRun && (
               <>
@@ -625,6 +685,23 @@ export function WritePreview({
             )}
             {result && !refused && (
               <>
+                {asked && result.stories && (
+                  <p>
+                    {result.stories.length === asked.length
+                      ? asked.length === 1
+                        ? "The selected story is in the preview."
+                        : `All ${asked.length} are in the preview.`
+                      : `${result.stories.length} of ${asked.length} are in the preview.`}
+                  </p>
+                )}
+                {missing.length > 0 && (
+                  <>
+                    <p className="aed-muted">
+                      Left out of the preview, with the reason in the notes below:
+                    </p>
+                    <IdList ids={missing} />
+                  </>
+                )}
                 <p>{plural(edits.length, "edit")} previewed:</p>
                 <ul className="aed-edits">
                   {edits.map((e, i) => (
@@ -669,3 +746,405 @@ export function Twin({
     </details>
   );
 }
+
+// ---- Review layout: the comps' page head, split, blocks, rows and marks ----
+
+/** A Lucide icon at the comps' weight. */
+export function Icon({ of: Of, size = 16 }: { of: LucideIcon; size?: number }) {
+  return <Of size={size} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />;
+}
+
+/** The page's title row: title, a quiet subtitle, and actions at the end. */
+export function PageHead({
+  title,
+  subtitle,
+  actions,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="aed-phead">
+      <h1>{title}</h1>
+      {subtitle && <span className="aed-psub">{subtitle}</span>}
+      {actions && <div className="aed-tail">{actions}</div>}
+    </header>
+  );
+}
+
+/** Tabs under a page head, full bleed, with an optional quiet link at the end. */
+export function PageTabs({
+  label,
+  tabs,
+  value,
+  tail,
+  param = "tab",
+}: {
+  label: string;
+  tabs: Tab[];
+  value: string;
+  tail?: ReactNode;
+  /** The view param the tabs set; tabs inside a page mode pass their own. */
+  param?: string;
+}) {
+  const nav = usePageNavigation();
+  return (
+    <div className="aed-ptabs">
+      <div role="tablist" aria-label={label} className="aed-ptabs-list">
+        {tabs.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            role="tab"
+            aria-selected={t.value === value}
+            className="aed-tab"
+            onClick={() => nav.setViewParams({ [param]: t.value })}
+          >
+            {t.label}
+            {t.count !== undefined && <span className="aed-tab-n">{t.count}</span>}
+          </button>
+        ))}
+      </div>
+      {tail && <div className="aed-tail">{tail}</div>}
+    </div>
+  );
+}
+
+/** A main column beside an inspector. */
+// The width at which `.aed-page`'s container query stacks the inspector under the list: an 820px
+// container plus the page's 22px side padding.
+const NARROW = "(max-width: 864px)";
+
+/** True while the page is narrow enough that a side inspector would stack under the whole list. */
+/** The folder all these note paths share, for a scoped search; undefined when none. */
+export function commonFolder(paths: string[]) {
+  const dirs = paths.map((p) => p.split("/").slice(0, -1));
+  if (!dirs.length) return undefined;
+  const common = dirs.reduce((a, b) => a.filter((part, i) => b[i] === part));
+  return common.length ? common.join("/") : undefined;
+}
+
+export function useNarrow() {
+  return useSyncExternalStore(
+    (change) => {
+      const query = window.matchMedia(NARROW);
+      query.addEventListener("change", change);
+      return () => query.removeEventListener("change", change);
+    },
+    () => window.matchMedia(NARROW).matches,
+  );
+}
+
+export function Split({
+  main,
+  side,
+  label,
+  className,
+}: {
+  main: ReactNode;
+  side: ReactNode;
+  /** Names the inspector for assistive technology. */
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div className={`aed-split${className ? ` ${className}` : ""}`}>
+      <section>{main}</section>
+      {side != null && (
+        <aside className="aed-side" aria-label={label}>
+          {side}
+        </aside>
+      )}
+    </div>
+  );
+}
+
+export function Block({ children, cut }: { children: ReactNode; cut?: boolean }) {
+  return <div className={`aed-block${cut ? " aed-block-cut" : ""}`}>{children}</div>;
+}
+
+export function Heading({
+  title,
+  count,
+  tail,
+}: {
+  title: ReactNode;
+  count?: number;
+  tail?: ReactNode;
+}) {
+  return (
+    <div className="aed-heading">
+      <h2>
+        {title}
+        {count !== undefined && <span className="aed-num">{count}</span>}
+      </h2>
+      {tail && <div className="aed-tail">{tail}</div>}
+    </div>
+  );
+}
+
+/** A short answer: a heading, a sentence or two, and the links that act on it. */
+export function Reading({
+  title,
+  children,
+  actions,
+}: {
+  title: ReactNode;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="aed-reading">
+      <h3>{title}</h3>
+      {children && <p>{children}</p>}
+      {actions && <div className="aed-actions">{actions}</div>}
+    </div>
+  );
+}
+
+export function Crumbs({ parts }: { parts: ReactNode[] }) {
+  return (
+    <div className="aed-crumbs">
+      {parts.map((p, i) => (
+        <span key={i} className="aed-crumb">
+          {i > 0 && <Icon of={ChevronRight} size={14} />}
+          {p}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** An authored status as the comps draw it: a ring for ready, dashed for draft, filled when satisfied. */
+export function Mark({ status, children }: { status: string; children?: ReactNode }) {
+  const kind =
+    status === "satisfied" ? " aed-status-done" : status === "draft" ? " aed-status-omit" : "";
+  return (
+    <span className={`aed-status${kind}`}>
+      <i aria-hidden="true" />
+      {children ?? status[0].toUpperCase() + status.slice(1)}
+    </span>
+  );
+}
+
+export const Sep = () => (
+  <span className="aed-sep" aria-hidden="true">
+    ·
+  </span>
+);
+
+/**
+ * A row: a leading icon, a name with its detail, and a trailing edge. With `onClick` the whole row
+ * is a button; with `view` it is a link to another Delivery view.
+ */
+export function Row({
+  icon,
+  name,
+  detail,
+  edge,
+  size,
+  picked,
+  onClick,
+  view,
+  params,
+  label,
+}: {
+  icon?: LucideIcon;
+  name: ReactNode;
+  detail?: ReactNode;
+  edge?: ReactNode;
+  size?: "lg" | "tight";
+  picked?: boolean;
+  onClick?: () => void;
+  view?: string;
+  params?: Record<string, string | number | boolean>;
+  label?: string;
+}) {
+  const nav = usePageNavigation();
+  const className = `aed-lrow${size ? ` aed-lrow-${size}` : ""}${picked ? " aed-lrow-pick" : ""}`;
+  const body = (
+    <>
+      {icon && (
+        <span className="aed-sym">
+          <Icon of={icon} />
+        </span>
+      )}
+      <span className="aed-grow">
+        <span className="aed-rowname">{name}</span>
+        {detail && <span className="aed-detail">{detail}</span>}
+      </span>
+      {edge && <span className="aed-edge">{edge}</span>}
+    </>
+  );
+  if (onClick)
+    return (
+      <button
+        type="button"
+        className={className}
+        aria-pressed={picked ?? false}
+        aria-label={label}
+        onClick={onClick}
+      >
+        {body}
+      </button>
+    );
+  if (view) {
+    const context = view === VIEW.home ? GROUP : STANDALONE;
+    return (
+      <a
+        className={className}
+        aria-label={label}
+        href={workspaceViewHref(view, context, params)}
+        onClick={(e) => follow(e, () => nav.openView(view, context, params))}
+      >
+        {body}
+      </a>
+    );
+  }
+  return <div className={className}>{body}</div>;
+}
+
+/** A teal action link with a trailing icon: to a Delivery view, or a button when given `onClick`. */
+export function ActLink({
+  children,
+  icon,
+  view,
+  params,
+  onClick,
+  label,
+}: {
+  children: ReactNode;
+  icon?: LucideIcon;
+  view?: string;
+  params?: Record<string, string | number | boolean>;
+  onClick?: () => void;
+  label?: string;
+}) {
+  const inner = (
+    <>
+      {children}
+      {icon && <Icon of={icon} size={14} />}
+    </>
+  );
+  if (view)
+    return (
+      <ViewLink view={view} params={params} className="aed-link" label={label}>
+        {inner}
+      </ViewLink>
+    );
+  return (
+    <button type="button" className="aed-link" onClick={onClick} aria-label={label}>
+      {inner}
+    </button>
+  );
+}
+
+/** A record opened from an action link (Open effort ↗) rather than an ink title. */
+export function RecordAct({
+  path,
+  kind,
+  params,
+  icon,
+  children,
+}: {
+  path: string;
+  kind?: string | null;
+  params?: Record<string, string>;
+  icon?: LucideIcon;
+  children: ReactNode;
+}) {
+  return (
+    <RecordLink path={path} kind={kind} params={params} className="aed-link">
+      {children}
+      {icon && <Icon of={icon} size={14} />}
+    </RecordLink>
+  );
+}
+
+/** A request drafted in chat, drawn as an action link; it copies the text where there is no chat. */
+export function ChatLink({
+  text,
+  children,
+  icon = MessageSquare,
+  draft = true,
+}: {
+  text: string | (() => Promise<string>);
+  children: ReactNode;
+  icon?: LucideIcon;
+  draft?: boolean;
+}) {
+  const nav = usePageNavigation();
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(null), 2500);
+    return () => clearTimeout(t);
+  }, [said]);
+  async function run() {
+    let request = "";
+    try {
+      request = typeof text === "function" ? await text() : text;
+      await nav.sendToChat(request, { mode: draft ? "draft" : "send" });
+      setSaid(draft ? "Drafted in chat" : "Sent to chat");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(request);
+        setSaid("Copied the request");
+      } catch {
+        setSaid("Could not copy the request");
+      }
+    }
+  }
+  return (
+    <button type="button" className="aed-link" onClick={run}>
+      <span aria-live="polite">{said ?? children}</span>
+      <Icon of={icon} size={14} />
+    </button>
+  );
+}
+
+export function Btn({
+  children,
+  icon,
+  focus,
+  onClick,
+  expanded,
+  label,
+}: {
+  children: ReactNode;
+  icon?: LucideIcon;
+  /** The page's one primary move. */
+  focus?: boolean;
+  onClick?: () => void;
+  expanded?: boolean;
+  label?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`aed-btn${focus ? " aed-btn-focus" : ""}`}
+      onClick={onClick}
+      aria-expanded={expanded}
+      aria-label={label}
+    >
+      {icon && <Icon of={icon} size={15} />}
+      {children}
+    </button>
+  );
+}
+
+/** A small count in words, as a sentence reads it ("all three criteria"). */
+export function words(n: number) {
+  return (
+    ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][n] ??
+    String(n)
+  );
+}
+
+/** A story's short id (`US11`) from its full id (`SPEC-0143-US11`). */
+export const shortId = (id: string) => /-(US\d+)$/.exec(id)?.[1] ?? id;
+
+/** A story's title without the id some specs repeat in it ("US11 - Install…" → "Install…"). */
+export const storyTitle = (title: string) =>
+  title.replace(/^(?:[A-Z]+-\d+-)?US\d+\s*[-–—:]\s+/, "");

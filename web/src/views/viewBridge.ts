@@ -10,6 +10,7 @@ import {
   EDIT_SESSION_HELLO_MESSAGE,
   EDIT_SESSION_MESSAGE,
   FRAME_READY_MESSAGE,
+  HEADER_ICONS,
   LOCATION_ACCEPTED_MESSAGE,
   LOCATION_RENDERED_MESSAGE,
   OPEN_COLLECTION_MESSAGE,
@@ -22,14 +23,17 @@ import {
   PHASE_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
   SET_FULL_WINDOW_MESSAGE,
+  SET_HEADER_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   VIEW_RENDERED_MESSAGE,
   type ChatMode,
   type ExperiencePhase,
   type HostMessage,
-  type IssueScope,
+  type IssueTarget,
   type PageStamp,
+  type ViewHeaderAction,
+  type ViewHeaderChrome,
 } from "../lib/customViewMessages";
 import { chatFromView } from "../components/ChatDrawer";
 import { isPseudoType } from "../components/notesRoute";
@@ -65,7 +69,7 @@ export type ViewRequest =
   | { kind: "hello" }
   | { kind: "rendered" }
   | { kind: "stage"; requestId: string; ops: OntologyEditOp[] }
-  | { kind: "open-issues"; scope?: IssueScope }
+  | { kind: "open-issues"; scope?: IssueTarget }
   | { kind: "open-collection"; name: string }
   | { kind: "open-search"; search: OpenSearchRequest }
   | { kind: "chat"; requestId: string; text: string; mode: ChatMode }
@@ -80,7 +84,8 @@ export type ViewRequest =
     }
   | { kind: "phase"; phase: ExperiencePhase; at: number }
   | { kind: "content-height"; height: number }
-  | { kind: "full-window"; full: boolean };
+  | { kind: "full-window"; full: boolean }
+  | { kind: "header"; header: ViewHeaderChrome | null };
 
 /** The requests every host carries out the same way; the rest are frame plumbing. */
 export type ServiceRequest = Extract<
@@ -114,11 +119,31 @@ export type BridgeServices = Pick<
 
 const PHASES: readonly string[] = ["shell-start", "module-loaded", "first-render", "data-ready"];
 
+/** Issue groups ride on the Notes URL, so each part and their encoded whole stay short. */
+const ISSUE_GROUP_MAX = { check: 128, code: 128, variant: 512, encoded: 1024 };
+
+const within = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value.length <= max;
+
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- These helpers validate values at the postMessage trust boundary. */
-function issueScope(value: unknown): IssueScope | null {
+function issueScope(value: unknown): IssueTarget | null {
   if (typeof value !== "object" || value === null) return null;
 
-  if (!("kind" in value) || !("key" in value)) return null;
+  if (!("kind" in value)) return null;
+
+  if (value.kind === "group") {
+    if (
+      !("check" in value && nonblank(value.check) && within(value.check, ISSUE_GROUP_MAX.check)) ||
+      !("code" in value && within(value.code, ISSUE_GROUP_MAX.code)) ||
+      !("variant" in value && within(value.variant, ISSUE_GROUP_MAX.variant)) ||
+      encodeURIComponent(value.check + value.code + value.variant).length > ISSUE_GROUP_MAX.encoded
+    )
+      return null;
+
+    return { kind: "group", check: value.check, code: value.code, variant: value.variant };
+  }
+
+  if (!("key" in value)) return null;
 
   if (value.kind !== "type" && value.kind !== "interface" && value.kind !== "note") return null;
 
@@ -138,6 +163,119 @@ function rejectViewRequest(type: unknown, reason: string): null {
 
 const nonblank = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
+
+/** A header label: nonblank and short, since the header is one row. */
+const headerText = (value: unknown, max: number): value is string =>
+  nonblank(value) && value.length <= max;
+
+const HEADER_ACTIONS_MAX = 4;
+
+const HEADER_OPTIONS_MAX = 6;
+
+/** A switch value is kept in page state and echoed back, so it stays short. */
+const HEADER_VALUE_MAX = 64;
+
+/** What a view adds to its header, checked; a string says why it is refused. */
+export function viewHeader(value: unknown): ViewHeaderChrome | null | string {
+  if (value === null) return null;
+
+  if (typeof value !== "object") return "expected an object or null";
+  const header: ViewHeaderChrome = {};
+
+  if ("subtitle" in value && value.subtitle !== undefined) {
+    if (!headerText(value.subtitle, 80))
+      return "subtitle: expected nonblank text up to 80 characters";
+    header.subtitle = value.subtitle;
+  }
+
+  const ids = new Set<string>();
+
+  const id = (each: unknown) =>
+    typeof each === "object" &&
+    each !== null &&
+    "id" in each &&
+    headerText(each.id, 64) &&
+    !ids.has(each.id)
+      ? (ids.add(each.id), each.id)
+      : null;
+
+  if ("actions" in value && value.actions !== undefined) {
+    if (!Array.isArray(value.actions) || value.actions.length > HEADER_ACTIONS_MAX)
+      return `actions: expected up to ${HEADER_ACTIONS_MAX}`;
+    const actions: ViewHeaderAction[] = [];
+
+    for (const each of value.actions) {
+      if (typeof each !== "object" || each === null) return "actions: expected objects";
+      const actionId = id(each);
+
+      if (!actionId) return "actions: expected a unique nonblank id";
+
+      if (!("label" in each) || !headerText(each.label, 60))
+        return "actions: expected a nonblank label up to 60 characters";
+      const action: ViewHeaderAction = { id: actionId, label: each.label };
+
+      if ("icon" in each && each.icon !== undefined) {
+        const icon = HEADER_ICONS.find((name) => name === each.icon);
+
+        if (!icon) return `actions: icon must be one of ${HEADER_ICONS.join(", ")}`;
+        action.icon = icon;
+      }
+
+      if ("place" in each && each.place !== undefined) {
+        if (each.place !== "title" && each.place !== "tabs")
+          return "actions: place must be title or tabs";
+        action.place = each.place;
+      }
+
+      if ("quiet" in each && each.quiet === true) action.quiet = true;
+      actions.push(action);
+    }
+
+    header.actions = actions;
+  }
+
+  if ("switch" in value && value.switch !== undefined) {
+    const control = value.switch;
+
+    if (typeof control !== "object" || control === null) return "switch: expected an object";
+    const switchId = id(control);
+
+    if (!switchId) return "switch: expected a unique nonblank id";
+
+    if (!("label" in control) || !headerText(control.label, 60))
+      return "switch: expected a nonblank label";
+
+    if (!("value" in control) || !within(control.value, HEADER_VALUE_MAX))
+      return `switch: expected a string value up to ${HEADER_VALUE_MAX} characters`;
+
+    if (
+      !("options" in control) ||
+      !Array.isArray(control.options) ||
+      control.options.length < 2 ||
+      control.options.length > HEADER_OPTIONS_MAX
+    )
+      return `switch: expected 2 to ${HEADER_OPTIONS_MAX} options`;
+    const options: { value: string; label: string }[] = [];
+
+    for (const option of control.options) {
+      if (
+        typeof option !== "object" ||
+        option === null ||
+        !("value" in option) ||
+        !nonblank(option.value) ||
+        option.value.length > HEADER_VALUE_MAX ||
+        !("label" in option) ||
+        !headerText(option.label, 40)
+      )
+        return "switch: expected options with a value and a label";
+      options.push({ value: option.value, label: option.label });
+    }
+
+    header.switch = { id: switchId, label: control.label, value: control.value, options };
+  }
+
+  return header;
+}
 
 /** The page a message names: its tab and navigation, sent by experience and panel frames only. */
 export function messageStamp(data: unknown): PageStamp {
@@ -205,6 +343,14 @@ export function viewRequest(
       return reject("Invalid full: expected a boolean");
 
     return { kind: "full-window", full: data.full };
+  }
+
+  if (data.type === SET_HEADER_MESSAGE) {
+    const header = viewHeader("header" in data ? data.header : undefined);
+
+    return typeof header === "string"
+      ? reject(`Invalid header: ${header}`)
+      : { kind: "header", header };
   }
 
   if (data.type === OPEN_NOTE_MESSAGE) {
@@ -282,7 +428,7 @@ export function viewRequest(
 
     return scope
       ? { kind: "open-issues", scope }
-      : reject("Invalid scope: expected type/interface/note and a nonblank key");
+      : reject("Invalid scope: expected a named type, interface, note or issue group");
   }
 
   if (data.type === OPEN_COLLECTION_MESSAGE) {

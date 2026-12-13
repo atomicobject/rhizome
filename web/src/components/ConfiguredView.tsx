@@ -77,6 +77,8 @@ export type ConfiguredViewProps = {
   context?: ViewContext;
   /** Separates intentionally independent mounts of one view in one context. */
   preferenceSlot?: string;
+  /** A status line above the rows, such as why only some records show. */
+  notice?: ReactNode;
 };
 
 export function ConfiguredView({
@@ -97,6 +99,7 @@ export function ConfiguredView({
   stagedEditsPending = false,
   active = true,
   onViewSaved,
+  notice,
   context,
   preferenceSlot,
 }: ConfiguredViewProps) {
@@ -374,6 +377,11 @@ export function ConfiguredView({
         placeTools={placeTools}
       />
 
+      {notice && (
+        <div className="configured-view__status" role="status">
+          {notice}
+        </div>
+      )}
       {executionWarnings && (
         <div className="configured-view__status" role="status">
           {executionWarnings}

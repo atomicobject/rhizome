@@ -105,6 +105,10 @@ describe("NotesShell configured views", () => {
     window.history.replaceState({}, "", "/notes");
     window.localStorage.clear();
     window.sessionStorage.clear();
+    // All notes Home reads display titles and descriptions for the notes it lists.
+    http
+      .onGraphQL("HomeTitles", () => jsonReply({ data: { nodes: { items: [] } } }))
+      .onGraphQL("HomeNotes", () => jsonReply({ data: { nodes: { items: [] } } }));
     // The sidebar's Files panel reads the folder graph.
     http.json("GET", "/api/v1/graphs/folders", {
       files: [],
@@ -178,6 +182,28 @@ describe("NotesShell configured views", () => {
       expect(viewSegment("Table", within(panel))).toHaveAttribute("aria-pressed", "true"),
     );
     expect(await within(panel).findByText("Alpha Spec")).toBeVisible();
+  });
+
+  it("limits the type workspace's Table to the records its URL names", async () => {
+    const productTable = viewEntry("products.default", "Product table", {
+      kind: "type",
+      type: "ProductSpec",
+      default: true,
+    });
+
+    registerReads([productTable], summary({ types: [productType] }));
+    const filters: unknown[] = [];
+    http.on("POST", "/api/v1/views/products.default/execute", (request) => {
+      filters.push(JSON.parse(request.body || "null")?.filters);
+
+      return jsonReply(execution(productTable, [noteRow("specs/alpha.md")]));
+    });
+    window.history.replaceState({}, "", "/notes/product-spec?records=specs%2Falpha.md");
+
+    render(<NotesShell />);
+    const panel = screen.getByRole("tabpanel", { name: "Home" });
+    expect(await within(panel).findByText("Showing only the record you chose.")).toBeVisible();
+    expect(filters.at(-1)).toEqual([{ field: "path", op: "in", values: ["specs/alpha.md"] }]);
   });
 
   it("shows a staged edit and keeps the table on screen while the view refetches", async () => {

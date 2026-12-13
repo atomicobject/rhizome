@@ -835,3 +835,22 @@ export function nodeWorkspaceFromPublicGraphQL(
     linkTarget: nodeLocator.linkTarget,
   };
 }
+
+export function plainNoteWorkspace(rendered: RenderedFile): NodeWorkspace {
+  const { path, title } = rendered;
+
+  return {
+    requestedRef: path,
+    node: { ref: { notePath: path, kind: "NOTE" }, notePath: path, locator: "FILE", title },
+    content: { path, title, markdown: rendered.rendered ?? rendered.content, rendered },
+    loaded: { rendered: true, assessment: false, relations: false, structure: false },
+    capabilities: {
+      ...emptyCapabilities(),
+      canSubscribe: false,
+      canNavigateChildren: false,
+      readOnlyReason: "This vault has no schema. Edit the Markdown file directly.",
+    },
+    status: emptyStatus(),
+    version: "",
+  };
+}

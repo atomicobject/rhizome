@@ -30,7 +30,7 @@ func (Provider) Descriptor() noteformat.Descriptor {
 		ID:                "markdown",
 		Extensions:        []string{".md"},
 		ProviderVersion:   "markdown-provider-v1",
-		ProjectionVersion: "markdown-projection-v8",
+		ProjectionVersion: "markdown-projection-v9",
 		OwnershipPolicy:   noteformat.OwnershipDefault,
 		Capabilities: noteformat.MustCapabilities(
 			noteformat.CapabilitySourceReading,
@@ -72,8 +72,11 @@ func projectFacts(notePath, content string) (noteformat.ProjectionFacts, []notef
 	diagnostics := make([]noteformat.Diagnostic, 0, 1)
 	if frontmatterErr != nil {
 		diagnostics = append(diagnostics, noteformat.Diagnostic{
-			Code:    "markdown_frontmatter_invalid",
-			Message: frontmatterErr.Error(),
+			Code: "markdown_frontmatter_invalid",
+			// The note is projected without its root metadata, so its type and fields are lost.
+			Category:          noteformat.DiagnosticCategoryMetadata,
+			AffectedOperation: noteformat.DiagnosticOperationMetadataRead,
+			Message:           frontmatterErr.Error(),
 		})
 		frontmatter = nil
 	}

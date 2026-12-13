@@ -22,6 +22,7 @@ import { createContext, useContext, type ReactNode } from "react";
 
 import "./group.css";
 import "./briefing.css";
+import "./briefing-guide.css";
 import { LastChanged, NoIssues, ValidationFreshness } from "./validation-freshness.tsx";
 import { RECORD_CAP } from "./api.ts";
 import type { GroupModelState } from "./load.ts";
@@ -36,6 +37,15 @@ import {
 
 export function openRecord(record: GroupRecord) {
   openNode(record.ref);
+}
+
+/**
+ * Open two records as two tabs. Activating a tab hides this frame, so the
+ * first opens beside and the second, sent last, takes focus.
+ */
+export function openPair([first, second]: readonly [GroupRecord, GroupRecord]) {
+  openNode(first.ref, { beside: true });
+  openNode(second.ref);
 }
 
 export function openMemberIssues(member: Member) {
@@ -140,7 +150,16 @@ function GroupStateLine({ state }: { state: Exclude<GroupModelState, { status: "
  * once the group loads, its loading or failure line until then, and the
  * blocks at once. A missing group shows only its line.
  */
-export function GroupFrame({ state, children }: { state: GroupModelState; children: ReactNode }) {
+export function GroupFrame({
+  state,
+  warningsOnly = false,
+  children,
+}: {
+  state: GroupModelState;
+  /** Show the strip only for a failed refresh or truncated records, as the guide Briefings do. */
+  warningsOnly?: boolean;
+  children: ReactNode;
+}) {
   const ready = state.status === "ready";
 
   // The blocks keep one place in the tree, so they stay mounted, with their
@@ -148,7 +167,11 @@ export function GroupFrame({ state, children }: { state: GroupModelState; childr
   return (
     <main className="gv-page" aria-busy={(ready && state.refreshing) || undefined}>
       <RefreshError.Provider value={ready ? state.refreshError : null}>
-        {ready ? <GroupFacts model={state.model} /> : <GroupStateLine state={state} />}
+        {ready ? (
+          <GroupFacts model={state.model} warningsOnly={warningsOnly} />
+        ) : warningsOnly && state.status === "loading" ? null : (
+          <GroupStateLine state={state} />
+        )}
         {state.status !== "missing" && children}
       </RefreshError.Provider>
     </main>
@@ -202,7 +225,7 @@ export function IssueCount({ record }: { record: GroupRecord }) {
     <button
       type="button"
       className="gv-issues"
-      onClick={() => openIssues({ kind: "note", key: record.path })}
+      onClick={() => openIssues({ kind: "note", key: record.ref.notePath })}
     >
       {record.issueCount} {record.issueCount === 1 ? "issue" : "issues"}
     </button>
@@ -268,15 +291,39 @@ export function LifecycleCounts({ member }: { member: Member }) {
 export function GroupFacts({
   model,
   collection = false,
+  warningsOnly = false,
 }: {
   model: GroupModel;
   collection?: boolean;
+  /** Only a failed refresh or truncated records, or nothing. */
+  warningsOnly?: boolean;
 }) {
   const records = [...model.records.values()];
   const withIssues = records.filter((record) => record.issueCount > 0).length;
   const latest = Math.max(0, ...records.map((record) => record.updatedAt ?? 0));
   const truncated = model.members.filter((member) => member.truncated);
   const refreshError = useContext(RefreshError);
+
+  if (warningsOnly) {
+    if (!refreshError && !truncated.length) return null;
+
+    return (
+      <div className="gv-facts">
+        {refreshError && (
+          <span className="gv-facts-warn" role="status">
+            Could not refresh: {refreshError.message}. Showing what loaded last.
+          </span>
+        )}
+        {truncated.length > 0 && (
+          <span className="gv-facts-warn" role="note">
+            Showing the {RECORD_CAP} most recently changed records of each type;{" "}
+            {truncated.map((member) => memberLabel(model, member, { plural: true })).join(", ")}{" "}
+            {truncated.length === 1 ? "has" : "have"} more.
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="gv-facts">

@@ -1,0 +1,143 @@
+// A view's additions to the workspace header above it (SET_HEADER_MESSAGE): a
+// subtitle beside the title, a few actions, and a switch at the end of the tab
+// row. The workspace draws them and sends a person's choice back here, where
+// the view's own handler runs. In an experience frame each page sets its own.
+import { useEffect, useRef, useSyncExternalStore } from "react";
+
+import { isPlainObject, isString } from "../src/api/parse";
+import {
+  HEADER_ACTION_MESSAGE,
+  HEADER_SHOWN_MESSAGE,
+  SET_HEADER_MESSAGE,
+  type ViewHeaderAction,
+  type ViewHeaderChrome,
+  type ViewHeaderSwitch,
+} from "../src/lib/customViewMessages";
+import { embedded } from "./editSession";
+import { pageStamp, usePageBinding, type PageBinding } from "./pageBinding";
+
+export type { HeaderIcon } from "../src/lib/customViewMessages";
+
+export type ViewHeaderActionInput = ViewHeaderAction & { onSelect: () => void };
+
+export type ViewHeaderSwitchInput = ViewHeaderSwitch & { onChange: (value: string) => void };
+
+export type ViewHeaderInput = {
+  /** Text beside the title, such as the product a knowledge base covers. */
+  subtitle?: string;
+  /** Up to four. `place: "title"` (default) is a button on the title row; `"tabs"` a link ending the tab row. */
+  actions?: ViewHeaderActionInput[];
+  /** A segmented switch ending the tab row, such as how to read the page. */
+  switch?: ViewHeaderSwitchInput;
+};
+
+// The latest input and the host's answer, per page: its tab in an experience frame, else "".
+const inputs = new Map<string, () => ViewHeaderInput | null>();
+
+const shown = new Map<string, boolean>();
+
+const listeners = new Set<() => void>();
+
+const pageKey = (page: PageBinding | null) => page?.tabId ?? "";
+
+function onHostMessage(event: MessageEvent) {
+  if (event.origin !== window.location.origin || event.source !== window.parent) return;
+  const data: unknown = event.data;
+
+  if (!isPlainObject(data)) return;
+  const key = isString(data.tabId) ? data.tabId : "";
+
+  if (data.type === HEADER_SHOWN_MESSAGE) {
+    shown.set(key, data.shown === true);
+
+    for (const listener of listeners) listener();
+
+    return;
+  }
+
+  if (data.type !== HEADER_ACTION_MESSAGE || !isString(data.id)) return;
+  const input = inputs.get(key)?.();
+
+  if (input?.switch?.id === data.id && isString(data.value)) input.switch.onChange(data.value);
+  else input?.actions?.find((action) => action.id === data.id)?.onSelect();
+}
+
+if (embedded) window.addEventListener("message", onHostMessage);
+
+/** The input without its handlers, as the host takes it. */
+function chrome(input: ViewHeaderInput | null): ViewHeaderChrome | null {
+  if (!input) return null;
+  const header: ViewHeaderChrome = {};
+
+  if (input.subtitle) header.subtitle = input.subtitle;
+
+  if (input.actions?.length)
+    header.actions = input.actions.map(({ onSelect: _onSelect, ...action }) => action);
+
+  if (input.switch) {
+    const { onChange: _onChange, ...control } = input.switch;
+    header.switch = control;
+  }
+
+  return header;
+}
+
+// Never a tail call (see customViewMessages.ts): WebKit would name the host as the sender.
+const post = (page: PageBinding | null, header: ViewHeaderChrome | null) => {
+  window.parent.postMessage(
+    { type: SET_HEADER_MESSAGE, header, ...pageStamp(page) },
+    window.location.origin,
+  );
+};
+
+/** Whether the workspace header shows what the view set. */
+export type ViewHeaderState = { shown: boolean };
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * Add a subtitle, actions, or a switch to the workspace header above this
+ * view; null removes them. A note's presentation shows them in the note's
+ * control row: the subtitle after its type, the actions after its views.
+ * Returns `shown`: false on a standalone page and in a sidebar panel, where no
+ * workspace header sits above the view, so the view can draw those controls
+ * itself. Labels and values must come from the vault, never sample text.
+ */
+export function useViewHeader(input: ViewHeaderInput | null): ViewHeaderState {
+  const page = usePageBinding();
+  const key = pageKey(page);
+  const navigation = page?.navigationId;
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const latest = useRef(input);
+  latest.current = input;
+  const json = JSON.stringify(chrome(input));
+
+  useEffect(() => {
+    if (!embedded) return;
+    inputs.set(key, () => latest.current);
+    post(pageRef.current, JSON.parse(json));
+  }, [json, key, navigation]);
+
+  // Removed once the page's view goes, not before each change.
+  useEffect(() => {
+    if (!embedded) return;
+    const stamp = pageRef.current;
+
+    return () => {
+      inputs.delete(key);
+      post(stamp, null);
+    };
+  }, [key, navigation]);
+
+  const answer = useSyncExternalStore(subscribe, () => shown.get(key));
+
+  // Until the workspace answers, a framed view assumes its header shows.
+  return { shown: embedded && answer !== false };
+}

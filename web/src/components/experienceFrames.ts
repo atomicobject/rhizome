@@ -15,6 +15,8 @@ import {
   CLOSE_PAGE_MESSAGE,
   EDIT_SESSION_MESSAGE,
   GENERATION_MESSAGE,
+  HEADER_ACTION_MESSAGE,
+  HEADER_SHOWN_MESSAGE,
   LOCATION_ACCEPT_TIMEOUT_MS,
   LOCATION_MESSAGE,
   RESUME_MESSAGE,
@@ -128,6 +130,28 @@ export class ExperienceFrames {
   /** The height an experience's panel frame last reported for its page, or null. */
   panelContentHeight = (experienceKey: string) =>
     this.frames.get(frameKey({ experienceKey, panel: true }))?.contentHeight ?? null;
+
+  /** What a tab's page of an experience set in its header, if anything. */
+  header = (experienceKey: string, tabId: string) =>
+    this.frames.get(frameKey({ experienceKey }))?.pages.get(tabId)?.header ?? null;
+
+  /** A person chose a header action of a tab's page; only its current navigation hears it. */
+  headerAction(experienceKey: string, tabId: string, id: string, value?: string) {
+    const frame = this.frames.get(frameKey({ experienceKey }));
+    const page = frame?.pages.get(tabId);
+
+    if (!frame || !page) return;
+
+    const message: HostMessage = {
+      type: HEADER_ACTION_MESSAGE,
+      id,
+      tabId,
+      navigationId: page.navigationId,
+    };
+
+    if (value !== undefined) message.value = value;
+    this.post(frame, message);
+  }
 
   /** Why a tab's page could not be shown, if it could not. */
   error = (tabId: string) => this.errors.get(tabId) ?? null;
@@ -400,7 +424,11 @@ export class ExperienceFrames {
 
     // An unchanged location for the page the frame already shows needs no message.
     if (existing?.posted === posted && frame.locatedTab === tabId) {
-      frame.pages.set(tabId, { ...existing, services: showing.services });
+      frame.pages.set(tabId, {
+        ...existing,
+        services: showing.services,
+        headerShown: showing.headerShown,
+      });
 
       return;
     }
@@ -414,6 +442,9 @@ export class ExperienceFrames {
       key,
       declarations: showing.declarations,
       services: showing.services,
+      headerShown: showing.headerShown,
+      // A page updated in place keeps its header until it sets another.
+      header: reused?.header,
       posted,
     });
     recordPagesRetained(frame.experienceKey, frame.pages.size);
@@ -635,6 +666,18 @@ export class ExperienceFrames {
     if (request.kind === "params") {
       if (frame.activeTab === stamp.tabId && frame.showing?.ownsLocation)
         pushViewParams(page.declarations, request.patch);
+
+      return;
+    }
+
+    if (request.kind === "header" && stamp.tabId !== undefined) {
+      frame.pages.set(stamp.tabId, { ...page, header: request.header });
+      reply({
+        type: HEADER_SHOWN_MESSAGE,
+        shown: !frame.panel && page.headerShown === true,
+        tabId: stamp.tabId,
+      });
+      this.publish();
 
       return;
     }

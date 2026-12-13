@@ -246,7 +246,7 @@ export function ageKey(time: number | null) {
 
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
-function recordLine(model: GroupModel, record: GroupRecord): ChangeLine {
+export function recordLine(model: GroupModel, record: GroupRecord): ChangeLine {
   return {
     key: record.key,
     title: record.title,
@@ -265,7 +265,7 @@ export function useMotionMetadata(model: GroupModel, entries: readonly MotionEnt
 }
 
 /** A record's type label: its concrete type's, else its member's. */
-function typeLabelOf(model: GroupModel, record: GroupRecord) {
+export function typeLabelOf(model: GroupModel, record: GroupRecord) {
   const labels = model.typeLabels.get(record.type);
 
   if (labels) return typeLabel(labels, { count: 1 });
@@ -275,7 +275,7 @@ function typeLabelOf(model: GroupModel, record: GroupRecord) {
 }
 
 /** A burst's counts by member, or by implementing type when the one member is an interface. */
-function burstCounts(model: GroupModel, moment: ChangeMoment) {
+export function burstCounts(model: GroupModel, moment: ChangeMoment) {
   if (model.members.length === 1 && model.members[0]?.kind === "interface")
     return moment.byType
       .map((entry) => `${entry.count} ${typeName(model, entry.type, entry.count)}`)

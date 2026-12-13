@@ -47,6 +47,8 @@ export type MemberPlan = {
   description: string;
   count: number;
   issueCount: number;
+  /** Some of its implementors belong to an earlier member, which `count` counts again. */
+  overlaps: boolean;
   /** The concrete types this member stands for that no earlier member claimed. */
   concreteTypes: readonly string[];
   /** Rail names that resolve to this member: its own and nested names adding no types. */
@@ -140,6 +142,8 @@ export type GroupModel = {
   views: readonly GroupView[];
   /** For a collection, its standard Table choice's id; null for a group. */
   tableChoice: string | null;
+  /** For a collection, its standard Board choice's id; null for a group or without one. */
+  boardChoice: string | null;
   /**
    * Labels and groups of every ontology type, for notes outside the group,
    * and of every interface navigation lists, for link targets typed by one.
@@ -158,6 +162,8 @@ export type GroupModelInput = {
   views: readonly GroupView[];
   /** A collection's standard Table choice id; omitted for a group. */
   tableChoice?: string | null;
+  /** A collection's standard Board choice id; omitted for a group. */
+  boardChoice?: string | null;
   typeLabels: ReadonlyMap<string, TypeLabels>;
 };
 
@@ -182,6 +188,7 @@ export function planMembers(group: DisplayGroup): MemberPlan[] {
         description: node.description ?? "",
         count: node.count,
         issueCount: node.issueCount,
+        overlaps: fresh.length < types.length,
         concreteTypes: fresh,
         covers: [node.name],
       };
@@ -440,6 +447,7 @@ function buildMember(
     description: plan.description,
     count: plan.count,
     issueCount: plan.issueCount,
+    overlaps: plan.overlaps,
     concreteTypes: plan.concreteTypes,
     fields,
     summaryField,
@@ -522,6 +530,7 @@ export function buildGroupModel(input: GroupModelInput): GroupModel {
           },
     views: input.views,
     tableChoice: input.tableChoice ?? null,
+    boardChoice: input.boardChoice ?? null,
     typeLabels: withNavigationLabels(input.typeLabels, input.groups),
     truncated: members.some((member) => member.truncated),
   };

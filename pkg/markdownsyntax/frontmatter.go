@@ -1,6 +1,10 @@
 package markdownsyntax
 
-import "strings"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 // Frontmatter returns the YAML source and first body byte. Only an exact ---
 // first line opens frontmatter; a UTF-8 BOM and CRLF are accepted. The closing
@@ -50,4 +54,38 @@ func lineEnd(content string, start int) (end, next int) {
 		end--
 	}
 	return end, next
+}
+
+var yamlErrorLine = regexp.MustCompile(`\bline (\d+): `)
+
+// FrontmatterErrorLocation maps a YAML error message from ExtractFrontmatter to
+// its 1-based line in content and the top-level field that line belongs to.
+// It returns 0 and "" when the parser named no line.
+func FrontmatterErrorLocation(content, message string) (line int, field string) {
+	match := yamlErrorLine.FindStringSubmatch(message)
+	start, end, _, ok := FrontmatterSpan(content)
+	if match == nil || !ok {
+		return 0, ""
+	}
+	yamlLine, _ := strconv.Atoi(match[1])
+	lines := strings.Split(content[start:end], "\n")
+	if yamlLine < 1 || yamlLine > len(lines) {
+		return 0, ""
+	}
+	for i := yamlLine - 1; i >= 0 && field == ""; i-- {
+		field = topLevelKey(lines[i])
+	}
+	return strings.Count(content[:start], "\n") + yamlLine, field
+}
+
+// topLevelKey is the key a `key: value` line at the left margin starts.
+func topLevelKey(line string) string {
+	if line == "" || strings.ContainsAny(line[:1], " \t-#") {
+		return ""
+	}
+	key, _, found := strings.Cut(line, ":")
+	if !found {
+		return ""
+	}
+	return strings.Trim(strings.TrimSpace(key), `"'`)
 }

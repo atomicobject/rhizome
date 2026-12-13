@@ -103,7 +103,7 @@ func TestProjectPreservesPermissiveMalformedFrontmatterBehavior(t *testing.T) {
 	if len(projection.Facts.RootMetadata) != 0 || len(projection.Facts.Tags) != 1 || projection.Facts.Tags[0].Value != "inline" {
 		t.Fatalf("facts = %#v, want non-frontmatter syntax retained", projection.Facts)
 	}
-	if len(projection.Diagnostics) != 1 || projection.Diagnostics[0].Code != "markdown_frontmatter_invalid" || projection.Diagnostics[0].Blocking {
+	if len(projection.Diagnostics) != 1 || projection.Diagnostics[0].Code != "markdown_frontmatter_invalid" || projection.Diagnostics[0].Category != noteformat.DiagnosticCategoryMetadata || projection.Diagnostics[0].Blocking {
 		t.Fatalf("diagnostics = %#v, want one nonblocking frontmatter diagnostic", projection.Diagnostics)
 	}
 }

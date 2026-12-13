@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { JsonObject } from "../api/parse";
+
 import {
   resetChatPaneForTests,
   setChatAvailable,
@@ -14,9 +16,11 @@ import {
   FRAME_READY_MESSAGE,
   LOCATION_ACCEPTED_MESSAGE,
   LOCATION_RENDERED_MESSAGE,
+  OPEN_ISSUES_MESSAGE,
   OPEN_SEARCH_MESSAGE,
   PHASE_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
+  SET_HEADER_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
 } from "../lib/customViewMessages";
@@ -78,6 +82,109 @@ describe("viewRequest", () => {
 
     expect(messageStamp({ type: STAGE_OPS_MESSAGE, ...stamp })).toEqual(stamp);
     expect(messageStamp({ type: STAGE_OPS_MESSAGE, tabId: 7 })).toEqual({});
+  });
+});
+
+describe("a view's header", () => {
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Tests intentionally send malformed headers.
+  const header = (value: unknown) => viewRequest({ type: SET_HEADER_MESSAGE, header: value }, []);
+
+  it("takes a subtitle, actions, and a switch, keeping only the fields it knows", () => {
+    expect(
+      header({
+        subtitle: "Harborview",
+        actions: [
+          { id: "search", label: "Search the KB", icon: "search", extra: 1 },
+          { id: "home", label: "Back to vault Home", icon: "arrow-up-left", place: "tabs" },
+          { id: "link", label: "Copy link", quiet: true },
+        ],
+        switch: {
+          id: "mode",
+          label: "Read the decision as",
+          value: "table",
+          options: [
+            { value: "answer", label: "Answer" },
+            { value: "compare", label: "Compare" },
+          ],
+        },
+      }),
+    ).toEqual({
+      kind: "header",
+      header: {
+        subtitle: "Harborview",
+        actions: [
+          { id: "search", label: "Search the KB", icon: "search" },
+          { id: "home", label: "Back to vault Home", icon: "arrow-up-left", place: "tabs" },
+          { id: "link", label: "Copy link", quiet: true },
+        ],
+        switch: {
+          id: "mode",
+          label: "Read the decision as",
+          value: "table",
+          options: [
+            { value: "answer", label: "Answer" },
+            { value: "compare", label: "Compare" },
+          ],
+        },
+      },
+    });
+    expect(header(null)).toEqual({ kind: "header", header: null });
+  });
+
+  it("refuses what the header cannot draw", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const action = (fields: JsonObject) =>
+      header({ actions: [{ id: "a", label: "A", ...fields }] });
+
+    const option = { value: "a", label: "A" };
+
+    expect(header(undefined)).toBeNull();
+    expect(header({ subtitle: " " })).toBeNull();
+    expect(header({ subtitle: "x".repeat(81) })).toBeNull();
+    expect(action({ icon: "rocket" })).toBeNull();
+    expect(action({ place: "footer" })).toBeNull();
+    expect(action({ label: "" })).toBeNull();
+    expect(
+      header({ actions: Array.from({ length: 5 }, (_, i) => ({ id: `${i}`, label: "A" })) }),
+    ).toBeNull();
+    // An id names one control, so a choice reaches one handler.
+    expect(
+      header({
+        actions: [{ id: "a", label: "A" }],
+        switch: { id: "a", label: "S", value: "a", options: [option, { ...option, value: "b" }] },
+      }),
+    ).toBeNull();
+    expect(header({ switch: { id: "s", label: "S", value: "a", options: [option] } })).toBeNull();
+
+    // Switch values stay in page state, so they are bounded like labels.
+    const long = "x".repeat(65);
+    const options = [option, { ...option, value: "b" }];
+    expect(header({ switch: { id: "s", label: "S", value: long, options } })).toBeNull();
+    expect(
+      header({
+        switch: { id: "s", label: "S", value: "a", options: [option, { ...option, value: long }] },
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("open issues", () => {
+  const open = (scope: JsonObject) => viewRequest({ type: OPEN_ISSUES_MESSAGE, scope }, []);
+  const group = { kind: "group", check: "ontology", code: "type_ambiguous", variant: "Note,Task" };
+
+  it("takes an issue group that fits on the Notes URL", () => {
+    expect(open(group)).toEqual({ kind: "open-issues", scope: group });
+  });
+
+  it("refuses an issue group too long for the Notes URL", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(open({ ...group, check: "c".repeat(129) })).toBeNull();
+    expect(open({ ...group, code: "c".repeat(129) })).toBeNull();
+    expect(open({ ...group, variant: "v".repeat(513) })).toBeNull();
+    // Each part fits, but encoded together they pass the budget.
+    expect(open({ ...group, variant: "&".repeat(400) })).toBeNull();
   });
 });
 

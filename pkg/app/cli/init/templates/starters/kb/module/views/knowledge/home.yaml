@@ -9,3 +9,6 @@ mount:
   group: Knowledge Base
   order: 1
   default: true
+params:
+  - { name: find, kind: string }
+  - { name: concept, kind: string }

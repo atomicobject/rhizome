@@ -5,7 +5,8 @@
 // its selected material), plus release tags. Nothing is authored. A root commit, or one that touches
 // more than BULK_EFFORTS effort records at once (an import or a history rewrite), says nothing about
 // when those efforts landed or closed: their entries keep the commit but carry `date: null`, the commit
-// date as `committed`, and a `bulk` reason.
+// date as `committed`, and a `bulk` reason. `github` is origin's GitHub repository page, when origin is
+// on GitHub, so a view can link a recorded pull request number.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
@@ -42,7 +43,19 @@ export function history(root) {
     });
   const onDefault = defaultEfforts(root, base.tip);
   for (const path of Object.keys(closures)) if (onDefault[path]?.status !== 'complete') delete closures[path];
-  return { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, efforts, closures, onDefault, tags };
+  return { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, github: githubOrigin(root), efforts, closures, onDefault, tags };
+}
+
+/** origin's repository page (`https://github.com/owner/repo`) when origin is on GitHub, else null. */
+export function githubOrigin(root) {
+  let url;
+  try {
+    url = git(root, ['remote', 'get-url', 'origin']).trim();
+  } catch {
+    return null;
+  }
+  const m = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url);
+  return m ? `https://github.com/${m[1]}/${m[2]}` : null;
 }
 
 /**

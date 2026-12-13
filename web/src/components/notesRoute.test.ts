@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { OntologyInterfaceSummary, OntologyTypeSummary } from "../api/types";
 import {
+  boundedViewParams,
   buildNotesLocation,
   buildNotesPath,
   normalizeNotePath,
@@ -139,6 +140,42 @@ describe("parseNotesLocation", () => {
     expect(
       parseNotesLocation("/notes", "?search=architecture&searchTab=search-tab%3A7", ""),
     ).toMatchObject({ search: "architecture", searchTabID: "search-tab:7" });
+  });
+
+  it("keeps the exact Briefing issue group on reload without leaking it into view params", () => {
+    const issueScope = {
+      kind: "group" as const,
+      check: "ontology",
+      code: "type_ambiguous",
+      variant: "Meeting,Note & Task",
+    };
+
+    const url = new URL(
+      buildNotesLocation({ selection: { kind: "issues" }, issueScope, issueKey: "issue-4" }),
+      "http://localhost",
+    );
+
+    const location = parseNotesLocation(url.pathname, url.search, "");
+    expect(location).toMatchObject({ issueScope, issueKey: "issue-4" });
+    expect(location.viewParams).toBeFalsy();
+  });
+
+  it("round-trips a custom view's own issue-named params outside a group-scoped Problems route", () => {
+    const viewParams = "issueCheck=links&issueCode=broken&issueVariant=a";
+
+    const url = new URL(
+      buildNotesLocation({
+        selection: { kind: "group", group: "Delivery" },
+        view: "board",
+        viewParams,
+      }),
+      "http://localhost",
+    );
+
+    const location = parseNotesLocation(url.pathname, url.search, "");
+    expect(location.viewParams).toBe(viewParams);
+    expect(location.issueScope).toBeUndefined();
+    expect(boundedViewParams(viewParams)).toBe(viewParams);
   });
 
   it("parses a scoped selected problem alongside note context", () => {

@@ -402,7 +402,7 @@ describe("Home graph reads", () => {
     // commit that changes the selected type.
     const { rerender } = renderWithQueryClient(tab("__all__"));
     await waitFor(() => expect(http.count("GET", "/api/v1/views")).toBe(1));
-    await screen.findByText("No views are available for All notes.");
+    await screen.findByRole("searchbox", { name: "Search notes" });
     rerender(tab("Spec"));
 
     await waitFor(() => expect(viewSegment("Cards")).toHaveAttribute("aria-pressed", "true"));

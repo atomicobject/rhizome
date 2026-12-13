@@ -92,10 +92,6 @@
   grid-row: 1;
   text-align: right;
 }
-.gv-hint:has(> summary.rz-info) .gv-hint-panel {
-  right: auto;
-  left: 0;
-}
 
 .gv-motion .rz-section-controls {
   flex: 1;

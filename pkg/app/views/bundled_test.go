@@ -249,9 +249,10 @@ func TestBundledScopeDefinitionsHaveStandardSlots(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, catalog.Issues)
 	workspace := findTarget(t, catalog, viewconfig.MountKindWorkspace, "")
+	require.Equal(t, HomeChoiceID, workspace.Choices[0].ID, "Home leads All notes")
 	require.Equal(t, []string{WorkspaceBriefingViewID, WorkspaceOverviewViewID}, choiceViewIDs(workspace))
-	require.Equal(t, viewChoiceID(WorkspaceBriefingViewID, "custom"), workspace.DefaultChoiceID)
-	for _, c := range workspace.Choices {
+	require.Equal(t, HomeChoiceID, workspace.DefaultChoiceID, "All notes opens Home without an authored default")
+	for _, c := range workspace.Choices[1:] {
 		require.False(t, c.Custom)
 		require.NotEqual(t, "overview", c.Renderer)
 	}

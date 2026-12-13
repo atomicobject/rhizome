@@ -6,6 +6,12 @@
 
 - Opening the chat model picker retries missing model lists. If a list is still unavailable, the picker shows “Default model” under the agent’s name.
 - Knowledge Base follow-ups: commitments from meetings are `KbClaim(kind: follow-up)` records with owners, a due date or timeframe, and an open, done, or dropped status. `kb-graph.mjs apply` rejects malformed ones. **Definition & delivery → Follow-ups** groups them by when they are owed or by owner, Home shows what each organization owes, and follow-ups get their own record page and appear on the meetings, questions, and records they touch. Actors gain an `organization`; tag your own organization `home` to list what others owe first. The `kb` skill extracts, closes, and answers questions about follow-ups, and answers KB questions from the YAML graph rather than grep alone.
+- **All notes** opens on a shared **Home** in every vault, with or without a starter: search, a vault map of areas and folders, a personal reading list, **Continue reading** for notes you actually opened, and **Recently changed** grouped for catch-up since a marker only you move. Briefing and Overview stay beside it, and links, saved choices, and authored defaults still take precedence.
+- All notes, group, and type **Briefings** name each finding and the records it affects, and open that exact set in Problems or a type's Table.
+- Knowledge Base: Home checks a product decision by name, and a topic directory files concepts under their areas. A decision opens as **Answer**, **Compare** with the position it replaced, or **Trace** through its replacement chain to the cited passages.
+- Agentic Engineering: **Story review** on Home, with **Criteria** reading the evidence in effort reports, **Settle** carrying the exact **Drift** selection, and **Compare** matching sources by story ID.
+- Custom views can set the workspace header's subtitle, actions, and a tab-row switch (`useViewHeader`), open a type's Table at only chosen records (`recordsParams`), and keep their scroll position on Back and Forward.
+- Validation reports `note_metadata_invalid`, with the field and line when known, for a note whose frontmatter does not parse, even when that leaves the note untyped. Existing indexes refresh on upgrade.
 
 ## [v0.58.0] - 2026-12-07
 

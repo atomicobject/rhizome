@@ -4,7 +4,7 @@ id: SPEC-0143
 aliases: [SPEC-0143]
 summary: "The Agentic Engineering starter's Delivery experience and skill place every spec, story, and effort by evidence from the index and from Git, organize the site by who must act next, and give agents and people the same actions for reading work in flight and settling the record."
 spec-status: active
-last-updated: 2026-12-04
+last-updated: 2026-12-13
 ---
 
 # Agentic Engineering delivery
@@ -37,14 +37,13 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 ### US1 - See what needs me now
 
 - id:: ^SPEC-0143-US1
-- summary:: A lead opens Delivery Home and sees a ranked, capped list of what needs a person now, each row naming its evidence, followed by work in flight, the state of the contracts, and what shipped since the last release.
+- summary:: A lead opens Delivery Home to find checks that need a person, efforts still marked active and stories awaiting review.
 - status:: satisfied
 
 #### Acceptance Criteria
 
-- Home lists at most seven "Needs you" rows from fixed-priority signals: changes ready to merge with a closed effort, decisions waiting, owed checks on landed efforts (overdue first), changes in review that are not ready with the blocking fact, landed efforts still open, branches with an effort and no pull request for seven days, and one bulk row for stories to settle.
-- Each row has a title, a reason sentence naming the evidence, a link to the record, and a request an agent can act on. The empty state names every signal it checked.
-- Below the list, Home shows work in flight with a gate track per effort, three linked contract counts that open exactly the records they count, and, last, what landed since the newest release tag or in the last 14 days when no tag exists, saying which.
+- Home lists checks that need a person with their owners, links to the work behind them and names efforts still marked active.
+- A lead can open Story review (US12), explore the project and see which sources the view could read. A failed read stays distinct from an empty result.
 - A first-day repository shows one start card and the unsettled setup placeholders by name instead of empty sections.
 
 ### US2 - Follow work in flight across branches
@@ -169,6 +168,19 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 - Ontology changes are additive: optional effort fields for pull requests, close date, owner, and follow-up; optional effort sections; typed frozen-scope relations; Decision items; and a DecisionLog type.
 - `rzm validate all` reports no new findings on an existing repository after upgrade.
 - Old stage view ids resolve for one release as hidden aliases of the new tabs.
+
+### US12 - Review one story against its effort
+
+- id:: ^SPEC-0143-US12
+- summary:: Carry the selected Drift set into Settle, compare sources by story ID and read the effort evidence beside the criteria.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Home pairs checks filtered by owner with Story review. Each review link opens the set it counts. An empty Drift selection stays empty in Settle.
+- Settle shows one story at a time, its exceptions and the proposed edit. Leaving the story as authored changes nothing. The reviewer can preview an individual change or the selected set.
+- Compare sources explains differences in both directions between the review list and the default preview by story ID. A refused preview does not count as an empty list.
+- Criteria shows what the effort reports beside the selected story's criteria. An unreadable report is distinct from a report that omits a criterion.
 
 ## Requirements
 

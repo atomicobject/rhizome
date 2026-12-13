@@ -27,6 +27,8 @@ import type { BridgeServices } from "../views/viewBridge";
 import { useLocationSnapshot } from "./locationStore";
 import type { ExperienceShowing } from "./experienceFrameRecords";
 import { ExperienceFrames } from "./experienceFrames";
+import { useViewHeaderSlots } from "./ConfiguredViewHeader";
+import { ViewHeaderChromePortals } from "../views/ViewHeaderChrome";
 import { NOTES_ROOT_PATH } from "./notesRoute";
 
 const LayerContext = createContext<ExperienceFrames | null>(null);
@@ -263,6 +265,7 @@ export function ExperiencePlaceholder({
 }: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const declarations = useMemo(() => view.definition.params ?? [], [view.definition.params]);
+  const headerShown = !panel && Boolean(useViewHeaderSlots());
 
   // Declared params live on the workspace URL (SPEC-0110); another app route
   // leaves the last workspace query in place.
@@ -305,6 +308,7 @@ export function ExperiencePlaceholder({
         services: stableServices,
         ownsLocation: !panel && isNotesPath(window.location.pathname),
         panel,
+        headerShown,
       },
       box.current,
     );
@@ -313,6 +317,7 @@ export function ExperiencePlaceholder({
     declarations,
     experienceKey,
     frames,
+    headerShown,
     panel,
     paramsJSON,
     preferenceSlot,
@@ -333,6 +338,10 @@ export function ExperiencePlaceholder({
 
   const error = useSyncExternalStore(frames.subscribe, () => frames.error(tabId));
 
+  const header = useSyncExternalStore(frames.subscribe, () =>
+    panel ? null : frames.header(experienceKey, tabId),
+  );
+
   return (
     <div
       ref={box}
@@ -340,6 +349,10 @@ export function ExperiencePlaceholder({
       data-experience={experienceKey}
       aria-busy={shown ? undefined : true}
     >
+      <ViewHeaderChromePortals
+        header={header}
+        onAction={(id, value) => frames.headerAction(experienceKey, tabId, id, value)}
+      />
       {error ? (
         <p role="alert" className="experience-placeholder__status">
           {view.name} could not open. {error}

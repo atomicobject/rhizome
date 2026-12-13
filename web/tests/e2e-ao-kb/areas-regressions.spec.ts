@@ -87,12 +87,8 @@ test("a request button is the kit's chat button, and copies its request", async 
 test("narrow frames do not scroll sideways: a narrow window, the chat pane, and the panel", async ({
   page,
 }) => {
-  const pages = [
-    HOME,
-    ...AREAS.map((a) => area(a.view)),
-    list("assertion"),
-    record(fixture().claim.path),
-  ];
+  const recordPage = record(fixture().claim.path);
+  const pages = [HOME, ...AREAS.map((a) => area(a.view)), list("assertion"), recordPage];
 
   await page.setViewportSize({ width: 728, height: 900 });
 
@@ -103,19 +99,28 @@ test("narrow frames do not scroll sideways: a narrow window, the chat pane, and 
   }
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(HOME);
-  const show = page.getByRole("button", { name: "Show right pane" });
-  await expect(show.or(page.getByRole("tablist", { name: "Right pane" }))).toBeVisible();
 
-  if (await show.isVisible()) await show.click();
-  await page
-    .getByRole("tablist", { name: "Right pane" })
-    .getByRole("tab", { name: "Chat" })
-    .click();
+  const openChat = async () => {
+    const show = page.getByRole("button", { name: "Show right pane" });
+    await expect(show.or(page.getByRole("tablist", { name: "Right pane" }))).toBeVisible();
+
+    if (await show.isVisible()) await show.click();
+    await page
+      .getByRole("tablist", { name: "Right pane" })
+      .getByRole("tab", { name: "Chat" })
+      .click();
+  };
+
+  await page.goto(HOME);
+  await openChat();
 
   for (const url of pages) {
     await page.goto(url);
     await expect(content(page).locator("main").first()).toBeVisible();
+
+    // A note's view page starts with the pane closed and remembers that choice apart.
+    if (url === recordPage) await openChat();
+
     await expect(page.getByRole("tabpanel", { name: "Chat" })).toBeVisible();
     expect(await overflows(page), url).toBe(false);
     expect(

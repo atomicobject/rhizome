@@ -58,7 +58,10 @@ import (
 // exclusions such as notes AND NOT notes/private/**/*.md.
 // v31: section_neighbor edges record authored occurrence ordinals so indexed
 // outbound SUBTREE neighbors preserve authored source order.
-const OntologyMaterializationVersion = 31
+// v32: a note whose metadata does not read (frontmatter that is not valid YAML)
+// carries a note_metadata_invalid issue naming its field and line, instead of
+// silently losing its type.
+const OntologyMaterializationVersion = 32
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.
