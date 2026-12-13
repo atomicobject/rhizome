@@ -178,6 +178,15 @@ export function restoreDesktopViewState(vaultPath: string | null | undefined): v
     if (!matches) return;
     storage.setItem(RESTORED_KEY, "1");
 
+    if (pendingHostViewState) {
+      for (const key of Object.keys(storage)) {
+        if (isAllowlistedViewStateKey(key) && !Object.hasOwn(payload.entries, key)) {
+          storage.removeItem(key);
+          notifyDesktopViewState(key);
+        }
+      }
+    }
+
     for (const [key, value] of Object.entries(payload.entries)) {
       if (
         isAllowlistedViewStateKey(key) &&

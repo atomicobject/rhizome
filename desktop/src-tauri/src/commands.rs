@@ -905,6 +905,7 @@ pub async fn desktop_request(
             repository,
             worktree,
         } => {
+            windows::capture_departure(&window, worktree.as_deref());
             app.state::<Sessions>()
                 .set_target(&app, window.label(), repository, worktree);
             Ok(Value::Null)
