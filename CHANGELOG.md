@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Rhizome’s skill authoring guide now shows how to use the index to narrow a search before opening notes. The Knowledge Base and Agentic Engineering skills explain how to check sources, conflicting claims and delivery evidence.
 - Desktop remembers your sidebar selection, open tabs and active tab when you switch vaults or worktrees. Opening the same vault in a second window copies the current view once. Each window then keeps its own tabs.
 - **Decisions** opens faster in large Knowledge Bases by using the index to find which assertions have a Connections section.
 - Unified Agents, Tasks, and sidebar chat: **Notes** and **Agents** are now the two primary toolbar destinations (with **Ontology**, **Explorer**, **GraphQL**, and **Tasks** in the **More** menu across Web and Desktop). Sidebar chat supports multiple tabs with independent drafts and citations, inserts newly created chats into the Agents rail immediately, and tracks open chats with **In sidebar** and **Back to note**. Tasks live under Agents with an **All runs** view, **Needs you** filter, a per-vault delivery default for new tasks (`tasks.defaultLand`), blocker-first status (including disconnected Desktop hosts), explicit delivery evidence distinguishing local commits from verified pushes and open PRs, and one private task conversation per task with run-scoped and future-instruction reply targets.

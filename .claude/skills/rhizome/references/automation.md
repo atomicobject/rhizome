@@ -85,6 +85,8 @@ How a task runs shapes how to write one:
 - Each task runs once per person and repository while that person's Rhizome app or runtime is up. The repository default is to notify the person; `tasks.defaultMode` in `.rhizome/config.yml` sets it, and `rzm tasks mode <task> auto|notify|off|default` is each person's override.
 - By default a background run works in its own worktree and commits there; the person reviews the branch and opens the pull request. A task that declares `writes: [<glob>, ...]` runs in the open checkout instead and commits only its changed files that match, leaving the person's own changes alone and undoing changes under `.agents/` or `.rhizome/` that no pattern names. Declare the narrowest `writes` that covers the work: widening it later makes the task wait for each person's `rzm tasks approve <task>`. Pushing happens only when `tasks.allowPush` and the person both allow it. Write the prompt to end with a message saying what changed.
 
+For a saved script or module action, use `references/skill-scripts.md` before writing the query. Select candidates from indexed fields and fetch expensive details only for the selected records. Check internal reads as well as the size of the final result.
+
 ## Write for unattended runs
 
 No one is there to answer a question or approve a prompt, so remove the guesses in advance:

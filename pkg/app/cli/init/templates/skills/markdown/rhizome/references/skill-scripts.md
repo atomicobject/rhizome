@@ -4,67 +4,66 @@ Saved code-mode scripts (`scripts/*.js`) earn their keep for **deterministic, re
 
 Do **not** ship a rigid catch-all inquiry script for bespoke, open-ended, or nuanced questions. Catch-all scripts either default too narrow (silently returning 0–1 lexical hits) or dump hundreds of KB of duplicated metadata without Markdown note bodies, forcing scratch files and N follow-up `read_file` calls. Teach agents to compose **dynamic inline `rzm agent code execute <<'JS'`** programs (`references/code-mode.md`) over live schema, recipes, semantic/filtered `ontologyQuery`, and batched `rzm.files({ inputs, includeContent: true })` instead.
 
-Put mechanics in a saved script and keep judgment in the skill's prose:
+## Budget the work before the output
 
-- Paging, coverage, deduplication, and tracking which route reached each record belong in the script. Page until `extensions.typedRoots` reports `complete`, and return the coverage status with the data; reserve a `total` count for complete coverage and report `rowsRead` otherwise.
-- Skip writing a script when the core work is a single GraphQL query, a saved recipe, or an open-ended question better answered by dynamic inline `code execute`.
-- Prefer one nested typed query over fanned-out recipe or query calls when reverse fields connect the records. For independent calls over a dynamic list, follow the batching example in `references/code-mode.md`. A script may still run a saved recipe that answers part of the question.
-- Read the type profile from `ontologyReference` (`profile.lifecycleField`, `gapFields`, `summaryField`, and each enum value's `stage`) instead of hardcoding stage or field names, so the script survives schema edits.
-- Select content that answers the activity's question—including readable summaries, authored sections, or bounded `rzm.files({ inputs, includeContent: true, budgetChars })` bodies—rather than metadata-only blobs that force follow-up file reads. Counts, timestamps, and missing fields describe the collection but do not explain its subjects.
-- Default open-ended or topic scripts to semantic-first with honest lexical fallback and explicit degraded-lane warnings, rather than silent lexical-only defaults.
-- Treat empty optional fields and absent links as context. Report an obligation or problem only when a declared validation rule, policy, or accepted commitment supports it. Do not infer priority or a next action from absence alone.
-- Keep output tight, non-redundant, and harness-sized: project only needed fields, never duplicate the same hits across two keys (such as grouped + flat full-record arrays), return ≤ ~8–10 KB directly on stdout, and when a rich multi-record packet legitimately exceeds ~10 KB (for example 15–45 KB), format clean Markdown (or JSONL) to a temp file and return only `{ outPath, bytes, lines, counts, truncated }` for one clean `read_file` (`references/code-mode.md`). Keep gaps, warnings, and truncation visible; a capped list must never read as a count.
-- Measure wall time and output size, and test the script against a fixture or a disposable copy of the vault, including empty and high-volume cases.
+1. Decide whether the user needs a count, examples or an exhaustive result. Use indexed `groupCounts` for supported aggregates. Check grouping, distinctness and truncation. For a list, push filters, order and limits into GraphQL.
+2. Survey indexed fields first. Select IDs, canonical refs and just enough facts to choose the next read. For optional sections, check presence with a cheap field such as `notePath` where supported. Requesting `content`, `workspace` or `locator` for every row can open every source before JavaScript gets to filter or slice. A tiny return value can hide an expensive query.
+3. Prefer nested selections for cheap linked fields. For expensive details, deduplicate eligible refs, skip empty batches and fetch just the required records with `nodes` or `rzm.files`. Bound independent calls and await dependencies. Preserve per-item errors and missing refs. Apply audience and scope rules before returning anything.
+4. A typed link can omit an authored ID, unresolved target or undeclared relation. When these affect the answer, read the original values for the selected records. Check other representations such as frontmatter separately. A missing section alone proves little.
+5. Keep page counts separate from totals. Follow `extensions.typedRoots` per alias for exhaustive work. Narrow on unknown candidate bounds. For a preview, report what you skipped and the next offset. Aim below 6 KiB with one copy of each fact. On spill read `.result` from `outputFile`. Preserve warnings and coverage.
 
-SKILL.md names each script, when to run it, its input, and how to read its output, without repeating the query. Shape each script to its activity rather than copying a template. This example shows typed collection mechanics, not a mandatory brief format. Adapt its content and relationships to the activity before shipping it:
+Discover stable fields while authoring. For a script that must adapt to different schemas, inspect `ontologyReference` for `profile.lifecycleField`, `summaryField`, `gapFields` and enum stages. Missing optional data does not establish an obligation. Keep judgments in the skill. Document inputs, scope, result meaning and when to continue.
 
-```js
-// Where one workflow type stands: counts by stage, active records with
-// summaries, open validation issues, and recent changes, from typed reads only.
-// rzm agent code execute --input '{"type":"Project"}' < scripts/brief.js
-const { type, days = 14 } = input ?? {};
-if (!type) throw new Error('Pass --input \'{"type": "<TypeName>"}\'');
+## Example: preview a sparse section
 
-// The type profile names the lifecycle, summary, and gap fields, and each enum
-// value declares its stage, so nothing here hardcodes this vault's vocabulary.
-const [ref, schema] = await Promise.all([rzm.ontologyReference({ type }), rzm.ontologyQuerySchema({ type })]);
-if (!ref.ok) return ref;
-if (!schema.ok) return schema;
-const def = ref.payload.types[0];
-const { lifecycleField: life, summaryField, gapFields = [], shape } = def.profile ?? {};
-const field = name => def.fields.find(f => f.name === name);
-const stageOf = Object.fromEntries((field(life)?.enum?.values ?? []).map(v => [v.name, v.stage]));
-const select = name => field(name)?.kind === "section" && !field(name)?.list
-  ? `${name} { content }`
-  : ["link", "reverse"].includes(field(name)?.kind) ? `${name} { ... on Node { title path } }` : name;
-const selection = [...new Set(["title", "path", "updatedAt", "issueCount", life, summaryField, ...gapFields].filter(Boolean))].map(select).join(" ");
+This example assumes the KB starter's `Assertion` type in an authorized internal vault. Substitute your own note type, root and optional section. This answers “Show examples of authored Connections on this page.” It cannot classify settled questions or count all links. Preserve the serialized ref even for filenames containing `#`.
 
-// Page until coverage is complete; a capped list is not a count.
-const root = schema.payload.roots?.[0]?.name;
-if (!root) return { type, error: "no typed root; pass a concrete type" };
-const rows = [];
-let coverage = { hasMore: true, nextOffset: 0 };
-while (coverage?.hasMore) {
-  const page = await rzm.ontologyQuery({ query: `{ rows: ${root}(first: 200, offset: ${coverage.nextOffset}) { ${selection} } }` });
-  if (!page.ok || page.payload.errors?.length) return page;
-  rows.push(...page.payload.data.rows);
-  coverage = page.payload.extensions?.typedRoots?.rows;
-}
-
-const flagged = rows.filter(r => r.issueCount);
-const active = rows.filter(r => stageOf[r[life]] === "active");
-const emptyOptionalFields = r => gapFields.filter(f => r[f] == null || r[f] === "" || (Array.isArray(r[f]) && !r[f].length));
-const tally = values => values.reduce((counts, v) => ({ ...counts, [v]: (counts[v] ?? 0) + 1 }), {});
-const since = Date.now() - days * 864e5;
-const complete = coverage?.status === "complete";
-return {
-  type, shape, coverage: coverage?.status ?? "unknown", rowsRead: rows.length, total: complete ? rows.length : undefined,
-  byStage: life ? tally(rows.map(r => stageOf[r[life]] ?? "unset")) : undefined,
-  inMotion: { rowsRead: active.length, first: active.slice(0, 10)
-    .map(r => ({ title: r.title, path: r.path, [life]: r[life], summary: field(summaryField)?.kind === "section" ? r[summaryField]?.content : r[summaryField], emptyOptionalFields: emptyOptionalFields(r) })) },
-  needsAttention: { rowsRead: flagged.length, first: flagged.slice(0, 10).map(r => ({ title: r.title, path: r.path, issues: r.issueCount })) },
-  recentlyChanged: rows.filter(r => Date.parse(r.updatedAt) >= since)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
-    .map(r => `${r.updatedAt.slice(0, 10)} ${r.title}`),
+```bash
+rzm agent code execute --input '{"offset":0}' <<'JS'
+const offset = input?.offset ?? 0;
+const page = await rzm.ontologyQuery({
+  query: `query Page($offset: Int!) {
+    rows: assertion(first: 100, offset: $offset) {
+      ref { ref }
+      connectionsSection { notePath }
+    }
+  }`, variables: { offset }
+});
+if (!page.ok || page.payload.errors?.length) return page;
+const { data, extensions } = page.payload;
+const refs = [...new Set(data.rows.filter(r => r.connectionsSection).map(r => r.ref.ref))];
+const sample = refs.slice(0, 4);
+const summary = {
+  rowsRead: data.rows.length, sectionsOnPage: refs.length,
+  omitted: refs.length - sample.length, coverage: extensions, warnings: page.payload.warnings
 };
+if (!sample.length) return { ...summary, previews: [] };
+const detail = await rzm.ontologyQuery({
+  query: `query Preview($refs: [String!]!) {
+    nodes(refs: $refs, first: 4) {
+      pageInfo { truncated }
+      items { requestedRef error { code } node {
+        ... on Assertion { path connectionsSection { content } }
+      } }
+    }
+  }`, variables: { refs: sample }
+});
+if (!detail.ok || detail.payload.errors?.length) return { ...summary, detail };
+const { items, pageInfo } = detail.payload.data.nodes;
+return {
+  ...summary, pageInfo, detailCoverage: detail.payload.extensions, detailWarnings: detail.payload.warnings,
+  previews: sample.map(ref => {
+    const item = items.find(x => x.requestedRef === ref);
+    const text = item?.node?.connectionsSection?.content;
+    return text == null ? { ref, gap: item?.error?.code ?? "missing section" }
+      : { path: item.node.path, excerpt: text.slice(0, 240), clipped: text.length > 240 };
+  })
+};
+JS
 ```
+
+For an audit, inspect all qualifying refs in bounded batches and preserve the original values. For a brief, choose the most informative evidence and explain what it means. Use `references/code-mode.md` for batching, partial outcomes and file omissions.
+
+## Verify the default path
+
+Run the installed example with no qualifying sections, a sparse match and enough matches to exceed a batch. Check how many candidates, detail records and bytes cross each boundary, including calls inside the script. Compare wall time and answer fidelity. Include an authored ID that a resolved link might drop. An empty candidate set should cause zero detail calls.
