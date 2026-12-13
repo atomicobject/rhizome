@@ -1,0 +1,13 @@
+apiVersion: rhizome.view.v1
+id: kb.reader
+name: Home
+source:
+  kind: custom
+  entry: reader.tsx
+mount:
+  kind: group
+  group: Knowledge Base
+  order: 1
+  default: true
+params:
+  - { name: area, kind: string }
