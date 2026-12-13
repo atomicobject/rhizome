@@ -1,8 +1,13 @@
+---
+summary: "Use the KB skill to ingest sources, curate evidence, refresh summaries and answer questions."
+reference-kind: guide
+---
+
 # Knowledge Base (`kb`)
 
 The optional standalone `kb` starter gives any repository a graph-first, AI-maintained Knowledge Base directly in Rhizome—with zero `.kb/config/vault.md`, `_model/*.yaml`, `uv`, or binding-compiler ceremony.
 
-> **Ignore legacy `ao-kb` skills in `kb` repositories:** Once a repository uses the `kb` starter, ignore any globally or locally installed `ao-kb` skills or `/ao-kb:*` commands and use ONLY the `kb` skill. If an unmigrated `ao-kb` setup is present, follow the migration section below.
+> **Ignore legacy `ao-kb` skills in `kb` repositories:** Once a repository uses the `kb` starter, ignore any globally or locally installed `ao-kb` skills or `/ao-kb:*` commands and use the `kb` skill or its shortcuts. If an unmigrated `ao-kb` setup is present, follow the migration section below.
 
 ## Hybrid Spine + YAML `RECORD` Architecture
 
@@ -10,7 +15,7 @@ Human-read prose stays in a **4-type Markdown spine**, while dense relational mo
 
 - **Markdown spine (`KbEvidence` / `KbEndpoint`):**
   - `Source` (`sources/**/*.md`, raw evidence archived under `sources/_raw/`)
-  - `Assertion` (`assertions/**/*.md`, optional human-authored Markdown claims)
+  - `Assertion` (`assertions/**/*.md`, citable Markdown claims for Area and Neighborhood findings)
   - `Concept` (`concepts/**/*.md`, glossary and domain prose)
   - `Artifact` (`artifacts/**/*.md`, stakeholder briefs, decision memos, saved inquiry reports)
   - Plus navigation/curation documents: `ConflictRegistry`/`ConflictEntry`, `MapOfContent`, `Submission`, and `CurationDocument`.
@@ -39,11 +44,13 @@ Supported raw evidence extensions under `sources/_raw/**` (and `products/<slug>/
 
 ## `kb` Skill Routes & Built-In Tooling
 
-The starter installs one router skill (`kb`) with focused references under `agents/skills/kb/references/`, including:
+Ask the `kb` skill to "ingest this transcript" or use the `kb-ingest` skill. Both include curation and immediate updates to affected Neighborhoods and Areas, including parent summaries. Weekly maintenance compares evidence across ingestions and proposes broader improvements.
+
+Use the `kb-curate` skill for existing records, the `kb-next` skill for read-only recommendations or the `kb-brief` skill for a grounded brief. All four shortcuts use the same references as `kb`, including:
 
 - **`inquire.md`** — cross-layer inquiry with a progressive-disclosure ladder (Areas, then a dense Concept's Neighborhood summaries, then only the delta or member leaves), inline `rzm agent code execute <<'JS'` composition, `inquire.js`, and GraphQL templates
 - **`areas.md`** and **`neighborhoods.md`** — reading and maintaining `Area` regions and the `Neighborhood` quarters inside dense Concepts, plus read-only unfiled and hygiene triage reports
-- **`ingest.md`** — raw source archiving + parallel Map→Reduce transcript disentanglement and replay protocol
+- **`ingest.md`** — source archiving, parallel transcript extraction, verified curation, summary refresh and replay
 - **`model.md`** — authoring workflows, operational reality (`as_is`/`specimen`), logical data models, MCP/agents, transitions, and checks
 - **`hypothesize.md`** — competing options, falsifiers, tensions, and decision graduation without premature commitment
 - **`steer.md`** — active decided approaches, `impact because cause` risks, opportunities, and per-item definition strategies

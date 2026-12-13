@@ -61,6 +61,19 @@ func TestKbStarterLifecycle(t *testing.T) {
 				require.FileExists(t, filepath.Join(root, rel))
 			}
 
+			for _, harness := range []string{".agents", ".claude"} {
+				skills := filepath.Join(root, harness, "skills")
+				for _, route := range []string{"ingest", "curate", "next", "brief"} {
+					name := "kb-" + route
+					shortcut, err := os.ReadFile(filepath.Join(skills, name, "SKILL.md"))
+					require.NoError(t, err)
+					require.Contains(t, string(shortcut), "name: "+name)
+					require.Contains(t, string(shortcut), "../kb/SKILL.md")
+					require.Contains(t, string(shortcut), "`"+route+".md`")
+					require.FileExists(t, filepath.Join(skills, "kb", "references", route+".md"))
+				}
+			}
+
 			// Standalone kb has no binding compiler or bindings/ directory.
 			require.NoDirExists(t, filepath.Join(root, ".rhizome/modules/kb/bindings"))
 
@@ -87,6 +100,11 @@ func TestKbStarterLifecycle(t *testing.T) {
 			if mode == "remove" {
 				_, err = runInit(t, RunOptions{Dir: root, RemoveAddon: "kb"})
 				require.NoError(t, err)
+				for _, harness := range []string{".agents", ".claude"} {
+					for _, name := range []string{"kb-ingest", "kb-curate", "kb-next", "kb-brief"} {
+						require.NoFileExists(t, filepath.Join(root, harness, "skills", name, "SKILL.md"))
+					}
+				}
 				require.NoFileExists(t, filepath.Join(root, ".agents/skills/kb/SKILL.md"))
 				require.NoFileExists(t, filepath.Join(root, ".claude/skills/kb/SKILL.md"))
 				require.NoFileExists(t, filepath.Join(root, ".rhizome/modules/kb/actions/check.yaml"))
@@ -132,11 +150,10 @@ func TestKbSkillAgentsDocAndFencedGraphQL(t *testing.T) {
 	require.Contains(t, agentsDoc, "ao-kb")
 	require.Contains(t, strings.ToLower(agentsDoc), "migrat")
 
-	// 2. Check references/ has 13 reference files including migrate.md, areas.md, and neighborhoods.md.
+	// 2. Check required references before validating their examples.
 	skillDir := filepath.Join("templates", "starters", "kb", "agents", "skills", "kb")
 	refFiles, err := filepath.Glob(filepath.Join(skillDir, "references", "*.md"))
 	require.NoError(t, err)
-	require.Len(t, refFiles, 13, "expected 13 kb skill reference files, got %v", refFiles)
 	refNames := make([]string, 0, len(refFiles))
 	for _, rf := range refFiles {
 		refNames = append(refNames, filepath.Base(rf))

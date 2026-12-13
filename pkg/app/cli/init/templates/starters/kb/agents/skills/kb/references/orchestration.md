@@ -17,6 +17,7 @@ Assign roles by cognitive demand, not rigid brand names:
 1. **Map → Reduce Ingestion (`references/ingest.md`):**
    - Fan out up to 5 read-only Map specialists (Evidence & Quotes, Logical Data Model, Workflows & Rules, Components/MCP/Agents & Behaviors, Tensions & Hypotheses).
    - Only the single Coordinator reconciles canonical IDs, checks existing records for conflicts, executes `kb-graph.mjs apply --batch` (auto-computes missing `quote_hash` values; pass `--recompute-hashes` only to refresh existing ones, and `--expected-hash <sha256>` for safe replay when intervening edits matter), and runs `verify-quotes.mjs`.
+   - After verification, finish the curation and targeted summary updates in `references/ingest.md` §4.
    - If any Map worker fails or times out, re-run only the missing specialist and replay `kb-graph.mjs apply --batch` idempotently (same deterministic `id`s → zero duplicates).
 2. **Deterministic Audit → Isolated Judge (`references/challenge.md`):**
    - Run Stage 1 deterministic scripts (`thin-ice.js` / `kb-graph.mjs audit` + `verify-quotes.mjs`) to generate a bounded `JudgePacket`.
@@ -33,5 +34,5 @@ Stop iterating and present results when **any** of the following holds:
 
 ## 4. Graceful Single-Agent Degradation
 
-When subagent delegation is unavailable or the task is small (<200 lines of new source text or a single focused query):
-- Execute the exact same pipeline sequentially in one context: run the 5 extraction lenses in order, write via one `kb-graph.mjs apply --batch`, run Stage 1 deterministic audits, and perform a deliberate self-challenge pass strictly anchored to Stage 1's `JudgePacket` (explicitly noting that the judge pass was not context-isolated).
+For ingestion without delegation or with a single small, single-topic source (under 200 lines):
+- Execute the exact same pipeline sequentially in one context: run the 5 extraction lenses in order, write via one `kb-graph.mjs apply --batch`, run Stage 1 deterministic audits, and perform a deliberate self-challenge pass strictly anchored to Stage 1's `JudgePacket` (explicitly noting that the judge pass was not context-isolated). Finish ingest §4 in the same context.

@@ -167,8 +167,8 @@ async function misfit(gql, tree, area) {
 export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
   const { areas, outline, ranked } = await core.readAreaOutline(gql);
   if (!outline) return { selected: [], packets: [], proposals: [] };
-  const selected = area ? [{ path: area, mode: 'patch' }] : core.selectRefresh(outline, ranked, top);
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
+  const selected = area ? [{ path: area, mode: byPath.get(area)?.summarizedAt ? 'patch' : 'rewrite' }] : core.selectRefresh(outline, ranked, top);
   const notes = new Map(areas.map((a) => [a.path, a]));
   const tree = core.buildTree(areas);
   const out = [];
@@ -180,7 +180,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
     const eligible = members.rows.filter((r) => !(a.audience === 'client' && RESTRICTED.has(r.sensitivity ?? '')) && !core.isWithdrawn(r) && !core.isSuperseded(r));
     const { claims: chosen, selection } = core.pickClaims(eligible, members, { since: rewrite ? null : a.summarizedAt });
-    const detail = chosen.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chosen.map((r) => r.path))}}], first: ${chosen.length}) { path kbId headline kind confidence validFrom content } }`)).r : [];
+    const detail = chosen.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chosen.map((r) => r.path))}}], first: ${chosen.length}) { path kbId headline kind confidence validFrom provenanceSource content } }`)).r : [];
     const byClaim = new Map(detail.map((c) => [c.path, c]));
     const visibleChildren = a.children.filter((p) => a.audience !== 'client' || byPath.get(p).audience !== 'team');
     const fresh = visibleChildren.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
@@ -205,7 +205,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
       failingFindings: a.findings.filter((f) => !f.ok).map(redactFinding),
       selection,
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
-        id: c.kbId, path: c.path, headline: clip(c.headline, 200), kind: c.kind, confidence: c.confidence, validFrom: c.validFrom ?? null, excerpt: claimExcerpt(c.content), ...(changed ? { changed: true } : {}),
+        id: c.kbId, path: c.path, headline: clip(c.headline, 200), kind: c.kind, confidence: c.confidence, validFrom: c.validFrom ?? null, source: c.provenanceSource ?? null, excerpt: claimExcerpt(c.content), ...(changed ? { changed: true } : {}),
       })),
       children: visibleChildren.map((p) => ({ path: p, title: byPath.get(p).title, summary: clip(byPath.get(p).summary, 600), members: byPath.get(p).members })),
       ...(fresh.length ? { childrenNote: `${fresh.join(', ')} ${fresh.length === 1 ? 'is' : 'are'} refreshed earlier in this run: summarize from the summaries you just applied for ${fresh.length === 1 ? 'it' : 'them'}, not the summary shown here.` } : {}),

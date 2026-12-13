@@ -80,3 +80,10 @@ A Concept with more than 300 eligible claims, or a `propose-split` proposal with
 - **Honest degradation:** when `rzm agent evaluate-batch --check-credentials` reports Jev unconfigured, both commands make no model calls and print embedding-only shortlists marked `unscreened` with the credential reason. Say so; never present unscreened candidates as judged. When stored vectors are unavailable, `similarNodes` fails with `SEMANTIC_UNAVAILABLE`: report it and stop.
 
 `similarNodes` (exact cosine over already-stored embeddings, zero embedding API calls, bounded at 5,000 nodes per call) is also available to bespoke inline code mode for "what claims resemble this one" questions; it takes native `nodeId`s, so select `nodeId` alongside `kbId` first and disclose `unembeddedCount` and `truncated`.
+
+## 7. Refresh affected Neighborhoods during ingest or curation
+
+1. Check former and current Concepts (§4). Skip unsplit Concepts. For each affected split Concept run `node .rhizome/modules/kb/scripts/neighborhoods.mjs attach --concept <path> --apply` within the configured model budget. This reconciles the whole Concept. Record the returned `changed` paths and any unresolved assignments. Reindex after membership writes.
+2. Include both the changed paths and existing Neighborhoods whose `members` contain an edited or retired assertion ID. For each, run `node .rhizome/modules/kb/scripts/neighborhoods.mjs packet --neighborhood <path>`. Do not use weekly ranking to select these notes.
+3. Follow §5 to revise supported summaries and cited findings with `apply --neighborhood <path>`. Use only eligible, audience-safe members. Recheck affected members omitted by sampling. Preserve uncertainty, drop retired evidence and never reuse withheld text. If no eligible citation remains, report the gap. Skip identical, current, verified text.
+4. Run `rzm index` after writes and `node .rhizome/modules/kb/scripts/neighborhoods.mjs verify --neighborhood <path>` for each target. Report any failure. Leave structural changes to a person. Weekly review compares accumulated evidence across sources and checks for membership drift.

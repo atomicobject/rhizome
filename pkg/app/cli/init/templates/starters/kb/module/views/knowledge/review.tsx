@@ -51,8 +51,8 @@ export function InboxTab() {
   const files = inbox.data ?? [];
   useReady(!!inbox.data);
   const processText = inbox.truncated
-    ? "Using the kb skill (references/ingest.md), inspect _inbox/ on disk and ingest waiting files into sources/ and model/ with verified quote hashes. The view only read part of _inbox/."
-    : `Using the kb skill (references/ingest.md), ingest these files from _inbox/ into sources/ and model/ with verified quote hashes:\n${list(files.map((f) => f.path))}`;
+    ? "Using the kb skill (references/ingest.md), inspect _inbox/ on disk and ingest waiting files with verified quote hashes, curate the affected records and refresh their Neighborhood and Area summaries now. The view only read part of _inbox/."
+    : `Using the kb skill (references/ingest.md), ingest these files from _inbox/ with verified quote hashes, curate the affected records and refresh their Neighborhood and Area summaries now:\n${list(files.map((f) => f.path))}`;
   return (
     <main className="ak-page ak-site akc-tab">
       {inbox.truncated && <p role="alert" className="ak-incomplete">{inboxNotice(inbox.omitted)}</p>}

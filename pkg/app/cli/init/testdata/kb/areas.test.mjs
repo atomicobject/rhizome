@@ -18,7 +18,7 @@ const AREAS = [
 const CLAIMS = {
   'assertions/a-1.md': { path: 'assertions/a-1.md', kbId: 'a-1', headline: 'Orders arrive by email', kind: 'fact', confidence: 'validated', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [] },
   'assertions/a-2.md': { path: 'assertions/a-2.md', kbId: 'a-2', headline: 'Budget is tight', kind: 'risk', createdAt: '2026-12-01T00:00:00Z', sensitivity: 'leadership', tags: ['domain/system'], memberConcepts: [], supersededBy: [] },
-  'assertions/a-3.md': { path: 'assertions/a-3.md', kbId: 'a-3', headline: 'Billing runs monthly', kind: 'decision', createdAt: '2026-12-02T00:00:00Z', validFrom: '2026-12-01', content: '---\nid: a-3\n---\n\nBilling runs on the first of each month for [[concepts/billing|every account]].\n\n## Sources\n\n- [[s-1]]\n', tags: [], memberConcepts: [{ path: 'concepts/billing.md' }], supersededBy: [] },
+  'assertions/a-3.md': { path: 'assertions/a-3.md', kbId: 'a-3', headline: 'Billing runs monthly', kind: 'decision', createdAt: '2026-12-02T00:00:00Z', validFrom: '2026-12-01', provenanceSource: 's-1', content: '---\nid: a-3\n---\n\nBilling runs on the first of each month for [[concepts/billing|every account]].\n\n## Sources\n\n- [[s-1]]\n', tags: [], memberConcepts: [{ path: 'concepts/billing.md' }], supersededBy: [] },
   'assertions/a-4.md': { path: 'assertions/a-4.md', kbId: 'a-4', headline: 'Old claim', kind: 'fact', createdAt: '2026-12-03T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [{ notePath: 'assertions/a-1.md' }] },
   'assertions/a-5.md': { path: 'assertions/a-5.md', kbId: 'a-5', headline: 'Pulled claim', kind: 'decision', createdAt: '2026-12-04T00:00:00Z', withdrawnAt: '2026-12-05', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [] },
 };
@@ -127,9 +127,15 @@ test('packets go leaves first, stay bounded, and leave restricted claims out of 
   assert.ok(!calls.some((q) => /assertion\(first:/.test(q)), 'never pages the whole assertion root');
 });
 
+test('targeted refresh selects a rewrite for an Area with no prior summary', async () => {
+  const { selected, packets: [packet] } = await packets(fixture().gql, { area: 'areas/area-billing.md' });
+  assert.equal(selected[0].mode, 'rewrite');
+  assert.equal(packet.mode, selected[0].mode);
+});
+
 test('packet claims carry an excerpt and validFrom', async () => {
   const [billing] = (await packets(fixture().gql, { top: 5 })).packets;
-  assert.deepEqual(billing.claims[0], { id: 'a-3', path: 'assertions/a-3.md', headline: 'Billing runs monthly', kind: 'decision', confidence: undefined, validFrom: '2026-12-01', excerpt: 'Billing runs on the first of each month for every account.' });
+  assert.deepEqual(billing.claims[0], { id: 'a-3', path: 'assertions/a-3.md', headline: 'Billing runs monthly', kind: 'decision', confidence: undefined, validFrom: '2026-12-01', source: 's-1', excerpt: 'Billing runs on the first of each month for every account.' });
   assert.equal(claimExcerpt('---\nid: x\n---\n# Title\n\n' + 'word '.repeat(80) + '\n## Connections\n- supersedes [[a-9]]\n').length, 200);
   assert.equal(claimExcerpt('---\nid: x\n---\n\n## Sources\n\n- [[s-1]]\n'), null);
   assert.equal(claimExcerpt('Lead.\n\n## Sources\n\n- s\n\n## Context\n\nMore.'), 'Lead. More.', 'only Sources and Connections are dropped');

@@ -173,7 +173,7 @@ async function readProse(gql, paths) {
   const out = new Map();
   for (let i = 0; i < paths.length; i += 150) {
     const chunk = paths.slice(i, i + 150);
-    const d = await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chunk)}}], first: ${chunk.length}) { path kbId headline kind confidence validFrom content } }`);
+    const d = await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chunk)}}], first: ${chunk.length}) { path kbId headline kind confidence validFrom provenanceSource content } }`);
     for (const r of d.r) out.set(r.path, { ...r, prose: claimExcerpt(r.content, Infinity) });
   }
   return out;
@@ -189,7 +189,7 @@ export async function packets(gql, { top = DEFAULT_TOP, neighborhood } = {}) {
   if (neighborhood) {
     const hit = where.get(neighborhood);
     if (!hit) throw new Error(`no Neighborhood note at ${neighborhood}`);
-    selected = [{ path: neighborhood, mode: !hit.n.summary || hit.n.patches >= REWRITE_AFTER_PATCHES ? 'rewrite' : 'patch' }];
+    selected = [{ path: neighborhood, mode: !hit.n.summary || hit.n.clientWithheld || hit.n.patches >= REWRITE_AFTER_PATCHES ? 'rewrite' : 'patch' }];
   } else {
     const missing = ranked.filter((r) => r.signals.missing).map((r) => ({ path: r.path, mode: 'rewrite' }));
     const due = ranked.filter((r) => !r.signals.missing && r.score >= SCORE_THRESHOLD).slice(0, top)
@@ -213,7 +213,7 @@ export async function packets(gql, { top = DEFAULT_TOP, neighborhood } = {}) {
       failingFindings: n.findings.filter((f) => !f.ok && !f.withheld),
       selection,
       claims: claims.map((r, i) => [prose.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
-        id: c.kbId, path: c.path, headline: c.headline ?? null, kind: c.kind ?? null, confidence: c.confidence ?? null, validFrom: c.validFrom ?? null, prose: c.prose, ...(changed ? { changed: true } : {}),
+        id: c.kbId, path: c.path, headline: c.headline ?? null, kind: c.kind ?? null, confidence: c.confidence ?? null, validFrom: c.validFrom ?? null, source: c.provenanceSource ?? null, prose: c.prose, ...(changed ? { changed: true } : {}),
       })),
     };
     while (JSON.stringify(packet).length > PACKET_BYTES && packet.claims.length) packet.claims.pop();

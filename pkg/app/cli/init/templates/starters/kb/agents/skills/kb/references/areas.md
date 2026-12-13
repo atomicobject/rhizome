@@ -72,4 +72,9 @@ The weekly `kb/areas` task (team scope, `every: 7d`) runs `areas.mjs check` for 
 
 ## 6. After Ingest
 
-`kb-graph.mjs apply` returns `touchedAreas`: the areas whose concepts or domain tags the batch's records name. Mention them in the ingest report ("the weekly refresh will pick these up"). Do not refresh area text during ingest.
+Refresh affected Areas now, even when the weekly check says nothing is due. Weekly review revisits accumulated patches and looks across sources for patterns, contradictions and structural improvements.
+
+1. Build one list of paths from every batch's `touchedAreas` and the assertions' former and current membership (§2). Include all parents and deduplicate. In a bounded inline code-mode read, query just the affected assertions' `memberConcepts { path }` and `tags`. Match these against Area `concepts { path }` and `domains`, then follow `parent { path }`. Keep only in-scope paths. Never infer coverage from a missing or empty batch hint.
+2. Work leaves first. Run `node .rhizome/modules/kb/scripts/areas.mjs packet --area <path>` for each, with a fresh index after child writes. Follow §5 steps 3–4. Use the packet's mode. Revise the summary and findings wherever the evidence changes them, even when the new claim was already attached. Use only audience-safe evidence, including visible children. Never carry restricted material from the transcript or a team child into client text.
+3. Reuse still-supported findings. If a packet omits an affected assertion, check its current membership, status and sensitivity before relying on it. Use fewer findings when the evidence is thin. With no eligible citations, report the gap instead of stamping a refresh. Skip identical text only if verification is clean and the summary is current.
+4. Run `rzm index` after writes and `node .rhizome/modules/kb/scripts/areas.mjs verify --area <path>` for each target. Fix failed citations before reporting completion. Report missing structure as proposals (§1).

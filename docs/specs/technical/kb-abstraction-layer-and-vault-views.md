@@ -6,7 +6,7 @@ aliases:
   - kb-abstraction-layer-and-vault-views
 summary: "Adds a maintained abstraction layer to the kb starter (region Area notes holding judgment only, with membership, rollups and staleness computed on read), an engine grouped-count read (`groupCounts`) so views get totals without downloading rows, a citation checker, audience filtering, a weekly scored maintenance task, and four views on one outline read: Atlas, Boards, Strata and Structure."
 spec-status: proposed
-last-updated: 2026-12-06
+last-updated: 2026-12-13
 ---
 
 # KB abstraction layer and vault views
@@ -18,7 +18,7 @@ People need to look across a whole knowledge base at several levels: the big pic
 This spec adds three things to the `kb` starter and one to the engine, following the council round 1 decisions ([[docs/design/vault-views/COUNCIL-R1|COUNCIL-R1.md]]):
 
 1. **Region Area notes** above concepts. An Area note holds only judgment: title, parent, linked concepts, domain tags, an agent-written summary, cited findings and `summarizedAt`. Membership, rollups, staleness and the "since this summary" delta are computed on read from the index, so stats are live even when the text is stale.
-2. **Upkeep by scripts, adjusted by agents.** A citation checker, audience filtering, and a weekly scheduled task whose model-free check scores areas so the agent rewrites only the top few. No large run on each ingest, and no pass rereads the whole KB.
+2. **Upkeep by scripts, adjusted by agents.** A citation checker, audience filtering, and a weekly scheduled task whose model-free check scores areas so the agent rewrites only the top few. Ingest refreshes affected summaries immediately. Weekly review looks for patterns across ingestions. Neither pass rereads the whole KB.
 3. **Four views on one outline read.** Atlas and Boards (semantic), Strata and Structure (about the KB itself). They read area notes, small typed lists and grouped counts, and fetch rows only on demand.
 4. **An engine grouped-count read.** `groupCounts` returns counts grouped by indexed field values, links, neighbors, tags and date buckets, with the same filters as typed roots, so totals for 50,000 claims never require downloading 50,000 rows.
 
@@ -117,7 +117,10 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - Text refreshes run bottom-up: leaves before parents, parents from child summaries. After 4 patches, or for one rotating quiet area per run, an area is rewritten from primary evidence and `rewrittenAt` is set.
 - Structure proposals (too big, overlap, unfiled clusters) are written to the run report top-down for a person. The task never creates, deletes or re-parents areas.
 - `areas.mjs apply` writes an agent's new summary and findings to the note, sets `summarizedAt` and `patches`, and refuses text whose findings fail `verify`.
-- `kb-graph.mjs apply` reports which areas each applied batch touched, so ingest can say which areas will need a refresh without running one.
+- `kb-graph.mjs apply` reports which areas each applied batch touched, as a starting point for ingest. The coordinator also accounts for old and new assertion membership and parent areas.
+- A request to ingest includes parallel read-only extraction for substantial transcripts where available, one coordinator for writes, evidence-based curation, and immediate verification of affected Neighborhoods and Areas, leaves first. Weekly ranking never limits this pass. Report blocked refreshes as incomplete and skip unchanged writes on replay.
+- Weekly maintenance compares sources across ingestions, revisits accumulated patches and proposes structural improvements for human review.
+- The KB skill and its four shortcuts share the same workflows for ingest, curation, read-only next steps and grounded briefs.
 
 ### US6 - Atlas
 
