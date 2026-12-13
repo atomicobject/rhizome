@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for the agent surface: rzm agent * command family, agentapi in-process bridge, contextpack budgeting, answer packets, presentation packing."
 reference-kind: guide
-last-verified: 2026-12-02
+last-verified: 2026-12-13
 code-paths:
   - pkg/app/agentchat
   - pkg/app/agentapi
