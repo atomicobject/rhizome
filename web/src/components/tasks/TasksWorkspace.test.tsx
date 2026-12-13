@@ -1073,7 +1073,7 @@ describe("TasksWorkspace", () => {
     act(() => queryClient.setQueryData(queryKeys.tasks.runs("docs-drift"), { runs: [first] }));
 
     const result = await screen.findByRole("region", { name: "Result" });
-    expect(within(result).getByText(/Replaced the removed/)).toBeVisible();
+    expect(await within(result).findByText(/Replaced the removed/)).toBeVisible();
     expect(input).toHaveValue("Also check README.md");
     expect(screen.getByRole("button", { name: "Future runs (instructions)" })).toHaveAttribute(
       "aria-pressed",
