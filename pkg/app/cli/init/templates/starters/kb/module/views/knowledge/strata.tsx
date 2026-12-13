@@ -53,6 +53,8 @@ type Params = {
   mode?: string;
   area?: string;
   concept?: string;
+  /** Only a zoom filters the river. A legend selection just pins a band. */
+  focus?: string;
   product?: string;
   from?: string;
   to?: string;
@@ -65,7 +67,14 @@ type Params = {
 
 type ZoomStop = { win: Span; bandKey: string | null };
 
-const bandArea = (key: string | null) => (key === OTHER ? null : key);
+const bandPlace = (key: string | null) => ({ area: key === OTHER ? null : key, concept: null });
+
+const cameraKey = (
+  span: Span | null,
+  focus: string | null,
+  from?: string | null,
+  to?: string | null,
+) => JSON.stringify([span?.start, span?.end, focus, from, to]);
 
 const nf = (n: number) => n.toLocaleString("en-US");
 
@@ -98,7 +107,6 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     [localPin, setLocalPin] = useState<string | null>(null),
     [helpOpen, setHelpOpen] = useState(false),
     [sheet, setSheet] = useState(false),
-    [bandKey, setBandKey] = useState<string | null>(null),
     [history, setHistory] = useState<ZoomStop[]>([]),
     layout = useRef<HTMLDivElement>(null);
 
@@ -114,6 +122,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   // Strata draws top-level bands. Keep a deeper area or topic in the URL until a
   // reader chooses a different band, so switching modes restores the exact place.
   const exploring = params.mode === "strata";
+  const bandKey = params.focus ?? null;
   const pinned = useMemo(() => {
     if (!exploring) return localPin;
     const area = params.area ?? outline.concepts.find((c) => c.id === params.concept)?.areaIds[0];
@@ -122,7 +131,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     return (root && bandOf.get(root)) ?? null;
   }, [exploring, localPin, params.area, params.concept, outline, bandOf]);
   const selectBand = (key: string | null) => {
-    if (exploring) setViewParams({ area: bandArea(key), concept: null });
+    if (exploring) setViewParams(bandPlace(key));
     setLocalPin(key === OTHER || !exploring ? key : null);
   };
 
@@ -155,12 +164,8 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   const goalRef = useRef<Span | null>(win);
   const cancelAnimRef = useRef<(() => void) | null>(null);
   const syncTimerRef = useRef(0);
-  const spanKey = span ? `${span.start}:${span.end}` : "";
-  const paramKey = `${spanKey}|${params.from ?? ""}|${params.to ?? ""}`;
-  const lastCommittedRef = useRef<string | null>(paramKey);
-  const lastSpanKeyRef = useRef(spanKey);
-  const place = params.area ?? params.concept ?? null;
-  const lastPlaceRef = useRef(place);
+  const paramKey = cameraKey(span, bandKey, params.from, params.to);
+  const lastCommittedRef = useRef(paramKey);
 
   if (!winRef.current && win) winRef.current = win;
   if (!goalRef.current && win) goalRef.current = win;
@@ -186,41 +191,31 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   useEffect(() => {
-    // Only the exact area written by the zoom is its echo. Back can restore a
-    // subarea or topic that still pins the same band.
-    const leftBand =
-      place !== lastPlaceRef.current && bandKey !== null && place !== bandArea(bandKey);
-    lastPlaceRef.current = place;
-    if (spanKey !== lastSpanKeyRef.current || leftBand) {
-      lastSpanKeyRef.current = spanKey;
-      setBandKey(null);
-      setHistory([]);
-    }
-
-    if (paramKey === lastCommittedRef.current && !leftBand) return;
+    if (paramKey === lastCommittedRef.current) return;
     stopAnim();
     clearSync();
+    setHistory([]);
     lastCommittedRef.current = paramKey;
     winRef.current = paramWin;
     goalRef.current = paramWin;
     setCamWin(paramWin);
-  }, [paramKey, paramWin, spanKey, place, bandKey, stopAnim, clearSync]);
+  }, [paramKey, paramWin, stopAnim, clearSync]);
 
   const commitParams = useCallback(
-    (next: Span) => {
-      clearSync();
-
+    (next: Span, focus?: string | null) => {
       if (!span) return;
       const whole = isWholeSpan(next, span);
       const from = whole ? null : isoOf(Math.round(next.start));
       const to = whole ? null : isoOf(Math.max(Math.round(next.start) + 1, Math.round(next.end)));
-      const key = `${spanKey}|${from ?? ""}|${to ?? ""}`;
+      const zoom = focus === undefined ? null : { focus, ...(exploring && bandPlace(focus)) };
+      const key = cameraKey(span, zoom ? zoom.focus : bandKey, from, to);
 
-      if (key === lastCommittedRef.current) return;
+      if (!zoom && key === lastCommittedRef.current) return;
       lastCommittedRef.current = key;
-      setViewParams({ from, to });
+      if (zoom) setLocalPin(null);
+      setViewParams({ from, to, ...zoom });
     },
-    [span, spanKey, setViewParams, clearSync],
+    [span, bandKey, exploring, setViewParams],
   );
 
   const scheduleCommit = useCallback(
@@ -246,41 +241,32 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   const animateWinTo = useCallback(
-    (next: Span, commitNow = false) => {
+    (next: Span, onDone?: (win: Span) => void) => {
       stopAnim();
+      clearSync();
       const from = winRef.current;
       goalRef.current = next;
+
+      const finish = () => {
+        cancelAnimRef.current = null;
+        winRef.current = next;
+        setCamWin(next);
+        onDone?.(next);
+      };
 
       if (
         !from ||
         (Math.abs(from.start - next.start) < 1e-4 && Math.abs(from.end - next.end) < 1e-4)
-      ) {
-        winRef.current = next;
-        setCamWin(next);
+      )
+        return finish();
 
-        if (commitNow) commitParams(next);
-        else scheduleCommit(next);
-
-        return;
-      }
-
-      cancelAnimRef.current = animateCamera(
-        (e) => {
-          const cur = lerpWindow(from, next, e);
-          winRef.current = cur;
-          setCamWin(cur);
-        },
-        () => {
-          cancelAnimRef.current = null;
-          winRef.current = next;
-          setCamWin(next);
-
-          if (commitNow) commitParams(next);
-          else scheduleCommit(next);
-        },
-      );
+      cancelAnimRef.current = animateCamera((e) => {
+        const cur = lerpWindow(from, next, e);
+        winRef.current = cur;
+        setCamWin(cur);
+      }, finish);
     },
-    [stopAnim, commitParams, scheduleCommit],
+    [stopAnim, clearSync],
   );
 
   const activeBand = bandKey ? (byKey.get(bandKey) ?? null) : null;
@@ -310,7 +296,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     const next = zoomWindowAt(base, span, ratio, factor);
 
     if (source === "pointer") setWinImmediate(next);
-    else animateWinTo(next);
+    else animateWinTo(next, scheduleCommit);
   };
 
   const handleCameraPan = (dx: number, plotWidth: number, source?: CameraSource) => {
@@ -319,7 +305,12 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     const next = panWindowBy(base, span, dx, plotWidth);
 
     if (source === "pointer") setWinImmediate(next);
-    else animateWinTo(next);
+    else animateWinTo(next, scheduleCommit);
+  };
+
+  const zoomTo = (target: Span, focus?: string | null) => {
+    commitParams(target, focus);
+    animateWinTo(target);
   };
 
   const zoomToSpan = (next: Span) => {
@@ -328,7 +319,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     const cur = goalRef.current ?? winRef.current;
 
     if (!sameSpan(cur, target)) setHistory((h) => [...h, { win: cur, bandKey }]);
-    animateWinTo(target, true);
+    zoomTo(target);
   };
 
   const zoomToBand = (key: string) => {
@@ -338,30 +329,26 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     if (!band || bandKey === key) return;
     const cur = goalRef.current ?? winRef.current;
     setHistory((h) => [...h, { win: cur, bandKey }]);
-    setBandKey(key);
-    selectBand(exploring ? key : null);
+    let target = cur;
 
     if (isWholeSpan(cur, span)) {
       const active = dataDays([band], span);
       const padded = clampWindow({ start: active.start - 2, end: active.end + 2 }, span);
 
-      if (padded.end - padded.start < span.end - span.start - 2) animateWinTo(padded, true);
+      if (padded.end - padded.start < span.end - span.start - 2) target = padded;
     }
+    zoomTo(target, key);
   };
 
   const fit = () => {
     if (!span) return;
     setHistory([]);
-    setBandKey(null);
-    selectBand(null);
-    animateWinTo(span, true);
+    zoomTo(span, null);
   };
 
   const flyToStop = (stop: ZoomStop, keepHistory: number) => {
     setHistory((h) => h.slice(0, keepHistory));
-    setBandKey(stop.bandKey);
-    if (exploring) selectBand(stop.bandKey);
-    animateWinTo(stop.win, true);
+    zoomTo(stop.win, stop.bandKey);
   };
 
   const select = (id: string | null) => setViewParams({ source: id });
@@ -395,24 +382,19 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     }
 
     if (history.length > 0) {
-      const prev = history[history.length - 1];
-      setHistory((h) => h.slice(0, -1));
-      setBandKey(prev.bandKey);
-      if (exploring) selectBand(prev.bandKey);
-      animateWinTo(prev.win, true);
+      flyToStop(history[history.length - 1], history.length - 1);
 
       return true;
     }
 
-    if (activeBand) {
-      setBandKey(null);
-      if (exploring) selectBand(null);
+    if (activeBand && win) {
+      zoomTo(win, null);
 
       return true;
     }
 
     if (span && zoomed) {
-      animateWinTo(span, true);
+      zoomTo(span);
 
       return true;
     }
@@ -494,7 +476,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
           products={outline.products}
           value={outline.product}
           onChange={(v) =>
-            setViewParams({ product: v || null, from: null, to: null, source: null })
+            setViewParams({ product: v || null, focus: null, from: null, to: null, source: null })
           }
         />
         {span && (

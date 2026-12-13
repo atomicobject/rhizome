@@ -9,6 +9,7 @@ mount:
   hidden: true
 params:
   - { name: product, kind: string }
+  - { name: focus, kind: string }
   - { name: from, kind: string }
   - { name: to, kind: string }
   - { name: compressed, kind: bool, default: false }
