@@ -54,6 +54,7 @@ test("unifies multi-tab sidebar chats with Agents and preserves continuity", asy
   await expect(unselected).toBeVisible();
   await expect(unselected).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(unselected).toHaveCSS("border-top-width", "0px");
+  await expect(unselected).toHaveCSS("cursor", "pointer");
 
   if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/agents-unselected-sidebar.png` });
 

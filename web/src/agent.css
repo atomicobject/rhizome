@@ -144,6 +144,7 @@
   background: transparent;
   color: var(--chrome-text);
   text-align: left;
+  cursor: pointer;
   transition: background-color 0.12s var(--ease);
 }
 
