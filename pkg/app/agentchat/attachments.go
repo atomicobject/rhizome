@@ -112,7 +112,8 @@ func (s *Store) checkAttachments(citations []Citation) error {
 			}
 			defer store.Close()
 		}
-		info, err := store.Stat(strings.TrimPrefix(c.Source.Path, attachmentDir+"/"))
+		// Lstat, so a link to another upload is refused like one leaving the store.
+		info, err := store.Lstat(strings.TrimPrefix(c.Source.Path, attachmentDir+"/"))
 		if err != nil || !info.Mode().IsRegular() {
 			return unavailable
 		}

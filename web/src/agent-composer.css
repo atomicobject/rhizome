@@ -189,10 +189,15 @@
   cursor: pointer;
 }
 
-.chat-agent-trigger:hover,
+.chat-agent-trigger:hover:not(:disabled),
 .chat-agent-trigger[aria-expanded="true"] {
   background: var(--bg-tint);
   color: var(--text);
+}
+
+.chat-agent-trigger:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 .chat-agent-trigger__text {

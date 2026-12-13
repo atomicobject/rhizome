@@ -49,6 +49,21 @@ describe("captured citations from outside chat", () => {
     ).toEqual([file]);
   });
 
+  it("accepts a file name up to the server's 255 bytes, whole", () => {
+    const named = (name: string) => ({
+      kind: "file",
+      label: name,
+      text: "",
+      source: { kind: "file", title: name, path: `.rhizome/agent/attachments/a/${name}` },
+    });
+
+    const longest = `${"n".repeat(251)}.pdf`;
+
+    expect(received({ detail: [named(longest), named("é".repeat(128))] })).toEqual([
+      named(longest),
+    ]);
+  });
+
   it("keeps a well-formed element with what its renderer knew", () => {
     expect(received({ detail: [row] })).toEqual([row]);
     // Fields a capture left unset are simply absent.

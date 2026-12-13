@@ -192,6 +192,10 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 		require.NoError(t, os.Symlink("../../sessions.sqlite", file))
 		unavailable()
 		require.NoError(t, os.Remove(file))
+		// A link that stays in the store is refused too.
+		require.NoError(t, os.Symlink(filepath.Base(file)+".saved", file))
+		unavailable()
+		require.NoError(t, os.Remove(file))
 		require.NoError(t, os.Rename(file+".saved", file))
 		call(http.MethodPost, endpoint, body, "", http.StatusAccepted)
 		require.Contains(t, <-fake.prompts, `"kind":"file","label":"notes.pdf","path":"`+uploaded.Path+`"`)

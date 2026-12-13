@@ -99,6 +99,27 @@ describe("AgentComposer", () => {
     expect(field).toHaveValue("Use  please");
   });
 
+  it("leaves the caret where the person moved it while a file uploaded", async () => {
+    const upload = deferredReply();
+
+    vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
+    render(<AgentComposer {...props} />);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+
+    fireEvent.change(field, { target: { value: "Use  then summarize" } });
+    field.focus();
+    field.setSelectionRange(4, 4);
+    fireEvent.select(field);
+    fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "a.txt")] } });
+    field.setSelectionRange(19, 19);
+    fireEvent.select(field);
+    await act(async () =>
+      upload.resolve({ name: "a.txt", size: 1, path: ".rhizome/agent/attachments/id/a.txt" }),
+    );
+    expect(field).toHaveValue("Use 📎 a.txt [1] then summarize");
+    expect(field.selectionStart).toBe("Use 📎 a.txt [1] then summarize".length);
+  });
+
   it("opens the multiple file picker, starts every upload and reports the server's error", async () => {
     const files = [new File(["one"], "one.txt"), new File(["two"], "two.txt")];
 

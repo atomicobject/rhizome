@@ -333,14 +333,25 @@ function parseInspection(
   return Object.values(inspection).some((field) => field !== undefined) ? inspection : undefined;
 }
 
+/** A file the server stored; its name is the path's last segment, at most 255 bytes like the server's. */
 export function fileCitation(name: string, path: string): CitationCandidate | undefined {
-  if (!hasText(name) || runeLength(name) > CITATION_LIMITS.label || !isNotePath(path))
-    return undefined;
+  const prefix = ".rhizome/agent/attachments/";
+  const [id, file, ...rest] = path.startsWith(prefix) ? path.slice(prefix.length).split("/") : [];
 
-  if (!path.startsWith(".rhizome/agent/attachments/") || path.includes("\\")) return undefined;
-  const parts = path.split("/").slice(3);
-
-  if (parts.length !== 2 || parts.some((part) => !part || part === "." || part === ".."))
+  if (
+    rest.length ||
+    !id ||
+    id === "." ||
+    id === ".." ||
+    file !== name ||
+    !hasText(name) ||
+    name.trim() !== name ||
+    name === "." ||
+    name === ".." ||
+    utf8Bytes(name) > 255 ||
+    /[\\\0]/.test(path) ||
+    path.trim() !== path
+  )
     return undefined;
 
   return { kind: "file", label: name, text: "", source: { kind: "file", title: name, path } };
@@ -355,22 +366,28 @@ function parseCitationCandidate(value: JsonValue, notices: Notices): CitationCan
     !isOptionalString(value.label)
   )
     return undefined;
-  const source = parseSource(value.source, notices);
 
-  if (!source) return undefined;
-
+  // A file's name is checked whole, not shortened like a page title.
   if (value.kind === "file") {
+    const raw = value.source;
+
     if (
       value.text ||
       value.inspection !== undefined ||
-      source.kind !== "file" ||
-      !source.path ||
-      value.label !== source.title
+      !isJsonObject(raw) ||
+      raw.kind !== "file" ||
+      !isString(raw.title) ||
+      !isString(raw.path) ||
+      value.label !== raw.title
     )
       return undefined;
 
-    return fileCitation(source.title, source.path);
+    return fileCitation(raw.title, raw.path);
   }
+
+  const source = parseSource(value.source, notices);
+
+  if (!source) return undefined;
 
   const label =
     displayText(

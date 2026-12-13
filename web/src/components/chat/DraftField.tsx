@@ -194,6 +194,8 @@ export function DraftField({
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const pending = useRef(draft.uploads);
+  // The caret before a finished upload re-rendered the text, which moves it to the end.
+  const caret = useRef({ start: 0, end: 0 });
   const describedBy = useId();
   const marks = draftMarks(draft, skills?.invocations ?? []);
 
@@ -207,9 +209,22 @@ export function DraftField({
 
     const inserted = draft.mentions
       .filter((mention) => previous.some(({ id }) => id === mention.citationId))
-      .at(-1);
+      .sort((left, right) => left.start - right.start);
 
-    if (inserted) field.setSelectionRange(inserted.end, inserted.end);
+    if (!inserted.length) return;
+    let { start, end } = caret.current;
+
+    // Text inserted at or before the caret pushes it along; text after leaves it.
+    for (const mention of inserted) {
+      const length = mention.end - mention.start;
+
+      if (mention.start <= start) start += length;
+
+      if (mention.start <= end) end += length;
+    }
+
+    field.setSelectionRange(start, end);
+    caret.current = { start, end };
   }, [draft, fieldRef]);
 
   function attach(files: FileList) {
@@ -264,7 +279,13 @@ export function DraftField({
           {...skills?.ariaProps}
           onFocus={(event) => skills?.onFocus(event.currentTarget)}
           onBlur={(event) => skills?.onBlur(event.relatedTarget)}
-          onSelect={(event) => skills?.onSelect(event.currentTarget)}
+          onSelect={(event) => {
+            caret.current = {
+              start: event.currentTarget.selectionStart,
+              end: event.currentTarget.selectionEnd,
+            };
+            skills?.onSelect(event.currentTarget);
+          }}
           onPaste={(event) => {
             if (!event.clipboardData.files.length) return;
             event.preventDefault();
@@ -274,6 +295,7 @@ export function DraftField({
             if (layer.current) layer.current.scrollTop = event.currentTarget.scrollTop;
           }}
           onChange={(event) => {
+            caret.current = { start: event.target.selectionStart, end: event.target.selectionEnd };
             setChatDraftText(draftKey, event.target.value, event.target.selectionEnd);
             skills?.onChangeSelection(event.currentTarget);
           }}
