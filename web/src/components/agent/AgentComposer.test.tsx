@@ -1,8 +1,9 @@
 import { createRef } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { deferredReply, jsonReply } from "../../test/fakeFetch";
 import type { AgentSkill } from "../../api/types";
-import { resetChatPaneForTests, setChatDraftText } from "../chat/chatSession";
+import { moveChatDraft, resetChatPaneForTests, setChatDraftText } from "../chat/chatSession";
 import { settingsWith, readyStatus } from "../AgentWorkspace.test-support";
 import { AgentComposer } from "./AgentComposer";
 import type { ChatAgent } from "./ChatAgentControls";
@@ -54,6 +55,95 @@ afterEach(() => {
 });
 
 describe("AgentComposer", () => {
+  it("drops files at the caret and waits for the upload before allowing Send", async () => {
+    const file = new File(["notes"], "A & B.pdf");
+    const upload = deferredReply();
+    const fetch = vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
+    const onSubmit = vi.fn();
+    const { container } = render(<AgentComposer {...props} onSubmit={onSubmit} />);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    const frame = container.querySelector(".agent-composer__frame")!;
+    const send = screen.getByRole("button", { name: "Send" });
+
+    fireEvent.change(field, { target: { value: "Use  please" } });
+    field.setSelectionRange(4, 4);
+    expect(fireEvent.dragOver(frame, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
+    expect(fireEvent.drop(field, { dataTransfer: { files: [] } })).toBe(true);
+    expect(fireEvent.paste(field, { clipboardData: { files: [] } })).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+
+    const dataTransfer = { types: ["Files"], files: [file] };
+    expect(fireEvent.dragOver(frame, { dataTransfer })).toBe(false);
+    expect(frame).toHaveClass("is-dragging");
+    expect(fireEvent.drop(frame, { dataTransfer })).toBe(false);
+    expect(frame).not.toHaveClass("is-dragging");
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/agent/attachments?name=A%20%26%20B.pdf",
+      expect.objectContaining({ method: "POST", body: file }),
+    );
+    expect(send).toBeDisabled();
+    fireEvent.keyDown(field, { key: "Enter", metaKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    upload.resolve({
+      name: file.name,
+      size: file.size,
+      path: ".rhizome/agent/attachments/f/A & B.pdf",
+    });
+    expect(await screen.findByRole("button", { name: "Citation 1: A & B.pdf" })).toBeVisible();
+    expect(field).toHaveValue("Use 📎 A & B.pdf [1] please");
+    expect(field.selectionStart).toBe("Use 📎 A & B.pdf [1]".length);
+    expect(container.querySelector("mark")).toHaveTextContent("📎 A & B.pdf [1]");
+    expect(send).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Citation 1: A & B.pdf" }));
+    expect(field).toHaveValue("Use  please");
+  });
+
+  it("opens the multiple file picker, starts every upload and reports the server's error", async () => {
+    const files = [new File(["one"], "one.txt"), new File(["two"], "two.txt")];
+
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonReply({ error: "File exceeds 50 MiB." }, 413))
+      .mockResolvedValueOnce(
+        jsonReply({ name: "two.txt", size: 3, path: ".rhizome/agent/attachments/b/two.txt" }),
+      );
+
+    const { container } = render(<AgentComposer {...props} />);
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const opened = vi.spyOn(picker, "click");
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+    expect(opened).toHaveBeenCalled();
+    expect(picker.multiple).toBe(true);
+    fireEvent.change(picker, { target: { files } });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("File exceeds 50 MiB.")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Citation 1: two.txt" })).toBeVisible();
+    expect(screen.queryByText("one.txt")).toBeNull();
+  });
+
+  it("follows the draft when a new session takes it during an upload", async () => {
+    const upload = deferredReply();
+
+    vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
+    const { rerender } = render(<AgentComposer {...props} draftKey="new" />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+
+    fireEvent.paste(field, { clipboardData: { files: [new File(["test"], "plan.txt")] } });
+    act(() => {
+      moveChatDraft("new", props.draftKey);
+      setChatDraftText("new", "Other draft");
+    });
+    await act(async () =>
+      upload.resolve({ name: "plan.txt", size: 4, path: ".rhizome/agent/attachments/id/plan.txt" }),
+    );
+    expect(field).toHaveValue("Other draft");
+    rerender(<AgentComposer {...props} />);
+    expect(field).toHaveValue("📎 plan.txt [1]");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
   it("names the chosen model and effort beside Send", () => {
     render(<AgentComposer {...props} />);
     expect(screen.getByRole("button", { name: "GPT Standard · Medium" })).toHaveAttribute(

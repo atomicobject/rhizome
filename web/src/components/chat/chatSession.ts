@@ -1,14 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { ApiError } from "../../api/client";
-import { createAgentSession } from "../../api/internalAgentClient";
+import { createAgentSession, uploadAgentAttachment } from "../../api/internalAgentClient";
 import { isCallable, isString, isJsonObject } from "../../api/parse";
 import type { AgentMessage, AgentViewContext } from "../../api/types";
 import type { CitationCandidate } from "./citation";
 import {
+  beginUpload,
   type ChatDraft,
   type ChatSubmission,
   EMPTY_DRAFT,
+  finishUpload,
   hasUnconfirmedSend,
   isDraftBlank,
   isDraftEmpty,
@@ -304,13 +306,31 @@ export const addChatCitations = (key: string, candidates: CitationCandidate[], n
     withCitations(draft, candidates, mintID, new Date().toISOString(), notice),
   );
 
+export async function uploadChatFile(key: string, file: File, at: number) {
+  const id = mintID();
+
+  changeDraft(key, (draft) => beginUpload(draft, id, at));
+
+  const result = await uploadAgentAttachment(file).catch((cause) => ({
+    error: cause instanceof Error ? cause.message : String(cause),
+  }));
+
+  // Creating or deleting a chat can move the draft while its file uploads.
+  for (const [target, draft] of current().drafts) {
+    if (!draft.uploads.some((upload) => upload.id === id)) continue;
+    changeDraft(target, () => finishUpload(draft, id, result, new Date().toISOString()));
+
+    return;
+  }
+}
+
 export const removeChatCitation = (key: string, id: string) =>
   changeDraft(key, (draft) => withoutCitation(draft, id));
 
 export const setChatCitationNote = (key: string, id: string, note: string) =>
   changeDraft(key, (draft) => withNote(draft, id, note));
 
-/** Links the `[n]` just inserted at `start` to its citation. */
+/** Links the reference just inserted at `start` to its citation. */
 export const linkChatMention = (key: string, id: string, start: number) =>
   changeDraft(key, (draft) => withMention(draft, id, start));
 

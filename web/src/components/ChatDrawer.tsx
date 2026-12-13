@@ -20,7 +20,7 @@ import { SubagentView } from "./agent/SubagentView";
 import { upsertListedSession, useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
 import { ATTACH_CITATIONS_EVENT, citationsFromEvent } from "./chat/citation";
-import { hasUnconfirmedSend, isDraftEmpty } from "./chat/chatDraft";
+import { canSubmitDraft, hasUnconfirmedSend, isDraftEmpty } from "./chat/chatDraft";
 import {
   attachChatCitations,
   beginChatSend,
@@ -406,7 +406,7 @@ function ChatConversation() {
 
   const draft = useChatDraft(draftKey);
   const retry = hasUnconfirmedSend(draft);
-  const canSend = retry || !isDraftEmpty(draft);
+  const canSend = canSubmitDraft(draft);
   const [error, setError] = useState("");
   const visibleError = error || draft.sendError;
   // The page whose context the user detached; moving on re-attaches.
@@ -688,7 +688,11 @@ function ChatConversation() {
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
         }}
       >
-        {empty && !canSend && !blocked && !(sessionID && thread.sessionQuery.isPending) ? (
+        {empty &&
+        isDraftEmpty(draft) &&
+        !retry &&
+        !blocked &&
+        !(sessionID && thread.sessionQuery.isPending) ? (
           <div className="chat-drawer__empty">
             <p>Ask about what you're looking at.</p>
             <div className="chat-starters">
@@ -720,46 +724,43 @@ function ChatConversation() {
       {dock}
       <form className="agent-composer chat-composer" onSubmit={onSubmit}>
         <ChatAgentNotice agent={agent} />
-        <div className="agent-composer__frame">
-          <DraftField
-            draftKey={draftKey}
-            fieldRef={composerRef}
-            skills={skills}
-            leading={
-              attachContext ? (
-                <ContextChip context={context} onRemove={() => setDetachedFrom(routeKey)} />
-              ) : (
-                <button type="button" className="chat-attach" onClick={() => setDetachedFrom(null)}>
-                  + {CONTEXT_KIND_LABELS[context.kind]} “{context.title}”
-                </button>
-              )
-            }
-            placeholder={`Ask about ${context.title}…`}
-            rows={2}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <div className="agent-composer__bar">
-            <ChatAgentControls agent={agent} />
-            {running ? (
-              <button type="button" className="button" onClick={() => void stop()}>
-                Stop
-              </button>
+        <DraftField
+          draftKey={draftKey}
+          fieldRef={composerRef}
+          skills={skills}
+          leading={
+            attachContext ? (
+              <ContextChip context={context} onRemove={() => setDetachedFrom(routeKey)} />
             ) : (
-              <button
-                type="submit"
-                className={`button${canSend ? " button--primary" : ""}`}
-                disabled={!canSend || blocked}
-              >
-                {retry ? "Retry send" : "Send"}
+              <button type="button" className="chat-attach" onClick={() => setDetachedFrom(null)}>
+                + {CONTEXT_KIND_LABELS[context.kind]} “{context.title}”
               </button>
-            )}
-          </div>
-        </div>
+            )
+          }
+          placeholder={`Ask about ${context.title}…`}
+          rows={2}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        >
+          <ChatAgentControls agent={agent} />
+          {running ? (
+            <button type="button" className="button" onClick={() => void stop()}>
+              Stop
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className={`button${canSend ? " button--primary" : ""}`}
+              disabled={!canSend || blocked}
+            >
+              {retry ? "Retry send" : "Send"}
+            </button>
+          )}
+        </DraftField>
       </form>
     </div>
   );
