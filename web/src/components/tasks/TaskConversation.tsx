@@ -7,7 +7,7 @@ import type { TaskRunRef, AgentSession } from "../../api/types";
 import { useAttention } from "../agent/attentionStore";
 import { AttentionDock } from "../agent/AttentionDock";
 import { AgentTimeline } from "../agent/AgentTimeline";
-import { openRequests, ownFlow } from "../agent/subagentTree";
+import { nodesByTurn, openRequests, ownFlow } from "../agent/subagentTree";
 import { useAgentThread } from "../agent/useAgentThread";
 import { useSubagentTree } from "../agent/useSubagentTree";
 import { hasUnconfirmedSend } from "../chat/chatDraft";
@@ -213,24 +213,34 @@ export function TaskConversation({
     }
   };
 
+  const inspectSubagent = (node: { id: string }) => {
+    if (!sessionID) return;
+    const params = new URLSearchParams({ session: sessionID, subagent: node.id });
+
+    window.history.pushState({ subagent: true }, "", `/agent?${params.toString()}`);
+    notifyLocationChange();
+  };
+
   return (
     <section className="task-conversation" aria-label="Private task conversation">
       <div className="task-messages" ref={timeline}>
         <h3>Private conversation</h3>
-        <AgentTimeline messages={thread.messages} events={events} />
+        <AgentTimeline
+          messages={thread.messages}
+          events={events}
+          subagents={{
+            byTurn: nodesByTurn(tree.nodes, sessionID),
+            nodes: tree.nodes,
+            onOpen: inspectSubagent,
+          }}
+        />
         {thread.sessionQuery.error && <p role="alert">{thread.sessionQuery.error.message}</p>}
       </div>
       <AttentionDock
         rootID={sessionID}
         requests={requests}
         nodes={tree.nodes}
-        onInspect={(node) => {
-          if (!sessionID) return;
-          const params = new URLSearchParams({ session: sessionID, subagent: node.id });
-
-          window.history.pushState({ subagent: true }, "", `/agent?${params.toString()}`);
-          notifyLocationChange();
-        }}
+        onInspect={inspectSubagent}
       />
       <form
         className="task-reply"
