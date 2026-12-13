@@ -67,13 +67,13 @@ Desktop remembers the sidebar selection, active page and ordered tabs for the la
 
 ## Verification
 
-The packaged macOS app ran with a separate data directory, two disposable repositories and a second Git worktree. The baseline lost Recently changed and both tabs after switching to Birch, quitting and returning to Amber. At 354a22c85, accessibility inspection and session snapshots confirmed Recently changed, First then Second, and Second active after the same sequence and after switching without quitting.
+The packaged macOS app ran with a separate data directory, two disposable repositories and a second Git worktree. The baseline lost Recently changed and both tabs after switching to Birch, quitting and returning to Amber. At 0da0faf07, accessibility inspection and session snapshots confirmed Recently changed, First then Second, and Second active after the same sequence and after switching without quitting.
 
 The alternate worktree opened with its own empty tab list. Returning to main restored both tabs. Two windows reopened with different active notes and their own sizes (1140 × 750 and 1320 × 860). A return to the same running vault copied the other window's current tabs over stale local tabs. Closing a tab left the other window unchanged. After one window closed, switching away and back restored the survivor's view. Opening main through the worktree picker in a second window copied that view.
 
 Desktop dependencies, packaged build and desktop checks passed. Web lint, typecheck and 58 focused tests passed under Node 22.
 
-At f0f75751b the rebuilt app repeated the cold and warm switches, worktree picker copy, independent tab close, two-window relaunch and last-departure checks successfully. The omitted-key regression failed before the correction and passed after it. Reload kept live storage.
+At 74cd2d950 the rebuilt app repeated the cold and warm switches, worktree picker copy, independent tab close, two-window relaunch and last-departure checks successfully. The omitted-key regression failed before the correction and passed after it. Reload kept live storage.
 
 ## Review Ledger
 
@@ -82,7 +82,7 @@ At f0f75751b the rebuilt app repeated the cold and warm switches, worktree picke
 | 1 | Neon | Changes requested | Remove omitted storage keys and capture the live page before leaving | 354a22c85 |
 | 2 | Neon | Approved | None | f0f75751b |
 
-Neon replaced Sol at Drew's request. The lead reviewed the full diff and verified both corrections. Greptile results belong on the PR for the pushed head.
+Neon replaced Sol at Drew's request. The reviewed commits correspond to 0da0faf07 and 74cd2d950 after rebasing. The lead reviewed the full diff and verified both corrections. Greptile results belong on the PR for the pushed head.
 
 ## Owed Checks
 
