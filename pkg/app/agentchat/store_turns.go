@@ -51,6 +51,9 @@ func (s *Store) QueueTurn(ctx context.Context, turn turnRecord, caller *callerTu
 				return err
 			}
 		}
+		if err := s.checkAttachments(turn.message.Citations); err != nil {
+			return err
+		}
 		if session.Archived || session.ReadOnly {
 			return fmt.Errorf("%w: chat is read-only", ErrConflict)
 		}

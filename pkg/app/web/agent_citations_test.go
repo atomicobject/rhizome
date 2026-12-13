@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -67,6 +69,7 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 		require.NoError(t, err)
 		server := &Server{agentService: service}
 		mux := http.NewServeMux()
+		mux.HandleFunc("/api/agent/attachments", server.handleAgentAttachments)
 		mux.HandleFunc("/api/agent/sessions", server.handleAgentSessions)
 		mux.HandleFunc("/api/agent/sessions/", server.handleAgentSessionByID)
 		httpServer := httptest.NewServer(mux)
@@ -168,4 +171,32 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 	require.Len(t, stored.Messages, 1)
 	require.Equal(t, sent.Citations, stored.Messages[0].Citations)
 	require.Equal(t, sent.ClientSubmissionID, stored.Messages[0].ClientSubmissionID)
+
+	t.Run("file attachment", func(t *testing.T) {
+		var uploaded agentchat.Attachment
+		require.NoError(t, json.Unmarshal(call(http.MethodPost, "/api/agent/attachments?name=notes.pdf", "contents", "", http.StatusOK), &uploaded))
+		file := filepath.Join(vault, uploaded.Path)
+		endpoint := "/api/agent/sessions/" + create(`{"title":"Files"}`) + "/messages"
+		body := `{"content":"Ingest [1].","clientSubmissionId":"send-file","citations":[
+			{"id":"c1","number":1,"kind":"file","label":"notes.pdf","text":"","capturedAt":"2026-12-02T10:00:00Z",
+			 "source":{"kind":"file","title":"notes.pdf","path":"` + uploaded.Path + `"}}]}`
+		unavailable := func() {
+			t.Helper()
+			var failure ErrorResponse
+			require.NoError(t, json.Unmarshal(call(http.MethodPost, endpoint, body, "", http.StatusBadRequest), &failure))
+			require.Equal(t, "Attachment notes.pdf is no longer available. Attach it again.", failure.Error)
+			require.Empty(t, fake.prompts)
+		}
+		require.NoError(t, os.Rename(file, file+".saved"))
+		unavailable()
+		require.NoError(t, os.Symlink("../../sessions.sqlite", file))
+		unavailable()
+		require.NoError(t, os.Remove(file))
+		require.NoError(t, os.Rename(file+".saved", file))
+		call(http.MethodPost, endpoint, body, "", http.StatusAccepted)
+		require.Contains(t, <-fake.prompts, `"kind":"file","label":"notes.pdf","path":"`+uploaded.Path+`"`)
+		require.NoError(t, os.Remove(file))
+		call(http.MethodPost, endpoint, body, "", http.StatusAccepted)
+		require.Empty(t, fake.prompts, "the retry acknowledges the original send")
+	})
 }

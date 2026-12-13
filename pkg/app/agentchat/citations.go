@@ -13,9 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
-// Citation is something the person quoted or picked on a page and attached
-// to a message. It keeps what they saw at capture, so it still reads the same
-// after the page or record changes.
+// Citation keeps a captured quote, picked element, or uploaded file with a message.
 type Citation struct {
 	ID         string              `json:"id"`
 	Number     int                 `json:"number"`
@@ -31,7 +29,7 @@ type Citation struct {
 	Inspection *CitationInspection `json:"inspection,omitempty"`
 }
 
-// CitationSource is the page or chat message the citation was captured on.
+// CitationSource identifies the original page, chat message, or uploaded file.
 type CitationSource struct {
 	Kind      string `json:"kind"`
 	Title     string `json:"title"`
@@ -164,8 +162,15 @@ func (c *Citation) validate() error {
 			return errors.New("a quote cannot carry element data")
 		}
 	case "element":
+	case "file":
+		if c.Source.Kind != "file" || !validAttachmentPath(c.Source.Path) {
+			return errors.New("a file needs a file source with an attachment path")
+		}
+		if c.Text != "" || c.Inspection != nil {
+			return errors.New("a file cannot carry text or element data")
+		}
 	default:
-		return errors.New("kind must be quote or element")
+		return errors.New("kind must be quote, element, or file")
 	}
 	if strings.TrimSpace(c.Label) == "" {
 		return errors.New("label is required")
@@ -177,12 +182,12 @@ func (c *Citation) validate() error {
 		return errors.New("capturedAt must be an RFC 3339 time")
 	}
 	if err := firstError(
-		maxRunes("label", c.Label, 200), maxRunes("heading", c.Heading, 200),
+		citationName(c.Kind, "label", c.Label), maxRunes("heading", c.Heading, 200),
 		maxRunes("prefix", c.Prefix, 300), maxRunes("suffix", c.Suffix, 300), maxRunes("note", c.Note, 2000),
 	); err != nil {
 		return err
 	}
-	if err := c.Source.validate(); err != nil {
+	if err := c.Source.validate(c.Kind); err != nil {
 		return fmt.Errorf("source: %w", err)
 	}
 	if c.Inspection != nil {
@@ -193,7 +198,14 @@ func (c *Citation) validate() error {
 	return nil
 }
 
-func (s CitationSource) validate() error {
+func citationName(kind, field, value string) error {
+	if kind == "file" {
+		return maxBytes(field, value, maxAttachmentNameBytes)
+	}
+	return maxRunes(field, value, 200)
+}
+
+func (s CitationSource) validate(citationKind string) error {
 	if !sourceKindPattern.MatchString(s.Kind) {
 		return errors.New("kind must be 1 to 64 letters, digits, _ or -")
 	}
@@ -209,7 +221,7 @@ func (s CitationSource) validate() error {
 		}
 	}
 	return firstError(
-		maxRunes("title", s.Title, 200), maxRunes("state", s.State, 2000),
+		citationName(citationKind, "title", s.Title), maxRunes("state", s.State, 2000),
 		maxBytes("viewId", s.ViewID, 1024), maxBytes("sessionId", s.SessionID, 128),
 		maxBytes("messageId", s.MessageID, 128), maxBytes("role", s.Role, 32),
 	)
@@ -324,6 +336,7 @@ func citationsBlock(citations []Citation, content string) string {
 		Source       string  `json:"source"`
 		Kind         string  `json:"kind"`
 		Label        string  `json:"label"`
+		Path         string  `json:"path,omitempty"`
 		Text         string  `json:"text,omitempty"`
 		Heading      string  `json:"heading,omitempty"`
 		Before       string  `json:"before,omitempty"`
@@ -340,7 +353,7 @@ func citationsBlock(citations []Citation, content string) string {
 	}
 	var sources, lines strings.Builder
 	pages := map[string]string{}
-	inspectable := false
+	inspectable, hasFiles := false, false
 	for _, c := range citations {
 		key := promptJSON(c.Source)
 		page := pages[key]
@@ -351,6 +364,10 @@ func citationsBlock(citations []Citation, content string) string {
 		}
 		entry := line{Source: page, Kind: c.Kind, Label: c.Label, Text: c.Text, Heading: c.Heading,
 			Before: c.Prefix, After: c.Suffix, Note: c.Note, CapturedAt: c.CapturedAt}
+		if c.Kind == "file" {
+			hasFiles = true
+			entry.Path = c.Source.Path
+		}
 		if in := c.Inspection; in != nil {
 			inspectable = true
 			entry.AttachmentID, entry.Field = c.ID, in.Field
@@ -371,6 +388,9 @@ func citationsBlock(citations []Citation, content string) string {
 		"A citation can come from an earlier page or message, so read \"this\" or \"[2]\" against its own source. " +
 		"Follow their message and any per-citation note. Before editing, read the current records and report a material change since capture. " +
 		"If several records still fit, say what is ambiguous before changing one. Update a generated summary through its authored source and refresh procedure, never by hand, and report it as stale if you cannot refresh it."
+	if hasFiles {
+		block += " Read attached files with your own tools from the listed vault-relative paths in Rhizome's private attachment store, and copy each file into the vault where its workflow keeps sources before a note cites it."
+	}
 	if inspectable {
 		block += " Use rhizome_session's inspect_element with an attachmentId for captured values, related references, and suggested lookups. " +
 			"Native provenance comes from Rhizome's renderer. The view supplies view-declared references. HTML notes supply page-declared, unverified references. " +

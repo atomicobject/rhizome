@@ -2,11 +2,14 @@ package agentchat
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
 const (
@@ -82,4 +85,37 @@ func (s *Service) SaveAttachment(name string, body io.Reader) (Attachment, error
 		return Attachment{}, err
 	}
 	return Attachment{Name: name, Size: size, Path: attachmentDir + "/" + path}, nil
+}
+
+func validAttachmentPath(path string) bool {
+	clean, err := paths.CleanNotePath(path)
+	if err != nil || clean.String() != path {
+		return false
+	}
+	rel, ok := strings.CutPrefix(path, attachmentDir+"/")
+	id, name, _ := strings.Cut(rel, "/")
+	return ok && id != "" && !strings.ContainsRune(id, 0) && validAttachmentName(name)
+}
+
+func (s *Store) checkAttachments(citations []Citation) error {
+	var store *os.Root
+	for _, c := range citations {
+		if c.Kind != "file" {
+			continue
+		}
+		unavailable := fmt.Errorf("Attachment %s is no longer available. Attach it again.", c.Label)
+		if store == nil {
+			var err error
+			store, err = openAttachments(s.vaultPath, false)
+			if err != nil {
+				return unavailable
+			}
+			defer store.Close()
+		}
+		info, err := store.Stat(strings.TrimPrefix(c.Source.Path, attachmentDir+"/"))
+		if err != nil || !info.Mode().IsRegular() {
+			return unavailable
+		}
+	}
+	return nil
 }
