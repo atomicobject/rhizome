@@ -99,25 +99,27 @@ function readViewStateCommand(event: Event): SavedViewStatePayload | null {
   return { worktree: detail.worktree, entries: Object.fromEntries(entries) };
 }
 
-function alreadyRestoredInSession(): boolean {
+// A return to a running vault reuses its origin, but another window may
+// have left a newer view there. A reload keeps this document's live tabs.
+function reloadWithLiveState(): boolean {
   try {
-    return window.sessionStorage.getItem(RESTORED_KEY) !== null;
+    const navigation = performance.getEntriesByType?.("navigation")[0];
+
+    return (
+      !!navigation &&
+      "type" in navigation &&
+      navigation.type === "reload" &&
+      window.sessionStorage.getItem(RESTORED_KEY) !== null
+    );
   } catch {
     return true;
   }
 }
 
-/**
- * Requests the window's latest saved view state from Rhizome Desktop when a fresh
- * runtime origin loads (startup or runtime restart on a new port), so workspaces
- * mount with current tabs rather than a stale startup snapshot.
- */
 export function useDesktopViewStateReady(): boolean {
   const [ready, setReady] = useState(
     () =>
-      !inDesktop() ||
-      window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ !== true ||
-      alreadyRestoredInSession(),
+      !inDesktop() || window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ !== true || reloadWithLiveState(),
   );
 
   useEffect(() => {
@@ -167,8 +169,7 @@ export function restoreDesktopViewState(vaultPath: string | null | undefined): v
   try {
     const storage = window.sessionStorage;
 
-    if (storage.getItem(RESTORED_KEY) !== null) {
-      pendingHostViewState = undefined;
+    if (!pendingHostViewState && storage.getItem(RESTORED_KEY) !== null) {
       delete window.__RHIZOME_DESKTOP_VIEW_STATE__;
 
       return;
@@ -178,7 +179,11 @@ export function restoreDesktopViewState(vaultPath: string | null | undefined): v
     storage.setItem(RESTORED_KEY, "1");
 
     for (const [key, value] of Object.entries(payload.entries)) {
-      if (isAllowlistedViewStateKey(key) && isString(value) && storage.getItem(key) === null) {
+      if (
+        isAllowlistedViewStateKey(key) &&
+        isString(value) &&
+        (pendingHostViewState || storage.getItem(key) === null)
+      ) {
         storage.setItem(key, value);
         notifyDesktopViewState(key);
       }

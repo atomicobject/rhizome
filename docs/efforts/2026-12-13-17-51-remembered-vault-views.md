@@ -14,7 +14,7 @@ governing-specs: ["[[docs/specs/experience/remembered-vault-views|SPEC-0147]]"]
 
 ## Scope
 
-Rhizome Desktop remembers, per repository and worktree, the page and allowlisted session storage a window last left there, and restores them when a window selects that worktree again, in this launch or after a relaunch. A second window that opens a worktree another window shows starts from a copy of that window's current view. Everything lives in the native window session (`desktop/src-tauri/src/sessions.rs`) and `session.json`; the shell, the runtime web UI, and the page report protocol are unchanged. Excluded: a setting, a forget command, synchronization between windows, and browser-only behavior.
+Rhizome Desktop remembers, per repository and worktree, the page and allowlisted session storage a window last left there, and restores them when a window selects that worktree again, in this launch or after a relaunch. A second window that opens a worktree another window shows starts from a copy of that window's current view. Everything lives in the native window session (`desktop/src-tauri/src/sessions.rs`) and `session.json`; the runtime uses the existing page protocol to request the latest view when revisiting a running vault. Excluded: a setting, a forget command, synchronization between windows, and browser-only behavior.
 
 ## Spec Set (Frozen)
 
@@ -27,7 +27,7 @@ Rhizome Desktop remembers, per repository and worktree, the page and allowlisted
 
 ## Spec Coverage Checklist
 
-- R1, R5: `RememberedView` and `Session.views` in `desktop/src-tauri/src/state.rs`; `remember` keeps the 32 most recently left worktrees. Evidence: `remembered_views_keep_only_the_most_recently_left_worktrees`, `older_and_malformed_view_fields_preserve_window_selection`.
+- R1, R5: `RememberedView` and `Session.views` in `desktop/src-tauri/src/state.rs`; `remember_last` keeps the 32 most recently left worktrees. Evidence: `remembered_views_keep_only_the_most_recently_left_worktrees`, `older_and_malformed_view_fields_preserve_window_selection`.
 - R2, US1: `Sessions::retarget` (switch and deselect) and `Sessions::close` record departures. Evidence: `returning_to_a_worktree_restores_the_view_it_was_left_with`, `a_window_closed_beside_others_leaves_its_view_for_the_next_launch`.
 - R3, US2: `Sessions::retarget` prefers another open window's current view, then the remembered one. Evidence: `a_second_window_copies_the_current_view_and_then_goes_its_own_way`.
 - R4: restoring a window assigns its saved session without retargeting, and re-selecting the same target is a no-op. Evidence: the existing quit, stash, and last-close tests in `desktop/src-tauri/src/sessions_tests.rs`, and `switching_worktrees_starts_unseen_ones_fresh_and_ignores_late_reports`.
@@ -39,7 +39,7 @@ Current gap: `sessions.rs` cleared a window's page and session storage whenever 
 
 1. Persist `views: Vec<RememberedView>` in `session.json`, least recent first, read leniently.
 2. Replace the clearing `set_target` with `Sessions::retarget`: record the departing view, then hydrate the window from another open window showing the target, else the remembered view, else nothing. Switch (`pipeline::open`, the shell's `session` action) and deselect (`pipeline::deselect`) both route through it.
-3. `Sessions::close` applies the live snapshot and records the view for every close, not only the last.
+3. `Sessions::close` applies the live snapshot and records the view on the last departure from that worktree.
 4. Load views in `Sessions::begin` and write them in `Sessions::save`.
 5. Red/green regression tests in `desktop/src-tauri/src/sessions_tests.rs`; docs in `desktop/CONTEXT.md`, `desktop/README.md`, SPEC-0147, and the SPEC-0113 amendment.
 
@@ -47,7 +47,7 @@ Exit evidence: the new tests fail on the old clearing behavior and pass after; `
 
 ## Plan Approval
 
-Drew approved this as a full send on 2026-12-13, relayed by the parent thread's brief: "User approved full send, automatic local remembering of vault views with NO setting." The brief fixed the single design recorded in Plan.
+Drew approved the plan on 2026-12-13. “No need for a setting. $full-send. Neon instead of sol for review. Don't stop until it is complete according to the behavior we decided”
 
 ## Original Intended Delivery
 

@@ -8,7 +8,7 @@
 use crate::{
     pane::Panes,
     security,
-    state::WindowSession,
+    sessions::Sessions,
     windows::{content_label, create, shell_label},
 };
 use serde::{Deserialize, Serialize};
@@ -226,14 +226,10 @@ pub fn choose(app: &AppHandle, window: &Window, opened: Option<f64>, choice: Cho
         new_window: true,
     } = &choice
     {
-        let _ = create(
-            app,
-            WindowSession {
-                repository: Some(repository.clone()),
-                worktree: worktree.clone(),
-                ..WindowSession::default()
-            },
-        );
+        let session = app
+            .state::<Sessions>()
+            .for_target(repository.clone(), worktree.clone());
+        let _ = create(app, session);
     }
     let mut message = json!(choice);
     message["type"] = "finder".into();

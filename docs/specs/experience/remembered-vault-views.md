@@ -41,7 +41,7 @@ This spec makes the desktop app remember the view each repository worktree was l
 
 - Switching a window from worktree A to worktree B and back to A shows A's last page and A's open tabs in their order, with the same tab active.
 - Deselecting a worktree and selecting it again restores its view the same way.
-- Closing a window that shows A records A's view while other windows stay open. A window that later selects A, in this launch or after relaunching the app, shows that view.
+- Closing the last window showing A records its view even while windows showing B stay open. A window that later selects A, in this launch or after relaunching the app, shows that view.
 - A worktree no window has left yet opens on its default page with no restored tabs.
 - A remembered page that no longer exists opens whatever the runtime shows for that address, and the window keeps working.
   verification:: `desktop/src-tauri/src/sessions_tests.rs` (returning, deselecting, closing beside other windows, relaunch).
@@ -63,7 +63,7 @@ This spec makes the desktop app remember the view each repository worktree was l
 ## Requirements
 
 - R1. The desktop native session MUST keep remembered views keyed by repository and worktree together. Each holds only a sanitized relative page and allowlisted session storage entries, the same fields a window's session holds, and never geometry.
-- R2. The app MUST record a window's view whenever the window leaves a worktree: switching to another repository or worktree, deselecting the worktree, or closing the window, whether or not other windows remain open. The most recent departure wins.
+- R2. The app MUST record the view when the last window leaves a worktree by switching, deselecting or closing. Other open worktrees MUST NOT affect this rule.
 - R3. A window that selects a worktree MUST take, in order, the current view of another open window showing that worktree, the remembered view, or no view. It MUST copy the view once and MUST NOT follow later changes in the other window.
 - R4. Restoring a window from quit, Quit Rhizome, a launch that kept the session, or the last window closed MUST keep that window's own saved page and session storage. Re-selecting the worktree a window already shows MUST NOT change its view.
 - R5. Remembered views MUST persist in `session.json` across relaunches. The app MUST keep only the most recently left worktrees, at most 32, so the session file stays small. A malformed or older-format value MUST read as no remembered views and MUST NOT lose saved windows.

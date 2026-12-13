@@ -154,32 +154,24 @@ impl Sessions {
             return false;
         }
         let mut remembered = self.remembered.lock().unwrap();
-        remember(&mut remembered, saved);
-        let showing = |view: &WindowSession| {
-            view.repository == repository
-                && view.worktree == worktree
-                && (view.page.is_some() || !view.view_state.is_empty())
-        };
-        let (page, view_state) = match (&repository, &worktree) {
-            (Some(repository), Some(worktree)) => windows
-                .iter()
-                .find(|(other, view)| **other != n && showing(view))
-                .map(|(_, view)| (view.page.clone(), view.view_state.clone()))
-                .or_else(|| {
-                    remembered
-                        .iter()
-                        .find(|view| view.repository == *repository && view.worktree == *worktree)
-                        .map(|view| (view.page.clone(), view.view_state.clone()))
-                })
-                .unwrap_or_default(),
-            _ => Default::default(),
-        };
+        let next = view_for(&windows, &remembered, repository, worktree);
+        remember_last(&mut remembered, &windows, n, saved);
         let saved = windows.get_mut(&n).unwrap();
-        saved.repository = repository;
-        saved.worktree = worktree;
-        saved.page = page;
-        saved.view_state = view_state;
+        saved.repository = next.repository;
+        saved.worktree = next.worktree;
+        saved.page = next.page;
+        saved.view_state = next.view_state;
         true
+    }
+
+    pub fn for_target(&self, repository: String, worktree: Option<String>) -> WindowSession {
+        let windows = self.windows.lock().unwrap();
+        view_for(
+            &windows,
+            &self.remembered.lock().unwrap(),
+            Some(repository),
+            worktree,
+        )
     }
 
     pub fn update_view_state(
@@ -220,7 +212,7 @@ impl Sessions {
         let mut windows = self.windows.lock().unwrap();
         if let Some(mut saved) = windows.remove(&n) {
             snapshot.apply(&mut saved);
-            remember(&mut self.remembered.lock().unwrap(), &saved);
+            remember_last(&mut self.remembered.lock().unwrap(), &windows, n, &saved);
             if windows.is_empty() {
                 *self.closed.lock().unwrap() = Some(saved);
             }
@@ -304,9 +296,47 @@ impl Sessions {
     }
 }
 
-/// Records the view a window leaves in its worktree as the most recent, and
-/// forgets the least recent past the limit.
-fn remember(views: &mut Vec<RememberedView>, saved: &WindowSession) {
+fn view_for(
+    windows: &BTreeMap<u64, WindowSession>,
+    remembered: &[RememberedView],
+    repository: Option<String>,
+    worktree: Option<String>,
+) -> WindowSession {
+    let mut next = WindowSession {
+        repository,
+        worktree,
+        ..Default::default()
+    };
+    if let (Some(repo), Some(path)) = (&next.repository, &next.worktree) {
+        if let Some(open) = windows.values().find(|w| {
+            w.repository == next.repository
+                && w.worktree == next.worktree
+                && (w.page.is_some() || !w.view_state.is_empty())
+        }) {
+            next.page.clone_from(&open.page);
+            next.view_state.clone_from(&open.view_state);
+        } else if let Some(view) = remembered
+            .iter()
+            .find(|v| v.repository == *repo && v.worktree == *path)
+        {
+            next.page.clone_from(&view.page);
+            next.view_state.clone_from(&view.view_state);
+        }
+    }
+    next
+}
+
+fn remember_last(
+    views: &mut Vec<RememberedView>,
+    windows: &BTreeMap<u64, WindowSession>,
+    leaving: u64,
+    saved: &WindowSession,
+) {
+    if windows.iter().any(|(id, w)| {
+        *id != leaving && w.repository == saved.repository && w.worktree == saved.worktree
+    }) {
+        return;
+    }
     let (Some(repository), Some(worktree)) = (&saved.repository, &saved.worktree) else {
         return;
     };

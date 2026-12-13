@@ -282,8 +282,9 @@ fn a_second_window_copies_the_current_view_and_then_goes_its_own_way() {
         )
     });
 
-    sessions.apply("window-2", |saved| saved.repository = Some("repo".into()));
-    select(&sessions, "window-2", "/w/one");
+    let second = sessions.for_target("repo".into(), Some("/w/one".into()));
+    assert_eq!(second.x, None);
+    sessions.apply("window-2", |saved| *saved = second);
     assert_eq!(
         view_of(&sessions, "window-2"),
         tasks_in_chat(),
@@ -294,6 +295,16 @@ fn a_second_window_copies_the_current_view_and_then_goes_its_own_way() {
         update_view_state(saved, "/w/one", Some("/graphql".into()), None)
     });
     assert_eq!(view_of(&sessions, "window-1"), tasks_in_chat());
+    select(&sessions, "window-2", "/w/two");
+    assert!(!sessions
+        .remembered
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|v| v.page.as_deref() == Some("/graphql")));
+    select(&sessions, "window-1", "/w/two");
+    select(&sessions, "window-2", "/w/one");
+    assert_eq!(view_of(&sessions, "window-2"), tasks_in_chat());
 }
 
 #[test]
