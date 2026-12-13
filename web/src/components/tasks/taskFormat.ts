@@ -200,12 +200,20 @@ export function runNeedsAttention(run: TaskRunRecord) {
   );
 }
 
+function lastRunClosed(task: TaskStatus) {
+  const item = task.lastRun?.item;
+
+  if (!item) return false;
+
+  return task.item?.id !== item || ["running", "done", "dismissed"].includes(task.item.state);
+}
+
 export function taskNeedsAttention(task: TaskStatus) {
   return Boolean(
     (task.item && !["running", "done", "dismissed"].includes(task.item.state)) ||
     (task.blockedBy && !["off", "paused", "open-item"].includes(task.blockedBy)) ||
     task.local?.state === "invalid" ||
-    (task.lastRun && runNeedsAttention(task.lastRun)),
+    (task.lastRun && !lastRunClosed(task) && runNeedsAttention(task.lastRun)),
   );
 }
 

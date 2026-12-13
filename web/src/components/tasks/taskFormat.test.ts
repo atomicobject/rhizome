@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { TaskStatus } from "../../api/tasks";
 import { parseTasksLocation, tasksHref } from "./tasksRoute";
 import {
   deliveryPresentation,
@@ -7,6 +8,7 @@ import {
   formatRelative,
   formatRunAge,
   runNeedsAttention,
+  taskNeedsAttention,
 } from "./taskFormat";
 
 const now = Date.parse("2026-11-04T18:00:00Z");
@@ -89,4 +91,53 @@ it("does not count a quiet ready run with an open PR as needing attention", () =
       notifyError: "webhook failed",
     }),
   ).toBe(true);
+});
+
+it("clears Needs you after the last run's item is dismissed or discarded", () => {
+  const baseTask: TaskStatus = {
+    id: "docs",
+    name: "Docs",
+    scheduled: true,
+    every: "1d",
+    scope: "personal",
+    mode: "auto",
+    modeSource: "default",
+    due: false,
+  };
+
+  const failedRun = { task: "docs", at: "", outcome: "failed", item: "7" };
+
+  expect(runNeedsAttention(failedRun)).toBe(true);
+  expect(
+    taskNeedsAttention({
+      ...baseTask,
+      lastRun: failedRun,
+      item: {
+        id: "7",
+        task: "docs",
+        kind: "task",
+        state: "needs-attention",
+        created: "",
+        updated: "",
+      },
+    }),
+  ).toBe(true);
+  expect(taskNeedsAttention({ ...baseTask, lastRun: failedRun })).toBe(false);
+  expect(
+    taskNeedsAttention({
+      ...baseTask,
+      lastRun: { task: "docs", at: "", outcome: "ready", item: "8" },
+    }),
+  ).toBe(false);
+  expect(
+    taskNeedsAttention({
+      ...baseTask,
+      lastRun: failedRun,
+      item: { id: "7", task: "docs", kind: "task", state: "dismissed", created: "", updated: "" },
+    }),
+  ).toBe(false);
+  expect(
+    taskNeedsAttention({ ...baseTask, lastRun: { task: "docs", at: "", outcome: "failed" } }),
+  ).toBe(true);
+  expect(taskNeedsAttention({ ...baseTask, lastRun: failedRun, blockedBy: "requires" })).toBe(true);
 });
