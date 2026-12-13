@@ -133,6 +133,15 @@ test('targeted refresh selects a rewrite for an Area with no prior summary', asy
   assert.equal(packet.mode, selected[0].mode);
 });
 
+test('targeted Area refresh rewrites after four patches, as weekly maintenance does', async () => {
+  for (const [patches, mode] of [[3, 'patch'], [4, 'rewrite']]) {
+    const system = { ...AREAS[0], patches };
+    const result = await packets(fixture([system, AREAS[1]]).gql, { area: system.path });
+    assert.deepEqual(result.selected, [{ path: system.path, mode }]);
+    assert.equal(result.packets[0].mode, mode);
+  }
+});
+
 test('packet claims carry an excerpt and validFrom', async () => {
   const [billing] = (await packets(fixture().gql, { top: 5 })).packets;
   assert.deepEqual(billing.claims[0], { id: 'a-3', path: 'assertions/a-3.md', headline: 'Billing runs monthly', kind: 'decision', confidence: undefined, validFrom: '2026-12-01', source: 's-1', excerpt: 'Billing runs on the first of each month for every account.' });

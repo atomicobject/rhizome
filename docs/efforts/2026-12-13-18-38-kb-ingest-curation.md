@@ -8,6 +8,7 @@ status: complete
 summary: "Ingest includes scoped curation and immediate summary refresh. Weekly maintenance reassesses evidence across ingestions."
 governing-specs: ["[[docs/specs/technical/kb-abstraction-layer-and-vault-views|SPEC-0145]]"]
 closed-at: "2026-12-13T23:51:29Z"
+pull-requests: ["#256"]
 ---
 
 # Curate KB sources and refresh summaries during ingest
@@ -59,7 +60,7 @@ The KB skill directs the coordinator to curate verified claims and refresh affec
 
 ## Verification
 
-The build, make check, repository validation and frozen scope validation passed. The missing shortcut failed the install test before integration. Both installed skill trees passed validation. The graph, Area and Neighborhood suites passed 124 tests. The installed KB guide passed domain ontology validation. Fresh fixtures using the standalone add-on reported an existing unknown ReferenceDoc type on the core identity guide. The issue was independent of the ingested records.
+The build, make check, repository validation and frozen scope validation passed. The missing shortcut failed the install test before integration. Both installed skill trees passed validation. The graph, Area and Neighborhood suites passed 125 tests. The installed KB guide passed domain ontology validation. Fresh fixtures using the standalone add-on reported an existing unknown ReferenceDoc type on the core identity guide. The issue was independent of the ingested records.
 
 ## Review Ledger
 
@@ -67,6 +68,8 @@ The build, make check, repository validation and frozen scope validation passed.
 | --- | --- | --- | --- | --- |
 | 1 | Neon | Changes requested | S1 startup budget, S2 withheld text, S3 source attribution | f448e86e5 plus working changes |
 | 2 | Neon | Approved | S1–S3 resolved | f448e86e5 plus revised working changes |
+| 1 | Greptile | 4/5 | G1 targeted Area packets missed the four-patch rewrite threshold | e0c9c5916 |
+| 3 | Neon | Approved | G1 resolved with regression coverage at three and four patches | e0c9c5916 plus the threshold fix |
 
 ## Owed Checks
 

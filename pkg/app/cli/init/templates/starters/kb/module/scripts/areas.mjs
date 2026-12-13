@@ -168,7 +168,10 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
   const { areas, outline, ranked } = await core.readAreaOutline(gql);
   if (!outline) return { selected: [], packets: [], proposals: [] };
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
-  const selected = area ? [{ path: area, mode: byPath.get(area)?.summarizedAt ? 'patch' : 'rewrite' }] : core.selectRefresh(outline, ranked, top);
+  const target = byPath.get(area);
+  const selected = area
+    ? [{ path: area, mode: !target?.summarizedAt || target.patches >= core.REWRITE_AFTER_PATCHES ? 'rewrite' : 'patch' }]
+    : core.selectRefresh(outline, ranked, top);
   const notes = new Map(areas.map((a) => [a.path, a]));
   const tree = core.buildTree(areas);
   const out = [];
