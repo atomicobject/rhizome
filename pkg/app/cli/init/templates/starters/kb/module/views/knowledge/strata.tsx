@@ -6,7 +6,7 @@
 // (`useClaimDots`, up to the cap) add risks, decision cuts and claim lists.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { CircleHelp } from "lucide-react";
+import { CircleHelp, Pin } from "lucide-react";
 import { Button } from "@rhizome/ui";
 import {
   NoteLink,
@@ -784,6 +784,16 @@ function Legend({
             </span>
             <span className="st-row-count" title="Claims in this area, child areas included">
               {nf(members)}
+              <button
+                type="button"
+                className="st-select"
+                aria-label={`Select ${band.title}`}
+                title={`Select ${band.title}`}
+                aria-pressed={followed === band.key}
+                onClick={() => onFollow(band.key)}
+              >
+                <Pin size={14} aria-hidden="true" />
+              </button>
             </span>
             <span className="st-conf-row" title="Validated · working hypothesis · guess or unset">
               <span className="st-conf" aria-hidden="true">
