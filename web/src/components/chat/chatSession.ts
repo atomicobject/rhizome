@@ -324,6 +324,10 @@ export async function uploadChatFile(key: string, file: File, at: number) {
   }
 }
 
+/** Stops waiting on the draft's uploads; a result that arrives later finds no upload and is dropped. */
+export const cancelChatUploads = (key: string) =>
+  changeDraft(key, (draft) => ({ ...draft, uploads: [] }));
+
 export const removeChatCitation = (key: string, id: string) =>
   changeDraft(key, (draft) => withoutCitation(draft, id));
 

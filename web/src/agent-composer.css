@@ -45,6 +45,20 @@
   resize: none;
 }
 
+.agent-composer__upload-cancel {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.agent-composer__upload-cancel:hover {
+  color: var(--text);
+}
+
 .agent-composer__bar {
   display: flex;
   align-items: center;

@@ -120,6 +120,25 @@ describe("AgentComposer", () => {
     expect(field.selectionStart).toBe("Use 📎 a.txt [1] then summarize".length);
   });
 
+  it("cancels a stalled upload so the message can still be sent", async () => {
+    const upload = deferredReply();
+
+    vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
+    render(<AgentComposer {...props} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+
+    fireEvent.change(field, { target: { value: "Summarize" } });
+    fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "slow.txt")] } });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    await act(async () =>
+      upload.resolve({ name: "slow.txt", size: 1, path: ".rhizome/agent/attachments/id/slow.txt" }),
+    );
+    expect(field).toHaveValue("Summarize");
+    expect(screen.queryByRole("button", { name: /slow\.txt/ })).toBeNull();
+  });
+
   it("opens the multiple file picker, starts every upload and reports the server's error", async () => {
     const files = [new File(["one"], "one.txt"), new File(["two"], "two.txt")];
 

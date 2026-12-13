@@ -20,6 +20,7 @@ import { citationName } from "./citation";
 import type { ChatDraft } from "./chatDraft";
 import { CitationTray, KindIcon } from "./CitationParts";
 import {
+  cancelChatUploads,
   chatDraftKey,
   isRecoveredDraft,
   openRecoveredDraft,
@@ -325,7 +326,14 @@ export function DraftField({
       />
       {draft.uploads.length ? (
         <p className="agent-composer__upload" role="status">
-          Uploading {draft.uploads.length === 1 ? "file" : `${draft.uploads.length} files`}…
+          Uploading {draft.uploads.length === 1 ? "file" : `${draft.uploads.length} files`}…{" "}
+          <button
+            type="button"
+            className="agent-composer__upload-cancel"
+            onClick={() => cancelChatUploads(draftKey)}
+          >
+            Cancel
+          </button>
         </p>
       ) : null}
       <div className="agent-composer__bar">
