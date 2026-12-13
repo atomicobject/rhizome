@@ -282,25 +282,26 @@ func remoteBranch(ctx context.Context, dir, ref string) (remote, branch string, 
 
 // pushPR pushes a pr run's branch and opens a pull request against the
 // primary ref's branch, carrying the task tag in its body (SPEC-0127
-// US13). It returns the pull request's URL, or a notice for the person.
-func (s *Service) pushPR(ctx context.Context, def Definition, a attempt, ref, branch, dir, message string) (string, string) {
+// US13). It returns the pull request's URL, whether the branch push succeeded,
+// and any notice for the person.
+func (s *Service) pushPR(ctx context.Context, def Definition, a attempt, ref, branch, dir, message string) (string, bool, string) {
 	remote, base, ok := remoteBranch(ctx, dir, ref)
 	if !ok {
-		return "", fmt.Sprintf("%s has no remote branch, so %s was not pushed.", ref, branch)
+		return "", false, fmt.Sprintf("%s has no remote branch, so %s was not pushed.", ref, branch)
 	}
 	noHooks, err := s.noHooks(a)
 	if err != nil {
-		return "", err.Error()
+		return "", false, err.Error()
 	}
 	if _, err := network(ctx, dir, nil, "git", "-c", noHooks, "push", "--quiet", "--no-verify", remote, branch+":refs/heads/"+branch); err != nil {
-		return "", fmt.Sprintf("Pushing %s failed, so the branch stays local: %s.", branch, redactURLCredentials(err.Error()))
+		return "", false, fmt.Sprintf("Pushing %s failed, so the branch stays local: %s.", branch, redactURLCredentials(err.Error()))
 	}
 	body := strings.TrimSpace(message) + "\n\n" + def.Tag() + "\n"
 	url, err := openPullRequest(ctx, dir, base, branch, "chore(tasks): "+truncate(def.Name, 60), body)
 	if err != nil {
-		return "", fmt.Sprintf("Pushed %s, but opening its pull request failed: %v.", branch, err)
+		return "", true, fmt.Sprintf("Pushed %s, but opening its pull request failed: %v.", branch, err)
 	}
-	return url, ""
+	return url, true, ""
 }
 
 // openPullRequest opens a pull request with gh and returns its URL; tests

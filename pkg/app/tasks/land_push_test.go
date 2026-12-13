@@ -93,6 +93,9 @@ func TestPushNeedsTheRepositoryAndThePerson(t *testing.T) {
 	if o := f.pass(); o.Outcome != OutcomeLanded {
 		t.Fatalf("%+v", o)
 	}
+	if r := lastRun(t, f.svc, "tend"); r.Pushed || !r.PushedAt.IsZero() || r.Destination != "origin/main" || r.Landed == "" {
+		t.Fatalf("local delivery: %+v", r)
+	}
 	if run(t, f.host, "rev-parse", "HEAD") == run(t, f.host, "rev-parse", "origin/main") {
 		t.Fatal("without the repository's allowPush the commit stays local")
 	}
@@ -114,6 +117,9 @@ func TestPRLandingPushesTheBranchAndOpensAPullRequest(t *testing.T) {
 	// The pull request is the review surface, so an ok run leaves no item
 	// and no local worktree (SPEC-0127 US14).
 	r := lastRun(t, f.svc, "tend")
+	if !r.Pushed || !r.PushedAt.Equal(f.now) || r.Destination != "origin/main" || r.Landed != run(t, f.remote, "rev-parse", r.Branch) {
+		t.Fatalf("PR delivery: %+v", r)
+	}
 	if r.PR != "https://example.test/pull/1" || r.Landing != "pr" || r.Branch == "" || r.Worktree != "" {
 		t.Fatalf("%+v", r)
 	}
@@ -301,7 +307,7 @@ func TestInPlaceRecordsAReplayedCommitWhosePushFailed(t *testing.T) {
 		t.Fatalf("the replayed commit's push must fail: %+v", o)
 	}
 	head := run(t, f.host, "rev-parse", "HEAD")
-	if r := mustState(t, f.svc).Last["tend"]; r.Landed != head || !isAncestor(context.Background(), f.host, "origin/main", head) {
+	if r := mustState(t, f.svc).Last["tend"]; r.Pushed || !r.PushedAt.IsZero() || r.Landed != head || !isAncestor(context.Background(), f.host, "origin/main", head) {
 		t.Fatalf("the record must name the replayed commit the branch holds, %s: %+v", short(head), r)
 	}
 	landingHook = nil
@@ -309,6 +315,9 @@ func TestInPlaceRecordsAReplayedCommitWhosePushFailed(t *testing.T) {
 	f.edits(map[string]string{"notes/b.md": "b\n"}, nil)
 	if o := f.pass(); o.Outcome != OutcomeLanded || o.Reason != "" {
 		t.Fatalf("the next run must push the replayed commit with its own: %+v", o)
+	}
+	if r := lastRun(t, f.svc, "tend"); !r.Pushed || !r.PushedAt.Equal(f.now) || r.Destination != "origin/main" {
+		t.Fatalf("in-place delivery: %+v", r)
 	}
 	if got := run(t, f.remote, "rev-parse", "main"); got != run(t, f.host, "rev-parse", "HEAD") {
 		t.Fatalf("the remote must hold both task commits, it is at %s", short(got))
@@ -372,5 +381,31 @@ func TestMergedPRRunMakesAnotherMachineSkipItsSlot(t *testing.T) {
 	}
 	if o := summary.Outcomes[0]; o.Outcome != OutcomeSkipped || !strings.Contains(o.Reason, "already landed") || agent.calls() != 0 {
 		t.Fatalf("another machine must skip a slot whose pull request merged: %+v", o)
+	}
+}
+
+func TestDefaultLandingAndDefinitionSummary(t *testing.T) {
+	f := newLandFixture(t, inPlaceTask)
+	writeFile(t, filepath.Join(f.host, ".rhizome/config.yml"), "tasks:\n  allowPush: true\n")
+	if err := f.svc.SetDefaultLand(t.Context(), "pr"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SetDefaultLand(t.Context(), "other"); err == nil {
+		t.Fatal("accepted invalid default")
+	}
+	report, err := f.svc.Status(t.Context())
+	if err != nil || report.DefaultLand != "pr" || !report.AllowPush || report.Tasks[0].Land != "in-place" {
+		t.Fatalf("%+v %v", report, err)
+	}
+	draft := "name: Local\nevery: 1h\nprompt: " + strings.Repeat("a", 5000) + "\n"
+	writeFile(t, filepath.Join(f.host, ".rhizome/tasks/tend.yml"), draft)
+	writeFile(t, filepath.Join(f.host, ".rhizome/tasks/draft.yml"), draft)
+	path, ref, content, err := f.svc.TaskDefinitionSummary(t.Context(), "tend")
+	if err != nil || path != ".rhizome/tasks/tend.yml" || ref != "origin/main" || content != inPlaceTask {
+		t.Fatalf("%s %s %q %v", path, ref, content, err)
+	}
+	path, ref, content, err = f.svc.TaskDefinitionSummary(t.Context(), "draft")
+	if err != nil || path != ".rhizome/tasks/draft.yml" || ref != "origin/main" || content != draft[:4096] {
+		t.Fatalf("%s %s %d %v", path, ref, len(content), err)
 	}
 }

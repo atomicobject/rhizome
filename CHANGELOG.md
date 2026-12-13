@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Unified Agents, Tasks, and sidebar chat: **Notes** and **Agents** are now the two primary toolbar destinations (with **Ontology**, **Explorer**, **GraphQL**, and **Tasks** in the **More** menu across Web and Desktop). Sidebar chat supports multiple tabs with independent drafts and citations, inserts newly created chats into the Agents rail immediately, and tracks open chats with **In sidebar** and **Back to note**. Tasks live under Agents with an **All runs** view, **Needs you** filter, a per-vault delivery default for new tasks (`tasks.defaultLand`), blocker-first status (including disconnected Desktop hosts), explicit delivery evidence distinguishing local commits from verified pushes and open PRs, and one private task conversation per task with run-scoped and future-instruction reply targets.
 - Desktop lets you preview a trusted folder, start with local search or compare Knowledge Base and Agentic Engineering using one example. Review the proposed files before setup. Revisit the guide in project Settings. App settings group technical controls under Services and tools.
 
 - Opening the chat model picker retries missing model lists. If a list is still unavailable, the picker shows “Default model” under the agent’s name.

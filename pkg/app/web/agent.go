@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/agentchat"
+	"github.com/atomicobject/rhizome/pkg/app/tasks"
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
 
@@ -165,6 +168,14 @@ func (s *Server) handleAgentSessionByID(w http.ResponseWriter, r *http.Request) 
 		if err := req.Validate(); err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
+		}
+		if req.TaskRunRef != nil {
+			ref, status, err := s.hydrateTaskRef(r.Context(), sessionID, *req.TaskRunRef)
+			if err != nil {
+				writeError(w, status, err)
+				return
+			}
+			req.TaskRunRef = ref
 		}
 		resp, err := s.agentService.Submit(r.Context(), sessionID, req)
 		if err != nil {
@@ -346,4 +357,67 @@ func writeAgentSSE(w http.ResponseWriter, event agentchat.Event) {
 	}
 	_, _ = fmt.Fprintln(w, "event: agent_event")
 	_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
+}
+
+// Only the scope and IDs come from the client. Rebuild the evidence from
+// the same vault's private run history or shared definition.
+func (s *Server) hydrateTaskRef(ctx context.Context, sessionID string, request agentchat.TaskRunRef) (*agentchat.TaskRunRef, int, error) {
+	if !tasks.ValidID(request.TaskID) || (request.Scope == "run" && !taskRunIDPattern.MatchString(request.RunID)) {
+		return nil, http.StatusBadRequest, errors.New("invalid task or run id")
+	}
+	session, err := s.agentService.GetSession(ctx, sessionID)
+	if err != nil {
+		return nil, agentErrorStatus(err), err
+	}
+	if id := session.Session.ScheduledTaskID; id != "" && id != request.TaskID {
+		return nil, http.StatusBadRequest, errors.New("task does not match this chat")
+	}
+	if s.cfg.TasksOpener == nil {
+		return nil, http.StatusServiceUnavailable, errors.New("tasks unavailable")
+	}
+	api, err := s.cfg.TasksOpener(ctx, s.cfg.VaultPath)
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, err
+	}
+	ref := &agentchat.TaskRunRef{TaskID: request.TaskID, Scope: request.Scope}
+	if request.Scope == "future" {
+		ref.DefinitionPath, ref.PrimaryRef, ref.Summary, err = api.TaskDefinitionSummary(ctx, request.TaskID)
+	} else {
+		var detail tasks.RunDetail
+		detail, err = api.RunDetail(request.RunID, 0)
+		if err == nil {
+			run := detail.Run
+			if run.Task != request.TaskID {
+				return nil, http.StatusBadRequest, errors.New("run belongs to a different task")
+			}
+			ref.RunID, ref.Outcome = request.RunID, run.Outcome
+			if !run.At.IsZero() {
+				ref.At = run.At.Format(time.RFC3339Nano)
+			}
+			ref.Commit, ref.Landed, ref.Pushed, ref.Destination = run.Commit, run.Landed, run.Pushed, run.Destination
+			ref.Branch, ref.PR, ref.Worktree = run.Branch, run.PR, run.Worktree
+			if run.Worktree != "" {
+				info, statErr := os.Stat(run.Worktree)
+				if statErr == nil || errors.Is(statErr, os.ErrNotExist) {
+					exists := statErr == nil && info.IsDir()
+					ref.WorktreeExists = &exists
+				}
+			}
+			ref.Changed, ref.Left, ref.Test, ref.SourceCheckout = run.Changed, run.Left, run.Test, run.SourceCheckout
+			ref.Summary = run.Message
+			if run.Result != nil && strings.TrimSpace(run.Result.Summary) != "" {
+				ref.Summary = run.Result.Summary
+			}
+		}
+	}
+	if errors.Is(err, tasks.ErrRunNotFound) || errors.Is(err, os.ErrNotExist) {
+		return nil, http.StatusNotFound, err
+	}
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	if len(ref.Summary) > 4096 {
+		ref.Summary = strings.ToValidUTF8(ref.Summary[:4096], "")
+	}
+	return ref, http.StatusOK, nil
 }

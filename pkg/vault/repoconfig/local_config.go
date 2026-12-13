@@ -97,6 +97,7 @@ type LocalRuntimeConfig struct {
 // files are read from and work starts from, and whether tasks run
 // automatically or only notify unless a person overrides a task.
 type LocalTasksConfig struct {
+	DefaultLand string `yaml:"defaultLand,omitempty" json:"defaultLand,omitempty"`
 	PrimaryRef  string `yaml:"primaryRef,omitempty"`
 	DefaultMode string `yaml:"defaultMode,omitempty"`
 	// AllowPush lets task runs push when the person also turns push on

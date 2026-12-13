@@ -159,3 +159,77 @@ func TestV3BackfillsRootWithoutRewritingV2History(t *testing.T) {
 	require.Len(t, msgs, 1)
 	require.Equal(t, "old", msgs[0].Content)
 }
+
+func TestTaskSessionConcurrentEnsureAndArchive(t *testing.T) {
+	root := t.TempDir()
+	openLegacyChatDB(t, root, 4)
+	ctx := t.Context()
+	store, err := OpenStore(ctx, root)
+	require.NoError(t, err)
+	defer store.Close()
+	old, err := store.Messages(ctx, "old")
+	require.NoError(t, err)
+	require.Nil(t, old[0].TaskRunRef)
+	type result struct {
+		session Session
+		err     error
+	}
+	results := make(chan result, 8)
+	for range cap(results) {
+		go func() {
+			s, err := store.EnsureTaskSession(ctx, "mod/task", "Task", harness.KindCodex, "model", harness.PermissionAuto)
+			results <- result{s, err}
+		}()
+	}
+	var id string
+	for range cap(results) {
+		got := <-results
+		require.NoError(t, got.err)
+		if id == "" {
+			id = got.session.ID
+		}
+		require.Equal(t, id, got.session.ID)
+		require.Equal(t, "mod/task", got.session.ScheduledTaskID)
+		require.Empty(t, got.session.Task)
+		require.Equal(t, rootRole, got.session.Role)
+	}
+	_, err = store.StopTree(ctx, id, true, nil, nil)
+	require.NoError(t, err)
+	fresh, err := store.EnsureTaskSession(ctx, "mod/task", "Task", harness.KindCodex, "model", harness.PermissionAuto)
+	require.NoError(t, err)
+	require.NotEqual(t, id, fresh.ID)
+	archived, err := store.GetSession(ctx, id)
+	require.NoError(t, err)
+	require.True(t, archived.Archived)
+	ordinary, err := store.CreateSession(ctx, "Ordinary chat", harness.KindCodex, "model", harness.PermissionAuto, "")
+	require.NoError(t, err)
+	listed, err := store.ListSessions(ctx, 50)
+	require.NoError(t, err)
+	ids := make([]string, 0, len(listed))
+	for _, item := range listed {
+		ids = append(ids, item.ID)
+		require.Empty(t, item.ScheduledTaskID)
+	}
+	require.Contains(t, ids, ordinary.ID)
+	require.NotContains(t, ids, fresh.ID)
+	require.NotContains(t, ids, id)
+}
+
+func TestTaskRunRefValidationAndPrompt(t *testing.T) {
+	for _, ref := range []TaskRunRef{{Scope: "future"}, {TaskID: "tend", Scope: "run"}, {TaskID: "tend", Scope: "all"}} {
+		req := SendMessageRequest{Content: "test", TaskRunRef: &ref}
+		require.Error(t, req.Validate())
+	}
+	exists := false
+	ref := &TaskRunRef{TaskID: "tend", Scope: "run", RunID: "r", Worktree: "/gone", WorktreeExists: &exists, Landed: "abc", Left: []string{"pending.md"}}
+	prompt := turnText(Message{TaskRunRef: ref, Content: "repair"}, nil)
+	for _, part := range []string{"local commit", "gone", "fresh repair", "pending.md", "Do not edit the shared task YAML", "repair"} {
+		require.Contains(t, prompt, part)
+	}
+	ref.Scope = "future"
+	ref.DefinitionPath = "tend.yml"
+	prompt = turnText(Message{TaskRunRef: ref, Content: "adjust"}, nil)
+	require.Contains(t, prompt, "reviewable diff")
+	require.Contains(t, prompt, "tend.yml")
+	require.NotContains(t, prompt, "pending.md")
+}

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { formatDue, formatEvery, formatRelative, formatRunAge } from "./taskFormat";
+import { parseTasksLocation, tasksHref } from "./tasksRoute";
+import {
+  deliveryPresentation,
+  formatDue,
+  formatEvery,
+  formatRelative,
+  formatRunAge,
+} from "./taskFormat";
 
 const now = Date.parse("2026-11-04T18:00:00Z");
 
@@ -24,4 +31,40 @@ it("names run ages without reading as a duration", () => {
   expect(formatRunAge(new Date(now - 3_600_000).toISOString(), now)).toBe("1h ago");
   expect(formatRunAge(new Date(now - 10_000).toISOString(), now)).toBe("just now");
   expect(formatRunAge(new Date(now + day).toISOString(), now)).toBe("just now");
+});
+
+it("reserves the aggregate route while keeping a task named runs addressable", () => {
+  expect(parseTasksLocation("/tasks/runs")).toEqual({ allRuns: true });
+  expect(parseTasksLocation(tasksHref({ task: "runs" }))).toEqual({ task: "runs" });
+  expect(parseTasksLocation("/tasks/runs/runs/123")).toEqual({ task: "runs", run: "123" });
+});
+
+it("only claims remote delivery after a confirmed push", () => {
+  const run = {
+    task: "docs",
+    at: "",
+    outcome: "landed",
+    landed: "abcdef123456",
+    destination: "origin/main",
+  };
+
+  expect(deliveryPresentation(run)).toEqual({
+    label: "Committed locally",
+    detail: "abcdef12 · Not yet shared",
+  });
+  expect(deliveryPresentation({ ...run, pushed: false }).label).toBe("Committed locally");
+  expect(deliveryPresentation({ ...run, pushed: true }).label).toBe("On origin/main");
+  expect(deliveryPresentation({ ...run, left: ["file"] }).label).toBe("Needs review");
+  expect(deliveryPresentation({ ...run, outcome: "failed", left: ["file"] }).label).toBe("");
+  expect(
+    deliveryPresentation({
+      ...run,
+      outcome: "interrupted",
+      result: { status: "attention", summary: "stopped" },
+    }).label,
+  ).toBe("");
+  expect(deliveryPresentation({ ...run, test: true }).label).toBe("Test");
+  expect(
+    deliveryPresentation({ ...run, outcome: "ready", pr: "https://example.org/pr" }).label,
+  ).toBe("PR open");
 });

@@ -86,6 +86,8 @@ type liveSession struct {
 
 type chatStore interface {
 	Close() error
+	TaskSession(context.Context, string) (Session, error)
+	EnsureTaskSession(context.Context, string, string, harness.Kind, string, harness.PermissionMode) (Session, error)
 	CreateSession(context.Context, string, harness.Kind, string, harness.PermissionMode, string) (Session, error)
 	GetSession(context.Context, string) (Session, error)
 	UpdateSessionHarness(context.Context, string, harness.Kind, string, string) error
@@ -309,6 +311,37 @@ func (s *Service) CreateSession(ctx context.Context, title string, submission ..
 	if err := validateClientSubmissionID(id); err != nil {
 		return SessionResponse{}, err
 	}
+	return s.createRoot(ctx, title, id, "")
+}
+
+// GetTaskSession returns the active private chat for taskID, or ErrNotFound when none exists.
+func (s *Service) GetTaskSession(ctx context.Context, taskID string) (SessionResponse, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return SessionResponse{}, errors.New("task id is required")
+	}
+	session, err := s.store.TaskSession(ctx, taskID)
+	if err != nil {
+		return SessionResponse{}, sessionError(err)
+	}
+	return s.GetSession(ctx, session.ID)
+}
+
+func (s *Service) EnsureTaskSession(ctx context.Context, taskID, title string) (SessionResponse, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return SessionResponse{}, errors.New("task id is required")
+	}
+	// A stored chat remains readable even when no harness is available.
+	session, err := s.store.TaskSession(ctx, taskID)
+	if err == nil {
+		return s.GetSession(ctx, session.ID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return SessionResponse{}, err
+	}
+	return s.createRoot(ctx, title, "", taskID)
+}
+
+func (s *Service) createRoot(ctx context.Context, title, id, taskID string) (SessionResponse, error) {
 	settings, err := s.Settings(ctx)
 	if err != nil {
 		return SessionResponse{}, err
@@ -317,7 +350,15 @@ func (s *Service) CreateSession(ctx context.Context, title string, submission ..
 	if kind == "" {
 		return SessionResponse{}, errors.New("no installed and logged-in harness is available")
 	}
-	session, err := s.store.CreateSession(ctx, title, kind, settings.Resolved.Model, settings.Settings.Harnesses[kind].PermissionMode, id)
+	mode := settings.Settings.Harnesses[kind].PermissionMode
+	if taskID != "" {
+		session, err := s.store.EnsureTaskSession(ctx, taskID, title, kind, settings.Resolved.Model, mode)
+		if err != nil {
+			return SessionResponse{}, err
+		}
+		return s.GetSession(ctx, session.ID)
+	}
+	session, err := s.store.CreateSession(ctx, title, kind, settings.Resolved.Model, mode, id)
 	if err == nil && id != "" {
 		// A retry can return a chat whose first turn is running or delegated.
 		session.TurnRunning = s.turnRunning(session.ID)

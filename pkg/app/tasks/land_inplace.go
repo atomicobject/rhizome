@@ -115,7 +115,7 @@ func (s *Service) runInPlace(ctx context.Context, def Definition, a attempt, ite
 	cancel()
 	a.result = afterPrompt(def, loc) // SPEC-0127 US14: trim the handoff note, read the result file
 	// A stopped run still records and protects what it changed.
-	return s.settleInPlace(context.WithoutCancel(ctx), def, a, itemID, commit, ip, leftover, res, runErr)
+	return s.settleInPlace(context.WithoutCancel(ctx), def, a, itemID, ref, commit, ip, leftover, res, runErr)
 }
 
 // slotLandedError means another machine landed the run's slot while the
@@ -271,7 +271,7 @@ func (ip *inPlace) moved(ctx context.Context) string {
 // left that are still as it left them. A failed run, or one during which
 // HEAD moved, commits nothing and leaves its files for the task's next
 // successful run.
-func (s *Service) settleInPlace(ctx context.Context, def Definition, a attempt, itemID, commit string, ip *inPlace, leftover map[string]string, res AgentResult, runErr error) Outcome {
+func (s *Service) settleInPlace(ctx context.Context, def Definition, a attempt, itemID, ref, commit string, ip *inPlace, leftover map[string]string, res AgentResult, runErr error) Outcome {
 	after, err := s.captureTree(ctx, ip.dir, ip.noHooks)
 	var changed []string
 	var gitlinks map[string]bool
@@ -343,10 +343,13 @@ func (s *Service) settleInPlace(ctx context.Context, def Definition, a attempt, 
 			return s.failWith(ctx, def, a, itemID, commit, OutcomeFailed, joinNotices(append([]string{reason, left.text()}, notices...)...), res.Tokens, keep)
 		}
 	}
+	pushed := false
 	if landed != "" && s.pushAllowed() {
 		var notice string
 		if landed, notice = s.pushInPlace(ctx, def, a, ip, landed); notice != "" {
 			notices = append(notices, notice)
+		} else {
+			pushed = true
 		}
 	}
 	outcome := OutcomeLanded
@@ -373,6 +376,10 @@ func (s *Service) settleInPlace(ctx context.Context, def Definition, a attempt, 
 		r := a.record(def.ID, outcome, now)
 		r.Tokens, r.Message, r.Item, r.Commit, r.Changed = res.Tokens, firstLine(message), itemID, ip.head, owned
 		r.Landing, r.Landed, r.Left = def.Land, landed, left.paths()
+		r.Destination = ref
+		if pushed {
+			r.Pushed, r.PushedAt = true, now
+		}
 		st.Record(r)
 		if len(notices) > 0 || a.result.attention() {
 			s.queueRunAlert(st, def.Name, a.id, joinNotices(notices...)) // SPEC-0127 US14

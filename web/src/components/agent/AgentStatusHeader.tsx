@@ -4,6 +4,7 @@ import type { AgentHarnessKind, AgentHarnessStatus, AgentSession } from "../../a
 import { HARNESS_LABELS } from "./chatAgent";
 
 type Props = {
+  action?: React.ReactNode;
   session: AgentSession | null;
   harness: AgentHarnessKind | undefined;
   status: AgentHarnessStatus | undefined;
@@ -15,7 +16,7 @@ const harnessName = (kind: AgentHarnessKind) => HARNESS_LABELS[kind];
 const installHint = (kind?: AgentHarnessKind) =>
   kind === "claude" ? "Install Claude Code to use chat." : "Install the Codex CLI to use chat.";
 
-export function AgentStatusHeader({ session, harness, status, messageCount }: Props) {
+export function AgentStatusHeader({ session, harness, status, messageCount, action }: Props) {
   let state = "Checking harness status…";
 
   if (session?.readOnly) {
@@ -62,6 +63,7 @@ export function AgentStatusHeader({ session, harness, status, messageCount }: Pr
             "Chat not set up"
           )}
         </span>
+        {action}
         {details.length ? (
           <div className="view-header__actions">
             <details className="header-details">

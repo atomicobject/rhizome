@@ -398,7 +398,7 @@ export function NotesRightRail({
             </button>
           ))}
         </div>
-        {chatShowing ? <ChatHeaderActions /> : null}
+        {chatShowing ? <ChatHeaderActions compactHeader={baseTabs.length === 0} /> : null}
         <button
           type="button"
           className="notes-right-rail__close"
@@ -417,7 +417,7 @@ export function NotesRightRail({
           role="tabpanel"
           aria-labelledby="notes-right-rail-tab-chat"
         >
-          {active ? <ChatPanel /> : null}
+          {active ? <ChatPanel compactHeader={baseTabs.length === 0} /> : null}
         </div>
       ) : showRecord ? (
         <div

@@ -5,7 +5,12 @@ import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { AgentWorkspace } from "./AgentWorkspace";
-import { chatDraftKey, setChatDraftText } from "./chat/chatSession";
+import {
+  openSidebarTab,
+  isSessionInSidebar,
+  chatDraftKey,
+  setChatDraftText,
+} from "./chat/chatSession";
 import {
   capabilities,
   readyStatus,
@@ -17,6 +22,42 @@ import {
 describe("AgentWorkspace", () => {
   const http = withFakeFetch();
   const sources = withFakeEventSource();
+
+  it("opens a secondary blank tab's draft and returns to the note", async () => {
+    setup(http);
+    const draftKey = chatDraftKey("", openSidebarTab());
+    setChatDraftText(draftKey, "Unsent second tab");
+    window.history.replaceState(
+      { expandingChat: true, draftKey, returnTo: "/notes?path=home" },
+      "",
+      "/agent?session=",
+    );
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    render(<AgentWorkspace />);
+    expect(await screen.findByDisplayValue("Unsent second tab")).toBeVisible();
+    fireEvent.click(screen.getByText("Back to note"));
+    expect(window.location.pathname + window.location.search).toBe("/notes?path=home");
+  });
+
+  it("keeps task chats out of Chats and opens the ordinary session in the sidebar", async () => {
+    const current = session();
+    setup(http, { current });
+    http.json("GET", "/api/agent/sessions", {
+      sessions: [
+        session({ id: "task", scheduledTaskId: "docs", title: "Task discussion" }),
+        current,
+      ],
+    });
+    render(<AgentWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open in sidebar" }));
+    expect(isSessionInSidebar(current.id)).toBe(true);
+    expect(screen.queryByText("Task discussion")).toBeNull();
+    expect(screen.getByRole("button", { name: "In sidebar" })).toBeVisible();
+    expect(http.count("GET", "/api/tasks")).toBe(0);
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+    expect(window.location.pathname).toBe("/tasks");
+  });
 
   it.each(["select another", "create another", "select the deleted chat"])(
     "applies delayed deletion to the current list and selection when users %s",

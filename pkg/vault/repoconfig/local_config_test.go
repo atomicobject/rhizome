@@ -775,3 +775,22 @@ func TestSaveLocalConfigKeepsKeyAddedAfterLoad(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(data), "future_key: added")
 }
+
+func TestSaveLocalTasksDefaultLandPreservesPushAndComments(t *testing.T) {
+	dir := t.TempDir()
+	path := rhizomeConfigPath(dir)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+	before := "# vault\ntasks:\n  allowPush: false # local only\n  custom: keep\nother: value # unrelated\n"
+	require.NoError(t, os.WriteFile(path, []byte(before), 0644))
+	for _, land := range []string{"pr", "in-place", ""} {
+		require.NoError(t, SaveLocalTasksDefaultLand(t.Context(), dir, land))
+		cfg, err := LoadLocalConfig(dir)
+		require.NoError(t, err)
+		require.Equal(t, land, cfg.Tasks.DefaultLand)
+		require.False(t, cfg.Tasks.AllowPush)
+	}
+	require.Error(t, SaveLocalTasksDefaultLand(t.Context(), dir, "auto"))
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, string(raw))
+}

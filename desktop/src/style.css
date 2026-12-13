@@ -269,7 +269,8 @@ html[data-platform="linux"] .toolbar-start {
   display: flex;
   align-items: center;
 }
-.section-switcher {
+.page-sections button {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -283,6 +284,7 @@ html[data-platform="linux"] .toolbar-start {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+.page-sections button[aria-current="page"],
 .section-switcher[aria-expanded="true"] {
   background: var(--chrome-raised);
   color: var(--chrome-text);
@@ -405,6 +407,9 @@ html[data-platform="linux"] .toolbar-start {
   color: var(--chrome-muted);
 }
 @media (max-width: 1180px) {
+  .page-sections button {
+    padding-inline: 5px;
+  }
   .switch-repository {
     max-width: 160px;
   }

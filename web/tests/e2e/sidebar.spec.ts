@@ -4,6 +4,13 @@ import { expect, test, type Page } from "./fixtures";
 
 async function switchSection(page: Page, name: string) {
   const primary = page.getByRole("navigation", { name: "Primary" });
+
+  if (name === "Notes" || name === "Agents") {
+    await primary.getByRole("button", { name }).click();
+
+    return;
+  }
+
   await primary.locator("button[aria-haspopup='menu']").click();
   await page.getByRole("menuitemradio", { name }).click();
 }
@@ -56,7 +63,7 @@ test("shows the same sidebar in every section and keeps it collapsed across them
     { name: "Notes", rail: "Notes navigation" },
     { name: "Ontology", rail: "Ontology navigation" },
     { name: "Explorer", rail: "Vault files" },
-    { name: "Agent", rail: "Agent sessions" },
+    { name: "Agents", rail: "Agent sessions" },
   ];
 
   for (const section of sections) {

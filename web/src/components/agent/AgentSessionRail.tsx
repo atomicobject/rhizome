@@ -1,4 +1,5 @@
 import type { AgentSession } from "../../api/types";
+import { useSidebarSessionIDs } from "../chat/chatSession";
 import { HARNESS_LABELS } from "./chatAgent";
 
 const formatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -40,6 +41,8 @@ export function AgentSessionRail({
   onDelete,
   onRetry,
 }: Props) {
+  const sidebar = useSidebarSessionIDs();
+
   return (
     <aside className="agent-workspace__rail" aria-label="Agent sessions">
       <div className="agent-workspace__rail-head">
@@ -82,12 +85,16 @@ export function AgentSessionRail({
                   type="button"
                   className="agent-session__open"
                   aria-label={`${session.title || "New chat"} ${session.harness ? HARNESS_LABELS[session.harness] : "local"} ${formatTime(session.updatedAt)}${badge ? `, subagents ${badge}` : ""}`}
+                  aria-description={sidebar.has(session.id) ? "In sidebar" : undefined}
                   onClick={() => onSelect(session.id)}
                 >
                   <span>{session.title || "New chat"}</span>
                   <small>
                     {session.harness ? HARNESS_LABELS[session.harness] : "local"}{" "}
                     {formatTime(session.updatedAt)}
+                    {sidebar.has(session.id) ? (
+                      <span className="agent-session__sidebar">In sidebar</span>
+                    ) : null}
                     {badge ? <span className="agent-session__badge">{badge}</span> : null}
                   </small>
                 </button>

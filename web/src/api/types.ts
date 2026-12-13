@@ -728,6 +728,7 @@ export type AgentSkillsResponse = {
 };
 
 export type AgentSession = {
+  scheduledTaskId?: string;
   id: string;
   title?: string;
   harness?: AgentHarnessKind;
@@ -890,7 +891,31 @@ export type ChatCitation = {
   inspection?: ElementInspection;
 };
 
+export type TaskRunRef = { taskId: string } & (
+  | { scope: "future" }
+  | { scope: "run"; runId: string }
+) & {
+    outcome?: string;
+    at?: string;
+    commit?: string;
+    landed?: string;
+    pushed?: boolean;
+    destination?: string;
+    branch?: string;
+    pr?: string;
+    worktree?: string;
+    worktreeExists?: boolean;
+    changed?: string[];
+    left?: string[];
+    summary?: string;
+    test?: boolean;
+    sourceCheckout?: string;
+    definitionPath?: string;
+    primaryRef?: string;
+  };
+
 export type AgentMessage = {
+  taskRunRef?: TaskRunRef;
   id: number;
   sessionId: string;
   /** `delegation` is a subagent's brief; `delivery` carries subagent results to a parent. */

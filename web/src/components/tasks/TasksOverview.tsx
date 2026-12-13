@@ -9,7 +9,9 @@ import {
   formatAgo,
   formatDateTime,
   formatRunAge,
-  formatDue,
+  nextRunLabel,
+  taskNeedsAttention,
+  deliveryPresentation,
   formatCadence,
   formatEvery,
   formatRelative,
@@ -22,13 +24,26 @@ import {
 
 /** The header's one plain line: when work next happens. */
 function scheduleSummary(report: TasksReport): string {
+  if (report.untrusted) return "Not trusted";
+
+  if (report.refError) return "Primary ref unavailable";
+
+  if (report.runHere === false) return "Not running here";
+
   if (report.paused) return "Paused";
   const scheduled = report.tasks.filter((task) => task.scheduled);
 
-  if (scheduled.some((task) => task.due)) return "A task is due now";
+  const blocked = scheduled.find((task) =>
+    ["no-host", "untrusted", "not-run-here", "paused"].includes(task.blockedBy ?? ""),
+  );
 
-  const next = scheduled
-    .flatMap((task) => (task.nextDue ? [task.nextDue] : []))
+  if (blocked) return nextRunLabel(blocked);
+  const eligible = scheduled.filter((task) => !task.blockedBy);
+
+  if (eligible.some((task) => task.due)) return "A task is due now";
+
+  const next = eligible
+    .flatMap((task) => task.nextAt || task.nextDue || [])
     .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
 
   return next ? `Next run ${formatRelative(next)}` : "";
@@ -60,6 +75,14 @@ function SourceDetails({ report }: { report: TasksReport }) {
             </dd>
           </>
         ) : null}
+        {report.tokenCap && (
+          <>
+            <dt>Daily tokens</dt>
+            <dd>
+              {report.tokenCap.used.toLocaleString()} of {report.tokenCap.cap.toLocaleString()}
+            </dd>
+          </>
+        )}
         {report.commit ? (
           <>
             <dt>Commit</dt>
@@ -117,17 +140,28 @@ export function PauseButton({
 export function TasksNotices({
   report,
   brief = false,
+  onRefresh,
   pausePending,
   onResume,
 }: {
   report: TasksReport;
   /** Only the conditions that stop runs, as on a task's page. */
   brief?: boolean;
+  onRefresh?: () => void;
   pausePending: boolean;
   onResume: () => void;
 }) {
   return (
     <>
+      {report.runHere && report.tasks.some((task) => task.blockedBy === "no-host") && (
+        <div className="banner task-notice" role="status">
+          <StatusMark tone="warning" label="Desktop isn't running tasks here" />
+          <p className="banner__text">Scheduled runs pause while Desktop is disconnected.</p>
+          <button type="button" className="button" onClick={onRefresh}>
+            Check connection
+          </button>
+        </div>
+      )}
       {report.untrusted ? (
         <div className="banner banner--risk task-notice" role="alert">
           <StatusMark tone="risk" label="Not trusted" />
@@ -261,6 +295,7 @@ function TaskRow({
   itemError?: { scope: string; text: string } | null;
 }) {
   const [open, setOpen] = useState(false);
+  const delivery = task.lastRun && deliveryPresentation(task.lastRun);
   const last = task.lastRun ? outcomePresentation(task.lastRun.outcome) : null;
 
   const purpose = announcement
@@ -316,7 +351,10 @@ function TaskRow({
         <td>
           {last && task.lastRun ? (
             <span className="task-table__last">
-              <StatusMark tone={last.tone} label={last.label} />
+              <StatusMark
+                tone={delivery?.label === "Needs review" ? "warning" : last.tone}
+                label={delivery?.label || last.label}
+              />
               <span className="task-table__aside">
                 ·{" "}
                 <time dateTime={task.lastRun.at} title={task.lastRun.at}>
@@ -328,8 +366,8 @@ function TaskRow({
             <span className="task-table__none">Never run</span>
           )}
         </td>
-        <td className={task.due ? "task-table__due is-due" : "task-table__due"}>
-          <time dateTime={task.nextDue}>{formatDue(task.nextDue, task.due)}</time>
+        <td className={task.due && !task.blockedBy ? "task-table__due is-due" : "task-table__due"}>
+          {nextRunLabel(task)}
         </td>
         <td>
           <InboxCell task={task} />
@@ -389,6 +427,8 @@ function RunHereToggle({
 export function TasksOverview({
   report,
   onOpen,
+  onRefresh,
+  deliveryControl,
   pausePending,
   onTogglePause,
   onResume,
@@ -402,6 +442,8 @@ export function TasksOverview({
 }: {
   report: TasksReport;
   onOpen: (task: string) => void;
+  onRefresh: () => void;
+  deliveryControl: ReactNode;
   pausePending: boolean;
   onTogglePause: () => void;
   onResume: () => void;
@@ -418,6 +460,8 @@ export function TasksOverview({
   /** The last failed action; shown beside the item it names. */
   itemError?: { scope: string; text: string } | null;
 }) {
+  const [needsYou, setNeedsYou] = useState(false);
+  const tasks = needsYou ? report.tasks.filter(taskNeedsAttention) : report.tasks;
   const bannerItems = announcements.filter((item) => !rowAnnouncement(item, report.tasks));
 
   const failedRuns = report.tasks.filter((task) => task.lastRun?.outcome === "failed").length;
@@ -453,7 +497,12 @@ export function TasksOverview({
       <div className="tasks-overview__body">
         {error}
         <FailureBanner tasks={report.tasks.filter((task) => task.lastRun?.outcome === "failed")} />
-        <TasksNotices report={report} pausePending={pausePending} onResume={onResume} />
+        <TasksNotices
+          onRefresh={onRefresh}
+          report={report}
+          pausePending={pausePending}
+          onResume={onResume}
+        />
         {bannerItems.map((item) => (
           <div key={item.id} className="banner task-notice" role="status">
             {item.kind === "announcement" ? (
@@ -469,7 +518,7 @@ export function TasksOverview({
             ) : null}
             {onDismiss ? (
               <button type="button" className="button" onClick={() => onDismiss(item)}>
-                {item.kind === "announcement" ? "Dismiss" : "Done"}
+                {item.kind === "announcement" ? "Dismiss" : "Dismiss notice"}
               </button>
             ) : null}
             {itemError?.scope === item.id ? (
@@ -491,7 +540,26 @@ export function TasksOverview({
             </ul>
           </div>
         ) : null}
-        {report.tasks.length === 0 ? (
+        <div className="task-toolbar">
+          <div className="segmented" role="group" aria-label="Filter tasks">
+            <button type="button" aria-pressed={!needsYou} onClick={() => setNeedsYou(false)}>
+              All
+            </button>
+            <button type="button" aria-pressed={needsYou} onClick={() => setNeedsYou(true)}>
+              Needs you
+            </button>
+          </div>
+          <button
+            type="button"
+            className="task-button"
+            onClick={() => navigateTasks({ allRuns: true })}
+          >
+            All runs
+          </button>
+        </div>
+        {needsYou && !tasks.length ? (
+          <p className="task-empty">No tasks need your attention.</p>
+        ) : report.tasks.length === 0 ? (
           <div className="task-empty task-empty--page">
             <h3>No tasks are registered</h3>
             <p>
@@ -521,7 +589,7 @@ export function TasksOverview({
               </tr>
             </thead>
             <tbody>
-              {report.tasks.map((task) => (
+              {tasks.map((task) => (
                 <TaskRow
                   key={task.id}
                   task={task}
@@ -536,6 +604,7 @@ export function TasksOverview({
             </tbody>
           </table>
         )}
+        {deliveryControl}
       </div>
     </div>
   );

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/agentchat"
+	"github.com/atomicobject/rhizome/pkg/app/tasks"
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 
@@ -256,4 +257,69 @@ func TestAgentSettingsRefreshProbesAgain(t *testing.T) {
 	fake.StatusResult = harness.Status{Installed: true, LoggedIn: true}
 	require.False(t, installed("/api/agent/settings"), "a plain read keeps the cached probe")
 	require.True(t, installed("/api/agent/settings?refresh=1"), "refresh probes the harness again")
+}
+
+func TestScheduledTaskChatHydratesEvidence(t *testing.T) {
+	env := testkit.Env(t)
+	env.CLIConfigFile = filepath.Join(env.ConfigDir, "config.yml")
+	_, err := agentchat.SaveChoice(env, agentchat.Settings{Harness: harness.KindCodex})
+	require.NoError(t, err)
+	ctx := vaultconfig.WithEnv(t.Context(), env)
+	fake := &harnesstest.Harness{StatusResult: harness.Status{Installed: true, LoggedIn: true}, Session: harnesstest.NewSession()}
+	service, err := agentchat.NewService(ctx, t.TempDir(), map[harness.Kind]harness.Harness{harness.KindCodex: fake})
+	require.NoError(t, err)
+	defer service.Close()
+	api := &fakeTasks{report: tasks.Report{Tasks: []tasks.TaskStatus{{ID: "tend", Name: "Tend notes"}}}}
+	server, _ := newTasksTestServer(api)
+	server.agentService = service
+	getCode, _ := serveTasks(t, server, http.MethodGet, "/api/tasks/chat/tend", "")
+	require.Equal(t, http.StatusNotFound, getCode)
+	code, payload := serveTasks(t, server, http.MethodPost, "/api/tasks/chat/tend", "")
+	require.Equal(t, http.StatusOK, code, payload)
+	session := payload["session"].(map[string]any)
+	require.Equal(t, "Tend notes", session["title"])
+	require.Equal(t, "tend", session["scheduledTaskId"])
+	id := session["id"].(string)
+	send := func(task, run string) int {
+		body := fmt.Sprintf(`{"content":"review","taskRunRef":{"taskId":%q,"scope":"run","runId":%q,"pushed":true,"summary":"forged","definitionPath":"forged"}}`, task, run)
+		req := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+id+"/messages", bytes.NewBufferString(body)).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		server.handleAgentSessionByID(rec, req)
+		return rec.Code
+	}
+	require.Equal(t, http.StatusBadRequest, send("other", taskRunID))
+	require.Equal(t, http.StatusBadRequest, send("tend", "bad"))
+	api.detailErr = tasks.ErrRunNotFound
+	require.Equal(t, http.StatusNotFound, send("tend", taskRunID))
+	api.detailErr = nil
+	api.detail.Run.Task = "other"
+	require.Equal(t, http.StatusBadRequest, send("tend", taskRunID))
+	api.detail.Run.RunRecord = tasks.RunRecord{ID: taskRunID, Task: "tend", Landed: "abc", Worktree: filepath.Join(t.TempDir(), "gone"), Result: &tasks.RunResult{Summary: "verified"}}
+	require.Equal(t, http.StatusAccepted, send("tend", taskRunID))
+	stored, err := service.GetSession(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, stored.Messages, 1)
+	ref := stored.Messages[0].TaskRunRef
+	require.NotNil(t, ref)
+	require.Equal(t, "verified", ref.Summary)
+	require.Equal(t, "abc", ref.Landed)
+	require.False(t, ref.Pushed)
+	require.Empty(t, ref.DefinitionPath)
+	require.NotNil(t, ref.WorktreeExists)
+	require.False(t, *ref.WorktreeExists)
+	future, _, err := server.hydrateTaskRef(ctx, id, agentchat.TaskRunRef{TaskID: "tend", Scope: "future", RunID: taskRunID, Pushed: true})
+	require.NoError(t, err)
+	require.Empty(t, future.RunID)
+	require.False(t, future.Pushed)
+	require.Equal(t, ".rhizome/tasks/tend.yml", future.DefinitionPath)
+	require.Equal(t, "origin/main", future.PrimaryRef)
+	fake.StatusResult = harness.Status{}
+	service.ForgetHarnessStatus()
+	reopened, err := service.EnsureTaskSession(ctx, "tend", "Tend notes")
+	require.NoError(t, err)
+	require.Equal(t, id, reopened.Session.ID)
+	require.Equal(t, stored.Messages, reopened.Messages)
+	getCode, getPayload := serveTasks(t, server, http.MethodGet, "/api/tasks/chat/tend", "")
+	require.Equal(t, http.StatusOK, getCode, getPayload)
+	require.Equal(t, id, getPayload["session"].(map[string]any)["id"])
 }

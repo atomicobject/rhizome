@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { queryKeys } from "../../api/queryKeys";
 import type { TaskRunDetail, TasksLiveState } from "../../api/tasks";
 import { deferredReply, jsonReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
-import { setChatAvailable, takeChatSubmit } from "../chat/chatSession";
-import { setRequestAction } from "../chat/requestAction";
+import { withFakeEventSource } from "../../test/fakeEventSource";
 import { useDesktopRequest } from "../desktopHost";
 import {
   CODEX_RUN_ID,
@@ -39,10 +39,22 @@ function summaryRow(name: RegExp | string) {
 
 describe("TasksWorkspace", () => {
   const http = withFakeFetch();
+  withFakeEventSource();
 
   beforeEach(() => {
+    const report = reportFixture(NOW);
+
+    for (const task of report.tasks) {
+      http.json(
+        "GET",
+        `/api/tasks/chat/${encodeURIComponent(task.id)}`,
+        { error: "not found" },
+        404,
+      );
+    }
+
     http
-      .json("GET", "/api/tasks", reportFixture(NOW))
+      .json("GET", "/api/tasks", report)
       .json("GET", "/api/tasks/state", stateFixture(NOW))
       .json("GET", "/api/tasks/runs", { runs: runsFixture(NOW) })
       .json("GET", `/api/tasks/runs/${RUN_ID}`, runDetailFixture(NOW));
@@ -70,7 +82,7 @@ describe("TasksWorkspace", () => {
     const docs = within(rows[0]!);
     expect(docs.getByText("Auto")).toBeInTheDocument();
     expect(docs.getByText("1 day")).toBeInTheDocument();
-    expect(docs.getByText("Ready")).toBeInTheDocument();
+    expect(docs.getByText("Branch ready")).toBeInTheDocument();
     expect(docs.getByText("Ready for review")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("Due now")).toBeInTheDocument();
     // An item that needs a person is one action, not a second red state.
@@ -78,7 +90,7 @@ describe("TasksWorkspace", () => {
       "href",
       "/tasks/flaky-tests",
     );
-    expect(within(rows[3]!).getByText("Not needed")).toBeInTheDocument();
+    expect(within(rows[3]!).getByText("Checked, no work needed")).toBeInTheDocument();
 
     const rail = screen.getByRole("navigation", { name: "Tasks" });
     expect(within(rail).getByRole("button", { name: /All tasks/ })).toHaveAttribute(
@@ -87,6 +99,116 @@ describe("TasksWorkspace", () => {
     );
     fireEvent.click(within(rail).getByRole("button", { name: /Flaky test triage/ }));
     expect(window.location.pathname).toBe("/tasks/flaky-tests");
+  });
+
+  it("shows the desktop blocker in place of countdowns and checks the connection", async () => {
+    const report = reportFixture(NOW);
+    http.json("GET", "/api/tasks", {
+      ...report,
+      runHere: true,
+      tasks: [
+        {
+          ...report.tasks[0],
+          blockedBy: "no-host",
+          nextDue: new Date(Date.now() + 1800000).toISOString(),
+        },
+      ],
+    });
+    open("/tasks");
+    render(<TasksWorkspace />);
+    expect(await screen.findByText("Desktop isn't running tasks here")).toBeVisible();
+    expect(within(screen.getByRole("table")).getByText("Desktop disconnected")).toBeVisible();
+    expect(screen.queryByText(/Next run|in 30 minutes/i)).toBeNull();
+    http.json("GET", "/api/tasks", report);
+    fireEvent.click(screen.getByText("Check connection"));
+    await waitFor(() => expect(screen.queryByText("Check connection")).toBeNull());
+  });
+
+  it("updates the vault delivery default independently of task mode", async () => {
+    http.json("POST", "/api/tasks/default-land", {});
+    open("/tasks");
+    render(<TasksWorkspace />);
+    fireEvent.change(await screen.findByRole("combobox", { name: /Delivery default/ }), {
+      target: { value: "in-place" },
+    });
+    await waitFor(() =>
+      expect(http.requests("POST", "/api/tasks/default-land")[0]?.body).toBe(
+        '{"defaultLand":"in-place"}',
+      ),
+    );
+  });
+
+  it("reads across tasks and returns from the selected run", async () => {
+    open("/tasks/runs");
+    render(<TasksWorkspace />);
+    const row = await screen.findByRole("button", { name: /Docs drift check.*Branch ready/ });
+    expect(http.requests("GET", "/api/tasks/runs")[0]?.query.has("task")).toBe(false);
+    fireEvent.click(row);
+    expect(window.location.pathname).toBe(`/tasks/docs-drift/runs/${RUN_ID}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Hide details" }));
+    expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByRole("region", { name: "Result" })).toBeVisible();
+    fireEvent.click(screen.getAllByRole("button", { name: "All runs" }).at(-1)!);
+    expect(window.location.pathname).toBe("/tasks/runs");
+  });
+
+  it("keeps the selected run and its draft when new history arrives", async () => {
+    open("/tasks/docs-drift");
+    const { queryClient } = render(<TasksWorkspace />);
+    await screen.findByText(/This run ·/);
+    const input = screen.getByRole("textbox", { name: "Message task" });
+    fireEvent.change(input, { target: { value: "Question about the original run" } });
+    const runs = runsFixture(NOW);
+    const newer = { ...runs[0]!, id: "newer" };
+    http.json("GET", "/api/tasks/runs/newer", { ...runDetailFixture(NOW), run: newer });
+    act(() =>
+      queryClient.setQueryData(queryKeys.tasks.runs("docs-drift"), { runs: [newer, ...runs] }),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /Ready.*Branch ready/ })).toHaveLength(2),
+    );
+    expect(input).toHaveValue("Question about the original run");
+    fireEvent.click(screen.getAllByRole("button", { name: /Ready.*Branch ready/ })[0]!);
+    expect(input).toHaveValue("");
+    fireEvent.change(input, { target: { value: "Different question" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /Ready.*Branch ready/ })[1]!);
+    expect(input).toHaveValue("Question about the original run");
+  });
+
+  it("shows the stored task conversation without creating a new session", async () => {
+    const session = {
+      id: "existing",
+      title: "Docs",
+      scheduledTaskId: "docs-drift",
+      turnRunning: false,
+    };
+
+    const snapshot = {
+      session,
+      messages: [
+        {
+          id: 1,
+          sessionId: "existing",
+          role: "user",
+          content: "Check those links.",
+          createdAt: new Date(NOW).toISOString(),
+          taskRunRef: { scope: "future", taskId: "docs-drift" },
+        },
+      ],
+      events: [],
+    };
+
+    http
+      .json("GET", "/api/tasks/chat/docs-drift", snapshot)
+      .json("GET", "/api/agent/sessions/existing", snapshot);
+    open("/tasks/docs-drift");
+    render(<TasksWorkspace />);
+    expect(await screen.findByText("Check those links.")).toBeVisible();
+    expect(screen.getByText("Future runs")).toBeVisible();
+    fireEvent.click(screen.getByText("Open in sidebar"));
+    expect(await screen.findByText("In sidebar")).toBeVisible();
+    expect(http.count("POST", "/api/tasks/chat/docs-drift")).toBe(0);
   });
 
   it("counts failed last runs with a plural label in the header", async () => {
@@ -202,7 +324,7 @@ describe("TasksWorkspace", () => {
     await waitFor(() => expect(http.count("POST", "/api/tasks/items/13/discard")).toBe(1));
 
     http.json("POST", "/api/tasks/items/13/done", { error: "a task run is in progress" }, 409);
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("a task run is in progress");
   });
@@ -601,7 +723,7 @@ describe("TasksWorkspace", () => {
       within(item)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Run", "Send to Rhizome chat", "", "Snooze…", "Discard", "Done"]);
+    ).toEqual(["Run", "Snooze…", "Discard", "Dismiss notice"]);
     fireEvent.click(within(item).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(http.count("POST", "/api/tasks/items/8/discard")).toBe(1));
 
@@ -630,44 +752,51 @@ describe("TasksWorkspace", () => {
     );
   });
 
-  it("sends an open item's prompt to chat, or copies it as the person last chose", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    http.json("GET", "/api/tasks/items/8/prompt", { prompt: "Triage the flaky tests." });
-    open("/tasks/flaky-tests");
-    setChatAvailable(true);
+  it("keeps run drafts separate from future instructions and sends the selected scope", async () => {
+    open(`/tasks/docs-drift/runs/${RUN_ID}`);
 
-    try {
-      render(<TasksWorkspace />);
-      const item = await screen.findByRole("region", { name: "Inbox item" });
-      fireEvent.click(within(item).getByRole("button", { name: "Send to Rhizome chat" }));
-      expect(await within(item).findByRole("status")).toHaveTextContent("Sent to Rhizome chat.");
-      expect(takeChatSubmit()).toBe("Triage the flaky tests.");
+    const session = {
+      id: "private",
+      turnRunning: false,
+      title: "Docs",
+      scheduledTaskId: "docs-drift",
+    };
 
-      // Copying from the menu makes copy the default.
-      fireEvent.click(within(item).getByRole("button", { name: "More ways to use this request" }));
-      fireEvent.click(within(item).getByRole("menuitemradio", { name: "Copy request" }));
-      expect(await within(item).findByText("Copied.")).toBeVisible();
-      expect(writeText).toHaveBeenCalledWith("Triage the flaky tests.");
+    const snapshot = { session, messages: [], events: [] };
+    http
+      .json("POST", "/api/tasks/chat/docs-drift", snapshot)
+      .json("GET", "/api/agent/sessions/private", snapshot)
+      .json("POST", "/api/agent/sessions/private/messages", { session });
+    render(<TasksWorkspace />);
+    const input = await screen.findByRole("textbox", { name: "Message task" });
+    fireEvent.change(input, { target: { value: "Run question" } });
+    fireEvent.click(screen.getByText("Future runs (instructions)"));
+    expect(input).toHaveValue("");
+    fireEvent.change(input, { target: { value: "Future idea" } });
+    fireEvent.click(screen.getByText(/This run ·/));
+    expect(input).toHaveValue("Run question");
+    expect(http.count("POST", "/api/tasks/chat/docs-drift")).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-      writeText.mockRejectedValue(new Error("denied"));
-      fireEvent.click(within(item).getByRole("button", { name: "Copy request" }));
-      expect(await within(item).findByRole("textbox", { name: "Request" })).toHaveValue(
-        "Triage the flaky tests.",
-      );
+    const messages = () =>
+      http
+        .requests("POST", "/api/agent/sessions/private/messages")
+        .map((req) => JSON.parse(req.body!));
 
-      http.json("GET", "/api/tasks/items/8/prompt", { error: "item 8 is done" }, 400);
-      fireEvent.click(within(item).getByRole("button", { name: "Copy request" }));
-      await waitFor(() =>
-        expect(within(item).getByRole("alert")).toHaveTextContent(
-          "Could not build the request: item 8 is done",
-        ),
-      );
-    } finally {
-      Reflect.deleteProperty(navigator, "clipboard");
-      setChatAvailable(false);
-      setRequestAction("chat");
-    }
+    await waitFor(() =>
+      expect(messages()[0]?.taskRunRef).toEqual({
+        scope: "run",
+        taskId: "docs-drift",
+        runId: RUN_ID,
+      }),
+    );
+    fireEvent.click(screen.getByText("Future runs (instructions)"));
+    expect(input).toHaveValue("Future idea");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(messages()[1]?.taskRunRef).toEqual({ scope: "future", taskId: "docs-drift" }),
+    );
+    expect(http.count("POST", "/api/tasks/chat/docs-drift")).toBe(1);
   });
 
   it("offers Start and Open worktree only in Rhizome Desktop, and hands them to the app", async () => {
@@ -712,14 +841,7 @@ describe("TasksWorkspace", () => {
     // A browser keeps only the worktree path and its copy button.
     const browser = await buttons("/tasks/flaky-tests");
 
-    expect(browser.labels).toEqual([
-      "Run",
-      "Send to Rhizome chat",
-      "",
-      "Snooze…",
-      "Discard",
-      "Done",
-    ]);
+    expect(browser.labels).toEqual(["Run", "Snooze…", "Discard", "Dismiss notice"]);
     browser.view.unmount();
 
     window.__RHIZOME_DESKTOP__ = true;
@@ -731,11 +853,9 @@ describe("TasksWorkspace", () => {
         "Run",
         "Start",
         "Open worktree",
-        "Send to Rhizome chat",
-        "",
         "Snooze…",
         "Discard",
-        "Done",
+        "Dismiss notice",
       ]);
 
       const request = () =>
@@ -753,27 +873,12 @@ describe("TasksWorkspace", () => {
       // A ready item has nothing to start; a due one has no worktree yet.
       const ready = await buttons("/tasks/docs-drift");
 
-      expect(ready.labels).toEqual([
-        "Open worktree",
-        "Send to Rhizome chat",
-        "",
-        "Snooze…",
-        "Discard",
-        "Done",
-      ]);
+      expect(ready.labels).toEqual(["Open worktree", "Snooze…", "Discard", "Dismiss notice"]);
       ready.view.unmount();
 
       const due = await buttons("/tasks/dependency-updates");
 
-      expect(due.labels).toEqual([
-        "Run",
-        "Start",
-        "Send to Rhizome chat",
-        "",
-        "Snooze…",
-        "Skip",
-        "Done",
-      ]);
+      expect(due.labels).toEqual(["Run", "Start", "Snooze…", "Skip", "Dismiss notice"]);
     } finally {
       delete window.__RHIZOME_DESKTOP__;
     }
@@ -800,7 +905,7 @@ describe("TasksWorkspace", () => {
         within(item)
           .getAllByRole("button")
           .map((button) => button.textContent),
-      ).toEqual(["Snooze…", "Skip", "Done"]);
+      ).toEqual(["Snooze…", "Skip", "Dismiss notice"]);
     } finally {
       delete window.__RHIZOME_DESKTOP__;
     }

@@ -40,6 +40,7 @@
 .agent-workspace
   button:not(
     .button,
+    .agents-switch button,
     .agent-composer button,
     .attention-dock button,
     .subagent-block button,
@@ -58,6 +59,7 @@
 .agent-workspace
   button:not(
     .button,
+    .agents-switch button,
     .agent-composer button,
     .attention-dock button,
     .subagent-block button,
@@ -73,6 +75,7 @@
 .agent-workspace
   button:not(
     .button,
+    .agents-switch button,
     .agent-composer button,
     .attention-dock button,
     .subagent-block button,
@@ -378,4 +381,38 @@
 .assistant-table th {
   background: var(--bg-tint);
   font-weight: 600;
+}
+
+.agents-switch {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--chrome-raised);
+}
+
+.agents-switch button {
+  flex: 1;
+  background: transparent;
+  color: var(--chrome-text);
+  padding: 6px;
+  border: 0;
+  border-radius: var(--r-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.agents-switch button[aria-current="page"] {
+  background: var(--chrome-pill);
+  color: var(--chrome-pill-text);
+}
+
+.agents-switch small,
+.agent-scope {
+  margin-inline-start: 6px;
+  padding: 2px 6px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  font-size: var(--fs-sm);
 }

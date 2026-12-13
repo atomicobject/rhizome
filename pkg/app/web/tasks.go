@@ -23,6 +23,8 @@ import (
 // (SPEC-0127 US8), the Desktop host stream, and the runtime's due-task
 // check (SPEC-0104 US7) use. *tasks.Service implements it.
 type TasksAPI interface {
+	SetDefaultLand(ctx context.Context, land string) error
+	TaskDefinitionSummary(ctx context.Context, taskID string) (string, string, string, error)
 	Status(ctx context.Context) (tasks.Report, error)
 	LiveState(ctx context.Context) (tasks.LiveState, error)
 	Runs(task string) ([]tasks.RunView, error)
@@ -100,7 +102,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 		}
 	case len(parts) == 1 && parts[0] == "runs" && get:
 		task := r.URL.Query().Get("task")
-		if !tasks.ValidID(task) {
+		if task != "" && !tasks.ValidID(task) {
 			writeError(w, http.StatusBadRequest, errors.New("a valid task id is required"))
 			return
 		}
@@ -193,6 +195,60 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]string{"launchedAt": launchedAt.Format(time.RFC3339Nano), "sourceCheckout": source.Checkout})
+		}
+	case len(parts) == 1 && parts[0] == "default-land" && post:
+		var req struct {
+			DefaultLand *string `json:"defaultLand"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.DefaultLand == nil {
+			writeError(w, http.StatusBadRequest, errors.New("defaultLand is required"))
+			return
+		}
+		serve = func(api TasksAPI) { writeTasksAction(w, api.SetDefaultLand(r.Context(), *req.DefaultLand)) }
+	case len(parts) == 2 && parts[0] == "chat" && get:
+		task := parts[1]
+		if !tasks.ValidID(task) {
+			writeError(w, http.StatusBadRequest, errors.New("invalid task id"))
+			return
+		}
+		if s.agentService == nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("agent unavailable"))
+			return
+		}
+		serve = func(_ TasksAPI) {
+			resp, err := s.agentService.GetTaskSession(r.Context(), task)
+			if err != nil {
+				writeAgentError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, resp)
+		}
+	case len(parts) == 2 && parts[0] == "chat" && post:
+		task := parts[1]
+		if !tasks.ValidID(task) {
+			writeError(w, http.StatusBadRequest, errors.New("invalid task id"))
+			return
+		}
+		if s.agentService == nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("agent unavailable"))
+			return
+		}
+		serve = func(api TasksAPI) {
+			title := task
+			if report, err := api.Status(r.Context()); err == nil {
+				for _, entry := range report.Tasks {
+					if entry.ID == task && strings.TrimSpace(entry.Name) != "" {
+						title = entry.Name
+						break
+					}
+				}
+			}
+			resp, err := s.agentService.EnsureTaskSession(r.Context(), task, title)
+			if err != nil {
+				writeAgentError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, resp)
 		}
 	case len(parts) == 2 && parts[0] == "modes" && post:
 		task := parts[1]

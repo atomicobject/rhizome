@@ -126,6 +126,10 @@ func saveYAMLDocumentPreservingUnknown(path string, value any, source *yaml.Node
 		}
 		return nil
 	}
+	return writeYAMLDocument(path, desired, schema)
+}
+
+func writeYAMLDocument(path string, desired *yaml.Node, schema reflect.Type) error {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(LocalConfigYAMLIndent)

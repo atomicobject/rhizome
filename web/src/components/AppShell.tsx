@@ -1,6 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
+import type { TasksLiveState } from "../api/tasks";
 import { getStatus } from "../api/client";
 import { vaultLabel } from "../lib/labels";
 import { queryKeys } from "../api/queryKeys";
@@ -22,11 +23,12 @@ import {
   useDesktopViewStateReady,
   whenDesktopReceivesTaskBatch,
 } from "./desktopHost";
-import { useDesktopTasks } from "./desktopTasks";
+import { desktopTasks, useDesktopTasks } from "./desktopTasks";
 import { sectionFromShortcut, SectionSwitcher } from "./SectionSwitcher";
 import { applyDesktopSidebar, useWorkbenchSidebar } from "./sidebarState";
 import {
   isSidebarShortcut,
+  PanelIcon,
   SidebarToggle,
   useSidebarShortcut,
   WorkbenchSidebar,
@@ -64,7 +66,7 @@ import {
   setFullWindow,
   useFullWindow,
 } from "../views/fullWindow";
-import { setChatAvailable } from "./chat/chatSession";
+import { setChatAvailable, setChatReturnTo } from "./chat/chatSession";
 import { CitationSourceStatus } from "./chat/CitationParts";
 import { setPaneOwnContent, useShellPanes } from "./shellPanes";
 import { OntologyEditSessionProvider } from "./useOntologyEditSession";
@@ -343,13 +345,12 @@ function DesktopReporter({ route }: { route: Route }) {
     [activities],
   );
 
-  // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();
-  const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
+  const paneCollapsed = hasOwnChat(route) ? undefined : pane.paneCollapsed;
   // The page tools the toolbar draws next to its search box.
   const tools = usePageTools();
   const { picking } = useCaptureState();
-  const pickOn = route === "agent" ? undefined : picking;
+  const pickOn = hasOwnChat(route) ? undefined : picking;
   const pickDisabled = tools.pickDisabled;
   const fullWindow = useFullWindow();
   const fullWindowShown = route === "notes" && tools.fullWindow ? fullWindow : undefined;
@@ -462,6 +463,31 @@ function DesktopReporter({ route }: { route: Route }) {
 
 type BodyStyle = CSSProperties & { "--sidebar-space": string };
 
+function hasOwnChat(route: Route) {
+  return route === "agent" || route === "tasks";
+}
+
+function PaneShortcuts() {
+  useChatShortcut();
+
+  return null;
+}
+
+function BrowserSections({ route }: { route: Route }) {
+  // Observe the Tasks workspace's cache without starting a poll in the browser.
+  const { data, dataUpdatedAt } = useQuery<TasksLiveState>({
+    queryKey: queryKeys.tasks.state(),
+    queryFn: skipToken,
+  });
+
+  const needs = useMemo(
+    () => (data ? desktopTasks(data, new Map(), dataUpdatedAt).needs : 0),
+    [data, dataUpdatedAt],
+  );
+
+  return <SectionSwitcher route={route} onSelect={navigateTo} tasksNeeds={needs} />;
+}
+
 export function AppShell() {
   const snapshot = useLocationSnapshot();
   const route = normalizeRouteLocation();
@@ -507,9 +533,9 @@ export function AppShell() {
     } else if (command.command === "sidebar") {
       applyDesktopSidebar(command.collapsed);
     } else if (command.command === "pane") {
-      if (route !== "agent") togglePane();
+      if (chatHere) togglePane();
     } else if (command.command === "chat") {
-      if (route !== "agent") toggleChatPane();
+      if (chatHere) toggleChatPane();
     } else if (command.command === "task") {
       navigateTasks({ task: command.task });
     } else if (command.command === "activity") {
@@ -527,11 +553,14 @@ export function AppShell() {
   useFullWindowKeys(fullWindow, desktop);
 
   useEffect(() => postFullWindow(fullWindow), [fullWindow]);
-  useChatShortcut();
   useChatCitationReceiver();
 
   // Views can hand text to chat wherever the right pane can show it.
-  const chatHere = !bareNote?.note && route !== "agent";
+  const chatHere = !bareNote?.note && !hasOwnChat(route);
+
+  useEffect(() => {
+    if (route !== "agent") setChatReturnTo("");
+  }, [route]);
 
   useEffect(() => {
     setChatAvailable(chatHere);
@@ -620,6 +649,7 @@ export function AppShell() {
 
   return (
     <div className="app-shell" data-full-window={fullWindow || undefined}>
+      {chatHere && <PaneShortcuts />}
       {desktop ? (
         <>
           <DesktopReporter route={route} />
@@ -638,7 +668,7 @@ export function AppShell() {
             {statusQuery.isError ? <small>Status unavailable</small> : null}
           </div>
           <SidebarToggle />
-          <SectionSwitcher route={route} onSelect={navigateTo} />
+          <BrowserSections route={route} />
           <GlobalSearch route={route} />
           <div className="app-shell__header-tools">
             {route === "notes" && pageTools.fullWindow ? (
@@ -649,7 +679,19 @@ export function AppShell() {
             <VaultTools />
             <AppearanceMenu />
             <KeyboardShortcuts />
-            <PaneToggle disabled={route === "agent"} />
+            {route === "tasks" ? (
+              <button
+                type="button"
+                className="app-shell__sidebar-toggle chat-toggle"
+                aria-label="Show right pane"
+                title="Tasks and Agent pages include their own chat"
+                disabled
+              >
+                <PanelIcon side="right" />
+              </button>
+            ) : (
+              <PaneToggle disabled={!chatHere} />
+            )}
           </div>
         </header>
       )}
@@ -722,7 +764,7 @@ export function AppShell() {
         </div>
         {/* Notes hosts Chat in its own pane, except on search, which hides the
             note surfaces that pane sits in. */}
-        {route === "agent" || (route === "notes" && !notesSearch) ? null : <ChatDrawer />}
+        {!chatHere || (route === "notes" && !notesSearch) ? null : <ChatDrawer />}
       </div>
       <FinderQuickOpen />
       <CitationCapture />

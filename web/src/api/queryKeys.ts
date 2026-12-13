@@ -94,6 +94,7 @@ export const queryKeys = {
     report: () => [...queryKeys.tasks.all(), "report"] as const,
     state: () => [...queryKeys.tasks.all(), "state"] as const,
     runs: (task: string) => [...queryKeys.tasks.all(), "runs", task] as const,
+    chat: (task: string) => [...queryKeys.tasks.all(), "chat", task] as const,
   },
   validationAll: () => [...queryKeys.all, "validation"] as const,
   validation: (editFingerprint = "committed") =>

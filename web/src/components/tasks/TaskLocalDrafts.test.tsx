@@ -30,8 +30,19 @@ describe("TasksWorkspace local task drafts", () => {
   const http = withFakeFetch();
 
   beforeEach(() => {
+    const report = localDraftsReportFixture(NOW);
+
+    for (const task of report.tasks) {
+      http.json(
+        "GET",
+        `/api/tasks/chat/${encodeURIComponent(task.id)}`,
+        { error: "not found" },
+        404,
+      );
+    }
+
     http
-      .json("GET", "/api/tasks", localDraftsReportFixture(NOW))
+      .json("GET", "/api/tasks", report)
       .json("GET", "/api/tasks/state", stateFixture(NOW))
       .json("GET", "/api/tasks/runs", { runs: runsFixture(NOW) })
       .json("GET", `/api/tasks/runs/${RUN_ID}`, runDetailFixture(NOW));

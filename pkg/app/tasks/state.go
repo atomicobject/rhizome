@@ -92,12 +92,15 @@ type RunRecord struct {
 	Missing []string `json:"missing,omitempty"`
 
 	// Landing (SPEC-0127 US12, US13): the run's land mode, the commit an
-	// in-place run made or pushed, a pr run's pull request, and the paths an
+	// run made or pushed, a pr run's pull request, and the paths an
 	// in-place run left uncommitted.
-	Landing string   `json:"landing,omitempty"`
-	Landed  string   `json:"landed,omitempty"`
-	PR      string   `json:"pr,omitempty"`
-	Left    []string `json:"left,omitempty"`
+	Landing     string    `json:"landing,omitempty"`
+	Landed      string    `json:"landed,omitempty"`
+	Pushed      bool      `json:"pushed,omitempty"`
+	PushedAt    time.Time `json:"pushedAt,omitzero"`
+	Destination string    `json:"destination,omitempty"`
+	PR          string    `json:"pr,omitempty"`
+	Left        []string  `json:"left,omitempty"`
 	// Result is what the agent wrote to $RZM_TASK_RESULT_FILE, and
 	// NotifyError why the notify command failed after the run (US14).
 	Result      *RunResult `json:"result,omitempty"`

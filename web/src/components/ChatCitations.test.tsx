@@ -8,7 +8,7 @@ import { AgentWorkspace } from "./AgentWorkspace";
 import { readyStatus, session, settingsWith, setup } from "./AgentWorkspace.test-support";
 import { ChatDrawer, useChatCitationReceiver } from "./ChatDrawer";
 import { attachToChat, type CitationCandidate } from "./chat/citation";
-import { setChatAvailable } from "./chat/chatSession";
+import { chatPaneDraftKey, setChatAvailable } from "./chat/chatSession";
 import { setPaneChat, toggleChat } from "./shellPanes";
 
 const reviewDate: CitationCandidate = {
@@ -125,6 +125,58 @@ describe("citing into chat", () => {
     expect(
       within(log).getByRole("region", { name: "Citation 2: We confirmed Friday" }),
     ).toHaveTextContent("We confirmed Friday for the pilot review.");
+  });
+
+  it("promotes the originating tab during a switch and keeps both drafts and citations separate", async () => {
+    const creation = deferredReply<{ session: ReturnType<typeof session> }>();
+    const created = session({ title: "Pilot review" });
+    http
+      .on("POST", "/api/agent/sessions", () => creation.promise)
+      .json("GET", "/api/agent/sessions/agt-1", { session: created, messages: [] })
+      .json("POST", MESSAGES, { session: created }, 202);
+    render(<Page />);
+    act(() => attachToChat([reviewDate]));
+    const composer = () => screen.getByRole("textbox", { name: "Message" });
+
+    const tabs = () =>
+      within(screen.getByRole("tablist", { name: "Open chats" })).getAllByRole("tab");
+
+    await screen.findByRole("button", { name: "Send" });
+    fireEvent.change(composer(), { target: { value: "Question one" } });
+    fireEvent.click(screen.getByRole("button", { name: "New chat tab" }));
+    expect(composer()).toHaveValue("");
+    act(() => attachToChat([callNotes]));
+    fireEvent.change(composer(), { target: { value: "Question two" } });
+    const secondKey = chatPaneDraftKey();
+    fireEvent.keyDown(tabs()[1]!, { key: "ArrowLeft" });
+    expect(tabs()[0]).toHaveFocus();
+    expect(composer()).toHaveValue("Question one");
+    expect(screen.getByRole("button", { name: "Citation 1: Review date" })).toBeVisible();
+    expect(screen.queryByText(callNotes.label)).toBeNull();
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
+    fireEvent.click(tabs()[1]!);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    await act(async () => creation.resolve({ session: created }));
+    await waitFor(() => expect(http.count("POST", MESSAGES)).toBe(1));
+    expect(JSON.parse(http.requests("POST", MESSAGES)[0]!.body!)).toMatchObject({
+      content: "Question one",
+      citations: [{ label: reviewDate.label, number: 1 }],
+    });
+    expect(tabs()[0]).toHaveTextContent("Pilot review");
+    expect(tabs()[1]).toHaveAttribute("aria-selected", "true");
+    expect(composer()).toHaveValue("Question two");
+    expect(screen.getByRole("button", { name: "Citation 1: We confirmed Friday" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Citation 1: Review date" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close Pilot review tab" }));
+    expect(tabs()).toHaveLength(1);
+    expect(http.count("DELETE", "/api/agent/sessions/agt-1")).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Open in Agent" }));
+    expect(window.history.state).toMatchObject({
+      expandingChat: true,
+      draftKey: secondKey,
+      returnTo: "/notes/pilot",
+    });
   });
 
   it("keeps only the text and citation added while the first chat opens", async () => {
