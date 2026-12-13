@@ -168,65 +168,55 @@ test("Briefing summarizes the group from metadata and navigates to records, coll
   await expectView(page, "Briefing");
   const frame = customFrame(page);
 
-  const signals = frame.getByRole("region", { name: "Needs attention" }).getByRole("listitem");
-  const signal = (text: string) => signals.filter({ hasText: text });
-  await expect(signal("Validation issues on 1 record")).toContainText("Crash on empty vault");
-  await expect(signal("Strained health: 1 area")).toContainText("Billing");
-  await expect(signal("Blocked stage: 1 work item")).toContainText("Crash on empty vault");
-  const context = frame.getByRole("region", { name: "Review suggested", exact: true });
-  // Example records are rows (title and age), not a comma list.
-  const leadEmpty = context.locator(".gv-sig").filter({ hasText: "Lead empty on 2 of 3 areas" });
-  await expect(leadEmpty.locator(".gv-sig-row")).toHaveText([/^Billing/, /^Search/]);
-  await expect(signal("Lead empty")).toHaveCount(0);
+  // Each record with findings is listed once, every finding on it explained.
+  const findings = frame.getByRole("region", { name: "Findings by record" });
 
-  const motion = frame.getByRole("region", { name: "In motion" });
-  await expect(motion.getByRole("heading", { level: 3 })).toHaveCount(0);
-  await expect(motion.locator(".gv-change-meta")).toHaveCount(2);
-  await expect(motion.locator(".gv-mark")).toHaveCount(2);
-  await expect(motion.getByRole("listitem")).toHaveCount(2);
+  const finding = (title: string) =>
+    findings.locator(".gv-finding").filter({ has: frame.getByRole("heading", { name: title }) });
+
+  await expect(finding("Crash on empty vault")).toContainText("Severity is missing");
+  await expect(finding("Crash on empty vault")).toContainText("Stage is blocked");
+  await expect(finding("Billing")).toContainText("Health is strained");
+  // Optional fields are checks, not findings.
+  await expect(findings).not.toContainText("lead");
+  const checks = frame.getByRole("region", { name: "Optional checks" });
+  await expect(checks.locator(".gv-row").filter({ hasText: "2 areas have no lead" })).toContainText(
+    "Billing and Search",
+  );
+
+  const motion = frame.getByRole("region", { name: "Active work" });
+  await expect(motion.locator(".gv-row")).toHaveCount(2);
   // The fixture's records share one change time, so their order is not fixed.
-  await expect(motion.getByRole("listitem").filter({ hasText: "Faster indexing" })).toHaveCount(1);
-  await expect(
-    motion.getByRole("listitem").filter({ hasText: "Crash on empty vault" }),
-  ).toHaveCount(1);
+  await expect(motion.locator(".gv-row").filter({ hasText: "Faster indexing" })).toHaveCount(1);
+  await expect(motion.locator(".gv-row").filter({ hasText: "Crash on empty vault" })).toHaveCount(
+    1,
+  );
 
   const recent = frame.getByRole("region", { name: "Recent changes" });
+  const burst = recent.getByRole("button", { name: /^Show the \d+ notes$/ }).first();
+  await burst.click();
+  await expect(recent.getByRole("button", { name: "Autumn release" })).toBeVisible();
+  await expect(
+    recent.getByRole("button", { name: /^Hide the \d+ notes$/ }).first(),
+  ).toHaveAttribute("aria-expanded", "true");
+  await feedbackScreenshot(page, "grouped-changes");
   await recent
-    .getByRole("button", { name: /^\d+ records changed together$/ })
+    .getByRole("button", { name: /^Hide the \d+ notes$/ })
     .first()
     .click();
-  await expect(recent.getByRole("button", { name: "Autumn release" })).toBeVisible();
-
-  const burst = recent.getByRole("button", { name: /^\d+ records changed together$/ }).first();
-  await expect(burst).toHaveAttribute("aria-expanded", "true");
-  await expect(burst.locator("svg")).toBeVisible();
-  const nested = recent.getByRole("list", { name: "Records changed together" });
-  await expect(nested).toHaveCSS("border-left-width", "1px");
-  await expect(burst).toHaveCSS(
-    "color",
-    await recent
-      .locator(".gv-change-title")
-      .last()
-      .evaluate((el) => getComputedStyle(el).color),
-  );
-  await feedbackScreenshot(page, "grouped-changes");
-  await burst.click();
-  await expect(nested).toHaveCount(0);
+  await expect(recent.getByRole("button", { name: "Autumn release" })).toHaveCount(0);
 
   // A record opens in a tab.
-  await motion.getByRole("button", { name: "Faster indexing" }).click();
+  await motion.getByRole("button", { name: "Faster indexing", exact: true }).click();
   await expect(page).toHaveURL(/note=notes%2Fgroup-views%2Fwork%2Fstory-indexing\.md/);
   await expect(
     page.getByRole("tablist", { name: "Open notes" }).getByRole("tab", { name: /Faster indexing/ }),
   ).toHaveCount(1);
 
-  // The issue action opens the issues of the member that holds them.
+  // A finding's Inspect opens the issues on its record.
   await page.goBack();
-  await signal("Validation issues on 1 record")
-    .getByRole("button", { name: "Open issues" })
-    .click();
+  await finding("Crash on empty vault").getByRole("button", { name: "Inspect issue" }).click();
   const problems = page.getByRole("region", { name: "Problems" });
-  await expect(problems).toContainText("interface · GvWork");
   await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
   await expect(problems.locator("[data-issue-key]")).toContainText("bug-crash.md");
 });

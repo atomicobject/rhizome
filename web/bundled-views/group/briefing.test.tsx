@@ -5,223 +5,174 @@ import {
   OPEN_COLLECTION_MESSAGE,
   OPEN_ISSUES_MESSAGE,
   OPEN_NODE_MESSAGE,
+  OPEN_VIEW_MESSAGE,
 } from "../../src/lib/customViewMessages";
 import { jsonReply } from "../../src/test/fakeFetch";
-import { NOW, PATHS, RECORDS_DATA, TYPE_DOCS, TYPE_SUMMARIES } from "./__fixtures__/groups.ts";
+import type { JsonObject } from "./api.ts";
+import { DISPLAY_GROUPS, NOW, PATHS, RECORDS_DATA, TYPE_DOCS } from "./__fixtures__/groups.ts";
 import { VALIDATION_ENVELOPE } from "./__fixtures__/aggregate.ts";
-import { groupRoutes, renderGroupView } from "./__fixtures__/harness.tsx";
-import { isJsonObject, type JsonValue } from "./api.ts";
-import { SIGNAL_RECORDS } from "./briefing-attention.tsx";
+import { RECORD_DIAGNOSTICS, groupRoutes, renderGroupView } from "./__fixtures__/harness.tsx";
 
 const loadBriefing = () => import("./briefing.tsx");
 
 const region = (name: string) => screen.getByRole("region", { name });
 
-/** The top-level items of a block's first list. */
-const items = (block: HTMLElement) =>
-  [...(block.querySelector("ul")?.children ?? [])].filter(
-    (child): child is HTMLElement => child instanceof HTMLElement,
-  );
+/** The rows of a block, each with its title and detail. */
+const rows = (block: HTMLElement) =>
+  [...block.querySelectorAll<HTMLElement>(".gv-row")].map((row) => ({
+    row,
+    title: row.querySelector(".gv-row-name")?.textContent ?? "",
+    detail: row.querySelector(".gv-row-detail")?.textContent ?? "",
+  }));
 
-const item = (block: HTMLElement, text: string) => {
-  const found = items(block).find((entry) => entry.textContent?.includes(text));
+const row = (block: HTMLElement, text: string) => {
+  const found = rows(block).find((entry) => entry.title.includes(text));
 
-  if (!found) throw new Error(`no item containing ${text}`);
+  if (!found) throw new Error(`no row titled ${text}`);
 
-  return within(found);
+  return within(found.row);
 };
+
+/** Each record's findings: its title, then its rows' titles. */
+const findings = () =>
+  [...region("Findings by record").querySelectorAll<HTMLElement>(".gv-finding")].map((finding) => [
+    finding.querySelector("h3")?.textContent,
+    ...[...finding.querySelectorAll(".gv-row-name")].map((name) => name.textContent),
+  ]);
 
 const opened = (posted: readonly { type: string }[]) =>
   posted.filter((message) => message.type.startsWith("rhizome:open-"));
 
-it("lists what needs attention with counts, records, and policy reasons", async () => {
+it("explains each record's findings once, most findings first", async () => {
   await renderGroupView(loadBriefing);
-  const attention = await screen.findByRole("region", { name: "Needs attention" });
-  const guide = document.querySelector(".gv-facts-note button");
+  await screen.findByRole("region", { name: "Findings by record" });
 
-  expect(guide).toHaveAttribute("title", expect.stringContaining("Shared by"));
-  expect(guide).toHaveAttribute("aria-description", guide?.getAttribute("title"));
-  expect(document.querySelector(".gv-facts-note")).not.toHaveTextContent("shared by");
-
-  expect(items(attention).map((entry) => entry.querySelector(".gv-sig-text")?.textContent)).toEqual(
-    [
-      "Validation issues on 1 record",
-      // Danger and risk first, aggregated across members by field and value.
-      "Degraded health: 1 work item, 1 release",
-      "At risk release status: 1 release",
-      "Blocked stage: 1 work item",
-      // Required (notes), conditionally required (resolution), and lifecycle fields are skipped.
-    ],
+  expect(screen.getByRole("heading", { name: "6 findings on 4 records" })).toBeVisible();
+  expect(document.querySelector(".gv-reading p")).toHaveTextContent(
+    "Gift cards has two validation issues. Three other records hold a value the schema flags.",
   );
-  expect(within(attention).getByText("4")).toBeVisible();
-
-  const nextStep = item(region("Review suggested"), "Next step empty");
-  expect(nextStep.getByText("3/6")).toBeVisible();
-  expect(nextStep.getByText("Name the next concrete step so the work can move.")).toBeVisible();
-
-  expect(region("Review suggested")).toHaveTextContent("Area empty on 1 of 6 work items");
-  expect(region("Review suggested").querySelector('[data-severity="warning"]')).toBeNull();
-  expect(attention).not.toHaveTextContent("Area empty");
-  // Update age is context, not evidence of an obligation.
-  const stale = item(region("Review suggested"), "unchanged for");
-  const toggle = stale.getByRole("button", { name: /^Show \d+ / });
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(stale.queryByText("40d")).toBeNull();
-  fireEvent.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  expect(stale.getByText("40d")).toBeVisible();
-
-  // No clean line while a record has issues.
-  expect(within(attention).queryByText("No validation issues")).toBeNull();
-});
-
-it("gives every signal an action: its member's collection or issues, or each member's when several share it", async () => {
-  await renderGroupView(loadBriefing);
-  const attention = await screen.findByRole("region", { name: "Needs attention" });
-
-  for (const entry of items(attention).slice(0, -1)) {
-    const actions = [...entry.querySelectorAll("button")].filter(
-      (button) =>
-        button.classList.contains("gv-sig-act") ||
-        (/^[A-Z].*s$/.test(button.textContent ?? "") &&
-          button.classList.contains("gv-link") &&
-          !button.classList.contains("gv-more")),
-    );
-
-    expect(actions.length, entry.textContent ?? "").toBeGreaterThan(0);
-  }
-
+  await waitFor(() =>
+    expect(findings()).toEqual([
+      ["Gift cards", "Notes is missing", "Broken note link"],
+      // Danger and risk values; required, conditionally required, and optional fields are not findings.
+      ["Fall release", "Health is degraded", "Stage is at risk"],
+      ["Checkout redesign", "Health is degraded"],
+      ["Tax rounding", "Stage is blocked"],
+    ]),
+  );
   expect(
-    item(attention, "Degraded").getAllByRole("button", { name: /^(Work items|Releases)$/ }),
-  ).toHaveLength(2);
+    row(region("Findings by record"), "Stage is blocked").getByText(
+      "The lifecycle counts blocked work as active.",
+    ),
+  ).toBeVisible();
+  expect(region("Findings by record")).not.toHaveTextContent("next step");
 });
 
-it("names a bounded number of records per signal and reveals the rest in place", async () => {
-  // Areas without parents: Commerce, Loop A, and Loop B leave the tree and
-  // link with nothing else.
-  const areas: JsonValue[] = (Array.isArray(RECORDS_DATA.Area) ? RECORDS_DATA.Area : []).map(
-    (area) => (isJsonObject(area) ? { ...area, parent: null } : area),
-  );
-
-  areas.push({
-    path: "areas/extra.md",
-    title: "Extra area",
-    parent: null,
-    updatedAt: NOW / 1000,
-    issueCount: 0,
-  });
-  await renderGroupView(loadBriefing, {
-    routes: groupRoutes({
-      "POST /api/v1/graphql": () => jsonReply({ data: { ...RECORDS_DATA, Area: areas } }),
-    }),
-  });
-  // Unlinked records are a coverage fact under their own heading, not a review prompt.
-  await screen.findByRole("region", { name: "Link coverage" });
-  const unlinked = item(region("Link coverage"), "Not linked");
-
-  const named = () =>
-    unlinked
-      .getAllByRole("button")
-      .filter((button) => button.className.includes("gv-inline"))
-      .map((button) => button.textContent);
-
-  expect(named()).toEqual(["Gift cards", "Commerce", "Loop A", "Loop B", "Winter release"]);
-  fireEvent.click(unlinked.getByRole("button", { name: "Show 1 more" }));
-  expect(named()).toEqual([
-    "Gift cards",
-    "Commerce",
-    "Loop A",
-    "Loop B",
-    "Extra area",
-    "Winter release",
-  ]);
-  fireEvent.click(unlinked.getByRole("button", { name: "Show fewer" }));
-  expect(named()).toHaveLength(SIGNAL_RECORDS + 2);
-});
-
-it("says there are no validation issues, and skips unlinked records in a group without links", async () => {
-  await renderGroupView(loadBriefing, { group: "Library" });
-  await screen.findByRole("region", { name: "Review suggested" });
-
-  // The status strip says "No validation issues" once; the body adds no Validation row.
-  expect(screen.getByText("No validation issues")).toBeVisible();
-  expect(await screen.findByText("Checked 2h ago")).toBeVisible();
-  expect(document.querySelector(".gv-facts-list")).toHaveTextContent(/Last changed .* ago/);
-  expect(screen.queryByRole("region", { name: "Validation" })).toBeNull();
-  expect(screen.queryByRole("region", { name: "Needs attention" })).toBeNull();
-  expect(region("Review suggested")).toHaveTextContent("Term empty on 1 of 3 glossaries");
-  expect(screen.queryByRole("region", { name: "Connections" })).toBeNull();
-});
-
-it("lists active-stage records newest first in flat rows with type metadata", async () => {
+it("keeps a Checks view for maintainers", async () => {
   await renderGroupView(loadBriefing);
-  const motion = await screen.findByRole("region", { name: "In motion" });
-  expect(within(motion).getByText("Last changed")).toBeVisible();
+  const block = await screen.findByRole("region", { name: "Findings by record" });
 
-  expect(within(motion).queryByRole("heading", { level: 3 })).toBeNull();
-  expect(items(motion).map((entry) => within(entry).getByRole("button").textContent)).toEqual([
+  fireEvent.click(within(block).getByRole("button", { name: "Checks" }));
+
+  const checks = region("Findings by check");
+  expect(within(checks).getByRole("button", { name: "Checks" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(checks).toHaveTextContent("Validation issues on 1 record");
+  expect(checks).toHaveTextContent("Degraded health: 1 work item, 1 release");
+  expect(checks).toHaveTextContent("Blocked stage: 1 work item");
+});
+
+it("lists optional checks apart from findings, each reaching exactly its records", async () => {
+  const { posted } = await renderGroupView(loadBriefing, { embedded: true });
+  const checks = await screen.findByRole("region", { name: "Optional checks" });
+
+  expect(rows(checks).map((entry) => entry.title)).toEqual([
+    "1 active item last changed over 30 days ago",
+    "3 work items have no next step",
+    "1 work item has no area",
+    "1 area has no category",
+    "1 release has no date",
+    "2 records link to nothing else in Planning",
+  ]);
+  expect(row(checks, "last changed").getByText("Last change on Aug 24")).toBeVisible();
+
+  // Three records: no view opens just those, so the row lists them, never the whole collection.
+  const blank = row(checks, "no next step");
+  expect(blank.queryByRole("button", { name: "Gift cards" })).toBeNull();
+  fireEvent.click(blank.getByRole("button", { name: "Show 3" }));
+  const listed = [...blank.getByRole("list").querySelectorAll("button")].map((b) => b.textContent);
+  expect(listed).toHaveLength(3);
+  fireEvent.click(blank.getByRole("button", { name: listed[0] ?? "" }));
+  fireEvent.click(row(checks, "no area").getByRole("button", { name: "View work item" }));
+  fireEvent.click(row(checks, "link to nothing").getByRole("button", { name: "Open 2" }));
+
+  expect(opened(posted)).toEqual([
+    expect.objectContaining({ type: OPEN_NODE_MESSAGE }),
+    { type: OPEN_NODE_MESSAGE, ref: { notePath: PATHS.gifts, kind: "NOTE", typeName: "Story" } },
+    // Two tabs: the first beside, so the frame stays to send the second.
+    expect.objectContaining({ type: OPEN_NODE_MESSAGE, beside: true }),
+    expect.objectContaining({ type: OPEN_NODE_MESSAGE }),
+  ]);
+  expect(opened(posted).some((message) => message.type === OPEN_COLLECTION_MESSAGE)).toBe(false);
+  expect(opened(posted).at(-1)).not.toHaveProperty("beside", true);
+});
+
+it("says nothing needs attention in a clean group with no active work", async () => {
+  await renderGroupView(loadBriefing, { group: "Library" });
+
+  expect(await screen.findByRole("heading", { name: "Nothing needs attention" })).toBeVisible();
+  expect(document.querySelector(".gv-reading p")).toHaveTextContent(
+    /no issues on these 5 records.*Checked 2 hours ago\./,
+  );
+  expect(rows(region("Optional checks")).map((entry) => entry.title)).toEqual([
+    "1 glossary has no term",
+  ]);
+  // SPEC-0111: a lifecycle without an active stage is named, with the setup hint.
+  const active = region("Active work");
+  expect(active).toHaveTextContent("Nothing in an active stage.");
+  expect(active).toHaveTextContent("with @view(stage: active) in the schema.");
+});
+
+it("lists active work newest first, a flagged stage in gold", async () => {
+  const { posted } = await renderGroupView(loadBriefing, { embedded: true });
+  const active = await screen.findByRole("region", { name: "Active work" });
+
+  expect(rows(active).map((entry) => [entry.title, entry.detail])).toEqual([
+    ["Checkout redesign", "Story · Doing"],
+    ["Tax rounding", "Bug · Blocked"],
+    ["Saved carts", "Story · Doing"],
+  ]);
+  expect(row(active, "Tax rounding").getByText("Blocked")).toHaveClass("gv-warn");
+  expect(active).toHaveTextContent("A blocked item may be waiting on someone else.");
+
+  fireEvent.click(within(active).getByRole("button", { name: "Open work items" }));
+  expect(opened(posted)).toEqual([{ type: OPEN_COLLECTION_MESSAGE, name: "Work" }]);
+});
+
+it("lists recent changes newest first, folding a burst", async () => {
+  const { posted } = await renderGroupView(loadBriefing, { embedded: true });
+  const changes = await screen.findByRole("region", { name: "Recent changes" });
+
+  expect(rows(changes).map((entry) => entry.title)).toEqual([
     "Checkout redesign",
     "Tax rounding",
-    "Saved carts",
+    "4 notes changed together",
+    "Fall checklist",
   ]);
-  expect(
-    [...motion.parentElement!.querySelectorAll(":scope > section")].map(
-      (section) =>
-        section.getAttribute("aria-labelledby") && section.querySelector("h2 > span")?.textContent,
-    ),
-  ).toEqual(["Needs attention", "Review suggested", "In motion", "Link coverage"]);
-  expect(motion.querySelector(".gv-motion-metadata")).not.toBeNull();
-  expect(motion.querySelectorAll(".gv-change-meta")).toHaveLength(1);
-  expect(motion.querySelectorAll(".gv-mark").length).toBeGreaterThan(0);
-  expect(motion.querySelector(".gv-hint-lead")).toHaveTextContent(
-    "Areas, Checklists have no lifecycle.",
-  );
-});
+  expect(row(changes, "together").getByText("2 areas and 2 releases")).toBeVisible();
 
-it("names lifecycles without an active stage", async () => {
-  await renderGroupView(loadBriefing, { group: "Library" });
-  const motion = await screen.findByRole("region", { name: "In motion" });
+  const fold = within(changes).getByRole("button", { name: "Show the 4 notes" });
+  expect(within(changes).queryByRole("button", { name: "Loop A" })).toBeNull();
+  fireEvent.click(fold);
+  expect(fold).toHaveAttribute("aria-expanded", "true");
+  expect(within(changes).getByRole("button", { name: "Loop A" })).toBeVisible();
 
-  expect(within(motion).getByText("Nothing in an active stage.")).toBeVisible();
-  // Setup help stays attached to the heading, behind the info disclosure.
-  expect(motion.querySelector("h2 .gv-hint")).not.toBeNull();
-  expect(motion.querySelector(".gv-stage-note")).not.toHaveTextContent("shows active");
-  const config = motion.querySelector("details")!;
-  const summary = within(motion).getByLabelText("Why some types are not listed");
-  expect(summary).toBeVisible();
-  expect(config).not.toHaveAttribute("open");
-  fireEvent.click(summary);
-  expect(config).toHaveAttribute("open");
-  expect(config.querySelector(".gv-hint-lead")).toHaveTextContent(
-    "Memos have no active stage configured. Glossaries have no lifecycle.",
-  );
-  expect(config).toHaveTextContent(
-    "mark a value of memoStatusEnum with @view(stage: active) in the schema.",
-  );
-});
-
-it("lists recent changes newest first with type, folder, and age, collapsing a burst", async () => {
-  await renderGroupView(loadBriefing);
-  const changes = await screen.findByRole("region", { name: "Recent changes" });
-  const lines = within(changes).getAllByRole("listitem");
-
-  expect(lines[0]).toHaveTextContent(/^Checkout redesign/);
-  expect(lines[1]).toHaveTextContent(/^Tax rounding/);
-
-  const burst = within(changes).getByRole("button", { name: "4 records changed together" });
-  expect(burst.closest("li")).toHaveTextContent("2 areas, 2 releases");
-  expect(within(changes).queryByRole("button", { name: /Loop A/ })).toBeNull();
-
-  fireEvent.click(burst);
-  expect(within(changes).getByRole("button", { name: /Loop A/ })).toBeVisible();
-  expect(burst).toHaveAttribute("aria-expanded", "true");
-  expect(burst.querySelector(".rz-disclosure-icon")).not.toBeNull();
-  const members = within(changes).getByRole("list", { name: "Records changed together" });
-  expect(within(members).getAllByRole("listitem")).toHaveLength(4);
-  fireEvent.click(burst);
-  expect(burst).toHaveAttribute("aria-expanded", "false");
-  expect(within(changes).queryByRole("list", { name: "Records changed together" })).toBeNull();
-  expect(within(changes).getAllByRole("listitem")).toHaveLength(lines.length);
+  fireEvent.click(within(changes).getByRole("button", { name: "See all 15 records" }));
+  expect(opened(posted)).toEqual([
+    expect.objectContaining({ type: OPEN_VIEW_MESSAGE, id: "group.sections" }),
+  ]);
 });
 
 it("does not call an out-of-date validation run clean", async () => {
@@ -232,18 +183,17 @@ it("does not call an out-of-date validation run clean", async () => {
     }),
   });
 
-  expect(await screen.findByText("Validation out of date")).toBeVisible();
-  expect(screen.queryByText("No validation issues")).toBeNull();
+  expect(await screen.findByRole("heading", { name: "Validation out of date" })).toBeVisible();
+  expect(screen.queryByText(/Validation found no issues/)).toBeNull();
 });
 
-it("shows only activity: Needs attention, In motion, and Recent changes", async () => {
+it("shows only what a group without lifecycles or checks has: recent changes", async () => {
   await renderGroupView(loadBriefing, { group: "People" });
 
+  expect(await screen.findByRole("heading", { name: "Nothing needs attention" })).toBeVisible();
   expect(
     screen.getAllByRole("region").map((block) => block.querySelector("h2 span")?.textContent),
-  ).toEqual(["In motion", "Recent changes"]);
-  expect(await screen.findByText("No validation issues")).toBeVisible();
-  expect(await screen.findByText("Checked 2h ago")).toBeVisible();
+  ).toEqual(["Recent changes"]);
   expect(
     within(region("Recent changes")).getByRole("button", { name: /Ada Lovelace/ }),
   ).toBeVisible();
@@ -267,22 +217,20 @@ it("paints every block's heading at once and fills each in when the records arri
     }),
   });
 
-  for (const name of ["Needs attention", "In motion", "Recent changes"])
+  for (const name of ["Findings", "Active work", "Recent changes"])
     expect(within(region(name)).getByRole("status")).toHaveTextContent("Loading");
-  expect(screen.getByText("Loading the group…")).toBeVisible();
 
   release();
 
   await waitFor(() =>
-    expect(within(region("In motion")).getByText("Checkout redesign")).toBeVisible(),
+    expect(within(region("Active work")).getByText("Checkout redesign")).toBeVisible(),
   );
-  expect(screen.queryByText("Loading the group…")).toBeNull();
 });
 
 it("fails one block's read without the others and retries it", async () => {
   let fail = true;
 
-  // Only Needs attention reads link fields without neighbors.
+  // Only the findings and optional checks read link fields without neighbors.
   const isAttention = (body: string) =>
     body.includes("blockedBy") && !body.includes("neighborhood");
 
@@ -296,21 +244,21 @@ it("fails one block's read without the others and retries it", async () => {
     }),
   });
 
-  const attention = await within(region("Needs attention")).findByRole("alert");
+  const attention = await within(region("Findings")).findByRole("alert");
   expect(attention).toHaveTextContent("Could not load what needs attention");
   await waitFor(() =>
-    expect(within(region("In motion")).getByText("Checkout redesign")).toBeVisible(),
+    expect(within(region("Active work")).getByText("Checkout redesign")).toBeVisible(),
   );
   expect(within(region("Recent changes")).queryByRole("alert")).toBeNull();
   expect(screen.queryByText("Loading the group…")).toBeNull();
-  // The facts strip, Needs attention, In motion, and Recent changes each read on their own.
+  // The frame, findings, active work, and recent changes each read on their own.
   expect(view.http.count("POST", "/api/v1/graphql")).toBeGreaterThanOrEqual(4);
 
   fail = false;
   fireEvent.click(within(attention).getByRole("button", { name: "Retry" }));
 
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(within(region("Needs attention")).getByText(/Checkout redesign/)).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "6 findings on 4 records" })).toBeVisible();
 });
 
 it("says when no record has a change time", async () => {
@@ -347,29 +295,21 @@ it("keeps records that arrive with field errors, such as a missing required fiel
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("opens records, collections, and scoped issues through the workspace", async () => {
+it("opens a record, its issues, and its flagged values through the workspace", async () => {
   const { posted } = await renderGroupView(loadBriefing, { embedded: true, now: NOW });
-  const attention = await screen.findByRole("region", { name: "Needs attention" });
+  const block = await screen.findByRole("region", { name: "Findings by record" });
+  await within(block).findByText("Notes is missing");
 
-  fireEvent.click(
-    item(attention, "Validation issues").getByRole("button", { name: "Open issues" }),
-  );
-  fireEvent.click(item(attention, "Validation issues").getByRole("button", { name: "Gift cards" }));
-  fireEvent.click(item(attention, "Degraded").getByRole("button", { name: "Releases" }));
-  fireEvent.click(
-    item(region("Review suggested"), "Next step empty").getByRole("button", {
-      name: "Open work items",
-    }),
-  );
+  // Problems opens a record's whole set, so its two findings share one action.
+  expect(row(block, "Notes is missing").queryByRole("button")).toBeNull();
+  fireEvent.click(row(block, "Broken note link").getByRole("button", { name: "Inspect all 2" }));
+  fireEvent.click(within(block).getByRole("button", { name: "Gift cards" }));
+  fireEvent.click(row(block, "Stage is blocked").getByRole("button", { name: "View stage" }));
 
   expect(opened(posted)).toEqual([
-    { type: OPEN_ISSUES_MESSAGE, scope: { kind: "interface", key: "Work" } },
-    {
-      type: OPEN_NODE_MESSAGE,
-      ref: { notePath: PATHS.gifts, kind: "NOTE", typeName: "Story" },
-    },
-    { type: OPEN_COLLECTION_MESSAGE, name: "Release" },
-    { type: OPEN_COLLECTION_MESSAGE, name: "Work" },
+    { type: OPEN_ISSUES_MESSAGE, scope: { kind: "note", key: PATHS.gifts } },
+    { type: OPEN_NODE_MESSAGE, ref: { notePath: PATHS.gifts, kind: "NOTE", typeName: "Story" } },
+    expect.objectContaining({ type: OPEN_NODE_MESSAGE }),
   ]);
 });
 
@@ -380,18 +320,15 @@ it("refreshes when records change", async () => {
     routes: groupRoutes({ "POST /api/v1/graphql": () => jsonReply({ data }) }),
   });
 
-  await screen.findByRole("region", { name: "Needs attention" });
-  expect(within(region("Needs attention")).getByText("Validation issues")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "6 findings on 4 records" })).toBeVisible();
   data = { ...RECORDS_DATA, Story: [], Bug: [] };
   await view.emit("node.changed");
 
-  // The issues signal leaves; the strip, not the block, says "No validation issues".
-  await waitFor(() =>
-    expect(within(region("Needs attention")).queryByText("Validation issues")).toBeNull(),
-  );
+  // Gift cards, Checkout redesign, and Tax rounding leave with their stories and bugs.
+  await waitFor(() => expect(findings().map(([title]) => title)).toEqual(["Fall release"]));
 });
 
-it("keeps an optional priority with a user-only policy out of Needs attention", async () => {
+it("keeps an optional priority with a user-only policy out of the findings", async () => {
   const reason = "Drew sets this; leave unset unless he states it.";
 
   const routes = Object.fromEntries(
@@ -426,11 +363,10 @@ it("keeps an optional priority with a user-only policy out of Needs attention", 
   );
 
   await renderGroupView(loadBriefing, { routes: groupRoutes(routes) });
-  const attention = await screen.findByRole("region", { name: "Needs attention" });
+  const block = await screen.findByRole("region", { name: "Findings by record" });
 
-  expect(attention).not.toHaveTextContent("Priority empty");
-  expect(region("Review suggested")).toHaveTextContent("Priority empty");
-  expect(region("Review suggested")).toHaveTextContent(reason);
+  expect(block).not.toHaveTextContent(/priority/i);
+  expect(row(region("Optional checks"), "no priority").getByText(`“${reason}”`)).toBeVisible();
 });
 
 it("retries type documentation that failed to load", async () => {
@@ -444,45 +380,173 @@ it("retries type documentation that failed to load", async () => {
     }),
   });
 
-  const alert = await within(region("In motion")).findByRole("alert");
+  const alert = await within(region("Active work")).findByRole("alert");
 
   fail = false;
   fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
 
   await waitFor(() =>
-    expect(within(region("In motion")).getByText("Checkout redesign")).toBeVisible(),
+    expect(within(region("Active work")).getByText("Checkout redesign")).toBeVisible(),
   );
 });
 
-it.each(["Area", "Special area"])("shows subtype metadata only when useful: %s", async (label) => {
-  const summaries = Array.isArray(TYPE_SUMMARIES) ? TYPE_SUMMARIES : [];
-  await renderGroupView(loadBriefing, {
+it("reads an embedded record's own issues, and says its action opens the note", async () => {
+  // SAFETY: the fixture's Story list is an array of record objects.
+  const stories = (RECORDS_DATA.Story as JsonObject[]).map((story) =>
+    story.path === PATHS.gifts
+      ? {
+          ...story,
+          // As GraphQL answers: the record's path carries the fragment, its ref the note.
+          path: `${PATHS.gifts}#^gift-cards`,
+          ref: { notePath: PATHS.gifts, kind: "EMBEDDED", nodeId: "gift-cards", typeName: "Story" },
+        }
+      : story,
+  );
+
+  const scopes: string[] = [];
+
+  const { posted } = await renderGroupView(loadBriefing, {
+    embedded: true,
     routes: groupRoutes({
-      "POST /api/v1/graphql": () =>
-        jsonReply({
-          data: {
-            ...RECORDS_DATA,
-            Area: (Array.isArray(RECORDS_DATA.Area) ? RECORDS_DATA.Area : []).map((area) =>
-              isJsonObject(area) ? { ...area, parent: null } : area,
-            ),
-          },
-        }),
-      "GET /api/v1/ontology/types": () =>
-        jsonReply(
-          summaries.map((entry) =>
-            isJsonObject(entry) && entry.name === "Area" ? { ...entry, label } : entry,
-          ),
-        ),
+      "POST /api/v1/graphql": () => jsonReply({ data: { ...RECORDS_DATA, Story: stories } }),
+      "GET /api/v1/validation/diagnostics": (request) => {
+        scopes.push(`${request.query.get("scopeKind")}:${request.query.get("scopeKey")}`);
+
+        return jsonReply({ diagnostics: RECORD_DIAGNOSTICS });
+      },
     }),
   });
-  const coverage = await screen.findByRole("region", { name: "Link coverage" });
-  const areaGroup = within(coverage).getByRole("heading", { name: /^Areas/ }).parentElement;
-  const metadata = areaGroup?.querySelectorAll(".gv-coverage-subtype") ?? [];
 
-  if (label === "Area") expect(metadata).toHaveLength(0);
-  else {
-    expect(metadata.length).toBeGreaterThan(0);
-    expect(metadata[0]).toHaveTextContent(label);
-    expect(metadata[0]?.closest("ul")).toHaveAttribute("data-subtypes", "true");
-  }
+  const block = await screen.findByRole("region", { name: "Findings by record" });
+  await within(block).findByText("Notes is missing");
+
+  // The record's issueCount counts its node, so its findings come from the node.
+  expect(scopes).toEqual(["node:gift-cards"]);
+  fireEvent.click(within(block).getByRole("button", { name: "Inspect in note" }));
+  expect(opened(posted).at(-1)).toEqual({
+    type: OPEN_ISSUES_MESSAGE,
+    scope: { kind: "note", key: PATHS.gifts },
+  });
+});
+
+it("counts every record for See all, not just the newest it read", async () => {
+  const groups = structuredClone(DISPLAY_GROUPS);
+  const area = groups.groups[2]?.members.find((member) => member.name === "Area");
+
+  if (!area) throw new Error("no Area member");
+  area.count = 120;
+
+  await renderGroupView(loadBriefing, {
+    routes: groupRoutes({ "GET /api/v1/display-groups": () => jsonReply(groups) }),
+  });
+
+  const changes = await screen.findByRole("region", { name: "Recent changes" });
+  expect(await within(changes).findByRole("button", { name: "See all 129 records" })).toBeVisible();
+});
+
+it("finds a note's own issue after a full page of embedded issues without counting them twice", async () => {
+  const node = `${PATHS.checkout}#^gift-cards`;
+
+  // SAFETY: the fixture's Story list is an array of record objects.
+  const stories = (RECORDS_DATA.Story as JsonObject[]).map((story) =>
+    story.path === PATHS.checkout
+      ? // The note's count holds its own finding and 200 on the embedded record.
+        { ...story, issueCount: 201 }
+      : story.path === PATHS.gifts
+        ? {
+            ...story,
+            path: node,
+            issueCount: 200,
+            ref: { notePath: PATHS.checkout, kind: "EMBEDDED", nodeId: node, typeName: "Story" },
+          }
+        : story,
+  );
+
+  const nested = Array.from({ length: 200 }, (_, index) => ({
+    issueKey: `nested-${index}`,
+    check: "links",
+    code: "broken_note_link",
+    affectedNodeIds: [node],
+  }));
+
+  const own = {
+    issueKey: "checkout-own",
+    check: "schema",
+    code: "missing_required_field",
+    field: "kind",
+    message: "required field kind is missing",
+  };
+
+  const { posted } = await renderGroupView(loadBriefing, {
+    embedded: true,
+    routes: groupRoutes({
+      "POST /api/v1/graphql": () => jsonReply({ data: { ...RECORDS_DATA, Story: stories } }),
+      "GET /api/v1/validation/diagnostics": ({ query }) => {
+        const limit = Number(query.get("limit"));
+
+        if (limit > 200) return jsonReply({}, 400);
+
+        const issues = query.get("scopeKind") === "node" ? nested : [...nested, own];
+        const start = Number(query.get("cursor"));
+
+        return jsonReply({
+          diagnostics: issues.slice(start, start + limit),
+          nextCursor: start + limit < issues.length ? String(start + limit) : undefined,
+        });
+      },
+    }),
+  });
+
+  await screen.findByRole("region", { name: "Findings by record" });
+
+  expect(screen.getByRole("heading", { name: "205 findings on 4 records" })).toBeVisible();
+  await waitFor(() =>
+    expect(findings().find((entry) => entry[0] === "Checkout redesign")).toEqual([
+      "Checkout redesign",
+      "Kind is missing",
+      "Health is degraded",
+    ]),
+  );
+
+  const checkout = [
+    ...region("Findings by record").querySelectorAll<HTMLElement>(".gv-finding"),
+  ].find((finding) => finding.querySelector("h3")?.textContent === "Checkout redesign");
+
+  if (!checkout) throw new Error("no Checkout redesign finding");
+  // Problems opens the whole note, so the action counts what it opens.
+  fireEvent.click(within(checkout).getByRole("button", { name: "Inspect all 201 in note" }));
+  expect(opened(posted).at(-1)).toEqual({
+    type: OPEN_ISSUES_MESSAGE,
+    scope: { kind: "note", key: PATHS.checkout },
+  });
+});
+
+it("counts records shared by two interfaces once for See all", async () => {
+  const groups = structuredClone(DISPLAY_GROUPS);
+  const planning = groups.groups[2];
+
+  if (!planning) throw new Error("no Planning group");
+  // Tracked shares Story with Work; its count of 6 holds Story's 4 again.
+  planning.members.push({
+    ...planning.members[0],
+    name: "Tracked",
+    label: "Tracked item",
+    pluralLabel: "Tracked items",
+    count: 6,
+    issueCount: 0,
+    implementors: ["Story", "Memo"],
+    children: [],
+  });
+
+  await renderGroupView(loadBriefing, {
+    routes: groupRoutes({
+      "GET /api/v1/display-groups": () => jsonReply(groups),
+      "GET /api/v1/ontology/types/Tracked": () =>
+        jsonReply({ type: { ...TYPE_DOCS.Work, name: "Tracked" }, count: 0 }),
+    }),
+  });
+
+  const changes = await screen.findByRole("region", { name: "Recent changes" });
+  // 15 Planning records and the 2 memos only Tracked holds.
+  expect(await within(changes).findByRole("button", { name: "See all 17 records" })).toBeVisible();
 });

@@ -2709,7 +2709,7 @@ export interface components {
       id: string;
       name: string;
       /** @enum {string} */
-      renderer: "overview" | "table" | "card" | "kanban" | "read" | "source" | "custom";
+      renderer: "home" | "overview" | "table" | "card" | "kanban" | "read" | "source" | "custom";
       viewId?: string;
       /** @enum {string} */
       variant?: "table" | "card" | "kanban";
@@ -3543,6 +3543,8 @@ export interface operations {
         q?: string;
         limit?: number;
         kind?: "note" | "code";
+        /** @description With kind=note and a blank q, lists only notes the user opened, by frecency, without the recently changed fill. */
+        opened?: boolean;
       };
       header?: never;
       path?: never;
@@ -3559,7 +3561,7 @@ export interface operations {
           "application/json": components["schemas"]["FindResponse"];
         };
       };
-      /** @description Invalid limit or kind */
+      /** @description Invalid limit or kind, or opened without kind=note and a blank q */
       400: {
         headers: {
           [name: string]: unknown;

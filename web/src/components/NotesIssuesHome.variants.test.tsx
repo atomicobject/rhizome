@@ -116,6 +116,22 @@ it("lists kinds with nested variants from one grouped read and collapses a singl
   expect(http.count("POST", "/api/v1/validation/groups")).toBe(1);
 });
 
+it("requests only the variant selected in Briefing from the first read", async () => {
+  http.on("GET", "/api/v1/validation/diagnostics", () => page([ambiguous("a.md")]));
+  const initialKind = { check: "ontology", code: "type_ambiguous", variant: coaching.key };
+  renderWithQueryClient(
+    <NotesIssuesHome
+      validationEnvelope={envelope()}
+      initialKind={initialKind}
+      onOpenNote={vi.fn()}
+    />,
+  );
+  await screen.findByText(coaching.label, { selector: ".problems-findings__variant" });
+  expect(diagnosticRequests().map(({ query }) => Object.fromEntries(query))).toEqual([
+    expect.objectContaining(initialKind),
+  ]);
+});
+
 it("reads the findings of a selected variant or collapsed kind by code and variant", async () => {
   http.on("GET", "/api/v1/validation/diagnostics", () => page([ambiguous("a.md")]));
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope()} onOpenNote={vi.fn()} />);

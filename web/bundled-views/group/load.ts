@@ -243,6 +243,7 @@ function useSubjectModel(
       records: parseRecords(recordData, readDocs, options),
       views: parseTargetViews(catalogData, subject.kind, subject.name),
       tableChoice: parseTableChoice(catalogData, subject.kind, subject.name),
+      boardChoice: parseTableChoice(catalogData, subject.kind, subject.name, "kanban"),
       typeLabels: parseTypeLabels(labelData),
     });
   }, [

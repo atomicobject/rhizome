@@ -4,7 +4,7 @@ id: EFF-2026-12-04-21-50
 name: Standalone kb starter — graph-first native modeling, cross-layer assertions, and multi-agent inquiry
 created-at: 2026-12-04T21:50:00Z
 status: complete
-summary: Shipped the standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`) as a graph-first, AI-maintained hybrid knowledge engine (4 Markdown spine types + 6 YAML RECORD types anchored by generalized cross-layer KbClaim with `kbId` and `space: "kb"`) while restoring legacy `ao-kb` untouched as the toolkit companion; shipped strictly-general Rhizome Go engine upgrades (localGraph RECORD edges, text:/semantic: on RECORD GraphQL roots, homogeneous RECORD interface roots, automatic YAML RECORD discovery), deterministic `kb-graph.mjs`, `verify-quotes.mjs`, and `migrate-from-ao-kb.mjs` CLIs, 6 modeling + 5 spine recipes, 5 code-mode scripts, the `kb` router skill + 11 references (`migrate.md`, `steer.md`, etc.; 22/22 Neon + Sol evals), Opus-approved live Invariant coverage tab in Curation, and polished Neon interactive HTML comps (`docs/design/kb/native-modeling-comps.html`).
+summary: 'Shipped the standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`) as a graph-first, AI-maintained hybrid knowledge engine (4 Markdown spine types + 6 YAML RECORD types anchored by generalized cross-layer KbClaim with `kbId` and `space: "kb"`) while restoring legacy `ao-kb` untouched as the toolkit companion; shipped strictly-general Rhizome Go engine upgrades (localGraph RECORD edges, text:/semantic: on RECORD GraphQL roots, homogeneous RECORD interface roots, automatic YAML RECORD discovery), deterministic `kb-graph.mjs`, `verify-quotes.mjs`, and `migrate-from-ao-kb.mjs` CLIs, 6 modeling + 5 spine recipes, 5 code-mode scripts, the `kb` router skill + 11 references (`migrate.md`, `steer.md`, etc.; 22/22 Neon + Sol evals), Opus-approved live Invariant coverage tab in Curation, and polished Neon interactive HTML comps (`docs/design/kb/native-modeling-comps.html`).'
 aliases:
   - EFF-2026-12-04-21-50
 governing-specs:
@@ -44,6 +44,10 @@ Shipped the standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`) 
 - [x] US3: Zero-ceremony `kb` setup (`rzm init --add-addon kb` + `rzm index`), `migrate-from-ao-kb.mjs` (`--dry-run` / `--apply`), multi-product scope, browser-safe `views/knowledge/lib/locators-core.mjs` expanded raw-evidence extensions, and product-scoped `read-evidence.mjs`.
 - [x] US4: `modeling-core.mjs`, atomic `kb-graph.mjs` + action (with standalone `query`/`traverse`/`audit`), `verify-quotes.mjs` + action (16/16 golden parity on `testdata/ao-kb/booking`), `kb-modeling.yaml` (6 recipes) + `kb.yaml` (5 recipes), 5 code-mode read scripts (`kbProducts`/`products`), `kb` router skill + 11 references (`migrate.md`, `steer.md`, etc.), `AGENTS.md` (`ao-kb` skill isolation rule), 22/22 Neon + Sol live evals, and efficiency benchmarks.
 - [x] US5: Tested `views/knowledge/lib/modeling.ts` (persisted product selection + `useInvariantCoverage`), Opus-approved data-gated `Invariant coverage` tab in `curation.tsx` + `coverage.tsx`, and polished Neon interactive HTML UX comps (`docs/design/kb/native-modeling-comps.html`).
+
+## Plan
+
+No separate plan was recorded. Plan Approval records the architectural direction the work followed.
 
 ## Plan Approval
 

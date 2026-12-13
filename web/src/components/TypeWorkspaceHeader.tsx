@@ -27,6 +27,9 @@ export type TypeWorkspaceHeaderProps = {
   /** Slots a collection view below fills with its count and its Find, Filter, and View. */
   countRef?: (element: HTMLElement | null) => void;
   toolsRef?: (element: HTMLElement | null) => void;
+  /** Slots a framed view below fills: the subtitle (else `eyebrow`), and the end of the tab row. */
+  subtitleRef?: (element: HTMLElement | null) => void;
+  tabToolsRef?: (element: HTMLElement | null) => void;
 };
 
 /** The type, interface, group, or All notes header: SPEC-0126's shared view header. */
@@ -44,6 +47,8 @@ export function TypeWorkspaceHeader({
   showStats = true,
   countRef,
   toolsRef,
+  subtitleRef,
+  tabToolsRef,
 }: TypeWorkspaceHeaderProps) {
   return (
     <ViewHeader
@@ -68,7 +73,13 @@ export function TypeWorkspaceHeader({
       }
       facts={
         <>
-          {!typeName && eyebrow && <span className="view-header__fact">{eyebrow}</span>}
+          {!typeName && (
+            <span
+              className="view-header__fact view-header__subtitle"
+              ref={subtitleRef}
+              data-fallback={eyebrow || undefined}
+            />
+          )}
           {(issueCount ?? 0) > 0 && (
             <span className="view-header__fact view-header__issues">
               <ValidationIssueBadge
@@ -89,6 +100,7 @@ export function TypeWorkspaceHeader({
       }
       toolsRef={toolsRef}
       tabs={viewSelector}
+      tabToolsRef={tabToolsRef}
     />
   );
 }

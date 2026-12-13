@@ -15,4 +15,11 @@ params:
   - { name: sort, kind: string }
   - { name: state, kind: string }
   - { name: cell, kind: string }
+  - { name: story, kind: string }
+  - { name: show, kind: string }
+  - { name: list, kind: string }
+  - { name: spec, kind: string }
+  - { name: only, kind: string }
+  - { name: quiet, kind: string }
+  - { name: changes, kind: string }
 configuration: { stage: planned }

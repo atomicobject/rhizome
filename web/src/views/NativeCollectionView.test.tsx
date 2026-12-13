@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { isJsonObject } from "../api/parse";
@@ -6,6 +6,7 @@ import { queryKeys } from "../api/queryKeys";
 import type { OntologyEditSessionResponse, ViewExecuteRequest } from "../api/types";
 import { baseView, execution } from "../components/ConfiguredView.testFixtures";
 import { ViewTab } from "../components/ViewTab";
+import { NativeCollectionView } from "./NativeCollectionView";
 import {
   decodeJSONBody,
   emptyValidationSummariesReply,
@@ -143,5 +144,79 @@ describe("NativeCollectionView remembered fields", () => {
 
     expect(probes()).toBe(1);
     expect(executed().at(-1)?.filters).toEqual([kept]);
+  });
+});
+
+describe("NativeCollectionView records named on the URL", () => {
+  const http = withFakeFetch();
+
+  it("keeps an authored Table's shared filters beside them when no filters are remembered", async () => {
+    const shared = { field: "specStatus", op: "eq", value: "active" };
+    const definition = { ...baseView, defaults: { ...baseView.defaults, filters: [shared] } };
+    preferenceServer(http);
+    http
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply)
+      .on("POST", EXECUTE, () => jsonReply(execution()));
+
+    renderWithQueryClient(
+      <NativeCollectionView
+        view={{ id: baseView.id, name: baseView.name }}
+        definition={definition}
+        choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
+        context={{ kind: "standalone" }}
+        active
+        embedded
+        viewParams="records=specs%2Fa.md"
+        services={{ session: null, vaultKey: "vault", onOpenNote: vi.fn(), onStageOps: vi.fn() }}
+      />,
+    );
+
+    const executed = () =>
+      http.requests("POST", EXECUTE).map((request) => decodeJSONBody(request, isRequest));
+
+    await waitFor(() => expect(executed().some((request) => request.filters)).toBe(true));
+    expect(executed().find((request) => request.filters)?.filters).toEqual([
+      shared,
+      { field: "path", op: "in", values: ["specs/a.md"] },
+    ]);
+  });
+
+  it("limits this visit's query to them, never saves them, and Show all drops them", async () => {
+    const server = preferenceServer(http);
+    server.change(SCOPE, { "native.filters": [kept] });
+    http
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply)
+      .on("POST", EXECUTE, () => jsonReply(execution()));
+    window.history.replaceState({}, "", "/notes/type/Spec?records=specs%2Fa.md%0Aspecs%2Fb.md");
+
+    renderWithQueryClient(
+      <NativeCollectionView
+        view={{ id: baseView.id, name: baseView.name }}
+        definition={baseView}
+        choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
+        context={{ kind: "standalone" }}
+        active
+        embedded
+        viewParams="records=specs%2Fa.md%0Aspecs%2Fb.md"
+        services={{ session: null, vaultKey: "vault", onOpenNote: vi.fn(), onStageOps: vi.fn() }}
+      />,
+    );
+
+    const executed = () =>
+      http.requests("POST", EXECUTE).map((request) => decodeJSONBody(request, isRequest));
+
+    await waitFor(() => expect(executed().length).toBeGreaterThan(0));
+    expect(executed().at(-1)?.filters).toEqual([
+      kept,
+      { field: "path", op: "in", values: ["specs/a.md", "specs/b.md"] },
+    ]);
+    expect(server.read(SCOPE).values["native.filters"]).toEqual([kept]);
+
+    expect(await screen.findByText(/Showing only the 2 records you chose/)).toBeInTheDocument();
+    // The host reads the URL again and draws the Table without the limit.
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(window.location.search).toBe("");
   });
 });

@@ -150,6 +150,13 @@ paths:
           schema:
             type: string
             enum: [note, code]
+        - in: query
+          name: opened
+          description: >-
+            With kind=note and a blank q, lists only notes the user opened, by frecency, without the recently
+            changed fill.
+          schema:
+            type: boolean
       responses:
         "200":
           description: Ranked notes and code files
@@ -158,7 +165,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/FindResponse"
         "400":
-          description: Invalid limit or kind
+          description: Invalid limit or kind, or opened without kind=note and a blank q
           content:
             application/json:
               schema:
@@ -4347,7 +4354,7 @@ components:
         name: { type: string }
         renderer:
           type: string
-          enum: [overview, table, card, kanban, read, source, custom]
+          enum: [home, overview, table, card, kanban, read, source, custom]
         viewId: { type: string }
         variant:
           type: string

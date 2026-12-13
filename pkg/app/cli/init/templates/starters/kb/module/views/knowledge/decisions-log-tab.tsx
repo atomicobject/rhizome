@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { NodeLink, NoteLink, Section, Segmented } from "@rhizome/kit";
+import { NodeLink, NoteLink, Section, Segmented, useViewParams } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
 import { REQUESTS, draftEntry, draftText } from "./lib/decision-requests.ts";
+import { logEntryKey } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
 import { isRestrictedSensitivityValue } from "./lib/modeling.ts";
 import type { KbClaimRow } from "./lib/modeling.ts";
@@ -75,6 +76,15 @@ export function LogTab({
   logged: Set<string>;
 }) {
   const [group, setGroup] = useState("date");
+  // A link to one entry (`item`, as `logEntryKey` spells it) opens the log scrolled to it.
+  const params = useViewParams();
+  const item = typeof params.item === "string" ? params.item : "";
+  useEffect(() => {
+    if (item)
+      document
+        .querySelector(`[data-log-entry="${CSS.escape(item)}"]`)
+        ?.scrollIntoView({ block: "start" });
+  }, [item]);
   const [drafting, setDrafting] = useState("");
   const log = logs
     .flatMap((file) => file.entries.map((entry, index) => ({ ...entry, path: file.path, index })))
@@ -195,7 +205,12 @@ export function LogTab({
               );
             })}
             {log.map((e) => (
-              <li key={`${e.path}:${e.index}`}>
+              <li
+                key={`${e.path}:${e.index}`}
+                data-log-entry={logEntryKey(e)}
+                aria-current={item === logEntryKey(e) ? "true" : undefined}
+                className={item === logEntryKey(e) ? "ak-d-current" : undefined}
+              >
                 <div className="ak-d-rh">
                   <span className="ak-d-b">{e.title}</span>
                   <span className="ak-d-muted">

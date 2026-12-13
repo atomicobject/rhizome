@@ -22,6 +22,8 @@ function repo({ gitInit = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ae-writes-'));
   roots.push(root);
   cpSync(fixture, root, { recursive: true });
+  // The browser suite's effort with stories left to settle; these tests seed their own candidates.
+  rmSync(join(root, 'docs/efforts/2026-11-09-10-05-harbor.md'));
   mkdirSync(join(root, 'docs/efforts/templates'), { recursive: true });
   cpSync(join(starter, 'repo/docs/efforts/templates/effort.md.template'), join(root, 'docs/efforts/templates/effort.md.template'));
   // A stand-in for `rzm agent next-id`: EFF-<stamp> from the prospective file name.

@@ -12,11 +12,15 @@ import {
  * Where a page's view header takes the view's own controls. A type
  * collection or saved-view page draws the header (title, presentations), and
  * the configured view below it portals Find, Filter, and View into `tools`
- * and its row count into `count`, so the header stays one title row.
+ * and its row count into `count`, so the header stays one title row. A
+ * framed view's header chrome (SET_HEADER_MESSAGE) fills `subtitle`, `tools`,
+ * and `tabTools`, the end of the tab row.
  */
 export type ViewHeaderSlots = {
   tools: HTMLElement | null;
   count: HTMLElement | null;
+  subtitle: HTMLElement | null;
+  tabTools: HTMLElement | null;
 };
 
 const SlotsContext = createContext<ViewHeaderSlots | null>(null);
@@ -32,9 +36,21 @@ export function useViewHeaderSlots() {
 export function useViewHeaderSlotRefs() {
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [count, setCount] = useState<HTMLElement | null>(null);
-  const slots = useMemo(() => ({ tools, count }), [tools, count]);
+  const [subtitle, setSubtitle] = useState<HTMLElement | null>(null);
+  const [tabTools, setTabTools] = useState<HTMLElement | null>(null);
 
-  return { slots, toolsRef: setTools, countRef: setCount };
+  const slots = useMemo(
+    () => ({ tools, count, subtitle, tabTools }),
+    [tools, count, subtitle, tabTools],
+  );
+
+  return {
+    slots,
+    toolsRef: setTools,
+    countRef: setCount,
+    subtitleRef: setSubtitle,
+    tabToolsRef: setTabTools,
+  };
 }
 
 type Props = {
@@ -56,6 +72,8 @@ type Props = {
   toolsRef?: (element: HTMLElement | null) => void;
   /** The presentations row: text tabs and their trailing controls. */
   tabs?: ReactNode;
+  /** The end of the tab row, which a framed view's header chrome fills. */
+  tabToolsRef?: (element: HTMLElement | null) => void;
 };
 
 /**
@@ -76,6 +94,7 @@ export function ViewHeader({
   infoLink,
   toolsRef,
   tabs,
+  tabToolsRef,
 }: Props) {
   return (
     <header className={className ? `view-header ${className}` : "view-header"}>
@@ -94,7 +113,12 @@ export function ViewHeader({
         {facts}
         <div className="view-header__tools" ref={toolsRef} />
       </div>
-      {tabs && <div className="view-header__tabs">{tabs}</div>}
+      {tabs && (
+        <div className="view-header__tabs">
+          {tabs}
+          <div className="view-header__tab-tools" ref={tabToolsRef} />
+        </div>
+      )}
     </header>
   );
 }

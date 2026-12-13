@@ -2,6 +2,7 @@ import { isString } from "../api/parse";
 import { recordTarget } from "./nativeCitation";
 import { targetRefForNode } from "./usePaneStack";
 import { TypeChip } from "./TypeChip";
+import { useViewHeaderSlotRefs, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
 import { publicTypeName } from "../lib/typeNames";
 import type { MutableRefObject, ReactNode } from "react";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -927,6 +928,9 @@ export function OntologyNotePane({
   const [focusUnavailable, setFocusUnavailable] = useState(false);
   const locator = useMemo(() => focusedNodeLocator(canonicalWorkspace), [canonicalWorkspace]);
   const [copyLinkMessage, setCopyLinkMessage] = useState<string | null>(null);
+  // A view presenting the note adds its subtitle and actions to this header.
+  const viewHeader = useViewHeaderSlotRefs();
+  const framedView = viewMode === "custom";
   // An HTML preview's Refresh and Open sit in its compact head row.
   const [htmlActions, setHTMLActions] = useState<HTMLElement | null>(null);
   const content = canonicalWorkspace?.content || null;
@@ -1549,7 +1553,7 @@ export function OntologyNotePane({
     lookupNode: (id) => canonicalWorkspace.nodes?.find((entry) => entry.id === id),
   };
 
-  return (
+  const article = (
     <article
       data-cite-note-path={canonicalWorkspace?.node.ref.notePath || rendered?.path}
       data-cite-editor={editing || undefined}
@@ -1564,6 +1568,7 @@ export function OntologyNotePane({
           <TypeChip name={resolvedType || ""} className="ontology-pane__type">
             {resolvedType ? typeLabel(resolvedType) : "Untyped"}
           </TypeChip>
+          {framedView && <span className="ontology-pane__subtitle" ref={viewHeader.subtitleRef} />}
           {htmlHead ||
             (toolbarPath && (
               <MiddleTruncate
@@ -1627,6 +1632,12 @@ export function OntologyNotePane({
                 {isMarkdownSource ? "Markdown" : "Source"}
               </button>
             </div>
+          )}
+          {framedView && (
+            <>
+              <div className="ontology-pane__view-tools" ref={viewHeader.tabToolsRef} />
+              <div className="ontology-pane__view-tools" ref={viewHeader.toolsRef} />
+            </>
           )}
           {sessionStateLabel(effectiveStatus.session.state) && (
             <span
@@ -1950,5 +1961,11 @@ export function OntologyNotePane({
         </div>
       )}
     </article>
+  );
+
+  return (
+    <ViewHeaderSlotsProvider value={framedView ? viewHeader.slots : null}>
+      {article}
+    </ViewHeaderSlotsProvider>
   );
 }

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
-import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
+import { githubOrigin, history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
 import { Refused, catFile, graphRead } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
 import { summarize } from '../../templates/starters/agentic-engineering/module/scripts/drift.mjs';
 import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
@@ -472,6 +472,24 @@ test('status routes by this branch\'s own plan approval and reads unclear prose 
   assert.match(s.suggested.reason, /read its Plan Approval section before implementing/);
   git('checkout', '-q', 'approved');
   assert.equal((await status(root)).suggested.route, 'implement');
+});
+
+test('history: origin on GitHub gives the repository page; no origin or another host gives none', t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  commit('start');
+  assert.equal(history(root).github, null);
+  for (const [i, [url, page]] of [
+    ['git@github.com:team/proj.git', 'https://github.com/team/proj'],
+    ['https://github.com/team/proj.git', 'https://github.com/team/proj'],
+    ['https://token@github.com/team/proj', 'https://github.com/team/proj'],
+    ['ssh://git@github.com/team/proj.js.git', 'https://github.com/team/proj.js'],
+    ['https://gitlab.com/team/proj.git', null],
+  ].entries()) {
+    git('remote', i ? 'set-url' : 'add', 'origin', url);
+    assert.equal(githubOrigin(root), page, url);
+  }
+  assert.equal(history(root).github, null);
 });
 
 test('reads degrade with a reason outside a Git repository', async t => {

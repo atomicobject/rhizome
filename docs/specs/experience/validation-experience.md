@@ -5,7 +5,7 @@ aliases:
   - SPEC-0100
 summary: "Defines trustworthy validation state, quiet contextual diagnostics, and safe repair review in the Notes workspace."
 spec-status: active
-last-updated: 2026-11-04
+last-updated: 2026-12-13
 last-verified: 2026-11-04
 ---
 
@@ -118,6 +118,18 @@ This spec follows the Problems experience deferred by [[notes-workspace-shell|SP
 - An ambiguous-type variant offers one choice per candidate type that stages a `type` frontmatter edit for every note in the variant into the active edit session, which the user reviews and saves through the existing save flow. ^SPEC-0100-US6-AC4
 - One control stages every browser-applicable safe repair in the current generation into a single repair review. ^SPEC-0100-US6-AC5
 - The validation refresh control keeps its position while checks run. ^SPEC-0100-US6-AC6
+
+### US7 - Find a note whose metadata could not be read
+
+- id:: ^SPEC-0100-US7
+- summary:: See why a note lost its indexed properties and where to correct the source.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Ontology validation reports `note_metadata_invalid` against the affected note even when unreadable metadata leaves it untyped. Problems can show the issue in a vault without code indexing.
+- The finding explains the missing properties and gives the top-level field and file line when available. A parser error without a location still identifies the note.
+- After the metadata is corrected and the index refreshed, the old finding disappears.
 
 ## Requirements
 

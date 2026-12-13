@@ -23,6 +23,20 @@ export const ORIENTATION_QUERY = `{
   mapOfContent(first: ${ROOT_MAX}) { ${REF} path kbId title }
 }`;
 
+/** The decision scope read on Home's topic search and the directory's inspector (R5): for the
+ * records they show, each one's kind, dates and authored supersedes links (declared Connections
+ * links, frontmatter `connections:` and the incoming Connections declarations), through the kit's
+ * `readNodes`. Index fields and link edges only, no bodies or workspace data. */
+export const DECISION_SELECTION = `... on Assertion {
+  ${REF} path kbId title headline kind confidence validFrom provenanceSource
+  frontmatterSupersedes frontmatterSupersededBy
+  connectionsSection { supersedes { path } supersededBy { path } }
+  replacedBy: supersededBy { ref { notePath } }
+}`;
+
+/** One area tree read, every area: the directory's groups. */
+export const AREAS_QUERY = `{ area(first: ${ROOT_MAX}) { path title parent { path } concepts { path } } }`;
+
 /** R5's Related Concepts pairs, read beside the orientation query: the section is projected
  * from each concept's note file, which the read cache never serves (SPEC-0136 R4). */
 export const RELATED_CONCEPTS_QUERY = `{ concept(first: ${ROOT_MAX}) { path relatedConceptsSection { relatedConcepts { path } } } }`;

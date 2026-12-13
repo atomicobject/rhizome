@@ -175,6 +175,63 @@ export const SET_FULL_WINDOW_MESSAGE = "rhizome:set-full-window";
  */
 export const FULL_WINDOW_MESSAGE = "rhizome:full-window";
 
+/**
+ * View → host: what the view adds to the header the workspace draws above it:
+ * a subtitle beside the title, a few actions, and a switch at the end of the
+ * tab row. `{ header }`, null to remove them. The host answers every one with
+ * HEADER_SHOWN_MESSAGE and draws them only for the page on screen.
+ */
+export const SET_HEADER_MESSAGE = "rhizome:set-header";
+
+/**
+ * Host → view: whether a header shows what the view set. `{ shown }`. False
+ * where the view has no workspace header above it, such as a sidebar panel,
+ * so the view draws those controls itself. A note's presentation shows it.
+ */
+export const HEADER_SHOWN_MESSAGE = "rhizome:header-shown";
+
+/** Host → view: a person chose a header action, or a switch option as `value`. `{ id, value? }` */
+export const HEADER_ACTION_MESSAGE = "rhizome:header-action";
+
+/** The icons a header action may name: Lucide icon names the workspace draws. */
+export const HEADER_ICONS = [
+  "search",
+  "arrow-up-left",
+  "circle-help",
+  "link-2",
+  "list-filter",
+  "network",
+] as const;
+
+export type HeaderIcon = (typeof HEADER_ICONS)[number];
+
+/**
+ * A header action. `place: "title"` (the default) draws a button at the end
+ * of the title row, `quiet` without its border; `place: "tabs"` draws a link
+ * at the end of the tab row.
+ */
+export type ViewHeaderAction = {
+  id: string;
+  label: string;
+  icon?: HeaderIcon;
+  place?: "title" | "tabs";
+  quiet?: boolean;
+};
+
+/** A segmented switch at the end of the tab row; `value` may name no option. */
+export type ViewHeaderSwitch = {
+  id: string;
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+};
+
+export type ViewHeaderChrome = {
+  subtitle?: string;
+  actions?: ViewHeaderAction[];
+  switch?: ViewHeaderSwitch;
+};
+
 /** The tab ID of a panel frame's one page (SPEC-0136 R6). */
 export const PANEL_TAB_ID = "panel";
 
@@ -228,6 +285,12 @@ export type ExperienceLocation = {
 /** The validation scopes a view may open the issues panel at. */
 export type IssueScope = { kind: "type" | "interface" | "note"; key: string };
 
+/** One issue group: a check's findings with one code and variant. */
+export type IssueGroupTarget = { kind: "group"; check: string; code: string; variant: string };
+
+/** What a view may open the issues panel at: a validation scope or one issue group. */
+export type IssueTarget = IssueScope | IssueGroupTarget;
+
 export type ViewMessage = PageStamp &
   (
     | ({ type: typeof OPEN_NODE_MESSAGE; ref: NodeRef } & OpenNodeOptions)
@@ -243,7 +306,7 @@ export type ViewMessage = PageStamp &
     | { type: typeof VIEW_RENDERED_MESSAGE }
     | { type: typeof FRAME_READY_MESSAGE }
     | { type: typeof STAGE_OPS_MESSAGE; requestId: string; ops: OntologyEditOp[] }
-    | { type: typeof OPEN_ISSUES_MESSAGE; scope?: IssueScope }
+    | { type: typeof OPEN_ISSUES_MESSAGE; scope?: IssueTarget }
     | { type: typeof OPEN_COLLECTION_MESSAGE; name: string }
     | { type: typeof OPEN_SEARCH_MESSAGE; folder?: string; query?: string }
     | { type: typeof SEND_TO_CHAT_MESSAGE; requestId: string; text: string; mode: ChatMode }
@@ -258,6 +321,7 @@ export type ViewMessage = PageStamp &
     | { type: typeof PHASE_MESSAGE; phase: ExperiencePhase; at: number }
     | { type: typeof CONTENT_HEIGHT_MESSAGE; height: number }
     | { type: typeof SET_FULL_WINDOW_MESSAGE; full: boolean }
+    | { type: typeof SET_HEADER_MESSAGE; header: ViewHeaderChrome | null }
   );
 
 export type HostMessage =
@@ -283,4 +347,6 @@ export type HostMessage =
   | { type: typeof RESUME_MESSAGE; generation?: string; validationGeneration?: string }
   | { type: typeof CLOSE_PAGE_MESSAGE; tabId: string }
   | { type: typeof GENERATION_MESSAGE; generation: string; validationGeneration?: string }
-  | { type: typeof FULL_WINDOW_MESSAGE; full: boolean };
+  | { type: typeof FULL_WINDOW_MESSAGE; full: boolean }
+  | ({ type: typeof HEADER_SHOWN_MESSAGE; shown: boolean } & PageStamp)
+  | ({ type: typeof HEADER_ACTION_MESSAGE; id: string; value?: string } & PageStamp);

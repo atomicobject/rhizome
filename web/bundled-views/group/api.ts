@@ -7,7 +7,7 @@
 //   plus the guide.
 // - parseRecords(data, docs): the decoded records per type, and the guide.
 // - parseTargetViews(catalog, kind, name): authored views one subject offers.
-// - parseTableChoice(catalog, kind, name): a collection's standard Table choice.
+// - parseTableChoice(catalog, kind, name, renderer?): a collection's standard Table (or Board) choice.
 // - parseTypeLabels(summaries): labels and display groups of every ontology type.
 import type { TypeDoc, TypeFieldDoc } from "@rhizome/kit";
 
@@ -475,9 +475,14 @@ export function parseTargetViews(catalog: JsonValue, kind: SubjectKind, name: st
  * which `openView` opens as the collection's presentation. A choice id rather
  * than the view's id, which would open the view's default layout.
  */
-export function parseTableChoice(catalog: JsonValue, kind: SubjectKind, name: string) {
+export function parseTableChoice(
+  catalog: JsonValue,
+  kind: SubjectKind,
+  name: string,
+  renderer: "table" | "kanban" = "table",
+) {
   const table = objects(findTarget(catalog, kind, name)?.choices).find(
-    (choice) => choice.renderer === "table" && choice.custom !== true,
+    (choice) => choice.renderer === renderer && choice.custom !== true,
   );
 
   return text(table?.id);

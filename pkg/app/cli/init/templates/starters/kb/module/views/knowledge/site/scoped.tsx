@@ -93,13 +93,19 @@ export function ScopedPair({
           <NotEnough>
             This record's scope holds no concept, so there is nothing to place on the map.{" "}
             <GapLink id="assertion-no-concept">Assertions in no concept</GapLink> ·{" "}
-            <ListLink view="kb.overview">The KB's topic map</ListLink>.
+            <ListLink view="kb.overview" params={{ layout: "map" }}>
+              The KB's topic map
+            </ListLink>
+            .
           </NotEnough>
         ) : pair.map.missing === "alone" ? (
           <NotEnough>
             {own} No other concept falls inside its crop of the Knowledge topic map, so there is
             nothing to place it against.{" "}
-            <ListLink view="kb.overview">See it on the KB's topic map</ListLink>.
+            <ListLink view="kb.overview" params={{ layout: "map" }}>
+              See it on the KB's topic map
+            </ListLink>
+            .
           </NotEnough>
         ) : (
           pair.map.hood && (

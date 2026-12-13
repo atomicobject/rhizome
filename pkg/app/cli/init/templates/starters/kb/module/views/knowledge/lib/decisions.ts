@@ -198,6 +198,22 @@ export function claimBody(content: string) {
   return { text, connections };
 }
 
+/** Home's decision search and the assertion list under `match=name`: the record's headline, title
+ * or ID contains `text`, case ignored. One predicate, so Home's count is the list's count. */
+export function nameMatches(
+  a: { headline?: string | null; title: string; kbId?: string | null },
+  text: string,
+) {
+  const q = text.trim().toLocaleLowerCase();
+  return !q || `${a.headline ?? ""} ${a.title} ${a.kbId ?? ""}`.toLocaleLowerCase().includes(q);
+}
+/** The assertion-list params that open Home's matching decisions: the same name match. */
+export const nameSearchParams = (term: string, concept: string): Record<string, string> => ({
+  ...(term.trim() ? { find: term.trim(), match: "name" } : {}),
+  ...(concept ? { concept } : {}),
+  assertionKind: "decision",
+});
+
 /** Wikilinks flattened to their labels, and bare `([[slug]])` citations dropped, for plain text. */
 export const plain = (text: string) =>
   text
@@ -351,6 +367,46 @@ export function loggedClaimPaths(entries: readonly LogEntry[], claimOf: ReturnTy
     }
   }
   return paths;
+}
+
+/** A log entry's key in the Decisions page's `item` param, which opens the log at that entry. */
+export const logEntryKey = (e: Pick<LogEntry, "date" | "title">) => `${e.date} — ${e.title}`;
+
+/** A clause as plain text: aliased links read as their label, bare link targets are dropped. */
+const clauseText = (text: string) =>
+  text
+    .replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1")
+    .replace(/,?\s*\[\[[^\]]+\]\]/g, "")
+    .replace(/\(\s*,?\s*\)/g, "")
+    .replace(/\(\s*,\s*/g, "(")
+    .replace(/\s+/g, " ")
+    .trim();
+
+export type LoggedReplacement = {
+  entry: LogEntry;
+  /** The Rejected clause that links the earlier record, as plain text, when the entry has one. */
+  rejected?: string;
+};
+/** The log entry that records a replacement: of the entries whose links resolve to both records,
+ * the newest whose Rejected field names the earlier record, else the newest. `resolve` maps a
+ * link target to a record path. Nothing is inferred from prose without links. */
+export function loggedReplacement(
+  entries: readonly LogEntry[],
+  resolve: (target: string) => string | undefined,
+  current: string,
+  replaced: string,
+): LoggedReplacement | undefined {
+  const names = (text: string, path: string) => linkTargets(text).some((t) => resolve(t) === path);
+  const both = entries
+    .filter((e) => {
+      const paths = new Set(e.targets.map(resolve));
+      return paths.has(current) && paths.has(replaced);
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const found = both.find((e) => e.rejected && names(e.rejected, replaced)) ?? both[0];
+  if (!found) return undefined;
+  const clause = found.rejected?.split(/;\s+/).find((part) => names(part, replaced));
+  return { entry: found, rejected: clause ? clauseText(clause) || undefined : undefined };
 }
 
 // ---- Who can answer. No field records it, so only an explicit phrase counts: "For Ana and

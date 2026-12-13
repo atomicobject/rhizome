@@ -149,7 +149,7 @@ export type NotesLeftRailProps = {
   editSession: OntologyEditSessionResponse | null;
   touchedPaths: Set<string>;
   activeGroup?: string | null;
-  /** Recently changed is showing (All notes in its Briefing). */
+  /** Recently changed is showing (All notes' Home in its catch-up mode). */
   recentActive?: boolean;
   onSelectGroup?: (group: string) => void;
   onSelectCollection: (typeName: string) => void;

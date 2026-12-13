@@ -237,47 +237,71 @@ test("dismissing a bulk selection returns focus to a row at the reading position
   ).toBe(true);
 });
 
-test("the type Briefing reads a collection and opens its Table from a signal", async ({ page }) => {
+test("the type Briefing splits blanks by stage and opens its Table", async ({ page }) => {
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Briefing");
   const frame = page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
 
-  const attention = frame.getByRole("region", { name: "Needs attention" });
-  const context = frame.getByRole("region", { name: "Review suggested", exact: true });
-  const nextStep = context.getByRole("listitem").filter({ hasText: "Next step empty" });
-  await expect(attention).not.toContainText("Next step empty");
-  await expect(nextStep).toContainText("Next step empty on 5 of 10 work items");
-  await expect(nextStep).toContainText("Every open item names its next step.");
-  // Eight of ten work items have review meetings.
-  await expect(context).toContainText("No review meetings link to 2 of 10 work items");
-
-  // Doing and In review are the active stages.
+  // Five work items have no next step; the shipped and the cancelled one fold away.
   await expect(
-    frame.getByRole("region", { name: "In motion" }).locator(".gv-change-title"),
-  ).toHaveCount(5);
-  await expect(
-    frame.getByRole("region", { name: "Composition" }).getByRole("heading", { name: "Stage" }),
+    frame.getByRole("heading", { name: "3 unfinished work items have no next step" }),
   ).toBeVisible();
+  const unfinished = frame.getByRole("region", { name: "Unfinished work" });
+  await expect(unfinished.locator(":scope .gv-rows > .gv-row")).toHaveCount(4);
+  await expect(unfinished).toContainText("Every open item names its next step.");
+  await unfinished.getByRole("button", { name: "Show both" }).click();
+  await unfinished.getByRole("button", { name: "Change scope" }).click();
+  await expect(frame.getByRole("region", { name: "Blank next step" })).toBeVisible();
 
+  // Eight of ten work items have review meetings.
+  await expect(frame.getByRole("region", { name: "Other observations" })).toContainText(
+    "2 work items have no linked review meeting",
+  );
+  await expect(frame.getByRole("region", { name: "Work items by stage" })).toBeVisible();
   const connections = frame.getByRole("region", { name: "Connections" });
-  await expect(connections.getByRole("listitem").filter({ hasText: /^Project/ })).toContainText(
-    "9 of 10 work items linked",
-  );
-  await expect(connections.getByRole("listitem").filter({ hasText: /^Meetings/ })).toContainText(
-    "8 of 10 work items linked",
-  );
+  await expect(connections).toContainText("Project linked9 of 10");
   await expect(
     frame.getByRole("region", { name: "Linked from outside" }).locator(".gv-outside-totals"),
   ).toHaveText("7 Review meeting");
 
-  await nextStep.getByRole("button", { name: "Open table" }).click();
+  await frame.getByRole("button", { name: "Open these 5 in Table" }).click();
   await expect(selectedView(page)).toHaveText("Table");
+  // The Table shows only those five records, for this visit.
+  await expect(
+    page.getByRole("status").filter({ hasText: "Showing only the 5 records you chose." }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Showing only" })).toHaveCount(0);
 
   // A dated type charts its primary date by month.
   await page.goto("/notes/tv-meeting");
   await chooseView(page, "Briefing");
   await expect(frame.getByRole("img", { name: /^Date per month, Aug 2026 to / })).toBeVisible();
-  await expect(frame.getByRole("region", { name: "In motion" })).toHaveCount(0);
+  await expect(frame.getByRole("region", { name: "Unfinished work" })).toHaveCount(0);
+});
+
+test("the type Briefing opens both records of a two-record observation as two tabs", async ({
+  page,
+}) => {
+  await page.goto("/notes/tv-work-item");
+  await chooseView(page, "Briefing");
+  const frame = page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
+
+  const row = frame
+    .getByRole("region", { name: "Other observations" })
+    .locator(".gv-row")
+    .filter({ hasText: "no linked review meeting" });
+
+  await expect(row).toContainText("Gangway repaint and Jetty sign cleanup");
+  await row.getByRole("button", { name: "View both" }).click();
+
+  // Both open: the first beside (named by its file until it loads), the second in front.
+  const tabs = page.getByRole("tablist", { name: "Open notes" }).getByRole("tab");
+  await expect(tabs.filter({ hasText: /gangway/i })).toHaveCount(1);
+  await expect(tabs.filter({ hasText: "Jetty sign cleanup" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
 
 for (const width of [1100, 1440]) {

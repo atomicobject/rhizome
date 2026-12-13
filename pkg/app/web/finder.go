@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/finder"
@@ -72,6 +73,12 @@ func (s *Server) handleFind(w http.ResponseWriter, r *http.Request) {
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, errors.New("kind must be note or code"))
 		return
 	}
+	// opened=true lists only notes the user opened, for a blank note query.
+	openedOnly := query.Get("opened") == "true"
+	if openedOnly && (kind != finder.KindNote || strings.TrimSpace(query.Get("q")) != "") {
+		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, errors.New("opened=true needs kind=note and a blank q"))
+		return
+	}
 	catalog, err := s.finder.Catalog(r.Context())
 	if err != nil {
 		if errors.Is(err, errIndexInitializing) {
@@ -91,7 +98,7 @@ func (s *Server) handleFind(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	results := catalog.Search(r.Context(), finder.Query{Text: query.Get("q"), Limit: limit, Kind: kind, Opens: opens, Now: time.Now()})
+	results := catalog.Search(r.Context(), finder.Query{Text: query.Get("q"), Limit: limit, Kind: kind, Opens: opens, Now: time.Now(), OpenedOnly: openedOnly})
 	resp := FindResponse{Items: make([]FindItem, len(results))}
 	for i, result := range results {
 		resp.Items[i] = FindItem{

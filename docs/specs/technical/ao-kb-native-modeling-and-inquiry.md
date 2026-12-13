@@ -6,7 +6,7 @@ aliases:
   - ao-kb-native-modeling-and-inquiry
 summary: "Ships the standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`) as a graph-first, AI-maintained hybrid knowledge engine while leaving the legacy `ao-kb` starter untouched for existing `atomic-ai-prompt-toolkit` vaults: pairs the 4-type Markdown spine (Source, Assertion, Concept, Artifact) with 6 orthogonal YAML RECORD types anchored by generalized cross-layer KbClaim (`kbId`, `space: \"kb\"`, polymorphic `@references`), adds strictly-general Rhizome Go engine upgrades (localGraph RECORD edges, text:/semantic: selectors on RECORD GraphQL roots, homogeneous RECORD interface roots, automatic YAML RECORD discovery), ships deterministic `kb-graph.mjs`, `verify-quotes.mjs`, and `migrate-from-ao-kb.mjs` CLIs, 6 modeling + 5 spine recipes, 5 code-mode scripts, the `kb` router skill + 11 references (including `migrate.md` and `steer.md`), Opus-approved Curation Invariant coverage tab, and Neon interactive HTML comps (`docs/design/kb/native-modeling-comps.html`)."
 spec-status: active
-last-updated: 2026-12-05
+last-updated: 2026-12-13
 ---
 
 # Standalone `kb` Starter: Graph-First Native Modeling, Cross-Layer Assertions, and Multi-Agent Inquiry
@@ -146,6 +146,19 @@ Following a 3-round Technical Plan Council, a Graph-First + AI-Maintained YAML A
 - `module/views/knowledge/lib/modeling.ts` wraps `modeling-core.mjs` cleanly for browser TypeScript views and is tested against real indexed fixtures.
 - `docs/design/kb/native-modeling-comps.html` delivers a self-contained, zero-CDN interactive UX comp studio covering all 5 progressive-disclosure perspectives (Workflow Swimlane Studio, Cross-Surface Invariant Coverage Matrix, Behavior & TLA+ Verification Canvas, Hypothesis Option Arena, Unified Component/MCP/Agent & Logical Data Model ER Explorer) with honest `SPEC-0135 R1` provenance drawer.
 - **Claude Opus 5.5 (High)** reviews the UX design before any new live TSX views ship; Opus-approved data-gated progressive-disclosure TSX views (`Invariant coverage` tab in `curation.tsx` + `coverage.tsx`) pass Playwright and keep all existing `ao-kb` specs green.
+
+### US6 - Check a decision in the standalone KB
+
+- id:: ^SPEC-0144-US6
+- summary:: Find a decision from Home or the topic directory, compare it with the position it replaced and trace the cited passages.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Home offers a decision check alongside project risks. The directory groups topics by area, keeps unfiled topics visible and lets a reader inspect a topic before opening it. Returning restores the directory selection.
+- Answer presents the matching assertions and follows explicit replacement links, including longer chains. A comparison link respects the active filters.
+- Compare shows both positions and any matching decision log entry. Two citations to one file with different line ranges do not count as a shared passage.
+- Trace lets the reader inspect replacement links and citations. A recorded citation alone does not establish that someone verified it.
 
 ---
 

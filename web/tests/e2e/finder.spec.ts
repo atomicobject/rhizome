@@ -7,7 +7,7 @@ test("⌘P finds a note by a typo'd query and opens it as a tab, then a code fil
   const tabs = page.getByRole("tablist", { name: "Open notes" });
 
   // Home alone hides the strip until a note opens.
-  await expect(page.getByRole("heading", { name: "All notes" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Browse all notes" })).toBeVisible();
   await expect(tabs).toBeHidden();
   await page.keyboard.press("ControlOrMeta+p");
   const input = page.getByRole("combobox", { name: "Find a note or file" });

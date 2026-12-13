@@ -1,20 +1,23 @@
-// The All notes Briefing (SPEC-0117 US5): what needs attention, what is in
-// motion, and what changed across the whole vault, without reading every
-// note. Needs attention and In motion share one column, Recent changes the
-// other. Each block paints its heading at once and loads, fails, and retries
-// on its own. Reads, all through public APIs:
+// The All notes Briefing (SPEC-0117 US5): what validation found across the
+// whole vault, named and counted, with each case opening its exact set in
+// Problems; then work in motion. The side column says when validation ran,
+// what changed lately, and what each check covers. Each block paints its
+// heading at once and loads, fails, and retries on its own. Reads, all through
+// public APIs:
 //
 // - the published validation generation (`useValidationSummaries`) and
-//   `POST /api/v1/validation/groups` for issues by variant, untyped and
-//   ambiguous notes included;
+//   `POST /api/v1/validation/groups` for issues by check, code, and variant,
+//   untyped and ambiguous notes included;
 // - the aggregate's members part, type documentation, and one GraphQL query
 //   for each type's newest records in an active lifecycle value;
 // - `GET /api/v1/ontology/types/__all__?limit=N` for the newest notes.
 import {
+  RelativeTime,
   StatusMark,
   openCollection,
   openIssues,
   openNode,
+  openView,
   useGraphQL,
   useTypeDocs,
   useValidationSummaries,
@@ -22,14 +25,28 @@ import {
   type ViewModuleProps,
 } from "@rhizome/kit";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  FileText,
+  RotateCw,
+  Tags,
+  TriangleAlert,
+  Unlink,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import { isString, parseRecords, type JsonObject, type JsonValue } from "./api.ts";
 import { commonMotionMetadata, MotionCount } from "./briefing-motion.tsx";
 import { ageKey, ChangeRow } from "./briefing-activity.tsx";
+import { Act, Glyph, Guide, GuideRow, GuideRows, Reading } from "./briefing-guide.tsx";
 import { Block, BlockBody, MoreToggle, Rebuilding, lower, plural } from "./briefing-parts.tsx";
 import "./components.tsx";
-import { LastChanged, NoIssues, ValidationFreshness } from "./validation-freshness.tsx";
+import { checkedPhrase, useCheckedTime } from "./validation-freshness.tsx";
 import { getJSON, refetchFailedTypeDocs } from "./load.ts";
 import { useRememberedOpen } from "./remembered.ts";
 import {
@@ -40,12 +57,21 @@ import {
   type Read,
 } from "./scope-load.ts";
 import {
+  foldedCounts,
+  issueLead,
+  issueSections,
+  recentGroups,
+  type IssueSection,
+} from "./issue-sections.ts";
+import { issueKind } from "./issue-text.ts";
+import {
   MOTION_PER_TYPE,
   RECENT_NOTES,
   activeRecordsQuery,
   motionTypes,
   parseIssueGroups,
   parseRecentNotes,
+  type IssueGroup,
 } from "./workspace-activity.ts";
 
 const GLOBAL = [{ kind: "global" as const }];
@@ -70,7 +96,8 @@ async function postJSON(path: string, body: JsonObject, signal: AbortSignal): Pr
   return response.json();
 }
 
-function NeedsAttention() {
+/** The published run's issues by check, code, and variant, with the reads behind them. */
+function useIssueGroups() {
   const queryClient = useQueryClient();
   const validation = useValidationSummaries(GLOBAL);
   const generation = validation.generation ?? 0;
@@ -122,59 +149,441 @@ function NeedsAttention() {
       : []),
   ];
 
-  const status = blockStatus(reads);
-  const total = (groups.data ?? []).reduce((sum, group) => sum + group.issueCount, 0);
-  const info = "Validation issues by variant, untyped and ambiguous notes included.";
+  const list = groups.data ?? [];
+  const summary = validation.summaries.get(validationScopeKey(GLOBAL[0]));
 
-  // Green only for a current, clean run; a stale or unfinished one keeps the block.
-  if (
-    status.status === "ready" &&
-    generation > 0 &&
-    groups.data?.length === 0 &&
-    validation.health === "current_clean"
-  )
-    return null;
+  return {
+    status: blockStatus(reads),
+    generation,
+    health: validation.health,
+    groups: list,
+    total: list.reduce((sum, group) => sum + group.issueCount, 0),
+    files: summary?.affectedFileCount,
+  };
+}
+
+/** Open Problems on one check and code, and on one variant unless `variant` is empty. */
+function inspect(group: { check: string; code: string | null }, variant: string | null) {
+  openIssues({ kind: "group", check: group.check, code: group.code ?? "", variant: variant ?? "" });
+}
+
+const KIND_ICONS = {
+  unknown_declared_type: Tags,
+  declared_type_mismatch: Tags,
+  broken_note_link: Unlink,
+  broken_heading_link: Unlink,
+  broken_block_link: Unlink,
+  missing_required_field: TriangleAlert,
+} satisfies Record<string, LucideIcon>;
+
+const kindIcon = (code: string | null): LucideIcon =>
+  // SAFETY: `in` checked that code is one of KIND_ICONS' keys.
+  (code && code in KIND_ICONS ? KIND_ICONS[code as keyof typeof KIND_ICONS] : null) ?? CircleAlert;
+
+/** "Inspect 25" for repeated names, "Inspect 3 links" for findings that each sit in their own place. */
+function inspectLabel(section: IssueSection, count: number) {
+  const kind = issueKind(section.check, section.code);
+
+  if (count === 1) return "Inspect issue";
+
+  return kind.foldBy === "variants"
+    ? `Inspect ${fmt(count)}`
+    : `Inspect ${fmt(count)} ${kind.unit[1]}`;
+}
+
+type IssueGroups = ReturnType<typeof useIssueGroups>;
+
+/** "Review 25 field-log files" when the case is a type name; "Review these 3 links" otherwise. */
+export function focusLabel(focus: IssueGroup, kind: ReturnType<typeof issueKind>) {
+  const count = fmt(focus.issueCount);
+
+  return kind.variantNoun[0] === "type name"
+    ? `Review ${count} ${focus.label} ${kind.unit[1]}`
+    : `Review these ${count} ${kind.unit[1]}`;
+}
+
+function Findings({ issues }: { issues: IssueGroups }) {
+  const { status, generation, health, groups, total, files } = issues;
+  const sections = useMemo(() => issueSections(groups), [groups]);
+  const checked = useCheckedTime();
+
+  if (status.status !== "ready" || generation === 0 || !groups.length) {
+    const clean = status.status === "ready" && generation > 0 && health === "current_clean";
+
+    return (
+      <Block title={clean ? "No validation issues" : "Validation"} className="gv-reading-block">
+        <BlockBody status={status} what="validation results">
+          {() => (
+            <p className="gv-quiet">
+              {generation === 0
+                ? "Validation has not published results yet."
+                : clean
+                  ? `Checked ${checked ? checkedPhrase(checked) : "recently"}. Nothing needs fixing.`
+                  : "The last validation run is out of date or unfinished."}
+            </p>
+          )}
+        </BlockBody>
+      </Block>
+    );
+  }
+
+  const lead = issueLead(sections, total);
+  const focus = lead.focus;
+  const focusSection = focus && sections.find((section) => section.leaders.includes(focus));
+  const focusKind = focus ? issueKind(focus.check, focus.code) : null;
+
+  return (
+    <>
+      <Reading
+        title={`${fmt(total)} validation ${plural(total, "issue", "issues")}${
+          files ? ` in ${fmt(files)} ${plural(files, "file", "files")}` : ""
+        }`}
+        actions={
+          <>
+            {focus && focusSection && focusKind && (
+              <Act icon={ArrowRight} onClick={() => inspect(focus, focus.variant)}>
+                {focusLabel(focus, focusKind)}
+              </Act>
+            )}
+            <Act onClick={() => openIssues()}>All {fmt(total)} issues</Act>
+          </>
+        }
+      >
+        {focus ? (
+          <>
+            {lead.share} concern the same {lead.noun}, <code>{focus.label}</code>. {lead.advice}
+          </>
+        ) : (
+          lead.summary
+        )}
+      </Reading>
+      {sections.map((section) => (
+        <IssueSectionBlock key={section.key} section={section} />
+      ))}
+    </>
+  );
+}
+
+/** One check and code: the cases worth naming, then the rest behind one row. */
+function IssueSectionBlock({ section }: { section: IssueSection }) {
+  const expanded = useRememberedOpen("briefing.expanded");
+  const kind = issueKind(section.check, section.code);
+  const icon = <Glyph icon={kindIcon(section.code)} />;
+  const foldKey = `issues:${section.key}:folded`;
+  const open = expanded.isOpen(foldKey, false);
+  const folded = foldedCounts(section);
+  const rows = section.leaders.length + (section.folded.length ? 1 : 0) + (section.rest ? 1 : 0);
+  const [, nouns] = kind.variantNoun;
 
   return (
     <Block
-      title="Needs attention"
-      count={status.status === "ready" ? fmt(total) : undefined}
-      info={info}
+      title={kind.title}
+      count={fmt(section.issueCount)}
+      info={{ text: kind.about, display: "title" }}
+      controls={
+        rows > 1 ? (
+          <Act onClick={() => inspect(section, null)}>Review all {fmt(section.issueCount)}</Act>
+        ) : undefined
+      }
     >
-      <BlockBody status={status} what="what needs attention">
+      <GuideRows>
+        {section.leaders.map((group) => (
+          <GuideRow
+            key={group.key}
+            icon={icon}
+            title={kind.row(group.label, group.issueCount, group.affectedFileCount)}
+            detail={kind.hint(group.issueCount)}
+            edge={
+              <Act onClick={() => inspect(group, group.variant)}>
+                {inspectLabel(section, group.issueCount)}
+              </Act>
+            }
+          />
+        ))}
+        {section.folded.length > 0 && (
+          <GuideRow
+            icon={icon}
+            title={
+              section.leaders.length === 0
+                ? kind.foldBy === "variants" && folded.singles
+                  ? `${fmt(folded.variants)} ${nouns}`
+                  : `${fmt(folded.issues)} ${lower(kind.title)}`
+                : kind.foldBy === "variants" && folded.singles
+                  ? `${fmt(folded.variants)} other ${nouns}`
+                  : `${fmt(folded.issues)} other ${lower(kind.title)}`
+            }
+            detail={
+              folded.singles
+                ? `One finding for each ${kind.variantNoun[0].replace(/ name$/, "")}.`
+                : `Across ${fmt(folded.variants)} ${nouns}, at most ${fmt(folded.perName)} each.`
+            }
+            edge={
+              <Act
+                icon={ChevronDown}
+                expanded={open}
+                onClick={() => expanded.setOpen(foldKey, !open)}
+              >
+                {open ? "Hide" : "Show"}{" "}
+                {kind.foldBy === "variants"
+                  ? `${fmt(folded.variants)} ${folded.variants === 1 ? "name" : "names"}`
+                  : `${fmt(folded.issues)} ${kind.unit[folded.issues === 1 ? 0 : 1]}`}
+              </Act>
+            }
+          >
+            {open && <FoldedCases section={section} />}
+          </GuideRow>
+        )}
+        {section.rest && (
+          <GuideRow
+            icon={icon}
+            title={`${fmt(section.rest.issueCount)} ${plural(section.rest.issueCount, "finding", "findings")} without a specific ${kind.variantNoun[0]}`}
+            detail={kind.about}
+            edge={
+              <Act onClick={() => inspect(section, null)}>
+                {inspectLabel(section, section.rest.issueCount)}
+              </Act>
+            }
+          />
+        )}
+      </GuideRows>
+    </Block>
+  );
+}
+
+/**
+ * The folded cases, each opening its own set in Problems. The roll-up of
+ * variants past the API's limit has no key to filter by, so it says it opens
+ * the whole check instead of claiming its own count.
+ */
+function FoldedCases({ section }: { section: IssueSection }) {
+  return (
+    <ul className="gv-row-list">
+      {section.folded.map((group: IssueGroup) =>
+        group.variant === null ? (
+          <li key={group.key}>
+            <span>
+              {fmt(group.otherVariants)} more {group.otherVariants === 1 ? "name" : "names"}
+            </span>
+            <button
+              type="button"
+              className="gv-row-list-act"
+              onClick={() => inspect(section, null)}
+              title={`Problems cannot list these ${fmt(group.otherVariants)} alone`}
+            >
+              Open all {fmt(section.issueCount)}
+            </button>
+          </li>
+        ) : (
+          <li key={group.key}>
+            <button
+              type="button"
+              onClick={() => inspect(group, group.variant)}
+              title={`Open ${group.issueCount} in Problems`}
+            >
+              {group.label}
+            </button>
+            {group.issueCount > 1 && <span className="gv-num">{group.issueCount}</span>}
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+/** When validation last ran, and a refresh. */
+function LastValidation({ issues }: { issues: IssueGroups }) {
+  const { status, health, total } = issues;
+  const checked = useCheckedTime();
+  const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    setFailed(null);
+
+    try {
+      const response = await fetch("/api/v2/validate/refresh", { method: "POST" });
+
+      if (!response.ok) throw new Error(`validation refresh answered ${response.status}`);
+    } catch (error) {
+      setFailed(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const current = health === "current_clean" || health === "current_issues";
+
+  return (
+    <Block
+      title="Last validation"
+      controls={
+        <Act icon={RotateCw} onClick={() => void refresh()}>
+          {refreshing || health === "running" ? "Refreshing" : "Refresh"}
+        </Act>
+      }
+    >
+      <p className="gv-guide-note">
+        {checked
+          ? `${current ? "Checked" : "Last checked"} ${checkedPhrase(checked)}.`
+          : "Validation has not run yet."}
+        {!current && checked && " A newer run has not finished."}
+        {status.status === "ready" &&
+          total > 0 &&
+          " Each group opens its matching issues in Problems."}
+      </p>
+      {failed && (
+        <p className="gv-guide-note" role="alert">
+          Could not refresh: {failed}
+        </p>
+      )}
+    </Block>
+  );
+}
+
+/** The newest notes, grouped by type when several share one. */
+function RecentlyChanged() {
+  const summaries = useTypeSummaries();
+  const expanded = useRememberedOpen("briefing.expanded");
+
+  const recent = useQuery({
+    queryKey: ["group-views", "recent-notes", RECENT_NOTES],
+    queryFn: ({ signal }) =>
+      getJSON(`/api/v1/ontology/types/__all__?limit=${RECENT_NOTES}`, signal),
+    select: parseRecentNotes,
+  });
+
+  const status = blockStatus([readOf(recent), summaries.read]);
+  const notes = recent.data ?? [];
+
+  const label = (type: string | null) =>
+    type ? (summaries.data?.get(type)?.label ?? type) : "Untyped";
+
+  const groups = recentGroups(notes);
+
+  return (
+    <Block
+      title="Recently changed"
+      controls={
+        notes.length > 0 ? (
+          // Opens Recently changed: All notes' Home in its catch-up mode.
+          <Act onClick={() => openView("builtin:home", { kind: "workspace" }, { home: "recent" })}>
+            Latest {notes.length} {plural(notes.length, "note", "notes")}
+          </Act>
+        ) : undefined
+      }
+    >
+      <BlockBody status={status} what="recent changes">
         {() => {
-          if (generation === 0)
-            return <p className="gv-quiet">Validation has not published results yet.</p>;
-
-          if (!groups.data?.length)
-            return (
-              <p className="gv-quiet">The last validation run is out of date or unfinished.</p>
-            );
-
-          const list = groups.data ?? [];
+          if (!notes.length) return <p className="gv-quiet">No change times recorded.</p>;
 
           return (
-            <ul className="gv-list">
-              {list.map((group) => (
-                <li key={group.key} className="gv-sig" data-severity="risk">
-                  <span className="gv-sig-count">{fmt(group.issueCount)}</span>
-                  <span className="gv-sig-text">
-                    <b>{group.label}</b>{" "}
-                    <span className="gv-sub">
-                      in {fmt(group.affectedFileCount)}{" "}
-                      {plural(group.affectedFileCount, "file", "files")}
-                      {group.otherVariants > 0 && `, across ${group.otherVariants} more variants`}
-                    </span>
-                  </span>
-                  <button type="button" className="gv-link gv-sig-act" onClick={() => openIssues()}>
-                    Open issues
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <p className="gv-guide-note">Sorted by file modification time.</p>
+              <GuideRows>
+                {groups
+                  ? groups.map((group) => {
+                      const key = `recent:${group.key}`;
+                      const open = expanded.isOpen(key, false);
+                      const titles = group.notes.map((note) => note.title);
+                      const newest = group.notes[0]?.updatedAt ?? null;
+
+                      return (
+                        <GuideRow
+                          key={group.key}
+                          icon={
+                            <button
+                              type="button"
+                              className="gv-row-fold"
+                              aria-expanded={open}
+                              aria-label={`${open ? "Hide" : "Show"} these ${group.notes.length} notes`}
+                              onClick={() => expanded.setOpen(key, !open)}
+                            >
+                              <Glyph icon={ChevronRight} />
+                            </button>
+                          }
+                          title={
+                            group.type
+                              ? `${group.notes.length} ${lower(label(group.type))} notes`
+                              : `${group.notes.length} other notes`
+                          }
+                          detail={
+                            group.type
+                              ? titles.length > 2
+                                ? `${titles[0]}, ${titles[1]} and ${titles.length - 2} more`
+                                : titles.join(" and ")
+                              : `Including ${titles.slice(0, 2).join(" and ")}`
+                          }
+                          edge={newest !== null ? <RelativeTime value={newest} /> : undefined}
+                        >
+                          {open && (
+                            <ul className="gv-row-list gv-row-list-stack">
+                              {group.notes.map((note) => (
+                                <li key={note.path}>
+                                  <button type="button" onClick={() => openNode(note.ref)}>
+                                    {note.title}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </GuideRow>
+                      );
+                    })
+                  : notes.map((note) => (
+                      <GuideRow
+                        key={note.path}
+                        icon={<Glyph icon={FileText} />}
+                        title={
+                          <button type="button" onClick={() => openNode(note.ref)}>
+                            {note.title}
+                          </button>
+                        }
+                        detail={label(note.type)}
+                        edge={
+                          note.updatedAt !== null ? (
+                            <RelativeTime value={note.updatedAt} />
+                          ) : undefined
+                        }
+                      />
+                    ))}
+              </GuideRows>
+            </>
           );
         }}
       </BlockBody>
+    </Block>
+  );
+}
+
+/** What each check that found issues looks for. */
+function ChecksCover({ issues }: { issues: IssueGroups }) {
+  const { status, groups } = issues;
+  const sections = useMemo(() => issueSections(groups), [groups]);
+
+  if (status.status !== "ready" || !sections.length) return null;
+
+  return (
+    <Block title="What these checks cover">
+      <GuideRows>
+        {sections.map((section) => {
+          const kind = issueKind(section.check, section.code);
+
+          return (
+            <GuideRow
+              key={section.key}
+              icon={<Glyph icon={kindIcon(section.code)} />}
+              title={kind.title}
+              detail={kind.about || undefined}
+            />
+          );
+        })}
+      </GuideRows>
+      <div className="gv-guide-more">
+        <Act icon={ArrowUpRight} onClick={() => openIssues()}>
+          See check details
+        </Act>
+      </div>
     </Block>
   );
 }
@@ -238,6 +647,15 @@ function InMotion() {
     ...(document ? [readOf(records)] : []),
   ]);
 
+  const moving = types.flatMap((entry) => {
+    const page = pages?.get(entry.type)?.records ?? [];
+
+    return page.length ? [{ ...entry, records: page }] : [];
+  });
+
+  // Nothing active is not worth a block: the findings and the side column say enough.
+  if (status.status === "ready" && !rebuilding && !moving.length) return null;
+
   const label = (type: string, many: boolean) => {
     const summary = summaries.data?.get(type);
 
@@ -278,14 +696,6 @@ function InMotion() {
       <BlockBody status={status} what="work in motion">
         {() => {
           if (rebuilding) return <Rebuilding />;
-
-          const moving = types.flatMap((entry) => {
-            const page = pages?.get(entry.type)?.records ?? [];
-
-            return page.length ? [{ ...entry, records: page }] : [];
-          });
-
-          if (!moving.length) return <p className="gv-quiet">Nothing in an active stage.</p>;
 
           const entries = moving
             .flatMap((entry) => entry.records.map((record) => ({ entry, record })))
@@ -366,99 +776,28 @@ function InMotion() {
   );
 }
 
-function RecentChanges() {
-  const summaries = useTypeSummaries();
-
-  const recent = useQuery({
-    queryKey: ["group-views", "recent-notes", RECENT_NOTES],
-    queryFn: ({ signal }) =>
-      getJSON(`/api/v1/ontology/types/__all__?limit=${RECENT_NOTES}`, signal),
-    select: parseRecentNotes,
-  });
-
-  const status = blockStatus([readOf(recent), summaries.read]);
-
-  return (
-    <Block
-      title="Recent changes"
-      info={{ text: "Every note, untyped included, newest first.", display: "title" }}
-    >
-      <BlockBody status={status} what="recent changes">
-        {() =>
-          recent.data?.length ? (
-            <ul className="gv-list gv-changes">
-              {recent.data.map((note, index) => (
-                <ChangeRow
-                  key={note.path}
-                  repeatAge={
-                    index > 0 && ageKey(recent.data[index - 1].updatedAt) === ageKey(note.updatedAt)
-                  }
-                  line={{
-                    key: note.path,
-                    title: note.title,
-                    type: note.type
-                      ? (summaries.data?.get(note.type)?.label ?? note.type)
-                      : "Untyped",
-                    folder: note.folder,
-                    time: note.updatedAt,
-                    onOpen: () => openNode(note.ref),
-                  }}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="gv-quiet">No change times recorded.</p>
-          )
-        }
-      </BlockBody>
-    </Block>
-  );
-}
-
-function WorkspaceFacts() {
-  const validation = useValidationSummaries(GLOBAL);
-
-  const recent = useQuery({
-    queryKey: ["group-views", "recent-notes", RECENT_NOTES],
-    queryFn: ({ signal }) =>
-      getJSON(`/api/v1/ontology/types/__all__?limit=${RECENT_NOTES}`, signal),
-    select: parseRecentNotes,
-  });
-
-  const latest = recent.data?.[0]?.updatedAt;
-  const issues = validation.summaries.get(validationScopeKey(GLOBAL[0]))?.issueCount;
-
-  return (
-    <div className="gv-facts">
-      <span className="gv-facts-list" title="Validation includes untyped and ambiguous notes.">
-        {issues !== undefined &&
-          (issues > 0 ? (
-            <span className="gv-bad">
-              <b>{fmt(issues)}</b> issues
-            </span>
-          ) : (
-            <NoIssues />
-          ))}
-        <ValidationFreshness />
-        {latest && <LastChanged value={latest} />}
-      </span>
-    </div>
-  );
-}
-
 export default function WorkspaceBriefing(_props: ViewModuleProps) {
+  // One read shared by three blocks, so an expired generation is reread once.
+  const issues = useIssueGroups();
+
   return (
     <main className="gv-page">
-      <WorkspaceFacts />
-      <div className="gv-brief gv-brief-two">
-        <div className="gv-brief-col">
-          <NeedsAttention />
-          <InMotion />
-        </div>
-        <div className="gv-brief-col">
-          <RecentChanges />
-        </div>
-      </div>
+      <Guide
+        className="gv-guide-workspace"
+        main={
+          <>
+            <Findings issues={issues} />
+            <InMotion />
+          </>
+        }
+        side={
+          <>
+            <LastValidation issues={issues} />
+            <RecentlyChanged />
+            <ChecksCover issues={issues} />
+          </>
+        }
+      />
     </main>
   );
 }

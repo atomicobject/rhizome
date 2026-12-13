@@ -26,6 +26,8 @@ export const queryKeys = {
     summary: () => [...queryKeys.ontology.all(), "summary"] as const,
     atlas: () => [...queryKeys.ontology.all(), "atlas"] as const,
     type: (typeName: string) => [...queryKeys.ontology.all(), "type", typeName] as const,
+    recent: (limit: number) => [...queryKeys.ontology.all(), "recent", limit] as const,
+    folderCounts: () => [...queryKeys.ontology.all(), "shape", "folders"] as const,
   },
   search: {
     all: () => [...queryKeys.all, "search"] as const,
@@ -33,6 +35,7 @@ export const queryKeys = {
       [...queryKeys.search.all(), "suggestions", query, limit] as const,
     paths: (query: string, limit: number) =>
       [...queryKeys.search.all(), "paths", query, limit] as const,
+    opened: () => [...queryKeys.search.all(), "opened"] as const,
     workspace: (
       query: string,
       options: {

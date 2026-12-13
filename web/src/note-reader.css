@@ -21,6 +21,26 @@
   white-space: nowrap;
 }
 
+/* A view presenting the note fills these from its header chrome
+   (ViewHeaderChrome): a subtitle after the type, and its actions after the
+   view switcher. Empty, they take no room. */
+.ontology-pane__subtitle {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.ontology-pane__view-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.ontology-pane__subtitle:empty,
+.ontology-pane__view-tools:empty {
+  display: none;
+}
+
 /* Section jumps share the .segmented look; the row scrolls when crowded. */
 .ontology-pane__section-tabs.segmented {
   flex: 0 1 auto;
@@ -173,6 +193,14 @@
 
 .notes-shell .ontology-pane__controls > .ontology-pane__toolbar-path {
   flex: 1 1 0;
+}
+
+/* A view's subtitle gives way with the path, before the view switcher does. */
+.notes-shell .ontology-pane__controls > .ontology-pane__subtitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .notes-shell .ontology-pane__toolbar-path ~ .ontology-pane__controls-spacer {

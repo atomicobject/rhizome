@@ -11,6 +11,7 @@ import {
   EXPERIENCE_FRAME_PARAM,
   EXPERIENCE_FRAME_VALUE,
   type ExperienceLocation,
+  type ViewHeaderChrome,
 } from "../lib/customViewMessages";
 import { editSessionFingerprint, type EditReadLifecycle } from "../staging/stagedQuery";
 import { customViewHref, type ViewContext } from "../views/context";
@@ -33,6 +34,8 @@ export type ExperienceShowing = {
   ownsLocation: boolean;
   /** The experience's sidebar panel frame, not its page frame. */
   panel?: boolean;
+  /** A view header above the tab draws what its page sets (SET_HEADER_MESSAGE). */
+  headerShown?: boolean;
 };
 
 /** Where phase times start, and the phases already recorded from there. */
@@ -44,6 +47,9 @@ export type Page = PhaseClock & {
   key: string;
   declarations: readonly ViewParamDeclaration[];
   services: ExperienceShowing["services"];
+  headerShown?: boolean;
+  /** What the page last set in its header; a new navigation starts without. */
+  header?: ViewHeaderChrome | null;
   /** The last location posted, so an unchanged one is not posted twice. */
   posted: string;
   /** Distinguishes location updates that reuse a navigation ID. */

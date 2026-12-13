@@ -271,6 +271,7 @@ func computeOntologyJob(job noteSyncJob, schema *ontoschema.Schema, cache *obsid
 	if job.projected.prepared != nil {
 		res.issues = append(res.issues, job.projected.prepared.validationIssues()...)
 	}
+	res.issues = append(res.issues, metadataIssues(job.doc)...)
 	if job.doc.Snapshot != nil {
 		res.issues = append(res.issues, validationIssuesFromBlockIDs(job.doc, schema)...)
 		res.issues = append(res.issues, validateEmbeddedProjectionFields(job.projected, schema)...)

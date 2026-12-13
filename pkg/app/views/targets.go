@@ -122,6 +122,10 @@ func panelResolver(schema *ontoschema.Schema, entries []CatalogEntry) *viewconfi
 	return viewconfig.NewPanelResolver(schema, defs)
 }
 
+// HomeChoiceID is All notes' native Home, its first choice and the default
+// unless an authored view claims it.
+const HomeChoiceID = "builtin:home"
+
 // Bundled group views (SPEC-0111). Their ids keep these rules after a
 // repository view replaces them, so an ejected copy behaves like the original.
 const (
@@ -194,6 +198,9 @@ func resolveTarget(target ViewTarget, entries []CatalogEntry, shape targetShape)
 	case viewconfig.MountKindNode:
 		target.Choices = append(target.Choices, ViewChoice{ID: "builtin:read", Name: "Structured", Renderer: "read"}, ViewChoice{ID: "builtin:source", Name: "Source", Renderer: "source"})
 		target.DefaultChoiceID = "builtin:read"
+	case viewconfig.MountKindWorkspace:
+		target.Choices = append(target.Choices, ViewChoice{ID: HomeChoiceID, Name: "Home", Renderer: "home"})
+		target.DefaultChoiceID = HomeChoiceID
 	}
 	var matching []CatalogEntry
 	for _, entry := range entries {
@@ -300,17 +307,7 @@ func resolveTarget(target ViewTarget, entries []CatalogEntry, shape targetShape)
 			consider(entry, 3)
 		}
 	}
-	// Without an authored default, a group opens Briefing when it has several
-	// roots to brief on and Sections when it has one, else whichever of the two
-	// is available.
-	if target.Kind == viewconfig.MountKindWorkspace && defaultPriority == 0 {
-		for _, choice := range target.Choices {
-			if choice.ViewID == WorkspaceBriefingViewID {
-				target.DefaultChoiceID = choice.ID
-				break
-			}
-		}
-	}
+	// Group defaults follow the number of roots unless an author chose a default.
 	if target.Kind == viewconfig.MountKindGroup && defaultPriority == 0 {
 		preference := []string{SectionsViewID, BriefingViewID}
 		if shape.roots >= 2 {

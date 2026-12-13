@@ -17,7 +17,10 @@ import {
   OPEN_NOTE_MESSAGE,
   RESUME_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
+  HEADER_ACTION_MESSAGE,
+  HEADER_SHOWN_MESSAGE,
   SET_FULL_WINDOW_MESSAGE,
+  SET_HEADER_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   SUSPEND_MESSAGE,
@@ -537,6 +540,41 @@ describe("ExperienceFrames", () => {
 
     chat("concept", concept, "c2");
     expect(frame("exp_kb")!.sent.at(-1)).toEqual({ type: CHAT_RESULT_MESSAGE, requestId: "c2" });
+  });
+
+  it("keeps each page's header until its tab's next view, and sends choices to that page", async () => {
+    const { frames, from, frame, lastLocation } = harness();
+    frames.show(showing({ headerShown: true }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    from("exp_kb", { type: FRAME_READY_MESSAGE });
+    const home = lastLocation("exp_kb").navigationId;
+    const header = { subtitle: "Harborview", actions: [{ id: "search", label: "Search" }] };
+
+    from("exp_kb", { type: SET_HEADER_MESSAGE, header, tabId: "home", navigationId: home });
+    expect(frames.header("exp_kb", "home")).toEqual(header);
+    expect(frame("exp_kb")!.sent.at(-1)).toEqual({
+      type: HEADER_SHOWN_MESSAGE,
+      shown: true,
+      tabId: "home",
+    });
+
+    frames.headerAction("exp_kb", "home", "search");
+    expect(frame("exp_kb")!.sent.at(-1)).toEqual({
+      type: HEADER_ACTION_MESSAGE,
+      id: "search",
+      tabId: "home",
+      navigationId: home,
+    });
+
+    // A UI param updates the page in place, which keeps its header.
+    frames.show(showing({ headerShown: true, params: { sort: "title" } }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames.header("exp_kb", "home")).toEqual(header);
+
+    // Another subject replaces the page, which starts without one.
+    frames.show(showing({ headerShown: true, context: { kind: "group", group: "Other" } }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames.header("exp_kb", "home")).toBeNull();
   });
 
   it("gives the window only to the page on screen, never to a panel", async () => {

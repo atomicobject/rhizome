@@ -1,10 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { isJsonObject } from "../api/parse";
 import { memo, useMemo, useRef } from "react";
+import { getStatus } from "../api/client";
+import { queryKeys } from "../api/queryKeys";
 import type {
   OntologySummaryResponse,
   OntologyEditOp,
   OntologyEditSessionResponse,
-  ValidationScope,
   ViewChoice,
   ViewTarget,
 } from "../api/types";
@@ -18,6 +20,7 @@ import {
   type ViewServices,
 } from "../views/ViewHost";
 import { ViewSelector } from "../views/ViewSelector";
+import { WorkspaceHome, vaultTitle } from "./WorkspaceHome";
 import { useViewSelection } from "../views/useViewSelection";
 import type { ViewContext } from "../views/context";
 import type { OpenMode } from "./useNoteTabs";
@@ -26,6 +29,7 @@ import { NotesModifiedHome } from "./NotesModifiedHome";
 import {
   isPseudoType,
   type NotesLocation,
+  type ProblemsTarget,
   PSEUDO_TYPE_ISSUES,
   PSEUDO_TYPE_MODIFIED,
 } from "./notesRoute";
@@ -57,7 +61,8 @@ type Props = {
   };
   onOpenNote: (path: string, mode?: OpenMode) => void;
   onSelectCollection: (typeName: string) => void;
-  onOpenIssues?: (scope?: ValidationScope) => void;
+  onSelectGroup?: (group: string) => void;
+  onOpenIssues?: (scope?: ProblemsTarget) => void;
   onSelectIssue?: (issueKey: string | null) => void;
   onStageOps: (ops: OntologyEditOp[]) => Promise<void>;
   onPresentation?: (id: string | null) => void;
@@ -72,10 +77,13 @@ const OVERVIEW: ViewChoice = { id: "builtin:overview", name: "Overview", rendere
 // A group's built-in navigation list, offered only while the catalog cannot load.
 const TYPES: ViewChoice = { ...OVERVIEW, name: "Types" };
 
+// All notes' native Home, which needs no view catalog.
+const HOME: ViewChoice = { id: "builtin:home", name: "Home", renderer: "home" };
+
 /** The view a home tab last drew, enough to draw it again. */
 type HeldView = Pick<ViewRuntimeProps, "choice" | "definition" | "context" | "configuration">;
 
-const RENDERERS = { overview: BuiltinOverview };
+const RENDERERS = { home: WorkspaceHome, overview: BuiltinOverview };
 
 export const HomeTab = memo(function HomeTab({
   active = true,
@@ -86,6 +94,7 @@ export const HomeTab = memo(function HomeTab({
   editSession,
   onOpenNote,
   onSelectCollection,
+  onSelectGroup,
   onOpenIssues,
   onSelectIssue,
   onStageOps,
@@ -117,8 +126,7 @@ export const HomeTab = memo(function HomeTab({
       (target) => target.kind === targetKind && target.name === targetName,
     ) ?? null;
 
-  // All notes has no built-in view; without the catalog it shows an error instead.
-  const builtin = targetKind === "workspace" ? null : group ? TYPES : OVERVIEW;
+  const builtin = targetKind === "workspace" ? HOME : group ? TYPES : OVERVIEW;
 
   const fallback: ViewTarget | null = useMemo(
     () =>
@@ -148,15 +156,15 @@ export const HomeTab = memo(function HomeTab({
   // Which view was last drawn, kept on screen (with live services) while the
   // next target's views load so moving between targets never blanks the body.
   const shownView = useRef<HeldView | null>(null);
-  const collectionView = Boolean(realType) && choice?.renderer !== "overview";
-  const definition = catalogQuery.data?.views.find((view) => view.id === choice?.viewId) ?? null;
+  const collectionView = Boolean(realType) && choice.renderer !== "overview";
+  const definition = catalogQuery.data?.views.find((view) => view.id === choice.viewId) ?? null;
 
   // Overview fetches this same query key itself. Disabled here, the header still
   // reads Overview's cached result without a second mount-time refetch.
   const typeQuery = useOntologyTypeQuery(
     realType,
     editSession.session,
-    active && Boolean(realType) && choice?.renderer !== "overview",
+    active && Boolean(realType) && choice.renderer !== "overview",
   );
 
   const validationQuery = useValidationQuery(active);
@@ -181,6 +189,10 @@ export const HomeTab = memo(function HomeTab({
 
   const header = useViewHeaderSlotRefs();
 
+  // All notes is titled by its vault; AppShell owns the status read.
+  const vaultName = useQuery({ queryKey: queryKeys.status(), queryFn: getStatus, enabled: false })
+    .data?.vaultName;
+
   if (selectedType === PSEUDO_TYPE_ISSUES)
     return (
       <NotesIssuesHome
@@ -191,7 +203,9 @@ export const HomeTab = memo(function HomeTab({
         pendingChangeCount={changeSummary(editSession.session).opCount}
         onReviewChanges={() => onSelectCollection(PSEUDO_TYPE_MODIFIED)}
         onStageOps={onStageOps}
-        scope={location.issueScope}
+        key={location.issueScope?.kind === "group" ? JSON.stringify(location.issueScope) : "scope"}
+        scope={location.issueScope?.kind === "group" ? null : location.issueScope}
+        initialKind={location.issueScope?.kind === "group" ? location.issueScope : null}
         selectedIssueKey={location.issueKey}
         onSelectIssue={onSelectIssue}
         repairController={repair}
@@ -218,6 +232,7 @@ export const HomeTab = memo(function HomeTab({
     ...editSession,
     onOpenNote,
     onSelectCollection,
+    onSelectGroup,
     onOpenNode,
     onOpenView,
     onOpenSearch,
@@ -230,7 +245,7 @@ export const HomeTab = memo(function HomeTab({
     Boolean((realType || group) && !summary && !summaryQuery.isError) ||
     (selectionState.loading && !location.presentation);
 
-  if (!loadingViews && choice)
+  if (!loadingViews)
     shownView.current = {
       choice,
       definition,
@@ -238,7 +253,7 @@ export const HomeTab = memo(function HomeTab({
       configuration: isJsonObject(definition?.configuration) ? definition.configuration : undefined,
     };
 
-  const held = !loadingViews && !choice ? null : shownView.current;
+  const held = shownView.current;
 
   const view = held && (
     <ViewHost
@@ -250,6 +265,7 @@ export const HomeTab = memo(function HomeTab({
       active={active}
       services={services}
       renderers={RENDERERS}
+      viewParams={location.viewParams}
       embedded
     />
   );
@@ -277,7 +293,7 @@ export const HomeTab = memo(function HomeTab({
                 group ??
                 (realType
                   ? (typeQuery.data?.type?.pluralLabel ?? typeQuery.data?.type?.label ?? realType)
-                  : "All notes")
+                  : vaultTitle(vaultName))
               }
               eyebrow={
                 group
@@ -292,7 +308,8 @@ export const HomeTab = memo(function HomeTab({
               totalNotes={
                 realType
                   ? (typeQuery.data?.count ?? null)
-                  : !group && summaryCountsKnown(summary)
+                  : // Home fills the count slot itself, with its folder count when it shows folders.
+                    !group && summaryCountsKnown(summary) && choice.renderer !== "home"
                     ? (summary?.totalNotes ?? null)
                     : null
               }
@@ -307,9 +324,10 @@ export const HomeTab = memo(function HomeTab({
               showStats={Boolean(realType) && !collectionView}
               countRef={header.countRef}
               toolsRef={header.toolsRef}
+              subtitleRef={header.subtitleRef}
+              tabToolsRef={header.tabToolsRef}
               viewSelector={
-                shownTarget &&
-                choice && (
+                shownTarget && (
                   <ViewSelector
                     target={shownTarget}
                     selectedId={choice.id}
@@ -334,24 +352,13 @@ export const HomeTab = memo(function HomeTab({
           )}
         </div>
         <div className="home-workspace__body" aria-busy={loadingViews || undefined}>
-          {loadingViews ? (
-            view || (
-              <p role="status" className="delayed-status">
-                Loading views…
-              </p>
-            )
-          ) : !choice && catalogQuery.isError ? (
-            <div className="ontology-home__unavailable" role="alert">
-              <span>All notes views could not be loaded.</span>
-              <button type="button" onClick={() => void catalogQuery.refetch()}>
-                Retry
-              </button>
-            </div>
-          ) : !choice ? (
-            <p className="ontology-empty">No views are available for All notes.</p>
-          ) : (
-            view
-          )}
+          {loadingViews
+            ? view || (
+                <p role="status" className="delayed-status">
+                  Loading views…
+                </p>
+              )
+            : view}
           {Boolean(catalogQuery.data?.issues?.length) && (
             <details className="configured-view__status configured-view__status--error">
               <summary>View configuration issues</summary>
@@ -365,7 +372,7 @@ export const HomeTab = memo(function HomeTab({
               </ul>
             </details>
           )}
-          {catalogQuery.isError && builtin && (
+          {catalogQuery.isError && (
             <p role="alert">
               View configuration could not be loaded. {builtin.name} remains available.
             </p>

@@ -18,6 +18,8 @@ type PaneLayout = {
   paneCollapsed: boolean;
   /** PROTOTYPE: the pane shows its Chat tab instead of the section's own. */
   chat: boolean;
+  /** The reader opened the pane beside a note's view, which starts it closed. */
+  viewPaneOpen: boolean;
 };
 
 export function clampWidth(value: number, range: PanelRange): number {
@@ -29,7 +31,8 @@ function isLayout(value: unknown): value is Partial<PaneLayout> {
     isJsonObject(value) &&
     (value.pane === undefined || isFiniteNumber(value.pane)) &&
     (value.paneCollapsed === undefined || isBoolean(value.paneCollapsed)) &&
-    (value.chat === undefined || isBoolean(value.chat))
+    (value.chat === undefined || isBoolean(value.chat)) &&
+    (value.viewPaneOpen === undefined || isBoolean(value.viewPaneOpen))
   );
 }
 
@@ -48,6 +51,7 @@ function readLayout(): PaneLayout {
     pane: clampWidth(stored.pane ?? PANE_RANGE.initial, PANE_RANGE),
     paneCollapsed: stored.paneCollapsed ?? false,
     chat: stored.chat ?? false,
+    viewPaneOpen: stored.viewPaneOpen ?? false,
   };
 }
 
@@ -73,7 +77,9 @@ export function useMediaQuery(query: string): boolean {
 // `own` says whether the shown section has something of its own for the pane,
 // a note's context or a selected record. Without it the pane shows only once
 // the person chooses Chat, so Home and other sections keep their width.
-type PaneState = PaneLayout & { overlayOpen: boolean; own: boolean };
+// `viewPage` says the shown note is a view (a starter's page), which takes the
+// full width until the reader opens the pane there (`viewPaneOpen`).
+type PaneState = PaneLayout & { overlayOpen: boolean; own: boolean; viewPage: boolean };
 
 let state: PaneState | null = null;
 
@@ -82,18 +88,21 @@ let lastNarrow: boolean | null = null;
 const listeners = new Set<() => void>();
 
 function current(): PaneState {
-  state ??= { ...readLayout(), overlayOpen: false, own: false };
+  state ??= { ...readLayout(), overlayOpen: false, own: false, viewPage: false };
 
   return state;
 }
+
+const stored = ({ pane, paneCollapsed, chat, viewPaneOpen }: PaneLayout) =>
+  JSON.stringify({ pane, paneCollapsed, chat, viewPaneOpen });
 
 function update(change: (value: PaneState) => Partial<PaneState>) {
   const value = current();
   state = { ...value, ...change(value) };
 
+  // Only the layout persists; what the shown page reports does not.
   try {
-    const { pane, paneCollapsed, chat } = state;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ pane, paneCollapsed, chat }));
+    if (stored(state) !== stored(value)) window.localStorage.setItem(STORAGE_KEY, stored(state));
   } catch {
     // Browser storage is optional; the layout lasts until reload.
   }
@@ -107,16 +116,26 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** Whether the wide pane is chosen open where it is shown now. */
+const wideOpen = (value: PaneLayout & { viewPage: boolean }) =>
+  value.viewPage ? value.viewPaneOpen : !value.paneCollapsed;
+
+/** Opens or closes the pane: the overlay when narrow, else the choice for this kind of page. */
+function choose(value: PaneState, open: boolean, narrow: boolean): Partial<PaneState> {
+  if (narrow) return { overlayOpen: open };
+
+  return value.viewPage ? { viewPaneOpen: open } : { paneCollapsed: !open };
+}
+
 /** Opens or closes the pane, honoring the narrow overlay. */
 export function togglePaneOpen(narrow = window.matchMedia?.(NARROW_QUERY).matches ?? false) {
   update((value) => {
-    const open = narrow ? value.overlayOpen : !value.paneCollapsed;
+    const open = narrow ? value.overlayOpen : wideOpen(value);
 
-    if ((value.own || value.chat) && open)
-      return narrow ? { overlayOpen: false } : { paneCollapsed: true };
+    if ((value.own || value.chat) && open) return choose(value, false, narrow);
 
     // Opening where the section has nothing of its own opens Chat.
-    const change: Partial<PaneState> = narrow ? { overlayOpen: true } : { paneCollapsed: false };
+    const change = choose(value, true, narrow);
 
     if (!value.own) change.chat = true;
 
@@ -129,10 +148,10 @@ export function toggleChat(
   showing: boolean,
   narrow = window.matchMedia?.(NARROW_QUERY).matches ?? false,
 ) {
-  update(() => {
-    if (showing) return narrow ? { overlayOpen: false } : { paneCollapsed: true };
+  update((value) => {
+    if (showing) return choose(value, false, narrow);
 
-    return { chat: true, ...(narrow ? { overlayOpen: true } : { paneCollapsed: false }) };
+    return { chat: true, ...choose(value, true, narrow) };
   });
 }
 
@@ -143,7 +162,16 @@ export function setPaneOwnContent(own: boolean) {
 
 export function openRecordPane() {
   const narrow = window.matchMedia?.(NARROW_QUERY).matches ?? false;
-  update(() => ({ chat: false, ...(narrow ? { overlayOpen: true } : { paneCollapsed: false }) }));
+  update((value) => ({ chat: false, ...choose(value, true, narrow) }));
+}
+
+/**
+ * The shown note is a view, such as a starter's page for a spec. The pane
+ * starts closed there, so the view has the width it was designed for; the
+ * reader's opening or closing it there is remembered for every such page.
+ */
+export function setPaneViewPage(viewPage: boolean) {
+  if (current().viewPage !== viewPage) update(() => ({ viewPage }));
 }
 
 export function setPaneChat(chat: boolean) {
@@ -152,8 +180,8 @@ export function setPaneChat(chat: boolean) {
 
 /**
  * The app's one right pane. Its width, tab, and the user's explicit collapse
- * choice persist; below 1200px it ignores the stored choice, starts
- * collapsed, and opens as an overlay.
+ * choice persist, with a separate choice beside a note's view; below 1200px
+ * it ignores the stored choice, starts collapsed, and opens as an overlay.
  */
 export function useShellPanes() {
   const layout = useSyncExternalStore(subscribe, current, current);
@@ -177,13 +205,13 @@ export function useShellPanes() {
   return {
     paneWidth: layout.pane,
     paneCollapsed:
-      !(layout.own || layout.chat) || (narrow ? !layout.overlayOpen : layout.paneCollapsed),
+      !(layout.own || layout.chat) || (narrow ? !layout.overlayOpen : !wideOpen(layout)),
     /**
      * Chat is the chosen tab and the pane is open. The Chat-only pane shows on
      * this alone, so a section's report of its own content, which lags a
      * render behind navigation, never flashes it open.
      */
-    chatOpen: layout.chat && (narrow ? layout.overlayOpen : !layout.paneCollapsed),
+    chatOpen: layout.chat && (narrow ? layout.overlayOpen : wideOpen(layout)),
     /** The pane, when open, covers the content instead of narrowing it. */
     paneOverlay: narrow,
     chat: layout.chat,

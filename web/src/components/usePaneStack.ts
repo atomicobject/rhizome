@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../api/queryKeys";
 import * as ontologyApi from "../api/client";
-import { decodeJson, isJsonObject, isStringArray } from "../api/parse";
+import { decodeJson, isJsonObject, isString, isStringArray } from "../api/parse";
 import type {
   NodeRef,
   NodeWorkspace,
@@ -72,13 +74,31 @@ type Runner = Omit<PaneStackHandle, "paneStack"> & {
 // microtask after the read does; a location change in that microtask renders
 // before the read. The runner reads through it too, so its reads settle in the
 // same microtask as 128679924's.
-async function fetchPaneWorkspace(target: Target, session: Session, signal: AbortSignal) {
+async function fetchPaneWorkspace(
+  client: QueryClient | undefined,
+  target: Target,
+  session: Session,
+  signal: AbortSignal,
+) {
+  // A plain Markdown vault has no GraphQL schema. Read whole notes from the
+  // rendered-file endpoint, keeping section reads and staged edits on GraphQL.
+  const path = isString(target) ? target : target.kind === "NOTE" ? target.notePath : null;
+
+  if (client && !session && path && /\.(md|markdown)$/i.test(path)) {
+    const summary = await client.ensureQueryData({
+      queryKey: queryKeys.ontology.summary(),
+      queryFn: ({ signal }) => ontologyApi.getOntologySummary({ signal }),
+    });
+
+    if (summary.schemaPresent === false) return ontologyApi.getPlainNoteWorkspace(path, { signal });
+  }
+
   return ontologyApi.getNodeWorkspace(target, { editSession: session, signal });
 }
 
 // Holds the one current state, executes the machine's commands, and turns
 // read completions into events.
-function createRunner(): Runner {
+function createRunner(client: QueryClient | undefined): Runner {
   let state = initialState;
   let suspended = false;
   const listeners = new Set<() => void>();
@@ -90,7 +110,7 @@ function createRunner(): Runner {
     let settled: Event;
 
     try {
-      const workspace = await fetchPaneWorkspace(target, session, controller.signal);
+      const workspace = await fetchPaneWorkspace(client, target, session, controller.signal);
 
       settled = { type: "readSucceeded", read: id, workspace };
     } catch (error) {
@@ -186,7 +206,8 @@ export function usePaneStack(
   savedWorkspaces: NodeWorkspace[] = NO_WORKSPACES,
   url?: Target | null,
 ): PaneStackHandle {
-  const [runner] = useState(createRunner);
+  const client = useContext(QueryClientContext);
+  const [runner] = useState(() => createRunner(client));
   // React state rather than useSyncExternalStore, so a read that settles asks
   // for the same render priority 128679924's setState did and batches with
   // what else lands before React renders.

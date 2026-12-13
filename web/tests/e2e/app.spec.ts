@@ -78,7 +78,7 @@ test("root path redirects to notes workspace", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/notes$/);
   // Home alone hides the tab strip; its tab stays selected underneath.
-  await expect(page.getByRole("heading", { name: "All notes" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Browse all notes" })).toBeVisible();
   await expect(page.locator("#tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tablist", { name: "Open notes" })).toBeHidden();
 });

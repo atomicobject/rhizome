@@ -5,13 +5,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import { getStatus } from "../api/client";
 import { isFiniteNumber, isJsonObject } from "../api/parse";
 import { queryKeys } from "../api/queryKeys";
-import type {
-  OntologyEditOp,
-  NodeRef,
-  StructuralNode,
-  ValidationScope,
-  ViewCatalogEntry,
-} from "../api/types";
+import type { OntologyEditOp, NodeRef, StructuralNode, ViewCatalogEntry } from "../api/types";
 import { DiagnosticRegion } from "../diagnostics/DiagnosticRegion";
 import { vaultLabel } from "../lib/labels";
 import { nodeReadOnlyReason } from "../lib/readOnly";
@@ -49,6 +43,7 @@ import {
   buildNotesLocation,
   normalizeNotePath,
   type NotesLocation,
+  type ProblemsTarget,
   parseNotesLocation,
   PSEUDO_TYPE_ISSUES,
   PSEUDO_TYPE_MODIFIED,
@@ -72,6 +67,7 @@ import type { OpenSearchRequest } from "../views/viewBridge";
 import { useValidationScopeSummaries, validationScopeKey } from "./useValidationScopeSummaries";
 import { validationHealth } from "./validation/validationPresentation";
 import { inChatComposer } from "./agent/chatAgent";
+import { HOME_CHOICE, homeHref, parseHomeRoute } from "./workspaceHomeRoute";
 
 function navigate(url: string, replace = false) {
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -101,9 +97,6 @@ function collectionLocation(tab: CollectionTab): NotesLocation {
 // F6 moves in document order: sidebar, tab row, the active panel, right pane.
 const FOCUS_REGIONS =
   ".notes-left-rail, .notes-shell__tabs-row, .notes-shell__panel.is-active, .notes-right-rail";
-
-// All notes in its Briefing, whose Recent changes section is the sidebar's Recently changed.
-const RECENT_PRESENTATION = "workspace.briefing";
 
 type ShellStyle = CSSProperties & { "--pane-width": string };
 
@@ -319,7 +312,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
     [tabs.openCollection, tabs.openSearch],
   );
 
-  const selectIssues = useCallback((issueScope?: ValidationScope) => {
+  const selectIssues = useCallback((issueScope?: ProblemsTarget) => {
     navigate(
       buildNotesLocation({
         selection: { kind: "issues" },
@@ -704,6 +697,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
 
   const homeSelection = tabs.homeLocation.selection;
   const homePresentation = tabs.homeLocation.presentation;
+  const homeViewParams = tabs.homeLocation.viewParams;
 
   const homeLocation = useMemo<NotesLocation>(
     () => ({
@@ -713,22 +707,19 @@ export function NotesShell({ active = true }: { active?: boolean }) {
       fragment: null,
       view: null,
       presentation: homePresentation,
+      viewParams: homeViewParams,
     }),
-    [homePresentation, homeSelection],
+    [homePresentation, homeSelection, homeViewParams],
   );
 
+  // Recently changed is All notes' Home in its catch-up mode.
   const recentActive =
     tabs.activeTab.kind === "home" &&
     homeSelection.kind === "all" &&
-    homePresentation === RECENT_PRESENTATION;
+    homePresentation === HOME_CHOICE &&
+    parseHomeRoute(tabs.homeLocation.viewParams ?? "").mode === "recent";
 
-  const openRecent = useCallback(
-    () =>
-      navigate(
-        buildNotesLocation({ selection: { kind: "all" }, presentation: RECENT_PRESENTATION }),
-      ),
-    [],
-  );
+  const openRecent = useCallback(() => navigate(homeHref({ mode: "recent" })), []);
 
   // One right pane: the active note's context, or the selected record of the
   // active collection view. With neither, it stays closed. A first selection
@@ -861,6 +852,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
       onOpenSearch={openSearch}
       onPresentation={selectPresentation}
       onSelectCollection={selectCollection}
+      onSelectGroup={selectGroup}
       onOpenIssues={selectIssues}
       onSelectIssue={selectIssue}
       onStageOps={stageOps}

@@ -113,6 +113,11 @@ export type OntologyInterfaceSummary = components["schemas"]["OntologyInterfaceS
 
 export type OntologyTypeResponse = components["schemas"]["OntologyTypeResponse"];
 
+/** Scope aggregates (`/api/v1/ontology/shape`); Home reads only its folder counts. */
+export type ScopeAggregatesResponse = components["schemas"]["OntologyShapeResponse"];
+
+export type ScopeFolderCounts = components["schemas"]["OntologyShapeFolder"];
+
 export type OntologyAtlasResponse = components["schemas"]["OntologyAtlasResponse"] & {
   sections?: TypeDoc[];
 };

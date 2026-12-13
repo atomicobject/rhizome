@@ -47,6 +47,7 @@ type Props = {
   /** Stages edit-session operations, such as a type chosen for an ambiguous case. */
   onStageOps?: (ops: OntologyEditOp[]) => Promise<void>;
   scope?: ValidationScope | null;
+  initialKind?: KindSelection;
   repairController?: ValidationRepairController;
   selectedIssueKey?: string | null;
   onSelectIssue?: (issueKey: string | null) => void;
@@ -82,6 +83,7 @@ function NotesIssuesHomeContent({
   onReviewChanges,
   onStageOps,
   scope = null,
+  initialKind = null,
   repairController,
   selectedIssueKey = null,
   onSelectIssue,
@@ -108,7 +110,7 @@ function NotesIssuesHomeContent({
   const [filters, setFilters] = useState<DiagnosticFilters>(EMPTY_FILTERS);
   const [textFilter, setTextFilter] = useState("");
   const [groupMode, setGroupMode] = useState<GroupMode>("kind");
-  const [kindSelection, setKindSelection] = useState<KindSelection>(null);
+  const [kindSelection, setKindSelection] = useState<KindSelection>(initialKind);
   const [selectedKey, setSelectedKey] = useState<string | null>(selectedIssueKey);
   const [detailOnly, setDetailOnly] = useState(false);
   // The issue Next started from while the following page loads.
@@ -435,6 +437,14 @@ function NotesIssuesHomeContent({
         />
       )}
 
+      {initialKind &&
+        kindSelectionKey(kindSelection) === kindSelectionKey(initialKind) &&
+        !selection &&
+        hasAnyIssues && (
+          <div className="problems-workspace__notice" role="status">
+            This group is no longer in the results. Showing all matching issues.
+          </div>
+        )}
       {query.isError && envelope?.snapshot && (
         <div className="problems-workspace__notice problems-workspace__notice--error" role="alert">
           Could not load issue details. {query.error.message}

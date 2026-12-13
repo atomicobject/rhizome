@@ -9,3 +9,7 @@ mount:
 params:
   - { name: tab, kind: string }
   - { name: cell, kind: string }
+  - { name: story, kind: string }
+  - { name: show, kind: string }
+  - { name: list, kind: string }
+  - { name: spec, kind: string }

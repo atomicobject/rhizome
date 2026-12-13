@@ -46,8 +46,11 @@ test("an assertion's exact evidence leads to the model record resting on it, and
   await expect(recordHead(f, "Book an appointment")).toContainText("Feature");
   await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book in features.yaml");
   const connections = f.getByRole("region", { name: "Connections", exact: true });
+  // The listed row, not the diagram above it, which shows once the frame is wide enough.
   await expect(
-    connections.getByRole("link", { name: "Appointment booking", exact: true }),
+    connections
+      .getByRole("listitem")
+      .getByRole("link", { name: "Appointment booking", exact: true }),
   ).toBeVisible();
   // Each listed occurrence of its evidence stays a row, and an ID nothing resolves says so.
   const known = f.getByRole("region", { name: "What we know", exact: true });

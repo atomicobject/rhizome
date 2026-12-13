@@ -1,9 +1,9 @@
 ---
 type: ExperienceSpec
 id: SPEC-0117
-summary: "One Overview view shows the shape of All notes and of every display group: a type-level link map, a member table, and scope-only blocks. Briefing shows activity at every level, All notes gains one, and every block loads on its own so switching scopes never freezes the workspace."
+summary: "Home introduces the whole vault. Briefing shows activity and Overview shows structure for the vault and its display groups."
 spec-status: active
-last-updated: 2026-11-06
+last-updated: 2026-12-13
 last-verified: 2026-11-04 # Round 7
 aliases:
   - SPEC-0117
@@ -13,11 +13,11 @@ aliases:
 
 ## Summary
 
-Two pages above the type level say little today. A display group's Overview lists links to its member types, which the rail already shows with counts. The All notes Overview puts a band of recently changed, most linked, and problem notes over a graph of every note. In a vault of 2,515 notes, that graph draws about 2,900 nodes and 17,500 edges, which is too dense to read, Explorer already draws it, and building it freezes the workspace for over a second each time All notes opens. Meanwhile the group Briefing carries the group's structure in its side column ("In this group" and the Connections matrix), so the group Overview has nothing left to add.
+All notes opens on **Home**. A first visit shows what the vault contains and where to start. Returning readers can resume a note and see what changed. A vault can have no starter, one or several. The same Home follows the available structure in each case.
 
-This spec gives both levels one view, scoped by the rail node the user selected. **Overview** answers what the scope holds, how its members connect, and how complete they are. **Briefing** answers what needs the user now, with the same three blocks at every level: Needs attention, In motion, and Recent changes. Group structure moves from Briefing to Overview, and All notes gains a Briefing, its new default. Only two Overview blocks depend on the scope: untyped notes by folder at All notes, and a group's unused relations, outside notes, guide, and views. Overview ships as a bundled kit view beside Briefing, Trace, and Sections, reads one aggregate endpoint instead of records, and loads each block independently.
+**Briefing** shows what needs attention, what is in motion and what changed. **Overview** shows the members of a scope, how they connect and what the schema covers. It summarizes groups and types so readers can explore even when there are thousands of notes.
 
-This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing loses its structure blocks, extends [[unified-view-contract|SPEC-0110]] with a mount for All notes, and supersedes [[notes-workspace-shell|SPEC-0090]] US7 for the All notes page. The type and interface Briefing from [[type-collection-views|SPEC-0112]] are unchanged.
+This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing loses its structure blocks, extends [[unified-view-contract|SPEC-0110]] with a mount for All notes, and supersedes [[notes-workspace-shell|SPEC-0090]] US7 for the All notes page. US9 extends the type and interface Briefing in [[type-collection-views|SPEC-0112]].
 
 ## Terms
 
@@ -39,7 +39,7 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 ## Non-Goals
 
-- Changing the type or interface Briefing, Trace, or Sections, or how Trace counts links and decides when it is offered.
+- Changing Trace or Sections, including how Trace counts links and decides when it is offered.
 - Removing the note graph from Explorer, or the neighborhood graph from the note rail.
 - Suggesting types for untyped notes, or classifying them automatically.
 - Editing the schema from the map.
@@ -109,13 +109,13 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 ### US5 - Start the day from the All notes Briefing
 
 - id:: ^SPEC-0117-US5
-- summary:: Open All notes on a Briefing that shows what needs attention, what is in motion, and what changed across the whole vault.
+- summary:: Open the All notes Briefing to see what needs attention, what is in motion, and what changed across the whole vault.
 - status:: satisfied
 
 #### Acceptance Criteria
 
-- All notes offers Briefing and Overview, with Briefing as the default.
-- The All notes Briefing shows Needs attention (validation issues grouped by issue variant, including issues on untyped and ambiguous notes) and In motion (records in an active lifecycle stage across all types) in one column, and Recent changes across all notes, untyped notes included, in the other. In motion uses one flat, newest-first list with the Recent changes two-line row template, type and folder metadata, and status marks only when statuses mix.
+- All notes offers Briefing and Overview. US8 supersedes the original default of Briefing.
+- The All notes Briefing shows findings (US9, including issues on untyped and ambiguous notes) and In motion (records in an active lifecycle stage across all types) in one column, and Recent changes across all notes, untyped notes included, in the other. In motion uses one flat, newest-first list with the Recent changes two-line row template, type and folder metadata, and status marks only when statuses mix.
 - "Most linked" and the note graph no longer appear on All notes. Explorer remains the graph's home.
 
 ### US6 - Keep the group Briefing to activity
@@ -126,7 +126,7 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 #### Acceptance Criteria
 
-- The group Briefing shows Needs attention, In motion, and Recent changes, using the same flat In motion list as All notes and type Briefings, and drops "In this group", Connections, "Outside the group", Views, and Guide.
+- The group Briefing shows findings (US9), In motion and Recent changes, using the same flat In motion list as All notes and type Briefings, and drops "In this group", Connections, "Outside the group", Views, and Guide.
 - The group Overview's side column shows "Declared, unused" (each member's relation fields toward other members that no record uses), "Outside the group" (the notes outside the group linking to the most of its records, without the group's guide note), and "Guide and views" (the shared guide note and the group's authored views).
 - Expanded Recent changes bursts indent their member rows under an ink summary with a disclosure chevron, `aria-expanded`, and a thin left guide; collapsing restores one row.
 - Outside notes expand to all loaded rows without a nested scroll area. "Show N more" counts only rows it can reveal. Incomplete reads show a visible explanation and a Search all notes action.
@@ -147,6 +147,33 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 - One implementation serves All notes and every group, including `Other`: a workspace definition and a group definition share one entry module, as the type and interface Briefings already do, because a view definition carries a single mount.
 - A group whose members have no links draws the nodes and says that no member records link to each other; the Matrix stays available, since self-links and outside neighbors may remain. A one-member group shows the map with its outside neighbors and a one-row table.
 - While the index is rebuilding, the page says so instead of drawing empty counts.
+
+### US8 - Find a starting point in any vault
+
+- id:: ^SPEC-0117-US8
+- summary:: Explore the vault, find a note, resume reading and see recent changes from one shared Home.
+- status:: ready
+
+#### Acceptance Criteria
+
+- All notes offers Home first, followed by Briefing and Overview. An explicit link, a saved choice or a vault-authored default takes precedence over the Home fallback.
+- Home identifies the vault and offers search. Readers can explore folders without a schema and open a display group through its usual entry point, even when there is only one group.
+- Personal pins and previously opened notes belong to the current vault. A note that only changed never appears as previously opened.
+- Readers can inspect a bounded selection of recent changes and open an individual note. The page distinguishes a new or empty vault from a failed read.
+- A starter needs no Home integration. A vault without a starter, a knowledge base and an engineering project all use the same view.
+
+### US9 - Follow a finding from Briefing
+
+- id:: ^SPEC-0117-US9
+- summary:: Identify the affected notes or records and open the set behind a finding from All notes, a group or a type.
+- status:: ready
+
+#### Acceptance Criteria
+
+- All notes names the finding and distinguishes the number of issues from the number of affected files. Opening a specific case selects its check, code and variant in Problems on the first read.
+- A group lists each affected record once with its reasons. Checks regroups the findings by check. Optional checks stay separate from the finding count.
+- A type separates blanks on records with a declared done or dropped stage from blanks on unfinished work. An inferred stage never hides a blank.
+- An action that names a set opens that set even when the page previews fewer rows. Briefing distinguishes stale or unavailable validation results from a clean run.
 
 ## Requirements
 
@@ -210,5 +237,9 @@ A throwaway prototype drew these pages from a snapshot of a real personal vault 
 - Update `web/bundled-views/group/README.md` with the Overview modules, their data, and the moved blocks.
 
 ## Change record
+
+2026-12-13. US9 revises how US5 and US6 present findings. The group and type requirements in SPEC-0111 and SPEC-0112 define which checks contribute. US8 retains its original scope.
+
+2026-12-12. US8 makes Home the fallback for All notes. The group defaults and explicit Briefing and Overview links still apply.
 
 2026-11-04: Reconciled per-type map colours, compact maps above Members, visible-link legends, centred pages, and Inter counts. Ambiguous-note counting and the outside-list read cap remain backend follow-ups; their intended contracts are unchanged. Evidence: `1f1d0c9b..d91cd828` and `DESIGN.md` in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]], opened retroactively at closure.

@@ -50,13 +50,15 @@ type Open struct {
 	LastOpened time.Time
 }
 
-// Query is a finder request. An empty Text lists recent items.
+// Query is a finder request. An empty Text lists recent items; OpenedOnly
+// keeps that list to recorded opens, without the recently changed fill.
 type Query struct {
-	Text  string
-	Limit int
-	Kind  Kind
-	Opens map[string]Open
-	Now   time.Time
+	Text       string
+	Limit      int
+	Kind       Kind
+	Opens      map[string]Open
+	Now        time.Time
+	OpenedOnly bool
 }
 
 // Result is a ranked item with highlight ranges in UTF-16 code units, the
@@ -304,7 +306,7 @@ func (c *Catalog) recent(q Query, limit int) []Result {
 		seen[o.idx] = true
 		out = append(out, Result{Item: c.entries[o.idx].Item})
 	}
-	if q.Kind == KindCode {
+	if q.Kind == KindCode || q.OpenedOnly {
 		return out
 	}
 	for _, idx := range c.recentIdx {

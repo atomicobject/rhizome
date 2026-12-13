@@ -1,577 +1,525 @@
-// Delivery Home, the lead's desk (SPEC-0143 US1): the facts that open their lists; what needs a
-// person now, ranked by fixed signals with long signals rolled into one row; the pull requests and
-// branches waiting on review; the checks only a person can do; the contracts at a glance; and,
-// last, what landed since the newest release.
-import { useEffect } from "react";
-import { Section, sectionStatus, useActionQuery, useMarkReady } from "@rhizome/kit";
+// Delivery Home, the project's checks (SPEC-0143 US1): the checks that need a person, with their
+// owners and a filter, and the efforts still marked active. Beside them, story review opens the exact Drift sets, the project's areas, and what this
+// view could read. Assigned-to-you is a filter and a mark, never the only view.
+import { useEffect, useRef, useState } from "react";
 import {
-  NEEDS_YOU_LIMIT,
-  NEEDS_YOU_PER_SIGNAL,
-  cadence,
-  gateTrack,
+  Section,
+  sectionStatus,
+  useActionQuery,
+  useMarkReady,
+  usePageNavigation,
+  useViewHeader,
+} from "@rhizome/kit";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  Files,
+  GitFork,
+  GitPullRequest,
+  CircleHelp,
+  Info,
+  ListFilter,
+  MousePointer2,
+  Search,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  driftGrid,
   humanOnly,
-  isChange,
   liveEntry,
-  needsYou,
   owedChecks,
-  readyBySpec,
-  releaseWindow,
-  storyState,
-  upkeep,
+  personMatches,
+  statusOnDefault,
 } from "./lib/model.mjs";
-import { modelRequest, owedCheck, startSpecifying } from "./lib/requests.mjs";
-import { useCurrentUser, useDelivery, type Context, type User } from "./data.tsx";
-import { changeState, flightRows, type FlightRow } from "./inflight.tsx";
+import { owedCheck, startSpecifying } from "./lib/requests.mjs";
+import { useCurrentUser, useDelivery, type Context, type LiveRead, type User } from "./data.tsx";
 import type { OwedRow } from "./owed.tsx";
 import {
-  About,
-  AreaHeader,
-  EffortLink,
-  branchParams,
-  GateTrack,
+  ActLink,
+  Block,
+  Btn,
+  ChatLink,
+  Heading,
+  Icon,
   InlineText,
   Notices,
   Page,
+  Reading,
+  RecordAct,
   RecordLink,
+  Row,
   RowRequest,
-  STATE_ORDER,
-  StateMark,
+  Sep,
+  Split,
   VIEW,
-  ViewLink,
-  day,
+  commonFolder,
   plural,
 } from "./parts.tsx";
 
-type Row = ReturnType<typeof needsYou>["rows"][number];
-type Target = {
-  path?: string;
-  ref?: string | null;
-  tip?: string | null;
-  url?: string;
-  list?: string;
+/** Assigned to the reader by name; an unassigned check needs a person but is nobody's yet. */
+const assignedTo = (r: OwedRow, user: User) =>
+  Boolean(r.item.assignee) && personMatches(r.item.assignee, user.path);
+
+const KIND: Record<string, { label: string; icon: LucideIcon }> = {
+  decision: { label: "Decision", icon: GitFork },
+  "click-through": { label: "Walkthrough", icon: MousePointer2 },
 };
 
-/** Lists a rolled-up row opens: the area tab that holds exactly its records. */
-const LISTS: Record<string, { view: string; params: Record<string, string>; label: string }> = {
-  delivered: { view: VIEW.upkeep, params: { tab: "settle" }, label: "Open the stories to settle" },
-  owed: { view: VIEW.work, params: { tab: "owed" }, label: "Open the owed checks" },
-  decisions: { view: VIEW.decisions, params: { tab: "waiting" }, label: "Open the decisions" },
-  "in-review": {
-    view: VIEW.work,
-    params: { tab: "inflight", position: "in-review" },
-    label: "Open the pull requests",
-  },
-  "merge-ready": {
-    view: VIEW.work,
-    params: { tab: "inflight", position: "in-review", state: "ready" },
-    label: "Open the pull requests ready to merge",
-  },
-  "pr-blocked": {
-    view: VIEW.work,
-    params: { tab: "inflight", position: "in-review", state: "blocked" },
-    label: "Open the pull requests not ready",
-  },
-  "landed-open": {
-    view: VIEW.work,
-    params: { tab: "inflight", position: "landed-open" },
-    label: "Open the landed efforts",
-  },
-  "quiet-branch": {
-    view: VIEW.work,
-    params: { tab: "inflight", position: "on-branch", quiet: "true" },
-    label: "Open the quiet branches",
-  },
-};
+type Owner = { key: string; label: string; rows: OwedRow[] };
 
-/** What a row's request asks for, in words, so the control names its action. */
-function asks(row: Row) {
-  const many = Boolean((row.target as Target).list);
-  switch (row.signal) {
-    case "merge-ready":
-      return many ? "Check they are ready to merge" : "Check it is ready to merge";
-    case "decision":
-      return many ? "Go through the decisions" : "Talk the decision through";
-    case "owed":
-      return (row.count ?? 1) > 1 ? "Settle the checks" : "Settle the check";
-    case "pr-blocked":
-      return row.request.route === "close" ? "Close it on the branch" : "Unblock it";
-    case "landed-open":
-      return many ? "Close them" : "Close it";
-    case "quiet-branch":
-      return "Ask where it stands";
-    default:
-      return "Preview the settle";
+/**
+ * The owner filter's choices: everyone, the reader's own when a current user is set, each other
+ * named owner, and checks with no owner when there are any.
+ */
+function owners(rows: OwedRow[], user: User | null): Owner[] {
+  const named = new Map<string, OwedRow[]>();
+  for (const r of rows) {
+    const name = r.item.assignee?.name;
+    if (!name || (user && assignedTo(r, user))) continue;
+    named.set(name, [...(named.get(name) ?? []), r]);
   }
+  const nobody = rows.filter((r) => !r.item.assignee);
+  return [
+    { key: "all", label: "Everyone", rows },
+    ...(user
+      ? [{ key: "mine", label: "Assigned to you", rows: rows.filter((r) => assignedTo(r, user)) }]
+      : []),
+    ...[...named]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, list]) => ({ key: `person:${name}`, label: name, rows: list })),
+    ...(nobody.length ? [{ key: "none", label: "No owner", rows: nobody }] : []),
+  ];
+}
+
+function OwnerMenu({
+  options,
+  value,
+  onChange,
+}: {
+  options: Owner[];
+  value: Owner;
+  onChange: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (
+        e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)
+      )
+        setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div className="aed-menu" ref={box}>
+      <Btn icon={ListFilter} expanded={open} onClick={() => setOpen(!open)}>
+        {value.key === "all" ? "Filter by owner" : value.label}
+      </Btn>
+      {open && (
+        <div className="aed-menu-list" role="menu" aria-label="Owner">
+          {options.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              role="menuitemradio"
+              aria-checked={o.key === value.key}
+              onClick={() => {
+                onChange(o.key);
+                setOpen(false);
+              }}
+            >
+              <span>{o.label}</span>
+              <span className="aed-num">{o.rows.length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the people-only checks call for, in words, from the kinds present. */
+function callsFor(rows: OwedRow[]) {
+  const kinds = new Set(rows.map((r) => r.kind));
+  const parts = [
+    kinds.has("decision") && "a decision",
+    kinds.has("click-through") && "a walk through the app",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" or ") : "a person";
+}
+
+/** The checks no agent can do, everyone's by default, with their owners and the first few shown. */
+function Checks({ ctx, owed, user }: { ctx: Context; owed: OwedRow[]; user: User | null }) {
+  const [ownerKey, setOwner] = useState("all");
+  if (!ctx.reads.owed)
+    return (
+      <Block>
+        <Reading title="Owed checks were not read">{ctx.reads.owedReason}</Reading>
+      </Block>
+    );
+  const human = owed.filter((r) => humanOnly(r.kind));
+  const all = (
+    <ActLink view={VIEW.work} params={{ tab: "owed", who: "everyone" }}>
+      All {plural(owed.length, "check")}
+    </ActLink>
+  );
+  if (!human.length)
+    return (
+      <Block>
+        <Reading title="No check needs a person" actions={owed.length ? all : undefined}>
+          {owed.length
+            ? `None of the ${plural(owed.length, "owed check")} calls for a decision or a walk through the app.`
+            : "No landed effort has an open check."}
+        </Reading>
+      </Block>
+    );
+  const options = owners(human, user);
+  const owner = options.find((o) => o.key === ownerKey) ?? options[0];
+  const list = owner.rows;
+  const showing =
+    owner.key === "all"
+      ? "Showing checks for everyone in the project."
+      : owner.key === "none"
+        ? "Showing checks with no owner."
+        : `Showing checks assigned to ${owner.key === "mine" ? "you" : owner.label}.`;
+  return (
+    <>
+      <Block>
+        <Reading
+          title={`${plural(human.length, "check")} ${human.length === 1 ? "needs" : "need"} a person`}
+          actions={
+            <>
+              <ActLink
+                view={VIEW.work}
+                params={{ tab: "owed", only: "you", who: "everyone" }}
+                icon={ArrowRight}
+              >
+                See all {human.length}
+              </ActLink>
+              {owed.length > human.length && all}
+            </>
+          }
+        >
+          These checks call for {callsFor(human)}. {showing}
+        </Reading>
+      </Block>
+      <Block>
+        <Heading
+          title="Checks to review"
+          tail={<OwnerMenu options={options} value={owner} onChange={setOwner} />}
+        />
+        {!list.length ? (
+          <p className="aed-subtle">None of these checks is assigned to {owner.label}.</p>
+        ) : (
+          list.slice(0, 3).map((r) => {
+            const kind = KIND[r.kind] ?? KIND["click-through"];
+            const who =
+              user && assignedTo(r, user) ? "Yours" : (r.item.assignee?.name ?? "No owner");
+            return (
+              <Row
+                key={r.item.ref}
+                size="lg"
+                icon={kind.icon}
+                name={
+                  <span className="aed-clamp1" title={r.text}>
+                    <InlineText text={r.text} />
+                  </span>
+                }
+                detail={
+                  <>
+                    {kind.label}
+                    <Sep />
+                    {r.effort.name}
+                    <Sep />
+                    {who}
+                    {r.overdue && (
+                      <>
+                        <Sep />
+                        <span className="aed-warn">Overdue</span>
+                      </>
+                    )}
+                  </>
+                }
+                edge={
+                  r.kind === "decision" ? (
+                    <RecordAct path={r.effort.path}>Read context</RecordAct>
+                  ) : (
+                    <ChatLink
+                      text={owedCheck(
+                        { id: r.effort.id, title: r.effort.name, path: r.effort.path },
+                        r.text,
+                        r.kind,
+                      )}
+                    >
+                      Get steps
+                    </ChatLink>
+                  )
+                }
+              />
+            );
+          })
+        )}
+        {list.length > 3 && (
+          <p className="aed-subtle">
+            {plural(list.length - 3, "more check")} in{" "}
+            <ActLink view={VIEW.work} params={{ tab: "owed", only: "you", who: "everyone" }}>
+              Work
+            </ActLink>
+            .
+          </p>
+        )}
+      </Block>
+    </>
+  );
 }
 
 /**
- * Where a Needs-you row opens: its list, its decision inside its owner, or its record. A list of
- * efforts keeps Needs you's owner scope (the user's and unowned ones), so it opens what the row counted.
+ * Efforts the default branch still marks planned or active, oldest first. One a pull request or
+ * branch is changing says so beside its id.
  */
-function RowTarget({ ctx, row, user }: { ctx: Context; row: Row; user: User | null }) {
-  const target = row.target as Target;
-  const list = target.list ? LISTS[target.list] : null;
-  if (list)
-    return (
-      <ViewLink
-        view={list.view}
-        params={
-          user && list.params.tab === "inflight" ? { ...list.params, who: "mine" } : list.params
+function StillActive({ ctx }: { ctx: Context }) {
+  const active = ctx.efforts
+    .filter((e) => {
+      const status = statusOnDefault(e, ctx);
+      return e.onDefault && status !== "complete" && status !== "archived";
+    })
+    .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
+  if (!active.length) return null;
+  return (
+    <Block>
+      <Heading
+        title="Efforts still marked active"
+        tail={
+          <ActLink view={VIEW.work} params={{ tab: "inflight" }} icon={ArrowUpRight}>
+            Open Work
+          </ActLink>
         }
-      >
-        {list.label}
-      </ViewLink>
-    );
-  if (!target.path) return null;
-  const effort = ctx.effortsByPath.get(target.path);
-  const spec = ctx.portfolio.specs.find((s) => s.path === target.path);
-  const kind = spec?.kind ?? effort?.form ?? null;
-  const open =
-    row.signal === "decision" ? (
-      <RecordLink
-        path={target.path}
-        kind={kind}
-        params={{ decision: target.ref ?? "" }}
-        className="aed-pl"
-      >
-        Open the decision
-      </RecordLink>
-    ) : effort && !effort.onDefault && target.ref ? (
-      <ViewLink view={VIEW.branch} params={branchParams(target.path, target.ref, target.tip)}>
-        Open from {target.ref}
-      </ViewLink>
-    ) : (
-      <RecordLink path={target.path} className="aed-pl">
-        Open the effort
-      </RecordLink>
-    );
+      />
+      {active.slice(0, 4).map((e) => {
+        const pr = liveEntry(e, ctx)?.ref.pr;
+        return (
+          <Row
+            key={e.path}
+            icon={Files}
+            name={e.name}
+            detail={
+              <>
+                <span className="aed-mono">{e.id}</span>
+                {pr && (
+                  <>
+                    <Sep />
+                    In review in #{pr.number}
+                  </>
+                )}
+              </>
+            }
+            edge={<RecordAct path={e.path}>Review effort</RecordAct>}
+          />
+        );
+      })}
+      {active.length > 4 && (
+        <p className="aed-subtle">
+          {plural(active.length - 4, "more effort")} in{" "}
+          <ActLink view={VIEW.work} params={{ tab: "inflight" }}>
+            Work
+          </ActLink>
+          .
+        </p>
+      )}
+    </Block>
+  );
+}
+
+const DRIFT_WORD: Record<string, [string, string]> = {
+  ready: ["ready", "ready"],
+  draft: ["draft", "drafts"],
+};
+
+/**
+ * Stories a completed effort included that are still draft or ready, split by authored status;
+ * each link opens Settle narrowed to exactly that set.
+ */
+function StoryReview({ ctx }: { ctx: Context }) {
+  const grid = driftGrid(ctx);
+  const cells = grid.drift
+    .map(([r, c]) => ({ row: r, cell: `${r}:${c}`, ids: grid.cells[r][c] }))
+    .sort((a, b) => Number(b.row === "ready") - Number(a.row === "ready"));
+  const ids = cells.flatMap((c) => c.ids);
+  const specs = new Set(ids.map((id) => ctx.storiesById.get(id)?.specId)).size;
+  return (
+    <Block>
+      <Heading
+        title="Story review"
+        tail={
+          <ActLink view={VIEW.upkeep} params={{ tab: "drift" }}>
+            Open Drift
+          </ActLink>
+        }
+      />
+      {ids.length ? (
+        <Reading
+          title={`${plural(ids.length, "story", "stories")} in ${plural(specs, "spec")}`}
+          actions={cells.map((c) => (
+            <ActLink key={c.cell} view={VIEW.upkeep} params={{ tab: "settle", cell: c.cell }}>
+              Review {c.ids.length} {DRIFT_WORD[c.row]?.[c.ids.length === 1 ? 0 : 1] ?? c.row}
+            </ActLink>
+          ))}
+        >
+          A completed effort included these stories. Check the criteria before changing their
+          status.
+        </Reading>
+      ) : (
+        <Reading title="No story waits for review">
+          Every story a completed effort included is marked satisfied.
+        </Reading>
+      )}
+    </Block>
+  );
+}
+
+function Explore({ ctx }: { ctx: Context }) {
+  const p = ctx.portfolio;
+  const go = <Icon of={ChevronRight} />;
+  return (
+    <Block>
+      <Heading title="Explore the project" />
+      <Row
+        icon={BookOpen}
+        name={plural(p.specs.length, "spec")}
+        detail={plural(p.stories.length, "story", "stories")}
+        edge={go}
+        view={VIEW.specs}
+      />
+      <Row
+        icon={GitPullRequest}
+        name={plural(ctx.efforts.length, "effort")}
+        detail="Work and delivery history"
+        edge={go}
+        view={VIEW.work}
+      />
+      <Row
+        icon={GitFork}
+        name="Decision log"
+        detail={
+          p.decisions.length
+            ? `${plural(p.decisions.length, "recorded decision")} and open questions`
+            : "Recorded decisions and open questions"
+        }
+        edge={go}
+        view={VIEW.decisions}
+      />
+    </Block>
+  );
+}
+
+const ABOUT = [
+  "Home starts with the checks an effort left for a person: decisions to make and walkthroughs of the app. The rest of the open checks are in Work.",
+  "Story review counts the stories a completed effort included that are still written as draft or ready. Each opens in Upkeep one at a time. Reviewing changes nothing: a status change is only previewed here, and applying it is a separate request.",
+  "Explore the project opens the specs, the efforts and the decision log. What this view can see says which sources were read.",
+];
+
+/**
+ * About this view: what each part of Home reads and where it leads. Its link and Find sit in the
+ * workspace header when it shows one (`inline` false), else above the page.
+ */
+function About({
+  open,
+  toggle,
+  find,
+  inline,
+}: {
+  open: boolean;
+  toggle: () => void;
+  find: () => void;
+  inline: boolean;
+}) {
   return (
     <>
-      {open}
-      {target.url && (
-        <a className="aed-pl" href={target.url} target="_blank" rel="noreferrer">
-          Pull request
-        </a>
+      {inline && (
+        <div className="aed-about">
+          <ActLink icon={Search} onClick={find}>
+            Find a spec or effort
+          </ActLink>
+          <ActLink icon={CircleHelp} onClick={toggle}>
+            {open ? "Hide about this view" : "About this view"}
+          </ActLink>
+        </div>
+      )}
+      {open && (
+        <div className="aed-explain aed-about-text">
+          {ABOUT.map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </div>
       )}
     </>
   );
 }
 
-function NeedsYou({
-  ctx,
-  user,
-  needs,
-}: {
-  ctx: Context;
-  user: User | null;
-  needs: ReturnType<typeof needsYou>;
-}) {
-  const { rows, checkedSignals, hidden } = needs;
-  if (!rows.length)
-    return (
-      <Section title="Needs you" count={0}>
-        <p className="aed-cap">
-          Nothing needs a person now. Checked:{" "}
-          {checkedSignals
-            .map((s) => (s.read ? s.label.toLowerCase() : `${s.label.toLowerCase()} (${s.reason})`))
-            .join("; ")}
-          .
-        </p>
-      </Section>
-    );
-  return (
-    <Section
-      title="Needs you"
-      count={rows.length + hidden}
-      caption={
-        <>
-          Most urgent first{user ? `, for ${user.name} and unassigned work` : ""}
-          {hidden ? `; ${hidden} more wait behind these ${NEEDS_YOU_LIMIT}` : ""}.
-          <About>
-            The order is fixed: changes ready to merge, decisions, owed checks, changes not ready,
-            landed efforts still open, quiet branches, then stories to settle. A signal with more
-            than {NEEDS_YOU_PER_SIGNAL} rows becomes one row that opens its list.
-          </About>
-        </>
-      }
-    >
-      <ol className="aed-moves">
-        {rows.map((row, i) => {
-          const target = row.target as Target;
-          return (
-            <li key={row.key}>
-              <span className="aed-move-n">{i + 1}</span>
-              <div>
-                <h3 className="aed-move-title">
-                  <InlineText text={row.title} />
-                </h3>
-                <p className="aed-move-reason">
-                  <InlineText text={row.reason} />
-                </p>
-                <div className="aed-acts">
-                  <RowTarget ctx={ctx} row={row} user={user} />
-                  <RowRequest
-                    shown
-                    label={asks(row)}
-                    draft={row.signal !== "merge-ready" && row.signal !== "quiet-branch"}
-                    text={modelRequest(
-                      row.request,
-                      target.path ? [{ path: target.path, ref: target.ref ?? null }] : [],
-                    )}
-                  />
-                </div>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    </Section>
-  );
-}
+const sentenceList = (xs: string[]) =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
 
-/**
- * The facts strip: each figure opens exactly the list it counts; zeros are faint. Owed checks are
- * everyone's; "Only you" is the user's and unassigned ones, as the Only you block counts them.
- */
-function Facts({
-  ctx,
-  ghRead,
-  owed,
-  human,
-}: {
-  ctx: Context;
-  ghRead: boolean;
-  owed: OwedRow[];
-  human: OwedRow[];
-}) {
-  const review = flightRows(ctx).filter((r) => r.position.key === "in-review").length;
-  const settle = ctx.portfolio.stories.filter((s) => storyState(s, ctx).key === "delivered");
-  const unclosed = upkeep(ctx).unclosed;
-  const latest =
-    cadence(ctx)
-      .weeks.flatMap((w) => w.efforts)
-      .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
-  const fact = (
-    label: string,
-    value: string | number,
-    sub: string,
-    view: string,
-    params: Record<string, string>,
-  ) => (
-    <ViewLink
-      view={view}
-      params={params}
-      className={`aed-fact${value === 0 ? " aed-fact-zero" : ""}`}
-      label={`${value} ${label}, ${sub}`}
-    >
-      <span className="aed-fact-label">{label}</span>
-      <span className="aed-fact-value">{value}</span>
-      <span className="aed-fact-sub">{sub}</span>
-    </ViewLink>
-  );
+/** What the page read, as one sentence, with each source behind Show details. */
+function CanSee({ ctx, live, history }: { ctx: Context; live: LiveRead; history: string | null }) {
+  const [open, setOpen] = useState(false);
+  const missing = [
+    history || !ctx.reads.git ? "Git history" : null,
+    live.git ? "active branches" : null,
+    live.git || live.gh ? "pull requests" : null,
+    ctx.reads.owed ? null : "owed checks",
+  ].filter((x): x is string => Boolean(x));
+  const unread = sentenceList(missing);
+  const sentence = live.pending
+    ? "Using records on the default branch. Reading branches and pull requests…"
+    : missing.length
+      ? `Using records on the default branch. ${unread[0].toUpperCase()}${unread.slice(1)} ${missing.length > 1 || missing[0].endsWith("s") ? "were" : "was"} not read.`
+      : "Using records on the default branch, Git history, active branches and pull requests.";
+  const p = ctx.portfolio;
+  const rows: [string, string][] = [
+    [
+      "Records",
+      `${plural(p.specs.length, "spec")}, ${plural(p.stories.length, "story", "stories")}, ${plural(ctx.efforts.length, "effort")}, ${plural(p.decisions.length, "decision")}`,
+    ],
+    ["Branches", live.pending ? "reading…" : live.git ? `not read: ${live.git}` : "read"],
+    [
+      "Pull requests",
+      live.pending ? "reading…" : live.git ? "not read" : live.gh ? `not read: ${live.gh}` : "read",
+    ],
+    [
+      "Landing history",
+      history ? `not read: ${history}` : ctx.reads.git ? "read from Git" : "not read",
+    ],
+    ["Owed checks", ctx.reads.owed ? "read" : `not read: ${ctx.reads.owedReason}`],
+  ];
   return (
-    <div className="aed-facts">
-      {fact(
-        "In review",
-        ghRead ? review : "—",
-        ghRead ? plural(review, "open pull request") : "PR state not read",
-        VIEW.work,
-        { tab: "inflight", position: "in-review" },
-      )}
-      {fact(
-        "Owed checks",
-        ctx.reads.owed ? owed.length : "—",
-        ctx.reads.owed ? `${owed.filter((r) => r.overdue).length} overdue` : "not read",
-        VIEW.work,
-        { tab: "owed", who: "everyone" },
-      )}
-      {fact(
-        "Only you",
-        ctx.reads.owed ? human.length : "—",
-        ctx.reads.owed ? "click-throughs, decisions" : "not read",
-        VIEW.work,
-        { tab: "owed", only: "you" },
-      )}
-      {fact(
-        "Stories to settle",
-        settle.length,
-        `in ${plural(new Set(settle.map((s) => s.specId)).size, "spec")}`,
-        VIEW.upkeep,
-        { tab: "settle" },
-      )}
-      {fact("Unclosed efforts", unclosed.length, "landed, not closed clean", VIEW.upkeep, {
-        tab: "unclosed",
-      })}
-      {latest ? (
-        <RecordLink path={latest.path} className="aed-fact aed-fact-wide">
-          <span className="aed-fact-label">Latest landed</span>
-          <span className="aed-fact-value">{day(latest.date)}</span>
-          <span className="aed-fact-sub">{latest.name}</span>
-        </RecordLink>
-      ) : null}
-    </div>
-  );
-}
-
-const ago = (iso: string | null | undefined, now: Date) => {
-  if (!iso) return "";
-  const d = Math.floor((now.getTime() - new Date(iso).getTime()) / 86_400_000);
-  return d <= 0 ? "today" : d === 1 ? "1 day" : d < 14 ? `${d} days` : `${Math.floor(d / 7)} weeks`;
-};
-
-/** Pull requests and branches carrying effort records: in review first, then quiet or active branches. */
-function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
-  const changes = rows.filter((r) => isChange(r.position.key));
-  const shown = changes.slice(0, 6);
-  return (
-    <Section
-      title="Waiting on you"
-      count={changes.length}
-      caption={
-        <>
-          Pull requests and branches with effort records, in review first.
-          <About>
-            The marks run plan (scope, approval, closed), change (pull request, checks, review),
-            then landing (landed, owed checks). A filled mark is met; a hollow one is not.
-          </About>
-        </>
-      }
-      controls={
-        changes.length > shown.length ? (
-          <ViewLink view={VIEW.work} params={{ tab: "inflight", changes: "true" }}>
-            All {changes.length} in flight
-          </ViewLink>
-        ) : undefined
-      }
-      empty={
-        changes.length
-          ? undefined
-          : ctx.reads.git
-            ? "No pull request or branch carries an effort record."
-            : "Branches were not read, so none is listed."
-      }
-    >
-      {() => (
-        <table className="aed-table aed-waiting">
-          <thead>
-            <tr>
-              <th>Change</th>
-              <th>Effort</th>
-              <th>State</th>
-              <th>Gates</th>
-              <th className="aed-r">Last commit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r) => {
-              const tip = liveEntry(r.effort, ctx)?.ref.tipDate ?? null;
-              return (
-                <tr key={r.effort.path}>
-                  <td className="aed-nw">
-                    {r.pr ? (
-                      <a className="aed-pl" href={r.pr.url} target="_blank" rel="noreferrer">
-                        #{r.pr.number}
-                        {r.pr.isDraft ? " (draft)" : ""}
-                      </a>
-                    ) : (
-                      <span className="aed-muted">branch</span>
-                    )}
-                    {r.refName && <span className="aed-id aed-sub">{r.refName}</span>}
-                  </td>
-                  <td data-label="Effort">
-                    <EffortLink effort={r.effort} refName={r.refName} tip={r.tip}>
-                      {r.effort.name}
-                    </EffortLink>
-                    <span className="aed-id aed-sub">{r.effort.id}</span>
-                  </td>
-                  <td data-label="State">{changeState(ctx, r)}</td>
-                  <td data-label="Gates">
-                    <GateTrack gates={gateTrack(r.effort, ctx)} next />
-                  </td>
-                  <td data-label="Last commit" className="aed-r">
-                    {!tip
-                      ? "—"
-                      : ago(tip, ctx.now) === "today"
-                        ? "today"
-                        : `${ago(tip, ctx.now)} ago`}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-    </Section>
-  );
-}
-
-/** Click-throughs and decisions owed on landed work: the checks no agent can do, oldest first. */
-function OnlyYou({ rows, user }: { rows: OwedRow[]; user: User | null }) {
-  if (!rows.length) return null;
-  const shown = rows.slice(0, 5);
-  return (
-    <Section
-      title="Only you can do these"
-      count={rows.length}
-      caption={
-        <>
-          Click-throughs and decisions no agent can do, overdue first.
-          <About>
-            Owed{user ? ` by ${user.name} or by no one named` : ""}. An agent can give the steps and
-            check each one off once you confirm it.
-          </About>
-        </>
-      }
-      controls={
-        rows.length > shown.length ? (
-          <ViewLink view={VIEW.work} params={{ tab: "owed", only: "you" }}>
-            All {rows.length}
-          </ViewLink>
-        ) : undefined
-      }
-    >
-      <ul className="aed-rows">
-        {shown.map((r) => (
-          <li key={r.item.ref}>
-            <p className="aed-clamp1" title={r.text}>
-              <InlineText text={r.text} />
-            </p>
-            <div className="aed-row-meta">
-              <span>{r.kind[0].toUpperCase() + r.kind.slice(1)}</span>
-              <span>
-                <RecordLink path={r.effort.path}>{r.effort.name}</RecordLink>
-              </span>
-              <span>
-                {r.overdue ? "overdue, " : ""}
-                {r.item.due
-                  ? `due ${day(r.item.due)}`
-                  : r.landedAt
-                    ? `landed ${day(r.landedAt)}`
-                    : "not landed"}
-              </span>
-              <RowRequest
-                shown
-                label="Get the steps"
-                text={owedCheck(
-                  { id: r.effort.id, title: r.effort.name, path: r.effort.path },
-                  r.text,
-                  r.kind,
-                )}
-              />
+    <Block>
+      <Heading title="What this view can see" />
+      <p className="aed-subtle">{sentence}</p>
+      <div className="aed-actions">
+        <ActLink icon={Info} onClick={() => setOpen(!open)}>
+          {open ? "Hide details" : "Show details"}
+        </ActLink>
+      </div>
+      {open && (
+        <dl className="aed-sources">
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd className={v.startsWith("not read") ? "aed-muted" : undefined}>{v}</dd>
             </div>
-          </li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
-
-/** Where each state's count opens: exactly the stories it counts. */
-const CONTRACT_LINKS: Record<
-  string,
-  { view: string; params: Record<string, string>; label: string }
-> = {
-  satisfied: {
-    view: VIEW.specs,
-    params: { tab: "ledger", state: "satisfied" },
-    label: "satisfied",
-  },
-  delivered: { view: VIEW.upkeep, params: { tab: "settle" }, label: "delivered, not settled" },
-  "in-flight": {
-    view: VIEW.specs,
-    params: { tab: "ledger", state: "in-flight" },
-    label: "in flight",
-  },
-  ready: { view: VIEW.specs, params: { tab: "next" }, label: "ready, in no effort" },
-  draft: { view: VIEW.specs, params: { tab: "ledger", state: "draft" }, label: "draft" },
-};
-
-/** Every story in one proportional bar by derived state, with each count opening its stories. */
-function Contracts({ ctx }: { ctx: Context }) {
-  const counts: Record<string, number> = {};
-  for (const s of ctx.portfolio.stories) {
-    const k = storyState(s, ctx).key;
-    counts[k] = (counts[k] ?? 0) + 1;
-  }
-  // Ready leaves out archived and superseded specs, as Next does; those stories are counted apart.
-  const ready = readyBySpec(ctx).reduce((n, g) => n + g.stories.length, 0);
-  const retired = (counts.ready ?? 0) - ready;
-  counts.ready = ready;
-  const total = ctx.portfolio.stories.length;
-  const parts = [
-    ...STATE_ORDER.map((s) => ({ key: s as string, n: counts[s] ?? 0 })),
-    { key: "retired", n: retired },
-  ].filter((p) => p.n > 0);
-  return (
-    <Section
-      title="Contracts at a glance"
-      caption={`${plural(total, "story", "stories")} in ${plural(ctx.portfolio.specs.length, "spec")}, placed by evidence.`}
-    >
-      {total > 0 && (
-        <div
-          className="aed-bar"
-          role="img"
-          aria-label={parts
-            .map((p) => `${p.n} ${CONTRACT_LINKS[p.key]?.label ?? "ready in retired specs"}`)
-            .join(", ")}
-        >
-          {parts.map((p) => (
-            <span key={p.key} data-s={p.key} style={{ flexGrow: p.n }} />
           ))}
-        </div>
+        </dl>
       )}
-      <p className="aed-legend aed-legend-lg">
-        {parts.map((p) =>
-          CONTRACT_LINKS[p.key] ? (
-            <ViewLink
-              key={p.key}
-              view={CONTRACT_LINKS[p.key].view}
-              params={CONTRACT_LINKS[p.key].params}
-            >
-              <StateMark state={p.key} label={`${p.n} ${CONTRACT_LINKS[p.key].label}`} />
-            </ViewLink>
-          ) : (
-            <span key={p.key} className="aed-faint">
-              {p.n} ready in archived or superseded specs
-            </span>
-          ),
-        )}
-      </p>
-    </Section>
-  );
-}
-
-function SinceRelease({ ctx }: { ctx: Context }) {
-  const w = releaseWindow(ctx);
-  const basis = w.tag
-    ? `since ${w.tag} (${day(w.since)})`
-    : "in the last 14 days, since no release tag was read";
-  return (
-    <Section
-      title="Since the last release"
-      count={w.efforts.length}
-      caption={
-        w.efforts.length
-          ? `Efforts landed ${basis}. Dates come from Git where it was read, else from the note.`
-          : undefined
-      }
-      empty={w.efforts.length ? undefined : `Nothing landed ${basis}.`}
-    >
-      {() => (
-        <ul className="aed-rows">
-          {w.efforts.map((e) => (
-            <li key={e.path} className="aed-row-head">
-              <RecordLink path={e.path}>{e.name}</RecordLink>
-              <span className="aed-id">{e.id}</span>
-              <span className="aed-row-end aed-muted aed-num">
-                {day(e.date)}
-                {e.source !== "git" ? ` (${e.source})` : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+    </Block>
   );
 }
 
@@ -621,74 +569,73 @@ function FirstDay() {
 }
 
 export default function Home() {
-  const { ctx, query, notices, live } = useDelivery({ live: true, history: true });
+  const { ctx, query, notices, live, history } = useDelivery({
+    live: true,
+    history: true,
+    readNotices: false,
+  });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx && !live.read.pending) markReady();
   }, [ctx, live.read.pending, markReady]);
   const empty = ctx && !ctx.portfolio.specs.length && !ctx.efforts.length;
-  const flights = ctx ? flightRows(ctx) : [];
   const user = useCurrentUser();
   const owed = ctx ? owedChecks(ctx) : [];
-  const human = ctx
-    ? owedChecks(ctx, { user: user?.path ?? null }).filter((r) => humanOnly(r.kind))
-    : [];
-  const needs = ctx ? needsYou(ctx, { user: user?.path ?? null }) : null;
-  const delivered = ctx
-    ? ctx.portfolio.stories.filter((s) => storyState(s, ctx).key === "delivered").length
-    : 0;
-  const proposed = ctx ? ctx.portfolio.decisions.filter((d) => d.status === "proposed").length : 0;
+  const nav = usePageNavigation();
+  const [about, setAbout] = useState(false);
+  const toggle = () => setAbout((open) => !open);
+  // Search where the specs and efforts live; the vault root when they share no folder.
+  const find = () =>
+    nav.openSearch({
+      folder:
+        (ctx && commonFolder([...ctx.portfolio.specs, ...ctx.efforts].map((r) => r.path))) || "/",
+    });
+  const header = useViewHeader(
+    ctx && !empty
+      ? {
+          actions: [
+            { id: "find", label: "Find a spec or effort", icon: "search", onSelect: find },
+            {
+              id: "about",
+              label: about ? "Hide about this view" : "About this view",
+              icon: "circle-help",
+              place: "tabs",
+              onSelect: toggle,
+            },
+          ],
+        }
+      : null,
+  );
   return (
     <Page>
-      <AreaHeader title="Agentic Engineering" hideTitle>
-        {ctx && !empty && (
-          <>
-            <ViewLink view={VIEW.specs}>{plural(ctx.portfolio.specs.length, "spec")}</ViewLink> hold{" "}
-            {plural(ctx.portfolio.stories.length, "story", "stories")}, of which{" "}
-            <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
-              {delivered} are delivered but not settled
-            </ViewLink>
-            . {plural(ctx.efforts.length, "effort")}:{" "}
-            <ViewLink view={VIEW.work} params={{ tab: "shipped" }}>
-              {cadence(ctx).landed} landed
-            </ViewLink>
-            ,{" "}
-            <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
-              {flights.length} in flight
-            </ViewLink>
-            {proposed > 0 && (
-              <>
-                ;{" "}
-                <ViewLink view={VIEW.decisions} params={{ tab: "waiting" }}>
-                  {plural(proposed, "decision")} waiting
-                </ViewLink>
-              </>
-            )}
-            .
-          </>
-        )}
-      </AreaHeader>
+      <h1 className="aed-sr">Agentic Engineering</h1>
       <Notices items={notices} />
       {!ctx ? (
-        <Section title="Needs you" status={sectionStatus(query)} what="the portfolio">
+        <Section title="Checks" status={sectionStatus(query)} what="the portfolio">
           {() => null}
         </Section>
       ) : empty ? (
         <FirstDay />
       ) : (
-        <>
-          <Facts
-            ctx={ctx}
-            ghRead={!live.read.gh && !live.read.git && !live.read.pending}
-            owed={owed}
-            human={human}
+        <div className="aed-home">
+          <About open={about} toggle={toggle} find={find} inline={!header.shown} />
+          <Split
+            label="Story review and the project"
+            main={
+              <>
+                <Checks ctx={ctx} owed={owed} user={user} />
+                <StillActive ctx={ctx} />
+              </>
+            }
+            side={
+              <>
+                <StoryReview ctx={ctx} />
+                <Explore ctx={ctx} />
+                <CanSee ctx={ctx} live={live.read} history={history.reason} />
+              </>
+            }
           />
-          {needs && <NeedsYou ctx={ctx} user={user} needs={needs} />}
-          <WaitingOnYou ctx={ctx} rows={flights} />
-          <OnlyYou rows={human} user={user} />
-          <Contracts ctx={ctx} />
-          <SinceRelease ctx={ctx} />
-        </>
+        </div>
       )}
     </Page>
   );

@@ -77,7 +77,9 @@ import {
   EXPERIENCE_FRAME_VALUE,
   OPEN_NOTE_MESSAGE,
   VIEW_RENDERED_MESSAGE,
+  type IssueGroupTarget,
   type IssueScope,
+  type IssueTarget,
 } from "../src/lib/customViewMessages";
 import { useStagedQuery, type StagedSession } from "../src/staging/stagedQuery";
 import {
@@ -109,7 +111,7 @@ export {
   validationScopeKey,
 } from "./schemaData";
 
-export type { IssueScope };
+export type { IssueGroupTarget, IssueScope, IssueTarget };
 
 export { ValidationCheck } from "../src/components/StatusMark";
 
@@ -145,6 +147,18 @@ export { RelativeTime, sharedLabelPrefix, typeLabel } from "./format";
 export { SendToChatButton, type SendToChatButtonProps } from "./sendToChatButton";
 
 export { useFullWindow, type FullWindow } from "./fullWindow";
+
+/** `openView` params that open a type's Table at only these note paths for one visit. */
+export { recordsParams } from "../src/views/recordsFilter";
+
+export {
+  useViewHeader,
+  type HeaderIcon,
+  type ViewHeaderActionInput,
+  type ViewHeaderInput,
+  type ViewHeaderState,
+  type ViewHeaderSwitchInput,
+} from "./header";
 
 export {
   citeTarget,

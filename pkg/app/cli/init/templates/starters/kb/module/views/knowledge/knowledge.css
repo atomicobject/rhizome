@@ -483,3 +483,114 @@
     padding: 12px var(--sp-6, 18px);
   }
 }
+
+/* The filter bar: a band under the tabs with the search term, active filters as chips, Clear
+   filters, and the result count with the page's own controls at the right. */
+.ak-page > .kb-filterbar:first-child,
+.ak-page > .text-risk + .kb-filterbar {
+  margin: -14px calc(-1 * var(--sp-6, 18px)) 0;
+}
+.ak-filters.kb-filterbar {
+  max-width: none;
+  align-items: center;
+  gap: 8px 13px;
+  padding: 11px var(--sp-6, 18px);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+.kb-term {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 7px;
+  width: 197px;
+  height: 29px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.kb-term:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+.kb-term input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: 400 14px var(--font-sans);
+  color: var(--text);
+}
+.kb-term button,
+.kb-chip button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.kb-term button:hover,
+.kb-chip button:hover {
+  color: var(--text);
+  background: var(--surface-strong);
+}
+.kb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface-strong);
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.kb-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.kb-pick select {
+  appearance: none;
+  height: 26px;
+  min-height: 0;
+  max-width: 190px;
+  padding: 0 26px 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  font: 400 13px var(--font-sans);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.kb-pick svg {
+  position: absolute;
+  right: 8px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.kb-filtertail {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
+}
+.kb-results {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.kb-term input:focus-visible {
+  outline: 0;
+}
+.kb-term input::-webkit-search-cancel-button {
+  display: none;
+}

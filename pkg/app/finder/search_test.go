@@ -94,6 +94,7 @@ func TestEmptyQueryListsFrecentThenRecentlyChanged(t *testing.T) {
 	got := c.Search(context.Background(), Query{Now: now, Opens: opens, Limit: 4})
 	require.Equal(t, []string{"old.md", "main.go", "new.md", "mid.md"}, paths(got))
 	require.Equal(t, []string{"main.go"}, paths(c.Search(context.Background(), Query{Now: now, Opens: opens, Kind: KindCode})))
+	require.Equal(t, []string{"old.md"}, paths(c.Search(context.Background(), Query{Now: now, Opens: opens, Kind: KindNote, OpenedOnly: true})), "opened-only never fills with changed notes")
 }
 
 func TestMatchRangesUseUTF16Units(t *testing.T) {

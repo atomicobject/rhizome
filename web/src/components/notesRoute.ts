@@ -4,6 +4,7 @@ import type {
   OntologyTypeSummary,
   ValidationScope,
 } from "../api/types";
+import type { IssueGroupTarget } from "../lib/customViewMessages";
 import { formatTypeName } from "../lib/typeNames";
 import { decodeURLFragment, encodeURLFragment } from "../lib/noteDeepLink";
 import {
@@ -35,6 +36,21 @@ export type NotesRouteSelection =
   | { kind: "group"; group: string }
   | { kind: "type"; slug: string };
 
+export type ProblemsTarget = ValidationScope | IssueGroupTarget;
+
+export function sameProblemsTarget(a?: ProblemsTarget | null, b?: ProblemsTarget | null) {
+  if (a?.kind === "group" || b?.kind === "group")
+    return (
+      a?.kind === "group" &&
+      b?.kind === "group" &&
+      a.check === b.check &&
+      a.code === b.code &&
+      a.variant === b.variant
+    );
+
+  return a?.kind === b?.kind && a?.key === b?.key;
+}
+
 export type NotesLocation = {
   selection: NotesRouteSelection;
   note: string | null;
@@ -49,7 +65,7 @@ export type NotesLocation = {
   search?: string | null;
   searchFilters?: SearchFilters;
   searchTabID?: string | null;
-  issueScope?: ValidationScope | null;
+  issueScope?: ProblemsTarget | null;
   issueKey?: string | null;
   /** The shown view's param values: every query key the route does not own (SPEC-0135 R6a). */
   viewParams?: string | null;
@@ -73,7 +89,7 @@ export type NotesLocationOptions = {
   noteType?: string | null;
   folder?: string | null;
   searchTabID?: string | null;
-  issueScope?: ValidationScope | null;
+  issueScope?: ProblemsTarget | null;
   issueKey?: string | null;
   viewParams?: string | null;
 };
@@ -97,16 +113,26 @@ const ROUTE_KEYS = new Set([
   "searchTab",
 ]);
 
+/** The keys a group-scoped Problems route also owns; elsewhere they are view params. */
+const ISSUE_GROUP_KEYS = new Set(["issueCheck", "issueCode", "issueVariant"]);
+
 /** How much of a tab's view params a tab keeps, like its other stored state. */
 const VIEW_PARAMS_LIMIT = { keys: 32, length: 2048 };
 
 /** View params as a tab keeps them: route keys removed, bounded, empty as null. */
-export function boundedViewParams(value: string | null | undefined): string | null {
+export function boundedViewParams(
+  value: string | null | undefined,
+  issueGroup = false,
+): string | null {
   if (!value) return null;
   const kept = new URLSearchParams();
+  const params = new URLSearchParams(value);
+  const group = issueGroup || params.get("issueScopeKind") === "group";
 
-  for (const [key, entry] of new URLSearchParams(value)) {
-    if (ROUTE_KEYS.has(key) || kept.size >= VIEW_PARAMS_LIMIT.keys) continue;
+  for (const [key, entry] of params) {
+    if (ROUTE_KEYS.has(key) || (group && ISSUE_GROUP_KEYS.has(key))) continue;
+
+    if (kept.size >= VIEW_PARAMS_LIMIT.keys) continue;
     kept.append(key, entry);
   }
 
@@ -197,10 +223,7 @@ export function parseNotesLocation(pathname: string, search: string, hash: strin
 
   if (note && params.has("structural")) location.structural = params.get("structural");
 
-  const issueScope = parseIssueScope(
-    params.get("issueScopeKind"),
-    params.get("issueScopeKey") || undefined,
-  );
+  const issueScope = parseIssueScope(params);
 
   if (issueScope) location.issueScope = issueScope;
   const issueKey = params.get("issue") || null;
@@ -268,7 +291,13 @@ export function buildNotesLocation({
   if (issueScope) {
     params.set("issueScopeKind", issueScope.kind);
 
-    if (issueScope.key) params.set("issueScopeKey", issueScope.key);
+    if (issueScope.kind === "group") {
+      params.set("issueCheck", issueScope.check);
+
+      if (issueScope.code) params.set("issueCode", issueScope.code);
+
+      if (issueScope.variant) params.set("issueVariant", issueScope.variant);
+    } else if (issueScope.key) params.set("issueScopeKey", issueScope.key);
   }
 
   if (issueKey) params.set("issue", issueKey);
@@ -298,7 +327,9 @@ export function buildNotesLocation({
     params.set("noteQuery", query);
   }
 
-  for (const [key, value] of new URLSearchParams(boundedViewParams(viewParams) ?? ""))
+  for (const [key, value] of new URLSearchParams(
+    boundedViewParams(viewParams, issueScope?.kind === "group") ?? "",
+  ))
     params.append(key, value);
 
   const queryString = params.toString();
@@ -308,7 +339,23 @@ export function buildNotesLocation({
   return `${notesPathForSelection(selection)}${suffix}${noteFragment}`;
 }
 
-function parseIssueScope(kind: string | null, key: string | undefined): ValidationScope | null {
+function parseIssueScope(params: URLSearchParams): ProblemsTarget | null {
+  const kind = params.get("issueScopeKind");
+  const key = params.get("issueScopeKey");
+
+  if (kind === "group") {
+    const check = params.get("issueCheck");
+
+    return check?.trim()
+      ? {
+          kind,
+          check,
+          code: params.get("issueCode") ?? "",
+          variant: params.get("issueVariant") ?? "",
+        }
+      : null;
+  }
+
   if (kind === "global") return { kind: "global" };
 
   if (

@@ -1,303 +1,38 @@
-// Upkeep (SPEC-0143 US6): where the record disagrees with the evidence. Settle leads (stories
-// delivered but unmarked, previewed before any request), then the drift grid of authored against
-// derived story state, efforts left unclosed, and record gaps, each grouped by reason with one
-// request per group and a quiet request per row.
-import { useEffect } from "react";
-import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { deliveredWith, driftGrid, liveEntry, retiredSpec, upkeep } from "./lib/model.mjs";
-import { fixRecords, modelRequest, settleStories } from "./lib/requests.mjs";
+// Upkeep (SPEC-0143 US6): where the record disagrees with the evidence. Settle reviews the stories a
+// completed effort included one at a time, Drift places every story by written status against the
+// work that included it, Compare checks Settle's list against the settle action's own preview, and
+// Unclosed and Record gaps group the rest by reason with one request per group.
+import { useEffect, useState } from "react";
+import {
+  Section,
+  sectionStatus,
+  useMarkReady,
+  usePageNavigation,
+  useViewParams,
+} from "@rhizome/kit";
+import { ArrowLeft, CircleHelp, Search } from "lucide-react";
+import { compareLists, driftGrid, liveEntry, upkeep } from "./lib/model.mjs";
+import { fixRecords, modelRequest } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
+import { DriftTab } from "./drift.tsx";
+import { SettleTab } from "./settle.tsx";
+import { COMPARE_TABS, CompareTab, previewStories, usePreview } from "./compare.tsx";
 import "./charts.css";
 import {
-  About,
-  AreaHeader,
-  AreaTabs,
+  ActLink,
+  Btn,
   InlineText,
   Notices,
   Page,
-  PrList,
+  PageHead,
+  PageTabs,
   RecordLink,
   RowRequest,
-  StateMark,
-  StoryLink,
-  VIEW,
-  ViewLink,
-  WritePreview,
-  plural,
+  commonFolder,
   useTab,
 } from "./parts.tsx";
 
 type Fix = ReturnType<typeof upkeep>["drift"][number];
-
-/** The efforts that delivered a story and their pull requests, as settle cites them. */
-function behind(ctx: Context, storyId: string) {
-  return (ctx.deliveredBy.get(storyId) ?? []).map((e) => ({ effort: e, ...deliveredWith(e, ctx) }));
-}
-
-function By({ items, also }: { items: ReturnType<typeof behind>; also?: boolean }) {
-  return (
-    <>
-      {also ? "also by" : "by"}{" "}
-      {items.map((b, i) => (
-        <span key={b.effort.path}>
-          {i > 0 ? ", " : ""}
-          <RecordLink path={b.effort.path}>{b.effort.name}</RecordLink>{" "}
-          <PrList prs={b.pullRequests} prose={b.prSource === "actual-delivered"} />
-        </span>
-      ))}
-    </>
-  );
-}
-
-function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
-  if (!rows.length)
-    return (
-      <p className="aed-cap">
-        Nothing to settle: no story frozen into a complete, landed effort still reads draft or
-        ready.
-      </p>
-    );
-  const bySpec = new Map<string, Fix[]>();
-  for (const r of rows) {
-    const specId = ctx.storiesById.get(r.key)?.specId ?? "";
-    bySpec.set(specId, [...(bySpec.get(specId) ?? []), r]);
-  }
-  const all = rows.map((r) => r.key);
-  return (
-    <>
-      <div className="aed-filters">
-        <span>
-          {plural(rows.length, "story", "stories")} in {plural(bySpec.size, "spec")} were frozen
-          into efforts that landed complete, and still read draft or ready.
-        </span>
-        <WritePreview
-          action="settle"
-          input={{ stories: all }}
-          route="settle"
-          label={`Preview settling all ${rows.length}`}
-          fallback={settleStories(
-            rows.map((r) => ({ id: r.key, path: r.path })),
-            "every delivered story",
-          )}
-        />
-      </div>
-      {[...bySpec].map(([specId, items]) => {
-        const spec = ctx.specsById.get(specId);
-        const by = items.map((r) => behind(ctx, r.key));
-        // What every row shares is said once, in the head: its authored status and the efforts behind
-        // every story; a row names only an effort the others do not share.
-        const common = by[0].filter((b) =>
-          by.every((row) => row.some((x) => x.effort === b.effort)),
-        );
-        const extra = by.map((row) =>
-          row.filter((x) => !common.some((c) => c.effort === x.effort)),
-        );
-        const status = (id: string) => ctx.storiesById.get(id)?.status ?? "";
-        const sharedStatus = items.every((r) => status(r.key) === status(items[0].key));
-        return (
-          <section key={specId} className="aed-group" aria-label={spec?.title ?? specId}>
-            <h3 className="aed-group-head">
-              {spec ? <RecordLink path={spec.path}>{spec.title}</RecordLink> : specId}
-              <span className="aed-id">{specId}</span>
-              {(common.length > 0 || sharedStatus) && (
-                <span className="aed-muted aed-group-note">
-                  {sharedStatus ? `authored ${status(items[0].key)}` : ""}
-                  {sharedStatus && common.length ? " · " : ""}
-                  {common.length ? <By items={common} /> : null}
-                </span>
-              )}
-              <span className="aed-row-end">
-                <WritePreview
-                  action="settle"
-                  input={{ stories: items.map((r) => r.key) }}
-                  route="settle"
-                  label={`Preview settling ${items.length}`}
-                  fallback={settleStories(
-                    items.map((r) => ({ id: r.key, title: r.title, path: r.path })),
-                    specId,
-                  )}
-                />
-              </span>
-            </h3>
-            <ul className="aed-rows">
-              {items.map((r, i) => (
-                <li key={r.key} className="aed-row-head">
-                  <StateMark state="delivered" label="" />
-                  <StoryLink
-                    story={{ id: r.key, path: r.path }}
-                    specKind={spec?.kind}
-                    className="aed-title"
-                  >
-                    {r.title}
-                  </StoryLink>
-                  {!r.title.startsWith(r.key.replace(/^.*-(US\d+)$/, "$1")) && (
-                    <span className="aed-id">{r.key.replace(`${specId}-`, "")}</span>
-                  )}
-                  {(!sharedStatus || extra[i].length > 0) && (
-                    <span className="aed-faint">
-                      {!sharedStatus ? `authored ${status(r.key)}` : ""}
-                      {!sharedStatus && extra[i].length ? " · " : ""}
-                      {extra[i].length ? <By items={extra[i]} also={common.length > 0} /> : null}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-    </>
-  );
-}
-
-const ROW_LABEL: Record<string, string> = {
-  draft: "Authored draft",
-  ready: "Authored ready",
-  satisfied: "Authored satisfied",
-};
-const COL_LABEL: Record<string, string> = {
-  open: "In no effort",
-  "in-flight": "In flight",
-  delivered: "Delivered",
-};
-
-function DriftTab({ ctx }: { ctx: Context }) {
-  const params = useViewParams();
-  const grid = driftGrid(ctx);
-  // With no cell chosen, the largest drift is open, so the page lists stories rather than ending at the grid.
-  const largest = [...grid.drift].sort(
-    ([r1, c1], [r2, c2]) => grid.cells[r2][c2].length - grid.cells[r1][c1].length,
-  )[0];
-  const [row, col] = typeof params.cell === "string" ? params.cell.split(":") : (largest ?? []);
-  const selected = row && col ? (grid.cells[row]?.[col] ?? null) : null;
-  // Only drift is shaded, so the healthy ready backlog never reads as the loudest cell.
-  const max = Math.max(1, ...grid.drift.map(([r, c]) => grid.cells[r][c].length));
-  const isDrift = (r: string, c: string) => grid.drift.some(([dr, dc]) => dr === r && dc === c);
-  // Next leaves archived and superseded specs out of ready; the grid counts every story, so say so.
-  const retired = grid.cells.ready.open.filter((id) =>
-    retiredSpec(ctx.specsById.get(ctx.storiesById.get(id)?.specId ?? "")),
-  ).length;
-  return (
-    <>
-      <figure>
-        <table className="aed-grid" aria-label="Authored story status by derived delivery">
-          <thead>
-            <tr>
-              <td />
-              {grid.cols.map((c) => (
-                <th key={c} scope="col">
-                  {COL_LABEL[c]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {grid.rows.map((r) => (
-              <tr key={r}>
-                <th scope="row">{ROW_LABEL[r]}</th>
-                {grid.cols.map((c) => {
-                  const n = grid.cells[r][c].length;
-                  const drift = isDrift(r, c) && n > 0;
-                  const tint = drift ? 12 + Math.round((n / max) * 26) : 0;
-                  return (
-                    <td
-                      key={c}
-                      aria-selected={row === r && col === c ? true : undefined}
-                      data-drift={drift ? "" : undefined}
-                      style={
-                        drift
-                          ? {
-                              background: `color-mix(in srgb, var(--aed-delivered) ${tint}%, var(--surface))`,
-                            }
-                          : undefined
-                      }
-                    >
-                      {n ? (
-                        <ViewLink
-                          view={VIEW.upkeep}
-                          params={{ tab: "drift", cell: `${r}:${c}` }}
-                          className=""
-                          label={`${n} ${ROW_LABEL[r].toLowerCase()}, ${COL_LABEL[c].toLowerCase()}`}
-                        >
-                          {n}
-                        </ViewLink>
-                      ) : (
-                        <span className="aed-faint">0</span>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <figcaption className="aed-cap">
-          All {grid.total} stories, authored status against what their efforts show. Shaded cells
-          are drift; select a count to list its stories.
-          {retired > 0 &&
-            ` Ready, in no effort includes ${retired} in archived or superseded specs, which Next leaves out.`}
-          <About>
-            Rows are the authored status; columns are what the efforts that froze each story show.
-            Shading deepens with the count. Drift is a story delivered but still authored draft or
-            ready, which Settle lists with previews. Authored satisfied with no effort reads as no
-            effort recorded, which is not drift.
-          </About>
-        </figcaption>
-      </figure>
-      {selected ? (
-        <Section
-          title={`${ROW_LABEL[row]}, ${COL_LABEL[col].toLowerCase()}`}
-          count={selected.length}
-          caption={
-            isDrift(row, col) ? (
-              <>
-                Drift: Settle lists these with a preview of each flip.{" "}
-                <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
-                  Open Settle
-                </ViewLink>
-              </>
-            ) : undefined
-          }
-        >
-          {[
-            ...selected.reduce((bySpec, id) => {
-              const specId = ctx.storiesById.get(id)?.specId ?? "";
-              return bySpec.set(specId, [...(bySpec.get(specId) ?? []), id]);
-            }, new Map<string, string[]>()),
-          ].map(([specId, ids]) => {
-            const spec = ctx.specsById.get(specId);
-            return (
-              <section key={specId} className="aed-group" aria-label={spec?.title ?? specId}>
-                <h3 className="aed-group-head">
-                  {spec ? <RecordLink path={spec.path}>{spec.title}</RecordLink> : specId}
-                  <span className="aed-id">{specId}</span>
-                  <span className="aed-muted">{ids.length}</span>
-                </h3>
-                <ul className="aed-rows">
-                  {ids.map((id) => {
-                    const story = ctx.storiesById.get(id);
-                    return (
-                      <li key={id} className="aed-row-head">
-                        <StoryLink
-                          story={{ id, path: story?.path ?? "" }}
-                          specKind={spec?.kind}
-                          className="aed-title"
-                        >
-                          {story?.title ?? id}
-                        </StoryLink>
-                        <span className="aed-id">{id.replace(`${specId}-`, "")}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            );
-          })}
-        </Section>
-      ) : null}
-    </>
-  );
-}
 
 /**
  * How each kind of finding reads as a group, and what its one request asks for every record in it.
@@ -430,8 +165,24 @@ function FixList({
   );
 }
 
+/** The folder every spec lives under, for a search scoped to stories. */
+const specFolder = (ctx: Context) => commonFolder(ctx.portfolio.specs.map((s) => s.path));
+
+const COUNTS_EXPLAINED = [
+  "Settle lists the stories a completed effort included that are still written as draft or ready. Its count is the shaded cells in Drift.",
+  "Drift places every story by its written status and the work that included it: no effort, an effort in flight, or a completed effort.",
+  "Unclosed counts landed efforts still planned or active, and complete efforts with closure items unchecked. Record gaps counts efforts with no scope or no pull request on record.",
+];
+const PREVIEW_EXPLAINED = [
+  "The default preview runs the settle action as a dry run over the repository. It reads each completed effort's frozen scope from Git and lists every linked story still draft or ready. It changes no files.",
+  "Settle's review list comes from the index. Stories an effort names only as plain text are listed by the preview but left out of its edits, so the two lists are compared by story id, not by total.",
+];
+
 export default function UpkeepArea() {
-  const { ctx, query, notices } = useDelivery({ live: true, history: true });
+  const params = useViewParams();
+  const nav = usePageNavigation();
+  const [explain, setExplain] = useState(false);
+  const { ctx, query, notices, live } = useDelivery({ live: true, history: true });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx) markReady();
@@ -446,28 +197,73 @@ export default function UpkeepArea() {
     { value: "gaps", label: "Record gaps", count: u.recordGaps.length },
   ];
   const none = !grid?.total && !u.unclosed.length && !u.recordGaps.length;
+  const comparing = params.tab === "compare";
   const tab = useTab(tabs);
+  const review = (u.drift as Fix[]).map((r) => r.key);
+  const preview = usePreview(Boolean(ctx) && comparing);
+  const stories = previewStories(preview);
+  const compared =
+    ctx && stories
+      ? compareLists(
+          review,
+          stories,
+          (id: string) => ctx.storiesById.get(id)?.specId ?? id.replace(/-US\d+$/, ""),
+        )
+      : null;
+  const list = params.list === "both" || params.list === "all" ? params.list : "differences";
+  const help = (
+    <ActLink icon={CircleHelp} onClick={() => setExplain(!explain)}>
+      {comparing ? "How the preview works" : "How these counts work"}
+    </ActLink>
+  );
   return (
     <Page>
-      <AreaHeader title="Upkeep">
-        {ctx && (
-          <>
-            <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
-              {plural(u.drift.length, "story", "stories")} to settle
-            </ViewLink>
-            ,{" "}
-            <ViewLink view={VIEW.upkeep} params={{ tab: "unclosed" }}>
-              {plural(u.unclosed.length, "effort")} unclosed
-            </ViewLink>
-            , and{" "}
-            <ViewLink view={VIEW.upkeep} params={{ tab: "gaps" }}>
-              {plural(u.recordGaps.length, "record gap")}
-            </ViewLink>
-            .
-          </>
-        )}
-      </AreaHeader>
-      {!none && <AreaTabs label="Upkeep" tabs={tabs} value={tab} />}
+      {comparing ? (
+        <PageHead
+          title="Compare review lists"
+          subtitle="Upkeep"
+          actions={
+            <Btn
+              icon={ArrowLeft}
+              onClick={() => nav.setViewParams({ tab: "settle", list: null, spec: null })}
+            >
+              Back to Settle
+            </Btn>
+          }
+        />
+      ) : (
+        <PageHead
+          title="Upkeep"
+          subtitle="Agentic Engineering"
+          actions={
+            <Btn
+              icon={Search}
+              onClick={() => nav.openSearch({ folder: ctx ? specFolder(ctx) : undefined })}
+            >
+              Find a story
+            </Btn>
+          }
+        />
+      )}
+      {!none &&
+        (comparing ? (
+          <PageTabs
+            label="Compare review lists"
+            tabs={COMPARE_TABS(compared)}
+            value={list}
+            param="list"
+            tail={help}
+          />
+        ) : (
+          <PageTabs label="Upkeep" tabs={tabs} value={tab} tail={help} />
+        ))}
+      {explain && (
+        <div className="aed-explain">
+          {(comparing ? PREVIEW_EXPLAINED : COUNTS_EXPLAINED).map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </div>
+      )}
       <Notices items={notices} />
       {!ctx ? (
         <Section title="Upkeep" status={sectionStatus(query)} what="the record">
@@ -477,10 +273,12 @@ export default function UpkeepArea() {
         <p className="aed-cap">
           No stories or efforts are recorded yet, so there is nothing to settle, close, or fill in.
         </p>
+      ) : comparing ? (
+        <CompareTab ctx={ctx} review={review} preview={preview} />
       ) : tab === "settle" ? (
-        <SettleTab ctx={ctx} rows={u.drift} />
+        <SettleTab ctx={ctx} rows={u.drift as Fix[]} />
       ) : tab === "drift" ? (
-        <DriftTab ctx={ctx} />
+        <DriftTab ctx={ctx} live={live.read} />
       ) : tab === "unclosed" ? (
         <FixList
           ctx={ctx}

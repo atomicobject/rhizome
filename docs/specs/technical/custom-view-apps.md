@@ -4,7 +4,7 @@ id: SPEC-0105
 aliases: [SPEC-0105, custom-view-apps]
 summary: "A configured view can be custom code: a view definition names a TSX or HTML entry beside it, rzm serves it same-origin with a prebuilt UI kit and per-file TSX transform, and the same URL works mounted in the Rhizome nav or as a standalone tool."
 spec-status: active
-last-updated: 2026-12-01
+last-updated: 2026-12-13
 ---
 
 # Custom view apps
@@ -154,6 +154,19 @@ Two limits keep the choice contained: custom view code runs only when a user or 
   verification:: `rhizome`'s `references/custom-views.md` references `custom-views/kit-api.md` and `custom-views/example.md`.
 - The `views` validation check transforms every script in each custom view's folder and reports transform errors with file and line, once per folder. [[group-views-and-view-platform|SPEC-0111]] adds unresolved-import, unmapped-import, and literal GraphQL checks.
   verification:: validation unit test with two views sharing a broken component.
+
+### US6 - Keep context when moving between a view and its records
+
+- id:: ^SPEC-0105-US6
+- summary:: Use the host header, inspect a temporary selection in Table and return to the same place in a framed view.
+- status:: ready
+
+#### Acceptance Criteria
+
+- A mounted view can supply a subtitle, up to four actions and a tab-row switch through `useViewHeader`. The host reports whether it displayed them and routes choices to the active view. Replacing the view clears its controls.
+- A framed record view starts with Info closed. A reader can reopen it without changing the pane preference for ordinary notes.
+- A type Table opened with `records` limits this visit to the supplied note paths. Show all clears that limit. Saved Table filters do not acquire it.
+- Back and Forward restore the scroll position of a single framed view as content loads. User input stops restoration.
 
 ## Requirements
 

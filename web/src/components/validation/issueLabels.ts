@@ -15,6 +15,7 @@ const ISSUE_LABELS = new Map([
   ["inverse_mismatch", "Missing inverse link"],
   ["declared_type_mismatch", "Declared type mismatch"],
   ["unknown_declared_type", "Unknown declared type"],
+  ["note_metadata_invalid", "Metadata does not parse"],
   ["type_ambiguous", "Ambiguous type"],
   ["missing_required_field", "Missing required field"],
   ["required_field_missing", "Missing required field"],
@@ -55,6 +56,14 @@ const ISSUE_HELP = new Map<string, IssueHelp>([
     {
       meaning: "A wikilink points to a note that does not exist in the vault.",
       fix: "Create the target note or retarget the link. When a likely target exists, a grouped retarget repair is offered.",
+    },
+  ],
+  [
+    "note_metadata_invalid",
+    {
+      meaning:
+        "The note's frontmatter (or HTML metadata block) does not parse, so the note is indexed without its properties and loses its type and fields.",
+      fix: "Fix the named field at the named line. In frontmatter, a value containing a colon followed by a space needs quotes.",
     },
   ],
   [

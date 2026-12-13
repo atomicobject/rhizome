@@ -569,3 +569,208 @@ test('owed checks in a workspace\'s linked work log and frozen-scope material be
   const ctx = m.buildContext(m.normalizePortfolio(data), null, null, { now: NOW });
   assert.deepEqual((ctx.owedByEffort.get(entry) ?? []).map(a => a.title), ['**Click-through**: open the app', 'Release note']);
 });
+
+// ---------- Story review evidence (SPEC-0143 US11 as written) ----------
+
+const US11_CRITERIA = [
+  'Ontology changes are additive: optional effort fields for pull requests, close date, owner, and follow-up; optional effort sections; typed frozen-scope relations; Decision items; and a DecisionLog type.',
+  '`rzm validate all` reports no new findings on an existing repository after upgrade.',
+  'Old stage view ids resolve for one release as hidden aliases of the new tabs.',
+];
+const US11_REPORT = {
+  delivered: ['**Install and upgrade (US11, partly).** Additive ontology (optional `pull-requests`, `closed-at`, `owner`, `follows-up`; optional effort sections; Decision items; `DecisionLog`), install, refresh and ejection tests, `rzm validate all` unchanged at the 61-issue baseline, and old stage view ids kept as hidden standalone aliases. See Deviations for the two short criteria.'],
+  deviations: [
+    '**Typed frozen-scope relations (US11 criterion) deferred.** The ontology compiler cannot declare section-scoped outbound relations on `FrozenStoryScopeSection`; the model reads frozen scope from link targets and standalone ids.',
+    '**Old group-tab bookmarks (US11 criterion) open Home.** Standalone stage ids (`?view=agentic-engineering.stage.*`) redirect to their new tabs, but hidden group mounts are never a group\'s choices. Fixing it needs a web-app change; follow-up.',
+  ],
+};
+
+test('storyMentions reads the items that name a story and marks a partial delivery', () => {
+  const r = m.storyMentions({ delivered: `- ${US11_REPORT.delivered[0]}\n- **Other (US2).** Done.`, deviations: US11_REPORT.deviations.map(d => `- ${d}`).join('\n') }, 'SPEC-0143-US11', ['SPEC-0143-US11']);
+  assert.equal(r.delivered.length, 1);
+  assert.equal(r.deviations.length, 2);
+  assert.equal(r.partial, true);
+});
+
+test('leadOf names a reported item by its bold lead without the story parenthetical', () => {
+  const { lead, rest } = m.leadOf(US11_REPORT.deviations[1]);
+  assert.equal(lead, 'Old group-tab bookmarks open Home.');
+  assert.match(rest, /^Standalone stage ids/);
+  assert.equal(m.leadOf('Plain first. Then more.').lead, 'Plain first.');
+});
+
+test('criteriaEvidence places each exception and reported clause beside the criterion it names', () => {
+  const { criteria, loose } = m.criteriaEvidence(US11_CRITERIA, US11_REPORT);
+  assert.equal(criteria[0].exceptions.length, 1);
+  assert.match(criteria[0].exceptions[0], /^\*\*Typed frozen-scope/);
+  assert.deepEqual(criteria[1].exceptions, []);
+  assert.deepEqual(criteria[1].reported, ['rzm validate all unchanged at the 61-issue baseline']);
+  assert.match(criteria[2].exceptions[0], /^\*\*Old group-tab/);
+  // A criterion with an exception does not also show a reported clause.
+  assert.deepEqual(criteria[2].reported, []);
+  assert.deepEqual(loose, []);
+  // Unrelated wording is never forced onto a criterion.
+  assert.deepEqual(m.criteriaEvidence(US11_CRITERIA, { deviations: ['Writer locking was declined.'] }).loose, ['Writer locking was declined.']);
+});
+
+// SPEC-0038 US3's criteria as authored, with their anchors; AC2 shares words with the exception below.
+const US3_CRITERIA = [
+  'Managed Rhizome and starter blocks refresh in place while prose outside managed fences is preserved. ^SPEC-0038-US3-AC1',
+  'Existing starter docs are team-owned and not rewritten unless a doc refresh is explicitly requested. ^SPEC-0038-US3-AC2\n  - Starter scaffold files under `docs/` are create-only during ordinary reruns.',
+  'A rerun starts with a status summary and a change list. ^SPEC-0038-US3-AC3',
+];
+
+test('criteriaEvidence gives an explicit criterion id priority over shared words', () => {
+  const by = (deviations, crit = US3_CRITERIA) => m.criteriaEvidence(crit, { deviations }, 'SPEC-0038-US3');
+  // Word overlap alone would pick AC2 (starter, docs); the id names AC3.
+  const x = 'SPEC-0038 US3-AC3 deferred until existing starter docs are stable.';
+  let r = by([x]);
+  assert.deepEqual(r.criteria[2].exceptions, [x]);
+  assert.deepEqual(r.criteria[1].exceptions, []);
+  // An id with no shared words still finds its criterion instead of going loose.
+  r = by(['SPEC-0038 US3-AC3 deferred.']);
+  assert.deepEqual(r.criteria[2].exceptions, ['SPEC-0038 US3-AC3 deferred.']);
+  assert.deepEqual(r.loose, []);
+  // Numbering can have gaps: AC3 is the second criterion here, never the third by position.
+  const gap = [US3_CRITERIA[0], US3_CRITERIA[2]];
+  assert.deepEqual(by(['AC3 deferred.'], gap).criteria[1].exceptions, ['AC3 deferred.']);
+  // Another story's or spec's id is not this story's criterion; shared words decide.
+  r = by(['US5-AC3 deferred until existing starter docs are stable.']);
+  assert.equal(r.criteria[1].exceptions.length, 1);
+  assert.deepEqual(by(['SPEC-0045 US3-AC3 deferred.']).loose, ['SPEC-0045 US3-AC3 deferred.']);
+  // Naming two criteria is ambiguous: shared words decide.
+  r = by(['US3-AC1/AC3 deferred until existing starter docs are stable.']);
+  assert.equal(r.criteria[1].exceptions.length, 1);
+});
+
+test('compareLists finds equal totals with different stories', () => {
+  const review = ['S1-US1', 'S1-US2', 'S2-US1', 'S2-US2'];
+  const preview = [
+    { story: 'S1-US1', evidence: 'link', efforts: [{ path: 'e/a.md' }] },
+    { story: 'S2-US1', evidence: 'text', efforts: [{ path: 'e/b.md' }] },
+    { story: 'S2-US2', evidence: 'text', efforts: [{ path: 'e/b.md' }] },
+    { story: 'S3-US1', evidence: 'link', efforts: [{ id: 'EFF-9', path: 'e/c.md' }] },
+    { story: 'S3-US2', evidence: 'link', efforts: [{ id: 'EFF-9', path: 'e/c.md' }] },
+  ];
+  const c = m.compareLists(review, [...preview, { story: 'S1-US2', evidence: 'link', efforts: [] }], id => id.split('-')[0]);
+  assert.equal(c.reviewCount, 4);
+  assert.equal(c.previewCount, 4);
+  assert.deepEqual(c.both, ['S1-US1', 'S1-US2']);
+  assert.deepEqual(c.reviewOnly, ['S2-US1', 'S2-US2']);
+  assert.deepEqual(c.previewOnly, ['S3-US1', 'S3-US2']);
+  assert.equal(c.all.length, 6);
+  const s2 = c.groups.find(g => g.spec === 'S2');
+  assert.deepEqual(s2.text, ['S2-US1', 'S2-US2']);
+  assert.deepEqual(c.groups.find(g => g.spec === 'S3').efforts, { review: [], preview: [{ id: 'EFF-9', path: 'e/c.md' }] });
+  assert.deepEqual(s2.efforts, { review: [{ path: 'e/b.md' }], preview: [] });
+});
+
+test('compareLists counts a text-only candidate on neither list and keeps both directions of one spec', () => {
+  const c = m.compareLists(['S1-US1', 'S1-US2'], [
+    { story: 'S1-US1', evidence: 'link', efforts: [{ path: 'e/a.md' }] },
+    // Skipped by the preview and absent from Settle: on neither list.
+    { story: 'S9-US1', evidence: 'text', efforts: [{ path: 'e/z.md' }] },
+    { story: 'S1-US3', evidence: 'link', efforts: [{ path: 'e/b.md' }] },
+    { story: 'S1-US4', evidence: 'link', efforts: [{ path: 'e/c.md' }] },
+  ], id => id.split('-')[0]);
+  assert.deepEqual(c.all, ['S1-US1', 'S1-US2', 'S1-US3', 'S1-US4']);
+  assert.equal(c.groups.length, 1);
+  const [g] = c.groups;
+  assert.deepEqual([g.review, g.preview], [['S1-US2'], ['S1-US3', 'S1-US4']]);
+  assert.deepEqual(g.efforts.preview.map(e => e.path), ['e/b.md', 'e/c.md']);
+  assert.deepEqual(g.effortsOf, { 'S1-US2': [], 'S1-US3': ['e/b.md'], 'S1-US4': ['e/c.md'] });
+});
+
+test('storyMentions matches a space-joined qualified id and never another spec\'s short id', () => {
+  // docs/efforts/2026-10-01-10-06-init-experience-redesign.md, Deviations, as written.
+  const deviations = [
+    '- Suggestions are a new category. Both are recorded in SPEC-0038 US3-AC3; without them a non-terminal `rzm init` could never pass.',
+    '- 2026-10-30 (frozen-scope-drift acknowledged for SPEC-0045): SPEC-0038 US4-AC1, US12-AC1, and the settings-menu requirement now name five sections, and SPEC-0045 US5-AC2 names the hooks offer.',
+  ].join('\n');
+  const frozen = ['SPEC-0038-US3', 'SPEC-0038-US4', 'SPEC-0038-US5', 'SPEC-0038-US12'];
+  const of = id => m.storyMentions({ deviations }, id, frozen).deviations.length;
+  assert.equal(of('SPEC-0038-US3'), 1);
+  assert.equal(of('SPEC-0038-US5'), 0);
+  assert.equal(of('SPEC-0038-US12'), 1);
+  assert.equal(of('SPEC-0038-US4'), 1);
+  assert.equal(of('SPEC-0045-US5'), 1);
+  // A bare short id with no spec before it still counts when the frozen scope makes it unambiguous.
+  assert.equal(m.storyMentions({ delivered: '- US3 shipped.' }, 'SPEC-0038-US3', frozen).delivered.length, 1);
+  assert.equal(m.storyMentions({ delivered: '- US3 shipped.' }, 'SPEC-0038-US3', [...frozen, 'SPEC-0045-US3']).delivered.length, 0);
+});
+
+test('effortReports marks a failed or missing effort read unavailable, never unmentioned', () => {
+  const efforts = [{ frozenStories: ['S-1-US1'] }, { frozenStories: [] }, { frozenStories: [] }];
+  const data = { e0: { actualDelivered: { content: '- S-1-US1 done.' }, deviations: null }, e1: null,
+    e2: { workLog: { actualDelivered: { content: '- nothing here' }, deviations: null } } };
+  const r = m.effortReports(data, efforts, 'S-1-US1');
+  assert.deepEqual(r.map(x => x.unavailable), [false, true, false]);
+  assert.equal(r[0].delivered.length, 1);
+  assert.equal(r[2].delivered.length, 0);
+  // A tolerated error under an effort's alias makes that effort unavailable too.
+  assert.equal(m.effortReports(data, efforts, 'S-1-US1', [{ path: ['e2', 'workLog'] }])[2].unavailable, true);
+  // A whole read that failed leaves every effort unavailable.
+  assert.ok(m.effortReports(null, efforts, 'S-1-US1').every(x => x.unavailable));
+});
+
+test('criterionVerdict words a verdict no stronger than the report', () => {
+  const v = (exceptions, reported = []) => m.criterionVerdict({ exceptions, reported });
+  assert.equal(v([US11_REPORT.deviations[0]]), 'Deferred');
+  assert.equal(v([US11_REPORT.deviations[1]]), 'Partial');
+  assert.equal(v(['**Writer lock.** Declined after review.']), 'Exception');
+  assert.equal(v([], ['rzm validate all unchanged at the 61-issue baseline']), 'No increase');
+  assert.equal(v([], ['install and refresh tests']), 'Reported');
+  assert.equal(v([]), null);
+});
+
+test('frontmatterSuspect finds an unquoted colon in a frontmatter value', () => {
+  const note = '---\nid: EFF-1\ntitle: Standalone KB modeling\nstatus: complete\nsummary: Adds space: "kb" to the starter\nquoted: "a: b"\n---\n# Body: here';
+  assert.deepEqual(m.frontmatterSuspect(note), { line: 5, key: 'summary', text: 'summary: Adds space: "kb" to the starter' });
+  assert.equal(m.frontmatterSuspect('---\nquoted: "a: b"\n---\nx: y'), null);
+  assert.equal(m.frontmatterSuspect('no frontmatter: here'), null);
+});
+
+test('settleSet keeps an empty Drift selection empty', () => {
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), null, null, { now: NOW });
+  const settle = m.upkeep(ctx).drift.map(r => r.key);
+  assert.ok(settle.length > 0);
+  const grid = m.driftGrid(ctx);
+  for (const [row, col] of m.REVIEW_CELLS) {
+    const { selection, ids } = m.settleSet(ctx, settle, `${row}:${col}`);
+    assert.equal(selection.review, true);
+    assert.deepEqual(ids, grid.cells[row][col]);
+  }
+  // With every draft story settled, a bookmarked `draft:delivered` still lists nothing.
+  const settled = { ...DATA, userStory: DATA.userStory.map(st => (st.status === 'draft' ? { ...st, status: 'satisfied' } : st)) };
+  const ctx2 = m.buildContext(m.normalizePortfolio(settled), null, null, { now: NOW });
+  const settle2 = m.upkeep(ctx2).drift.map(r => r.key);
+  assert.ok(settle2.length > 0);
+  assert.deepEqual(m.driftGrid(ctx2).cells.draft.delivered, []);
+  assert.deepEqual(m.settleSet(ctx2, settle2, 'draft:delivered').ids, []);
+  // A cell outside review narrows to nothing to settle; no cell, or an unknown one, is every story.
+  assert.deepEqual(m.settleSet(ctx, settle, 'satisfied:open').ids, []);
+  assert.deepEqual(m.settleSet(ctx, settle, undefined).ids, settle);
+  assert.deepEqual(m.settleSet(ctx, settle, 'none').ids, settle);
+});
+
+test('pullRequestUrl links a recorded URL, or a number on a GitHub origin, and never guesses', () => {
+  const gh = { history: { github: 'https://github.com/team/proj' } };
+  assert.equal(m.pullRequestUrl('#201', gh), 'https://github.com/team/proj/pull/201');
+  assert.equal(m.pullRequestUrl(201, gh), 'https://github.com/team/proj/pull/201');
+  assert.equal(m.pullRequestUrl('https://example.com/x/pull/3', { history: null }), 'https://example.com/x/pull/3');
+  assert.equal(m.pullRequestUrl('#201', { history: { github: null } }), null);
+  assert.equal(m.pullRequestUrl('team/proj#201', gh), null);
+});
+
+test('every stage alias declares the params of the areas it renders, so their links work from a bookmark', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('../../templates/starters/agentic-engineering/module/views/delivery/', import.meta.url);
+  const params = file => new Set([...readFileSync(new URL(file, dir), 'utf8').matchAll(/- \{ name: (\w+),/g)].map(x => x[1]));
+  const areas = ['upkeep.yaml', 'specs.yaml', 'work.yaml'].flatMap(f => [...params(f)]);
+  const aliases = readdirSync(dir).filter(f => /^stage(-\w+)?\.yaml$/.test(f));
+  assert.ok(aliases.includes('stage.yaml'));
+  for (const alias of aliases) {
+    const has = params(alias);
+    assert.deepEqual(areas.filter(p => !has.has(p)), [], alias);
+  }
+});

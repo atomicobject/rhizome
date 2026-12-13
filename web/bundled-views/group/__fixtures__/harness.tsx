@@ -107,6 +107,7 @@ export function collectionModel(
     ),
     views: parseTargetViews(COLLECTION_CATALOG, kind, name),
     tableChoice: parseTableChoice(COLLECTION_CATALOG, kind, name),
+    boardChoice: parseTableChoice(COLLECTION_CATALOG, kind, name, "kanban"),
     typeLabels: parseTypeLabels(COLLECTION_SUMMARIES),
   });
 }
@@ -123,6 +124,7 @@ export function collectionRoutes(overrides: ViewRoutes = {}): ViewRoutes {
     "GET /api/v1/ontology/types": () => jsonReply(COLLECTION_SUMMARIES),
     "GET /api/v1/ontology/summary": () => jsonReply(ONTOLOGY_SUMMARY),
     "POST /api/v1/graphql": () => jsonReply({ data: COLLECTION_DATA }),
+    "GET /api/v1/validation/diagnostics": () => jsonReply({ diagnostics: RECORD_DIAGNOSTICS }),
   };
 
   for (const [name, doc] of Object.entries(COLLECTION_DOCS)) {
@@ -173,6 +175,23 @@ export function scopeRoutes(overrides: ViewRoutes = {}): ViewRoutes {
 }
 
 /** Routes answering the loader's requests from the fixtures; `overrides` replace any of them. */
+/** The two issues on Gift cards, the one Delivery record with any. */
+export const RECORD_DIAGNOSTICS: JsonValue[] = [
+  {
+    issueKey: "gifts-notes",
+    check: "schema",
+    code: "missing_required_field",
+    field: "notes",
+    message: "required field notes is missing",
+  },
+  {
+    issueKey: "gifts-link",
+    check: "links",
+    code: "broken_note_link",
+    message: "link target Payments plan does not exist",
+  },
+];
+
 export function groupRoutes(overrides: ViewRoutes = {}): ViewRoutes {
   const routes: ViewRoutes = {
     "GET /api/v2/validate": () => jsonReply(VALIDATION_ENVELOPE),
@@ -181,6 +200,7 @@ export function groupRoutes(overrides: ViewRoutes = {}): ViewRoutes {
     "GET /api/v1/ontology/types": () => jsonReply(TYPE_SUMMARIES),
     "GET /api/v1/ontology/summary": () => jsonReply(ONTOLOGY_SUMMARY),
     "POST /api/v1/graphql": () => jsonReply({ data: RECORDS_DATA }),
+    "GET /api/v1/validation/diagnostics": () => jsonReply({ diagnostics: RECORD_DIAGNOSTICS }),
   };
 
   for (const [name, doc] of Object.entries(TYPE_DOCS)) {
@@ -202,6 +222,7 @@ export type PostedMessage = {
   id?: string;
   context?: JsonValue;
   folder?: string;
+  beside?: boolean;
 };
 
 /**

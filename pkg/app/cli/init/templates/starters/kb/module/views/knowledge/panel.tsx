@@ -365,7 +365,6 @@ function RecentList({
                 onClick={() => nav.openCollection(e.name)}
               >
                 <span className="akp-name">{typeLabel(e.name, true)}</span>
-                <span className="akp-aside">list</span>
               </button>
             </li>
           );
@@ -383,7 +382,6 @@ function RecentList({
                   (titleOf(refKeyOf(e.ref)) ?? file)
                 )}
               </span>
-              <span className="akp-aside">{typeLabel(e.type)}</span>
             </NodeLink>
           </li>
         );
@@ -403,7 +401,11 @@ function Contents({ site, context }: { site: Site; context: ViewContext }) {
   const kinds = kindCounts(site);
   return (
     <>
-      <h1 className="akp-title">{kbTitle(site.mocs, facts.data?.vault ?? "This KB").title}</h1>
+      {/* The host's panel header already names the group, as the comp shows; the title stays for
+          screen readers. */}
+      <h1 className="akp-title sr-only">
+        {kbTitle(site.mocs, facts.data?.vault ?? "This KB").title}
+      </h1>
       {site.incomplete.length > 0 && (
         <p className="akp-note" role="alert">
           Some records were not read; counts cover only what was.

@@ -1,6 +1,6 @@
 import { joinNoteTarget } from "../lib/noteTarget";
 import { PUBLIC_LOCAL_GRAPH_QUERY, PUBLIC_NODE_DETAIL_QUERY } from "./graphql/operations";
-import { nodeWorkspaceFromPublicGraphQL } from "./nodeWorkspaceAdapter";
+import { nodeWorkspaceFromPublicGraphQL, plainNoteWorkspace } from "./nodeWorkspaceAdapter";
 import type { JsonObject } from "./parse";
 import { isCallable, isErrorResponse, isString } from "./parse";
 import type {
@@ -23,6 +23,7 @@ import type {
   AgentSkillsResponse,
   EditSessionReadRequest,
   FileView,
+  RenderedFile,
   FindItem,
   FindResponse,
   GraphResponse,
@@ -41,6 +42,7 @@ import type {
   OntologyQueryReadRequest,
   OntologySummaryResponse,
   OntologyTypeResponse,
+  ScopeAggregatesResponse,
   SearchResponse,
   WorkspaceSearchResponse,
   StatusResponse,
@@ -611,6 +613,15 @@ function nodeReadRef(ref: string | NodeRef): string {
     : publicWorkspaceRef(ref);
 }
 
+export async function getPlainNoteWorkspace(path: string, options: RequestOptions) {
+  const note = await fetchJSON<RenderedFile>(
+    `/api/v1/files/rendered?${new URLSearchParams({ path })}`,
+    requestInit(options),
+  );
+
+  return plainNoteWorkspace(note);
+}
+
 export async function getNodeWorkspace(
   ref: string | NodeRef,
   options?: PublicReadOptions,
@@ -762,13 +773,16 @@ export function getSuggestions(
 
 export function findItems(
   query: string,
-  options: { limit?: number; kind?: FindItem["kind"] } & RequestOptions = {},
+  options: { limit?: number; kind?: FindItem["kind"]; opened?: boolean } & RequestOptions = {},
 ) {
   const params = new URLSearchParams({ q: query });
 
   if (options.limit) params.set("limit", String(options.limit));
 
   if (options.kind) params.set("kind", options.kind);
+
+  // Only recorded opens, never the recently changed fill; needs kind=note and a blank query.
+  if (options.opened) params.set("opened", "true");
 
   return fetchJSON<FindResponse>(`/api/v1/find?${params.toString()}`, requestInit(options));
 }
@@ -863,6 +877,21 @@ export function getOntologyType(name: string, options: PublicReadOptions = {}) {
   return stagedRead<OntologyTypeResponse>(
     `/api/v1/ontology/types/${encodeURIComponent(name)}`,
     options,
+  );
+}
+
+/** The newest notes across the vault, untyped notes included. */
+export function getRecentNotes(limit: number, options: RequestOptions = {}) {
+  return fetchJSON<OntologyTypeResponse>(
+    `/api/v1/ontology/types/__all__?limit=${limit}`,
+    requestInit(options),
+  );
+}
+
+export function getFolderCounts(options: RequestOptions = {}) {
+  return fetchJSON<ScopeAggregatesResponse>(
+    "/api/v1/ontology/shape?parts=folders",
+    requestInit(options),
   );
 }
 

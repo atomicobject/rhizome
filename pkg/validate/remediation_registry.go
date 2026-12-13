@@ -63,6 +63,10 @@ var issueRemediationRegistry = buildIssueRemediationRegistry([]remediationRegist
 		"duplicate_block_id", "stray_block_id_on_non_embedded_section"),
 
 	agentRemediation(CheckOntology,
+		"Make the reported metadata field readable, leaving its text unchanged (in frontmatter, quote a value that contains a colon followed by a space), then rerun the same scoped repair command.",
+		"note_metadata_invalid"),
+
+	agentRemediation(CheckOntology,
 		"Choose which record in the reported cycle should move, then change or clear its parent link so the chain reaches a root.",
 		IssueCodeParentCycle),
 
