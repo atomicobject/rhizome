@@ -1,4 +1,4 @@
-// Citations: quotes and picked elements a person attaches to a chat draft
+// Citations: quotes, picked elements and files a person attaches to a chat draft
 // (docs/design/chat-citations.md). Capture code calls `attachToChat`; the chat
 // receiver checks each item, numbers it, and shows it in the composer. Nothing
 // is sent until the person sends the message.
@@ -333,10 +333,23 @@ function parseInspection(
   return Object.values(inspection).some((field) => field !== undefined) ? inspection : undefined;
 }
 
+export function fileCitation(name: string, path: string): CitationCandidate | undefined {
+  if (!hasText(name) || runeLength(name) > CITATION_LIMITS.label || !isNotePath(path))
+    return undefined;
+
+  if (!path.startsWith(".rhizome/agent/attachments/") || path.includes("\\")) return undefined;
+  const parts = path.split("/").slice(3);
+
+  if (parts.length !== 2 || parts.some((part) => !part || part === "." || part === ".."))
+    return undefined;
+
+  return { kind: "file", label: name, text: "", source: { kind: "file", title: name, path } };
+}
+
 function parseCitationCandidate(value: JsonValue, notices: Notices): CitationCandidate | undefined {
   if (
     !isJsonObject(value) ||
-    (value.kind !== "quote" && value.kind !== "element") ||
+    (value.kind !== "quote" && value.kind !== "element" && value.kind !== "file") ||
     !isString(value.text) ||
     (value.kind === "quote" && !hasText(value.text)) ||
     !isOptionalString(value.label)
@@ -345,6 +358,19 @@ function parseCitationCandidate(value: JsonValue, notices: Notices): CitationCan
   const source = parseSource(value.source, notices);
 
   if (!source) return undefined;
+
+  if (value.kind === "file") {
+    if (
+      value.text ||
+      value.inspection !== undefined ||
+      source.kind !== "file" ||
+      !source.path ||
+      value.label !== source.title
+    )
+      return undefined;
+
+    return fileCitation(source.title, source.path);
+  }
 
   const label =
     displayText(
@@ -406,6 +432,12 @@ export const citationName = (citation: ChatCitation) =>
 
 /** How a citation is referred to in the message text. */
 export const citationTag = (citation: Pick<ChatCitation, "number">) => `[${citation.number}]`;
+
+/** Match the native textarea and its highlight layer character for character. */
+export const citationReference = (citation: ChatCitation) =>
+  citation.kind === "file"
+    ? `📎 ${citation.label} ${citationTag(citation)}`
+    : citationTag(citation);
 
 /** The app address that reopens a citation's source, if it has one. */
 export function citationRoute(citation: ChatCitation): string | undefined {

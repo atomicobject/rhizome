@@ -4,6 +4,8 @@ import type { CitationCandidate } from "./citation";
 import {
   type ChatDraft,
   EMPTY_DRAFT,
+  beginUpload,
+  finishUpload,
   prepareSubmission,
   settleDraft,
   takeSubmission,
@@ -43,6 +45,48 @@ function insert(draft: ChatDraft, label: string, at: number) {
 }
 
 const linked = (draft: ChatDraft) => draft.mentions.map((m) => draft.text.slice(m.start, m.end));
+
+describe("file uploads", () => {
+  const file = { name: "plan.pdf", path: ".rhizome/agent/attachments/id/plan.pdf" };
+  const now = "2026-12-13T22:29:15Z";
+
+  it("keeps the caret, numbering and links through edits, a failed send and removal", () => {
+    const draft = insert(withText(attach(EMPTY_DRAFT, "A"), "See  and "), "A", 9);
+    const pending = beginUpload(draft, "file1", 4);
+    expect(prepareSubmission(pending, mint)).toBeNull();
+    const edited = withText(pending, "Now " + pending.text, 4);
+    const ready = finishUpload(edited, "file1", file, now);
+    expect(ready.citations[1]).toEqual({
+      id: "file1",
+      number: 2,
+      capturedAt: now,
+      kind: "file",
+      label: "plan.pdf",
+      text: "",
+      source: { kind: "file", title: "plan.pdf", path: file.path },
+    });
+    expect(ready.text).toBe("Now See 📎 plan.pdf [2] and [1]");
+    expect(linked(ready)).toEqual(["📎 plan.pdf [2]", "[1]"]);
+    const sent = prepareSubmission(ready, mint)!;
+    const restored = settleDraft(takeSubmission(ready, sent), sent, "failed");
+    expect(restored.citations).toEqual(ready.citations);
+    expect(linked(restored)).toEqual(linked(ready));
+    expect(withoutCitation(restored, "file1").text).toBe(edited.text);
+  });
+
+  it("keeps a failure visible when another upload succeeds and blocks Send until both finish", () => {
+    const draft = withText(EMPTY_DRAFT, "Ingest these");
+    const pending = beginUpload(beginUpload(draft, "a", 0), "b", 0);
+    const failed = finishUpload(pending, "a", { error: "File too large" }, now);
+    expect(failed.notice).toBe("File too large");
+    expect(failed.citations).toHaveLength(0);
+    expect(failed.text).toBe(draft.text);
+    expect(prepareSubmission(failed, mint)).toBeNull();
+    const ready = finishUpload(failed, "b", file, now);
+    expect(ready.notice).toBe("File too large");
+    expect(prepareSubmission(ready, mint)?.citations).toHaveLength(1);
+  });
+});
 
 describe("a chat draft's citations", () => {
   it("numbers picks in order, keeps repeats, and never renumbers on removal", () => {
