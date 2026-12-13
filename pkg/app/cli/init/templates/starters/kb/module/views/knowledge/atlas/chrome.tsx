@@ -1,6 +1,7 @@
 // The Atlas's plates: a cartouche for the map title, an inset with a minimap and key toggle,
 // and the legend drawn with the map's own symbols. Shared Crumbs, ZoomControl, and CanvasHint
 // come from ../lib/canvas-chrome.tsx.
+import { X } from "lucide-react";
 import type { PointerEvent, ReactNode } from "react";
 import { TINTS, UNMAPPED, type Atlas } from "./layout.ts";
 import { plural, type Rect } from "./lens.ts";
@@ -103,7 +104,7 @@ export function Inset({
                 fill={
                   tr.tint < 0
                     ? "var(--atlas-land)"
-                    : `rgb(${TINTS[tr.tint].map((v) => Math.round(v * 0.45 + 241 * 0.55)).join(",")})`
+                    : `color-mix(in srgb, rgb(${TINTS[tr.tint].join(",")}) 45%, var(--atlas-land))`
                 }
                 stroke="var(--atlas-ink)"
                 strokeWidth={0.6 / s}
@@ -119,7 +120,7 @@ export function Inset({
             width={vw}
             height={vh}
             fill="none"
-            stroke="var(--atlas-red)"
+            stroke="var(--link)"
             strokeWidth={1.6}
           />
         )}
@@ -304,7 +305,7 @@ export function Legend({
       data-camera-ignore=""
     >
       <button type="button" className="atlas-close" aria-label="Hide the key" onClick={onClose}>
-        ×
+        <X size={16} aria-hidden="true" />
       </button>
       <div className="atlas-keygrid">
         {row("Ground", ground)}

@@ -150,12 +150,14 @@ Following a 3-round Technical Plan Council, a Graph-First + AI-Maintained YAML A
 ### US6 - Check a decision in the standalone KB
 
 - id:: ^SPEC-0144-US6
-- summary:: Find a decision from Home or the topic directory, compare it with the position it replaced and trace the cited passages.
+- summary:: Find a decision from Decision check or the topic directory, compare it with the position it replaced and trace the cited passages.
 - status:: ready
 
 #### Acceptance Criteria
 
-- Home offers a decision check alongside project risks. The directory groups topics by area, keeps unfiled topics visible and lets a reader inspect a topic before opening it. Returning restores the directory selection.
+- Home opens on the first area in directory order. Choosing another area shows its subareas, topic names and stored headlines in place. A reader can expand a topic's claim count for linked examples labelled by recorded kind, or open the selected area in Boards or Atlas. Topics without an area remain reachable.
+- Explore is the first sidebar item under Knowledge Base. It opens on Boards and carries the selected area or topic and product between Boards, Atlas, Strata and Structure. Strata highlights the corresponding top-level band. Existing standalone links still work.
+- The adjacent Decision check tab offers topic search, project risks and links to the evidence. The Knowledge directory groups topics by area, keeps unfiled topics visible and lets a reader inspect a topic before opening it. Returning restores the directory selection.
 - Answer presents the matching assertions and follows explicit replacement links, including longer chains. A comparison link respects the active filters.
 - Compare shows both positions and any matching decision log entry. Two citations to one file with different line ranges do not count as a shared passage.
 - Trace lets the reader inspect replacement links and citations. A recorded citation alone does not establish that someone verified it.

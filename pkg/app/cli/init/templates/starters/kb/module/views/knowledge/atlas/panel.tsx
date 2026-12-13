@@ -1,6 +1,7 @@
 // The Atlas field guide: what is selected, beside its live facts. An area's summary always sits
 // with index-backed counts and a "summarized on DATE, N newer claims" badge; its findings show
 // failing citations in place. A city shows its counts and pages its claims on demand.
+import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Fact, Facts, NoteLink, Section, sectionStatus } from "@rhizome/kit";
 import { areaCite, claimCite, claimsCite, conceptCite, sourceCite } from "../lib/cite.ts";
@@ -1007,7 +1008,7 @@ export function AtlasPanel({
               aria-label="Close the field guide"
               onClick={onToggle}
             >
-              ×
+              <X size={16} aria-hidden="true" />
             </button>
           </>
         )}

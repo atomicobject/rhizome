@@ -678,8 +678,31 @@ svg.is-tracing .st-pin.is-on {
   white-space: nowrap;
 }
 .st-row-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font: 500 11px var(--font-mono);
   color: var(--text-muted);
+}
+.st-select {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.st-select:hover,
+.st-select[aria-pressed="true"] {
+  color: var(--link);
+  background: var(--selection);
+}
+.st-select[aria-pressed="true"] svg {
+  fill: currentColor;
 }
 .st-conf {
   display: flex;

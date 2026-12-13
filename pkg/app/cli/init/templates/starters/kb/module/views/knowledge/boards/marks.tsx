@@ -3,6 +3,7 @@
 // can pick for details carries `data-pick`, which the board reads on click; a list of claims (a
 // sub-board's, a lens bin's) opens through `usePick`. Either way the details show in the panel,
 // so nothing on the board changes size.
+import { Lightbulb, TriangleAlert } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
 import type { ClaimDotVM, ClaimScope, Counts, FindingVM, VaultOutline } from "../vault/model.ts";
 import { groupOf } from "../lib/kinds.ts";
@@ -274,15 +275,11 @@ export function SubBoard({
 /** Citations a sticky shows as links; the rest open with the finding. */
 const STICKY_CITES = 2;
 
-const TILT = [-1.6, 1.2, -0.8, 1.7, -1.2, 0.9];
-
-/** A sticky note with an area's finding; pink when its citations no longer hold. */
 export function Sticky({
   area,
   finding,
   index,
   more,
-  tilt,
   picked,
   children,
 }: {
@@ -290,7 +287,6 @@ export function Sticky({
   finding?: FindingVM;
   index?: number;
   more?: number;
-  tilt: number;
   picked?: string;
   children?: ReactNode;
 }) {
@@ -300,15 +296,24 @@ export function Sticky({
   return (
     <div
       className="kbb-sticky"
-      data-tone={failing ? "pink" : children ? "blue" : "yellow"}
+      data-tone={failing ? "problem" : children ? "summary" : "finding"}
       data-pick={key}
       data-on={(key && picked === key) || undefined}
-      style={{ transform: `rotate(${TILT[tilt % TILT.length]}deg)` }}
       title={finding?.text}
       {...(area !== undefined && finding && index !== undefined
         ? findingCite(area, finding, index)
         : {})}
     >
+      {finding && (
+        <span className="kbb-finding-label">
+          {failing ? (
+            <TriangleAlert size={18} aria-hidden="true" />
+          ) : (
+            <Lightbulb size={18} aria-hidden="true" />
+          )}
+          Finding
+        </span>
+      )}
       {finding ? stickyText(finding.text) : children}
       {finding && finding.citations.length > 0 && (
         <span className="kbb-sticky-cites">

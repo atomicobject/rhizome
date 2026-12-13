@@ -6,7 +6,7 @@
 // (`useClaimDots`, up to the cap) add risks, decision cuts and claim lists.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { CircleHelp } from "lucide-react";
+import { CircleHelp, Pin } from "lucide-react";
 import { Button } from "@rhizome/ui";
 import {
   NoteLink,
@@ -37,6 +37,7 @@ import {
   lerpWindow,
   panWindowBy,
   parseWindow,
+  rootIndex,
   zoomWindowAt,
   type Band,
   type Span,
@@ -49,6 +50,11 @@ import "./strata/style.css";
 
 /** strata.yaml's params. */
 type Params = {
+  mode?: string;
+  area?: string;
+  concept?: string;
+  /** Only a zoom filters the river. A legend selection just pins a band. */
+  focus?: string;
   product?: string;
   from?: string;
   to?: string;
@@ -60,6 +66,15 @@ type Params = {
 };
 
 type ZoomStop = { win: Span; bandKey: string | null };
+
+const bandPlace = (key: string | null) => ({ area: key === OTHER ? null : key, concept: null });
+
+const cameraKey = (
+  span: Span | null,
+  focus: string | null,
+  from?: string | null,
+  to?: string | null,
+) => JSON.stringify([span?.start, span?.end, focus, from, to]);
 
 const nf = (n: number) => n.toLocaleString("en-US");
 
@@ -89,21 +104,45 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
 
   const [expanded, setExpanded] = useState(false),
     [hovered, setHovered] = useState<string | null>(null),
-    [pinned, setPinned] = useState<string | null>(null),
+    [localPin, setLocalPin] = useState<string | null>(null),
     [helpOpen, setHelpOpen] = useState(false),
     [sheet, setSheet] = useState(false),
-    [bandKey, setBandKey] = useState<string | null>(null),
     [history, setHistory] = useState<ZoomStop[]>([]),
     layout = useRef<HTMLDivElement>(null);
 
+  const bandKey = params.focus ?? null;
+  const foldedBands = useMemo(
+    () => (span ? buildBands(outline, sources, span, false) : []),
+    [outline, sources, span],
+  );
+  const focusInOther = useMemo(
+    () => !!bandKey && bandIndex(foldedBands).get(bandKey) === OTHER,
+    [foldedBands, bandKey],
+  );
+  const showSmallAreas = expanded || focusInOther;
   const bands = useMemo(
-    () => (span ? buildBands(outline, sources, span, expanded) : []),
-    [outline, sources, span, expanded],
+    () => (span && showSmallAreas ? buildBands(outline, sources, span, true) : foldedBands),
+    [outline, sources, span, showSmallAreas, foldedBands],
   );
 
   const bandOf = useMemo(() => bandIndex(bands), [bands]),
     byKey = useMemo(() => new Map(bands.map((b) => [b.key, b])), [bands]),
     data = useMemo(() => (span ? dataDays(bands, span) : null), [bands, span]);
+
+  // Strata draws top-level bands. Keep a deeper area or topic in the URL until a
+  // reader chooses a different band, so switching modes restores the exact place.
+  const exploring = params.mode === "strata";
+  const pinned = useMemo(() => {
+    if (!exploring) return localPin;
+    const area = params.area ?? outline.concepts.find((c) => c.id === params.concept)?.areaIds[0];
+    if (!area) return localPin;
+    const root = rootIndex(outline.areas).get(area);
+    return (root && bandOf.get(root)) ?? null;
+  }, [exploring, localPin, params.area, params.concept, outline, bandOf]);
+  const selectBand = (key: string | null) => {
+    if (exploring) setViewParams(bandPlace(key));
+    setLocalPin(key === OTHER || !exploring ? key : null);
+  };
 
   const dots = useClaimDots(outline, "all", cap).data,
     complete = dots?.complete === true ? dots.dots : null;
@@ -134,10 +173,8 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   const goalRef = useRef<Span | null>(win);
   const cancelAnimRef = useRef<(() => void) | null>(null);
   const syncTimerRef = useRef(0);
-  const spanKey = span ? `${span.start}:${span.end}` : "";
-  const paramKey = `${spanKey}|${params.from ?? ""}|${params.to ?? ""}`;
-  const lastCommittedRef = useRef<string | null>(paramKey);
-  const lastSpanKeyRef = useRef(spanKey);
+  const paramKey = cameraKey(span, bandKey, params.from, params.to);
+  const lastCommittedRef = useRef(paramKey);
 
   if (!winRef.current && win) winRef.current = win;
   if (!goalRef.current && win) goalRef.current = win;
@@ -163,36 +200,31 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   useEffect(() => {
-    if (spanKey !== lastSpanKeyRef.current) {
-      lastSpanKeyRef.current = spanKey;
-      setBandKey(null);
-      setHistory([]);
-    }
-
     if (paramKey === lastCommittedRef.current) return;
     stopAnim();
     clearSync();
+    setHistory([]);
     lastCommittedRef.current = paramKey;
     winRef.current = paramWin;
     goalRef.current = paramWin;
     setCamWin(paramWin);
-  }, [paramKey, paramWin, spanKey, stopAnim, clearSync]);
+  }, [paramKey, paramWin, stopAnim, clearSync]);
 
   const commitParams = useCallback(
-    (next: Span) => {
-      clearSync();
-
+    (next: Span, focus?: string | null) => {
       if (!span) return;
       const whole = isWholeSpan(next, span);
       const from = whole ? null : isoOf(Math.round(next.start));
       const to = whole ? null : isoOf(Math.max(Math.round(next.start) + 1, Math.round(next.end)));
-      const key = `${spanKey}|${from ?? ""}|${to ?? ""}`;
+      const zoom = focus === undefined ? null : { focus, ...(exploring && bandPlace(focus)) };
+      const key = cameraKey(span, zoom ? zoom.focus : bandKey, from, to);
 
-      if (key === lastCommittedRef.current) return;
+      if (!zoom && key === lastCommittedRef.current) return;
       lastCommittedRef.current = key;
-      setViewParams({ from, to });
+      if (zoom) setLocalPin(null);
+      setViewParams({ from, to, ...zoom });
     },
-    [span, spanKey, setViewParams, clearSync],
+    [span, bandKey, exploring, setViewParams],
   );
 
   const scheduleCommit = useCallback(
@@ -218,41 +250,32 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   const animateWinTo = useCallback(
-    (next: Span, commitNow = false) => {
+    (next: Span, onDone?: (win: Span) => void) => {
       stopAnim();
+      clearSync();
       const from = winRef.current;
       goalRef.current = next;
+
+      const finish = () => {
+        cancelAnimRef.current = null;
+        winRef.current = next;
+        setCamWin(next);
+        onDone?.(next);
+      };
 
       if (
         !from ||
         (Math.abs(from.start - next.start) < 1e-4 && Math.abs(from.end - next.end) < 1e-4)
-      ) {
-        winRef.current = next;
-        setCamWin(next);
+      )
+        return finish();
 
-        if (commitNow) commitParams(next);
-        else scheduleCommit(next);
-
-        return;
-      }
-
-      cancelAnimRef.current = animateCamera(
-        (e) => {
-          const cur = lerpWindow(from, next, e);
-          winRef.current = cur;
-          setCamWin(cur);
-        },
-        () => {
-          cancelAnimRef.current = null;
-          winRef.current = next;
-          setCamWin(next);
-
-          if (commitNow) commitParams(next);
-          else scheduleCommit(next);
-        },
-      );
+      cancelAnimRef.current = animateCamera((e) => {
+        const cur = lerpWindow(from, next, e);
+        winRef.current = cur;
+        setCamWin(cur);
+      }, finish);
     },
-    [stopAnim, commitParams, scheduleCommit],
+    [stopAnim, clearSync],
   );
 
   const activeBand = bandKey ? (byKey.get(bandKey) ?? null) : null;
@@ -282,7 +305,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     const next = zoomWindowAt(base, span, ratio, factor);
 
     if (source === "pointer") setWinImmediate(next);
-    else animateWinTo(next);
+    else animateWinTo(next, scheduleCommit);
   };
 
   const handleCameraPan = (dx: number, plotWidth: number, source?: CameraSource) => {
@@ -291,7 +314,12 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     const next = panWindowBy(base, span, dx, plotWidth);
 
     if (source === "pointer") setWinImmediate(next);
-    else animateWinTo(next);
+    else animateWinTo(next, scheduleCommit);
+  };
+
+  const zoomTo = (target: Span, focus?: string | null) => {
+    commitParams(target, focus);
+    animateWinTo(target);
   };
 
   const zoomToSpan = (next: Span) => {
@@ -300,7 +328,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     const cur = goalRef.current ?? winRef.current;
 
     if (!sameSpan(cur, target)) setHistory((h) => [...h, { win: cur, bandKey }]);
-    animateWinTo(target, true);
+    zoomTo(target);
   };
 
   const zoomToBand = (key: string) => {
@@ -310,29 +338,26 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     if (!band || bandKey === key) return;
     const cur = goalRef.current ?? winRef.current;
     setHistory((h) => [...h, { win: cur, bandKey }]);
-    setBandKey(key);
-    setPinned(null);
+    let target = cur;
 
     if (isWholeSpan(cur, span)) {
       const active = dataDays([band], span);
       const padded = clampWindow({ start: active.start - 2, end: active.end + 2 }, span);
 
-      if (padded.end - padded.start < span.end - span.start - 2) animateWinTo(padded, true);
+      if (padded.end - padded.start < span.end - span.start - 2) target = padded;
     }
+    zoomTo(target, key);
   };
 
   const fit = () => {
     if (!span) return;
     setHistory([]);
-    setBandKey(null);
-    setPinned(null);
-    animateWinTo(span, true);
+    zoomTo(span, null);
   };
 
   const flyToStop = (stop: ZoomStop, keepHistory: number) => {
     setHistory((h) => h.slice(0, keepHistory));
-    setBandKey(stop.bandKey);
-    animateWinTo(stop.win, true);
+    zoomTo(stop.win, stop.bandKey);
   };
 
   const select = (id: string | null) => setViewParams({ source: id });
@@ -343,7 +368,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
       if (activeBand) {
         if (key === activeBand.key) fit();
         else zoomToBand(key);
-      } else setPinned((p) => (p === key ? null : key));
+      } else selectBand(pinned === key ? null : key);
     };
 
   const stepOut = () => {
@@ -359,29 +384,26 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
       return true;
     }
 
-    if (pinned) {
-      setPinned(null);
+    if (pinned && !activeBand) {
+      selectBand(null);
 
       return true;
     }
 
     if (history.length > 0) {
-      const prev = history[history.length - 1];
-      setHistory((h) => h.slice(0, -1));
-      setBandKey(prev.bandKey);
-      animateWinTo(prev.win, true);
+      flyToStop(history[history.length - 1], history.length - 1);
 
       return true;
     }
 
-    if (activeBand) {
-      setBandKey(null);
+    if (activeBand && win) {
+      zoomTo(win, null);
 
       return true;
     }
 
     if (span && zoomed) {
-      animateWinTo(span, true);
+      zoomTo(span);
 
       return true;
     }
@@ -463,7 +485,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
           products={outline.products}
           value={outline.product}
           onChange={(v) =>
-            setViewParams({ product: v || null, from: null, to: null, source: null })
+            setViewParams({ product: v || null, focus: null, from: null, to: null, source: null })
           }
         />
         {span && (
@@ -590,8 +612,9 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
                   onFocus={setHovered}
                   onFollow={follow}
                   followed={activeBand?.key ?? pinned}
-                  expanded={expanded}
-                  onExpand={() => setExpanded((e) => !e)}
+                  expanded={expanded && !focusInOther}
+                  // The URL's focus holds small areas open; the toggle returns once focus leaves Other.
+                  onExpand={focusInOther ? undefined : () => setExpanded((e) => !e)}
                 />
               )}
             </div>
@@ -706,7 +729,7 @@ function Legend({
   onFollow: (key: string) => void;
   followed: string | null;
   expanded: boolean;
-  onExpand: () => void;
+  onExpand?: () => void;
 }) {
   const folded = bands.some((b) => b.key === OTHER),
     from = since - span.start;
@@ -750,10 +773,12 @@ function Legend({
           >
             <span className="st-swatch" style={{ background: band.color }} />
             <span className="st-row-title">
-              {band.key === OTHER ? (
+              {band.key === OTHER && onExpand ? (
                 <button type="button" className="st-crumb" onClick={onExpand}>
                   {band.title} ▸ expand
                 </button>
+              ) : band.key === OTHER ? (
+                band.title
               ) : (
                 <NoteLink path={band.key} className="link-title">
                   {band.title}
@@ -762,6 +787,16 @@ function Legend({
             </span>
             <span className="st-row-count" title="Claims in this area, child areas included">
               {nf(members)}
+              <button
+                type="button"
+                className="st-select"
+                aria-label={`Select ${band.title}`}
+                title={`Select ${band.title}`}
+                aria-pressed={followed === band.key}
+                onClick={() => onFollow(band.key)}
+              >
+                <Pin size={14} aria-hidden="true" />
+              </button>
             </span>
             <span className="st-conf-row" title="Validated · working hypothesis · guess or unset">
               <span className="st-conf" aria-hidden="true">

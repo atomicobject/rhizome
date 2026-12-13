@@ -1,25 +1,17 @@
-// Home: check a product decision, browse the evidence, and beside them the project risks (up to
+// Decision check: look up a decision, browse evidence, and review project risks (up to
 // five, each with the reason it surfaced) and the open questions and gaps; then follow-ups, the
 // workflows and key components to start from. Counts come from the functions the linked pages
 // use, so they agree.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Section,
-  SectionBody,
-  openIssues,
-  sectionStatus,
-  useMarkReady,
-  usePageNavigation,
-  useViewHeader,
-} from "@rhizome/kit";
+import { Section, SectionBody, openIssues, sectionStatus, useMarkReady } from "@rhizome/kit";
 import { ListLink } from "./site/data.tsx";
 import { useDecisions } from "./decisions.tsx";
 import type { Data } from "./decisions.tsx";
 import { tensionItems } from "./decisions-tensions.tsx";
-import { fullNames, openQuestion, questionRows, productLabel } from "./lib/decisions.ts";
-import { useProductLabels } from "./area-tabs.tsx";
+import { fullNames, openQuestion, questionRows } from "./lib/decisions.ts";
+import { useHomeHeader } from "./home-header.ts";
 import { ModelFreshness } from "./parts.tsx";
 import { ChatAction, ChatTray, SelectBox } from "./chat-action.tsx";
 import type { ChatItem } from "./chat-action.tsx";
@@ -122,7 +114,7 @@ function StatusLine() {
   ) : null;
 }
 
-// ---- Needs you
+// ---- Project risks
 type Need = {
   key: string;
   /** Lower is more pressing. */
@@ -606,40 +598,12 @@ function Totals({ native }: { native: NativeModelSnapshotResult }) {
   return parts.length ? <p className="kb-totals">{parts.join(" · ")}</p> : null;
 }
 
-/** The group header's subtitle (the product a single-product KB covers), Search the KB, and the
- * way back to the vault's Home. */
-function useHomeHeader() {
-  const labels = useProductLabels();
-  const { openView } = usePageNavigation();
-  const searchRef = useRef<SearchHandle>(null);
-  const [only] = labels?.size === 1 ? labels.keys() : [];
-  useViewHeader({
-    subtitle: only ? productLabel(labels, only) : undefined,
-    actions: [
-      {
-        id: "search",
-        label: "Search the KB",
-        icon: "search",
-        onSelect: () => searchRef.current?.focus(),
-      },
-      {
-        id: "vault-home",
-        label: "Back to vault Home",
-        icon: "arrow-up-left",
-        place: "tabs",
-        onSelect: () => openView("builtin:home", { kind: "workspace" }),
-      },
-    ],
-  });
-  return searchRef;
-}
-
 export default function Home() {
   const native = useNativeModelSnapshot(),
     decisions = useDecisions(),
     markReady = useMarkReady(),
-    searchRef = useHomeHeader();
-  // Ready as soon as the model read settles: Needs you and Start here draw from it alone.
+    searchRef = useHomeHeader<SearchHandle>();
+  // Ready as soon as the model read settles: Project risks and Start here draw from it alone.
   useEffect(() => {
     if (!native.loading) markReady();
   }, [native.loading, markReady]);

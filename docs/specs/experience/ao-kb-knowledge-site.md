@@ -6,7 +6,7 @@ aliases:
   - AO KB Knowledge site
 summary: "Turns the AO KB starter's Knowledge group into a navigable site for newcomers and maintainers: a KB overview with a topic map, sources by date, and a topic-by-kind matrix; record pages that show where a record sits; a Review page of live gaps; a sidebar panel; and a view switcher that puts custom views first. Every mark comes from authored AO data, labelled for what it is, and legacy KBs on AO schema 4 to 7 read and set up without migrating."
 spec-status: active
-last-updated: 2026-12-01
+last-updated: 2026-12-13
 ---
 
 # AO KB Knowledge site
@@ -295,7 +295,8 @@ Every visual is deterministic for the same index, has a text or table equivalent
   - Concept: the Sources-section citations (`sourcesSection { citations { recordedLink sources { path } } }`) of its member assertions, read with the kit's `readNodes` (SPEC-0136 R7), which chunks at the batch maximum and merges coverage, so a concept with any number of members is read completely.
   - Source: the candidate set is the source's `linkingAssertions { path }`, read without `first`, united with every assertion whose `provenanceSource` from the orientation query resolves to the source through `makeResolver`. The scope read confirms each candidate as a citation by reading its Sources-section citations, and `citations()` decides, so a provenance-only citation is included and a link outside the Sources section is not.
   - Artifact: its `supportValues`, `additionalAssertionReferences { path sourcesSection { citations { recordedLink sources { path } } } }`, and `conceptReferences { path }`, then, as one batched node read, the Sources-section citations of support values that resolve through `makeResolver` to assertions not already read. `citations()` decides, as for a concept. The artifact's source set is the sources those assertions cite.
-  - Home's topic search (the KB starter): the decisions whose names or IDs match the search in the orientation query, read with `readNodes` for their dates and authored supersedes links, then the records at the other end of each link, until each replacement chain is whole. Index fields and links only; the count Home shows is the orientation match, and its link opens the Assertions list under the same name match.
+  - Standalone KB Home (`kb.reader`) uses the orientation and Related Concepts reads plus the directory's `area(first: 5000) { path title parent { path } concepts { path } }` projection. It reports incomplete roots. Selecting an area, searching by topic name, headline or alias, and expanding up to three examples from different kind groups use those results alone. Home MUST NOT start the visual outline, grouped counts, claim dots, model scan, decision lookup or a record read.
+  - Decision check's topic search (the KB starter, `kb.home`): the decisions whose names or IDs match the search in the orientation query, read with `readNodes` for their dates and authored supersedes links, then the records at the other end of each link, until each replacement chain is whole. Index fields and links only; the count Decision check shows is the orientation match, and its link opens the Assertions list under the same name match.
   - Topic directory (the KB starter): the chosen topic's own record, as its record page reads it, and the same decision read for its member assertions.
 - The orientation query and Related Concepts strings and the scope-read builders MUST be exported from one starter module, so the views and the Go integration tests run the same text.
 - Record pages MUST use SPEC-0136's `RecordPage` and MUST show the record's own title, headline, and body without waiting for the orientation query; the scoped pair and other whole-KB parts load beside them.
@@ -360,6 +361,7 @@ Every visual is deterministic for the same index, has a text or table equivalent
 - **2026-11-10.** Under [[docs/efforts/2026-11-10-10-02-kit-markdown|EFF-2026-11-10-10-02]]: the writing non-goal narrows to the site's own pages, since SPEC-0133 R5 now lets KB Markdown notes be edited through Rhizome; US3's highlight unit becomes the innermost rendered block holding the first authored link.
 
 - **2026-12-13.** R5's scope reads gain Home's topic search and the topic directory, which replace a whole-KB decision read and Home's reading of matched claims' text.
+- **2026-12-13.** Standalone KB Home opens the area reader. The previous Home remains available as Decision check with its original search parameters. Explore puts Boards, Atlas, Strata and Structure together under Knowledge Base.
 
 ## Open Questions
 

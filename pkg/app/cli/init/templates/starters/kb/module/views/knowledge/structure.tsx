@@ -50,7 +50,14 @@ import {
 import "./knowledge.css";
 import "./structure/style.css";
 
-type Params = { product?: string; focus?: string; dots?: number };
+type Params = {
+  product?: string;
+  focus?: string;
+  dots?: number;
+  area?: string;
+  concept?: string;
+  mode?: string;
+};
 
 function Header({ outline, dots }: { outline: VaultOutline; dots: boolean }) {
   const labels = useProductLabels();
@@ -324,7 +331,18 @@ function StructureBody({
     return (id) => byId.get(id);
   }, [outline]);
 
-  const go = (n: StructNode) => setViewParams({ focus: n.id || null });
+  const { mode } = useViewParams<Params>();
+  const go = (n: StructNode) => {
+    if (mode !== "structure") return setViewParams({ focus: n.id || null });
+    const place = ancestors(n)
+      .reverse()
+      .find((a) => a.area || a.concept);
+    setViewParams({
+      area: place?.area?.id ?? null,
+      concept: place?.concept?.id ?? null,
+      focus: place === n ? null : n.id || null,
+    });
+  };
 
   const onFocus = (n: StructNode) => {
     if (n === focus) return;
@@ -586,7 +604,7 @@ export default function Structure() {
                   batches={batches}
                   partial={drawn.data?.truncated}
                   cap={cap}
-                  focusId={params.focus ?? ""}
+                  focusId={params.focus ?? params.concept ?? params.area ?? ""}
                 />
               )}
             </>

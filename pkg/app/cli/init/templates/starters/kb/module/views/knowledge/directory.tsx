@@ -19,30 +19,14 @@ import {
   Search,
   X,
 } from "lucide-react";
-import {
-  chosenTopic,
-  directory,
-  filterDirectory,
-  placeOf,
-  topicAlias,
-  topicQuestions,
-  topicTitle,
-} from "./lib/directory.ts";
-import type { DirectoryArea, DirectoryConcept } from "./lib/directory.ts";
+import { chosenTopic, placeOf, topicAlias, topicQuestions, topicTitle } from "./lib/directory.ts";
+import { useDirectory } from "./site/directory.ts";
 import type { OAssertion, OConcept, Site } from "./lib/site.ts";
 import { noteBody } from "./lib/locators.ts";
 import { plain } from "./lib/decisions.ts";
-import {
-  Incomplete,
-  ListLink,
-  plural,
-  useAreas,
-  useDecisionScope,
-  useOwnRecord,
-} from "./site/data.tsx";
+import { Incomplete, ListLink, plural, useDecisionScope, useOwnRecord } from "./site/data.tsx";
 import "./decision.css";
 
-const TONES = 6;
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The first paragraph of a concept's body, wikilinks as plain text. */
@@ -243,22 +227,9 @@ function useFind() {
 export function TopicDirectory({ site, product }: { site: Site; product: string }) {
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
-  const areas = useAreas();
   const { find, draft, setDraft } = useFind();
   const field = useRef<HTMLInputElement>(null);
-  const concepts = site.concepts as DirectoryConcept[];
-  const byPath = useMemo(() => new Map(concepts.map((c) => [c.path, c])), [concepts]);
-  const members = (p: string) => site.members.get(p)?.length ?? 0;
-  const groups = useMemo(() => {
-    const rows: DirectoryArea[] = (areas.areas ?? []).map((a) => ({
-      path: a.path,
-      title: a.title,
-      parent: a.parent?.path ?? null,
-      concepts: (a.concepts ?? []).map((c) => c.path),
-    }));
-    return directory(rows, concepts, members);
-  }, [areas.areas, concepts, site]);
-  const shown = useMemo(() => filterDirectory(groups, byPath, find), [groups, byPath, find]);
+  const { areas, byPath, groups, members, shown, tone } = useDirectory(site, find);
   // The chosen topic is always one the list shows: the `concept` param when listed, else the
   // listed topic with the most assertions, else none.
   const chosen = chosenTopic(shown, text(params.concept), members);
@@ -350,13 +321,7 @@ export function TopicDirectory({ site, product }: { site: Site; product: string 
                           aria-expanded={expanded}
                           onClick={() => toggle(key)}
                         >
-                          <span
-                            className="kb-dot"
-                            data-tone={
-                              g.area ? groups.findIndex((x) => x.area === g.area) % TONES : "rest"
-                            }
-                            aria-hidden
-                          />
+                          <span className="kb-dot" data-tone={tone(g)} aria-hidden />
                           <span className="kb-grow kb-rowname">{g.title}</span>
                           <span className="kb-detail kb-groupcount">
                             {plural(g.concepts.length, "topic")}
