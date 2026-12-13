@@ -470,8 +470,8 @@
   display: inline-block;
   margin-left: var(--sp-1);
   padding: 0 var(--sp-1);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   border-radius: var(--r-sm);
-  color: var(--text-muted);
+  color: inherit;
   font-size: var(--fs-xs);
 }

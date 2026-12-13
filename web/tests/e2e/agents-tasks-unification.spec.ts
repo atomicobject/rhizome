@@ -47,6 +47,20 @@ test("unifies multi-tab sidebar chats with Agents and preserves continuity", asy
   await expect(rail.getByText(/First tab draft about docs/)).toBeVisible();
   await expect(rail.getByText("In sidebar")).toBeVisible();
 
+  // Switching to a new blank session leaves the first chat unselected on the dark rail chrome;
+  // verify it keeps a transparent background (never light text on a light button surface).
+  await rail.getByRole("button", { name: "New session" }).click();
+  const unselected = rail.locator(".agent-session:not(.is-active) .agent-session__open").first();
+  await expect(unselected).toBeVisible();
+  await expect(unselected).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(unselected).toHaveCSS("border-top-width", "0px");
+  await expect(unselected).toHaveCSS("cursor", "pointer");
+
+  if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/agents-unselected-sidebar.png` });
+
+  // Reselect the first chat before returning to Notes.
+  await unselected.click();
+
   if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/agents-continuity.png` });
 
   // Return to Notes — tab 2 still holds its unsent blank draft.
