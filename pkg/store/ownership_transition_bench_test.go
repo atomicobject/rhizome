@@ -141,3 +141,54 @@ func seedOwnershipBenchmarkReverseIndex(ctx context.Context, store *Store, count
 		return nil
 	})
 }
+
+func BenchmarkOwnershipProjectionUpgrade600(b *testing.B) {
+	b.Run("retire", func(b *testing.B) { benchmarkOwnershipProjectionUpgrade(b, false) })
+	b.Run("in_place", func(b *testing.B) { benchmarkOwnershipProjectionUpgrade(b, true) })
+}
+
+func benchmarkOwnershipProjectionUpgrade(b *testing.B, inPlace bool) {
+	const count = 600
+	ctx := context.Background()
+	store := newOwnershipBenchmarkStore(b)
+	snapshot := NoteMetadataSnapshot{State: NoteMetadataState{NotesHash: "old", RawNotesHash: "raw", LoadedAt: 1, Ready: true}}
+	source := NoteSourceState{FormatID: "html", ContentHash: "same", ProviderVersion: "html-v1", ProjectionVersion: "root-v2", Status: NoteProjectionStatusCurrent, ObservedAt: 2}
+	transitions := make([]OwnershipTransition, count)
+	for i := range transitions {
+		path := fmt.Sprintf("notes/bench-%04d.html", i)
+		snapshot.Notes = append(snapshot.Notes, NoteMetadataRow{
+			Path: path, FormatID: "html", ContentHash: "same",
+			Projection: NoteProjectionState{ProviderVersion: "html-v1", ProjectionVersion: "root-v1", SourceContentHash: "same", Status: NoteProjectionStatusCurrent, UpdatedAt: 1},
+		})
+		for ordinal, kind := range []string{"visible", "supplemental"} {
+			snapshot.SearchRegions = append(snapshot.SearchRegions, NoteSearchRegionRow{NotePath: path, Ordinal: ordinal, Origin: "derived", Kind: kind, Text: "benchmark text", MediaType: "text/plain"})
+		}
+		transitions[i] = OwnershipTransition{Path: path, Target: OwnershipTargetNote, Note: &source, UpgradeProjectionInPlace: inPlace}
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.StopTimer()
+	for i := 0; i < b.N; i++ {
+		require.NoError(b, store.ReplaceNoteMetadataSnapshot(ctx, snapshot))
+		var regions, upgraded int
+		require.NoError(b, store.db.QueryRowContext(ctx, "SELECT count(*) FROM intel_fts").Scan(&regions))
+		require.Equal(b, 2*count, regions)
+		b.StartTimer()
+		result, err := store.ApplyOwnershipTransitions(ctx, transitions)
+		b.StopTimer()
+		require.NoError(b, err)
+		require.Len(b, result.TransitionedPaths, count)
+		require.Positive(b, result.ReconciliationGeneration)
+		status := NoteProjectionStatusCurrent
+		wantRegions := 0
+		if inPlace {
+			status = NoteProjectionStatusStale
+			wantRegions = 2 * count
+		}
+		require.NoError(b, store.db.QueryRowContext(ctx, "SELECT count(*) FROM note_projection_state WHERE projection_version='root-v2' AND status=?", status).Scan(&upgraded))
+		require.Equal(b, count, upgraded)
+		require.NoError(b, store.db.QueryRowContext(ctx, "SELECT count(*) FROM intel_fts").Scan(&regions))
+		require.Equal(b, wantRegions, regions)
+	}
+}

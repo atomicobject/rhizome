@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,11 +63,14 @@ func (s *Store) ReplaceRationaleForPath(ctx context.Context, path string, ration
 }
 
 func (s *Store) deleteRationaleByPathTx(ctx context.Context, tx *sql.Tx, path string) error {
-	if err := s.deleteRationaleFTSByPathTx(ctx, tx, path); err != nil {
+	return s.deleteRationaleByPathsTx(ctx, tx, []string{path})
+}
+
+func (s *Store) deleteRationaleByPathsTx(ctx context.Context, tx *sql.Tx, paths []string) error {
+	if err := s.deleteRationaleFTSByPathsTx(ctx, tx, paths); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM intel_rationale WHERE path = ?`, path)
-	return err
+	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "intel_rationale", "path", "", paths)
 }
 
 // SearchRationaleFTS searches rationale comments as supporting evidence.
@@ -327,37 +331,22 @@ func (s *Store) replaceRationaleFTSForPathTx(ctx context.Context, tx *sql.Tx, pa
 }
 
 func (s *Store) deleteRationaleFTSByPathTx(ctx context.Context, tx *sql.Tx, path string) error {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT fts_rowid
-		FROM intel_rationale_fts_rowid
-		WHERE rationale_id IN (SELECT rationale_id FROM intel_rationale WHERE path = ?)
-	`, path)
-	if err != nil {
-		return err
-	}
-	var rowIDs []any
-	for rows.Next() {
-		var rowid int64
-		if err := rows.Scan(&rowid); err != nil {
-			_ = rows.Close()
+	return s.deleteRationaleFTSByPathsTx(ctx, tx, []string{path})
+}
+
+func (s *Store) deleteRationaleFTSByPathsTx(ctx context.Context, tx *sql.Tx, paths []string) error {
+	for batch := range slices.Chunk(paths, 400) {
+		holders, args := placeholders(batch)
+		ids := `SELECT rationale_id FROM intel_rationale WHERE path IN (` + holders + `)`
+		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_rationale_fts WHERE rowid IN (
+		SELECT fts_rowid FROM intel_rationale_fts_rowid WHERE rationale_id IN (`+ids+`))`, args...); err != nil {
 			return err
 		}
-		rowIDs = append(rowIDs, rowid)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if len(rowIDs) > 0 {
-		placeholders := strings.TrimRight(strings.Repeat("?,", len(rowIDs)), ",")
-		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_rationale_fts WHERE rowid IN (`+placeholders+`)`, rowIDs...); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_rationale_fts_rowid WHERE rationale_id IN (`+ids+`)`, args...); err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `
-		DELETE FROM intel_rationale_fts_rowid
-		WHERE rationale_id IN (SELECT rationale_id FROM intel_rationale WHERE path = ?)
-	`, path)
-	return err
+	return nil
 }
 
 func normalizeRationaleKinds(kinds []string) []string {

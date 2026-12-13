@@ -77,27 +77,20 @@ func ownershipAffectedSourcePathsTx(ctx context.Context, tx *sql.Tx, paths []str
 	return out, nil
 }
 
-func ownershipNoteAnchorIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT na.anchor_id
-		FROM note_anchors na
-		JOIN notes n ON n.id = na.note_id
-		WHERE n.path = ?
-		ORDER BY na.anchor_id
-	`, path)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var anchorIDs []int64
-	for rows.Next() {
-		var anchorID int64
-		if err := rows.Scan(&anchorID); err != nil {
-			return nil, err
+func ownershipNoteAnchorIDsByPathsTx(ctx context.Context, tx *sql.Tx, paths []string) ([]int64, error) {
+	var ids []int64
+	err := queryPathBatches(ctx, tx, paths, `
+		SELECT DISTINCT na.anchor_id FROM note_anchors na
+		JOIN notes n ON n.id = na.note_id WHERE n.path IN (%s)
+	`, func(rows *sql.Rows) error {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
 		}
-		anchorIDs = append(anchorIDs, anchorID)
-	}
-	return anchorIDs, rows.Err()
+		ids = append(ids, id)
+		return nil
+	})
+	return ids, err
 }
 
 func deleteOrphanedOwnershipAnchorsTx(ctx context.Context, tx *sql.Tx, anchorIDs []int64) error {
