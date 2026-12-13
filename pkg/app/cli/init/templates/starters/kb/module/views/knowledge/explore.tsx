@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useFullWindow, usePageNavigation, useViewParams } from "@rhizome/kit";
 import { AreaTabs } from "./area-tabs.tsx";
 import { changeMode } from "./lib/explore.ts";
@@ -35,10 +35,21 @@ const modes = [
 
 export default function Explore() {
   const params = useViewParams();
-  const { data: outline } = useVaultOutline(String(params.product ?? ""));
+  const { data: outline, isPending } = useVaultOutline(String(params.product ?? ""));
   const { setViewParams } = usePageNavigation();
   const { full } = useFullWindow();
   const { value, description, page: Page } = modes.find((m) => m.value === params.mode) ?? modes[0];
+  const [request, setRequest] = useState<{ mode: string; from: typeof params }>();
+
+  useEffect(() => {
+    if (!request) return;
+    if (request.from === params) {
+      if (value === "boards" && params.board && isPending) return;
+      setViewParams(changeMode(params, request.mode, outline));
+    }
+    setRequest(undefined);
+  }, [request, params, value, isPending, outline, setViewParams]);
+
   return (
     <div className="kx-explore" data-full={full || undefined}>
       {!full && (
@@ -48,9 +59,7 @@ export default function Explore() {
             label="Explore the knowledge base"
             value={value}
             options={modes}
-            onChange={(mode) => {
-              if (mode !== value) setViewParams(changeMode(params, mode, outline));
-            }}
+            onChange={(mode) => setRequest(mode === value ? undefined : { mode, from: params })}
           />
           <span>{description}</span>
         </header>

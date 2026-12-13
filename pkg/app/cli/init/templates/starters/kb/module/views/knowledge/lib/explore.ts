@@ -5,7 +5,8 @@ type Params = Record<string, unknown>;
 
 /** Boards nests its place in the drill path. The other modes share area and concept paths. */
 function boardPlace(path: string, outline?: VaultOutline) {
-  const resolved = outline && path ? resolveBoard(outline, path).path : path;
+  if (!outline || !path) return {};
+  const resolved = resolveBoard(outline, path).path;
   for (const part of splitPath(resolved).reverse()) {
     if (part.startsWith("a:")) return { area: part.slice(2) };
     if (part.startsWith("c:")) return { concept: part.slice(2) };

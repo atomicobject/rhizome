@@ -4,13 +4,17 @@ import { changeMode } from "../../templates/starters/kb/module/views/knowledge/l
 import { joinPath, step } from "../../templates/starters/kb/module/views/knowledge/boards/model.ts";
 
 function switchTo(params, mode) {
-  const next = { ...params, ...changeMode(params, mode) };
+  const next = { ...params, ...changeMode(params, mode, outline) };
   return Object.fromEntries(Object.entries(next).filter(([, value]) => value !== null));
 }
 
 const area = "areas/Orders.md";
 const concept = "concepts/Order status.md";
 const common = { product: "shop", dots: 150 };
+const outline = {
+  areas: [{ id: area, childIds: [], conceptIds: [concept] }],
+  concepts: [{ id: concept, byKind: { question: 1 } }],
+};
 
 test("Explore carries the deepest board place through every mode and clears local filters", () => {
   const board = joinPath([step.area(area), step.concept(concept), step.kind("question")]);
