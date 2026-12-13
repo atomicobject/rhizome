@@ -51,3 +51,115 @@ test("the four standalone canvas URLs still open", async ({ page }) => {
     await expect(content(page).locator(selector)).toBeVisible();
   }
 });
+
+test("legacy decision filters on Home open Decision check with the original search", async ({
+  page,
+}) => {
+  const view = content(page);
+
+  for (const query of [
+    "find=retries",
+    "concept=concepts%2Forder-intake.md",
+    "find=retries&concept=concepts%2Forder-intake.md",
+  ]) {
+    await page.goto(`${HOME}?${query}`);
+    await expect(view.getByRole("heading", { name: "Check a product decision" })).toBeVisible();
+    await expect(page).toHaveURL(/presentation=kb\.home/);
+
+    if (query.includes("find="))
+      await expect(view.getByRole("button", { name: /Edit the search .*retries/ })).toBeVisible();
+
+    if (query.includes("concept="))
+      await expect(view.getByLabel("Topic", { exact: true })).toHaveValue(
+        "concepts/order-intake.md",
+      );
+    await page
+      .getByRole("toolbar", { name: "Workspace view" })
+      .getByRole("button", { name: "Home", exact: true })
+      .click();
+    await expect(view.getByRole("searchbox", { name: "Find a topic" })).toBeVisible();
+  }
+});
+
+test("Explore shows Boards totals and latest source without repeating the title", async ({
+  page,
+}) => {
+  await page.goto(area("explore"));
+  const view = content(page);
+  await expect(
+    view.getByText(/2 concepts · 1 claim · 1 source · Latest source Dec 1/),
+  ).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Boards" })).toHaveCount(0);
+});
+
+test("a Strata area selected with the keyboard carries into Boards", async ({ page }) => {
+  await page.goto(area("explore", { mode: "strata" }));
+  const view = content(page);
+  const orders = view.getByRole("button", { name: "Select Orders" });
+  await expect(orders).toBeVisible();
+  await orders.press("Space");
+  await expect(orders).toHaveAttribute("aria-pressed", "true");
+  await orders.press("Enter");
+  await expect(orders).toHaveAttribute("aria-pressed", "false");
+  await orders.press("Enter");
+  await expect(orders).toHaveAttribute("aria-pressed", "true");
+  await view.getByRole("tab", { name: "Boards" }).click();
+  await expect(view.getByRole("navigation", { name: "Board path" })).toContainText("Orders");
+});
+
+test("Back in Strata restores the previous area after zooming a different band", async ({
+  page,
+}) => {
+  // Give each of the fixture's two areas its own top-level band.
+  await page.route("**/api/v1/graphql", async (route) => {
+    if (!route.request().postDataJSON().query.includes("area(first:")) return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+
+    for (const row of json.data.area) row.parent = null;
+    await route.fulfill({ response, json });
+  });
+  await page.goto(area("explore", { mode: "strata", area: "areas/orders.md" }));
+  const view = content(page);
+  const river = view.getByRole("img", { name: /River of/ });
+  await expect(river).toHaveAccessibleName(/River of 2 bands/);
+  await river.locator('[data-band="areas/intake.md"]').dispatchEvent("click");
+  await expect(page).toHaveURL(/area=areas%2Fintake.md/i);
+  await expect(river).toHaveAccessibleName(/River of 1 band/);
+  await page.goBack();
+  await expect(page).toHaveURL(/area=areas%2Forders.md/i);
+  await expect(river).toHaveAccessibleName(/River of 2 bands/);
+  await expect(view.getByRole("button", { name: "Select Orders" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("Atlas follows the shared board when a product filter excludes its topic", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/graphql", async (route) => {
+    if (!route.request().postDataJSON().query.includes("area(first:")) return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+
+    for (const topic of json.data.concept)
+      topic.products = [topic.name === "Order Intake" ? "shop" : "billing"];
+
+    for (const row of json.data.area) for (const topic of row.concepts) topic.products = ["shop"];
+    await route.fulfill({ response, json });
+  });
+  await page.goto(area("explore", { board: "a:areas/intake.md>c:concepts/order-intake.md" }));
+  const view = content(page);
+  const path = view.getByRole("navigation", { name: "Board path" });
+  await expect(path).toContainText("Order Intake");
+  await view.getByText("Billing", { exact: true }).click();
+  await expect(path.getByText("Intake", { exact: true })).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+  await view.getByRole("tab", { name: "Atlas" }).click();
+  await expect(page).toHaveURL(/area=areas%2Fintake.md/i);
+  await expect(page).toHaveURL(/product=billing/);
+  await expect(view.locator(".atlas-head")).toContainText("Intake");
+});
