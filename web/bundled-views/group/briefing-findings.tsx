@@ -2,8 +2,8 @@
 //
 // - FindingsByRecord: each record with findings once, every finding on it
 //   explained in a sentence with one action. Validation findings come from
-//   `GET /api/v1/validation/diagnostics` scoped to the record's note, one read
-//   per listed record, so a slow or failed read only affects that record.
+//   `GET /api/v1/validation/diagnostics` scoped to each listed record, so a
+//   slow or failed read only affects that record.
 // - ActiveWork: records in an active lifecycle stage, flagged stages in gold.
 // - CheckRows: the optional checks, one row each.
 // - RecentRows: the newest changes, bursts folded, and a way to every record.
@@ -140,16 +140,30 @@ function RecordIssues({
   const elsewhere = record.issueCount - count;
 
   const read = useQuery({
-    queryKey: ["group-views", "record-findings", generation, scope.kind, scope.key, elsewhere],
-    queryFn: ({ signal }) =>
-      getJSON(
-        `/api/v1/validation/diagnostics?generation=${generation}&scopeKind=${scope.kind}&scopeKey=${encodeURIComponent(scope.key)}&limit=${elsewhere + PER_RECORD + 1}`,
-        signal,
-      ),
-    select: (json) => {
+    queryKey: ["group-views", "record-findings", generation, scope, elsewhere, nested],
+    queryFn: async ({ signal }) => {
       const skip = new Set(nested);
+      const own: Finding[] = [];
 
-      return parseFindings(json).filter((finding) => !finding.nodes.some((id) => skip.has(id)));
+      const params = new URLSearchParams({
+        generation: String(generation),
+        scopeKind: scope.kind,
+        scopeKey: scope.key,
+        limit: String(Math.min(200, elsewhere + PER_RECORD)),
+      });
+
+      while (own.length < PER_RECORD) {
+        const page = await getJSON(`/api/v1/validation/diagnostics?${params}`, signal);
+
+        for (const finding of parseFindings(page)) {
+          if (!finding.nodes.some((id) => skip.has(id))) own.push(finding);
+        }
+
+        if (!isJsonObject(page) || !isString(page.nextCursor) || !page.nextCursor) break;
+        params.set("cursor", page.nextCursor);
+      }
+
+      return own;
     },
     enabled: !!generation,
   });
