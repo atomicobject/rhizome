@@ -14,7 +14,7 @@ afterEach(() => {
   delete window.__RHIZOME_PLATFORM__;
 });
 
-it("shows the current section and opens a native menu with all six sections", async () => {
+it("groups Tasks under Agents and opens a native menu for tools and Tasks", async () => {
   const command = vi.fn();
   let finishMenu: (() => void) | undefined;
   const menu = vi.fn(
@@ -26,8 +26,18 @@ it("shows the current section and opens a native menu with all six sections", as
 
   render(<PageSections state={state} onCommand={command} onMenu={menu} />);
 
-  const button = screen.getByRole("button", { name: "Tasks, 3 need you" });
-  expect(button).toHaveTextContent("Tasks3");
+  const button = screen.getByRole("button", { name: "More" });
+  const agents = screen.getByRole("button", { name: "Agents, 3 tasks need you" });
+  expect(agents).toHaveTextContent("Agents3");
+  expect(agents).toHaveAttribute("aria-current", "page");
+  expect(agents).toHaveAttribute("aria-keyshortcuts", "Alt+Meta+4");
+  fireEvent.click(agents);
+  expect(command).toHaveBeenCalledWith({ command: "section", section: "agent" });
+  const notes = screen.getByRole("button", { name: "Notes" });
+  expect(notes).toHaveAttribute("aria-keyshortcuts", "Alt+Meta+1");
+  fireEvent.click(notes);
+  expect(command).toHaveBeenCalledWith({ command: "section", section: "notes" });
+  expect(menu).not.toHaveBeenCalled();
   expect(button).toHaveAttribute("aria-haspopup", "menu");
   expect(button).toHaveAttribute("aria-expanded", "false");
 
@@ -42,13 +52,11 @@ it("shows the current section and opens a native menu with all six sections", as
       separator ? { separator: true } : { label, accelerator, checked },
     ),
   ).toEqual([
-    { label: "Notes", accelerator: "Alt+Cmd+1", checked: false },
     { label: "Ontology", accelerator: "Alt+Cmd+2", checked: false },
     { label: "Explorer", accelerator: "Alt+Cmd+3", checked: false },
-    { label: "Agent", accelerator: "Alt+Cmd+4", checked: false },
-    { label: "Tasks (3)", accelerator: "Alt+Cmd+5", checked: true },
-    { separator: true },
     { label: "GraphQL", accelerator: "Alt+Cmd+6", checked: false },
+    { separator: true },
+    { label: "Tasks (3)", accelerator: "Alt+Cmd+5", checked: true },
   ]);
 
   items.find((item) => item.label === "GraphQL")?.run?.();
@@ -64,16 +72,14 @@ it("uses Ctrl+Alt accelerators in the section popup on Linux", () => {
   const menu = vi.fn();
 
   render(<PageSections state={state} onCommand={command} onMenu={menu} />);
-  fireEvent.click(screen.getByRole("button", { name: "Tasks, 3 need you" }));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
 
   const [items] = menu.mock.calls[0] as unknown as [PopupItem[], HTMLElement];
   expect(items.filter((item) => !item.separator).map((item) => item.accelerator)).toEqual([
-    "Ctrl+Alt+1",
     "Ctrl+Alt+2",
     "Ctrl+Alt+3",
-    "Ctrl+Alt+4",
-    "Ctrl+Alt+5",
     "Ctrl+Alt+6",
+    "Ctrl+Alt+5",
   ]);
 });
 
@@ -83,16 +89,14 @@ it("uses Ctrl+Shift accelerators in the section popup on Windows", () => {
   const menu = vi.fn();
 
   render(<PageSections state={state} onCommand={command} onMenu={menu} />);
-  fireEvent.click(screen.getByRole("button", { name: "Tasks, 3 need you" }));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
 
   const [items] = menu.mock.calls[0] as unknown as [PopupItem[], HTMLElement];
   expect(items.filter((item) => !item.separator).map((item) => item.accelerator)).toEqual([
-    "Ctrl+Shift+1",
     "Ctrl+Shift+2",
     "Ctrl+Shift+3",
-    "Ctrl+Shift+4",
-    "Ctrl+Shift+5",
     "Ctrl+Shift+6",
+    "Ctrl+Shift+5",
   ]);
 });
 
@@ -107,9 +111,11 @@ it("shows the Tasks count pill on other sections and omits it when needs is 0", 
     />,
   );
 
-  const withNeeds = screen.getByRole("button", { name: "Ontology, Tasks, 2 need you" });
-  expect(withNeeds).toHaveTextContent("Ontology2");
-  fireEvent.click(withNeeds);
+  const withNeeds = screen.getByRole("button", { name: "Agents, 2 tasks need you" });
+  expect(withNeeds).toHaveTextContent("Agents2");
+  fireEvent.keyDown(screen.getByRole("button", { name: "Ontology", current: "page" }), {
+    key: "ArrowDown",
+  });
   const [itemsWithNeeds] = menu.mock.calls[0] as unknown as [PopupItem[], HTMLElement];
   expect(itemsWithNeeds.find((item) => item.label === "Ontology")?.checked).toBe(true);
   expect(itemsWithNeeds.find((item) => item.label === "Tasks (2)")?.checked).toBe(false);
@@ -122,6 +128,7 @@ it("shows the Tasks count pill on other sections and omits it when needs is 0", 
     />,
   );
 
+  expect(screen.getByRole("button", { name: "Agents" })).toHaveTextContent(/^Agents$/);
   const withoutNeeds = screen.getByRole("button", { name: "Ontology" });
   expect(withoutNeeds).toHaveTextContent(/^Ontology$/);
   fireEvent.click(withoutNeeds);

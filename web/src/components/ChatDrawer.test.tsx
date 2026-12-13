@@ -1,6 +1,8 @@
+import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
+import { queryKeys } from "../api/queryKeys";
 import type {
   AgentEvent,
   AgentMessage,
@@ -11,6 +13,7 @@ import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { capabilities, readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
+import { upsertListedSession } from "./agent/useAgentThread";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { ChatDrawer, chatFromView } from "./ChatDrawer";
 import {
@@ -709,6 +712,59 @@ describe("Chat in the right pane", () => {
     }
   });
 
+  it("updates listed roots in place without creating an incomplete list or adding archived and child sessions", () => {
+    const client = new QueryClient();
+    const key = queryKeys.agent.sessions();
+    const first = session({ id: "first" });
+    const second = session({ id: "second" });
+    upsertListedSession(client, first);
+    expect(client.getQueryData(key)).toBeUndefined();
+    client.setQueryData(key, { sessions: [first, second] });
+    upsertListedSession(client, session({ id: "child", role: "subagent" }));
+    upsertListedSession(client, session({ id: "gone", archived: true }));
+    upsertListedSession(client, { ...second, title: "Updated" });
+    expect(client.getQueryData(key)).toEqual({
+      sessions: [first, { ...second, title: "Updated" }],
+    });
+  });
+
+  it("adds a directly loaded sidebar chat to the cached list", async () => {
+    window.localStorage.setItem(SESSION_KEY, "agt-1");
+    const reading = deferredReply<AgentSessionResponse>();
+    http.on("GET", "/api/agent/sessions/agt-1", () => reading.promise);
+    const { queryClient } = render(<ChatDrawer />);
+    queryClient.setQueryData(queryKeys.agent.sessions(), { sessions: [] });
+    await act(async () => reading.resolve(thread));
+    await waitFor(() =>
+      expect(queryClient.getQueryData(queryKeys.agent.sessions())).toEqual({
+        sessions: [thread.session],
+      }),
+    );
+    expect(http.count("GET", "/api/agent/sessions")).toBe(0);
+  });
+
+  it("lists a new sidebar session immediately in an already cached Agents rail", async () => {
+    const older = session({ id: "old", title: "Older chat" });
+    const created = session({ title: "Fresh chat" });
+    const reading = deferredReply<AgentSessionResponse>();
+    http
+      .json("POST", "/api/agent/sessions", { session: created })
+      .on("GET", "/api/agent/sessions/agt-1", () => reading.promise)
+      .json("POST", "/api/agent/sessions/agt-1/messages", { session: created });
+    const { queryClient } = render(<ChatDrawer />);
+    queryClient.setQueryData(queryKeys.agent.sessions(), { sessions: [older] });
+    await screen.findByRole("button", { name: "GPT Standard · Default" });
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(composer, { target: { value: "Fresh chat" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
+    expect(queryClient.getQueryData(queryKeys.agent.sessions())).toMatchObject({
+      sessions: [{ id: created.id }, older],
+    });
+    expect(http.count("GET", "/api/agent/sessions")).toBe(0);
+    await act(async () => reading.resolve({ session: created, messages: [] }));
+  });
+
   it("starts one session and one turn however fast the first message is sent", async () => {
     http
       .json("POST", "/api/agent/sessions", { session: session() })
@@ -787,6 +843,8 @@ describe("Chat in the right pane", () => {
     await act(async () => creation.resolve({ session: created }));
 
     expect(await screen.findByRole("heading", { name: created.title })).toBeVisible();
+    const row = await screen.findByRole("button", { name: /^New conversation / });
+    expect(within(row).getByText("In sidebar")).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1);
@@ -1057,7 +1115,7 @@ describe("Chat in the right pane", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open draft “First question”" }));
 
     for (const [i, text] of messages.entries()) {
-      expect(input).toHaveValue(text);
+      expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(text);
       expect(screen.getByRole("button", { name: "Citation 1: " + text })).toBeVisible();
       fireEvent.click(await screen.findByRole("button", { name: "Send" }));
       const path = "/api/agent/sessions/" + sessions[i] + "/messages";

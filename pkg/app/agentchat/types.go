@@ -53,6 +53,7 @@ type SettingsResponse struct {
 }
 
 type Session struct {
+	ScheduledTaskID   string                 `json:"scheduledTaskId,omitempty"`
 	ParentSessionID   string                 `json:"parentSessionId,omitempty"`
 	RootSessionID     string                 `json:"rootSessionId"`
 	Depth             int                    `json:"depth"`
@@ -77,14 +78,39 @@ type Session struct {
 	TurnRunning      bool         `json:"turnRunning"`
 }
 
+type TaskRunRef struct {
+	TaskID         string   `json:"taskId"`
+	RunID          string   `json:"runId,omitempty"`
+	Scope          string   `json:"scope"`
+	Outcome        string   `json:"outcome,omitempty"`
+	At             string   `json:"at,omitempty"`
+	Commit         string   `json:"commit,omitempty"`
+	Landed         string   `json:"landed,omitempty"`
+	Pushed         bool     `json:"pushed,omitempty"`
+	Destination    string   `json:"destination,omitempty"`
+	Branch         string   `json:"branch,omitempty"`
+	PR             string   `json:"pr,omitempty"`
+	Worktree       string   `json:"worktree,omitempty"`
+	WorktreeExists *bool    `json:"worktreeExists,omitempty"`
+	Changed        []string `json:"changed,omitempty"`
+	Left           []string `json:"left,omitempty"`
+	Summary        string   `json:"summary,omitempty"`
+	Test           bool     `json:"test,omitempty"`
+	SourceCheckout string   `json:"sourceCheckout,omitempty"`
+	DefinitionPath string   `json:"definitionPath,omitempty"`
+	PrimaryRef     string   `json:"primaryRef,omitempty"`
+	DefaultLand    string   `json:"defaultLand,omitempty"`
+}
+
 type Message struct {
-	ID        int64        `json:"id"`
-	SessionID string       `json:"sessionId"`
-	Role      string       `json:"role"`
-	Content   string       `json:"content"`
-	Context   *ViewContext `json:"context,omitempty"`
-	Citations []Citation   `json:"citations,omitempty"`
-	CreatedAt time.Time    `json:"createdAt"`
+	TaskRunRef *TaskRunRef  `json:"taskRunRef,omitempty"`
+	ID         int64        `json:"id"`
+	SessionID  string       `json:"sessionId"`
+	Role       string       `json:"role"`
+	Content    string       `json:"content"`
+	Context    *ViewContext `json:"context,omitempty"`
+	Citations  []Citation   `json:"citations,omitempty"`
+	CreatedAt  time.Time    `json:"createdAt"`
 	// ClientSubmissionID matches an optimistic send to its stored message.
 	ClientSubmissionID string `json:"clientSubmissionId,omitempty"`
 }
@@ -140,9 +166,10 @@ type SessionResponse struct {
 }
 
 type SendMessageRequest struct {
-	Content   string       `json:"content"`
-	Context   *ViewContext `json:"context,omitempty"`
-	Citations []Citation   `json:"citations,omitempty"`
+	TaskRunRef *TaskRunRef  `json:"taskRunRef,omitempty"`
+	Content    string       `json:"content"`
+	Context    *ViewContext `json:"context,omitempty"`
+	Citations  []Citation   `json:"citations,omitempty"`
 	// ClientSubmissionID names one send, so a retry after a lost response
 	// returns the stored message instead of sending it again.
 	ClientSubmissionID string `json:"clientSubmissionId,omitempty"`

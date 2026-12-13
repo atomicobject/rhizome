@@ -2,10 +2,16 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
+	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
 // TaskStatus describes one task for `rzm tasks status`.
@@ -44,11 +50,14 @@ type TaskStatus struct {
 
 // Report is the whole `rzm tasks status` result.
 type Report struct {
-	Ref       string    `json:"ref,omitempty"`
-	Commit    string    `json:"commit,omitempty"`
-	RefError  string    `json:"refError,omitempty"`
-	FetchedAt time.Time `json:"fetchedAt,omitzero"`
-	Paused    bool      `json:"paused"`
+	DefaultLand string    `json:"defaultLand,omitempty"`
+	AllowPush   bool      `json:"allowPush,omitempty"`
+	PushEnabled bool      `json:"pushEnabled,omitempty"`
+	Ref         string    `json:"ref,omitempty"`
+	Commit      string    `json:"commit,omitempty"`
+	RefError    string    `json:"refError,omitempty"`
+	FetchedAt   time.Time `json:"fetchedAt,omitzero"`
+	Paused      bool      `json:"paused"`
 	// PausedUntil is when a timed pause ends.
 	PausedUntil time.Time `json:"pausedUntil,omitzero"`
 	// RunHere reports whether the person runs this repository's scheduled
@@ -67,6 +76,74 @@ type Report struct {
 
 	// TokenCap is the person's daily token cap here and today's use.
 	TokenCap *TokenCap `json:"tokenCap,omitempty"`
+}
+
+func (s *Service) SetDefaultLand(ctx context.Context, land string) error {
+	s.landMu.Lock()
+	defer s.landMu.Unlock()
+	if err := repoconfig.SaveLocalTasksDefaultLand(ctx, s.opts.Repo.MainCheckout, land); err != nil {
+		return err
+	}
+	s.opts.Config.DefaultLand = land
+	return nil
+}
+
+// TaskDefinitionSummary prefers the scheduled revision over any local draft.
+func (s *Service) TaskDefinitionSummary(ctx context.Context, taskID string) (path, ref, content string, err error) {
+	if !ValidID(taskID) {
+		return "", "", "", fmt.Errorf("invalid task id %q", taskID)
+	}
+	base := TasksDir + "/" + taskID
+	if module, name, ok := strings.Cut(taskID, "/"); ok {
+		base = assetroots.ModuleDir(module, assetroots.Tasks) + "/" + name
+	}
+	ref, commit, resolveErr := s.opts.Repo.ResolvePrimary(ctx, s.opts.Config.PrimaryRef)
+	if resolveErr == nil {
+		files, err := s.opts.Repo.TaskFiles(ctx, commit)
+		if err != nil {
+			return "", "", "", err
+		}
+		for _, file := range files {
+			if file == base+".yml" || file == base+".yaml" {
+				raw, err := s.opts.Repo.ShowFile(ctx, commit, file)
+				return file, ref, strings.ToValidUTF8(string(raw[:min(len(raw), 4096)]), ""), err
+			}
+		}
+	} else if !errors.Is(resolveErr, ErrNoPrimaryRef) {
+		return "", "", "", resolveErr
+	}
+	if s.opts.Checkout == "" {
+		return "", "", "", os.ErrNotExist
+	}
+	path, err = gitOutput(ctx, s.opts.Checkout, "ls-files", "--cached", "--others", "--exclude-standard", "--", base+".yml", base+".yaml")
+	if err != nil {
+		return "", "", "", err
+	}
+	if path == "" {
+		return "", "", "", fmt.Errorf("task %q: %w", taskID, os.ErrNotExist)
+	}
+	if path != base+".yml" && path != base+".yaml" {
+		return "", "", "", fmt.Errorf("ambiguous local task %q", taskID)
+	}
+	root, err := os.OpenRoot(s.opts.Checkout)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer root.Close()
+	info, err := root.Lstat(path)
+	if err != nil {
+		return "", "", "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", "", "", fmt.Errorf("expected a regular task file")
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 4096))
+	return path, ref, strings.ToValidUTF8(string(raw), ""), err
 }
 
 // Status reports every task's mode, last run, and next due time. It reads
@@ -88,6 +165,11 @@ func (s *Service) Status(ctx context.Context) (Report, error) {
 	if err != nil {
 		warning = "your user configuration could not be read, so tasks do not run on this machine: " + err.Error()
 	}
+	s.landMu.Lock()
+	report.DefaultLand = s.opts.Config.DefaultLand
+	s.landMu.Unlock()
+	report.AllowPush = s.opts.Config.AllowPush
+	report.PushEnabled = machine.Repository.Push
 	report.RunHere = machine.Repository.RunHere
 	report.TokenCap = todayTokens(&st, machine.Repository.DailyTokenCap, now)
 	if t, ok := s.opts.Repo.FetchedAt(); ok {

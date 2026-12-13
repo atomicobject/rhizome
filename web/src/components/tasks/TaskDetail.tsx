@@ -1,21 +1,19 @@
 import { useState } from "react";
 
 import {
-  getTaskItemPrompt,
   type TaskItem,
   type TaskItemAction,
   type TaskModeChoice,
   type TaskRunView,
   type TaskStatus,
 } from "../../api/tasks";
-import { sendToChatPane } from "../ChatDrawer";
-import { RequestButton } from "../chat/RequestButton";
 import { inDesktop, requestDesktop } from "../desktopHost";
 import { StatusMark } from "../StatusMark";
 import { BackIcon } from "./TaskIcons";
 import {
   formatDateTime,
-  formatDue,
+  nextRunLabel,
+  deliveryPresentation,
   formatEvery,
   formatDuration,
   formatTokens,
@@ -82,7 +80,7 @@ function ItemActions({
   onCommand: (command: ItemCommand) => void;
 }) {
   const [snoozing, setSnoozing] = useState(false);
-  // Run, Start, and Copy prompt all need the task's prompt.
+  // Run and Start need the task's prompt.
   const task = item.kind === "task" && !checkOnly;
   const canRun = task && (item.state === "due" || item.state === "needs-attention");
   const active = item.state !== "done" && item.state !== "dismissed";
@@ -154,13 +152,6 @@ function ItemActions({
           Open worktree
         </button>
       ) : null}
-      {task && active ? (
-        <RequestButton
-          text={async () => (await getTaskItemPrompt(item.id)).prompt}
-          buttonClassName="task-button"
-          send={sendToChatPane}
-        />
-      ) : null}
       {active ? (
         <button
           type="button"
@@ -199,7 +190,7 @@ function ItemActions({
           disabled={busy}
           onClick={() => onCommand({ kind: "done" })}
         >
-          Done
+          Dismiss notice
         </button>
       ) : null}
     </div>
@@ -354,6 +345,7 @@ function HistoryRow({
   onSelect: () => void;
 }) {
   const { label, tone } = outcomePresentation(run.outcome);
+  const delivery = deliveryPresentation(run);
   const quiet = run.outcome === "not-needed";
   const duration = run.outcome === "running" ? "" : formatDuration(run.startedAt, run.at);
 
@@ -374,6 +366,7 @@ function HistoryRow({
         </time>
         {!quiet ? (
           <span className="task-history__facts">
+            {!run.test && delivery.label && <span>{delivery.label}</span>}
             {duration ? <span>{duration}</span> : null}
             {run.tokens ? <span>{formatTokens(run.tokens)} tok</span> : null}
             {run.changed?.length ? (
@@ -395,6 +388,8 @@ export function TaskHeader({
   onBack,
   onRun,
   runBlocked,
+  children,
+  fromRuns,
 }: {
   task: TaskStatus;
   modePending: boolean;
@@ -404,23 +399,26 @@ export function TaskHeader({
   onRun?: () => void;
   /** Why Run now is unavailable right now. */
   runBlocked?: string;
+  children?: React.ReactNode;
+  fromRuns?: boolean;
 }) {
   return (
     <header className="task-head">
       <button type="button" className="task-back task-back--tasks" onClick={onBack}>
         <BackIcon />
-        Tasks
+        {fromRuns ? "All runs" : "Tasks"}
       </button>
       <div className="task-head__title">
         <h2>{task.name || task.id}</h2>
         <p>
           <code>{task.id}</code>
+          {task.land && <span>{task.land === "pr" ? "Pull request" : "In place"}</span>}
           {task.schedule ? <span>{task.schedule}</span> : null}
           {!task.schedule && task.every ? <span>Every {formatEvery(task.every)}</span> : null}
           {task.scheduled ? (
             <>
               <span>{task.scope === "team" ? "Team clock" : "Personal clock"}</span>
-              <span>{formatDue(task.nextDue, task.due)}</span>
+              <span>{nextRunLabel(task)}</span>
             </>
           ) : (
             <span>Not scheduled</span>
@@ -439,6 +437,7 @@ export function TaskHeader({
         </button>
       ) : null}
       {task.scheduled ? <ModeSelector task={task} pending={modePending} onChange={onMode} /> : null}
+      {children}
     </header>
   );
 }
@@ -481,7 +480,9 @@ export function TaskHistory({
       ) : runs.length === 0 ? (
         <p className="task-empty">
           {task.scheduled
-            ? `No runs yet. It runs when next due (${formatDue(task.nextDue, task.due).toLowerCase()})${task.checkOnly ? "" : ", or choose Run now"}.`
+            ? task.blockedBy
+              ? `No runs yet. ${nextRunLabel(task)}.`
+              : `No runs yet. It runs when next due (${nextRunLabel(task).toLowerCase()})${task.checkOnly ? "" : ", or choose Run now"}.`
             : "No tests yet. Test once runs this checkout's version and records it here."}
         </p>
       ) : (

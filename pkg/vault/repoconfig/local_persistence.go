@@ -14,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/fileio"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"gopkg.in/yaml.v3"
 )
 
 // LoadLocalConfig loads a .rhizome/config.yml file from the given directory.
@@ -42,6 +43,57 @@ func LoadLocalConfig(dir string) (*LocalConfig, error) {
 		cfg.Warnings = append(cfg.Warnings, workflow.Warnings...)
 	}
 	return cfg, nil
+}
+
+// SaveLocalTasksDefaultLand edits only the default, retaining explicit false
+// values and comments on other settings, including allowPush.
+func SaveLocalTasksDefaultLand(ctx context.Context, dir, land string) error {
+	if land != "" && land != "pr" && land != "in-place" {
+		return fmt.Errorf("invalid default landing %q", land)
+	}
+	if dir == "" {
+		return errors.New("missing main checkout")
+	}
+	release, err := LockLocalConfig(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	path := rhizomeConfigPath(dir)
+	data, err := fileio.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	cfg, err := decodeLocalConfig(path, data)
+	if err != nil {
+		return err
+	}
+	root := yamlDocumentRoot(cfg.sourceYAML)
+	tasks := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	if i := yamlMappingKeyIndex(root, "tasks"); i >= 0 {
+		existing := root.Content[i+1]
+		if existing.Kind == yaml.MappingNode {
+			tasks = existing
+		} else if existing.Tag != "!!null" {
+			return errors.New("tasks must be a mapping")
+		}
+	}
+	if land == "" {
+		if yamlMappingKeyIndex(tasks, "defaultLand") < 0 {
+			return nil
+		}
+		yamlDeleteMappingKey(tasks, "defaultLand")
+	} else if i := yamlMappingKeyIndex(tasks, "defaultLand"); i >= 0 {
+		value := tasks.Content[i+1]
+		if value.Kind != yaml.ScalarNode {
+			return errors.New("defaultLand must be a scalar")
+		}
+		value.Tag, value.Value = "!!str", land
+	} else {
+		yamlSetMappingValue(tasks, "defaultLand", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: land})
+		yamlSetMappingValue(root, "tasks", tasks)
+	}
+	return writeYAMLDocument(path, cfg.sourceYAML, reflect.TypeOf(LocalConfig{}))
 }
 
 // SaveLocalConfig replaces modeled values in .rhizome/config.yml under dir.

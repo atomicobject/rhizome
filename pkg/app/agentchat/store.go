@@ -83,16 +83,39 @@ func (s *Store) Close() error {
 }
 
 const sessionColumns = `id, title, harness, harness_session_id, last_turn_id, model, created_at, updated_at, archived,
-	COALESCE(parent_session_id, ''), COALESCE(root_session_id, id), role, depth, permission_mode, permission_ceiling, task, effort`
+	COALESCE(parent_session_id, ''), COALESCE(root_session_id, id), role, depth, permission_mode, permission_ceiling, task, effort, COALESCE(scheduled_task_id, '')`
 
-// CreateSession creates a root chat. A non-empty submission returns the chat
-// an earlier request with that submission created on the same agent.
-func (s *Store) CreateSession(ctx context.Context, title string, kind harness.Kind, model string, mode harness.PermissionMode, submission string) (Session, error) {
+const activeTaskSession = `SELECT ` + sessionColumns + ` FROM agent_sessions
+ WHERE scheduled_task_id = ? AND archived = 0 AND role = 'root'`
+
+func (s *Store) TaskSession(ctx context.Context, taskID string) (Session, error) {
+	return scanSession(s.db.QueryRowContext(ctx, activeTaskSession, taskID))
+}
+
+func (s *Store) EnsureTaskSession(ctx context.Context, taskID, title string, kind harness.Kind, model string, mode harness.PermissionMode) (Session, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return Session{}, errors.New("task id is required")
+	}
+	session := newRootSession(title, kind, model, mode)
+	session.ScheduledTaskID = taskID
+	var active Session
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := insertSession(ctx, tx, session); err != nil {
+			return err
+		}
+		var err error
+		active, err = scanSession(tx.QueryRowContext(ctx, activeTaskSession, taskID))
+		return err
+	})
+	return active, err
+}
+
+func newRootSession(title string, kind harness.Kind, model string, mode harness.PermissionMode) Session {
 	now := time.Now().UTC()
 	session := Session{
 		ID: newID("agt"), Title: strings.TrimSpace(title), Harness: kind, Model: strings.TrimSpace(model),
 		CreatedAt: now, UpdatedAt: now, Role: rootRole, Subagents: &SubagentCounts{},
-		PermissionMode: mode, permissionCeiling: harness.PermissionFullAccess, submission: submission,
+		PermissionMode: mode, permissionCeiling: harness.PermissionFullAccess,
 	}
 	if session.PermissionMode == "" {
 		session.PermissionMode = harness.PermissionAuto
@@ -102,6 +125,14 @@ func (s *Store) CreateSession(ctx context.Context, title string, kind harness.Ki
 	}
 	session.RootSessionID = session.ID
 	session.ReadOnly = kind == ""
+	return session
+}
+
+// CreateSession creates a root chat. A non-empty submission returns the chat
+// an earlier request with that submission created on the same agent.
+func (s *Store) CreateSession(ctx context.Context, title string, kind harness.Kind, model string, mode harness.PermissionMode, submission string) (Session, error) {
+	session := newRootSession(title, kind, model, mode)
+	session.submission = submission
 	var created Session
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		created = session
@@ -127,11 +158,12 @@ func insertSession(ctx context.Context, tx *sql.Tx, session Session) error {
 		origin = delegatedOrigin
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO agent_sessions
-		(id, title, harness, model, created_at, updated_at, parent_session_id, root_session_id, role, depth, permission_mode, permission_ceiling, task, origin, effort, client_submission_id)
-		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
+		(id, title, harness, model, created_at, updated_at, parent_session_id, root_session_id, role, depth, permission_mode, permission_ceiling, task, origin, effort, client_submission_id, scheduled_task_id)
+		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''))
+		ON CONFLICT(scheduled_task_id) WHERE scheduled_task_id IS NOT NULL AND archived = 0 DO NOTHING`,
 		session.ID, session.Title, session.Harness, session.Model, formatTime(session.CreatedAt), formatTime(session.UpdatedAt),
 		session.ParentSessionID, session.RootSessionID, session.Role, session.Depth, session.PermissionMode, session.permissionCeiling, session.Task, origin, session.effort,
-		session.submission)
+		session.submission, session.ScheduledTaskID)
 	return err
 }
 
@@ -158,7 +190,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]Session, error) 
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM agent_sessions WHERE role = 'root' AND archived = 0 ORDER BY updated_at DESC LIMIT ?`, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM agent_sessions WHERE role = 'root' AND archived = 0 AND scheduled_task_id IS NULL ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -198,10 +230,18 @@ func insertMessage(ctx context.Context, tx *sql.Tx, msg *Message) error {
 	if err != nil {
 		return err
 	}
+	var refJSON any
+	if msg.TaskRunRef != nil {
+		data, err := json.Marshal(msg.TaskRunRef)
+		if err != nil {
+			return err
+		}
+		refJSON = string(data)
+	}
 	now := formatTime(msg.CreatedAt)
-	res, err := tx.ExecContext(ctx, `INSERT INTO agent_messages (session_id, role, content, created_at, context_json, citations_json, client_submission_id)
-		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
-		msg.SessionID, msg.Role, msg.Content, now, encoded, citations, msg.ClientSubmissionID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO agent_messages (session_id, role, content, created_at, context_json, citations_json, client_submission_id, task_run_ref_json)
+		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?)`,
+		msg.SessionID, msg.Role, msg.Content, now, encoded, citations, msg.ClientSubmissionID, refJSON)
 	if err != nil {
 		return err
 	}
@@ -240,7 +280,7 @@ func (s *Store) Citation(ctx context.Context, sessionID, id string) (Citation, e
 	return citation, nil
 }
 
-const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json, COALESCE(client_submission_id, '')`
+const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json, COALESCE(client_submission_id, ''), task_run_ref_json`
 
 func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM agent_messages WHERE session_id = ? ORDER BY id`, sessionID)
@@ -327,7 +367,7 @@ func scanSession(row scanner) (Session, error) {
 	var created, updated string
 	var archived int
 	if err := row.Scan(&s.ID, &s.Title, &s.Harness, &s.HarnessSessionID, &s.LastTurnID, &s.Model, &created, &updated, &archived, &s.ParentSessionID, &s.RootSessionID, &s.Role, &s.Depth,
-		&s.PermissionMode, &s.permissionCeiling, &s.Task, &s.effort); err != nil {
+		&s.PermissionMode, &s.permissionCeiling, &s.Task, &s.effort, &s.ScheduledTaskID); err != nil {
 		return Session{}, err
 	}
 	s.CreatedAt = parseTime(created)
@@ -339,10 +379,15 @@ func scanSession(row scanner) (Session, error) {
 
 func scanMessage(row scanner) (Message, error) {
 	var msg Message
-	var contextJSON, citationsJSON sql.NullString
+	var contextJSON, citationsJSON, refJSON sql.NullString
 	var created string
-	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON, &citationsJSON, &msg.ClientSubmissionID); err != nil {
+	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON, &citationsJSON, &msg.ClientSubmissionID, &refJSON); err != nil {
 		return Message{}, err
+	}
+	if refJSON.Valid {
+		if err := json.Unmarshal([]byte(refJSON.String), &msg.TaskRunRef); err != nil {
+			return Message{}, err
+		}
 	}
 	if contextJSON.Valid {
 		if err := json.Unmarshal([]byte(contextJSON.String), &msg.Context); err != nil {

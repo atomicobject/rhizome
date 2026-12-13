@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { queryKeys } from "../../api/queryKeys";
 import {
@@ -17,7 +17,6 @@ import {
   type TaskStatus,
 } from "../../api/tasks";
 import { useLocationSnapshot } from "../locationStore";
-import { StatusMark } from "../StatusMark";
 import { WorkbenchSidebar } from "../WorkbenchSidebar";
 import {
   TaskHeader,
@@ -26,7 +25,9 @@ import {
   TaskLocalStrip,
   type ItemCommand,
 } from "./TaskDetail";
-import { formatDue, itemStatePresentation } from "./taskFormat";
+import { AgentsRail, TasksRail } from "../agent/AgentsRail";
+import { TasksAllRuns, DeliveryDefault } from "./TasksAllRuns";
+import { TaskConversation, useTaskChat } from "./TaskConversation";
 import { TaskRunView as RunView } from "./TaskRunView";
 import { TasksNotices, TasksOverview } from "./TasksOverview";
 import { navigateTasks, parseTasksLocation } from "./tasksRoute";
@@ -67,72 +68,6 @@ function withRunning(runs: TaskRunView[], task: string, state?: TasksLiveState):
   ];
 }
 
-function RailMark({ item }: { item?: TaskItem }) {
-  if (!item) return null;
-  const { label, tone } = itemStatePresentation(item.state);
-
-  return (
-    <span
-      className={`status-mark status-mark--${tone} tasks-rail__mark`}
-      role="img"
-      aria-label={label}
-      title={label}
-    >
-      <span className="status-mark__shape" />
-    </span>
-  );
-}
-
-function TasksRail({ tasks, selected }: { tasks: TaskStatus[]; selected?: string }) {
-  return (
-    <nav className="sidebar-nav" aria-label="Tasks">
-      {/* Pause all lives in the overview header only. */}
-      <div className="sidebar-nav__head">
-        <h1>Tasks</h1>
-      </div>
-      <ul className="sidebar-nav__list">
-        <li>
-          <button
-            type="button"
-            className="sidebar-nav__row"
-            aria-current={selected ? undefined : "page"}
-            onClick={() => navigateTasks({})}
-          >
-            <span className="sidebar-nav__name">All tasks</span>
-            <span className="sidebar-nav__aside">{tasks.length}</span>
-          </button>
-        </li>
-        {tasks.map((task) => (
-          <li key={task.id}>
-            <button
-              type="button"
-              className="sidebar-nav__row"
-              aria-current={selected === task.id ? "page" : undefined}
-              onClick={() => navigateTasks({ task: task.id })}
-            >
-              <span className="sidebar-nav__name">{task.name || task.id}</span>
-              {/* A failure is named in words, not only by the red mark; the
-                  due time it displaces is on the task's row and page. */}
-              {task.lastRun?.outcome === "failed" ? (
-                <span className="tasks-rail__failed">
-                  <StatusMark tone="risk" label="Failed" />
-                </span>
-              ) : (
-                <>
-                  <RailMark item={task.item} />
-                  <span className="sidebar-nav__aside">
-                    {task.scheduled ? formatDue(task.nextDue, task.due) : "Local"}
-                  </span>
-                </>
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-}
-
 type PendingAction = "" | "item" | "mode" | "pause" | "run" | "test" | "machine";
 
 export function TasksWorkspace({
@@ -147,7 +82,35 @@ export function TasksWorkspace({
   const queryClient = useQueryClient();
   const reportQuery = useTasksReport();
   const live = useTasksLiveState();
-  const runsQuery = useTaskRuns(location.task);
+  const runsQuery = useTaskRuns(location.task ?? null);
+  const chat = useTaskChat(location.task);
+  const fromRuns = window.history.state?.from === "runs";
+  const [instructions, setInstructions] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [pinned, setPinned] = useState<{ task: string; id: string }>();
+  useEffect(() => {
+    setCollapsed(false);
+    setInstructions(false);
+    setPinned(undefined);
+  }, [location.task, location.run]);
+  const initial = runsQuery.data;
+  const scheduled = reportQuery.data?.tasks.find((row) => row.id === location.task)?.scheduled;
+  useEffect(() => {
+    if (!location.task || location.run || !initial || scheduled === undefined) return;
+    const task = location.task;
+    const candidates = scheduled ? initial.filter((run) => !run.test) : initial;
+
+    const latest = (list: TaskRunView[]) =>
+      list.find((run) => run.id && run.outcome !== "not-needed") ?? list.find((run) => run.id);
+
+    const id = (latest(candidates) ?? latest(initial))?.id;
+
+    if (!id) {
+      setInstructions(true);
+    } else {
+      setPinned((previous) => (previous?.task === task && previous.id ? previous : { task, id }));
+    }
+  }, [initial, scheduled, location.task, location.run]);
   const [pending, setPending] = useState<PendingAction>("");
   // Which action failed: an item ID, "mode", "pause", "run", "machine", or "test:<task>".
   const [actionError, setActionError] = useState<{ scope: string; text: string } | null>(null);
@@ -249,7 +212,8 @@ export function TasksWorkspace({
 
   const rail = (
     <WorkbenchSidebar title={sidebarTitle} titleHint={sidebarHint}>
-      <TasksRail tasks={report?.tasks ?? []} selected={location.task} />
+      <AgentsRail active="tasks" />
+      <TasksRail allRuns={location.allRuns} tasks={report?.tasks ?? []} selected={location.task} />
     </WorkbenchSidebar>
   );
 
@@ -274,10 +238,14 @@ export function TasksWorkspace({
         </button>
       </div>
     );
+  } else if (location.allRuns) {
+    body = <TasksAllRuns report={report} />;
   } else if (!location.task) {
     body = (
       <TasksOverview
         error={pageError}
+        onRefresh={refresh}
+        deliveryControl={<DeliveryDefault report={report} />}
         report={{ ...report, paused }}
         onOpen={(id) => navigateTasks({ task: id })}
         pausePending={pending === "pause"}
@@ -301,6 +269,28 @@ export function TasksWorkspace({
         itemError={actionError}
       />
     );
+  } else if (!task && location.run) {
+    body = (
+      <>
+        <header className="task-head">
+          <button
+            type="button"
+            className="task-button"
+            onClick={() => navigateTasks({ allRuns: true })}
+          >
+            All runs
+          </button>
+          <h2>{location.task}</h2>
+        </header>
+        <RunView
+          key={location.run}
+          runID={location.run}
+          live={false}
+          interrupted={false}
+          onBack={() => navigateTasks({ allRuns: true })}
+        />
+      </>
+    );
   } else if (!task) {
     body = (
       <div className="task-empty task-empty--page">
@@ -315,14 +305,8 @@ export function TasksWorkspace({
     );
   } else {
     const runs = withRunning(runsQuery.data ?? [], task.id, state);
-    // A scheduled task opens on its latest scheduled run; tests stay a click away.
-    const scheduledRuns = task.scheduled ? runs.filter((run) => !run.test) : runs;
-
-    const latest = (list: TaskRunView[]) =>
-      list.find((run) => run.outcome !== "not-needed") ?? list[0];
-
-    const fallbackRun = latest(scheduledRuns) ?? latest(runs);
-    const selectedID = location.run ?? fallbackRun?.id;
+    const selectedID = location.run ?? (pinned?.task === task.id ? pinned.id : undefined);
+    const details = Boolean(selectedID) && !collapsed;
     const selectedRun = runs.find((run) => run.id === selectedID);
 
     // A retry gives the new attempt its own item; the selected run's item,
@@ -340,7 +324,8 @@ export function TasksWorkspace({
           task={task}
           modePending={pending === "mode"}
           onMode={changeMode}
-          onBack={() => navigateTasks({})}
+          fromRuns={fromRuns}
+          onBack={() => navigateTasks(fromRuns ? { allRuns: true } : {})}
           onRun={task.scheduled && !task.checkOnly && !item ? () => runNow(task.id) : undefined}
           runBlocked={
             pending === "run" || (live.watch?.task === task.id && !live.watch.test)
@@ -349,11 +334,24 @@ export function TasksWorkspace({
                 ? "A task run is in progress; run when it finishes"
                 : undefined
           }
-        />
+        >
+          {chat.button}
+          {selectedID && (
+            <button
+              type="button"
+              className="task-button"
+              aria-expanded={details}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              {details ? "Hide details" : "Details"}
+            </button>
+          )}
+        </TaskHeader>
         {pageError}
         <TasksNotices
           report={{ ...report, paused }}
           brief
+          onRefresh={refresh}
           pausePending={pending === "pause"}
           onResume={resume}
         />
@@ -375,30 +373,46 @@ export function TasksWorkspace({
             onCommand={(command) => runCommand(item, command)}
           />
         ) : null}
-        <div className="tasks-split" data-run-open={location.run ? "true" : "false"}>
-          <TaskHistory
-            task={task}
-            runs={runs}
-            loading={runsQuery.isPending}
-            error={runsQuery.error}
-            selectedID={selectedID}
-            onSelect={(id) => navigateTasks({ task: task.id, run: id })}
-            onRetry={() => void runsQuery.refetch()}
-          />
-          {selectedID ? (
+        <div
+          className="tasks-split"
+          data-run-open={details ? "true" : "false"}
+          data-run-focused={Boolean(location.run) && details ? "true" : "false"}
+        >
+          <div className="task-center">
+            <TaskHistory
+              task={task}
+              runs={runs}
+              loading={runsQuery.isPending}
+              error={runsQuery.error}
+              selectedID={selectedID}
+              onSelect={(id) => {
+                setCollapsed(false);
+                setInstructions(false);
+                navigateTasks({ task: task.id, run: id }, fromRuns ? { from: "runs" } : {});
+              }}
+              onRetry={() => void runsQuery.refetch()}
+            />
+            <TaskConversation
+              key={task.id}
+              taskId={task.id}
+              runID={selectedID}
+              run={selectedRun}
+              primary={report.ref || "main"}
+              chat={chat}
+              future={instructions || !selectedID}
+              onChangeTarget={setInstructions}
+            />
+          </div>
+          {selectedID && details ? (
             <RunView
               key={selectedID}
               runID={selectedID}
               fallback={selectedRun}
               live={Boolean(running) && !state?.stale}
               interrupted={Boolean(running) && Boolean(state?.stale)}
-              onBack={() => navigateTasks({ task: task.id })}
+              onBack={() => setCollapsed(true)}
             />
-          ) : (
-            <div className="task-run task-run--empty">
-              <p className="task-empty">Pick a run to read its result and transcript.</p>
-            </div>
-          )}
+          ) : null}
         </div>
       </>
     );

@@ -4,10 +4,11 @@
 
 /* ---- Tasks (SPEC-0127 US8) ----
    The task list sits in the shared workbench sidebar; the panel holds the
-   overview table, or a task's header, history, and run view side by side.
-   Narrow panels show one of history and run at a time. */
+   overview table, or a task's header, history, conversation, and run view.
+   Narrow panels stack the inspector unless a specific run route is focused. */
 
 .tasks-panel {
+  overflow: auto;
   container: tasks-panel / inline-size;
 }
 
@@ -109,6 +110,10 @@
 }
 
 /* ---- Headers and notices ---- */
+
+.task-back--tasks {
+  display: inline-flex;
+}
 
 .task-head {
   display: flex;
@@ -256,6 +261,7 @@
 
 @container tasks-panel (max-width: 780px) {
   .tasks-split {
+    min-height: 380px;
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -263,8 +269,7 @@
     border-right: 0;
   }
 
-  .tasks-split[data-run-open="true"] .task-history,
-  .tasks-split[data-run-open="false"] .task-run {
+  .tasks-split[data-run-focused="true"] .task-center {
     display: none;
   }
 

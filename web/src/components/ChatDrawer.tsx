@@ -1,13 +1,13 @@
 // Chat, a tab of the app's one right pane (SPEC-0140). It talks to the same
 // agent chat sessions as the Agent page, and each message carries what the
 // user is looking at.
-import { useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { queryKeys } from "../api/queryKeys";
 import { getAgentSession, interruptAgentSession } from "../api/internalAgentClient";
 import { ApiError } from "../api/client";
-import type { AgentSubagentNode, AgentViewContext } from "../api/types";
+import type { AgentSessionsResponse, AgentSubagentNode, AgentViewContext } from "../api/types";
 import type { ChatMode } from "../lib/customViewMessages";
 import { useAttention } from "./agent/attentionStore";
 import { AttentionDock } from "./agent/AttentionDock";
@@ -17,7 +17,7 @@ import { useSkillAutocomplete } from "./agent/SkillAutocomplete";
 import { SubagentStrip } from "./agent/SubagentPanel";
 import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
 import { SubagentView } from "./agent/SubagentView";
-import { useAgentThread } from "./agent/useAgentThread";
+import { upsertListedSession, useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
 import { ATTACH_CITATIONS_EVENT, citationsFromEvent } from "./chat/citation";
 import { hasUnconfirmedSend, isDraftEmpty } from "./chat/chatDraft";
@@ -41,7 +41,13 @@ import {
   setChatDraft,
   setChatDraftError,
   setChatDraftText,
-  setChatSession,
+  closeSidebarTab,
+  openSidebarTab,
+  promoteSidebarTab,
+  removeSessionFromSidebarTabs,
+  selectSidebarTab,
+  setChatReturnTo,
+  updateSidebarTabTitle,
   settleChatSubmission,
   startNewChat,
   takeChatSubmit,
@@ -52,6 +58,7 @@ import {
 import { ChatTimeline, ContextChip, Icon } from "./chat/ChatTimeline";
 import { DraftField } from "./chat/DraftField";
 import { boundedContext, CONTEXT_KIND_LABELS, useViewContext } from "./chat/viewContext";
+import { tabKeyTarget } from "./focusManagement";
 import { readSingleKey, typingIn } from "./KeyboardShortcuts";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { PanelResizeHandle } from "./PanelResizeHandle";
@@ -228,22 +235,38 @@ function startersFor(kind: AgentViewContext["kind"]): string[] {
   }
 }
 
-function openInAgent(sessionID: string, subagentID: string) {
+function openInAgent(sessionID: string, subagentID: string, draftKey: string) {
   const params = new URLSearchParams({ session: sessionID });
 
   if (subagentID) params.set("subagent", subagentID);
-  window.history.pushState({ expandingChat: true }, "", `/agent?${params.toString()}`);
+  const returnTo = window.location.pathname + window.location.search;
+  setChatReturnTo(returnTo);
+  window.history.pushState(
+    { expandingChat: true, draftKey, returnTo },
+    "",
+    `/agent?${params.toString()}`,
+  );
   notifyLocationChange();
 }
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** New chat and Open in Agent, in the pane's header while Chat shows. */
-export function ChatHeaderActions() {
-  const { sessionID, subagentID } = useChatPane();
+export function ChatHeaderActions({ compactHeader = false }: { compactHeader?: boolean }) {
+  const { sessionID, subagentID, activeDraftKey, tabs } = useChatPane();
 
   return (
     <div className="chat-pane-actions">
+      {compactHeader && tabs.length === 1 && !sessionID ? (
+        <button
+          type="button"
+          title="New chat tab"
+          aria-label="New chat tab"
+          onClick={() => openSidebarTab()}
+        >
+          <Icon d="M8 3.5v9M3.5 8h9" />
+        </button>
+      ) : null}
       {sessionID ? (
         <button type="button" title="New chat" aria-label="New chat" onClick={startNewChat}>
           <Icon d="M8 3.5v9M3.5 8h9" />
@@ -253,7 +276,7 @@ export function ChatHeaderActions() {
         type="button"
         title="Open in Agent"
         aria-label="Open in Agent"
-        onClick={() => openInAgent(sessionID, subagentID)}
+        onClick={() => openInAgent(sessionID, subagentID, activeDraftKey)}
       >
         <Icon d="M6.5 3.5H4a.5.5 0 0 0-.5.5v8a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5V9.5M9 3.5h3.5V7M12.5 3.5 7.5 8.5" />
       </button>
@@ -261,14 +284,126 @@ export function ChatHeaderActions() {
   );
 }
 
-/** The chat tab's contents: the conversation and the composer. */
-export function ChatPanel() {
+function ChatTabs() {
+  const { tabs, activeTabID } = useChatPane();
+  const list = useRef<HTMLDivElement>(null);
+
+  const { data } = useQuery<AgentSessionsResponse>({
+    queryKey: queryKeys.agent.sessions(),
+    queryFn: skipToken,
+  });
+
+  const titles = new Map(data?.sessions?.map((row) => [row.id, row.title]));
+  const focusSelected = useRef(false);
+
+  useEffect(() => {
+    const selected = list.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    selected?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+
+    if (focusSelected.current) selected?.focus();
+    focusSelected.current = false;
+  }, [activeTabID, tabs]);
+
+  return (
+    <div className="chat-tabs">
+      <div ref={list} role="tablist" aria-label="Open chats" className="chat-tabs__list">
+        {tabs.map((tab, index) => {
+          const title = titles.get(tab.sessionID) || tab.title || "New chat";
+          const active = tab.id === activeTabID;
+
+          const close = () => {
+            focusSelected.current = true;
+            closeSidebarTab(tab.id);
+          };
+
+          return (
+            <div key={tab.id} className="chat-tabs__item" role="presentation">
+              <button
+                type="button"
+                role="tab"
+                title={title}
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                onClick={() => selectSidebarTab(tab.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Delete") {
+                    event.preventDefault();
+                    close();
+
+                    return;
+                  }
+
+                  const next = tabKeyTarget(event.key, index, tabs.length);
+
+                  if (next === null) return;
+                  event.preventDefault();
+                  const target = tabs[next]!;
+
+                  if (target.id !== activeTabID) {
+                    focusSelected.current = true;
+                    selectSidebarTab(target.id);
+                  }
+                }}
+              >
+                {title}
+              </button>
+              <button
+                type="button"
+                aria-label={tab.subagentID ? "Close parent chat tab" : `Close ${title} tab`}
+                title={`Close ${title} tab`}
+                className="chat-tabs__close"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  close();
+                }}
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        aria-label="New chat tab"
+        title="New chat tab"
+        onClick={() => {
+          focusSelected.current = true;
+          openSidebarTab();
+        }}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
+export function ChatPanel({ compactHeader = false }: { compactHeader?: boolean }) {
+  const { activeTabID, tabs, sessionID } = useChatPane();
+
+  return (
+    <>
+      {compactHeader && tabs.length === 1 && !sessionID ? null : <ChatTabs />}
+      <ChatConversation key={activeTabID} />
+    </>
+  );
+}
+
+function ChatConversation() {
   const log = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const { pathname, search } = useLocationSnapshot();
   const context = useViewContext();
-  const { sessionID, sending, submit, subagentID } = useChatPane();
-  const draftKey = chatDraftKey(sessionID);
+
+  const {
+    sessionID,
+    sending,
+    submit,
+    subagentID,
+    activeTabID,
+    activeDraftKey: draftKey,
+  } = useChatPane();
+
   const draft = useChatDraft(draftKey);
   const retry = hasUnconfirmedSend(draft);
   const canSend = retry || !isDraftEmpty(draft);
@@ -304,6 +439,9 @@ export function ChatPanel() {
   });
 
   const session = thread.sessionQuery.data?.session;
+  useEffect(() => {
+    if (session?.title) updateSidebarTabTitle(session.id, session.title);
+  }, [session]);
   const agent = useChatAgent(session);
 
   const skills = useSkillAutocomplete({
@@ -315,12 +453,13 @@ export function ChatPanel() {
   });
 
   const queryClient = useQueryClient();
-  const blocked = Boolean(agent.blocker);
+  const ownSend = draft.delivery?.status === "sending";
+  const blocked = Boolean(agent.blocker) || (sending && !ownSend);
 
   // The store holds a send from the first keypress until it returns, so a
   // second Enter, even from a pane mounted meanwhile, cannot start a second
   // session or turn.
-  const running = sending || thread.isSending || thread.turnRunning;
+  const running = ownSend || thread.isSending || thread.turnRunning;
   const empty = thread.messages.length === 0 && events.length === 0;
 
   // A session deleted on the Agent page, which archives it, starts over,
@@ -333,13 +472,14 @@ export function ChatPanel() {
 
   useEffect(() => {
     if (!sessionGone) return;
+
     // A send still waiting would otherwise post to the deleted chat.
-    cancelChatSend();
+    if (ownSend) cancelChatSend();
     moveDraftFromDeletedChat(
       sessionID,
       session?.archived ? thread.sessionQuery.data?.messages : undefined,
     );
-    setChatSession("");
+    removeSessionFromSidebarTabs(sessionID);
   }, [sessionGone]);
 
   // The log stays on the newest message, also when the pane resizes or the
@@ -413,8 +553,12 @@ export function ChatPanel() {
         (!open || agent.startsNewChat(open.session.harness) ? "" : sessionID);
 
       // An agent chosen while the chat opened gets a chat of its own.
+      let title: string | undefined;
+
       while (!target) {
         const created = await createChatForSubmission(submission);
+        upsertListedSession(queryClient, created.session);
+        title = created.session.title;
 
         // A send stopped meanwhile must not select its chat over a newer one.
         if (!(await agent.saved()) || !chatSendLive(id)) return;
@@ -426,7 +570,7 @@ export function ChatPanel() {
       if (target !== sessionID) {
         // The draft goes with its message, so a failure returns it there.
         key = moveChatDraft(draftKey, chatDraftKey(target));
-        setChatSession(target);
+        promoteSidebarTab(activeTabID, target, title);
       }
 
       // A permission mode or model chosen while the chat opened is saved
@@ -456,7 +600,7 @@ export function ChatPanel() {
     const loading =
       !agent.loaded || sessionGone || (sessionID !== "" && thread.sessionQuery.isPending);
 
-    if (submit === null || running || loading) return;
+    if (submit === null || sending || running || loading) return;
 
     // The view's text is the draft, so it sends as one.
     if (takeChatSubmit() !== null && !blocked && !retry) void send();
@@ -465,7 +609,7 @@ export function ChatPanel() {
   const stop = async () => {
     // A message still waiting for its choice to save or its chat to open
     // has no turn to interrupt.
-    if (cancelChatSend() || !sessionID) return;
+    if ((ownSend && cancelChatSend()) || !sessionID) return;
 
     try {
       await interruptAgentSession(sessionID);

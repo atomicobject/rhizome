@@ -43,6 +43,7 @@ type Options struct {
 
 // Service runs and reports on one repository's tasks for one person.
 type Service struct {
+	landMu   sync.Mutex
 	opts     Options
 	stateDir string
 	store    Store

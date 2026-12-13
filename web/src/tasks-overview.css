@@ -121,7 +121,9 @@
 
 /* A schedule such as "weekdays every 1h 08:00–17:00 (America/Detroit)" is
    wider than its fixed column, so it wraps instead of spilling into the next. */
-.task-table tbody .task-table__time {
+.task-table tbody .task-table__time,
+.task-table tbody .task-table__due,
+.task-table__last .status-mark {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -132,7 +134,8 @@
 }
 
 .task-table__last {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -185,4 +188,74 @@
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
+}
+
+.task-toolbar,
+.task-default label,
+.task-run-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.tasks-overview__body > :is(.task-toolbar, .task-default, .segmented) {
+  margin: var(--sp-4) var(--gutter);
+}
+
+.task-default {
+  border-top: 1px solid var(--border);
+  padding-block: var(--sp-4);
+}
+
+.task-default select {
+  height: auto;
+  min-height: 32px;
+  padding: 4px 28px 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+}
+
+.task-compose textarea {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  padding: 8px;
+  border-radius: var(--r-md);
+  font: inherit;
+}
+
+.task-run-card {
+  width: 100%;
+  text-align: left;
+  padding: var(--sp-4) var(--gutter);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.task-run-card:hover {
+  background: var(--bg-tint);
+}
+
+.task-run-card small {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-run-card time,
+.task-run-card small,
+.task-default p,
+.task-reply {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
 }

@@ -112,18 +112,20 @@ func (s *Service) work(ctx context.Context, def Definition, a attempt, itemID st
 	if len(message) > maxMessage {
 		message = message[:maxMessage]
 	}
-	changed, committed, err := commitWork(ctx, def, dir, commit, message, a.slotID(), noHooks)
+	changed, landed, err := commitWork(ctx, def, dir, commit, message, a.slotID(), noHooks)
 	if err != nil {
 		return s.fail(ctx, def, a, itemID, commit, fmt.Sprintf("commit: %v (worktree kept at %s)", err, dir), res.Tokens)
 	}
+	committed := landed != ""
 	outcome := OutcomeReady
 	var cleanupErr error
-	var pr, notice string
+	var pr, pushedRef, notice string
+	var pushed bool
 	if !committed {
 		outcome = OutcomeNoChanges
 		cleanupErr = s.removeWorktree(ctx, branch, dir)
 	} else if s.pushAllowed() {
-		pr, notice = s.pushPR(ctx, def, a, ref, branch, dir, message)
+		pr, pushed, pushedRef, notice = s.pushPR(ctx, def, a, ref, branch, dir, message)
 	}
 	// A local task branch waits for the person's review; a pushed pull
 	// request is the review surface itself, so a quiet or ok run's item
@@ -173,6 +175,12 @@ func (s *Service) work(ctx context.Context, def Definition, a attempt, itemID st
 		r := a.record(def.ID, outcome, now)
 		r.Tokens, r.Message, r.Item, r.Commit, r.Changed = res.Tokens, firstLine(message), itemID, commit, changed
 		r.Landing, r.PR = def.Land, pr
+		if committed {
+			r.Landed = landed
+		}
+		if pushed {
+			r.Pushed, r.PushedAt, r.Destination = true, now, pushedRef
+		}
 		switch {
 		case reviewed:
 			r.Branch = branch // pushed; the worktree is gone
@@ -390,23 +398,22 @@ func resolved(path string) string {
 // commitWork commits every change in dir with the work's message, the task
 // tag, and the slot line, so another machine skips the slot once the pull
 // request merges. When the work committed everything itself, an empty
-// commit carries them. It returns the files changed since base, and whether
-// there was anything to keep: changes, or commits the work made even if
-// they cancel out. Repository hooks do not run.
-func commitWork(ctx context.Context, def Definition, dir, base, message, slot, noHooks string) ([]string, bool, error) {
+// commit carries them. It returns the files changed since base and the output SHA,
+// empty when there was nothing to keep. Repository hooks do not run.
+func commitWork(ctx context.Context, def Definition, dir, base, message, slot, noHooks string) ([]string, string, error) {
 	if _, err := gitOutput(ctx, dir, "-c", noHooks, "add", "-A"); err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	status, err := gitOutput(ctx, dir, "-c", noHooks, "status", "--porcelain")
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	ahead, err := gitOutput(ctx, dir, "rev-list", "--count", base+"..HEAD")
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	if status == "" && ahead == "0" {
-		return nil, false, nil
+		return nil, "", nil
 	}
 	body := taskMessage(def, message, slot)
 	args := []string{"-c", noHooks, "commit", "--quiet", "--no-verify", "-F", "-"}
@@ -414,16 +421,20 @@ func commitWork(ctx context.Context, def Definition, dir, base, message, slot, n
 		args = append(args, "--allow-empty")
 	}
 	if _, err := gitBytesInput(ctx, dir, nil, []byte(body), args...); err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
-	out, err := gitOutput(ctx, dir, "diff", "--name-only", base, "HEAD")
+	head, err := gitOutput(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
+	}
+	out, err := gitOutput(ctx, dir, "diff", "--name-only", base, head)
+	if err != nil {
+		return nil, "", err
 	}
 	if out == "" {
-		return []string{}, true, nil
+		return []string{}, head, nil
 	}
-	return strings.Split(out, "\n"), true, nil
+	return strings.Split(out, "\n"), head, nil
 }
 
 func firstLine(s string) string {

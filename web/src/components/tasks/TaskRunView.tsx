@@ -6,6 +6,7 @@ import { StatusMark } from "../StatusMark";
 import { TestChip } from "./TaskDetail";
 import { BackIcon, CopyIcon } from "./TaskIcons";
 import {
+  deliveryPresentation,
   formatDuration,
   formatFullDateTime,
   formatTokens,
@@ -92,6 +93,7 @@ export function TaskRunView({
   const events = useMemo(() => detail?.events ?? [], [detail?.events]);
   const blocks = useMemo(() => buildTimeline(events), [events]);
   const run = detail?.run ?? fallback;
+  const delivery = run && deliveryPresentation(run);
   const message = finalMessage(events);
   const usage = lastUsage(events);
   const checkLog = detail?.checkLog;
@@ -145,7 +147,57 @@ export function TaskRunView({
             </p>
           ) : null}
           <dl className="task-facts">
-            {run?.branch ? (
+            {delivery?.label && run && !run.test && (
+              <>
+                <dt>Delivery</dt>
+                <dd>
+                  <strong>{delivery.label}</strong> {delivery.detail}
+                  {run.pr && /^https?:\/\//i.test(run.pr) && (
+                    <a href={run.pr} target="_blank" rel="noreferrer">
+                      {" "}
+                      View PR
+                    </a>
+                  )}
+                </dd>
+              </>
+            )}
+            {run?.result?.summary && (
+              <>
+                <dt>Result</dt>
+                <dd>{run.result.summary}</dd>
+              </>
+            )}
+            {run?.result?.error && (
+              <>
+                <dt>Result error</dt>
+                <dd>{run.result.error}</dd>
+              </>
+            )}
+            {run?.notifyError && (
+              <>
+                <dt>Notification failed</dt>
+                <dd>{run.notifyError}</dd>
+              </>
+            )}
+            {run?.missing?.length ? (
+              <>
+                <dt>Missing requirements</dt>
+                <dd>{run.missing.join(", ")}</dd>
+              </>
+            ) : null}
+            {run?.left?.length ? (
+              <>
+                <dt>Left uncommitted</dt>
+                <dd>
+                  <ul className="task-paths">
+                    {run.left.map((path) => (
+                      <li key={path}>{path}</li>
+                    ))}
+                  </ul>
+                </dd>
+              </>
+            ) : null}
+            {run?.branch && (run.test || run.outcome !== "ready") ? (
               <>
                 <dt>Branch</dt>
                 <dd>

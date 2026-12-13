@@ -5,6 +5,7 @@ import { isString } from "../api/parse";
 import type { OntologyEditSessionResponse } from "../api/types";
 import { queryKeys } from "../api/queryKeys";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
+import { chatAvailable } from "./chat/chatSession";
 import { AppShell } from "./AppShell";
 import { readyStatus, settingsWith } from "./AgentWorkspace.test-support";
 import { notifyDesktopViewState, type DesktopCommand } from "./desktopHost";
@@ -54,7 +55,14 @@ describe("AppShell", () => {
 
   function switchSection(name: string) {
     const primary = screen.getByRole("navigation", { name: "Primary" });
-    fireEvent.click(within(primary).getByRole("button"));
+
+    if (name === "Notes" || name === "Agents") {
+      fireEvent.click(within(primary).getByRole("button", { name }));
+
+      return;
+    }
+
+    fireEvent.click(within(primary).getByRole("button", { expanded: false }));
     fireEvent.click(screen.getByRole("menuitemradio", { name }));
   }
 
@@ -91,6 +99,28 @@ describe("AppShell", () => {
       "href",
       "/notes?note=reports%2Fprototype.html",
     );
+  });
+
+  it("uses the Tasks workspace count without loading task state on Notes or opening a second chat", async () => {
+    statusReplies({ vaultName: "testvault", vaultPath: "/tmp/x" });
+    http.json("GET", "/api/tasks", reportFixture()).json("GET", "/api/tasks/state", stateFixture());
+    render(<AppShell />);
+    await screen.findByRole("navigation", { name: "Primary" });
+    expect(http.count("GET", "/api/tasks/state")).toBe(0);
+    switchSection("Tasks");
+    expect(
+      await screen.findByRole("button", { name: "Agents, 3 tasks need you", current: "page" }),
+    ).toBeVisible();
+    expect(chatAvailable()).toBe(false);
+    expect(screen.getByTitle("Tasks and Agent pages include their own chat")).toBeDisabled();
+    expect(screen.queryByRole("complementary", { name: "Chat" })).toBeNull();
+    const reads = http.count("GET", "/api/tasks/state");
+    switchSection("Notes");
+    expect(screen.getByRole("button", { name: "Agents, 3 tasks need you" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(http.count("GET", "/api/tasks/state")).toBe(reads);
+    expect(chatAvailable()).toBe(true);
   });
 
   it("fetches /api/v1/status once, names the vault, and sets document.title", async () => {
@@ -923,6 +953,8 @@ describe("AppShell", () => {
       await send({ command: "section", section: "tasks" });
       expect(window.location.pathname).toBe("/tasks");
       await waitFor(() => expect(report()).toMatchObject({ v: 1, section: "tasks", search: "" }));
+      expect(report().paneCollapsed).toBeUndefined();
+      expect(report().pick).toBeUndefined();
       expect(await screen.findByRole("table")).toHaveTextContent("Docs drift check");
     });
 
@@ -963,7 +995,9 @@ describe("AppShell", () => {
       expect(report().section).toBe("notes");
 
       // The app opens a task's page after a click on its notification.
-      http.json("GET", "/api/tasks/runs", { runs: [] });
+      http
+        .json("GET", "/api/tasks/runs", { runs: [] })
+        .json("GET", "/api/tasks/chat/docs-drift", { error: "not found" }, 404);
       await send({ command: "task", task: "docs-drift" });
       expect(window.location.pathname).toBe("/tasks/docs-drift");
     });

@@ -146,11 +146,11 @@ export function useTasksLiveState() {
   return { query, state, watch, awaitLaunch };
 }
 
-export function useTaskRuns(task: string | undefined) {
+export function useTaskRuns(task?: string | null) {
   return useQuery({
     queryKey: queryKeys.tasks.runs(task ?? ""),
     queryFn: ({ signal }) => getTaskRuns(task ?? "", { signal }),
-    enabled: Boolean(task),
+    enabled: task !== null,
     select: (data) => data.runs ?? [],
   });
 }

@@ -35,6 +35,7 @@ func (s *Service) Submit(ctx context.Context, sessionID string, request SendMess
 		return SendMessageResponse{}, turnedOff(session.Harness)
 	}
 	record := makeTurn(sessionID, humanTrigger, "user", request.Content, request.Context)
+	record.message.TaskRunRef = request.TaskRunRef
 	record.message.Citations, record.message.ClientSubmissionID = request.Citations, request.ClientSubmissionID
 	record, err = s.queueTurn(ctx, record, nil)
 	if err != nil {

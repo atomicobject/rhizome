@@ -89,6 +89,20 @@ var (
 
 // Validate checks a message request at the HTTP boundary.
 func (r *SendMessageRequest) Validate() error {
+	if ref := r.TaskRunRef; ref != nil {
+		if strings.TrimSpace(ref.TaskID) == "" {
+			return errors.New("taskId is required")
+		}
+		switch ref.Scope {
+		case "run":
+			if strings.TrimSpace(ref.RunID) == "" {
+				return errors.New("runId is required for run scope")
+			}
+		case "future":
+		default:
+			return errors.New("scope must be run or future")
+		}
+	}
 	if err := r.Context.Validate(); err != nil {
 		return err
 	}

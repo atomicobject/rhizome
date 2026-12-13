@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { openReconnectingEventSource } from "../../api/eventStream";
@@ -28,6 +28,20 @@ import { DeletedChatSend, isChatRejection, UnconfirmedChatSend } from "../chat/c
 import { joinDeltas } from "./AgentTimeline";
 import { answerPageRequest, type PageIdentity } from "./pageText";
 import { isTreeEvent } from "./subagentTree";
+
+export function upsertListedSession(queryClient: QueryClient, session: AgentSession) {
+  if (session.archived || session.role === "subagent" || session.scheduledTaskId) return;
+  queryClient.setQueryData<AgentSessionsResponse>(queryKeys.agent.sessions(), (current) => {
+    if (!current) return;
+    const rows = current.sessions ?? [];
+
+    const sessions = rows.some((row) => row.id === session.id)
+      ? rows.map((row) => (row.id === session.id ? { ...row, ...session } : row))
+      : [session, ...rows];
+
+    return { ...current, sessions };
+  });
+}
 
 function mergeEvents(current: AgentEvent[], incoming: AgentEvent[]) {
   const byID = new Map<number, AgentEvent>();
@@ -202,13 +216,13 @@ export function useAgentThread(
       ),
       events: mergeEvents(current.sessionID === sessionID ? current.events : [], incomingEvents),
     }));
-    updateListed(sessionID, incoming.session);
+    upsertListedSession(queryClient, incoming.session);
     latestEventIDRef.current = Math.max(
       latestEventIDRef.current,
       ...incomingEvents.map((event) => event.id),
       0,
     );
-  }, [sessionID, sessionQuery.data, updateListed]);
+  }, [sessionID, sessionQuery.data, queryClient]);
 
   useEffect(() => {
     if (!sessionID) return;
@@ -300,10 +314,20 @@ export function useAgentThread(
    * Returns a server error if the message was saved but the turn failed to start.
    * Throws when delivery cannot be confirmed.
    */
-  const send = async (targetID: string, submission: ChatSubmission) => {
+  const send = async (
+    targetID: string,
+    submission: ChatSubmission,
+    taskRunRef?: AgentMessageParts["taskRunRef"],
+  ) => {
     const { context, citations, clientSubmissionId } = submission;
     const content = submission.text.trim();
-    const parts: AgentMessageParts = { context, citations, clientSubmissionId };
+
+    const parts: AgentMessageParts = {
+      context,
+      citations,
+      clientSubmissionId,
+      ...(taskRunRef && { taskRunRef }),
+    };
 
     const optimistic: AgentMessage = {
       id: -Date.now(),

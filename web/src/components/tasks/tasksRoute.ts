@@ -4,13 +4,15 @@ import { notifyLocationChange } from "../locationStore";
 
 export const TASKS_ROOT_PATH = "/tasks";
 
-export type TasksLocation = { task?: string; run?: string };
+export type TasksLocation = { allRuns?: boolean; task?: string; run?: string };
 
 export function isTasksPath(pathname: string): boolean {
   return pathname === TASKS_ROOT_PATH || pathname.startsWith(`${TASKS_ROOT_PATH}/`);
 }
 
 export function parseTasksLocation(pathname: string): TasksLocation {
+  if (pathname === "/tasks/runs" || pathname === "/tasks/runs/") return { allRuns: true };
+
   const [task, runs, run] = pathname
     .slice(TASKS_ROOT_PATH.length + 1)
     .split("/")
@@ -25,14 +27,18 @@ export function parseTasksLocation(pathname: string): TasksLocation {
   return { task: task || undefined, run: runs === "runs" && run ? run : undefined };
 }
 
-export function tasksHref({ task, run }: TasksLocation): string {
+export function tasksHref({ task, run, allRuns }: TasksLocation): string {
+  if (allRuns) return "/tasks/runs";
+
+  if (task === "runs" && !run) return "/tasks/%72uns";
+
   if (!task) return TASKS_ROOT_PATH;
   const base = `${TASKS_ROOT_PATH}/${encodeURIComponent(task)}`;
 
   return run ? `${base}/runs/${encodeURIComponent(run)}` : base;
 }
 
-export function navigateTasks(location: TasksLocation) {
-  window.history.pushState({}, "", tasksHref(location));
+export function navigateTasks(location: TasksLocation, state: { from?: "runs" } = {}) {
+  window.history.pushState(state, "", tasksHref(location));
   notifyLocationChange();
 }

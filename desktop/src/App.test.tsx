@@ -619,7 +619,7 @@ describe("desktop shell", () => {
     start(undefined, (operation) => (operation === "page" ? null : undefined));
     await waitFor(() => expect(opened()).toHaveLength(1));
     report({ step: "ready" });
-    expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
 
     act(() =>
       emit({
@@ -627,7 +627,10 @@ describe("desktop shell", () => {
         state: { section: "notes", search: "meetings", issues: 37, health: "current_issues" },
       }),
     );
-    const switcher = screen.getByRole("button", { name: "Notes" });
+    expect(screen.getByRole("button", { name: "Notes", current: "page" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    expect(call).toHaveBeenCalledWith("page", { command: "section", section: "agent" });
+    const switcher = screen.getByRole("button", { name: "More" });
     expect(switcher).toHaveAttribute("aria-haspopup", "menu");
     const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search this project" });
     expect(search.value).toBe("meetings");
@@ -638,7 +641,7 @@ describe("desktop shell", () => {
       expect(entry).toBeDefined();
       return (entry![1] as { items: MenuEntry[] }).items;
     });
-    expect(firstMenu.find((item) => item.label === "Notes")?.checked).toBe(true);
+    expect(firstMenu.some((item) => item.checked)).toBe(false);
     const ontologyItem = firstMenu.find((item) => item.label === "Ontology")!;
     act(() => emit({ type: "menu", id: ontologyItem.id! }));
     expect(call).toHaveBeenCalledWith("page", { command: "section", section: "ontology" });
@@ -663,10 +666,10 @@ describe("desktop shell", () => {
     act(() =>
       emit({ type: "page", state: { section: "ontology", search: "", tasks: { needs: 3 } } }),
     );
-    const withTasks = screen.getByRole("button", { name: "Ontology, Tasks, 3 need you" });
-    expect(withTasks).toHaveTextContent("Ontology3");
+    const withTasks = screen.getByRole("button", { name: "Agents, 3 tasks need you" });
+    expect(withTasks).toHaveTextContent("Agents3");
     const menuCallsBefore = call.mock.calls.filter(([op]) => op === "menu").length;
-    fireEvent.click(withTasks);
+    fireEvent.click(screen.getByRole("button", { name: "Ontology", current: "page" }));
     const tasksMenu = await waitFor(() => {
       const menus = call.mock.calls.filter(([op]) => op === "menu");
       expect(menus.length).toBeGreaterThan(menuCallsBefore);
@@ -681,7 +684,7 @@ describe("desktop shell", () => {
     expect(screen.getByRole("button", { name: "Ontology" })).toHaveTextContent(/^Ontology$/);
 
     act(() => emit({ type: "page", state: null }));
-    expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
   });
 
   it("toggles the sidebar from the toolbar while the page has one", async () => {
@@ -769,15 +772,15 @@ describe("desktop shell", () => {
     await waitFor(() => expect(opened()).toHaveLength(1));
     report({ step: "ready" });
     act(() => emit({ type: "page", state: { section: "agent", search: "" } }));
-    expect(screen.getByRole("navigation", { name: "Sections" })).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(screen.getByRole("navigation", { name: "Sections" })).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
     report({ step: "starting" });
-    expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
   });
 
   it("offers to repair a command-line link left by a moved app", async () => {

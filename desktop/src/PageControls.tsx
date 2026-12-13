@@ -2,19 +2,15 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import type { PageCommand, PageSection, PageState, PopupItem } from "./api";
 import { sectionAccelerator, shortcut } from "./keyboard";
 
-const PRIMARY_SECTIONS: readonly (readonly [PageSection, string, number])[] = [
-  ["notes", "Notes", 1],
+const TOOL_SECTIONS: readonly (readonly [PageSection, string, number])[] = [
   ["ontology", "Ontology", 2],
   ["explorer", "Explorer", 3],
-  ["agent", "Agent", 4],
-  ["tasks", "Tasks", 5],
-];
-
-const TOOL_SECTIONS: readonly (readonly [PageSection, string, number])[] = [
   ["graphql", "GraphQL", 6],
 ];
 
-const ALL_SECTIONS = [...PRIMARY_SECTIONS, ...TOOL_SECTIONS];
+function sectionShortcut(index: number) {
+  return sectionAccelerator(index).replace("Cmd", "Meta").replace("Ctrl", "Control");
+}
 
 type Props = { state: PageState; onCommand: (command: PageCommand) => void };
 type SectionsProps = Props & {
@@ -28,13 +24,7 @@ export function PageSections({ state, onCommand, onMenu }: SectionsProps) {
   const [open, setOpen] = useState(false);
   const openToken = useRef(0);
   const needs = state.tasks?.needs ?? 0;
-  const currentLabel = ALL_SECTIONS.find(([id]) => id === state.section)?.[1] ?? "Notes";
-  const buttonLabel =
-    needs > 0
-      ? state.section === "tasks"
-        ? `Tasks, ${needs} need you`
-        : `${currentLabel}, Tasks, ${needs} need you`
-      : undefined;
+  const currentLabel = TOOL_SECTIONS.find(([id]) => id === state.section)?.[1];
 
   function openMenu(anchor: HTMLElement) {
     const entry = ([section, label, index]: readonly [PageSection, string, number]): PopupItem => ({
@@ -44,9 +34,9 @@ export function PageSections({ state, onCommand, onMenu }: SectionsProps) {
       run: () => onCommand({ command: "section", section }),
     });
     const items: PopupItem[] = [
-      ...PRIMARY_SECTIONS.map(entry),
-      { separator: true },
       ...TOOL_SECTIONS.map(entry),
+      { separator: true },
+      entry(["tasks", "Tasks", 5]),
     ];
     const pending = onMenu(items, anchor);
     if (pending && typeof pending.then === "function") {
@@ -59,13 +49,39 @@ export function PageSections({ state, onCommand, onMenu }: SectionsProps) {
   }
 
   return (
-    <nav className="page-sections" aria-label="Sections">
+    <nav className="page-sections" aria-label="Primary">
+      <button
+        type="button"
+        aria-current={state.section === "notes" ? "page" : undefined}
+        aria-keyshortcuts={sectionShortcut(1)}
+        onClick={() => onCommand({ command: "section", section: "notes" })}
+      >
+        Notes
+      </button>
+      <button
+        type="button"
+        aria-current={state.section === "agent" || state.section === "tasks" ? "page" : undefined}
+        aria-keyshortcuts={sectionShortcut(4)}
+        aria-label={
+          needs > 0
+            ? `Agents, ${needs} ${needs === 1 ? "task needs" : "tasks need"} you`
+            : undefined
+        }
+        onClick={() => onCommand({ command: "section", section: "agent" })}
+      >
+        Agents
+        {needs > 0 ? (
+          <span className="section-count" aria-hidden="true">
+            {needs}
+          </span>
+        ) : null}
+      </button>
       <button
         type="button"
         className="section-switcher"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={buttonLabel}
+        aria-current={currentLabel ? "page" : undefined}
         onClick={(event) => openMenu(event.currentTarget)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
@@ -74,15 +90,10 @@ export function PageSections({ state, onCommand, onMenu }: SectionsProps) {
           }
         }}
       >
-        <span>{currentLabel}</span>
+        <span>{currentLabel ?? "More"}</span>
         <svg className="section-switcher__chevron" viewBox="0 0 12 12" aria-hidden="true">
           <path d="M2.5 4.5 6 8l3.5-3.5" />
         </svg>
-        {needs > 0 ? (
-          <span className="section-count" aria-hidden="true">
-            {needs}
-          </span>
-        ) : null}
       </button>
     </nav>
   );

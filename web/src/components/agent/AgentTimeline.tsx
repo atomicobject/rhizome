@@ -338,6 +338,13 @@ function MessageItem({ message, subagents }: { message: AgentMessage; subagents:
     <article className={`agent-message agent-message--${message.role}`}>
       <header>
         <span>{humanizeName(message.role)}</span>
+        {message.taskRunRef && (
+          <span className="agent-scope">
+            {message.taskRunRef.scope === "future"
+              ? "Future runs"
+              : `Run · ${message.taskRunRef.at ? new Date(message.taskRunRef.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : message.taskRunRef.runId}`}
+          </span>
+        )}
         <time>{formatTime(message.createdAt)}</time>
       </header>
       {message.content ? (

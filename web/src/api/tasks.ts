@@ -1,5 +1,5 @@
-import { fetchJSON, type RequestOptions } from "./client";
-import type { AgentEvent } from "./types";
+import { ApiError, fetchJSON, type RequestOptions } from "./client";
+import type { AgentEvent, AgentSessionResponse } from "./types";
 
 // Scheduled tasks (SPEC-0127 US8). The shapes mirror pkg/app/tasks: the
 // `rzm tasks status --json` Report, LiveState, RunView, and RunDetail.
@@ -42,6 +42,17 @@ export type TaskItem = {
 };
 
 export type TaskRunRecord = {
+  landing?: string;
+  landed?: string;
+  pushed?: boolean;
+  pushedAt?: string;
+  destination?: string;
+  pr?: string;
+  left?: string[];
+  missing?: string[];
+  notifyError?: string;
+  scheduled?: boolean;
+  result?: { status?: string; summary?: string; error?: string };
   id?: string;
   task: string;
   startedAt?: string;
@@ -78,6 +89,8 @@ export type TaskLocalVersion = {
 };
 
 export type TaskStatus = {
+  land?: string;
+  writes?: string[];
   id: string;
   name: string;
   scope: string;
@@ -110,7 +123,13 @@ export type TaskStatus = {
 
 export type TaskProblem = { path: string; message: string };
 
+export type DefaultLand = "" | "pr" | "in-place";
+
 export type TasksReport = {
+  defaultLand?: DefaultLand;
+  allowPush?: boolean;
+  pushEnabled?: boolean;
+  tokenCap?: { cap: number; used: number; day: string; reached: boolean };
   ref?: string;
   commit?: string;
   refError?: string;
@@ -155,7 +174,11 @@ export type TaskRunDetail = {
 
 export type TaskItemAction = "snooze" | "skip" | "discard" | "done";
 
-type TaskRequestBody = { until?: string } | { mode: TaskModeChoice } | { runHere: boolean };
+type TaskRequestBody =
+  | { defaultLand: DefaultLand }
+  | { until?: string }
+  | { mode: TaskModeChoice }
+  | { runHere: boolean };
 
 function post<T>(url: string, body?: TaskRequestBody) {
   return fetchJSON<T>(url, {
@@ -175,10 +198,35 @@ export function getTasksState(options: RequestOptions = {}) {
   return fetchJSON<TasksLiveState>("/api/tasks/state", { signal: options.signal });
 }
 
-export function getTaskRuns(task: string, options: RequestOptions = {}) {
-  return fetchJSON<{ runs: TaskRunView[] | null }>(`/api/tasks/runs?task=${enc(task)}`, {
-    signal: options.signal,
-  });
+export function getTaskRuns(task?: string, options: RequestOptions = {}) {
+  return fetchJSON<{ runs: TaskRunView[] | null }>(
+    task ? `/api/tasks/runs?task=${enc(task)}` : "/api/tasks/runs",
+    {
+      signal: options.signal,
+    },
+  );
+}
+
+export function setTasksDefaultLand(defaultLand: DefaultLand) {
+  return post<Record<string, never>>("/api/tasks/default-land", { defaultLand });
+}
+
+export async function getTaskChat(
+  task: string,
+  options: RequestOptions = {},
+): Promise<AgentSessionResponse | null> {
+  try {
+    return await fetchJSON<AgentSessionResponse>(`/api/tasks/chat/${enc(task)}`, {
+      signal: options.signal,
+    });
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 404) return null;
+    throw cause;
+  }
+}
+
+export function ensureTaskChat(task: string) {
+  return post<AgentSessionResponse>(`/api/tasks/chat/${enc(task)}`);
 }
 
 export function getTaskRun(runID: string, after = 0, options: RequestOptions = {}) {

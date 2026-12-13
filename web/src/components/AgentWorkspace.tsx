@@ -19,10 +19,17 @@ import { AgentTimeline } from "./agent/AgentTimeline";
 import { SubagentBar, SubagentRail } from "./agent/SubagentPanel";
 import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
 import { SubagentView } from "./agent/SubagentView";
-import { useAgentThread } from "./agent/useAgentThread";
+import { AgentsRail } from "./agent/AgentsRail";
+import { upsertListedSession, useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
 import { isDraftBlank } from "./chat/chatDraft";
 import {
+  openSidebarTab,
+  removeSessionFromSidebarTabs,
+  useChatReturnTo,
+  useSidebarSessionIDs,
+  setChatReturnTo,
+  promoteSidebarTab,
   beginChatSend,
   cancelChatSend,
   chatDraftKey,
@@ -44,7 +51,7 @@ import {
   useChatPane,
 } from "./chat/chatSession";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
-import { useMediaQuery } from "./shellPanes";
+import { toggleChat, useMediaQuery } from "./shellPanes";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
 
 /** The session a link asked for, as `/agent?session=<id>`. */
@@ -75,7 +82,7 @@ export function AgentWorkspace({
 }) {
   const queryClient = useQueryClient();
   const [selectedID, setSelectedID] = useState(linkedSession);
-  const { sessionID: paneSessionID, sending: paneSending } = useChatPane();
+  const { tabs, sessionID: paneSessionID, sending: paneSending } = useChatPane();
   const [error, setError] = useState("");
   const [deleteConfirmID, setDeleteConfirmID] = useState("");
   const threadRef = useRef<HTMLDivElement | null>(null);
@@ -99,7 +106,23 @@ export function AgentWorkspace({
   const expandingChat = newChatLink && window.history.state?.expandingChat === true;
   // A subagent shows only under the root the URL names.
   const subagentID = urlSession === selectedID ? params.get("subagent") || "" : "";
-  const sessions = sessionsQuery.data?.sessions ?? [];
+
+  const sessions = useMemo(
+    () => (sessionsQuery.data?.sessions ?? []).filter((session) => !session.scheduledTaskId),
+    [sessionsQuery.data],
+  );
+
+  const savedReturn = useChatReturnTo();
+  const returnTo = window.history.state?.returnTo || savedReturn;
+  const sidebarIDs = useSidebarSessionIDs();
+  const expandedKey = newChatLink ? window.history.state?.draftKey : undefined;
+
+  const expandedSession = expandingChat
+    ? expandedKey
+      ? tabs.find((tab) => chatDraftKey("", tab.id) === expandedKey)?.sessionID
+      : paneSessionID
+    : undefined;
+
   const listed = sessions.find((session) => session.id === selectedID);
 
   const tree = useSubagentTree(selectedID, Boolean(subagentID));
@@ -134,8 +157,8 @@ export function AgentWorkspace({
   // name another chat.
   useEffect(() => {
     if (urlSession) setSelectedID(urlSession);
-    else if (newChatLink) setSelectedID(expandingChat ? paneSessionID : "");
-  }, [urlSession, newChatLink, expandingChat, paneSessionID]);
+    else if (newChatLink) setSelectedID(expandingChat ? expandedSession || "" : "");
+  }, [urlSession, newChatLink, expandingChat, expandedSession]);
 
   // Choosing another chat leaves a subagent's URL behind, so Back returns to it.
   useEffect(() => {
@@ -177,7 +200,7 @@ export function AgentWorkspace({
   };
 
   // The chat's draft, shared with the pane; a subagent's reply has its own.
-  const rootKey = chatDraftKey(selectedID);
+  const rootKey = !selectedID && expandedKey ? expandedKey : chatDraftKey(selectedID);
   const { sendError } = useChatDraft(rootKey);
   const newDraft = useChatDraft(chatDraftKey(""));
   const replyKey = subagentNode && subagentNode.origin !== "native" ? subagentNode.sessionId : "";
@@ -250,7 +273,7 @@ export function AgentWorkspace({
 
     try {
       const response = await createAgentSession("Rhizome agent chat");
-      setSessions((current) => [response.session, ...current]);
+      upsertListedSession(queryClient, response.session);
       setSelectedID(response.session.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -269,8 +292,13 @@ export function AgentWorkspace({
     try {
       await deleteAgentSession(sessionID);
       moveDraftFromDeletedChat(sessionID);
+      removeSessionFromSidebarTabs(sessionID);
       const next = setSessions((current) => current.filter((session) => session.id !== sessionID));
-      setSelectedID((current) => (current === sessionID ? next?.sessions?.[0]?.id || "" : current));
+      setSelectedID((current) =>
+        current === sessionID
+          ? next?.sessions?.find((session) => !session.scheduledTaskId)?.id || ""
+          : current,
+      );
       setDeleteConfirmID((current) => (current === sessionID ? "" : current));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -326,10 +354,7 @@ export function AgentWorkspace({
       while (!sessionID) {
         const created = await createChatForSubmission(submission);
 
-        setSessions((current) => [
-          created.session,
-          ...current.filter((session) => session.id !== created.session.id),
-        ]);
+        upsertListedSession(queryClient, created.session);
 
         if (!(await agent.saved()) || !live()) return;
 
@@ -341,7 +366,8 @@ export function AgentWorkspace({
       // The message's draft goes with it, so a failure returns it there.
       key = moveChatDraft(rootKey, chatDraftKey(sessionID));
 
-      if (!selectedID && chatPaneDraftKey() === rootKey) setChatSession(sessionID);
+      if (!selectedID && rootKey.startsWith("new:")) promoteSidebarTab(rootKey.slice(4), sessionID);
+      else if (!selectedID && chatPaneDraftKey() === rootKey) setChatSession(sessionID);
 
       // A permission mode or model chosen while the chat opened is saved
       // before the message runs on it.
@@ -410,6 +436,7 @@ export function AgentWorkspace({
   return (
     <main className="workspace workbench agent-workspace">
       <WorkbenchSidebar title={sidebarTitle} titleHint={sidebarHint}>
+        <AgentsRail active="chats" />
         <AgentSessionRail
           sessions={sessions}
           selectedID={selectedID}
@@ -437,6 +464,31 @@ export function AgentWorkspace({
           harness={harness}
           status={status}
           messageCount={messages.length}
+          action={
+            returnTo || selectedID ? (
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => {
+                  if (selectedID)
+                    openSidebarTab({ sessionID: selectedID, title: selectedSession?.title });
+                  toggleChat(false);
+
+                  if (returnTo) {
+                    setChatReturnTo("");
+                    window.history.pushState({}, "", returnTo);
+                    notifyLocationChange();
+                  }
+                }}
+              >
+                {returnTo
+                  ? "Back to note"
+                  : sidebarIDs.has(selectedID)
+                    ? "In sidebar"
+                    : "Open in sidebar"}
+              </button>
+            ) : null
+          }
         />
         {selectedSession?.readOnly ? (
           <p className="agent-error" role="status">

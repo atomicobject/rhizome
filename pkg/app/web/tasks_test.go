@@ -89,6 +89,15 @@ func (f *fakeTasks) Done(_ context.Context, itemID string) error {
 	return f.actionErr
 }
 
+func (f *fakeTasks) SetDefaultLand(_ context.Context, land string) error {
+	f.record("land %s", land)
+	return f.actionErr
+}
+func (f *fakeTasks) TaskDefinitionSummary(_ context.Context, id string) (string, string, string, error) {
+	f.record("definition %s", id)
+	return ".rhizome/tasks/" + id + ".yml", "origin/main", "name: Scheduled", f.actionErr
+}
+
 func (f *fakeTasks) SetMode(_ context.Context, task, mode string) error {
 	f.record("mode %s %s", task, mode)
 	return f.actionErr
@@ -235,7 +244,8 @@ func TestTasksRouteValidation(t *testing.T) {
 		{http.MethodGet, "/api/tasks/runs/20261031T183117Z-0123ABCD", "", http.StatusBadRequest},
 		{http.MethodGet, "/api/tasks/runs/" + taskRunID + "?after=-1", "", http.StatusBadRequest},
 		{http.MethodGet, "/api/tasks/runs/" + taskRunID + "?after=abc", "", http.StatusBadRequest},
-		{http.MethodGet, "/api/tasks/runs", "", http.StatusBadRequest},
+		{http.MethodPost, "/api/tasks/default-land", "{}", http.StatusBadRequest},
+		{http.MethodPost, "/api/tasks/chat/Bad_Task", "", http.StatusBadRequest},
 		{http.MethodGet, "/api/tasks/runs?task=../x", "", http.StatusBadRequest},
 		{http.MethodPost, "/api/tasks/items/../run", "", http.StatusBadRequest},
 		{http.MethodPost, "/api/tasks/items/abc/run", "", http.StatusBadRequest},
@@ -395,4 +405,19 @@ func TestTasksTestRefusesBusyAndRecordsLaunchFailure(t *testing.T) {
 	s.handleTasks(w, httptest.NewRequest(http.MethodPost, "/api/tasks/tests/local", nil))
 	require.Equal(t, http.StatusInternalServerError, w.Code)
 	require.Contains(t, api.calls, "test launch error local launch failed")
+}
+
+func TestTasksAllRunsAndDefaultLand(t *testing.T) {
+	api := &fakeTasks{}
+	s, _ := newTasksTestServer(api)
+	for _, url := range []string{"/api/tasks/runs", "/api/tasks/runs?task="} {
+		code, res := serveTasks(t, s, http.MethodGet, url, "")
+		require.Equal(t, http.StatusOK, code)
+		require.Empty(t, res["runs"])
+	}
+	for _, land := range []string{"pr", "in-place", ""} {
+		code, _ := serveTasks(t, s, http.MethodPost, "/api/tasks/default-land", fmt.Sprintf(`{"defaultLand":%q}`, land))
+		require.Equal(t, http.StatusOK, code)
+	}
+	require.Equal(t, []string{"runs ", "runs ", "land pr", "land in-place", "land "}, api.calls)
 }

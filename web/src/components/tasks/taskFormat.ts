@@ -1,5 +1,5 @@
 import type { StatusTone } from "../StatusMark";
-import type { TaskItemState, TaskLocalState } from "../../api/tasks";
+import type { TaskItemState, TaskLocalState, TaskRunRecord, TaskStatus } from "../../api/tasks";
 
 const dateTime = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -166,4 +166,81 @@ export function localStatePresentation(state: TaskLocalState): StatusPresentatio
   const [label, tone]: [string, StatusTone] = LOCAL_STATES[state] ?? [state, "neutral"];
 
   return { label, tone };
+}
+
+const BLOCKERS = new Map(
+  Object.entries({
+    "no-host": "Desktop disconnected",
+    "not-run-here": "Not running here",
+    untrusted: "Not trusted",
+    paused: "Paused",
+    off: "Off",
+    "open-item": "Waiting on open item",
+    requires: "Missing requirements",
+    "token-cap": "Daily token cap reached",
+    "wrong-branch": "Wrong branch",
+  }),
+);
+
+export function nextRunLabel(task: TaskStatus) {
+  if (task.blockedBy) return BLOCKERS.get(task.blockedBy) ?? task.blockedBy;
+
+  return formatDue(task.nextAt || task.nextDue, task.due);
+}
+
+export function runNeedsAttention(run: TaskRunRecord) {
+  return Boolean(
+    run.left?.length ||
+    run.result?.status === "attention" ||
+    run.notifyError ||
+    run.missing?.length ||
+    ["failed", "interrupted"].includes(run.outcome) ||
+    (run.outcome === "ready" && !run.pr) ||
+    (run.outcome === "landed" && !run.pushed),
+  );
+}
+
+function lastRunClosed(task: TaskStatus) {
+  const item = task.lastRun?.item;
+
+  if (!item) return false;
+
+  return task.item?.id !== item || ["running", "done", "dismissed"].includes(task.item.state);
+}
+
+export function taskNeedsAttention(task: TaskStatus) {
+  return Boolean(
+    (task.item && !["running", "done", "dismissed"].includes(task.item.state)) ||
+    (task.blockedBy && !["off", "paused", "open-item"].includes(task.blockedBy)) ||
+    task.local?.state === "invalid" ||
+    (task.lastRun && !lastRunClosed(task) && runNeedsAttention(task.lastRun)),
+  );
+}
+
+export function deliveryPresentation(run: TaskRunRecord) {
+  const failed = run.outcome === "failed" || run.outcome === "interrupted";
+  const review = !failed && Boolean(run.left?.length || run.result?.status === "attention");
+  let label = "";
+  let detail = shortCommit(run.landed);
+
+  if (run.test) {
+    label = "Test";
+    detail = run.sourceCheckout ?? "";
+  } else if (run.outcome === "landed") {
+    label = run.pushed ? `On ${run.destination || "main"}` : "Committed locally";
+    detail = [detail, run.pushed ? formatDateTime(run.pushedAt) : "Not yet shared"]
+      .filter(Boolean)
+      .join(" · ");
+  } else if (run.outcome === "ready") {
+    label = run.pr ? "PR open" : "Branch ready";
+    detail = [run.branch, detail].filter(Boolean).join(" · ");
+  } else if (["not-needed", "no-changes"].includes(run.outcome)) {
+    label = "Checked, no work needed";
+    detail = "";
+  }
+
+  return {
+    label: review ? "Needs review" : label,
+    detail: [review && label, detail].filter(Boolean).join(" · "),
+  };
 }

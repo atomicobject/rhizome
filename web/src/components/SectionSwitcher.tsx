@@ -2,10 +2,8 @@ import {
   Braces,
   Check,
   ChevronDown,
-  FileText,
   FolderOpen,
   ListChecks,
-  MessageSquare,
   Network,
   type LucideIcon,
 } from "lucide-react";
@@ -21,19 +19,24 @@ type SectionEntry = {
   Icon: LucideIcon;
 };
 
-const PRIMARY_SECTIONS: readonly SectionEntry[] = [
-  { id: "notes", label: "Notes", index: 1, Icon: FileText },
+const TOOL_SECTIONS: readonly SectionEntry[] = [
   { id: "ontology", label: "Ontology", index: 2, Icon: Network },
   { id: "explorer", label: "Explorer", index: 3, Icon: FolderOpen },
-  { id: "agent", label: "Agent", index: 4, Icon: MessageSquare },
-  { id: "tasks", label: "Tasks", index: 5, Icon: ListChecks },
-];
-
-const TOOL_SECTIONS: readonly SectionEntry[] = [
   { id: "graphql", label: "GraphQL", index: 6, Icon: Braces },
 ];
 
-const ALL_SECTIONS = [...PRIMARY_SECTIONS, ...TOOL_SECTIONS];
+const SHORTCUTS: readonly Section[] = [
+  "notes",
+  "ontology",
+  "explorer",
+  "agent",
+  "tasks",
+  "graphql",
+];
+
+function ariaShortcut(index: number) {
+  return isMacPlatform() ? `Alt+Meta+${index}` : `Control+Shift+${index}`;
+}
 
 export function isMacPlatform(): boolean {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -55,15 +58,16 @@ export function sectionFromShortcut(event: KeyboardEvent, mac = isMacPlatform())
 
   if (!match) return null;
 
-  return ALL_SECTIONS[Number(match[1]) - 1]?.id ?? null;
+  return SHORTCUTS[Number(match[1]) - 1] ?? null;
 }
 
 export type SectionSwitcherProps = {
   route: Section;
+  tasksNeeds?: number;
   onSelect: (section: Section) => void;
 };
 
-export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
+export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwitcherProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -83,7 +87,7 @@ export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
     (items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
   }, [open]);
 
-  const current = ALL_SECTIONS.find((section) => section.id === route) ?? PRIMARY_SECTIONS[0];
+  const current = TOOL_SECTIONS.find((section) => section.id === route);
 
   function choose(section: Section) {
     setOpen(false);
@@ -93,9 +97,7 @@ export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
 
   function renderItem(section: SectionEntry) {
     const selected = route === section.id;
-    const mac = isMacPlatform();
-    const shortcut = sectionShortcutLabel(section.index, mac);
-    const ariaShortcut = mac ? `Alt+Meta+${section.index}` : `Control+Shift+${section.index}`;
+    const shortcut = sectionShortcutLabel(section.index);
     const Icon = section.Icon;
 
     return (
@@ -105,7 +107,7 @@ export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
         className="section-switcher__item"
         role="menuitemradio"
         aria-checked={selected}
-        aria-keyshortcuts={ariaShortcut}
+        aria-keyshortcuts={ariaShortcut(section.index)}
         tabIndex={-1}
         onClick={() => choose(section.id)}
         onKeyDown={(event) => {
@@ -132,7 +134,42 @@ export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
   return (
     <nav className="section-switcher" aria-label="Primary" ref={rootRef}>
       <button
+        type="button"
+        className="section-switcher__trigger"
+        aria-current={route === "notes" ? "page" : undefined}
+        aria-keyshortcuts={ariaShortcut(1)}
+        onClick={() => {
+          close();
+          onSelect("notes");
+        }}
+      >
+        Notes
+      </button>
+      <button
+        type="button"
+        className="section-switcher__trigger"
+        aria-current={route === "agent" || route === "tasks" ? "page" : undefined}
+        aria-keyshortcuts={ariaShortcut(4)}
+        aria-label={
+          tasksNeeds > 0
+            ? `Agents, ${tasksNeeds} ${tasksNeeds === 1 ? "task needs" : "tasks need"} you`
+            : undefined
+        }
+        onClick={() => {
+          close();
+          onSelect("agent");
+        }}
+      >
+        Agents
+        {tasksNeeds > 0 && (
+          <span className="section-switcher__count" aria-hidden="true">
+            {tasksNeeds}
+          </span>
+        )}
+      </button>
+      <button
         ref={triggerRef}
+        aria-current={current ? "page" : undefined}
         type="button"
         className="section-switcher__trigger"
         aria-haspopup="menu"
@@ -147,7 +184,7 @@ export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
           }
         }}
       >
-        <span>{current.label}</span>
+        <span>{current?.label ?? "More"}</span>
         <ChevronDown className="section-switcher__chevron" aria-hidden="true" strokeWidth={2} />
       </button>
       {open && (
@@ -156,10 +193,11 @@ export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
           id={menuId}
           className="section-switcher__menu"
           role="menu"
-          aria-label="Sections"
+          aria-label="More tools"
           onKeyDown={(event) => {
             // Tab leaves the menu, as in a native menu.
             if (event.key === "Tab") {
+              triggerRef.current?.focus();
               setOpen(false);
 
               return;
@@ -183,9 +221,14 @@ export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
             }
           }}
         >
-          {PRIMARY_SECTIONS.map(renderItem)}
-          <div className="section-switcher__separator" role="separator" />
           {TOOL_SECTIONS.map(renderItem)}
+          <div className="section-switcher__separator" role="separator" />
+          {renderItem({
+            id: "tasks",
+            label: tasksNeeds > 0 ? `Tasks (${tasksNeeds})` : "Tasks",
+            index: 5,
+            Icon: ListChecks,
+          })}
         </div>
       )}
     </nav>

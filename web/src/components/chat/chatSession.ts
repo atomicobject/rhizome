@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { ApiError } from "../../api/client";
 import { createAgentSession } from "../../api/internalAgentClient";
-import { isCallable } from "../../api/parse";
+import { isCallable, isString, isJsonObject } from "../../api/parse";
 import type { AgentMessage, AgentViewContext } from "../../api/types";
 import type { CitationCandidate } from "./citation";
 import {
@@ -23,66 +23,123 @@ import {
   withText,
 } from "./chatDraft";
 
-// The pane's current chat session, and every chat's unsent draft. Every
-// section's pane shows the same conversation, and the session survives a
-// reload. Drafts live in this window's memory only.
 const SESSION_KEY = "rhizome:chat:session:v1";
 
-// `sending` holds from a submit until its send returns. It lives here, not in
-// the pane, because the pane can unmount and mount again in the meantime.
-// `submit` is a draft a view asked to send, waiting for the pane to send it,
-// and the page it was asked from, whose context it goes with. Any change to
-// the draft makes it the person's. `subagentID` is the subagent open in place
-// of the conversation (SPEC-0142). `drafts` holds each destination's draft by
-// `chatDraftKey`: the pane and the Agent page share them.
+const TABS_KEY = "rhizome:chat:tabs:v1";
+
+export type ChatTab = { id: string; sessionID: string; title?: string; subagentID: string };
+
+type Sidebar = { tabs: ChatTab[]; activeTabID: string };
+
 type Submit = { draft: ChatDraft; page: string };
 
-type ChatPaneState = {
+type ChatPaneState = Sidebar & {
   sessionID: string;
+  subagentID: string;
+  activeDraftKey: string;
   sending: boolean;
   submit: Submit | null;
-  subagentID: string;
   drafts: ReadonlyMap<string, ChatDraft>;
+  returnTo: string;
 };
 
 let state: ChatPaneState | null = null;
 
 const listeners = new Set<() => void>();
 
-function current(): ChatPaneState {
-  if (state) return state;
+// The original composer shares "new" with the Agent page.
+export const chatDraftKey = (sessionID: string, tabID?: string) =>
+  sessionID ? `session:${sessionID}` : tabID && tabID !== "default" ? `new:${tabID}` : "new";
 
+export const chatPaneDraftKey = () => current().activeDraftKey;
+
+function loadSidebar(): Sidebar {
   let sessionID = "";
 
   try {
     sessionID = window.localStorage.getItem(SESSION_KEY) ?? "";
+    const saved: unknown = JSON.parse(window.localStorage.getItem(TABS_KEY) ?? "null");
+    const ids = new Set<string>();
+    const sessions = new Set<string>();
+
+    if (
+      isJsonObject(saved) &&
+      isString(saved.activeTabID) &&
+      Array.isArray(saved.tabs) &&
+      saved.tabs.length
+    ) {
+      const tabs: ChatTab[] = [];
+
+      for (const tab of saved.tabs) {
+        if (
+          !isJsonObject(tab) ||
+          !isString(tab.id) ||
+          !tab.id ||
+          ids.has(tab.id) ||
+          !isString(tab.sessionID) ||
+          (tab.sessionID && sessions.has(tab.sessionID))
+        )
+          break;
+        ids.add(tab.id);
+        sessions.add(tab.sessionID);
+        tabs.push({
+          id: tab.id,
+          sessionID: tab.sessionID,
+          title: isString(tab.title) ? tab.title : undefined,
+          subagentID: isString(tab.subagentID) ? tab.subagentID : "",
+        });
+      }
+
+      if (tabs.length === saved.tabs.length && ids.has(saved.activeTabID))
+        return { tabs, activeTabID: saved.activeTabID };
+    }
   } catch {
-    // Browser storage is optional; a reload starts a new chat.
+    // Storage may be unavailable or contain an incomplete write.
   }
 
-  state = {
+  const initial = { tabs: [{ id: "default", sessionID, subagentID: "" }], activeTabID: "default" };
+
+  if (sessionID) saveSidebar(initial, sessionID);
+
+  return initial;
+}
+
+function saveSidebar({ tabs, activeTabID }: Sidebar, sessionID: string) {
+  try {
+    window.localStorage.setItem(TABS_KEY, JSON.stringify({ tabs, activeTabID }));
+
+    if (sessionID) window.localStorage.setItem(SESSION_KEY, sessionID);
+    else window.localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Drafts and tabs still work in memory.
+  }
+}
+
+function activeSidebar({ tabs, activeTabID }: Sidebar) {
+  const tab = tabs.find((item) => item.id === activeTabID)!;
+  const { sessionID, subagentID } = tab;
+
+  return {
+    tabs,
+    activeTabID,
     sessionID,
+    subagentID,
+    activeDraftKey: chatDraftKey(sessionID, tab.id),
+  };
+}
+
+function current(): ChatPaneState {
+  return (state ??= {
+    ...activeSidebar(loadSidebar()),
     sending: false,
     submit: null,
-    subagentID: "",
     drafts: new Map(),
-  };
-
-  return state;
+    returnTo: "",
+  });
 }
 
 function update(change: Partial<ChatPaneState>) {
-  const previous = current();
-  state = { ...previous, ...change };
-
-  if (state.sessionID !== previous.sessionID) {
-    try {
-      if (state.sessionID) window.localStorage.setItem(SESSION_KEY, state.sessionID);
-      else window.localStorage.removeItem(SESSION_KEY);
-    } catch {
-      // Browser storage is optional.
-    }
-  }
+  state = { ...current(), ...change };
 
   for (const listener of listeners) listener();
 }
@@ -95,20 +152,123 @@ function subscribe(listener: () => void) {
 
 export const useChatPane = () => useSyncExternalStore(subscribe, current, current);
 
-export const setChatSession = (sessionID: string) =>
-  update(sessionID === current().sessionID ? { sessionID } : { sessionID, subagentID: "" });
+export const setChatReturnTo = (returnTo: string) => update({ returnTo });
 
-/** Opens a subagent in place of the conversation; "" returns to it. */
-export const openChatSubagent = (subagentID: string) => update({ subagentID });
+export const useChatReturnTo = () => useChatPane().returnTo;
 
-/**
- * A chat's draft by destination: an existing session, a subagent's session,
- * or the first message of a chat not yet created.
- */
-export const chatDraftKey = (sessionID: string) => (sessionID ? `session:${sessionID}` : "new");
+export function useSidebarSessionIDs(): ReadonlySet<string> {
+  const tabs = useSyncExternalStore(
+    subscribe,
+    () => current().tabs,
+    () => current().tabs,
+  );
 
-/** The draft the pane's own conversation writes to. */
-export const chatPaneDraftKey = () => chatDraftKey(current().sessionID);
+  return useMemo(() => new Set(tabs.map((tab) => tab.sessionID).filter(Boolean)), [tabs]);
+}
+
+export const isSessionInSidebar = (id: string) =>
+  Boolean(id) && current().tabs.some((tab) => tab.sessionID === id);
+
+function setTabs(tabs: ChatTab[], activeTabID = current().activeTabID) {
+  const sidebar = activeSidebar({ tabs, activeTabID });
+  saveSidebar(sidebar, sidebar.sessionID);
+  update({
+    ...sidebar,
+    submit: activeTabID === current().activeTabID ? current().submit : null,
+  });
+}
+
+export function selectSidebarTab(id: string) {
+  const { tabs, activeTabID } = current();
+
+  if (id !== activeTabID && tabs.some((tab) => tab.id === id)) setTabs(tabs, id);
+}
+
+export function openSidebarTab({
+  sessionID = "",
+  title,
+}: { sessionID?: string; title?: string } = {}) {
+  const { tabs } = current();
+  const existing = sessionID && tabs.find((tab) => tab.sessionID === sessionID);
+
+  if (existing) {
+    if (title !== undefined) updateSidebarTabTitle(sessionID, title);
+    selectSidebarTab(existing.id);
+
+    return existing.id;
+  }
+
+  const id = mintID();
+  setTabs([...tabs, { id, sessionID, title, subagentID: "" }], id);
+
+  return id;
+}
+
+export function closeSidebarTab(id: string) {
+  const { tabs, activeTabID } = current();
+  const index = tabs.findIndex((tab) => tab.id === id);
+
+  if (index < 0) return;
+  const remaining = tabs.filter((tab) => tab.id !== id);
+
+  if (!remaining.length) remaining.push({ id: mintID(), sessionID: "", subagentID: "" });
+  const next = remaining[Math.min(index, remaining.length - 1)]!;
+  setTabs(remaining, activeTabID === id ? next.id : activeTabID);
+}
+
+export function promoteSidebarTab(id: string, sessionID: string, title?: string) {
+  const { tabs, activeTabID } = current();
+  const source = tabs.find((tab) => tab.id === id);
+
+  if (!source || !sessionID) return;
+  const existing = tabs.find((tab) => tab.sessionID === sessionID);
+
+  if (existing && existing.id !== id) {
+    setTabs(
+      tabs.filter((tab) => tab.id !== id),
+      activeTabID === id ? existing.id : activeTabID,
+    );
+
+    if (title !== undefined) updateSidebarTabTitle(sessionID, title);
+
+    return;
+  }
+
+  setTabs(tabs.map((tab) => (tab.id === id ? { id, sessionID, title, subagentID: "" } : tab)));
+}
+
+export function updateSidebarTabTitle(sessionID: string, title: string) {
+  const { tabs } = current();
+
+  if (!sessionID || !tabs.some((tab) => tab.sessionID === sessionID && tab.title !== title)) return;
+  setTabs(tabs.map((tab) => (tab.sessionID === sessionID ? { ...tab, title } : tab)));
+}
+
+export function removeSessionFromSidebarTabs(sessionID: string) {
+  if (!sessionID) return;
+  const { tabs } = current();
+  const tab = tabs.find((tab) => tab.sessionID === sessionID);
+
+  if (!tab) return;
+
+  if (readChatDraft(chatDraftKey("", tab.id)) !== EMPTY_DRAFT || tabs.length === 1)
+    setTabs(
+      tabs.map((item) => (item === tab ? { id: tab.id, sessionID: "", subagentID: "" } : item)),
+    );
+  else closeSidebarTab(tab.id);
+}
+
+export function setChatSession(sessionID: string) {
+  if (sessionID === current().sessionID) return;
+
+  if (sessionID) promoteSidebarTab(current().activeTabID, sessionID);
+  else removeSessionFromSidebarTabs(current().sessionID);
+}
+
+export function openChatSubagent(subagentID: string) {
+  const { tabs, activeTabID } = current();
+  setTabs(tabs.map((tab) => (tab.id === activeTabID ? { ...tab, subagentID } : tab)));
+}
 
 export const readChatDraft = (key: string) => current().drafts.get(key) ?? EMPTY_DRAFT;
 
@@ -254,7 +414,10 @@ export function moveDraftFromDeletedChat(sessionID: string, messages?: AgentMess
     }));
   }
 
-  if (moveChatDraft(key, chatDraftKey("")) === key) moveChatDraft(key, `recovered:${mintID()}`);
+  const tab = current().tabs.find((item) => item.sessionID === sessionID);
+
+  if (moveChatDraft(key, chatDraftKey("", tab?.id)) === key)
+    moveChatDraft(key, `recovered:${mintID()}`);
 }
 
 export const isRecoveredDraft = (key: string) => key.startsWith("recovered:");
@@ -411,7 +574,7 @@ export function attachChatCitations(candidates: CitationCandidate[], notice?: st
   }
 
   if (!available) return "unavailable";
-  update({ subagentID: "" });
+  openChatSubagent("");
   addChatCitations(chatPaneDraftKey(), candidates, notice);
 
   return "pane";
@@ -474,8 +637,16 @@ export function endChatSend(id: number) {
  * send is dropped. The old session stays on the Agent page with its draft.
  */
 export function startNewChat() {
-  cancelChatSend();
-  update({ sessionID: "", submit: null, subagentID: "" });
+  if (readChatDraft(chatPaneDraftKey()).delivery?.status === "sending") cancelChatSend();
+  const defaultDraft = chatDraftKey("");
+
+  const restore =
+    current().drafts.has(defaultDraft) &&
+    !current().tabs.some((tab) => !tab.sessionID && tab.id === "default");
+
+  openSidebarTab();
+
+  if (restore) moveChatDraft(defaultDraft, chatPaneDraftKey());
 }
 
 /** Forget the cached state; tests call this after changing storage. */
