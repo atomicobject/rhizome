@@ -134,7 +134,7 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 
 - id:: ^SPEC-0140-US8
 - summary:: A person drops, pastes, or picks files in either chat composer and the agent receives them as readable files, so they can ask it to read, summarize, or ingest them.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 

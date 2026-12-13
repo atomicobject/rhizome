@@ -4,10 +4,11 @@ id: "EFF-2026-12-13-17-29"
 aliases: ["EFF-2026-12-13-17-29"]
 name: "Chat file attachments"
 created-at: "2026-12-13T22:29:15Z"
-status: planned
+status: complete
 plan-approved-by: "Drew Colthorp"
 summary: "Drop, paste, or pick files in either chat composer; Rhizome stores them under .rhizome/agent/attachments and sends them to the agent as file citations."
 governing-specs: ["[[docs/specs/product/in-app-chat|SPEC-0140]]"]
+closed-at: "2026-12-13T23:03:49Z"
 ---
 
 # Chat file attachments
@@ -58,26 +59,46 @@ Batches (two lanes, separate worktrees, same base commit):
 
 ## Original Intended Delivery
 
-Preserve the original intended outcome once execution begins.
+SPEC-0140-US8 as frozen: both composers take dropped, pasted, and picked files as `file` citations stored under `.rhizome/agent/attachments/`, and the agent reads them by path.
 
 ## Actual Delivered
 
-Record verified delivery, including partial outcomes.
+- `POST /api/agent/attachments` stores an upload through `os.Root` under `.rhizome/agent/attachments/<id>/<name>` (50 MiB, 255-byte one-segment names, 0700/0600, 413/400/403).
+- `file` citations: Go and TypeScript validation agree on the path shape and the 255-byte name. `QueueTurn` refuses a missing or symlinked file with the spec's message after replay detection. The prompt adds each file's `path` and a read-and-copy instruction.
+- `DraftField` owns the composer frame and bar, so the Agent page, the sidebar chat, and subagent replies all get the paperclip, drop, and paste. Each file is a numbered tray chip and an inline `📎 name [n]` reference at the caret. Send waits for uploads, and a finished upload keeps the caret where the person left it.
+- Evidence: `make check` (Go suites, lint, 310 Vitest files), focused Go and Vitest tests including the caret and in-store symlink cases (each fails without its fix), the full Playwright suite (210 passed, 1 skipped) with the new `chat-attachments.spec.ts`, and a live run on a copy of `testdata/integration/python-app/vault`: an uploaded note was read by Antigravity (Gemini 4 Neon) with `read_file` and no approval prompt, and it answered the code word.
 
 ## Execution Notes
 
-Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
+- 2026-12-13T22:35:00Z: B1 (Go) and B2 (web) ran in parallel worktrees on Codex GPT 6.3 Astra (high), as Drew asked. Merged without conflicts.
+- 2026-12-13T22:40:00Z: Read-only detection uses the vault directory's write permission and `EROFS`. The web server has no vault-wide read-only flag.
+- 2026-12-13T22:50:00Z: Review by Antigravity Gemini 4 Neon (xhigh), round 1: CHANGES. Fixed all four findings: client name limit now 255 bytes and file sources skip title truncation; caret no longer jumps when an upload finishes elsewhere; `Lstat` refuses links inside the store; disabled paperclip styling.
+- 2026-12-13T23:05:00Z: The live run used the vault's configured agent (Antigravity). Claude Code and Codex were not run live, to avoid changing Drew's agent settings.
 
 ## Deviations
 
-Record differences from the frozen plan and scope, with their authority.
+- Review stack: Neon replaces the Sol loop for the independent review, on Drew's instruction ("Neon for review"). Greptile still runs.
+
+## Review Ledger
+
+- neon (round 1): CHANGES, 2 major and 2 minor findings, all fixed in 97eb67d66.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
+
+## Owed Checks
+
+- [ ] **Click-through**: after merge, run `make desktop-install-dev` from the primary checkout. In Rhizome Dev, drag a file from Finder onto the sidebar chat in a KB and ask the agent to ingest it. Confirm the chip, the send, and that the source lands under `sources/_raw/`. #action-item
+  assignee:: [[Drew Colthorp]]
+
+## Follow-ups
+
+- Uploads stay when their chat is deleted, and an upload removed from the tray before sending stays on disk. Add cleanup if `.rhizome/agent/attachments/` grows.
+- Images and PDFs reach the agent as paths, not native content blocks, and there is no text extraction (SPEC-0140 Non-Goals).
 
 ## Compounding Follow-ups
 
@@ -85,4 +106,4 @@ Record recurring friction and the smallest durable improvement.
 
 ## Status
 
-Explain the current state, next unfinished task, and any blocker.
+Delivered on branch `t3/rhizome-file-attachments` and closed before the pull request. One click-through is owed after merge.
