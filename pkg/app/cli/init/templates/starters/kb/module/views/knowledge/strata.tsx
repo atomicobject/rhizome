@@ -37,6 +37,7 @@ import {
   lerpWindow,
   panWindowBy,
   parseWindow,
+  rootIndex,
   zoomWindowAt,
   type Band,
   type Span,
@@ -49,6 +50,9 @@ import "./strata/style.css";
 
 /** strata.yaml's params. */
 type Params = {
+  mode?: string;
+  area?: string;
+  concept?: string;
   product?: string;
   from?: string;
   to?: string;
@@ -89,7 +93,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
 
   const [expanded, setExpanded] = useState(false),
     [hovered, setHovered] = useState<string | null>(null),
-    [pinned, setPinned] = useState<string | null>(null),
+    [localPin, setLocalPin] = useState<string | null>(null),
     [helpOpen, setHelpOpen] = useState(false),
     [sheet, setSheet] = useState(false),
     [bandKey, setBandKey] = useState<string | null>(null),
@@ -104,6 +108,21 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   const bandOf = useMemo(() => bandIndex(bands), [bands]),
     byKey = useMemo(() => new Map(bands.map((b) => [b.key, b])), [bands]),
     data = useMemo(() => (span ? dataDays(bands, span) : null), [bands, span]);
+
+  // Strata draws top-level bands. Keep a deeper area or topic in the URL until a
+  // reader chooses a different band, so switching modes restores the exact place.
+  const exploring = params.mode === "strata";
+  const pinned = useMemo(() => {
+    if (!exploring) return localPin;
+    const area = params.area ?? outline.concepts.find((c) => c.id === params.concept)?.areaIds[0];
+    if (!area) return localPin;
+    const root = rootIndex(outline.areas).get(area);
+    return (root && bandOf.get(root)) ?? null;
+  }, [exploring, localPin, params.area, params.concept, outline, bandOf]);
+  const selectBand = (key: string | null) => {
+    if (exploring) setViewParams({ area: key === OTHER ? null : key, concept: null });
+    setLocalPin(key === OTHER || !exploring ? key : null);
+  };
 
   const dots = useClaimDots(outline, "all", cap).data,
     complete = dots?.complete === true ? dots.dots : null;
@@ -311,7 +330,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     const cur = goalRef.current ?? winRef.current;
     setHistory((h) => [...h, { win: cur, bandKey }]);
     setBandKey(key);
-    setPinned(null);
+    selectBand(exploring ? key : null);
 
     if (isWholeSpan(cur, span)) {
       const active = dataDays([band], span);
@@ -325,13 +344,14 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     if (!span) return;
     setHistory([]);
     setBandKey(null);
-    setPinned(null);
+    selectBand(null);
     animateWinTo(span, true);
   };
 
   const flyToStop = (stop: ZoomStop, keepHistory: number) => {
     setHistory((h) => h.slice(0, keepHistory));
     setBandKey(stop.bandKey);
+    if (exploring) selectBand(stop.bandKey);
     animateWinTo(stop.win, true);
   };
 
@@ -343,7 +363,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
       if (activeBand) {
         if (key === activeBand.key) fit();
         else zoomToBand(key);
-      } else setPinned((p) => (p === key ? null : key));
+      } else selectBand(pinned === key ? null : key);
     };
 
   const stepOut = () => {
@@ -359,8 +379,8 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
       return true;
     }
 
-    if (pinned) {
-      setPinned(null);
+    if (pinned && !activeBand) {
+      selectBand(null);
 
       return true;
     }
@@ -369,6 +389,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
       const prev = history[history.length - 1];
       setHistory((h) => h.slice(0, -1));
       setBandKey(prev.bandKey);
+      if (exploring) selectBand(prev.bandKey);
       animateWinTo(prev.win, true);
 
       return true;
@@ -376,6 +397,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
 
     if (activeBand) {
       setBandKey(null);
+      if (exploring) selectBand(null);
 
       return true;
     }

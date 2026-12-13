@@ -1,0 +1,25 @@
+apiVersion: rhizome.view.v1
+id: kb.explore
+name: Explore
+source:
+  kind: custom
+  entry: explore.tsx
+mount:
+  kind: standalone
+  group: Knowledge Base
+  order: 5
+params:
+  - { name: mode, kind: string, default: boards }
+  - { name: product, kind: string }
+  - { name: area, kind: string }
+  - { name: concept, kind: string }
+  - { name: board, kind: string }
+  - { name: from, kind: string }
+  - { name: to, kind: string }
+  - { name: claim, kind: string }
+  - { name: dots, kind: int }
+  - { name: nbhd, kind: string }
+  - { name: quarters, kind: string }
+  - { name: compressed, kind: bool, default: false }
+  - { name: source, kind: string }
+  - { name: focus, kind: string }

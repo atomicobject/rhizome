@@ -6,9 +6,7 @@ source:
   entry: structure.tsx
 mount:
   kind: standalone
-  group: Knowledge Base
-  folder: Experimental
-  order: 14
+  hidden: true
 params:
   - { name: product, kind: string }
   - { name: focus, kind: string }

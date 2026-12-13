@@ -11,6 +11,7 @@ const TYPE_LISTS: Record<string, string> = {
 // Area views are standalone pages listed under the group in the sidebar; trace is hidden.
 const STANDALONE = new Set([
   "kb.overview",
+  "kb.explore",
   "kb.decisions",
   "kb.system",
   "kb.delivery",

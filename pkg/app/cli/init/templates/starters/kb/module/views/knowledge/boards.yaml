@@ -6,9 +6,7 @@ source:
   entry: boards.tsx
 mount:
   kind: standalone
-  group: Knowledge Base
-  folder: Experimental
-  order: 12
+  hidden: true
 params:
   - { name: product, kind: string }
   # The board on screen: steps from the top board into areas, concepts and groups; empty is the top.

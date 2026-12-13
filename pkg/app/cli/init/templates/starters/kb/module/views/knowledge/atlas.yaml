@@ -6,9 +6,7 @@ source:
   entry: atlas.tsx
 mount:
   kind: standalone
-  group: Knowledge Base
-  folder: Experimental
-  order: 11
+  hidden: true
 params:
   - { name: product, kind: string }
   - { name: area, kind: string }

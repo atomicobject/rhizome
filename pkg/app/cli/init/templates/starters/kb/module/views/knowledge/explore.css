@@ -1,0 +1,70 @@
+.kx-explore {
+  --explore-height: 52px;
+}
+.kx-explore[data-full] {
+  --explore-height: 0px;
+}
+.kx-explore-heading {
+  display: flex;
+  align-items: center;
+  height: var(--explore-height);
+  gap: 24px;
+  padding-inline: var(--gutter, 22px);
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+}
+.kx-explore-heading h1 {
+  margin: 0;
+  color: var(--text);
+  font: 700 18px/1.25 var(--font-sans);
+}
+.kx-explore-heading .ak-areatabs {
+  align-self: stretch;
+  flex-wrap: nowrap;
+  border: 0;
+}
+.kx-explore-heading span,
+.kx-loading {
+  font: 400 13px/1.4 var(--font-sans);
+  color: var(--text-muted);
+}
+.kx-loading {
+  padding: 18px;
+}
+.kx-explore .ak-page.kbb-page {
+  height: calc(100dvh - var(--explore-height));
+}
+.kx-explore .ak-page.st-page {
+  min-height: calc(100dvh - var(--explore-height));
+}
+.kx-explore .ak-area-head,
+.kx-explore .st-head h1 {
+  display: none;
+}
+.kx-explore .ak-page.atlas > .atlas-controls {
+  margin-top: 0;
+}
+.kx-explore .kbb-bar:empty {
+  display: none;
+}
+.kx-explore .st-head {
+  padding-right: 0;
+}
+@media (max-width: 850px) {
+  .kx-explore-heading span {
+    display: none;
+  }
+}
+@media (max-width: 440px) {
+  .kx-explore-heading h1 {
+    display: none;
+  }
+  .kx-explore-heading {
+    padding-inline: 12px;
+  }
+}
+
+.kx-explore-heading .ak-areatab {
+  align-items: center;
+  padding-block: 0;
+}

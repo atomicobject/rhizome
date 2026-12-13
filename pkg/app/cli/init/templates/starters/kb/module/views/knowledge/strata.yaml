@@ -6,9 +6,7 @@ source:
   entry: strata.tsx
 mount:
   kind: standalone
-  group: Knowledge Base
-  folder: Experimental
-  order: 13
+  hidden: true
 params:
   - { name: product, kind: string }
   - { name: from, kind: string }
