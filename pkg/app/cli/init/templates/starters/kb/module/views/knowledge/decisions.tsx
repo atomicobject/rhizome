@@ -9,6 +9,7 @@ import {
   Facts,
   SectionBody,
   graphql,
+  readNodes,
   sectionStatus,
   useMarkReady,
   usePageNavigation,
@@ -63,8 +64,9 @@ import "./decisions.css";
 
 const PHASE_STATE = ".kb/config/phase-state.md";
 
-// ---- Reads: claims, question and decision bodies, and conflict entries in one query; the
-// model's questions and scope calls when this vault has those kinds; two files Rhizome does not index.
+// ---- Reads: every claim from the index; the Connections bullets of the claims that have that
+// section; question and decision bodies and conflict entries; the model's questions and scope
+// calls when this vault has those kinds; two files Rhizome does not index.
 type RawClaim = {
   path: string;
   title: string;
@@ -78,10 +80,11 @@ type RawClaim = {
   provenanceSpeakerRole?: string | null;
   validFrom?: string | null;
   status?: string | null;
+  /** Set when the claim has a Connections section; its bullets come from `readClaims`. */
+  connections?: { notePath: string } | null;
 } & Declaring;
 type RawBody = { path: string; content?: string | null };
 type Knowledge = {
-  all: RawClaim[];
   question: RawBody[];
   decision: RawBody[];
   conflictEntry: Parameters<typeof toConflict>[0][];
@@ -116,29 +119,71 @@ async function readLogs(products: string[]) {
   return logs.filter((log) => log !== undefined);
 }
 
+/** Every claim, and what settles each. The claim query selects only indexed fields, so the server
+ * answers it without opening a note. Connections bullets are projected from the note file, and
+ * their authored values keep the KB ids that typed links resolve away, so they are read only for
+ * the claims the index says have that section. */
+async function readClaims() {
+  const indexed = await graphql<{ all: RawClaim[] }>(`
+    {
+      all: assertion(first: 5000) {
+        path
+        title
+        headline
+        kind
+        confidence
+        products
+        attestation
+        provenanceSource
+        provenanceSpeaker
+        provenanceSpeakerRole
+        validFrom
+        status
+        kbId
+        frontmatter
+        connections: connectionsSection {
+          notePath
+        }
+      }
+    }
+  `);
+  const sections = await readNodes<Declaring>(
+    indexed.all
+      .filter((claim) => claim.connections)
+      .map(({ path }) => path.includes("#") ? JSON.stringify({ notePath: path, kind: "NOTE" }) : path),
+    `... on Assertion { path ${SETTLING_FIELDS} }`,
+  );
+  // `graphql` throws on a field error; `readNodes` reports it, so this read throws the same way.
+  if (sections.errors.length)
+    throw new Error(sections.errors.map((error) => error.message).join("\n"));
+  const declaring = new Map(sections.nodes.map((node) => [node.path, node]));
+  return {
+    all: indexed.all,
+    settled: settledBy(indexed.all.map((claim) => declaring.get(claim.path) ?? claim)),
+    incomplete: [
+      ...incompleteModelRoots(indexed),
+      ...(sections.complete
+        ? []
+        : [
+            {
+              root: "connectionsSection",
+              status: sections.unresolved.length ? "unresolved" : "capped",
+              returned: sections.nodes.length,
+            },
+          ]),
+    ],
+  };
+}
+
 async function readDecisions(
   products: string[] = [],
   knowledgeOwners: readonly string[] = [],
   selectedProduct?: string,
 ) {
-  const [knowledge, model, phase, logs] = await Promise.all([
+  const [{ all, settled, incomplete }, knowledge, model, phase, logs] = await Promise.all([
+    readClaims(),
     graphql<Knowledge>(`
       {
-        all: assertion(first: 5000) {
-          path
-          title
-          headline
-          kind
-          confidence
-          products
-          attestation
-          provenanceSource
-          provenanceSpeaker
-          provenanceSpeakerRole
-          validFrom
-          status
-          ${SETTLING_FIELDS}
-        }
         question: assertion(first: 5000, property: { name: "kind", value: "question" }) {
           path
           content
@@ -172,8 +217,7 @@ async function readDecisions(
     readLogs(products),
   ]);
   const bodies = new Map([...knowledge.question, ...knowledge.decision].map((b) => [b.path, b]));
-  const settled = settledBy(knowledge.all);
-  const claims = knowledge.all.map((a): Claim => {
+  const claims = all.map((a): Claim => {
     const body = bodies.get(a.path);
     return {
       path: a.path,
@@ -196,7 +240,7 @@ async function readDecisions(
   const claimOf = indexClaims(claims);
   return {
     claims,
-    declaredProducts: [...knowledgeOwners, ...knowledge.all.flatMap((claim) => claim.products ?? [])],
+    declaredProducts: [...knowledgeOwners, ...all.flatMap((claim) => claim.products ?? [])],
     claimOf,
     conflicts: knowledge.conflictEntry.map((entry) => toConflict(entry, claimOf)).sort(conflictOrder),
     tensions: phase ? parseTensions(phase) : [],
@@ -204,7 +248,7 @@ async function readDecisions(
     selectedProduct,
     log: logs.flatMap((log) => log.entries),
     ...model,
-    incomplete: [...model.incomplete, ...incompleteModelRoots(knowledge)],
+    incomplete: [...model.incomplete, ...incomplete, ...incompleteModelRoots(knowledge)],
   };
 }
 export type Data = Awaited<ReturnType<typeof readDecisions>>;
