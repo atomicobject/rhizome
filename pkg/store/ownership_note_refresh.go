@@ -14,9 +14,7 @@ func beginOwnershipNoteRefreshTx(ctx context.Context, tx *sql.Tx, transition Own
 	current := states[transition.Path]
 	source := transition.Note
 	row := current.note
-	if !current.noteFound || current.codeOwned || row.Projection.Status != NoteProjectionStatusCurrent ||
-		row.ContentHash == "" || row.ContentHash != row.Projection.SourceContentHash ||
-		row.FormatID != source.FormatID || row.Projection.ProviderVersion != source.ProviderVersion ||
+	if !current.canRefreshNote(source.FormatID) || row.Projection.ProviderVersion != source.ProviderVersion ||
 		row.Projection.ProjectionVersion != source.ProjectionVersion {
 		return OwnershipTransitionResult{}, fmt.Errorf("current note owner changed before in-place refresh of %q", transition.Path)
 	}

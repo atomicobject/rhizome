@@ -21,7 +21,7 @@ type ingestCandidateSet struct {
 	unchangedNotes int
 }
 
-func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan, affected, fatal map[string]struct{}, onlyAffected bool) ingestCandidateSet {
+func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan, affected, fatal map[string]struct{}, upgrades projectionUpgrades, onlyAffected bool) ingestCandidateSet {
 	set := ingestCandidateSet{sources: map[paths.NotePath]noteformat.AuthoredSource{}}
 	for _, c := range snapshot.Candidates() {
 		if !c.Present {
@@ -51,11 +51,12 @@ func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.Transi
 				set.unchangedNotes++
 				continue
 			}
+			_, upgraded := upgrades[c.Path.String()]
 			candidate := codeintel.FileCandidate{
 				AbsPath:   c.AbsPath.String(),
 				RelPath:   c.Path.String(),
 				ModTime:   c.ModTime,
-				ForceRead: force,
+				ForceRead: force && !upgraded,
 				Kind:      codeintel.FileKindNote,
 			}
 			if source, ok := plan.Source(paths.NotePath(c.Path)); ok {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -16,8 +17,10 @@ const (
 
 func (s *Store) replaceAllNoteRegionFTSTx(ctx context.Context, tx *sql.Tx, notes []NoteMetadataRow, regions []NoteSearchRegionRow) error {
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM intel_fts
-		WHERE item_type IN ('note_region_visible', 'note_region_supplemental')
+		DELETE FROM intel_fts WHERE rowid IN (
+			SELECT fts_rowid FROM intel_fts_rowid
+			WHERE item_type IN ('note_region_visible', 'note_region_supplemental')
+		)
 	`); err != nil {
 		return err
 	}
@@ -30,18 +33,25 @@ func (s *Store) replaceAllNoteRegionFTSTx(ctx context.Context, tx *sql.Tx, notes
 	return s.insertNoteRegionFTSTx(ctx, tx, notes, regions)
 }
 
+// The next byte after ':' is ';'. A path can itself contain colons,
+// so only a nonempty decimal ordinal may follow the exact prefix.
+func noteRegionFTSLookupSQL(n int) string {
+	return fmt.Sprintf(`
+		WITH requested(path) AS (VALUES %s)
+		SELECT item_type, item_id
+		FROM requested CROSS JOIN intel_fts_rowid
+		WHERE item_type IN ('note_region_visible', 'note_region_supplemental')
+		  AND item_id >= 'note-region:' || path || ':'
+		  AND item_id < 'note-region:' || path || ';'
+		  AND length(item_id) > length('note-region:' || path || ':')
+		  AND substr(item_id, length('note-region:' || path || ':') + 1) NOT GLOB '*[^0-9]*'
+	`, strings.TrimSuffix(strings.Repeat("(?),", n), ","))
+}
+
 func (s *Store) replaceNoteRegionFTSPathsTx(ctx context.Context, tx *sql.Tx, changedPaths, deletedPaths []string, notes []NoteMetadataRow, regions []NoteSearchRegionRow) error {
 	paths := normalizeNonEmptyStrings(append(append([]string(nil), changedPaths...), deletedPaths...))
-	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
-		end := min(start+sqliteValuesBatchMaxParams, len(paths))
-		batch := paths[start:end]
-		holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
-			SELECT item_type, item_id
-			FROM intel_fts
-			WHERE item_type IN ('note_region_visible', 'note_region_supplemental')
-			  AND path IN (%s)
-		`, holders), sliceAny(batch)...)
+	for batch := range slices.Chunk(paths, sqliteValuesBatchMaxParams) {
+		rows, err := tx.QueryContext(ctx, noteRegionFTSLookupSQL(len(batch)), sliceAny(batch)...)
 		if err != nil {
 			return err
 		}
@@ -60,8 +70,10 @@ func (s *Store) replaceNoteRegionFTSPathsTx(ctx context.Context, tx *sql.Tx, cha
 		}
 		rows.Close()
 		for itemType, itemIDs := range ids {
-			if err := s.deleteIntelFTSByIDsTx(ctx, tx, itemType, itemIDs); err != nil {
-				return err
+			for chunk := range slices.Chunk(itemIDs, sqliteValuesBatchMaxParams-1) {
+				if err := s.deleteIntelFTSByIDsTx(ctx, tx, itemType, chunk); err != nil {
+					return err
+				}
 			}
 		}
 	}

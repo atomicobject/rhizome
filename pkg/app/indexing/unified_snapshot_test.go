@@ -80,6 +80,29 @@ func canonicalWorkloadSnapshot(t testing.TB, ctx context.Context, store *semdb.S
 		"graph-anchors":    `SELECT anchor_id, round(pagerank, 12) FROM graph_anchor_scores`,
 		"scope":            `SELECT value FROM index_metadata WHERE key='scope_config_hash'`,
 	}
+	snapshot, err := workloadRows(ctx, store, root, queries)
+	if err != nil {
+		return nil, err
+	}
+	codePaths, err := store.IndexedFilePaths(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(codePaths)
+	snapshot["code"] = codePaths
+	validation, err := workloadValidationSnapshot(t, ctx, store, root)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := canonicalValidationSnapshot(ctx, store, validation, root)
+	if err != nil {
+		return nil, err
+	}
+	snapshot["validation"] = []string{encoded}
+	return snapshot, nil
+}
+
+func workloadRows(ctx context.Context, store *semdb.Store, root string, queries map[string]string) (map[string][]string, error) {
 	snapshot := make(map[string][]string)
 	for name, query := range queries {
 		rows, err := store.DB().QueryContext(ctx, query)
@@ -125,21 +148,6 @@ func canonicalWorkloadSnapshot(t testing.TB, ctx context.Context, store *semdb.S
 		}
 		sort.Strings(snapshot[name])
 	}
-	codePaths, err := store.IndexedFilePaths(ctx)
-	if err != nil {
-		return nil, err
-	}
-	sort.Strings(codePaths)
-	snapshot["code"] = codePaths
-	validation, err := workloadValidationSnapshot(t, ctx, store, root)
-	if err != nil {
-		return nil, err
-	}
-	encoded, err := canonicalValidationSnapshot(ctx, store, validation, root)
-	if err != nil {
-		return nil, err
-	}
-	snapshot["validation"] = []string{encoded}
 	return snapshot, nil
 }
 

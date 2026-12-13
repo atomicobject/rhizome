@@ -31,6 +31,7 @@ func TestSyncPaths_NoSchemaRoutesResetThroughQueue(t *testing.T) {
 	require.NotNil(t, result)
 	require.Len(t, queue.deltas, 1)
 	require.True(t, queue.deltas[0].FullRebuild)
+	require.Empty(t, queue.deltas[0].ReadModels)
 }
 
 func TestSyncPublishedPathsRequiresMetadataBeforeSchemaOrQueueMutation(t *testing.T) {
@@ -130,6 +131,18 @@ owner: people/Alice.md
 	require.True(t, result.Rebuilt, "first sync should be a full rebuild")
 	require.NotEmpty(t, queue.deltas, "expected ontology delta routed via queue")
 	require.NotEmpty(t, queue.deltas[0].ReadModels, "catalog must be published atomically with the queued delta")
+
+	require.True(t, queue.deltas[0].FullRebuild)
+	require.True(t, queue.deltas[0].ReadModels[0].FullReplace)
+
+	queue.deltas = nil
+	result, err = SyncPublishedPaths(ctx, testkit.NoteMetadataIndexer(t), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, store, queue, []string{"projects/one.md"}, nil)
+	require.NoError(t, err)
+	require.False(t, result.Rebuilt)
+	require.Len(t, queue.deltas, 1)
+	require.False(t, queue.deltas[0].FullRebuild)
+	require.Len(t, queue.deltas[0].ReadModels, 1)
+	require.False(t, queue.deltas[0].ReadModels[0].FullReplace)
 
 	// Catalog rows should land in the durable store via the queue's apply hook.
 	nodes, err := store.OntologyNodesByPaths(ctx, []string{"people/Alice.md", "projects/one.md"})

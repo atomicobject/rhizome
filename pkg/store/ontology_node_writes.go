@@ -46,28 +46,13 @@ func (s *Store) replaceOntologyNodeReadModel(ctx context.Context, model readmode
 }
 
 func replaceOntologyNodeReadModelTx(ctx context.Context, tx *sql.Tx, model readmodel.NodeReadModel, preserveSemantic bool) (int, error) {
-	notePaths := normalizeNonEmptyStrings(model.NotePaths)
 	nodes, fieldValues, linkDependencies := model.Nodes, model.FieldValues, model.LinkDependencies
-	if len(notePaths) == 0 && !model.FullReplace {
-		return 0, nil
-	}
 	var fieldRowsWritten int
 	if model.FullReplace {
-		var statements []string
-		if !preserveSemantic {
-			statements = append(statements, `DELETE FROM ontology_node_embedding_state`)
-		}
-		statements = append(statements,
-			`DELETE FROM ontology_node_field_values`,
+		for _, stmt := range []string{
 			`DELETE FROM ontology_node_field_value_dependencies`,
-		)
-		if !preserveSemantic {
-			statements = append(statements,
-				`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node'`,
-			)
-		}
-		statements = append(statements, `DELETE FROM ontology_nodes`)
-		for _, stmt := range statements {
+			`DELETE FROM ontology_node_field_values`,
+		} {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
 				return 0, err
 			}
@@ -75,7 +60,14 @@ func replaceOntologyNodeReadModelTx(ctx context.Context, tx *sql.Tx, model readm
 		if err := deleteAllOntologyRecordFTSTx(ctx, tx); err != nil {
 			return 0, err
 		}
+		if err := deleteStaleOntologyNodesFullTx(ctx, tx, nodes); err != nil {
+			return 0, err
+		}
 	} else {
+		notePaths := normalizeNonEmptyStrings(model.NotePaths)
+		if len(notePaths) == 0 {
+			return 0, nil
+		}
 		if err := deleteOntologyRecordFTSForPathsTx(ctx, tx, notePaths); err != nil {
 			return 0, err
 		}
@@ -91,6 +83,11 @@ func replaceOntologyNodeReadModelTx(ctx context.Context, tx *sql.Tx, model readm
 	}
 	if len(nodes) > 0 {
 		if err := insertOntologyNodesTx(ctx, tx, nodes); err != nil {
+			return 0, err
+		}
+	}
+	if model.FullReplace && !preserveSemantic {
+		if err := reconcileOntologyChunkOwnersTx(ctx, tx); err != nil {
 			return 0, err
 		}
 	}

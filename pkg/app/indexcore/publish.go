@@ -94,6 +94,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		}
 	}
 	var plan noteownership.TransitionPlan
+	var upgrades projectionUpgrades
 	var preparation notemeta.PublishedMetadataPreparation
 	var metadata *notemeta.MetadataDelta
 	var inPlacePath string
@@ -168,7 +169,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 
 		return nil
 	}
-	for {
+	for first := true; ; first = false {
 		indexingperf.AddCount(ctx, indexingperf.OwnershipTransitionPasses, 1)
 		if err := mark(); err != nil {
 			return result, err
@@ -178,6 +179,16 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			return result, fmt.Errorf("build structural ownership transitions: %w", err)
 		}
 		transitions := plan.Transitions()
+		if first {
+			upgrades, err = d.projectionUpgrades(ctx, store, plan, transitions, forceFullScope)
+			if err != nil {
+				return result, err
+			}
+			for path := range upgrades {
+				d.affected[path] = struct{}{}
+			}
+		}
+		transitions = upgrades.observations(transitions)
 		if path := d.inPlaceCandidate(request, plan); path != "" {
 			if err := prepareMetadata(); err != nil {
 				return result, err
@@ -214,7 +225,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			if err != nil {
 				return result, err
 			}
-			committed, err = writer.SubmitOwnershipTransitions(ctx, transitions)
+			committed, err = writer.SubmitOwnershipTransitions(ctx, upgrades.prepared(transitions))
 			if err != nil {
 				return result, err
 			}
@@ -288,7 +299,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		metadata = &notemeta.MetadataDelta{State: state}
 	}
 	onlyAffectedIngest := d.FullDiscovery && !forceFullScope && !reparseCode
-	candidateSet := ingestCandidates(d.Snapshot, plan, d.affected, fatal, onlyAffectedIngest)
+	candidateSet := ingestCandidates(d.Snapshot, plan, d.affected, fatal, upgrades, onlyAffectedIngest)
 	codeCandidates, noteCandidates, sources := candidateSet.code, candidateSet.notes, candidateSet.sources
 	if reparseCode {
 		for i := range codeCandidates {

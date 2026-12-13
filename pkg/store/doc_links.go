@@ -12,14 +12,14 @@ import (
 )
 
 func deleteDocLinksAndInputsBySrcPathTx(ctx context.Context, tx *sql.Tx, srcPath string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, srcPath); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_inputs WHERE src_path = ?`, srcPath); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_rescan WHERE src_path = ?`, srcPath); err != nil {
-		return err
+	return deleteDocLinksAndInputsBySrcPathsTx(ctx, tx, []string{srcPath})
+}
+
+func deleteDocLinksAndInputsBySrcPathsTx(ctx context.Context, tx *sql.Tx, paths []string) error {
+	for _, table := range []string{"doc_links", "code_link_inputs", "code_link_rescan"} {
+		if err := deleteOwnershipRowsByTextIDsTx(ctx, tx, table, "src_path", "", paths); err != nil {
+			return err
+		}
 	}
 	return nil
 }

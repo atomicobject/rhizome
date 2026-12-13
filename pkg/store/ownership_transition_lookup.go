@@ -4,30 +4,65 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 )
 
-// ownershipEffectiveTransitionsTx drops an idempotent note source publication.
-// The observation time is diagnostic bookkeeping rather than authored-source
-// provenance: re-observing identical bytes, filesystem identity, provider
-// versions, projection status, and diagnostics must not retire durable facts or
-// create a fresh reconciliation generation.
-func ownershipEffectiveTransitionsTx(ctx context.Context, tx *sql.Tx, transitions []OwnershipTransition) ([]OwnershipTransition, error) {
+type ownershipBatch struct {
+	transitionedPaths []string
+	retirePaths       []string
+	codePaths         []string
+	notePaths         []string
+	sources           []NoteMetadataRow
+	upgrades          []NoteMetadataRow
+}
+
+// Classify against the same snapshot that will be retired. In particular,
+// a stale or co-owned row must never qualify for a version-only upgrade.
+func ownershipEffectiveTransitionsTx(ctx context.Context, tx *sql.Tx, transitions []OwnershipTransition) (ownershipBatch, error) {
 	states, err := ownershipCurrentStatesTx(ctx, tx, transitions)
 	if err != nil {
-		return nil, err
+		return ownershipBatch{}, err
 	}
-	effective := make([]OwnershipTransition, 0, len(transitions))
+	var batch ownershipBatch
 	for _, transition := range transitions {
-		if transition.Target == OwnershipTargetNote {
-			current := states[transition.Path]
-			if current.noteFound && !current.codeOwned && (ownershipSourceStateMatchesRow(*transition.Note, current.note) || ownershipSourceObservationMatchesRow(*transition.Note, current.note) || ownershipPreparedCurrentMatchesRow(*transition.Note, current.note)) {
+		path := transition.Path
+		current := states[path]
+		row := current.note
+		if transition.UpgradeProjectionInPlace {
+			source := transition.Note
+			if !current.canRefreshNote(source.FormatID) || row.ContentHash != source.ContentHash {
+				return ownershipBatch{}, fmt.Errorf("current note owner changed before projection upgrade of %q", path)
+			}
+			if row.Projection.ProviderVersion == source.ProviderVersion && row.Projection.ProjectionVersion == source.ProjectionVersion {
 				continue
 			}
+			row.Projection.ProviderVersion = source.ProviderVersion
+			row.Projection.ProjectionVersion = source.ProjectionVersion
+			row.Projection.Status = NoteProjectionStatusStale
+			row.Projection.UpdatedAt = source.ObservedAt
+			batch.upgrades = append(batch.upgrades, row)
+			batch.transitionedPaths = append(batch.transitionedPaths, path)
+			continue
 		}
-		effective = append(effective, transition)
+		if transition.Target == OwnershipTargetNote {
+			source := *transition.Note
+			if current.hasIndexedNoteOnly() && (ownershipSourceStateMatchesRow(source, row) ||
+				ownershipSourceObservationMatchesRow(source, row) || ownershipPreparedCurrentMatchesRow(source, row)) {
+				continue
+			}
+			batch.sources = append(batch.sources, ownershipNoteSourceRow(path, source))
+		}
+		batch.transitionedPaths = append(batch.transitionedPaths, path)
+		batch.retirePaths = append(batch.retirePaths, path)
+		if current.codeOwned {
+			batch.codePaths = append(batch.codePaths, normalizeCodeLookupPath(path))
+		}
+		if current.noteFound {
+			batch.notePaths = append(batch.notePaths, path)
+		}
 	}
-	return effective, nil
+	return batch, nil
 }
 
 type ownershipCurrentState struct {
@@ -36,24 +71,24 @@ type ownershipCurrentState struct {
 	codeOwned bool
 }
 
+// Unindexed placeholders still need retirement, but cannot establish
+// ownership for a no-op, a scoped refresh or a version upgrade.
+func (state ownershipCurrentState) hasIndexedNoteOnly() bool {
+	return state.noteFound && state.note.IndexedAt > 0 && !state.codeOwned
+}
+
+func (state ownershipCurrentState) canRefreshNote(formatID string) bool {
+	row := state.note
+	return state.hasIndexedNoteOnly() && row.Projection.Status == NoteProjectionStatusCurrent &&
+		row.FormatID == formatID && row.ContentHash != "" && row.ContentHash == row.Projection.SourceContentHash
+}
+
 func ownershipCurrentStatesTx(ctx context.Context, tx *sql.Tx, transitions []OwnershipTransition) (map[string]ownershipCurrentState, error) {
-	notePaths := make([]string, 0, len(transitions))
-	for _, transition := range transitions {
-		if transition.Target == OwnershipTargetNote {
-			notePaths = append(notePaths, transition.Path)
-		}
-	}
-	states := make(map[string]ownershipCurrentState, len(notePaths))
-	const batchSize = 400 // Two bound parameters per path; stay below SQLite's conservative limit.
-	for start := 0; start < len(notePaths); start += batchSize {
-		end := start + batchSize
-		if end > len(notePaths) {
-			end = len(notePaths)
-		}
-		batch := notePaths[start:end]
+	states := make(map[string]ownershipCurrentState, len(transitions))
+	for batch := range slices.Chunk(transitions, 400) {
 		args := make([]any, 0, len(batch)*2)
-		for _, path := range batch {
-			args = append(args, path, normalizeCodeLookupPath(path))
+		for _, transition := range batch {
+			args = append(args, transition.Path, normalizeCodeLookupPath(transition.Path))
 		}
 		rows, err := tx.QueryContext(ctx, ownershipCurrentStatesSQL(len(batch)), args...)
 		if err != nil {
@@ -99,7 +134,7 @@ func ownershipCurrentStatesSQL(n int) string {
 				COALESCE(p.provider_version, ''), COALESCE(p.projection_version, ''), COALESCE(p.source_content_hash, ''),
 				COALESCE(p.status, 'stale'), COALESCE(p.diagnostic_code, ''), COALESCE(p.diagnostic_detail, ''), COALESCE(p.updated_at, 0)
 			FROM requested
-			LEFT JOIN notes n ON n.path = requested.path AND n.indexed_at > 0
+			LEFT JOIN notes n ON n.path = requested.path
 			LEFT JOIN note_projection_state p ON p.note_id = n.id
 		`, strings.TrimSuffix(strings.Repeat("(?, ?),", n), ","))
 }

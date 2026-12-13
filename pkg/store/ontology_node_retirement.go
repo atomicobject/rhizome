@@ -9,6 +9,72 @@ import (
 	"strings"
 )
 
+func staleOntologyNodeIDs(rows *sql.Rows, keep map[string]struct{}) ([]string, error) {
+	defer rows.Close()
+	var staleIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if _, ok := keep[id]; !ok {
+			staleIDs = append(staleIDs, id)
+		}
+	}
+	return staleIDs, rows.Err()
+}
+
+func deleteStaleOntologyNodesFullTx(ctx context.Context, tx *sql.Tx, nodes []readmodel.NodeRow) error {
+	keep := make(map[string]struct{}, len(nodes))
+	for _, node := range nodes {
+		// Match the rows insertOntologyNodesTx will actually publish.
+		if strings.TrimSpace(node.NotePath) == "" || strings.TrimSpace(node.NodeRefJSON) == "" {
+			continue
+		}
+		if id := strings.TrimSpace(node.NodeID); id != "" {
+			keep[id] = struct{}{}
+		}
+	}
+	if len(keep) == 0 {
+		_, err := tx.ExecContext(ctx, `DELETE FROM ontology_nodes`)
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT node_id FROM ontology_nodes`)
+	if err != nil {
+		return err
+	}
+	stale, err := staleOntologyNodeIDs(rows, keep)
+	if err != nil || len(stale) == 0 {
+		return err
+	}
+	for batch := range slices.Chunk(stale, 400) {
+		holders, args := placeholders(batch)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ontology_nodes WHERE node_id IN (`+holders+`)`, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The final catalog is the indexed keep set. Validation can leave chunks
+// without a node, or a returning node with a different integer row ID.
+func reconcileOntologyChunkOwnersTx(ctx context.Context, tx *sql.Tx) error {
+	for _, stmt := range []string{
+		`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node'
+			AND (owner_id NOT IN (SELECT node_id FROM ontology_nodes)
+				OR chunk_id IN (SELECT chunk_id FROM ontology_node_embedding_state
+					WHERE node_id NOT IN (SELECT node_id FROM ontology_nodes)))`,
+		`DELETE FROM ontology_node_embedding_state WHERE node_id NOT IN (SELECT node_id FROM ontology_nodes)`,
+		`UPDATE intel_chunks AS c SET owner_row_id = n.id FROM ontology_nodes AS n
+			WHERE c.owner_type = 'ontology_node' AND c.owner_id = n.node_id AND c.owner_row_id IS NOT n.id`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func deleteStaleOntologyNodesForPathsTx(ctx context.Context, tx *sql.Tx, notePaths []string, nodes []readmodel.NodeRow, preserveSemantic bool) error {
 	notePaths = normalizeNonEmptyStrings(notePaths)
 	if len(notePaths) == 0 {
@@ -29,22 +95,10 @@ func deleteStaleOntologyNodesForPathsTx(ctx context.Context, tx *sql.Tx, notePat
 		if err != nil {
 			return err
 		}
-		var staleIDs []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			if _, ok := keep[id]; !ok {
-				staleIDs = append(staleIDs, id)
-			}
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
+		staleIDs, err := staleOntologyNodeIDs(rows, keep)
+		if err != nil {
 			return err
 		}
-		rows.Close()
 		for idBatch := range slices.Chunk(staleIDs, 400) {
 			idHolders, idArgs := placeholders(idBatch)
 			if !preserveSemantic {

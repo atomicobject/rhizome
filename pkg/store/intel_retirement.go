@@ -18,16 +18,8 @@ func (s *Store) deleteIntelCodeByPathTx(ctx context.Context, tx *sql.Tx, path st
 	if err != nil {
 		return err
 	}
-	if len(anchorIDs) > 0 {
-		if err := s.deleteIntelChunksByOwnerRowIDsTx(ctx, tx, "anchor", anchorRowIDs); err != nil {
-			return err
-		}
-		if err := s.deleteIntelEdgesByRowIDsTx(ctx, tx, "anchor", anchorRowIDs); err != nil {
-			return err
-		}
-		if err := s.deleteIntelFTSByIDsTx(ctx, tx, "anchor", anchorIDs); err != nil {
-			return err
-		}
+	if err := s.deleteIntelOwnerArtifactsTx(ctx, tx, "anchor", anchorIDs, anchorRowIDs); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM intel_code_anchors WHERE path = ?`, path); err != nil {
 		return err
@@ -44,21 +36,50 @@ func (s *Store) deleteIntelDocSectionsByPathTx(ctx context.Context, tx *sql.Tx, 
 	if err != nil {
 		return err
 	}
-	if len(sectionIDs) > 0 {
-		if err := s.deleteIntelChunksByOwnerRowIDsTx(ctx, tx, "doc_section", sectionRowIDs); err != nil {
-			return err
-		}
-		if err := s.deleteIntelEdgesByRowIDsTx(ctx, tx, "doc_section", sectionRowIDs); err != nil {
-			return err
-		}
-		if err := s.deleteIntelFTSByIDsTx(ctx, tx, "doc_section", sectionIDs); err != nil {
-			return err
-		}
+	if err := s.deleteIntelOwnerArtifactsTx(ctx, tx, "doc_section", sectionIDs, sectionRowIDs); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM intel_doc_sections WHERE path = ?`, path); err != nil {
 		return err
 	}
 	return nil
+}
+
+func intelOwnerIDsByPathsTx(ctx context.Context, tx *sql.Tx, paths []string, query string) ([]string, []int64, error) {
+	var ids []string
+	var rowIDs []int64
+	err := queryPathBatches(ctx, tx, paths, query, func(rows *sql.Rows) error {
+		var id string
+		var rowID int64
+		if err := rows.Scan(&id, &rowID); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+		rowIDs = append(rowIDs, rowID)
+		return nil
+	})
+	return ids, rowIDs, err
+}
+
+func (s *Store) deleteIntelDocSectionsByPathsTx(ctx context.Context, tx *sql.Tx, paths []string) error {
+	ids, rowIDs, err := intelOwnerIDsByPathsTx(ctx, tx, paths, `SELECT section_id, id FROM intel_doc_sections WHERE path IN (%s)`)
+	if err != nil {
+		return err
+	}
+	if err := s.deleteIntelOwnerArtifactsTx(ctx, tx, "doc_section", ids, rowIDs); err != nil {
+		return err
+	}
+	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "intel_doc_sections", "path", "", paths)
+}
+
+func (s *Store) deleteIntelOwnerArtifactsTx(ctx context.Context, tx *sql.Tx, kind string, ids []string, rowIDs []int64) error {
+	if err := s.deleteIntelChunksByOwnerRowIDsTx(ctx, tx, kind, rowIDs); err != nil {
+		return err
+	}
+	if err := s.deleteIntelEdgesByRowIDsTx(ctx, tx, kind, rowIDs); err != nil {
+		return err
+	}
+	return s.deleteIntelFTSByIDsTx(ctx, tx, kind, ids)
 }
 
 func (s *Store) deleteIntelChunksByOwnerRowIDsTx(ctx context.Context, tx *sql.Tx, ownerType string, ownerRowIDs []int64) error {

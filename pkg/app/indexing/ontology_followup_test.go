@@ -10,7 +10,7 @@ import (
 
 func TestOntologyFollowupNeededSkipsCleanNoOp(t *testing.T) {
 	result := &ontology.SyncResult{Dirty: false, Rebuilt: false}
-	if ontologyFollowupNeeded(result, nil, nil) {
+	if ontologyFollowupNeeded(result, nil, nil, false) {
 		t.Fatal("clean ontology sync with no changed notes should not need follow-up work")
 	}
 }
@@ -51,9 +51,18 @@ func TestOntologyFollowupNeededRunsForDirtyOrTouchedNotes(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if !ontologyFollowupNeeded(tc.result, tc.changed, tc.deleted) {
+			if !ontologyFollowupNeeded(tc.result, tc.changed, tc.deleted, false) {
 				t.Fatal("expected ontology follow-up work")
 			}
 		})
 	}
+}
+
+func TestOntologyFollowupRequiresPublishedSchemaAndDrainedBodiesToSkip(t *testing.T) {
+	result := &ontology.SyncResult{Schema: &ontoschema.Schema{}, Rebuilt: true, Dirty: true}
+	changed, deleted := []string{"new.md"}, []string{"old.md"}
+	require.False(t, ontologyFollowupNeeded(result, changed, deleted, true))
+	require.True(t, ontologyFollowupNeeded(result, changed, deleted, false))
+	result.Schema = nil
+	require.True(t, ontologyFollowupNeeded(result, changed, deleted, true))
 }
