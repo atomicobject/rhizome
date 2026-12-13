@@ -8,6 +8,7 @@ import {
   pairFor,
   pairParams,
   passageName,
+  readDecisionChain,
   replacements,
   replacementsOf,
   sharedEvidence,
@@ -484,6 +485,21 @@ test("a trace counts every claim in the chain it lists, and a scope read follows
   assert.deepEqual(unreadEnds(first, supersedesEdges(first, universe)), ["b.md"]);
   const second = [...first, { path: "b.md", frontmatterSupersededBy: ["c-1"] }];
   assert.deepEqual(unreadEnds(second, supersedesEdges(second, universe)), ["c.md"]);
+});
+
+test("complete batches leave a decision chain incomplete when a replacement is still unread", async () => {
+  for (const length of [8, 9]) {
+    const chain = Array.from({ length }, (_, i) => ({
+      path: `${i}.md`,
+      replacedBy: i + 1 < length ? [{ ref: { notePath: `${i + 1}.md` } }] : [],
+    }));
+    const scope = await readDecisionChain(["0.md"], chain, async (paths) => ({
+      nodes: chain.filter((record) => paths.includes(record.path)),
+      complete: true,
+    }));
+    assert.equal(scope.records.length, 8);
+    assert.equal(scope.short, length === 9);
+  }
 });
 
 test("every directory question row keeps the product, questions included", () => {

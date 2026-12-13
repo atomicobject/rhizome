@@ -444,26 +444,28 @@ it("counts every record for See all, not just the newest it read", async () => {
   expect(await within(changes).findByRole("button", { name: "See all 129 records" })).toBeVisible();
 });
 
-it("counts an issue on an embedded record once, under that record, not again on its note", async () => {
+it("finds a note's own issue after a full page of embedded issues without counting them twice", async () => {
   const node = `${PATHS.checkout}#^gift-cards`;
 
   // SAFETY: the fixture's Story list is an array of record objects.
   const stories = (RECORDS_DATA.Story as JsonObject[]).map((story) =>
     story.path === PATHS.checkout
-      ? // The note's count holds its own finding and the two on the record embedded in it.
-        { ...story, issueCount: 3 }
+      ? // The note's count holds its own finding and 200 on the embedded record.
+        { ...story, issueCount: 201 }
       : story.path === PATHS.gifts
         ? {
             ...story,
             path: node,
+            issueCount: 200,
             ref: { notePath: PATHS.checkout, kind: "EMBEDDED", nodeId: node, typeName: "Story" },
           }
         : story,
   );
 
-  // SAFETY: the fixture's diagnostics are JSON objects.
-  const nested = (RECORD_DIAGNOSTICS as JsonObject[]).map((diagnostic) => ({
-    ...diagnostic,
+  const nested = Array.from({ length: 200 }, (_, index) => ({
+    issueKey: `nested-${index}`,
+    check: "links",
+    code: "broken_note_link",
     affectedNodeIds: [node],
   }));
 
@@ -479,17 +481,25 @@ it("counts an issue on an embedded record once, under that record, not again on 
     embedded: true,
     routes: groupRoutes({
       "POST /api/v1/graphql": () => jsonReply({ data: { ...RECORDS_DATA, Story: stories } }),
-      "GET /api/v1/validation/diagnostics": (request) =>
-        jsonReply({
-          diagnostics: request.query.get("scopeKind") === "node" ? nested : [...nested, own],
-        }),
+      "GET /api/v1/validation/diagnostics": ({ query }) => {
+        const limit = Number(query.get("limit"));
+
+        if (limit > 200) return jsonReply({}, 400);
+
+        const issues = query.get("scopeKind") === "node" ? nested : [...nested, own];
+        const start = Number(query.get("cursor"));
+
+        return jsonReply({
+          diagnostics: issues.slice(start, start + limit),
+          nextCursor: start + limit < issues.length ? String(start + limit) : undefined,
+        });
+      },
     }),
   });
 
   await screen.findByRole("region", { name: "Findings by record" });
 
-  // Two on Gift cards, one of Checkout's own: three issues, not five.
-  expect(screen.getByRole("heading", { name: "7 findings on 4 records" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "205 findings on 4 records" })).toBeVisible();
   await waitFor(() =>
     expect(findings().find((entry) => entry[0] === "Checkout redesign")).toEqual([
       "Checkout redesign",
@@ -504,7 +514,7 @@ it("counts an issue on an embedded record once, under that record, not again on 
 
   if (!checkout) throw new Error("no Checkout redesign finding");
   // Problems opens the whole note, so the action counts what it opens.
-  fireEvent.click(within(checkout).getByRole("button", { name: "Inspect all 3 in note" }));
+  fireEvent.click(within(checkout).getByRole("button", { name: "Inspect all 201 in note" }));
   expect(opened(posted).at(-1)).toEqual({
     type: OPEN_ISSUES_MESSAGE,
     scope: { kind: "note", key: PATHS.checkout },

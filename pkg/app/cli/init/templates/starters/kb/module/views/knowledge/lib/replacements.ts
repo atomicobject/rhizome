@@ -79,6 +79,25 @@ export function unreadEnds(read: { path: string }[], edges: Edge[]): string[] {
   return [...new Set(edges.flatMap((e) => [e.from, e.to]))].filter((p) => !have.has(p)).sort();
 }
 
+const CHAIN_ROUNDS = 8;
+
+export async function readDecisionChain<T extends Superseding>(
+  paths: string[],
+  universe: Superseding[] | undefined,
+  readBatch: (paths: string[]) => Promise<{ nodes: T[]; complete: boolean }>,
+) {
+  const read = new Map<string, T>();
+  let short = false;
+  for (let next = paths, round = 0; next.length && round < CHAIN_ROUNDS; round++) {
+    const r = await readBatch(next);
+    short ||= !r.complete;
+    for (const n of r.nodes) if (n?.path) read.set(n.path, n);
+    const rows = [...read.values()];
+    next = unreadEnds(rows, supersedesEdges(rows, universe));
+  }
+  return { records: [...read.values()], short };
+}
+
 /** The replacements a claim takes part in, on either side. */
 export const replacementsOf = <T extends Dated>(path: string, all: Replacement<T>[]) =>
   all.filter((r) => r.current.path === path || r.replaced.path === path);

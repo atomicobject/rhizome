@@ -22,7 +22,7 @@ import {
   ORIENTATION_QUERY,
   RELATED_CONCEPTS_QUERY,
 } from "../lib/queries.ts";
-import { replacements, supersedesEdges, unreadEnds } from "../lib/replacements.ts";
+import { readDecisionChain, replacements, supersedesEdges } from "../lib/replacements.ts";
 import type { Superseding } from "../lib/replacements.ts";
 import { GAPS, buildSite, folderLabel } from "../lib/site.ts";
 import type { CitationRead, OConcept, Orientation, Root, Site } from "../lib/site.ts";
@@ -101,7 +101,6 @@ export type DecisionRecord = Superseding & {
   validFrom?: string | null;
   provenanceSource?: string | null;
 };
-const CHAIN_ROUNDS = 8;
 /** The decision scope read (R5) for `paths`: their dates and supersedes links, then the records at
  * the other end of each link, and so on along the chain, so every pair and the record holding the
  * position now are named. Raw links resolve against the orientation query's assertions.
@@ -114,18 +113,10 @@ export function useDecisionScope(paths: string[], site: Site | undefined) {
     queryKey: ["kb", "decision-scope", key],
     enabled: !!universe && key.length > 0,
     staleTime: 60_000,
-    queryFn: async ({ signal }) => {
-      const read = new Map<string, DecisionRecord>();
-      let short = false;
-      for (let next = key, round = 0; next.length && round < CHAIN_ROUNDS; round++) {
-        const r = await readNodes<DecisionRecord>(next, DECISION_SELECTION, { signal });
-        short ||= !r.complete;
-        for (const n of r.nodes) if (n?.path) read.set(n.path, n);
-        const rows = [...read.values()];
-        next = unreadEnds(rows, supersedesEdges(rows, universe)).filter((p) => !read.has(p));
-      }
-      return { records: [...read.values()], short };
-    },
+    queryFn: ({ signal }) =>
+      readDecisionChain(key, universe, (paths) =>
+        readNodes<DecisionRecord>(paths, DECISION_SELECTION, { signal }),
+      ),
   });
   const records = query.data?.records;
   const all = useMemo(
