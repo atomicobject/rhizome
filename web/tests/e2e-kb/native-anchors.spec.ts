@@ -10,10 +10,15 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   const errors = consoleErrors(page);
   const view = content(page);
 
-  // 1. Home: the decision check, project risks, open work, and where to start.
+  // 1. Decision check keeps the risk and follow-up workflow next to Home.
   await page.goto(HOME);
+  await expect(view.getByRole("searchbox", { name: "Find a topic" })).toBeVisible();
+  await page.getByRole("button", { name: "Decision check", exact: true }).click();
   await expect(view.getByRole("heading", { name: "Check a product decision" })).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Browse the evidence" })).toBeVisible();
+  await expect(view.getByLabel("Find a decision by name")).toBeVisible();
   const risks = view.getByRole("region", { name: "Project risks" });
+  await expect(risks.getByRole("heading", { name: "Project risks" })).toBeVisible();
   await expect(risks).toContainText("The first two items include two critical rules.");
   await risks.getByRole("button", { name: "Review 2" }).click();
   await expect(risks.getByRole("listitem")).toHaveCount(2);
@@ -51,6 +56,11 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   expect(batch.match(/Write nothing until I confirm\./g)).toHaveLength(2);
   await tray.getByRole("button", { name: "Clear the selection" }).click();
   await expect(tray).toHaveCount(0);
+  await page
+    .getByRole("toolbar", { name: "Workspace view" })
+    .getByRole("button", { name: "Home", exact: true })
+    .click();
+  await expect(view.getByRole("searchbox", { name: "Find a topic" })).toBeVisible();
 
   // 2. Decisions: 2 tabs, a list beside the chosen item's detail, and harness-neutral requests.
   await page.goto(area("decisions"));

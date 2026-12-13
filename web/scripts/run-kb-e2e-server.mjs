@@ -79,8 +79,28 @@ run(
   vault,
 );
 
-for (const dir of ["sources", "concepts", "assertions", "artifacts", "model"])
+for (const dir of ["sources", "concepts", "assertions", "artifacts", "model", "areas"])
   fs.mkdirSync(path.join(vault, dir), { recursive: true });
+
+fs.writeFileSync(
+  path.join(vault, "areas/orders.md"),
+  `---
+id: area-orders
+---
+# Orders
+`,
+);
+
+fs.writeFileSync(
+  path.join(vault, "areas/intake.md"),
+  `---
+id: area-intake
+parent: "[[areas/orders.md]]"
+concepts: ["[[concepts/order-intake.md]]"]
+---
+# Intake
+`,
+);
 
 // Markdown evidence spine notes
 fs.writeFileSync(
