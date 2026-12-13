@@ -1,6 +1,7 @@
 //! The saved window session: each open window's layout and selection, the
-//! windows Quit Rhizome stashed, and the last window closed (SPEC-0104 US8).
-use crate::state::{Session, WindowSession};
+//! windows Quit Rhizome stashed, the last window closed (SPEC-0104 US8), and
+//! the view each worktree was last left with.
+use crate::state::{RememberedView, Session, WindowSession};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -23,12 +24,20 @@ pub struct Sessions {
     /// until then, so quitting before that keeps them.
     stashed: Mutex<Vec<WindowSession>>,
     closed: Mutex<Option<WindowSession>>,
+    /// The page and view state each repository worktree was last left with,
+    /// least recent first. A window that selects the worktree again starts
+    /// from it; geometry stays with each window.
+    remembered: Mutex<Vec<RememberedView>>,
     /// Held from snapshot to write, so a delayed save cannot replace a newer
     /// snapshot, such as one written when a window closed.
     writing: Mutex<()>,
     quitting: AtomicBool,
     dirty: AtomicBool,
 }
+
+/// How many worktrees keep a remembered view. Each holds at most an 8 KiB page
+/// and 32 KiB of view state, and the session is rewritten on every change.
+const REMEMBERED: usize = 32;
 
 pub fn number(window: &str) -> Option<u64> {
     window.strip_prefix("window-")?.parse().ok()
@@ -64,6 +73,7 @@ impl Sessions {
             windows: Mutex::default(),
             stashed: Mutex::default(),
             closed: Mutex::default(),
+            remembered: Mutex::default(),
             writing: Mutex::default(),
             quitting: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
@@ -74,14 +84,21 @@ impl Sessions {
     /// A launch that opens none keeps the session's windows pending.
     pub fn begin(&self, session: Session, launch: Launch) -> Vec<WindowSession> {
         let opens = launch.opens(&session);
-        *self.closed.lock().unwrap() = session.closed.clone();
+        let Session {
+            windows,
+            closed,
+            views,
+            ..
+        } = session;
+        *self.closed.lock().unwrap() = closed.clone();
+        *self.remembered.lock().unwrap() = views;
         if !opens {
-            *self.stashed.lock().unwrap() = session.windows;
+            *self.stashed.lock().unwrap() = windows;
             return vec![];
         }
-        match session.windows.is_empty() {
-            true => vec![session.closed.unwrap_or_default()],
-            false => session.windows,
+        match windows.is_empty() {
+            true => vec![closed.unwrap_or_default()],
+            false => windows,
         }
     }
 
@@ -112,9 +129,49 @@ impl Sessions {
         repository: Option<String>,
         worktree: Option<String>,
     ) {
-        if self.change(window, |saved| set_target(saved, repository, worktree)) {
+        if self.retarget(window, |_| (repository, worktree)) {
             self.schedule(app);
         }
+    }
+
+    /// Moves a window to another repository and worktree, remembering the
+    /// view it leaves. The window takes the view another open window shows
+    /// there, else the one last left there, else none.
+    fn retarget(
+        &self,
+        window: &str,
+        target: impl FnOnce(&WindowSession) -> (Option<String>, Option<String>),
+    ) -> bool {
+        let Some(n) = number(window) else {
+            return false;
+        };
+        let mut windows = self.windows.lock().unwrap();
+        let Some(saved) = windows.get(&n) else {
+            return false;
+        };
+        let (repository, worktree) = target(saved);
+        if saved.repository == repository && saved.worktree == worktree {
+            return false;
+        }
+        let mut remembered = self.remembered.lock().unwrap();
+        let next = view_for(&windows, &remembered, repository, worktree);
+        remember_last(&mut remembered, &windows, n, saved);
+        let saved = windows.get_mut(&n).unwrap();
+        saved.repository = next.repository;
+        saved.worktree = next.worktree;
+        saved.page = next.page;
+        saved.view_state = next.view_state;
+        true
+    }
+
+    pub fn for_target(&self, repository: String, worktree: Option<String>) -> WindowSession {
+        let windows = self.windows.lock().unwrap();
+        view_for(
+            &windows,
+            &self.remembered.lock().unwrap(),
+            Some(repository),
+            worktree,
+        )
     }
 
     pub fn update_view_state(
@@ -133,9 +190,7 @@ impl Sessions {
     }
 
     pub fn deselect(&self, app: &AppHandle, window: &str) {
-        if self.change(window, |saved| {
-            set_target(saved, saved.repository.clone(), None)
-        }) {
+        if self.retarget(window, |saved| (saved.repository.clone(), None)) {
             self.schedule(app);
         }
     }
@@ -144,8 +199,9 @@ impl Sessions {
         number(window).is_some_and(|n| self.windows.lock().unwrap().get_mut(&n).is_some_and(f))
     }
 
-    /// Forgets a closed window. The last one is kept, with its geometry, for
-    /// the next window opened without a saved layout.
+    /// Forgets a closed window, remembering the view it leaves. The last one is
+    /// kept, with its geometry, for the next window opened without a saved
+    /// layout.
     pub fn close(&self, window: &str, snapshot: WindowSnapshot) {
         if self.quitting.load(Ordering::SeqCst) {
             return;
@@ -155,8 +211,9 @@ impl Sessions {
         };
         let mut windows = self.windows.lock().unwrap();
         if let Some(mut saved) = windows.remove(&n) {
+            snapshot.apply(&mut saved);
+            remember_last(&mut self.remembered.lock().unwrap(), &windows, n, &saved);
             if windows.is_empty() {
-                snapshot.apply(&mut saved);
                 *self.closed.lock().unwrap() = Some(saved);
             }
         }
@@ -219,6 +276,7 @@ impl Sessions {
             windows,
             closed,
             pending,
+            views: self.remembered.lock().unwrap().clone(),
         }
         .save(&self.directory);
     }
@@ -238,19 +296,62 @@ impl Sessions {
     }
 }
 
-fn set_target(
-    saved: &mut WindowSession,
+fn view_for(
+    windows: &BTreeMap<u64, WindowSession>,
+    remembered: &[RememberedView],
     repository: Option<String>,
     worktree: Option<String>,
-) -> bool {
-    if saved.repository == repository && saved.worktree == worktree {
-        return false;
+) -> WindowSession {
+    let mut next = WindowSession {
+        repository,
+        worktree,
+        ..Default::default()
+    };
+    if let (Some(repo), Some(path)) = (&next.repository, &next.worktree) {
+        if let Some(open) = windows.values().find(|w| {
+            w.repository == next.repository
+                && w.worktree == next.worktree
+                && (w.page.is_some() || !w.view_state.is_empty())
+        }) {
+            next.page.clone_from(&open.page);
+            next.view_state.clone_from(&open.view_state);
+        } else if let Some(view) = remembered
+            .iter()
+            .find(|v| v.repository == *repo && v.worktree == *path)
+        {
+            next.page.clone_from(&view.page);
+            next.view_state.clone_from(&view.view_state);
+        }
     }
-    saved.repository = repository;
-    saved.worktree = worktree;
-    saved.page = None;
-    saved.view_state.clear();
-    true
+    next
+}
+
+fn remember_last(
+    views: &mut Vec<RememberedView>,
+    windows: &BTreeMap<u64, WindowSession>,
+    leaving: u64,
+    saved: &WindowSession,
+) {
+    if windows.iter().any(|(id, w)| {
+        *id != leaving && w.repository == saved.repository && w.worktree == saved.worktree
+    }) {
+        return;
+    }
+    let (Some(repository), Some(worktree)) = (&saved.repository, &saved.worktree) else {
+        return;
+    };
+    if saved.page.is_none() && saved.view_state.is_empty() {
+        return;
+    }
+    views.retain(|view| view.repository != *repository || view.worktree != *worktree);
+    views.push(RememberedView {
+        repository: repository.clone(),
+        worktree: worktree.clone(),
+        page: saved.page.clone(),
+        view_state: saved.view_state.clone(),
+    });
+    let excess = views.len().saturating_sub(REMEMBERED);
+    views.drain(..excess);
 }
 
 fn update_view_state(

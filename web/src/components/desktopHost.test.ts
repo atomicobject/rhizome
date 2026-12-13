@@ -8,6 +8,7 @@ import {
   notifyDesktopViewState,
   restoreDesktopViewState,
   useDesktopViewState,
+  useDesktopViewStateReady,
 } from "./desktopHost";
 
 const restoredKey = "__rhizome_desktop_restored__";
@@ -123,6 +124,42 @@ describe("Desktop view state", () => {
     expect(sessionStorage.getItem(homeKey)).toBe("/notes/live");
     expect(sessionStorage.getItem(railKey)).toBeNull();
     expect(window.__RHIZOME_DESKTOP_VIEW_STATE__).toBeUndefined();
+  });
+
+  it("replaces stale view keys on return without touching unrelated storage", () => {
+    vi.stubGlobal("__RHIZOME_DESKTOP_VIEW_STATE_HOST__", true);
+    sessionStorage.setItem(restoredKey, "1");
+    sessionStorage.setItem(homeKey, "/notes/stale");
+    sessionStorage.setItem(tabsKey, "old tabs");
+    sessionStorage.setItem(editSessionKey, "local");
+
+    const { result } = renderHook(useDesktopViewStateReady);
+
+    expect(result.current).toBe(false);
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("rhizome:desktop", {
+          detail: { command: "view-state", worktree: "/repo/specs", entries: {} },
+        }),
+      );
+    });
+    restoreDesktopViewState("/repo/specs");
+
+    expect(sessionStorage.getItem(homeKey)).toBeNull();
+    expect(sessionStorage.getItem(tabsKey)).toBeNull();
+    expect(sessionStorage.getItem(editSessionKey)).toBe("local");
+  });
+
+  it("keeps live storage without requesting a replacement on reload", () => {
+    vi.stubGlobal("__RHIZOME_DESKTOP_VIEW_STATE_HOST__", true);
+    vi.stubGlobal("performance", { getEntriesByType: () => [{ type: "reload" }], now: () => 0 });
+    sessionStorage.setItem(restoredKey, "1");
+    sessionStorage.setItem(homeKey, "/notes/live");
+
+    const { result } = renderHook(useDesktopViewStateReady);
+
+    expect(result.current).toBe(true);
+    expect(sessionStorage.getItem(homeKey)).toBe("/notes/live");
   });
 
   it("leaves browser storage alone", () => {

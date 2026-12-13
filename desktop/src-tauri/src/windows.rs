@@ -72,6 +72,21 @@ fn snapshot(window: &Window) -> WindowSnapshot {
     }
 }
 
+/// A pinned runtime can omit location reports. Read the verified URL before
+/// the pane changes target, outside the pane lock needed by live_page.
+pub fn capture_departure(window: &Window, next: Option<&str>) {
+    let app = window.app_handle();
+    let sessions = app.state::<Sessions>();
+    let Some(worktree) = sessions.get(window.label()).worktree else {
+        return;
+    };
+    if next != Some(worktree.as_str()) {
+        if let Some(page) = live_page(window, &worktree) {
+            sessions.update_view_state(app, window.label(), &worktree, Some(page), None);
+        }
+    }
+}
+
 pub fn live_page(window: &Window, worktree: &str) -> Option<String> {
     let panes = window.app_handle().state::<Panes>();
     let origin = panes.with(window.label(), |pane| pane.expected.read().unwrap().clone())??;

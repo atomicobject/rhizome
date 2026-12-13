@@ -24,6 +24,26 @@ fn view_state(tab: &str) -> BTreeMap<String, String> {
     BTreeMap::from([("rhizome:notes:right-rail:tab:v1".into(), tab.into())])
 }
 
+fn in_repo(path: &str) -> WindowSession {
+    WindowSession {
+        repository: Some("repo".into()),
+        ..worktree(path)
+    }
+}
+
+fn select(sessions: &Sessions, window: &str, path: &str) -> bool {
+    sessions.retarget(window, |_| (Some("repo".into()), Some(path.into())))
+}
+
+fn view_of(sessions: &Sessions, window: &str) -> (Option<String>, BTreeMap<String, String>) {
+    let saved = sessions.get(window);
+    (saved.page, saved.view_state)
+}
+
+fn tasks_in_chat() -> (Option<String>, BTreeMap<String, String>) {
+    (Some("/tasks".into()), view_state("chat"))
+}
+
 fn showing(worktree: &str, page: &str, x: f64) -> WindowSnapshot {
     WindowSnapshot {
         geometry: Some(at(x)),
@@ -151,40 +171,156 @@ fn quitting_before_a_restored_page_loads_preserves_its_saved_view() {
 }
 
 #[test]
-fn switching_worktrees_drops_view_state_and_ignores_late_reports() {
-    let mut saved = worktree("/w/one");
-    saved.repository = Some("repo".into());
-    let report = |saved: &mut WindowSession| {
+fn switching_worktrees_starts_unseen_ones_fresh_and_ignores_late_reports() {
+    let sessions = Sessions::new(tempfile::tempdir().unwrap().path().into());
+    sessions.apply("window-1", |saved| saved.repository = Some("repo".into()));
+    select(&sessions, "window-1", "/w/one");
+    let report = |sessions: &Sessions| {
+        sessions.change("window-1", |saved| {
+            update_view_state(
+                saved,
+                "/w/one",
+                Some("/tasks".into()),
+                Some(view_state("chat")),
+            )
+        })
+    };
+
+    assert!(report(&sessions));
+    assert!(
+        !report(&sessions),
+        "periodic reports with identical state need no save"
+    );
+    assert!(!select(&sessions, "window-1", "/w/one"));
+    assert_eq!(view_of(&sessions, "window-1"), tasks_in_chat());
+
+    assert!(select(&sessions, "window-1", "/w/two"));
+    assert!(!report(&sessions));
+    let mut saved = sessions.get("window-1");
+    showing("/w/one", "/notes", 5.0).apply(&mut saved);
+    assert_eq!(saved.page, None);
+    assert!(saved.view_state.is_empty());
+}
+
+#[test]
+fn returning_to_a_worktree_restores_the_view_it_was_left_with() {
+    let sessions = Sessions::new(tempfile::tempdir().unwrap().path().into());
+    sessions.apply("window-1", |saved| {
+        *saved = in_repo("/w/one");
+        saved.page = Some("/tasks".into());
+        saved.view_state = view_state("chat");
+    });
+
+    select(&sessions, "window-1", "/w/two");
+    assert_eq!(view_of(&sessions, "window-1"), (None, BTreeMap::new()));
+    select(&sessions, "window-1", "/w/one");
+    assert_eq!(view_of(&sessions, "window-1"), tasks_in_chat());
+
+    sessions.retarget("window-1", |saved| (saved.repository.clone(), None));
+    assert_eq!(view_of(&sessions, "window-1"), (None, BTreeMap::new()));
+    select(&sessions, "window-1", "/w/one");
+    assert_eq!(
+        view_of(&sessions, "window-1"),
+        tasks_in_chat(),
+        "deselecting is a departure too"
+    );
+
+    sessions.retarget("window-1", |_| {
+        (Some("other".into()), Some("/w/one".into()))
+    });
+    assert_eq!(
+        view_of(&sessions, "window-1"),
+        (None, BTreeMap::new()),
+        "views belong to a repository and worktree together"
+    );
+}
+
+#[test]
+fn a_window_closed_beside_others_leaves_its_view_for_the_next_launch() {
+    let directory = tempfile::tempdir().unwrap();
+    let sessions = Sessions::new(directory.path().into());
+    sessions.apply("window-1", |saved| {
+        *saved = in_repo("/w/one");
+        saved.page = Some("/notes".into());
+        saved.view_state = view_state("chat");
+    });
+    sessions.apply("window-2", |saved| *saved = in_repo("/w/two"));
+    sessions.close("window-1", showing("/w/one", "/tasks", 5.0));
+    sessions.quit([]);
+
+    let relaunched = Sessions::new(directory.path().into());
+    let restored = relaunched.begin(Session::load(directory.path()), Launch::Open);
+    assert_eq!(worktrees(&restored), [Some("/w/two")]);
+    relaunched.apply("window-3", |saved| {
+        *saved = restored[0].clone();
+        at(700.0).apply(saved);
+    });
+    select(&relaunched, "window-3", "/w/one");
+    assert_eq!(view_of(&relaunched, "window-3"), tasks_in_chat());
+    assert_eq!(
+        relaunched.get("window-3").x,
+        Some(700.0),
+        "geometry stays with the window"
+    );
+}
+
+#[test]
+fn a_second_window_copies_the_current_view_and_then_goes_its_own_way() {
+    let sessions = Sessions::new(tempfile::tempdir().unwrap().path().into());
+    sessions.apply("window-1", |saved| {
+        *saved = in_repo("/w/one");
+        saved.page = Some("/notes".into());
+    });
+    select(&sessions, "window-1", "/w/two");
+    select(&sessions, "window-1", "/w/one");
+    sessions.change("window-1", |saved| {
         update_view_state(
             saved,
             "/w/one",
             Some("/tasks".into()),
             Some(view_state("chat")),
         )
-    };
+    });
 
-    assert!(report(&mut saved));
-    assert!(
-        !report(&mut saved),
-        "periodic reports with identical state need no save"
+    let second = sessions.for_target("repo".into(), Some("/w/one".into()));
+    assert_eq!(second.x, None);
+    sessions.apply("window-2", |saved| *saved = second);
+    assert_eq!(
+        view_of(&sessions, "window-2"),
+        tasks_in_chat(),
+        "the open window's current view outranks the older remembered one"
     );
-    assert!(!set_target(
-        &mut saved,
-        Some("repo".into()),
-        Some("/w/one".into())
-    ));
-    assert_eq!(saved.page.as_deref(), Some("/tasks"));
-    assert_eq!(saved.view_state, view_state("chat"));
 
-    assert!(set_target(
-        &mut saved,
-        Some("repo".into()),
-        Some("/w/two".into())
-    ));
-    assert!(!report(&mut saved));
-    showing("/w/one", "/notes", 5.0).apply(&mut saved);
-    assert_eq!(saved.page, None);
-    assert!(saved.view_state.is_empty());
+    sessions.change("window-2", |saved| {
+        update_view_state(saved, "/w/one", Some("/graphql".into()), None)
+    });
+    assert_eq!(view_of(&sessions, "window-1"), tasks_in_chat());
+    select(&sessions, "window-2", "/w/two");
+    assert!(!sessions
+        .remembered
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|v| v.page.as_deref() == Some("/graphql")));
+    select(&sessions, "window-1", "/w/two");
+    select(&sessions, "window-2", "/w/one");
+    assert_eq!(view_of(&sessions, "window-2"), tasks_in_chat());
+}
+
+#[test]
+fn remembered_views_keep_only_the_most_recently_left_worktrees() {
+    let sessions = Sessions::new(tempfile::tempdir().unwrap().path().into());
+    sessions.apply("window-1", |saved| *saved = in_repo("/w/0"));
+    for n in 0..=REMEMBERED {
+        sessions.change("window-1", |saved| {
+            update_view_state(saved, &format!("/w/{n}"), Some(format!("/notes/{n}")), None)
+        });
+        select(&sessions, "window-1", &format!("/w/{}", n + 1));
+    }
+    select(&sessions, "window-1", "/w/0");
+    assert_eq!(sessions.get("window-1").page, None);
+    select(&sessions, "window-1", "/w/1");
+    assert_eq!(sessions.get("window-1").page.as_deref(), Some("/notes/1"));
 }
 
 #[test]
@@ -197,6 +333,13 @@ fn older_and_malformed_view_fields_preserve_window_selection() {
     )
     .unwrap();
     assert_eq!(session.windows, [worktree("/w/old"), worktree("/w/new")]);
+
+    let session: Session = serde_json::from_str(
+        r#"{"windows":[{"worktree":"/w/old"}],"views":[{"repository":"repo"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(session.windows, [worktree("/w/old")]);
+    assert!(session.views.is_empty());
 }
 
 #[test]
@@ -277,6 +420,7 @@ fn a_launch_at_login_opens_nothing_and_keeps_the_saved_layout() {
         windows: vec![worktree("/w/one"), worktree("/w/two")],
         closed: Some(worktree("/w/closed")),
         pending: false,
+        ..Session::default()
     };
     assert!(sessions.begin(session, Launch::Login).is_empty());
     sessions.quit([]);
@@ -296,16 +440,19 @@ fn an_updater_restart_reopens_open_windows_but_never_forces_one() {
         windows: vec![worktree("/w/one")],
         closed: None,
         pending: false,
+        ..Session::default()
     };
     let stashed = Session {
         windows: vec![worktree("/w/one")],
         closed: None,
         pending: true,
+        ..Session::default()
     };
     let none = Session {
         windows: vec![],
         closed: Some(worktree("/w/closed")),
         pending: false,
+        ..Session::default()
     };
     assert!(Launch::Restarted.opens(&open));
     assert!(!Launch::Restarted.opens(&stashed));
@@ -326,6 +473,7 @@ fn an_ordinary_launch_restores_every_window_or_the_last_one_closed() {
         windows: vec![worktree("/w/one"), worktree("/w/two")],
         closed: None,
         pending: true,
+        ..Session::default()
     };
     assert_eq!(
         worktrees(&sessions.begin(stashed, Launch::Open)),
@@ -335,6 +483,7 @@ fn an_ordinary_launch_restores_every_window_or_the_last_one_closed() {
         windows: vec![],
         closed: Some(worktree("/w/closed")),
         pending: false,
+        ..Session::default()
     };
     assert_eq!(
         worktrees(&sessions.begin(none, Launch::Open)),
