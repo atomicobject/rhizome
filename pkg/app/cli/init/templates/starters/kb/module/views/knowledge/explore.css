@@ -69,3 +69,16 @@
   align-items: center;
   padding-block: 0;
 }
+
+.kx-explore :is(.kbb-bar, .st-head) > .ak-filters {
+  order: -1;
+  align-self: flex-start;
+}
+.kx-explore .st-page:has(.st-head > .ak-filters),
+.kx-explore .kbb-bar:has(.ak-filters),
+.kx-explore .ks-page:has(> .ak-filters) {
+  padding-top: 12px;
+}
+.kx-explore .ks-page > .ak-filters {
+  margin-top: 0;
+}

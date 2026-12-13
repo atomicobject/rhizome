@@ -54,6 +54,7 @@ import {
   focusTrail,
   lerpXf,
   panXfBy,
+  revealPoint,
   stepOutTarget,
   targetFor,
   worldCenter,
@@ -889,6 +890,25 @@ test("camera zoom, pan and interpolation pin the focal point and clamp to [ZMIN,
     x: start.x + 40,
     y: start.y - 20,
   });
+});
+
+test("changing guide limits never reverses a zoom gesture or snaps to the new boundary", () => {
+  const base = { k: 10, x: 0, y: 0 };
+  assert.equal(zoomXfAt(base, 0, 0, 1.4, 1, 5).k, 10);
+  assert.equal(zoomXfAt(base, 0, 0, 0.9, 1, 5).k, 9);
+  assert.equal(zoomXfAt(base, 0, 0, 0.8, 15, 30).k, 10);
+  assert.equal(zoomXfAt(base, 0, 0, 1.2, 15, 30).k, 12);
+});
+
+test("opening a field guide only pans when it obscures the picked point and preserves zoom", () => {
+  const close = { k: 3, x: -100, y: -140 };
+  const side = { x0: 570, y0: 0, x1: 900, y1: 680 };
+  const sheet = { x0: 0, y0: 440, x1: 900, y1: 680 };
+
+  assert.deepEqual(revealPoint(close, [150, 200], side), close);
+  assert.deepEqual(revealPoint(close, [230, 160], side), { k: 3, x: -136, y: -140 });
+  assert.deepEqual(revealPoint(close, [150, 160], sheet), close);
+  assert.deepEqual(revealPoint(close, [230, 200], sheet), { k: 3, x: -100, y: -176 });
 });
 
 test("altitudeName follows atlas.levels at any scale and respects selection override", () => {

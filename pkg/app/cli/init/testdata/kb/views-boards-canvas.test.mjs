@@ -111,25 +111,36 @@ test("the fit shows the whole world centred, or its width from the top when that
   assert.ok(inset.y >= 52, "the top inset stays clear for the path");
 });
 
-test("zooming keeps the point under the pointer fixed, and clamping keeps the world in view", () => {
+test("zooming keeps the point under the pointer fixed", () => {
   const c = { k: 1, x: 10, y: 20 };
   const z = zoomAt(c, 110, 70, 3);
   assert.equal((110 - z.x) / z.k, (110 - c.x) / c.k);
   assert.equal((70 - z.y) / z.k, (70 - c.y) / c.k);
 
-  const big = clampCam({ k: 1, x: 5000, y: -5000 }, 2000, 1500, 800, 600, 80);
+});
+
+test("a fitted board only pans vertically when its contents are tall", () => {
+  const fit = fitCam(800, 1600, 824, 652, 12, 52);
+  const clamp = (cam) => clampCam(cam, 800, 1600, 824, 652, fit, 12, 52);
+  assert.deepEqual(clamp({ ...fit, x: -5000, y: 5000 }), { k: 1, x: 12, y: 52 });
+  assert.deepEqual(clamp({ ...fit, x: 5000, y: -5000 }), { k: 1, x: 12, y: -960 });
+
+  const whole = fitCam(700, 600, 900, 664, 12, 52);
+  assert.equal(whole.k, 1);
   assert.deepEqual(
-    [big.x, big.y],
-    [80, 600 - 1500 - 80],
-    "a big world's edges stay near the frame's",
+    clampCam({ ...whole, x: 5000, y: -5000 }, 700, 600, 900, 664, whole, 12, 52),
+    whole,
   );
-  const small = clampCam({ k: 1, x: 5000, y: -5000 }, 400, 300, 800, 600, 80);
-  assert.deepEqual([small.x, small.y], [800 - 400 - 80, 80], "a small world stays inside");
-  assert.deepEqual(clampCam({ k: 1, x: 100, y: 100 }, 400, 300, 800, 600), {
-    k: 1,
-    x: 100,
-    y: 100,
-  });
+});
+
+test("boards can pan at other zooms, within the frame when the board fits", () => {
+  const fit = fitCam(800, 600, 824, 664, 12, 52);
+  const clamp = (k, x, y) => clampCam({ k, x, y }, 800, 600, 824, 664, fit, 12, 52);
+  assert.deepEqual(clamp(2, 5000, -5000), { k: 2, x: 12, y: -548 });
+  assert.deepEqual(clamp(2, -5000, 5000), { k: 2, x: -788, y: 52 });
+  assert.deepEqual(clamp(0.95, 5000, -5000), { k: 0.95, x: 52, y: 52 });
+  assert.deepEqual(clamp(0.95, -5000, 5000), { k: 0.95, x: 12, y: 82 });
+  assert.deepEqual(clamp(0.95, 30, 65), { k: 0.95, x: 30, y: 65 });
 });
 
 test("masonry puts each item into the shortest column, ties to the left, below the head", () => {

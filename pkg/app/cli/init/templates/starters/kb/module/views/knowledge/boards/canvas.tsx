@@ -49,6 +49,8 @@ const HUD_TOP = 52,
   HUD_BOTTOM = 48;
 const fitOf = (world: WorldSize, frame: Size) =>
   fitCam(world.w, world.h, frame.w, frame.h - HUD_BOTTOM, 12, HUD_TOP, world.minK);
+const constrain = (cam: Cam, world: WorldSize, frame: Size, fit = fitOf(world, frame)) =>
+  clampCam(cam, world.w, world.h, frame.w, frame.h - HUD_BOTTOM, fit, 12, HUD_TOP);
 
 /** Zoomed in this far, claim chips are big enough on screen to show their titles. */
 const NEAR = 4;
@@ -289,9 +291,10 @@ export function Canvas({
 
       if (!base || !w.w) return;
       touched.current = true;
-      const k0 = fitOf(w, f).k;
+      const fit = fitOf(w, f);
+      const k0 = fit.k;
       const k = Math.min(Math.max(k0 * 8, 3), Math.max(k0 * 0.5, base.k * factor));
-      const next = clampCam(zoomAt(base, px ?? f.w / 2, py ?? f.h / 2, k), w.w, w.h, f.w, f.h);
+      const next = constrain(zoomAt(base, px ?? f.w / 2, py ?? f.h / 2, k), w, f, fit);
 
       if (source === "pointer") setImmediate(next);
       else animateTo(next);
@@ -305,8 +308,9 @@ export function Canvas({
       const base = source === "pointer" ? c : (goal.current ?? c);
 
       if (!base) return;
+      const next = constrain({ ...base, x: base.x + dx, y: base.y + dy }, w, f);
+      if (next.x === base.x && next.y === base.y) return;
       touched.current = true;
-      const next = clampCam({ ...base, x: base.x + dx, y: base.y + dy }, w.w, w.h, f.w, f.h);
 
       if (source === "pointer") setImmediate(next);
       else animateTo(next);
