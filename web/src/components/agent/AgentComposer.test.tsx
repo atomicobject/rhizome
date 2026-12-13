@@ -169,7 +169,8 @@ describe("AgentComposer", () => {
     fireEvent.change(field, { target: { value: "Summarize" } });
     fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "slow.txt")] } });
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
+    expect(field).toHaveFocus();
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
     await act(async () =>
       upload.resolve({ name: "slow.txt", size: 1, path: ".rhizome/agent/attachments/id/slow.txt" }),

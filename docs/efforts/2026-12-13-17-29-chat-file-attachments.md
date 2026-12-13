@@ -83,6 +83,9 @@ SPEC-0140-US8 as frozen: both composers take dropped, pasted, and picked files a
 ## Review Ledger
 
 - neon (round 1): CHANGES, 2 major and 2 minor findings, all fixed in 97eb67d66.
+- greptile: 4/5 for a stalled upload blocking Send (fixed with Cancel in fcefe2a33) and a stale `last-verified` (fixed in 51376acd8); 5/5 with no comments on 51376acd8.
+- neon (round 2): CHANGES, 2 minor caret findings, fixed with tests in 296e2380b.
+- neon (round 3): APPROVE. Its accessibility note on the Cancel button was applied; aborting the cancelled request is a follow-up.
 
 ## Closure Checklist
 
@@ -99,6 +102,7 @@ SPEC-0140-US8 as frozen: both composers take dropped, pasted, and picked files a
 ## Follow-ups
 
 - Uploads stay when their chat is deleted, and an upload removed from the tray before sending stays on disk. Add cleanup if `.rhizome/agent/attachments/` grows.
+- Cancelling an upload stops waiting for it but does not abort the request, so a finished upload can still land on disk. Pass an `AbortController` signal if that matters.
 - Images and PDFs reach the agent as paths, not native content blocks, and there is no text extraction (SPEC-0140 Non-Goals).
 
 ## Compounding Follow-ups

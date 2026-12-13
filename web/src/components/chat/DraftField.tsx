@@ -336,12 +336,18 @@ export function DraftField({
         }}
       />
       {draft.uploads.length ? (
-        <p className="agent-composer__upload" role="status">
-          Uploading {draft.uploads.length === 1 ? "file" : `${draft.uploads.length} files`}…{" "}
+        <p className="agent-composer__upload">
+          <span role="status">
+            Uploading {draft.uploads.length === 1 ? "file" : `${draft.uploads.length} files`}…
+          </span>{" "}
           <button
             type="button"
             className="agent-composer__upload-cancel"
-            onClick={() => cancelChatUploads(draftKey)}
+            aria-label={draft.uploads.length === 1 ? "Cancel upload" : "Cancel uploads"}
+            onClick={() => {
+              cancelChatUploads(draftKey);
+              fieldRef.current?.focus();
+            }}
           >
             Cancel
           </button>
