@@ -87,6 +87,7 @@ claims:
     provenance: {source: second, locator: L3}
 checks:
   - {id: verify-alert, verifies: [R1], latestRun: "2026-05-04", evalStatus: pending}
+  - {id: check-report, subjects: [gap-7], evalStatus: pending}
   - {id: other-check, subjects: [F07]}
 `)
 	run("index")
@@ -213,7 +214,8 @@ checks:
 			t.Fatalf("unexpected passage for %s", p.Claim)
 		}
 	}
-	require.Empty(t, response.Result.Checks)
+	require.Len(t, response.Result.Checks, 1, output)
+	require.Equal(t, "check-report", response.Result.Checks[0].KbID)
 	require.Len(t, response.Result.Verification, 1, output)
 	require.Equal(t, "verify-alert", response.Result.Verification[0].KbID)
 	require.Less(t, len(output), 6*1024)

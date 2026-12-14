@@ -5,15 +5,22 @@ import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 
 const diagnostics = [];
+let runtimeDenial;
 let diagnosticBytes = 0;
 const diagnosticLimit = 65536;
 const originalWrite = process.stdout.write.bind(process.stdout);
+function diagnosticPrefix(text, limit) {
+  if (Buffer.byteLength(text) <= limit) return text;
+  const bytes = Buffer.alloc(limit);
+  const written = bytes.write(text);
+  return bytes.toString("utf8", 0, written);
+}
 function addDiagnostic(level, values) {
   let text;
   try { text = level + ": " + format(...values); } catch { text = level + ": [unprintable diagnostic]"; }
   const remaining = diagnosticLimit - diagnosticBytes;
   if (remaining <= 0) return;
-  if (Buffer.byteLength(text) > remaining) text = Buffer.from(text).subarray(0, remaining).toString("utf8");
+  text = diagnosticPrefix(text, remaining);
   diagnostics.push(text); diagnosticBytes += Buffer.byteLength(text);
 }
 Object.defineProperty(globalThis, "console", { value: Object.freeze({
@@ -37,6 +44,16 @@ function errorRecord(error, fallback) {
 let unhandledError;
 process.on("unhandledRejection", error => { unhandledError ??= errorRecord(error, "unhandled_rejection"); });
 async function emit(value) {
+  if (runtimeDenial) {
+    // Spill summaries preview the last diagnostics. Keep the denial there even after noisy scripts.
+    const logLimit = diagnosticLimit - Buffer.byteLength(runtimeDenial);
+    while (diagnosticBytes > logLimit) {
+      const last = diagnostics.pop();
+      diagnosticBytes -= Buffer.byteLength(last);
+      if (diagnosticBytes < logLimit) diagnostics.push(diagnosticPrefix(last, logLimit - diagnosticBytes));
+    }
+    diagnostics.push(runtimeDenial);
+  }
   let output;
   try { output = JSON.stringify({ executionResult: { ...value, diagnostics } }) + "\n"; }
   catch { output = '{"executionResult":{"ok":false,"result":null,"error":{"code":"execution_result_encoding_failed","message":"could not encode execution result"}}}\n'; }
@@ -71,7 +88,6 @@ try {
   const moduleURL = "data:text/javascript;base64," + Buffer.from(config.module, "utf8").toString("base64");
   sdk = await import(moduleURL);
   const pendingCalls = new Set(), unobservedFailures = new Map();
-  let reportedRuntimeDenial = false;
   let nextCallOrder = 0;
   let acceptingCalls = true, lateCallError;
   const rzm = {};
@@ -95,9 +111,8 @@ try {
       pendingCalls.add(record);
       record.wait = promise.then(outcome => {
         pendingCalls.delete(record);
-        if (!reportedRuntimeDenial && outcome?.ok === false && outcome.diagnostic?.code === "runtime_access_denied") {
-          reportedRuntimeDenial = true;
-          addDiagnostic("runtime_access_denied", [outcome.diagnostic.message]);
+        if (outcome?.ok === false && outcome.diagnostic?.code === "runtime_access_denied") {
+          runtimeDenial ??= diagnosticPrefix("runtime_access_denied: " + outcome.diagnostic.message, diagnosticLimit);
         }
         if (!record.observed && outcome && outcome.ok === false) {
           unobservedFailures.set(record.order, { code: "unawaited_operation_failed", message: "an unawaited Rhizome operation returned a failed outcome", details: { outcome, mayHaveExecuted: true } });
