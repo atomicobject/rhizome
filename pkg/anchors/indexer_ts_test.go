@@ -951,3 +951,111 @@ export const StoriesApi = {
 	require.True(t, names["detail"], "expected object-literal arrow method to be indexed; got: %+v", summary.Symbols)
 	require.True(t, names["rename"], "expected object-literal method shorthand to be indexed; got: %+v", summary.Symbols)
 }
+
+func TestTSIndexer_RecoversTreeSitterGrammarQuirksAndKeepsBrokenFilesErrored(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
+	idx := NewTSIndexerWithRoot(root)
+
+	t.Run("recovers TSX generic typeof import single-line and multi-line", func(t *testing.T) {
+		path := filepath.Join(root, "tsapp", "src", "MockTest.test.tsx")
+		src := `import { vi } from "vitest";
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+}));
+const actual = await vi.importActual<typeof import("./api")>(
+  "./api",
+);
+export function RenderHarness() {
+  return <div />;
+}
+`
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		require.NoError(t, err)
+		require.Equal(t, ParseRecovered, summary.ParseStatus)
+		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/MockTest.test.RenderHarness")
+		for _, sym := range summary.Symbols {
+			if sym.Name == "RenderHarness" {
+				require.Contains(t, src[sym.StartByte:sym.EndByte], "function RenderHarness()")
+			}
+		}
+	})
+
+	t.Run("recovers TSX unescaped ampersands in JSX text and attribute strings", func(t *testing.T) {
+		path := filepath.Join(root, "tsapp", "src", "Panel.tsx")
+		src := `export function Panel() {
+  return (
+    <section>
+      <h3>Current & active</h3>
+      <a href="issue:unit=line&start=1">Definition & delivery</a>
+    </section>
+  );
+}
+`
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		require.NoError(t, err)
+		require.Equal(t, ParseRecovered, summary.ParseStatus)
+		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/Panel.Panel")
+	})
+
+	t.Run("recovers contextual abstract optional property signature in ts and tsx", func(t *testing.T) {
+		tsPath := filepath.Join(root, "tsapp", "src", "modeling.ts")
+		tsSrc := `export interface ConceptSummary {
+  abstract?: string | null;
+  content?: string | null;
+}
+`
+		require.NoError(t, os.WriteFile(tsPath, []byte(tsSrc), 0o644))
+		tsSummary, err := idx.IndexFile([]byte(tsSrc), codeRefFromRoot(t, root, tsPath))
+		require.NoError(t, err)
+		require.Equal(t, ParseRecovered, tsSummary.ParseStatus)
+		requireTSRelationshipSymbol(t, tsSummary, "@polyglot/tsapp/src/modeling.ConceptSummary")
+
+		tsxPath := filepath.Join(root, "tsapp", "src", "Directory.tsx")
+		tsxSrc := `export function Directory() {
+  const own = useOwnRecord<Concept & { abstract?: string | null; content?: string | null }>(
+    "path",
+    "... on Concept { abstract content }",
+  );
+  return <div>{own.abstract}</div>;
+}
+`
+		require.NoError(t, os.WriteFile(tsxPath, []byte(tsxSrc), 0o644))
+		tsxSummary, err := idx.IndexFile([]byte(tsxSrc), codeRefFromRoot(t, root, tsxPath))
+		require.NoError(t, err)
+		require.Equal(t, ParseRecovered, tsxSummary.ParseStatus)
+		requireTSRelationshipSymbol(t, tsxSummary, "@polyglot/tsapp/src/Directory.Directory")
+	})
+
+	t.Run("recovers contextual unique identifier in less-than comparison", func(t *testing.T) {
+		path := filepath.Join(root, "tsapp", "src", "readNodes.ts")
+		src := `export function batchRefs(refs: string[]) {
+  const unique = [...new Set(refs)];
+  const batches: string[][] = [];
+  for (let at = 0; at < unique.length; at += 10) {
+    batches.push(unique.slice(at, at + 10));
+  }
+  return batches;
+}
+`
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		require.NoError(t, err)
+		require.Equal(t, ParseRecovered, summary.ParseStatus)
+		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/readNodes.batchRefs")
+	})
+
+	t.Run("keeps genuinely broken syntax as ParseErrored", func(t *testing.T) {
+		brokenPath := filepath.Join(root, "tsapp", "src", "Broken.tsx")
+		brokenSrc := `export function Broken( {
+  return <h3>Current & active</h3>;
+`
+		require.NoError(t, os.WriteFile(brokenPath, []byte(brokenSrc), 0o644))
+		summary, err := idx.IndexFile([]byte(brokenSrc), codeRefFromRoot(t, root, brokenPath))
+		require.NoError(t, err)
+		require.Equal(t, ParseErrored, summary.ParseStatus)
+	})
+}

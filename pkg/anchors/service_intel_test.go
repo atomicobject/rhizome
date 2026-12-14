@@ -1779,3 +1779,232 @@ func TestService_PlanCallEdgeRebuildIncremental_SkipsReferrerLookupsUntilBackfil
 	require.True(t, plan.Residual.HasPending())
 	require.Zero(t, store.symbolCalls.Load())
 }
+
+type countingSummaryIndexer struct {
+	*summaryIndexer
+	calls atomic.Int64
+}
+
+func (c *countingSummaryIndexer) IndexFile(content []byte, ref paths.CodePathRef) (codeanchor.FileSummary, error) {
+	c.calls.Add(1)
+	return c.summaryIndexer.IndexFile(content, ref)
+}
+
+func TestService_RebuildCallEdgesForPaths_RuntimeParseErroredSkipsFallbackReparse(t *testing.T) {
+	collector := indexingperf.New()
+	ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "rebuild_call_edges")
+	tmp := t.TempDir()
+	dbPath := filepath.Join(tmp, "intel-runtime-errored-no-reparse.db")
+	store, err := sqlite.Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	callerRel := "src/app/caller.py"
+	calleeRel := "src/app/callee.py"
+	indexer := &countingSummaryIndexer{
+		summaryIndexer: &summaryIndexer{
+			lang: codeanchor.LangPy,
+			summaries: map[string]codeanchor.FileSummary{
+				calleeRel: {
+					FilePath:    calleeRel,
+					Lang:        codeanchor.LangPy,
+					ParseStatus: codeanchor.ParseOK,
+					Symbols: []codeanchor.Symbol{
+						{Lang: codeanchor.LangPy, Kind: codeanchor.SymFunc, File: calleeRel, Pkg: "app.callee", Name: "target"},
+					},
+				},
+				callerRel: {
+					FilePath:    callerRel,
+					Lang:        codeanchor.LangPy,
+					ParseStatus: codeanchor.ParseOK,
+					Symbols: []codeanchor.Symbol{
+						{Lang: codeanchor.LangPy, Kind: codeanchor.SymFunc, File: callerRel, Pkg: "app.caller", Name: "run"},
+					},
+					Calls: []codeanchor.CallSite{
+						{File: callerRel, OwnerFQN: "app.caller.run", CalleeSymbol: codeanchor.SymbolRef{Lang: codeanchor.LangPy, Pkg: "app.callee", Name: "target"}},
+					},
+				},
+			},
+		},
+	}
+	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{indexer}, codeanchor.WithBasePath(tmp), codeanchor.WithWriteAccess())
+
+	calleePath := filepath.Join(tmp, calleeRel)
+	callerPath := filepath.Join(tmp, callerRel)
+	require.NoError(t, os.MkdirAll(filepath.Dir(callerPath), 0o755))
+	require.NoError(t, os.WriteFile(calleePath, []byte("def target(): pass\n"), 0o644))
+	require.NoError(t, os.WriteFile(callerPath, []byte("def run(): return target()\n"), 0o644))
+
+	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangPy, calleePath, []byte("def target(): pass\n")))
+	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangPy, callerPath, []byte("def run(): return target()\n")))
+
+	// Record a same-run runtime work whose parse failed; rebuild must preserve
+	// existing call edges without re-reading or re-parsing caller.py.
+	svc.NoteRuntimeCodeIndexWorks([]codeanchor.CodeIndexWork{{
+		Path: callerRel,
+		Summary: codeanchor.FileSummary{
+			FilePath:    callerRel,
+			Lang:        codeanchor.LangPy,
+			ParseStatus: codeanchor.ParseErrored,
+		},
+	}})
+	indexer.calls.Store(0)
+
+	require.NoError(t, svc.RebuildCallEdgesForPaths(ctx, []string{callerRel}))
+	require.Zero(t, indexer.calls.Load(), "runtime ParseErrored file must not be re-parsed by source fallback")
+
+	sqlDB, err := sql.Open("sqlite3", dbPath)
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	var count int
+	require.NoError(t, sqlDB.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM intel_edges e
+		JOIN intel_code_anchors src ON src.id = e.src_row_id
+		JOIN intel_code_anchors dst ON dst.id = e.dst_row_id
+		WHERE e.kind = 'calls' AND src.path = ? AND dst.fqn = 'app.callee.target'
+	`, callerRel).Scan(&count))
+	require.Equal(t, 1, count, "prior call edge must be preserved when runtime parse is untrusted")
+
+	window := collector.RenderWindow(time.Second)
+	require.NotContains(t, window, "calledge_source_fallbacks=")
+}
+
+type countingMentionStore struct {
+	*sqlite.Store
+	pathCalls   atomic.Int64
+	pathsCalls  atomic.Int64
+	symbolCalls atomic.Int64
+}
+
+func (s *countingMentionStore) IntelAnchorsByPath(ctx context.Context, path string) ([]codeanchor.IntelAnchor, error) {
+	s.pathCalls.Add(1)
+	return s.Store.IntelAnchorsByPath(ctx, path)
+}
+
+func (s *countingMentionStore) IntelAnchorsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.IntelAnchor, error) {
+	s.pathsCalls.Add(1)
+	return s.Store.IntelAnchorsByPaths(ctx, paths)
+}
+
+func (s *countingMentionStore) IntelAnchorsBySymbol(ctx context.Context, symbol string, limit int) ([]codeanchor.IntelAnchor, error) {
+	s.symbolCalls.Add(1)
+	return s.Store.IntelAnchorsBySymbol(ctx, symbol, limit)
+}
+
+// perPathOnlyMentionStore deliberately omits IntelAnchorsByPaths to exercise the
+// per-path fallback while still implementing codeanchor.Store and intelStore.
+type perPathOnlyMentionStore struct {
+	codeanchor.Store
+	inner       *sqlite.Store
+	pathCalls   atomic.Int64
+	symbolCalls atomic.Int64
+}
+
+func (s *perPathOnlyMentionStore) ReplaceIntelCodeFile(ctx context.Context, path string, anchors []codeanchor.IntelAnchor, edges []codeanchor.IntelEdge, ftsRows []codeanchor.IntelFTSRow) error {
+	return s.inner.ReplaceIntelCodeFile(ctx, path, anchors, edges, ftsRows)
+}
+func (s *perPathOnlyMentionStore) ReplaceIntelDocSections(ctx context.Context, path string, sections []codeanchor.IntelDocSection, mentions []codeanchor.IntelEdge, ftsRows []codeanchor.IntelFTSRow) error {
+	return s.inner.ReplaceIntelDocSections(ctx, path, sections, mentions, ftsRows)
+}
+func (s *perPathOnlyMentionStore) DeleteIntelByPath(ctx context.Context, path string) error {
+	return s.inner.DeleteIntelByPath(ctx, path)
+}
+func (s *perPathOnlyMentionStore) UpsertIntelCallEdgesForPath(ctx context.Context, path string, edges []codeanchor.IntelEdge) error {
+	return s.inner.UpsertIntelCallEdgesForPath(ctx, path, edges)
+}
+func (s *perPathOnlyMentionStore) IntelAnchorsByPath(ctx context.Context, path string) ([]codeanchor.IntelAnchor, error) {
+	s.pathCalls.Add(1)
+	return s.inner.IntelAnchorsByPath(ctx, path)
+}
+func (s *perPathOnlyMentionStore) IntelAnchorsBySymbol(ctx context.Context, symbol string, limit int) ([]codeanchor.IntelAnchor, error) {
+	s.symbolCalls.Add(1)
+	return s.inner.IntelAnchorsBySymbol(ctx, symbol, limit)
+}
+
+func TestService_ResolveNoteMentions_BatchesPathLookupsAndDedupesSymbols(t *testing.T) {
+	ctx := context.Background()
+	seedMentionsDB := func(t *testing.T, dbPath string) *sqlite.Store {
+		t.Helper()
+		store, err := sqlite.Open(dbPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Close() })
+		sqlDB, err := sql.Open("sqlite3", dbPath)
+		require.NoError(t, err)
+		defer func() { _ = sqlDB.Close() }()
+		rows := [][]any{
+			{"m_a", "go", "module", "pkg/alpha/a.go", "a.go", "", "", "", 0, 0, 0, 0, "fp1", 1},
+			{"s_run", "go", "func", "pkg/alpha/a.go", "Run", "pkg.alpha.a.Run", "", "", 0, 0, 0, 0, "fp2", 1},
+			{"m_b", "go", "module", "pkg/beta/b.go", "b.go", "", "", "", 0, 0, 0, 0, "fp3", 1},
+			{"s_help", "go", "func", "pkg/beta/b.go", "Helper", "pkg.beta.b.Helper", "", "", 0, 0, 0, 0, "fp4", 1},
+		}
+		for _, r := range rows {
+			_, err = sqlDB.ExecContext(ctx, `
+				INSERT INTO intel_code_anchors (
+					anchor_id, lang, kind, path, symbol, fqn, signature, doc_comment,
+					start_byte, end_byte, start_line, end_line, fingerprint, updated_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`, r...)
+			require.NoError(t, err)
+		}
+		return store
+	}
+	readMentionEdges := func(t *testing.T, dbPath string) []string {
+		t.Helper()
+		sqlDB, err := sql.Open("sqlite3", dbPath)
+		require.NoError(t, err)
+		defer func() { _ = sqlDB.Close() }()
+		rows, err := sqlDB.QueryContext(ctx, `
+			SELECT dst.anchor_id, e.meta_json
+			FROM intel_edges e
+			JOIN intel_code_anchors dst ON dst.id = e.dst_row_id
+			WHERE e.kind = 'mentions'
+			ORDER BY dst.anchor_id, e.meta_json
+		`)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		var out []string
+		for rows.Next() {
+			var dstID, meta string
+			require.NoError(t, rows.Scan(&dstID, &meta))
+			out = append(out, dstID+"|"+meta)
+		}
+		require.NoError(t, rows.Err())
+		return out
+	}
+
+	noteBody := `# Overview
+See [A module](pkg/alpha/a.go), [A again](pkg/alpha/a.go), [Run](pkg/alpha/a.go#Run),
+[B module](pkg/beta/b.go), [Helper](pkg/beta/b.go#Helper),
+and repeated mentions @alpha.a.Run and @alpha.a.Run plus @beta.b.Run.
+`
+
+	// 1) Batched path lookup store (implements IntelAnchorsByPaths).
+	tmpBatch := t.TempDir()
+	batchDB := filepath.Join(tmpBatch, "batch.db")
+	batchStore := &countingMentionStore{Store: seedMentionsDB(t, batchDB)}
+	batchSvc := codeanchor.NewServiceWithOptions(batchStore, nil, codeanchor.WithBasePath(tmpBatch))
+	_, err := batchSvc.IngestNoteSource(ctx, testkit.NoteSource(t, "notes/overview.md", noteBody, 0))
+	require.NoError(t, err)
+
+	require.EqualValues(t, 1, batchStore.pathsCalls.Load(), "all mdlink targets must be fetched in one batched IntelAnchorsByPaths call")
+	require.Zero(t, batchStore.pathCalls.Load(), "batched store must not fall back to per-path IntelAnchorsByPath")
+	require.EqualValues(t, 1, batchStore.symbolCalls.Load(), "repeated @*.Run mentions must deduplicate IntelAnchorsBySymbol")
+
+	// 2) Fallback store without IntelAnchorsByPaths.
+	tmpFallback := t.TempDir()
+	fallbackDB := filepath.Join(tmpFallback, "fallback.db")
+	fallbackInner := seedMentionsDB(t, fallbackDB)
+	fallbackStore := &perPathOnlyMentionStore{Store: fallbackInner, inner: fallbackInner}
+	fallbackSvc := codeanchor.NewServiceWithOptions(fallbackStore, nil, codeanchor.WithBasePath(tmpFallback))
+	_, err = fallbackSvc.IngestNoteSource(ctx, testkit.NoteSource(t, "notes/overview.md", noteBody, 0))
+	require.NoError(t, err)
+
+	require.EqualValues(t, 2, fallbackStore.pathCalls.Load(), "fallback must deduplicate repeated mdlink targets across 2 unique files")
+	require.EqualValues(t, 1, fallbackStore.symbolCalls.Load(), "fallback must deduplicate repeated @*.Run symbol lookups")
+
+	// 3) Both paths produce identical IntelEdge rows.
+	batchEdges := readMentionEdges(t, batchDB)
+	fallbackEdges := readMentionEdges(t, fallbackDB)
+	require.Len(t, batchEdges, 4)
+	require.Equal(t, fallbackEdges, batchEdges)
+}

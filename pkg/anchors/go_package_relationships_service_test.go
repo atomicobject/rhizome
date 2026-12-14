@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
@@ -164,4 +166,215 @@ func TestRebuildGoPackageRelationshipsHandlesIncrementalMethodPackageAndFileRemo
 	snapshots, err = store.GoPackageSnapshotsForPaths(ctx, []string{"solo/store.go"})
 	require.NoError(t, err)
 	require.Empty(t, snapshots, "deleting the last package file must remove its relationship state")
+}
+
+type recordingGoRelationshipStore struct {
+	*sqlite.Store
+	mu           sync.Mutex
+	replaceCalls int
+	replacements []codeanchor.GoPackageRelationshipReplacement
+}
+
+func (s *recordingGoRelationshipStore) ReplaceGoPackageRelationships(ctx context.Context, replacements []codeanchor.GoPackageRelationshipReplacement) error {
+	s.mu.Lock()
+	s.replaceCalls++
+	s.replacements = append([]codeanchor.GoPackageRelationshipReplacement(nil), replacements...)
+	s.mu.Unlock()
+	return s.Store.ReplaceGoPackageRelationships(ctx, replacements)
+}
+
+type cachingGoRelationshipStore struct {
+	*recordingGoRelationshipStore
+	states map[string]codeanchor.GoPackageRelationshipState
+}
+
+func (s *cachingGoRelationshipStore) GoPackageRelationshipStates(_ context.Context, packageKeys []string) (map[string]codeanchor.GoPackageRelationshipState, error) {
+	out := make(map[string]codeanchor.GoPackageRelationshipState, len(packageKeys))
+	for _, key := range packageKeys {
+		if st, ok := s.states[key]; ok {
+			out[key] = st
+		}
+	}
+	return out, nil
+}
+
+func TestRebuildGoPackageRelationships_ParallelEquivalenceOrderingAndSpan(t *testing.T) {
+	collector := indexingperf.New()
+	ctx := indexingperf.WithCollector(context.Background(), collector)
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
+
+	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = baseStore.Close() }()
+	store := &recordingGoRelationshipStore{Store: baseStore}
+
+	svc := codeanchor.NewServiceWithOptions(
+		store,
+		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
+		codeanchor.WithBasePath(root),
+		codeanchor.WithWriteAccess(),
+		codeanchor.WithoutWarmCache(),
+	)
+
+	const pkgCount = 6
+	for i := range pkgCount {
+		dirName := fmt.Sprintf("pkg%d", i)
+		dirPath := filepath.Join(root, dirName)
+		require.NoError(t, os.MkdirAll(dirPath, 0o755))
+		src := fmt.Sprintf(`package %s
+type Runner interface { Run() }
+type Impl struct{}
+func (*Impl) Run() {}
+func Start(r *Impl) { r.Run() }
+`, dirName)
+		filePath := filepath.Join(dirPath, "impl.go")
+		require.NoError(t, os.WriteFile(filePath, []byte(src), 0o644))
+		require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangGo, filePath, []byte(src)))
+	}
+
+	expectedSnapshots, err := baseStore.GoPackageSnapshotsForPaths(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, expectedSnapshots, pkgCount)
+
+	require.NoError(t, svc.RebuildGoPackageRelationshipsForPaths(ctx, nil))
+	require.Equal(t, 1, store.replaceCalls, "parallel rebuild must call ReplaceGoPackageRelationships once")
+	require.Len(t, store.replacements, pkgCount)
+	for i, snap := range expectedSnapshots {
+		require.Equal(t, snap.Package, store.replacements[i].Package, "replacement order must match deterministic snapshot order")
+		require.Equal(t, snap.MembershipDigest, store.replacements[i].MembershipDigest)
+		require.True(t, store.replacements[i].Complete)
+	}
+
+	for i := range pkgCount {
+		targetCall := fmt.Sprintf("example.com/app/pkg%d.Impl.Run", i)
+		calls, err := baseStore.GoDerivedRelationshipsByTargets(ctx, codeanchor.GoRelationshipCalls, []string{targetCall})
+		require.NoError(t, err)
+		require.Len(t, calls[targetCall], 1)
+
+		targetIface := fmt.Sprintf("example.com/app/pkg%d.Runner", i)
+		impls, err := baseStore.GoDerivedRelationshipsByTargets(ctx, codeanchor.GoRelationshipImplements, []string{targetIface})
+		require.NoError(t, err)
+		require.Len(t, impls[targetIface], 1)
+	}
+
+	summary := collector.RenderSummary()
+	require.Contains(t, summary, "rebuild_go_package_relationships")
+}
+
+func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatches(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
+
+	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = baseStore.Close() }()
+	recStore := &recordingGoRelationshipStore{Store: baseStore}
+	cachedStore := &cachingGoRelationshipStore{
+		recordingGoRelationshipStore: recStore,
+		states:                       make(map[string]codeanchor.GoPackageRelationshipState),
+	}
+
+	svc := codeanchor.NewServiceWithOptions(
+		cachedStore,
+		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
+		codeanchor.WithBasePath(root),
+		codeanchor.WithWriteAccess(),
+		codeanchor.WithoutWarmCache(),
+	)
+
+	pkgDirs := []string{"pkg_cached", "pkg_stale_digest", "pkg_invalid", "pkg_old_version"}
+	for _, dirName := range pkgDirs {
+		dirPath := filepath.Join(root, dirName)
+		require.NoError(t, os.MkdirAll(dirPath, 0o755))
+		src := fmt.Sprintf("package %s\ntype S struct{}\nfunc (*S) Run() {}\n", dirName)
+		filePath := filepath.Join(dirPath, "s.go")
+		require.NoError(t, os.WriteFile(filePath, []byte(src), 0o644))
+		require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangGo, filePath, []byte(src)))
+	}
+
+	snapshots, err := baseStore.GoPackageSnapshotsForPaths(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, snapshots, len(pkgDirs))
+
+	var expectedRebuilt []string
+	for _, snap := range snapshots {
+		key := snap.Package.StorageKey()
+		switch snap.Package.PackageName {
+		case "pkg_cached":
+			cachedStore.states[key] = codeanchor.GoPackageRelationshipState{
+				PackageKey:       key,
+				MembershipDigest: snap.MembershipDigest,
+				AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+				Valid:            true,
+			}
+		case "pkg_stale_digest":
+			cachedStore.states[key] = codeanchor.GoPackageRelationshipState{
+				PackageKey:       key,
+				MembershipDigest: "stale-digest",
+				AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+				Valid:            true,
+			}
+			expectedRebuilt = append(expectedRebuilt, snap.Package.PackageName)
+		case "pkg_invalid":
+			cachedStore.states[key] = codeanchor.GoPackageRelationshipState{
+				PackageKey:       key,
+				MembershipDigest: snap.MembershipDigest,
+				AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+				Valid:            false,
+			}
+			expectedRebuilt = append(expectedRebuilt, snap.Package.PackageName)
+		case "pkg_old_version":
+			cachedStore.states[key] = codeanchor.GoPackageRelationshipState{
+				PackageKey:       key,
+				MembershipDigest: snap.MembershipDigest,
+				AnalyzerVersion:  "v1",
+				Valid:            true,
+			}
+			expectedRebuilt = append(expectedRebuilt, snap.Package.PackageName)
+		}
+	}
+
+	// Remove the cached package's file on disk to prove it is never re-read or analyzed.
+	require.NoError(t, os.Remove(filepath.Join(root, "pkg_cached", "s.go")))
+
+	require.NoError(t, svc.RebuildGoPackageRelationshipsForPaths(ctx, nil))
+	require.Equal(t, 1, recStore.replaceCalls)
+	gotRebuilt := make([]string, 0, len(recStore.replacements))
+	for _, rep := range recStore.replacements {
+		gotRebuilt = append(gotRebuilt, rep.Package.PackageName)
+	}
+	require.Equal(t, expectedRebuilt, gotRebuilt)
+}
+
+func TestRebuildGoPackageRelationships_HonorsContextCancellation(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
+
+	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = baseStore.Close() }()
+	store := &recordingGoRelationshipStore{Store: baseStore}
+
+	svc := codeanchor.NewServiceWithOptions(
+		store,
+		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
+		codeanchor.WithBasePath(root),
+		codeanchor.WithWriteAccess(),
+		codeanchor.WithoutWarmCache(),
+	)
+
+	dirPath := filepath.Join(root, "dispatch")
+	require.NoError(t, os.MkdirAll(dirPath, 0o755))
+	filePath := filepath.Join(dirPath, "queue.go")
+	src := "package dispatch\ntype Queue struct{}\nfunc (*Queue) Drain() {}\n"
+	require.NoError(t, os.WriteFile(filePath, []byte(src), 0o644))
+	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangGo, filePath, []byte(src)))
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, svc.RebuildGoPackageRelationshipsForPaths(cancelled, nil), context.Canceled)
+	require.Zero(t, store.replaceCalls)
 }
