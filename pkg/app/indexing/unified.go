@@ -21,7 +21,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
-	"github.com/atomicobject/rhizome/pkg/app/validationrun"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -431,56 +430,8 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		progress.Finish("Index complete")
 		return finalizer.FlushQueue(ctx)
 	}
-	// Run the configured default validation suite from the completed index state
-	// and cache the result through the writer lane for instant API serving.
-	runtime, runtimeErr := ontology.PublishedRuntimeWithStore(ctx, opts.NoteMetadata, opts.VaultDef, intelStore)
-	if runtime != nil && runtime.Schema != nil {
-		runtimeErr = nil
-	}
-	progress.SetStage("Validating index")
-	if err := ctx.Err(); err != nil {
+	if err := runUnifiedValidation(ctx, opts, progress, intelStore, writeQueue, finalizer); err != nil {
 		return err
-	}
-	reusedValidation := false
-	if currentFP, fpErr := validationrun.ComputeInputFingerprint(ctx, validationrun.InputFingerprintOptions{
-		VaultDef:      opts.VaultDef,
-		Store:         intelStore,
-		Runtime:       runtime,
-		NoteMetadata:  opts.NoteMetadata,
-		SkillOverlays: opts.SkillOverlays,
-	}); fpErr == nil {
-		if existingValidation, stateErr := intelStore.GetValidationStateSnapshot(ctx); stateErr == nil && validationrun.SnapshotReusable(existingValidation, currentFP) {
-			reusedValidation = true
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !reusedValidation {
-		validationSpan := indexingperf.StartSpan(ctx, "validation_snapshot")
-		validationSnapshot, validationDurationMs, validationErr := validationrun.IndexValidationSnapshot(ctx, opts.NoteMetadata, opts.VaultDef, runtime, runtimeErr, 500, opts.SkillOverlays)
-		validationSpan(validationErr)
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if errors.Is(validationErr, validationrun.ErrValidationInputsChanged) {
-			if err := finalizer.FlushQueue(ctx); err != nil {
-				return fmt.Errorf("flush index state before validation stale mark: %w", err)
-			}
-			if _, err := intelStore.MarkPublishedValidationStale(ctx, "validation inputs changed during run"); err != nil {
-				return fmt.Errorf("mark drifted validation state stale: %w", err)
-			}
-		} else {
-			if validationErr != nil {
-				progress.Println(fmt.Sprintf("[index] Validation: %v", validationErr))
-			}
-			if err := writeQueue.SubmitValidationSnapshot(ctx, validationSnapshot, validationErrorMessage(validationErr), validationDurationMs); err != nil {
-				return fmt.Errorf("publish validation state: %w", err)
-			}
-		}
-	}
-	if err := finalizer.FlushQueue(ctx); err != nil {
-		return fmt.Errorf("flush validation state: %w", err)
 	}
 
 	progress.Finish("Index complete")
