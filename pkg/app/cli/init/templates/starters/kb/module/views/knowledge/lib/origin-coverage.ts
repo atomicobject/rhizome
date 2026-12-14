@@ -36,5 +36,6 @@ export async function readOriginCoverage(
     }
   }
   await Promise.all(Array.from({ length: Math.min(6, rows.length) }, worker));
+  signal?.throwIfAborted();
   return results;
 }

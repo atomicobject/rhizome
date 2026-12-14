@@ -132,7 +132,17 @@ const NOTHING = new Set(["Not recorded", "unset"]);
 /** Newest first unless the list's link names a sort. */
 const DEFAULT_SORT = "updatedAt-desc";
 
-function Table({ data, edges, site }: { data: ListData; edges: Edge[]; site: Site }) {
+function Table({
+  data,
+  edges,
+  site,
+  searching,
+}: {
+  data: ListData;
+  edges: Edge[];
+  site: Site;
+  searching: boolean;
+}) {
   const filters = useFilters(),
     { setViewParams } = usePageNavigation(),
     params = useViewParams();
@@ -190,7 +200,7 @@ function Table({ data, edges, site }: { data: ListData; edges: Edge[]; site: Sit
   const pair = named ? (pairHidden ? undefined : named) : filtered ? pairFor(all, kept) : undefined;
   const mode = modeOf(params.mode);
   const panel = pair && mode !== "table" ? mode : undefined;
-  const citations = useListEvidence(data, kept, panel ? pair : undefined);
+  const citations = useListEvidence(data, kept, panel ? pair : undefined, !searching);
   const value = (a: Assertion) => {
     switch (key) {
       case "kind":
@@ -227,7 +237,14 @@ function Table({ data, edges, site }: { data: ListData; edges: Edge[]; site: Sit
   const hidden = new Set(same.map(([field]) => field));
   const shown = columns.filter(([field]) => !hidden.has(field));
   const show = (field: string) => !hidden.has(field);
-  const switchInHeader = useModeHeader(pair ? mode : undefined);
+  const switchInHeader = useModeHeader(!searching && pair ? mode : undefined);
+  if (searching)
+    return (
+      <>
+        <Filters data={data} products={options} />
+        <p role="status">Searching assertions…</p>
+      </>
+    );
   return (
     <>
       <Filters
@@ -276,9 +293,18 @@ function Table({ data, edges, site }: { data: ListData; edges: Edge[]; site: Sit
       )}
       {pair && panel && (
         <SectionBody status={sectionStatus(citations)} what="comparison evidence">
-          {() => citations.data?.pair && (
-            <DecisionPanel r={citations.data.pair} all={all} data={citations.data} site={site} rows={rows} mode={panel} />
-          )}
+          {() =>
+            citations.data?.pair && (
+              <DecisionPanel
+                r={citations.data.pair}
+                all={all}
+                data={citations.data}
+                site={site}
+                rows={rows}
+                mode={panel}
+              />
+            )
+          }
         </SectionBody>
       )}
       {!panel && <Breakdown rows={rows.map(of).filter((o): o is OAssertion => !!o)} />}
@@ -351,7 +377,9 @@ function Table({ data, edges, site }: { data: ListData; edges: Edge[]; site: Sit
                           {citations.data?.counts && (
                             <>
                               <Count>{citations.data.counts.get(a.path)}</Count>{" "}
-                              {citations.data.counts.get(a.path) === 1 ? "source link" : "source links"}
+                              {citations.data.counts.get(a.path) === 1
+                                ? "source link"
+                                : "source links"}
                             </>
                           )}
                           <span className="ak-meta">
@@ -394,9 +422,9 @@ export default function Assertions() {
   const { query, site } = useSite();
   return (
     <Page>
-      {({ data, edges }) => (
+      {({ data, edges, searching }) => (
         <SectionBody status={sectionStatus(query)} what="kinds and membership">
-          {() => site && <Table data={data} edges={edges} site={site} />}
+          {() => site && <Table data={data} edges={edges} site={site} searching={searching} />}
         </SectionBody>
       )}
     </Page>

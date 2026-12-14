@@ -54,6 +54,7 @@ function inquireEngine({ semantic = () => null } = {}) {
       if (args.includes('semantic:')) {
         calls.semantic.push(root);
         const message = semantic(root);
+        if (message === 'embeddings not enabled') return { ok: false, payload: null, stderr: JSON.stringify({error: message}) + '\n' };
         if (message) return { ok: true, payload: { errors: [{ message }] } };
       } else if (args.includes('text:')) {
         calls.text.push(root);
@@ -98,6 +99,15 @@ test('inquire asks a vault with no embedding provider for semantic recall once, 
   assert.equal(lexical.calls.queries.length, 1 + INQUIRE_ROOTS.length);
   assert.deepEqual(out.hits, asked.hits, 'the fallback returns what an explicit lexical read returns');
   assert.deepEqual(out.byRootCounts, asked.byRootCounts);
+});
+
+test('disabled runtime embeddings return a code-mode failure on stderr before GraphQL', async (t) => {
+  const engine = inquireEngine({ semantic: () => 'embeddings not enabled' });
+  const out = await run(vault(t), 'inquire.js', { query: 'order' }, engine.rzm);
+  assert.equal(engine.calls.semantic.length, 1);
+  assert.equal(engine.calls.text.length, INQUIRE_ROOTS.length);
+  assert.equal(out.recallMode, 'lexical');
+  assert.match(out.semanticFallbackReason, /embeddings not enabled/);
 });
 
 test('inquire labels semantic-only terms lexical-fallback when the vault has no embedding provider', async (t) => {

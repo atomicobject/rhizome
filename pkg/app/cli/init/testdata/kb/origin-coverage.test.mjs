@@ -42,3 +42,11 @@ test('read refusals stay unresolved, missing files can fall back, and canceled p
     async () => { reads++; abort.abort(); }, abort.signal), { name: 'AbortError' });
   assert.equal(reads, 1);
 });
+
+test('cancellation during the last file read rejects instead of reporting unresolved coverage', async () => {
+  const abort = new AbortController();
+  await assert.rejects(readOriginCoverage([claim('one', 's0', 'L1')], sources, async () => {
+    abort.abort();
+    throw abort.signal.reason;
+  }, abort.signal), { name: 'AbortError' });
+});

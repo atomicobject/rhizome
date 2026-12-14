@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Knowledge Base opens claims and citations sooner in large vaults. Lists, dashboards, inquiry scripts, and audits read fewer unrelated records.
 - Ask the Knowledge Base to ingest a transcript and it now curates the affected records and refreshes Neighborhood and Area summaries in the same run. Weekly reviews look for patterns across sources. Use `kb-ingest`, `kb-curate`, `kb-next` or `kb-brief` to start a workflow directly.
 - Rhizome’s skill authoring guide now shows how to use the index to narrow a search before opening notes. The Knowledge Base and Agentic Engineering skills explain how to check sources, conflicting claims and delivery evidence.
 - Desktop remembers your sidebar selection, open tabs and active tab when you switch vaults or worktrees. Opening the same vault in a second window copies the current view once. Each window then keeps its own tabs.

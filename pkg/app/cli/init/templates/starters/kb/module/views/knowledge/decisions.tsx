@@ -315,26 +315,29 @@ export function useDecisions() {
     enabled: !facts.isPending,
   });
   const data = useMemo(
-    () => standing.data && detail.data && questions.data && withDetail(standing.data, detail.data, questions.data, selected),
+    () => standing.data && detail.data && withDetail(standing.data, detail.data, questions.data ?? new Map(), selected),
     [standing.data, detail.data, questions.data, selected],
   );
   return {
     data,
-    isPending: standing.isPending || detail.isPending || (!standing.error && questions.isPending),
-    error: standing.error ?? detail.error ?? questions.error,
+    questions,
+    isPending: standing.isPending || detail.isPending,
+    error: standing.error ?? detail.error,
     refetch: () => {
-      for (const read of [standing, detail, questions]) if (read.error) void read.refetch();
+      for (const read of [standing, detail]) if (read.error) void read.refetch();
     },
   };
 }
 // ---- The page
 function Body({
+  questions,
   site,
   d,
   native,
   model,
   includeUntagged,
 }: {
+  questions: ReturnType<typeof useDecisions>["questions"];
   site: Site;
   d: Data;
   native: NativeModelSnapshotResult;
@@ -456,10 +459,12 @@ function Body({
         value={product}
         onChange={(v) => setViewParams({ product: v || null })}
       />
-      {tab === "tensions" ? (
-        <TensionsTab k={k} items={shown.items} />
-      ) : tab === "questions" ? (
-        <QuestionsTab k={k} rows={shown.questions} />
+      {tab === "tensions" || tab === "questions" ? (
+        <SectionBody status={sectionStatus(questions)} what="question text">
+          {() => tab === "tensions"
+            ? <TensionsTab k={k} items={shown.items} />
+            : <QuestionsTab k={k} rows={shown.questions} />}
+        </SectionBody>
       ) : tab === "scope" ? (
         <ScopeTab k={k} calls={shown.calls} />
       ) : (
@@ -487,8 +492,8 @@ export default function Decisions() {
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
-    if (site && decisions.data && !native.loading && (!product || !facts.isPending)) markReady();
-  }, [site, decisions.data, native.loading, product, facts.isPending, markReady]);
+    if (site && decisions.data && !decisions.questions.isPending && !native.loading && (!product || !facts.isPending)) markReady();
+  }, [site, decisions.data, decisions.questions.isPending, native.loading, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
       {model.data && <Incomplete site={model.data} />}
@@ -506,6 +511,7 @@ export default function Decisions() {
             <Body
               site={site}
               d={decisions.data}
+              questions={decisions.questions}
               native={native}
               model={model.data?.rows}
               includeUntagged={facts.data?.includeUntagged === true}

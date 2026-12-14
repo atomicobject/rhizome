@@ -359,7 +359,7 @@ function CitedBy({ a, data, graph }: { a: Assertion; data: Knowledge; graph: Gra
     </Section>
   );
 }
-type Own = Assertion & { legacyKind?: string | null; memberConcepts: RecordLink[] };
+type Own = Assertion & { legacyKind?: string | null; memberConcepts?: RecordLink[] | null };
 const OWN_FIELDS = `... on Assertion {
     content kbId headline kind legacyKind confidence workspace { capabilities { readOnlyReason } }
     memberConcepts {
@@ -372,7 +372,7 @@ const OWN_FIELDS = `... on Assertion {
  * on a line of their own so a wrapped list never strands a separator. */
 function InlineFacts({ own }: { own: Own }) {
   const group = KIND_GROUPS.find((g) => g.id === groupOf(own.kind))!;
-  const chips = [...own.memberConcepts].sort((x, y) => (name(x) < name(y) ? -1 : 1));
+  const chips = own.memberConcepts?.slice().sort((x, y) => (name(x) < name(y) ? -1 : 1));
   return (
     <>
       <Facts
@@ -393,18 +393,20 @@ function InlineFacts({ own }: { own: Own }) {
         </Fact>
         {own.confidence && <Fact>{sentence(own.confidence)}</Fact>}
       </Facts>
-      <p className="akr-concepts">
-        {chips.length ? (
-          <>
-            <span>Concepts</span>
-            {chips.map((c) => (
-              <Record key={c.path} record={c} />
-            ))}
-          </>
-        ) : (
-          "In no concept"
-        )}
-      </p>
+      {chips && (
+        <p className="akr-concepts">
+          {chips.length ? (
+            <>
+              <span>Concepts</span>
+              {chips.map((c) => (
+                <Record key={c.path} record={c} />
+              ))}
+            </>
+          ) : (
+            "In no concept"
+          )}
+        </p>
+      )}
     </>
   );
 }
@@ -418,7 +420,7 @@ export default function AssertionPage() {
   const related = useAssertionScope(evidence.data);
   const { site } = useSite();
   const markReady = useMarkReady();
-  const o = own.data?.node;
+  const o = own.data?.node?.ref.typeName === "Assertion" ? own.data.node : null;
   const a = evidence.data?.a;
   // Links in the claim resolve from the inventory; relationship edges follow.
   const graph = related.scope?.graph ?? universe.universe?.graph;

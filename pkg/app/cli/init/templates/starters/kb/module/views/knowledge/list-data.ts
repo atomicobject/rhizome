@@ -25,9 +25,13 @@ async function details<T extends Assertion | Source>(
   signal: AbortSignal,
 ) {
   if (!rows.length) return;
-  const result = await readNodes<Partial<T> & { path: string }>(rows.map((row) => noteRef(row.path)), selection, {
-    signal,
-  });
+  const result = await readNodes<Partial<T> & { path: string }>(
+    rows.map((row) => noteRef(row.path)),
+    selection,
+    {
+      signal,
+    },
+  );
   const found = new Map(result.nodes.map((node) => [node.path, node]));
   if (!result.complete || rows.some((row) => !found.has(row.path)))
     throw new Error(result.errors[0]?.message ?? "Some record details could not be read.");
@@ -92,12 +96,19 @@ export function useList(concepts: boolean, searchBody: boolean) {
   return useQuery({
     queryKey: ["kb", "lists", concepts, searchBody],
     queryFn: ({ signal }) => readList(concepts, searchBody, signal),
+    placeholderData: (previous, query) => (query?.queryKey[2] === concepts ? previous : undefined),
   });
 }
 
-export function useListEvidence(data: ListData, rows: Indexed[], pair?: Replacement) {
+export function useListEvidence(
+  data: ListData,
+  rows: Indexed[],
+  pair?: Replacement,
+  enabled = true,
+) {
   const selected: Indexed[] = pair ? [pair.current, pair.replaced] : rows;
   return useQuery({
+    enabled,
     queryKey: ["kb", "list-evidence", objectKey(data), !!pair, selected.map((a) => a.path)],
     queryFn: async ({ signal }) => {
       const claims = selected.map((a) => ({ ...a }));

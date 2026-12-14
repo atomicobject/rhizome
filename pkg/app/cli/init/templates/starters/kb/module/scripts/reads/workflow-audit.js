@@ -67,11 +67,7 @@ const [workflowsRes, stepsRes, componentsRes, claimsRes, rulesRes, assertionsRes
     { pageSize, maxPages },
   ),
   audience === 'client'
-    ? readLib.fetchClientSources(rzm, {
-        selection: 'kbId title path sensitivity products ref { notePath }',
-        pageSize,
-        maxPages,
-      })
+    ? readLib.fetchClientSources(rzm, { pageSize, maxPages })
     : Promise.resolve(null),
 ]);
 

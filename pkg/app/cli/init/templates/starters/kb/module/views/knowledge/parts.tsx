@@ -110,7 +110,7 @@ export function Page({
   children,
 }: {
   concepts?: boolean;
-  children: (state: { data: ListData; edges: Edge[] }) => ReactNode;
+  children: (state: { data: ListData; edges: Edge[]; searching: boolean }) => ReactNode;
 }) {
   const params = useViewParams();
   const filters = useFilters();
@@ -129,7 +129,7 @@ export function Page({
                   and observations cover the records read; unresolved IDs may lie outside them.
                 </p>
               )}
-              {children(state)}
+              {children({ ...state, searching: query.isPlaceholderData })}
             </>
           ) : null
         }
