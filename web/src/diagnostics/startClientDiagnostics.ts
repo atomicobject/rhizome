@@ -4,6 +4,7 @@ import { inDesktop } from "../components/desktopHost";
 import {
   recordError,
   recordFrameGap,
+  recordRenderError,
   takeBatch,
   type ClientBatch,
   type RouteKind,
@@ -48,31 +49,18 @@ function send(batch: ClientBatch) {
   }).catch(() => undefined);
 }
 
-let flushActiveSession: (() => ClientBatch | null) | undefined;
+let activeSession: Pick<ClientBatch, "session" | "build" | "surface"> | undefined;
 
 export function reportRenderError(error: Error | null) {
-  const kind =
-    error instanceof TypeError
-      ? "RenderError.TypeError"
-      : error instanceof RangeError
-        ? "RenderError.RangeError"
-        : error instanceof ReferenceError
-          ? "RenderError.ReferenceError"
-          : "RenderError";
-
+  const kind = recordRenderError(error);
   const summary = [`Rhizome ${kind}`, new Date().toISOString()];
 
-  if (!flushActiveSession) return summary.join("\n");
-
-  recordError("errors", kind);
-  const batch = flushActiveSession();
-
-  if (!batch) return summary.join("\n");
+  if (!activeSession) return summary.join("\n");
 
   return [
     ...summary,
-    `Build ${batch.build} · ${batch.surface} · ${batch.route}`,
-    `Session ${batch.session}`,
+    `Build ${activeSession.build} · ${activeSession.surface} · ${routeKind(window.location.pathname)}`,
+    `Session ${activeSession.session}`,
   ].join("\n");
 }
 
@@ -95,11 +83,9 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
     );
 
     if (batch) send(batch);
-
-    return batch;
   };
 
-  flushActiveSession = flush;
+  activeSession = identity;
   const visible = () => document.visibilityState === "visible";
 
   // Frame stalls: gaps between animation frames, measured only while visible
@@ -156,7 +142,7 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
   startFrames();
 
   return () => {
-    flushActiveSession = undefined;
+    activeSession = undefined;
     stopFrames();
     stopRefetches();
     clearInterval(timer);

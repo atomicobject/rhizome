@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueryClient } from "@tanstack/react-query";
+import { recordError } from "../diagnostics/clientMetrics";
 import { startClientDiagnostics } from "../diagnostics/startClientDiagnostics";
 import { ErrorBoundary } from "./ErrorBoundary";
 
@@ -22,21 +23,28 @@ describe("ErrorBoundary", () => {
     consoleError.mockRestore();
   });
 
-  it("logs a caught failure immediately and offers a matching shareable report", () => {
+  it("offers a report immediately and batches repeated failures even after error name overflow", () => {
     window.history.replaceState({}, "", "/notes");
     const send = vi.fn<typeof fetch>(async () => new Response());
     vi.stubGlobal("fetch", send);
     const stop = startClientDiagnostics(new QueryClient());
 
     try {
+      for (let i = 0; i < 20; i++) recordError("errors", `Example${i}`);
+
       render(
         <ErrorBoundary>
           <BrokenView shouldThrow />
         </ErrorBoundary>,
       );
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(screen.getByRole("textbox", { name: "Error report" })).toHaveTextContent("Session");
+      expect(send).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event("pagehide"));
       expect(send).toHaveBeenCalledOnce();
       const body = String(send.mock.calls[0]?.[1]?.body);
-      expect(body).toContain("RenderError");
+      expect(JSON.parse(body).stability.errors.RenderError).toBe(3);
       expect(body).not.toContain("render exploded");
       const report = screen.getByRole("textbox", { name: "Error report" });
       expect(report).toHaveTextContent(JSON.parse(body).session);

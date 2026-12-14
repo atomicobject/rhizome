@@ -235,6 +235,23 @@ export function recordReconnect() {
   stability.reconnects++;
 }
 
+// These four fixed names must survive overflow so recovery reports still match error-level logs.
+export function recordRenderError(error: Error | null) {
+  const kind =
+    error instanceof TypeError
+      ? "RenderError.TypeError"
+      : error instanceof RangeError
+        ? "RenderError.RangeError"
+        : error instanceof ReferenceError
+          ? "RenderError.ReferenceError"
+          : "RenderError";
+
+  const counts = stability.errors;
+  counts.set(kind, (counts.get(kind) ?? 0) + 1);
+
+  return kind;
+}
+
 /** Counts an error by name only; `null` means the value was not an Error. */
 export function recordError(kind: "errors" | "rejections", errorName: string | null) {
   const counts = stability[kind];
