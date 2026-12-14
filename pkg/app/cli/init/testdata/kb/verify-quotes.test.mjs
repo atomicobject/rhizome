@@ -785,7 +785,8 @@ test('Greptile P1 #2: malformed/unparseable model YAML records an error and fail
 });
 
 test('a verification pass reuses the selected raw file and notices a changed file', async (t) => {
-  const root = makeTempVault(t);
+  const { default: fs } = await import('node:fs/promises');
+  const root = await fs.realpath(makeTempVault(t));
   mkdirSync(join(root, 'sources/_raw'), { recursive: true });
   mkdirSync(join(root, 'assertions'));
   writeFileSync(join(root, 'sources/source.md'), '---\nid: s-one\npath: [sources/_raw/a.txt, sources/_raw/b.txt]\n---\n');
@@ -797,7 +798,6 @@ test('a verification pass reuses the selected raw file and notices a changed fil
       `---\nid: a-${i}\nprovenance:\n  source: s-one\n  locator: 2::L${i}\n---\n`);
   }
 
-  const { default: fs } = await import('node:fs/promises');
   const { syncBuiltinESMExports } = await import('node:module');
   const reads = [];
   const original = fs.readFile;
