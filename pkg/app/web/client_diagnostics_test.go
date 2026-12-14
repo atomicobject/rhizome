@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -140,4 +141,16 @@ func TestClientDiagnosticsAcceptsAndDiscardsWithoutPersistence(t *testing.T) {
 	require.Empty(t, clientEvents(t, root, recorder))
 
 	require.Equal(t, http.StatusNoContent, postClientBatch(clientDiagnosticsServer(t, nil), validClientBatch, ""))
+}
+
+func TestClientRenderFailureSurvivesErrorOnlyLogging(t *testing.T) {
+	root := t.TempDir()
+	recorder, err := diagnostics.Open(root, diagnostics.Options{Level: slog.LevelError})
+	require.NoError(t, err)
+	s := clientDiagnosticsServer(t, recorder)
+	batch := strings.Replace(validClientBatch, "TypeError", "RenderError.TypeError", 1)
+	require.Equal(t, http.StatusNoContent, postClientBatch(s, batch, "http://127.0.0.1"))
+	events := clientEvents(t, root, recorder)
+	require.Len(t, events, 1)
+	require.Equal(t, "0123456789abcdef0123456789abcdef", events[0].Attributes["session"])
 }

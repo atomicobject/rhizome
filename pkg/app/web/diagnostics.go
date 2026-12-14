@@ -103,7 +103,7 @@ func (s *Server) observeRequest(handler http.Handler) http.Handler {
 				status = "error"
 				reason = "http_error"
 			}
-			if code >= http.StatusInternalServerError {
+			if code >= http.StatusInternalServerError || (code == http.StatusNotFound && route == "/" && wantsHTMLDocument(r)) {
 				level = slog.LevelError
 			}
 			if ctx.Err() != nil {

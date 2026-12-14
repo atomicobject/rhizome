@@ -1,10 +1,67 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { decodeURLFragment } from "../../lib/noteDeepLink";
+import { notifyLocationChange } from "../locationStore";
+import { buildNotesLocation } from "../notesRoute";
+
+function chatFileHref(href: string) {
+  if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) return null;
+
+  try {
+    const url = new URL(href, window.location.origin);
+
+    if (url.origin !== window.location.origin) return null;
+
+    const path = decodeURIComponent(url.pathname.slice(1));
+
+    if (!/\.md$/i.test(path)) return null;
+
+    const fragment = decodeURLFragment(url.hash);
+    const line = /^#L([1-9]\d*)(?:-L?\d+)?$/.exec(fragment)?.[1];
+
+    if (line && !url.search) return `/explorer?${new URLSearchParams({ file: path, line })}`;
+
+    return buildNotesLocation({
+      selection: { kind: "all" },
+      note: path,
+      query: url.search.slice(1),
+      fragment,
+    });
+  } catch {
+    return null;
+  }
+}
+
 const REMARK_PLUGINS = [remarkGfm];
 
-// A wide table scrolls inside its message instead of widening the transcript.
 const COMPONENTS: Components = {
+  a: ({ node: _node, href, ...props }) => {
+    const target = chatFileHref(href ?? "");
+
+    if (!target) return <a {...props} href={href} />;
+
+    return (
+      <a
+        {...props}
+        href={target}
+        onClick={(event) => {
+          if (
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+
+          event.preventDefault();
+          window.history.pushState({}, "", target);
+          notifyLocationChange();
+        }}
+      />
+    );
+  },
   table: ({ node: _node, ...props }) => (
     <div className="assistant-table">
       <table {...props} />

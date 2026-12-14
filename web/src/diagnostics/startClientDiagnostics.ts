@@ -4,6 +4,7 @@ import { inDesktop } from "../components/desktopHost";
 import {
   recordError,
   recordFrameGap,
+  recordRenderError,
   takeBatch,
   type ClientBatch,
   type RouteKind,
@@ -48,6 +49,21 @@ function send(batch: ClientBatch) {
   }).catch(() => undefined);
 }
 
+let activeSession: Pick<ClientBatch, "session" | "build" | "surface"> | undefined;
+
+export function reportRenderError(error: Error | null) {
+  const kind = recordRenderError(error);
+  const summary = [`Rhizome ${kind}`, new Date().toISOString()];
+
+  if (!activeSession) return summary.join("\n");
+
+  return [
+    ...summary,
+    `Build ${activeSession.build} · ${activeSession.surface} · ${routeKind(window.location.pathname)}`,
+    `Session ${activeSession.session}`,
+  ].join("\n");
+}
+
 /**
  * Starts browser measurement for this page load and flushes one batch every ten
  * seconds while visible, plus a final batch when the page is hidden. Returns a
@@ -60,8 +76,6 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
     surface: inDesktop() ? ("desktop" as const) : ("browser" as const),
   };
 
-  const visible = () => document.visibilityState === "visible";
-
   const flush = () => {
     const batch = takeBatch(
       { ...identity, route: routeKind(window.location.pathname) },
@@ -70,6 +84,9 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
 
     if (batch) send(batch);
   };
+
+  activeSession = identity;
+  const visible = () => document.visibilityState === "visible";
 
   // Frame stalls: gaps between animation frames, measured only while visible
   // because hidden pages throttle or stop animation frames.
@@ -125,6 +142,7 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
   startFrames();
 
   return () => {
+    activeSession = undefined;
     stopFrames();
     stopRefetches();
     clearInterval(timer);

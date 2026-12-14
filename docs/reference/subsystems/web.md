@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-13
+last-verified: 2026-12-14
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -60,6 +60,7 @@ code-anchors:
 - Task routes retain the selected checkout separately from repository identity. `POST /api/tasks/tests/{task}` accepts a discovered task ID, never a caller-supplied path, applies trust and busy checks, and launches the existing detached CLI with a retained failure record. Local definitions supplement primary-ref scheduled definitions; mode changes require a primary-ref task. `GET /api/tasks/runs` lists all runs newest-first when `task` is omitted. `POST /api/tasks/default-land` updates `.rhizome/config.yml`'s `tasks.defaultLand` (`pr`, `in-place`, or empty) without touching task definitions or push permissions. `GET` and `POST /api/tasks/chat/{task}` resolve or create one private root chat bound via `scheduled_task_id` (excluded from `/api/agent/sessions` so task chats do not displace regular chats); `POST /api/agent/sessions/{id}/messages` hydrates any `taskRunRef` server-side from authoritative run or definition state rather than trusting client evidence.
 - Browser primary navigation exposes **Notes** and **Agents** buttons with a **More** specialist tools menu (`Ontology`, `Explorer`, `GraphQL`, `Tasks`) in both Web and Desktop. Sidebar chat maintains ordered tabs with per-tab drafts and citations, upserts newly created ordinary sessions into the Agents rail cache, and shares selection and return continuity with Agents.
 - Browser diagnostics batches (`POST /api/v1/diagnostics/client`) pass the global host and origin checks, are size-bounded and strictly validated, and become one `web.client` event each. Without a recorder or with persistence disabled they are accepted and discarded.
+- A missing static document requested with GET and an HTML Accept header returns a standalone 404 page with a link to Notes. With diagnostics enabled, its request ID matches the HTTP completion event. Log these misses and browser batches containing render failures at error level. Keep stacks and file paths out of reports and diagnostics.
 - Browser controllers whose state can race keep that state in a pure machine module, `<name>Machine.ts`, exporting `State`, `Event`, `Command`, `initialState` and `step(state, event) → [state, commands]`. The React component or hook is the runner: it holds the one current state, turns DOM, network and timer callbacks into events, and executes commands; timers, abort controllers and promise resolvers are its only refs. Each machine has a zero-DOM test that walks its reachable states and checks the rules of its TLA+ model in [[docs/efforts/2026-12-06-09-32-web-controller-state-machines|EFF-2026-12-06-09-32]]. The vault invalidation bridge treats the first stream open as page load only when no stream error came before it.
 - Server-owned handles and subscriptions have one cleanup owner. Cancellation reaches reads and background work. A failed construction releases only resources that construction acquired.
 

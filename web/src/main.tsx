@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { appQueryClient } from "./api/queryClient";
 import { AppShell } from "./components/AppShell";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DiagnosticRegion } from "./diagnostics/DiagnosticRegion";
 import { startClientDiagnostics } from "./diagnostics/startClientDiagnostics";
 import { VaultInvalidationBridge } from "./query/VaultInvalidationBridge";
@@ -37,10 +38,12 @@ startClientDiagnostics(appQueryClient);
 const root = createRoot(rootElement);
 
 root.render(
-  <QueryClientProvider client={appQueryClient}>
-    <VaultInvalidationBridge />
-    <DiagnosticRegion name="app-shell">
-      <AppShell />
-    </DiagnosticRegion>
-  </QueryClientProvider>,
+  <ErrorBoundary>
+    <QueryClientProvider client={appQueryClient}>
+      <VaultInvalidationBridge />
+      <DiagnosticRegion name="app-shell">
+        <AppShell />
+      </DiagnosticRegion>
+    </QueryClientProvider>
+  </ErrorBoundary>,
 );

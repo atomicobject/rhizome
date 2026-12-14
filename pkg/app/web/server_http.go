@@ -6,13 +6,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
+	"html"
 	"io/fs"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"path"
 	"strings"
+
+	"github.com/atomicobject/rhizome/pkg/diagnostics"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
 // Handler returns the HTTP handler for the server.
@@ -214,6 +217,12 @@ func (s *Server) registerRoutes() {
 				serveFile(w, r, root, "index.html")
 				return
 			}
+			if wantsHTMLDocument(r) {
+				if _, err := fs.Stat(s.assets, clean); err != nil {
+					writeNotFoundPage(w, r)
+					return
+				}
+			}
 			serveFile(w, r, root, clean)
 		}))
 	}
@@ -327,3 +336,48 @@ func shouldServeSPA(clean string) bool {
 	base := path.Base(clean)
 	return !strings.Contains(base, ".")
 }
+
+func wantsHTMLDocument(r *http.Request) bool {
+	return r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html")
+}
+
+func writeNotFoundPage(w http.ResponseWriter, r *http.Request) {
+	report := "Status: 404 Not Found"
+	if id := diagnostics.OperationFromContext(r.Context()).ID; id != "" {
+		report += "\nRequest ID: " + id
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = fmt.Fprintf(w, notFoundPage, html.EscapeString(report))
+}
+
+const notFoundPage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Rhizome</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText}
+main{max-width:34rem;padding:2rem}
+h1{font-size:1.5rem;margin:0 0 .5rem}
+h2{font-size:1rem;margin:2rem 0 .25rem}
+a{color:LinkText}
+pre{margin:.5rem 0 0;padding:.75rem 1rem;border:1px solid GrayText;border-radius:.5rem;overflow:auto;-webkit-user-select:all;user-select:all}
+</style>
+</head>
+<body>
+<main>
+<h1>Page not found</h1>
+<p>Nothing is served at this address. The link may name a note by its file path instead of its Rhizome page, or the file may have moved.</p>
+<p><a href="/notes">Open Notes</a></p>
+<h2>Report</h2>
+<p>Click the block to select it, then copy it into a bug report.</p>
+<pre>%s</pre>
+</main>
+</body>
+</html>
+`

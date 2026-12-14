@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -138,7 +139,14 @@ func (s *Server) handleClientDiagnostics(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	start, end := time.UnixMilli(batch.WindowStart).UTC(), time.UnixMilli(batch.WindowEnd).UTC()
-	s.diagnostics.EventMetrics(r.Context(), slog.LevelInfo, "web", "web.client", "", metrics,
+	level := slog.LevelInfo
+	for name, count := range batch.Stability.Errors {
+		if count > 0 && (name == "RenderError" || strings.HasPrefix(name, "RenderError.")) {
+			level = slog.LevelError
+			break
+		}
+	}
+	s.diagnostics.EventMetrics(r.Context(), level, "web", "web.client", "", metrics,
 		slog.String("session", batch.Session),
 		slog.String("build", batch.Build),
 		slog.String("surface", batch.Surface),
