@@ -50,6 +50,11 @@ func prepareIntelAnchorUpsertStmt(ctx context.Context, db anchorUpsertPreparer) 
 		VALUES (%s)
 		ON CONFLICT(anchor_id) DO UPDATE SET
 			%s
+		WHERE lang IS NOT excluded.lang
+		   OR kind IS NOT excluded.kind
+		   OR path IS NOT excluded.path
+		   OR symbol IS NOT excluded.symbol
+		   OR fqn IS NOT excluded.fqn
 	`, strings.Join(cols, ", "), strings.Join(vals, ", "), strings.Join(updates, ",\n\t\t\t"))
 	return db.PrepareContext(ctx, query)
 }
@@ -172,6 +177,11 @@ func bulkUpsertIntelAnchorsTx(ctx context.Context, tx *sql.Tx, items []codeindex
 			VALUES %s
 			ON CONFLICT(anchor_id) DO UPDATE SET
 				%s
+			WHERE lang IS NOT excluded.lang
+			   OR kind IS NOT excluded.kind
+			   OR path IS NOT excluded.path
+			   OR symbol IS NOT excluded.symbol
+			   OR fqn IS NOT excluded.fqn
 		`, strings.Join(cols, ", "), strings.Join(valueSQL, ","), strings.Join(updates, ",\n\t\t\t\t"))
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return err
@@ -202,6 +212,8 @@ func bulkUpsertCodeItemsTx(ctx context.Context, tx *sql.Tx, items []codeindex.It
 				fingerprint = excluded.fingerprint,
 				updated_at = excluded.updated_at,
 				sync_generation = excluded.sync_generation
+			WHERE fingerprint IS NOT excluded.fingerprint
+			   OR sync_generation IS NOT excluded.sync_generation
 		`, strings.Join(valueSQL, ","))
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return err

@@ -139,6 +139,47 @@ func TestProgressBarUpdatePercentOnly(t *testing.T) {
 	require.NotContains(t, out.String(), "5/10")
 }
 
+func TestProgressBarSetLabelAndUpdateRendersAtomicallyWithoutStalePercentage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tty", func(t *testing.T) {
+		var raw bytes.Buffer
+		tty := fakeTerminalWriter{Writer: &raw}
+		bar := newProgressBarWithLabel(tty, "Finalizing metadata")
+		bar.showCounts = false
+		bar.Update(970, 1000)
+		afterFirst := raw.String()
+		require.Contains(t, afterFirst, "Finalizing metadata [")
+		require.Contains(t, afterFirst, " 97%")
+
+		// Immediately transition stage and percentage inside the 80ms TTY throttle window.
+		bar.SetLabelAndUpdate("Validating index", 989, 1000)
+		delta := strings.TrimPrefix(raw.String(), afterFirst)
+		require.Equal(t, 1, strings.Count(delta, "Validating index ["), "stage transition renders once: %q", delta)
+		require.Contains(t, delta, " 98%")
+		require.NotContains(t, delta, " 97%", "stage transition must never flash the stale percentage")
+
+		// Same-label intermediate updates remain throttled inside the 80ms window.
+		beforeThrottled := raw.String()
+		bar.SetLabelAndUpdate("Validating index", 990, 1000)
+		require.Equal(t, beforeThrottled, raw.String())
+	})
+
+	t.Run("non-tty", func(t *testing.T) {
+		var out bytes.Buffer
+		bar := newProgressBarWithLabel(&out, "Finalizing metadata")
+		bar.Update(970, 1000)
+		bar.SetLabelAndUpdate("Validating index", 989, 1000)
+
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		require.Equal(t, []string{
+			"Finalizing metadata 970/1000 (97%)",
+			"Validating index 989/1000 (98%)",
+		}, lines)
+		require.NotContains(t, out.String(), "\r")
+	})
+}
+
 func TestProgressLogFilterWriterKeepsFailuresWhileDroppingNoise(t *testing.T) {
 	t.Parallel()
 

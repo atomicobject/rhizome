@@ -82,8 +82,11 @@ func indexJobSummary(ctx context.Context) json.RawMessage {
 type laneProgressBar struct {
 	progress lane.Reporter
 
-	mu    sync.Mutex
-	label string
+	mu          sync.Mutex
+	label       string
+	lastDone    int64
+	lastTotal   int64
+	hasProgress bool
 }
 
 func (b *laneProgressBar) Println(line string) {
@@ -106,13 +109,39 @@ func (b *laneProgressBar) SetLabel(label string) {
 		return
 	}
 	b.mu.Lock()
+	changed := label != b.label
 	b.label = label
+	shouldEmit := changed && (b.hasProgress || b.lastTotal > 0)
+	done, total := b.lastDone, b.lastTotal
 	b.mu.Unlock()
+	if shouldEmit {
+		b.progress.Segment(label, done, total)
+	}
 }
 
 func (b *laneProgressBar) Update(done, total int) {
 	b.mu.Lock()
 	label := b.label
+	b.lastDone = int64(done)
+	b.lastTotal = int64(total)
+	b.hasProgress = true
+	b.mu.Unlock()
+	b.progress.Segment(label, int64(done), int64(total))
+}
+
+// SetLabelAndUpdate atomically updates both stage label and counters in one
+// lane progress emission so stage transitions never flash a stale percentage.
+func (b *laneProgressBar) SetLabelAndUpdate(label string, done, total int) {
+	label = strings.TrimSpace(label)
+	b.mu.Lock()
+	if label != "" {
+		b.label = label
+	} else {
+		label = b.label
+	}
+	b.lastDone = int64(done)
+	b.lastTotal = int64(total)
+	b.hasProgress = true
 	b.mu.Unlock()
 	b.progress.Segment(label, int64(done), int64(total))
 }

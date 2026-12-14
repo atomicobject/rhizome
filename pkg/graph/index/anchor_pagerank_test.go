@@ -2,10 +2,12 @@ package graphindex
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 
@@ -84,4 +86,44 @@ func TestComputeAnchorPageRank_UsesCallGraph(t *testing.T) {
 	require.Greater(t, pr["a1"], pr["a2"])
 	require.NotZero(t, pr["a1"])
 	require.NotZero(t, pr["a2"])
+
+	// Verify concurrent ComputeDerivedScores produces consistent doc and anchor scores.
+	derived, err := ComputeDerivedScores(ctx, store, DocScoresOptions{
+		WikilinkOptions: markdownsyntax.DefaultWikilinkOptions,
+		VaultRoot:       t.TempDir(),
+	})
+	require.NoError(t, err)
+	require.Len(t, derived.Anchors, 4)
+	require.NotEmpty(t, derived.Documents)
+}
+
+func TestComputeDerivedScoresPrefersSubstantiveAnchorErrorOverSiblingCancel(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "db.sqlite")
+	store, err := semdb.Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	// Populate enough doc edges so ComputeDocScores takes work while anchor query fails.
+	tx, err := store.DB().BeginTx(ctx, nil)
+	require.NoError(t, err)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO graph_doc_edges(src_path, dst_path, kind) VALUES (?, ?, 'wikilink')`)
+	require.NoError(t, err)
+	for i := range 500 {
+		_, err := stmt.ExecContext(ctx, fmt.Sprintf("notes/n%03d.md", i), fmt.Sprintf("notes/n%03d.md", (i+1)%500))
+		require.NoError(t, err)
+	}
+	require.NoError(t, stmt.Close())
+	require.NoError(t, tx.Commit())
+
+	// Drop intel_code_anchors to force an anchor-side SQL failure while doc scoring runs.
+	_, err = store.DB().ExecContext(ctx, `DROP TABLE intel_code_anchors`)
+	require.NoError(t, err)
+
+	_, err = ComputeDerivedScores(ctx, store, DocScoresOptions{
+		WikilinkOptions: markdownsyntax.DefaultWikilinkOptions,
+	})
+	require.Error(t, err)
+	require.NotErrorIs(t, err, context.Canceled, "substantive anchor SQL failure must not be masked by sibling cancellation")
+	require.Contains(t, err.Error(), "intel_code_anchors")
 }

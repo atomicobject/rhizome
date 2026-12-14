@@ -15,6 +15,7 @@ type runtimeCodeIndexSource struct {
 	RefFootprint     DurableRefFootprint
 	ScopeReady       ScopeReadyFootprint
 	HasRebuildInputs bool
+	ParseStatus      ParseStatus
 }
 
 // NoteRuntimeCodeIndexWorks records freshly persisted code-index outputs so
@@ -44,6 +45,7 @@ func (s *Service) NoteRuntimeCodeIndexWorks(works []CodeIndexWork) {
 			RefFootprint:     work.RefFootprint,
 			ScopeReady:       work.ScopeReady,
 			HasRebuildInputs: work.Summary.ParseStatus.TrustedForIndexing(),
+			ParseStatus:      work.Summary.ParseStatus,
 		}
 		next.Path = path
 		next.RefFootprint.Path = path
@@ -160,6 +162,7 @@ func cloneRuntimeCodeIndexSource(src runtimeCodeIndexSource) runtimeCodeIndexSou
 		RefFootprint:     src.RefFootprint,
 		ScopeReady:       src.ScopeReady,
 		HasRebuildInputs: src.HasRebuildInputs,
+		ParseStatus:      src.ParseStatus,
 	}
 }
 

@@ -458,3 +458,59 @@ func TestPreemptedErrorNamesTheExplicitJob(t *testing.T) {
 	<-explicit.Done()
 	require.ErrorIs(t, explicit.Err(), context.Canceled, "a cancelled explicit job did not do the catch-up's work")
 }
+
+func TestExecutorExplicitIndexSupersedesQueuedBootCatchUpWithoutDroppingWatcher(t *testing.T) {
+	lane := newTestLane(t, nil)
+
+	embedStarted := make(chan struct{})
+	embed, _, err := lane.Submit(context.Background(), Request{Kind: KindEmbedCycle, Run: func(ctx context.Context, _ *indexlock.Lease, _ Reporter) error {
+		close(embedStarted)
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	require.NoError(t, err)
+	<-embedStarted
+
+	var mu sync.Mutex
+	var ran []Kind
+	record := func(kind Kind) func(context.Context, *indexlock.Lease, Reporter) error {
+		return func(context.Context, *indexlock.Lease, Reporter) error {
+			mu.Lock()
+			ran = append(ran, kind)
+			mu.Unlock()
+			return nil
+		}
+	}
+
+	boot, _, err := lane.Submit(context.Background(), Request{Kind: KindBootCatchUp, Coalesce: true, Run: record(KindBootCatchUp)})
+	require.NoError(t, err)
+	watcher, _, err := lane.Submit(context.Background(), Request{Kind: KindWatcherBatch, Coalesce: true, Run: record(KindWatcherBatch)})
+	require.NoError(t, err)
+	require.Equal(t, 2, lane.Status().Queued)
+
+	explicit, _, err := lane.Submit(context.Background(), Request{Kind: KindExplicitIndex, Coalesce: true, Run: record(KindExplicitIndex)})
+	require.NoError(t, err)
+
+	// Queued boot catch-up finishes immediately as preempted by the explicit job.
+	select {
+	case <-boot.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("queued boot catch-up was not superseded")
+	}
+	var preempted *PreemptedError
+	require.ErrorAs(t, boot.Err(), &preempted)
+	require.ErrorIs(t, boot.Err(), ErrPreempted)
+	require.ErrorIs(t, boot.Err(), context.Canceled)
+	require.Equal(t, explicit.ID(), preempted.By.ID())
+
+	<-embed.Done()
+	<-explicit.Done()
+	<-watcher.Done()
+	require.ErrorIs(t, embed.Err(), ErrPreempted)
+	require.NoError(t, explicit.Err())
+	require.NoError(t, watcher.Err())
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []Kind{KindExplicitIndex, KindWatcherBatch}, ran, "superseded boot catch-up must not run, while queued watcher batch still runs")
+}

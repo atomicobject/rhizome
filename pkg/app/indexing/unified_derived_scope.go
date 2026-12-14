@@ -138,6 +138,26 @@ func partitionRecoveredNotePaths(snapshot noteownership.Snapshot, changed, delet
 	return submitChanged, submitDeleted
 }
 
+func mergeCodeRefreshPaths(groups ...[]string) []string {
+	seen := map[string]struct{}{}
+	for _, group := range groups {
+		for _, p := range group {
+			if p != "" {
+				seen[p] = struct{}{}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func codeContextRefreshPaths(snapshot noteownership.Snapshot, full bool, recovered []string) []string {
 	keep := snapshot.CodeKeepPaths()
 	if full {

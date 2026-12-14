@@ -30,6 +30,7 @@ func (c *Collector) RenderSummary() string {
 		"ownership_transition",
 		"index_code",
 		"rebuild_call_edges",
+		"rebuild_go_package_relationships",
 		"ingest_notes",
 		"validation_projection_source",
 		"validation_projection_ontology",
@@ -46,8 +47,14 @@ func (c *Collector) RenderSummary() string {
 		"sync_ontology_body",
 		"sync_ontology_body_final",
 		"compute_graph",
-		"analyze_optimize_checkpoint",
+		"compact_vec_tables",
 		"vacuum",
+		"analyze_optimize_checkpoint",
+		"sqlite_analyze",
+		"sqlite_optimize",
+		"sqlite_quick_check",
+		"sqlite_checkpoint",
+		"validation_snapshot",
 		"total",
 	}
 	known := make(map[string]bool, len(phaseOrder))

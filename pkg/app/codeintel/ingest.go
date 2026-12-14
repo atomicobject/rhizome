@@ -38,6 +38,16 @@ type NoteIngestBuildError struct {
 	Error string
 }
 
+// preparedMarkdownWork holds the pure CPU/read-only preparation result for one
+// Markdown candidate so workers can prepare in parallel while submissions to
+// the write queue execute in canonical candidate order.
+type preparedMarkdownWork struct {
+	skipped    bool
+	buildError *NoteIngestBuildError
+	relPath    string
+	work       *codeanchor.NoteIndexWork
+}
+
 // markdownCandidateRun supplies already-selected Markdown candidates to the
 // shared Markdown processing core. Ownership selection remains outside this
 // bounded read/build/write path.
@@ -45,7 +55,8 @@ type markdownCandidateRun func(
 	context.Context,
 	func(FileCandidate) bool,
 	func(FileCandidate),
-	func(FilePayload) error,
+	func(FilePayload) (preparedMarkdownWork, error),
+	func(FilePayload, preparedMarkdownWork) error,
 ) error
 
 // codeCandidateRun supplies already-selected code candidates to the shared
@@ -270,7 +281,7 @@ func ingestMarkdownCandidateRun(ctx context.Context, service *codeanchor.Service
 		return !(ok && meta.IndexerVersion == codeanchor.NoteIndexerVersion && candidate.ModTime > 0 && meta.Mtime >= candidate.ModTime)
 	}, func(FileCandidate) {
 		skipped.Add(1)
-	}, func(payload FilePayload) error {
+	}, func(payload FilePayload) (preparedMarkdownWork, error) {
 		meta, hasMeta := codeanchor.NoteIndexMeta{}, false
 		if payload.Candidate.RelPath != "" && storedNoteMeta != nil {
 			meta, hasMeta = storedNoteMeta[payload.Candidate.RelPath]
@@ -278,19 +289,17 @@ func ingestMarkdownCandidateRun(ctx context.Context, service *codeanchor.Service
 		contentHash := HashContentBytes(payload.Content)
 		if !payload.Candidate.ForceRead && hasMeta && meta.IndexerVersion == codeanchor.NoteIndexerVersion && meta.ContentHash == contentHash {
 			// The owning metadata publication refreshes unchanged source mtimes.
-			skipped.Add(1)
-
-			return nil
+			return preparedMarkdownWork{skipped: true}, nil
 		}
 		processStarted := time.Now()
 		sourcePath := payload.Candidate.RelPath
 		source, err := noteMetadata.ProjectNoteSource(sourcePath, string(payload.Content), payload.Candidate.ModTime)
 		if err != nil {
-			return err
+			return preparedMarkdownWork{}, err
 		}
 
 		if source.Format != noteformat.FormatID("markdown") {
-			return fmt.Errorf("Markdown candidate %q has source format %q", payload.Candidate.RelPath, source.Format)
+			return preparedMarkdownWork{}, fmt.Errorf("Markdown candidate %q has source format %q", payload.Candidate.RelPath, source.Format)
 		}
 		buildCtx := ctx
 		if payload.Candidate.ForceRead {
@@ -299,33 +308,46 @@ func ingestMarkdownCandidateRun(ctx context.Context, service *codeanchor.Service
 		work, err := service.BuildNoteIndexWorkFromSource(buildCtx, source)
 		indexingperf.ObserveLatency(ctx, indexingperf.ProcessNote, time.Since(processStarted))
 		if err != nil {
-			buildErrorsMu.Lock()
-			buildErrors = append(buildErrors, NoteIngestBuildError{
-				Path:  sourcePath,
-				Error: err.Error(),
-			})
-			buildErrorsMu.Unlock()
-			indexingperf.AddCount(ctx, indexingperf.NoteindexBuildError, 1)
-
-			return nil
+			return preparedMarkdownWork{
+				buildError: &NoteIngestBuildError{
+					Path:  sourcePath,
+					Error: err.Error(),
+				},
+			}, nil
 		}
 		if work != nil {
 			work.ContentHash = contentHash
 			work.Mtime = payload.Candidate.ModTime
 		}
-		count.Add(1)
-		if payload.Candidate.RelPath != "" {
-			changedPathsMu.Lock()
-			changedPaths = append(changedPaths, payload.Candidate.RelPath)
-			changedPathsMu.Unlock()
-		}
-		if work == nil {
+		return preparedMarkdownWork{
+			relPath: payload.Candidate.RelPath,
+			work:    work,
+		}, nil
+	}, func(_ FilePayload, prepared preparedMarkdownWork) error {
+		if prepared.skipped {
+			skipped.Add(1)
 			return nil
 		}
-		if len(work.Note.DefinedAnchors) > 0 {
+		if prepared.buildError != nil {
+			buildErrorsMu.Lock()
+			buildErrors = append(buildErrors, *prepared.buildError)
+			buildErrorsMu.Unlock()
+			indexingperf.AddCount(ctx, indexingperf.NoteindexBuildError, 1)
+			return nil
+		}
+		count.Add(1)
+		if prepared.relPath != "" {
+			changedPathsMu.Lock()
+			changedPaths = append(changedPaths, prepared.relPath)
+			changedPathsMu.Unlock()
+		}
+		if prepared.work == nil {
+			return nil
+		}
+		if len(prepared.work.Note.DefinedAnchors) > 0 {
 			hasAnchors.Store(true)
 		}
-		return writeQueue.SubmitNoteIndexWork(ctx, *work)
+		return writeQueue.SubmitNoteIndexWork(ctx, *prepared.work)
 	})
 	if flushErr := writeQueue.FlushAndWait(ctx); flushErr != nil {
 		return NoteIngestResult{}, flushErr

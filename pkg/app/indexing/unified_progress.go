@@ -33,8 +33,7 @@ func newIntegratedProgress(base ProgressBar, verbose bool) *integratedProgress {
 		verbose: verbose,
 		segEnd:  mainPhaseEnd,
 	}
-	p.SetStage("Indexing code")
-	p.base.Update(0, unifiedProgressTotal)
+	p.updateLabelAndProgress("Indexing code", 0, unifiedProgressTotal)
 	return p
 }
 
@@ -77,13 +76,31 @@ func (p *integratedProgress) Update(done, total int) {
 	p.base.Update(overall, unifiedProgressTotal)
 }
 
+func (p *integratedProgress) setLabel(label string) {
+	if setter, ok := p.base.(interface{ SetLabel(string) }); ok {
+		setter.SetLabel(label)
+	}
+}
+
+func (p *integratedProgress) updateLabelAndProgress(label string, done, total int) {
+	label = strings.TrimSpace(label)
+	if updater, ok := p.base.(interface{ SetLabelAndUpdate(string, int, int) }); ok {
+		updater.SetLabelAndUpdate(label, done, total)
+		return
+	}
+	if label != "" {
+		p.setLabel(label)
+	}
+	p.base.Update(done, total)
+}
+
 func (p *integratedProgress) SetStage(label string) {
 	if p == nil {
 		return
 	}
-	if setter, ok := p.base.(interface{ SetLabel(string) }); ok {
-		setter.SetLabel(label)
-	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.updateLabelAndProgress(label, p.lastDone, unifiedProgressTotal)
 }
 
 func (p *integratedProgress) SetSegment(start, end int) {
@@ -114,23 +131,17 @@ func (p *integratedProgress) Finish(label string) {
 	if p == nil {
 		return
 	}
-	if strings.TrimSpace(label) != "" {
-		p.SetStage(label)
-	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.segStart = finalPhaseEnd
 	p.segEnd = finalPhaseEnd
 	p.lastDone = unifiedProgressTotal
-	p.mu.Unlock()
-	p.base.Update(unifiedProgressTotal, unifiedProgressTotal)
+	p.updateLabelAndProgress(label, unifiedProgressTotal, unifiedProgressTotal)
 }
 
 func (p *integratedProgress) AdvanceTo(label string, value int) {
 	if p == nil {
 		return
-	}
-	if strings.TrimSpace(label) != "" {
-		p.SetStage(label)
 	}
 	if value < 0 {
 		value = 0
@@ -139,11 +150,12 @@ func (p *integratedProgress) AdvanceTo(label string, value int) {
 		value = unifiedProgressTotal
 	}
 	p.mu.Lock()
-	p.segStart = value
-	p.segEnd = value
+	defer p.mu.Unlock()
 	if p.lastDone < value {
 		p.lastDone = value
 	}
-	p.mu.Unlock()
-	p.base.Update(value, unifiedProgressTotal)
+	done := p.lastDone
+	p.segStart = done
+	p.segEnd = done
+	p.updateLabelAndProgress(label, done, unifiedProgressTotal)
 }

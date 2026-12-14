@@ -214,6 +214,16 @@ func (s *CodeStore) migrateDomainStepTx(ctx context.Context, tx *sql.Tx, from, t
 		if err := addColumnIfMissingTx(ctx, tx, codeTableEmbeddingCache, "format", "TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err
 		}
+	case 14:
+		for _, idx := range []string{
+			"idx_codeemb_intel_code_anchors_path",
+			"idx_code_item_embeddings_item_row_id",
+			"idx_code_items_anchor_row_id",
+		} {
+			if _, err := tx.ExecContext(ctx, `DROP INDEX IF EXISTS `+idx); err != nil {
+				return err
+			}
+		}
 	default:
 		return fmt.Errorf("unsupported code embeddings migration %d->%d", from, to)
 	}

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Incremental `rzm index` runs are substantially faster on large repositories: vector updates and reads use direct point lookups, retired vectors are cleaned up and bloated `sqlite-vec` tables compact automatically on upgrade and maintenance, unchanged code symbols keep their stored identity and vectors across edits, final code-context sync scopes to impacted callers, validation fingerprinting and Go/note/graph passes run in parallel, explicit indexing supersedes queued boot catch-up runs, and CLI progress labels update cleanly across stages.
 - Knowledge Base opens claims and citations sooner in large vaults. Lists, dashboards, inquiry scripts, and audits read fewer unrelated records.
 - Ask the Knowledge Base to ingest a transcript and it now curates the affected records and refreshes Neighborhood and Area summaries in the same run. Weekly reviews look for patterns across sources. Use `kb-ingest`, `kb-curate`, `kb-next` or `kb-brief` to start a workflow directly.
 - Rhizome’s skill authoring guide now shows how to use the index to narrow a search before opening notes. The Knowledge Base and Agentic Engineering skills explain how to check sources, conflicting claims and delivery evidence.

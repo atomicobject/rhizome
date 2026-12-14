@@ -43,15 +43,25 @@ func BindWriterHandlers(handlers indexwriter.Handlers, service *anchors.Service,
 		if len(work.ChangedCodePaths) > 0 || work.DefDeltas.HasChanges() {
 			indexingperf.AddCount(ctx, indexingperf.CallEdgesRecomputeStructuralChange, 1)
 			end := indexingperf.StartSpan(ctx, "rebuild_call_edges")
-			plan, err := service.PlanCallEdgeRebuildForDefDeltas(ctx, work.ChangedCallerPaths, work.DefDeltas)
+			var (
+				rebuildPaths []string
+				err          error
+			)
+			if work.HasPlannedCallEdgePaths {
+				rebuildPaths = work.PlannedCallEdgePaths
+			} else {
+				var plan anchors.CallEdgeRebuildPlan
+				plan, err = service.PlanCallEdgeRebuildForDefDeltas(ctx, work.ChangedCallerPaths, work.DefDeltas)
+				rebuildPaths = plan.Paths
+			}
 			if err == nil {
-				err = service.RebuildParserCallEdgesForPaths(ctx, plan.Paths)
+				err = service.RebuildParserCallEdgesForPaths(ctx, rebuildPaths)
 			}
 			end(err)
 			if err != nil {
 				return err
 			}
-			if err := service.RebuildGoPackageRelationshipsForPaths(ctx, mergePaths(work.ChangedCodePaths, plan.Paths)); err != nil {
+			if err := service.RebuildGoPackageRelationshipsForPaths(ctx, mergePaths(work.ChangedCodePaths, rebuildPaths)); err != nil {
 				return err
 			}
 		}

@@ -1,6 +1,7 @@
 package validationrun
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
@@ -21,11 +23,9 @@ import (
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/actiondef"
 	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
-	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/taskdef"
-	"github.com/bmatcuk/doublestar/v4"
 )
 
 func computeInternalFilesDigest(
@@ -36,67 +36,121 @@ func computeInternalFilesDigest(
 	selectedChecks []string,
 	noteMetadata notemeta.Indexer,
 ) (string, error) {
-	h := sha256.New()
-	_, _ = h.Write([]byte("internal-files:v2\n"))
-	buf := make([]byte, 32*1024)
-
-	// Core config and ignore files (matches classifyInternalChange).
-	for _, rel := range []string{".rhizome/config.yml", ".rhizome/ignore", ".obsidianignore"} {
-		hashSingleFile(h, root, rel, buf)
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-
-	// Pending repair journal evidence blocks ordinary validation.
-	hashRepairJournalDir(h, root, buf)
-
-	// Module folder inventory (valid + invalid module names).
-	validModules, invalidModules, modErr := assetroots.Modules(root)
-	if modErr != nil {
-		writeFingerprintField(h, "modules-err", sanitizeRootError(root, modErr))
-	}
-	writeFingerprintField(h, "modules-valid", strings.Join(validModules, "\x00"))
-	writeFingerprintField(h, "modules-invalid", strings.Join(invalidModules, "\x00"))
-
-	// Always hash flat + module recipe asset directories.
-	hashRecipeAssetRoots(h, root, buf)
-
 	hasCheck := func(id string) bool {
 		return slices.Contains(selectedChecks, id)
 	}
 
-	if hasCheck(validate.CheckQueryRecipes) || hasCheck(validate.CheckViews) {
-		hashDefaultQueryRecipes(h, root, buf)
-	}
-	if hasCheck(validate.CheckViews) {
-		hashViewRoots(h, root, buf)
-	}
-	if hasCheck(validate.CheckTasks) {
-		hashTaskRoots(h, root, buf)
-	}
-	if hasCheck(validate.CheckActions) {
-		hashActionRoots(h, root, buf)
-	}
-	if hasCheck(validate.CheckCompanionDocs) {
-		hashCompanionDocTargets(h, root)
-	}
-	if hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckFragileExternal) || hasCheck(validate.CheckLinkHygiene) {
-		starterTemplates, err := hashNonNoteVaultFiles(ctx, h, root, vaultDef, local, noteMetadata, buf)
-		if err != nil {
-			return "", err
+	needNonNote := hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckFragileExternal) || hasCheck(validate.CheckLinkHygiene)
+	needGit := hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckIdentifiers)
+	needCodeScan := hasCheck(validate.CheckOntology) || hasCheck(validate.CheckOrphanBlockIDs)
+
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		coreBuf     bytes.Buffer
+		nonNoteBuf  bytes.Buffer
+		gitBuf      bytes.Buffer
+		codeScanBuf bytes.Buffer
+		nonNoteErr  error
+		codeScanErr error
+		wg          sync.WaitGroup
+	)
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		buf := make([]byte, 32*1024)
+		// Core config and ignore files (matches classifyInternalChange).
+		for _, rel := range []string{".rhizome/config.yml", ".rhizome/ignore", ".obsidianignore"} {
+			hashSingleFile(&coreBuf, root, rel, buf)
 		}
-		hashStarterTemplateFiles(h, root, starterTemplates, buf)
-	}
-	if hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckIdentifiers) {
-		hashGitLinkEvidence(ctx, h, root, buf)
-	}
-	if hasCheck(validate.CheckOntology) || hasCheck(validate.CheckOrphanBlockIDs) {
-		if err := hashCodeScanFiles(ctx, h, root, local, buf); err != nil {
-			return "", err
+
+		// Pending repair journal evidence blocks ordinary validation.
+		hashRepairJournalDir(&coreBuf, root, buf)
+
+		// Module folder inventory (valid + invalid module names).
+		validModules, invalidModules, modErr := assetroots.Modules(root)
+		if modErr != nil {
+			writeFingerprintField(&coreBuf, "modules-err", sanitizeRootError(root, modErr))
 		}
+		writeFingerprintField(&coreBuf, "modules-valid", strings.Join(validModules, "\x00"))
+		writeFingerprintField(&coreBuf, "modules-invalid", strings.Join(invalidModules, "\x00"))
+
+		// Always hash flat + module recipe asset directories.
+		hashRecipeAssetRoots(&coreBuf, root, buf)
+
+		if hasCheck(validate.CheckQueryRecipes) || hasCheck(validate.CheckViews) {
+			hashDefaultQueryRecipes(&coreBuf, root, buf)
+		}
+		if hasCheck(validate.CheckViews) {
+			hashViewRoots(&coreBuf, root, buf)
+		}
+		if hasCheck(validate.CheckTasks) {
+			hashTaskRoots(&coreBuf, root, buf)
+		}
+		if hasCheck(validate.CheckActions) {
+			hashActionRoots(&coreBuf, root, buf)
+		}
+		if hasCheck(validate.CheckCompanionDocs) {
+			hashCompanionDocTargets(&coreBuf, root)
+		}
+	}()
+
+	if needNonNote {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, 32*1024)
+			starterTemplates, err := hashNonNoteVaultFiles(workCtx, &nonNoteBuf, root, vaultDef, local, noteMetadata, buf)
+			if err != nil {
+				nonNoteErr = err
+				cancel()
+				return
+			}
+			hashStarterTemplateFiles(&nonNoteBuf, root, starterTemplates, buf)
+		}()
 	}
 
+	if needGit {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, 32*1024)
+			hashGitLinkEvidence(workCtx, &gitBuf, root, buf)
+		}()
+	}
+
+	if needCodeScan {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, 32*1024)
+			if err := hashCodeScanFiles(workCtx, &codeScanBuf, root, local, buf); err != nil {
+				codeScanErr = err
+				cancel()
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	if err := firstFingerprintError(ctx, nonNoteErr, codeScanErr); err != nil {
+		return "", err
+	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+
+	h := sha256.New()
+	_, _ = h.Write([]byte("internal-files:v2\n"))
+	_, _ = h.Write(coreBuf.Bytes())
+	_, _ = h.Write(nonNoteBuf.Bytes())
+	_, _ = h.Write(gitBuf.Bytes())
+	_, _ = h.Write(codeScanBuf.Bytes())
 	return fmt.Sprintf("sha256:%x", h.Sum(nil)), nil
 }
 
@@ -392,66 +446,4 @@ func hashStarterTemplateFiles(h hashWriter, root string, templates []string, buf
 	for _, rel := range templates {
 		hashSingleFile(h, root, rel, buf)
 	}
-}
-
-// hashCodeScanFiles hashes the live code.scan files read by
-// RunIdentifierBlockIDMigration (default ontology check) and orphan-block-ids
-// via coderefs.ScanConfigured.
-func hashCodeScanFiles(ctx context.Context, h hashWriter, root string, local *repoconfig.LocalConfig, buf []byte) error {
-	includes, excludes := repoconfig.NormalizeCodeRefPatterns(*local)
-	if len(includes) == 0 {
-		writeFingerprintField(h, "code-scan", "none")
-		return nil
-	}
-	seen := make(map[string]struct{})
-	var matched []string
-	var errs []string
-	fsys := os.DirFS(root)
-	for _, pattern := range includes {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		matches, err := doublestar.Glob(fsys, pattern, doublestar.WithFailOnIOErrors())
-		if err != nil {
-			errs = append(errs, pattern+":"+sanitizeRootError(root, err))
-			continue
-		}
-		for _, match := range matches {
-			excluded := false
-			for _, excl := range excludes {
-				if ok, _ := doublestar.Match(excl, match); ok {
-					excluded = true
-					break
-				}
-			}
-			if excluded {
-				continue
-			}
-			if _, ok := seen[match]; ok {
-				continue
-			}
-			seen[match] = struct{}{}
-			info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(match)))
-			if statErr != nil {
-				errs = append(errs, match+":"+sanitizeRootError(root, statErr))
-				continue
-			}
-			if info.IsDir() || info.Size() > coderefs.MaxFileSizeBytes {
-				continue
-			}
-			matched = append(matched, filepath.ToSlash(match))
-		}
-	}
-	sort.Strings(errs)
-	for _, msg := range errs {
-		writeFingerprintField(h, "code-scan-err", msg)
-	}
-	sort.Strings(matched)
-	for _, rel := range matched {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		hashStreamedFile(h, "code-scan", rel, filepath.Join(root, filepath.FromSlash(rel)), root, buf)
-	}
-	return nil
 }

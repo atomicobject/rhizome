@@ -161,19 +161,26 @@ func (t *TSIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSummar
 		return FileSummary{FilePath: filePath, Lang: LangTS, ParseStatus: ParseTimeout}, nil
 	}
 	defer t.parserPool.Put(parser)
-	defer tree.Close()
 	root := tree.RootNode()
 	parseErrored := root.HasError()
+	parseStatus := ParseOK
+	if parseErrored {
+		if recoveredTree, ok := recoverTSTree(parser, content, root, ext == ".tsx", parseTimeout); ok {
+			tree.Close()
+			tree = recoveredTree
+			root = tree.RootNode()
+			parseErrored = false
+			parseStatus = ParseRecovered
+		} else {
+			parseStatus = ParseErrored
+		}
+	}
+	defer tree.Close()
 
 	summary := FileSummary{
-		FilePath: filePath,
-		Lang:     LangTS,
-		ParseStatus: func() ParseStatus {
-			if parseErrored {
-				return ParseErrored
-			}
-			return ParseOK
-		}(),
+		FilePath:    filePath,
+		Lang:        LangTS,
+		ParseStatus: parseStatus,
 	}
 	summary.PackageDoc = tsFileDocComment(content)
 

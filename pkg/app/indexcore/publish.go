@@ -393,12 +393,14 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if request.ForceOntology {
 		ontologyChanged = noteStrings(d.CompleteNotePaths())
 	}
-	extraCodeScopes, err := extraDerivedCodeScopes(ctx, store, anchorLinks, result.Code, retiredCode, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, markedGlobal)
+	extraCodePlan, err := extraDerivedCodeScopes(ctx, service, store, anchorLinks, result.Code, retiredCode, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, markedGlobal, d.Recovery)
 	if err != nil {
 		return result, err
 	}
-	if len(extraCodeScopes) > 0 {
-		work, err := writer.SubmitDerivedDirty(ctx, extraCodeScopes)
+	result.ImpactedCodeContextPaths = extraCodePlan.impactedCodePaths
+	result.CodeContextGlobalFallback = extraCodePlan.globalFallback
+	if len(extraCodePlan.scopes) > 0 {
+		work, err := writer.SubmitDerivedDirty(ctx, extraCodePlan.scopes)
 		if err != nil {
 			return result, err
 		}
@@ -406,7 +408,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			tickets[w.DerivedScope] = w
 		}
 	}
-	if err := writer.SubmitStructuralFinalize(ctx, indexwriter.StructuralFinalize{ChangedCodePaths: mergePaths(result.Code.IndexedPaths, retiredCode), ChangedCallerPaths: result.Code.ChangedCallerPaths, DefDeltas: result.Code.DefDeltas, AffectedAnchorIDs: d.Reconciliation.AffectedAnchorIDs(), Complete: d.FullDiscovery, RecomputeScopes: result.Code.Indexed > 0 || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 || d.Recovery}); err != nil {
+	if err := writer.SubmitStructuralFinalize(ctx, indexwriter.StructuralFinalize{ChangedCodePaths: mergePaths(result.Code.IndexedPaths, retiredCode), ChangedCallerPaths: result.Code.ChangedCallerPaths, DefDeltas: result.Code.DefDeltas, PlannedCallEdgePaths: extraCodePlan.plannedCallEdgePaths, HasPlannedCallEdgePaths: extraCodePlan.hasPlannedCallEdgePaths, AffectedAnchorIDs: d.Reconciliation.AffectedAnchorIDs(), Complete: d.FullDiscovery, RecomputeScopes: result.Code.Indexed > 0 || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 || d.Recovery}); err != nil {
 		return result, err
 	}
 	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {

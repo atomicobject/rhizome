@@ -12,6 +12,10 @@ import (
 	codeindex "github.com/atomicobject/rhizome/pkg/embeddings/codeindex"
 )
 
+type intelAnchorsByPaths interface {
+	IntelAnchorsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.IntelAnchor, error)
+}
+
 type intelAnchorsByPath interface {
 	IntelAnchorsByPath(ctx context.Context, path string) ([]codeanchor.IntelAnchor, error)
 }
@@ -129,13 +133,10 @@ func (s *Syncer) SyncPaths(ctx context.Context, paths []string) error {
 	return s.EmbedWithoutSyncMark(ctx, plan)
 }
 
-// PlanPaths prepares code embedding work for specific code paths only.
+// PlanPaths prepares code embedding work for specific code paths only in a
+// single post-barrier pass (without splitting into early and deferred passes).
 func (s *Syncer) PlanPaths(ctx context.Context, paths []string) (SyncPlan, error) {
-	prepared, err := s.PreparePathsEarly(ctx, paths)
-	if err != nil {
-		return SyncPlan{}, err
-	}
-	return s.PlanPreparedPaths(ctx, prepared)
+	return s.planPaths(ctx, paths, nil)
 }
 
 // PreparePathsEarly loads path-scoped semantic inputs that are safe to compute
@@ -152,14 +153,42 @@ func (s *Syncer) PreparePathsEarly(ctx context.Context, paths []string) (Prepare
 // PlanPublishedPaths uses source bytes sealed by the coordinator against the
 // structural source hash, so unseen filesystem edits cannot enter an old plan.
 func (s *Syncer) PlanPublishedPaths(ctx context.Context, paths []string, loader FileLoader) (SyncPlan, error) {
-	prepared, err := s.preparePathsEarly(ctx, paths, loader)
+	return s.planPaths(ctx, paths, loader)
+}
+
+func (s *Syncer) planPaths(ctx context.Context, paths []string, publishedLoader FileLoader) (SyncPlan, error) {
+	prepared, err := s.loadPreparedPaths(ctx, paths, publishedLoader)
 	if err != nil {
 		return SyncPlan{}, err
 	}
-	return s.PlanPreparedPaths(ctx, prepared)
+	if len(prepared.paths) == 0 {
+		return SyncPlan{skipEmbed: true}, nil
+	}
+	forceReembed, err := s.preparedPathsForceReembed(ctx)
+	if err != nil {
+		return SyncPlan{}, err
+	}
+	s.progressf("Building chunks")
+	tasks, err := s.buildTasksForPreparedPaths(ctx, prepared)
+	if err != nil {
+		return SyncPlan{}, err
+	}
+	if len(tasks) == 0 {
+		return SyncPlan{skipEmbed: true}, nil
+	}
+	return s.planTasksForEmbedding(ctx, tasks, forceReembed)
 }
 
 func (s *Syncer) preparePathsEarly(ctx context.Context, paths []string, publishedLoader FileLoader) (PreparedCodePaths, error) {
+	prepared, err := s.loadPreparedPaths(ctx, paths, publishedLoader)
+	if err != nil || len(prepared.paths) == 0 {
+		return prepared, err
+	}
+	s.prepareEarlyTasks(ctx, &prepared)
+	return prepared, nil
+}
+
+func (s *Syncer) loadPreparedPaths(ctx context.Context, paths []string, publishedLoader FileLoader) (PreparedCodePaths, error) {
 	if s.Index == nil || s.Provider == nil || s.Intel == nil {
 		return PreparedCodePaths{}, errors.New("syncer requires index, provider, and intel source")
 	}
@@ -196,13 +225,11 @@ func (s *Syncer) preparePathsEarly(ctx context.Context, paths []string, publishe
 		return PreparedCodePaths{}, err
 	}
 
-	prepared := PreparedCodePaths{
+	return PreparedCodePaths{
 		paths:             normalized,
 		moduleByPath:      moduleByPath,
-		fileContentByPath: preloadCodePathContents(normalized, loader),
-	}
-	s.prepareEarlyTasks(ctx, &prepared)
-	return prepared, nil
+		fileContentByPath: s.preloadCodePathContents(ctx, normalized, loader),
+	}, nil
 }
 
 // PrepareCodeIndexWorksEarly builds prepared semantic work directly from fresh
@@ -248,7 +275,7 @@ func (s *Syncer) PrepareCodeIndexWorksEarly(ctx context.Context, works []codeanc
 	prepared := PreparedCodePaths{
 		paths:             paths,
 		moduleByPath:      moduleByPath,
-		fileContentByPath: preloadCodePathContents(paths, loader),
+		fileContentByPath: s.preloadCodePathContents(ctx, paths, loader),
 	}
 	s.prepareEarlyTasks(ctx, &prepared)
 	return prepared, nil

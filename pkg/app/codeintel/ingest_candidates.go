@@ -2,9 +2,11 @@ package codeintel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -120,8 +122,14 @@ func IngestMarkdownCandidatesWithSources(ctx context.Context, service *codeancho
 	if err != nil {
 		return NoteIngestResult{}, err
 	}
-	return ingestMarkdownCandidateRun(ctx, service, writeQueue, noteMetadata, func(ctx context.Context, shouldRead func(FileCandidate) bool, onSkip func(FileCandidate), process func(FilePayload) error) error {
-		return processMarkdownCandidatesWithSources(ctx, candidates, sealedSources, progress, shouldRead, onSkip, process)
+	return ingestMarkdownCandidateRun(ctx, service, writeQueue, noteMetadata, func(
+		ctx context.Context,
+		shouldRead func(FileCandidate) bool,
+		onSkip func(FileCandidate),
+		prepare func(FilePayload) (preparedMarkdownWork, error),
+		commit func(FilePayload, preparedMarkdownWork) error,
+	) error {
+		return processMarkdownCandidatesWithSourcesOrdered(ctx, candidates, sealedSources, progress, shouldRead, onSkip, prepare, commit)
 	})
 }
 
@@ -134,34 +142,216 @@ func processMarkdownCandidatesWithSources(
 	onSkip func(FileCandidate),
 	process func(FilePayload) error,
 ) error {
+	if process == nil {
+		return processMarkdownCandidatesWithSourcesOrdered[struct{}](ctx, candidates, sources, progress, shouldRead, onSkip, nil, nil)
+	}
+	return processMarkdownCandidatesWithSourcesOrdered(
+		ctx,
+		candidates,
+		sources,
+		progress,
+		shouldRead,
+		onSkip,
+		func(payload FilePayload) (struct{}, error) {
+			return struct{}{}, process(payload)
+		},
+		nil,
+	)
+}
+
+func processMarkdownCandidatesWithSourcesOrdered[T any](
+	ctx context.Context,
+	candidates []FileCandidate,
+	sources map[paths.NotePath]noteformat.AuthoredSource,
+	progress *ProgressCallbacks,
+	shouldRead func(FileCandidate) bool,
+	onSkip func(FileCandidate),
+	prepare func(FilePayload) (T, error),
+	commit func(FilePayload, T) error,
+) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	type preloadedCandidate struct {
+		candidate FileCandidate
+		source    noteformat.AuthoredSource
+	}
+	preloaded := make([]preloadedCandidate, 0, len(sources))
 	fromFilesystem := make([]FileCandidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		source, preloaded := sources[paths.NotePath(candidate.RelPath)]
-		if !preloaded {
+		source, ok := sources[paths.NotePath(candidate.RelPath)]
+		if !ok {
 			fromFilesystem = append(fromFilesystem, candidate)
 			continue
 		}
-		indexingperf.AddCount(ctx, indexingperf.FsDiscovered, 1)
-		if progress != nil && progress.OnDiscovered != nil {
-			progress.OnDiscovered(candidate)
+		preloaded = append(preloaded, preloadedCandidate{candidate: candidate, source: source})
+	}
+	if len(preloaded) > 0 && prepare != nil {
+		workerCount := ClampIndexWorkers(runtime.GOMAXPROCS(0))
+		if workerCount > len(preloaded) {
+			workerCount = len(preloaded)
 		}
-		if shouldRead != nil && !shouldRead(candidate) {
-			if onSkip != nil {
-				onSkip(candidate)
-			}
-			indexingperf.AddCount(ctx, indexingperf.FsCompleted, 1)
-			if progress != nil && progress.OnCompleted != nil {
-				progress.OnCompleted(candidate)
-			}
-			continue
+		if workerCount < 1 {
+			workerCount = 1
 		}
-		if err := process(FilePayload{Candidate: candidate, Content: source.Bytes()}); err != nil {
+		runCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		type indexedJob struct {
+			index   int
+			payload FilePayload
+		}
+		type preparedResult struct {
+			index   int
+			payload FilePayload
+			value   T
+			err     error
+		}
+
+		// Bound the number of in-flight prepared payloads so out-of-order worker
+		// completions cannot accumulate unboundedly while awaiting canonical commit.
+		windowSize := workerCount * 4
+		jobCh := make(chan indexedJob, windowSize)
+		resCh := make(chan preparedResult, windowSize)
+		windowSem := make(chan struct{}, windowSize)
+
+		var workers sync.WaitGroup
+		for range workerCount {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				for job := range jobCh {
+					if runCtx.Err() != nil {
+						<-windowSem
+						return
+					}
+					val, err := prepare(job.payload)
+					res := preparedResult{index: job.index, payload: job.payload, value: val, err: err}
+					if err != nil {
+						cancel()
+					}
+					resCh <- res
+				}
+			}()
+		}
+
+		var enqueueErr error
+		var enqueueWG sync.WaitGroup
+		enqueueWG.Add(1)
+		go func() {
+			defer enqueueWG.Done()
+			defer close(jobCh)
+			nextIndex := 0
+			for _, item := range preloaded {
+				if err := runCtx.Err(); err != nil {
+					enqueueErr = err
+					return
+				}
+				indexingperf.AddCount(runCtx, indexingperf.FsDiscovered, 1)
+				if progress != nil && progress.OnDiscovered != nil {
+					progress.OnDiscovered(item.candidate)
+				}
+				if shouldRead != nil && !shouldRead(item.candidate) {
+					if onSkip != nil {
+						onSkip(item.candidate)
+					}
+					indexingperf.AddCount(runCtx, indexingperf.FsCompleted, 1)
+					reportCandidateCompleted(progress, item.candidate)
+					continue
+				}
+				select {
+				case <-runCtx.Done():
+					enqueueErr = runCtx.Err()
+					return
+				case windowSem <- struct{}{}:
+				}
+				job := indexedJob{
+					index:   nextIndex,
+					payload: FilePayload{Candidate: item.candidate, Content: item.source.Bytes()},
+				}
+				nextIndex++
+				select {
+				case <-runCtx.Done():
+					<-windowSem
+					enqueueErr = runCtx.Err()
+					return
+				case jobCh <- job:
+				}
+			}
+		}()
+
+		go func() {
+			enqueueWG.Wait()
+			workers.Wait()
+			close(resCh)
+		}()
+
+		pending := make(map[int]preparedResult, windowSize)
+		nextCommit := 0
+		var firstErr error
+		var firstNonCanceledErr error
+		recordErr := func(err error) {
+			if err == nil {
+				return
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			if firstNonCanceledErr == nil && !errors.Is(err, context.Canceled) {
+				firstNonCanceledErr = err
+			}
+			cancel()
+		}
+
+		for res := range resCh {
+			if res.err != nil {
+				recordErr(res.err)
+			}
+			pending[res.index] = res
+			for {
+				ready, ok := pending[nextCommit]
+				if !ok {
+					break
+				}
+				delete(pending, nextCommit)
+				<-windowSem
+				nextCommit++
+				if firstErr != nil {
+					continue
+				}
+				if ready.err != nil {
+					recordErr(ready.err)
+					continue
+				}
+				if commit != nil {
+					if err := commit(ready.payload, ready.value); err != nil {
+						recordErr(err)
+						continue
+					}
+				}
+				indexingperf.AddCount(runCtx, indexingperf.FsCompleted, 1)
+				reportCandidateCompleted(progress, ready.payload.Candidate)
+			}
+		}
+		for range pending {
+			<-windowSem
+		}
+
+		if ctx.Err() == nil && firstNonCanceledErr != nil {
+			return firstNonCanceledErr
+		}
+		if firstErr != nil {
+			return firstErr
+		}
+		if enqueueErr != nil {
+			return enqueueErr
+		}
+		if err := runCtx.Err(); err != nil {
 			return err
 		}
-		indexingperf.AddCount(ctx, indexingperf.FsCompleted, 1)
-		if progress != nil && progress.OnCompleted != nil {
-			progress.OnCompleted(candidate)
-		}
+	}
+	if len(fromFilesystem) == 0 {
+		return nil
 	}
 	return ProcessCandidates(ctx, fromFilesystem, CandidateProcessOptions{
 		WorkerCount: ClampIndexWorkers(runtime.GOMAXPROCS(0)),
@@ -169,5 +359,17 @@ func processMarkdownCandidatesWithSources(
 		OnReadError: func(_ context.Context, candidate FileCandidate, err error) error {
 			return &MarkdownCandidateReadError{Path: candidate.RelPath, Err: err}
 		},
-	}, shouldRead, onSkip, process)
+	}, shouldRead, onSkip, func(payload FilePayload) error {
+		if prepare == nil {
+			return nil
+		}
+		val, err := prepare(payload)
+		if err != nil {
+			return err
+		}
+		if commit == nil {
+			return nil
+		}
+		return commit(payload, val)
+	})
 }

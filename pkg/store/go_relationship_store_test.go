@@ -222,3 +222,34 @@ func goRelationshipSchemaSQL(t *testing.T, kind, name string) string {
 func goRelationshipSummary(key codeanchor.GoPackageKey, sourcePath, hash string) codeanchor.FileSummary {
 	return codeanchor.FileSummary{FilePath: sourcePath, Lang: codeanchor.LangGo, Hash: hash, ParseStatus: codeanchor.ParseOK, GoPackage: &key}
 }
+
+func TestGoPackageRelationshipStates(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "go-states.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	key := codeanchor.GoPackageKey{ImportPath: "example.com/app/alpha", Directory: "alpha", PackageName: "alpha", BuildVariant: codeanchor.CurrentGoBuildVariant()}
+	summary := goRelationshipSummary(key, "alpha/a.go", "hash-v1")
+	require.NoError(t, store.ApplyCodePersistenceBatch(ctx, codeanchor.CodePersistenceBatch{Summaries: []codeanchor.FileSummary{summary}}))
+
+	snapshots, err := store.GoPackageSnapshotsForPaths(ctx, []string{"alpha/a.go"})
+	require.NoError(t, err)
+	require.Len(t, snapshots, 1)
+
+	require.NoError(t, store.ReplaceGoPackageRelationships(ctx, []codeanchor.GoPackageRelationshipReplacement{{
+		Package:          snapshots[0].Package,
+		MembershipDigest: snapshots[0].MembershipDigest,
+		AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+		Complete:         true,
+	}}))
+
+	states, err := store.GoPackageRelationshipStates(ctx, []string{key.StorageKey(), "missing/pkg"})
+	require.NoError(t, err)
+	require.Len(t, states, 1)
+	got := states[key.StorageKey()]
+	require.Equal(t, key.StorageKey(), got.PackageKey)
+	require.Equal(t, snapshots[0].MembershipDigest, got.MembershipDigest)
+	require.Equal(t, codeanchor.GoRelationshipAnalyzerVersion, got.AnalyzerVersion)
+	require.True(t, got.Valid)
+}

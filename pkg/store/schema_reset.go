@@ -6,7 +6,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	"strings"
-	"sync"
 )
 
 // ResetDomain drops and recreates the code-index domain tables (code anchors + intel + doc_links).
@@ -137,12 +136,15 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 			"idx_anchor_scopes_symbol",
 			"idx_anchor_scopes_call_file",
 			"idx_intel_code_anchors_path",
+			"idx_codeemb_intel_code_anchors_path",
 			"idx_intel_code_anchors_fqn",
 			"idx_intel_code_anchors_lang_fqn",
 			"idx_intel_edges_dst_kind",
 			"idx_intel_edges_src_kind",
 			"idx_intel_edges_kind_dst",
 			"idx_intel_edges_kind_src",
+			"idx_intel_edges_src_row",
+			"idx_intel_edges_dst_row",
 			"idx_intel_edges_mentions_dst",
 			"idx_intel_symbol_refs_dst_target",
 			"idx_intel_symbol_refs_owner",
@@ -167,6 +169,7 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 			"idx_intel_rationale_fts_rowid",
 			"idx_intel_chunks_owner",
 			"idx_intel_chunks_owner_id",
+			"idx_intel_chunks_owner_row",
 			"idx_intent_embeddings_intent",
 			"idx_doc_links_dst",
 			"idx_doc_links_dst_path",
@@ -316,7 +319,7 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 				return err
 			}
 		}
-		s.vecReady = sync.Map{}
+		s.clearVecReadyCache()
 		return nil
 	})
 }

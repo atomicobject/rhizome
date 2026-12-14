@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
@@ -19,35 +21,122 @@ func (s *Store) requireIntelVecPrimary(ctx context.Context) error {
 	return nil
 }
 
+func sqliteSchemaVersionQuery(ctx context.Context, q sqlQueryer) (int64, error) {
+	var ver int64
+	if err := q.QueryRowContext(ctx, `PRAGMA schema_version`).Scan(&ver); err != nil {
+		return 0, err
+	}
+	return ver, nil
+}
+
+func (s *Store) hasVecReadyForSchemaVer(schemaVer int64, dims int) bool {
+	s.vecReadyMu.Lock()
+	defer s.vecReadyMu.Unlock()
+	if s.vecReady == nil || s.vecReadySchemaVer != schemaVer {
+		if schemaVer > s.vecReadySchemaVer {
+			s.vecReady = nil
+			s.vecReadySchemaVer = schemaVer
+		}
+		return false
+	}
+	_, ok := s.vecReady[dims]
+	return ok
+}
+
+func (s *Store) markVecTableReady(schemaVer int64, dimsList ...int) {
+	if len(dimsList) == 0 || schemaVer <= 0 {
+		return
+	}
+	s.vecReadyMu.Lock()
+	defer s.vecReadyMu.Unlock()
+	if schemaVer < s.vecReadySchemaVer {
+		return
+	}
+	if s.vecReady == nil || s.vecReadySchemaVer != schemaVer {
+		s.vecReady = make(map[int]struct{}, len(dimsList))
+		s.vecReadySchemaVer = schemaVer
+	}
+	for _, dims := range dimsList {
+		if dims > 0 {
+			s.vecReady[dims] = struct{}{}
+		}
+	}
+}
+
+func (s *Store) clearVecReadyCache() {
+	s.vecReadyMu.Lock()
+	s.vecReady = nil
+	s.vecReadySchemaVer = 0
+	s.vecReadyMu.Unlock()
+}
+
 func (s *Store) ensureIntelVecMirror(ctx context.Context, dims int) error {
 	if dims <= 0 {
 		return fmt.Errorf("invalid vec dimensions: %d", dims)
 	}
-	if _, ok := s.vecReady.Load(dims); ok {
-		return nil
-	}
-	ctx = indexingperf.WithOp(ctx, "intel.ensure_vec_mirror")
 	// Mark vector schema work observable even when the existing table makes the
 	// correct query path a zero-statement read.
 	indexingperf.MarkCountAvailable(ctx, indexingperf.AgentStartOpSchemaStatements)
-	table := intelVecTableName(dims)
-	exists, err := s.tableExists(ctx, table)
+
+	schemaVer, err := sqliteSchemaVersionQuery(ctx, s.db)
 	if err != nil {
 		return err
 	}
+	if s.hasVecReadyForSchemaVer(schemaVer, dims) {
+		return nil
+	}
+	ctx = indexingperf.WithOp(ctx, "intel.ensure_vec_mirror")
+	table := intelVecTableName(dims)
+
+	// Probe table existence and schema_version in one read-only snapshot so the
+	// cached version is guaranteed to match the proven existence of the table.
+	snapTx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	snapVer, snapErr := sqliteSchemaVersionQuery(ctx, snapTx)
+	var exists bool
+	if snapErr == nil {
+		exists, snapErr = tableExistsQuery(ctx, snapTx, table)
+	}
+	_ = snapTx.Rollback()
+	if snapErr != nil {
+		return snapErr
+	}
 	if exists {
-		s.vecReady.Store(dims, struct{}{})
+		s.markVecTableReady(snapVer, dims)
 		return nil
 	}
 	if s.readOnly {
 		return fmt.Errorf("indexed vector table for %d dimensions is missing; run `rzm index`", dims)
 	}
 
+	var createdVer int64
 	if err := s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {
-		return createIntelVecTable(ctx, db, dims)
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := createIntelVecTable(ctx, tx, dims); err != nil {
+			return err
+		}
+		createdVer, err = sqliteSchemaVersionQuery(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return tx.Commit()
 	}); err != nil {
 		return err
 	}
-	s.vecReady.Store(dims, struct{}{})
+	s.markVecTableReady(createdVer, dims)
 	return nil
+}
+
+func isMissingIntelVecTableErr(err error, dims int) bool {
+	if err == nil || dims <= 0 {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such table") && strings.Contains(msg, strings.ToLower(intelVecTableName(dims)))
 }

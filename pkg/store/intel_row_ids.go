@@ -8,6 +8,159 @@ import (
 	"slices"
 )
 
+type intelAnchorMeta struct {
+	rowID       int64
+	startByte   int64
+	endByte     int64
+	fingerprint string
+}
+
+type movedAnchorSpan struct {
+	rowID    int64
+	oldStart int64
+	oldEnd   int64
+	newStart int64
+	newEnd   int64
+}
+
+func (s *Store) selectIntelAnchorMetaByPathTx(ctx context.Context, tx *sql.Tx, path string) (map[string]intelAnchorMeta, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT anchor_id, id, start_byte, end_byte, fingerprint FROM intel_code_anchors WHERE path = ?`, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]intelAnchorMeta)
+	for rows.Next() {
+		var anchorID string
+		var meta intelAnchorMeta
+		if err := rows.Scan(&anchorID, &meta.rowID, &meta.startByte, &meta.endByte, &meta.fingerprint); err != nil {
+			return nil, err
+		}
+		out[anchorID] = meta
+	}
+	return out, rows.Err()
+}
+
+// withdrawIntelAnchorEmbeddingsByRowIDsTx removes current intel_embeddings and
+// physical vec0 rows for surviving code anchors whose fingerprint changed, so
+// stale vectors cannot remain searchable when the embedding provider is offline.
+func withdrawIntelAnchorEmbeddingsByRowIDsTx(ctx context.Context, tx *sql.Tx, changedByID map[string]int64) error {
+	if len(changedByID) == 0 {
+		return nil
+	}
+	rowIDs := make([]int64, 0, len(changedByID))
+	for _, rowID := range changedByID {
+		if rowID > 0 {
+			rowIDs = append(rowIDs, rowID)
+		}
+	}
+	if len(rowIDs) == 0 {
+		return nil
+	}
+	slices.Sort(rowIDs)
+	rowIDs = slices.Compact(rowIDs)
+	for batch := range slices.Chunk(rowIDs, 400) {
+		holders := make([]string, len(batch))
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			holders[i] = "?"
+			args[i] = id
+		}
+		inClause := ""
+		for i, h := range holders {
+			if i > 0 {
+				inClause += ","
+			}
+			inClause += h
+		}
+		if err := deleteIntelVecRowsQueryTx(ctx, tx, fmt.Sprintf(`
+			SELECT e.dimensions, e.chunk_row_id
+			FROM intel_embeddings e
+			JOIN intel_chunks c ON c.id = e.chunk_row_id
+			WHERE c.owner_type = 'anchor' AND c.owner_row_id IN (%s)
+		`, inClause), args...); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+			DELETE FROM intel_embeddings
+			WHERE chunk_row_id IN (
+				SELECT id FROM intel_chunks
+				WHERE owner_type = 'anchor' AND owner_row_id IN (%s)
+			)
+		`, inClause), args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncMovedAnchorChunkSpansTx(ctx context.Context, tx *sql.Tx, movedByID map[string]movedAnchorSpan) error {
+	if len(movedByID) == 0 {
+		return nil
+	}
+	moved := make([]movedAnchorSpan, 0, len(movedByID))
+	for _, m := range movedByID {
+		moved = append(moved, m)
+	}
+	slices.SortFunc(moved, func(a, b movedAnchorSpan) int {
+		if a.rowID < b.rowID {
+			return -1
+		}
+		if a.rowID > b.rowID {
+			return 1
+		}
+		return 0
+	})
+	var shiftStmt, exactStmt *sql.Stmt
+	defer func() {
+		if shiftStmt != nil {
+			_ = shiftStmt.Close()
+		}
+		if exactStmt != nil {
+			_ = exactStmt.Close()
+		}
+	}()
+	for _, m := range moved {
+		if m.rowID <= 0 || m.newStart < 0 || m.newEnd < m.newStart {
+			continue
+		}
+		if (m.newEnd - m.newStart) == (m.oldEnd - m.oldStart) {
+			if shiftStmt == nil {
+				var err error
+				shiftStmt, err = tx.PrepareContext(ctx, `
+					UPDATE intel_chunks
+					SET start_byte = CASE WHEN start_byte + ? >= 0 THEN start_byte + ? ELSE 0 END,
+					    end_byte = CASE WHEN start_byte + ? >= 0 THEN end_byte + ? ELSE end_byte - start_byte END
+					WHERE owner_type = 'anchor' AND owner_row_id = ?
+				`)
+				if err != nil {
+					return err
+				}
+			}
+			delta := m.newStart - m.oldStart
+			if _, err := shiftStmt.ExecContext(ctx, delta, delta, delta, delta, m.rowID); err != nil {
+				return err
+			}
+			continue
+		}
+		if exactStmt == nil {
+			var err error
+			exactStmt, err = tx.PrepareContext(ctx, `
+				UPDATE intel_chunks
+				SET start_byte = ?, end_byte = ?
+				WHERE owner_type = 'anchor' AND owner_row_id = ? AND start_byte = ? AND end_byte = ?
+			`)
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := exactStmt.ExecContext(ctx, m.newStart, m.newEnd, m.rowID, m.oldStart, m.oldEnd); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) selectIntelAnchorIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT anchor_id FROM intel_code_anchors WHERE path = ?`, path)
 	if err != nil {
@@ -117,22 +270,37 @@ func lookupIntelOwnerRefTx(ctx context.Context, tx *sql.Tx, ownerID string) (int
 	return intelOwnerRef{rowID: rowID, ownerType: "ontology_node"}, nil
 }
 
-// Resolve one bounded embedding publication batch inside its write transaction.
-func lookupIntelChunkRowIDsTx(ctx context.Context, tx *sql.Tx, chunkIDs []string) (map[string]int64, error) {
+type intelChunkEmbeddingMeta struct {
+	rowID        int64
+	existingDims int
+}
+
+// Resolve one bounded embedding publication batch inside its write transaction,
+// including any previously published embedding dimension for superseded vec0 cleanup.
+func lookupIntelChunkEmbeddingMetaTx(ctx context.Context, tx *sql.Tx, chunkIDs []string) (map[string]intelChunkEmbeddingMeta, error) {
 	holders, args := placeholders(chunkIDs)
-	rows, err := tx.QueryContext(ctx, `SELECT chunk_id, id FROM intel_chunks WHERE chunk_id IN (`+holders+`)`, args...)
+	rows, err := tx.QueryContext(ctx, `
+		SELECT c.chunk_id, c.id, COALESCE(e.dimensions, 0)
+		FROM intel_chunks c
+		LEFT JOIN intel_embeddings e ON e.chunk_row_id = c.id
+		WHERE c.chunk_id IN (`+holders+`)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	rowIDs := make(map[string]int64, len(chunkIDs))
+	meta := make(map[string]intelChunkEmbeddingMeta, len(chunkIDs))
 	for rows.Next() {
 		var chunkID string
 		var rowID int64
-		if err := rows.Scan(&chunkID, &rowID); err != nil {
+		var existingDims int
+		if err := rows.Scan(&chunkID, &rowID, &existingDims); err != nil {
 			return nil, err
 		}
-		rowIDs[chunkID] = rowID
+		meta[chunkID] = intelChunkEmbeddingMeta{
+			rowID:        rowID,
+			existingDims: existingDims,
+		}
 	}
-	return rowIDs, rows.Err()
+	return meta, rows.Err()
 }

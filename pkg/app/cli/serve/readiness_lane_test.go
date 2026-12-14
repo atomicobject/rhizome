@@ -120,3 +120,61 @@ func TestCatchUpReportsTheFailureWhenEveryAttemptIsDisplaced(t *testing.T) {
 	}
 	require.ErrorIs(t, requireCatchUpResult(t, done), explicit)
 }
+
+func TestQueuedCatchUpSupersededBySuccessfulExplicitIndexDoesNotRun(t *testing.T) {
+	h := newCatchUpHarness(t)
+	embedStarted := make(chan struct{})
+	embed, _, err := h.lane.Submit(context.Background(), lane.Request{Kind: lane.KindEmbedCycle, Run: func(ctx context.Context, _ *indexlock.Lease, _ lane.Reporter) error {
+		close(embedStarted)
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	require.NoError(t, err)
+	<-embedStarted
+
+	done := h.runCatchUp()
+	require.Eventually(t, func() bool {
+		return h.lane.Status().Queued == 1
+	}, 2*time.Second, 5*time.Millisecond)
+
+	explicit, _, err := h.lane.Submit(context.Background(), lane.Request{Kind: lane.KindExplicitIndex, Coalesce: true, Run: func(context.Context, *indexlock.Lease, lane.Reporter) error {
+		return nil
+	}})
+	require.NoError(t, err)
+
+	require.NoError(t, requireCatchUpResult(t, done))
+	<-embed.Done()
+	<-explicit.Done()
+	require.Equal(t, int32(0), h.runs.Load(), "explicit index satisfied the queued boot catch-up without running boot catch-up")
+}
+
+func TestQueuedCatchUpSupersededByFailedExplicitIndexRetries(t *testing.T) {
+	h := newCatchUpHarness(t)
+	h.coord.runIndex = func(context.Context, *indexlock.Lease, notemeta.Indexer, string, runtimeview.Snapshot, bool) error {
+		h.runs.Add(1)
+		return nil
+	}
+	embedStarted := make(chan struct{})
+	embed, _, err := h.lane.Submit(context.Background(), lane.Request{Kind: lane.KindEmbedCycle, Run: func(ctx context.Context, _ *indexlock.Lease, _ lane.Reporter) error {
+		close(embedStarted)
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	require.NoError(t, err)
+	<-embedStarted
+
+	done := h.runCatchUp()
+	require.Eventually(t, func() bool {
+		return h.lane.Status().Queued == 1
+	}, 2*time.Second, 5*time.Millisecond)
+
+	explicit, _, err := h.lane.Submit(context.Background(), lane.Request{Kind: lane.KindExplicitIndex, Coalesce: true, Run: func(context.Context, *indexlock.Lease, lane.Reporter) error {
+		return errors.New("explicit index failed")
+	}})
+	require.NoError(t, err)
+
+	require.NoError(t, requireCatchUpResult(t, done))
+	<-embed.Done()
+	<-explicit.Done()
+	require.Equal(t, int32(1), h.runs.Load(), "boot catch-up must retry after the displacing explicit index fails")
+}

@@ -7,11 +7,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	codeindex "github.com/atomicobject/rhizome/pkg/embeddings/codeindex"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	repopaths "github.com/atomicobject/rhizome/pkg/paths"
 )
 
 func (s *Syncer) planTasksForEmbedding(ctx context.Context, tasks []codeTask, forceReembed bool) (SyncPlan, error) {
@@ -40,14 +42,65 @@ func (s *Syncer) planTasksForEmbedding(ctx context.Context, tasks []codeTask, fo
 	}, nil
 }
 
-func preloadCodePathContents(paths []string, loader FileLoader) map[string][]byte {
+const (
+	anchorPathBatchSize      = 500
+	parallelPreloadThreshold = 8
+)
+
+func (s *Syncer) preloadCodePathContents(ctx context.Context, paths []string, loader FileLoader) map[string][]byte {
+	return preloadCodePathContentsWithWorkers(ctx, paths, loader, s.planConcurrent())
+}
+
+func preloadCodePathContentsWithWorkers(ctx context.Context, paths []string, loader FileLoader, workers int) map[string][]byte {
 	if loader == nil || len(paths) == 0 {
 		return nil
 	}
+	if len(paths) <= parallelPreloadThreshold || workers <= 1 {
+		out := make(map[string][]byte, len(paths))
+		for _, path := range paths {
+			if ctx.Err() != nil {
+				break
+			}
+			if data, err := loader(path); err == nil {
+				out[path] = data
+			}
+		}
+		return out
+	}
+
+	workerCount := workers
+	if workerCount > len(paths) {
+		workerCount = len(paths)
+	}
+	contents := make([][]byte, len(paths))
+	loaded := make([]bool, len(paths))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for i := 0; i < workerCount; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				idx := int(next.Add(1) - 1)
+				if idx >= len(paths) {
+					return
+				}
+				if data, err := loader(paths[idx]); err == nil {
+					contents[idx] = data
+					loaded[idx] = true
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
 	out := make(map[string][]byte, len(paths))
-	for _, path := range paths {
-		if data, err := loader(path); err == nil {
-			out[path] = data
+	for i, path := range paths {
+		if loaded[i] {
+			out[path] = contents[i]
 		}
 	}
 	return out
@@ -57,7 +110,7 @@ func normalizeCodePaths(paths []string) []string {
 	seen := make(map[string]struct{}, len(paths))
 	out := make([]string, 0, len(paths))
 	for _, path := range paths {
-		path = strings.TrimSpace(strings.ReplaceAll(path, "\\", "/"))
+		path = string(repopaths.NormalizeCode(strings.TrimSpace(path)))
 		if path == "" {
 			continue
 		}
@@ -73,6 +126,38 @@ func normalizeCodePaths(paths []string) []string {
 
 func (s *Syncer) loadAnchorsByPath(ctx context.Context, paths []string) (map[string][]codeanchor.IntelAnchor, error) {
 	byPath := make(map[string][]codeanchor.IntelAnchor, len(paths))
+	if batchLookup, ok := s.Intel.(intelAnchorsByPaths); ok {
+		started := time.Now()
+		for start := 0; start < len(paths); start += anchorPathBatchSize {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			end := start + anchorPathBatchSize
+			if end > len(paths) {
+				end = len(paths)
+			}
+			batch := paths[start:end]
+			loaded, err := batchLookup.IntelAnchorsByPaths(ctx, batch)
+			if err != nil {
+				return nil, fmt.Errorf("read intel anchors batch: %w", err)
+			}
+			for _, path := range batch {
+				raw, ok := loaded[path]
+				if !ok {
+					if norm := string(repopaths.NormalizeCode(strings.TrimSpace(path))); norm != path {
+						raw = loaded[norm]
+					}
+				}
+				anchors := append([]codeanchor.IntelAnchor(nil), raw...)
+				sort.Slice(anchors, func(i, j int) bool {
+					return anchors[i].AnchorID < anchors[j].AnchorID
+				})
+				byPath[path] = anchors
+			}
+		}
+		indexingperf.ObserveLatency(ctx, indexingperf.PlanLoadAnchorsByPath, time.Since(started))
+		return byPath, nil
+	}
 	if lookup, ok := s.Intel.(intelAnchorsByPath); ok {
 		started := time.Now()
 		for _, path := range paths {
@@ -289,84 +374,4 @@ func (s *Syncer) buildTasksForPreparedPaths(ctx context.Context, prepared Prepar
 		tasks = append(tasks, resultsByPath[path]...)
 	}
 	return tasks, nil
-}
-
-func (s *Syncer) prepareEarlyTasks(ctx context.Context, prepared *PreparedCodePaths) {
-	if prepared == nil || len(prepared.paths) == 0 {
-		return
-	}
-	if s.Calls == nil {
-		prepared.deferredPaths = nil
-		tasks, _ := s.buildTasksForPreparedPaths(ctx, *prepared)
-		prepared.earlyTasks = tasks
-		return
-	}
-	policy, ok := s.Policy.(CallSensitiveSynthesisPolicy)
-	if !ok {
-		prepared.deferredPaths = append([]string(nil), prepared.paths...)
-		return
-	}
-	prepared.moduleByPath = attachRelatedDocsByPath(prepared.moduleByPath, relatedDocLabelsForAnchors(ctx, s.Intel, flattenPathAnchors(prepared.moduleByPath), defaultRelatedDocLimit))
-	callsByFile := prefetchFileCallees(ctx, s.Calls, prepared.paths)
-	callsByOwnerByLang := prefetchOwnerCallees(ctx, s.Calls, prepared.moduleByPath)
-	early := make([]codeTask, 0)
-	deferredSeen := make(map[string]struct{})
-	for _, path := range prepared.paths {
-		pathAnchors := append([]codeanchor.IntelAnchor(nil), prepared.moduleByPath[path]...)
-		if len(pathAnchors) == 0 {
-			continue
-		}
-		// Loaded at most once per file, on first use.
-		pathRationale := s.rationaleFor(ctx, path)
-		moduleDoc := ModuleDocSummary(pathAnchors)
-		moduleAnchorID, moduleFingerprint, moduleLang := pickModuleAnchor(pathAnchors)
-		if moduleLang == "" && len(pathAnchors) > 0 {
-			moduleLang = pathAnchors[0].Lang
-		}
-		fileContent := prepared.fileContentByPath[path]
-		if moduleAnchorID != "" && moduleFingerprint != "" {
-			if len(callsByFile[path]) > 0 {
-				for i := range pathAnchors {
-					if strings.EqualFold(pathAnchors[i].Kind, "module") {
-						pathAnchors[i].Calls = callsByFile[path]
-						break
-					}
-				}
-			}
-			if policy.ModuleChunkUsesCalls(path, moduleLang, pathAnchors, fileContent) {
-				deferredSeen[path] = struct{}{}
-			} else {
-				early = append(early, s.buildModuleTask(moduleAnchorID, moduleFingerprint, path, moduleLang, pathAnchors, fileContent))
-			}
-		}
-		for _, anchor := range pathAnchors {
-			if strings.EqualFold(anchor.Kind, "module") {
-				continue
-			}
-			lang := strings.TrimSpace(string(anchor.Lang))
-			if lang == "" {
-				lang = strings.TrimSpace(string(moduleLang))
-			}
-			if callsByOwnerByLang != nil && strings.TrimSpace(anchor.FQN) != "" {
-				if callees := callsByOwnerByLang[lang][anchor.FQN]; len(callees) > 0 {
-					anchor.Calls = callees
-				}
-			}
-			if !s.shouldIndexAnchor(anchor) {
-				indexingperf.AddCount(ctx, indexingperf.SuppressedAnchor.Select(sanitizeMetricPart(anchor.Kind)), 1)
-				early = append(early, s.pruneOnlyAnchorTask(anchor))
-				continue
-			}
-			if policy.AnchorChunkUsesCalls(anchor, fileContent, anchor.RelatedDocs) {
-				deferredSeen[path] = struct{}{}
-				continue
-			}
-			early = append(early, s.buildAnchorTask(anchor, fileContent, moduleDoc, &pathRationale))
-		}
-	}
-	prepared.earlyTasks = early
-	for path := range deferredSeen {
-		prepared.deferredPaths = append(prepared.deferredPaths, path)
-	}
-	sort.Strings(prepared.deferredPaths)
 }

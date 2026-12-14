@@ -3,10 +3,12 @@ package codeintel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
@@ -428,4 +430,180 @@ func openCandidateTestStore(t testing.TB, root string) *semdb.Store {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	return store
+}
+
+func TestProcessMarkdownCandidatesWithSources_ParallelizesPreloadedSourcesAndCancelsOnError(t *testing.T) {
+	t.Parallel()
+
+	const count = 8
+	candidates := make([]FileCandidate, 0, count)
+	sources := make(map[paths.NotePath]noteformat.AuthoredSource, count)
+	for i := 0; i < count; i++ {
+		rel := fmt.Sprintf("note-%02d.md", i)
+		candidates = append(candidates, FileCandidate{RelPath: rel, ModTime: 10, Kind: FileKindNote})
+		src, err := noteformat.NewAuthoredSource(paths.NotePath(rel), markdown.New().Descriptor(), []byte(fmt.Sprintf("# Note %d\n", i)), 10)
+		require.NoError(t, err)
+		sources[paths.NotePath(rel)] = src
+	}
+
+	var active, maxActive, skipped, discovered, completed atomic.Int64
+	entered := make(chan struct{}, count)
+	release := make(chan struct{})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- processMarkdownCandidatesWithSources(
+			context.Background(),
+			candidates,
+			sources,
+			&ProgressCallbacks{
+				OnDiscovered: func(FileCandidate) { discovered.Add(1) },
+				OnCompleted:  func(FileCandidate) { completed.Add(1) },
+			},
+			func(c FileCandidate) bool { return c.RelPath != "note-00.md" },
+			func(FileCandidate) { skipped.Add(1) },
+			func(FilePayload) error {
+				cur := active.Add(1)
+				for {
+					prev := maxActive.Load()
+					if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+						break
+					}
+				}
+				entered <- struct{}{}
+				<-release
+				active.Add(-1)
+				return nil
+			},
+		)
+	}()
+
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for parallel sealed Markdown note workers")
+		}
+	}
+	close(release)
+
+	require.NoError(t, <-errCh)
+	require.GreaterOrEqual(t, maxActive.Load(), int64(2))
+	require.Equal(t, int64(1), skipped.Load())
+	require.Equal(t, int64(count), discovered.Load())
+	require.Equal(t, int64(count), completed.Load())
+
+	wantErr := errors.New("boom")
+	err := processMarkdownCandidatesWithSources(
+		context.Background(),
+		candidates,
+		sources,
+		nil,
+		nil,
+		nil,
+		func(p FilePayload) error {
+			if p.Candidate.RelPath == "note-01.md" {
+				return wantErr
+			}
+			return nil
+		},
+	)
+	require.ErrorIs(t, err, wantErr)
+}
+
+func TestProcessMarkdownCandidatesWithSourcesOrderedSubmitsInCanonicalOrder(t *testing.T) {
+	t.Parallel()
+
+	// Three notes where A and C share compatible selector X, while B has
+	// conflicting selector Y. Force B to finish prepare before A (safe even with
+	// GOMAXPROCS=1 where ClampIndexWorkers returns 2 workers) and verify commit
+	// receives canonical A, B, C order so lexicographic-earliest-owner semantics
+	// (matching claimAnchorLabelsTx) keep BOTH A and C while dropping B.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	relPaths := []string{"notes/A.md", "notes/B.md", "notes/C.md"}
+	candidates := make([]FileCandidate, len(relPaths))
+	sources := make(map[paths.NotePath]noteformat.AuthoredSource, len(relPaths))
+	for i, rel := range relPaths {
+		content := []byte("# " + rel + "\n")
+		candidates[i] = FileCandidate{
+			Kind:    FileKindNote,
+			RelPath: rel,
+			AbsPath: filepath.Join("/vault", filepath.FromSlash(rel)),
+			ModTime: 100 + int64(i),
+		}
+		src, err := noteformat.NewAuthoredSource(
+			paths.NotePath(rel),
+			markdown.New().Descriptor(),
+			content,
+			100+int64(i),
+		)
+		require.NoError(t, err)
+		sources[paths.NotePath(rel)] = src
+	}
+
+	bDone := make(chan struct{})
+	var bFinishedBeforeA atomic.Bool
+	var commitOrder []string
+	var activeSelector string
+	owners := map[string]bool{}
+	selectorByPath := map[string]string{
+		"notes/A.md": "X",
+		"notes/B.md": "Y",
+		"notes/C.md": "X",
+	}
+
+	err := processMarkdownCandidatesWithSourcesOrdered(
+		ctx,
+		candidates,
+		sources,
+		nil,
+		nil,
+		nil,
+		func(p FilePayload) (string, error) {
+			switch p.Candidate.RelPath {
+			case "notes/B.md":
+				close(bDone)
+			case "notes/A.md":
+				select {
+				case <-bDone:
+					bFinishedBeforeA.Store(true)
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			}
+			return selectorByPath[p.Candidate.RelPath], nil
+		},
+		func(p FilePayload, selector string) error {
+			commitOrder = append(commitOrder, p.Candidate.RelPath)
+			// Mirror claimAnchorLabelsTx lexicographic-earliest-owner semantics:
+			// a conflicting note displaces existing owners only if note.Path < earliest owner;
+			// otherwise the incoming conflicting note is dropped.
+			if activeSelector == "" || activeSelector == selector {
+				activeSelector = selector
+				owners[p.Candidate.RelPath] = true
+				return nil
+			}
+			earliest := ""
+			for owner := range owners {
+				if earliest == "" || owner < earliest {
+					earliest = owner
+				}
+			}
+			if p.Candidate.RelPath < earliest {
+				clear(owners)
+				activeSelector = selector
+				owners[p.Candidate.RelPath] = true
+			}
+			return nil
+		},
+	)
+	require.NoError(t, err)
+	require.True(t, bFinishedBeforeA.Load(), "B must finish prepare before A to exercise out-of-order buffering")
+	require.Equal(t, []string{"notes/A.md", "notes/B.md", "notes/C.md"}, commitOrder)
+	require.Equal(t, "X", activeSelector)
+	require.True(t, owners["notes/A.md"], "canonical earliest owner A must survive")
+	require.True(t, owners["notes/C.md"], "compatible owner C must survive alongside A")
+	require.False(t, owners["notes/B.md"], "conflicting owner B must be dropped")
 }

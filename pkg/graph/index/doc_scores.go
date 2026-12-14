@@ -174,7 +174,7 @@ func ComputeDocScores(ctx context.Context, store *semdb.Store, opts DocScoresOpt
 	}
 
 	hits := algorithms.ComputeHITS(hitsAdjacency)
-	communities := weightedLabelPropagation(adjacency)
+	communities := algorithms.WeightedLabelPropagation(adjacency)
 
 	// Compute in/out degree from the full adjacency (including code edges) for diagnostics.
 	inDeg := make(map[string]int, len(adjacency))
@@ -289,79 +289,4 @@ func graphScoreFactWeight(fact noderead.GraphFactEdge) float64 {
 	default:
 		return weight * confidence
 	}
-}
-
-func weightedLabelPropagation(adjacency map[string]map[string]float64) map[string]string {
-	if len(adjacency) == 0 {
-		return map[string]string{}
-	}
-	nodes := make([]string, 0, len(adjacency))
-	for node := range adjacency {
-		nodes = append(nodes, node)
-	}
-	sort.Strings(nodes)
-
-	labels := make(map[string]string, len(nodes))
-	for _, node := range nodes {
-		labels[node] = node
-	}
-
-	undirected := make(map[string]map[string]float64, len(adjacency))
-	for _, node := range nodes {
-		undirected[node] = make(map[string]float64)
-	}
-	for src, dsts := range adjacency {
-		for dst, w := range dsts {
-			if w <= 0 {
-				continue
-			}
-			undirected[src][dst] += w
-			undirected[dst][src] += w
-		}
-	}
-
-	degree := make(map[string]float64, len(undirected))
-	for node, dsts := range undirected {
-		sum := 0.0
-		for _, w := range dsts {
-			sum += w
-		}
-		degree[node] = sum
-	}
-
-	const iterations = 20
-	const epsilon = 1e-9
-	for i := 0; i < iterations; i++ {
-		changed := 0
-		for _, node := range nodes {
-			bestLabel := labels[node]
-			bestWeight := -1.0
-			labelWeights := make(map[string]float64)
-			for neighbor, w := range undirected[node] {
-				if w <= 0 {
-					continue
-				}
-				denom := math.Sqrt(degree[node] * degree[neighbor])
-				if denom > 0 {
-					w = w / denom
-				}
-				label := labels[neighbor]
-				labelWeights[label] += w
-			}
-			for label, weight := range labelWeights {
-				if weight > bestWeight+epsilon || (math.Abs(weight-bestWeight) <= epsilon && label < bestLabel) {
-					bestLabel = label
-					bestWeight = weight
-				}
-			}
-			if bestLabel != labels[node] {
-				labels[node] = bestLabel
-				changed++
-			}
-		}
-		if changed == 0 {
-			break
-		}
-	}
-	return labels
 }

@@ -89,6 +89,47 @@ func (s *Store) GoPackageSnapshotsForPaths(ctx context.Context, sourcePaths []st
 	return snapshots, nil
 }
 
+// GoPackageRelationshipStates returns persisted relationship analysis state
+// keyed by package_key so callers can skip unchanged valid Go packages.
+func (s *Store) GoPackageRelationshipStates(ctx context.Context, packageKeys []string) (map[string]codeanchor.GoPackageRelationshipState, error) {
+	keys := dedupeSortedGoRelationshipStrings(packageKeys)
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	out := make(map[string]codeanchor.GoPackageRelationshipState, len(keys))
+	scan := func(rows *sql.Rows) error {
+		var (
+			state    codeanchor.GoPackageRelationshipState
+			complete int
+			valid    int
+		)
+		if err := rows.Scan(&state.PackageKey, &state.MembershipDigest, &state.AnalyzerVersion, &complete, &valid); err != nil {
+			return err
+		}
+		state.Complete = complete != 0
+		state.Valid = valid != 0
+		out[state.PackageKey] = state
+		return nil
+	}
+	if err := queryPathBatches(ctx, tx, keys, `
+		SELECT package_key, membership_digest, analyzer_version, complete, valid
+		FROM intel_go_package_relationship_state
+		WHERE package_key IN (%s)
+	`, scan); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func goPackageKeysForSnapshotTx(ctx context.Context, tx *sql.Tx, sourcePaths []string) ([]string, error) {
 	keys := map[string]struct{}{}
 	scan := func(rows *sql.Rows) error {

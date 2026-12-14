@@ -10,8 +10,9 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 )
 
-// Retire both current-vector proofs before overwriting changed content hashes.
-// Vector bytes and hash-addressed caches remain available for later reuse.
+// Retire current-vector proofs and physical vec0 rows before overwriting
+// changed content hashes. Content-addressed intel_embedding_cache rows remain
+// available for later reuse.
 func retireChangedChunkEmbeddingEvidenceTx(ctx context.Context, tx *sql.Tx, chunks []codeanchor.IntelChunk) error {
 	// Natural-key deduplication can retain the same chunk ID at different
 	// ordinals. Match the final sequential upsert before retiring any batch.
@@ -30,6 +31,15 @@ func retireChangedChunkEmbeddingEvidenceTx(ctx context.Context, tx *sql.Tx, chun
 		inputSQL := `
 			WITH input(chunk_id, content_hash) AS (VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?),", len(batch)), ",") + `)
 		`
+		if err := deleteIntelVecRowsQueryTx(ctx, tx, inputSQL+`
+			SELECT e.dimensions, e.chunk_row_id
+			FROM intel_chunks c
+			JOIN input i ON i.chunk_id = c.chunk_id
+			JOIN intel_embeddings e ON e.chunk_row_id = c.id
+			WHERE c.content_hash != i.content_hash
+		`, args...); err != nil {
+			return fmt.Errorf("retire changed chunk vec rows: %w", err)
+		}
 		for _, table := range []string{"ontology_node_embedding_state", "intel_embeddings"} {
 			statement := inputSQL + `
 				DELETE FROM ` + table + `

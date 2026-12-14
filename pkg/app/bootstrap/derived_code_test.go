@@ -136,8 +136,10 @@ func TestDerivedNoteEditEmbedsBeforeGlobalCodeTicket(t *testing.T) {
 	releaseProvider := shutdownRelease(t, provider.release)
 	w.noteSyncer = &embedindex.NoteSyncer{Index: index, Provider: provider, Intel: store, ChunkWriter: store, EmbeddingWriter: store, EmbeddingCache: store}
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\nEdited content.\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "file0.go"), []byte("package example\nfunc F0() {}\nfunc F0Added() {}\n"), 0o600))
-	w.retainWatchEvents(map[string]watchDirtyKind{"file0.go": watchDirtyModified, "note.md": watchDirtyModified}, false)
+	// Retiring a code file produces a global DerivedCode ticket even with a
+	// complete reverse index, letting this test verify DerivedNotes runs first.
+	require.NoError(t, os.Remove(filepath.Join(root, "file0.go")))
+	w.retainWatchEvents(map[string]watchDirtyKind{"file0.go": watchDirtyRemoved, "note.md": watchDirtyModified}, false)
 	batch = w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)
 	require.NoError(t, batch.Err())

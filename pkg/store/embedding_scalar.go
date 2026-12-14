@@ -3,8 +3,9 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"math"
+
+	"github.com/atomicobject/rhizome/pkg/embeddings"
 )
 
 // searchEmbeddingsScalar is the exact fallback for requests outside sqlite-vec's
@@ -26,6 +27,9 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 	}
 	if err := s.ensureIntelVecMirror(ctx, queryDims); err != nil {
 		return nil, 0, err
+	}
+	if hook := s.afterEnsureVecMirror; hook != nil {
+		hook()
 	}
 	queryBlob := embedToBytes(query)
 	vecTable := intelVecTableName(queryDims)
@@ -53,25 +57,45 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 		args = append(args, k)
 	}
 
-	rows, err := s.db.QueryContext(ctx, baseQuery, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-
-	out := make([]ScoredChunk, 0, k)
-	for rows.Next() {
-		var sc ScoredChunk
-		if err := rows.Scan(&sc.ChunkID, &sc.OwnerID, &sc.OwnerType, &sc.Ord, &sc.Granularity, &sc.Breadcrumb, &sc.Heading, &sc.Path, &sc.Score); err != nil {
-			return nil, 0, err
+	queryOnce := func() ([]ScoredChunk, error) {
+		rows, err := s.db.QueryContext(ctx, baseQuery, args...)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, sc)
+		defer rows.Close()
+
+		out := make([]ScoredChunk, 0, k)
+		for rows.Next() {
+			var sc ScoredChunk
+			if err := rows.Scan(&sc.ChunkID, &sc.OwnerID, &sc.OwnerType, &sc.Ord, &sc.Granularity, &sc.Breadcrumb, &sc.Heading, &sc.Path, &sc.Score); err != nil {
+				return nil, err
+			}
+			out = append(out, sc)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if len(out) > k {
+			out = out[:k]
+		}
+		return out, nil
 	}
-	if err := rows.Err(); err != nil {
+
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		out, err := queryOnce()
+		if err == nil {
+			return out, 0, nil
+		}
+		lastErr = err
+		if attempt < 2 && isMissingIntelVecTableErr(err, queryDims) {
+			s.clearVecReadyCache()
+			if ensureErr := s.ensureIntelVecMirror(ctx, queryDims); ensureErr != nil {
+				return nil, 0, ensureErr
+			}
+			continue
+		}
 		return nil, 0, err
 	}
-	if len(out) > k {
-		out = out[:k]
-	}
-	return out, 0, nil
+	return nil, 0, lastErr
 }

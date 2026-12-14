@@ -252,13 +252,49 @@ func TestNoteEditDerivedCodeScopingAndFreshRebuildParity(t *testing.T) {
 	require.Equal(t, []string{""}, derivedCodePaths(resUnresolved.DerivedWork), "unmapped anchor doc-link must fall back to global DerivedCode")
 	ackAll(t, f, resUnresolved.DerivedWork)
 
-	// 8. Code definition change (DefDeltas.HasChanges) still queues global DerivedCode.
+	// 8. Code definition change (DefDeltas.HasChanges) with complete reverse-index
+	// backfill scopes DerivedCode to the changed file and actual callers (no global fallback).
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "src", "alpha.go"), []byte("package sample\n\n// Alpha computes alpha.\nfunc Alpha() int { return 1 }\n\nfunc Gamma() int { return 3 }\n"), 0o600))
 	scopedCode := f.request
 	scopedCode.Paths = []paths.RelPath{"src/alpha.go"}
 	resDefDelta := f.publish(t, scopedCode)
-	require.Equal(t, []string{""}, derivedCodePaths(resDefDelta.DerivedWork), "code definition delta must queue global DerivedCode")
+	require.False(t, resDefDelta.CodeContextGlobalFallback, "def delta with complete backfill must not force global fallback")
+	require.Equal(t, []string{"src/alpha.go"}, derivedCodePaths(resDefDelta.DerivedWork), "uncalled new symbol must scope DerivedCode to src/alpha.go only")
+	require.Equal(t, []string{"src/alpha.go"}, resDefDelta.ImpactedCodeContextPaths)
 	ackAll(t, f, resDefDelta.DerivedWork)
+
+	// 9. Code definition change impacting an existing caller includes both callee and caller,
+	// excluding unrelated files.
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "src", "caller.go"), []byte("package sample\n\nfunc CallAlpha() int { return Alpha() }\n"), 0o600))
+	addCaller := f.request
+	addCaller.Paths = []paths.RelPath{"src/caller.go"}
+	resAddCaller := f.publish(t, addCaller)
+	ackAll(t, f, resAddCaller.DerivedWork)
+
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "src", "alpha.go"), []byte("package sample\n\nfunc Gamma() int { return 3 }\n"), 0o600))
+	resRemovedSym := f.publish(t, scopedCode)
+	require.False(t, resRemovedSym.CodeContextGlobalFallback)
+	require.Equal(t, []string{"src/alpha.go", "src/caller.go"}, derivedCodePaths(resRemovedSym.DerivedWork), "removing Alpha must scope DerivedCode to alpha.go and caller.go without beta.go")
+	require.Equal(t, []string{"src/alpha.go", "src/caller.go"}, resRemovedSym.ImpactedCodeContextPaths)
+	ackAll(t, f, resRemovedSym.DerivedWork)
+
+	// 10. Incomplete reverse-index backfill still falls back to global DerivedCode on DefDeltas.
+	require.NoError(t, f.store.SetReverseIndexBackfillComplete(ctx, false))
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "src", "alpha.go"), []byte("package sample\n\n// Alpha computes alpha.\nfunc Alpha() int { return 1 }\n\nfunc Gamma() int { return 3 }\n"), 0o600))
+	resIncompleteBackfill := f.publish(t, scopedCode)
+	require.True(t, resIncompleteBackfill.CodeContextGlobalFallback, "incomplete reverse-index backfill must trigger global fallback")
+	require.Equal(t, []string{""}, derivedCodePaths(resIncompleteBackfill.DerivedWork), "incomplete backfill must fall back to global DerivedCode")
+	ackAll(t, f, resIncompleteBackfill.DerivedWork)
+
+	// 11. Retiring a code file falls back to global DerivedCode.
+	require.NoError(t, f.store.SetReverseIndexBackfillComplete(ctx, true))
+	require.NoError(t, os.Remove(filepath.Join(f.root, "src", "caller.go")))
+	retireCaller := f.request
+	retireCaller.Paths = []paths.RelPath{"src/caller.go"}
+	resRetire := f.publish(t, retireCaller)
+	require.True(t, resRetire.CodeContextGlobalFallback, "retiring a code file must trigger global fallback")
+	require.Equal(t, []string{""}, derivedCodePaths(resRetire.DerivedWork), "retiring a code file must fall back to global DerivedCode")
+	ackAll(t, f, resRetire.DerivedWork)
 }
 
 func TestDueDerivedWorkOnlyFiltersRetryAtWhileUnreadySiblingAlwaysBlocksKind(t *testing.T) {

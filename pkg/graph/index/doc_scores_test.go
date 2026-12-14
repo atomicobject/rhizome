@@ -2,7 +2,6 @@ package graphindex
 
 import (
 	"context"
-
 	"path/filepath"
 	"testing"
 	"time"

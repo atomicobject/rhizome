@@ -90,8 +90,10 @@ type Result struct {
 	FullDiscovery   bool
 	// StructuralGeneration is the exact committed ownership generation. The
 	// shared publisher acknowledges it after structural durability and activation.
-	StructuralGeneration int64
-	DerivedWork          []anchors.DerivedWork
+	StructuralGeneration      int64
+	DerivedWork               []anchors.DerivedWork
+	ImpactedCodeContextPaths  []string
+	CodeContextGlobalFallback bool
 }
 
 // MarkdownPaths includes persisted notes outside a scoped discovery.

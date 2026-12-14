@@ -94,9 +94,18 @@ func (s *Store) deleteIntelChunksByOwnerRowIDsTx(ctx context.Context, tx *sql.Tx
 			holders[i] = "?"
 			args = append(args, id)
 		}
+		inList := strings.Join(holders, ",")
+		if err := deleteIntelVecRowsQueryTx(ctx, tx, fmt.Sprintf(`
+			SELECT e.dimensions, e.chunk_row_id
+			FROM intel_chunks c
+			JOIN intel_embeddings e ON e.chunk_row_id = c.id
+			WHERE c.owner_type = ? AND c.owner_row_id IN (%s)
+		`, inList), args...); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(
 			`DELETE FROM intel_chunks WHERE owner_type = ? AND owner_row_id IN (%s)`,
-			strings.Join(holders, ","),
+			inList,
 		), args...); err != nil {
 			return err
 		}
@@ -108,44 +117,46 @@ func (s *Store) deleteIntelEdgesByRowIDsTx(ctx context.Context, tx *sql.Tx, node
 	if len(nodeRowIDs) == 0 {
 		return nil
 	}
+	if err := s.deleteIntelOutgoingEdgesByRowIDsTx(ctx, tx, nodeType, nodeRowIDs); err != nil {
+		return err
+	}
+	return s.deleteIntelIncomingEdgesByRowIDsTx(ctx, tx, nodeType, nodeRowIDs)
+}
 
-	if len(nodeRowIDs) <= 900 {
-		placeholders := strings.TrimRight(strings.Repeat("?,", len(nodeRowIDs)), ",")
-		args := make([]any, 0, len(nodeRowIDs)*2+2)
+func (s *Store) deleteIntelOutgoingEdgesByRowIDsTx(ctx context.Context, tx *sql.Tx, nodeType string, nodeRowIDs []int64) error {
+	if len(nodeRowIDs) == 0 {
+		return nil
+	}
+	for batch := range slices.Chunk(nodeRowIDs, 400) {
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(batch)), ",")
+		args := make([]any, 0, len(batch)+1)
 		args = append(args, nodeType)
-		for _, id := range nodeRowIDs {
+		for _, id := range batch {
 			args = append(args, id)
 		}
-		args = append(args, nodeType)
-		for _, id := range nodeRowIDs {
-			args = append(args, id)
-		}
-		stmt := fmt.Sprintf(`DELETE FROM intel_edges WHERE (src_type = ? AND src_row_id IN (%s)) OR (dst_type = ? AND dst_row_id IN (%s))`, placeholders, placeholders)
-		_, err := tx.ExecContext(ctx, stmt, args...)
-		return err
-	}
-
-	_, _ = tx.ExecContext(ctx, `DROP TABLE IF EXISTS temp_delete_intel_edge_ids`)
-	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE temp_delete_intel_edge_ids (id INTEGER PRIMARY KEY)`); err != nil {
-		return err
-	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO temp_delete_intel_edge_ids(id) VALUES (?)`)
-	if err != nil {
-		return err
-	}
-	for _, id := range nodeRowIDs {
-		if _, err := stmt.ExecContext(ctx, id); err != nil {
-			_ = stmt.Close()
+		stmt := fmt.Sprintf(`DELETE FROM intel_edges WHERE src_type = ? AND src_row_id IN (%s)`, placeholders)
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return err
 		}
 	}
-	_ = stmt.Close()
+	return nil
+}
 
-	_, err = tx.ExecContext(ctx, `
-		DELETE FROM intel_edges
-		WHERE (src_type = ? AND src_row_id IN (SELECT id FROM temp_delete_intel_edge_ids))
-		   OR (dst_type = ? AND dst_row_id IN (SELECT id FROM temp_delete_intel_edge_ids))
-	`, nodeType, nodeType)
-	_, _ = tx.ExecContext(ctx, `DROP TABLE IF EXISTS temp_delete_intel_edge_ids`)
-	return err
+func (s *Store) deleteIntelIncomingEdgesByRowIDsTx(ctx context.Context, tx *sql.Tx, nodeType string, nodeRowIDs []int64) error {
+	if len(nodeRowIDs) == 0 {
+		return nil
+	}
+	for batch := range slices.Chunk(nodeRowIDs, 400) {
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(batch)), ",")
+		args := make([]any, 0, len(batch)+1)
+		args = append(args, nodeType)
+		for _, id := range batch {
+			args = append(args, id)
+		}
+		stmt := fmt.Sprintf(`DELETE FROM intel_edges WHERE dst_type = ? AND dst_row_id IN (%s)`, placeholders)
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -192,7 +192,12 @@ func (h *jobHandle) publishDiagnostics(err error, now time.Time) {
 		if status == "skipped" {
 			errorClass = ""
 		}
+		reportKind := ""
+		if h.kind == KindBootCatchUp && (status == "preempted" || status == "skipped" || h.neverRan) {
+			reportKind = "indexing-job"
+		}
 		if reportErr := recorder.PublishReport(h.diagnosticCtx, diagnostics.Report{
+			Kind:       reportKind,
 			FinishedAt: now, Status: status, ReasonCode: reason, Error: errorClass,
 			QueueWaitMS: queueWait.Milliseconds(), LockWaitMS: h.lockWait.Milliseconds(), ExecutionMS: h.execution.Milliseconds(),
 			Memory:     &jobMemory,

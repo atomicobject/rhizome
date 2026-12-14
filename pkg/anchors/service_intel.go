@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	pathpkg "path"
 	"path/filepath"
 	"runtime"
@@ -17,7 +16,10 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
-const callEdgeReferrerLookupChunkSize = 128
+const (
+	callEdgeReferrerLookupChunkSize = 128
+	noteMentionPathLookupBatchSize  = 500
+)
 
 func (s *Service) updateIntelCallEdgesOnly(ctx context.Context, lang Lang, path string, summary FileSummary) {
 	intel, ok := s.store.(intelStore)
@@ -1159,75 +1161,6 @@ func (s *Service) rebuildCallEdgesParallel(ctx context.Context, intel intelStore
 	return ctx.Err()
 }
 
-// RebuildGoPackageRelationshipsForPaths publishes exact relationships derived
-// from complete persisted Go package snapshots containing the supplied paths.
-func (s *Service) RebuildGoPackageRelationshipsForPaths(ctx context.Context, filePaths []string) error {
-	return s.rebuildGoPackageRelationships(ctx, filePaths)
-}
-
-type goPackageRelationshipStore interface {
-	GoPackageSnapshotsForPaths(ctx context.Context, sourcePaths []string) ([]GoPackageSnapshot, error)
-	ReplaceGoPackageRelationships(ctx context.Context, replacements []GoPackageRelationshipReplacement) error
-}
-
-func (s *Service) rebuildGoPackageRelationships(ctx context.Context, sourcePaths []string) error {
-	store, ok := s.store.(goPackageRelationshipStore)
-	if !ok {
-		return nil
-	}
-	snapshots, err := store.GoPackageSnapshotsForPaths(ctx, sourcePaths)
-	if err != nil {
-		return err
-	}
-	replacements := make([]GoPackageRelationshipReplacement, 0, len(snapshots))
-	for _, snapshot := range snapshots {
-		hasCurrentMember := false
-		for _, member := range snapshot.Membership {
-			if member.PackageKey == snapshot.Package.StorageKey() {
-				hasCurrentMember = true
-				break
-			}
-		}
-		if !hasCurrentMember {
-			replacements = append(replacements, GoPackageRelationshipReplacement{
-				Package: snapshot.Package, MembershipDigest: snapshot.MembershipDigest,
-				AnalyzerVersion: GoRelationshipAnalyzerVersion, Remove: true,
-			})
-			continue
-		}
-		readable := snapshot.Sources[:0]
-		for _, source := range snapshot.Sources {
-			absPath, err := s.vault.AbsCode(paths.CodePath(source.Path))
-			if err != nil {
-				continue
-			}
-			if _, err := s.vault.RelCodeStrict(absPath.String()); err != nil {
-				continue
-			}
-			content, err := os.ReadFile(absPath.String())
-			if err != nil {
-				continue
-			}
-			source.Content = content
-			readable = append(readable, source)
-		}
-		snapshot.Sources = readable
-		analysis, err := AnalyzeGoPackageRelationships(ctx, snapshot)
-		if err != nil {
-			return err
-		}
-		replacements = append(replacements, GoPackageRelationshipReplacement{
-			Package:          analysis.Package,
-			MembershipDigest: analysis.MembershipDigest,
-			AnalyzerVersion:  analysis.AnalyzerVersion,
-			Complete:         analysis.Complete,
-			Diagnostics:      analysis.Diagnostics,
-			Relationships:    analysis.Relationships,
-		})
-	}
-	return store.ReplaceGoPackageRelationships(ctx, replacements)
-}
-
 func summaryFromRefs(lang Lang, path string, symbolRefs []SymbolRefRow, importRefs []ImportRefRow, moduleDefs []ModuleDefRow) FileSummary {
 	summary := FileSummary{
 		FilePath: path,
@@ -1417,12 +1350,21 @@ func (s *Service) deleteIntelByPath(ctx context.Context, path string, isNote boo
 	return intel.DeleteIntelByPath(ctx, intelPath)
 }
 
+type intelNoteMentionLookup interface {
+	IntelAnchorsByPath(ctx context.Context, path string) ([]IntelAnchor, error)
+	IntelAnchorsBySymbol(ctx context.Context, symbol string, limit int) ([]IntelAnchor, error)
+}
+
+type intelAnchorsByPathsLookup interface {
+	IntelAnchorsByPaths(ctx context.Context, paths []string) (map[string][]IntelAnchor, error)
+}
+
 func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sections []IntelDocSection, content string) []IntelEdge {
 	started := time.Now()
 	defer func() {
 		indexingperf.ObserveLatency(ctx, indexingperf.NoteindexMentionsResolve, time.Since(started))
 	}()
-	lookup, ok := s.store.(intelMentionLookup)
+	lookup, ok := s.store.(intelNoteMentionLookup)
 	if !ok || len(sections) == 0 {
 		return nil
 	}
@@ -1437,6 +1379,66 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 	}
 	indexingperf.ObserveSample(ctx, indexingperf.NoteindexMentionsCandidates, int64(len(candidates)))
 
+	var uniqueTargets []string
+	seenTargets := make(map[string]struct{})
+	for _, c := range candidates {
+		if c.Source != "mdlink" || c.TargetPath == "" {
+			continue
+		}
+		if _, dup := seenTargets[c.TargetPath]; dup {
+			continue
+		}
+		seenTargets[c.TargetPath] = struct{}{}
+		uniqueTargets = append(uniqueTargets, c.TargetPath)
+	}
+
+	var anchorsByPath map[string][]IntelAnchor
+	var failedTargets map[string]bool
+	if len(uniqueTargets) > 0 {
+		anchorsByPath = make(map[string][]IntelAnchor, len(uniqueTargets))
+		if batchLookup, ok := s.store.(intelAnchorsByPathsLookup); ok {
+			for start := 0; start < len(uniqueTargets); start += noteMentionPathLookupBatchSize {
+				end := min(start+noteMentionPathLookupBatchSize, len(uniqueTargets))
+				chunk := uniqueTargets[start:end]
+				indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupPath, 1)
+				batch, err := batchLookup.IntelAnchorsByPaths(ctx, chunk)
+				if err != nil {
+					indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
+					if failedTargets == nil {
+						failedTargets = make(map[string]bool, len(chunk))
+					}
+					for _, target := range chunk {
+						failedTargets[target] = true
+					}
+					continue
+				}
+				for path, anchors := range batch {
+					anchorsByPath[path] = anchors
+				}
+			}
+		} else {
+			for _, target := range uniqueTargets {
+				indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupPath, 1)
+				anchors, err := lookup.IntelAnchorsByPath(ctx, target)
+				if err != nil {
+					indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
+					if failedTargets == nil {
+						failedTargets = make(map[string]bool)
+					}
+					failedTargets[target] = true
+					continue
+				}
+				anchorsByPath[target] = anchors
+			}
+		}
+	}
+
+	type symbolLookupEntry struct {
+		anchors []IntelAnchor
+		failed  bool
+	}
+	symbolCache := make(map[string]symbolLookupEntry)
+
 	type edgeKey struct {
 		src  string
 		dst  string
@@ -1449,14 +1451,14 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 		switch c.Source {
 		case "mdlink":
 			target := c.TargetPath
-			if target == "" {
+			if target == "" || failedTargets[target] {
 				continue
 			}
-			indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupPath, 1)
-			anchors, err := lookup.IntelAnchorsByPath(ctx, target)
-			if err != nil {
-				indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
-				continue
+			anchors, found := anchorsByPath[target]
+			if !found {
+				if norm := string(paths.NormalizeCode(target)); norm != target {
+					anchors = anchorsByPath[norm]
+				}
 			}
 			indexingperf.ObserveSample(ctx, indexingperf.NoteindexMentionsLookupPathResults, int64(len(anchors)))
 
@@ -1497,15 +1499,24 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 			if c.Symbol == "" || c.Qualifier == "" {
 				continue
 			}
-			// Conservative cap; tail-match filtering happens in-memory.
-			indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupSymbol, 1)
-			anchors, err := lookup.IntelAnchorsBySymbol(ctx, c.Symbol, 250)
-			if err != nil {
-				indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
+			entry, cached := symbolCache[c.Symbol]
+			if !cached {
+				// Conservative cap; tail-match filtering happens in-memory.
+				indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupSymbol, 1)
+				anchors, err := lookup.IntelAnchorsBySymbol(ctx, c.Symbol, 250)
+				if err != nil {
+					indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
+					entry = symbolLookupEntry{failed: true}
+				} else {
+					indexingperf.ObserveSample(ctx, indexingperf.NoteindexMentionsLookupSymbolResults, int64(len(anchors)))
+					entry = symbolLookupEntry{anchors: anchors}
+				}
+				symbolCache[c.Symbol] = entry
+			}
+			if entry.failed {
 				continue
 			}
-			indexingperf.ObserveSample(ctx, indexingperf.NoteindexMentionsLookupSymbolResults, int64(len(anchors)))
-			for _, a := range anchors {
+			for _, a := range entry.anchors {
 				if !matchesTailQualifier(a.Path, c.Qualifier) {
 					continue
 				}

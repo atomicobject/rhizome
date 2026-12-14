@@ -34,6 +34,9 @@ type filterResult struct {
 }
 
 func (s *Syncer) filterTasksNeedingEmbedding(ctx context.Context, tasks []codeTask, force bool) (filterResult, error) {
+	if len(tasks) == 0 {
+		return filterResult{}, nil
+	}
 	// When force=true (rebuild), we process all tasks but still check cache hits
 	// for accurate progress reporting.
 	if force {
@@ -127,6 +130,10 @@ func (s *Syncer) filterTasksNeedingEmbedding(ctx context.Context, tasks []codeTa
 		}
 	}
 
+	if len(needed) == 0 {
+		return filterResult{}, nil
+	}
+
 	cacheHits, err := s.countCachedPrimaryChunks(ctx, needed)
 	if err != nil {
 		return filterResult{}, err
@@ -181,6 +188,9 @@ func uniqueAnchorIDs(tasks []codeTask) []codeindex.AnchorID {
 
 func (s *Syncer) buildCodeReuseCache(ctx context.Context, tasks []codeTask, states map[codeindex.AnchorID]codeindex.ItemEmbeddingState, force bool) (*codeReuseCache, error) {
 	cache := newCodeReuseCache()
+	if len(tasks) == 0 {
+		return cache, nil
+	}
 	hashes := collectCodeReuseCandidateHashes(tasks, states, force)
 	rows, err := s.prefetchEmbeddingHashes(ctx, hashes)
 	if err != nil {

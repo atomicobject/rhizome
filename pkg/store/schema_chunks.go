@@ -44,6 +44,7 @@ func recreateIntelChunksWithOntologyNode(ctx context.Context, db execer) error {
 		`DROP TABLE IF EXISTS intel_embeddings_v44_backup;`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_chunks_owner ON intel_chunks(owner_type, owner_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_chunks_owner_id ON intel_chunks(owner_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_intel_chunks_owner_row ON intel_chunks(owner_type, owner_row_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_chunks_family_owner ON intel_chunks(chunk_family, owner_type, owner_id, ord);`,
 	}
 	for _, stmt := range stmts {

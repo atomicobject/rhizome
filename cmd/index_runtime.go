@@ -135,8 +135,7 @@ func (commandOptions *indexInvocationOptions) renderRuntimeIndexJob(ctx context.
 	err := appruntime.StreamIndexJob(streamCtx, client, jobID, func(event lane.Event) error {
 		switch event.Type {
 		case lane.EventProgress:
-			bar.SetLabel(event.Label)
-			bar.Update(int(event.Done), int(event.Total))
+			bar.SetLabelAndUpdate(event.Label, int(event.Done), int(event.Total))
 		case lane.EventLog:
 			fmt.Fprintln(logOut, event.Line)
 		case lane.EventDone:
