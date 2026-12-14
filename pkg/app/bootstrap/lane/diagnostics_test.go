@@ -371,3 +371,72 @@ func TestDiagnosticLanePreflightFailureThenSuccess(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, diagnosticReportFor(t, reports, success).OperationID, latest.OperationID)
 }
+
+func TestDiagnosticLaneSupersededBootCatchUpDoesNotOverwriteLatestIndex(t *testing.T) {
+	executor, ctx, root := diagnosticLane(t, nil)
+
+	firstExplicit, _, err := executor.Submit(ctx, Request{Kind: KindExplicitIndex})
+	require.NoError(t, err)
+	<-firstExplicit.Done()
+	require.NoError(t, firstExplicit.Err())
+	firstLatest, err := diagnostics.ReadLatest(root, "index")
+	require.NoError(t, err)
+	require.Equal(t, "success", firstLatest.Status)
+
+	embedStarted := make(chan struct{})
+	embed, _, err := executor.Submit(ctx, Request{Kind: KindEmbedCycle, Run: func(jobCtx context.Context, _ *indexlock.Lease, _ Reporter) error {
+		close(embedStarted)
+		<-jobCtx.Done()
+		return jobCtx.Err()
+	}})
+	require.NoError(t, err)
+	<-embedStarted
+
+	boot, _, err := executor.Submit(ctx, Request{Kind: KindBootCatchUp, Coalesce: true, Run: func(context.Context, *indexlock.Lease, Reporter) error {
+		t.Error("superseded boot catch-up must not execute")
+		return nil
+	}})
+	require.NoError(t, err)
+
+	secondRelease := make(chan struct{})
+	defer func() {
+		select {
+		case <-secondRelease:
+		default:
+			close(secondRelease)
+		}
+	}()
+	secondExplicit, _, err := executor.Submit(ctx, Request{Kind: KindExplicitIndex, Coalesce: true, Run: func(context.Context, *indexlock.Lease, Reporter) error {
+		<-secondRelease
+		return nil
+	}})
+	require.NoError(t, err)
+
+	<-boot.Done()
+	var preempted *PreemptedError
+	require.ErrorAs(t, boot.Err(), &preempted)
+	require.Equal(t, secondExplicit.ID(), preempted.By.ID())
+
+	// While the second explicit index is still running, latest-index.json must
+	// still point to the first completed explicit index, not the superseded boot catch-up.
+	duringLatest, err := diagnostics.ReadLatest(root, "index")
+	require.NoError(t, err)
+	require.Equal(t, firstLatest.OperationID, duringLatest.OperationID)
+
+	close(secondRelease)
+	<-embed.Done()
+	<-secondExplicit.Done()
+	require.NoError(t, secondExplicit.Err())
+
+	reports := diagnosticReports(t, root)
+	bootReport := diagnosticReportFor(t, reports, boot)
+	require.Equal(t, "preempted", bootReport.Status)
+	require.Equal(t, "explicit_index", bootReport.ReasonCode)
+	require.Equal(t, "indexing-job", bootReport.Kind)
+	require.Zero(t, bootReport.ExecutionMS)
+
+	secondReport := diagnosticReportFor(t, reports, secondExplicit)
+	finalLatest, err := diagnostics.ReadLatest(root, "index")
+	require.NoError(t, err)
+	require.Equal(t, secondReport.OperationID, finalLatest.OperationID)
+}

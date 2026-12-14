@@ -3,11 +3,14 @@ package validationrun
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
+	"github.com/atomicobject/rhizome/pkg/diagnostics"
+	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/validate"
@@ -181,4 +184,125 @@ func openTestStore(t testing.TB, root string) *semdb.Store {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	return store
+}
+
+func TestIndexValidationSnapshotWithFingerprintReusesPreparedAndPreFingerprint(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		"hello.md": "# Hello\n\nSee [[Does Not Exist]].\n",
+	}))
+	store := openTestStore(t, root)
+	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
+	meta := testNoteMetadata(t)
+	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	runtime, err := ontologytest.Publish(ctx, meta, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	prepared, err := Prepare(vaultDef, meta, nil, 500, nil)
+	require.NoError(t, err)
+	preFP, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{
+		VaultDef:     prepared.RunContext.VaultDef,
+		Store:        store,
+		Runtime:      runtime,
+		NoteMetadata: meta,
+		Prepared:     &prepared,
+	})
+	require.NoError(t, err)
+
+	collector := indexingperf.New()
+	perfCtx := indexingperf.WithCollector(ctx, collector)
+	reusedSnapshot, _, err := IndexValidationSnapshotWithFingerprint(perfCtx, meta, vaultDef, runtime, nil, 500, nil, &prepared, &preFP)
+	require.NoError(t, err)
+
+	directSnapshot, _, err := IndexValidationSnapshot(ctx, meta, vaultDef, runtime, nil, 500, nil)
+	require.NoError(t, err)
+
+	require.Equal(t, directSnapshot.ConfigIdentity, reusedSnapshot.ConfigIdentity)
+	require.Equal(t, directSnapshot.SchemaIdentity, reusedSnapshot.SchemaIdentity)
+	require.Equal(t, directSnapshot.InputRevision, reusedSnapshot.InputRevision)
+	require.Equal(t, directSnapshot.SelectedChecks, reusedSnapshot.SelectedChecks)
+	require.Equal(t, directSnapshot.Diagnostics, reusedSnapshot.Diagnostics)
+
+	// Reusing preFP skips the pre-run ComputeInputFingerprint call, so only the post-run
+	// fingerprint latency is observed inside IndexValidationSnapshotWithFingerprint.
+	var fpCount int64
+	for _, lat := range collector.Snapshot().Latencies {
+		if lat.Name == string(indexingperf.ValidationSnapshotFingerprint) {
+			fpCount = lat.Count
+		}
+	}
+	require.Equal(t, int64(1), fpCount)
+}
+
+func TestIndexValidationSnapshotEmitsDiagnosticsOnDriftAndError(t *testing.T) {
+	t.Run("fingerprint drift records sanitized stage, drift fields, and check durations", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, writeFixtureFiles(root, map[string]string{
+			"hello.md": "# Hello\n\nSee [[Does Not Exist]].\n",
+		}))
+		recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: io.Discard})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, recorder.Close()) })
+		ctx := diagnostics.WithRecorder(t.Context(), recorder)
+
+		store := openTestStore(t, root)
+		vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
+		meta := testNoteMetadata(t)
+		_, err = meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+		require.NoError(t, err)
+		runtime, err := ontologytest.Publish(ctx, meta, vaultDef, &obsidian.Note{}, store)
+		require.NoError(t, err)
+
+		prepared, err := Prepare(vaultDef, meta, nil, 500, nil)
+		require.NoError(t, err)
+		stalePreFP, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{
+			VaultDef:     prepared.RunContext.VaultDef,
+			Store:        store,
+			Runtime:      runtime,
+			NoteMetadata: meta,
+			Prepared:     &prepared,
+		})
+		require.NoError(t, err)
+		stalePreFP.InternalFilesDigest = "sha256:stale"
+		stalePreFP.Digest = "sha256:stale-combined"
+
+		_, _, err = IndexValidationSnapshotWithFingerprint(ctx, meta, vaultDef, runtime, nil, 500, nil, &prepared, &stalePreFP)
+		require.ErrorIs(t, err, ErrValidationInputsChanged)
+
+		events, readErr := diagnostics.ReadEvents(root, diagnostics.Filter{Subsystem: "validation", Limit: 20})
+		require.NoError(t, readErr)
+		require.Len(t, events.Events, 1)
+		ev := events.Events[0]
+		require.Equal(t, "validation_snapshot.failed", ev.Name)
+		require.Equal(t, "fingerprint_drift", ev.Attributes["stage"])
+		require.Equal(t, "inputs_changed", ev.Attributes["reason_code"])
+		require.Equal(t, "internal", ev.Attributes["drift_fields"])
+		require.Contains(t, ev.Attributes["check_durations_ms"], validate.CheckBrokenLinks+":")
+	})
+
+	t.Run("prepare error emits diagnostic event", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, writeFixtureFiles(root, map[string]string{
+			".rhizome/config.yml": "validation: invalid\n",
+			"hello.md":            "# Hello\n",
+		}))
+		recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: io.Discard})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, recorder.Close()) })
+		ctx := diagnostics.WithRecorder(t.Context(), recorder)
+
+		vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
+		_, _, err = IndexValidationSnapshot(ctx, testNoteMetadata(t), vaultDef, nil, nil, 500, nil)
+		require.Error(t, err)
+
+		events, readErr := diagnostics.ReadEvents(root, diagnostics.Filter{Subsystem: "validation", Limit: 20})
+		require.NoError(t, readErr)
+		require.Len(t, events.Events, 1)
+		ev := events.Events[0]
+		require.Equal(t, "validation_snapshot.failed", ev.Name)
+		require.Equal(t, "prepare", ev.Attributes["stage"])
+		require.NotEmpty(t, ev.Attributes["reason_code"])
+	})
 }

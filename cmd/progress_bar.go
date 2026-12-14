@@ -142,13 +142,18 @@ func (p *progressBar) Println(msg string) {
 	fmt.Fprintln(p.out, msg)
 }
 
+func normalizeProgressLabel(label string) string {
+	label = strings.TrimSpace(label)
+	if label == "Refreshing ontology" {
+		return "Ontology graph refresh"
+	}
+	return label
+}
+
 func (p *progressBar) SetLabel(label string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	label = strings.TrimSpace(label)
-	if label == "Refreshing ontology" {
-		label = "Ontology graph refresh"
-	}
+	label = normalizeProgressLabel(label)
 	if label == "" || label == p.label {
 		return
 	}
@@ -158,6 +163,45 @@ func (p *progressBar) SetLabel(label string) {
 	}
 	if !p.tty {
 		p.lastLog = time.Time{}
+		p.updateNonTTY(p.lastDone, p.lastTotal)
+		return
+	}
+	p.renderLocked()
+}
+
+// SetLabelAndUpdate applies a label change and progress counters atomically in
+// a single render pass so stage transitions never flash a stale percentage or
+// consume the TTY throttle window before the new percentage renders.
+func (p *progressBar) SetLabelAndUpdate(label string, done, total int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	labelChanged := false
+	if normalized := normalizeProgressLabel(label); normalized != "" && normalized != p.label {
+		p.label = normalized
+		labelChanged = true
+	}
+
+	if total < 0 {
+		total = 0
+	}
+	if done < 0 {
+		done = 0
+	} else if total > 0 && done > total {
+		done = total
+	}
+	p.lastDone = done
+	p.lastTotal = total
+
+	if !p.tty {
+		if labelChanged {
+			p.lastLog = time.Time{}
+		}
+		p.updateNonTTY(done, total)
+		return
+	}
+	if !labelChanged && !p.shouldRenderTTY(done, total) {
+		return
 	}
 	p.renderLocked()
 }

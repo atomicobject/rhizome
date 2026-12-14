@@ -1,15 +1,20 @@
 package validationrun
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
+	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -520,4 +525,98 @@ func TestComputeInputFingerprintExcludesCustomVaultLocalIndexPath(t *testing.T) 
 	fp3, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 	require.NoError(t, err)
 	require.NotEqual(t, fp1.InternalFilesDigest, fp3.InternalFilesDigest)
+}
+
+func TestComputeInputFingerprintParallelDeterministicParity(t *testing.T) {
+	ctx := t.Context()
+	repoRoot := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %v failed: %s", args, string(out))
+	}
+	runGit("init")
+	require.NoError(t, writeFixtureFiles(repoRoot, map[string]string{
+		".rhizome/config.yml":              "notes:\n  includes: ['notes/*.md', 'starters/*/agents/AGENTS.md']\ncode:\n  enabled: false\n  scan: ['scripts/*.sh']\nvalidation:\n  default:\n    add: [link-hygiene, views, tasks, actions, companion-docs, query-recipes]\n",
+		".rhizome/ignore":                  "ignored/\n",
+		".rhizome/ontology/schema.graphql": "type Doc @node(paths: [\"notes/*.md\"]) { title: String }\n",
+		"notes/a.md":                       "# A\n\nSee [[diagram.png]] and [[ref]].\n",
+		"ignored/ref.md":                   "# Ref\n",
+		"assets/diagram.png":               "pngdata",
+		"starters/demo/agents/AGENTS.md":   "# Starter\n",
+		"starters/demo/template.yaml":      "id: demo\n",
+		"scripts/check.sh":                 "#!/bin/sh\necho ok\n",
+	}))
+	runGit("add", ".")
+	runGit("commit", "-m", "initial")
+
+	store := openTestStore(t, repoRoot)
+	vaultDef := obsidian.VaultDefinition{Path: repoRoot, Links: obsidian.LinkTypeBoth}
+	meta := testNoteMetadata(t)
+	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	runtime, err := ontologytest.Publish(ctx, meta, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	opts := InputFingerprintOptions{
+		VaultDef:     vaultDef,
+		Store:        store,
+		Runtime:      runtime,
+		NoteMetadata: meta,
+		BuildVersion: "parity-test",
+	}
+	baseline, err := ComputeInputFingerprint(ctx, opts)
+	require.NoError(t, err)
+
+	// Verify exact byte-for-byte parity of computeInternalFilesDigest against a sequential reference.
+	local, err := LoadLocalConfig(repoRoot)
+	require.NoError(t, err)
+	seq := sha256.New()
+	_, _ = seq.Write([]byte("internal-files:v2\n"))
+	buf := make([]byte, 32*1024)
+	for _, rel := range []string{".rhizome/config.yml", ".rhizome/ignore", ".obsidianignore"} {
+		hashSingleFile(seq, repoRoot, rel, buf)
+	}
+	hashRepairJournalDir(seq, repoRoot, buf)
+	validModules, invalidModules, modErr := assetroots.Modules(repoRoot)
+	if modErr != nil {
+		writeFingerprintField(seq, "modules-err", sanitizeRootError(repoRoot, modErr))
+	}
+	writeFingerprintField(seq, "modules-valid", strings.Join(validModules, "\x00"))
+	writeFingerprintField(seq, "modules-invalid", strings.Join(invalidModules, "\x00"))
+	hashRecipeAssetRoots(seq, repoRoot, buf)
+	hashDefaultQueryRecipes(seq, repoRoot, buf)
+	hashViewRoots(seq, repoRoot, buf)
+	hashTaskRoots(seq, repoRoot, buf)
+	hashActionRoots(seq, repoRoot, buf)
+	hashCompanionDocTargets(seq, repoRoot)
+	starterTemplates, err := hashNonNoteVaultFiles(ctx, seq, repoRoot, vaultDef, local, meta, buf)
+	require.NoError(t, err)
+	hashStarterTemplateFiles(seq, repoRoot, starterTemplates, buf)
+	hashGitLinkEvidence(ctx, seq, repoRoot, buf)
+	require.NoError(t, hashCodeScanFiles(ctx, seq, repoRoot, local, buf))
+	require.Equal(t, fmt.Sprintf("sha256:%x", seq.Sum(nil)), baseline.InternalFilesDigest)
+
+	// Verify repeated concurrent calls remain identical and race-free.
+	const workers = 6
+	results := make([]InputFingerprint, workers)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i], errs[i] = ComputeInputFingerprint(ctx, opts)
+		}()
+	}
+	wg.Wait()
+	for i := range workers {
+		require.NoError(t, errs[i])
+		require.Equal(t, baseline, results[i])
+	}
 }

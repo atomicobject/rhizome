@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -167,32 +168,84 @@ func ComputeInputFingerprint(ctx context.Context, opts InputFingerprintOptions) 
 		store = opts.Runtime.Store
 	}
 
-	var metadataState semdb.NoteMetadataState
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		metadataState       semdb.NoteMetadataState
+		metaErr             error
+		schemaState         semdb.OntologySchemaState
+		readinessReady      bool
+		schemaDBErr         error
+		schemaOnDiskDigest  string
+		schemaDiskErr       error
+		codeIndexDigest     = "no-store"
+		codeErr             error
+		internalFilesDigest string
+		internalErr         error
+		wg                  sync.WaitGroup
+	)
+
 	if store != nil {
-		metadataState, err = store.GetNoteMetadataState(ctx)
-		if err != nil {
-			return InputFingerprint{}, fmt.Errorf("read note metadata state: %w", err)
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			metadataState, metaErr = store.GetNoteMetadataState(workCtx)
+			if metaErr != nil {
+				metaErr = fmt.Errorf("read note metadata state: %w", metaErr)
+				cancel()
+				return
+			}
+			schemaState, readinessReady, schemaDBErr = readOntologySchemaState(workCtx, store, opts.NoteMetadata)
+			if schemaDBErr != nil {
+				cancel()
+			}
+		}()
 	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		schemaOnDiskDigest, schemaDiskErr = hashOntologySchemaFiles(root)
+		if schemaDiskErr != nil {
+			cancel()
+		}
+	}()
+
+	if store != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var err error
+			codeIndexDigest, err = store.ValidationCodeIndexRevision(workCtx)
+			if err != nil {
+				codeErr = fmt.Errorf("read code index revision: %w", err)
+				cancel()
+			}
+		}()
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		internalFilesDigest, internalErr = computeInternalFilesDigest(workCtx, root, opts.VaultDef, local, selection.Checks, opts.NoteMetadata)
+		if internalErr != nil {
+			cancel()
+		}
+	}()
+
+	wg.Wait()
+
+	if err := firstFingerprintError(ctx, metaErr, schemaDBErr, schemaDiskErr, codeErr, internalErr); err != nil {
+		return InputFingerprint{}, err
+	}
+
 	noteStateDigest, err := computeNoteStateDigest(metadataState)
 	if err != nil {
 		return InputFingerprint{}, err
 	}
 
-	schemaIdentity, schemaDigest, schemaOnDiskDigest, err := computeSchemaDigest(ctx, root, store, opts.Runtime, opts.NoteMetadata, metadataState)
-	if err != nil {
-		return InputFingerprint{}, err
-	}
-
-	codeIndexDigest := "no-store"
-	if store != nil {
-		codeIndexDigest, err = store.ValidationCodeIndexRevision(ctx)
-		if err != nil {
-			return InputFingerprint{}, fmt.Errorf("read code index revision: %w", err)
-		}
-	}
-
-	internalFilesDigest, err := computeInternalFilesDigest(ctx, root, opts.VaultDef, local, selection.Checks, opts.NoteMetadata)
+	schemaIdentity, schemaDigest, err := assembleSchemaDigest(schemaState, readinessReady, opts.Runtime, metadataState, schemaOnDiskDigest)
 	if err != nil {
 		return InputFingerprint{}, err
 	}
@@ -369,47 +422,46 @@ func computeNoteStateDigest(state semdb.NoteMetadataState) (string, error) {
 	return sha256Hex(payload), nil
 }
 
-func computeSchemaDigest(
+func readOntologySchemaState(
 	ctx context.Context,
-	root string,
 	store *semdb.Store,
-	runtime *ontology.Runtime,
 	noteMetadata notemeta.Indexer,
-	metadataState semdb.NoteMetadataState,
-) (string, string, string, error) {
-	var schemaState semdb.OntologySchemaState
-	var readinessReady bool
-	if store != nil {
-		providerHash := ""
-		if noteMetadata.Validate() == nil {
-			if formats, err := noteMetadata.FormatRuntime(); err == nil {
-				providerHash = ontology.OntologyProviderHash(formats)
-			}
-		}
-		if providerHash != "" {
-			readiness, err := store.GetOntologyReadiness(ctx, providerHash)
-			if err != nil {
-				return "", "", "", fmt.Errorf("read ontology readiness: %w", err)
-			}
-			schemaState = readiness.SchemaState
-			readinessReady = readiness.Ready
-		} else {
-			var err error
-			schemaState, err = store.GetOntologySchemaState(ctx)
-			if err != nil {
-				return "", "", "", fmt.Errorf("read ontology schema state: %w", err)
-			}
+) (semdb.OntologySchemaState, bool, error) {
+	if store == nil {
+		return semdb.OntologySchemaState{}, false, nil
+	}
+	providerHash := ""
+	if noteMetadata.Validate() == nil {
+		if formats, err := noteMetadata.FormatRuntime(); err == nil {
+			providerHash = ontology.OntologyProviderHash(formats)
 		}
 	}
+	if providerHash != "" {
+		readiness, err := store.GetOntologyReadiness(ctx, providerHash)
+		if err != nil {
+			return semdb.OntologySchemaState{}, false, fmt.Errorf("read ontology readiness: %w", err)
+		}
+		return readiness.SchemaState, readiness.Ready, nil
+	}
+	schemaState, err := store.GetOntologySchemaState(ctx)
+	if err != nil {
+		return semdb.OntologySchemaState{}, false, fmt.Errorf("read ontology schema state: %w", err)
+	}
+	return schemaState, false, nil
+}
+
+func assembleSchemaDigest(
+	schemaState semdb.OntologySchemaState,
+	readinessReady bool,
+	runtime *ontology.Runtime,
+	metadataState semdb.NoteMetadataState,
+	onDiskDigest string,
+) (string, string, error) {
 	schemaIdentity := schemaState.SchemaHash
 	if schemaIdentity == "" && runtime != nil && runtime.Schema != nil {
 		schemaIdentity = runtime.Schema.Hash
 	}
 	syncedToNotes := schemaState.NotesHash != "" && schemaState.NotesHash == metadataState.NotesHash
-	onDiskDigest, err := hashOntologySchemaFiles(root)
-	if err != nil {
-		return "", "", "", err
-	}
 	payload, err := json.Marshal(struct {
 		SchemaHash             string `json:"schemaHash,omitempty"`
 		Ready                  bool   `json:"ready"`
@@ -428,7 +480,26 @@ func computeSchemaDigest(
 		OnDiskDigest:           onDiskDigest,
 	})
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
-	return schemaIdentity, sha256Hex(payload), onDiskDigest, nil
+	return schemaIdentity, sha256Hex(payload), nil
+}
+
+// firstFingerprintError selects the first deterministic error from concurrent
+// fingerprint tasks. When the parent context is not canceled, it prefers real
+// failures over cascade context.Canceled errors from sibling cancellation.
+func firstFingerprintError(parentCtx context.Context, errs ...error) error {
+	if parentCtx.Err() == nil {
+		for _, err := range errs {
+			if err != nil && !errors.Is(err, context.Canceled) {
+				return err
+			}
+		}
+	}
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

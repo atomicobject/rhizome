@@ -14,9 +14,11 @@ func TestLaneProgressBarCarriesPipelineSegmentLabels(t *testing.T) {
 	fake := lanetest.NewFake()
 	handle, _, err := fake.Submit(context.Background(), lane.Request{Kind: lane.KindExplicitIndex, Run: func(ctx context.Context, _ *indexlock.Lease, p lane.Reporter) error {
 		bar := &laneProgressBar{progress: p}
+		bar.SetLabel("Early stage") // Before any Update: stored, not emitted yet.
 		bar.Println("Indexing code")
 		bar.Update(1, 4)
-		bar.SetLabel("Flushing note ingest")
+		bar.SetLabel("Flushing note ingest") // Label change after progress: emits immediately with (1, 4).
+		bar.SetLabel("Flushing note ingest") // Identical label: no duplicate emission.
 		bar.Update(3, 4)
 		bar.SetLabel("   ")
 		bar.Update(4, 4)
@@ -27,11 +29,21 @@ func TestLaneProgressBarCarriesPipelineSegmentLabels(t *testing.T) {
 
 	events, cancel := handle.Subscribe()
 	defer cancel()
-	var labels []string
+	type progressSample struct {
+		label string
+		done  int64
+		total int64
+	}
+	var got []progressSample
 	for e := range events {
 		if e.Type == lane.EventProgress {
-			labels = append(labels, e.Label)
+			got = append(got, progressSample{label: e.Label, done: e.Done, total: e.Total})
 		}
 	}
-	require.Equal(t, []string{"Indexing code", "Flushing note ingest", "Flushing note ingest"}, labels)
+	require.Equal(t, []progressSample{
+		{label: "Indexing code", done: 1, total: 4},
+		{label: "Flushing note ingest", done: 1, total: 4},
+		{label: "Flushing note ingest", done: 3, total: 4},
+		{label: "Flushing note ingest", done: 4, total: 4},
+	}, got)
 }

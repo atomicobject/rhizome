@@ -48,6 +48,7 @@ func (c *Collector) RenderSummary() string {
 		"compute_graph",
 		"analyze_optimize_checkpoint",
 		"vacuum",
+		"validation_snapshot",
 		"total",
 	}
 	known := make(map[string]bool, len(phaseOrder))

@@ -161,11 +161,27 @@ func (e *Executor) Submit(ctx context.Context, req Request) (Handle, bool, error
 	h.summaryFn = req.Summary
 	h.cancel = func() { e.cancelQueued(h) }
 	e.byID[h.id] = h
-	e.queue = append(e.queue, h)
 	var preempt *jobHandle
-	if req.Kind == KindExplicitIndex && e.running != nil && e.running.kind.Background() {
-		preempt = e.running
+	var superseded []*jobHandle
+	if req.Kind == KindExplicitIndex {
+		if e.running != nil && e.running.kind.Background() {
+			preempt = e.running
+		}
+		if len(e.queue) > 0 {
+			kept := make([]*jobHandle, 0, len(e.queue))
+			for _, queued := range e.queue {
+				if queued.kind == KindBootCatchUp {
+					e.retireLocked(queued)
+					e.queuedFinishWG.Add(1)
+					superseded = append(superseded, queued)
+					continue
+				}
+				kept = append(kept, queued)
+			}
+			e.queue = kept
+		}
 	}
+	e.queue = append(e.queue, h)
 	e.mu.Unlock()
 
 	if preempt != nil {
@@ -173,6 +189,14 @@ func (e *Executor) Submit(ctx context.Context, req Request) (Handle, bool, error
 		preempt.markPreempted(h)
 		preempt.diagnosticEvent(slog.LevelInfo, "job.preemption_requested", slog.String("preempting_job_id", h.id))
 		preempt.Cancel()
+	}
+	for _, queued := range superseded {
+		e.debugf("explicit index supersedes queued %s", queued.kind)
+		queued.markPreempted(h)
+		queued.diagnosticEvent(slog.LevelInfo, "job.preemption_requested", slog.String("preempting_job_id", h.id))
+		queued.neverRan = true
+		queued.finish(context.Canceled)
+		e.queuedFinishWG.Done()
 	}
 	e.signal()
 	return h, false, nil
