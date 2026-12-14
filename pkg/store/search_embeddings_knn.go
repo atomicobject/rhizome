@@ -40,6 +40,9 @@ func (s *Store) SearchEmbeddings(ctx context.Context, query embeddings.Embedding
 	if err := s.ensureIntelVecMirror(ctx, len(query)); err != nil {
 		return nil, 0, err
 	}
+	if hook := s.afterEnsureVecMirror; hook != nil {
+		hook()
+	}
 
 	// sqlite-vec v0.1.6 caps KNN queries at 4096. At the cap there is also no
 	// room to inspect a possible equal-score boundary, so retain the exact
@@ -57,10 +60,19 @@ func (s *Store) SearchEmbeddings(ctx context.Context, query embeddings.Embedding
 		probeK = sqliteVecMaxK
 	}
 
+	missingTableRetries := 0
 	for {
 		indexingperf.AddCount(ctx, indexingperf.SemanticQueryOpVectorKNNQueries, 1)
 		out, err := s.searchEmbeddingsKNN(ctx, query, probeK, filters)
 		if err != nil {
+			if missingTableRetries < 2 && isMissingIntelVecTableErr(err, len(query)) {
+				missingTableRetries++
+				s.clearVecReadyCache()
+				if ensureErr := s.ensureIntelVecMirror(ctx, len(query)); ensureErr != nil {
+					return nil, 0, ensureErr
+				}
+				continue
+			}
 			// Do not conceal vec/schema/database failures behind a slower query.
 			return nil, 0, err
 		}

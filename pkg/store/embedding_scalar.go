@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"math"
@@ -26,6 +27,9 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 	}
 	if err := s.ensureIntelVecMirror(ctx, queryDims); err != nil {
 		return nil, 0, err
+	}
+	if hook := s.afterEnsureVecMirror; hook != nil {
+		hook()
 	}
 	queryBlob := embedToBytes(query)
 	vecTable := intelVecTableName(queryDims)
@@ -53,8 +57,20 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 		args = append(args, k)
 	}
 
-	rows, err := s.db.QueryContext(ctx, baseQuery, args...)
-	if err != nil {
+	var rows *sql.Rows
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		rows, err = s.db.QueryContext(ctx, baseQuery, args...)
+		if err == nil {
+			break
+		}
+		if attempt < 2 && isMissingIntelVecTableErr(err, queryDims) {
+			s.clearVecReadyCache()
+			if ensureErr := s.ensureIntelVecMirror(ctx, queryDims); ensureErr != nil {
+				return nil, 0, ensureErr
+			}
+			continue
+		}
 		return nil, 0, err
 	}
 	defer rows.Close()

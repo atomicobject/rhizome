@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
@@ -130,4 +131,12 @@ func (s *Store) ensureIntelVecMirror(ctx context.Context, dims int) error {
 	}
 	s.markVecTableReady(createdVer, dims)
 	return nil
+}
+
+func isMissingIntelVecTableErr(err error, dims int) bool {
+	if err == nil || dims <= 0 {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such table") && strings.Contains(msg, strings.ToLower(intelVecTableName(dims)))
 }

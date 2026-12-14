@@ -550,13 +550,18 @@ func TestCompactIntelVecTablesCrossHandleVecReadyInvalidation(t *testing.T) {
 	require.Len(t, hits, 1)
 	require.Equal(t, "c-ro2", hits[0].ChunkID)
 
-	// Concurrent compaction + upsert across two handles sharing one write mutex must never hit stale vecReady.
+	// Retire src/ro2.go so the concurrent compaction loop actually hits 0 live
+	// rows and drops intel_embeddings_vec_d4 mid-flight alongside upserts/searches.
+	require.NoError(t, indexHandle.DeleteIntelByPath(ctx, "src/ro2.go"))
+
+	// Concurrent compaction + upsert + search across handles sharing one write mutex must never fail with no such table.
 	var sharedMu sync.Mutex
 	liveWriteHandle.SetWriteMu(&sharedMu)
+	liveReadHandle.SetWriteMu(&sharedMu)
 	indexHandle.SetWriteMu(&sharedMu)
 	var wg sync.WaitGroup
-	errCh := make(chan error, 2)
-	wg.Add(2)
+	errCh := make(chan error, 3)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		for i := range 8 {
@@ -594,9 +599,107 @@ func TestCompactIntelVecTablesCrossHandleVecReadyInvalidation(t *testing.T) {
 			}
 		}
 	}()
+	go func() {
+		defer wg.Done()
+		for range 12 {
+			if _, _, err := liveReadHandle.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 5, EmbeddingSearchFilters{}); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	}()
 	wg.Wait()
 	close(errCh)
 	for err := range errCh {
 		require.NoError(t, err)
 	}
+}
+
+func TestSearchEmbeddingsRecoversFromTableDropBetweenReadinessAndQuery(t *testing.T) {
+	ctx := context.Background()
+	dbPath := currentSchemaTestDBPath(t, "drop-between-readiness-and-query.db")
+
+	writer, err := Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = writer.Close() })
+
+	compactor, err := Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = compactor.Close() })
+
+	seedAndRetire := func(tag string) {
+		t.Helper()
+		p := "src/" + tag + ".go"
+		aid := "a-" + tag
+		cid := "c-" + tag
+		require.NoError(t, writer.ReplaceIntelCodeFile(ctx, p, []codeanchor.IntelAnchor{{
+			AnchorID: aid, Lang: codeanchor.LangGo, Kind: "function", Path: p, Symbol: "Fn", Fingerprint: "fp",
+		}}, nil, nil))
+		require.NoError(t, writer.ReplaceIntelChunks(ctx, []string{aid}, []codeanchor.IntelChunk{{
+			ChunkID: cid, OwnerID: aid, OwnerType: "anchor", Granularity: "symbol", ContentHash: "h",
+		}}))
+		require.NoError(t, writer.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{cid: {1, 0, 0, 0}}))
+		// Retire live row while leaving vec0 table present with 1 empty chunk ready to be dropped by compaction.
+		require.NoError(t, writer.DeleteIntelByPath(ctx, p))
+	}
+
+	// 1) Read-write handle KNN path: drop empty table right after ensureIntelVecMirror returns.
+	seedAndRetire("knn")
+	dropped := false
+	writer.afterEnsureVecMirror = func() {
+		if dropped {
+			return
+		}
+		dropped = true
+		stats, compErr := compactor.CompactIntelVecTables(ctx)
+		require.NoError(t, compErr)
+		require.Equal(t, 1, stats.TablesDropped)
+	}
+	hits, _, err := writer.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 5, EmbeddingSearchFilters{})
+	require.NoError(t, err, "read-write KNN search must recover if empty vec0 table is dropped after readiness check")
+	require.Empty(t, hits)
+	require.True(t, dropped)
+
+	// 2) Read-write handle scalar path (k >= sqliteVecMaxK): drop empty table right before scalar query.
+	writer.afterEnsureVecMirror = nil
+	seedAndRetire("scalar")
+	dropped = false
+	writer.afterEnsureVecMirror = func() {
+		if dropped {
+			return
+		}
+		dropped = true
+		stats, compErr := compactor.CompactIntelVecTables(ctx)
+		require.NoError(t, compErr)
+		require.Equal(t, 1, stats.TablesDropped)
+	}
+	hits, _, err = writer.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, sqliteVecMaxK, EmbeddingSearchFilters{})
+	require.NoError(t, err, "read-write scalar search must recover if empty vec0 table is dropped after readiness check")
+	require.Empty(t, hits)
+	require.True(t, dropped)
+	writer.afterEnsureVecMirror = nil
+
+	// 3) Read-only handle: drop empty table right after readiness check -> returns canonical missing-table error, not raw no such table.
+	seedAndRetire("ro")
+	validated, err := Open(dbPath)
+	require.NoError(t, err)
+	require.NoError(t, validated.Close())
+
+	ro, err := OpenReadOnlyExisting(dbPath, ctx, sqliteutil.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ro.Close() })
+	dropped = false
+	ro.afterEnsureVecMirror = func() {
+		if dropped {
+			return
+		}
+		dropped = true
+		stats, compErr := compactor.CompactIntelVecTables(ctx)
+		require.NoError(t, compErr)
+		require.Equal(t, 1, stats.TablesDropped)
+	}
+	_, _, err = ro.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 5, EmbeddingSearchFilters{})
+	require.ErrorContains(t, err, "run `rzm index`")
+	require.NotContains(t, err.Error(), "no such table")
+	require.True(t, dropped)
 }

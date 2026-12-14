@@ -33,7 +33,7 @@ func recoverTSTree(parser *sitter.Parser, content []byte, root *sitter.Node, isT
 	currentRoot := root
 	var recoveryTree *sitter.Tree
 
-	for pass := 0; pass < 3; pass++ {
+	for pass := 0; pass < 4; pass++ {
 		next, changed := rewriteTSGrammarQuirks(rewritten, currentRoot, isTSX)
 		if !changed {
 			break
@@ -140,7 +140,15 @@ func rewriteTSGrammarQuirks(content []byte, root *sitter.Node, isTSX bool) ([]by
 			}
 		}
 	}
+	// Resolve isolated JSX ampersand errors in their own pass first so an
+	// unrelated runtime `typeof import(...)` in the same statement is never
+	// touched when fixing the JSX error alone produces a clean tree.
+	if changed {
+		return out, true
+	}
 
+	// Pass 2 priority: contextual keyword quirks (`abstract?:` and `< unique`)
+	// before generic `typeof import(...)` rewrites.
 	for lineStart, lineEnd := range errorLines {
 		if lineStart < 0 || lineEnd > len(content) || lineStart >= lineEnd {
 			continue
@@ -150,7 +158,50 @@ func rewriteTSGrammarQuirks(content []byte, root *sitter.Node, isTSX bool) ([]by
 			line = out[lineStart:lineEnd]
 		}
 
-		// 1) `typeof import("...")` in generic type arguments (`<typeof import("...")>`).
+		// 1) Contextual keyword `abstract` as an optional property signature (`abstract?:`).
+		if bytes.Contains(line, []byte("abstract")) {
+			matches := tsAbstractPropRe.FindAllIndex(line, -1)
+			for _, m := range matches {
+				start := lineStart + m[0]
+				if start+len("abstract") <= lineEnd {
+					ensureCopy()
+					copy(out[start:start+8], "x_prop__")
+					changed = true
+				}
+			}
+		}
+
+		// 2) Contextual keyword `unique` after `<` in binary comparison (`a < unique.length`).
+		if bytes.Contains(line, []byte("unique")) && bytes.Contains(line, []byte("<")) {
+			matches := tsLtUniqueRe.FindAllIndex(line, -1)
+			for _, m := range matches {
+				end := lineStart + m[1]
+				tail := content[end:lineEnd]
+				if tsSymbolWordRe.Match(tail) {
+					continue
+				}
+				uStart := end - len("unique")
+				if uStart >= lineStart {
+					ensureCopy()
+					copy(out[uStart:end], "uniq_x")
+					changed = true
+				}
+			}
+		}
+	}
+	if changed {
+		return out, true
+	}
+
+	// Pass 3 priority: `typeof import("...")` in generic type arguments (`<typeof import("...")>`).
+	for lineStart, lineEnd := range errorLines {
+		if lineStart < 0 || lineEnd > len(content) || lineStart >= lineEnd {
+			continue
+		}
+		line := content[lineStart:lineEnd]
+		if out != nil {
+			line = out[lineStart:lineEnd]
+		}
 		if bytes.Contains(line, []byte("typeof")) && bytes.Contains(line, []byte("import")) {
 			matches := tsTypeofImportRe.FindAllIndex(line, -1)
 			for _, m := range matches {
@@ -166,37 +217,6 @@ func rewriteTSGrammarQuirks(content []byte, root *sitter.Node, isTSX bool) ([]by
 					out[i] = ' '
 				}
 				changed = true
-			}
-		}
-
-		// 2) Contextual keyword `abstract` as an optional property signature (`abstract?:`).
-		if bytes.Contains(line, []byte("abstract")) {
-			matches := tsAbstractPropRe.FindAllIndex(line, -1)
-			for _, m := range matches {
-				start := lineStart + m[0]
-				if start+len("abstract") <= lineEnd {
-					ensureCopy()
-					copy(out[start:start+8], "x_prop__")
-					changed = true
-				}
-			}
-		}
-
-		// 3) Contextual keyword `unique` after `<` in binary comparison (`a < unique.length`).
-		if bytes.Contains(line, []byte("unique")) && bytes.Contains(line, []byte("<")) {
-			matches := tsLtUniqueRe.FindAllIndex(line, -1)
-			for _, m := range matches {
-				end := lineStart + m[1]
-				tail := content[end:lineEnd]
-				if tsSymbolWordRe.Match(tail) {
-					continue
-				}
-				uStart := end - len("unique")
-				if uStart >= lineStart {
-					ensureCopy()
-					copy(out[uStart:end], "uniq_x")
-					changed = true
-				}
 			}
 		}
 	}
@@ -280,7 +300,13 @@ func isTypeArgTypeofImport(content []byte, start, end int) bool {
 		return false
 	}
 	switch content[j] {
-	case '>', ',', '|', '&', '[':
+	case '>', ',', '[':
+	case '&', '|':
+		// Reject runtime logical operators `&&` and `||`; only single `&` / `|`
+		// can be type-level intersection / union combinators.
+		if j+1 < len(content) && content[j+1] == content[j] {
+			return false
+		}
 	default:
 		return false
 	}

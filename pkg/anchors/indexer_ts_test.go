@@ -1098,6 +1098,14 @@ export function RenderHarness() {
 }
 `,
 			},
+			{
+				name: "same-statement JSX ampersand with tight less-than typeof import and logical AND",
+				file: "SameStmtDep.tsx",
+				src: `export function SameStmtDep(a: string, b: number) {
+  return <h3>Current & active {a<typeof import("./dep") && b > 0}</h3>;
+}
+`,
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				path := filepath.Join(root, "tsapp", "src", tc.file)

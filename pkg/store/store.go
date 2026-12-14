@@ -24,10 +24,11 @@ type Store struct {
 	writeMu           sync.Mutex
 	sharedMu          *sync.Mutex
 	writeInfo         writeStats
-	vecReadyMu        sync.Mutex
-	vecReadySchemaVer int64
-	vecReady          map[int]struct{} // keyed by embedding dimensions, valid for vecReadySchemaVer
-	readOnly          bool
+	vecReadyMu           sync.Mutex
+	vecReadySchemaVer    int64
+	vecReady             map[int]struct{} // keyed by embedding dimensions, valid for vecReadySchemaVer
+	afterEnsureVecMirror func()           // test hook invoked after ensureIntelVecMirror before search query
+	readOnly             bool
 }
 
 type writeStats struct {
