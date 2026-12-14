@@ -23,6 +23,7 @@ describe("ErrorBoundary", () => {
   });
 
   it("logs a caught failure immediately and offers a matching shareable report", () => {
+    window.history.replaceState({}, "", "/notes");
     const send = vi.fn<typeof fetch>(async () => new Response());
     vi.stubGlobal("fetch", send);
     const stop = startClientDiagnostics(new QueryClient());
@@ -40,7 +41,10 @@ describe("ErrorBoundary", () => {
       const report = screen.getByRole("textbox", { name: "Error report" });
       expect(report).toHaveTextContent(JSON.parse(body).session);
       expect(report).not.toHaveTextContent("render exploded");
-      expect(screen.getByRole("link", { name: "Open Notes" })).toHaveAttribute("href", "/notes");
+      expect(screen.getByRole("link", { name: "Open Explorer" })).toHaveAttribute(
+        "href",
+        "/explorer",
+      );
     } finally {
       stop();
       vi.unstubAllGlobals();

@@ -1,7 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { isString } from "../api/parse";
-import { reportRenderError } from "../diagnostics/startClientDiagnostics";
+import { reportRenderError, routeKind } from "../diagnostics/startClientDiagnostics";
 
 type Props = {
   children: ReactNode;
@@ -79,7 +79,11 @@ export class ErrorBoundary extends Component<Props, State> {
           <button type="button" onClick={() => window.location.reload()}>
             Reload
           </button>
-          <a href="/notes">Open Notes</a>
+          {routeKind(window.location.pathname) === "notes" ? (
+            <a href="/explorer">Open Explorer</a>
+          ) : (
+            <a href="/notes">Open Notes</a>
+          )}
         </div>
         <label>
           Error report

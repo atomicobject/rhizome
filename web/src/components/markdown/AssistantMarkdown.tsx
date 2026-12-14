@@ -14,13 +14,13 @@ function chatFileHref(href: string) {
     if (url.origin !== window.location.origin) return null;
 
     const path = decodeURIComponent(url.pathname.slice(1));
+
+    if (!/\.md$/i.test(path)) return null;
+
     const fragment = decodeURLFragment(url.hash);
     const line = /^#L([1-9]\d*)(?:-L?\d+)?$/.exec(fragment)?.[1];
 
-    if (line && !url.search && path)
-      return `/explorer?${new URLSearchParams({ file: path, line })}`;
-
-    if (!/\.md$/i.test(path)) return null;
+    if (line && !url.search) return `/explorer?${new URLSearchParams({ file: path, line })}`;
 
     return buildNotesLocation({
       selection: { kind: "all" },

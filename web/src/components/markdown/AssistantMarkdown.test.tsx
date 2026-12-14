@@ -26,6 +26,7 @@ it.each([
   "/notes?note=a.md#L108",
   "#part",
   "/api/a.json",
+  "/openapi.yaml#L108",
 ])("preserves %s", (href) => {
   render(<AssistantMarkdown>{`[Link](${href})`}</AssistantMarkdown>);
   expect(screen.getByRole("link")).toHaveAttribute("href", href);

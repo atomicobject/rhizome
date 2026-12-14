@@ -1,6 +1,7 @@
 package web
 
 import (
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +14,7 @@ import (
 
 func TestMissingDocumentNavigationGetsReadableNotFoundPage(t *testing.T) {
 	root := t.TempDir()
-	recorder, err := diagnostics.Open(root, diagnostics.Options{})
+	recorder, err := diagnostics.Open(root, diagnostics.Options{Level: slog.LevelError})
 	require.NoError(t, err)
 	s := &Server{
 		mux:         http.NewServeMux(),
