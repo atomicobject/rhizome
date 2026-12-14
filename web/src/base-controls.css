@@ -550,3 +550,19 @@ html
   background: transparent;
   color: var(--text-muted);
 }
+
+.app-error-boundary__actions a {
+  align-self: center;
+  color: var(--accent-ink);
+}
+
+.app-error-boundary textarea {
+  display: block;
+  width: min(100%, 70ch);
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  color: inherit;
+  background: var(--surface-sunk);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}

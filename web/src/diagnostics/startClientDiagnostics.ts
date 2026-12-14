@@ -48,6 +48,34 @@ function send(batch: ClientBatch) {
   }).catch(() => undefined);
 }
 
+let flushActiveSession: (() => ClientBatch | null) | undefined;
+
+export function reportRenderError(error: Error | null) {
+  const kind =
+    error instanceof TypeError
+      ? "RenderError.TypeError"
+      : error instanceof RangeError
+        ? "RenderError.RangeError"
+        : error instanceof ReferenceError
+          ? "RenderError.ReferenceError"
+          : "RenderError";
+
+  const summary = [`Rhizome ${kind}`, new Date().toISOString()];
+
+  if (!flushActiveSession) return summary.join("\n");
+
+  recordError("errors", kind);
+  const batch = flushActiveSession();
+
+  if (!batch) return summary.join("\n");
+
+  return [
+    ...summary,
+    `Build ${batch.build} · ${batch.surface} · ${batch.route}`,
+    `Session ${batch.session}`,
+  ].join("\n");
+}
+
 /**
  * Starts browser measurement for this page load and flushes one batch every ten
  * seconds while visible, plus a final batch when the page is hidden. Returns a
@@ -60,8 +88,6 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
     surface: inDesktop() ? ("desktop" as const) : ("browser" as const),
   };
 
-  const visible = () => document.visibilityState === "visible";
-
   const flush = () => {
     const batch = takeBatch(
       { ...identity, route: routeKind(window.location.pathname) },
@@ -69,7 +95,12 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
     );
 
     if (batch) send(batch);
+
+    return batch;
   };
+
+  flushActiveSession = flush;
+  const visible = () => document.visibilityState === "visible";
 
   // Frame stalls: gaps between animation frames, measured only while visible
   // because hidden pages throttle or stop animation frames.
@@ -125,6 +156,7 @@ export function startClientDiagnostics(queryClient: QueryClient): () => void {
   startFrames();
 
   return () => {
+    flushActiveSession = undefined;
     stopFrames();
     stopRefetches();
     clearInterval(timer);

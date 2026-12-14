@@ -1,5 +1,8 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
+import { isString } from "../api/parse";
+import { reportRenderError } from "../diagnostics/startClientDiagnostics";
+
 type Props = {
   children: ReactNode;
   label?: string;
@@ -8,6 +11,8 @@ type Props = {
 
 type State = {
   error: Error | null;
+  report: string;
+  copyStatus: string;
   info: ErrorInfo | null;
 };
 
@@ -15,14 +20,21 @@ export class ErrorBoundary extends Component<Props, State> {
   state: State = {
     error: null,
     info: null,
+    report: "",
+    copyStatus: "",
   };
 
   static getDerivedStateFromError(error: Error): Partial<State> {
-    return { error };
+    return {
+      error:
+        error instanceof Error
+          ? error
+          : new Error(isString(error) ? error : "Unknown render failure"),
+    };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    this.setState({ info });
+    this.setState({ info, report: reportRenderError(this.state.error) });
     console.error("Rhizome render error", error, info);
   }
 
@@ -33,7 +45,16 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   reset = () => {
-    this.setState({ error: null, info: null });
+    this.setState({ error: null, info: null, report: "", copyStatus: "" });
+  };
+
+  copyReport = async () => {
+    try {
+      await navigator.clipboard.writeText(this.state.report);
+      this.setState({ copyStatus: "Report copied" });
+    } catch {
+      this.setState({ copyStatus: "Select the report above and copy it manually." });
+    }
   };
 
   render() {
@@ -58,10 +79,27 @@ export class ErrorBoundary extends Component<Props, State> {
           <button type="button" onClick={() => window.location.reload()}>
             Reload
           </button>
+          <a href="/notes">Open Notes</a>
+        </div>
+        <label>
+          Error report
+          <textarea
+            readOnly
+            rows={4}
+            value={this.state.report}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </label>
+        <div className="app-error-boundary__actions">
+          <button type="button" onClick={this.copyReport}>
+            Copy report
+          </button>
+          <span role="status">{this.state.copyStatus}</span>
         </div>
         {details ? (
           <details className="app-error-boundary__details">
             <summary>Error details</summary>
+            <p>Review the stack trace for private information before sharing it.</p>
             <pre>{details}</pre>
           </details>
         ) : null}
