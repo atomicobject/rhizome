@@ -7,9 +7,9 @@ import type { ViewNodeRef } from "@rhizome/kit";
 import { Incomplete } from "./site/data.tsx";
 import { ChatAction, SeverityMark } from "./chat-action.tsx";
 import { plural, surfaceLabel } from "./lib/labels.ts";
-import { useInvariantCoverage } from "./lib/modeling.ts";
 import type {
   InvariantCoverageData,
+  InvariantCoverageResult,
   InvariantCoverageRow,
   KbClaimRow,
   KbItemRow,
@@ -258,8 +258,7 @@ function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
   );
 }
 
-export function CoverageTab() {
-  const coverage = useInvariantCoverage();
+export function CoverageTab({ coverage }: { coverage: InvariantCoverageResult }) {
   const markReady = useMarkReady();
   useEffect(() => {
     if (!coverage.loading) markReady();

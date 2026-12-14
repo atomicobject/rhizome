@@ -1,6 +1,7 @@
 // Curation: the curator's work in one view, as four tabs. Inbox (files waiting), Check first
 // (AO's ranked list of doubts other records rest on), Gaps & drift (structural gaps and sync
 // drift), and Suggestions & findings. Contradictions and open questions belong to Decisions.
+import { useMemo } from "react";
 import { usePageNavigation, useViewParams } from "@rhizome/kit";
 import { AreaHeader, AreaTabs } from "./area-tabs.tsx";
 import {
@@ -14,20 +15,53 @@ import {
 import { GapsTab } from "./curation-gaps.tsx";
 import { CoverageTab } from "./coverage.tsx";
 import { ChatTray } from "./chat-action.tsx";
-import { useInvariantCoverage, useNativeModelSnapshot } from "./lib/modeling.ts";
+import { buildScopedInvariantCoverage, useNativeModelSnapshot } from "./lib/modeling.ts";
+import type { InvariantCoverageResult, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import "./areas.css";
 
 const DEFAULT = "gaps";
 /** Links made before the regroup: both old tabs land on Gaps & drift. */
 const ALIASES: Record<string, string> = { review: "gaps", attention: "gaps" };
-const BODIES: Record<string, () => JSX.Element> = {
-  inbox: InboxTab,
-  "check-first": CheckFirstTab,
-  gaps: GapsTab,
-  suggestions: SuggestionsTab,
-  coverage: CoverageTab,
-};
+const TABS = ["inbox", "check-first", "gaps", "suggestions", "coverage"];
 const positive = (n?: number) => (n ? n : undefined);
+
+/** The snapshot roots the coverage matrix is built from. */
+const COVERAGE_ROOTS = ["kbRule", "kbItem", "kbTransition", "kbCheck", "kbClaim"];
+/** Invariant coverage from the model snapshot this page reads for its checks, so the tab, its
+ * count and the checks come from one read of the model. */
+function useSnapshotCoverage(native: NativeModelSnapshotResult): InvariantCoverageResult {
+  const { loading, rules, items, transitions, checks, claims, selectedProduct, registeredProducts } =
+    native;
+  const scoped = useMemo(
+    () =>
+      loading
+        ? undefined
+        : buildScopedInvariantCoverage(
+            {
+              kbRule: rules,
+              components: items,
+              kbTransition: transitions,
+              kbCheck: checks,
+              kbClaim: claims,
+            },
+            { selectedProduct, registeredProducts },
+          ),
+    [loading, rules, items, transitions, checks, claims, selectedProduct, registeredProducts],
+  );
+  const incomplete = native.incomplete.filter((r) => COVERAGE_ROOTS.includes(r.root));
+  return {
+    // A failed read has no matrix: no rules read is not the same as no rules recorded.
+    data: native.error ? undefined : scoped?.data,
+    isNative: native.isNative,
+    loading,
+    error: native.error,
+    truncated: incomplete.length > 0,
+    incomplete,
+    hasRules: scoped?.hasRules ?? false,
+    gapCount: scoped?.gapCount ?? 0,
+    query: native.query,
+  };
+}
 
 export default function Curation() {
   const params = useViewParams(),
@@ -42,8 +76,8 @@ export default function Curation() {
     reviewDocs.findings.length > 0 ||
     (reviewDocs.query.data?.curationDocument.length ?? 0) > 0 ||
     (reviewDocs.query.data?.conflictRegistry.length ?? 0) > 0;
-  const coverage = useInvariantCoverage();
   const native = useNativeModelSnapshot();
+  const coverage = useSnapshotCoverage(native);
   const showCoverage = (!coverage.loading && coverage.hasRules) || Boolean(coverage.error);
   const showCheckFirst = !native.isNative || checkFirst.found;
   const showSuggestions = !native.isNative || hasReviewDocs;
@@ -63,9 +97,8 @@ export default function Curation() {
       : []),
   ];
   const raw = typeof params.tab === "string" ? params.tab : DEFAULT;
-  const resolved = BODIES[raw] ? raw : (ALIASES[raw] ?? DEFAULT);
+  const resolved = TABS.includes(raw) ? raw : (ALIASES[raw] ?? DEFAULT);
   const tab = options.some((o) => o.value === resolved) ? resolved : DEFAULT;
-  const Body = BODIES[tab];
   return (
     <>
       <div className="ak-page ak-tabs-bar">
@@ -81,7 +114,17 @@ export default function Curation() {
           options={options}
         />
       </div>
-      <Body />
+      {tab === "inbox" ? (
+        <InboxTab />
+      ) : tab === "check-first" ? (
+        <CheckFirstTab />
+      ) : tab === "suggestions" ? (
+        <SuggestionsTab />
+      ) : tab === "coverage" ? (
+        <CoverageTab coverage={coverage} />
+      ) : (
+        <GapsTab native={native} />
+      )}
       <ChatTray />
     </>
   );

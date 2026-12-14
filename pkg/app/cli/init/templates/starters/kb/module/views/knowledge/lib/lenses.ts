@@ -435,10 +435,28 @@ async function readModel() {
   };
 }
 
-/** Every product model record with the fields the System view and Home show. */
-export function useModel() {
-  return useQuery({ queryKey: ["kb", "system-model"], queryFn: readModel });
+const NO_MODEL: Awaited<ReturnType<typeof readModel>> = {
+  ready: false,
+  rows: [],
+  kinds: new Set<string>(),
+  incomplete: [],
+};
+/** Every product model record with the fields the System view and Home show. `declared` is
+ * whether the KB declares a model record the caller shows: `false` answers empty without a read,
+ * and `null` (not known yet) waits. */
+export function useModel(declared: boolean | null = true) {
+  return useQuery({
+    queryKey: ["kb", "system-model", declared],
+    queryFn: () => (declared ? readModel() : NO_MODEL),
+    enabled: declared !== null,
+  });
 }
+/** `useModel`'s `declared` from the cached schema probe (`useModelBindings`): whether any model
+ * type passes `shown`. A failed probe proves nothing, so the model is read as before. */
+export const modelDeclared = (
+  probe: { data?: { types: string[] }; error: unknown },
+  shown: (kind: string) => boolean = () => true,
+) => (probe.error ? true : probe.data ? probe.data.types.some((t) => shown(kindOf(t))) : null);
 
 export const HORIZONS = ["now", "near", "later"];
 /** A record that could cite claims and cites none. Follow-ups are tasks, not claims, and a record

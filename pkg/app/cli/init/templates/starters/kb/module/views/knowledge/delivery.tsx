@@ -5,7 +5,8 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Fact, Facts, Section, SectionBody, sectionStatus, useMarkReady, usePageNavigation, useViewConfiguration, useViewParams } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
-import { useModel } from "./lib/lenses.ts";
+import { modelDeclared, useModel } from "./lib/lenses.ts";
+import { useModelBindings } from "./data.tsx";
 import { bucketOf, isOpen } from "./lib/follow-ups.ts";
 import { inProduct, slugOf } from "./lib/decisions.ts";
 import { BRIEFINGS, OTHER_BRIEFS, REQUESTS, deliverables, uniq } from "./lib/delivery.ts";
@@ -310,7 +311,8 @@ export default function Delivery() {
       queryFn: () => readDelivery(config, facts.data?.knowledgeOwners),
       enabled: !facts.isPending,
     }),
-    model = useModel(),
+    bindings = useModelBindings(),
+    model = useModel(modelDeclared(bindings)),
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {

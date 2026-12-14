@@ -7,10 +7,10 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Section, SectionBody, openIssues, sectionStatus, useMarkReady } from "@rhizome/kit";
 import { ListLink } from "./site/data.tsx";
-import { useDecisions } from "./decisions.tsx";
-import type { Data } from "./decisions.tsx";
+import { useStanding } from "./decisions.tsx";
+import type { Standing } from "./decisions.tsx";
 import { tensionItems } from "./decisions-tensions.tsx";
-import { fullNames, openQuestion, questionRows } from "./lib/decisions.ts";
+import { openQuestion } from "./lib/decisions.ts";
 import { useHomeHeader } from "./home-header.ts";
 import { ModelFreshness } from "./parts.tsx";
 import { ChatAction, ChatTray, SelectBox } from "./chat-action.tsx";
@@ -380,18 +380,18 @@ function ProjectRisks({ native }: { native: NativeModelSnapshotResult }) {
   );
 }
 
-/** Open questions, tensions and rule gaps, each counted by the list it opens. */
-function OpenWork({ native, d }: { native: NativeModelSnapshotResult; d?: Data }) {
-  const counts = useMemo(() => {
-    if (!d) return undefined;
-    const expand = fullNames(d.claims);
-    return {
-      tensions: tensionItems(d, native).open.length,
-      questions: questionRows(d.claims, d.questions, d.calls, expand).filter((r) =>
-        openQuestion(r.claim),
-      ).length,
-    };
-  }, [d, native]);
+/** Open questions, tensions and rule gaps, each counted by the list it opens. The Decisions tabs
+ * count the same claims and items; the prose, calls and logs they also show change no count. */
+function OpenWork({ native, d }: { native: NativeModelSnapshotResult; d?: Standing }) {
+  const counts = useMemo(
+    () =>
+      d && {
+        tensions: tensionItems(d, native).open.length,
+        // One Open questions row per question claim, so the open rows are the open claims.
+        questions: d.claims.filter(openQuestion).length,
+      },
+    [d, native],
+  );
   const gaps = ruleGaps(native).length;
   const rows = [
     counts?.questions
@@ -600,7 +600,7 @@ function Totals({ native }: { native: NativeModelSnapshotResult }) {
 
 export default function Home() {
   const native = useNativeModelSnapshot(),
-    decisions = useDecisions(),
+    standing = useStanding(),
     markReady = useMarkReady(),
     searchRef = useHomeHeader<SearchHandle>();
   // Ready as soon as the model read settles: Project risks and Start here draw from it alone.
@@ -620,7 +620,7 @@ export default function Home() {
             {() => (
               <>
                 <ProjectRisks native={native} />
-                <OpenWork native={native} d={decisions.data} />
+                <OpenWork native={native} d={standing.data} />
               </>
             )}
           </SectionBody>
