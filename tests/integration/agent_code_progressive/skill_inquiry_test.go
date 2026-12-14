@@ -4,6 +4,7 @@ package integration
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +42,7 @@ func TestInstalledKBInquiryTracesEvidence(t *testing.T) {
 	write("sources/second.md", "---\nid: src-2\n---\nSecond report\n")
 	write("sources/third.md", "---\nid: src-3\n---\nThird report\n")
 	write("assertions/question.md", "---\nid: a-000000002002\n---\nQuestion\n")
-	write("assertions/answer#1.md", "---\nid: a-000000002001\n---\nAnswer\n\n## Connections\n\n- resolves:: [[a-000000002002]]\n")
+
 	write("model/intake.yaml", `items:
   - {id: F06, kind: step, name: Route failed intake}
   - {id: F07, kind: step, name: Send receipt}
@@ -153,24 +154,59 @@ claims:
 	require.Equal(t, "sources/_raw/interview.txt", passage.Path)
 	require.Equal(t, "We received no alert.", passage.Excerpt)
 
-	t.Run("sparse section preview keeps authored ids and serialized refs", func(t *testing.T) {
+	t.Run("section preview reads only the bounded sample and keeps authored IDs", func(t *testing.T) {
 		scriptGuide := string(mustReadFile(t, filepath.Join(root, ".agents/skills/rhizome/references/skill-scripts.md")))
 		_, block, found := strings.Cut(scriptGuide, "<<'JS'\n")
 		require.True(t, found)
 		code, _, found := strings.Cut(block, "\nJS\n")
 		require.True(t, found)
-		result := run("agent", "code", "execute", "--code", code)
-		var preview struct {
-			Result struct {
-				RowsRead, SectionsOnPage int
-				Previews                 []struct{ Path, Excerpt string }
+		instrumented := `
+const batches = [];
+const client = { ontologyQuery(args) {
+  batches.push(args.variables?.refs?.length ?? 0);
+  return rzm.ontologyQuery(args);
+}};
+const result = await (async (rzm) => {
+` + code + `
+})(client);
+return { ...result, batches };
+`
+		check := func(matches int, batches ...int) {
+			t.Helper()
+			result := run("agent", "code", "execute", "--code", instrumented)
+			var preview struct {
+				Result struct {
+					RowsRead, SectionsOnPage, Omitted int
+					Batches                           []int
+					Previews                          []struct{ Path, Excerpt string }
+				}
+			}
+			require.NoError(t, json.Unmarshal([]byte(result), &preview))
+			got := preview.Result
+			require.Equal(t, matches+1, got.RowsRead, result)
+			require.Equal(t, matches, got.SectionsOnPage)
+			require.Equal(t, batches, got.Batches)
+			require.Len(t, got.Previews, min(matches, 4))
+			require.Equal(t, max(0, matches-4), got.Omitted)
+			for _, row := range got.Previews {
+				require.Contains(t, row.Excerpt, "[[a-000000002002]]")
+			}
+			if matches == 1 {
+				require.Equal(t, "assertions/answer#1.md", got.Previews[0].Path)
 			}
 		}
-		require.NoError(t, json.Unmarshal([]byte(result), &preview))
-		require.Equal(t, 2, preview.Result.RowsRead, result)
-		require.Equal(t, 1, preview.Result.SectionsOnPage)
-		require.Len(t, preview.Result.Previews, 1)
-		require.Equal(t, "assertions/answer#1.md", preview.Result.Previews[0].Path)
-		require.Contains(t, preview.Result.Previews[0].Excerpt, "[[a-000000002002]]")
+		check(0, 0)
+		answer := func(i int) {
+			write(fmt.Sprintf("assertions/answer#%d.md", i),
+				fmt.Sprintf("---\nid: a-%012d\n---\nAnswer\n\n## Connections\n\n- resolves:: [[a-000000002002]]\n", 3000+i))
+		}
+		answer(1)
+		run("index")
+		check(1, 0, 1)
+		for i := 2; i <= 6; i++ {
+			answer(i)
+		}
+		run("index")
+		check(6, 0, 4)
 	})
 }
