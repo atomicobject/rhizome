@@ -1,0 +1,256 @@
+// How much work the KB read scripts ask of the engine: which queries they send, how many,
+// and that the cheaper paths return what the fuller ones did. The scripts run here as code
+// mode runs them, with `input` and an `rzm` that records every call.
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { isSemanticUnavailable } from '../../templates/starters/kb/module/scripts/reads/lib/kb-read.mjs';
+
+const module = new URL('../../templates/starters/kb/module/', import.meta.url);
+const AsyncFunction = (async () => {}).constructor;
+
+function vault(t) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kb-reads-work-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['scripts/reads/lib', 'scripts/lib', 'views/knowledge/lib']) {
+    cpSync(new URL(`${dir}/`, module), join(root, '.rhizome/modules/kb', dir), { recursive: true });
+  }
+  return root;
+}
+
+async function run(root, script, input, rzm) {
+  const cwd = process.cwd();
+  process.chdir(root);
+  try {
+    return await new AsyncFunction('input', 'rzm', readFileSync(new URL(`scripts/reads/${script}`, module), 'utf8'))(input, rzm);
+  } finally {
+    process.chdir(cwd);
+  }
+}
+
+const GRAPH_TYPES = ['KbItem', 'KbClaim', 'KbRule', 'KbAttribute', 'KbTransition', 'KbCheck', 'MigrationTable'];
+const INQUIRE_ROOTS = ['source', 'assertion', 'concept', 'artifact', 'kbItem', 'kbClaim', 'kbRule', 'kbAttribute', 'kbTransition', 'kbCheck', 'migrationTable'];
+const ROWS = {
+  assertion: [{ kbId: 'a-1', headline: 'Order intake is validated', path: 'assertions/a-1.md', products: [] }],
+  kbItem: [{ kbId: 'wf-1', kind: 'workflow', name: 'Order Intake', notePath: 'model/orders.yaml', products: [] }],
+  kbClaim: [{ kbId: 'cl-1', kind: 'assertion', headline: 'Order claim', subjectIds: ['wf-1'], objectIds: [], notePath: 'model/orders.yaml', products: [] }],
+  kbRule: [{ kbId: 'rule-1', ruleKind: 'invariant', title: 'Order quantity is positive', appliesToIds: ['wf-1'], notePath: 'model/orders.yaml', products: [] }],
+  migrationTable: [{ __typename: 'MigrationTable', kbId: 'mig-orders', title: 'Legacy Orders Table', ref: { ref: 'model/mig.yaml#mig-orders', notePath: 'model/mig.yaml' } }],
+};
+
+// An engine over ROWS. `semantic(root)` returns an error message to fail that root's semantic
+// query, or nothing to answer it.
+function inquireEngine({ semantic = () => null } = {}) {
+  const calls = { queries: [], semantic: [], text: [], files: 0 };
+  const rzm = {
+    async ontologyQuery({ query }) {
+      calls.queries.push(query);
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return { ok: true, payload: { data: { __type: { possibleTypes: GRAPH_TYPES.map((name) => ({ name })) } } } };
+      }
+      const [, root, args] = /\br: (\w+)\(([^)]*)\)/.exec(query);
+      if (args.includes('semantic:')) {
+        calls.semantic.push(root);
+        const message = semantic(root);
+        if (message) return { ok: true, payload: { errors: [{ message }] } };
+      } else if (args.includes('text:')) {
+        calls.text.push(root);
+      }
+      return { ok: true, payload: { data: { r: ROWS[root] ?? [] }, extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } } } };
+    },
+    async files() {
+      calls.files++;
+      return { payload: { files: [] } };
+    },
+  };
+  return { rzm, calls };
+}
+
+test('the engine messages that mean no embedding provider are told apart from one root failing', () => {
+  for (const message of ['semantic search is unavailable', 'assertion: no note embedding provider available', 'no embedding provider available']) {
+    assert.equal(isSemanticUnavailable(message), true, message);
+  }
+  for (const message of ['Unknown argument "semantic" on field "Query.migrationTable"', 'embedding request timed out', '', null]) {
+    assert.equal(isSemanticUnavailable(message), false, String(message));
+  }
+});
+
+test('inquire asks a vault with no embedding provider for semantic recall once, then reads every root lexically', async (t) => {
+  const root = vault(t);
+  const off = inquireEngine({ semantic: () => 'semantic search is unavailable' });
+  const out = await run(root, 'inquire.js', { query: 'order' }, off.rzm);
+
+  assert.deepEqual(off.calls.semantic, ['source'], 'only the first root may meet the vault-wide failure');
+  assert.deepEqual([...off.calls.text].sort(), [...INQUIRE_ROOTS].sort(), 'every root still gets its lexical read');
+  assert.equal(off.calls.queries.length, 1 + 1 + INQUIRE_ROOTS.length, 'type discovery, one semantic probe, one lexical read per root');
+
+  assert.equal(out.recallMode, 'lexical');
+  assert.equal(out.semanticFallbackReason, 'semantic search is unavailable');
+  for (const name of INQUIRE_ROOTS) {
+    assert.equal(out.coverage[name].recallMode, 'lexical', name);
+    assert.equal(out.coverage[name].error, undefined, name);
+  }
+
+  const lexical = inquireEngine();
+  const asked = await run(root, 'inquire.js', { query: 'order', semantic: false }, lexical.rzm);
+  assert.equal(lexical.calls.queries.length, 1 + INQUIRE_ROOTS.length);
+  assert.deepEqual(out.hits, asked.hits, 'the fallback returns what an explicit lexical read returns');
+  assert.deepEqual(out.byRootCounts, asked.byRootCounts);
+});
+
+test('inquire labels semantic-only terms lexical-fallback when the vault has no embedding provider', async (t) => {
+  const off = inquireEngine({ semantic: () => 'no note embedding provider available' });
+  const out = await run(vault(t), 'inquire.js', { semantic: ['order'] }, off.rzm);
+  assert.deepEqual(off.calls.semantic, ['source']);
+  assert.equal(off.calls.text.length, INQUIRE_ROOTS.length);
+  assert.equal(out.recallMode, 'lexical-fallback');
+  assert.equal(out.semanticFallbackReason, 'no note embedding provider available');
+  assert.equal(out.coverage.kbClaim.recallMode, 'lexical-fallback');
+});
+
+test('inquire keeps a semantic failure that is not vault-wide to the root it came from', async (t) => {
+  const root = vault(t);
+  // The first root failing for its own reason must not switch the others off.
+  for (const failing of ['source', 'kbRule']) {
+    const engine = inquireEngine({ semantic: (name) => (name === failing ? 'embedding request timed out' : null) });
+    const out = await run(root, 'inquire.js', { query: 'order' }, engine.rzm);
+    assert.deepEqual([...engine.calls.semantic].sort(), [...INQUIRE_ROOTS].sort(), `${failing}: every root tries semantic recall`);
+    assert.deepEqual(engine.calls.text, [failing], `${failing}: only the failed root reads lexically`);
+    assert.equal(out.recallMode, 'mixed', failing);
+    assert.equal(out.semanticFallbackReason, 'embedding request timed out', failing);
+    for (const name of INQUIRE_ROOTS) {
+      assert.equal(out.coverage[name].recallMode, name === failing ? 'lexical' : 'semantic', `${failing}: ${name}`);
+    }
+  }
+
+  const available = inquireEngine();
+  const out = await run(root, 'inquire.js', { query: 'order' }, available.rzm);
+  assert.equal(available.calls.semantic.length, INQUIRE_ROOTS.length);
+  assert.equal(available.calls.text.length, 0);
+  assert.equal(out.recallMode, 'semantic');
+  assert.equal(out.semanticFallbackReason, undefined);
+});
+
+test('inquire reads related records only for the output or the redaction that uses them', async (t) => {
+  const root = vault(t);
+  const rootQuery = (calls, name) => calls.queries.find((q) => q.includes(`r: ${name}(`));
+  const HYDRATED = /\b(?:subjects|objects|evidence|appliesTo|parent|handledBy|enforces|owner|referencesEntity|behavior|fromState|event|toState|verifies) \{/;
+
+  const compact = inquireEngine();
+  const out = await run(root, 'inquire.js', { semantic: false }, compact.rzm);
+  for (const name of INQUIRE_ROOTS) assert.doesNotMatch(rootQuery(compact.calls, name), HYDRATED, `compact ${name}`);
+  const claim = out.hits.find((h) => h.id === 'cl-1');
+  assert.deepEqual(claim.subjectIds, ['wf-1'], 'a compact hit keeps its endpoint ids');
+  assert.equal(claim.record, undefined);
+
+  const verbose = inquireEngine();
+  const full = await run(root, 'inquire.js', { semantic: false, verbose: true }, verbose.rzm);
+  assert.match(rootQuery(verbose.calls, 'kbClaim'), /subjects \{ __typename .*objects \{ __typename .*evidence \{ __typename /);
+  assert.match(rootQuery(verbose.calls, 'kbItem'), /parent \{ kbId name kind sensitivity \}/);
+  assert.ok(full.hits.find((h) => h.id === 'cl-1').record, 'a verbose hit returns the record');
+
+  // Client redaction learns a restricted endpoint from its hydrated sensitivity.
+  const client = inquireEngine();
+  await run(root, 'inquire.js', { semantic: false, audience: 'client' }, client.rzm);
+  assert.match(rootQuery(client.calls, 'kbClaim'), /subjects \{ __typename .*\.\.\. on KbItem \{ sensitivity \}/);
+  assert.match(rootQuery(client.calls, 'kbRule'), /appliesTo \{ __typename /);
+});
+
+// An engine for orient.js: TOTALS is each root's record count. `indexed(type)` says whether
+// groupCounts answers that type; a root missing from TOTALS has no query root at all.
+const TOTALS = { assertion: 7, source: 3, concept: 0, artifact: 2, kbItem: 12001, kbClaim: 40, kbRule: 5, kbAttribute: 0, kbTransition: 4, kbCheck: 1, migrationTable: 9 };
+function orientEngine({ indexed = () => true, groupCounts = true } = {}) {
+  const calls = { grouped: 0, paged: [] };
+  const rzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return { ok: true, payload: { data: { __type: { possibleTypes: GRAPH_TYPES.map((name) => ({ name })) } } } };
+      }
+      if (query.includes('__type(')) return { ok: true, payload: { data: { __type: null } } };
+      if (query.includes('groupCounts(')) {
+        calls.grouped++;
+        if (!groupCounts) return { ok: true, payload: { errors: [{ message: 'Cannot query field "groupCounts" on type "Query".' }] } };
+        const data = {};
+        const errors = [];
+        for (const [, alias, type] of query.matchAll(/(c\d+): groupCounts\(type: "(\w+)", by: \[\]\) \{ total \}/g)) {
+          const name = type[0].toLowerCase() + type.slice(1);
+          if (name in TOTALS && indexed(type)) data[alias] = { total: TOTALS[name] };
+          else errors.push({ message: `groupCounts: type "${type}" has no typed root`, path: [alias] });
+        }
+        return { ok: true, payload: { data, ...(errors.length ? { errors } : {}) } };
+      }
+      const [, name, args] = /(\w+)\(([^)]*)\)/.exec(query);
+      if (!(name in TOTALS)) return { ok: true, payload: { errors: [{ message: `Cannot query field "${name}" on type "Query".` }] } };
+      if (!query.includes('__typename')) return { ok: true, payload: { data: { [name]: [] } } };
+      const offset = Number(/offset: (\d+)/.exec(args)[1]);
+      calls.paged.push(`${name}@${offset}`);
+      const page = Math.min(5000, TOTALS[name] - offset);
+      const more = offset + page < TOTALS[name];
+      return { ok: true, payload: { data: { r: Array.from({ length: page }, () => ({ __typename: name })) }, extensions: { typedRoots: { r: more ? { status: 'unknown_page_bound', nextOffset: offset + page } : { status: 'complete', hasMore: false } } } } };
+    },
+  };
+  return { rzm, calls };
+}
+const ABSENT_ROOTS = ['mapOfContent', 'submission', 'curationDocument', 'conflictRegistry', 'conflictEntry'];
+
+test('orient counts every root from the index in one request and pages only what the index does not answer', async (t) => {
+  const root = vault(t);
+  const index = orientEngine();
+  const counted = await run(root, 'orient.js', { counts: true }, index.rzm);
+  assert.equal(index.calls.grouped, 1);
+  assert.deepEqual(index.calls.paged, [], 'no record is read for a root the index counted');
+  for (const [name, total] of Object.entries(TOTALS)) assert.deepEqual(counted.totals[name], { total, coverage: 'complete' }, name);
+  for (const name of ABSENT_ROOTS) assert.match(counted.totals[name].error, /Cannot query field/, `${name} still reports the missing root`);
+
+  // A root the index refuses (staged edits) is paged, and only that root.
+  const staged = orientEngine({ indexed: (type) => type !== 'KbItem' });
+  const mixed = await run(root, 'orient.js', { counts: true }, staged.rzm);
+  assert.deepEqual(staged.calls.paged, ['kbItem@0', 'kbItem@5000', 'kbItem@10000']);
+  assert.deepEqual(mixed.totals, counted.totals);
+
+  // An rzm without groupCounts pages every root and reports the same totals.
+  const older = orientEngine({ groupCounts: false });
+  const paged = await run(root, 'orient.js', { counts: true }, older.rzm);
+  assert.equal(older.calls.grouped, 1);
+  assert.equal(new Set(older.calls.paged.map((call) => call.split('@')[0])).size, Object.keys(TOTALS).length);
+  assert.deepEqual(paged.totals, counted.totals);
+
+  const plain = orientEngine();
+  assert.equal((await run(root, 'orient.js', {}, plain.rzm)).totals, undefined);
+  assert.equal(plain.calls.grouped, 0, 'no counts are read unless asked for');
+});
+
+test('inventory reads product tags only when a product scope can exclude a record', async (t) => {
+  const root = vault(t);
+  const rows = [
+    { path: 'assertions/a.md', kind: 'fact', products: ['alpha'] },
+    { path: 'assertions/b.md', kind: 'fact', products: ['beta'] },
+    { path: 'assertions/c.md', kind: 'decision', products: [] },
+    { path: 'assertions/_archived/d.md', kind: 'fact', products: [] },
+  ];
+  const selections = [];
+  const rzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(')) return { ok: true, payload: { data: { __type: { kind: 'OBJECT', fields: ['path', 'kind', 'products'].map((name) => ({ name, type: {} })) } } } };
+      const selection = /\{ r: \w+\([^)]*\) \{ (.*) \} \}/.exec(query)[1];
+      selections.push(selection);
+      const fields = selection.split(' ');
+      return { ok: true, payload: { data: { r: rows.map((row) => Object.fromEntries(fields.map((f) => [f, row[f]]))) }, extensions: { typedRoots: { r: { status: 'complete' } } } } };
+    },
+  };
+  const all = await run(root, 'inventory.js', { type: 'Assertion', groupBy: ['kind'], kbProducts: null }, rzm);
+  assert.equal(selections.at(-1), 'path kind');
+  assert.deepEqual([all.records, all.counted, all.archived, all.outOfScope], [4, 3, 1, 0]);
+  assert.deepEqual(all.groups, [{ key: { kind: 'fact' }, count: 2 }, { key: { kind: 'decision' }, count: 1 }]);
+  assert.equal(all.scope.productField, 'products');
+
+  const tagged = await run(root, 'inventory.js', { type: 'Assertion', groupBy: ['products'], kbProducts: null }, rzm);
+  assert.equal(selections.at(-1), 'path products', 'a field the caller groups by is still read');
+  assert.equal(tagged.missing.products, 1);
+
+  const alpha = await run(root, 'inventory.js', { type: 'Assertion', groupBy: ['kind'], kbProducts: ['alpha'] }, rzm);
+  assert.equal(selections.at(-1), 'path kind products');
+  assert.deepEqual([alpha.counted, alpha.archived, alpha.outOfScope], [2, 1, 1]);
+});

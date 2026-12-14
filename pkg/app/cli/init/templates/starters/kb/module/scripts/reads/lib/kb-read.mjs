@@ -82,6 +82,15 @@ export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPa
   return { root, rows, status, truncated, error };
 }
 
+// The engine's answers when the vault has no note embedding provider. They fail every root
+// alike, unlike a root that rejects `semantic:` or a provider call that fails once.
+const SEMANTIC_UNAVAILABLE_RE = /semantic search is unavailable|no (?:note )?embedding provider available/i;
+
+/** Whether a semantic query failed because the vault has no embedding provider at all. */
+export function isSemanticUnavailable(message) {
+  return SEMANTIC_UNAVAILABLE_RE.test(String(message ?? ''));
+}
+
 const SOURCE_ROOT_MISSING_RE =
   /(?:cannot query field\s+(?:["']source["']|source\b)\s+on\s+type\s+(?:["']query["']|query\b)|unknown\s+(?:root|query\s+field)\s+(?:["']source["']|source\b))/i;
 

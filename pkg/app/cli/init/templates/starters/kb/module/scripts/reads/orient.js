@@ -58,7 +58,13 @@ for (const { name } of graphTypes.data?.__type?.possibleTypes ?? []) {
 
 let totals;
 if (args.counts) {
-  const count = async root => {
+  const roots = [...knowledgeRoots, ...projectGraphRoots, ...modelRoots];
+  // One request counts every root from the index without reading a record. A root it does not
+  // answer (no typed root, staged edits, an rzm without groupCounts) is counted by paging.
+  const indexed = await query(`{ ${roots.map((root, i) => `c${i}: groupCounts(type: ${JSON.stringify(root[0].toUpperCase() + root.slice(1))}, by: []) { total }`).join(' ')} }`).catch(() => null);
+  const count = async (root, i) => {
+    const total = indexed?.data?.[`c${i}`]?.total;
+    if (Number.isInteger(total)) return { total, coverage: 'complete' };
     let n = 0, offset = 0, status;
     for (;;) {
       const r = await query(`{ r: ${root}(first: 5000, offset: ${offset}) { __typename } }`);
@@ -72,10 +78,9 @@ if (args.counts) {
     }
     return { total: n, coverage: status ?? 'unknown' };
   };
-  const roots = [...knowledgeRoots, ...projectGraphRoots, ...modelRoots];
   // The code-mode client queues a bounded number of calls; count a few roots at a time.
   const results = [];
-  for (let i = 0; i < roots.length; i += 6) results.push(...await Promise.all(roots.slice(i, i + 6).map(count)));
+  for (let i = 0; i < roots.length; i += 6) results.push(...await Promise.all(roots.slice(i, i + 6).map((root, k) => count(root, i + k))));
   totals = Object.fromEntries(roots.map((root, i) => [root, results[i]]));
 }
 

@@ -51,7 +51,8 @@ const pathSelect = names.has('path')
   : isInterface
     ? (isNoteInterface ? '... on NoteNode { path }' : '... on Node { ref { notePath } }')
     : (needsTags ? null : 'ref { notePath }');
-const select = [...new Set([pathSelect, ...groupBy, productField, ...(needsTags ? [REF, `workspace { ${PARENT} }`] : [])].filter(Boolean))].join(' ');
+// An account-wide count admits every record, so it never reads the product tags.
+const select = [...new Set([pathSelect, ...groupBy, kbProducts === null ? null : productField, ...(needsTags ? [REF, `workspace { ${PARENT} }`] : [])].filter(Boolean))].join(' ');
 const filterArg = filters.length ? `, filters: ${JSON.stringify(filters).replace(/"(field|op|value|values)":/g, '$1:').replace(/op:"(\w+)"/g, 'op:$1')}` : '';
 
 const rows = [];
