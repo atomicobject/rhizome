@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 
-import { HOME, area, consoleErrors, content } from "./kb";
+import { HOME, area, consoleErrors, content, record } from "./kb";
 
 /** The text of every GraphQL query the page and its frames send. */
 function graphqlQueries(page: Page) {
@@ -79,4 +79,44 @@ test("Decision check and native tensions skip unrelated question and decision pr
   expect(queries.filter(readsProse)).toEqual([]);
 
   expect(errors).toEqual([]);
+});
+
+test("the opened claim leads to its source and loads margin citations on request", async ({
+  page,
+}) => {
+  const queries = graphqlQueries(page);
+  const view = content(page);
+
+  let release!: () => void;
+
+  const inventory = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await page.route("**/*graphql*", async (route) => {
+    if (route.request().postData()?.includes("mapOfContent(first:")) await inventory;
+    await route.continue();
+  });
+
+  try {
+    await page.goto(record("assertions/mcp-retries-need-dlq.md"), { waitUntil: "commit" });
+    await expect(view.getByText("Observed failures", { exact: false })).toBeVisible();
+    await expect(view.locator(".akr-concepts")).toContainText("Order Intake");
+    await expect(view.getByRole("heading", { name: /Origin citation/ })).toBeVisible();
+  } finally {
+    release();
+  }
+
+  await expect(view.getByText("History", { exact: true })).toBeVisible();
+  await view.getByRole("link", { name: "Open in source", exact: true }).click();
+  await expect(view.getByText("Source facts", { exact: true })).toBeVisible();
+  await expect(view.getByText("This source does not link to the assertion.")).toBeVisible();
+  expect(queries.some((query) => query.includes("query SourceCiters"))).toBe(false);
+
+  await view.getByRole("button", { name: "Load source text" }).click();
+  await expect(view.getByRole("region", { name: /Document-only citers/ })).toContainText(
+    "origin citation",
+  );
+  expect(queries.some((query) => query.includes("query SourceCiters"))).toBe(true);
+  expect(queries.filter(readsClaimBodies)).toEqual([]);
 });

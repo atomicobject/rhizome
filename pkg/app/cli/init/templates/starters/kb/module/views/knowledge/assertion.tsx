@@ -19,16 +19,18 @@ import {
   conflictPair,
   dateNumber,
   isPositional,
+  name,
 } from "./lib/knowledge.ts";
 import { collapseContradictions } from "./lib/relations.ts";
 import { ClaimProse } from "./prose.tsx";
-import type { Assertion, Concept, Knowledge } from "./lib/knowledge.ts";
+import type { Assertion, Knowledge, RecordLink } from "./lib/knowledge.ts";
 import type { AssertionEvidence, AssertionScope, Graph } from "./lib/record-scope.ts";
 import { useBindingFreshness, useModelBindings, useModelCiters } from "./data.tsx";
 import { syncCompare } from "./lib/model.ts";
 import { DateValue, Field, ModelFreshness, Record, StatusBadges, TraceLink } from "./parts.tsx";
-import { CitationTable, conceptChips } from "./citations.tsx";
+import { CitationTable } from "./citations.tsx";
 import { KIND_GROUPS, NO_KIND, groupOf } from "./lib/kinds.ts";
+import { noteRef } from "./lib/queries.ts";
 import { ListLink, useOwnRecord, useSite } from "./site/data.tsx";
 import { RelatedFollowUps } from "./follow-ups.tsx";
 import "./records.css";
@@ -357,15 +359,20 @@ function CitedBy({ a, data, graph }: { a: Assertion; data: Knowledge; graph: Gra
     </Section>
   );
 }
-type Own = Assertion & { legacyKind?: string | null };
-const OWN_FIELDS =
-  "... on Assertion { content kbId headline kind legacyKind confidence workspace { capabilities { readOnlyReason } } }";
+type Own = Assertion & { legacyKind?: string | null; memberConcepts: RecordLink[] };
+const OWN_FIELDS = `... on Assertion {
+    content kbId headline kind legacyKind confidence workspace { capabilities { readOnlyReason } }
+    memberConcepts {
+      ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }
+      path kbId title headline name
+    }
+  }`;
 
 /** US3's inline facts: raw kind with its kind group and stored confidence, then the concepts
  * on a line of their own so a wrapped list never strands a separator. */
-function InlineFacts({ own, concepts }: { own: Own; concepts?: Concept[] }) {
+function InlineFacts({ own }: { own: Own }) {
   const group = KIND_GROUPS.find((g) => g.id === groupOf(own.kind))!;
-  const chips = concepts && conceptChips(own.path, concepts);
+  const chips = [...own.memberConcepts].sort((x, y) => (name(x) < name(y) ? -1 : 1));
   return (
     <>
       <Facts
@@ -386,20 +393,18 @@ function InlineFacts({ own, concepts }: { own: Own; concepts?: Concept[] }) {
         </Fact>
         {own.confidence && <Fact>{sentence(own.confidence)}</Fact>}
       </Facts>
-      {chips && (
-        <p className="akr-concepts">
-          {chips.length ? (
-            <>
-              <span>Concepts</span>
-              {chips.map((c) => (
-                <Record key={c.path} record={c} />
-              ))}
-            </>
-          ) : (
-            "In no concept"
-          )}
-        </p>
-      )}
+      <p className="akr-concepts">
+        {chips.length ? (
+          <>
+            <span>Concepts</span>
+            {chips.map((c) => (
+              <Record key={c.path} record={c} />
+            ))}
+          </>
+        ) : (
+          "In no concept"
+        )}
+      </p>
     </>
   );
 }
@@ -407,7 +412,7 @@ function InlineFacts({ own, concepts }: { own: Own; concepts?: Concept[] }) {
 export default function AssertionPage() {
   const context = useViewContext();
   const path = context.kind === "node" ? context.ref.notePath : "";
-  const own = useOwnRecord<Own>(path, OWN_FIELDS);
+  const own = useOwnRecord<Own>(noteRef(path), OWN_FIELDS);
   const evidence = useAssertionEvidence(path);
   const universe = useUniverse();
   const related = useAssertionScope(evidence.data);
@@ -434,7 +439,7 @@ export default function AssertionPage() {
           </>
         }
         actions={o && <TraceLink record={o} />}
-        facts={o && <InlineFacts own={o} concepts={universe.universe?.concepts} />}
+        facts={o && <InlineFacts own={o} />}
         status={sectionStatus(own)}
         what="this assertion"
         partial={

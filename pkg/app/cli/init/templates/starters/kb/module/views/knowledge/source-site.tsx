@@ -1,7 +1,7 @@
 // The source page's site parts (SPEC-0135 US2, US3): the "Open in source" target named by the
 // `assertion` param, the source note with the block that links the assertion, where the
 // source sits, and the assertions extracted from it kept apart from those that cite it.
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Section, SectionBody, sectionStatus, useGraphQL, useMarkReady } from "@rhizome/kit";

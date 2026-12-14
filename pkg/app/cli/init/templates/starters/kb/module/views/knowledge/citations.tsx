@@ -4,8 +4,7 @@
 import { Section, sectionStatus, usePageNavigation, workspaceViewHref } from "@rhizome/kit";
 import { markdownLinks } from "@rhizome/kit/markdown";
 import type { ViewNodeRef } from "@rhizome/kit";
-import { coverage, name } from "./lib/knowledge.ts";
-import type { Concept } from "./lib/knowledge.ts";
+import { coverage } from "./lib/knowledge.ts";
 import { noteBody } from "./lib/locators.ts";
 import type { AssertionEvidence } from "./lib/record-scope.ts";
 import { citationState, linkedBlock } from "./lib/site.ts";
@@ -165,10 +164,3 @@ export function CitationTable({
     </Section>
   );
 }
-
-/** The concepts an assertion belongs to under the shared membership (D1: a link in either
- * direction), for its inline facts. */
-export const conceptChips = (path: string, concepts: Concept[]) =>
-  concepts
-    .filter((c) => [...c.linkedAssertions, ...c.linkingAssertions].some((l) => l.path === path))
-    .sort((x, y) => (name(x) < name(y) ? -1 : 1));

@@ -66,6 +66,7 @@ function knowledge() {
     claim('unrelated', 13, { ...bullets({ supports: ['[[by-slug]]'] }), frontmatterRefines: ['target'] }),
     claim('sourced', 14, { provenanceLocator: 'L2', sourcesSection: { citations: [{ recordedLink: '[[origin]]', sources: [link(origin)] }] } }),
     claim('body-linker', 15, { bodyLinks: ['origin'] }),
+    claim('by-bare-slug', 16, bullets({ supports: ['open'] })),
   ];
   return {
     assertion,
@@ -125,6 +126,9 @@ function reads(kb, { short = [], truncated = false, shortNodes = false } = {}) {
       }
       for (const m of query.matchAll(/k(\d+): assertion\(text: ("[^"]*")/g))
         out[`k${m[1]}`] = kb.assertion.filter((a) => declared(a).some((v) => v.includes(JSON.parse(m[2])))).map((a) => ({ path: a.path }));
+      for (const m of query.matchAll(/s(\d+): assertion\(text: ("[^"]*")/g))
+        out[`s${m[1]}`] = kb.assertion.filter((a) => authored(a).some(v => v === JSON.parse(m[2])))
+          .map(({path,connectionsSection}) => ({path, connectionsSection}));
       return out;
     },
     async nodes(refs, selection) {

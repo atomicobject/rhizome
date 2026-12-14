@@ -62,7 +62,7 @@ export const conceptScopeQuery = (conceptPath: string) =>
  * `first`). The provenance-only candidates the orientation query resolved to the source and
  * that are not among `linkingAssertions` are read with `readNodes`; `citations()` decides. */
 export const sourceScopeQuery = (sourcePath: string) =>
-  `{ node(ref: ${JSON.stringify(sourcePath)}) { ... on Source { path linkingAssertions { path ${CITATIONS} } } } }`;
+  `{ node(ref: ${JSON.stringify(noteRef(sourcePath))}) { ... on Source { path linkingAssertions { path ${CITATIONS} } } } }`;
 
 /** Artifact scope: its recorded support values and references. The citations of support values
  * that resolve to assertions not already read follow with `readNodes`. */

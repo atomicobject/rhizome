@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolvePassage, splitLines, noteBody, sourceReference, safeLocalPath, HASH_STATUS } from '../../templates/starters/kb/module/views/knowledge/lib/locators.ts';
-import { loadSourceDocument } from '../../templates/starters/kb/module/views/knowledge/lib/source-document.ts';
+import { loadSourceDocument, sourceLines } from '../../templates/starters/kb/module/views/knowledge/lib/source-document.ts';
 const cases=JSON.parse(readFileSync(new URL('../ao-kb/locator-parity/cases.json',import.meta.url)));
 const golden=JSON.parse(readFileSync(new URL('../ao-kb/locator-parity/golden.json',import.meta.url)));
 assert.equal(golden.toolkitCommit,'e9dce951ab4cd6aa9ccc734df96590bde25ccde9');
@@ -107,4 +107,12 @@ test('loadSourceDocument opens structured evidence extensions (csv, json, sql, y
  assert.equal(doc.citers[0].passage.status, 'resolved');
  assert.equal(doc.citers[0].passage.path, 'sources/_raw/schema.sql');
  assert.deepEqual(doc.citers[0].passage.lines, ['CREATE TABLE orders (', '  id UUID PRIMARY KEY']);
+});
+
+test('source text highlights overlapping spans once and shows margins at their starts', () => {
+ const file = { path: 'f', content: 'a\nb\nc\nd\ne' };
+ const span = (path,startLine,endLine) => ({ passage: { status:'resolved', path, startLine, endLine } });
+ const rows = sourceLines(file, [span('f',1,3), span('f',2,2), span('f',2,4), span('g',5,5)]);
+ assert.deepEqual(rows.map(r => r.recorded), [true,true,true,true,false]);
+ assert.deepEqual(rows.map(r => r.rows.length), [1,2,0,0,0]);
 });

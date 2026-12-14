@@ -1,88 +1,13 @@
-import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { graphql, typedRootCoverage, useGraphQL } from "@rhizome/kit";
-import {
-  citations,
-  objectKey,
-  ownerKey,
-  relationships,
-  sourceText,
-} from "./lib/knowledge.ts";
-import type { Knowledge, Assertion, Endpoint, Ref } from "./lib/knowledge.ts";
-import { readPassage } from "./lib/passage.ts";
+import { graphql, useGraphQL } from "@rhizome/kit";
+import { ownerKey } from "./lib/knowledge.ts";
+import type { Endpoint, Ref } from "./lib/knowledge.ts";
 import { readSavedAnalysis } from "./lib/saved-analysis.ts";
 import { EVIDENCED_BY, readBindingFreshness, typeSpec } from "./lib/model.ts";
 import type { FieldLink, ModelFile, ModelRecord, SourceValue, TypeSpec } from "./lib/model.ts";
 
-// Composite section-scoped citations and normalized AO relations need GraphQL;
-// a native collection row does not carry the origin-citation coverage contract.
-// Roots read up to the public maximum and report typed-root coverage; declared relation
-// fields pass no `first`, which returns every row (SPEC-0135 R2c).
-export const QUERY = `{
-  assertion(first: 5000) {
-    ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }
-    path kbId title headline content kind confidence status attestation validFrom validUntil products
-    reviewedBy reviewedAt updatedAt priority horizon speaker speakerRole extractedBy
-    provenanceSource provenanceLocator provenanceSpeaker provenanceSpeakerRole provenanceExtractedBy provenanceQuoteHash
-    contradictsRows supportsRows
-    frontmatterSupports frontmatterRefines frontmatterDependsOn frontmatterContradicts frontmatterSupersedes
-    frontmatterResolves frontmatterRelatesTo frontmatterCorroboratedBy frontmatterSupportedBy frontmatterSupersededBy frontmatterResolvedBy
-    sourcesSection { citations { recordedLink sources { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline } } }
-    connectionsSection { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } content workspace { fields { name values } } }
-    concepts { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name }
-  }
-  source(first: 5000) {
-    ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }
-    path kbId title name headline content frontmatter sourcePaths locatorScheme kind speakerRole ingestedAt extractedAssertionIds
-  }
-  concept(first: 5000) {
-    ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name
-    linkedAssertions { path } linkingAssertions { path }
-    relatedConceptsSection { relatedConcepts { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name } }
-  }
-  artifact(first: 5000) {
-    ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name status graphSyncedAt
-    supportedBy { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline }
-    additionalAssertionReferences { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline }
-    conceptReferences { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name }
-    sourceReferences { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name }
-    artifactReferences { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline name }
-  }
-  conflictRegistry(first: 5000) {
-    groups { entries {
-      ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path title
-      assertions { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path kbId title headline }
-      fields { label value }
-    } }
-  }
-}`;
-
-const ROOTS = ["assertion", "source", "concept", "artifact", "conflictRegistry"] as const;
-export function useKnowledge() {
-  const query = useGraphQL<Knowledge>(QUERY);
-  const graph = useMemo(() => (query.data ? relationships(query.data) : undefined), [query.data]);
-  // Roots whose typed-root coverage is not complete; unknown coverage is never complete.
-  const coverage = typedRootCoverage(query.data);
-  const incomplete = query.data
-    ? ROOTS.filter((root) => coverage?.[root]?.status !== "complete")
-    : [];
-  return { query, data: query.data, graph, capped: incomplete.length > 0, incomplete };
-}
 export function useSavedAnalysis() {
   return useQuery({ queryKey: ["kb", "saved-analysis"], queryFn: () => readSavedAnalysis() });
-}
-export function useCitationPassages(a: Assertion, data: Knowledge) {
-  const rows = citations(a, data.source);
-  return useQuery({
-    queryKey: ["kb", "citations", a.path, objectKey(data)],
-    queryFn: async () =>
-      Promise.all(
-        rows.map(async (c) => ({
-          citation: c,
-          passage: await readPassage(c.source && sourceText(c.source), c.locator, c.raw),
-        })),
-      ),
-  });
 }
 /** Whether product-model bindings are published: the generated SDL declares
  * `AOKBModelRecord`. Its concrete types are the model record types. */

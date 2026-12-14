@@ -17,7 +17,7 @@ import type {
   Source,
   relationships,
 } from "./knowledge.ts";
-import { ROOT_MAX } from "./queries.ts";
+import { noteRef, ROOT_MAX } from "./queries.ts";
 import type { Orientation } from "./site.ts";
 
 export type Graph = ReturnType<typeof relationships>;
@@ -92,23 +92,17 @@ export const CONTESTED_SELECTION = `... on Assertion { ${RELATED} content }`;
 export const SOURCE_CITERS_QUERY = `query SourceCiters($ref: String!) { node(ref: $ref) { ... on Source { linkingAssertions { ${CITER} } } } }`;
 export const CITER_SELECTION = `... on Assertion { ${CITER} }`;
 
-/** `node(ref:)` reads `#` as a fragment separator, so a note path that holds one is spelled out. */
-export const noteRef = (path: string) =>
-  path.includes("#") ? JSON.stringify({ notePath: path, kind: "NOTE" }) : path;
-
 const inbound = (type: string) =>
   `neighborhood(direction: INBOUND, type: "${type}", first: ${NEIGHBOR_MAX}) { truncated edges { target { notePath } } }`;
-/** Who may declare a connection to each target: the assertion notes that link it, and the
- * assertions whose text spells its KB ID (the index resolves slug links only, so a `[[a-…]]`
- * bullet is found by lexical search). `citers` also reads the artifacts linking the first target.
- * shortcut: a Connections bullet naming a bare slug without link brackets is found by neither;
- * add a slug search if a vault authors those. */
+/** The index links bracketed slugs. Search the authored forms as well, since raw
+ * IDs, bare slugs and links ambiguous outside the KB can still resolve in its graph. */
 export function declarersQuery(targets: { path: string; kbId?: string | null }[], citers: boolean) {
   return `{
   ${targets
     .map((t, i) =>
       [
         `l${i}: node(ref: ${JSON.stringify(noteRef(t.path))}) { linking: ${inbound("Assertion")}${citers && i === 0 ? ` citing: ${inbound("Artifact")}` : ""} }`,
+        `s${i}: assertion(text: ${JSON.stringify(t.path.split("/").pop()!.replace(/\.md$/i, ""))}, first: ${NEIGHBOR_MAX}) { path connectionsSection { notePath } }`,
         ...(t.kbId?.trim()
           ? [
               `k${i}: assertion(text: ${JSON.stringify(t.kbId.trim())}, first: ${NEIGHBOR_MAX}) { path }`,
@@ -122,7 +116,7 @@ export function declarersQuery(targets: { path: string; kbId?: string | null }[]
 type Inbound = { truncated: boolean; edges: { target: { notePath: string } }[] };
 type Declarers = Partial<
   Record<`l${number}`, { linking?: Inbound; citing?: Inbound } | null> &
-    Record<`k${number}`, { path: string }[]>
+    Record<`k${number}` | `s${number}`, { path: string; connectionsSection?: unknown }[]>
 >;
 
 // The orientation query selects `ref` on every root; its `Root` type leaves it loose.
@@ -282,9 +276,7 @@ export type AssertionScope = { data: Knowledge; graph: Graph; incomplete: string
  * bullets by slug or KB ID, declared inverses, unknown fields, frontmatter), the registry conflicts
  * it is in, and the artifacts that cite it. `data` holds every record as a body-free stand-in, with
  * the records in scope read in full where the page shows more than a link.
- * shortcut: a Connections link the index resolves to a note outside the KB, or leaves ambiguous,
- * while the KB resolver would resolve it, is not found; read every Connections section if a vault
- * relies on that. */
+ */
 export async function readAssertionScope(
   evidence: AssertionEvidence,
   inventory: { orientation: Orientation; frontmatter: FrontmatterInventory; registry: Registry },
@@ -379,12 +371,14 @@ export async function readAssertionScope(
       asked.add(path);
       const node = found[`l${i}`];
       const ids = found[`k${i}`] ?? [];
-      if (node?.linking?.truncated || ids.length >= NEIGHBOR_MAX)
+      const slugs = found[`s${i}`] ?? [];
+      if (node?.linking?.truncated || ids.length >= NEIGHBOR_MAX || slugs.length >= NEIGHBOR_MAX)
         incomplete.add("linking assertion");
       if (node?.citing?.truncated) incomplete.add("citing artifact");
       for (const e of [...(node?.linking?.edges ?? []), ...(node?.citing?.edges ?? [])])
         candidates.add(e.target.notePath);
       for (const hit of ids) candidates.add(hit.path);
+      for (const hit of slugs) if (hit.connectionsSection) candidates.add(hit.path);
     });
     await read(
       [...candidates].filter((p) => !claims.has(p) && !artifacts.has(p)),

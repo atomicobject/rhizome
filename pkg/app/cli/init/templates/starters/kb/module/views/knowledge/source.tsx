@@ -12,13 +12,13 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
-import type { loadSourceDocument } from "./lib/source-document.ts";
+import { sourceLines, type loadSourceDocument } from "./lib/source-document.ts";
 import { sourceText } from "./lib/knowledge.ts";
 import type { Source } from "./lib/knowledge.ts";
-import { splitLines } from "./lib/locators.ts";
 import { sentence } from "./lib/labels.ts";
 import { DateValue, Field, Record, TraceLink } from "./parts.tsx";
 import { useSourceDocument } from "./record-data.tsx";
+import { noteRef } from "./lib/queries.ts";
 import { useOwnRecord, useSite } from "./site/data.tsx";
 import { SourceNote, SourceScope, TargetBanner, WithTarget } from "./source-site.tsx";
 import { FileLink } from "./evidence.tsx";
@@ -129,30 +129,17 @@ function SourceRecord({ source: s }: { source: Source }) {
                   )}
                   <FileLink path={file.path}>Open source document</FileLink>
                   <div className="ak-source-text" aria-label={`Text of ${file.path}`}>
-                    {splitLines(file.content).map((line, i) => {
-                      const spans =
-                        doc.data?.citers.filter(
-                          (c) =>
-                            c.passage.status === "resolved" &&
-                            c.passage.path === file.path &&
-                            c.passage.startLine <= i + 1 &&
-                            c.passage.endLine >= i + 1,
-                        ) ?? [];
-                      return (
+                    {sourceLines(file, doc.data?.citers ?? []).map(
+                      ({ line, rows, recorded }, i) => (
                         <div key={i} className="ak-source-line">
-                          <div className="ak-line" data-recorded={spans.length > 0}>
+                          <div className="ak-line" data-recorded={recorded}>
                             <span className="ak-line-number">{i + 1}</span>
                             <span className="ak-line-text">{line || " "}</span>
                           </div>
-                          <SourceMargin
-                            rows={spans.filter(
-                              (c) =>
-                                c.passage.status === "resolved" && c.passage.startLine === i + 1,
-                            )}
-                          />
+                          {rows.length > 0 && <SourceMargin rows={rows} />}
                         </div>
-                      );
-                    })}
+                      ),
+                    )}
                   </div>
                 </section>
               ))}
@@ -216,7 +203,7 @@ export default function SourcePage() {
   const params = useViewParams();
   const path = context.kind === "node" ? context.ref.notePath : "";
   const target = typeof params.assertion === "string" ? params.assertion : "";
-  const own = useOwnRecord<Own>(path, OWN_FIELDS);
+  const own = useOwnRecord<Own>(noteRef(path), OWN_FIELDS);
   const { query, site } = useSite();
   const o = own.data?.node;
   const date = site?.dates.get(path);
