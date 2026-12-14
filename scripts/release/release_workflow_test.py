@@ -39,7 +39,10 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
 
     def test_every_worker_uses_the_validated_source_without_persisted_credentials(self) -> None:
         jobs = self.jobs()
-        self.assertEqual({"select", "common", "linux", "linux-arm64", "mac", "assemble", "publish"}, set(jobs))
+        self.assertEqual(
+            {"select", "verify-helpers", "gateway", "common", "linux", "linux-arm64", "mac", "assemble", "publish"},
+            set(jobs),
+        )
         for name, job in jobs.items():
             with self.subTest(job=name):
                 self.assertIn("persist-credentials: false", job)
@@ -52,7 +55,8 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
     def test_candidates_complete_read_only_assembly_and_skip_the_only_publisher(self) -> None:
         jobs = self.jobs()
         publish = jobs["publish"]
-        self.assertIn("needs: [select, assemble]", publish)
+        gateway = jobs["gateway"]
+        self.assertIn("needs: [select, assemble, gateway]", publish)
         self.assertIn("if: needs.select.outputs.candidate_only != 'true'", publish)
         self.assertIn("runs-on: ubuntu-latest", publish)
         self.assertIn("environment: release", publish)
@@ -63,20 +67,34 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("name: release-gateway-receipt", publish)
         self.assertIn("retention-days: 30", jobs["assemble"])
         self.assertIn("retention-days: 30", publish)
-        self.assertIn("needs: [select, linux, linux-arm64, mac]", jobs["assemble"])
+        self.assertIn("retention-days: 30", gateway)
+        self.assertIn("needs: select", gateway)
+        self.assertIn("needs.select.outputs.candidate_only != 'true'", gateway)
+        self.assertIn("environment: release", gateway)
+        self.assertIn("contents: read\n      actions: write", gateway)
+        self.assertIn("release_gateway.py", gateway)
+        self.assertIn("--check-pre-publish-refs", gateway)
+        self.assertIn("--pre-publish", gateway)
+        self.assertLess(gateway.index("--check-pre-publish-refs"), gateway.index("--pre-publish"))
+        self.assertIn("name: release-predeploy-gateway-receipt", gateway)
+        self.assertNotIn("name: release-gateway-receipt", gateway)
+        self.assertIn("needs: [select, verify-helpers, linux, linux-arm64, mac]", jobs["assemble"])
         # Every platform build waits only for the shared Linux preparation, so all three run concurrently.
         for name in ("linux", "linux-arm64", "mac"):
             self.assertIn("needs: [select, common]\n", jobs[name])
         self.assertIn("ci_release_artifacts.py assemble", jobs["assemble"])
-        self.assertIn("ci_release_artifacts.py verify", jobs["assemble"])
         for name, job in jobs.items():
             if name == "publish":
                 continue
             with self.subTest(job=name):
-                for forbidden in ("contents: write", "actions: write", "id-token: write",
-                                  "ci_release_publish.py", "release_gateway.py", "BREW_GITHUB_TOKEN",
-                                  "goreleaser release", "git push"):
-                    self.assertNotIn(forbidden, job)
+                forbidden = [
+                    "contents: write", "id-token: write", "ci_release_publish.py",
+                    "BREW_GITHUB_TOKEN", "goreleaser release", "git push",
+                ]
+                if name != "gateway":
+                    forbidden.extend(("actions: write", "release_gateway.py"))
+                for item in forbidden:
+                    self.assertNotIn(item, job)
 
     def test_frontends_and_cross_platform_builds_run_on_linux_once(self) -> None:
         jobs = self.jobs()
@@ -87,8 +105,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertEqual(1, workflow.count("npm --prefix desktop run build"))
         self.assertIn("runs-on: ubuntu-latest", common)
         self.assertIn("ci_release_frontend.py create", common)
-        self.assertIn("GOOS: darwin\n          GOARCH: arm64", common)
-        self.assertIn("gitleaks/v8@v8.30.1", common)
+        self.assertIn("install_gitleaks.py --platform darwin-arm64", common)
         self.assertIn("--id rzm-linux-amd64", linux)
         self.assertNotIn("rzm-linux-arm64", linux)
         # Windows desktop packages are not published; the Linux job builds the unsigned Windows CLI.
@@ -96,8 +113,10 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("gcc-mingw-w64-x86-64", linux)
         self.assertIn("runs-on: ubuntu-24.04", linux)
         self.assertIn("build_native_desktop.py --target linux-x86_64", linux)
+        self.assertIn("desktop/src-tauri/target", linux)
         arm = jobs["linux-arm64"]
         self.assertIn("runs-on: ubuntu-24.04-arm", arm)
+        self.assertIn("desktop/src-tauri/target", arm)
         # The Arm job builds the only linux-arm64 CLI, so its archive and AppImage carry the same bytes.
         self.assertIn("--id rzm-linux-arm64", arm)
         self.assertNotIn("release-linux-arm64-cli", WORKFLOW.read_text())
@@ -189,6 +208,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertLess(workflow.index("deployment_inputs.py"), workflow.index("Checkout selected source"))
         self.assertLess(workflow.index("go test -race"), workflow.index("aws-actions/configure-aws-credentials"))
         self.assertIn("python3 trusted/services/team-api/deploy/deploy.py", workflow)
+        self.assertIn("--check-unchanged --source-repo trusted --source-commit", workflow)
         self.assertNotIn("python3 source/services/team-api/deploy/deploy.py", workflow)
         self.assertIn('--build-arg "VERSION=$IMAGE_TAG" -t "$repository:$IMAGE_TAG" source', workflow)
         self.assertIn('--image-tag "$IMAGE_TAG"', workflow)

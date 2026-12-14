@@ -15,6 +15,11 @@ on:
         description: 'Rollback/redeploy: previous full commit SHA already in ECR. Do not set source inputs.'
         required: false
         type: string
+      force_deploy:
+        description: 'Force a full image build and ECS canary even when gateway inputs match the live revision.'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -68,10 +73,20 @@ jobs:
         if: steps.selection.outputs.mode == 'source'
         with:
           go-version-file: source/services/team-api/go.mod
+          cache: true
           cache-dependency-path: source/services/team-api/go.sum
+      - name: Restore Go build cache
+        if: steps.selection.outputs.mode == 'source'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/team-api-go-build
+          key: team-api-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.selection.outputs.source_commit }}
+          restore-keys: team-api-go-${{ runner.os }}-${{ runner.arch }}-
       - name: Check selected gateway source and trusted deployment helpers
         if: steps.selection.outputs.mode == 'source'
         shell: bash
+        env:
+          GOCACHE: ${{ runner.temp }}/team-api-go-build
         run: |
           set -euo pipefail
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_COMMIT"
@@ -87,8 +102,17 @@ jobs:
           aws-region: ${{ vars.TEAM_API_AWS_REGION }}
           role-session-name: team-api-${{ github.run_id }}
           role-duration-seconds: 10800
+      - name: Verify live gateway when build inputs are unchanged
+        id: live_check
+        if: steps.selection.outputs.mode == 'source' && !inputs.force_deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 trusted/services/team-api/deploy/deploy.py --stack "$STACK" \
+            --check-unchanged --source-repo trusted --source-commit "$SOURCE_COMMIT" \
+            --github-output "$GITHUB_OUTPUT"
       - name: Build and push immutable source image
-        if: steps.selection.outputs.mode == 'source'
+        if: steps.selection.outputs.mode == 'source' && steps.live_check.outputs.unchanged != 'true'
         shell: bash
         env:
           IMAGE_TAG: ${{ steps.selection.outputs.image_tag }}
@@ -104,6 +128,7 @@ jobs:
             docker push "$repository:$IMAGE_TAG"
           fi
       - name: Deploy, verify ALB settings, and smoke test HTTPS
+        if: steps.live_check.outputs.unchanged != 'true'
         shell: bash
         env:
           IMAGE_TAG: ${{ steps.selection.outputs.image_tag }}

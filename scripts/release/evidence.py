@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -257,37 +258,48 @@ def expand_supporting_prs(
     result: dict[int, tuple[PullRequestRecord, ...]] = {}
     diagnostics: list[Diagnostic] = []
 
-    def children(parent: PullRequestRecord, seen: set[int]) -> tuple[PullRequestRecord, ...]:
-        try:
-            inventory = tuple(client.pr_commits(parent.number))
-            associations = client.associated_prs(inventory)
-        except Exception as exc:  # GitHub is optional evidence.
-            diagnostics.append(
-                Diagnostic(
-                    code="github_stack_partial",
-                    message=f"could not expand PR #{parent.number}: {_safe_error(exc)}",
-                )
-            )
-            return ()
-        candidates: dict[int, PullRequestRecord] = {}
-        for sha in inventory:
-            for candidate in associations.get(sha, ()):
-                if (
-                    candidate.number not in primary_ids
-                    and candidate.number not in seen
-                    and candidate.base_ref == parent.head_ref
-                    and candidate.merge_sha == sha
-                ):
-                    candidates[candidate.number] = candidate
-        ordered = tuple(
-            sorted(candidates.values(), key=lambda pr: inventory.index(pr.merge_sha))
-        )
-        for candidate in ordered:
-            children(candidate, seen | {candidate.number})
-        return ordered
+    def expand_primary(primary: PullRequestRecord) -> tuple[int, tuple[PullRequestRecord, ...], list[Diagnostic]]:
+        local_diagnostics: list[Diagnostic] = []
 
-    for primary in primaries:
-        result[primary.number] = children(primary, {primary.number})
+        def children(parent: PullRequestRecord, seen: set[int]) -> tuple[PullRequestRecord, ...]:
+            try:
+                inventory = tuple(client.pr_commits(parent.number))
+                associations = client.associated_prs(inventory)
+            except Exception as exc:  # GitHub is optional evidence.
+                local_diagnostics.append(
+                    Diagnostic(
+                        code="github_stack_partial",
+                        message=f"could not expand PR #{parent.number}: {_safe_error(exc)}",
+                    )
+                )
+                return ()
+            candidates: dict[int, PullRequestRecord] = {}
+            for sha in inventory:
+                for candidate in associations.get(sha, ()):
+                    if (
+                        candidate.number not in primary_ids
+                        and candidate.number not in seen
+                        and candidate.base_ref == parent.head_ref
+                        and candidate.merge_sha == sha
+                    ):
+                        candidates[candidate.number] = candidate
+            ordered = tuple(
+                sorted(candidates.values(), key=lambda pr: inventory.index(pr.merge_sha))
+            )
+            for candidate in ordered:
+                children(candidate, seen | {candidate.number})
+            return ordered
+
+        return primary.number, children(primary, {primary.number}), local_diagnostics
+
+    if isinstance(client, GhGitHubClient) and len(primaries) > 1:
+        with ThreadPoolExecutor(max_workers=min(8, len(primaries))) as pool:
+            expanded = list(pool.map(expand_primary, primaries))
+    else:
+        expanded = [expand_primary(primary) for primary in primaries]
+    for number, ordered, local_diagnostics in expanded:
+        result[number] = ordered
+        diagnostics.extend(local_diagnostics)
     return result, tuple(diagnostics)
 
 
@@ -330,16 +342,18 @@ def _safe_error(exc: Exception) -> str:
 class GhGitHubClient:
     """Optional GitHub enrichment implemented through the authenticated gh CLI."""
 
-    def __init__(self, repo_slug: str, gh_bin: str = "gh") -> None:
+    def __init__(self, repo_slug: str, gh_bin: str = "gh", max_concurrency: int = 8) -> None:
         self.repo_slug = repo_slug
         self.gh_bin = gh_bin
+        self._semaphore = threading.BoundedSemaphore(max_concurrency)
 
     def _api(self, endpoint: str) -> object:
-        result = subprocess.run(
-            [self.gh_bin, "api", "--paginate", endpoint],
-            capture_output=True,
-            text=True,
-        )
+        with self._semaphore:
+            result = subprocess.run(
+                [self.gh_bin, "api", "--paginate", endpoint],
+                capture_output=True,
+                text=True,
+            )
         if result.returncode != 0:
             raise RuntimeError(_safe_error(RuntimeError(result.stderr.strip())))
         chunks = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
@@ -359,8 +373,12 @@ class GhGitHubClient:
             payload = self._api(f"repos/{self.repo_slug}/commits/{sha}/pulls")
             return tuple(_pr_from_rest(item) for item in payload)
 
-        shas = list(commit_shas)
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        shas = list(dict.fromkeys(commit_shas))
+        if not shas:
+            return {}
+        if len(shas) == 1:
+            return {shas[0]: lookup(shas[0])}
+        with ThreadPoolExecutor(max_workers=min(8, len(shas))) as pool:
             return dict(zip(shas, pool.map(lookup, shas)))
 
     def pr_commits(self, number: int) -> Sequence[str]:

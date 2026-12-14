@@ -9,6 +9,7 @@ GitHub API: https://docs.github.com/en/rest/releases/releases#update-a-release
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -325,26 +326,40 @@ def _download_anonymous(api, url, path, *, size=None, sleep=None, delays=PROPAGA
 
 def _verify_assets(api, release, expected, directory, *, authenticated, sleep=None, delays=PROPAGATION_DELAYS,
                    before_retry=None):
+    remote = None
     if authenticated:
         items = api.api(f"releases/{release['id']}/assets?per_page=100")
         remote = {item["name"]: item for item in items}
         if len(remote) != len(items) or set(remote) != set(expected["assets"]):
             raise AdvertisementError("draft release asset inventory is incomplete or unexpected")
-    for name, asset in expected["assets"].items():
-        path = directory / name
-        url = f"{DOWNLOAD}/download/v{expected['version']}/{name}"
-        if authenticated:
+        for name, asset in expected["assets"].items():
             item = remote[name]
             if (item.get("state") != "uploaded" or item.get("size") != asset["size"]
                     or type(item.get("id")) is not int or item["id"] <= 0):
                 raise AdvertisementError("draft asset is incomplete")
-            url = f"{API}/releases/assets/{item['id']}"
+
+    def check_one(entry):
+        name, asset = entry
+        path = directory / name
+        if authenticated:
+            url = f"{API}/releases/assets/{remote[name]['id']}"
             api.download(url, path, size=asset["size"], authenticated=True)
         else:
+            url = f"{DOWNLOAD}/download/v{expected['version']}/{name}"
             _download_anonymous(api, url, path, size=asset["size"], sleep=sleep, delays=delays,
                                 before_retry=before_retry)
         if sha256(path) != asset["sha256"]:
             raise AdvertisementError("release asset checksum mismatch")
+
+    entries = list(expected["assets"].items())
+    # Real GitHub HTTP downloads benefit strongly from concurrency; keep fake test APIs sequential.
+    if isinstance(api, GitHub) and len(entries) > 1:
+        with ThreadPoolExecutor(max_workers=min(6, len(entries))) as pool:
+            for _ in pool.map(check_one, entries):
+                pass
+    else:
+        for entry in entries:
+            check_one(entry)
 
 
 def advertise(root, receipt_path, *, expected=None, api, env, verifier=verify_archive, before_change=lambda: None,

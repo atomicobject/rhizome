@@ -5,11 +5,20 @@ Use the previous template and parameters so account configuration never enters
 Git, and reject any change that would replace the service or alter its resources.
 """
 import argparse
+import hashlib
 import json
+from pathlib import Path
 import re
 import subprocess
 import time
 import urllib.request
+
+GATEWAY_REQUIRED = (
+    "go.mod", "go.sum", "pkg/diagnostics", "pkg/fileio", "pkg/typesafe",
+    "pkg/teamapi/wire", "services/team-api",
+)
+GATEWAY_OPTIONAL = (".dockerignore", "services/team-api/Dockerfile.dockerignore")
+SHA_RE = re.compile(r"[a-f0-9]{40}")
 
 
 def aws(*args):
@@ -133,6 +142,105 @@ def smoke(endpoint):
     print("HTTPS /healthz: 200")
 
 
+def gateway_fingerprint(repo_root: Path, commit: str) -> str | None:
+    """Compute a deterministic content fingerprint of all Docker build inputs at commit."""
+    if not SHA_RE.fullmatch(commit):
+        return None
+    check = subprocess.run(
+        ["git", "-C", str(repo_root), "cat-file", "-e", f"{commit}^{{commit}}"],
+        capture_output=True, text=True,
+    )
+    if check.returncode != 0:
+        return None
+    entries = []
+    for path in sorted(GATEWAY_REQUIRED + GATEWAY_OPTIONAL):
+        result = subprocess.run(
+            ["git", "-C", str(repo_root), "ls-tree", "-z", commit, "--", path],
+            capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            return None
+        output = result.stdout
+        if not output:
+            if path in GATEWAY_REQUIRED:
+                return None
+            entries.append([path, "absent", "absent", "absent"])
+            continue
+        metadata, found = output.removesuffix("\0").split("\t")
+        mode, kind, oid = metadata.split()
+        if found != path or not SHA_RE.fullmatch(oid):
+            return None
+        entries.append([path, mode, kind, oid])
+    return hashlib.sha256(
+        json.dumps(entries, separators=(",", ":"), ensure_ascii=True).encode()
+    ).hexdigest()
+
+
+def live_matches_source(stack_name: str, source_repo: Path, source_commit: str) -> tuple[bool, dict]:
+    """Return True when the live ECS service is healthy and its deployed image has identical build inputs."""
+    target_fp = gateway_fingerprint(source_repo, source_commit)
+    if not target_fp:
+        return False, {}
+    stack = aws("cloudformation", "describe-stacks", "--stack-name", stack_name)["Stacks"][0]
+    if stack.get("StackStatus") not in {"CREATE_COMPLETE", "UPDATE_COMPLETE"}:
+        return False, stack
+    params = {p["ParameterKey"]: p.get("ParameterValue", "") for p in stack.get("Parameters", [])}
+    outputs = stack_outputs(stack)
+    if params.get("EnableService") != "true":
+        return False, stack
+    current_tag = params.get("ImageTag", "")
+    if not SHA_RE.fullmatch(current_tag):
+        return False, stack
+    required_outputs = ("ServiceArn", "LoadBalancerArn", "Endpoint", "ServiceSecurityGroups", "RepositoryUri")
+    if any(not outputs.get(key) for key in required_outputs):
+        return False, stack
+    if gateway_fingerprint(source_repo, current_tag) != target_fp:
+        return False, stack
+    resource = aws("cloudformation", "describe-stack-resource", "--stack-name", stack_name,
+                   "--logical-resource-id", "TaskDefinition")
+    task_arn = resource["StackResourceDetail"]["PhysicalResourceId"]
+    task_def = aws("ecs", "describe-task-definition", "--task-definition", task_arn)["taskDefinition"]
+    expected_image = f"{outputs['RepositoryUri']}:{current_tag}"
+    containers = task_def.get("containerDefinitions", [])
+    if not any(c.get("name") == "Main" and c.get("image") == expected_image for c in containers):
+        return False, stack
+    service_arn = outputs["ServiceArn"]
+    cluster, service = service_arn.split(":service/", 1)[1].split("/", 1)
+    history = aws("ecs", "list-service-deployments", "--cluster", cluster, "--service", service)["serviceDeployments"]
+    if any(d.get("status") in UNSETTLED for d in history):
+        return False, stack
+    active = aws("ecs", "describe-express-gateway-service", "--service-arn", service_arn)["service"]
+    configs = active.get("activeConfigurations", [])
+    desired = next((c for c in configs if c.get("taskDefinitionArn") == task_arn), None)
+    if desired is None:
+        return False, stack
+    details = aws("ecs", "describe-services", "--cluster", cluster, "--services", service)
+    if details.get("failures") or not details.get("services"):
+        return False, stack
+    item = details["services"][0]
+    revisions = item.get("currentServiceRevisions", [])
+    if not (len(revisions) == 1 and revisions[0].get("arn") == desired.get("serviceRevisionArn")
+            and item.get("desiredCount") == 1 and item.get("runningCount") == 1 and item.get("pendingCount") == 0):
+        return False, stack
+    return True, stack
+
+
+def verify_unchanged(stack_name: str, source_repo: Path, source_commit: str) -> bool:
+    """Verify ALB, ingress, and HTTPS when the live service already matches source_commit inputs."""
+    matched, stack = live_matches_source(stack_name, source_repo, source_commit)
+    if not matched:
+        print("Gateway inputs changed or live service not converged; full deployment required")
+        return False
+    outputs = stack_outputs(stack)
+    params = {p["ParameterKey"]: p.get("ParameterValue", "") for p in stack.get("Parameters", [])}
+    print(f"Gateway inputs unchanged from live revision {params.get('ImageTag')}; verifying live service")
+    wait_until_settled(outputs["ServiceArn"], time.monotonic() + 300)
+    configure_alb(outputs["LoadBalancerArn"])
+    verify_ingress(outputs)
+    smoke(outputs["Endpoint"])
+    return True
+
+
 def deploy(stack_name, tag, deployment_id):
     if not re.fullmatch(r"[a-f0-9]{40}", tag):
         raise ValueError("image tag must be a full Git commit SHA")
@@ -178,7 +286,21 @@ def deploy(stack_name, tag, deployment_id):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stack", required=True)
-    parser.add_argument("--image-tag", required=True)
-    parser.add_argument("--deployment-id", required=True)
+    parser.add_argument("--image-tag")
+    parser.add_argument("--deployment-id")
+    parser.add_argument("--check-unchanged", action="store_true")
+    parser.add_argument("--source-repo", type=Path)
+    parser.add_argument("--source-commit")
+    parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
-    deploy(args.stack, args.image_tag, args.deployment_id)
+    if args.check_unchanged:
+        if not args.source_repo or not args.source_commit:
+            parser.error("--check-unchanged requires --source-repo and --source-commit")
+        unchanged = verify_unchanged(args.stack, args.source_repo, args.source_commit)
+        if args.github_output:
+            with args.github_output.open("a", encoding="utf-8") as handle:
+                handle.write(f"unchanged={'true' if unchanged else 'false'}\n")
+    else:
+        if not args.image_tag or not args.deployment_id:
+            parser.error("--image-tag and --deployment-id are required")
+        deploy(args.stack, args.image_tag, args.deployment_id)

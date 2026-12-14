@@ -134,6 +134,8 @@ def _effort_pairs(repo: Path, before: str, after: str) -> tuple[tuple[str | None
         "--",
         "docs/efforts",
     )
+    if not output.strip():
+        return ()
     pairs = []
     for line in output.splitlines():
         fields = line.split("\t")
