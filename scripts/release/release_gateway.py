@@ -281,6 +281,10 @@ def main(argv=None):
     parser.add_argument("--internal", action="store_true")
     parser.add_argument("--pre-publish", action="store_true",
                         help="CI parallel gateway dispatch before origin/release advances")
+    parser.add_argument("--check-pre-publish-refs", action="store_true",
+                        help="read-only check that origin/release and the version tag allow pre-publish dispatch")
+    parser.add_argument("--refs-checked", action="store_true",
+                        help="caller already ran --check-pre-publish-refs in an earlier CI step")
     parser.add_argument("--restore-artifact",
                         help="strictly recover this retained receipt artifact on CI retries")
     parser.add_argument("--job-name", default="Deploy or verify team API gateway")
@@ -291,10 +295,15 @@ def main(argv=None):
     try:
         if args.verify_receipt:
             verify_gateway_receipt(args.repo_root, args.release_commit, args.receipt, internal=args.internal)
+        elif args.check_pre_publish_refs:
+            if args.internal:
+                raise GatewayError("--check-pre-publish-refs is only valid for public CI releases")
+            verify_pre_publish_refs(args.repo_root, args.release_commit)
         elif args.pre_publish:
             if args.internal:
                 raise GatewayError("--pre-publish is only valid for public CI releases")
-            verify_pre_publish_refs(args.repo_root, args.release_commit)
+            if not args.refs_checked:
+                verify_pre_publish_refs(args.repo_root, args.release_commit)
             if args.restore_artifact:
                 restore_ci_receipt(args.receipt, artifact_name=args.restore_artifact,
                                    job_name=args.job_name, step_name=args.step_name)

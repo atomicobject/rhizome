@@ -1,4 +1,6 @@
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -160,7 +162,50 @@ class DeploymentSafetyTest(unittest.TestCase):
             matched, _ = live_matches_source("synthetic-stack", Path("."), new_sha)
             self.assertFalse(matched)
 
-    def test_gateway_fingerprint_matches_current_repo(self):
-        root = Path(__file__).resolve().parents[3]
-        fp = gateway_fingerprint(root, "0" * 40)
-        self.assertIsNone(fp)
+    def test_gateway_fingerprint_tracks_build_inputs_and_ignores_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            git = lambda *args: subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+            git("init", "-q")
+            git("config", "user.email", "test@example.invalid")
+            git("config", "user.name", "Test")
+            for rel, content in [
+                ("go.mod", "module example.invalid/test\n"),
+                ("go.sum", "\n"),
+                ("pkg/diagnostics/a.go", "package diagnostics\n"),
+                ("pkg/fileio/a.go", "package fileio\n"),
+                ("pkg/typesafe/a.go", "package typesafe\n"),
+                ("pkg/teamapi/wire/a.go", "package wire\n"),
+                ("services/team-api/Dockerfile", "FROM scratch\n"),
+                ("README.md", "v1\n"),
+            ]:
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content)
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            c1 = git("rev-parse", "HEAD")
+            fp1 = gateway_fingerprint(repo, c1)
+            self.assertIsNotNone(fp1)
+            self.assertIsNone(gateway_fingerprint(repo, "0" * 40))
+
+            # Unrelated file change preserves the gateway fingerprint.
+            (repo / "README.md").write_text("v2\n")
+            git("add", "README.md")
+            git("commit", "-q", "-m", "unrelated")
+            c2 = git("rev-parse", "HEAD")
+            self.assertEqual(fp1, gateway_fingerprint(repo, c2))
+
+            # Changing a copied gateway file, Dockerfile, or .dockerignore changes the fingerprint.
+            (repo / "services/team-api/Dockerfile").write_text("FROM scratch\n# updated\n")
+            git("add", "services/team-api/Dockerfile")
+            git("commit", "-q", "-m", "dockerfile")
+            c3 = git("rev-parse", "HEAD")
+            fp3 = gateway_fingerprint(repo, c3)
+            self.assertNotEqual(fp1, fp3)
+
+            (repo / ".dockerignore").write_text("*.tmp\n")
+            git("add", ".dockerignore")
+            git("commit", "-q", "-m", "dockerignore")
+            c4 = git("rev-parse", "HEAD")
+            self.assertNotEqual(fp3, gateway_fingerprint(repo, c4))

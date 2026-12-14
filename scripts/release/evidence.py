@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -341,16 +342,18 @@ def _safe_error(exc: Exception) -> str:
 class GhGitHubClient:
     """Optional GitHub enrichment implemented through the authenticated gh CLI."""
 
-    def __init__(self, repo_slug: str, gh_bin: str = "gh") -> None:
+    def __init__(self, repo_slug: str, gh_bin: str = "gh", max_concurrency: int = 8) -> None:
         self.repo_slug = repo_slug
         self.gh_bin = gh_bin
+        self._semaphore = threading.BoundedSemaphore(max_concurrency)
 
     def _api(self, endpoint: str) -> object:
-        result = subprocess.run(
-            [self.gh_bin, "api", "--paginate", endpoint],
-            capture_output=True,
-            text=True,
-        )
+        with self._semaphore:
+            result = subprocess.run(
+                [self.gh_bin, "api", "--paginate", endpoint],
+                capture_output=True,
+                text=True,
+            )
         if result.returncode != 0:
             raise RuntimeError(_safe_error(RuntimeError(result.stderr.strip())))
         chunks = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]

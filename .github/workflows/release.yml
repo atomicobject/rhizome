@@ -119,6 +119,12 @@ jobs:
           ref: ${{ needs.select.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify release refs before pre-publish gateway deployment
+        run: >-
+          python3 scripts/release/release_gateway.py --repo-root .
+          --release-commit "$SOURCE"
+          --receipt "$RUNNER_TEMP/predeploy-state/release-gateway.json"
+          --check-pre-publish-refs
       - name: Ensure pinned gateway deployment matches approved source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,7 +132,7 @@ jobs:
           python3 scripts/release/release_gateway.py --repo-root .
           --release-commit "$SOURCE"
           --receipt "$RUNNER_TEMP/predeploy-state/release-gateway.json"
-          --pre-publish --restore-artifact release-predeploy-gateway-receipt
+          --pre-publish --refs-checked --restore-artifact release-predeploy-gateway-receipt
       - name: Retain pre-publish gateway correlation
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
