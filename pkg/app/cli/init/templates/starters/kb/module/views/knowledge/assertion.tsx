@@ -19,35 +19,28 @@ import {
   conflictPair,
   dateNumber,
   isPositional,
-  relationships,
 } from "./lib/knowledge.ts";
 import { collapseContradictions } from "./lib/relations.ts";
 import { ClaimProse } from "./prose.tsx";
-import type { Assertion, Knowledge } from "./lib/knowledge.ts";
-import { useBindingFreshness, useKnowledge, useModelBindings, useModelCiters } from "./data.tsx";
+import type { Assertion, Concept, Knowledge } from "./lib/knowledge.ts";
+import type { AssertionEvidence, AssertionScope, Graph } from "./lib/record-scope.ts";
+import { useBindingFreshness, useModelBindings, useModelCiters } from "./data.tsx";
 import { syncCompare } from "./lib/model.ts";
-import {
-  DateValue,
-  Field,
-  ModelFreshness,
-  Record,
-  StatusBadges,
-  TraceLink,
-  useMembership,
-} from "./parts.tsx";
+import { DateValue, Field, ModelFreshness, Record, StatusBadges, TraceLink } from "./parts.tsx";
 import { CitationTable, conceptChips } from "./citations.tsx";
 import { KIND_GROUPS, NO_KIND, groupOf } from "./lib/kinds.ts";
 import { ListLink, useOwnRecord, useSite } from "./site/data.tsx";
 import { RelatedFollowUps } from "./follow-ups.tsx";
 import "./records.css";
 import type { Site } from "./lib/site.ts";
-import { Evidence } from "./evidence.tsx";
+import { Corroboration, Evidence } from "./evidence.tsx";
 import { AOHandoff, Conflicts, History, SavedAssessment } from "./record-parts.tsx";
 import { sentence } from "./lib/labels.ts";
 import { ReplacementNote } from "./decision.tsx";
+import { useAssertionEvidence, useAssertionScope, useUniverse } from "./record-data.tsx";
 
 /** The claims this one contradicts, and the registry entries that hold the pair. */
-function contradictionOf(a: Assertion, data: Knowledge, graph: ReturnType<typeof relationships>) {
+function contradictionOf(a: Assertion, data: Knowledge, graph: Graph) {
   const conflicts = data.conflictRegistry
     .flatMap((r) => r.groups.flatMap((g) => g.entries))
     .filter((c) => conflictPair(c, graph.resolve).includes(a.path));
@@ -161,8 +154,7 @@ function RecordedFacts({ a }: { a: Assertion }) {
   );
 }
 
-function AssertionRecord({ a, data, site }: { a: Assertion; data: Knowledge; site?: Site }) {
-  const graph = relationships(data);
+function RelatedClaims({ a, scope: { data, graph } }: { a: Assertion; scope: AssertionScope }) {
   const claims = new Set(data.assertion.map((v) => v.path));
   const related = collapseContradictions(
     graph.edges.filter(
@@ -173,35 +165,58 @@ function AssertionRecord({ a, data, site }: { a: Assertion; data: Knowledge; sit
         e.rel !== "supersedes",
     ),
   );
-  const contradiction = contradictionOf(a, data, graph);
-  const contested = contradiction.others.length > 0 || contradiction.conflicts.length > 0;
+  if (!related.length) return null;
+  return (
+    <Section title="Related claims" count={related.length}>
+      <ul className="ak-list">
+        {related.map(({ edge: e, bothEnds }) => {
+          const from = graph.all.find((r) => r.path === e.from),
+            to = graph.all.find((r) => r.path === e.to);
+          return (
+            <li key={`${e.from}-${e.rel}-${e.to}`}>
+              {from && <Record record={from} />}{" "}
+              <span className="text-muted-foreground">{e.rel}</span> {to && <Record record={to} />}
+              {bothEnds && <span className="ak-meta">Recorded at both ends</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+}
+
+/** The record below its claim. Evidence and recorded facts show as soon as the assertion is read;
+ * each part that names another record follows when the relationships are. */
+function AssertionRecord({
+  evidence,
+  universe,
+  related,
+  site,
+}: {
+  evidence: AssertionEvidence;
+  universe: ReturnType<typeof useUniverse>;
+  related: ReturnType<typeof useAssertionScope>;
+  site?: Site;
+}) {
+  const { a } = evidence;
+  const scope = related.scope;
+  const status = sectionStatus(...related.queries);
+  const contradiction = scope && contradictionOf(a, scope.data, scope.graph);
+  const contested =
+    !!contradiction && (contradiction.others.length > 0 || contradiction.conflicts.length > 0);
   return (
     <>
-      <ReplacementNote a={a} data={data} edges={graph.edges} />
-      <Evidence a={a} data={data} />
-      <CitationTable a={a} data={data} graph={graph} site={site} />
-      {contested && <ContradictionSummary data={data} found={contradiction} />}
+      {scope && <ReplacementNote a={a} data={scope.data} edges={scope.graph.edges} />}
+      <Evidence evidence={evidence} />
+      <Corroboration a={a} scope={scope} status={status} />
+      <CitationTable evidence={evidence} universe={universe} site={site} />
+      {scope && contested && <ContradictionSummary data={scope.data} found={contradiction} />}
       <div className="ak-record-layout">
         <div className="ak-record-column">
           <RecordedFacts a={a} />
-          {related.length > 0 && (
-            <Section title="Related claims" count={related.length}>
-              <ul className="ak-list">
-                {related.map(({ edge: e, bothEnds }) => {
-                  const from = graph.all.find((r) => r.path === e.from),
-                    to = graph.all.find((r) => r.path === e.to);
-                  return (
-                    <li key={`${e.from}-${e.rel}-${e.to}`}>
-                      {from && <Record record={from} />}{" "}
-                      <span className="text-muted-foreground">{e.rel}</span>{" "}
-                      {to && <Record record={to} />}
-                      {bothEnds && <span className="ak-meta">Recorded at both ends</span>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </Section>
-          )}
+          <SectionBody status={status} what="relationships">
+            {() => scope && <RelatedClaims a={a} scope={scope} />}
+          </SectionBody>
           {a.connectionsSection && (
             <p className="ak-footnote">
               Inspect every declaration, including unbound conventions, in{" "}
@@ -215,11 +230,11 @@ function AssertionRecord({ a, data, site }: { a: Assertion; data: Knowledge; sit
               .
             </p>
           )}
-          <CitedBy a={a} data={data} graph={graph} />
+          {scope && <CitedBy a={a} data={scope.data} graph={scope.graph} />}
         </div>
         <div className="ak-record-column">
-          {contested && <Conflicts a={a} data={data} />}
-          <History a={a} data={data} />
+          {scope && contested && <Conflicts a={a} data={scope.data} graph={scope.graph} />}
+          {scope && <History a={a} data={scope.data} graph={scope.graph} />}
           <SavedAssessment a={a} />
           {a.contradictsRows?.length || a.supportsRows?.length ? (
             <Section title="Recorded demo-feedback references">
@@ -242,15 +257,7 @@ function AssertionRecord({ a, data, site }: { a: Assertion; data: Knowledge; sit
     </>
   );
 }
-function CitedBy({
-  a,
-  data,
-  graph,
-}: {
-  a: Assertion;
-  data: Knowledge;
-  graph: ReturnType<typeof relationships>;
-}) {
+function CitedBy({ a, data, graph }: { a: Assertion; data: Knowledge; graph: Graph }) {
   const rows = graph.edges.filter(
     (e) => e.to === a.path && ["references", "supported-by-claim", "cites"].includes(e.rel),
   );
@@ -356,10 +363,9 @@ const OWN_FIELDS =
 
 /** US3's inline facts: raw kind with its kind group and stored confidence, then the concepts
  * on a line of their own so a wrapped list never strands a separator. */
-function InlineFacts({ own, a, data }: { own: Own; a?: Assertion; data?: Knowledge }) {
-  const membership = useMembership(data);
+function InlineFacts({ own, concepts }: { own: Own; concepts?: Concept[] }) {
   const group = KIND_GROUPS.find((g) => g.id === groupOf(own.kind))!;
-  const chips = a && data && membership ? conceptChips(a, data, membership.conceptsOf) : undefined;
+  const chips = concepts && conceptChips(own.path, concepts);
   return (
     <>
       <Facts
@@ -386,7 +392,7 @@ function InlineFacts({ own, a, data }: { own: Own; a?: Assertion; data?: Knowled
             <>
               <span>Concepts</span>
               {chips.map((c) => (
-                <Record key={c!.path} record={c!} />
+                <Record key={c.path} record={c} />
               ))}
             </>
           ) : (
@@ -402,15 +408,20 @@ export default function AssertionPage() {
   const context = useViewContext();
   const path = context.kind === "node" ? context.ref.notePath : "";
   const own = useOwnRecord<Own>(path, OWN_FIELDS);
-  const state = useKnowledge();
+  const evidence = useAssertionEvidence(path);
+  const universe = useUniverse();
+  const related = useAssertionScope(evidence.data);
   const { site } = useSite();
   const markReady = useMarkReady();
   const o = own.data?.node;
-  const a = state.data?.assertion.find((v) => v.path === path);
-  const graph = state.graph;
+  const a = evidence.data?.a;
+  // Links in the claim resolve from the inventory; relationship edges follow.
+  const graph = related.scope?.graph ?? universe.universe?.graph;
+  const incomplete = related.scope?.incomplete ?? evidence.data?.incomplete ?? [];
+  const settled = !!related.scope || evidence.data === null;
   useEffect(() => {
-    if (o && state.data) markReady();
-  }, [o, state.data, markReady]);
+    if (o && settled) markReady();
+  }, [o, settled, markReady]);
   return (
     <main className="ak-page">
       <RecordPage
@@ -423,12 +434,12 @@ export default function AssertionPage() {
           </>
         }
         actions={o && <TraceLink record={o} />}
-        facts={o && <InlineFacts own={o} a={a} data={state.data} />}
+        facts={o && <InlineFacts own={o} concepts={universe.universe?.concepts} />}
         status={sectionStatus(own)}
         what="this assertion"
         partial={
-          state.capped
-            ? `Incomplete: not every ${state.incomplete.join(", ")} record was read, so relationships may be missing.`
+          incomplete.length
+            ? `Incomplete: not every ${incomplete.join(", ")} record was read, so relationships may be missing.`
             : undefined
         }
       >
@@ -443,10 +454,15 @@ export default function AssertionPage() {
                 <ClaimProse text={claimText(o)} graph={graph} />
               </Section>
               <RelatedFollowUps here={(l) => l.ref?.notePath === path} />
-              <SectionBody status={sectionStatus(state.query)} what="evidence and relationships">
+              <SectionBody status={sectionStatus(evidence)} what="evidence">
                 {() =>
-                  a && state.data ? (
-                    <AssertionRecord a={a} data={state.data} site={site} />
+                  evidence.data ? (
+                    <AssertionRecord
+                      evidence={evidence.data}
+                      universe={universe}
+                      related={related}
+                      site={site}
+                    />
                   ) : (
                     <p>No record named {path} in the knowledge read</p>
                   )

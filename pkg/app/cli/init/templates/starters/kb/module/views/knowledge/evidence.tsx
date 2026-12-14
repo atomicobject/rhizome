@@ -1,11 +1,13 @@
 import { NodeLink, Section, sectionStatus } from "@rhizome/kit";
 import { useQuery } from "@tanstack/react-query";
-import { useCitationPassages } from "./data.tsx";
+import type { SectionStatus } from "@rhizome/kit";
 import { readPassage } from "./lib/passage.ts";
 import { objectKey, physicalSourceLine, sourceText } from "./lib/knowledge.ts";
-import type { Assertion, Citation, Knowledge } from "./lib/knowledge.ts";
+import type { Assertion, Citation } from "./lib/knowledge.ts";
 import type { PassageResult } from "./lib/locators.ts";
+import type { AssertionEvidence, AssertionScope } from "./lib/record-scope.ts";
 import { Record } from "./parts.tsx";
+import { useEvidencePassages } from "./record-data.tsx";
 
 export function FileLink({
   path,
@@ -127,29 +129,37 @@ export function Passage({
     </div>
   );
 }
-function Corroboration({ a, data }: { a: Assertion; data: Knowledge }) {
+/** `scope` is the assertion's relationships once read; until then `status` is their read's. */
+export function Corroboration({
+  a,
+  scope,
+  status,
+}: {
+  a: Assertion;
+  scope?: AssertionScope;
+  status: SectionStatus;
+}) {
   const query = useQuery({
-    queryKey: ["kb", "corroboration", a.path, objectKey(data)],
-    queryFn: async () => {
-      const { relationships } = await import("./lib/knowledge.ts");
-      return Promise.all(
-        relationships(data)
-          .edges.filter((e) => e.from === a.path && e.rel === "corroborated-by")
+    queryKey: ["kb", "corroboration", a.path, scope && objectKey(scope)],
+    enabled: !!scope,
+    queryFn: () =>
+      Promise.all(
+        (scope?.graph.edges ?? [])
+          .filter((e) => e.from === a.path && e.rel === "corroborated-by")
           .map(async (e) => {
-            const source = data.source.find((s) => s.path === e.to);
+            const source = scope?.data.source.find((s) => s.path === e.to);
             return {
               citation: { raw: e.to, source, origin: false },
               passage: await readPassage(source && sourceText(source), undefined, e.to),
             };
           }),
-      );
-    },
+      ),
   });
   return (
     <Section
       title="Corroborated by"
       caption="Corroboration does not change the claim's recorded speaker or origin."
-      status={sectionStatus(query)}
+      status={scope ? sectionStatus(query) : status}
       what="corroborating sources"
       empty={query.data?.length === 0 ? "None recorded" : undefined}
     >
@@ -168,23 +178,20 @@ function Corroboration({ a, data }: { a: Assertion; data: Knowledge }) {
     </Section>
   );
 }
-export function Evidence({ a, data }: { a: Assertion; data: Knowledge }) {
-  const query = useCitationPassages(a, data);
+export function Evidence({ evidence }: { evidence: AssertionEvidence }) {
+  const query = useEvidencePassages(evidence);
   return (
-    <>
-      <Section
-        title="Evidence"
-        status={sectionStatus(query)}
-        what="recorded evidence"
-        empty={query.data?.length === 0 ? "No source recorded. No Sources link." : undefined}
-      >
-        {() =>
-          query.data?.map(({ citation, passage }, i) => (
-            <Passage key={i} citation={citation} passage={passage} />
-          ))
-        }
-      </Section>
-      <Corroboration a={a} data={data} />
-    </>
+    <Section
+      title="Evidence"
+      status={sectionStatus(query)}
+      what="recorded evidence"
+      empty={query.data?.length === 0 ? "No source recorded. No Sources link." : undefined}
+    >
+      {() =>
+        query.data?.map(({ citation, passage }, i) => (
+          <Passage key={i} citation={citation} passage={passage} />
+        ))
+      }
+    </Section>
   );
 }

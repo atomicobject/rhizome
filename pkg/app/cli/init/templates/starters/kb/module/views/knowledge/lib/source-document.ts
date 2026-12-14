@@ -6,7 +6,7 @@ import { safeLocalPath, TEXT_FILE_EXT } from "./locators.ts";
 
 export async function loadSourceDocument(
   source: Source,
-  data: Knowledge,
+  data: Pick<Knowledge, "assertion" | "source">,
   readText: ReadText = readVaultText,
 ) {
   const text = sourceText(source);

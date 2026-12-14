@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   embedded,
   Fact,
@@ -13,13 +12,13 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
-import { loadSourceDocument } from "./lib/source-document.ts";
-import { objectKey, sourceText } from "./lib/knowledge.ts";
-import type { Knowledge, Source } from "./lib/knowledge.ts";
+import type { loadSourceDocument } from "./lib/source-document.ts";
+import { sourceText } from "./lib/knowledge.ts";
+import type { Source } from "./lib/knowledge.ts";
 import { splitLines } from "./lib/locators.ts";
 import { sentence } from "./lib/labels.ts";
 import { DateValue, Field, Record, TraceLink } from "./parts.tsx";
-import { useKnowledge } from "./data.tsx";
+import { useSourceDocument } from "./record-data.tsx";
 import { useOwnRecord, useSite } from "./site/data.tsx";
 import { SourceNote, SourceScope, TargetBanner, WithTarget } from "./source-site.tsx";
 import { FileLink } from "./evidence.tsx";
@@ -52,13 +51,10 @@ function SourceMargin({ rows }: { rows: Citer[] }) {
   );
 }
 
-function SourceRecord({ source: s, data }: { source: Source; data: Knowledge }) {
+function SourceRecord({ source: s }: { source: Source }) {
   const [read, setRead] = useState(false);
-  const doc = useQuery({
-    queryKey: ["kb", "source-document", s.path, objectKey(data)],
-    enabled: read,
-    queryFn: () => loadSourceDocument(s, data),
-  });
+  // Nothing about the citing claims is read until the text is asked for.
+  const { orientation, document: doc } = useSourceDocument(s, read);
   const paths = sourceText(s).paths;
   const unlocated = doc.data?.citers.filter((c) => c.passage.status !== "resolved") ?? [];
   return (
@@ -105,7 +101,7 @@ function SourceRecord({ source: s, data }: { source: Source; data: Knowledge }) 
             {read ? "Reload source text" : "Load source text"}
           </Button>
         }
-        status={read ? sectionStatus(doc) : undefined}
+        status={read ? sectionStatus(orientation, doc) : undefined}
         what="source text"
       >
         {!read ? (
@@ -117,6 +113,11 @@ function SourceRecord({ source: s, data }: { source: Source; data: Knowledge }) 
             <>
               {!doc.data?.files.length && (
                 <p className="text-risk">Source text unavailable. No substitute excerpt.</p>
+              )}
+              {doc.data?.incomplete && (
+                <p className="ak-footnote text-risk">
+                  Incomplete: not every citing claim was read, so passage margins may be missing.
+                </p>
               )}
               {doc.data?.files.map((file) => (
                 <section key={file.path} className="ak-evidence">
@@ -207,7 +208,7 @@ function SourceRecord({ source: s, data }: { source: Source; data: Knowledge }) 
 }
 type Own = Source;
 const OWN_FIELDS =
-  "... on Source { content kbId name headline kind workspace { capabilities { readOnlyReason } } }";
+  "... on Source { content kbId name headline kind frontmatter sourcePaths locatorScheme speakerRole ingestedAt extractedAssertionIds workspace { capabilities { readOnlyReason } } }";
 const BASIS = { recorded: "Recorded date", file: "Date in file name", none: "No recorded date" };
 
 export default function SourcePage() {
@@ -216,10 +217,8 @@ export default function SourcePage() {
   const path = context.kind === "node" ? context.ref.notePath : "";
   const target = typeof params.assertion === "string" ? params.assertion : "";
   const own = useOwnRecord<Own>(path, OWN_FIELDS);
-  const state = useKnowledge();
   const { query, site } = useSite();
   const o = own.data?.node;
-  const s = state.data?.source.find((v) => v.path === path);
   const date = site?.dates.get(path);
   return (
     <main className="ak-page">
@@ -250,8 +249,8 @@ export default function SourcePage() {
         status={sectionStatus(own)}
         what="this source"
         partial={
-          state.capped
-            ? `Incomplete: not every ${state.incomplete.join(", ")} record was read, so citing claims may be missing.`
+          site?.incomplete.length
+            ? `Incomplete: not every ${site.incomplete.map((r) => r.root).join(", ")} record was read, so citing claims may be missing.`
             : undefined
         }
       >
@@ -266,8 +265,8 @@ export default function SourcePage() {
                 title="Follow-ups from this meeting"
                 match={(f) => f.meeting?.ref?.notePath === path || f.meeting?.path === path}
               />
-              {target && state.data ? (
-                <WithTarget source={path} assertion={target} data={state.data}>
+              {target ? (
+                <WithTarget source={path} assertion={target}>
                   {(t) => (
                     <>
                       <TargetBanner target={t} />
@@ -281,18 +280,11 @@ export default function SourcePage() {
               <SectionBody status={sectionStatus(query)} what="where it sits in the KB">
                 {() => site && <SourceScope site={site} path={path} />}
               </SectionBody>
-              <SectionBody
-                status={sectionStatus(state.query)}
-                what="the source's text and citations"
-              >
-                {() =>
-                  s && state.data ? (
-                    <SourceRecord key={s.path} source={s} data={state.data} />
-                  ) : (
-                    <p>No record named {path} in the knowledge read</p>
-                  )
-                }
-              </SectionBody>
+              {o.ref.typeName === "Source" ? (
+                <SourceRecord key={o.path} source={o} />
+              ) : (
+                <p>No record named {path} in the knowledge read</p>
+              )}
             </>
           ) : (
             <p>No record named {path || "this source"} here</p>
