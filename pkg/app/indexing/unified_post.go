@@ -106,6 +106,21 @@ func runUnifiedPostIndex(
 		// Docs:
 		// - [[indexing-observability-maintenance-policy#^spec-0047-us3]]
 		// - [[indexing-workflow#^spec-0036-us1-ac1]]
+		vecCompacted := false
+		if needsCompact, err := intelStore.NeedsIntelVecCompaction(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: vector compaction check failed: %v\n", err)
+		} else if needsCompact {
+			progress.SetStage("Compacting vectors")
+			if err := runPhase(ctx, "compact_vec_tables", func(phaseCtx context.Context) error {
+				stats, compactErr := intelStore.CompactIntelVecTables(phaseCtx)
+				if compactErr == nil && (stats.TablesCompacted > 0 || stats.TablesDropped > 0) {
+					vecCompacted = true
+				}
+				return compactErr
+			}); err != nil {
+				fmt.Fprintf(os.Stderr, "Warning: vector table compaction failed: %v\n", err)
+			}
+		}
 		var autoVac bool
 		if !opts.Vacuum {
 			var err error
@@ -125,7 +140,7 @@ func runUnifiedPostIndex(
 			}
 		}
 		progress.AdvanceTo("Optimizing index", graphEnd)
-		needsAnalyze := total.Indexed > 0 || noteResult.Count > 0 || noteChanged || opts.ForceGraph
+		needsAnalyze := total.Indexed > 0 || noteResult.Count > 0 || noteChanged || opts.ForceGraph || vecCompacted
 		if err := runPhase(ctx, "analyze_optimize_checkpoint", func(phaseCtx context.Context) error {
 			if needsAnalyze {
 				endAnalyze := indexingperf.StartSpan(phaseCtx, "sqlite_analyze")
