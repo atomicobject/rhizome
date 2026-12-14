@@ -120,3 +120,35 @@ test("selected table records keep their source when a message is sent from Probl
     );
   }
 });
+
+test("a chat source opens the indicated Markdown line in Explorer", async ({ page, request }) => {
+  const created = await request.post("/api/agent/sessions", { data: { title: "Source link" } });
+  expect(created.ok()).toBe(true);
+  const { session } = await created.json();
+  const endpoint = `/api/agent/sessions/${session.id}`;
+
+  try {
+    await page.route(endpoint, (route) =>
+      route.fulfill({
+        json: {
+          session,
+          messages: [
+            {
+              id: "msg_source",
+              role: "assistant",
+              createdAt: session.createdAt,
+              content: "[Source](/notes/mermaid-note.md#L6)",
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto(`/agent?session=${session.id}`);
+    await page.getByRole("link", { name: "Source", exact: true }).click();
+    await expect(page.locator('[data-line="6"][aria-current="location"]')).toHaveText(
+      "flowchart LR",
+    );
+  } finally {
+    await request.delete(endpoint);
+  }
+});
