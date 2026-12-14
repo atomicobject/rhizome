@@ -6,6 +6,7 @@ const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
 const scopeLib = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/reads/lib/scope.mjs`).href);
 const readLib = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/reads/lib/kb-read.mjs`).href);
+const grounding = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/reads/lib/assertion-grounding.mjs`).href);
 const modeling = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/lib/modeling-core.mjs`).href);
 
 const scope = await scopeLib.projectionScope();
@@ -55,7 +56,9 @@ const ROOT_QUERIES = [
   ],
   [
     'assertion',
-    'kbId headline abstract kind confidence attestation status priority horizon sensitivity products path provenanceSource provenanceLocator provenanceQuoteHash supportsRows contradictsRows frontmatterSupports frontmatterRefines frontmatterContradicts concepts { kbId name path } sourcesSection { citations { recordedLink sources { kbId path } } } connectionsSection { supports { kbId path } refines { kbId path } grounds { kbId path } exemplifies { kbId path } implements { kbId path } contradicts { kbId path } } ref { ref notePath }',
+    // Only the fields the audit reads. Sources and Connections sections are read below, for the
+    // assertions that decide whether a design node is grounded.
+    'kbId headline kind status sensitivity products path provenanceSource provenanceLocator provenanceQuoteHash supportsRows contradictsRows frontmatterSupports frontmatterRefines frontmatterContradicts concepts { kbId path } ref { ref notePath }',
   ],
   [
     'concept',
@@ -84,25 +87,11 @@ for (let i = 0; i < ROOT_QUERIES.length; i += 4) {
 }
 
 const byRoot = Object.fromEntries(fetched.map((f) => [f.root, f]));
-const coverage = {};
-const truncatedRoots = [];
-for (const f of fetched) {
-  coverage[f.root] = {
-    status: f.status,
-    count: f.rows.length,
-    truncated: f.truncated,
-    ...(f.error ? { error: f.error } : {}),
-  };
-  if (f.truncated) truncatedRoots.push(f.root);
-}
 
 const audience = modeling.normalizeAudience(args.audience);
 const clientSourceLookup =
   audience === 'client' ? readLib.classifyClientSourceLookup(byRoot.source) : null;
 const clientRedactionIncomplete = Boolean(clientSourceLookup && !clientSourceLookup.complete);
-if (clientRedactionIncomplete && !truncatedRoots.includes('source')) {
-  truncatedRoots.push('source');
-}
 const projectRecords = {};
 const extraRestrictedIds = new Set();
 for (const spec of projectGraphSpecs) {
@@ -170,7 +159,7 @@ function flattenConflictRegistries(registries) {
   return conflicts;
 }
 
-const snapshot = {
+const records = {
   selectedProduct,
   selectedProducts,
   registeredProducts,
@@ -184,11 +173,8 @@ const snapshot = {
   concepts: byRoot.concept?.rows ?? [],
   sources: byRoot.source?.rows ?? [],
   conflicts: flattenConflictRegistries(byRoot.conflictRegistry?.rows ?? []),
-  truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
-  truncatedRoots,
 };
-
-const clientFilter =
+const filterForClient = (snapshot) =>
   audience === 'client'
     ? modeling.filterSnapshotForClient(snapshot, {
         selectedProduct,
@@ -198,6 +184,43 @@ const clientFilter =
         redactAllSources: clientRedactionIncomplete,
       })
     : null;
+
+// The records the report builders see for a set of assertion rows: redacted for the audience, then
+// scoped to the selected products the way buildThinIceReport scopes them.
+const audited = (assertions) => {
+  const snapshot = { ...records, assertions };
+  return modeling.filterSnapshotByScope(filterForClient(snapshot)?.snapshot ?? snapshot);
+};
+const scanned = audited(records.assertions);
+await grounding.readGroundingSections(rzm, {
+  res: byRoot.assertion,
+  items: scanned.items,
+  claims: scanned.claims,
+  view: (rows) => audited(rows).assertions,
+});
+
+// After the section read, which can leave the assertion root incomplete.
+const coverage = {};
+const truncatedRoots = [];
+for (const f of fetched) {
+  coverage[f.root] = {
+    status: f.status,
+    count: f.rows.length,
+    truncated: f.truncated,
+    ...(f.error ? { error: f.error } : {}),
+  };
+  if (f.truncated) truncatedRoots.push(f.root);
+}
+if (clientRedactionIncomplete && !truncatedRoots.includes('source')) {
+  truncatedRoots.push('source');
+}
+
+const snapshot = {
+  ...records,
+  truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
+  truncatedRoots,
+};
+const clientFilter = filterForClient(snapshot);
 const auditSnapshot = clientFilter ? clientFilter.snapshot : snapshot;
 
 if (clientFilter) {

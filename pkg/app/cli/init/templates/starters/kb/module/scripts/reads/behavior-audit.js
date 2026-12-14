@@ -26,7 +26,7 @@ const [itemsRes, transitionsRes, rulesRes, checksRes, sourcesRes] = await Promis
   readLib.paginateRoot(
     rzm,
     'kbItem',
-    'kbId kind subkind name summary status lifecycleStates formalSpecRefs codeRefs sensitivity products notePath ref { ref notePath } parentIds enforcesIds',
+    'kbId kind name status lifecycleStates formalSpecRefs codeRefs sensitivity products notePath ref { ref notePath } parentIds enforcesIds',
     { pageSize, maxPages },
   ),
   readLib.paginateRoot(

@@ -33,35 +33,36 @@ const ruleFilterArg = ruleFilters.length > 0 ? `filters: [${ruleFilters.join(', 
 
 const audience = modeling.normalizeAudience(args.audience);
 
+// Each selection names only the fields the coverage matrix and client redaction read.
 const [rulesRes, componentsRes, transitionsRes, checksRes, claimsRes, sourcesRes] = await Promise.all([
   readLib.paginateRoot(
     rzm,
     'kbRule',
-    'kbId ruleKind title rulebook category severity condition action exception confirmationStatus appliesToSurfaceKinds sourceField targetField codeRefs sensitivity products notePath ref { ref notePath } appliesToIds sourceSystemIds targetSystemIds',
+    'kbId ruleKind title rulebook severity appliesToSurfaceKinds sensitivity products notePath ref { ref notePath }',
     { pageSize, maxPages, filterArg: ruleFilterArg },
   ),
   readLib.paginateRoot(
     rzm,
     'kbItem',
-    'kbId kind subkind name surfaceKind mode status owner autonomy humanGate sensitivity products notePath ref { ref notePath } enforcesIds governedByIds',
+    'kbId kind subkind surfaceKind mode status sensitivity products notePath ref { ref notePath } enforcesIds',
     { pageSize, maxPages, filterArg: 'filters: [{ field: "kind", op: eq, value: "component" }]' },
   ),
   readLib.paginateRoot(
     rzm,
     'kbTransition',
-    'kbId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
+    'kbId sensitivity products notePath ref { ref notePath } emittedByIds handledByIds enforcesIds',
     { pageSize, maxPages },
   ),
   readLib.paginateRoot(
     rzm,
     'kbCheck',
-    'kbId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef sensitivity products notePath ref { ref notePath } subjectIds verifiesIds',
+    'kbId evalStatus sensitivity products notePath ref { ref notePath } verifiesIds',
     { pageSize, maxPages },
   ),
   readLib.paginateRoot(
     rzm,
     'kbClaim',
-    'kbId kind subkind headline statement predicate status confidence severity sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds',
+    'kbId predicate status sensitivity products notePath ref { ref notePath } subjectIds objectIds',
     { pageSize, maxPages },
   ),
   audience === 'client'
