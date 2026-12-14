@@ -11,13 +11,13 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import { COVERAGE, claimText, name } from "./lib/knowledge.ts";
-import type { Assertion, Knowledge } from "./lib/knowledge.ts";
+import { useListEvidence, type ListData } from "./list-data.ts";
+import type { Assertion } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
 import { GAPS, assertionFilter, gap } from "./lib/site.ts";
 import type { OAssertion, Site } from "./lib/site.ts";
 import { NO_KIND, breakdown } from "./lib/kinds.ts";
 import { inProduct, knowledgeProducts, nameMatches } from "./lib/decisions.ts";
-import { useCoverage } from "./data.tsx";
 import { DateValue, Empty, Filters, Page, Record, StatusBadges, useFilters } from "./parts.tsx";
 import { contextOf, useKbFacts, useSite } from "./site/data.tsx";
 import { comparisonRows, pairFor, replacements, shortDate } from "./lib/replacements.ts";
@@ -132,11 +132,14 @@ const NOTHING = new Set(["Not recorded", "unset"]);
 /** Newest first unless the list's link names a sort. */
 const DEFAULT_SORT = "updatedAt-desc";
 
-function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Site }) {
+function Table({ data, edges, site }: { data: ListData; edges: Edge[]; site: Site }) {
   const filters = useFilters(),
-    citations = useCoverage(data),
     { setViewParams } = usePageNavigation(),
     params = useViewParams();
+  const conceptNames = useMemo(
+    () => new Map(data.concept.map((c) => [c.path, conceptTitle(c)])),
+    [data.concept],
+  );
   const facts = useKbFacts();
   const registry = facts.data?.products;
   const product = filters.product;
@@ -145,26 +148,6 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
   const [key, direction] = (
     typeof params.sort === "string" && params.sort ? params.sort : DEFAULT_SORT
   ).split("-");
-  const value = (a: Assertion) => {
-    switch (key) {
-      case "kind":
-        return a.kind || "";
-      case "confidence":
-        return a.confidence || "";
-      case "status":
-        return a.status || "";
-      case "sources":
-        return citations.data?.get(a.path) || "";
-      case "updatedAt":
-        return a.updatedAt || "";
-      case "priority":
-        return a.priority || "";
-      case "horizon":
-        return a.horizon || "";
-      default:
-        return name(a);
-    }
-  };
   // The site library's filter, so a matrix cell, a breakdown count, and a gap agree with this list.
   const match = assertionFilter(site, filters),
     text = filters.find.toLocaleLowerCase().trim();
@@ -202,7 +185,33 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
     filtered,
     named,
   );
-  const rows = kept.sort(
+  // A filtered list that holds a claim and its replacement leads with the decision, read as an
+  // answer, a comparison or a trace; `mode=table` keeps the plain list.
+  const pair = named ? (pairHidden ? undefined : named) : filtered ? pairFor(all, kept) : undefined;
+  const mode = modeOf(params.mode);
+  const panel = pair && mode !== "table" ? mode : undefined;
+  const citations = useListEvidence(data, kept, panel ? pair : undefined);
+  const value = (a: Assertion) => {
+    switch (key) {
+      case "kind":
+        return a.kind || "";
+      case "confidence":
+        return a.confidence || "";
+      case "status":
+        return a.status || "";
+      case "sources":
+        return citations.data?.coverage?.get(a.path) || "";
+      case "updatedAt":
+        return a.updatedAt || "";
+      case "priority":
+        return a.priority || "";
+      case "horizon":
+        return a.horizon || "";
+      default:
+        return name(a);
+    }
+  };
+  const rows = [...kept].sort(
     (a, b) =>
       String(value(a)).localeCompare(String(value(b))) * (direction === "desc" ? -1 : 1) ||
       a.path.localeCompare(b.path),
@@ -218,11 +227,6 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
   const hidden = new Set(same.map(([field]) => field));
   const shown = columns.filter(([field]) => !hidden.has(field));
   const show = (field: string) => !hidden.has(field);
-  // A filtered list that holds a claim and its replacement leads with the decision, read as an
-  // answer, a comparison or a trace; `mode=table` keeps the plain list.
-  const pair = named ? (pairHidden ? undefined : named) : filtered ? pairFor(all, rows) : undefined;
-  const mode = modeOf(params.mode);
-  const panel = pair && mode !== "table" ? mode : undefined;
   const switchInHeader = useModeHeader(pair ? mode : undefined);
   return (
     <>
@@ -271,7 +275,11 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
         </p>
       )}
       {pair && panel && (
-        <DecisionPanel r={pair} all={all} data={data} site={site} rows={rows} mode={panel} />
+        <SectionBody status={sectionStatus(citations)} what="comparison evidence">
+          {() => citations.data?.pair && (
+            <DecisionPanel r={citations.data.pair} all={all} data={citations.data} site={site} rows={rows} mode={panel} />
+          )}
+        </SectionBody>
       )}
       {!panel && <Breakdown rows={rows.map(of).filter((o): o is OAssertion => !!o)} />}
       {!panel && (
@@ -279,7 +287,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
           title="Assertions"
           count={rows.length}
           caption="Stored facts. Locator coverage describes the origin citation, not truth or strength."
-          status={sectionStatus(citations)}
+          status={key === "sources" || citations.error ? sectionStatus(citations) : undefined}
           what="citation states"
         >
           {() =>
@@ -324,15 +332,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                           <ReplacementLine path={a.path} all={all} />
                           <span className="ak-meta">
                             {(site.conceptsOf.get(a.path) ?? [])
-                              .map((c) =>
-                                conceptTitle(
-                                  data.concept.find((v) => v.path === c) ?? {
-                                    path: c,
-                                    title: c,
-                                    ref: { notePath: c, kind: "NOTE" },
-                                  },
-                                ),
-                              )
+                              .map((c) => conceptNames.get(c) ?? c)
                               .join(" · ") || "In no concept"}
                           </span>
                           <Recorded a={a} />
@@ -348,12 +348,14 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                           </td>
                         )}
                         <td role="cell">
-                          <Count>{a.sourcesSection?.citations.length || 0}</Count>{" "}
-                          {a.sourcesSection?.citations.length === 1
-                            ? "source link"
-                            : "source links"}
+                          {citations.data?.counts && (
+                            <>
+                              <Count>{citations.data.counts.get(a.path)}</Count>{" "}
+                              {citations.data.counts.get(a.path) === 1 ? "source link" : "source links"}
+                            </>
+                          )}
                           <span className="ak-meta">
-                            {citations.data?.get(a.path) || "Not recorded"}
+                            {citations.data?.coverage?.get(a.path) ?? "Checking citation…"}
                           </span>
                         </td>
                         <td role="cell" data-label="Updated">
@@ -392,9 +394,9 @@ export default function Assertions() {
   const { query, site } = useSite();
   return (
     <Page>
-      {({ data, graph }) => (
+      {({ data, edges }) => (
         <SectionBody status={sectionStatus(query)} what="kinds and membership">
-          {() => site && <Table data={data} edges={graph?.edges || []} site={site} />}
+          {() => site && <Table data={data} edges={edges} site={site} />}
         </SectionBody>
       )}
     </Page>

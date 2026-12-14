@@ -9,7 +9,7 @@ import type { MarkdownMark } from "@rhizome/kit/markdown";
 import { relationships } from "./lib/knowledge.ts";
 import type { Knowledge } from "./lib/knowledge.ts";
 import { noteBody } from "./lib/locators.ts";
-import { sourceCandidates, sourceScope } from "./lib/site.ts";
+import { sourceFollowUp, sourceScope } from "./lib/site.ts";
 import type { CitationRead, Link, Site } from "./lib/site.ts";
 import { sourceScopeQuery } from "./lib/queries.ts";
 import { inlineState, useCitationStates } from "./citations.tsx";
@@ -165,9 +165,10 @@ export function SourceScope({ site, path }: { site: Site; path: string }) {
     sourceScopeQuery(path),
   );
   const linking = read.data?.node?.linkingAssertions;
-  const extra = linking
-    ? sourceCandidates(site, path, linking).filter((p) => !linking.some((l) => l.path === p))
-    : [];
+  const extra = useMemo(
+    () => linking ? sourceFollowUp(site, path, linking) : [],
+    [site, path, linking],
+  );
   const provenance = useQuery({
     queryKey: ["kb", "source-provenance", path, extra],
     enabled: !!linking,

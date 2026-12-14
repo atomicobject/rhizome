@@ -15,6 +15,7 @@ import {
   usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
+import { noteRef } from "./lib/queries.ts";
 import type { Site } from "./lib/site.ts";
 import { readVaultText } from "./lib/passage.ts";
 import { incompleteModelRoots, modelDeclared, readKinds, useModel } from "./lib/lenses.ts";
@@ -86,7 +87,6 @@ type RawClaim = {
   connections?: { notePath: string } | null;
 } & Declaring;
 type RawBody = { path: string; content?: string | null };
-type Bodies = { question: RawBody[]; decision: RawBody[] };
 type Registry = { conflictEntry: Parameters<typeof toConflict>[0][] };
 type RawRecord = Parameters<typeof toModelQuestion>[0];
 
@@ -149,7 +149,7 @@ async function readClaims() {
   const sections = await readNodes<Declaring>(
     indexed.all
       .filter((claim) => claim.connections)
-      .map(({ path }) => path.includes("#") ? JSON.stringify({ notePath: path, kind: "NOTE" }) : path),
+      .map(({ path }) => noteRef(path)),
     `... on Assertion { path ${SETTLING_FIELDS} }`,
   );
   // `graphql` throws on a field error; `readNodes` reports it, so this read throws the same way.
@@ -243,34 +243,35 @@ export function useStanding() {
   });
 }
 
-/** What only the Decisions page shows: question and decision prose, the model's calls, the logs. */
-async function readDetail(products: string[] = []) {
-  const [bodies, model, logs] = await Promise.all([
-    graphql<Bodies>(`
-      {
-        question: assertion(first: 5000, property: { name: "kind", value: "question" }) {
-          path
-          content
-        }
-        decision: assertion(first: 5000, property: { name: "kind", value: "decision" }) {
-          path
-          content
-        }
-      }
-    `),
-    readModelCalls(),
-    readLogs(products),
-  ]);
-  return {
-    bodies: new Map([...bodies.question, ...bodies.decision].map((b) => [b.path, b.content])),
-    logs,
-    ...model,
-    incomplete: [...model.incomplete, ...incompleteModelRoots(bodies)],
-  };
+async function readDetail(products: string[]) {
+  const [model, logs] = await Promise.all([readModelCalls(), readLogs(products)]);
+  return { logs, ...model };
 }
+
+function questionPaths(standing: Standing, tab: unknown, product: string) {
+  if (tab === "log") return [];
+  if (tab === "questions")
+    return standing.claims.filter(c => c.kind === "question" && inProduct(c.products, product)).map(c => c.path);
+  // The tension tray prepares a brief for every shown item, including its inferred answerers.
+  const { open, settled } = tensionItems(standing);
+  return uniq([...open, ...settled]
+    .filter(item => !item.products.length || inProduct(item.products, product))
+    .flatMap(item => item.slugs)
+    .map(standing.claimOf)
+    .flatMap(c => c?.kind === "question" ? [c.path] : []));
+}
+
+async function readQuestions(paths: string[], signal: AbortSignal) {
+  const result = await readNodes<RawBody>(paths.map(noteRef), "... on Assertion { path content }", { signal });
+  if (!result.complete || result.nodes.length !== paths.length)
+    throw new Error(result.errors[0]?.message ?? "Some question text could not be read.");
+  return new Map(result.nodes.map((b) => [b.path, b.content]));
+}
+
 function withDetail(
   standing: Standing,
-  { bodies, incomplete, ...detail }: Awaited<ReturnType<typeof readDetail>>,
+  { incomplete, ...detail }: Awaited<ReturnType<typeof readDetail>>,
+  bodies: Awaited<ReturnType<typeof readQuestions>>,
   selectedProduct?: string,
 ) {
   const claims = standing.claims.map((claim) => {
@@ -292,28 +293,37 @@ export type Data = ReturnType<typeof withDetail>;
 /** The Decisions page's reads as one query state, as `sectionStatus` takes it. */
 export function useDecisions() {
   const facts = useKbFacts();
-  const { product } = useViewParams();
+  const { product, tab } = useViewParams();
   const selected = facts.data?.selectedProduct;
   const products = uniq([
     ...(facts.data?.products ?? []),
     ...[selected, product].filter(productSlug),
   ]).sort();
   const standing = useStanding();
+  const paths = useMemo(
+    () => standing.data ? questionPaths(standing.data, tab, typeof product === "string" ? product : "") : [],
+    [standing.data, tab, product],
+  );
+  const questions = useQuery({
+    queryKey: ["kb", "decision-questions", paths],
+    queryFn: ({ signal }) => readQuestions(paths, signal),
+    enabled: !!standing.data,
+  });
   const detail = useQuery({
     queryKey: ["kb", "decisions", products],
     queryFn: () => readDetail(products),
     enabled: !facts.isPending,
   });
   const data = useMemo(
-    () => standing.data && detail.data && withDetail(standing.data, detail.data, selected),
-    [standing.data, detail.data, selected],
+    () => standing.data && detail.data && questions.data && withDetail(standing.data, detail.data, questions.data, selected),
+    [standing.data, detail.data, questions.data, selected],
   );
   return {
     data,
-    isPending: standing.isPending || detail.isPending,
-    error: standing.error ?? detail.error,
+    isPending: standing.isPending || detail.isPending || (!standing.error && questions.isPending),
+    error: standing.error ?? detail.error ?? questions.error,
     refetch: () => {
-      for (const read of [standing, detail]) if (read.error) void read.refetch();
+      for (const read of [standing, detail, questions]) if (read.error) void read.refetch();
     },
   };
 }

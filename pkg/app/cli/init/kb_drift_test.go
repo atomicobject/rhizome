@@ -12,16 +12,16 @@ import (
 )
 
 // Curation's drift read selects indexed fields for every record and opens only the claims the
-// index says have a Connections section. It must give the drift groups what the whole-KB evidence
+// index says have a Connections or Sources section. It must give the drift groups what the whole-KB evidence
 // read gave them, without carrying a claim or source body.
 func TestKbDriftReadMatchesTheWholeEvidenceReadWithoutBodies(t *testing.T) {
 	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/kb/module/views/knowledge/lib/drift.ts")
 	require.NoError(t, err)
-	script := `const d = await import((await import("node:url")).pathToFileURL(process.argv[1]).href); process.stdout.write(JSON.stringify({query: d.DRIFT_QUERY, connections: d.DRIFT_CONNECTIONS}));`
+	script := `const d = await import((await import("node:url")).pathToFileURL(process.argv[1]).href); process.stdout.write(JSON.stringify({query: d.DRIFT_QUERY, sections: d.DRIFT_SECTIONS}));`
 	out, err := exec.Command(node, "--experimental-strip-types", "--input-type=module", "-e", script, module).Output()
 	require.NoError(t, err)
-	var drift struct{ Query, Connections string }
+	var drift struct{ Query, Sections string }
 	require.NoError(t, json.Unmarshal(out, &drift))
 
 	const body = "BODY-MARKER "
@@ -61,19 +61,19 @@ func TestKbDriftReadMatchesTheWholeEvidenceReadWithoutBodies(t *testing.T) {
 
 	var refs []string
 	for path, row := range siteByPath(read["assertion"]) {
-		if row["connections"] != nil {
+		if row["connections"] != nil || row["sources"] != nil {
 			refs = append(refs, path)
 		}
 	}
-	require.ElementsMatch(t, []string{"assertions/current.md", "assertions/empty-section.md"}, refs)
+	require.ElementsMatch(t, []string{"assertions/current.md", "assertions/empty-section.md", "assertions/replaced.md"}, refs)
 	quoted, err := json.Marshal(refs)
 	require.NoError(t, err)
-	batch, _ := v.query(fmt.Sprintf(`{ nodes(refs: %s, first: %d) { items { node { %s } error { code } } } }`, quoted, len(refs), drift.Connections))
-	sections := map[string]any{}
+	batch, _ := v.query(fmt.Sprintf(`{ nodes(refs: %s, first: %d) { items { node { %s } error { code } } } }`, quoted, len(refs), drift.Sections))
+	sections := map[string]map[string]any{}
 	for _, item := range aoRows(aoMap(batch["nodes"])["items"]) {
 		require.Nil(t, item["error"])
 		row := aoMap(item["node"])
-		sections[aoString(row["path"])] = row["connectionsSection"]
+		sections[aoString(row["path"])] = row
 	}
 	require.Len(t, sections, len(refs))
 
@@ -90,15 +90,17 @@ func TestKbDriftReadMatchesTheWholeEvidenceReadWithoutBodies(t *testing.T) {
 			case "content":
 				require.NotContains(t, got, field, path)
 			case "connectionsSection":
-				require.Equal(t, bullets(value), bullets(sections[path]), path)
+				require.Equal(t, bullets(value), bullets(sections[path]["connectionsSection"]), path)
+			case "sourcesSection":
+				require.Equal(t, aoRows(aoMap(value)["citations"]), aoRows(aoMap(sections[path][field])["citations"]), path)
 			default:
 				require.Equal(t, value, got[field], path+" "+field)
 			}
 		}
 	}
-	require.Contains(t, fmt.Sprint(bullets(sections["assertions/current.md"])), "a-999999999999", "an unresolved bullet keeps its authored KB id")
+	require.Contains(t, fmt.Sprint(bullets(sections["assertions/current.md"]["connectionsSection"])), "a-999999999999", "an unresolved bullet keeps its authored KB id")
 	require.Equal(t, []any{"a-000000003001"}, narrow["assertions/replaced.md"]["frontmatterResolves"])
-	require.Empty(t, aoRows(aoMap(narrow["assertions/unsourced.md"]["sourcesSection"])["citations"]))
+	require.Empty(t, aoRows(aoMap(sections["assertions/unsourced.md"]["sourcesSection"])["citations"]))
 	for _, root := range []string{"concept", "artifact"} {
 		require.Equal(t, whole[root], read[root], root)
 	}
@@ -107,7 +109,7 @@ func TestKbDriftReadMatchesTheWholeEvidenceReadWithoutBodies(t *testing.T) {
 	require.Equal(t, []string{"assertions/current.md"}, sitePaths(plan["supportedBy"]))
 	require.Equal(t, []string{"assertions/replaced.md"}, sitePaths(plan["additionalAssertionReferences"]))
 
-	narrowBytes, err := json.Marshal(read)
+	narrowBytes, err := json.Marshal([]any{read, batch})
 	require.NoError(t, err)
 	wholeBytes, err := json.Marshal(whole)
 	require.NoError(t, err)

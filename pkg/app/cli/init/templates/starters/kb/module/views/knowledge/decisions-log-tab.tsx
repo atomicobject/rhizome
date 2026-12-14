@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { NodeLink, NoteLink, Section, Segmented, useViewParams } from "@rhizome/kit";
+import { NodeLink, NoteLink, Section, SectionBody, sectionStatus, Segmented, useViewParams } from "@rhizome/kit";
+import { noteRef } from "./lib/queries.ts";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
 import { REQUESTS, draftEntry, draftText } from "./lib/decision-requests.ts";
-import { logEntryKey } from "./lib/decisions.ts";
+import { claimBody, logEntryKey } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
 import { isRestrictedSensitivityValue } from "./lib/modeling.ts";
 import type { KbClaimRow } from "./lib/modeling.ts";
-import { RecordTitle } from "./site/data.tsx";
+import { RecordTitle, useOwnRecord } from "./site/data.tsx";
 import { ChatAction } from "./chat-action.tsx";
 import { sentence } from "./lib/labels.ts";
 import { ClaimLink, Confidence, LOG, Linked, day, uniq } from "./decisions-parts.tsx";
@@ -26,6 +27,22 @@ const Gap = ({ children }: { children: ReactNode }) => (
 
 /** A log entry drafted from one decision claim, with what the claim does not say marked. */
 function DraftEntry({ k, claim, logPath }: { k: Shared; claim: Claim; logPath: string }) {
+  const body = useOwnRecord(noteRef(claim.path), "... on Assertion { content }");
+  return (
+    <SectionBody status={sectionStatus(body)} what="the decision text">
+      {() => {
+        const content = body.data?.node?.content;
+        return content == null ? (
+          <p role="alert">Decision text unavailable.</p>
+        ) : (
+          <Draft k={k} claim={{ ...claim, ...claimBody(content) }} logPath={logPath} />
+        );
+      }}
+    </SectionBody>
+  );
+}
+
+function Draft({ k, claim, logPath }: { k: Shared; claim: Claim; logPath: string }) {
   const draft = draftEntry(claim);
   return (
     <div className="ak-d-drawer">

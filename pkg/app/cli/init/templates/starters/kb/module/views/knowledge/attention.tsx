@@ -22,13 +22,13 @@ import { modelObservations } from "./lib/model.ts";
 import type { ModelSync } from "./lib/model.ts";
 import { MODEL_CEILING, useModelBindings, useModelIndex, useSavedAnalysis } from "./data.tsx";
 import {
-  DRIFT_CONNECTIONS,
+  DRIFT_SECTIONS,
   DRIFT_QUERY,
   DRIFT_ROOTS,
-  connectionRefs,
+  sectionRefs,
   driftKnowledge,
 } from "./lib/drift.ts";
-import type { DriftConnections, DriftRead } from "./lib/drift.ts";
+import type { DriftSections, DriftRead } from "./lib/drift.ts";
 import { savedAssertion } from "./lib/saved-analysis.ts";
 import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
 import { ChatAction } from "./chat-action.tsx";
@@ -345,7 +345,7 @@ const MODEL_IDS_QUERY = `{ kbGraphRecord(first: 5000) { kbId } }`;
 
 async function readDrift() {
   const read = await graphql<DriftRead>(DRIFT_QUERY);
-  const sections = await readNodes<DriftConnections>(connectionRefs(read.assertion), DRIFT_CONNECTIONS);
+  const sections = await readNodes<DriftSections>(sectionRefs(read.assertion), DRIFT_SECTIONS);
   // `graphql` throws on a field error; `readNodes` reports it, so this read throws the same way.
   if (sections.errors.length)
     throw new Error(sections.errors.map((error) => error.message).join("\n"));
@@ -355,7 +355,7 @@ async function readDrift() {
     /** What was not read whole; unknown coverage is never complete. */
     incomplete: [
       ...DRIFT_ROOTS.filter((root) => coverage?.[root]?.status !== "complete"),
-      ...(sections.complete ? [] : ["Connections section"]),
+      ...(sections.complete ? [] : ["Connections or Sources sections"]),
     ],
   };
 }

@@ -3,15 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { graphql, typedRootCoverage, useGraphQL } from "@rhizome/kit";
 import {
   citations,
-  coverage,
-  origin,
   objectKey,
   ownerKey,
   relationships,
   sourceText,
 } from "./lib/knowledge.ts";
-import type { Knowledge, Assertion, Coverage, Endpoint, Ref } from "./lib/knowledge.ts";
-import { readPassage, readVaultText } from "./lib/passage.ts";
+import type { Knowledge, Assertion, Endpoint, Ref } from "./lib/knowledge.ts";
+import { readPassage } from "./lib/passage.ts";
 import { readSavedAnalysis } from "./lib/saved-analysis.ts";
 import { EVIDENCED_BY, readBindingFreshness, typeSpec } from "./lib/model.ts";
 import type { FieldLink, ModelFile, ModelRecord, SourceValue, TypeSpec } from "./lib/model.ts";
@@ -72,32 +70,6 @@ export function useKnowledge() {
 }
 export function useSavedAnalysis() {
   return useQuery({ queryKey: ["kb", "saved-analysis"], queryFn: () => readSavedAnalysis() });
-}
-/** Origin-citation coverage for `rows` (every loaded claim by default). */
-export function useCoverage(data: Knowledge | undefined, rows = data?.assertion) {
-  return useQuery({
-    queryKey: ["kb", "origin-coverage", data && objectKey(data), rows?.map((a) => a.path)],
-    enabled: !!data,
-    queryFn: async () => {
-      // Many claims cite the same source file, so each file is fetched once per pass.
-      const texts = new Map<string, Promise<string | undefined>>();
-      const readText = (path: string) => {
-        let text = texts.get(path);
-        if (!text) texts.set(path, (text = readVaultText(path)));
-        return text;
-      };
-      const results = await Promise.all(
-        (rows ?? []).map(async (a) => {
-          const c = origin(a, data?.source ?? []);
-          const result = c
-            ? await readPassage(c.source && sourceText(c.source), c.locator, c.raw, readText)
-            : undefined;
-          return [a.path, coverage(c, result)] as const;
-        }),
-      );
-      return new Map<string, Coverage>(results);
-    },
-  });
 }
 export function useCitationPassages(a: Assertion, data: Knowledge) {
   const rows = citations(a, data.source);

@@ -322,7 +322,7 @@ export function incompleteModelRoots(data: Record<string, unknown[]>) {
 
 /** `kinds`: every kind the KB declares, with or without records, so a page can hide what the KB
  * cannot hold. */
-async function readModel() {
+async function readModel(mode: "full" | "products") {
   const schema = await graphql<{
     __type: { possibleTypes: { name: string; fields: { name: string }[] }[] } | null;
   }>(`
@@ -341,6 +341,21 @@ async function readModel() {
   if (!types.length)
     return { ready: !!schema.__type, rows: [], kinds: new Set<string>(), incomplete: [] };
   const fieldsOf = new Map(types.map((t) => [t.name, new Set(t.fields.map((f) => f.name))]));
+  if (mode === "products") {
+    const data = await graphql<Record<string, ProductRow[]>>(`{ ${types.map((t) => {
+      const tags = ["aoProductTags", "v_products"].filter(f => fieldsOf.get(t.name)!.has(f));
+      return `${rootOf(t.name)}(first: ${PER_KIND}) {
+        ref { notePath fragment typeName } ${tags.join(" ")} workspace { ${MODEL_PARENT} }
+      }`;
+    }).join("\n")} }`);
+    const records = Object.values(data).flat();
+    const membership = await readModelMembership(records);
+    const choices = new Set(records.flatMap((r) => membership.get(refKey(r.ref)) ?? []));
+    return {
+      ready: true, rows: [], kinds: new Set<string>(), incomplete: incompleteModelRoots(data),
+      productChoices: [...choices],
+    };
+  }
   const selection = (name: string) => {
     const has = fieldsOf.get(name)!;
     return [
@@ -444,10 +459,10 @@ const NO_MODEL: Awaited<ReturnType<typeof readModel>> = {
 /** Every product model record with the fields the System view and Home show. `declared` is
  * whether the KB declares a model record the caller shows: `false` answers empty without a read,
  * and `null` (not known yet) waits. */
-export function useModel(declared: boolean | null = true) {
+export function useModel(declared: boolean | null = true, mode: "full" | "products" = "full") {
   return useQuery({
-    queryKey: ["kb", "system-model", declared],
-    queryFn: () => (declared ? readModel() : NO_MODEL),
+    queryKey: ["kb", "system-model", declared, mode],
+    queryFn: () => (declared ? readModel(mode) : NO_MODEL),
     enabled: declared !== null,
   });
 }

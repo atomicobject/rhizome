@@ -62,7 +62,7 @@ export function selectLocator(paths, locator) {
   return { status: 'selected', span, entry };
 }
 
-export function resolvePassage(source, locator, files, sourceRef) {
+export function resolvePassage(source, locator, files, sourceRef, lineCache) {
   const result = value => ({ ...value, hashStatus: HASH_STATUS });
   if (sourceRef?.startsWith('view:') || sourceRef?.startsWith('review:')) return result({ status: 'unsupported', scheme: sourceRef.split(':')[0] });
   if (!source) return result({ status: 'unresolved', reason: 'unknown source' });
@@ -79,7 +79,11 @@ export function resolvePassage(source, locator, files, sourceRef) {
   const rawScheme = ['line', 'section', 'timestamp'].includes(source.scheme ?? '') ? source.scheme : linePattern.test(span) ? 'line' : timestampPattern.test(span) ? 'timestamp' : 'section';
   const scheme = rawScheme === 'timestamp' && linePattern.test(span) ? 'line' : rawScheme;
   if (scheme === 'timestamp') return result({ status: 'unsupported', scheme });
-  const lines = splitLines(text.replace(/^\uFEFF/, ''));
+  let lines = lineCache?.get(text);
+  if (!lines) {
+    lines = splitLines(text.replace(/^\uFEFF/, ''));
+    lineCache?.set(text, lines);
+  }
   let start = 0, end = 0;
   if (scheme === 'line') {
     const match = linePattern.exec(span);

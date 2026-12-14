@@ -6,6 +6,10 @@
 
 export const ROOT_MAX = 5000;
 
+/** A literal # in a filename is not a fragment delimiter. */
+export const noteRef = (notePath: string) =>
+  notePath.includes("#") ? JSON.stringify({ notePath, kind: "NOTE" }) : notePath;
+
 const REF = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
 const CITATIONS = "sourcesSection { citations { recordedLink sources { path } } }";
 

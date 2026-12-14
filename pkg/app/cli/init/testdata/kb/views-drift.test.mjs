@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { observations } from "../../templates/starters/kb/module/views/knowledge/lib/knowledge.ts";
 import {
-  DRIFT_CONNECTIONS,
+  DRIFT_SECTIONS,
   DRIFT_QUERY,
-  connectionRefs,
+  sectionRefs,
   driftKnowledge,
 } from "../../templates/starters/kb/module/views/knowledge/lib/drift.ts";
 import {
@@ -116,10 +116,11 @@ const whole = {
   conflictRegistry: [],
 };
 
-// What DRIFT_QUERY returns for the same KB, and what DRIFT_CONNECTIONS returns for its refs.
+// What DRIFT_QUERY returns for the same KB, and what DRIFT_SECTIONS returns for its refs.
 const read = {
-  assertion: claims.map(({ content, kind, concepts, connectionsSection, ...claim }) => ({
+  assertion: claims.map(({ content, kind, concepts, connectionsSection, sourcesSection, ...claim }) => ({
     ...claim,
+    sources: sourcesSection ? { notePath: claim.path } : null,
     connections: connectionsSection ? { notePath: claim.path } : null,
   })),
   source: whole.source.map(({ path, kbId }) => ({ path, kbId })),
@@ -127,8 +128,8 @@ const read = {
   artifact: whole.artifact,
 };
 const sections = claims
-  .filter((claim) => claim.connectionsSection)
-  .map(({ path, connectionsSection }) => ({ path, connectionsSection }));
+  .filter((claim) => claim.connectionsSection || claim.sourcesSection)
+  .map(({ path, connectionsSection, sourcesSection }) => ({ path, connectionsSection, sourcesSection }));
 
 const DRIFT_GROUPS = [
   "Knowledge updated since sync",
@@ -169,20 +170,20 @@ test("the drift read reports what the whole-KB evidence read reported", () => {
 });
 
 test("the drift read carries no claim or source body", () => {
-  assert.doesNotMatch(DRIFT_QUERY, /\b(content|frontmatter|sourcePaths|conflictRegistry)\b/);
+  assert.doesNotMatch(DRIFT_QUERY, /\b(content|citations|workspace|frontmatter|sourcePaths|conflictRegistry)\b/);
   const data = driftKnowledge(read, sections);
   assert.ok(data.assertion.every((claim) => !("content" in claim)));
   assert.ok(data.source.every((source) => !("content" in source)));
 });
 
-test("Connections bullets are read only for the claims that have the section", () => {
-  assert.deepEqual(connectionRefs(read.assertion), ["assertions/current.md"]);
+test("only claims with Sources or Connections need section reads", () => {
+  assert.deepEqual(sectionRefs([...read.assertion, { path: "unrelated.md" }]), claims.map(a => a.path));
   assert.deepEqual(
-    connectionRefs([{ path: "assertions/unknown#bullet.md", connections: { notePath: "x" } }]),
+    sectionRefs([{ path: "assertions/unknown#bullet.md", connections: { notePath: "x" } }]),
     ['{"notePath":"assertions/unknown#bullet.md","kind":"NOTE"}'],
   );
   assert.match(
-    DRIFT_CONNECTIONS,
+    DRIFT_SECTIONS,
     /connectionsSection \{ workspace \{ fields \{ name values \} \} \}/,
   );
 });

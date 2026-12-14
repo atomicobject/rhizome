@@ -53,13 +53,16 @@ test("Curation opens on Gaps & drift from the model snapshot and a body-free dri
   expect(errors).toEqual([]);
 });
 
-test("Decision check counts open work without the prose Decisions reads, and Decisions reuses its claims", async ({
+test("Decision check and native tensions skip unrelated question and decision prose", async ({
   page,
 }) => {
   const errors = consoleErrors(page);
   const queries = graphqlQueries(page);
   const view = content(page);
-  const readsProse = (query: string) => query.includes("question: assertion(");
+
+  const readsProse = (query: string) =>
+    /\bassertion\s*\([^)]*\)\s*\{[^}]*\bcontent\b|on Assertion\s*\{[^}]*\bcontent\b/.test(query);
+
   const readsClaims = (query: string) => query.includes("all: assertion(first: 5000)");
 
   await page.goto(HOME);
@@ -73,7 +76,7 @@ test("Decision check counts open work without the prose Decisions reads, and Dec
   // The count shown here is the count the list it opens shows.
   await openWork.getByRole("link", { name: "Tensions: 3" }).click();
   await expect(view.getByRole("tab", { name: /^Tensions & conflicts/ })).toContainText("3");
-  expect(queries.filter(readsProse)).toHaveLength(1);
+  expect(queries.filter(readsProse)).toEqual([]);
 
   expect(errors).toEqual([]);
 });

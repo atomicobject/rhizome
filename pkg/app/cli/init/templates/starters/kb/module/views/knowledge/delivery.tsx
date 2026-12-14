@@ -155,49 +155,25 @@ const TAB_ALIAS: Record<string, string> = { "follow-ups": "followups" };
 function Body({
   site,
   d,
-  modelQuery,
+  declared,
   includeUntagged,
 }: {
   site: Site;
   includeUntagged: boolean;
   d: Data;
-  modelQuery: ReturnType<typeof useModel>;
+  declared: boolean | null;
 }) {
-  const model = modelQuery.data?.rows;
-  const modelStatus = sectionStatus(modelQuery);
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
   const product = typeof params.product === "string" ? params.product : "";
-  const products = useMemo(
-    () =>
-      uniq([
-        ...d.declaredProducts,
-        ...d.claims.flatMap((c) => c.products ?? []),
-        ...(model ?? []).flatMap((r) => r.products),
-        product,
-      ])
-        .filter((p) => p && p !== "*")
-        .sort(),
-    [d, model, product],
-  );
   const stems = useMemo(() => {
     const out = new Map<string, string>();
     for (const path of site.byPath.keys()) if (!out.has(slugOf(path))) out.set(slugOf(path), path);
     return out;
   }, [site]);
-  const rowOf = useMemo(() => modelRows(model), [model]);
   const fu = useFollowUps();
   const followUps = (fu.list ?? []).filter((f) => inProduct(f.products, product, includeUntagged));
-  const k: K = {
-    site,
-    d,
-    product,
-    includeUntagged,
-    rowOf,
-    pathOf: (target) =>
-      site.byPath.has(`${target}.md`) ? `${target}.md` : stems.get(slugOf(target)),
-  };
-  const capabilities = scopeRows(k, "capability");
+  const capabilities = scopeRows({ d, product, includeUntagged }, "capability");
   const made = useMemo(
     () =>
       deliverables(
@@ -224,6 +200,31 @@ function Body({
   };
   const first = ids.find((id) => filled[id]) ?? "scope";
   const tab = ids.includes(TAB_ALIAS[asked] ?? asked) ? (TAB_ALIAS[asked] ?? asked) : first;
+  const modelQuery = useModel(declared, tab === "scope" || tab === "briefings" ? "full" : "products");
+  const model = modelQuery.data?.rows;
+  const modelStatus = sectionStatus(modelQuery);
+  const rowOf = useMemo(() => modelRows(model), [model]);
+  const products = useMemo(
+    () =>
+      uniq([
+        ...d.declaredProducts,
+        ...d.claims.flatMap((c) => c.products ?? []),
+        ...(modelQuery.data?.productChoices ?? (model ?? []).flatMap((r) => r.products)),
+        product,
+      ])
+        .filter((p) => p && p !== "*")
+        .sort(),
+    [d, model, modelQuery.data, product],
+  );
+  const k: K = {
+    site,
+    d,
+    product,
+    includeUntagged,
+    rowOf,
+    pathOf: (target) =>
+      site.byPath.has(`${target}.md`) ? `${target}.md` : stems.get(slugOf(target)),
+  };
   const written = made.filter((r) => r.state === "present").length;
   const contested = capabilities.filter((r) => r.v.agreement === "contested").length;
   return (
@@ -232,6 +233,7 @@ function Body({
         What is in scope and when, whether the project can move on, and what is owed.
       </AreaHeader>
       <Incomplete site={site} />
+      {modelQuery.data && <Incomplete site={modelQuery.data} />}
       <Incomplete site={d} />
       <ModelFreshness className="ak-incomplete" />
       {product && d.unknownProducts > 0 && (
@@ -312,7 +314,6 @@ export default function Delivery() {
       enabled: !facts.isPending,
     }),
     bindings = useModelBindings(),
-    model = useModel(modelDeclared(bindings)),
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
@@ -320,7 +321,6 @@ export default function Delivery() {
   }, [site, delivery.data, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
-      {model.data && <Incomplete site={model.data} />}
       <SectionBody
         status={product ? sectionStatus(query, delivery, facts) : sectionStatus(query, delivery)}
         what="definition and delivery"
@@ -332,7 +332,7 @@ export default function Delivery() {
               site={site}
               d={delivery.data}
               includeUntagged={facts.data?.includeUntagged === true}
-              modelQuery={model}
+              declared={modelDeclared(bindings)}
             />
           )
         }
