@@ -143,19 +143,30 @@ func TestAutomaticBootCatchUpNoopSkipsMaintenanceWhileExplicitIndexRunsIt(t *tes
 	require.NoError(t, runUnifiedCoreForTest(t, bootCtx, bootOpts))
 	require.False(t, hasSpan(bootCollector.Snapshot(), "analyze_optimize_checkpoint"), "unchanged automatic boot catch-up must skip SQLite maintenance")
 
-	// 2. Explicit indexing still runs full maintenance even with zero changes.
+	// 2. Explicit indexing still runs maintenance even with zero changes, skipping full ANALYZE
+	// when no structural writes occurred while still emitting granular sub-spans.
 	explicitCollector := indexingperf.New()
 	explicitCtx := indexingperf.WithCollector(ctx, explicitCollector)
 	require.NoError(t, runUnifiedCoreForTest(t, explicitCtx, opts))
-	require.True(t, hasSpan(explicitCollector.Snapshot(), "analyze_optimize_checkpoint"), "explicit index must still run SQLite maintenance")
+	explicitSnap := explicitCollector.Snapshot()
+	require.True(t, hasSpan(explicitSnap, "analyze_optimize_checkpoint"), "explicit index must still run SQLite maintenance")
+	require.False(t, hasSpan(explicitSnap, "sqlite_analyze"), "zero-change explicit index must skip full ANALYZE")
+	require.True(t, hasSpan(explicitSnap, "sqlite_optimize"), "explicit index must emit sqlite_optimize sub-span")
+	require.True(t, hasSpan(explicitSnap, "sqlite_quick_check"), "explicit index must emit sqlite_quick_check sub-span")
+	require.True(t, hasSpan(explicitSnap, "sqlite_checkpoint"), "explicit index must emit sqlite_checkpoint sub-span")
 
-	// 3. Automatic boot catch-up WITH a qualifying note write still runs maintenance.
+	// 3. Automatic boot catch-up WITH a qualifying note write still runs full maintenance including ANALYZE.
 	notePath := filepath.Join(root, "notes", "guide.md")
 	require.NoError(t, os.WriteFile(notePath, []byte("# Guide\n\nUpdated body for boot catch-up maintenance.\n"), 0o600))
 	changedCollector := indexingperf.New()
 	changedCtx := indexingperf.WithCollector(ctx, changedCollector)
 	require.NoError(t, runUnifiedCoreForTest(t, changedCtx, bootOpts))
-	require.True(t, hasSpan(changedCollector.Snapshot(), "analyze_optimize_checkpoint"), "boot catch-up with qualifying writes must run SQLite maintenance")
+	changedSnap := changedCollector.Snapshot()
+	require.True(t, hasSpan(changedSnap, "analyze_optimize_checkpoint"), "boot catch-up with qualifying writes must run SQLite maintenance")
+	require.True(t, hasSpan(changedSnap, "sqlite_analyze"), "structural write must run sqlite_analyze")
+	require.True(t, hasSpan(changedSnap, "sqlite_optimize"), "structural write must run sqlite_optimize")
+	require.True(t, hasSpan(changedSnap, "sqlite_quick_check"), "structural write must run sqlite_quick_check")
+	require.True(t, hasSpan(changedSnap, "sqlite_checkpoint"), "structural write must run sqlite_checkpoint")
 }
 
 func TestAutomaticBootCatchUpRespectsDerivedRetryBackoffWhileExplicitIndexDrains(t *testing.T) {
@@ -616,6 +627,59 @@ codeEmbeddings:
 			require.Zero(t, span.Count, "body-only note edit must not trigger code context refresh")
 		}
 	}
+}
+
+func TestCodeDefDeltaScopesFinalCodeContextRefreshToImpactedCallers(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# Guide A\n\nBody A.\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src", "callee.go"), []byte("package fixture\n\nfunc Target() int { return 1 }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src", "caller.go"), []byte("package fixture\n\nfunc UseTarget() int { return Target() }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src", "unrelated.go"), []byte("package fixture\n\nfunc Unrelated() int { return 2 }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(`notes:
+  includes: ["notes/*.md"]
+code:
+  enabled: true
+  goRoots: [src]
+noteEmbeddings:
+  enabled: false
+codeEmbeddings:
+  enabled: true
+  provider: test
+  model: test
+  dimensions: 8
+`), 0o600))
+
+	definition, err := repoconfig.LoadDefinitionFromPath(root)
+	require.NoError(t, err)
+	opts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, opts))
+
+	store := openTouchParityStore(t, root)
+	var callerAnchor, unrelatedAnchor string
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT anchor_id FROM intel_code_anchors WHERE path='src/caller.go' AND symbol='UseTarget'`).Scan(&callerAnchor))
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT anchor_id FROM intel_code_anchors WHERE path='src/unrelated.go' AND symbol='Unrelated'`).Scan(&unrelatedAnchor))
+
+	// Delete chunks for BOTH caller.go and unrelated.go without touching either file.
+	// Editing callee.go with a DefDelta affecting Target() must refresh callee.go + caller.go
+	// in sync_code_context_final, and must NOT rescan unrelated.go.
+	_, err = store.DB().ExecContext(ctx, `DELETE FROM intel_chunks WHERE owner_id IN (?, ?)`, callerAnchor, unrelatedAnchor)
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src", "callee.go"), []byte("package fixture\n\nfunc TargetRenamed() int { return 1 }\n"), 0o600))
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, opts))
+
+	callerChunks, err := store.IntelChunksByOwners(ctx, []string{callerAnchor})
+	require.NoError(t, err)
+	unrelatedChunks, err := store.IntelChunksByOwners(ctx, []string{unrelatedAnchor})
+	require.NoError(t, err)
+	require.NotEmpty(t, callerChunks, "impacted caller must be refreshed in sync_code_context_final")
+	require.Empty(t, unrelatedChunks, "unrelated code file must not be rescanned on scoped DefDelta")
 }
 
 func TestOfflineOntologySchemaRemovalConvergesRawNoteEmbeddingsAfterProviderRecovery(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -134,34 +135,108 @@ func processMarkdownCandidatesWithSources(
 	onSkip func(FileCandidate),
 	process func(FilePayload) error,
 ) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	type preloadedCandidate struct {
+		candidate FileCandidate
+		source    noteformat.AuthoredSource
+	}
+	preloaded := make([]preloadedCandidate, 0, len(sources))
 	fromFilesystem := make([]FileCandidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		source, preloaded := sources[paths.NotePath(candidate.RelPath)]
-		if !preloaded {
+		source, ok := sources[paths.NotePath(candidate.RelPath)]
+		if !ok {
 			fromFilesystem = append(fromFilesystem, candidate)
 			continue
 		}
-		indexingperf.AddCount(ctx, indexingperf.FsDiscovered, 1)
-		if progress != nil && progress.OnDiscovered != nil {
-			progress.OnDiscovered(candidate)
+		preloaded = append(preloaded, preloadedCandidate{candidate: candidate, source: source})
+	}
+	if len(preloaded) > 0 && process != nil {
+		workerCount := ClampIndexWorkers(runtime.GOMAXPROCS(0))
+		if workerCount > len(preloaded) {
+			workerCount = len(preloaded)
 		}
-		if shouldRead != nil && !shouldRead(candidate) {
-			if onSkip != nil {
-				onSkip(candidate)
-			}
-			indexingperf.AddCount(ctx, indexingperf.FsCompleted, 1)
-			if progress != nil && progress.OnCompleted != nil {
-				progress.OnCompleted(candidate)
-			}
-			continue
+		if workerCount < 1 {
+			workerCount = 1
 		}
-		if err := process(FilePayload{Candidate: candidate, Content: source.Bytes()}); err != nil {
+		queueCapacity := workerCount * 4
+		runCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		payloadCh := make(chan FilePayload, queueCapacity)
+		errCh := make(chan error, 1)
+		var workers sync.WaitGroup
+		for range workerCount {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				for payload := range payloadCh {
+					select {
+					case <-runCtx.Done():
+						return
+					default:
+					}
+					if err := process(payload); err != nil {
+						select {
+						case errCh <- err:
+						default:
+						}
+						cancel()
+						return
+					}
+					indexingperf.AddCount(runCtx, indexingperf.FsCompleted, 1)
+					reportCandidateCompleted(progress, payload.Candidate)
+				}
+			}()
+		}
+
+		var enqueueErr error
+	enqueue:
+		for _, item := range preloaded {
+			select {
+			case <-runCtx.Done():
+				enqueueErr = runCtx.Err()
+				break enqueue
+			default:
+			}
+			indexingperf.AddCount(runCtx, indexingperf.FsDiscovered, 1)
+			if progress != nil && progress.OnDiscovered != nil {
+				progress.OnDiscovered(item.candidate)
+			}
+			if shouldRead != nil && !shouldRead(item.candidate) {
+				if onSkip != nil {
+					onSkip(item.candidate)
+				}
+				indexingperf.AddCount(runCtx, indexingperf.FsCompleted, 1)
+				reportCandidateCompleted(progress, item.candidate)
+				continue
+			}
+			payload := FilePayload{Candidate: item.candidate, Content: item.source.Bytes()}
+			select {
+			case <-runCtx.Done():
+				enqueueErr = runCtx.Err()
+				break enqueue
+			case payloadCh <- payload:
+			}
+		}
+		close(payloadCh)
+		workers.Wait()
+
+		select {
+		case err := <-errCh:
+			return err
+		default:
+		}
+		if enqueueErr != nil {
+			return enqueueErr
+		}
+		if err := runCtx.Err(); err != nil {
 			return err
 		}
-		indexingperf.AddCount(ctx, indexingperf.FsCompleted, 1)
-		if progress != nil && progress.OnCompleted != nil {
-			progress.OnCompleted(candidate)
-		}
+	}
+	if len(fromFilesystem) == 0 {
+		return nil
 	}
 	return ProcessCandidates(ctx, fromFilesystem, CandidateProcessOptions{
 		WorkerCount: ClampIndexWorkers(runtime.GOMAXPROCS(0)),

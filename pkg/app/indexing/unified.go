@@ -366,11 +366,12 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		return err
 	}
 	// Streaming overlaps cold ingest, but its prepared tasks may precede final
-	// cross-file calls and related-document labels. A global code obligation
-	// requires a fresh complete-owner plan after those inputs and writes settle;
-	// path-scoped code recovery plans only its recorded paths.
-	fullCodeRefresh := derivedScope.codeGlobal || total.DefDeltas.HasChanges()
-	if codePaths := codeContextRefreshPaths(structuralResult.Snapshot, fullCodeRefresh, derivedScope.codePaths); semanticResources.codeSyncer != nil && len(codePaths) > 0 {
+	// cross-file calls and related-document labels. A global code obligation or
+	// fallback requires a fresh complete-owner plan after those inputs and writes
+	// settle; otherwise refresh only the changed, impacted, and recovered paths.
+	fullCodeRefresh := derivedScope.codeGlobal || structuralResult.CodeContextGlobalFallback
+	refreshCandidates := mergeCodeRefreshPaths(total.IndexedPaths, structuralResult.ImpactedCodeContextPaths, derivedScope.codePaths)
+	if codePaths := codeContextRefreshPaths(structuralResult.Snapshot, fullCodeRefresh, refreshCandidates); semanticResources.codeSyncer != nil && len(codePaths) > 0 {
 		progress.SetStage("Refreshing code context")
 		if err := runPhase(ctx, "sync_code_context_final", func(phaseCtx context.Context) error {
 			plan, err := semanticResources.codeSyncer.PlanPaths(phaseCtx, codePaths)

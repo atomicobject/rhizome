@@ -3,10 +3,10 @@ package graphindex
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
@@ -28,19 +28,6 @@ func ComputeAnchorPageRank(ctx context.Context, store *semdb.Store) ([]semdb.Anc
 		ctx = context.Background()
 	}
 
-	anchors, err := store.IntelAnchors(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(anchors) == 0 {
-		return nil, nil
-	}
-
-	anchorSet := make(map[string]struct{}, len(anchors))
-	for _, a := range anchors {
-		anchorSet[a.AnchorID] = struct{}{}
-	}
-
 	rows, err := store.DB().QueryContext(ctx, `
 		SELECT src.anchor_id, dst.anchor_id
 		FROM intel_edges e
@@ -55,11 +42,18 @@ func ComputeAnchorPageRank(ctx context.Context, store *semdb.Store) ([]semdb.Anc
 	}
 	defer rows.Close()
 
-	adj := make(map[string]map[string]struct{})
-	ensure := func(node string) {
-		if _, ok := adj[node]; !ok {
-			adj[node] = make(map[string]struct{})
+	idByAnchor := make(map[string]int)
+	var nodes []string
+	var outEdges [][]int
+	intern := func(id string) int {
+		if idx, ok := idByAnchor[id]; ok {
+			return idx
 		}
+		idx := len(nodes)
+		idByAnchor[id] = idx
+		nodes = append(nodes, id)
+		outEdges = append(outEdges, nil)
+		return idx
 	}
 	for rows.Next() {
 		var srcID, dstID string
@@ -69,29 +63,75 @@ func ComputeAnchorPageRank(ctx context.Context, store *semdb.Store) ([]semdb.Anc
 		if strings.TrimSpace(srcID) == "" || strings.TrimSpace(dstID) == "" {
 			continue
 		}
-		if _, ok := anchorSet[srcID]; !ok {
-			continue
-		}
-		if _, ok := anchorSet[dstID]; !ok {
-			continue
-		}
-		ensure(srcID)
-		ensure(dstID)
-		adj[srcID][dstID] = struct{}{}
+		u := intern(srcID)
+		v := intern(dstID)
+		outEdges[u] = append(outEdges[u], v)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(nodes) == 0 {
+		return nil, nil
+	}
 
-	ranks := algorithms.PageRank(adj)
+	for u := range outEdges {
+		if len(outEdges[u]) > 1 {
+			slices.Sort(outEdges[u])
+			outEdges[u] = slices.Compact(outEdges[u])
+		}
+	}
+
+	ranks := computeDensePageRank(outEdges)
 	ts := time.Now().Unix()
-	out := make([]semdb.AnchorScore, 0, len(ranks))
-	for node, pr := range ranks {
-		out = append(out, semdb.AnchorScore{
+	out := make([]semdb.AnchorScore, len(nodes))
+	for i, node := range nodes {
+		out[i] = semdb.AnchorScore{
 			AnchorID: node,
-			PageRank: pr,
+			PageRank: ranks[i],
 			Updated:  ts,
-		})
+		}
 	}
 	return out, nil
+}
+
+// computeDensePageRank computes PageRank over dense node indices 0..n-1 with
+// parameters matching pkg/graph/algorithms.PageRank (damping=0.85, 30 iters).
+func computeDensePageRank(outEdges [][]int) []float64 {
+	const (
+		damping    = 0.85
+		iterations = 30
+	)
+	n := len(outEdges)
+	if n == 0 {
+		return nil
+	}
+	invN := 1.0 / float64(n)
+	rank := make([]float64, n)
+	newRank := make([]float64, n)
+	for i := range rank {
+		rank[i] = invN
+	}
+	teleport := (1.0 - damping) * invN
+
+	for iter := 0; iter < iterations; iter++ {
+		clear(newRank)
+		var dangling float64
+		for u, edges := range outEdges {
+			out := len(edges)
+			if out == 0 {
+				dangling += rank[u]
+				continue
+			}
+			contrib := damping * (rank[u] / float64(out))
+			for _, v := range edges {
+				newRank[v] += contrib
+			}
+		}
+		base := teleport + damping*dangling*invN
+		for u := range newRank {
+			newRank[u] += base
+		}
+		rank, newRank = newRank, rank
+	}
+	return rank
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 
 	"testing"
 	"time"
@@ -252,4 +253,146 @@ func TestSyncerPlanPrefetchesReuseCacheAndPrepUsesMemory(t *testing.T) {
 			require.Equal(t, want[0], chunks[0].Embedding)
 		}
 	})
+}
+
+type batchCountingIntelSource struct {
+	stubIntelSource
+	batchCalls  atomic.Int64
+	singleCalls atomic.Int64
+}
+
+func (s *batchCountingIntelSource) IntelAnchorsByPath(_ context.Context, path string) ([]codeanchor.IntelAnchor, error) {
+	s.singleCalls.Add(1)
+	var out []codeanchor.IntelAnchor
+	for _, a := range s.anchors {
+		if a.Path == path {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (s *batchCountingIntelSource) IntelAnchorsByPaths(_ context.Context, paths []string) (map[string][]codeanchor.IntelAnchor, error) {
+	s.batchCalls.Add(1)
+	want := make(map[string]struct{}, len(paths))
+	for _, p := range paths {
+		want[p] = struct{}{}
+	}
+	out := make(map[string][]codeanchor.IntelAnchor, len(paths))
+	for _, a := range s.anchors {
+		if _, ok := want[a.Path]; ok {
+			out[a.Path] = append(out[a.Path], a)
+		}
+	}
+	return out, nil
+}
+
+type callSensitiveCountingPolicy struct {
+	singleChunkPolicy
+}
+
+func (callSensitiveCountingPolicy) ModuleChunkUsesCalls(string, codeanchor.Lang, []codeanchor.IntelAnchor, []byte) bool {
+	return true
+}
+
+func (callSensitiveCountingPolicy) AnchorChunkUsesCalls(codeanchor.IntelAnchor, []byte, []string) bool {
+	return true
+}
+
+func TestPlanPathsUsesBatchAnchorLookupAndSinglePassCallPrefetch(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
+	pathsList := make([]string, 0, 12)
+	var anchorsList []codeanchor.IntelAnchor
+	for i := 0; i < 12; i++ {
+		rel := fmt.Sprintf("pkg/f%02d.go", i)
+		pathsList = append(pathsList, rel)
+		require.NoError(t, os.WriteFile(filepath.Join(tempDir, rel), []byte(fmt.Sprintf("package pkg\nfunc Fn%d() {}\n", i)), 0o644))
+		anchorsList = append(anchorsList, codeanchor.IntelAnchor{
+			AnchorID:    fmt.Sprintf("a%02d", i),
+			Lang:        codeanchor.LangGo,
+			Kind:        "func",
+			Path:        rel,
+			Symbol:      fmt.Sprintf("Fn%d", i),
+			FQN:         fmt.Sprintf("pkg.Fn%d", i),
+			Fingerprint: fmt.Sprintf("fp-%02d", i),
+			UpdatedAt:   time.Now().Unix(),
+		})
+	}
+
+	intel := &batchCountingIntelSource{stubIntelSource: stubIntelSource{anchors: anchorsList}}
+	calls := &countingBatchCallLookup{}
+	prov := &countingProvider{
+		inner: embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8}),
+	}
+	store, err := sqlite.OpenCode(context.Background(), sqlite.File(filepath.Join(tempDir, "code.db")), sqlite.Options{Access: sqlite.WriteIndex, Dimensions: prov.Dimensions()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	syncer := Syncer{
+		Index:          store,
+		Provider:       prov,
+		ProviderInfo:   embeddings.ProviderConfig{Provider: "test", Model: "deterministic"},
+		Intel:          intel,
+		Calls:          calls,
+		Root:           tempDir,
+		PlanConcurrent: 4,
+		Policy:         callSensitiveCountingPolicy{},
+	}
+
+	plan, err := syncer.PlanPaths(context.Background(), pathsList)
+	require.NoError(t, err)
+	require.Len(t, plan.tasks, 12)
+	require.Equal(t, int64(1), intel.batchCalls.Load(), "loadAnchorsByPath must prefer batch IntelAnchorsByPaths")
+	require.Zero(t, intel.singleCalls.Load(), "loadAnchorsByPath must not fall back to per-path queries when batch is available")
+	require.Equal(t, int64(1), calls.fileBatchCalls.Load(), "PlanPaths must prefetch file callees once, not twice")
+	require.Equal(t, int64(1), calls.ownerBatchCalls.Load(), "PlanPaths must prefetch owner callees once, not twice")
+}
+
+func TestPreloadCodePathContentsParallelizesLargeSets(t *testing.T) {
+	t.Parallel()
+
+	pathsList := make([]string, 16)
+	for i := range pathsList {
+		pathsList[i] = fmt.Sprintf("pkg/file%02d.go", i)
+	}
+	var active, maxActive atomic.Int64
+	entered := make(chan struct{}, 16)
+	release := make(chan struct{})
+	loader := func(rel string) ([]byte, error) {
+		cur := active.Add(1)
+		for {
+			prev := maxActive.Load()
+			if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		entered <- struct{}{}
+		<-release
+		active.Add(-1)
+		return []byte("content:" + rel), nil
+	}
+
+	done := make(chan map[string][]byte, 1)
+	go func() {
+		done <- preloadCodePathContentsWithWorkers(context.Background(), pathsList, loader, 4)
+	}()
+
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for concurrent file preloaders")
+		}
+	}
+	close(release)
+
+	got := <-done
+	require.Len(t, got, len(pathsList))
+	require.GreaterOrEqual(t, maxActive.Load(), int64(2))
+	for _, p := range pathsList {
+		require.Equal(t, []byte("content:"+p), got[p])
+	}
 }

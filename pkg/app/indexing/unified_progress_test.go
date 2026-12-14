@@ -74,3 +74,30 @@ func TestIntegratedProgressLeavesVisibleHeadroomBeforeFinish(t *testing.T) {
 		t.Fatalf("graphEnd=%d leaves too little headroom before finish", graphEnd)
 	}
 }
+
+func TestIntegratedProgressAdvanceToIsMonotonicAndSetStageEmitsUpdate(t *testing.T) {
+	t.Parallel()
+
+	base := &progressRecorder{}
+	progress := newIntegratedProgress(base, false)
+
+	progress.AdvanceTo("Finalizing metadata", metadataSyncEnd)
+	progress.SetStage("Refreshing code context")
+	progress.AdvanceTo("Flushing semantic writes", finalDrainEnd)
+	progress.SetStage("Validating index")
+
+	require.Equal(t, []string{
+		"Indexing code",
+		"Finalizing metadata",
+		"Refreshing code context",
+		"Flushing semantic writes",
+		"Validating index",
+	}, base.labels)
+	require.Equal(t, [][2]int{
+		{0, 1000},
+		{metadataSyncEnd, 1000},
+		{metadataSyncEnd, 1000},
+		{metadataSyncEnd, 1000},
+		{metadataSyncEnd, 1000},
+	}, base.updates)
+}

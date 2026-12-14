@@ -3,10 +3,12 @@ package codeintel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
@@ -428,4 +430,83 @@ func openCandidateTestStore(t testing.TB, root string) *semdb.Store {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	return store
+}
+
+func TestProcessMarkdownCandidatesWithSources_ParallelizesPreloadedSourcesAndCancelsOnError(t *testing.T) {
+	t.Parallel()
+
+	const count = 8
+	candidates := make([]FileCandidate, 0, count)
+	sources := make(map[paths.NotePath]noteformat.AuthoredSource, count)
+	for i := 0; i < count; i++ {
+		rel := fmt.Sprintf("note-%02d.md", i)
+		candidates = append(candidates, FileCandidate{RelPath: rel, ModTime: 10, Kind: FileKindNote})
+		src, err := noteformat.NewAuthoredSource(paths.NotePath(rel), markdown.New().Descriptor(), []byte(fmt.Sprintf("# Note %d\n", i)), 10)
+		require.NoError(t, err)
+		sources[paths.NotePath(rel)] = src
+	}
+
+	var active, maxActive, skipped, discovered, completed atomic.Int64
+	entered := make(chan struct{}, count)
+	release := make(chan struct{})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- processMarkdownCandidatesWithSources(
+			context.Background(),
+			candidates,
+			sources,
+			&ProgressCallbacks{
+				OnDiscovered: func(FileCandidate) { discovered.Add(1) },
+				OnCompleted:  func(FileCandidate) { completed.Add(1) },
+			},
+			func(c FileCandidate) bool { return c.RelPath != "note-00.md" },
+			func(FileCandidate) { skipped.Add(1) },
+			func(FilePayload) error {
+				cur := active.Add(1)
+				for {
+					prev := maxActive.Load()
+					if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+						break
+					}
+				}
+				entered <- struct{}{}
+				<-release
+				active.Add(-1)
+				return nil
+			},
+		)
+	}()
+
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for parallel sealed Markdown note workers")
+		}
+	}
+	close(release)
+
+	require.NoError(t, <-errCh)
+	require.GreaterOrEqual(t, maxActive.Load(), int64(2))
+	require.Equal(t, int64(1), skipped.Load())
+	require.Equal(t, int64(count), discovered.Load())
+	require.Equal(t, int64(count), completed.Load())
+
+	wantErr := errors.New("boom")
+	err := processMarkdownCandidatesWithSources(
+		context.Background(),
+		candidates,
+		sources,
+		nil,
+		nil,
+		nil,
+		func(p FilePayload) error {
+			if p.Candidate.RelPath == "note-01.md" {
+				return wantErr
+			}
+			return nil
+		},
+	)
+	require.ErrorIs(t, err, wantErr)
 }

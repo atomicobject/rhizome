@@ -2,6 +2,7 @@ package graphindex
 
 import (
 	"context"
+	"sync"
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
@@ -11,13 +12,40 @@ import (
 // throughput policy while using the same graph processing.
 
 func ComputeDerivedScores(ctx context.Context, store *semdb.Store, opts DocScoresOptions) (semdb.DerivedGraphScores, error) {
-	docs, err := ComputeDocScores(ctx, store, opts)
-	if err != nil {
-		return semdb.DerivedGraphScores{}, err
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	anchors, err := ComputeAnchorPageRank(ctx, store)
-	if err != nil {
-		return semdb.DerivedGraphScores{}, err
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		docs       []semdb.GraphDocScore
+		docsErr    error
+		anchors    []semdb.AnchorScore
+		anchorsErr error
+		wg         sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		docs, docsErr = ComputeDocScores(runCtx, store, opts)
+		if docsErr != nil {
+			cancel()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		anchors, anchorsErr = ComputeAnchorPageRank(runCtx, store)
+		if anchorsErr != nil {
+			cancel()
+		}
+	}()
+	wg.Wait()
+	if docsErr != nil {
+		return semdb.DerivedGraphScores{}, docsErr
+	}
+	if anchorsErr != nil {
+		return semdb.DerivedGraphScores{}, anchorsErr
 	}
 	return semdb.DerivedGraphScores{Documents: docs, Anchors: anchors}, nil
 }

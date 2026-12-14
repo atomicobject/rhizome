@@ -291,71 +291,130 @@ func graphScoreFactWeight(fact noderead.GraphFactEdge) float64 {
 	}
 }
 
+type neighborWeight struct {
+	id     int
+	weight float64
+}
+
 func weightedLabelPropagation(adjacency map[string]map[string]float64) map[string]string {
-	if len(adjacency) == 0 {
+	n := len(adjacency)
+	if n == 0 {
 		return map[string]string{}
 	}
-	nodes := make([]string, 0, len(adjacency))
+	nodes := make([]string, 0, n)
 	for node := range adjacency {
 		nodes = append(nodes, node)
 	}
 	sort.Strings(nodes)
 
-	labels := make(map[string]string, len(nodes))
-	for _, node := range nodes {
-		labels[node] = node
+	nodeID := make(map[string]int, n)
+	for i, node := range nodes {
+		nodeID[node] = i
 	}
 
-	undirected := make(map[string]map[string]float64, len(adjacency))
-	for _, node := range nodes {
-		undirected[node] = make(map[string]float64)
-	}
+	undirected := make([][]neighborWeight, n)
 	for src, dsts := range adjacency {
+		u := nodeID[src]
 		for dst, w := range dsts {
 			if w <= 0 {
 				continue
 			}
-			undirected[src][dst] += w
-			undirected[dst][src] += w
+			v, ok := nodeID[dst]
+			if !ok {
+				continue
+			}
+			undirected[u] = append(undirected[u], neighborWeight{id: v, weight: w})
+			undirected[v] = append(undirected[v], neighborWeight{id: u, weight: w})
 		}
 	}
 
-	degree := make(map[string]float64, len(undirected))
-	for node, dsts := range undirected {
-		sum := 0.0
-		for _, w := range dsts {
-			sum += w
+	degree := make([]float64, n)
+	maxDeg := 0
+	for u := 0; u < n; u++ {
+		edges := undirected[u]
+		if len(edges) == 0 {
+			continue
 		}
-		degree[node] = sum
+		if len(edges) > 1 {
+			sort.Slice(edges, func(i, j int) bool { return edges[i].id < edges[j].id })
+			merged := edges[:0]
+			for _, e := range edges {
+				if len(merged) > 0 && merged[len(merged)-1].id == e.id {
+					merged[len(merged)-1].weight += e.weight
+				} else {
+					merged = append(merged, e)
+				}
+			}
+			edges = merged
+			undirected[u] = edges
+		}
+		sum := 0.0
+		for _, e := range edges {
+			sum += e.weight
+		}
+		degree[u] = sum
+		if len(edges) > maxDeg {
+			maxDeg = len(edges)
+		}
 	}
+
+	// Precompute degree-normalized edge weights once before iterating.
+	for u := 0; u < n; u++ {
+		du := degree[u]
+		if du <= 0 {
+			continue
+		}
+		edges := undirected[u]
+		for i := range edges {
+			denom := math.Sqrt(du * degree[edges[i].id])
+			if denom > 0 {
+				edges[i].weight /= denom
+			}
+		}
+	}
+
+	labels := make([]int, n)
+	for i := range labels {
+		labels[i] = i
+	}
+
+	labelWeights := make([]float64, n)
+	labelStamp := make([]int, n)
+	touched := make([]int, 0, maxDeg)
+	epoch := 0
 
 	const iterations = 20
 	const epsilon = 1e-9
-	for i := 0; i < iterations; i++ {
+	for iter := 0; iter < iterations; iter++ {
 		changed := 0
-		for _, node := range nodes {
-			bestLabel := labels[node]
-			bestWeight := -1.0
-			labelWeights := make(map[string]float64)
-			for neighbor, w := range undirected[node] {
-				if w <= 0 {
-					continue
-				}
-				denom := math.Sqrt(degree[node] * degree[neighbor])
-				if denom > 0 {
-					w = w / denom
-				}
-				label := labels[neighbor]
-				labelWeights[label] += w
+		for u := 0; u < n; u++ {
+			edges := undirected[u]
+			if len(edges) == 0 {
+				continue
 			}
-			for label, weight := range labelWeights {
-				if weight > bestWeight+epsilon || (math.Abs(weight-bestWeight) <= epsilon && label < bestLabel) {
-					bestLabel = label
+			epoch++
+			touched = touched[:0]
+			for _, e := range edges {
+				lbl := labels[e.id]
+				if labelStamp[lbl] != epoch {
+					labelStamp[lbl] = epoch
+					labelWeights[lbl] = e.weight
+					touched = append(touched, lbl)
+				} else {
+					labelWeights[lbl] += e.weight
+				}
+			}
+			bestLabel := labels[u]
+			bestWeight := -1.0
+			for _, lbl := range touched {
+				weight := labelWeights[lbl]
+				if weight > bestWeight+epsilon || (math.Abs(weight-bestWeight) <= epsilon && lbl < bestLabel) {
+					bestLabel = lbl
 					bestWeight = weight
 				}
 			}
-			if bestLabel != labels[node] {
-				labels[node] = bestLabel
+			if bestLabel != labels[u] {
+				labels[u] = bestLabel
 				changed++
 			}
 		}
@@ -363,5 +422,10 @@ func weightedLabelPropagation(adjacency map[string]map[string]float64) map[strin
 			break
 		}
 	}
-	return labels
+
+	out := make(map[string]string, n)
+	for i, node := range nodes {
+		out[node] = nodes[labels[i]]
+	}
+	return out
 }

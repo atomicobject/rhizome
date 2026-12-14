@@ -11,17 +11,20 @@ import (
 // ordered control because publication must observe its committed rows before
 // provider tasks can prepare their call-sensitive inputs.
 type StructuralFinalize struct {
-	ChangedCodePaths   []string
-	ChangedCallerPaths []string
-	DefDeltas          anchors.DefDeltas
-	AffectedAnchorIDs  []int64
-	Complete           bool
-	RecomputeScopes    bool
+	ChangedCodePaths        []string
+	ChangedCallerPaths      []string
+	DefDeltas               anchors.DefDeltas
+	PlannedCallEdgePaths    []string
+	HasPlannedCallEdgePaths bool
+	AffectedAnchorIDs       []int64
+	Complete                bool
+	RecomputeScopes         bool
 }
 
 func (q *Writer) SubmitStructuralFinalize(ctx context.Context, work StructuralFinalize) error {
 	work.ChangedCodePaths = append([]string(nil), work.ChangedCodePaths...)
 	work.ChangedCallerPaths = append([]string(nil), work.ChangedCallerPaths...)
+	work.PlannedCallEdgePaths = append([]string(nil), work.PlannedCallEdgePaths...)
 	work.AffectedAnchorIDs = append([]int64(nil), work.AffectedAnchorIDs...)
 	cloned := anchors.DefDeltaAccumulator{}
 	cloned.Add(work.DefDeltas)

@@ -125,18 +125,36 @@ func runUnifiedPostIndex(
 			}
 		}
 		progress.AdvanceTo("Optimizing index", graphEnd)
+		needsAnalyze := total.Indexed > 0 || noteResult.Count > 0 || noteChanged || opts.ForceGraph
 		if err := runPhase(ctx, "analyze_optimize_checkpoint", func(phaseCtx context.Context) error {
-			if err := intelStore.Analyze(phaseCtx); err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: ANALYZE failed: %v\n", err)
+			if needsAnalyze {
+				endAnalyze := indexingperf.StartSpan(phaseCtx, "sqlite_analyze")
+				err := intelStore.Analyze(phaseCtx)
+				endAnalyze(err)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Warning: ANALYZE failed: %v\n", err)
+				}
 			}
+			endOptimize := indexingperf.StartSpan(phaseCtx, "sqlite_optimize")
 			if err := intelStore.Optimize(phaseCtx); err != nil {
+				endOptimize(err)
 				fmt.Fprintf(os.Stderr, "Warning: PRAGMA optimize failed: %v\n", err)
+			} else {
+				endOptimize(nil)
 			}
+			endIntegrity := indexingperf.StartSpan(phaseCtx, "sqlite_quick_check")
 			if err := intelStore.CheckIntegrity(phaseCtx); err != nil {
+				endIntegrity(err)
 				reportIntegrityFailure(phaseCtx, err)
+			} else {
+				endIntegrity(nil)
 			}
+			endCheckpoint := indexingperf.StartSpan(phaseCtx, "sqlite_checkpoint")
 			if err := intelStore.Checkpoint(phaseCtx, true); err != nil {
+				endCheckpoint(err)
 				fmt.Fprintf(os.Stderr, "Warning: WAL checkpoint failed: %v\n", err)
+			} else {
+				endCheckpoint(nil)
 			}
 			return nil
 		}); err != nil {

@@ -259,6 +259,18 @@ func loadAnchorDocLinksForSources(ctx context.Context, store *sqlite.Store, srcP
 	return snap, nil
 }
 
+// extraCodeDerivedPlan captures the post-ingest DerivedCode scope decision and
+// any precomputed call-edge rebuild plan so ApplyStructuralFinalize and final
+// code context refresh share the exact impacted path set without rescanning
+// unrelated code files.
+type extraCodeDerivedPlan struct {
+	scopes                  []anchors.DerivedScope
+	impactedCodePaths       []string
+	globalFallback          bool
+	plannedCallEdgePaths    []string
+	hasPlannedCallEdgePaths bool
+}
+
 // extraDerivedCodeScopes returns any additional DerivedCode obligations needed
 // after code and note ingestion complete.
 //
@@ -267,8 +279,12 @@ func loadAnchorDocLinksForSources(ctx context.Context, store *sqlite.Store, srcP
 //     by path-scoped DerivedCode tickets for changed/retired code paths).
 //  2. Cross-file outgoing call summaries (intel_edges kind='calls'), which can
 //     change for callers outside the modified path when code definitions change
-//     (DefDeltas.HasChanges()) or a code file retires (len(retiredCode) > 0),
-//     requiring a global DerivedCode ticket.
+//     (DefDeltas.HasChanges()) or a code file retires (len(retiredCode) > 0).
+//     When reverse-index backfill is complete and neither recovery nor
+//     force-reindex is active, DefDeltas is narrowed to the exact caller paths
+//     resolved by PlanCallEdgeRebuildForDefDeltas; incomplete backfill,
+//     recovery, force-reindex, and code retirements fall back to global
+//     DerivedCode.
 //  3. Related doc labels from doc_links(dst_kind='anchor'), which attach to the
 //     code path owning dst_id in intel_code_anchors — narrowed to path-scoped
 //     DerivedCode tickets when the owning code path is known, falling back to
@@ -278,6 +294,7 @@ func loadAnchorDocLinksForSources(ctx context.Context, store *sqlite.Store, srcP
 // alter anchor doc_links nor reparse code files queue no DerivedCode work.
 func extraDerivedCodeScopes(
 	ctx context.Context,
+	service *anchors.Service,
 	store *sqlite.Store,
 	tracker *anchorDocLinkTracker,
 	codeResult codeintel.IndexResult,
@@ -286,27 +303,70 @@ func extraDerivedCodeScopes(
 	deletedNotes []string,
 	existing map[anchors.DerivedScope]anchors.DerivedWork,
 	markedCodeGlobal bool,
-) ([]anchors.DerivedScope, error) {
+	recovery bool,
+) (extraCodeDerivedPlan, error) {
 	if markedCodeGlobal {
-		return nil, nil
+		return extraCodeDerivedPlan{globalFallback: true}, nil
 	}
-	if codeResult.DefDeltas.HasChanges() || len(retiredCode) > 0 {
-		return []anchors.DerivedScope{{Kind: anchors.DerivedCode}}, nil
+	if len(retiredCode) > 0 {
+		return extraCodeDerivedPlan{
+			scopes:         []anchors.DerivedScope{{Kind: anchors.DerivedCode}},
+			globalFallback: true,
+		}, nil
+	}
+	var (
+		impactedCallers         []string
+		plannedCallEdgePaths    []string
+		hasPlannedCallEdgePaths bool
+	)
+	if codeResult.DefDeltas.HasChanges() {
+		canScope := !recovery && !anchors.IsForceReindex(ctx) && service != nil
+		if canScope {
+			complete, ok, err := store.ReverseIndexBackfillComplete(ctx)
+			if err != nil {
+				return extraCodeDerivedPlan{}, err
+			}
+			canScope = ok && complete
+		}
+		if !canScope {
+			return extraCodeDerivedPlan{
+				scopes:         []anchors.DerivedScope{{Kind: anchors.DerivedCode}},
+				globalFallback: true,
+			}, nil
+		}
+		plan, err := service.PlanCallEdgeRebuildForDefDeltas(ctx, codeResult.ChangedCallerPaths, codeResult.DefDeltas)
+		if err != nil {
+			return extraCodeDerivedPlan{}, err
+		}
+		impactedCallers = plan.Paths
+		plannedCallEdgePaths = plan.Paths
+		hasPlannedCallEdgePaths = true
 	}
 	changedSources := mergePaths(changedNotes, deletedNotes, codeResult.IndexedPaths, retiredCode)
 	linkCodePaths, needGlobal, err := tracker.changedCodePaths(ctx, store, changedSources)
 	if err != nil {
-		return nil, err
+		return extraCodeDerivedPlan{}, err
 	}
 	if needGlobal {
-		return []anchors.DerivedScope{{Kind: anchors.DerivedCode}}, nil
+		return extraCodeDerivedPlan{
+			scopes:                  []anchors.DerivedScope{{Kind: anchors.DerivedCode}},
+			globalFallback:          true,
+			plannedCallEdgePaths:    plannedCallEdgePaths,
+			hasPlannedCallEdgePaths: hasPlannedCallEdgePaths,
+		}, nil
 	}
+	impacted := mergePaths(codeResult.IndexedPaths, impactedCallers, linkCodePaths)
 	var scopes []anchors.DerivedScope
-	for _, p := range mergePaths(codeResult.IndexedPaths, linkCodePaths) {
+	for _, p := range impacted {
 		scope := anchors.DerivedScope{Kind: anchors.DerivedCode, Path: p}
 		if _, exists := existing[scope]; !exists {
 			scopes = append(scopes, scope)
 		}
 	}
-	return scopes, nil
+	return extraCodeDerivedPlan{
+		scopes:                  scopes,
+		impactedCodePaths:       impacted,
+		plannedCallEdgePaths:    plannedCallEdgePaths,
+		hasPlannedCallEdgePaths: hasPlannedCallEdgePaths,
+	}, nil
 }
