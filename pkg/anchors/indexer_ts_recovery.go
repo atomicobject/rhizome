@@ -155,7 +155,7 @@ func rewriteTSGrammarQuirks(content []byte, root *sitter.Node, isTSX bool) ([]by
 			matches := tsTypeofImportRe.FindAllIndex(line, -1)
 			for _, m := range matches {
 				start, end := lineStart+m[0], lineStart+m[1]
-				if end-start < 3 || !isTypeArgTypeofImport(content, start, end) {
+				if end-start < 3 || isInsideCleanRuntimeTypeofImport(root, start, end) || !isTypeArgTypeofImport(content, start, end) {
 					continue
 				}
 				ensureCopy()
@@ -207,10 +207,66 @@ func rewriteTSGrammarQuirks(content []byte, root *sitter.Node, isTSX bool) ([]by
 	return out, true
 }
 
+// isInsideCleanRuntimeTypeofImport reports whether content[start:end] is already
+// parsed as an error-free runtime `typeof import(...)` expression in the
+// original AST, so recovery never rewrites real runtime dynamic imports.
+func isInsideCleanRuntimeTypeofImport(root *sitter.Node, start, end int) bool {
+	if root == nil || start < 0 || end <= start {
+		return false
+	}
+	uStart := uint(start)
+	uEnd := uint(end)
+	var unary *sitter.Node
+	curr := root
+	for curr != nil {
+		if curr.Kind() == "unary_expression" && curr.StartByte() <= uStart && curr.EndByte() >= uEnd {
+			unary = curr
+		}
+		var next *sitter.Node
+		for i := uint(0); i < curr.ChildCount(); i++ {
+			ch := curr.Child(i)
+			if ch != nil && ch.StartByte() <= uStart && ch.EndByte() >= uEnd {
+				next = ch
+				break
+			}
+		}
+		curr = next
+	}
+	if unary == nil || unary.HasError() {
+		return false
+	}
+	parent := unary.Parent()
+	if parent == nil {
+		return true
+	}
+	switch parent.Kind() {
+	case "ERROR", "type_arguments":
+		return false
+	case "binary_expression":
+		// tree-sitter-tsx misparses `fn<typeof import("...")>()` as
+		// `binary_expression(fn, '<', unary_expression(typeof import("...")))`,
+		// making the enclosing statement error out. Treat it as a clean runtime
+		// expression only when its enclosing statement has zero syntax errors.
+		for anc := parent; anc != nil; anc = anc.Parent() {
+			switch anc.Kind() {
+			case "lexical_declaration", "variable_declaration", "expression_statement", "return_statement", "statement_block":
+				return !anc.HasError()
+			}
+		}
+		return false
+	default:
+		// A clean unary_expression directly inside array, arguments,
+		// variable_declarator, assignment_expression, return_statement, etc.
+		// is a genuine runtime expression, not a generic type argument.
+		return true
+	}
+}
+
 // isTypeArgTypeofImport reports whether content[start:end] (`typeof import(...)`)
-// sits directly inside a generic type-argument list (such as `<typeof import("./api")>`
-// or `<T, typeof import("./api")>`), so runtime `typeof import("./dep")` expressions
-// are never rewritten into `any`.
+// sits directly inside a balanced generic type-argument list (such as
+// `<typeof import("./api")>` or `<T, typeof import("./api")>`), so runtime
+// `typeof import("./dep")` expressions (including next to `<` comparisons in
+// arrays/calls like `[a < b, typeof import("./dep"), 0]`) are never rewritten.
 func isTypeArgTypeofImport(content []byte, start, end int) bool {
 	if start <= 0 || end >= len(content) {
 		return false
@@ -229,7 +285,7 @@ func isTypeArgTypeofImport(content []byte, start, end int) bool {
 		return false
 	}
 
-	// Check immediate non-whitespace predecessor.
+	// Verify there is an enclosing unmatched `<` before `start`.
 	i := start - 1
 	for i >= 0 && isTSWhitespace(content[i]) {
 		i--
@@ -237,49 +293,110 @@ func isTypeArgTypeofImport(content []byte, start, end int) bool {
 	if i < 0 {
 		return false
 	}
-	if content[i] == '<' {
-		return true
-	}
-	if content[i] != ',' {
+	ltPos := -1
+	switch content[i] {
+	case '<':
+		ltPos = i
+	case ',':
+		angleDepth := 0
+		parenDepth := 0
+		bracketDepth := 0
+		for k := i - 1; k >= 0; k-- {
+			switch content[k] {
+			case '>':
+				angleDepth++
+			case '<':
+				if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
+					ltPos = k
+					break
+				}
+				if angleDepth > 0 {
+					angleDepth--
+				}
+			case ')':
+				parenDepth++
+			case '(':
+				if parenDepth == 0 {
+					return false
+				}
+				parenDepth--
+			case ']':
+				bracketDepth++
+			case '[':
+				if bracketDepth == 0 {
+					return false
+				}
+				bracketDepth--
+			case ';', '{', '}', '=':
+				if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
+					return false
+				}
+			}
+			if ltPos >= 0 {
+				break
+			}
+		}
+	default:
 		return false
 	}
-	// When preceded by ',', verify we are inside an enclosing `<...>` type argument
-	// list rather than a call argument list `foo(a, typeof import(...))`.
+	if ltPos <= 0 {
+		return false
+	}
+	if isTSWhitespace(content[ltPos-1]) && ltPos+1 < len(content) && isTSWhitespace(content[ltPos+1]) {
+		return false
+	}
+
+	// Verify a matching closing `>` exists after `end` before any statement or
+	// outer delimiter terminator (`;`, unmatched `)`, `]`, `}`). This rejects
+	// `[a < b, typeof import("./dep"), 0]` because `a < b` has no closing `>`.
 	angleDepth := 0
 	parenDepth := 0
 	bracketDepth := 0
-	for k := i - 1; k >= 0; k-- {
+	braceDepth := 0
+	foundClose := false
+	for k := end; k < len(content); k++ {
 		switch content[k] {
-		case '>':
-			angleDepth++
 		case '<':
-			if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
-				return true
+			angleDepth++
+		case '>':
+			if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 {
+				foundClose = true
+				break
 			}
 			if angleDepth > 0 {
 				angleDepth--
 			}
-		case ')':
-			parenDepth++
 		case '(':
+			parenDepth++
+		case ')':
 			if parenDepth == 0 {
 				return false
 			}
 			parenDepth--
-		case ']':
-			bracketDepth++
 		case '[':
+			bracketDepth++
+		case ']':
 			if bracketDepth == 0 {
 				return false
 			}
 			bracketDepth--
-		case ';', '{', '}', '=':
-			if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
+		case '{':
+			braceDepth++
+		case '}':
+			if braceDepth == 0 {
+				return false
+			}
+			braceDepth--
+		case ';':
+			if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 {
 				return false
 			}
 		}
+		if foundClose {
+			break
+		}
 	}
-	return false
+	return foundClose
 }
 
 func isTSWhitespace(b byte) bool {

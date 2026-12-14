@@ -515,8 +515,13 @@ func TestProcessMarkdownCandidatesWithSourcesOrderedSubmitsInCanonicalOrder(t *t
 	t.Parallel()
 
 	// Three notes where A and C share compatible selector X, while B has
-	// conflicting selector Y. Force prepare to finish in reversed order (C, B, A)
-	// and verify commit receives canonical A, B, C order so A and C both win.
+	// conflicting selector Y. Force B to finish prepare before A (safe even with
+	// GOMAXPROCS=1 where ClampIndexWorkers returns 2 workers) and verify commit
+	// receives canonical A, B, C order so lexicographic-earliest-owner semantics
+	// (matching claimAnchorLabelsTx) keep BOTH A and C while dropping B.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
 	relPaths := []string{"notes/A.md", "notes/B.md", "notes/C.md"}
 	candidates := make([]FileCandidate, len(relPaths))
 	sources := make(map[paths.NotePath]noteformat.AuthoredSource, len(relPaths))
@@ -538,8 +543,8 @@ func TestProcessMarkdownCandidatesWithSourcesOrderedSubmitsInCanonicalOrder(t *t
 		sources[paths.NotePath(rel)] = src
 	}
 
-	cDone := make(chan struct{})
 	bDone := make(chan struct{})
+	var bFinishedBeforeA atomic.Bool
 	var commitOrder []string
 	var activeSelector string
 	owners := map[string]bool{}
@@ -550,7 +555,7 @@ func TestProcessMarkdownCandidatesWithSourcesOrderedSubmitsInCanonicalOrder(t *t
 	}
 
 	err := processMarkdownCandidatesWithSourcesOrdered(
-		context.Background(),
+		ctx,
 		candidates,
 		sources,
 		nil,
@@ -558,24 +563,35 @@ func TestProcessMarkdownCandidatesWithSourcesOrderedSubmitsInCanonicalOrder(t *t
 		nil,
 		func(p FilePayload) (string, error) {
 			switch p.Candidate.RelPath {
-			case "notes/C.md":
-				close(cDone)
 			case "notes/B.md":
-				<-cDone
 				close(bDone)
 			case "notes/A.md":
-				<-bDone
+				select {
+				case <-bDone:
+					bFinishedBeforeA.Store(true)
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
 			}
 			return selectorByPath[p.Candidate.RelPath], nil
 		},
 		func(p FilePayload, selector string) error {
 			commitOrder = append(commitOrder, p.Candidate.RelPath)
-			// Mirror claimAnchorLabelsTx semantics: first compatible selector wins;
-			// a conflicting selector displaces prior owners.
+			// Mirror claimAnchorLabelsTx lexicographic-earliest-owner semantics:
+			// a conflicting note displaces existing owners only if note.Path < earliest owner;
+			// otherwise the incoming conflicting note is dropped.
 			if activeSelector == "" || activeSelector == selector {
 				activeSelector = selector
 				owners[p.Candidate.RelPath] = true
-			} else {
+				return nil
+			}
+			earliest := ""
+			for owner := range owners {
+				if earliest == "" || owner < earliest {
+					earliest = owner
+				}
+			}
+			if p.Candidate.RelPath < earliest {
 				clear(owners)
 				activeSelector = selector
 				owners[p.Candidate.RelPath] = true
@@ -584,8 +600,10 @@ func TestProcessMarkdownCandidatesWithSourcesOrderedSubmitsInCanonicalOrder(t *t
 		},
 	)
 	require.NoError(t, err)
+	require.True(t, bFinishedBeforeA.Load(), "B must finish prepare before A to exercise out-of-order buffering")
 	require.Equal(t, []string{"notes/A.md", "notes/B.md", "notes/C.md"}, commitOrder)
 	require.Equal(t, "X", activeSelector)
-	require.True(t, owners["notes/C.md"])
-	require.False(t, owners["notes/B.md"])
+	require.True(t, owners["notes/A.md"], "canonical earliest owner A must survive")
+	require.True(t, owners["notes/C.md"], "compatible owner C must survive alongside A")
+	require.False(t, owners["notes/B.md"], "conflicting owner B must be dropped")
 }

@@ -475,4 +475,14 @@ func TestPlanPathsCanonicalizesNonCanonicalSpellingsAgainstStore(t *testing.T) {
 	require.Len(t, chunks, 1)
 	require.Equal(t, int64(19), chunks[0].StartByte)
 	require.Equal(t, int64(len(shifted)), chunks[0].EndByte)
+
+	// Whitespace-padded path spelling must also resolve canonical anchors and never prune existing code items.
+	planPadded, err := syncer.PlanPaths(ctx, []string{" src/a.go "})
+	require.NoError(t, err)
+	require.Empty(t, planPadded.tasks, "already-embedded anchor should be reused under padded path spelling")
+	require.NoError(t, syncer.SyncPaths(ctx, []string{" src/a.go "}))
+	items, err := codeStore.ListItems(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 1, "whitespace-padded path input must not prune valid code items")
+	require.Equal(t, codeidx.AnchorID("a-hello"), items[0].AnchorID)
 }

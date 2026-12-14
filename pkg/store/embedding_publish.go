@@ -21,8 +21,10 @@ func (s *Store) UpsertEmbeddings(ctx context.Context, embeddings map[string]embe
 		return nil
 	}
 	var readyDims []int
+	var readySchemaVer int64
 	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		readyDims = readyDims[:0]
+		readySchemaVer = 0
 		now := time.Now().Unix()
 		const batchSize = 50
 		chunkIDs := make([]string, 0, len(embeddings))
@@ -62,6 +64,12 @@ func (s *Store) UpsertEmbeddings(ctx context.Context, embeddings map[string]embe
 				readyDims = append(readyDims, dims)
 			}
 			vecExists[dims] = true
+		}
+		if len(readyDims) > 0 {
+			readySchemaVer, err = sqliteSchemaVersionQuery(ctx, tx)
+			if err != nil {
+				return err
+			}
 		}
 
 		// sqlite-vec v0.1.6 falls back to a full shadow-table scan + temp B-tree
@@ -209,9 +217,7 @@ func (s *Store) UpsertEmbeddings(ctx context.Context, embeddings map[string]embe
 		return err
 	}
 	if len(readyDims) > 0 {
-		if postVer, verErr := sqliteSchemaVersionQuery(ctx, s.db); verErr == nil {
-			s.markVecTableReady(postVer, readyDims...)
-		}
+		s.markVecTableReady(readySchemaVer, readyDims...)
 	}
 	return nil
 }

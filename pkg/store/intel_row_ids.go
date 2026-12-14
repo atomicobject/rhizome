@@ -40,10 +40,23 @@ func (s *Store) selectIntelAnchorMetaByPathTx(ctx context.Context, tx *sql.Tx, p
 	return out, rows.Err()
 }
 
-func syncMovedAnchorChunkSpansTx(ctx context.Context, tx *sql.Tx, moved []movedAnchorSpan) error {
-	if len(moved) == 0 {
+func syncMovedAnchorChunkSpansTx(ctx context.Context, tx *sql.Tx, movedByID map[string]movedAnchorSpan) error {
+	if len(movedByID) == 0 {
 		return nil
 	}
+	moved := make([]movedAnchorSpan, 0, len(movedByID))
+	for _, m := range movedByID {
+		moved = append(moved, m)
+	}
+	slices.SortFunc(moved, func(a, b movedAnchorSpan) int {
+		if a.rowID < b.rowID {
+			return -1
+		}
+		if a.rowID > b.rowID {
+			return 1
+		}
+		return 0
+	})
 	var shiftStmt, exactStmt *sql.Stmt
 	defer func() {
 		if shiftStmt != nil {

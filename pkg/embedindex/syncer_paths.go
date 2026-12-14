@@ -110,7 +110,7 @@ func normalizeCodePaths(paths []string) []string {
 	seen := make(map[string]struct{}, len(paths))
 	out := make([]string, 0, len(paths))
 	for _, path := range paths {
-		path = string(repopaths.NormalizeCode(path))
+		path = string(repopaths.NormalizeCode(strings.TrimSpace(path)))
 		if path == "" {
 			continue
 		}
@@ -144,7 +144,7 @@ func (s *Syncer) loadAnchorsByPath(ctx context.Context, paths []string) (map[str
 			for _, path := range batch {
 				raw, ok := loaded[path]
 				if !ok {
-					if norm := string(repopaths.NormalizeCode(path)); norm != path {
+					if norm := string(repopaths.NormalizeCode(strings.TrimSpace(path))); norm != path {
 						raw = loaded[norm]
 					}
 				}

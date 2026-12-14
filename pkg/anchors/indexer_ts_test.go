@@ -1072,6 +1072,51 @@ export function RenderHarness() {
 		require.True(t, foundDep, "runtime typeof import(\"./dep\") must remain intact in recovered imports: %+v", summary.Imports)
 	})
 
+	t.Run("preserves runtime typeof import after less-than comparison in array literal", func(t *testing.T) {
+		depPath := filepath.Join(root, "tsapp", "src", "dep.ts")
+		require.NoError(t, os.WriteFile(depPath, []byte("export const dep = 1;\n"), 0o644))
+		for _, tc := range []struct {
+			name string
+			file string
+			src  string
+		}{
+			{
+				name: "comparison without closing angle bracket",
+				file: "ArrayDep1.tsx",
+				src: `export function ArrayDep1(a: number, b: number) {
+  const values = [a < b, typeof import("./dep"), 0];
+  return <h3>Current & active {values.length}</h3>;
+}
+`,
+			},
+			{
+				name: "comparison with later greater-than operator",
+				file: "ArrayDep2.tsx",
+				src: `export function ArrayDep2(a: number, b: number, c: number, d: number) {
+  const values = [a < b, typeof import("./dep"), c > d];
+  return <h3>Current & active {values.length}</h3>;
+}
+`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				path := filepath.Join(root, "tsapp", "src", tc.file)
+				require.NoError(t, os.WriteFile(path, []byte(tc.src), 0o644))
+				summary, err := idx.IndexFile([]byte(tc.src), codeRefFromRoot(t, root, path))
+				require.NoError(t, err)
+				require.Equal(t, ParseRecovered, summary.ParseStatus)
+				foundDep := false
+				for _, imp := range summary.Imports {
+					if imp.Module == "./dep" || imp.Module == "@polyglot/tsapp/src/dep" || filepath.Base(imp.Module) == "dep.ts" {
+						foundDep = true
+						break
+					}
+				}
+				require.True(t, foundDep, "runtime typeof import(\"./dep\") in %s must remain intact: %+v", tc.name, summary.Imports)
+			})
+		}
+	})
+
 	t.Run("keeps genuinely broken syntax as ParseErrored", func(t *testing.T) {
 		brokenPath := filepath.Join(root, "tsapp", "src", "Broken.tsx")
 		brokenSrc := `export function Broken( {

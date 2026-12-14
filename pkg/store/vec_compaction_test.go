@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -504,4 +505,98 @@ func TestCompactIntelVecTablesCrossHandleVecReadyInvalidation(t *testing.T) {
 	hits, _, err = liveReadHandle.SearchEmbeddings(ctx, embeddingstypes.Embedding{0, 1, 0, 0}, 5, EmbeddingSearchFilters{})
 	require.NoError(t, err)
 	require.Empty(t, hits)
+
+	// Verify genuine OpenReadOnlyExisting handle also invalidates across cross-handle drops.
+	require.NoError(t, liveWriteHandle.ReplaceIntelCodeFile(ctx, "src/ro.go", []codeanchor.IntelAnchor{{
+		AnchorID: "a-ro", Lang: codeanchor.LangGo, Kind: "function", Path: "src/ro.go", Symbol: "RO", Fingerprint: "fp3",
+	}}, nil, nil))
+	require.NoError(t, liveWriteHandle.ReplaceIntelChunks(ctx, []string{"a-ro"}, []codeanchor.IntelChunk{{
+		ChunkID: "c-ro", OwnerID: "a-ro", OwnerType: "anchor", Granularity: "symbol", ContentHash: "h3",
+	}}))
+	require.NoError(t, liveWriteHandle.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{"c-ro": {0, 0, 1, 0}}))
+	// Refresh warm schema proof after vec table creation so OpenReadOnlyExisting accepts the DB.
+	validated, err := Open(dbPath)
+	require.NoError(t, err)
+	require.NoError(t, validated.Close())
+
+	readOnlyHandle, err := OpenReadOnlyExisting(dbPath, ctx, sqliteutil.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = readOnlyHandle.Close() })
+
+	hits, _, err = readOnlyHandle.SearchEmbeddings(ctx, embeddingstypes.Embedding{0, 0, 1, 0}, 5, EmbeddingSearchFilters{})
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.Equal(t, "c-ro", hits[0].ChunkID)
+
+	require.NoError(t, indexHandle.DeleteIntelByPath(ctx, "src/ro.go"))
+	stats, err = indexHandle.CompactIntelVecTables(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.TablesDropped)
+
+	_, _, err = readOnlyHandle.SearchEmbeddings(ctx, embeddingstypes.Embedding{0, 0, 1, 0}, 5, EmbeddingSearchFilters{})
+	require.ErrorContains(t, err, "run `rzm index`", "read-only handle must invalidate stale vecReady after another handle drops the table")
+
+	// Recreate and repopulate via liveWriteHandle; readOnlyHandle must recover cleanly.
+	require.NoError(t, liveWriteHandle.ReplaceIntelCodeFile(ctx, "src/ro2.go", []codeanchor.IntelAnchor{{
+		AnchorID: "a-ro2", Lang: codeanchor.LangGo, Kind: "function", Path: "src/ro2.go", Symbol: "RO2", Fingerprint: "fp4",
+	}}, nil, nil))
+	require.NoError(t, liveWriteHandle.ReplaceIntelChunks(ctx, []string{"a-ro2"}, []codeanchor.IntelChunk{{
+		ChunkID: "c-ro2", OwnerID: "a-ro2", OwnerType: "anchor", Granularity: "symbol", ContentHash: "h4",
+	}}))
+	require.NoError(t, liveWriteHandle.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{"c-ro2": {0, 0, 0, 1}}))
+
+	hits, _, err = readOnlyHandle.SearchEmbeddings(ctx, embeddingstypes.Embedding{0, 0, 0, 1}, 5, EmbeddingSearchFilters{})
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.Equal(t, "c-ro2", hits[0].ChunkID)
+
+	// Concurrent compaction + upsert across two handles sharing one write mutex must never hit stale vecReady.
+	var sharedMu sync.Mutex
+	liveWriteHandle.SetWriteMu(&sharedMu)
+	indexHandle.SetWriteMu(&sharedMu)
+	var wg sync.WaitGroup
+	errCh := make(chan error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := range 8 {
+			id := fmt.Sprintf("a-conc-%d", i)
+			cid := fmt.Sprintf("c-conc-%d", i)
+			p := fmt.Sprintf("src/conc%d.go", i)
+			if err := liveWriteHandle.ReplaceIntelCodeFile(ctx, p, []codeanchor.IntelAnchor{{
+				AnchorID: id, Lang: codeanchor.LangGo, Kind: "function", Path: p, Symbol: "Conc", Fingerprint: "fp",
+			}}, nil, nil); err != nil {
+				errCh <- err
+				return
+			}
+			if err := liveWriteHandle.ReplaceIntelChunks(ctx, []string{id}, []codeanchor.IntelChunk{{
+				ChunkID: cid, OwnerID: id, OwnerType: "anchor", Granularity: "symbol", ContentHash: "h",
+			}}); err != nil {
+				errCh <- err
+				return
+			}
+			if err := liveWriteHandle.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{cid: {1, 0, 0, 0}}); err != nil {
+				errCh <- err
+				return
+			}
+			if err := liveWriteHandle.DeleteIntelByPath(ctx, p); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 8 {
+			if _, err := indexHandle.CompactIntelVecTables(ctx); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		require.NoError(t, err)
+	}
 }

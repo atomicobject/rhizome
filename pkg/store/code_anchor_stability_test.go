@@ -173,3 +173,45 @@ func TestSurvivingAnchorOffsetShiftUpdatesChunkSpans(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, embeddingstypes.Embedding{1, 0, 0, 0}, embs["chunk-shift"])
 }
+
+func TestSurvivingDuplicateAnchorIDOffsetShiftMovesChunkOnce(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(currentSchemaTestDBPath(t, "duplicate-anchor-offset-shift.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	// Two legal Go init() declarations in one file share the same anchor_id.
+	// The final declaration wins on upsert, so persisted anchor & chunk sit at [30, 44).
+	initFirst := codeanchor.IntelAnchor{
+		AnchorID: "go:function:src/init.go:pkg.init", Lang: codeanchor.LangGo, Kind: "function", Path: "src/init.go",
+		Symbol: "init", FQN: "pkg.init", Fingerprint: "fp-init",
+		StartByte: 14, EndByte: 28, StartLine: 3, EndLine: 3,
+	}
+	initSecond := initFirst
+	initSecond.StartByte = 30
+	initSecond.EndByte = 44
+	initSecond.StartLine = 5
+	initSecond.EndLine = 5
+
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/init.go", []codeanchor.IntelAnchor{initFirst, initSecond}, nil, nil))
+	require.NoError(t, s.ReplaceIntelChunks(ctx, []string{initFirst.AnchorID}, []codeanchor.IntelChunk{{
+		ChunkID: "chunk-init", OwnerID: initFirst.AnchorID, OwnerType: "anchor", Granularity: "symbol",
+		ContentHash: "hash-init", StartByte: 30, EndByte: 44,
+	}}))
+
+	// Insert 1 byte above both init() declarations: spans become [15, 29) and [31, 45).
+	// The chunk must shift once to the final anchor span [31, 45), NOT [16, 30).
+	initFirstMoved := initFirst
+	initFirstMoved.StartByte = 15
+	initFirstMoved.EndByte = 29
+	initSecondMoved := initSecond
+	initSecondMoved.StartByte = 31
+	initSecondMoved.EndByte = 45
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/init.go", []codeanchor.IntelAnchor{initFirstMoved, initSecondMoved}, nil, nil))
+
+	chunks, err := s.IntelChunksByOwners(ctx, []string{initFirst.AnchorID})
+	require.NoError(t, err)
+	require.Len(t, chunks, 1)
+	require.Equal(t, int64(31), chunks[0].StartByte)
+	require.Equal(t, int64(45), chunks[0].EndByte)
+}
