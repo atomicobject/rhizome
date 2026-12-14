@@ -189,7 +189,7 @@ const cityFiles = (over = {}) => ({
 });
 const cityClaims = (over = {}) => [
   claim('a-1'), claim('a-2'), claim('a-3', { sensitivity: 'team-only', content: `---\nid: a-3\n---\n\nSecret ${'x'.repeat(10)}.\n` }),
-  claim('a-4'), claim('a-5', { content: `---\nid: a-5\n---\n\n${'Long prose. '.repeat(60)}\n` }),
+  claim('a-4'), claim('a-5', { provenanceSource: 's-1', content: `---\nid: a-5\n---\n\n${'Long prose. '.repeat(60)}\n` }),
   claim('u-1', { createdAt: '2026-11-20T00:00:00Z' }), claim('u-2'),
 ].map((c) => ({ ...c, ...(over[c.kbId] ?? {}) }));
 
@@ -254,10 +254,24 @@ test('packets carry full prose and leave restricted claims out of client neighbo
     assert.deepEqual(byPath[INTAKE].claims.map((c) => c.id).sort(), ['a-1', 'a-2'], 'team-only a-3 is left out');
     const long = byPath[PRICING].claims.find((c) => c.id === 'a-5');
     assert.equal(long.prose, 'Long prose. '.repeat(60).trim(), 'full prose, never clipped');
-    assert.deepEqual(Object.keys(long).sort(), ['confidence', 'headline', 'id', 'kind', 'path', 'prose', 'validFrom']);
+    assert.deepEqual(Object.keys(long).sort(), ['confidence', 'headline', 'id', 'kind', 'path', 'prose', 'source', 'validFrom']);
+    assert.equal(long.source, 's-1');
     assert.equal(byPath[PRICING].text, null);
     const one = await packets(fixture(root, cityClaims()).gql, { neighborhood: PRICING });
     assert.deepEqual(one.packets.map((p) => p.neighborhood.path), [PRICING]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('targeted refresh rewrites withheld client text from eligible evidence', async () => {
+  const root = vault(cityFiles());
+  try {
+    const { gql } = fixture(root, cityClaims({ 'a-1': { sensitivity: 'team-only', updatedAt: LATER } }));
+    const [packet] = (await packets(gql, { neighborhood: INTAKE })).packets;
+    assert.equal(packet.mode, 'rewrite');
+    assert.equal(packet.text, null);
+    assert.deepEqual(packet.claims.map((c) => c.id), ['a-2']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

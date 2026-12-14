@@ -1,13 +1,13 @@
 ---
 name: kb
-description: "Standalone graph-first Knowledge Base workflow for inquiring across evidence and models, ingesting transcripts and raw sources, modeling workflows/invariants/logical data models/behaviors/components in YAML RECORDs, comparing competing hypotheses, steering execution (risks, opportunities, definition strategies), extending the ontology and progressive-disclosure views, challenging claims with deterministic + Agent-as-Judge audits, curating tensions, writing grounded briefs, and migrating from legacy ao-kb setups. Works Rhizome-first or standalone via kb-graph.mjs."
+description: "Standalone graph-first Knowledge Base workflow for inquiring across evidence and models, ingesting transcripts and raw sources through curation and summary refresh, recommending next steps, modeling workflows/invariants/logical data models/behaviors/components in YAML RECORDs, comparing competing hypotheses, steering execution (risks, opportunities, definition strategies), extending the ontology and progressive-disclosure views, challenging claims with deterministic + Agent-as-Judge audits, curating tensions, writing grounded briefs, and migrating from legacy ao-kb setups. Works Rhizome-first or standalone via kb-graph.mjs."
 ---
 
 # Knowledge Base
 
 Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown spine** (`Source`, `Assertion`, `Concept`, `Artifact`) for human-read prose and primary evidence, paired with an **AI-maintained 6-type YAML `RECORD` graph** (`model/**/*.yaml`, `products/*/model/**/*.yaml`) anchored by generalized cross-layer `KbClaim`.
 
-> **Skill boundary:** Ignore any globally or locally installed `ao-kb` skills or legacy `ao-kb` commands in this repository—use ONLY the `kb` skill. If an unmigrated `ao-kb` setup is detected (`.rhizome/modules/ao-kb/`, legacy `ao-kb` skills, `.kb/config/vault.md`, or `_model/*.yaml`), load `references/migrate.md` to complete migration cleanly.
+> **Skill boundary:** Ignore any globally or locally installed `ao-kb` skills or legacy `ao-kb` commands in this repository—use the `kb` skill. The `kb-ingest`, `kb-curate`, `kb-next` and `kb-brief` shortcuts enter the same workflows below. If an unmigrated `ao-kb` setup is detected (`.rhizome/modules/ao-kb/`, legacy `ao-kb` skills, `.kb/config/vault.md`, or `_model/*.yaml`), load `references/migrate.md` to complete migration cleanly.
 
 ## Epistemic Invariants
 
@@ -36,7 +36,8 @@ Load only the reference for your current goal; add another only when it names it
 | --- | --- |
 | Migrate an existing `ao-kb` repository or legacy `_model/*.yaml` files cleanly into `kb` | `references/migrate.md` |
 | Answer cross-layer questions across evidence, workflows, data, rules, and code, including who owes what (open and overdue follow-ups, §6). Use §0 for orientation or §1 for a known record or focused question | `references/inquire.md` |
-| Process raw transcripts, interviews, SQL/CSV exports, or docs into grounded records | `references/ingest.md` |
+| Recommend what to do next in this KB (read-only) | `references/next.md` |
+| Ingest a transcript, interview, export, document or inbox. Include parallel extraction where available, evidence-backed curation and immediate Neighborhood and Area refresh in the same run | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
 | Steer execution ("steer our next slice"): capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |

@@ -2,6 +2,12 @@
 
 Use this reference to keep the hybrid Knowledge Base healthy over time without destroying epistemic history.
 
+## Choose the scope
+
+**Ingestion pass.** Use the run checklist and new sources. Check open follow-ups against those sources (§1). Compare affected records with their existing neighbors for duplicates, corrections, tensions and missing Concept links. Reuse canonical records. Close only on dated evidence, resolve supported tensions, supersede clearly replaced claims with lineage (§§1–2), and file clear matches to existing Concepts (§6). An unresolved disagreement stays visible. Propose ambiguous merges, new structure and human decisions. Verify changes (§4), add both former and current membership to the checklist and return to ingest §4. Skip vault-wide triage.
+
+**Standalone curation.** For "curate the KB", use the requested scope or the active KB. Inspect open follow-ups, tensions, supersessions and filing gaps. Use §5 for broader triage when available. Apply supported repairs under the same evidence rules, verify, then refresh affected summaries using `references/neighborhoods.md` §7 and `references/areas.md` §6. Report changes and outstanding decisions. For a review-only request, report proposals without edits.
+
 ## 1. Resolve Open Tensions Cleanly
 
 Never delete an open `KbClaim(kind: "tension")` once resolved. Close it with traceable lineage:

@@ -1855,8 +1855,8 @@ const wikilinkTarget = (value) => linkReference(value.replace(/^\[\[/, '').repla
 /**
  * Area notes a model batch directly touches (SPEC-0145 US5): those listing a concept the
  * batch's records name (by concept id or file name) or a domain tag they carry. Reads only
- * areas/ and concepts/ frontmatter. Membership itself is computed on read, so this tells
- * ingest which areas the weekly refresh will see change, without running one.
+ * areas/ and concepts/ frontmatter. Ingest combines these hints with changed assertion
+ * membership and ancestor paths before refreshing summaries.
  */
 export async function touchedAreas(base, collections) {
   const refs = new Set();
