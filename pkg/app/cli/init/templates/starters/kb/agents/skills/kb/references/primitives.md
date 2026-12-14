@@ -1,0 +1,40 @@
+# KB recipes, scripts and maintenance
+
+## Recipes (`kb-modeling.yaml` and `kb.yaml`)
+
+Run with `rzm agent query-recipe run --id <id> [--input <k>=<v>]` (or `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` in code mode—note plural `inputs`):
+
+| Recipe ID | Input | Purpose |
+| --- | --- | --- |
+| `kb-workflow-trace` | `id=<workflow kbId>` | Ordered workflow steps, swimlanes, handoffs, enforced rules, and claims |
+| `kb-hypothesis-lineage` | `group=<optionGroup>` | Competing options, hypotheses, tensions, falsifiers, and decisions |
+| `kb-component-checks` | `id=<component kbId>` | Component/MCP/agent guardrails, enforced rules, and `KbCheck` status |
+| `kb-behavior-trace` | `id=<behavior kbId>` | Event-storm/statechart transitions, guards, states, events, and rules |
+| `kb-invariant-coverage` | none | Cross-surface invariant coverage matrix across rules, surfaces, checks, transitions |
+| `kb-thin-ice` | none | Rapid bounded sweep of claims, rules, checks, and items for thin-ice triage |
+
+Markdown spine traversal recipes in `kb.yaml`: `kb-claim-to-source`, `kb-reverse-impact`, `kb-concept-evidence`, `kb-artifact-evidence`, and `kb-model-to-evidence`.
+
+## Code-Mode Read Scripts (`.rhizome/modules/kb/scripts/reads/`)
+
+**Scripts vs. inline code mode:** Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes. Compose a short inline `rzm agent code execute <<'JS'` program (`inquire.md`) for bespoke cross-layer questions instead of chaining sequential reads.
+
+Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>.js` (omit `--session-id` for 1–2 read calls):
+
+- `inquire.js` — quick cross-layer survey across the 6 YAML `RECORD` roots, 4 Markdown spine roots, and Tier 2 `KbGraphRecord` types (semantic-first by default, compact deduplicated `hits`, optional `includeBody`, explicit `recallMode` and `truncated`).
+- `thin-ice.js` — deterministic thin-ice sweep + bounded `JudgePacket` builder.
+- `workflow-audit.js` — ordered swimlanes, actor handoffs, ungrounded/contested steps, non-monotonic ordering.
+- `behavior-audit.js` — event-storm/statechart graph, orphan nodes, unlinked guards, stale TLA+ proofs.
+- `invariant-coverage.js` — cross-surface invariant coverage matrix (`covered`, `partial`, `uncovered`, `violated`).
+- `areas.js` — live Area facts: members, breakdowns, "since this summary" delta, failing findings, and maintenance scores (`areas.md`).
+- `neighborhoods.js` — one dense Concept's neighborhood summaries, compact findings (`ok`, `citationCount`; pass `"includeCitations": true` for full citation objects), freshness flags, and live unassigned pool (`{"concept": "concepts/<slug>.md"}`; `neighborhoods.md`).
+
+## Maintenance Actions & CLI
+
+- `rzm kb kb-graph` / `node .rhizome/modules/kb/scripts/kb-graph.mjs`: `apply`, `link`, `cite` (read-only), `supersede`, `audit` (`--verify-quotes`, `--packet`, `--packet-only`, `--emit-judge-packet <path>`), `query`, `traverse`.
+- `rzm kb verify-quotes` / `node .rhizome/modules/kb/scripts/verify-quotes.mjs`: verify (`--strict`) and compute (`--compute --source <src> --locator <loc>`) SHA-256 `quote_hash` on both Markdown `Assertion`s and YAML `KbClaim`s.
+- `rzm kb migrate-from-ao-kb` / `node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs`: preview (`--dry-run`) and apply (`--apply`) clean migration from legacy `ao-kb` setups to `kb`.
+- `node .rhizome/modules/kb/scripts/areas.mjs`: `check`, `packet --top <K>`, `apply`, `verify` (also `rzm kb areas-verify`) for Area text upkeep; agents change only summary and findings text (`areas.md`).
+- `node .rhizome/modules/kb/scripts/neighborhoods.mjs`: `propose-split` (a person approves `--apply`), `attach`, `check`, `packet`, `apply`, `verify` (also `rzm kb neighborhoods-verify`); `node .rhizome/modules/kb/scripts/triage.mjs`: read-only `unfiled` and `hygiene` proposal reports (`neighborhoods.md`).
+- `node .rhizome/modules/kb/scripts/assertions.mjs`: validated, idempotent batch mutator for Markdown `Assertion` frontmatter (`apply --input <file.jsonl|json>` or `--from-triage <report.json> --min-score <0..1>`; dry run by default, `--apply` to write; `curate.md`).
+- `rzm kb check` / `node .rhizome/modules/kb/scripts/check.mjs`, `rzm kb readiness`, `rzm kb index`, `rzm kb read-evidence`: health checks, readiness verification, indexing, and raw evidence reads.

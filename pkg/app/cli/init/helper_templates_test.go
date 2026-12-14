@@ -599,6 +599,7 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 		"sessions.md",
 		"setup-and-starters.md",
 		"skill-authoring.md",
+		"skill-evaluation.md",
 		"skill-scripts.md",
 		"structured-markdown.md",
 		"usage.md",

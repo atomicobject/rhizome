@@ -5,6 +5,8 @@ description: Create, query, update, assign, or summarize `#action-item` commitme
 
 # Action Items
 
+For a named note without a personal filter, go straight to [Finding or querying](#finding-or-querying). Use the recipe alone for checkbox status. For what actually remains, include later evidence in that execution. No setup or directory survey is needed for a scoped read.
+
 ## Required Setup
 
 - Before answering "my action items", "what do I owe", "show my todos", or similar, run `rzm agent current-user validate`.
@@ -36,7 +38,44 @@ description: Create, query, update, assign, or summarize `#action-item` commitme
   - `rzm agent query-recipe run --id my-action-items --input assignee=<validated Person ref>`
   - `rzm agent query-recipe run --id assigned-action-items --input assignee=<Person title or ref>`
   - `rzm agent query-recipe run --id action-items-in-note --anchor <note path>`
-- For bespoke filters, grouping (for example overdue or folder-scoped commitments), or joining action items with their surrounding source-note bodies, compose `rzm.queryRecipe` or `rzm.ontologyQuery` (rooted at `actionItem`) with batched `rzm.files({ inputs, includeContent: true, budgetChars })` in one inline `rzm agent code execute <<'JS'` call (`rhizome` skill's code-mode reference), returning only the projected rows and coverage/truncation flags instead of dumping full lists and reading source notes one by one.
+- For custom groups or filters, use `rzm.ontologyQuery` on `actionItem`. Preserve separate tasks even when they share a note.
+
+For "what actually remains on this note?", adapt the path and selection below. The task query and backlink lookup both know the path, so start them together. For a list across notes, filter tasks first and batch their distinct paths.
+
+```bash
+rzm agent code execute <<'JS'
+const path = "Outreach.md";
+const safe = promise => promise.catch(e => ({ ok: false, stderr: String(e) }));
+const [q, links] = await Promise.all([
+  safe(rzm.queryRecipe({ op: "run", id: "action-items-in-note", inputs: { path } })),
+  safe(rzm.files({ inputs: [path], includeContent: false, includeBacklinks: true }))
+]);
+const result = q.payload?.result;
+const open = result?.data?.actionItem?.filter(i => !i.done).map(i => ({
+  ref: i.ref.ref, title: i.title, due: i.due, assignee: i.assignee?.displayName
+}));
+const note = links.payload?.files?.find(f => f.path === path);
+const refs = [...new Set((note?.backlinks ?? []).map(b => b.referrer))];
+const inputs = [path, ...refs.filter(p => p !== path).slice(0, 6)];
+const docs = await safe(rzm.files({ inputs, includeContent: true, budgetChars: 12000 }));
+const files = docs.payload?.files ?? [];
+return { path, open, coverage: result?.extensions, errors: result?.errors,
+  failures: [q, links, docs].flatMap((r, i) => r.ok ? [] : [{ read: ["tasks","links","notes"][i], error: r.stderr || r.diagnostic || r.exitCode }]),
+  missingAnchor: !note, skipped: refs.filter(p => !inputs.includes(p)).length,
+  missing: inputs.filter(p => !files.some(f => f.path === p)), remaining: docs.payload?.remaining,
+  notes: files.map(({ path, content, contentTruncated, contentOmittedReason }) => ({
+    path, lines: content?.trimEnd().split(/\r?\n/).map((text, i) => [i + 1, text]), contentTruncated, contentOmittedReason
+  })) };
+JS
+```
+
+Keep short notes whole. For long ones, select dated passages for **each** task after numbering lines. Filtering on the first task’s terms can hide progress on the others. For each item, give its checkbox state, actual progress and remaining work with citations. Distinguish a draft, dispatch and confirmed receipt. Name the sender only when evidence identifies them. Verify dispatch for the same item and recipient before recommending a resend. Leave checkboxes unchanged during inquiry.
+
+> 1. Use ESM, top-level `await`, dynamic `import()` and a JSON return value.
+> 2. Skip session setup for 1–2 stateless reads.
+> 3. Check each `ok`, errors, warnings, coverage, missing paths, `remaining`, `contentOmittedReason` and `contentTruncated`. Label clipped excerpts.
+> 4. Exceed 6 KiB when the evidence saves another read. On spill select from `.result` in `outputFile`. Use the `rhizome` skill for unfamiliar mechanics.
+
 - Keep queries rooted at `actionItem`, not at a containing conversation/meeting/spec/project root.
 - The installed Action Items view defaults to all open items. Use its `Mine` filter only after current-user validation succeeds; the filter binds from `ontology.currentUser.resolvedRef`.
 

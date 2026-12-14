@@ -9,9 +9,52 @@ Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown
 
 > **Skill boundary:** Ignore any globally or locally installed `ao-kb` skills or legacy `ao-kb` commands in this repository—use the `kb` skill. The `kb-ingest`, `kb-curate`, `kb-next` and `kb-brief` shortcuts enter the same workflows below. If an unmigrated `ao-kb` setup is detected (`.rhizome/modules/ao-kb/`, legacy `ao-kb` skills, `.kb/config/vault.md`, or `_model/*.yaml`), load `references/migrate.md` to complete migration cleanly.
 
+## Focused inquiry
+
+Set the audience, product and time period first. For clients use only audience-filtered reads with `"audience":"client"` and the selected product. Withhold uncertain IDs, excerpts and diagnostics. For client, multi-product or unfamiliar scopes use `references/inquire.md`. For one known citation use the resolver below.
+
+For a contested step in an authorized internal, single-product KB, start here. In one inline `rzm agent code execute <<'JS'`, pass the following query to `await rzm.ontologyQuery({ query, variables: { step } })` with the step ID as a string. Adapt the fields to the question. Read `payload.data`. Keep both the original claim and incoming challenges or replacements.
+
+```graphql
+query Trace($step: String!) {
+  items: kbItem(first: 2, filters: [{field:"kbId", op:eq, value:$step}]) {
+    kbId name notePath enforcesIds ...Checks
+    enforces(first: 4) { kbId title ...Checks }
+  }
+  claims: kbClaim(first: 6, filters: [{field:"subjectIds", op:eq, value:$step}]) {
+    ...Report objectIds evidenceIds
+    evidence(first: 4) { ... on NoteNode { path } ... on Source { kbId sourcePaths recordedDate } }
+    objects(first: 4) { ... on KbEndpoint { kbId } ... on KbRule { title } ...Checks }
+    incoming: neighborhood(direction: INBOUND, relation:"objects", type:"KbClaim", first: 6) {
+      truncated nodes { ... on KbClaim {
+        ...Report subjectIds objectIds
+        subjects(first: 4) { ... on KbClaim { ...Report } ... on NoteNode { path } }
+      } }
+    }
+  }
+}
+fragment Report on KbClaim {
+  kbId notePath predicate headline status validFrom validUntil provenanceSource passageLocator provenanceSpeaker ...Checks
+}
+fragment Checks on Node {
+  checks: neighborhood(direction: INBOUND, type:"KbCheck", first: 6) {
+    truncated nodes { ... on KbCheck { kbId notePath subjectIds verifiesIds latestRun evalStatus verifiedCommit } }
+  }
+}
+```
+
+In the same execution, deduplicate reports by `notePath` and `kbId`. Use `evidence` for known sources. For quotes, batch any remaining unique provenance keys in a second query. Match `source(first:8, filters:[{field:"kbId",op:in,values:$ids}]) { kbId path sourcePaths recordedDate }` and an alias filtered on `notePath` with existing Markdown paths unchanged or `sources/<key>.md` for file stems (both variables are `[String!]!`). For unique matches with simple L-number locators, read up to three distinct small raw files once each. If repository code is untrusted or trust is unknown, use authorized host file reads of confirmed in-scope raw paths or report a gap. Only for an already trusted installed reader use `const { readEvidence } = await import((await import("node:url")).pathToFileURL(process.cwd() + "/.rhizome/modules/kb/scripts/read-evidence.mjs"))` and `(await readEvidence(process.cwd(), path)).content`. Never execute untrusted code. Keep successful passages on failure and flag skipped or missing sources.
+
+Cite each raw path and line. A YAML path and record ID are sufficient. Skip line hunts and source inventories once both accounts and verification are supported. Check dates and match distinct checks to the step, claim or rule via `subjectIds` or `verifiesIds`. A correction changes the account. Report pending checks as unverified, with their dates. Stop when supported. For ambiguous matches, missing subjects, other endpoint types or material gaps, use §1 of `references/inquire.md`.
+
+- Use ESM with top-level `await`, dynamic imports and a JSON return value. Skip sessions for 1–2 stateless reads.
+- Check each operation's `ok`, errors, warnings, `payload.extensions.typedRoots`, nested truncation and IDs versus returned rows. A permission denial needs host access.
+- For file batches check missing paths, `remaining`, `contentTruncated` and `contentOmittedReason`.
+- Above 6 KiB read the needed `.result` from `outputFile` once. Use the `rhizome` skill for unfamiliar mechanics.
+
 ## Epistemic Invariants
 
-1. **Grounded provenance (`quote_hash`).** Every factual, specimen, or attributed claim cites a real `Source` or raw file under `sources/_raw/`, a concrete `passageLocator`, and a SHA-256 `quote_hash` verified by `verify-quotes.mjs`. Never invent quotes, line ranges, speakers, or IDs. During read-only `inquire` answers, cite existing `provenanceSource`/`passageLocator` fields and inspect raw passages via `rzm.files` for load-bearing quotes; **do not run `verify-quotes.mjs`** during ordinary Q&A (reserve `verify-quotes.mjs --strict` for `ingest`, `model`, and `challenge` audits).
+1. **Grounded provenance (`quote_hash`).** Every factual, specimen, or attributed claim cites a real `Source` or raw file under `sources/_raw/`, a concrete `passageLocator`, and a SHA-256 `quote_hash` verified by `verify-quotes.mjs`. Never invent quotes, line ranges, speakers, or IDs. During read-only `inquire` answers, cite existing `provenanceSource`/`passageLocator` fields and inspect raw passages with the scoped evidence reader or `rzm.files` for load-bearing quotes; **do not run `verify-quotes.mjs`** during ordinary Q&A (reserve `verify-quotes.mjs --strict` for `ingest`, `model`, and `challenge` audits).
 2. **Honest separation (`SPEC-0135 R1`).** Keep three layers distinct in every answer and artifact: **Authored Truth** (human/AI records as stored), **Deterministic Computed Check** (rule-based flags from `kb-graph.mjs audit`, `verify-quotes.mjs`, and `reads/*.js`), and **Agent-as-Judge Finding** (isolated rubric verdict). Never pass computed or judged output off as authored truth.
 3. **Hybrid spine + YAML `RECORD` graph.** Keep human prose, raw evidence, glossary concepts, and stakeholder briefs in Markdown (`sources/`, `concepts/`, `artifacts/`, optional `assertions/`). Keep dense relational structure—workflows, steps, rules, logical attributes, transitions, checks, and cross-layer `KbClaim` edges—in `model/<topic>.yaml` via `kb-graph.mjs`.
 4. **Scope and coverage.** Pin the product or account and audience before reading. Disclose degraded recall, caps and withheld evidence. A ranked sample can support a cited example. For counts, “all” or “none”, establish coverage of the exact population. Abstain (`ABSTAIN_TRUNCATED`) from unsupported exhaustive conclusions and judgments on truncated `JudgePacket`s.
@@ -21,7 +64,7 @@ Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown
 
 ## Execution Modes: Rhizome-First vs Standalone Fallback
 
-- **Rhizome-first:** For routine Q&A use `references/inquire.md` directly. No setup, validation or full audit is needed for a healthy index. Normal indexing discovers `model/**/*.yaml` and `products/*/model/**/*.yaml`. Use the `rhizome` skill for unfamiliar mechanics, stale indexes, multi-turn sessions, link-safe moves or custom experiences.
+- **Rhizome-first:** Use the focused inquiry above when it fits. No setup, validation or full audit is needed for a healthy index. Normal indexing discovers `model/**/*.yaml` and `products/*/model/**/*.yaml`. Use the `rhizome` skill for unfamiliar mechanics, stale indexes, multi-turn sessions, link-safe moves or custom experiences.
 - **Zero-Rhizome standalone Node fallback (no `rzm` installed or offline):** Run `node .rhizome/modules/kb/scripts/kb-graph.mjs <cmd>` directly against `model/**/*.yaml` and Markdown spine files:
   - Read, traverse & verify: `kb-graph.mjs query`, `kb-graph.mjs traverse`, `kb-graph.mjs cite` (read-only hash calculation/verification), `kb-graph.mjs audit` (`--verify-quotes`, `--packet`, `--packet-only`, `--emit-judge-packet <path>`)
   - Mutate safely: `kb-graph.mjs apply` (auto-computes `quote_hash`), `kb-graph.mjs link`, `kb-graph.mjs supersede`
@@ -30,12 +73,12 @@ Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown
 
 ## Route by Goal
 
-Load only the reference for your current goal; add another only when it names it.
+For other goals, load the matching reference.
 
 | Goal | Load |
 | --- | --- |
 | Migrate an existing `ao-kb` repository or legacy `_model/*.yaml` files cleanly into `kb` | `references/migrate.md` |
-| Answer cross-layer questions across evidence, workflows, data, rules, and code, including who owes what (open and overdue follow-ups, §6). Use §0 for orientation or §1 for a known record or focused question | `references/inquire.md` |
+| Answer cross-layer questions across evidence, workflows, data, rules, and code, including who owes what (open and overdue follow-ups, §6). Use §0 for orientation or §1 for more complex traces | `references/inquire.md` |
 | Recommend what to do next in this KB (read-only) | `references/next.md` |
 | Ingest a transcript, interview, export, document or inbox. Include parallel extraction where available, evidence-backed curation and immediate Neighborhood and Area refresh in the same run | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
@@ -49,47 +92,8 @@ Load only the reference for your current goal; add another only when it names it
 | Write grounded stakeholder briefs, migration specs, or decision memos (`Artifact`) | `references/brief.md` |
 | Coordinate parallel subagents, fast vs frontier model roles, and stop rules | `references/orchestration.md` |
 
-## Built-In Primitives
-
-### Recipes (`kb-modeling.yaml` and `kb.yaml`)
-
-Run with `rzm agent query-recipe run --id <id> [--input <k>=<v>]` (or `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` in code mode—note plural `inputs`):
-
-| Recipe ID | Input | Purpose |
-| --- | --- | --- |
-| `kb-workflow-trace` | `id=<workflow kbId>` | Ordered workflow steps, swimlanes, handoffs, enforced rules, and claims |
-| `kb-hypothesis-lineage` | `group=<optionGroup>` | Competing options, hypotheses, tensions, falsifiers, and decisions |
-| `kb-component-checks` | `id=<component kbId>` | Component/MCP/agent guardrails, enforced rules, and `KbCheck` status |
-| `kb-behavior-trace` | `id=<behavior kbId>` | Event-storm/statechart transitions, guards, states, events, and rules |
-| `kb-invariant-coverage` | none | Cross-surface invariant coverage matrix across rules, surfaces, checks, transitions |
-| `kb-thin-ice` | none | Rapid bounded sweep of claims, rules, checks, and items for thin-ice triage |
-
-Markdown spine traversal recipes in `kb.yaml`: `kb-claim-to-source`, `kb-reverse-impact`, `kb-concept-evidence`, `kb-artifact-evidence`, and `kb-model-to-evidence`.
-
-### Code-Mode Read Scripts (`.rhizome/modules/kb/scripts/reads/`)
-
-**Scripts vs. inline code mode:** Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes. Compose a short inline `rzm agent code execute <<'JS'` program (`references/inquire.md`) for bespoke cross-layer questions instead of chaining sequential reads.
-
-Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>.js` (omit `--session-id` for 1–2 read calls):
-
-- `inquire.js` — quick cross-layer survey across the 6 YAML `RECORD` roots, 4 Markdown spine roots, and Tier 2 `KbGraphRecord` types (semantic-first by default, compact deduplicated `hits`, optional `includeBody`, explicit `recallMode` and `truncated`).
-- `thin-ice.js` — deterministic thin-ice sweep + bounded `JudgePacket` builder.
-- `workflow-audit.js` — ordered swimlanes, actor handoffs, ungrounded/contested steps, non-monotonic ordering.
-- `behavior-audit.js` — event-storm/statechart graph, orphan nodes, unlinked guards, stale TLA+ proofs.
-- `invariant-coverage.js` — cross-surface invariant coverage matrix (`covered`, `partial`, `uncovered`, `violated`).
-- `areas.js` — live Area facts: members, breakdowns, "since this summary" delta, failing findings, and maintenance scores (`references/areas.md`).
-- `neighborhoods.js` — one dense Concept's neighborhood summaries, compact findings (`ok`, `citationCount`; pass `"includeCitations": true` for full citation objects), freshness flags, and live unassigned pool (`{"concept": "concepts/<slug>.md"}`; `references/neighborhoods.md`).
-
-### Verify a Specific Claim or Resolve a Citation
+## Resolve a citation
 
 - Run `node .rhizome/modules/kb/scripts/kb-graph.mjs cite --source <provenanceSource> --locator <passageLocator>` (or `rzm kb kb-graph --command cite --source <provenanceSource> --locator <passageLocator>`) to resolve `(provenanceSource, passageLocator)` to the exact `sources/_raw/` file path, line range, excerpt, and `quote_hash`—including multi-file locators like `2::L108`. Do not confuse `sources/` Source metadata notes with `sources/_raw/` raw transcripts.
 
-### Maintenance Actions & CLI
-
-- `rzm kb kb-graph` / `node .rhizome/modules/kb/scripts/kb-graph.mjs`: `apply`, `link`, `cite` (read-only), `supersede`, `audit` (`--verify-quotes`, `--packet`, `--packet-only`, `--emit-judge-packet <path>`), `query`, `traverse`.
-- `rzm kb verify-quotes` / `node .rhizome/modules/kb/scripts/verify-quotes.mjs`: verify (`--strict`) and compute (`--compute --source <src> --locator <loc>`) SHA-256 `quote_hash` on both Markdown `Assertion`s and YAML `KbClaim`s.
-- `rzm kb migrate-from-ao-kb` / `node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs`: preview (`--dry-run`) and apply (`--apply`) clean migration from legacy `ao-kb` setups to `kb`.
-- `node .rhizome/modules/kb/scripts/areas.mjs`: `check`, `packet --top <K>`, `apply`, `verify` (also `rzm kb areas-verify`) for Area text upkeep; agents change only summary and findings text (`references/areas.md`).
-- `node .rhizome/modules/kb/scripts/neighborhoods.mjs`: `propose-split` (a person approves `--apply`), `attach`, `check`, `packet`, `apply`, `verify` (also `rzm kb neighborhoods-verify`); `node .rhizome/modules/kb/scripts/triage.mjs`: read-only `unfiled` and `hygiene` proposal reports (`references/neighborhoods.md`).
-- `node .rhizome/modules/kb/scripts/assertions.mjs`: validated, idempotent batch mutator for Markdown `Assertion` frontmatter (`apply --input <file.jsonl|json>` or `--from-triage <report.json> --min-score <0..1>`; dry run by default, `--apply` to write; `references/curate.md`).
-- `rzm kb check` / `node .rhizome/modules/kb/scripts/check.mjs`, `rzm kb readiness`, `rzm kb index`, `rzm kb read-evidence`: health checks, readiness verification, indexing, and raw evidence reads.
+For recipe inputs, read scripts, maintenance commands and their write boundaries, see `references/primitives.md`.

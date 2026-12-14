@@ -181,7 +181,11 @@ func TestKbSkillAgentsDocAndFencedGraphQL(t *testing.T) {
 
 		for _, match := range graphQLFence.FindAllStringSubmatch(body, -1) {
 			queryBlocks++
-			_, errs := ontologyquery.Prepare(execSchema, match[1])
+			var variables map[string]any
+			if filepath.Base(file) == "SKILL.md" {
+				variables = map[string]any{"step": "F06"}
+			}
+			_, errs := ontologyquery.PrepareWithVariables(execSchema, match[1], variables)
 			require.Emptyf(t, errs, "%s:\n%s", file, match[1])
 		}
 

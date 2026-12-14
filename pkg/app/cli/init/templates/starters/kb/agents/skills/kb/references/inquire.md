@@ -8,70 +8,7 @@ For a known ID or focused question, go to §1. For a briefing, explain the workf
 
 ## 0. Progressive Disclosure Ladder: Pick the Altitude First
 
-Broad or dense-Concept questions should not start with dozens of raw assertions. Climb down only as far as the question needs; each rung is one fast read-only call. All three reads below are inquiry only: never run `areas.mjs`, `neighborhoods.mjs`, `triage.mjs`, `assertions.mjs`, or `verify-quotes.mjs` to answer a question.
-
-| Altitude | When | One call |
-| --- | --- | --- |
-| **1. Regions (`Area`)** | Whole-KB orientation, "what do we know about…", multi-domain questions | `rzm agent code execute --input '{}' < .rhizome/modules/kb/scripts/reads/areas.js` (regions, live counts, summaries, staleness; `references/areas.md`) |
-| **2. Dense cities (`Neighborhood`)** | The question centers on one `Concept` with many assertions, or a search hit lands in `neighborhoods/` | `rzm agent code execute --input '{"concept": "concepts/<slug>.md"}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js` |
-| **3. Targeted leaves** | Delta claims, unassigned claims, exact numbers, quotes, stakeholder briefs | Inline drill-down below, then §1's golden pattern for anything outside the Concept |
-
-`reads/neighborhoods.js` returns, for the Concept, `split`, `eligibleCount`, the live `unassignedCount` (with `unassigned` headlines when 30 or fewer), and per neighborhood its `title`, cross-kind `summary` (facts, decisions, risks, and open questions together), compact `findings` (`text`, `ok`, `citationCount` by default so small cities stay inline under 6 KiB; pass `"includeCitations": true` for full per-finding `citations` objects), `summarizedAt`, `membershipUpdatedAt`, `membershipStale`, `memberCount`, `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `restrictedCount`, `tooBig`, `clientWithheld`, and `fresh`. Pass `"audience": "client"` for client-facing answers. When `split` is `false` the Concept has no neighborhoods: go to Altitude 3 or §1 directly. To find which neighborhood covers a topic across the KB, add `neighborhood(semantic: ["<topic>"], first: 10) { path title concept { path } }` to a §1 query.
-
-**Decide from the freshness flags:**
-
-- **Answer from summaries** when the relevant neighborhoods have `fresh === true`, the Concept's `unassignedCount === 0`, and `clientWithheld === false`: for orientation or synthesis questions, answer from the summaries and cite the findings' verified member links directly. Skip extra Markdown bodies if the graph check agrees.
-- **Fetch only the delta** when a relevant neighborhood is stale (`newSince > 0`, `editedMembers > 0`, `retiredMembers > 0`, `failingFindings > 0`, or `membershipStale` is `true`), when `unassignedCount > 0`, or when `clientWithheld` is `true`: read the new, edited, and unassigned claims with the drill-down below, and treat the stale summary as context, not evidence.
-- **Always drill into leaves** for load-bearing numbers, verbatim quotes, and stakeholder briefs: read the one or two matching neighborhoods' members and open each cited claim's `provenanceSource` / `passageLocator` passage with the citation resolver (§1 Call 2).
-
-**Altitude 3 drill-down (one call):** the read scripts share `neighborhoods-core.mjs`, so an inline script can load the same live city and return only the leaves you need, with bodies, under ~6 KB:
-
-```bash
-rzm agent code execute <<'JS'
-const { pathToFileURL } = await import("node:url");
-const core = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/lib/neighborhoods-core.mjs`).href);
-const gql = async (query) => {
-  const r = await rzm.ontologyQuery({ query });
-  if (!r.ok || r.payload?.errors?.length) throw new Error(r.payload?.errors?.[0]?.message ?? r.stderr ?? "query failed");
-  return r.payload.data;
-};
-const concept = "concepts/clm.md", audience = "internal";
-const want = new Set([/* neighborhood titles to zoom into; empty = only stale ones */]);
-const city = await core.readConceptNeighborhoods(gql, concept, { audience });
-const byPath = new Map(city.rows.map((r) => [r.path, r]));
-const later = (t, s) => t && (!s || Date.parse(t) > Date.parse(s));
-const pick = [];
-for (const n of city.neighborhoods) {
-  const zoom = want.size ? want.has(n.title) : !n.fresh;
-  if (!zoom) continue;
-  for (const p of n.memberPaths) {
-    const r = byPath.get(p);
-    if (!r) continue;
-    if (want.size || n.membershipStale || n.failingFindings > 0 || n.clientWithheld || later(r.createdAt, n.summarizedAt) || later(r.updatedAt, n.summarizedAt)) {
-      pick.push({ neighborhood: n.title, ...r });
-    }
-  }
-}
-for (const r of city.unassigned) pick.push({ neighborhood: null, ...r });
-const shown = pick.filter((r) => audience !== "client" || !core.isRestricted(r)).slice(0, 25);
-const files = shown.length ? await rzm.files({ inputs: shown.map((r) => r.path), includeContent: true, dedupe: false, budgetChars: 9000 }) : null;
-if (files && !files.ok) return files;
-const entries = files?.payload?.files ?? [];
-const body = new Map(entries.map(f => [f.path, f.content?.replace(/^---[\s\S]*?---\n/, "").slice(0, 300)]));
-return {
-  concept, unassignedCount: city.unassignedCount,
-  leaves: shown.map((r) => ({ neighborhood: r.neighborhood, kbId: r.kbId, path: r.path, kind: r.kind, confidence: r.confidence, headline: r.headline, excerpt: body.get(r.path) ?? null })),
-  omitted: pick.length - shown.length,
-  missing: shown.map(r => r.path).filter(path => !body.has(path)),
-  warnings: files?.payload?.warnings, remaining: files?.payload?.remaining,
-  omissions: entries.filter(f => f.contentTruncated || f.contentOmittedReason || f.content == null)
-    .map(({ path, contentTruncated, contentOmittedReason }) => ({ path, contentTruncated, contentOmittedReason })),
-  truncatedFiles: (files?.payload?.remaining ?? 0) + (files?.payload?.files ?? []).filter((f) => f.contentTruncated || f.contentOmittedReason).length,
-};
-JS
-```
-
-Disclose missing paths, omissions, `omitted` (restricted leaves withheld from a client answer plus any past the 25-leaf cap) and `truncatedFiles`. A summary is Agent-written text verified only for its citations: label it as a neighborhood summary, not authored truth, and never quote a `clientWithheld` summary to a client.
+For broad questions, use [Area and Neighborhood reads](#7-area-and-neighborhood-reads) before opening individual assertions. Skip that survey for a known step.
 
 ## 1. Compose Your Own Query (Inline Code Mode First)
 
@@ -79,9 +16,11 @@ Disclose missing paths, omissions, `omitted` (restricted leaves withheld from a 
 > 1. Use inline `rzm agent code execute <<'JS'` with top-level `await`, dynamic `import()` and a JSON return value. No `require()`.
 > 2. Skip session setup for 1–2 stateless reads. Reuse a session for continuing work or deduplication.
 > 3. Check every operation's `ok`, errors, warnings and coverage. For files compare requested and returned paths, per-file `contentOmittedReason` and `contentTruncated`, and batch `remaining`.
-> 4. Aim below 6 KiB. On spill read `.result` from `outputFile` selectively. Do not rerun. Use the `rhizome` skill for unfamiliar mechanics.
+> 4. 6 KiB fits inline. Keep a larger result if it avoids a follow-up. On spill read the needed `.result` from `outputFile` once. Use the `rhizome` skill for unfamiliar mechanics.
 
-### Call 1: What happened at step F06, and is it still true?
+### Call 1: What happened at step F06, and is it fixed?
+
+Change `step` and the fields that decide the answer. This internal, single-product example assumes a trusted installed KB reader, unique source keys, Source notes in `sources/` and small raw text files. Adapt the path selector to the actual layout. It keeps both reports and checks in one execution. Omit the checks or raw reads when the question only needs graph status. For a client, use the audience-filtered route above. Never execute untrusted project code.
 
 Use an exact ID when known. For a topic, discover likely items and claims with §3 first. Feed selected IDs into the same script when the next question is predictable. Group compatible roots. If optional semantic discovery might fail, keep it in a separate operation with `Promise.allSettled` and check each outcome. Preserve exact evidence on failure.
 
@@ -90,7 +29,7 @@ rzm agent code execute <<'JS'
 const step = "F06";
 const coverage = [];
 async function read(query, variables) {
-  const r = await rzm.ontologyQuery({ query, variables });
+  const r = await rzm.ontologyQuery({ query, variables }).catch(e => ({ ok: false, stderr: String(e) }));
   const p = r.payload ?? {};
   const ok = r.ok && !p.errors?.length;
   coverage.push({ ...p.extensions, ok, errors: p.errors, warnings: p.warnings ?? p.extensions?.warnings,
@@ -102,34 +41,101 @@ const first = await read(`query Trace($step: String!) {
     kbId name notePath products
   }
   claims: kbClaim(first: 6, filters: [{field:"subjectIds", op:eq, value:$step}]) {
-    kbId headline statement kind status predicate validFrom validUntil notePath
+    ref { ref } kbId headline subjectIds kind status predicate validFrom validUntil notePath provenanceSpeaker
     objectIds evidenceIds provenanceSource passageLocator provenanceQuoteHash
-    objects(first: 3) { __typename ... on KbEndpoint { kbId } ... on KbRule { title severity } }
-    evidence(first: 2) { __typename ... on KbEndpoint { kbId } ... on Source { path sourcePaths recordedDate } }
+    objects(first: 3) { __typename ... on KbEndpoint { kbId } ... on NoteNode { path } ... on KbRule { title severity } }
+    evidence(first: 2) { __typename ... on KbEndpoint { kbId } ... on NoteNode { path } ... on Source { sourcePaths recordedDate headline } }
   }
 }`, { step });
 const { items = [], claims = [] } = first.data;
 if (!first.ok || items.length !== 1)
   return { coverage, partial: first.data, gap: "Resolve step identity or query failure" };
 const ids = [...new Set(claims.map(c => c.kbId).filter(Boolean))];
-const next = ids.length ? await read(`query Responses($ids: [String!]!) {
+if (!ids.length) return { items, claims, coverage, gap: "No claim IDs to trace. Check the step directly for verification." };
+const targets = [...new Set([step, ...ids, ...claims.flatMap(c => c.objectIds ?? [])])];
+const next = await read(`query Responses($ids: [String!]!, $targets: [String!]!) {
+  checks: kbCheck(first: 6, filters: [{field:"subjectIds", op:in, values:$targets}]) {
+    kbId subjectIds latestRun verifiedCommit evalStatus notePath
+  }
+  verification: kbCheck(first: 6, filters: [{field:"verifiesIds", op:in, values:$targets}]) {
+    kbId verifiesIds latestRun verifiedCommit evalStatus notePath
+  }
   incoming: kbClaim(first: 6, filters: [{field:"objectIds", op:in, values:$ids}]) {
     kbId subjectIds objectIds headline predicate status validFrom validUntil notePath provenanceSource passageLocator
+    subjects(first: 3) {
+      __typename ... on Node { ref { ref } } ... on KbEndpoint { kbId }
+      ... on NoteNode { path }
+      ... on Source { sourcePaths recordedDate headline }
+      ... on KbClaim { headline status validFrom validUntil notePath provenanceSource passageLocator provenanceSpeaker }
+      ... on Assertion { headline status validFrom validUntil provenanceSource provenanceLocator provenanceSpeaker }
+    }
   }
-}`, { ids }) : null;
+}`, { ids, targets });
 const gaps = [];
-for (const c of claims) {
-  for (const [field, keys] of [["objects", c.objectIds], ["evidence", c.evidenceIds]]) {
-    const returned = c[field]?.filter(Boolean).length ?? 0;
-    if (returned < (keys?.length ?? 0))
-      gaps.push({ claim: c.kbId, field, returned, expected: keys.length });
+const incoming = next?.data.incoming ?? [];
+for (const c of [...claims, ...incoming]) {
+  for (const [field, keys] of [["objects", c.objectIds], ["evidence", c.evidenceIds], ["subjects", c.subjectIds]]) {
+    if (!(field in c)) continue;
+    const rows = (c[field] ?? []).filter(Boolean);
+    const unresolved = (keys ?? []).filter(id => rows.filter(r =>
+      r.kbId === id || r.path?.split("/").pop().replace(/\.md$/, "") === id).length !== 1);
+    if (unresolved.length || rows.length !== (keys?.length ?? 0))
+      gaps.push({ claim: c.kbId, field, returned: rows.length, expected: keys?.length ?? 0, unresolved });
   }
 }
-return { items, claims, incoming: next?.data.incoming, coverage, gaps };
+const seen = new Set(claims.map(c => c.ref?.ref).filter(Boolean));
+const linked = [];
+for (const { subjects } of incoming) {
+  for (const row of subjects ?? []) {
+    const ref = row?.ref?.ref;
+    if (row && (!ref || !seen.has(ref))) {
+      linked.push(row);
+      if (ref) seen.add(ref);
+    }
+  }
+}
+const evidence = [...claims.flatMap(c => c.evidence ?? []), ...linked];
+const sources = new Map(evidence.filter(s => s?.__typename === "Source").map(s => [s.path, s]));
+const cited = [...claims, ...linked, ...incoming].filter(c => c.provenanceSource);
+const find = key => [...sources.values()].filter(s => s.kbId === key || s.path === key || s.path.split("/").pop() === key + ".md");
+const missing = [...new Set(cited.map(c => c.provenanceSource).filter(key => !find(key).length))];
+if (missing.length) {
+  const paths = missing.map(key => key.endsWith(".md") ? key : "sources/" + key + ".md");
+  const more = await read(`query Sources($ids: [String!]!, $paths: [String!]!) {
+    byId: source(first: 8, filters: [{field:"kbId", op:in, values:$ids}]) { path kbId sourcePaths }
+    byPath: source(first: 8, filters: [{field:"notePath", op:in, values:$paths}]) { path kbId sourcePaths }
+  }`, { ids: missing, paths });
+  if (more.ok) for (const s of [...more.data.byId, ...more.data.byPath]) sources.set(s.path, s);
+}
+const citations = cited.map(c => {
+  const source = c.provenanceSource, locator = c.passageLocator ?? c.provenanceLocator;
+  const matches = find(source);
+  const paths = matches.length === 1 ? matches[0].sourcePaths : [];
+  const line = /^L([1-9]\d*)$/.exec(locator)?.[1];
+  return { claim: c.kbId, source, locator, line: Number(line) || null, path: paths?.length === 1 ? paths[0] : null };
+});
+const paths = [...new Set(citations.filter(c => c.line && c.path?.startsWith("sources/_raw/")).map(c => c.path))].slice(0, 3);
+const { pathToFileURL } = await import("node:url");
+const reader = paths.length ? await import(pathToFileURL(process.cwd() + "/.rhizome/modules/kb/scripts/read-evidence.mjs").href).catch(() => null) : null;
+const raw = new Map(await Promise.all(paths.map(async path => {
+  try {
+    if (!reader) return [path, null];
+    const { content } = await reader.readEvidence(process.cwd(), path);
+    return [path, content.split(/\r?\n/)];
+  } catch { return [path, null]; }
+})));
+const passages = citations.map(c => {
+  const text = c.line && raw.get(c.path)?.[c.line - 1];
+  return text?.trim() ? { ...c, text } : { ...c, gap: "Resolve the source, file and line before quoting" };
+});
+return { items, claims, incoming: incoming.map(({ subjects, ...edge }) => edge), linked, coverage, gaps,
+  checks: next.data.checks, verification: next.data.verification, passages };
 JS
 ```
 
-A complete root can have incomplete nested lists. Resolve any relevant `gaps` using the authored IDs or increase just that claim's nested limit. Match IDs or source file stems, never array positions. Keep relation claims for this trace. Check incoming `challenges`, `contradicts`, `resolves` and `supersedes` edges, dates and original passages. For an incoming supersession, follow its `subjectIds` to the replacement and verify its status, dates and source. For “is it fixed?”, also check `kbCheck` records for the step and rule, their `latestRun` and `verifiedCommit`. A proposed fix cannot establish current behavior. Stop when the evidence answers the question. Otherwise name the missing observation.
+The raw reader loads each selected file once. For large files use targeted line reads. For ambiguous sources, missing paths, complex locators or quote hash verification, use the resolver below. Cite a returned passage by its raw path and line. Cite a graph statement by note path and record ID. An omitted edge warrants another read when it could change the answer or the user needs the complete set. Avoid rereading raw files for line numbers. Compare check IDs across both aliases before counting. A failed or capped check query leaves verification unknown.
+
+A complete root can have incomplete nested lists. Resolve any relevant `gaps` using the authored IDs or increase just that claim's nested limit. Match IDs or source file stems, never array positions. Keep relation claims for this trace. Check incoming `challenges`, `contradicts`, `resolves` and `supersedes` edges, dates and original passages. Join incoming `subjectIds` to `linked` or the original claims by unique `kbId` or file stem. A missing ID or ambiguous match needs resolution. Check each replacement’s status, effective dates and source as of the question. Follow another hop only if a challenge, stale record or superseded replacement could change the conclusion. For “is it fixed?”, also check `kbCheck` records for the step, traced claims and rules, their `latestRun` and `verifiedCommit`. A proposed fix cannot establish current behavior. Stop when the evidence answers the question. Otherwise name the missing observation.
 
 For a count by status, add `groupCounts(type:"KbClaim", by:[{field:"status"}], filters:[{field:"subjectIds",op:eq,value:$step}], first:8) { total groups { values count } truncated }` to Trace. Check the grouping and truncation. For a larger join, page narrow fields, deduplicate IDs, compute before sampling and retain examples of counterevidence. `kb-workflow-trace` caps steps and claims at 200 each. Join by parent and subject before counting.
 
@@ -140,33 +146,10 @@ For a count by status, add `groupCounts(type:"KbClaim", by:[{field:"status"}], f
 - **Names, acronyms, and quoted phrases need exact lanes.** `semantic:` is weak for a person or an acronym. Query the actor (`kbItem(text: "<name>", filters: [{ field: "kind", op: in, values: ["actor"] }])`), the claims that mention it (`kbClaim(text: "<name>")`) and the ones the person said (a `provenanceSpeaker` filter), and `assertion(text: "<name>")`. Grep assertion headlines and speakers only to add to those.
 - **Lists from a meeting.** For "what were the N things X said", read the cited raw passage (Call 2). A summary or a semantic hit can drop an item.
 
-### Call 2 (optional): Verify a specific claim, resolve a citation, or slice a raw transcript
+### Call 2 (optional): Resolve a remaining citation gap
 
 - **Verify a specific claim or resolve a citation:** run `node .rhizome/modules/kb/scripts/kb-graph.mjs cite --source <provenanceSource> --locator <passageLocator>` (or `rzm kb kb-graph --command cite --source <provenanceSource> --locator <passageLocator>`). Inspect the returned path, range, excerpt and `quote_hash` even on success. A missing raw path can yield an empty excerpt from the Source note. For multi-file locators such as `2::L108`, verify which file supplied the passage.
-- **Slice a known raw file in code mode:** when you need verbatim wording from `sources/_raw/...` referenced by Call 1; request a budget large enough to cover the target line window, slice just the exact lines so stdout stays small, and check `contentTruncated` / `contentOmittedReason` / `lines.length < end` before treating the excerpt as complete (fall back to `kb-graph.mjs cite` for oversized raw files or multi-file locators):
-
-```bash
-rzm agent code execute <<'JS'
-const path = "sources/_raw/2026-03-10-intake-review.txt";
-const start = 115, end = 145;
-const files = await rzm.files({ inputs: [path], includeContent: true, dedupe: false, budgetChars: 120000 });
-if (!files.ok) return files;
-const f = files.payload.files.find(entry => entry.path === path);
-const lines = (f?.content ?? "").split(/\r?\n/);
-const contentTruncated = Boolean(f?.contentTruncated);
-const contentOmittedReason = f?.contentOmittedReason ?? null;
-const incomplete = !f?.content || files.payload.remaining > 0 || contentTruncated || Boolean(contentOmittedReason) || lines.length < end;
-return {
-  path,
-  warnings: files.payload.warnings, remaining: files.payload.remaining,
-  lines: incomplete ? [] : lines.slice(start - 1, end).map((text, i) => `${start + i}: ${text}`),
-  totalLinesRead: lines.length,
-  incomplete,
-  contentTruncated,
-  contentOmittedReason,
-};
-JS
-```
+- A raw text path can be absent from `rzm.files` even when its Source note is indexed. For the single-line case, use the check above in the original execution. For line ranges verify the whole window and preserve original line numbers. Carry through missing or unreadable files as gaps.
 
 Add `neighborhood(direction: BOTH, first: 15) { truncated edges { direction relation target { notePath typeName } } }` or `localGraph(nodeLimit: 40, edgeLimit: 80)` when you need graph topology (noting that `localGraph` uses its own selection shape—`nodes { ... } edges { source target relation }` with scalar IDs rather than nested `target { notePath }`, see §3 below).
 
@@ -218,7 +201,7 @@ return reads.map((x, i) => {
   if (x.status === "rejected") return { mode, ok:false, reason:String(x.reason) };
   const r = x.value, p = r.payload ?? {};
   return { mode, ok:r.ok && !p.errors?.length, rows:p.data, coverage:p.extensions,
-    warnings:p.warnings, errors:p.errors, failure:r.ok ? undefined : [r.diagnostic, r.stderr] };
+    warnings:p.extensions?.warnings, errors:p.errors, failure:r.ok ? undefined : [r.diagnostic, r.stderr] };
 });
 JS
 ```
@@ -282,7 +265,7 @@ query DataBehaviorChecks {
 ## 4. Answering Discipline (`SPEC-0135 R1`)
 
 - **Open primary sources before asserting details.** GraphQL search results are candidate pointers; inspect the referenced raw passage (`sources/_raw/...`) or source note for any load-bearing quote.
-- **Never run `verify-quotes.mjs` during read-only Q&A.** Cite existing `provenanceSource`/`passageLocator` fields and read raw passages via `rzm.files` when quoting verbatim (reserve `verify-quotes.mjs --strict` for `ingest`, `model`, and `challenge` audits).
+- **Never run `verify-quotes.mjs` during read-only Q&A.** Cite existing `provenanceSource`/`passageLocator` fields and use the scoped reader in §1 or a verified raw file read when quoting verbatim (reserve `verify-quotes.mjs --strict` for `ingest`, `model`, and `challenge` audits).
 - **Label every layer explicitly:**
   - *Authored records:* cite exact `kbId` and `notePath`, plus `provenanceSource` + `passageLocator` + `quote_hash` status.
   - *Deterministic checks:* name the script or rule code (e.g., `UNCOVERED_INVARIANT`, `DUPLICATE_ORIGIN_INFLATION`).
@@ -315,27 +298,28 @@ For "what's owed", "what's overdue", "what does Sam owe", or meeting prep, read 
 rzm agent code execute --input '{"owner":"act-sam-lee"}' <<'JS'
 const args = input?.input ?? input ?? {};
 const today = args.today ?? new Date().toLocaleDateString("en-CA"); // local YYYY-MM-DD
+const owner = args.owner ? `, {field: "ownerIds", op: eq, value: ${JSON.stringify(args.owner)}}` : "";
 const r = await rzm.ontologyQuery({ query: `{
-  kbClaim(first: 2000, filters: [{ field: "kind", op: in, values: ["follow-up"] }, { field: "status", op: in, values: ["open"] }]) {
-    kbId headline due when validFrom ownerIds subjectIds products provenanceSource passageLocator ref { notePath }
+  kbClaim(first: 50, filters: [{field:"kind", op:eq, value:"follow-up"}, {field:"status", op:eq, value:"open"}${owner}]) {
+    kbId headline status due when validFrom ownerIds subjectIds products provenanceSource passageLocator ref { notePath }
     owner { name organization { name } }
   }
 }` });
 if (!r.ok || r.payload?.errors?.length) throw new Error(r.payload?.errors?.[0]?.message ?? r.stderr ?? "query failed");
 const coverage = r.payload.extensions?.typedRoots?.kbClaim;
-if (coverage?.status !== "complete") return { coverage, gap: "Page or narrow before listing all follow-ups" };
+const warnings = r.payload.extensions?.warnings;
+const gap = coverage?.status === "complete" ? undefined : "Page or narrow before listing all follow-ups";
 // A record under products/<slug>/model/ belongs to that product; "today" and "this-week" are owed
 // that day and that week's Friday.
 const scope = (c) => { const m = /^products\/([^/]+)\/model\//.exec(c.ref?.notePath ?? ""); return m ? [m[1]] : (c.products ?? []); };
 const friday = (iso) => { const d = new Date(`${iso}T12:00:00`), day = d.getDay(); d.setDate(d.getDate() + (day === 6 ? 6 : day === 0 ? 5 : 5 - day)); return d.toLocaleDateString("en-CA"); };
 const owed = (c) => c.due ?? (c.validFrom && c.when === "today" ? c.validFrom : c.validFrom && c.when === "this-week" ? friday(c.validFrom) : undefined);
 const open = r.payload.data.kbClaim
-  .filter((c) => !args.owner || (c.ownerIds ?? []).includes(args.owner))
   .filter((c) => !args.product || scope(c).some((p) => p === "*" || p === args.product))
   .map((c) => ({ ...c, owedBy: owed(c) }));
-const row = (c) => ({ id: c.kbId, headline: c.headline, owner: (c.owner ?? []).map((o) => [o.name, o.organization?.name].filter(Boolean).join(", ")), owedBy: c.owedBy ?? c.when ?? "unspecified", inferred: !c.due && !!c.owedBy, subjects: c.subjectIds, source: c.provenanceSource, locator: c.passageLocator });
+const row = (c) => ({ id: c.kbId, path: c.ref.notePath, status: c.status, validFrom: c.validFrom, headline: c.headline, owner: (c.owner ?? []).map((o) => [o.name, o.organization?.name].filter(Boolean).join(", ")), owedBy: c.owedBy ?? c.when ?? "unspecified", inferred: !c.due && !!c.owedBy, subjects: c.subjectIds, source: c.provenanceSource, locator: c.passageLocator });
 return {
-  today,
+  today, coverage, warnings, gap,
   overdue: open.filter((c) => c.owedBy && c.owedBy < today).map(row),
   upcoming: open.filter((c) => c.owedBy && c.owedBy >= today).sort((a, b) => a.owedBy.localeCompare(b.owedBy)).map(row),
   undated: open.filter((c) => !c.owedBy).map(row),
@@ -343,4 +327,76 @@ return {
 JS
 ```
 
-Before calling one overdue in an answer, check the later Sources for evidence it was done that nobody has recorded yet, and say "open in the KB" rather than "not done". List recently closed ones with the same query filtered to `status` `done`, and follow each one's `resolves` relation to the closing passage.
+For a long Source, keep dated passages about the exact item, including earlier unresolved prerequisites and citations alongside later updates. A newer paragraph about another task cannot resolve this one. For a register, report "open in the KB" as of the selected date. For "should we send this again?", narrow to the relevant owner and deliverable. Before returning, adapt §1's Responses query with distinct follow-up IDs as `ids`. Match `resolves` by `objectIds` and read its subject's cited passage. Check later Sources for the same deliverable and recipient if the link is missing or stale. A plan or draft proves intent. A dated sent message can establish dispatch even while the follow-up is open. Report receipt separately. If the decisive source is inaccessible, leave delivery unknown. A read never closes a record or sends a message.
+
+## 7. Area and Neighborhood reads
+
+Broad or dense-Concept questions should not start with dozens of raw assertions. Climb down only as far as the question needs; each rung is one fast read-only call. All three reads below are inquiry only: never run `areas.mjs`, `neighborhoods.mjs`, `triage.mjs`, `assertions.mjs`, or `verify-quotes.mjs` to answer a question.
+
+| Altitude | When | One call |
+| --- | --- | --- |
+| **1. Regions (`Area`)** | Whole-KB orientation, "what do we know about…", multi-domain questions | `rzm agent code execute --input '{}' < .rhizome/modules/kb/scripts/reads/areas.js` (regions, live counts, summaries, staleness; `references/areas.md`) |
+| **2. Dense cities (`Neighborhood`)** | The question centers on one `Concept` with many assertions, or a search hit lands in `neighborhoods/` | `rzm agent code execute --input '{"concept": "concepts/<slug>.md"}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js` |
+| **3. Targeted leaves** | Delta claims, unassigned claims, exact numbers, quotes, stakeholder briefs | Inline drill-down below, then §1's golden pattern for anything outside the Concept |
+
+`reads/neighborhoods.js` returns, for the Concept, `split`, `eligibleCount`, the live `unassignedCount` (with `unassigned` headlines when 30 or fewer), and per neighborhood its `title`, cross-kind `summary` (facts, decisions, risks, and open questions together), compact `findings` (`text`, `ok`, `citationCount` by default so small cities stay inline under 6 KiB; pass `"includeCitations": true` for full per-finding `citations` objects), `summarizedAt`, `membershipUpdatedAt`, `membershipStale`, `memberCount`, `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `restrictedCount`, `tooBig`, `clientWithheld`, and `fresh`. Pass `"audience": "client"` for client-facing answers. When `split` is `false` the Concept has no neighborhoods: go to Altitude 3 or §1 directly. To find which neighborhood covers a topic across the KB, add `neighborhood(semantic: ["<topic>"], first: 10) { path title concept { path } }` to a §1 query.
+
+**Decide from the freshness flags:**
+
+- **Answer from summaries** when the relevant neighborhoods have `fresh === true`, the Concept's `unassignedCount === 0`, and `clientWithheld === false`: for orientation or synthesis questions, answer from the summaries and cite the findings' verified member links directly. Skip extra Markdown bodies if the graph check agrees.
+- **Fetch only the delta** when a relevant neighborhood is stale (`newSince > 0`, `editedMembers > 0`, `retiredMembers > 0`, `failingFindings > 0`, or `membershipStale` is `true`), when `unassignedCount > 0`, or when `clientWithheld` is `true`: read the new, edited, and unassigned claims with the drill-down below, and treat the stale summary as context, not evidence.
+- **Always drill into leaves** for load-bearing numbers, verbatim quotes, and stakeholder briefs: read the one or two matching neighborhoods' members and open each cited claim's `provenanceSource` / `passageLocator` passage with the citation resolver (§1 Call 2).
+
+**Altitude 3 drill-down (one call):** the read scripts share `neighborhoods-core.mjs`, so an inline script can load the same live city and return only the leaves you need, with selected passages. Adapt the Concept, neighborhood titles and paragraph terms to the question. Leave `want` empty for stale neighborhoods only.
+
+```bash
+rzm agent code execute <<'JS'
+const { pathToFileURL } = await import("node:url");
+const core = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/lib/neighborhoods-core.mjs`).href);
+const gql = async (query) => {
+  const r = await rzm.ontologyQuery({ query });
+  if (!r.ok || r.payload?.errors?.length) throw new Error(r.payload?.errors?.[0]?.message ?? r.stderr ?? "query failed");
+  return r.payload.data;
+};
+const concept = "concepts/clm.md", audience = "internal";
+const want = new Set();
+const city = await core.readConceptNeighborhoods(gql, concept, { audience });
+const byPath = new Map(city.rows.map((r) => [r.path, r]));
+const later = (t, s) => t && (!s || Date.parse(t) > Date.parse(s));
+const pick = [];
+for (const n of city.neighborhoods) {
+  const zoom = want.size ? want.has(n.title) : !n.fresh;
+  if (!zoom) continue;
+  for (const p of n.memberPaths) {
+    const r = byPath.get(p);
+    if (!r) continue;
+    if (want.size || n.membershipStale || n.failingFindings > 0 || n.clientWithheld || later(r.createdAt, n.summarizedAt) || later(r.updatedAt, n.summarizedAt)) {
+      pick.push({ neighborhood: n.title, ...r });
+    }
+  }
+}
+for (const r of city.unassigned) pick.push({ neighborhood: null, ...r });
+const eligible = pick.filter(r => audience !== "client" || !core.isRestricted(r));
+const shown = [...new Map(eligible.map(r => [r.path, r])).values()].slice(0, 12);
+const files = shown.length ? await rzm.files({ inputs: shown.map((r) => r.path), includeContent: true, dedupe: false, budgetChars: 9000 }) : null;
+if (files && !files.ok) return files;
+const entries = files?.payload?.files ?? [];
+const body = new Map(entries.map(f => {
+  const parts = f.content?.replace(/^---[\s\S]*?---\n/, "").trimEnd().split(/\r?\n\s*\r?\n/);
+  const excerpts = parts?.filter((p, i) => i === 0 || i === parts.length - 1 || /intake|alert|pending|blocked|supersed|contradict/i.test(p));
+  return [f.path, { excerpts, clipped: excerpts?.length < parts?.length }];
+}));
+return {
+  concept, unassignedCount: city.unassignedCount,
+  leaves: shown.map((r) => ({ neighborhood: r.neighborhood, kbId: r.kbId, path: r.path, kind: r.kind, confidence: r.confidence, headline: r.headline, ...body.get(r.path) })),
+  omitted: pick.length - shown.length,
+  missing: shown.map(r => r.path).filter(path => !body.has(path)),
+  warnings: files?.payload?.warnings, remaining: files?.payload?.remaining,
+  omissions: entries.filter(f => f.contentTruncated || f.contentOmittedReason || f.content == null)
+    .map(({ path, contentTruncated, contentOmittedReason }) => ({ path, contentTruncated, contentOmittedReason })),
+  truncatedFiles: (files?.payload?.remaining ?? 0) + (files?.payload?.files ?? []).filter((f) => f.contentTruncated || f.contentOmittedReason).length,
+};
+JS
+```
+
+Disclose missing paths, omissions, `omitted` (withheld, repeated or beyond the 12-leaf cap) and `truncatedFiles`. A summary is Agent-written text verified only for its citations: label it as a neighborhood summary, not authored truth, and never quote a `clientWithheld` summary to a client.

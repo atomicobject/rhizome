@@ -2,33 +2,33 @@
 
 `rzm agent code execute` runs a JavaScript function body with an `rzm` client already connected to this vault.
 
-Choose the execution shape by the task:
+## Plan the first read
 
-- **Dynamic inline `rzm agent code execute <<'JS'`** is the default for **bespoke, open-ended, or nuanced cross-layer retrieval**: compose `rzm.queryRecipe`, `rzm.ontologyQuery` (`semantic:`, `filters:`, 1-hop typed relations, `neighborhood`/`localGraph`), `rzm.ontologyQuerySchema`, `rzm.semanticQuery`, and batched `rzm.files({ inputs, includeContent: true })`, then filter, join, and project *inside JavaScript* to return one compact payload in **1 step and minimal tokens**—instead of dumping large undifferentiated catalogs or running N sequential `read_file` calls.
-- **Saved scripts (`scripts/*.js` with `--input`)** earn their keep for **deterministic, repeatable operations** (fixed audit rules, validated mutations, bounded orientation packets, strict sensitivity or audience filtering); see `references/skill-scripts.md`.
-- **Direct CLI** fits one simple call or offline `rzm diagnostics` reads.
+Use the direct CLI for one lookup. For a multi-step question, write one inline `rzm agent code execute <<'JS'` program that returns the evidence needed to answer. Ask what you would do with each likely result. Put predictable follow-ups in the program. Leave a new model round for a material ambiguity, changed scope or missing evidence that requires judgment.
 
-```bash
-rzm agent code execute <<'JS'
-const found = await rzm.files({ inputs: ["README.md"], includeContent: false });
-return found.ok ? found.payload : found;
-JS
-```
+- **Known note and updates.** In one execution, discover links, select distinct paths, then read the original and decisive updates together. See the [worked example](skill-authoring.md#follow-references-in-one-model-round-trip). For small known paths, skip discovery and call `rzm.files` directly.
+- **Structured question.** Put compatible roots and cheap relations in one GraphQL query. Feed returned IDs into one detail batch. Include the observations that could overturn the apparent answer, even if the question sounds like a simple status check.
+- **Independent sources.** Ask the host for independent authorized reads in the same turn. Keep connector access with the host. Within code mode, use `Promise.allSettled` for independent bounded calls when one failure should leave the other usable. Inspect both rejections and fulfilled `ok: false` results. A file batch beats a promise per file.
+- **Fixed contract.** Reuse a suitable recipe, audit, audience filter or validated writer. See `references/skill-scripts.md`. Keep question-specific selection inline.
 
-1–2 stateless read-only `rzm agent code execute <<'JS'` calls need **no `--session-id`** and no prior `rzm agent start`. Reserve `rzm agent start --intent "<task>"` (passing `--session-id <id>`) for multi-turn workflows or when reusing session context and cross-call content deduplication. Top-level `await` and `return` work in an ESM-only runner (use dynamic `await import("node:fs")`, never `require()`). The body can also come from `--code '<body>'` or a stdin redirect from a file. The command prints `{ ok, result }` where `result` is whatever the script returned. Node.js must be on PATH. No imports, generated files, or cleanup code are needed.
+Top-level `await` and `return` work in the ESM runner. Use dynamic `await import("node:fs")`, never `require()`. The body can also come from `--code '<body>'` or stdin. The CLI prints `{ ok, result }` for a small success. Node.js must be on PATH. No client generation is required.
 
 ## Get the first useful result
 
 For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` directly (omit `inputs` when the recipe takes none; note plural `inputs`, unlike CLI `--input`). Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. For a global helper missing from the selected fragment, filter full-schema discovery inside JavaScript.
 
-Describe unfamiliar operation inputs together in one `code describe` call. Reuse those contracts and the session across scripts. Identity lookup is needed only when the question actually selects a configured person. Batch independent reads, and return the small result plus its warnings and pagination state rather than entire discovery catalogs.
+Use the inputs and result paths already supplied by the domain skill. For a known recipe, check `q.ok` and `q.payload.result.errors` before selecting from `q.payload.result.data`. For `rzm.ontologyQuery({ query, variables })` the data and errors are directly under `payload`. If a contract is missing, describe unfamiliar inputs together in one `code describe` call. Look up identity only when the question selects a configured person. Batch refs or files and return selected evidence with warnings and pagination state.
 
 ### Decide what else to read
+
+Reuse results for the same scope, revision and time window. A citation needs a stable path or ref and a deciding passage. Preserve line numbers when required so you can cite the passage without a second read. On a known loopback denial, request the required permission for just the blocked command (see [runtime access](#runtime-access-and-sandbox-recovery)). Preserve successful reads.
+
+Keep a small selected record whole when sampling would cost another turn. For a long record, inspect the fetched text before clipping. Number lines before filtering with `content.split(/\r?\n/).map((text, i) => ({ line: i + 1, text }))`. Keep the original terms alongside the current state. Taking only the first or last lines can lose either one. Select dated passages about the specific item, its unresolved prerequisites, contrary evidence and direct delivery. Keep surrounding attribution, links and locators. Include the later update separately. Progress on another item cannot close this one. Stop when the evidence supports the answer, even if unrelated material remains unread.
 
 - Start with a known ID, path or symbol. For a topic, search two phrasings and check exact names. Use the graph to find an authoritative source, a counterexample or a later decision. Keep a visited set for cycles and distinguish independent origins from retellings.
 - Limit work before projecting output. Filter, sort and bound indexed fields first. For sparse sections, check presence (such as `notePath`) first, then batch only selected refs. Skip empty batches. Pulling `content`, `workspace` or `locator` across a collection can open every file before a JavaScript slice runs. See `references/skill-scripts.md` for a worked example.
 - Put compatible roots in one GraphQL operation. Up to four groups can run concurrently. Roots sharing the metadata inventory (including typed `find:`) run together sequentially. Keep optional semantic discovery separate if its failure could hide an exact result. Use `Promise.allSettled` for independent calls and inspect both rejections and fulfilled values with `ok:false`.
-- When the next step is predictable, collect IDs from the first result and query the relevant edges in the same script. Use a Map to join by ID. Select a few supporting and opposing records before reading bodies. Return only facts, citations, warnings, coverage and unresolved gaps. Another turn earns its cost when a missing fact or contradiction could change the answer.
+- When the next step is predictable, collect IDs from the first result and query the relevant edges in the same script. Join by canonical ref, or by path for whole files. Keep distinct records in the same file separate. Reserve room for later corrections and conflicting evidence before sampling. Return dated claims with status, attribution, citations, warnings and gaps. Flag excerpts you clip yourself, even when the source read was complete. Another turn earns its cost when a missing fact or contradiction could change the answer.
 - For a small known note, select `content` where the schema exposes it. For counts use indexed `groupCounts` when possible. Check `truncated`, the grouping key and population. When counting across pages, resolve each root's coverage first (`references/ontology-usage.md`). A ranked tail is acceptable for examples but cannot prove absence.
 
 ## Query structured records with GraphQL
@@ -64,9 +64,11 @@ Query fields shared by all results on their interface root. Select fields specif
 
 ## Runtime access and sandbox recovery
 
-Code mode inherits the calling shell's permissions. `agent start` includes a bounded connection check in its `runtime` field. If it reports `access_denied`, retain the session and request the required access for the next runtime-backed command; another start or verification query is unnecessary. Per-command grants must be carried forward to subsequent invocations. Schema discovery does not prove runtime access.
+Code mode inherits the calling shell's permissions. A child agent or another provider can run under a different sandbox. When delegating after a denial, tell the worker which operation failed and which local access it needs. Select an authorized host mode that grants that access. A parent grant may cover only one command. Keep the worker's task and write scope unchanged.
 
-If an operation reports `runtime_access_denied`, use the harness's per-command permission mechanism to rerun the same authorized command with the required access. Keep the operation's existing read/write boundary. Justify the request with the diagnostic's message, which states what the connection does: it reaches this repository's own Rhizome process on 127.0.0.1 with a per-run token, not a user credential, and sends nothing off the machine. Do not describe the connection as credential access or as sending vault content to a server. Describe external calls separately and only when the operation makes them: semantic search and reranking send text to the embedding provider, and `evaluate` sends its supplied content to TypeSafe. Each operation's contract states these effects. A raw `Operation not permitted`, `permission denied`, or `read kern.boottime` failure needs the same diagnosis. Increasing the timeout or repeating the unchanged command will not grant access.
+If an existing `agent start` reports `runtime.state` of `access_denied`, retain the session and request access for the next runtime-backed command. Skip repeated starts and probes. A schema read can succeed without runtime access. A script can also return success after projecting away a failed operation. Check the returned `diagnostics` and each outcome. Managed execution records the first runtime denial there even when the script returns only selected fields. Retry only blocked reads after access changes. For a possible partial write, check the target before deciding whether to retry. A repository trust refusal is separate. Do not grant trust to repair runtime access.
+
+For `runtime_access_denied`, use the host's per-command permission mechanism for the affected operation. Keep the operation's existing read/write boundary. Justify the request with the diagnostic's message, which states what the connection does: it reaches this repository's own Rhizome process on 127.0.0.1 with a per-run token, not a user credential, and sends nothing off the machine. Do not describe the connection as credential access or as sending vault content to a server. Describe external calls separately and only when the operation makes them: semantic search and reranking send text to the embedding provider, and `evaluate` sends its supplied content to TypeSafe. Each operation's contract states these effects. A raw `Operation not permitted`, `permission denied`, or `read kern.boottime` failure needs the same diagnosis. Increasing the timeout or repeating the unchanged command will not grant access.
 
 A live runtime that is still preparing its projection keeps the read until it is ready or the operation deadline expires; code mode does not start a second writer for that pending read. Permanent capability or source-read errors return directly; retrying does not resolve disabled capabilities. An existing runtime needs a permitted local connection. Starting or recovering one can also need OS and filesystem access unavailable inside the shell sandbox. The desktop app can start the runtime, but cannot grant the shell network access. `rzm init` writes repository settings that let the sandbox reach the runtime on 127.0.0.1 while commands stay sandboxed: `sandbox.network.allowLocalBinding` in `.claude/settings.json` (Claude Code on macOS) and a loopback-only `rhizome` permission profile in `.codex/config.toml`, which Codex loads only for trusted projects. A command-line sandbox choice overrides that profile. When these settings are absent or overridden, request access per command as above. If access cannot be granted, report the failed layer and use `references/diagnostics.md` for offline evidence.
 
@@ -107,6 +109,8 @@ A recipe run also returns its definition. For an answer, project `payload.result
 
 ### Size output, then read the spill
 
+The inline threshold is a transport limit. A longer result with the deciding passages can save several research turns. Use [the skill measurement workflow](skill-evaluation.md) to check whether the extra bytes save a model round.
+
 1. **Always project selectively first.** Query only the GraphQL fields the answer uses, strip boilerplate or frontmatter in JavaScript, and never return raw discovery catalogs or duplicate the same hits across two keys (such as both grouped `byRoot` and flat `hits` copies). When the answer needs Markdown prose from the top hits, fetch those bodies inside the *same* inline script via batched `rzm.files({ inputs: topPaths, includeContent: true, budgetChars })` rather than emitting bare paths and running N sequential `read_file` calls.
 2. **Small results print inline.** When the encoded `{ ok, result }` envelope is at most 6 KiB, stdout carries it unchanged and the task finishes in one turn.
 3. **Larger results spill to a file automatically.** Coding-agent harnesses cut shell stdout near 8 KB and drop its head, which loses counts, coverage, and warnings. Above 6 KiB, `rzm agent code execute` writes the full result as indented JSON to a private file under `.rhizome/state/code-execute/` and prints a summary of at most 4 KiB instead:
@@ -120,15 +124,13 @@ A recipe run also returns its definition. For an answer, project `payload.result
 
 The spilled file holds the full execution envelope (`ok`, `result`, `error`, `diagnostics`, `timing`), so your script's return value lives under `.result` (for example, `jq '.result' <outputFile>`) and large results, diagnostics, and failure details stay complete; on failure the stdout summary also keeps `error` and `mayHaveExecuted` (when `true`, inspect state before retrying). `preserved` repeats top-level `warnings`, `errors`, `error`, `coverage`, `truncated`, `outputTruncated`, `omitted`, `truncatedFiles`, `unembeddedCount`, and `narrowingHint` keys, and `fileOmissions` counts every `rzm.files` entry with a `contentOmittedReason` or `contentTruncated: true`, and every `rzm.files` payload with `remaining > 0`, with a bounded sample. Read `outputFile` with the harness's file read, by line range when it is long, instead of rerunning the script. Pass `--inline` (or `--max-stdout-bytes 0`) when a program parses the whole result from stdout, `--max-stdout-bytes <n>` to move the threshold, and `--output-file <path>` to always write the result to a chosen path. Spill files expire after 24 hours.
 
-JSON keeps each string on one line, so a long note body becomes one long line. When the result is mostly prose, write curated Markdown to a private temp file yourself, as shape 1 below does, and return its path with the counts, warnings, and omission flags.
+JSON keeps each string on one line, so a long note body becomes one long line. When the result is mostly prose, prefer short excerpts with locators and clipping flags. Reserve a private Markdown file for a requested long-form result.
 
 ## Four shapes that cover most work
 
-**1. Bespoke 1-turn retrieval: discover/query semantically (with honest lexical fallback), hydrate top bodies, and size output.** Compose `rzm.queryRecipe` or semantic `rzm.ontologyQuery` (with `filters:`, 1-hop relations, or `neighborhood`/`localGraph`) with batched `rzm.files({ inputs, includeContent: true })`, JS filtering, and the automatic stdout spill so an open-ended question finishes in 1–2 steps with no stdout truncation. Substitute the current vault's discovered roots and fields:
+**1. Bespoke 1-turn retrieval: discover/query semantically (with honest lexical fallback), hydrate top bodies, and size output.** Compose `rzm.queryRecipe` or semantic `rzm.ontologyQuery` (with `filters:`, 1-hop relations, or `neighborhood`/`localGraph`) with batched `rzm.files({ inputs, includeContent: true })`, JS filtering, and the automatic stdout spill so an open-ended question finishes in 1–2 steps with no stdout truncation. Adapt the paragraph terms, roots and fields to the question and live schema.
 
 ```js
-// Semantic typed lookup (with labeled lexical text: fallback) + 1-hop neighborhood + batched body hydration
-// (illustrative Project root; substitute the current vault's discovered root and fields).
 const topic = "how team members use notes and email";
 const fallbackTerms = "notes email workflow";
 const selection = `__typename title path score neighborhood(direction: BOTH, first: 6) { truncated edges { relation target { notePath typeName } } }`;
@@ -157,20 +159,23 @@ if (!read.ok) return { mode, semanticFallbackReason, rows: rows.map(({ title, pa
 const bodyByPath = new Map((read.payload.files ?? []).map(f => [f.path, f]));
 const matches = rows.slice(0, 6).map(r => {
   const file = bodyByPath.get(r.path);
+  const paragraphs = file?.content?.trimEnd().split(/\r?\n\s*\r?\n/);
+  const excerpts = paragraphs?.filter((p, i) => /email|notes|pending|blocked|revers|delivered/i.test(p) || i === paragraphs.length - 1);
   return {
     title: r.title, path: r.path, score: r.score,
     truncatedNeighbors: r.neighborhood?.truncated,
     neighbors: (r.neighborhood?.edges ?? []).map(e => `${e.relation}:${e.target?.notePath}`),
-    content: file?.content, contentTruncated: file?.contentTruncated, contentOmittedReason: file?.contentOmittedReason,
+    excerpts, clipped: excerpts?.length < paragraphs?.length,
+    contentTruncated: file?.contentTruncated, contentOmittedReason: file?.contentOmittedReason,
   };
 });
 const meta = {
   mode, semanticFallbackReason,
   counts: {
     matched: rows.length,
-    hydrated: matches.filter(m => m.content != null).length,
+    hydrated: matches.filter(m => m.excerpts != null).length,
     truncatedBodies: matches.filter(m => m.contentTruncated).length,
-    omittedBodies: matches.filter(m => m.contentOmittedReason || m.content == null).length,
+    omittedBodies: matches.filter(m => m.contentOmittedReason || m.excerpts == null).length,
   },
   missing: topPaths.filter(path => !bodyByPath.has(path)),
   coverage: q.payload.extensions?.typedRoots?.project,
@@ -180,28 +185,18 @@ const meta = {
   errors: q.payload.errors,
   warnings: [q.payload.extensions?.warnings, read.payload.warnings].filter(Boolean),
 };
-const payload = { matches, ...meta };
-const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
-if (encodedBytes <= 6_000) return payload;
-const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
-const fmt = m => {
-  const flags = [m.contentTruncated && "truncated", m.contentOmittedReason ? `omitted: ${m.contentOmittedReason}` : m.content == null && "unread"].filter(Boolean);
-  return `## ${m.title} (${m.path})${flags.length ? ` [${flags.join(", ")}]` : ""}\nNeighbors: ${m.neighbors.join(", ")}\n\n${m.content ?? ""}`;
-};
-const md = [`<!-- ${JSON.stringify(meta)} -->`, ...matches.map(fmt)].join("\n\n---\n\n");
-const outPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rzm-")), "context.md");
-fs.writeFileSync(outPath, md, { encoding: "utf8", mode: 0o600 });
-return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, ...meta };
+return { matches, ...meta };
 ```
 
 **2. Fan out in bounded batches, return one table.** `Promise.all` overlaps compatible calls, including provider requests, audited existing-index reads, and typed reads (`ontologyQuery`, `queryRecipe` runs, and `view` reads) that the vault runtime serves. The client defaults to 8 active calls and rejects with `queue_full` when 32 calls are queued, so batch data-dependent fan-outs (for example, 4–6 items at a time) instead of launching an unbounded `Promise.all` over every discovered type or file. Mutations take exclusive access, and after a connection writes, its typed reads run in-process so they see the write. Use `await` to order dependent calls. When reverse fields connect the records, one nested `ontologyQuery` usually beats many separate calls. Select only the fields the answer uses: `workspace` and `locator` project the source file for each record and cost several times `title` or a typed field. Keep `coverage` and `truncated` in the row: a capped caller list is not a count.
 
 ```js
 const symbols = ["CallJSON", "CallCodeLocal", "Execute"];
-const results = await Promise.all(symbols.map(symbol => rzm.codeReferences({ symbol })));
+const results = await Promise.all(symbols.map(symbol => rzm.codeReferences({ symbol })
+  .catch(error => ({ ok: false, stderr: String(error) }))));
 return results.map((r, i) => ({
   symbol: symbols[i],
-  ok: r.ok,
+  ok: r.ok, failure: r.ok ? undefined : [r.diagnostic, r.stderr],
   status: r.payload?.status,
   coverage: r.payload?.coverage,
   truncated: r.payload?.truncated,
@@ -214,7 +209,7 @@ return results.map((r, i) => ({
 **3. Run a recipe, then follow up on its rows.** Check each outcome before using it; a failed follow-up is part of the answer.
 
 ```js
-const run = await rzm.queryRecipe({ op: "run", id: "subsystem-guidance-notes" }); // pass inputs: { <k>: "<v>" } when the recipe takes inputs
+const run = await rzm.queryRecipe({ op: "run", id: "subsystem-guidance-notes" });
 if (!run.ok) return run;
 const rows = run.payload.result?.data?.referenceDoc ?? [];
 const oldest = rows.slice(0, 3);
@@ -245,7 +240,7 @@ return {
   roles: search.payload.compact?.roles,
   missing: paths.filter(path => !read.payload.files?.some(f => f.path === path)),
   files: read.payload.files?.map(({ path, content, contentTruncated, contentOmittedReason }) =>
-    ({ path, preview: content?.slice(0, 450), contentTruncated, contentOmittedReason })),
+    ({ path, preview: content?.slice(0, 450), clipped: content?.length > 450, contentTruncated, contentOmittedReason })),
   remaining: read.payload.remaining,
   continuationToken: read.payload.continuationToken,
   warnings: [search.payload.warnings, read.payload.warnings].filter(Boolean),
