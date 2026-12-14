@@ -660,7 +660,8 @@ func TestSearchEmbeddingsRecoversFromTableDropBetweenReadinessAndQuery(t *testin
 	require.Empty(t, hits)
 	require.True(t, dropped)
 
-	// 2) Read-write handle scalar path (k >= sqliteVecMaxK): drop empty table right before scalar query.
+	// 2) Read-write handle scalar path: call searchEmbeddingsScalar directly so the
+	// drop occurs strictly after scalar readiness check and before query+scan execution.
 	writer.afterEnsureVecMirror = nil
 	seedAndRetire("scalar")
 	dropped = false
@@ -673,13 +674,14 @@ func TestSearchEmbeddingsRecoversFromTableDropBetweenReadinessAndQuery(t *testin
 		require.NoError(t, compErr)
 		require.Equal(t, 1, stats.TablesDropped)
 	}
-	hits, _, err = writer.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, sqliteVecMaxK, EmbeddingSearchFilters{})
+	hits, _, err = writer.searchEmbeddingsScalar(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, sqliteVecMaxK, EmbeddingSearchFilters{})
 	require.NoError(t, err, "read-write scalar search must recover if empty vec0 table is dropped after readiness check")
 	require.Empty(t, hits)
 	require.True(t, dropped)
 	writer.afterEnsureVecMirror = nil
 
-	// 3) Read-only handle: drop empty table right after readiness check -> returns canonical missing-table error, not raw no such table.
+	// 3) Read-only handle (both KNN and scalar paths): drop empty table right after
+	// readiness check -> returns canonical missing-table error, not raw no such table.
 	seedAndRetire("ro")
 	validated, err := Open(dbPath)
 	require.NoError(t, err)
@@ -699,6 +701,31 @@ func TestSearchEmbeddingsRecoversFromTableDropBetweenReadinessAndQuery(t *testin
 		require.Equal(t, 1, stats.TablesDropped)
 	}
 	_, _, err = ro.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 5, EmbeddingSearchFilters{})
+	require.ErrorContains(t, err, "run `rzm index`")
+	require.NotContains(t, err.Error(), "no such table")
+	require.True(t, dropped)
+
+	// Re-seed and verify scalar read-only path also surfaces canonical error on mid-query drop.
+	ro.afterEnsureVecMirror = nil
+	seedAndRetire("ro-scalar")
+	validated2, err := Open(dbPath)
+	require.NoError(t, err)
+	require.NoError(t, validated2.Close())
+
+	roScalar, err := OpenReadOnlyExisting(dbPath, ctx, sqliteutil.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = roScalar.Close() })
+	dropped = false
+	roScalar.afterEnsureVecMirror = func() {
+		if dropped {
+			return
+		}
+		dropped = true
+		stats, compErr := compactor.CompactIntelVecTables(ctx)
+		require.NoError(t, compErr)
+		require.Equal(t, 1, stats.TablesDropped)
+	}
+	_, _, err = roScalar.searchEmbeddingsScalar(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, sqliteVecMaxK, EmbeddingSearchFilters{})
 	require.ErrorContains(t, err, "run `rzm index`")
 	require.NotContains(t, err.Error(), "no such table")
 	require.True(t, dropped)

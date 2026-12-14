@@ -2,10 +2,10 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"math"
+
+	"github.com/atomicobject/rhizome/pkg/embeddings"
 )
 
 // searchEmbeddingsScalar is the exact fallback for requests outside sqlite-vec's
@@ -57,13 +57,37 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 		args = append(args, k)
 	}
 
-	var rows *sql.Rows
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		rows, err = s.db.QueryContext(ctx, baseQuery, args...)
-		if err == nil {
-			break
+	queryOnce := func() ([]ScoredChunk, error) {
+		rows, err := s.db.QueryContext(ctx, baseQuery, args...)
+		if err != nil {
+			return nil, err
 		}
+		defer rows.Close()
+
+		out := make([]ScoredChunk, 0, k)
+		for rows.Next() {
+			var sc ScoredChunk
+			if err := rows.Scan(&sc.ChunkID, &sc.OwnerID, &sc.OwnerType, &sc.Ord, &sc.Granularity, &sc.Breadcrumb, &sc.Heading, &sc.Path, &sc.Score); err != nil {
+				return nil, err
+			}
+			out = append(out, sc)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if len(out) > k {
+			out = out[:k]
+		}
+		return out, nil
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		out, err := queryOnce()
+		if err == nil {
+			return out, 0, nil
+		}
+		lastErr = err
 		if attempt < 2 && isMissingIntelVecTableErr(err, queryDims) {
 			s.clearVecReadyCache()
 			if ensureErr := s.ensureIntelVecMirror(ctx, queryDims); ensureErr != nil {
@@ -73,21 +97,5 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 		}
 		return nil, 0, err
 	}
-	defer rows.Close()
-
-	out := make([]ScoredChunk, 0, k)
-	for rows.Next() {
-		var sc ScoredChunk
-		if err := rows.Scan(&sc.ChunkID, &sc.OwnerID, &sc.OwnerType, &sc.Ord, &sc.Granularity, &sc.Breadcrumb, &sc.Heading, &sc.Path, &sc.Score); err != nil {
-			return nil, 0, err
-		}
-		out = append(out, sc)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	if len(out) > k {
-		out = out[:k]
-	}
-	return out, 0, nil
+	return nil, 0, lastErr
 }
