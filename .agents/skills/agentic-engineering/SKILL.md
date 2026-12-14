@@ -9,7 +9,7 @@ user-invocable: true
 
 A **spec** states intended behavior; its **stories** (`- id:: ^<SPEC>-US<n>`) carry an authored status: `draft`, `ready`, or `satisfied`. An **effort** is a bounded delivery record under `docs/efforts/` whose **frozen scope** is the exact spec and story links in its Spec Set (Frozen) and Stories In Scope (Frozen) sections. Its **position** comes from where its file lives: on a branch, in review, landed and still open, landed with checks owed, landed but unsettled, or done. A story's **delivery state** comes the same way; it is *delivered, not settled* when a landed complete effort froze it and it is still `draft` or `ready`. An **owed check** is an open `#action-item` in an effort note, with an `assignee::` and a kind (click-through, live run, install, soak, decision). A **decision** is an item in a `## Decisions` section of a spec, an effort, or a decision log under `docs/decisions/`, with status `proposed`, `accepted`, or `superseded`.
 
-Start with `rzm agentic-engineering status` (in code mode, `rzm.actionRun({ id: "agentic-engineering/status" })`; if `rzm` is unbuilt or unavailable, inspect git status and `docs/efforts/` directly for ordinary coding work) and take the route it suggests unless the request names one. Load the route's one reference; load another only when it names it. The user's request comes first, then team policy in `docs/engineering/`, then this skill. The `rhizome` skill owns retrieval, validation, and safe Markdown mutations.
+For a known read-only question, go straight to the matching reference and targeted read. For status, resumption or unclear work, start with `rzm agentic-engineering status` (in code mode, `rzm.actionRun({ id: "agentic-engineering/status" })`; if `rzm` is unbuilt or unavailable, inspect git status and `docs/efforts/` directly for ordinary coding work) and take the route it suggests unless the request names one. Load the route's one reference; load another only when it names it. The user's request comes first, then team policy in `docs/engineering/`, then this skill. The `rhizome` skill owns retrieval, validation, and safe Markdown mutations.
 
 ## Routes
 
@@ -52,7 +52,7 @@ A view request names its route, the record path, and any previewed edits. Treat 
 | --- | --- | --- |
 | `status` | read | Efforts on this branch, the cross-branch summary, owed and drift counts, setup gaps, current user, suggested route |
 | `in-flight` | read | Efforts and specs on branches, worktrees, and open pull requests that differ from the default branch |
-| `history` | read | Landing commit, date, and pull request per effort, plus release tags |
+| `history` | read | Effort creation and closure on the default branch, frozen scope, pull requests and release tags |
 | `show` | read | One `docs/` file at a ref |
 | `drift` | read | Authored versus derived state, per effort or for the whole corpus |
 | `effort-new` | write | A `planned` effort from the team template with frozen links |
@@ -61,6 +61,15 @@ A view request names its route, the record path, and any previewed edits. Treat 
 | `decision-record` | write | A Decision item appended to a spec, effort, or decision log |
 
 Write actions default to `dry-run` and return `{ dryRun, plan, edits, refused? }`. Show the edits, then apply with `--dry-run false --plan <plan>`; a changed file refuses the apply. Actions read records and Git; they never run a team's tools. In the references, `query-recipe run --id <id>` means `rzm agent query-recipe run --id <id> --input <name>=<value>`. Use the deterministic actions above for standard status, drift, and write operations; when a route needs several recipes, custom GraphQL filters, or selected note bodies together, compose them in one inline `rzm agent code execute <<'JS'` call (`rhizome` skill's code-mode reference) and project only needed fields instead of chaining separate CLI calls and `read_file` loops.
+
+### Read-only questions
+
+Use the route's answer directly when it suffices. For “Did we agree and ship it?”, see `references/decide.md`. Keep the accepted decision, frozen scope, landing evidence and outstanding checks separate. No write or full audit is needed to answer.
+
+- Inline scripts run as ESM with top-level `await` and dynamic `import()`. Return JSON.
+- Skip sessions for 1–2 stateless reads. Reuse one for continuing work or deduplication.
+- Check each operation's `ok`, errors, warnings and coverage. Compare requested and returned paths, per-file `contentTruncated` and `contentOmittedReason`, and batch `remaining`.
+- Stay below 6 KiB. On spill read `.result` from `outputFile` selectively. Use the `rhizome` skill for unfamiliar mechanics.
 
 ## Authority
 

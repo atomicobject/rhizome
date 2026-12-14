@@ -11,7 +11,7 @@ Choose the execution shape by the task:
 ```bash
 rzm agent code execute <<'JS'
 const found = await rzm.files({ inputs: ["README.md"], includeContent: false });
-return found.payload;
+return found.ok ? found.payload : found;
 JS
 ```
 
@@ -19,9 +19,17 @@ JS
 
 ## Get the first useful result
 
-For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` directly (omit `inputs` when the recipe takes none; note plural `inputs`, unlike CLI `--input`). Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. A full schema is for broad schema work.
+For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` directly (omit `inputs` when the recipe takes none; note plural `inputs`, unlike CLI `--input`). Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. For a global helper missing from the selected fragment, filter full-schema discovery inside JavaScript.
 
 Describe unfamiliar operation inputs together in one `code describe` call. Reuse those contracts and the session across scripts. Identity lookup is needed only when the question actually selects a configured person. Batch independent reads, and return the small result plus its warnings and pagination state rather than entire discovery catalogs.
+
+### Decide what else to read
+
+- Start with a known ID, path or symbol. For a topic, search two phrasings and check exact names. Use the graph to find an authoritative source, a counterexample or a later decision. Keep a visited set for cycles and distinguish independent origins from retellings.
+- Limit work before projecting output. Filter, sort and bound indexed fields first. For sparse sections, check presence (such as `notePath`) first, then batch only selected refs. Skip empty batches. Pulling `content`, `workspace` or `locator` across a collection can open every file before a JavaScript slice runs. See `references/skill-scripts.md` for a worked example.
+- Put compatible roots in one GraphQL operation. Up to four groups can run concurrently. Roots sharing the metadata inventory (including typed `find:`) run together sequentially. Keep optional semantic discovery separate if its failure could hide an exact result. Use `Promise.allSettled` for independent calls and inspect both rejections and fulfilled values with `ok:false`.
+- When the next step is predictable, collect IDs from the first result and query the relevant edges in the same script. Use a Map to join by ID. Select a few supporting and opposing records before reading bodies. Return only facts, citations, warnings, coverage and unresolved gaps. Another turn earns its cost when a missing fact or contradiction could change the answer.
+- For a small known note, select `content` where the schema exposes it. For counts use indexed `groupCounts` when possible. Check `truncated`, the grouping key and population. When counting across pages, resolve each root's coverage first (`references/ontology-usage.md`). A ranked tail is acceptable for examples but cannot prove absence.
 
 ## Query structured records with GraphQL
 
@@ -123,14 +131,14 @@ JSON keeps each string on one line, so a long note body becomes one long line. W
 // (illustrative Project root; substitute the current vault's discovered root and fields).
 const topic = "how team members use notes and email";
 const fallbackTerms = "notes email workflow";
-const selection = `__typename title path score neighborhood(direction: BOTH, first: 6) { edges { relation target { notePath typeName } } }`;
+const selection = `__typename title path score neighborhood(direction: BOTH, first: 6) { truncated edges { relation target { notePath typeName } } }`;
 let mode = "semantic";
 let semanticFallbackReason;
 let q = await rzm.ontologyQuery({
   query: `query($topic: String!) { project(semantic: [$topic], first: 12) { ${selection} } }`,
   variables: { topic },
 });
-if (!q.ok) {
+if (!q.ok && /embeddings not enabled/i.test(q.stderr ?? "")) {
   mode = "lexical_fallback";
   semanticFallbackReason = q.diagnostic || q.stderr || q.payload?.errors;
   q = await rzm.ontologyQuery({
@@ -139,6 +147,7 @@ if (!q.ok) {
   });
   if (!q.ok) return { mode, semanticFallbackReason, fallbackFailed: q };
 }
+if (!q.ok || q.payload?.errors?.length) return { mode, semanticFallbackReason, partial: q };
 const rows = q.payload.data?.project ?? [];
 const topPaths = [...new Set(rows.map(r => r.path))].slice(0, 6);
 const read = topPaths.length
@@ -150,6 +159,7 @@ const matches = rows.slice(0, 6).map(r => {
   const file = bodyByPath.get(r.path);
   return {
     title: r.title, path: r.path, score: r.score,
+    truncatedNeighbors: r.neighborhood?.truncated,
     neighbors: (r.neighborhood?.edges ?? []).map(e => `${e.relation}:${e.target?.notePath}`),
     content: file?.content, contentTruncated: file?.contentTruncated, contentOmittedReason: file?.contentOmittedReason,
   };
@@ -162,12 +172,13 @@ const meta = {
     truncatedBodies: matches.filter(m => m.contentTruncated).length,
     omittedBodies: matches.filter(m => m.contentOmittedReason || m.content == null).length,
   },
+  missing: topPaths.filter(path => !bodyByPath.has(path)),
   coverage: q.payload.extensions?.typedRoots?.project,
   truncated: q.payload.extensions?.truncated,
   remaining: read.payload.remaining,
   continuationToken: read.payload.continuationToken,
   errors: q.payload.errors,
-  warnings: q.payload.extensions?.warnings,
+  warnings: [q.payload.extensions?.warnings, read.payload.warnings].filter(Boolean),
 };
 const payload = { matches, ...meta };
 const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
@@ -207,12 +218,15 @@ const run = await rzm.queryRecipe({ op: "run", id: "subsystem-guidance-notes" })
 if (!run.ok) return run;
 const rows = run.payload.result?.data?.referenceDoc ?? [];
 const oldest = rows.slice(0, 3);
+if (!oldest.length) return { oldest, coverage: run.payload.result?.extensions };
 const notes = await rzm.files({ inputs: oldest.map(r => r.path), includeContent: false, includeBacklinks: true });
 if (!notes.ok) return { oldest, readFailed: { exitCode: notes.exitCode, stderr: notes.stderr, diagnostic: notes.diagnostic } };
 return {
   oldest: oldest.map(r => ({ path: r.path, lastVerified: r.lastVerified })),
   backlinks: notes.payload?.files?.map(f => ({ path: f.path, count: f.backlinks?.length ?? 0 })),
-  errors: run.payload.result?.errors,
+  errors: run.payload.result?.errors, coverage: run.payload.result?.extensions,
+  missing: oldest.filter(r => !notes.payload.files?.some(f => f.path === r.path)).map(r => r.path),
+  remaining: notes.payload.remaining, warnings: notes.payload.warnings,
 };
 ```
 
@@ -223,16 +237,18 @@ const search = await rzm.semanticQuery({ queries: ["how does code mode execute s
 if (!search.ok) return search;
 const sources = search.payload.compact?.sources ?? [];
 const paths = [...new Set(sources.map(s => s.path))].slice(0, 3);
+if (!paths.length) return { ranked: [], warnings: search.payload.warnings, lanes: search.payload.lanes };
 const read = await rzm.files({ inputs: paths, includeContent: true, budgetChars: 24000 });
 if (!read.ok) return { ranked: sources, readFailed: { exitCode: read.exitCode, stderr: read.stderr, diagnostic: read.diagnostic } };
 return {
   ranked: sources.map(s => ({ ref: s.ref, path: s.path, score: s.score })),
   roles: search.payload.compact?.roles,
+  missing: paths.filter(path => !read.payload.files?.some(f => f.path === path)),
   files: read.payload.files?.map(({ path, content, contentTruncated, contentOmittedReason }) =>
-    ({ path, content, contentTruncated, contentOmittedReason })),
+    ({ path, preview: content?.slice(0, 450), contentTruncated, contentOmittedReason })),
   remaining: read.payload.remaining,
   continuationToken: read.payload.continuationToken,
-  warnings: search.payload.warnings,
+  warnings: [search.payload.warnings, read.payload.warnings].filter(Boolean),
   lanes: search.payload.lanes?.filter(l => l.status !== "ran"),
 };
 ```
@@ -241,7 +257,7 @@ When one call may throw but earlier evidence should survive, wrap it in `try/cat
 
 ## `rzm.files` dedupe and truncation pitfalls
 
-- **Omissions are silent unless you check them.** `rzm.files` never fails a call because a body was withheld: each file can carry `contentOmittedReason` (`budget`, `deduped`, or a read error) or `contentTruncated: true`, and the payload's `remaining > 0` counts files it did not return. Check all three before answering, and return them with the data. A spilled result lists them under `preserved.fileOmissions`.
+- **Omissions are silent unless you check them.** `rzm.files` never fails a call because a body was withheld: each file can carry `contentOmittedReason` (`budget`, `deduped`, or a read error) or `contentTruncated: true`, and the payload's `remaining > 0` counts files it did not return. Check all three and compare the requested canonical paths with returned entries. A path can be missing even with zero remaining. Keep missing paths and omission reasons with the data. A spilled result lists them under `preserved.fileOmissions`.
 - **Per-session deduplication is on by default.** When running with `--session-id`, `rzm.files` deduplicates per session—even for content delivered to JavaScript in an earlier call and projected away before returning. A deduped file comes back without `content` and with `contentOmittedReason: "deduped"`. **Never mistake `contentOmittedReason: "deduped"` (or any `contentOmittedReason`) for an empty file.** Pass `dedupe: false` whenever re-reading a file whose body was previously fetched or projected away:
 
 ```js
