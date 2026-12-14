@@ -122,54 +122,6 @@ func deleteIntelVecRowsQueryTx(ctx context.Context, tx *sql.Tx, query string, ar
 	return deleteIntelVecRowsByDimsTx(ctx, tx, byDims)
 }
 
-// deleteIntelVecRowsForChunksTx looks up `(dimensions, chunk_row_id)` in
-// `intel_embeddings` for the provided chunk row IDs and deletes their physical
-// vec0 rows using prepared scalar deletes.
-func deleteIntelVecRowsForChunksTx(ctx context.Context, tx *sql.Tx, chunkRowIDs []int64) error {
-	if len(chunkRowIDs) == 0 {
-		return nil
-	}
-	var byDims map[int][]int64
-	for batch := range slices.Chunk(chunkRowIDs, 400) {
-		holders := make([]string, len(batch))
-		args := make([]any, len(batch))
-		for i, id := range batch {
-			holders[i] = "?"
-			args[i] = id
-		}
-		rows, err := tx.QueryContext(ctx, fmt.Sprintf(
-			`SELECT dimensions, chunk_row_id FROM intel_embeddings WHERE chunk_row_id IN (%s)`,
-			strings.Join(holders, ","),
-		), args...)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var dims int
-			var rowID int64
-			if err := rows.Scan(&dims, &rowID); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			if dims <= 0 {
-				continue
-			}
-			if byDims == nil {
-				byDims = make(map[int][]int64)
-			}
-			byDims[dims] = append(byDims[dims], rowID)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	return deleteIntelVecRowsByDimsTx(ctx, tx, byDims)
-}
-
 func enumerateIntelVecTablesQuery(ctx context.Context, q sqlQueryer) ([]int, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT name

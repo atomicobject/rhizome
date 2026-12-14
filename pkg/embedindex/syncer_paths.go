@@ -46,10 +46,6 @@ const (
 	parallelPreloadThreshold = 8
 )
 
-func preloadCodePathContents(paths []string, loader FileLoader) map[string][]byte {
-	return preloadCodePathContentsWithWorkers(context.Background(), paths, loader, 1)
-}
-
 func (s *Syncer) preloadCodePathContents(ctx context.Context, paths []string, loader FileLoader) map[string][]byte {
 	return preloadCodePathContentsWithWorkers(ctx, paths, loader, s.planConcurrent())
 }
