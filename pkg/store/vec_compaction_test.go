@@ -447,3 +447,61 @@ func TestSchemaV82ToV83UpgradeAddsIndexesDropsDuplicateAndCompactsVec0(t *testin
 	require.NoError(t, err)
 	require.False(t, needs)
 }
+
+func TestCompactIntelVecTablesCrossHandleVecReadyInvalidation(t *testing.T) {
+	ctx := context.Background()
+	dbPath := currentSchemaTestDBPath(t, "cross-handle-vec-ready.db")
+
+	liveReadHandle, err := Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = liveReadHandle.Close() })
+
+	liveWriteHandle, err := Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = liveWriteHandle.Close() })
+
+	indexHandle, err := Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = indexHandle.Close() })
+
+	// Warm both live handles' vecReady caches for dim=4 via write and search paths.
+	require.NoError(t, liveWriteHandle.ReplaceIntelCodeFile(ctx, "src/live.go", []codeanchor.IntelAnchor{{
+		AnchorID: "a-live", Lang: codeanchor.LangGo, Kind: "function", Path: "src/live.go", Symbol: "Live", Fingerprint: "fp1",
+	}}, nil, nil))
+	require.NoError(t, liveWriteHandle.ReplaceIntelChunks(ctx, []string{"a-live"}, []codeanchor.IntelChunk{{
+		ChunkID: "c-live", OwnerID: "a-live", OwnerType: "anchor", Granularity: "symbol", ContentHash: "h1",
+	}}))
+	require.NoError(t, liveWriteHandle.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{"c-live": {1, 0, 0, 0}}))
+	hits, _, err := liveReadHandle.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 5, EmbeddingSearchFilters{})
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+
+	// Separate handle retires the last dim=4 vector and compacts, dropping intel_embeddings_vec_d4.
+	require.NoError(t, indexHandle.DeleteIntelByPath(ctx, "src/live.go"))
+	stats, err := indexHandle.CompactIntelVecTables(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.TablesDropped)
+
+	exists, err := indexHandle.tableExists(ctx, intelVecTableName(4))
+	require.NoError(t, err)
+	require.False(t, exists, "expected compaction on indexHandle to drop empty dim=4 vec0 table")
+
+	// liveWriteHandle must detect schema_version change and recreate vec0 on UpsertEmbeddings.
+	require.NoError(t, liveWriteHandle.ReplaceIntelCodeFile(ctx, "src/next.go", []codeanchor.IntelAnchor{{
+		AnchorID: "a-next", Lang: codeanchor.LangGo, Kind: "function", Path: "src/next.go", Symbol: "Next", Fingerprint: "fp2",
+	}}, nil, nil))
+	require.NoError(t, liveWriteHandle.ReplaceIntelChunks(ctx, []string{"a-next"}, []codeanchor.IntelChunk{{
+		ChunkID: "c-next", OwnerID: "a-next", OwnerType: "anchor", Granularity: "symbol", ContentHash: "h2",
+	}}))
+	require.NoError(t, liveWriteHandle.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{"c-next": {0, 1, 0, 0}}))
+
+	// Retire and drop again from indexHandle so liveReadHandle also sees a missing table on SearchEmbeddings.
+	require.NoError(t, indexHandle.DeleteIntelByPath(ctx, "src/next.go"))
+	stats, err = indexHandle.CompactIntelVecTables(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.TablesDropped)
+
+	hits, _, err = liveReadHandle.SearchEmbeddings(ctx, embeddingstypes.Embedding{0, 1, 0, 0}, 5, EmbeddingSearchFilters{})
+	require.NoError(t, err)
+	require.Empty(t, hits)
+}

@@ -295,13 +295,6 @@ func (s *Store) CompactIntelVecTables(ctx context.Context) (VecCompactionStats, 
 	return stats, nil
 }
 
-func (s *Store) clearVecReadyCache() {
-	s.vecReady.Range(func(key, _ any) bool {
-		s.vecReady.Delete(key)
-		return true
-	})
-}
-
 func compactIntelVecTablesTx(ctx context.Context, tx *sql.Tx) (VecCompactionStats, bool, error) {
 	var stats VecCompactionStats
 	mutated := false

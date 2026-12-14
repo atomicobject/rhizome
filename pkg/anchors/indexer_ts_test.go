@@ -1048,6 +1048,30 @@ export function RenderHarness() {
 		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/readNodes.batchRefs")
 	})
 
+	t.Run("preserves runtime typeof import expression adjacent to JSX ampersand error", func(t *testing.T) {
+		depPath := filepath.Join(root, "tsapp", "src", "dep.ts")
+		require.NoError(t, os.WriteFile(depPath, []byte("export const dep = 1;\n"), 0o644))
+		path := filepath.Join(root, "tsapp", "src", "DynamicDep.tsx")
+		src := `export function DynamicDep() {
+  const kind = typeof import("./dep");
+  return <h3>Current & active {kind}</h3>;
+}
+`
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		require.NoError(t, err)
+		require.Equal(t, ParseRecovered, summary.ParseStatus)
+		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/DynamicDep.DynamicDep")
+		foundDep := false
+		for _, imp := range summary.Imports {
+			if imp.Module == "./dep" || imp.Module == "@polyglot/tsapp/src/dep" || filepath.Base(imp.Module) == "dep.ts" {
+				foundDep = true
+				break
+			}
+		}
+		require.True(t, foundDep, "runtime typeof import(\"./dep\") must remain intact in recovered imports: %+v", summary.Imports)
+	})
+
 	t.Run("keeps genuinely broken syntax as ParseErrored", func(t *testing.T) {
 		brokenPath := filepath.Join(root, "tsapp", "src", "Broken.tsx")
 		brokenSrc := `export function Broken( {

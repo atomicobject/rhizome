@@ -8,22 +8,90 @@ import (
 	"slices"
 )
 
-func (s *Store) selectIntelAnchorRowIDMapByPathTx(ctx context.Context, tx *sql.Tx, path string) (map[string]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT anchor_id, id FROM intel_code_anchors WHERE path = ?`, path)
+type intelAnchorMeta struct {
+	rowID     int64
+	startByte int64
+	endByte   int64
+}
+
+type movedAnchorSpan struct {
+	rowID    int64
+	oldStart int64
+	oldEnd   int64
+	newStart int64
+	newEnd   int64
+}
+
+func (s *Store) selectIntelAnchorMetaByPathTx(ctx context.Context, tx *sql.Tx, path string) (map[string]intelAnchorMeta, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT anchor_id, id, start_byte, end_byte FROM intel_code_anchors WHERE path = ?`, path)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make(map[string]int64)
+	out := make(map[string]intelAnchorMeta)
 	for rows.Next() {
 		var anchorID string
-		var rowID int64
-		if err := rows.Scan(&anchorID, &rowID); err != nil {
+		var meta intelAnchorMeta
+		if err := rows.Scan(&anchorID, &meta.rowID, &meta.startByte, &meta.endByte); err != nil {
 			return nil, err
 		}
-		out[anchorID] = rowID
+		out[anchorID] = meta
 	}
 	return out, rows.Err()
+}
+
+func syncMovedAnchorChunkSpansTx(ctx context.Context, tx *sql.Tx, moved []movedAnchorSpan) error {
+	if len(moved) == 0 {
+		return nil
+	}
+	var shiftStmt, exactStmt *sql.Stmt
+	defer func() {
+		if shiftStmt != nil {
+			_ = shiftStmt.Close()
+		}
+		if exactStmt != nil {
+			_ = exactStmt.Close()
+		}
+	}()
+	for _, m := range moved {
+		if m.rowID <= 0 || m.newStart < 0 || m.newEnd < m.newStart {
+			continue
+		}
+		if (m.newEnd - m.newStart) == (m.oldEnd - m.oldStart) {
+			if shiftStmt == nil {
+				var err error
+				shiftStmt, err = tx.PrepareContext(ctx, `
+					UPDATE intel_chunks
+					SET start_byte = CASE WHEN start_byte + ? >= 0 THEN start_byte + ? ELSE 0 END,
+					    end_byte = CASE WHEN start_byte + ? >= 0 THEN end_byte + ? ELSE end_byte - start_byte END
+					WHERE owner_type = 'anchor' AND owner_row_id = ?
+				`)
+				if err != nil {
+					return err
+				}
+			}
+			delta := m.newStart - m.oldStart
+			if _, err := shiftStmt.ExecContext(ctx, delta, delta, delta, delta, m.rowID); err != nil {
+				return err
+			}
+			continue
+		}
+		if exactStmt == nil {
+			var err error
+			exactStmt, err = tx.PrepareContext(ctx, `
+				UPDATE intel_chunks
+				SET start_byte = ?, end_byte = ?
+				WHERE owner_type = 'anchor' AND owner_row_id = ? AND start_byte = ? AND end_byte = ?
+			`)
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := exactStmt.ExecContext(ctx, m.newStart, m.newEnd, m.rowID, m.oldStart, m.oldEnd); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) selectIntelAnchorIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]string, error) {

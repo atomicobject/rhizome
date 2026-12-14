@@ -215,7 +215,7 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 	indexingperf.ObserveSample(ctx, indexingperf.CodepersistBatchEdges, int64(len(r.Edges)))
 	indexingperf.ObserveSample(ctx, indexingperf.CodepersistBatchFtsRows, int64(len(r.FTSRows)))
 
-	existingByAnchorID, err := s.selectIntelAnchorRowIDMapByPathTx(ctx, tx, path)
+	existingByAnchorID, err := s.selectIntelAnchorMetaByPathTx(ctx, tx, path)
 	if err != nil {
 		return err
 	}
@@ -225,10 +225,10 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 	}
 	var removedAnchorIDs []string
 	var removedRowIDs []int64
-	for anchorID, rowID := range existingByAnchorID {
+	for anchorID, meta := range existingByAnchorID {
 		if _, kept := incomingSet[anchorID]; !kept {
 			removedAnchorIDs = append(removedAnchorIDs, anchorID)
-			removedRowIDs = append(removedRowIDs, rowID)
+			removedRowIDs = append(removedRowIDs, meta.rowID)
 		}
 	}
 	if len(removedAnchorIDs) > 0 {
@@ -249,6 +249,7 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 
 	anchorIDs := make([]string, 0, len(r.Anchors))
 	newAnchorIDs := make([]string, 0, len(r.Anchors))
+	var movedAnchors []movedAnchorSpan
 	anchorRowIDs := make(map[string]int64, len(r.Anchors))
 	anchorInsertStarted := time.Now()
 	for _, a := range r.Anchors {
@@ -262,13 +263,25 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 			return err
 		}
 		anchorIDs = append(anchorIDs, a.AnchorID)
-		if rowID, ok := existingByAnchorID[a.AnchorID]; ok {
-			anchorRowIDs[a.AnchorID] = rowID
+		if meta, ok := existingByAnchorID[a.AnchorID]; ok {
+			anchorRowIDs[a.AnchorID] = meta.rowID
+			if meta.startByte != a.StartByte || meta.endByte != a.EndByte {
+				movedAnchors = append(movedAnchors, movedAnchorSpan{
+					rowID:    meta.rowID,
+					oldStart: meta.startByte,
+					oldEnd:   meta.endByte,
+					newStart: a.StartByte,
+					newEnd:   a.EndByte,
+				})
+			}
 		} else {
 			newAnchorIDs = append(newAnchorIDs, a.AnchorID)
 		}
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.CodepersistIntelAnchorInsert, time.Since(anchorInsertStarted))
+	if err := syncMovedAnchorChunkSpansTx(ctx, tx, movedAnchors); err != nil {
+		return err
+	}
 	rowLookupStarted := time.Now()
 	if len(newAnchorIDs) > 0 {
 		rowIDs, err := selectIntelAnchorRowIDsByAnchorIDsTx(ctx, tx, newAnchorIDs)

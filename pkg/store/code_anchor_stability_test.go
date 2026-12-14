@@ -133,3 +133,43 @@ func TestReplaceIntelCodeFilePreservesSurvivingAnchorIdentityAndArtifacts(t *tes
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_fts_rowid WHERE item_type = 'anchor' AND item_id = 'a3'`).Scan(&ftsCount))
 	require.Equal(t, 1, ftsCount)
 }
+
+func TestSurvivingAnchorOffsetShiftUpdatesChunkSpans(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(currentSchemaTestDBPath(t, "anchor-offset-shift.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	anchor := codeanchor.IntelAnchor{
+		AnchorID: "a-shift", Lang: codeanchor.LangGo, Kind: "function", Path: "src/shift.go",
+		Symbol: "ShiftMe", FQN: "pkg.ShiftMe", Fingerprint: "fp-shift",
+		StartByte: 100, EndByte: 220, StartLine: 10, EndLine: 18,
+	}
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/shift.go", []codeanchor.IntelAnchor{anchor}, nil, nil))
+	require.NoError(t, s.ReplaceIntelChunks(ctx, []string{"a-shift"}, []codeanchor.IntelChunk{{
+		ChunkID: "chunk-shift", OwnerID: "a-shift", OwnerType: "anchor", Granularity: "symbol",
+		ContentHash: "hash-unchanged", StartByte: 100, EndByte: 220,
+	}}))
+	require.NoError(t, s.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{
+		"chunk-shift": {1, 0, 0, 0},
+	}))
+
+	// Insert blank lines above the function: offsets shift by +32 bytes while content/fingerprint stay identical.
+	moved := anchor
+	moved.StartByte = 132
+	moved.EndByte = 252
+	moved.StartLine = 14
+	moved.EndLine = 22
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/shift.go", []codeanchor.IntelAnchor{moved}, nil, nil))
+
+	chunks, err := s.IntelChunksByOwners(ctx, []string{"a-shift"})
+	require.NoError(t, err)
+	require.Len(t, chunks, 1)
+	require.Equal(t, int64(132), chunks[0].StartByte)
+	require.Equal(t, int64(252), chunks[0].EndByte)
+	require.Equal(t, "hash-unchanged", chunks[0].ContentHash)
+
+	embs, err := s.EmbeddingsByChunkIDs(ctx, []string{"chunk-shift"})
+	require.NoError(t, err)
+	require.Equal(t, embeddingstypes.Embedding{1, 0, 0, 0}, embs["chunk-shift"])
+}

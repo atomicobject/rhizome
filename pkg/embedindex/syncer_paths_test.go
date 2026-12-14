@@ -16,6 +16,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	codeidx "github.com/atomicobject/rhizome/pkg/embeddings/codeindex"
 	sqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 
 	"github.com/stretchr/testify/require"
 )
@@ -395,4 +396,83 @@ func TestPreloadCodePathContentsParallelizesLargeSets(t *testing.T) {
 	for _, p := range pathsList {
 		require.Equal(t, []byte("content:"+p), got[p])
 	}
+}
+
+func TestPlanPathsCanonicalizesNonCanonicalSpellingsAgainstStore(t *testing.T) {
+	ctx := context.Background()
+	tempDir := t.TempDir()
+	srcDir := filepath.Join(tempDir, "src")
+	require.NoError(t, os.MkdirAll(srcDir, 0o755))
+	content := []byte("package sample\n\nfunc Hello() string { return \"hi\" }\n")
+	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "a.go"), content, 0o644))
+
+	dbPath := filepath.Join(tempDir, "db.sqlite")
+	intelStore, err := semdb.Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = intelStore.Close() })
+
+	require.NoError(t, intelStore.ReplaceIntelCodeFile(ctx, "src/a.go", []codeanchor.IntelAnchor{{
+		AnchorID:    "a-hello",
+		Lang:        codeanchor.LangGo,
+		Kind:        "function",
+		Path:        "src/a.go",
+		Symbol:      "Hello",
+		FQN:         "sample.Hello",
+		Signature:   "func Hello() string",
+		StartByte:   16,
+		EndByte:     int64(len(content)),
+		StartLine:   3,
+		EndLine:     3,
+		Fingerprint: "fp-hello",
+	}}, nil, nil))
+
+	codeStore, err := sqlite.OpenCode(ctx, sqlite.File(filepath.Join(tempDir, "code.db")), sqlite.Options{Access: sqlite.WriteIndex, Dimensions: 8})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = codeStore.Close() })
+
+	prov := &countingProvider{
+		inner: embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8}),
+	}
+	syncer := Syncer{
+		Index:           codeStore,
+		Provider:        prov,
+		ProviderInfo:    embeddings.ProviderConfig{Provider: "test", Model: "deterministic"},
+		Intel:           intelStore,
+		ChunkWriter:     intelStore,
+		EmbeddingWriter: intelStore,
+		Root:            tempDir,
+	}
+
+	plan, err := syncer.PlanPaths(ctx, []string{"./src/a.go"})
+	require.NoError(t, err)
+	require.Len(t, plan.tasks, 1, "non-canonical ./src/a.go spelling must resolve stored src/a.go anchors")
+	require.NoError(t, syncer.SyncPaths(ctx, []string{"./src/a.go"}))
+	require.Equal(t, int64(1), prov.calls.Load())
+
+	// Offset-only edit (insert blank lines above unchanged function): chunk spans must update with zero provider calls.
+	shifted := append([]byte("\n\n\n"), content...)
+	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "a.go"), shifted, 0o644))
+	require.NoError(t, intelStore.ReplaceIntelCodeFile(ctx, "src/a.go", []codeanchor.IntelAnchor{{
+		AnchorID:    "a-hello",
+		Lang:        codeanchor.LangGo,
+		Kind:        "function",
+		Path:        "src/a.go",
+		Symbol:      "Hello",
+		FQN:         "sample.Hello",
+		Signature:   "func Hello() string",
+		StartByte:   19,
+		EndByte:     int64(len(shifted)),
+		StartLine:   6,
+		EndLine:     6,
+		Fingerprint: "fp-hello",
+	}}, nil, nil))
+
+	require.NoError(t, syncer.SyncPaths(ctx, []string{"src/a.go"}))
+	require.Equal(t, int64(1), prov.calls.Load(), "offset-only edit must not trigger additional embedding provider calls")
+
+	chunks, err := intelStore.IntelChunksByOwners(ctx, []string{"a-hello"})
+	require.NoError(t, err)
+	require.Len(t, chunks, 1)
+	require.Equal(t, int64(19), chunks[0].StartByte)
+	require.Equal(t, int64(len(shifted)), chunks[0].EndByte)
 }

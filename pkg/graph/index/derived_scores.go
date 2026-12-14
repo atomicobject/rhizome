@@ -2,6 +2,7 @@ package graphindex
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -41,6 +42,14 @@ func ComputeDerivedScores(ctx context.Context, store *semdb.Store, opts DocScore
 		}
 	}()
 	wg.Wait()
+	if ctx.Err() == nil {
+		if docsErr != nil && !errors.Is(docsErr, context.Canceled) {
+			return semdb.DerivedGraphScores{}, docsErr
+		}
+		if anchorsErr != nil && !errors.Is(anchorsErr, context.Canceled) {
+			return semdb.DerivedGraphScores{}, anchorsErr
+		}
+	}
 	if docsErr != nil {
 		return semdb.DerivedGraphScores{}, docsErr
 	}

@@ -6,7 +6,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	"strings"
-	"sync"
 )
 
 // ResetDomain drops and recreates the code-index domain tables (code anchors + intel + doc_links).
@@ -320,7 +319,7 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 				return err
 			}
 		}
-		s.vecReady = sync.Map{}
+		s.clearVecReadyCache()
 		return nil
 	})
 }

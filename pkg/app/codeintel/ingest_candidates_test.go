@@ -510,3 +510,82 @@ func TestProcessMarkdownCandidatesWithSources_ParallelizesPreloadedSourcesAndCan
 	)
 	require.ErrorIs(t, err, wantErr)
 }
+
+func TestProcessMarkdownCandidatesWithSourcesOrderedSubmitsInCanonicalOrder(t *testing.T) {
+	t.Parallel()
+
+	// Three notes where A and C share compatible selector X, while B has
+	// conflicting selector Y. Force prepare to finish in reversed order (C, B, A)
+	// and verify commit receives canonical A, B, C order so A and C both win.
+	relPaths := []string{"notes/A.md", "notes/B.md", "notes/C.md"}
+	candidates := make([]FileCandidate, len(relPaths))
+	sources := make(map[paths.NotePath]noteformat.AuthoredSource, len(relPaths))
+	for i, rel := range relPaths {
+		content := []byte("# " + rel + "\n")
+		candidates[i] = FileCandidate{
+			Kind:    FileKindNote,
+			RelPath: rel,
+			AbsPath: filepath.Join("/vault", filepath.FromSlash(rel)),
+			ModTime: 100 + int64(i),
+		}
+		src, err := noteformat.NewAuthoredSource(
+			paths.NotePath(rel),
+			markdown.New().Descriptor(),
+			content,
+			100+int64(i),
+		)
+		require.NoError(t, err)
+		sources[paths.NotePath(rel)] = src
+	}
+
+	cDone := make(chan struct{})
+	bDone := make(chan struct{})
+	var commitOrder []string
+	var activeSelector string
+	owners := map[string]bool{}
+	selectorByPath := map[string]string{
+		"notes/A.md": "X",
+		"notes/B.md": "Y",
+		"notes/C.md": "X",
+	}
+
+	err := processMarkdownCandidatesWithSourcesOrdered(
+		context.Background(),
+		candidates,
+		sources,
+		nil,
+		nil,
+		nil,
+		func(p FilePayload) (string, error) {
+			switch p.Candidate.RelPath {
+			case "notes/C.md":
+				close(cDone)
+			case "notes/B.md":
+				<-cDone
+				close(bDone)
+			case "notes/A.md":
+				<-bDone
+			}
+			return selectorByPath[p.Candidate.RelPath], nil
+		},
+		func(p FilePayload, selector string) error {
+			commitOrder = append(commitOrder, p.Candidate.RelPath)
+			// Mirror claimAnchorLabelsTx semantics: first compatible selector wins;
+			// a conflicting selector displaces prior owners.
+			if activeSelector == "" || activeSelector == selector {
+				activeSelector = selector
+				owners[p.Candidate.RelPath] = true
+			} else {
+				clear(owners)
+				activeSelector = selector
+				owners[p.Candidate.RelPath] = true
+			}
+			return nil
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, []string{"notes/A.md", "notes/B.md", "notes/C.md"}, commitOrder)
+	require.Equal(t, "X", activeSelector)
+	require.True(t, owners["notes/C.md"])
+	require.False(t, owners["notes/B.md"])
+}

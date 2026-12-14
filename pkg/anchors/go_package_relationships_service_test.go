@@ -284,7 +284,7 @@ func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatch
 		codeanchor.WithoutWarmCache(),
 	)
 
-	pkgDirs := []string{"pkg_cached", "pkg_stale_digest", "pkg_invalid", "pkg_old_version"}
+	pkgDirs := []string{"pkg_cached", "pkg_stale_digest", "pkg_invalid", "pkg_incomplete", "pkg_old_version"}
 	for _, dirName := range pkgDirs {
 		dirPath := filepath.Join(root, dirName)
 		require.NoError(t, os.MkdirAll(dirPath, 0o755))
@@ -307,6 +307,7 @@ func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatch
 				PackageKey:       key,
 				MembershipDigest: snap.MembershipDigest,
 				AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+				Complete:         true,
 				Valid:            true,
 			}
 		case "pkg_stale_digest":
@@ -314,6 +315,7 @@ func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatch
 				PackageKey:       key,
 				MembershipDigest: "stale-digest",
 				AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+				Complete:         true,
 				Valid:            true,
 			}
 			expectedRebuilt = append(expectedRebuilt, snap.Package.PackageName)
@@ -322,7 +324,17 @@ func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatch
 				PackageKey:       key,
 				MembershipDigest: snap.MembershipDigest,
 				AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+				Complete:         true,
 				Valid:            false,
+			}
+			expectedRebuilt = append(expectedRebuilt, snap.Package.PackageName)
+		case "pkg_incomplete":
+			cachedStore.states[key] = codeanchor.GoPackageRelationshipState{
+				PackageKey:       key,
+				MembershipDigest: snap.MembershipDigest,
+				AnalyzerVersion:  codeanchor.GoRelationshipAnalyzerVersion,
+				Complete:         false,
+				Valid:            true,
 			}
 			expectedRebuilt = append(expectedRebuilt, snap.Package.PackageName)
 		case "pkg_old_version":
@@ -330,6 +342,7 @@ func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatch
 				PackageKey:       key,
 				MembershipDigest: snap.MembershipDigest,
 				AnalyzerVersion:  "v1",
+				Complete:         true,
 				Valid:            true,
 			}
 			expectedRebuilt = append(expectedRebuilt, snap.Package.PackageName)
@@ -377,4 +390,51 @@ func TestRebuildGoPackageRelationships_HonorsContextCancellation(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, svc.RebuildGoPackageRelationshipsForPaths(cancelled, nil), context.Canceled)
 	require.Zero(t, store.replaceCalls)
+}
+
+func TestRebuildGoPackageRelationships_RecoversAfterTransientMissingSource(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
+
+	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = baseStore.Close() }()
+
+	svc := codeanchor.NewServiceWithOptions(
+		baseStore,
+		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
+		codeanchor.WithBasePath(root),
+		codeanchor.WithWriteAccess(),
+		codeanchor.WithoutWarmCache(),
+	)
+
+	dirPath := filepath.Join(root, "recoverpkg")
+	require.NoError(t, os.MkdirAll(dirPath, 0o755))
+	filePath := filepath.Join(dirPath, "impl.go")
+	src := `package recoverpkg
+type Runner interface { Run() }
+type Impl struct{}
+func (*Impl) Run() {}
+func Start(r *Impl) { r.Run() }
+`
+	require.NoError(t, os.WriteFile(filePath, []byte(src), 0o644))
+	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangGo, filePath, []byte(src)))
+
+	// Simulate transient unreadable/missing file on disk while persisted membership is unchanged.
+	require.NoError(t, os.Remove(filePath))
+	require.NoError(t, svc.RebuildGoPackageRelationshipsForPaths(ctx, nil))
+
+	targetCall := "example.com/app/recoverpkg.Impl.Run"
+	calls, err := baseStore.GoDerivedRelationshipsByTargets(ctx, codeanchor.GoRelationshipCalls, []string{targetCall})
+	require.NoError(t, err)
+	require.Empty(t, calls[targetCall], "incomplete rebuild with missing source records no call relationships")
+
+	// File becomes readable again with unchanged persisted membership: rebuild must NOT skip it.
+	require.NoError(t, os.WriteFile(filePath, []byte(src), 0o644))
+	require.NoError(t, svc.RebuildGoPackageRelationshipsForPaths(ctx, nil))
+
+	calls, err = baseStore.GoDerivedRelationshipsByTargets(ctx, codeanchor.GoRelationshipCalls, []string{targetCall})
+	require.NoError(t, err)
+	require.Len(t, calls[targetCall], 1, "restored source must re-analyze and publish relationships despite unchanged membership")
 }

@@ -105,18 +105,20 @@ func (s *Store) GoPackageRelationshipStates(ctx context.Context, packageKeys []s
 	out := make(map[string]codeanchor.GoPackageRelationshipState, len(keys))
 	scan := func(rows *sql.Rows) error {
 		var (
-			state codeanchor.GoPackageRelationshipState
-			valid int
+			state    codeanchor.GoPackageRelationshipState
+			complete int
+			valid    int
 		)
-		if err := rows.Scan(&state.PackageKey, &state.MembershipDigest, &state.AnalyzerVersion, &valid); err != nil {
+		if err := rows.Scan(&state.PackageKey, &state.MembershipDigest, &state.AnalyzerVersion, &complete, &valid); err != nil {
 			return err
 		}
+		state.Complete = complete != 0
 		state.Valid = valid != 0
 		out[state.PackageKey] = state
 		return nil
 	}
 	if err := queryPathBatches(ctx, tx, keys, `
-		SELECT package_key, membership_digest, analyzer_version, valid
+		SELECT package_key, membership_digest, analyzer_version, complete, valid
 		FROM intel_go_package_relationship_state
 		WHERE package_key IN (%s)
 	`, scan); err != nil {

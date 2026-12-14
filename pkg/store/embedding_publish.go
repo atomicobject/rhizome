@@ -43,9 +43,13 @@ func (s *Store) UpsertEmbeddings(ctx context.Context, embeddings map[string]embe
 			dimsList = append(dimsList, dims)
 		}
 		sort.Ints(dimsList)
+		txSchemaVer, err := sqliteSchemaVersionQuery(ctx, tx)
+		if err != nil {
+			return err
+		}
 		vecExists := make(map[int]bool, len(dimsList))
 		for _, dims := range dimsList {
-			if _, ok := s.vecReady.Load(dims); !ok {
+			if !s.hasVecReadyForSchemaVer(txSchemaVer, dims) {
 				exists, err := tableExistsQuery(ctx, tx, intelVecTableName(dims))
 				if err != nil {
 					return err
@@ -204,8 +208,10 @@ func (s *Store) UpsertEmbeddings(ctx context.Context, embeddings map[string]embe
 	if err != nil {
 		return err
 	}
-	for _, dims := range readyDims {
-		s.vecReady.Store(dims, struct{}{})
+	if len(readyDims) > 0 {
+		if postVer, verErr := sqliteSchemaVersionQuery(ctx, s.db); verErr == nil {
+			s.markVecTableReady(postVer, readyDims...)
+		}
 	}
 	return nil
 }

@@ -150,12 +150,12 @@ func rewriteTSGrammarQuirks(content []byte, root *sitter.Node, isTSX bool) ([]by
 			line = out[lineStart:lineEnd]
 		}
 
-		// 1) `typeof import("...")` in type arguments.
+		// 1) `typeof import("...")` in generic type arguments (`<typeof import("...")>`).
 		if bytes.Contains(line, []byte("typeof")) && bytes.Contains(line, []byte("import")) {
 			matches := tsTypeofImportRe.FindAllIndex(line, -1)
 			for _, m := range matches {
 				start, end := lineStart+m[0], lineStart+m[1]
-				if end-start < 3 {
+				if end-start < 3 || !isTypeArgTypeofImport(content, start, end) {
 					continue
 				}
 				ensureCopy()
@@ -205,4 +205,83 @@ func rewriteTSGrammarQuirks(content []byte, root *sitter.Node, isTSX bool) ([]by
 		return nil, false
 	}
 	return out, true
+}
+
+// isTypeArgTypeofImport reports whether content[start:end] (`typeof import(...)`)
+// sits directly inside a generic type-argument list (such as `<typeof import("./api")>`
+// or `<T, typeof import("./api")>`), so runtime `typeof import("./dep")` expressions
+// are never rewritten into `any`.
+func isTypeArgTypeofImport(content []byte, start, end int) bool {
+	if start <= 0 || end >= len(content) {
+		return false
+	}
+	// Check immediate non-whitespace successor: must continue or close a type argument.
+	j := end
+	for j < len(content) && isTSWhitespace(content[j]) {
+		j++
+	}
+	if j >= len(content) {
+		return false
+	}
+	switch content[j] {
+	case '>', ',', '|', '&', '[':
+	default:
+		return false
+	}
+
+	// Check immediate non-whitespace predecessor.
+	i := start - 1
+	for i >= 0 && isTSWhitespace(content[i]) {
+		i--
+	}
+	if i < 0 {
+		return false
+	}
+	if content[i] == '<' {
+		return true
+	}
+	if content[i] != ',' {
+		return false
+	}
+	// When preceded by ',', verify we are inside an enclosing `<...>` type argument
+	// list rather than a call argument list `foo(a, typeof import(...))`.
+	angleDepth := 0
+	parenDepth := 0
+	bracketDepth := 0
+	for k := i - 1; k >= 0; k-- {
+		switch content[k] {
+		case '>':
+			angleDepth++
+		case '<':
+			if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
+				return true
+			}
+			if angleDepth > 0 {
+				angleDepth--
+			}
+		case ')':
+			parenDepth++
+		case '(':
+			if parenDepth == 0 {
+				return false
+			}
+			parenDepth--
+		case ']':
+			bracketDepth++
+		case '[':
+			if bracketDepth == 0 {
+				return false
+			}
+			bracketDepth--
+		case ';', '{', '}', '=':
+			if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
+				return false
+			}
+		}
+	}
+	return false
+}
+
+func isTSWhitespace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\r' || b == '\n'
 }

@@ -18,6 +18,7 @@ type GoPackageRelationshipState struct {
 	PackageKey       string
 	MembershipDigest string
 	AnalyzerVersion  string
+	Complete         bool
 	Valid            bool
 }
 
@@ -92,6 +93,7 @@ func (s *Service) rebuildGoPackageRelationships(ctx context.Context, sourcePaths
 		if len(existingStates) > 0 {
 			if state, ok := existingStates[snapshot.Package.StorageKey()]; ok &&
 				state.Valid &&
+				state.Complete &&
 				state.MembershipDigest != "" &&
 				state.MembershipDigest == snapshot.MembershipDigest &&
 				state.AnalyzerVersion == GoRelationshipAnalyzerVersion {

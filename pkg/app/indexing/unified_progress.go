@@ -33,8 +33,7 @@ func newIntegratedProgress(base ProgressBar, verbose bool) *integratedProgress {
 		verbose: verbose,
 		segEnd:  mainPhaseEnd,
 	}
-	p.setLabel("Indexing code")
-	p.base.Update(0, unifiedProgressTotal)
+	p.updateLabelAndProgress("Indexing code", 0, unifiedProgressTotal)
 	return p
 }
 
@@ -83,14 +82,25 @@ func (p *integratedProgress) setLabel(label string) {
 	}
 }
 
+func (p *integratedProgress) updateLabelAndProgress(label string, done, total int) {
+	label = strings.TrimSpace(label)
+	if updater, ok := p.base.(interface{ SetLabelAndUpdate(string, int, int) }); ok {
+		updater.SetLabelAndUpdate(label, done, total)
+		return
+	}
+	if label != "" {
+		p.setLabel(label)
+	}
+	p.base.Update(done, total)
+}
+
 func (p *integratedProgress) SetStage(label string) {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.setLabel(label)
-	p.base.Update(p.lastDone, unifiedProgressTotal)
+	p.updateLabelAndProgress(label, p.lastDone, unifiedProgressTotal)
 }
 
 func (p *integratedProgress) SetSegment(start, end int) {
@@ -123,13 +133,10 @@ func (p *integratedProgress) Finish(label string) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if strings.TrimSpace(label) != "" {
-		p.setLabel(label)
-	}
 	p.segStart = finalPhaseEnd
 	p.segEnd = finalPhaseEnd
 	p.lastDone = unifiedProgressTotal
-	p.base.Update(unifiedProgressTotal, unifiedProgressTotal)
+	p.updateLabelAndProgress(label, unifiedProgressTotal, unifiedProgressTotal)
 }
 
 func (p *integratedProgress) AdvanceTo(label string, value int) {
@@ -144,14 +151,11 @@ func (p *integratedProgress) AdvanceTo(label string, value int) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if strings.TrimSpace(label) != "" {
-		p.setLabel(label)
-	}
 	if p.lastDone < value {
 		p.lastDone = value
 	}
 	done := p.lastDone
 	p.segStart = done
 	p.segEnd = done
-	p.base.Update(done, unifiedProgressTotal)
+	p.updateLabelAndProgress(label, done, unifiedProgressTotal)
 }

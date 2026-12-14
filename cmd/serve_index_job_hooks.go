@@ -128,3 +128,20 @@ func (b *laneProgressBar) Update(done, total int) {
 	b.mu.Unlock()
 	b.progress.Segment(label, int64(done), int64(total))
 }
+
+// SetLabelAndUpdate atomically updates both stage label and counters in one
+// lane progress emission so stage transitions never flash a stale percentage.
+func (b *laneProgressBar) SetLabelAndUpdate(label string, done, total int) {
+	label = strings.TrimSpace(label)
+	b.mu.Lock()
+	if label != "" {
+		b.label = label
+	} else {
+		label = b.label
+	}
+	b.lastDone = int64(done)
+	b.lastTotal = int64(total)
+	b.hasProgress = true
+	b.mu.Unlock()
+	b.progress.Segment(label, int64(done), int64(total))
+}

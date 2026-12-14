@@ -13,6 +13,7 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	codeindex "github.com/atomicobject/rhizome/pkg/embeddings/codeindex"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	repopaths "github.com/atomicobject/rhizome/pkg/paths"
 )
 
 func (s *Syncer) planTasksForEmbedding(ctx context.Context, tasks []codeTask, forceReembed bool) (SyncPlan, error) {
@@ -109,7 +110,7 @@ func normalizeCodePaths(paths []string) []string {
 	seen := make(map[string]struct{}, len(paths))
 	out := make([]string, 0, len(paths))
 	for _, path := range paths {
-		path = strings.TrimSpace(strings.ReplaceAll(path, "\\", "/"))
+		path = string(repopaths.NormalizeCode(path))
 		if path == "" {
 			continue
 		}
@@ -141,7 +142,13 @@ func (s *Syncer) loadAnchorsByPath(ctx context.Context, paths []string) (map[str
 				return nil, fmt.Errorf("read intel anchors batch: %w", err)
 			}
 			for _, path := range batch {
-				anchors := append([]codeanchor.IntelAnchor(nil), loaded[path]...)
+				raw, ok := loaded[path]
+				if !ok {
+					if norm := string(repopaths.NormalizeCode(path)); norm != path {
+						raw = loaded[norm]
+					}
+				}
+				anchors := append([]codeanchor.IntelAnchor(nil), raw...)
 				sort.Slice(anchors, func(i, j int) bool {
 					return anchors[i].AnchorID < anchors[j].AnchorID
 				})
