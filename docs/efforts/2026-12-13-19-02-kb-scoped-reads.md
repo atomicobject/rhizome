@@ -8,6 +8,7 @@ status: complete
 summary: "Reduce unnecessary reads before showing evidence or returning KB answers while preserving coverage, links and access rules."
 governing-specs: ["[[docs/specs/experience/ao-kb-knowledge-site|SPEC-0135]]","[[docs/specs/technical/ao-kb-native-modeling-and-inquiry|SPEC-0144]]"]
 closed-at: "2026-12-14T01:21:03Z"
+pull-requests: ["#257"]
 ---
 
 # Bound Knowledge Base record, list and script reads
