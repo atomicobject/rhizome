@@ -149,7 +149,7 @@ def clear_outputs(output_dir: Path) -> None:
 def updater_archive(app: Path) -> Path:
     """Pack the stapled app as Tauri's updater bundler does: one gzip tar of Rhizome.app, symlinks kept."""
     archive = app.with_name(app.name + ".tar.gz")
-    with tarfile.open(archive, "w:gz", format=tarfile.GNU_FORMAT) as bundle:
+    with tarfile.open(archive, "w:gz", format=tarfile.GNU_FORMAT, compresslevel=6) as bundle:
         bundle.add(app, arcname=app.name)
     return archive
 

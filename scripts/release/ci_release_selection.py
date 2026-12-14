@@ -88,7 +88,7 @@ def validate_pull_request(root: Path, pr: dict, *, event_sha: str | None = None)
         validate_next_version(manifest["base_tag"], version)
     paths = release_files(version)
     _ordinary_files(root, commit, paths)
-    changed = set(git(root, "diff", "--name-only", source, commit).splitlines())
+    changed = set(git(root, "diff", "--no-renames", "--name-only", source, commit).splitlines())
     allowed = {path.as_posix() for path in paths}
     if changed != allowed:
         raise ValueError("release PR must change only the approved release files")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 import json
@@ -153,10 +154,20 @@ def expected_group(platform):
             | ({f"desktop/{MAC_DMG}"} if platform == "macos" else set()))
 
 
+def _digests(directory, names):
+    unique = sorted(set(names))
+    if len(unique) <= 1:
+        return {name: digest(regular(directory, directory / name)) for name in unique}
+    with ThreadPoolExecutor(max_workers=min(4, len(unique))) as pool:
+        results = list(pool.map(lambda name: digest(regular(directory, directory / name)), unique))
+    return dict(zip(unique, results))
+
+
 def write_manifest(directory, source, version, files, platform=None, *, candidate_only=False):
+    file_digests = _digests(directory, files)
     value = {"schema_version": 1, "source_commit": source, "version": version,
              "candidate_only": candidate_only,
-             "files": {name: digest(directory / name) for name in sorted(files)}}
+             "files": {name: file_digests[name] for name in sorted(files)}}
     if platform:
         value["platform"] = platform
     name = "manifest.json" if platform else "release-manifest.json"
@@ -164,7 +175,7 @@ def write_manifest(directory, source, version, files, platform=None, *, candidat
     return value
 
 
-def validate_manifest(directory, source, version, *, platform=None, candidate_only=False):
+def validate_manifest(directory, source, version, *, platform=None, candidate_only=False, precomputed=None):
     identity(source, version)
     name = "manifest.json" if platform else "release-manifest.json"
     value = json.loads(regular(directory, directory / name).read_text())
@@ -179,13 +190,14 @@ def validate_manifest(directory, source, version, *, platform=None, candidate_on
     allowed = expected | {name} if platform else BUNDLE_FILES
     if inventory(directory) != allowed:
         raise ArtifactError("unexpected or missing artifact files")
+    computed = precomputed if precomputed is not None else _digests(directory, value["files"])
     for relative, checksum in value["files"].items():
-        if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum) or digest(regular(directory, directory / relative)) != checksum:
+        if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum) or computed[relative] != checksum:
             raise ArtifactError(f"artifact checksum mismatch: {relative}")
     if platform:
         target = NATIVE_GROUPS[platform]
         cli_target = DESKTOP_CLI[target]
-        canonical = digest(directory / "bin" / cli_target / binary_name(cli_target))
+        canonical = computed[f"bin/{cli_target}/{binary_name(cli_target)}"]
         candidate, _ = read_candidate(directory / "candidate", version=version, commit=source,
                                       canonical_hash=canonical, production=not candidate_only)
         if candidate["target"] != target:
@@ -193,7 +205,7 @@ def validate_manifest(directory, source, version, *, platform=None, candidate_on
     return value
 
 
-def validate_feed(directory, version, source, *, candidate_only=False):
+def validate_feed(directory, version, source, *, candidate_only=False, precomputed=None):
     value = json.loads((directory / "latest.json").read_text())
     if not isinstance(value, dict) or not isinstance(value.get("platforms"), dict):
         raise ArtifactError("invalid desktop updater feed")
@@ -212,11 +224,12 @@ def validate_feed(directory, version, source, *, candidate_only=False):
     for target in REQUIRED_TARGETS:
         name = DESKTOP_TARGETS[target]["asset"]
         package = regular(directory, directory / name)
+        pkg_digest = precomputed[name] if precomputed is not None and name in precomputed else digest(package)
         signature = regular(directory, directory / (name + ".sig")).read_text().strip()
         expected = {"signature": signature, "url": f"https://github.com/atomicobject/rhizome/releases/download/{version}/{name}"}
         candidate = assembly["candidates"][target]
         if (not signature or value["platforms"][target] != expected
-                or assembly["packages"][target] != {"file": name, "sha256": digest(package), "size": package.stat().st_size}
+                or assembly["packages"][target] != {"file": name, "sha256": pkg_digest, "size": package.stat().st_size}
                 or not isinstance(candidate, dict) or candidate.get("artifact") != assembly["packages"][target] or candidate.get("target") != target
                 or candidate.get("sourceCommit") != source or candidate.get("version") != version.removeprefix("v")
                 or (not candidate_only and candidate.get("production") is not True)
@@ -232,25 +245,40 @@ def validate_feed(directory, version, source, *, candidate_only=False):
     return assembly
 
 
-def collect(platform, source, version, dist, extras, output, *, candidate=None, scanner=scan, inspector=build_info, candidate_only=False):
+def collect(platform, source, version, dist, extras, output, *, candidate=None, scanner=scan, inspector=build_info,
+            candidate_only=False, skip_scan=False):
     identity(source, version)
     build_metadata(dist, source, version)
     if output.exists():
         raise ArtifactError("collection output must not already exist")
     output.mkdir(parents=True)
-    for target in GROUPS[platform]:
+    targets = GROUPS[platform]
+    resolved = []
+    for target in targets:
         goos, goarch = target.split("-")
         build_id = "rzm-darwin" if goos == "darwin" else f"rzm-{target}"
         paths = list(dist.glob(f"{build_id}_{goos}_{goarch}*/{binary_name(target)}"))
         if len(paths) != 1:
             raise ArtifactError(f"expected exactly one GoReleaser binary: {target}")
-        path = regular(dist, paths[0])
+        resolved.append((target, regular(dist, paths[0])))
+
+    def process_target(item):
+        target, path = item
         inspector(path, target, source, version)
-        scanner(path)
+        if not skip_scan:
+            scanner(path)
         destination = output / "bin" / target / binary_name(target)
-        destination.parent.mkdir(parents=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, destination)
         destination.chmod(0o755)
+
+    if len(resolved) > 1 and scanner is scan and inspector is build_info:
+        with ThreadPoolExecutor(max_workers=len(resolved)) as pool:
+            for _ in pool.map(process_target, resolved):
+                pass
+    else:
+        for item in resolved:
+            process_target(item)
     if platform == "macos":
         (output / "desktop").mkdir()
         shutil.copyfile(regular(extras, extras / MAC_DMG), output / "desktop" / MAC_DMG)
@@ -261,8 +289,9 @@ def collect(platform, source, version, dist, extras, output, *, candidate=None, 
     (output / "candidate").mkdir()
     for name in candidate_files(platform):
         shutil.copyfile(regular(candidate, candidate / name), output / "candidate" / name)
-    write_manifest(output, source, version, expected_group(platform), platform, candidate_only=candidate_only)
-    return validate_manifest(output, source, version, platform=platform, candidate_only=candidate_only)
+    manifest = write_manifest(output, source, version, expected_group(platform), platform, candidate_only=candidate_only)
+    return validate_manifest(output, source, version, platform=platform, candidate_only=candidate_only,
+                             precomputed=manifest["files"])
 
 
 def prepare_native(source, version, inputs, output, *, candidate_only=False):
@@ -313,7 +342,7 @@ def license_files(root):
 
 def write_archive(path, binary, licenses, root):
     # Stable archive metadata makes recovery builds of identical inputs comparable.
-    with path.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as compressed:
+    with path.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", compresslevel=6, mtime=0) as compressed:
         with tarfile.open(fileobj=compressed, mode="w") as archive:
             for source, name, mode in [(binary, binary.name, 0o755),
                     *((item, item.relative_to(root).as_posix(), 0o644) for item in licenses)]:
@@ -323,10 +352,12 @@ def write_archive(path, binary, licenses, root):
                     archive.addfile(entry, content)
 
 
-def assemble(source, version, inputs, desktop, output, *, root=ROOT, scanner=scan, verifier=verify_archive, candidate_only=False):
+def assemble(source, version, inputs, desktop, output, *, root=ROOT, scanner=scan, verifier=verify_archive,
+             candidate_only=False):
     """Combine the native groups with the coordinator's signed desktop feed (join_desktop.py)."""
     identity(source, version)
     groups = {}
+    group_manifests = {}
     for directory in inputs:
         value = json.loads(regular(directory, directory / "manifest.json").read_text())
         if not isinstance(value, dict):
@@ -334,48 +365,77 @@ def assemble(source, version, inputs, desktop, output, *, root=ROOT, scanner=sca
         platform = value.get("platform")
         if platform not in GROUPS or platform in groups:
             raise ArtifactError("expected one input for every native build group")
-        validate_manifest(directory, source, version, platform=platform, candidate_only=candidate_only)
+        group_manifests[platform] = validate_manifest(directory, source, version, platform=platform, candidate_only=candidate_only)
         groups[platform] = directory
     if set(groups) != set(GROUPS) or output.exists():
         raise ArtifactError("assembly needs every native build group and a new output directory")
     licenses = license_files(root)
     output.mkdir(parents=True)
     owners = {target: platform for platform, targets in GROUPS.items() for target in targets}
+    cli_items = []
     for target in TARGETS:
         directory = groups[owners[target]]
         binary = regular(directory, directory / "bin" / target / binary_name(target))
+        cli_items.append((target, binary))
+
+    def scan_and_archive(item):
+        target, binary = item
         scanner(binary)
         write_archive(output / f"rhizome-{target}.tar.gz", binary, licenses, root)
+
+    if scanner is scan:
+        with ThreadPoolExecutor(max_workers=len(cli_items)) as pool:
+            for _ in pool.map(scan_and_archive, cli_items):
+                pass
+    else:
+        for item in cli_items:
+            scan_and_archive(item)
     installer = stage_installer(output, root / "scripts/install/install-rzm.sh")
     scanner(installer)
     for name in DESKTOP:
         shutil.copyfile(regular(groups["macos"], groups["macos"] / "desktop" / name) if name == MAC_DMG
                         else regular(desktop, desktop / name), output / name)
-    desktop = validate_feed(output, version, source, candidate_only=candidate_only)
+    manifest = write_manifest(output, source, version, PAYLOADS, candidate_only=candidate_only)
+    desktop_info = validate_feed(output, version, source, candidate_only=candidate_only, precomputed=manifest["files"])
     for platform, target in NATIVE_GROUPS.items():
         name = DESKTOP_TARGETS[target]["asset"]
-        if digest(groups[platform] / "candidate" / name) != desktop["packages"][target]["sha256"]:
+        if group_manifests[platform]["files"][f"candidate/{name}"] != desktop_info["packages"][target]["sha256"]:
             raise ArtifactError("signed desktop package differs from the selected native producer bytes")
-    write_manifest(output, source, version, PAYLOADS, candidate_only=candidate_only)
-    checksums = {name: digest(output / name) for name in (*PAYLOADS, "release-manifest.json")}
+    checksums = {**manifest["files"], "release-manifest.json": digest(output / "release-manifest.json")}
     (output / "checksums.txt").write_text("".join(f"{checksums[name]}  {name}\n" for name in sorted(checksums)))
     return verify_bundle(source, version, output, root=root, verifier=verifier, candidate_only=candidate_only)
 
 
 def verify_bundle(source, version, directory, *, root=ROOT, verifier=verify_archive, candidate_only=False):
-    value = validate_manifest(directory, source, version, candidate_only=candidate_only)
-    expected = {name: digest(directory / name) for name in (*PAYLOADS, "release-manifest.json")}
-    checksum_text = "".join(f"{expected[name]}  {name}\n" for name in sorted(expected))
+    precomputed = _digests(directory, (*PAYLOADS, "release-manifest.json"))
+    value = validate_manifest(directory, source, version, candidate_only=candidate_only, precomputed=precomputed)
+    checksum_text = "".join(f"{precomputed[name]}  {name}\n" for name in sorted(precomputed))
     if (directory / "checksums.txt").read_text() != checksum_text:
         raise ArtifactError("release checksums do not cover the complete bundle")
-    desktop = validate_feed(directory, version, source, candidate_only=candidate_only)
+    desktop = validate_feed(directory, version, source, candidate_only=candidate_only, precomputed=precomputed)
     clean = scoped_environment(os.environ, "build")
-    for target in REQUIRED_TARGETS:
+    if (directory / "install-rzm.sh.sha256").read_text() != f"{precomputed['install-rzm.sh']}  install-rzm.sh\n":
+        raise ArtifactError("installer checksum mismatch")
+
+    def check_signature(target):
         package = directory / DESKTOP_TARGETS[target]["asset"]
         verifier(root, package, package.with_name(package.name + ".sig"), environ=clean)
-    if (directory / "install-rzm.sh.sha256").read_text() != f"{digest(directory / 'install-rzm.sh')}  install-rzm.sh\n":
-        raise ArtifactError("installer checksum mismatch")
-    for target in TARGETS:
+
+    # Pre-warm the pinned verifier binary once sequentially before parallel signature checks.
+    targets_ordered = sorted(REQUIRED_TARGETS)
+    if targets_ordered:
+        check_signature(targets_ordered[0])
+        if len(targets_ordered) > 1 and verifier is verify_archive:
+            with ThreadPoolExecutor(max_workers=len(targets_ordered) - 1) as pool:
+                for _ in pool.map(check_signature, targets_ordered[1:]):
+                    pass
+        else:
+            for target in targets_ordered[1:]:
+                check_signature(target)
+
+    cli_to_desktop = {cli: desktop_target for desktop_target, cli in DESKTOP_CLI.items()}
+
+    def check_archive(target):
         with tarfile.open(directory / f"rhizome-{target}.tar.gz", "r:gz") as archive:
             members = archive.getmembers()
             names = {item.name for item in members}
@@ -385,11 +445,15 @@ def verify_bundle(source, version, directory, *, root=ROOT, verifier=verify_arch
                            or "\\" in item.name or ":" in item.name or Path(item.name).as_posix() != item.name
                            or (item.name not in {binary_name(target), "LICENSE", "THIRD_PARTY_LICENSES.md"} and not item.name.startswith("licenses/")) for item in members)):
                 raise ArtifactError(f"archive contents do not match the release contract: {target}")
-            desktop_target = {cli: desktop for desktop, cli in DESKTOP_CLI.items()}.get(target)
+            desktop_target = cli_to_desktop.get(target)
             if desktop_target:
                 stream = archive.extractfile(binary_name(target))
                 if stream is None or hashlib.file_digest(stream, "sha256").hexdigest() != desktop["canonicalCliSha256"][desktop_target]:
                     raise ArtifactError("CLI archive differs from the exact canonical desktop sidecar source")
+
+    with ThreadPoolExecutor(max_workers=len(TARGETS)) as pool:
+        for _ in pool.map(check_archive, TARGETS):
+            pass
     return value
 
 
@@ -403,17 +467,20 @@ def main(argv=None):
     parser.add_argument("--extras", type=Path, default=Path(".tmp/goreleaser-extra"))
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--candidate-only", action="store_true")
+    parser.add_argument("--skip-scan", action="store_true")
     parser.add_argument("--input", type=Path, action="append", default=[])
     parser.add_argument("--desktop", type=Path, help="signed desktop feed from join_desktop.py")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "collect" and args.platform and args.output:
-            collect(args.platform, args.source, args.version, args.dist, args.extras, args.output, candidate=args.candidate, candidate_only=args.candidate_only)
+            collect(args.platform, args.source, args.version, args.dist, args.extras, args.output,
+                    candidate=args.candidate, candidate_only=args.candidate_only, skip_scan=args.skip_scan)
         elif args.command == "prepare-native" and args.output:
             prepare_native(args.source, args.version, args.input, args.output, candidate_only=args.candidate_only)
         elif args.command == "assemble" and args.desktop and args.output:
-            assemble(args.source, args.version, args.input, args.desktop, args.output, candidate_only=args.candidate_only)
+            assemble(args.source, args.version, args.input, args.desktop, args.output,
+                     candidate_only=args.candidate_only)
         elif args.command == "verify" and len(args.input) == 1:
             verify_bundle(args.source, args.version, args.input[0], candidate_only=args.candidate_only)
         else:

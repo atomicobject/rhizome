@@ -60,6 +60,83 @@ jobs:
           --event-file "$GITHUB_EVENT_PATH" --event-name "$EVENT_NAME"
           --source "$SOURCE" --candidate-only "$CANDIDATE_ONLY" --release-pr "$RELEASE_PR"
 
+  verify-helpers:
+    name: Verify release helpers on Linux
+    needs: select
+    if: needs.select.outputs.source != ''
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: ${{ needs.select.outputs.source }}
+      RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      CANDIDATE_ONLY: ${{ needs.select.outputs.candidate_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.select.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Restore updater verifier cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .tmp/updater-signature
+          key: updater-verifier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/release/updater-signature/Cargo.lock') }}
+          restore-keys: updater-verifier-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install signing test dependencies
+        run: |
+          npm --prefix desktop ci
+          cargo fetch --locked --manifest-path scripts/release/updater-signature/Cargo.toml
+      - name: Verify release helpers
+        run: python3 -m unittest discover -s scripts/release -p '*_test.py'
+
+  gateway:
+    name: Deploy or verify team API gateway
+    needs: select
+    if: needs.select.outputs.source != '' && needs.select.outputs.candidate_only != 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      actions: write
+    env:
+      SOURCE: ${{ needs.select.outputs.source }}
+      RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      CANDIDATE_ONLY: ${{ needs.select.outputs.candidate_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.select.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ensure pinned gateway deployment matches approved source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/release/release_gateway.py --repo-root .
+          --release-commit "$SOURCE"
+          --receipt "$RUNNER_TEMP/predeploy-state/release-gateway.json"
+          --pre-publish --restore-artifact release-predeploy-gateway-receipt
+      - name: Retain pre-publish gateway correlation
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-predeploy-gateway-receipt
+          path: ${{ runner.temp }}/predeploy-state/
+          overwrite: true
+          retention-days: 30
+          if-no-files-found: ignore
+
   common:
     name: Prepare frontend and native tools on Linux
     needs: select
@@ -85,31 +162,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Install signing test dependencies
-        run: |
-          npm --prefix desktop ci
-          cargo fetch --locked --manifest-path scripts/release/updater-signature/Cargo.toml
-      - name: Verify release helpers
-        run: python3 -m unittest discover -s scripts/release -p '*_test.py'
+          cache: false
       - name: Build shared frontend output
         run: |
           npm --prefix web ci
+          npm --prefix desktop ci
           python3 scripts/licenses/generate.py --check
           npm --prefix web run generate:api
           npm --prefix web run build
           npm --prefix desktop run build
           python3 scripts/release/ci_release_frontend.py create --source "$SOURCE" --version "$RELEASE_VERSION" --archive .tmp/ci-release/frontend.tar.gz
-      - name: Cross-compile Mac credential scanner on Linux
-        working-directory: ${{ runner.temp }}
-        env:
-          GOOS: darwin
-          GOARCH: arm64
-          CGO_ENABLED: '0'
-        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
-      - name: Stage native scanner
-        run: |
-          mkdir -p .tmp/ci-tools
-          cp "$(go env GOPATH)/bin/darwin_arm64/gitleaks" .tmp/ci-tools/gitleaks
+      - name: Stage pinned Mac credential scanner
+        run: python3 scripts/release/install_gitleaks.py --platform darwin-arm64 --output .tmp/ci-tools/gitleaks
       - uses: actions/upload-artifact@v4
         with:
           name: release-frontend
@@ -143,30 +207,55 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: goto-bus-stop/setup-zig@v2
         with:
           version: 0.13.0
+      - name: Restore Go build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: release-go-${{ runner.os }}-${{ runner.arch }}-${{ needs.select.outputs.source }}
+          restore-keys: release-go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore Zig cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/zig
+          key: release-zig-0.13.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: release-zig-0.13.0-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore Rust desktop cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/src-tauri/target
+          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-${{ runner.os }}-${{ runner.arch }}-
       - name: Install native Linux packaging dependencies and the Windows cross-compiler
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64 gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64 gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
           version: '~> v2'
           install-only: true
-      - name: Install credential scanner
-        working-directory: ${{ runner.temp }}
-        env:
-          GOTOOLCHAIN: local
-        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Install pinned credential scanner
+        run: |
+          python3 scripts/release/install_gitleaks.py --platform linux-amd64 --output "$RUNNER_TEMP/bin/gitleaks"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v4
         with:
           name: release-frontend
           path: .tmp/ci-release
       - name: Restore verified common assets and build canonical Linux CLI
+        env:
+          GOCACHE: ${{ runner.temp }}/go-build
         run: |
           python3 scripts/release/ci_release_frontend.py extract --source "$SOURCE" --version "$RELEASE_VERSION" --archive .tmp/ci-release/frontend.tar.gz
           ./scripts/vendor/ensure_tree_sitter_sources.sh
@@ -217,30 +306,55 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: goto-bus-stop/setup-zig@v2
         with:
           version: 0.13.0
+      - name: Restore Go build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: release-go-${{ runner.os }}-${{ runner.arch }}-${{ needs.select.outputs.source }}
+          restore-keys: release-go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore Zig cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/zig
+          key: release-zig-0.13.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: release-zig-0.13.0-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore Rust desktop cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/src-tauri/target
+          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-${{ runner.os }}-${{ runner.arch }}-
       - name: Install native Linux packaging dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
           version: '~> v2'
           install-only: true
-      - name: Install credential scanner
-        working-directory: ${{ runner.temp }}
-        env:
-          GOTOOLCHAIN: local
-        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Install pinned credential scanner
+        run: |
+          python3 scripts/release/install_gitleaks.py --platform linux-arm64 --output "$RUNNER_TEMP/bin/gitleaks"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v4
         with:
           name: release-frontend
           path: .tmp/ci-release
       - name: Restore verified common assets and build canonical Linux Arm64 CLI
+        env:
+          GOCACHE: ${{ runner.temp }}/go-build
         run: |
           python3 scripts/release/ci_release_frontend.py extract --source "$SOURCE" --version "$RELEASE_VERSION" --archive .tmp/ci-release/frontend.tar.gz
           ./scripts/vendor/ensure_tree_sitter_sources.sh
@@ -293,6 +407,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -306,6 +421,12 @@ jobs:
           distribution: goreleaser
           version: '~> v2'
           install-only: true
+      - name: Restore Go build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: release-go-${{ runner.os }}-${{ runner.arch }}-${{ needs.select.outputs.source }}
+          restore-keys: release-go-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/cache@v4
         with:
           path: |
@@ -313,6 +434,7 @@ jobs:
             ~/.cargo/git
             desktop/src-tauri/target
           key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/download-artifact@v4
         with:
           name: release-frontend
@@ -336,6 +458,7 @@ jobs:
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
       - name: Build, notarize and verify native outputs
         env:
+          GOCACHE: ${{ runner.temp }}/go-build
           RZM_RELEASE_DESKTOP: '1'
           RZM_NOTARIZE_DESKTOP: '1'
           RZM_DESKTOP_PREBUILT_FRONTEND: '1'
@@ -351,7 +474,8 @@ jobs:
       - name: Collect verified assets without signing credentials
         run: |
           candidate=(); if [[ "$CANDIDATE_ONLY" == true ]]; then candidate=(--candidate-only); fi
-          python3 scripts/release/ci_release_artifacts.py collect --platform macos --source "$SOURCE" --version "$RELEASE_VERSION" --dist dist --extras .tmp/goreleaser-extra --candidate .tmp/goreleaser-extra/darwin-aarch64 --output .tmp/ci-release/macos "${candidate[@]}"
+          # GoReleaser's post-hook already scanned both Darwin CLIs; assemble scans every CLI again.
+          python3 scripts/release/ci_release_artifacts.py collect --platform macos --source "$SOURCE" --version "$RELEASE_VERSION" --dist dist --extras .tmp/goreleaser-extra --candidate .tmp/goreleaser-extra/darwin-aarch64 --output .tmp/ci-release/macos --skip-scan "${candidate[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
@@ -363,7 +487,7 @@ jobs:
   # The protected coordinator: the only job that receives the updater signing key.
   assemble:
     name: Sign updater feed, assemble and verify complete release on Linux
-    needs: [select, linux, linux-arm64, mac]
+    needs: [select, verify-helpers, linux, linux-arm64, mac]
     runs-on: ubuntu-latest
     environment: release
     env:
@@ -376,17 +500,24 @@ jobs:
           ref: ${{ needs.select.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - name: Install credential scanner
-        working-directory: ${{ runner.temp }}
-        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Restore updater verifier cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .tmp/updater-signature
+          key: updater-verifier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/release/updater-signature/Cargo.lock') }}
+          restore-keys: updater-verifier-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install pinned credential scanner
+        run: |
+          python3 scripts/release/install_gitleaks.py --platform linux-amd64 --output "$RUNNER_TEMP/bin/gitleaks"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v4
         with:
           name: release-linux
@@ -421,7 +552,6 @@ jobs:
         run: |
           candidate=(); if [[ "$CANDIDATE_ONLY" == true ]]; then candidate=(--candidate-only); fi
           python3 scripts/release/ci_release_artifacts.py assemble --source "$SOURCE" --version "$RELEASE_VERSION" --input .tmp/ci-release/linux --input .tmp/ci-release/linux-arm64 --input .tmp/ci-release/macos --desktop .tmp/ci-release/desktop --output .tmp/ci-release/publish "${candidate[@]}"
-          python3 scripts/release/ci_release_artifacts.py verify --source "$SOURCE" --version "$RELEASE_VERSION" --input .tmp/ci-release/publish "${candidate[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: release-verified
@@ -432,7 +562,7 @@ jobs:
 
   publish:
     name: Publish approved release and Homebrew update
-    needs: [select, assemble]
+    needs: [select, assemble, gateway]
     if: needs.select.outputs.candidate_only != 'true'
     runs-on: ubuntu-latest
     environment: release
@@ -447,6 +577,15 @@ jobs:
           ref: ${{ needs.select.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Restore updater verifier cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .tmp/updater-signature
+          key: updater-verifier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/release/updater-signature/Cargo.lock') }}
+          restore-keys: updater-verifier-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/download-artifact@v4
         with:
           name: release-verified

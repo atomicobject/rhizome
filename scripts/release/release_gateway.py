@@ -19,6 +19,7 @@ from release_gateway_runs import (
     GatewayError, command, fetch_run, find_run, successful, workflow_id,
 )
 from release_gateway_source import SourceError, resolve_source
+from release_intent import validate_prepared
 
 
 _PROCESS_INSTANCE = uuid.uuid4().hex
@@ -88,11 +89,13 @@ def _save(path: Path, receipt: dict):
     os.replace(temporary, path)
 
 
-def _source(repo_root, release_commit, receipt, internal, runner):
+def _source(repo_root, release_commit, receipt, internal, runner, *, require_release_branch=True):
     try:
-        source = resolve_source(Path(repo_root), release_commit,
-                                saved_source=receipt["source"].get("source_commit") if receipt else None,
-                                internal=internal, runner=runner)
+        kwargs = {"saved_source": receipt["source"].get("source_commit") if receipt else None,
+                  "internal": internal, "runner": runner}
+        if not require_release_branch:
+            kwargs["require_release_branch"] = False
+        source = resolve_source(Path(repo_root), release_commit, **kwargs)
     except SourceError as error:
         raise GatewayError(str(error)) from error
     if source.get("repository") != REPOSITORY or (receipt and receipt["source"] != source):
@@ -101,14 +104,16 @@ def _source(repo_root, release_commit, receipt, internal, runner):
 
 
 def ensure_gateway(repo_root: Path, release_commit: str, receipt_path: Path, *,
-                   internal=False, runner=None, clock=None, sleep=None, output=print) -> dict:
+                   internal=False, runner=None, clock=None, sleep=None, output=print,
+                   require_release_branch=True) -> dict:
     """Resume an uncertain/pending attempt, or verify a fresh deployment attempt."""
     runner = runner or command
     clock = clock or time.monotonic
     sleep = sleep or time.sleep
     receipt_path = Path(receipt_path)
     receipt = _load(receipt_path)
-    source = _source(repo_root, release_commit, receipt, internal, runner)
+    source = _source(repo_root, release_commit, receipt, internal, runner,
+                     require_release_branch=require_release_branch)
     expected_workflow = workflow_id(runner)
     if receipt is None or receipt["attempt"]["state"] in {"success", "failed"}:
         receipt = {"version": 1, "source": source,
@@ -171,6 +176,81 @@ def ensure_gateway(repo_root: Path, release_commit: str, receipt_path: Path, *,
     raise GatewayError("Timed out waiting for gateway deployment; resume with the retained receipt")
 
 
+def verify_pre_publish_refs(repo_root: Path, release_commit: str, *, runner=None, validator=validate_prepared) -> None:
+    """Block stale pre-publish reruns once origin/release or the version tag has moved on."""
+    runner = runner or command
+    repo_root = Path(repo_root)
+    try:
+        intent = validator(repo_root)
+    except (ValueError, OSError) as error:
+        raise GatewayError(f"invalid release intent for pre-publish gateway check: {error}") from error
+    version = intent["version"]
+    base_tag = intent["base_tag"]
+    previous = (
+        runner(("git", "-C", str(repo_root), "rev-parse", f"{base_tag}^{{commit}}")).strip()
+        if base_tag else None
+    )
+    output = runner(("git", "-C", str(repo_root), "ls-remote", "origin",
+                     "refs/heads/release", f"refs/tags/{version}", f"refs/tags/{version}^{{}}"))
+    refs = {}
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) != 2:
+            raise GatewayError("invalid remote release refs")
+        refs[fields[1]] = fields[0]
+    remote_release = refs.get("refs/heads/release")
+    remote_tag = refs.get(f"refs/tags/{version}^{{}}") or refs.get(f"refs/tags/{version}")
+    if remote_release not in {previous, release_commit} or remote_tag not in {None, release_commit}:
+        raise GatewayError("conflicting canonical release branch or tag; refusing pre-publish gateway deployment")
+
+
+def restore_ci_receipt(receipt_path: Path, *, artifact_name: str, job_name: str, step_name: str,
+                       environment: dict | None = None, runner=None) -> None:
+    """Recover a prior CI attempt's gateway receipt, or prove no earlier attempt reached dispatch."""
+    env = os.environ if environment is None else environment
+    attempt = env.get("GITHUB_RUN_ATTEMPT", "1")
+    if attempt == "1":
+        return
+    run_id = env.get("GITHUB_RUN_ID", "")
+    if not re.fullmatch(r"[1-9][0-9]*", attempt) or not re.fullmatch(r"[1-9][0-9]*", run_id):
+        raise GatewayError("invalid CI retry identity")
+    runner = runner or command
+
+    def listing(endpoint: str, field: str) -> list:
+        items, page = [], 1
+        while True:
+            try:
+                value = json.loads(runner(("gh", "api", f"repos/{REPOSITORY}/actions/runs/{run_id}/{endpoint}?per_page=100&page={page}")))
+            except Exception as error:
+                raise GatewayError("cannot verify prior gateway job state") from error
+            if not isinstance(value, dict) or not isinstance(value.get(field), list):
+                raise GatewayError("cannot verify prior gateway job state")
+            items.extend(value[field])
+            if len(value[field]) < 100:
+                return items
+            page += 1
+
+    artifacts = listing("artifacts", "artifacts")
+    saved = [item for item in artifacts if item.get("name") == artifact_name and not item.get("expired")]
+    if len(saved) > 1:
+        raise GatewayError("ambiguous retained gateway receipts")
+    if saved:
+        receipt_path.parent.mkdir(parents=True, exist_ok=True)
+        runner(("gh", "run", "download", run_id, "--repo", REPOSITORY,
+                "--name", artifact_name, "--dir", str(receipt_path.parent)))
+        if not receipt_path.is_file() or receipt_path.is_symlink():
+            raise GatewayError("retained gateway receipt is missing")
+        return
+    for number in range(1, int(attempt)):
+        for job in listing(f"attempts/{number}/jobs", "jobs"):
+            if job.get("name") != job_name:
+                continue
+            for step in job.get("steps", []):
+                if (step.get("name") == step_name
+                        and step.get("started_at") and step.get("conclusion") != "skipped"):
+                    raise GatewayError("prior gateway job started without a retained receipt; reconcile its deployment before retrying")
+
+
 def verify_gateway_receipt(repo_root: Path, release_commit: str, receipt_path: Path, *,
                            internal=False, runner=None) -> dict:
     """Recheck a live publisher handoff, renewing receipts from old invocations."""
@@ -199,12 +279,29 @@ def main(argv=None):
     parser.add_argument("--release-commit", required=True)
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--internal", action="store_true")
+    parser.add_argument("--pre-publish", action="store_true",
+                        help="CI parallel gateway dispatch before origin/release advances")
+    parser.add_argument("--restore-artifact",
+                        help="strictly recover this retained receipt artifact on CI retries")
+    parser.add_argument("--job-name", default="Deploy or verify team API gateway")
+    parser.add_argument("--step-name", default="Ensure pinned gateway deployment matches approved source")
     parser.add_argument("--verify-receipt", action="store_true",
                         help="internal handoff within one uninterrupted gated publish invocation")
     args = parser.parse_args(argv)
-    operation = verify_gateway_receipt if args.verify_receipt else ensure_gateway
     try:
-        operation(args.repo_root, args.release_commit, args.receipt, internal=args.internal)
+        if args.verify_receipt:
+            verify_gateway_receipt(args.repo_root, args.release_commit, args.receipt, internal=args.internal)
+        elif args.pre_publish:
+            if args.internal:
+                raise GatewayError("--pre-publish is only valid for public CI releases")
+            verify_pre_publish_refs(args.repo_root, args.release_commit)
+            if args.restore_artifact:
+                restore_ci_receipt(args.receipt, artifact_name=args.restore_artifact,
+                                   job_name=args.job_name, step_name=args.step_name)
+            ensure_gateway(args.repo_root, args.release_commit, args.receipt, internal=False,
+                           require_release_branch=False)
+        else:
+            ensure_gateway(args.repo_root, args.release_commit, args.receipt, internal=args.internal)
     except GatewayError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

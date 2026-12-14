@@ -21,6 +21,8 @@ jobs:
       pull-requests: read
     outputs:
       go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go }}
+      non_release_go: ${{ github.event_name != 'pull_request' || (steps.filter.outputs.go == 'true' && steps.release_prep.outputs.exact != 'true') }}
+      release_prep: ${{ github.event_name == 'pull_request' && steps.release_prep.outputs.exact == 'true' }}
       web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web }}
       desktop: ${{ github.event_name != 'pull_request' || steps.filter.outputs.desktop }}
     steps:
@@ -38,6 +40,50 @@ jobs:
               - '{web/**,pkg/app/web/openapi.yaml,Makefile,.github/workflows/ci.yml}'
             desktop:
               - '{desktop/**,pkg/app/{desktop,repoexec,runtime,update}/**,pkg/repositorytrust/**,pkg/vault/obsidian/**,cmd/repo_delegate*.go,cmd/desktop*.go,cmd/new_worktree*.go,pkg/sqliteutil/**,go.mod,go.sum,Makefile,.github/workflows/ci.yml}'
+      - name: Checkout for exact release-prep check
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-prep/')
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact five-file release-prep boundary
+        id: release_prep
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-prep/')
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re, subprocess, sys
+          from pathlib import Path
+          match = re.fullmatch(r"release-prep/(v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)", os.environ["HEAD_REF"])
+          if not match:
+              print("exact=false")
+              raise SystemExit(0)
+          version = match.group(1)
+          raw = subprocess.check_output(
+              ["git", "diff", "--no-renames", "--name-only", "-z", f"{os.environ['BASE_SHA']}...HEAD"],
+              text=True,
+          )
+          changed = {item for item in raw.split("\0") if item}
+          expected = {
+              ".github/release-plan.json",
+              "CHANGELOG.md",
+              "pkg/vault/changelog/CHANGELOG.md",
+              "pkg/vault/version/version.go",
+              f"docs/releases/{version}.md",
+          }
+          if changed != expected:
+              print("exact=false")
+              raise SystemExit(0)
+          # Only after proving scripts/ is untouched by this PR, validate the release files.
+          sys.path.insert(0, "scripts/release")
+          from release_intent import validate_prepared
+          try:
+              manifest = validate_prepared(Path("."))
+              print("exact=true" if manifest.get("version") == version else "exact=false")
+          except Exception:
+              print("exact=false")
+          PY
 
   lint:
     name: Lint
@@ -75,10 +121,32 @@ jobs:
           version: v2.15.0
           args: --config .golangci-gate.yml
 
+  release-prep-check:
+    name: Release Prep Check
+    needs: [changes]
+    if: needs.changes.outputs.release_prep == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify release version and embedded changelog
+        run: |
+          go test -tags fts5 ./pkg/vault/version/... ./pkg/vault/changelog/...
+          python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts/release"); from release_intent import validate_prepared; validate_prepared(Path("."))'
+
   unit-tests:
     name: Unit Tests (${{ matrix.os }}, ${{ matrix.shard }})
     needs: [changes]
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.non_release_go == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -146,7 +214,7 @@ jobs:
   team-api:
     name: Team API Gateway
     needs: [changes]
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.non_release_go == 'true'
     runs-on: ubuntu-latest
     services:
       dynamodb:
@@ -180,7 +248,7 @@ jobs:
   runtime-evidence:
     name: Runtime Code Evidence
     needs: [changes]
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.non_release_go == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -243,7 +311,7 @@ jobs:
   integration-tests:
     name: Integration Tests (${{ matrix.os }})
     needs: [changes]
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.non_release_go == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -327,7 +395,7 @@ jobs:
   web-e2e:
     name: Web E2E
     needs: [changes]
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.non_release_go == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -374,7 +442,7 @@ jobs:
   build:
     name: Build
     needs: [changes]
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.non_release_go == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

@@ -255,6 +255,7 @@ def validate_copy_sources(dockerfile: str) -> None:
 def resolve_source(
     repo_root: Path, release_commit: str, *, saved_source: str | None = None,
     internal: bool = False, runner: Runner | None = None,
+    require_release_branch: bool = True,
 ) -> dict:
     release_commit = _sha(release_commit)
     if saved_source is not None:
@@ -265,6 +266,10 @@ def resolve_source(
         raise SourceError("local client release commit could not be verified")
     if internal and saved_source:
         source = saved_source
+    elif not internal and not require_release_branch:
+        source = release_commit
+        if saved_source not in {None, source}:
+            raise SourceError("public client release source differs from saved gateway receipt")
     else:
         source = reader.ref("release")
         if not internal and (source != release_commit or saved_source not in {None, source}):

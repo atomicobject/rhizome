@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -296,7 +297,6 @@ def publish(root, source, assets, receipt, *, environment=None, runner=subproces
             gate(root, source, receipt, commands)
             gateway_ready = True
         revalidate_refs(root, source, commands)
-        bundle_verifier(source, version, assets)
     if not existing or existing["draft"]:
         ready()
         release = release_for_tag(commands, version, release_id=resume_id)
@@ -306,9 +306,16 @@ def publish(root, source, assets, receipt, *, environment=None, runner=subproces
                 "prerelease": False, "make_latest": "false"})
         if release.get("draft") and resume_id is None:
             present = checked_assets(commands, release, source, version, notes, assets)
-            for name in sorted(BUNDLE_FILES - present):
+            missing = sorted(BUNDLE_FILES - present)
+            def upload_one(name):
                 commands.run(("gh", "release", "upload", version, str(assets / name), "--repo", REPOSITORY), timeout=600)
-            bundle_verifier(source, version, assets)
+            if runner is subprocess.run and len(missing) > 1:
+                with ThreadPoolExecutor(max_workers=min(6, len(missing))) as pool:
+                    for _ in pool.map(upload_one, missing):
+                        pass
+            else:
+                for name in missing:
+                    upload_one(name)
         checked_assets(commands, release, source, version, notes, assets, complete=True,
                        allow_untagged_draft=resume_id is not None)
     revalidate_refs(root, source, commands)

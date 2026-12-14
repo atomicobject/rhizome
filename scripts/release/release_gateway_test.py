@@ -93,7 +93,7 @@ class GatewayTest(unittest.TestCase):
         self.output = []
         self.source_calls = []
 
-        def resolve(root, release, *, saved_source, internal, runner):
+        def resolve(root, release, *, saved_source, internal, runner, require_release_branch=True):
             self.source_calls.append(saved_source)
             if release != SOURCE["release_commit"] or (saved_source and saved_source != SOURCE["source_commit"]):
                 raise gate.SourceError("source identity mismatch")
@@ -287,6 +287,83 @@ class GatewayTest(unittest.TestCase):
             gate._save(self.receipt, receipt)
             with self.assertRaises(GatewayError):
                 self.verify()
+
+    def test_restore_ci_receipt_recovers_artifact_or_blocks_missing_receipt_after_start(self):
+        saved = '{"attempt":{"state":"dispatch_uncertain","request_id":"saved"}}'
+
+        def restore_runner(argv):
+            if argv[:2] == ("gh", "api") and "/artifacts?" in argv[2]:
+                return json.dumps({"artifacts": [{"name": "release-predeploy-gateway-receipt", "expired": False}]})
+            if argv[:3] == ("gh", "run", "download"):
+                self.receipt.parent.mkdir(parents=True, exist_ok=True)
+                self.receipt.write_text(saved)
+                return ""
+            raise AssertionError(argv)
+
+        gate.restore_ci_receipt(
+            self.receipt,
+            artifact_name="release-predeploy-gateway-receipt",
+            job_name="Deploy or verify team API gateway",
+            step_name="Ensure pinned gateway deployment matches approved source",
+            environment={"GITHUB_RUN_ATTEMPT": "2", "GITHUB_RUN_ID": "123"},
+            runner=restore_runner,
+        )
+        self.assertEqual(self.receipt.read_text(), saved)
+
+        def missing_runner(argv):
+            if argv[:2] == ("gh", "api") and "/artifacts?" in argv[2]:
+                return json.dumps({"artifacts": []})
+            if argv[:2] == ("gh", "api") and "/attempts/1/jobs" in argv[2]:
+                return json.dumps({"jobs": [{
+                    "name": "Deploy or verify team API gateway",
+                    "steps": [{
+                        "name": "Ensure pinned gateway deployment matches approved source",
+                        "started_at": "2026-12-14T16:31:25Z",
+                        "conclusion": "failure",
+                    }],
+                }]})
+            raise AssertionError(argv)
+
+        with self.assertRaisesRegex(GatewayError, "reconcile its deployment"):
+            gate.restore_ci_receipt(
+                self.root / "missing/gateway.json",
+                artifact_name="release-predeploy-gateway-receipt",
+                job_name="Deploy or verify team API gateway",
+                step_name="Ensure pinned gateway deployment matches approved source",
+                environment={"GITHUB_RUN_ATTEMPT": "2", "GITHUB_RUN_ID": "123"},
+                runner=missing_runner,
+            )
+
+    def test_verify_pre_publish_refs_blocks_stale_rerun_after_release_advances(self):
+        prev_sha = "1" * 40
+        current_sha = "2" * 40
+        newer_sha = "3" * 40
+        intent = {"version": "v0.59.0", "base_tag": "v0.58.0"}
+
+        def make_runner(remote_release, remote_tag=None):
+            def runner(argv):
+                if "rev-parse" in argv:
+                    return prev_sha + "\n"
+                if "ls-remote" in argv:
+                    lines = []
+                    if remote_release:
+                        lines.append(f"{remote_release}\trefs/heads/release")
+                    if remote_tag:
+                        lines.append(f"{remote_tag}\trefs/tags/v0.59.0")
+                    return "\n".join(lines) + ("\n" if lines else "")
+                raise AssertionError(argv)
+            return runner
+
+        # Normal fresh release (origin/release still at base_tag, version untagged) passes.
+        gate.verify_pre_publish_refs(self.root, current_sha, runner=make_runner(prev_sha, None), validator=lambda _: intent)
+        # Same-version retry (origin/release and tag already at current_sha) passes.
+        gate.verify_pre_publish_refs(self.root, current_sha, runner=make_runner(current_sha, current_sha), validator=lambda _: intent)
+        # Stale rerun after a newer release advanced origin/release is blocked before dispatch.
+        with self.assertRaisesRegex(GatewayError, "conflicting canonical release branch or tag"):
+            gate.verify_pre_publish_refs(self.root, current_sha, runner=make_runner(newer_sha, current_sha), validator=lambda _: intent)
+        # Conflicting tag on a different commit is also blocked.
+        with self.assertRaisesRegex(GatewayError, "conflicting canonical release branch or tag"):
+            gate.verify_pre_publish_refs(self.root, current_sha, runner=make_runner(prev_sha, newer_sha), validator=lambda _: intent)
 
 
 if __name__ == "__main__":
