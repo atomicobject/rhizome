@@ -344,6 +344,8 @@ func intelBaselineStep38(ctx context.Context, db execer) error { // v38 -> v39
 				) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_edges_kind_dst ON intel_edges(kind, dst_row_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_edges_kind_src ON intel_edges(kind, src_row_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_intel_edges_src_row ON intel_edges(src_type, src_row_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_intel_edges_dst_row ON intel_edges(dst_type, dst_row_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_edges_mentions_dst ON intel_edges(dst_row_id) WHERE kind = 'mentions' AND dst_type = 'anchor';`,
 		`UPDATE files SET hash = NULL;`,
 		`UPDATE notes SET mtime = 0, content_hash = '', indexer_version = '';`,

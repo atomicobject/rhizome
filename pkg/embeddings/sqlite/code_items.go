@@ -179,6 +179,8 @@ func (s *CodeStore) UpsertItemMeta(ctx context.Context, item codeindex.Item) err
                         fingerprint = excluded.fingerprint,
                         updated_at = excluded.updated_at,
                         sync_generation = excluded.sync_generation
+                WHERE fingerprint IS NOT excluded.fingerprint
+                   OR sync_generation IS NOT excluded.sync_generation
         `, item.Fingerprint, now, gen, string(item.AnchorID))
 		return err
 	})
@@ -316,8 +318,8 @@ func (s *CodeStore) DeleteItemsForPathNotIn(ctx context.Context, path string, an
 	if path == "" {
 		return nil
 	}
-	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {
-		return deleteItemsForPathNotIn(ctx, db, path, anchorIDs)
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		return deleteItemsForPathsNotInTx(ctx, tx, []string{path}, map[string][]codeindex.AnchorID{path: anchorIDs})
 	})
 }
 
@@ -331,49 +333,105 @@ func (s *CodeStore) DeleteItemsForPathsNotIn(ctx context.Context, anchorIDsByPat
 	if len(anchorIDsByPath) == 0 {
 		return nil
 	}
+	normalizedByPath := make(map[string][]codeindex.AnchorID, len(anchorIDsByPath))
 	paths := make([]string, 0, len(anchorIDsByPath))
-	for path := range anchorIDsByPath {
-		path = filepath.ToSlash(strings.TrimSpace(path))
+	for rawPath, ids := range anchorIDsByPath {
+		path := filepath.ToSlash(strings.TrimSpace(rawPath))
 		if path == "" {
 			continue
 		}
-		paths = append(paths, path)
+		if _, exists := normalizedByPath[path]; !exists {
+			paths = append(paths, path)
+		}
+		normalizedByPath[path] = append(normalizedByPath[path], ids...)
 	}
 	if len(paths) == 0 {
 		return nil
 	}
 	sort.Strings(paths)
-	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {
-		for _, path := range paths {
-			if err := deleteItemsForPathNotIn(ctx, db, path, anchorIDsByPath[path]); err != nil {
-				return err
-			}
-		}
-		return nil
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		return deleteItemsForPathsNotInTx(ctx, tx, paths, normalizedByPath)
 	})
 }
 
-func deleteItemsForPathNotIn(ctx context.Context, db *sql.DB, path string, anchorIDs []codeindex.AnchorID) error {
-	if len(anchorIDs) == 0 {
-		if _, err := execWithRetry(ctx, db, `DELETE FROM `+tableItems+` WHERE anchor_row_id IN (SELECT id FROM intel_code_anchors WHERE path = ?)`, path); err != nil {
+func deleteItemsForPathsNotInTx(ctx context.Context, tx *sql.Tx, paths []string, anchorIDsByPath map[string][]codeindex.AnchorID) error {
+	const (
+		pathsTemp = "temp_code_delete_paths"
+		keepTemp  = "temp_code_keep_anchors"
+	)
+	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS `+keepTemp); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS `+pathsTemp); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE `+pathsTemp+` (path TEXT PRIMARY KEY)`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE `+keepTemp+` (path TEXT NOT NULL, anchor_id TEXT NOT NULL, PRIMARY KEY (path, anchor_id)) WITHOUT ROWID`); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = tx.ExecContext(context.Background(), `DROP TABLE IF EXISTS `+keepTemp)
+		_, _ = tx.ExecContext(context.Background(), `DROP TABLE IF EXISTS `+pathsTemp)
+	}()
+
+	pathStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO `+pathsTemp+`(path) VALUES (?)`)
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if _, err := pathStmt.ExecContext(ctx, path); err != nil {
+			_ = pathStmt.Close()
 			return err
 		}
-		_, err := execWithRetry(ctx, db, `DELETE FROM `+tableChunkFTS+` WHERE path = ?`, path)
+	}
+	if err := pathStmt.Close(); err != nil {
 		return err
 	}
-	holders := make([]string, len(anchorIDs))
-	args := make([]any, 0, len(anchorIDs)+1)
-	args = append(args, path)
-	for i, id := range anchorIDs {
-		holders[i] = "?"
-		args = append(args, string(id))
-	}
-	stmt := fmt.Sprintf(`DELETE FROM %s WHERE anchor_row_id IN (SELECT id FROM intel_code_anchors WHERE path = ?) AND anchor_row_id NOT IN (SELECT id FROM intel_code_anchors WHERE anchor_id IN (%s))`, tableItems, strings.Join(holders, ","))
-	if _, err := execWithRetry(ctx, db, stmt, args...); err != nil {
+
+	keepStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO `+keepTemp+`(path, anchor_id) VALUES (?, ?)`)
+	if err != nil {
 		return err
 	}
-	stmt = fmt.Sprintf(`DELETE FROM %s WHERE path = ? AND anchor_id NOT IN (%s)`, tableChunkFTS, strings.Join(holders, ","))
-	_, err := execWithRetry(ctx, db, stmt, args...)
+	for _, path := range paths {
+		for _, id := range anchorIDsByPath[path] {
+			if id == "" {
+				continue
+			}
+			if _, err := keepStmt.ExecContext(ctx, path, string(id)); err != nil {
+				_ = keepStmt.Close()
+				return err
+			}
+		}
+	}
+	if err := keepStmt.Close(); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM `+tableItems+`
+		WHERE anchor_row_id IN (
+			SELECT a.id
+			FROM intel_code_anchors a
+			JOIN `+pathsTemp+` p ON p.path = a.path
+			LEFT JOIN `+keepTemp+` k ON k.path = a.path AND k.anchor_id = a.anchor_id
+			WHERE k.anchor_id IS NULL
+		)
+	`); err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		DELETE FROM `+tableChunkFTS+`
+		WHERE path IN (SELECT path FROM `+pathsTemp+`)
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM `+keepTemp+` k
+			WHERE k.path = `+tableChunkFTS+`.path
+			  AND k.anchor_id = `+tableChunkFTS+`.anchor_id
+		  )
+	`)
 	return err
 }
 

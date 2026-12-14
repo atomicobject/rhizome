@@ -33,7 +33,7 @@ func (s *CodeStore) ensureSchemaStatements() []string {
                 symbol TEXT,
                 fqn TEXT
         );`,
-		`CREATE INDEX IF NOT EXISTS idx_codeemb_intel_code_anchors_path ON intel_code_anchors(path);`,
+		`CREATE INDEX IF NOT EXISTS idx_intel_code_anchors_path ON intel_code_anchors(path);`,
 		`CREATE INDEX IF NOT EXISTS idx_codeemb_intel_code_anchors_kind_lower ON intel_code_anchors(lower(kind));`,
 		`CREATE TABLE IF NOT EXISTS ` + tableItems + ` (
                 id           INTEGER PRIMARY KEY,
@@ -52,7 +52,6 @@ func (s *CodeStore) ensureSchemaStatements() []string {
                 created_at    INTEGER NOT NULL,
                 UNIQUE(item_row_id)
         );`,
-		`CREATE INDEX IF NOT EXISTS idx_code_item_embeddings_item_row_id ON ` + tableItemEmbeddings + `(item_row_id);`,
 		`CREATE TABLE IF NOT EXISTS ` + codeTableChunkEmbeddings + ` (
                 id           INTEGER PRIMARY KEY,
                 item_row_id  INTEGER NOT NULL REFERENCES ` + tableItems + `(id) ON DELETE CASCADE,
@@ -81,7 +80,6 @@ func (s *CodeStore) ensureSchemaStatements() []string {
         );`,
 		`CREATE INDEX IF NOT EXISTS idx_code_chunk_embeddings_item_row_id ON ` + codeTableChunkEmbeddings + `(item_row_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_code_chunk_embeddings_granularity_lower ON ` + codeTableChunkEmbeddings + `(lower(granularity));`,
-		`CREATE INDEX IF NOT EXISTS idx_code_items_anchor_row_id ON ` + tableItems + `(anchor_row_id);`,
 		`CREATE VIRTUAL TABLE IF NOT EXISTS ` + tableChunkFTS + ` USING fts5(
                 anchor_id,
                 chunk_index UNINDEXED,
@@ -120,8 +118,10 @@ func (s *CodeStore) resetDomainOn(ctx context.Context, db schemaDB, dropCache bo
 		return err
 	}
 	for _, name := range []string{
+		"idx_codeemb_intel_code_anchors_path",
 		"idx_code_item_embeddings_item_row_id",
 		"idx_code_chunk_embeddings_item_row_id",
+		"idx_code_items_anchor_row_id",
 	} {
 		if _, err := db.ExecContext(ctx, `DROP INDEX IF EXISTS `+name); err != nil {
 			return err

@@ -1,0 +1,135 @@
+package store
+
+import (
+	"context"
+	"testing"
+
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	embeddingstypes "github.com/atomicobject/rhizome/pkg/embeddings"
+	"github.com/stretchr/testify/require"
+)
+
+func TestReplaceIntelCodeFilePreservesSurvivingAnchorIdentityAndArtifacts(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(currentSchemaTestDBPath(t, "anchor-stability.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	// Seed dependency and caller files.
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/dep.go", []codeanchor.IntelAnchor{
+		{AnchorID: "dep1", Lang: codeanchor.LangGo, Kind: "function", Path: "src/dep.go", Symbol: "Dep1", Fingerprint: "d1"},
+		{AnchorID: "dep2", Lang: codeanchor.LangGo, Kind: "function", Path: "src/dep.go", Symbol: "Dep2", Fingerprint: "d2"},
+	}, nil, nil))
+
+	a1 := codeanchor.IntelAnchor{
+		AnchorID: "a1", Lang: codeanchor.LangGo, Kind: "function", Path: "src/a.go",
+		Symbol: "KeepMe", FQN: "pkg.KeepMe", Signature: "func KeepMe()", Fingerprint: "fp-a1",
+		StartLine: 1, EndLine: 5, StartByte: 0, EndByte: 40,
+	}
+	a2 := codeanchor.IntelAnchor{
+		AnchorID: "a2", Lang: codeanchor.LangGo, Kind: "function", Path: "src/a.go",
+		Symbol: "DropMe", FQN: "pkg.DropMe", Signature: "func DropMe()", Fingerprint: "fp-a2",
+		StartLine: 7, EndLine: 10, StartByte: 42, EndByte: 80,
+	}
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/a.go",
+		[]codeanchor.IntelAnchor{a1, a2},
+		[]codeanchor.IntelEdge{{SrcID: "a1", DstID: "dep1", Kind: "calls"}},
+		[]codeanchor.IntelFTSRow{
+			{ItemType: "anchor", ItemID: "a1", Path: "src/a.go", Title: "KeepMe", Body: "keep body"},
+			{ItemType: "anchor", ItemID: "a2", Path: "src/a.go", Title: "DropMe", Body: "drop body"},
+		},
+	))
+
+	// Add incoming edge from another file b1 -> a1 and b1 -> a2.
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/b.go",
+		[]codeanchor.IntelAnchor{{AnchorID: "b1", Lang: codeanchor.LangGo, Kind: "function", Path: "src/b.go", Symbol: "Caller", Fingerprint: "fp-b1"}},
+		[]codeanchor.IntelEdge{
+			{SrcID: "b1", DstID: "a1", Kind: "calls"},
+			{SrcID: "b1", DstID: "a2", Kind: "calls"},
+		},
+		nil,
+	))
+
+	// Attach chunks and embeddings to both a1 and a2.
+	require.NoError(t, s.ReplaceIntelChunks(ctx, []string{"a1", "a2"}, []codeanchor.IntelChunk{
+		{ChunkID: "chunk-a1", OwnerID: "a1", OwnerType: "anchor", Granularity: "symbol", ContentHash: "h-a1"},
+		{ChunkID: "chunk-a2", OwnerID: "a2", OwnerType: "anchor", Granularity: "symbol", ContentHash: "h-a2"},
+	}))
+	require.NoError(t, s.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{
+		"chunk-a1": {1, 0, 0, 0},
+		"chunk-a2": {0, 1, 0, 0},
+	}))
+
+	var a1RowIDBefore, a2RowIDBefore int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = 'a1'`).Scan(&a1RowIDBefore))
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = 'a2'`).Scan(&a2RowIDBefore))
+
+	// Re-indexing unchanged file with no non-defines edge churn must not fire anchor UPDATE trigger.
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/noop.go",
+		[]codeanchor.IntelAnchor{{AnchorID: "noop1", Lang: codeanchor.LangGo, Kind: "function", Path: "src/noop.go", Symbol: "Noop", Fingerprint: "fp-noop"}},
+		nil, nil,
+	))
+	var noopRowIDBefore int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = 'noop1'`).Scan(&noopRowIDBefore))
+	fpBeforeNoop, err := s.GraphWebFingerprint(ctx)
+	require.NoError(t, err)
+
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/noop.go",
+		[]codeanchor.IntelAnchor{{AnchorID: "noop1", Lang: codeanchor.LangGo, Kind: "function", Path: "src/noop.go", Symbol: "Noop", Fingerprint: "fp-noop", UpdatedAt: 99999}},
+		nil, nil,
+	))
+	var noopRowIDAfter int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = 'noop1'`).Scan(&noopRowIDAfter))
+	require.Equal(t, noopRowIDBefore, noopRowIDAfter)
+	fpAfterNoop, err := s.GraphWebFingerprint(ctx)
+	require.NoError(t, err)
+	require.Equal(t, fpBeforeNoop, fpAfterNoop, "unchanged anchor re-index must not fire graph_web_revision trigger")
+
+	// Now re-index src/a.go: keep a1 (with updated line/fingerprint), drop a2, add a3, change outgoing edge a1->dep2.
+	a1Updated := a1
+	a1Updated.EndLine = 6
+	a1Updated.Fingerprint = "fp-a1-v2"
+	a3 := codeanchor.IntelAnchor{
+		AnchorID: "a3", Lang: codeanchor.LangGo, Kind: "function", Path: "src/a.go",
+		Symbol: "Added", FQN: "pkg.Added", Fingerprint: "fp-a3",
+	}
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/a.go",
+		[]codeanchor.IntelAnchor{a1Updated, a3},
+		[]codeanchor.IntelEdge{{SrcID: "a1", DstID: "dep2", Kind: "calls"}},
+		[]codeanchor.IntelFTSRow{
+			{ItemType: "anchor", ItemID: "a1", Path: "src/a.go", Title: "KeepMe", Body: "keep body v2"},
+			{ItemType: "anchor", ItemID: "a3", Path: "src/a.go", Title: "Added", Body: "added body"},
+		},
+	))
+
+	// Surviving a1 preserves its integer id, chunk, embedding, and incoming edge b1 -> a1.
+	var a1RowIDAfter int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = 'a1'`).Scan(&a1RowIDAfter))
+	require.Equal(t, a1RowIDBefore, a1RowIDAfter, "surviving anchor must keep its stable integer id")
+
+	embs, err := s.EmbeddingsByChunkIDs(ctx, []string{"chunk-a1", "chunk-a2"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]embeddingstypes.Embedding{"chunk-a1": {1, 0, 0, 0}}, embs)
+
+	// Physical vec0 row for removed a2 was cleaned up synchronously.
+	var vecCount int
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+intelVecTableName(4)).Scan(&vecCount))
+	require.Equal(t, 1, vecCount)
+
+	// Incoming edge b1 -> a1 survived; incoming edge b1 -> a2 was removed.
+	require.Equal(t, 1, countIntelEdgesByNodes(t, ctx, s, "anchor", "b1", "anchor", "a1", "calls"))
+	var danglingToA2 int
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_edges WHERE dst_type = 'anchor' AND dst_row_id = ?`, a2RowIDBefore).Scan(&danglingToA2))
+	require.Zero(t, danglingToA2)
+
+	// Outgoing edge from a1 switched from dep1 to dep2.
+	require.Equal(t, 0, countIntelEdgesByNodes(t, ctx, s, "anchor", "a1", "anchor", "dep1", "calls"))
+	require.Equal(t, 1, countIntelEdgesByNodes(t, ctx, s, "anchor", "a1", "anchor", "dep2", "calls"))
+
+	// FTS reflects removal of a2 and addition of a3.
+	var ftsCount int
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_fts_rowid WHERE item_type = 'anchor' AND item_id = 'a2'`).Scan(&ftsCount))
+	require.Zero(t, ftsCount)
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_fts_rowid WHERE item_type = 'anchor' AND item_id = 'a3'`).Scan(&ftsCount))
+	require.Equal(t, 1, ftsCount)
+}

@@ -59,6 +59,17 @@ func deleteStaleOntologyNodesFullTx(ctx context.Context, tx *sql.Tx, nodes []rea
 // The final catalog is the indexed keep set. Validation can leave chunks
 // without a node, or a returning node with a different integer row ID.
 func reconcileOntologyChunkOwnersTx(ctx context.Context, tx *sql.Tx) error {
+	if err := deleteIntelVecRowsQueryTx(ctx, tx, `
+		SELECT e.dimensions, e.chunk_row_id
+		FROM intel_chunks c
+		JOIN intel_embeddings e ON e.chunk_row_id = c.id
+		WHERE c.owner_type = 'ontology_node'
+		  AND (c.owner_id NOT IN (SELECT node_id FROM ontology_nodes)
+		       OR c.chunk_id IN (SELECT chunk_id FROM ontology_node_embedding_state
+		           WHERE node_id NOT IN (SELECT node_id FROM ontology_nodes)))
+	`); err != nil {
+		return err
+	}
 	for _, stmt := range []string{
 		`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node'
 			AND (owner_id NOT IN (SELECT node_id FROM ontology_nodes)
@@ -102,6 +113,15 @@ func deleteStaleOntologyNodesForPathsTx(ctx context.Context, tx *sql.Tx, notePat
 		for idBatch := range slices.Chunk(staleIDs, 400) {
 			idHolders, idArgs := placeholders(idBatch)
 			if !preserveSemantic {
+				if err := deleteIntelVecRowsQueryTx(ctx, tx, fmt.Sprintf(`
+					SELECT e.dimensions, e.chunk_row_id
+					FROM intel_chunks c
+					JOIN intel_embeddings e ON e.chunk_row_id = c.id
+					WHERE c.owner_type = 'ontology_node'
+					  AND c.owner_id IN (%s)
+				`, idHolders), idArgs...); err != nil {
+					return err
+				}
 				if _, err := tx.ExecContext(ctx, fmt.Sprintf(
 					`DELETE FROM ontology_node_embedding_state
 					 WHERE node_id IN (%s)`,
@@ -165,6 +185,15 @@ func deleteOrphanOntologyEmbeddingStatesForPathsTx(ctx context.Context, tx *sql.
 	rows.Close()
 	for chunkBatch := range slices.Chunk(staleChunkIDs, 400) {
 		chunkHolders, chunkArgs := placeholders(chunkBatch)
+		if err := deleteIntelVecRowsQueryTx(ctx, tx, fmt.Sprintf(`
+			SELECT e.dimensions, e.chunk_row_id
+			FROM intel_chunks c
+			JOIN intel_embeddings e ON e.chunk_row_id = c.id
+			WHERE c.owner_type = 'ontology_node'
+			  AND c.chunk_id IN (%s)
+		`, chunkHolders), chunkArgs...); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(
 			`DELETE FROM ontology_node_embedding_state WHERE chunk_id IN (%s)`,
 			chunkHolders,

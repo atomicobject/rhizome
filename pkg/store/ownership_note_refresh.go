@@ -26,6 +26,16 @@ func beginOwnershipNoteRefreshTx(ctx context.Context, tx *sql.Tx, transition Own
 	if _, err := tx.ExecContext(ctx, "UPDATE note_projection_state SET status = ? WHERE note_id = ?", NoteProjectionStatusStale, row.NoteID); err != nil {
 		return OwnershipTransitionResult{}, err
 	}
+	if err := deleteIntelVecRowsQueryTx(ctx, tx, `
+		SELECT e.dimensions, e.chunk_row_id
+		FROM intel_chunks c
+		JOIN intel_embeddings e ON e.chunk_row_id = c.id
+		WHERE c.owner_type = 'ontology_node'
+		  AND (c.owner_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?)
+		       OR c.chunk_id IN (SELECT chunk_id FROM ontology_node_embedding_state WHERE note_path = ?))
+	`, transition.Path, transition.Path); err != nil {
+		return OwnershipTransitionResult{}, err
+	}
 	for _, stmt := range []string{
 		`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node' AND (owner_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?) OR chunk_id IN (SELECT chunk_id FROM ontology_node_embedding_state WHERE note_path = ?))`,
 		`DELETE FROM ontology_node_embedding_state WHERE note_path = ? OR node_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?)`,

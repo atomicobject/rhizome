@@ -86,22 +86,29 @@ func (s *Store) replaceIntelChunks(ctx context.Context, ownerIDs []string, famil
 		// section chunks share owners without erasing each other.
 		for batch := range slices.Chunk(ownerIDs, 100) {
 			holders, args := placeholders(batch)
-			deleteSQL := fmt.Sprintf(`DELETE FROM intel_chunks WHERE owner_id IN (%s)`, holders)
+			whereSQL := fmt.Sprintf(`intel_chunks.owner_id IN (%s)`, holders)
 			if useKeepTable {
-				deleteSQL += ` AND chunk_id NOT IN (SELECT chunk_id FROM temp_intel_keep_chunks)`
+				whereSQL += ` AND intel_chunks.chunk_id NOT IN (SELECT chunk_id FROM temp_intel_keep_chunks)`
 			} else if len(keepChunkIDs) > 0 {
 				chunkHolders := make([]string, 0, len(keepChunkIDs))
 				for id := range keepChunkIDs {
 					chunkHolders = append(chunkHolders, "?")
 					args = append(args, id)
 				}
-				deleteSQL += fmt.Sprintf(` AND chunk_id NOT IN (%s)`, strings.Join(chunkHolders, ","))
+				whereSQL += fmt.Sprintf(` AND intel_chunks.chunk_id NOT IN (%s)`, strings.Join(chunkHolders, ","))
 			}
 			if family != "" {
-				deleteSQL += ` AND chunk_family = ?`
+				whereSQL += ` AND intel_chunks.chunk_family = ?`
 				args = append(args, family)
 			}
-			if _, err := tx.ExecContext(ctx, deleteSQL, args...); err != nil {
+			if err := deleteIntelVecRowsQueryTx(ctx, tx, `
+				SELECT e.dimensions, e.chunk_row_id
+				FROM intel_chunks
+				JOIN intel_embeddings e ON e.chunk_row_id = intel_chunks.id
+				WHERE `+whereSQL, args...); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM intel_chunks WHERE `+whereSQL, args...); err != nil {
 				return err
 			}
 		}

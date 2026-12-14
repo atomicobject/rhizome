@@ -107,12 +107,36 @@ func (s *Store) PurgeIntelCodeNotInPaths(ctx context.Context, keepRelPaths []str
 			return err
 		}
 
-		// Remove edges (mentions/defines/calls) that reference stale code anchors.
+		// Remove chunks and their physical vec0 rows for stale code anchors.
+		if err := deleteIntelVecRowsQueryTx(ctx, tx, `
+			SELECT e.dimensions, e.chunk_row_id
+			FROM intel_chunks c
+			JOIN intel_embeddings e ON e.chunk_row_id = c.id
+			WHERE c.owner_type = 'anchor'
+			  AND c.owner_row_id IN (SELECT anchor_row_id FROM temp_stale_intel_code_anchor_ids)
+		`); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `
-				DELETE FROM intel_edges
-				WHERE (src_type = 'anchor' AND src_row_id IN (SELECT anchor_row_id FROM temp_stale_intel_code_anchor_ids))
-				   OR (dst_type = 'anchor' AND dst_row_id IN (SELECT anchor_row_id FROM temp_stale_intel_code_anchor_ids))
-			`); err != nil {
+			DELETE FROM intel_chunks
+			WHERE owner_type = 'anchor'
+			  AND owner_row_id IN (SELECT anchor_row_id FROM temp_stale_intel_code_anchor_ids)
+		`); err != nil {
+			return err
+		}
+
+		// Remove edges (mentions/defines/calls) that reference stale code anchors
+		// in two indexed passes so SQLite seeks idx_intel_edges_src_row and dst_row.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM intel_edges
+			WHERE src_type = 'anchor' AND src_row_id IN (SELECT anchor_row_id FROM temp_stale_intel_code_anchor_ids)
+		`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM intel_edges
+			WHERE dst_type = 'anchor' AND dst_row_id IN (SELECT anchor_row_id FROM temp_stale_intel_code_anchor_ids)
+		`); err != nil {
 			return err
 		}
 

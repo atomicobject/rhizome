@@ -84,7 +84,38 @@ func repartitionIntelEmbeddingOwnersTx(ctx context.Context, tx *sql.Tx, chunkIDs
 		`, staging, table, scopeSQL), args...); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE chunk_id IN (SELECT chunk_id FROM `+staging+`)`); err != nil {
+		stagedRows, err := tx.QueryContext(ctx, `SELECT chunk_id FROM `+staging+` ORDER BY chunk_id`)
+		if err != nil {
+			return err
+		}
+		var stagedChunkIDs []int64
+		for stagedRows.Next() {
+			var chunkRowID int64
+			if err := stagedRows.Scan(&chunkRowID); err != nil {
+				_ = stagedRows.Close()
+				return err
+			}
+			stagedChunkIDs = append(stagedChunkIDs, chunkRowID)
+		}
+		if err := stagedRows.Err(); err != nil {
+			_ = stagedRows.Close()
+			return err
+		}
+		_ = stagedRows.Close()
+		if len(stagedChunkIDs) == 0 {
+			continue
+		}
+		delStmt, err := tx.PrepareContext(ctx, `DELETE FROM `+table+` WHERE chunk_id = ?`)
+		if err != nil {
+			return err
+		}
+		for _, chunkRowID := range stagedChunkIDs {
+			if _, err := delStmt.ExecContext(ctx, chunkRowID); err != nil {
+				_ = delStmt.Close()
+				return err
+			}
+		}
+		if err := delStmt.Close(); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO `+table+`(chunk_id, owner_type, embedding) SELECT chunk_id, owner_type, embedding FROM `+staging); err != nil {

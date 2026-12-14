@@ -140,6 +140,8 @@ func TestReplaceIntelChunksRetiresChangedHashesAcrossBatches(t *testing.T) {
 	}
 	require.NoError(t, store.ReplaceIntelChunks(ctx, []string{anchor.AnchorID}, chunks))
 	require.NoError(t, store.UpsertEmbeddings(ctx, vectors))
+	_, err = store.db.ExecContext(ctx, `INSERT INTO intel_embedding_cache(provider, model, dimensions, text_hash, vector, format) VALUES ('test', 'det', 2, 'chunk-0000', ?, 'v1')`, embedToBytes(embeddingstypes.Embedding{1, 0}))
+	require.NoError(t, err)
 	for i := range chunks {
 		if i%2 == 0 {
 			chunks[i].ContentHash += "-changed"
@@ -158,7 +160,10 @@ func TestReplaceIntelChunksRetiresChangedHashesAcrossBatches(t *testing.T) {
 	}
 	var physicalRows int
 	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+intelVecTableName(2)).Scan(&physicalRows))
-	require.Equal(t, len(chunks), physicalRows, "retirement leaves physical vector cleanup deferred")
+	require.Equal(t, len(vectors), physicalRows, "retirement synchronously removes retired physical vec0 rows")
+	var cacheRows int
+	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_embedding_cache WHERE text_hash = 'chunk-0000'`).Scan(&cacheRows))
+	require.Equal(t, 1, cacheRows, "retirement preserves intel_embedding_cache")
 }
 
 func TestReplaceIntelChunksUsesFinalHashForRepeatedChunkIDsAcrossBatches(t *testing.T) {

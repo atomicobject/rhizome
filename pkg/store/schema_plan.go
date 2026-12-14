@@ -9,9 +9,9 @@ import (
 
 const (
 	intelBaselineVersion          = 56
-	currentSchemaVersion          = 82
+	currentSchemaVersion          = 83
 	intelVecTablePrefix           = "intel_embeddings_vec_d"
-	currentIntelSchemaFingerprint = "intel-schema-v82-2026-12-05-code-note-refs"
+	currentIntelSchemaFingerprint = "intel-schema-v83-2026-12-14-storage-indexes-vec-compaction"
 )
 
 // forwardSchemaMigrations contains only migrations added after the consolidated
@@ -82,12 +82,13 @@ var forwardSchemaMigrations = []domains.TxStep{
 	func(ctx context.Context, tx *sql.Tx) error { // v75 -> v76
 		return createOntologyReadinessSchema(ctx, tx)
 	},
-	addIntelSectionSourceIdentitySchema, // v76 -> v77
-	backfillEmbeddingCacheSchema,        // v77 -> v78
-	addOntologyStructureSchema,          // v78 -> v79
-	addOntologyRecordContextSchema,      // v79 -> v80
-	createWriteGenerationSchema,         // v80 -> v81
-	createCodeNoteRefsSchema,            // v81 -> v82
+	addIntelSectionSourceIdentitySchema,           // v76 -> v77
+	backfillEmbeddingCacheSchema,                  // v77 -> v78
+	addOntologyStructureSchema,                    // v78 -> v79
+	addOntologyRecordContextSchema,                // v79 -> v80
+	createWriteGenerationSchema,                   // v80 -> v81
+	createCodeNoteRefsSchema,                      // v81 -> v82
+	migrateIntelStorageIndexesAndCompactVecSchema, // v82 -> v83
 }
 
 func (s *Store) ensureSchemaVersion(ctx context.Context, target int) error {

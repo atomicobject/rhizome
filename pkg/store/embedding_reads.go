@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"sort"
@@ -17,6 +19,12 @@ func (s *Store) EmbeddingsByChunkIDs(ctx context.Context, chunkIDs []string) (ma
 	if err := s.requireIntelVecPrimary(ctx); err != nil {
 		return nil, err
 	}
+
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
 
 	const batchSize = 400
 	out := make(map[string]embeddings.Embedding, len(ids))
@@ -43,7 +51,7 @@ func (s *Store) EmbeddingsByChunkIDs(ctx context.Context, chunkIDs []string) (ma
 		for _, id := range batch {
 			args = append(args, id)
 		}
-		rows, err := s.db.QueryContext(ctx, query, args...)
+		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -75,9 +83,16 @@ func (s *Store) EmbeddingsByChunkIDs(ctx context.Context, chunkIDs []string) (ma
 		grouped[meta.dims][meta.rowID] = id
 	}
 
-	for dims, groupedIDs := range grouped {
+	dimsList := make([]int, 0, len(grouped))
+	for dims := range grouped {
+		dimsList = append(dimsList, dims)
+	}
+	sort.Ints(dimsList)
+
+	for _, dims := range dimsList {
+		groupedIDs := grouped[dims]
 		table := intelVecTableName(dims)
-		exists, err := s.tableExists(ctx, table)
+		exists, err := tableExistsQuery(ctx, tx, table)
 		if err != nil {
 			return nil, err
 		}
@@ -89,46 +104,32 @@ func (s *Store) EmbeddingsByChunkIDs(ctx context.Context, chunkIDs []string) (ma
 			rowIDs = append(rowIDs, rowID)
 		}
 		sort.Slice(rowIDs, func(i, j int) bool { return rowIDs[i] < rowIDs[j] })
-		for start := 0; start < len(rowIDs); start += batchSize {
-			end := start + batchSize
-			if end > len(rowIDs) {
-				end = len(rowIDs)
+
+		// sqlite-vec v0.1.6 falls back to a full shadow-table scan for
+		// `WHERE chunk_id IN (...)`; use scalar point lookups inside one read tx.
+		stmt, err := tx.PrepareContext(ctx, `SELECT embedding FROM `+table+` WHERE chunk_id = ?`)
+		if err != nil {
+			return nil, err
+		}
+		for _, rowID := range rowIDs {
+			var blob []byte
+			err := stmt.QueryRowContext(ctx, rowID).Scan(&blob)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
 			}
-			batch := rowIDs[start:end]
-			holders := strings.Repeat("?,", len(batch))
-			holders = strings.TrimSuffix(holders, ",")
-			query := fmt.Sprintf(`
-				SELECT chunk_id, embedding
-				FROM %s
-				WHERE chunk_id IN (%s)
-			`, table, holders)
-			args := make([]any, 0, len(batch))
-			for _, rowID := range batch {
-				args = append(args, rowID)
-			}
-			rows, err := s.db.QueryContext(ctx, query, args...)
 			if err != nil {
+				_ = stmt.Close()
 				return nil, err
 			}
-			for rows.Next() {
-				var rowID int64
-				var blob []byte
-				if err := rows.Scan(&rowID, &blob); err != nil {
-					_ = rows.Close()
-					return nil, err
-				}
-				if len(blob) == 0 {
-					continue
-				}
-				if id, ok := groupedIDs[rowID]; ok {
-					out[id] = bytesToEmbed(blob)
-				}
+			if len(blob) == 0 {
+				continue
 			}
-			if err := rows.Err(); err != nil {
-				_ = rows.Close()
-				return nil, err
+			if id, ok := groupedIDs[rowID]; ok {
+				out[id] = bytesToEmbed(blob)
 			}
-			_ = rows.Close()
+		}
+		if err := stmt.Close(); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil

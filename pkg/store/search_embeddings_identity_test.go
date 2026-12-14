@@ -33,6 +33,17 @@ func TestSearchEmbeddingsExcludesReusedUnembeddedChunkRows(t *testing.T) {
 			var newRowID int64
 			require.NoError(t, store.db.QueryRowContext(ctx, `SELECT id FROM intel_chunks WHERE chunk_id = ?`, newIDs[0]).Scan(&newRowID))
 			require.Equal(t, oldRowID, newRowID, "the replacement must reuse a retained vector's integer identity")
+			var physicalAfterReplace int
+			require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+intelVecTableName(2)).Scan(&physicalAfterReplace))
+			require.Equal(t, 1, physicalAfterReplace, "synchronous cleanup removes retired vec0 rows")
+			// Inject stray vec0 rows for the reused unembedded chunk row IDs to
+			// verify read-side canonical metadata authorization (defense in depth).
+			for _, id := range newIDs {
+				var rowID int64
+				require.NoError(t, store.db.QueryRowContext(ctx, `SELECT id FROM intel_chunks WHERE chunk_id = ?`, id).Scan(&rowID))
+				_, err := store.db.ExecContext(ctx, `INSERT INTO `+intelVecTableName(2)+`(chunk_id, owner_type, embedding) VALUES (?, 'anchor', ?)`, rowID, embedToBytes(embeddingstypes.Embedding{1, 0}))
+				require.NoError(t, err)
+			}
 			current, err := store.EmbeddingsByChunkIDs(ctx, newIDs)
 			require.NoError(t, err)
 			require.Empty(t, current, "replacement chunks have never received embeddings")
@@ -51,6 +62,16 @@ func TestSearchEmbeddingsExcludesSupersededDimensions(t *testing.T) {
 		ids[i] = chunk.ChunkID
 	}
 	require.NoError(t, store.UpsertEmbeddings(ctx, updated))
+	var oldDimRows int
+	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+intelVecTableName(2)).Scan(&oldDimRows))
+	require.Equal(t, 1, oldDimRows, "synchronous cleanup removes superseded-dimension vec0 rows")
+	// Inject stray superseded-dimension vec0 rows to verify read-side defense in depth.
+	for _, id := range ids {
+		var rowID int64
+		require.NoError(t, store.db.QueryRowContext(ctx, `SELECT id FROM intel_chunks WHERE chunk_id = ?`, id).Scan(&rowID))
+		_, err := store.db.ExecContext(ctx, `INSERT INTO `+intelVecTableName(2)+`(chunk_id, owner_type, embedding) VALUES (?, 'anchor', ?)`, rowID, embedToBytes(embeddingstypes.Embedding{1, 0}))
+		require.NoError(t, err)
+	}
 	current, err := store.EmbeddingsByChunkIDs(ctx, ids)
 	require.NoError(t, err)
 	require.Equal(t, updated, current, "the canonical embeddings now belong to the new dimension")

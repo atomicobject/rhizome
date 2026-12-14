@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -159,10 +161,36 @@ type intelCodeInsertStmts struct {
 
 func (s *Store) prepareIntelCodeInsertStmts(ctx context.Context, tx *sql.Tx) (*intelCodeInsertStmts, error) {
 	anchorStmt, err := tx.PrepareContext(ctx, `
-		INSERT OR REPLACE INTO intel_code_anchors (
+		INSERT INTO intel_code_anchors (
 			anchor_id, lang, kind, path, symbol, fqn, signature, doc_comment,
 			start_byte, end_byte, start_line, end_line, fingerprint, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(anchor_id) DO UPDATE SET
+			lang = excluded.lang,
+			kind = excluded.kind,
+			path = excluded.path,
+			symbol = excluded.symbol,
+			fqn = excluded.fqn,
+			signature = excluded.signature,
+			doc_comment = excluded.doc_comment,
+			start_byte = excluded.start_byte,
+			end_byte = excluded.end_byte,
+			start_line = excluded.start_line,
+			end_line = excluded.end_line,
+			fingerprint = excluded.fingerprint,
+			updated_at = excluded.updated_at
+		WHERE lang IS NOT excluded.lang
+		   OR kind IS NOT excluded.kind
+		   OR path IS NOT excluded.path
+		   OR symbol IS NOT excluded.symbol
+		   OR fqn IS NOT excluded.fqn
+		   OR signature IS NOT excluded.signature
+		   OR doc_comment IS NOT excluded.doc_comment
+		   OR start_byte IS NOT excluded.start_byte
+		   OR end_byte IS NOT excluded.end_byte
+		   OR start_line IS NOT excluded.start_line
+		   OR end_line IS NOT excluded.end_line
+		   OR fingerprint IS NOT excluded.fingerprint
 	`)
 	if err != nil {
 		return nil, err
@@ -186,10 +214,41 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 	indexingperf.ObserveSample(ctx, indexingperf.CodepersistBatchAnchors, int64(len(r.Anchors)))
 	indexingperf.ObserveSample(ctx, indexingperf.CodepersistBatchEdges, int64(len(r.Edges)))
 	indexingperf.ObserveSample(ctx, indexingperf.CodepersistBatchFtsRows, int64(len(r.FTSRows)))
-	if err := s.deleteIntelCodeByPathTx(ctx, tx, path); err != nil {
+
+	existingByAnchorID, err := s.selectIntelAnchorRowIDMapByPathTx(ctx, tx, path)
+	if err != nil {
 		return err
 	}
+	incomingSet := make(map[string]struct{}, len(r.Anchors))
+	for _, a := range r.Anchors {
+		incomingSet[a.AnchorID] = struct{}{}
+	}
+	var removedAnchorIDs []string
+	var removedRowIDs []int64
+	for anchorID, rowID := range existingByAnchorID {
+		if _, kept := incomingSet[anchorID]; !kept {
+			removedAnchorIDs = append(removedAnchorIDs, anchorID)
+			removedRowIDs = append(removedRowIDs, rowID)
+		}
+	}
+	if len(removedAnchorIDs) > 0 {
+		if err := s.deleteIntelOwnerArtifactsTx(ctx, tx, "anchor", removedAnchorIDs, removedRowIDs); err != nil {
+			return err
+		}
+		for batch := range slices.Chunk(removedRowIDs, 400) {
+			holders := strings.TrimRight(strings.Repeat("?,", len(batch)), ",")
+			args := make([]any, len(batch))
+			for i, id := range batch {
+				args[i] = id
+			}
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM intel_code_anchors WHERE id IN (%s)`, holders), args...); err != nil {
+				return err
+			}
+		}
+	}
+
 	anchorIDs := make([]string, 0, len(r.Anchors))
+	newAnchorIDs := make([]string, 0, len(r.Anchors))
 	anchorRowIDs := make(map[string]int64, len(r.Anchors))
 	anchorInsertStarted := time.Now()
 	for _, a := range r.Anchors {
@@ -203,26 +262,58 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 			return err
 		}
 		anchorIDs = append(anchorIDs, a.AnchorID)
+		if rowID, ok := existingByAnchorID[a.AnchorID]; ok {
+			anchorRowIDs[a.AnchorID] = rowID
+		} else {
+			newAnchorIDs = append(newAnchorIDs, a.AnchorID)
+		}
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.CodepersistIntelAnchorInsert, time.Since(anchorInsertStarted))
 	rowLookupStarted := time.Now()
-	if len(anchorIDs) > 0 {
-		rowIDs, err := selectIntelAnchorRowIDsByAnchorIDsTx(ctx, tx, anchorIDs)
+	if len(newAnchorIDs) > 0 {
+		rowIDs, err := selectIntelAnchorRowIDsByAnchorIDsTx(ctx, tx, newAnchorIDs)
 		if err != nil {
 			return err
 		}
 		for id, rowID := range rowIDs {
 			anchorRowIDs[id] = rowID
 		}
-		indexingperf.AddCount(ctx, indexingperf.CodepersistIntelAnchorRowidLookupCount, int64(len(anchorIDs)))
+		indexingperf.AddCount(ctx, indexingperf.CodepersistIntelAnchorRowidLookupCount, int64(len(newAnchorIDs)))
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.CodepersistIntelAnchorRowidLookup, time.Since(rowLookupStarted))
-	if len(anchorIDs) > 0 {
-		ftsDeleteStarted := time.Now()
-		if err := s.deleteIntelFTSByIDsTx(ctx, tx, "anchor", anchorIDs); err != nil {
+
+	if len(anchorRowIDs) > 0 {
+		fileAnchorRowIDs := make([]int64, 0, len(anchorRowIDs))
+		for _, rowID := range anchorRowIDs {
+			if rowID > 0 {
+				fileAnchorRowIDs = append(fileAnchorRowIDs, rowID)
+			}
+		}
+		if err := s.deleteIntelOutgoingEdgesByRowIDsTx(ctx, tx, "anchor", fileAnchorRowIDs); err != nil {
 			return err
 		}
-		indexingperf.ObserveLatency(ctx, indexingperf.CodepersistIntelFtsDelete, time.Since(ftsDeleteStarted))
+	}
+
+	if len(anchorIDs) > 0 {
+		ftsCovered := make(map[string]struct{}, len(r.FTSRows))
+		for _, row := range r.FTSRows {
+			if row.ItemType == "anchor" && row.ItemID != "" {
+				ftsCovered[row.ItemID] = struct{}{}
+			}
+		}
+		var uncoveredAnchorIDs []string
+		for _, id := range anchorIDs {
+			if _, ok := ftsCovered[id]; !ok {
+				uncoveredAnchorIDs = append(uncoveredAnchorIDs, id)
+			}
+		}
+		if len(uncoveredAnchorIDs) > 0 {
+			ftsDeleteStarted := time.Now()
+			if err := s.deleteIntelFTSByIDsTx(ctx, tx, "anchor", uncoveredAnchorIDs); err != nil {
+				return err
+			}
+			indexingperf.ObserveLatency(ctx, indexingperf.CodepersistIntelFtsDelete, time.Since(ftsDeleteStarted))
+		}
 	}
 	missingIDs := make([]string, 0)
 	for _, e := range r.Edges {

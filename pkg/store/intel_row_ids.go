@@ -8,6 +8,24 @@ import (
 	"slices"
 )
 
+func (s *Store) selectIntelAnchorRowIDMapByPathTx(ctx context.Context, tx *sql.Tx, path string) (map[string]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT anchor_id, id FROM intel_code_anchors WHERE path = ?`, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]int64)
+	for rows.Next() {
+		var anchorID string
+		var rowID int64
+		if err := rows.Scan(&anchorID, &rowID); err != nil {
+			return nil, err
+		}
+		out[anchorID] = rowID
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) selectIntelAnchorIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT anchor_id FROM intel_code_anchors WHERE path = ?`, path)
 	if err != nil {
@@ -117,22 +135,37 @@ func lookupIntelOwnerRefTx(ctx context.Context, tx *sql.Tx, ownerID string) (int
 	return intelOwnerRef{rowID: rowID, ownerType: "ontology_node"}, nil
 }
 
-// Resolve one bounded embedding publication batch inside its write transaction.
-func lookupIntelChunkRowIDsTx(ctx context.Context, tx *sql.Tx, chunkIDs []string) (map[string]int64, error) {
+type intelChunkEmbeddingMeta struct {
+	rowID        int64
+	existingDims int
+}
+
+// Resolve one bounded embedding publication batch inside its write transaction,
+// including any previously published embedding dimension for superseded vec0 cleanup.
+func lookupIntelChunkEmbeddingMetaTx(ctx context.Context, tx *sql.Tx, chunkIDs []string) (map[string]intelChunkEmbeddingMeta, error) {
 	holders, args := placeholders(chunkIDs)
-	rows, err := tx.QueryContext(ctx, `SELECT chunk_id, id FROM intel_chunks WHERE chunk_id IN (`+holders+`)`, args...)
+	rows, err := tx.QueryContext(ctx, `
+		SELECT c.chunk_id, c.id, COALESCE(e.dimensions, 0)
+		FROM intel_chunks c
+		LEFT JOIN intel_embeddings e ON e.chunk_row_id = c.id
+		WHERE c.chunk_id IN (`+holders+`)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	rowIDs := make(map[string]int64, len(chunkIDs))
+	meta := make(map[string]intelChunkEmbeddingMeta, len(chunkIDs))
 	for rows.Next() {
 		var chunkID string
 		var rowID int64
-		if err := rows.Scan(&chunkID, &rowID); err != nil {
+		var existingDims int
+		if err := rows.Scan(&chunkID, &rowID, &existingDims); err != nil {
 			return nil, err
 		}
-		rowIDs[chunkID] = rowID
+		meta[chunkID] = intelChunkEmbeddingMeta{
+			rowID:        rowID,
+			existingDims: existingDims,
+		}
 	}
-	return rowIDs, rows.Err()
+	return meta, rows.Err()
 }

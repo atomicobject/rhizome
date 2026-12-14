@@ -181,7 +181,7 @@ func TestSchemaV81ToV82UpgradePreservesEmbeddingsAndAddsCodeRefTables(t *testing
 
 	var version int
 	require.NoError(t, v82.db.QueryRowContext(ctx, `SELECT version FROM rzm_migration_state WHERE domain = 'intel'`).Scan(&version))
-	require.Equal(t, 82, version)
+	require.Equal(t, currentSchemaVersion, version)
 
 	// Cached embedding vector survives untouched.
 	var cachedCount int

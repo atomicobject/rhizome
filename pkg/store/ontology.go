@@ -10,6 +10,14 @@ import (
 func (s *Store) ReplaceOntologySnapshot(ctx context.Context, snapshot OntologySnapshot) error {
 	ctx = indexingperf.WithOp(ctx, "intel.replace_ontology")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := deleteIntelVecRowsQueryTx(ctx, tx, `
+			SELECT e.dimensions, e.chunk_row_id
+			FROM intel_chunks c
+			JOIN intel_embeddings e ON e.chunk_row_id = c.id
+			WHERE c.owner_type = 'ontology_node'
+		`); err != nil {
+			return err
+		}
 		for _, stmt := range []string{
 			`DELETE FROM ontology_note_assessments`,
 			`DELETE FROM ontology_note_state`,
