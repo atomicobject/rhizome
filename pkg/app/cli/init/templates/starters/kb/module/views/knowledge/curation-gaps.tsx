@@ -10,7 +10,6 @@ import { checkLabel, checkSentence, plural, surfaceLabel, words } from "./lib/la
 import { GAPS, gap } from "./lib/site.ts";
 import type { Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
-import { useNativeModelSnapshot } from "./lib/modeling.ts";
 import type { DeterministicFlag, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { Incomplete, ListLink, useSite } from "./site/data.tsx";
 import { Drift } from "./attention.tsx";
@@ -187,9 +186,9 @@ function ComputedChecksSection({ native }: { native: NativeModelSnapshotResult }
   );
 }
 
-export function GapsTab() {
+/** `native` is the page's model snapshot: read and audited once for the tab and its count. */
+export function GapsTab({ native }: { native: NativeModelSnapshotResult }) {
   const { query, site } = useSite();
-  const native = useNativeModelSnapshot();
   useReady(!!site && !native.loading);
   return (
     <main className="ak-page ak-site akc-tab">

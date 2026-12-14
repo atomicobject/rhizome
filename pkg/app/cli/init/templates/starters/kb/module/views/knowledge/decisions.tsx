@@ -15,9 +15,10 @@ import {
   usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
+import { noteRef } from "./lib/queries.ts";
 import type { Site } from "./lib/site.ts";
 import { readVaultText } from "./lib/passage.ts";
-import { incompleteModelRoots, readKinds, useModel } from "./lib/lenses.ts";
+import { incompleteModelRoots, modelDeclared, readKinds, useModel } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
 import type { Declaring } from "./lib/knowledge.ts";
 import {
@@ -42,6 +43,7 @@ import {
 } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
 import { Incomplete, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
+import { useModelBindings } from "./data.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
 import { ModelFreshness } from "./parts.tsx";
 import { modelRows } from "./delivery-parts.tsx";
@@ -64,9 +66,10 @@ import "./decisions.css";
 
 const PHASE_STATE = ".kb/config/phase-state.md";
 
-// ---- Reads: every claim from the index; the Connections bullets of the claims that have that
-// section; question and decision bodies and conflict entries; the model's questions and scope
-// calls when this vault has those kinds; two files Rhizome does not index.
+// ---- Reads, in two layers. What is open: every claim from the index, the Connections bullets of
+// the claims that have that section, the conflict entries and phase-state.md. Home counts open work
+// from that layer alone. Decisions adds question and decision bodies, the model's questions and
+// scope calls when this vault has those kinds, and the decision logs.
 type RawClaim = {
   path: string;
   title: string;
@@ -84,19 +87,15 @@ type RawClaim = {
   connections?: { notePath: string } | null;
 } & Declaring;
 type RawBody = { path: string; content?: string | null };
-type Knowledge = {
-  question: RawBody[];
-  decision: RawBody[];
-  conflictEntry: Parameters<typeof toConflict>[0][];
-};
+type Registry = { conflictEntry: Parameters<typeof toConflict>[0][] };
 type RawRecord = Parameters<typeof toModelQuestion>[0];
 
+/** The model kinds whose records name model rows: what a question gates, what a scope call touches. */
+const CALL_KINDS = ["question", "scope-question"];
 /** The model's open questions and scope calls; a KB without those kinds has none. */
 async function readModelCalls() {
   const ref = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
-  const { rows: kinds, incomplete } = await readKinds<RawRecord>(
-    ["question", "scope-question"], `title content ${ref}`,
-  );
+  const { rows: kinds, incomplete } = await readKinds<RawRecord>(CALL_KINDS, `title content ${ref}`);
   return {
     questions: (kinds.question ?? []).map(toModelQuestion),
     calls: (kinds["scope-question"] ?? []).map(toScopeCall),
@@ -150,7 +149,7 @@ async function readClaims() {
   const sections = await readNodes<Declaring>(
     indexed.all
       .filter((claim) => claim.connections)
-      .map(({ path }) => path.includes("#") ? JSON.stringify({ notePath: path, kind: "NOTE" }) : path),
+      .map(({ path }) => noteRef(path)),
     `... on Assertion { path ${SETTLING_FIELDS} }`,
   );
   // `graphql` throws on a field error; `readNodes` reports it, so this read throws the same way.
@@ -175,23 +174,13 @@ async function readClaims() {
   };
 }
 
-async function readDecisions(
-  products: string[] = [],
-  knowledgeOwners: readonly string[] = [],
-  selectedProduct?: string,
-) {
-  const [{ all, settled, incomplete }, knowledge, model, phase, logs] = await Promise.all([
+/** What is open: every claim with what settles it, the conflict entries, and the tensions
+ * phase-state.md lists. No claim prose is read. */
+async function readStanding(knowledgeOwners: readonly string[] = []) {
+  const [{ all, settled, incomplete }, registry, phase] = await Promise.all([
     readClaims(),
-    graphql<Knowledge>(`
+    graphql<Registry>(`
       {
-        question: assertion(first: 5000, property: { name: "kind", value: "question" }) {
-          path
-          content
-        }
-        decision: assertion(first: 5000, property: { name: "kind", value: "decision" }) {
-          path
-          content
-        }
         conflictEntry(first: 5000) {
           title
           ref {
@@ -212,14 +201,10 @@ async function readDecisions(
         }
       }
     `),
-    readModelCalls(),
     readVaultText(PHASE_STATE),
-    readLogs(products),
   ]);
-  const bodies = new Map([...knowledge.question, ...knowledge.decision].map((b) => [b.path, b]));
-  const claims = all.map((a): Claim => {
-    const body = bodies.get(a.path);
-    return {
+  const claims = all.map(
+    (a): Claim => ({
       path: a.path,
       kbId: a.kbId,
       slug: slugOf(a.path),
@@ -234,47 +219,125 @@ async function readDecisions(
       date: a.validFrom ?? undefined,
       status: a.status ?? undefined,
       ...settlement(settled, a.path),
-      ...(body?.content ? claimBody(body.content) : { connections: [] }),
-    };
-  });
+      connections: [],
+    }),
+  );
   const claimOf = indexClaims(claims);
   return {
     claims,
     declaredProducts: [...knowledgeOwners, ...all.flatMap((claim) => claim.products ?? [])],
     claimOf,
-    conflicts: knowledge.conflictEntry.map((entry) => toConflict(entry, claimOf)).sort(conflictOrder),
+    conflicts: registry.conflictEntry.map((entry) => toConflict(entry, claimOf)).sort(conflictOrder),
     tensions: phase ? parseTensions(phase) : [],
-    logs,
-    selectedProduct,
-    log: logs.flatMap((log) => log.entries),
-    ...model,
-    incomplete: [...model.incomplete, ...incomplete, ...incompleteModelRoots(knowledge)],
+    incomplete: [...incomplete, ...incompleteModelRoots(registry)],
   };
 }
-export type Data = Awaited<ReturnType<typeof readDecisions>>;
-/** The Decisions area's reads, shared with Home through one cache entry. */
+export type Standing = Awaited<ReturnType<typeof readStanding>>;
+/** The open-work layer, one cache entry for Home and Decisions. */
+export function useStanding() {
+  const facts = useKbFacts();
+  return useQuery({
+    queryKey: ["kb", "decisions-standing", facts.data?.knowledgeOwners],
+    queryFn: () => readStanding(facts.data?.knowledgeOwners),
+    enabled: !facts.isPending,
+  });
+}
+
+async function readDetail(products: string[]) {
+  const [model, logs] = await Promise.all([readModelCalls(), readLogs(products)]);
+  return { logs, ...model };
+}
+
+function questionPaths(standing: Standing, tab: unknown, product: string) {
+  if (tab === "log") return [];
+  if (tab === "questions")
+    return standing.claims.filter(c => c.kind === "question" && inProduct(c.products, product)).map(c => c.path);
+  // The tension tray prepares a brief for every shown item, including its inferred answerers.
+  const { open, settled } = tensionItems(standing);
+  return uniq([...open, ...settled]
+    .filter(item => !item.products.length || inProduct(item.products, product))
+    .flatMap(item => item.slugs)
+    .map(standing.claimOf)
+    .flatMap(c => c?.kind === "question" ? [c.path] : []));
+}
+
+async function readQuestions(paths: string[], signal: AbortSignal) {
+  const result = await readNodes<RawBody>(paths.map(noteRef), "... on Assertion { path content }", { signal });
+  if (!result.complete || result.nodes.length !== paths.length)
+    throw new Error(result.errors[0]?.message ?? "Some question text could not be read.");
+  return new Map(result.nodes.map((b) => [b.path, b.content]));
+}
+
+function withDetail(
+  standing: Standing,
+  { incomplete, ...detail }: Awaited<ReturnType<typeof readDetail>>,
+  bodies: Awaited<ReturnType<typeof readQuestions>>,
+  selectedProduct?: string,
+) {
+  const claims = standing.claims.map((claim) => {
+    const content = bodies.get(claim.path);
+    return content ? { ...claim, ...claimBody(content) } : claim;
+  });
+  return {
+    ...standing,
+    claims,
+    // Conflicts name claims by path, which prose does not change, so the standing ones hold.
+    claimOf: indexClaims(claims),
+    selectedProduct,
+    log: detail.logs.flatMap((log) => log.entries),
+    ...detail,
+    incomplete: [...incomplete, ...standing.incomplete],
+  };
+}
+export type Data = ReturnType<typeof withDetail>;
+/** The Decisions page's reads as one query state, as `sectionStatus` takes it. */
 export function useDecisions() {
   const facts = useKbFacts();
-  const { product } = useViewParams();
+  const { product, tab } = useViewParams();
   const selected = facts.data?.selectedProduct;
   const products = uniq([
     ...(facts.data?.products ?? []),
     ...[selected, product].filter(productSlug),
   ]).sort();
-  return useQuery({
-    queryKey: ["kb", "decisions", products, selected, facts.data?.knowledgeOwners],
-    queryFn: () => readDecisions(products, facts.data?.knowledgeOwners, selected),
+  const standing = useStanding();
+  const paths = useMemo(
+    () => standing.data ? questionPaths(standing.data, tab, typeof product === "string" ? product : "") : [],
+    [standing.data, tab, product],
+  );
+  const questions = useQuery({
+    queryKey: ["kb", "decision-questions", paths],
+    queryFn: ({ signal }) => readQuestions(paths, signal),
+    enabled: !!standing.data,
+  });
+  const detail = useQuery({
+    queryKey: ["kb", "decisions", products],
+    queryFn: () => readDetail(products),
     enabled: !facts.isPending,
   });
+  const data = useMemo(
+    () => standing.data && detail.data && withDetail(standing.data, detail.data, questions.data ?? new Map(), selected),
+    [standing.data, detail.data, questions.data, selected],
+  );
+  return {
+    data,
+    questions,
+    isPending: standing.isPending || detail.isPending,
+    error: standing.error ?? detail.error,
+    refetch: () => {
+      for (const read of [standing, detail]) if (read.error) void read.refetch();
+    },
+  };
 }
 // ---- The page
 function Body({
+  questions,
   site,
   d,
   native,
   model,
   includeUntagged,
 }: {
+  questions: ReturnType<typeof useDecisions>["questions"];
   site: Site;
   d: Data;
   native: NativeModelSnapshotResult;
@@ -396,10 +459,12 @@ function Body({
         value={product}
         onChange={(v) => setViewParams({ product: v || null })}
       />
-      {tab === "tensions" ? (
-        <TensionsTab k={k} items={shown.items} />
-      ) : tab === "questions" ? (
-        <QuestionsTab k={k} rows={shown.questions} />
+      {tab === "tensions" || tab === "questions" ? (
+        <SectionBody status={sectionStatus(questions)} what="question text">
+          {() => tab === "tensions"
+            ? <TensionsTab k={k} items={shown.items} />
+            : <QuestionsTab k={k} rows={shown.questions} />}
+        </SectionBody>
       ) : tab === "scope" ? (
         <ScopeTab k={k} calls={shown.calls} />
       ) : (
@@ -420,13 +485,15 @@ export default function Decisions() {
   const { query, site } = useSite(),
     decisions = useDecisions(),
     native = useNativeModelSnapshot(),
-    model = useModel(),
+    bindings = useModelBindings(),
+    // Model rows are linked only from what a model question gates or a scope call touches.
+    model = useModel(modelDeclared(bindings, (kind) => CALL_KINDS.includes(kind))),
     facts = useKbFacts(),
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
-    if (site && decisions.data && !native.loading && (!product || !facts.isPending)) markReady();
-  }, [site, decisions.data, native.loading, product, facts.isPending, markReady]);
+    if (site && decisions.data && !decisions.questions.isPending && !native.loading && (!product || !facts.isPending)) markReady();
+  }, [site, decisions.data, decisions.questions.isPending, native.loading, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
       {model.data && <Incomplete site={model.data} />}
@@ -444,6 +511,7 @@ export default function Decisions() {
             <Body
               site={site}
               d={decisions.data}
+              questions={decisions.questions}
               native={native}
               model={model.data?.rows}
               includeUntagged={facts.data?.includeUntagged === true}

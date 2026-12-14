@@ -322,7 +322,7 @@ export function incompleteModelRoots(data: Record<string, unknown[]>) {
 
 /** `kinds`: every kind the KB declares, with or without records, so a page can hide what the KB
  * cannot hold. */
-async function readModel() {
+async function readModel(mode: "full" | "products") {
   const schema = await graphql<{
     __type: { possibleTypes: { name: string; fields: { name: string }[] }[] } | null;
   }>(`
@@ -341,6 +341,21 @@ async function readModel() {
   if (!types.length)
     return { ready: !!schema.__type, rows: [], kinds: new Set<string>(), incomplete: [] };
   const fieldsOf = new Map(types.map((t) => [t.name, new Set(t.fields.map((f) => f.name))]));
+  if (mode === "products") {
+    const data = await graphql<Record<string, ProductRow[]>>(`{ ${types.map((t) => {
+      const tags = ["aoProductTags", "v_products"].filter(f => fieldsOf.get(t.name)!.has(f));
+      return `${rootOf(t.name)}(first: ${PER_KIND}) {
+        ref { notePath fragment typeName } ${tags.join(" ")} workspace { ${MODEL_PARENT} }
+      }`;
+    }).join("\n")} }`);
+    const records = Object.values(data).flat();
+    const membership = await readModelMembership(records);
+    const choices = new Set(records.flatMap((r) => membership.get(refKey(r.ref)) ?? []));
+    return {
+      ready: true, rows: [], kinds: new Set<string>(), incomplete: incompleteModelRoots(data),
+      productChoices: [...choices],
+    };
+  }
   const selection = (name: string) => {
     const has = fieldsOf.get(name)!;
     return [
@@ -435,10 +450,28 @@ async function readModel() {
   };
 }
 
-/** Every product model record with the fields the System view and Home show. */
-export function useModel() {
-  return useQuery({ queryKey: ["kb", "system-model"], queryFn: readModel });
+const NO_MODEL: Awaited<ReturnType<typeof readModel>> = {
+  ready: false,
+  rows: [],
+  kinds: new Set<string>(),
+  incomplete: [],
+};
+/** Every product model record with the fields the System view and Home show. `declared` is
+ * whether the KB declares a model record the caller shows: `false` answers empty without a read,
+ * and `null` (not known yet) waits. */
+export function useModel(declared: boolean | null = true, mode: "full" | "products" = "full") {
+  return useQuery({
+    queryKey: ["kb", "system-model", declared, mode],
+    queryFn: () => (declared ? readModel(mode) : NO_MODEL),
+    enabled: declared !== null,
+  });
 }
+/** `useModel`'s `declared` from the cached schema probe (`useModelBindings`): whether any model
+ * type passes `shown`. A failed probe proves nothing, so the model is read as before. */
+export const modelDeclared = (
+  probe: { data?: { types: string[] }; error: unknown },
+  shown: (kind: string) => boolean = () => true,
+) => (probe.error ? true : probe.data ? probe.data.types.some((t) => shown(kindOf(t))) : null);
 
 export const HORIZONS = ["now", "near", "later"];
 /** A record that could cite claims and cites none. Follow-ups are tasks, not claims, and a record

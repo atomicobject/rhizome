@@ -2,8 +2,9 @@ import { NodeLink, Section, sectionStatus } from "@rhizome/kit";
 import { ChatAction } from "./chat-action.tsx";
 import { useSavedAnalysis } from "./data.tsx";
 import { savedAssertion } from "./lib/saved-analysis.ts";
-import { claimText, conflictPair, relationships } from "./lib/knowledge.ts";
+import { claimText, conflictPair } from "./lib/knowledge.ts";
 import type { Assertion, Knowledge } from "./lib/knowledge.ts";
+import type { Graph } from "./lib/record-scope.ts";
 import { collapseContradictions } from "./lib/relations.ts";
 import { ClaimProse, LinkedText } from "./prose.tsx";
 import { DateValue, Field, Record } from "./parts.tsx";
@@ -71,8 +72,8 @@ export function AOHandoff({ subject }: { subject?: string }) {
     </details>
   );
 }
-export function Conflicts({ a, data }: { a: Assertion; data: Knowledge }) {
-  const graph = relationships(data);
+type Related = { a: Assertion; data: Knowledge; graph: Graph };
+export function Conflicts({ a, data, graph }: Related) {
   const conflicts = data.conflictRegistry
     .flatMap((r) => r.groups.flatMap((g) => g.entries))
     .filter((c) => conflictPair(c, graph.resolve).includes(a.path));
@@ -131,8 +132,8 @@ export function Conflicts({ a, data }: { a: Assertion; data: Knowledge }) {
     </Section>
   );
 }
-export function History({ a, data }: { a: Assertion; data: Knowledge }) {
-  const all = relationships(data).edges.filter((e) => e.rel === "supersedes");
+export function History({ a, data, graph }: Related) {
+  const all = graph.edges.filter((e) => e.rel === "supersedes");
   const reached = new Set([a.path]);
   for (let changed = true; changed;) {
     changed = false;

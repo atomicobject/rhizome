@@ -422,11 +422,11 @@ export function conceptScope(site: Site, concept: string, memberReads: CitationR
   return { topics: new Set(uniq([concept, ...(site.related.get(concept) ?? [])])), sources: new Set(uniq(cited)), mark: concept };
 }
 
-/** Candidates for "Assertions that cite it": the source's linking assertions, united with
- * every assertion whose provenanceSource resolves to it. The scope read confirms them. */
-export function sourceCandidates(site: Site, source: string, linkingAssertions: Link[]) {
-  const prov = site.assertions.filter((a) => a.provenanceSource && site.resolveSource(a.provenanceSource) === source).map((a) => a.path);
-  return uniq([...linkingAssertions.map((l) => l.path), ...prov]);
+/** Candidates named by provenance that the source's linking-assertion read did not cover. */
+export function sourceFollowUp(site: Site, source: string, linkingAssertions: Link[]) {
+  const have = new Set(linkingAssertions.map((l) => l.path));
+  return site.assertions.filter((a) => !have.has(a.path) && a.provenanceSource &&
+    site.resolveSource(a.provenanceSource) === source).map((a) => a.path);
 }
 /** A source: the confirmed citing assertions, their concepts on the map, and the source ringed. */
 export function sourceScope(site: Site, source: string, candidateReads: CitationRead[]): Scope & { citing: string[] } {

@@ -250,7 +250,7 @@ export type K = {
   pathOf: (target: string) => string | undefined;
 };
 
-export const scopeRows = (k: K, kind: string) =>
+export const scopeRows = (k: Pick<K, "d" | "product" | "includeUntagged">, kind: string) =>
   (k.d.scope[kind] ?? []).filter(
     (row) => inProduct(row.products, k.product, k.includeUntagged && !("products" in row.v)),
   );

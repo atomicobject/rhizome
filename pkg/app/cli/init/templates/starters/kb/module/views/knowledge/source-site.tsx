@@ -5,16 +5,17 @@ import { useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Section, SectionBody, sectionStatus, useGraphQL, useMarkReady } from "@rhizome/kit";
+import type { SectionStatus } from "@rhizome/kit";
 import type { MarkdownMark } from "@rhizome/kit/markdown";
-import { relationships } from "./lib/knowledge.ts";
-import type { Knowledge } from "./lib/knowledge.ts";
+import type { Assertion } from "./lib/knowledge.ts";
 import { noteBody } from "./lib/locators.ts";
-import { sourceCandidates, sourceScope } from "./lib/site.ts";
+import { sourceFollowUp, sourceScope } from "./lib/site.ts";
 import type { CitationRead, Link, Site } from "./lib/site.ts";
 import { sourceScopeQuery } from "./lib/queries.ts";
 import { inlineState, useCitationStates } from "./citations.tsx";
 import type { CitationStateRow } from "./citations.tsx";
 import { FileLink, Lines } from "./evidence.tsx";
+import { useAssertionEvidence, useUniverse } from "./record-data.tsx";
 import { AssertionItem, Body, RecordTitle, plural, readCitations } from "./site/data.tsx";
 import { ScopedPair } from "./site/scoped.tsx";
 
@@ -22,53 +23,29 @@ export const LINKED_HERE = "This source links to the assertion here";
 
 type Target =
   | { assertion: string; missing: true }
-  | {
-      assertion: string;
-      a: Knowledge["assertion"][number];
-      row?: CitationStateRow;
-      reading: boolean;
-    };
+  | { assertion: string; a?: Assertion; row?: CitationStateRow; status: SectionStatus };
 
-/** The citation of `assertion` that names this source, with its US3 state, for `children`. */
+/** The citation of `assertion` that names this source, with its US3 state, for `children`. Only
+ * that assertion and its cited sources are read. */
 export function WithTarget({
   source,
   assertion,
-  data,
   children,
 }: {
   source: string;
   assertion: string;
-  data: Knowledge;
   children: (target: Target) => ReactNode;
 }) {
-  const a = data.assertion.find((x) => x.path === assertion);
-  if (!a) return <>{children({ assertion, missing: true })}</>;
-  return (
-    <Cited source={source} a={a} data={data}>
-      {children}
-    </Cited>
-  );
-}
-function Cited({
-  source,
-  a,
-  data,
-  children,
-}: {
-  source: string;
-  a: Knowledge["assertion"][number];
-  data: Knowledge;
-  children: (target: Target) => ReactNode;
-}) {
-  const graph = useMemo(() => relationships(data), [data]);
-  const states = useCitationStates(a, data, graph);
+  const evidence = useAssertionEvidence(assertion);
+  const states = useCitationStates(evidence.data, useUniverse());
+  if (evidence.data === null) return <>{children({ assertion, missing: true })}</>;
   return (
     <>
       {children({
-        assertion: a.path,
-        a,
+        assertion,
+        a: evidence.data?.a,
         row: states.rows?.find((r) => r.citation.source?.path === source),
-        reading: !states.rows,
+        status: evidence.data ? states.status : sectionStatus(evidence),
       })}
     </>
   );
@@ -82,8 +59,14 @@ export function TargetBanner({ target }: { target: Target }) {
         Opened for {target.assertion}, which is not an indexed assertion.
       </p>
     );
-  const { a, row, reading } = target;
-  if (reading)
+  const { a, row, status } = target;
+  if (status.status === "error")
+    return (
+      <div className="ak-target">
+        <SectionBody status={status} what="the citation" />
+      </div>
+    );
+  if (status.status === "loading" || !a)
     return (
       <p className="ak-target rz-loading" role="status">
         Reading the citation…
@@ -165,9 +148,10 @@ export function SourceScope({ site, path }: { site: Site; path: string }) {
     sourceScopeQuery(path),
   );
   const linking = read.data?.node?.linkingAssertions;
-  const extra = linking
-    ? sourceCandidates(site, path, linking).filter((p) => !linking.some((l) => l.path === p))
-    : [];
+  const extra = useMemo(
+    () => linking ? sourceFollowUp(site, path, linking) : [],
+    [site, path, linking],
+  );
   const provenance = useQuery({
     queryKey: ["kb", "source-provenance", path, extra],
     enabled: !!linking,

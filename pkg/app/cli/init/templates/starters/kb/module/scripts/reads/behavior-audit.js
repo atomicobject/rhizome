@@ -26,7 +26,7 @@ const [itemsRes, transitionsRes, rulesRes, checksRes, sourcesRes] = await Promis
   readLib.paginateRoot(
     rzm,
     'kbItem',
-    'kbId kind subkind name summary status lifecycleStates formalSpecRefs codeRefs sensitivity products notePath ref { ref notePath } parentIds enforcesIds',
+    'kbId kind name status lifecycleStates formalSpecRefs codeRefs sensitivity products notePath ref { ref notePath } parentIds enforcesIds',
     { pageSize, maxPages },
   ),
   readLib.paginateRoot(
@@ -48,11 +48,7 @@ const [itemsRes, transitionsRes, rulesRes, checksRes, sourcesRes] = await Promis
     { pageSize, maxPages },
   ),
   audience === 'client'
-    ? readLib.fetchClientSources(rzm, {
-        selection: 'kbId title path sensitivity products ref { notePath }',
-        pageSize,
-        maxPages,
-      })
+    ? readLib.fetchClientSources(rzm, { pageSize, maxPages })
     : Promise.resolve(null),
 ]);
 

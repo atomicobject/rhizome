@@ -47,10 +47,12 @@ export const resolvePassage: (
   locator: string | undefined,
   files: ReadonlyMap<string, string>,
   sourceRef?: string,
+  lineCache?: Map<string, string[]>,
 ) => PassageResult = core.resolvePassage as (
   source: SourceText | undefined,
   locator: string | undefined,
   files: ReadonlyMap<string, string>,
   sourceRef?: string,
+  lineCache?: Map<string, string[]>,
 ) => PassageResult;
 export const normalizePassageText: (text: string) => string = core.normalizePassageText;

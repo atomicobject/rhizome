@@ -4,32 +4,47 @@
 import { Section, sectionStatus, usePageNavigation, workspaceViewHref } from "@rhizome/kit";
 import { markdownLinks } from "@rhizome/kit/markdown";
 import type { ViewNodeRef } from "@rhizome/kit";
-import { coverage, name } from "./lib/knowledge.ts";
-import type { Assertion, Knowledge, relationships } from "./lib/knowledge.ts";
+import { coverage } from "./lib/knowledge.ts";
 import { noteBody } from "./lib/locators.ts";
+import type { AssertionEvidence } from "./lib/record-scope.ts";
 import { citationState, linkedBlock } from "./lib/site.ts";
 import type { CitationState, Site } from "./lib/site.ts";
-import { useCitationPassages } from "./data.tsx";
 import { Record } from "./parts.tsx";
+import { useEvidencePassages } from "./record-data.tsx";
+import type { useUniverse } from "./record-data.tsx";
 
-type Graph = ReturnType<typeof relationships>;
+type Universe = ReturnType<typeof useUniverse>;
 
-export function useCitationStates(a: Assertion, data: Knowledge, graph: Graph) {
-  const passages = useCitationPassages(a, data);
-  const rows = passages.data?.map(({ citation, passage }) => {
-    // The source offset of the first authored link to the assertion, found without rendering.
-    const at =
-      citation.source && !citation.locator
-        ? linkedBlock(markdownLinks(noteBody(citation.source.content)), a.path, graph.resolve)
-        : undefined;
-    return {
-      citation,
-      passage,
-      at,
-      state: citationState(citation, passage, at !== undefined) as CitationState,
-    };
-  });
-  return { query: passages, rows };
+export function useCitationStates(
+  evidence: AssertionEvidence | null | undefined,
+  { query, universe }: Universe,
+) {
+  const passages = useEvidencePassages(evidence);
+  // Only a citation with a source and no locator reads the source body's links, which resolve
+  // against every record. The others never wait for the inventory.
+  const links = !!passages.data?.some(({ citation: c }) => c.source && !c.locator);
+  const resolve = universe?.resolve;
+  const rows =
+    evidence && (resolve || !links)
+      ? passages.data?.map(({ citation, passage }) => {
+          // The source offset of the first authored link to the assertion, found without rendering.
+          const at =
+            citation.source && !citation.locator && resolve
+              ? linkedBlock(
+                  markdownLinks(noteBody(citation.source.content)),
+                  evidence.a.path,
+                  resolve,
+                )
+              : undefined;
+          return {
+            citation,
+            passage,
+            at,
+            state: citationState(citation, passage, at !== undefined) as CitationState,
+          };
+        })
+      : undefined;
+  return { rows, status: sectionStatus(passages, ...(links ? [query] : [])) };
 }
 export type CitationStateRow = NonNullable<ReturnType<typeof useCitationStates>["rows"]>[number];
 
@@ -76,23 +91,21 @@ function OpenInSource({
 
 /** The assertion page's sources inline: each citation with its source's date and basis, its state, and "Open in source". */
 export function CitationTable({
-  a,
-  data,
-  graph,
+  evidence,
+  universe,
   site,
 }: {
-  a: Assertion;
-  data: Knowledge;
-  graph: Graph;
+  evidence: AssertionEvidence;
+  universe: Universe;
   site?: Site;
 }) {
-  const { query, rows } = useCitationStates(a, data, graph);
+  const { rows, status } = useCitationStates(evidence, universe);
   return (
     <Section
       title="Sources"
       count={rows?.length}
       caption="Each cited source with the basis of its date and what the KB records about the citation. A link in a source's body is not a recorded passage."
-      status={sectionStatus(query)}
+      status={status}
       what="citations"
       empty={rows && !rows.length ? "No source recorded. No Sources link." : undefined}
     >
@@ -138,7 +151,9 @@ export function CitationTable({
                         <span className="ak-meta ak-path">{c.locator}</span>
                       )}
                     </td>
-                    <td>{c.source && <OpenInSource source={c.source} assertion={a.path} />}</td>
+                    <td>
+                      {c.source && <OpenInSource source={c.source} assertion={evidence.a.path} />}
+                    </td>
                   </tr>
                 );
               })}
@@ -149,10 +164,3 @@ export function CitationTable({
     </Section>
   );
 }
-
-/** The concepts an assertion belongs to under the shared membership (D1), for its inline facts. */
-export const conceptChips = (a: Assertion, data: Knowledge, conceptsOf: Map<string, string[]>) =>
-  (conceptsOf.get(a.path) ?? [])
-    .map((p) => data.concept.find((c) => c.path === p))
-    .filter((c) => !!c)
-    .sort((x, y) => (name(x!) < name(y!) ? -1 : 1));

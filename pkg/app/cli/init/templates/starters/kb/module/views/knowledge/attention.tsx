@@ -4,10 +4,13 @@
 // that names the gap and its records; nothing here writes.
 import { Children, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   NodeLink,
   Section,
   SectionBody,
+  graphql,
+  readNodes,
   sectionStatus,
   typedRootCoverage,
   useGraphQL,
@@ -17,13 +20,15 @@ import { observations } from "./lib/knowledge.ts";
 import type { Knowledge, Observation, RecordLink } from "./lib/knowledge.ts";
 import { modelObservations } from "./lib/model.ts";
 import type { ModelSync } from "./lib/model.ts";
+import { MODEL_CEILING, useModelBindings, useModelIndex, useSavedAnalysis } from "./data.tsx";
 import {
-  MODEL_CEILING,
-  useKnowledge,
-  useModelBindings,
-  useModelIndex,
-  useSavedAnalysis,
-} from "./data.tsx";
+  DRIFT_SECTIONS,
+  DRIFT_QUERY,
+  DRIFT_ROOTS,
+  sectionRefs,
+  driftKnowledge,
+} from "./lib/drift.ts";
+import type { DriftSections, DriftRead } from "./lib/drift.ts";
 import { savedAssertion } from "./lib/saved-analysis.ts";
 import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
 import { ChatAction } from "./chat-action.tsx";
@@ -338,8 +343,29 @@ function DriftBody({
 /** Every model record ID, built-in and project-defined types, in every product. */
 const MODEL_IDS_QUERY = `{ kbGraphRecord(first: 5000) { kbId } }`;
 
+async function readDrift() {
+  const read = await graphql<DriftRead>(DRIFT_QUERY);
+  const sections = await readNodes<DriftSections>(sectionRefs(read.assertion), DRIFT_SECTIONS);
+  // `graphql` throws on a field error; `readNodes` reports it, so this read throws the same way.
+  if (sections.errors.length)
+    throw new Error(sections.errors.map((error) => error.message).join("\n"));
+  const coverage = typedRootCoverage(read);
+  return {
+    knowledge: driftKnowledge(read, sections.nodes),
+    /** What was not read whole; unknown coverage is never complete. */
+    incomplete: [
+      ...DRIFT_ROOTS.filter((root) => coverage?.[root]?.status !== "complete"),
+      ...(sections.complete ? [] : ["Connections or Sources sections"]),
+    ],
+  };
+}
+/** One read for the drift groups and the saved-band list, without a claim or source body. */
+function useDrift() {
+  return useQuery({ queryKey: ["kb", "drift"], queryFn: readDrift });
+}
+
 export function Drift() {
-  const state = useKnowledge();
+  const state = useDrift();
   // Declared links may name model records (rules, items, attributes), not only notes.
   const native = useGraphQL<{ kbGraphRecord: { kbId?: string | null }[] }>(MODEL_IDS_QUERY);
   const resolveNative = useMemo(
@@ -354,14 +380,14 @@ export function Drift() {
   const modelCapped =
     !!native.data && typedRootCoverage(native.data)?.kbGraphRecord?.status !== "complete";
   return (
-    <SectionBody status={sectionStatus(state.query, native)} what="sync drift">
+    <SectionBody status={sectionStatus(state, native)} what="sync drift">
       {() =>
         state.data ? (
           <>
-            {state.capped && (
+            {state.data.incomplete.length > 0 && (
               <p role="alert" className="text-risk">
-                Incomplete: not every {state.incomplete.join(", ")} record was read, so drift covers
-                only the records read.
+                Incomplete: not every {state.data.incomplete.join(", ")} record was read, so drift
+                covers only the records read.
               </p>
             )}
             {modelCapped && (
@@ -371,7 +397,7 @@ export function Drift() {
               </p>
             )}
             <DriftBody
-              data={state.data}
+              data={state.data.knowledge}
               resolvesElsewhere={(raw) => modelCapped || !!resolveNative(raw)}
               partial={modelCapped}
             />
@@ -384,10 +410,11 @@ export function Drift() {
 
 function SavedBandsBody() {
   const saved = useSavedAnalysis(),
-    state = useKnowledge();
-  if (saved.isPending || state.query.isPending)
+    drift = useDrift(),
+    claims = drift.data?.knowledge.assertion;
+  if (saved.isPending || drift.isPending)
     return <p className="ak-footnote">Reading the saved analysis…</p>;
-  if (!saved.data || !state.data)
+  if (!saved.data || !claims)
     return (
       <p className="ak-footnote">
         The saved analysis could not be read. This is not a clean
@@ -395,11 +422,11 @@ function SavedBandsBody() {
       </p>
     );
   const meta = saved.data.meta;
-  const rows = state.data.assertion.flatMap((a) => {
+  const rows = claims.flatMap((a) => {
     const s = savedAssertion(saved.data, a.kbId || "", a.updatedAt || undefined);
     return s.status === "available" ? [{ a, s }] : [];
   });
-  const missing = state.data.assertion.length - rows.length;
+  const missing = claims.length - rows.length;
   const stale = rows.filter((r) => r.s.mayBeStale).length;
   return (
     <>

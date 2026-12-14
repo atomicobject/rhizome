@@ -3,7 +3,8 @@
 // and discovered Tier 2 KbGraphRecord project types.
 // Defaults to semantic-first per requested root whenever a query is provided (falling back
 // per root honestly to lexical `text:` with explicit `recallMode`), hydrates 1-hop endpoints
-// and top Markdown note bodies, enforces product & client-audience scope, and caps payload bytes.
+// for verbose and client-audience reads and top Markdown note bodies, enforces product &
+// client-audience scope, and caps payload bytes.
 // rzm agent code execute --session-id <id> --input '{"query":"checkout","limit":12}' < .rhizome/modules/kb/scripts/reads/inquire.js
 const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
@@ -77,6 +78,13 @@ const ENDPOINT_HYDRATE = [
   ...tier2SensitivityFragments,
 ].join(' ');
 
+const audience = modeling.normalizeAudience(args.audience);
+const verbose = args.verbose === true;
+// A compact internal hit keeps ids and scalars only. Related records are read when the full
+// record is returned (verbose) or client redaction needs each endpoint's type and sensitivity.
+const hydrateEndpoints = verbose || audience === 'client';
+const rel = (field, selection = ENDPOINT_HYDRATE) => (hydrateEndpoints ? ` ${field} { ${selection} }` : '');
+
 const ROOT_SPECS = [
   {
     root: 'source',
@@ -101,32 +109,32 @@ const ROOT_SPECS = [
   {
     root: 'kbItem',
     layer: 'yaml',
-    selection: `kbId kind subkind name summary surfaceKind order status optionGroup actor owner autonomy humanGate formalSpecRefs sensitivity products notePath ref { ref notePath } parentIds handledByIds enforcesIds parent { kbId name kind sensitivity } handledBy { kbId name kind surfaceKind sensitivity } enforces { kbId title severity ruleKind sensitivity }`,
+    selection: `kbId kind subkind name summary surfaceKind order status optionGroup actor owner autonomy humanGate formalSpecRefs sensitivity products notePath ref { ref notePath } parentIds handledByIds enforcesIds${rel('parent', 'kbId name kind sensitivity')}${rel('handledBy', 'kbId name kind surfaceKind sensitivity')}${rel('enforces', 'kbId title severity ruleKind sensitivity')}`,
   },
   {
     root: 'kbClaim',
     layer: 'yaml',
-    selection: `kbId kind subkind headline statement predicate status confidence attestation severity validFrom validUntil optionGroup decidedOn deciders observed expected sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds subjects { ${ENDPOINT_HYDRATE} } objects { ${ENDPOINT_HYDRATE} } evidence { ${ENDPOINT_HYDRATE} }`,
+    selection: `kbId kind subkind headline statement predicate status confidence attestation severity validFrom validUntil optionGroup decidedOn deciders observed expected sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds${rel('subjects')}${rel('objects')}${rel('evidence')}`,
   },
   {
     root: 'kbRule',
     layer: 'yaml',
-    selection: `kbId ruleKind title rulebook category severity condition action confirmationStatus appliesToSurfaceKinds sensitivity products notePath ref { ref notePath } appliesToIds appliesTo { ${ENDPOINT_HYDRATE} }`,
+    selection: `kbId ruleKind title rulebook category severity condition action confirmationStatus appliesToSurfaceKinds sensitivity products notePath ref { ref notePath } appliesToIds${rel('appliesTo')}`,
   },
   {
     root: 'kbAttribute',
     layer: 'yaml',
-    selection: `kbId name summary dataType cardinality keyRole nullable sensitivity sourceSystems sourceColumns products notePath ref { ref notePath } ownerIds referencesEntityIds owner { ${ENDPOINT_HYDRATE} } referencesEntity { ${ENDPOINT_HYDRATE} }`,
+    selection: `kbId name summary dataType cardinality keyRole nullable sensitivity sourceSystems sourceColumns products notePath ref { ref notePath } ownerIds referencesEntityIds${rel('owner')}${rel('referencesEntity')}`,
   },
   {
     root: 'kbTransition',
     layer: 'yaml',
-    selection: `kbId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds enforcesIds behavior { kbId name sensitivity } fromState { ${ENDPOINT_HYDRATE} } event { ${ENDPOINT_HYDRATE} } toState { ${ENDPOINT_HYDRATE} } enforces { kbId title severity sensitivity }`,
+    selection: `kbId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds enforcesIds${rel('behavior', 'kbId name sensitivity')}${rel('fromState')}${rel('event')}${rel('toState')}${rel('enforces', 'kbId title severity sensitivity')}`,
   },
   {
     root: 'kbCheck',
     layer: 'yaml',
-    selection: `kbId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef sensitivity products notePath ref { ref notePath } subjectIds verifiesIds subjects { ${ENDPOINT_HYDRATE} } verifies { ${ENDPOINT_HYDRATE} }`,
+    selection: `kbId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef sensitivity products notePath ref { ref notePath } subjectIds verifiesIds${rel('subjects')}${rel('verifies')}`,
   },
   ...projectGraphSpecs.map((spec) => ({
     root: spec.root,
@@ -142,6 +150,8 @@ const activeSpecs = requestedRoots ? ROOT_SPECS.filter((s) => requestedRoots.has
 // Never fall back to unfiltered browse rows when semantic was requested with empty terms.
 let baseRecallMode = textQuery ? 'lexical' : wantSemantic ? 'unavailable' : 'browse';
 let initialSemanticFallbackReason = null;
+// The engine's message once one root learns the vault has no embedding provider.
+let semanticUnavailableReason = null;
 
 if (wantSemantic) {
   if (semanticTerms.length === 0) {
@@ -177,15 +187,20 @@ const queryRoot = async (spec) => {
     return parts.join(', ');
   };
 
+  const run = (mode) => runQuery(`{ r: ${spec.root}(${buildArgs(mode)}) { ${spec.selection} } }`);
   let usedMode = baseRecallMode;
-  let fallbackReason = null;
-  let r = await runQuery(`{ r: ${spec.root}(${buildArgs(usedMode)}) { ${spec.selection} } }`);
+  // A vault with no embedding provider already answered: go straight to lexical, same reason.
+  let fallbackReason = usedMode === 'semantic' && lexicalQuery ? semanticUnavailableReason : null;
+  let r = fallbackReason ? null : await run(usedMode);
 
   // Per-root fallback from semantic -> lexical if this root doesn't support semantic yet.
-  if (!r.ok && usedMode === 'semantic' && lexicalQuery) {
-    fallbackReason = r.errors?.[0]?.message ?? r.stderr ?? 'semantic recall unavailable';
+  if (!r?.ok && usedMode === 'semantic' && lexicalQuery) {
+    if (r) {
+      fallbackReason = r.errors?.[0]?.message ?? r.stderr ?? 'semantic recall unavailable';
+      if (readLib.isSemanticUnavailable(fallbackReason)) semanticUnavailableReason = fallbackReason;
+    }
     usedMode = textQuery ? 'lexical' : 'lexical-fallback';
-    r = await runQuery(`{ r: ${spec.root}(${buildArgs(usedMode)}) { ${spec.selection} } }`);
+    r = await run(usedMode);
   }
 
   if (!r.ok) {
@@ -227,11 +242,11 @@ const queryRoot = async (spec) => {
   };
 };
 
-const audience = modeling.normalizeAudience(args.audience);
-
-// Query in bounded batches of 6.
+// Query in bounded batches of 6. In semantic mode the first root goes alone: its answer says
+// whether semantic recall exists at all, so the rest never repeat a failure that is vault-wide.
 const results = [];
-for (let i = 0; i < activeSpecs.length; i += 6) {
+if (baseRecallMode === 'semantic' && activeSpecs.length > 0) results.push(await queryRoot(activeSpecs[0]));
+for (let i = results.length; i < activeSpecs.length; i += 6) {
   results.push(...(await Promise.all(activeSpecs.slice(i, i + 6).map(queryRoot))));
 }
 
@@ -280,7 +295,7 @@ if (audience === 'client') {
   const sourcePageSize = Number(args.sourcePageSize ?? args.pageSize);
   const sourceMaxPages = Number(args.sourceMaxPages ?? args.maxPages);
   clientSourceLookup = await readLib.fetchClientSources(rzm, {
-    selection: 'kbId title path sensitivity products ref { notePath }',
+    selection: 'kbId path sensitivity',
     ...(Number.isFinite(sourcePageSize) && sourcePageSize > 0 ? { pageSize: Math.floor(sourcePageSize) } : {}),
     ...(Number.isFinite(sourceMaxPages) && sourceMaxPages > 0 ? { maxPages: Math.floor(sourceMaxPages) } : {}),
   });
@@ -336,7 +351,6 @@ if (audience === 'client') {
   }
 }
 
-const verbose = args.verbose === true;
 const truncateText = (val, max = 280) => {
   if (typeof val !== 'string') return undefined;
   const trimmed = val.trim();

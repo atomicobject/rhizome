@@ -16,9 +16,10 @@ import {
 import { Button } from "@rhizome/ui";
 import { ChevronDown, Search, X } from "lucide-react";
 import { badges, name, refKey } from "./lib/knowledge.ts";
-import type { Assertion, Knowledge, RecordLink } from "./lib/knowledge.ts";
+import type { Assertion, RecordLink } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
-import { useBindingFreshness, useKnowledge } from "./data.tsx";
+import { useList, type ListData } from "./list-data.ts";
+import { useBindingFreshness } from "./data.tsx";
 import { GAPS, membership } from "./lib/site.ts";
 import { STORED_LABEL } from "./lib/kinds.ts";
 import { sentence } from "./lib/labels.ts";
@@ -105,24 +106,30 @@ export function Field({ label, children }: { label: string; children?: ReactNode
   );
 }
 export function Page({
+  concepts = false,
   children,
 }: {
-  children: (state: ReturnType<typeof useKnowledge> & { data: Knowledge }) => ReactNode;
+  concepts?: boolean;
+  children: (state: { data: ListData; edges: Edge[]; searching: boolean }) => ReactNode;
 }) {
-  const state = useKnowledge();
+  const params = useViewParams();
+  const filters = useFilters();
+  const searchBody = !concepts && !!filters.find.trim() && params.match !== "name";
+  const query = useList(concepts, searchBody);
+  const state = query.data;
   return (
     <main className="ak-page">
-      <SectionBody status={sectionStatus(state.query)} what="knowledge">
+      <SectionBody status={sectionStatus(query)} what="knowledge">
         {() =>
-          state.data ? (
+          state ? (
             <>
-              {state.capped && (
+              {state.incomplete.length > 0 && (
                 <p role="alert" className="text-risk">
                   Incomplete: not every {state.incomplete.join(", ")} record was read. References
                   and observations cover the records read; unresolved IDs may lie outside them.
                 </p>
               )}
-              {children({ ...state, data: state.data })}
+              {children({ ...state, searching: query.isPlaceholderData })}
             </>
           ) : null
         }
@@ -131,7 +138,7 @@ export function Page({
   );
 }
 /** The shared membership (D1) over the evidence read: a link in either direction. */
-export function useMembership<T extends Knowledge | undefined>(data: T) {
+export function useMembership<T extends ListData | undefined>(data: T) {
   return useMemo(
     () =>
       data
@@ -141,7 +148,7 @@ export function useMembership<T extends Knowledge | undefined>(data: T) {
           )
         : undefined,
     [data],
-  ) as T extends Knowledge
+  ) as T extends ListData
     ? ReturnType<typeof membership>
     : ReturnType<typeof membership> | undefined;
 }
@@ -187,7 +194,7 @@ export function Filters({
   trailing,
   pinned,
 }: {
-  data: Knowledge;
+  data: ListData;
   concepts?: boolean;
   products?: string[];
   count?: number;

@@ -22,7 +22,7 @@ import {
   folderLabel,
   kbTitle,
   layout,
-  sourceCandidates,
+  sourceFollowUp,
 } from "./lib/site.ts";
 import type { ArtifactRead, CitationRead, Link, Root, Scope, Site } from "./lib/site.ts";
 import {
@@ -146,9 +146,10 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
     { enabled: isSource },
   );
   const linking = source.data?.node?.linkingAssertions;
-  const extra = linking
-    ? sourceCandidates(site, path, linking).filter((p) => !linking.some((l) => l.path === p))
-    : [];
+  const extra = useMemo(
+    () => linking ? sourceFollowUp(site, path, linking) : [],
+    [site, path, linking],
+  );
   const provenance = useQuery({
     queryKey: ["kb", "source-provenance", path, extra],
     enabled: active && !!linking,

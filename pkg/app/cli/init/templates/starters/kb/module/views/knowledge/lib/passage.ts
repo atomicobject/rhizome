@@ -83,6 +83,7 @@ export async function readPassage(
   locator: string | undefined,
   sourceRef?: string,
   readText: ReadText = readVaultText,
+  lineCache?: Map<string, string[]>,
 ): Promise<PassageResult> {
   const files = new Map<string, string>();
   if (source && locator && !sourceRef?.startsWith("view:") && !sourceRef?.startsWith("review:")) {
@@ -102,5 +103,5 @@ export async function readPassage(
       }
     }
   }
-  return resolvePassage(source, locator, files, sourceRef);
+  return resolvePassage(source, locator, files, sourceRef, lineCache);
 }

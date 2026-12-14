@@ -10,8 +10,9 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import { COVERAGE, filterAssertions } from "./lib/knowledge.ts";
-import type { Knowledge, RecordLink } from "./lib/knowledge.ts";
-import { useCoverage, useSavedAnalysis } from "./data.tsx";
+import { useListEvidence, type ListData } from "./list-data.ts";
+import type { RecordLink } from "./lib/knowledge.ts";
+import { useSavedAnalysis } from "./data.tsx";
 import { Empty, Filters, Fold, Page, useFilters, useMembership } from "./parts.tsx";
 import "./records.css";
 
@@ -54,12 +55,12 @@ function AssertionsLink({ c, n }: { c: RecordLink; n: number }) {
   );
 }
 
-function ConceptsBody({ data }: { data: Knowledge }) {
+function ConceptsBody({ data }: { data: ListData }) {
   const filters = useFilters(),
-    coverage = useCoverage(data),
     saved = useSavedAnalysis(),
     { members, conceptsOf } = useMembership(data);
   const assertions = filterAssertions(data.assertion, "", filters.concept, conceptsOf);
+  const coverage = useListEvidence(data, assertions);
   const visible = data.concept.filter(
     (c) =>
       (!filters.concept || c.path === filters.concept) &&
@@ -72,7 +73,7 @@ function ConceptsBody({ data }: { data: Knowledge }) {
   const inScope = new Set(assertions.map((a) => a.path));
   const totals = COVERAGE.map((label) => ({
     label,
-    count: assertions.filter((a) => coverage.data?.get(a.path) === label).length,
+    count: assertions.filter((a) => coverage.data?.coverage?.get(a.path) === label).length,
   }));
   return (
     <>
@@ -152,10 +153,9 @@ function ConceptsBody({ data }: { data: Knowledge }) {
                 </thead>
                 <tbody role="rowgroup">
                   {visible.map((c) => {
-                    const inConcept = new Set(members.get(c.path)),
-                      rows = assertions.filter((a) => inConcept.has(a.path));
+                    const rows = (members.get(c.path) ?? []).filter((path) => inScope.has(path));
                     const counts = COVERAGE.map(
-                      (label) => rows.filter((a) => coverage.data?.get(a.path) === label).length,
+                      (label) => rows.filter((path) => coverage.data?.coverage?.get(path) === label).length,
                     );
                     return (
                       <tr key={c.path} role="row">
@@ -229,5 +229,5 @@ function ConceptsBody({ data }: { data: Knowledge }) {
   );
 }
 export default function Concepts() {
-  return <Page>{({ data }) => <ConceptsBody data={data} />}</Page>;
+  return <Page concepts>{({ data }) => <ConceptsBody data={data} />}</Page>;
 }

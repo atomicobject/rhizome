@@ -262,7 +262,7 @@ function LaterNote({ r, later }: { r: Replacement; later: Replacement[] }) {
 
 type Side = { a: Assertion; origin?: Citation; lines?: { start: number; end: number } };
 /** Both origin citations and, where the locator resolves, the passage's line range. */
-function useSides(r: Replacement, data: Knowledge) {
+function useSides(r: Replacement, data: Pick<Knowledge, "source">) {
   const sides = [r.current, r.replaced].map((a) => ({ a, origin: origin(a, data.source) }));
   const read = useQuery({
     queryKey: ["kb", "decision-passages", r.current.path, r.replaced.path, objectKey(data)],
@@ -771,7 +771,7 @@ function Trace({
   r: Replacement;
   sides: { current: Side; replaced: Side };
   site: Site;
-  data: Knowledge;
+  data: Pick<Knowledge, "source">;
   logged?: Logged | null;
   later: Replacement[];
 }) {
@@ -1080,7 +1080,7 @@ function FollowEvidence({
   logged,
 }: {
   a: Assertion;
-  data: Knowledge;
+  data: Pick<Knowledge, "source">;
   side?: Side;
   logged?: Logged | null;
 }) {
@@ -1151,7 +1151,7 @@ export function DecisionPanel({
 }: {
   r: Replacement;
   all: Replacement[];
-  data: Knowledge;
+  data: Pick<Knowledge, "source">;
   site: Site;
   rows: Assertion[];
   mode: Mode;

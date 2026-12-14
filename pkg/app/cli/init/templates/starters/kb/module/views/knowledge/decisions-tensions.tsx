@@ -26,7 +26,7 @@ export type Item = {
 };
 
 export function tensionItems(
-  d: Data,
+  d: Pick<Data, "claimOf" | "tensions" | "conflicts">,
   native?: NativeModelSnapshotResult,
 ): { open: Item[]; settled: Item[] } {
   const headline = (slug: string) => d.claimOf(slug)?.headline ?? slug;

@@ -783,3 +783,36 @@ test('Greptile P1 #2: malformed/unparseable model YAML records an error and fail
   assert.equal(strictReport.errors, 1);
   assert.equal(strictReport.parseErrors[0].file, 'model/broken.yaml');
 });
+
+test('a verification pass reuses the selected raw file and notices a changed file', async (t) => {
+  const { default: fs } = await import('node:fs/promises');
+  const root = await fs.realpath(makeTempVault(t));
+  mkdirSync(join(root, 'sources/_raw'), { recursive: true });
+  mkdirSync(join(root, 'assertions'));
+  writeFileSync(join(root, 'sources/source.md'), '---\nid: s-one\npath: [sources/_raw/a.txt, sources/_raw/b.txt]\n---\n');
+  const selected = join(root, 'sources/_raw/b.txt');
+  writeFileSync(selected, 'first\nsecond');
+  writeFileSync(join(root, 'sources/_raw/a.txt'), 'wrong');
+  for (let i = 1; i <= 3; i++) {
+    writeFileSync(join(root, 'assertions', i + '.md'),
+      `---\nid: a-${i}\nprovenance:\n  source: s-one\n  locator: 2::L${i}\n---\n`);
+  }
+
+  const { syncBuiltinESMExports } = await import('node:module');
+  const reads = [];
+  const original = fs.readFile;
+  const mock = t.mock.method(fs, 'readFile', async (path, ...args) => {
+    if (path.includes(join('sources', '_raw'))) reads.push(path);
+    if (path === join(root, 'assertions', '3.md')) writeFileSync(selected, 'changed\ntext\nthird');
+    return original(path, ...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    const report = await verifyVaultQuotes(root);
+    assert.deepEqual(report.results.map(r => r.excerpt), ['first', 'second', 'third']);
+    assert.deepEqual(reads, [selected, selected]);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
