@@ -71,6 +71,7 @@ try {
   const moduleURL = "data:text/javascript;base64," + Buffer.from(config.module, "utf8").toString("base64");
   sdk = await import(moduleURL);
   const pendingCalls = new Set(), unobservedFailures = new Map();
+  let reportedRuntimeDenial = false;
   let nextCallOrder = 0;
   let acceptingCalls = true, lateCallError;
   const rzm = {};
@@ -94,6 +95,10 @@ try {
       pendingCalls.add(record);
       record.wait = promise.then(outcome => {
         pendingCalls.delete(record);
+        if (!reportedRuntimeDenial && outcome?.ok === false && outcome.diagnostic?.code === "runtime_access_denied") {
+          reportedRuntimeDenial = true;
+          addDiagnostic("runtime_access_denied", [outcome.diagnostic.message]);
+        }
         if (!record.observed && outcome && outcome.ok === false) {
           unobservedFailures.set(record.order, { code: "unawaited_operation_failed", message: "an unawaited Rhizome operation returned a failed outcome", details: { outcome, mayHaveExecuted: true } });
         }

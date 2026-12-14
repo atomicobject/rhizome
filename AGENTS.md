@@ -7,18 +7,18 @@ Follow the [engineering policy](docs/engineering/README.md) and the affected [su
 <!-- BEGIN RZM INIT RHIZOME BLOCK -->
 # Rhizome integration
 
-Managed by `rzm init`—keep repo-specific guidance outside these fences.
+`rzm init` manages this block. Keep local guidance outside it.
 
 ## Route through the Rhizome skill
 
-- Load the `rhizome` skill for explicit Rhizome operations, link-safe Markdown moves, linked heading renames or cross-note rationale that source and tests cannot explain.
-- Skip it for clear local edits and routine reads covered by a domain skill. Use the `rhizome` skill’s `references/code-mode.md` for unfamiliar retrieval mechanics.
-- Follow the harness's skill-authoring guidance first. Rhizome enablement is opt-in. For skills that use the vault, load the `rhizome` skill's `references/skill-authoring.md` when creating or revising them.
+- Load the `rhizome` skill for explicit Rhizome operations, link-safe Markdown moves, linked heading renames or cross-note rationale beyond source and tests.
+- Skip it for clear local edits and routine reads covered by a domain skill. For unfamiliar queries see `rhizome`'s `references/code-mode.md`.
+- Follow harness authoring guidance first. Rhizome enablement is opt-in. For vault skills use `rhizome`'s `references/skill-authoring.md`.
 
 ## Integration failures
 
-- If `rzm` is missing, unbuilt, or broken, proceed with ordinary coding work using normal codebase tools and note the gap only if it affects the result.
-- Stop only for explicit Rhizome operations, structured-note mutations, or link-sensitive Markdown moves/renames; name the failed layer and never imply Rhizome was used. Repair with `rzm init --agents <agents>` (or see `rhizome`'s `references/installation-and-integration.md`).
+- On `runtime_access_denied`, request host access for blocked reads (127.0.0.1, plus OS and filesystem access for startup). Carry the requirement into later commands and delegated runs. Preserve trust and write scope. Verify partial writes before retrying.
+- If `rzm` is unavailable, proceed with ordinary coding work. Disclose material gaps. Stop for explicit Rhizome operations, structured-note writes or link-sensitive moves and renames. Name the failed layer. Never imply a failed read succeeded. See `references/installation-and-integration.md`.
 
 ### Repo configuration
 

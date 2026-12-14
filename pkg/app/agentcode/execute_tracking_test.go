@@ -42,6 +42,19 @@ return {retained:after-before};`, call))
 	}
 }
 
+func TestExecutePreservesRuntimeDenialWhenScriptDropsOutcomes(t *testing.T) {
+	requireNode(t)
+	fake := writeExecuteServer(t, `reply({ok:false,exitCode:1,diagnostic:{code:"runtime_access_denied",message:"loopback denied"}});`)
+	options := executeOptions(t, fake, `
+const rows = await Promise.all([rzm.files({}), rzm.fileContext({})]);
+return rows.map(row => row.ok);`)
+	result, err := Execute(context.Background(), options)
+	require.NoError(t, err)
+	require.True(t, result.OK)
+	require.JSONEq(t, "[false,false]", string(result.Result))
+	require.Equal(t, []string{"runtime_access_denied: loopback denied"}, result.Diagnostics)
+}
+
 func TestExecuteObservesAwaitedOperations(t *testing.T) {
 	requireNode(t)
 	fake := writeTrackingServer(t)

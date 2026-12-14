@@ -1,6 +1,6 @@
 # Status
 
-Run `rzm agentic-engineering status`. It reports this branch's efforts, the cross-branch summary from `in-flight`, owed and drift counts, setup gaps, the current user, and a suggested route. Answer the question from it; open `in-flight`, `history`, or `drift` only for the detail the answer needs. When an action is unavailable, say which source was not read and fall back to `query-recipe run --id open-efforts` for the default-branch picture.
+Run `rzm agentic-engineering status`. It reports this branch's efforts, the cross-branch summary from `in-flight`, owed and drift counts, setup gaps, the current user, and a suggested route. Answer the question from it; open `in-flight`, `history`, or `drift` only for the detail the answer needs. When an action is unavailable, say which source was not read and fall back to `query-recipe run --id open-efforts` for the indexed checkout. Confirm its ref before drawing conclusions about the default branch.
 
 ## Classify
 
@@ -19,4 +19,4 @@ Use the risk classes in `docs/engineering/review-and-approval.md`; `docs/enginee
 
 ## Resume an effort
 
-Load `query-recipe run --id effort-execution-context --input path=<effort path>` with the exact path. Reconcile its status, approval, frozen scope, plan, execution notes, actual delivery, deviations, and closure checklist with the current checkout; name the next unfinished item and reuse still-current evidence. A fresh session does not invalidate approval or require a new plan. An effort that exists only on another branch is read with `show`, labelled with the ref and commit it came from.
+Load `query-recipe run --id effort-execution-context --input path=<effort path>` with the exact path. Reconcile its status, approval, frozen scope, plan, execution notes, actual delivery, deviations, and closure checklist with the current checkout; name the next unfinished item and reuse still-current evidence. A filed plan establishes neither approval nor completion. Compare its open tasks with Actual Delivered, deviations and dated checks. For a question spanning a decision and several efforts, use the read-only example in `references/decision-evidence.md`. A fresh session does not invalidate approval or require a new plan. An effort that exists only on another branch is read with `show`, labelled with the ref and commit it came from.
