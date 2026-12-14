@@ -250,6 +250,7 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 	anchorIDs := make([]string, 0, len(r.Anchors))
 	newAnchorIDs := make([]string, 0, len(r.Anchors))
 	var movedByAnchorID map[string]movedAnchorSpan
+	var changedFingerprintByAnchorID map[string]int64
 	anchorRowIDs := make(map[string]int64, len(r.Anchors))
 	anchorInsertStarted := time.Now()
 	for _, a := range r.Anchors {
@@ -270,14 +271,19 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 					movedByAnchorID = make(map[string]movedAnchorSpan)
 				}
 				movedByAnchorID[a.AnchorID] = movedAnchorSpan{
-					rowID:    meta.rowID,
-					oldStart: meta.startByte,
-					oldEnd:   meta.endByte,
-					newStart: a.StartByte,
-					newEnd:   a.EndByte,
+					rowID: meta.rowID, oldStart: meta.startByte, oldEnd: meta.endByte,
+					newStart: a.StartByte, newEnd: a.EndByte,
 				}
 			} else if movedByAnchorID != nil {
 				delete(movedByAnchorID, a.AnchorID)
+			}
+			if meta.fingerprint != a.Fingerprint {
+				if changedFingerprintByAnchorID == nil {
+					changedFingerprintByAnchorID = make(map[string]int64)
+				}
+				changedFingerprintByAnchorID[a.AnchorID] = meta.rowID
+			} else if changedFingerprintByAnchorID != nil {
+				delete(changedFingerprintByAnchorID, a.AnchorID)
 			}
 		} else {
 			newAnchorIDs = append(newAnchorIDs, a.AnchorID)
@@ -285,6 +291,9 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.CodepersistIntelAnchorInsert, time.Since(anchorInsertStarted))
 	if err := syncMovedAnchorChunkSpansTx(ctx, tx, movedByAnchorID); err != nil {
+		return err
+	}
+	if err := withdrawIntelAnchorEmbeddingsByRowIDsTx(ctx, tx, changedFingerprintByAnchorID); err != nil {
 		return err
 	}
 	rowLookupStarted := time.Now()

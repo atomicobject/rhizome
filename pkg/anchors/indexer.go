@@ -44,7 +44,9 @@ func LangForPath(path string) (Lang, bool) {
 // v1.18.0 repairs code-to-note links omitted by live structural publication.
 // v1.19.0 persists occurrence-level code-to-note references in doc_links.meta_json
 // and candidate lookup keys in code_link_inputs.
-const IndexerVersion = "v1.19.0"
+// v1.20.0 recovers valid TypeScript/TSX files affected by tree-sitter-typescript
+// v0.23.2 grammar quirks so previously errored files publish trusted symbols and refs.
+const IndexerVersion = "v1.20.0"
 
 // NoteIndexerVersion is a hash/version string that changes when note indexing logic changes.
 // Bump this when note parsing or section extraction behavior changes.

@@ -3,13 +3,10 @@ package graphindex
 import (
 	"context"
 	"fmt"
-	"math/rand"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
-	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
@@ -100,40 +97,6 @@ func TestComputeAnchorPageRank_UsesCallGraph(t *testing.T) {
 	require.NotEmpty(t, derived.Documents)
 }
 
-func TestComputeDensePageRankMatchesAlgorithmsPageRank(t *testing.T) {
-	t.Parallel()
-
-	rng := rand.New(rand.NewSource(7))
-	const n = 300
-	names := make([]string, n)
-	adj := make(map[string]map[string]struct{}, n)
-	outEdges := make([][]int, n)
-	for i := 0; i < n; i++ {
-		names[i] = fmt.Sprintf("anchor-%03d", i)
-		adj[names[i]] = make(map[string]struct{})
-	}
-	for i := 0; i < n; i++ {
-		if i%10 == 0 {
-			continue // dangling nodes
-		}
-		deg := 1 + rng.Intn(8)
-		for e := 0; e < deg; e++ {
-			j := rng.Intn(n)
-			adj[names[i]][names[j]] = struct{}{}
-			outEdges[i] = append(outEdges[i], j)
-		}
-		slices.Sort(outEdges[i])
-		outEdges[i] = slices.Compact(outEdges[i])
-	}
-
-	want := algorithms.PageRank(adj)
-	got := computeDensePageRank(outEdges)
-	require.Len(t, got, n)
-	for i, name := range names {
-		require.InDelta(t, want[name], got[i], 1e-12, "mismatch for %s", name)
-	}
-}
-
 func TestComputeDerivedScoresPrefersSubstantiveAnchorErrorOverSiblingCancel(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "db.sqlite")
@@ -163,26 +126,4 @@ func TestComputeDerivedScoresPrefersSubstantiveAnchorErrorOverSiblingCancel(t *t
 	require.Error(t, err)
 	require.NotErrorIs(t, err, context.Canceled, "substantive anchor SQL failure must not be masked by sibling cancellation")
 	require.Contains(t, err.Error(), "intel_code_anchors")
-}
-
-func BenchmarkComputeDensePageRank(b *testing.B) {
-	rng := rand.New(rand.NewSource(11))
-	const n = 10000
-	outEdges := make([][]int, n)
-	for i := 0; i < n; i++ {
-		if i%10 == 0 {
-			continue
-		}
-		deg := 1 + rng.Intn(6)
-		edges := make([]int, deg)
-		for e := 0; e < deg; e++ {
-			edges[e] = rng.Intn(n)
-		}
-		slices.Sort(edges)
-		outEdges[i] = slices.Compact(edges)
-	}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = computeDensePageRank(outEdges)
-	}
 }

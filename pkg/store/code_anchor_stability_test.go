@@ -85,24 +85,24 @@ func TestReplaceIntelCodeFilePreservesSurvivingAnchorIdentityAndArtifacts(t *tes
 	require.NoError(t, err)
 	require.Equal(t, fpBeforeNoop, fpAfterNoop, "unchanged anchor re-index must not fire graph_web_revision trigger")
 
-	// Now re-index src/a.go: keep a1 (with updated line/fingerprint), drop a2, add a3, change outgoing edge a1->dep2.
-	a1Updated := a1
-	a1Updated.EndLine = 6
-	a1Updated.Fingerprint = "fp-a1-v2"
+	// Now re-index src/a.go: keep a1 with unchanged fingerprint (updated line only),
+	// drop a2, add a3, change outgoing edge a1->dep2.
+	a1UnchangedFP := a1
+	a1UnchangedFP.EndLine = 6
 	a3 := codeanchor.IntelAnchor{
 		AnchorID: "a3", Lang: codeanchor.LangGo, Kind: "function", Path: "src/a.go",
 		Symbol: "Added", FQN: "pkg.Added", Fingerprint: "fp-a3",
 	}
 	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/a.go",
-		[]codeanchor.IntelAnchor{a1Updated, a3},
+		[]codeanchor.IntelAnchor{a1UnchangedFP, a3},
 		[]codeanchor.IntelEdge{{SrcID: "a1", DstID: "dep2", Kind: "calls"}},
 		[]codeanchor.IntelFTSRow{
-			{ItemType: "anchor", ItemID: "a1", Path: "src/a.go", Title: "KeepMe", Body: "keep body v2"},
+			{ItemType: "anchor", ItemID: "a1", Path: "src/a.go", Title: "KeepMe", Body: "keep body"},
 			{ItemType: "anchor", ItemID: "a3", Path: "src/a.go", Title: "Added", Body: "added body"},
 		},
 	))
 
-	// Surviving a1 preserves its integer id, chunk, embedding, and incoming edge b1 -> a1.
+	// Surviving unchanged-fingerprint a1 preserves its integer id, chunk, embedding, and incoming edge b1 -> a1.
 	var a1RowIDAfter int64
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = 'a1'`).Scan(&a1RowIDAfter))
 	require.Equal(t, a1RowIDBefore, a1RowIDAfter, "surviving anchor must keep its stable integer id")
@@ -132,6 +132,33 @@ func TestReplaceIntelCodeFilePreservesSurvivingAnchorIdentityAndArtifacts(t *tes
 	require.Zero(t, ftsCount)
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_fts_rowid WHERE item_type = 'anchor' AND item_id = 'a3'`).Scan(&ftsCount))
 	require.Equal(t, 1, ftsCount)
+
+	// Now edit a1's body (fingerprint changes): anchor id and incoming edge still survive,
+	// but stale embedding metadata and physical vec0 row are withdrawn immediately so search
+	// cannot serve an outdated vector while the embedding provider is offline.
+	a1ChangedFP := a1UnchangedFP
+	a1ChangedFP.Fingerprint = "fp-a1-v2"
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, "src/a.go",
+		[]codeanchor.IntelAnchor{a1ChangedFP, a3},
+		[]codeanchor.IntelEdge{{SrcID: "a1", DstID: "dep2", Kind: "calls"}},
+		[]codeanchor.IntelFTSRow{
+			{ItemType: "anchor", ItemID: "a1", Path: "src/a.go", Title: "KeepMe", Body: "keep body v2"},
+			{ItemType: "anchor", ItemID: "a3", Path: "src/a.go", Title: "Added", Body: "added body"},
+		},
+	))
+	var a1RowIDAfterChange int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = 'a1'`).Scan(&a1RowIDAfterChange))
+	require.Equal(t, a1RowIDBefore, a1RowIDAfterChange, "changed-fingerprint anchor still preserves integer id")
+	require.Equal(t, 1, countIntelEdgesByNodes(t, ctx, s, "anchor", "b1", "anchor", "a1", "calls"), "changed-fingerprint anchor still preserves incoming edges")
+
+	embsAfterChange, err := s.EmbeddingsByChunkIDs(ctx, []string{"chunk-a1"})
+	require.NoError(t, err)
+	require.Empty(t, embsAfterChange, "changed-fingerprint anchor must withdraw stale embedding metadata")
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+intelVecTableName(4)).Scan(&vecCount))
+	require.Zero(t, vecCount, "changed-fingerprint anchor must remove stale physical vec0 row")
+	hits, _, err := s.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 5, EmbeddingSearchFilters{})
+	require.NoError(t, err)
+	require.Empty(t, hits, "search must not return stale vectors for changed symbols before re-embedding")
 }
 
 func TestSurvivingAnchorOffsetShiftUpdatesChunkSpans(t *testing.T) {

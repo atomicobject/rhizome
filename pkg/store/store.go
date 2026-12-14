@@ -19,11 +19,11 @@ import (
 // - [Code Index - Unified SQLite DB](docs/reference/analysis/Code Index - Unified SQLite DB.md)
 // Store persists unified code, note, ontology, graph, session, and validation data.
 type Store struct {
-	db                *sql.DB
-	closeFn           func() error
-	writeMu           sync.Mutex
-	sharedMu          *sync.Mutex
-	writeInfo         writeStats
+	db                   *sql.DB
+	closeFn              func() error
+	writeMu              sync.Mutex
+	sharedMu             *sync.Mutex
+	writeInfo            writeStats
 	vecReadyMu           sync.Mutex
 	vecReadySchemaVer    int64
 	vecReady             map[int]struct{} // keyed by embedding dimensions, valid for vecReadySchemaVer

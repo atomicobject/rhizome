@@ -9,9 +9,10 @@ import (
 )
 
 type intelAnchorMeta struct {
-	rowID     int64
-	startByte int64
-	endByte   int64
+	rowID       int64
+	startByte   int64
+	endByte     int64
+	fingerprint string
 }
 
 type movedAnchorSpan struct {
@@ -23,7 +24,7 @@ type movedAnchorSpan struct {
 }
 
 func (s *Store) selectIntelAnchorMetaByPathTx(ctx context.Context, tx *sql.Tx, path string) (map[string]intelAnchorMeta, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT anchor_id, id, start_byte, end_byte FROM intel_code_anchors WHERE path = ?`, path)
+	rows, err := tx.QueryContext(ctx, `SELECT anchor_id, id, start_byte, end_byte, fingerprint FROM intel_code_anchors WHERE path = ?`, path)
 	if err != nil {
 		return nil, err
 	}
@@ -32,12 +33,65 @@ func (s *Store) selectIntelAnchorMetaByPathTx(ctx context.Context, tx *sql.Tx, p
 	for rows.Next() {
 		var anchorID string
 		var meta intelAnchorMeta
-		if err := rows.Scan(&anchorID, &meta.rowID, &meta.startByte, &meta.endByte); err != nil {
+		if err := rows.Scan(&anchorID, &meta.rowID, &meta.startByte, &meta.endByte, &meta.fingerprint); err != nil {
 			return nil, err
 		}
 		out[anchorID] = meta
 	}
 	return out, rows.Err()
+}
+
+// withdrawIntelAnchorEmbeddingsByRowIDsTx removes current intel_embeddings and
+// physical vec0 rows for surviving code anchors whose fingerprint changed, so
+// stale vectors cannot remain searchable when the embedding provider is offline.
+func withdrawIntelAnchorEmbeddingsByRowIDsTx(ctx context.Context, tx *sql.Tx, changedByID map[string]int64) error {
+	if len(changedByID) == 0 {
+		return nil
+	}
+	rowIDs := make([]int64, 0, len(changedByID))
+	for _, rowID := range changedByID {
+		if rowID > 0 {
+			rowIDs = append(rowIDs, rowID)
+		}
+	}
+	if len(rowIDs) == 0 {
+		return nil
+	}
+	slices.Sort(rowIDs)
+	rowIDs = slices.Compact(rowIDs)
+	for batch := range slices.Chunk(rowIDs, 400) {
+		holders := make([]string, len(batch))
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			holders[i] = "?"
+			args[i] = id
+		}
+		inClause := ""
+		for i, h := range holders {
+			if i > 0 {
+				inClause += ","
+			}
+			inClause += h
+		}
+		if err := deleteIntelVecRowsQueryTx(ctx, tx, fmt.Sprintf(`
+			SELECT e.dimensions, e.chunk_row_id
+			FROM intel_embeddings e
+			JOIN intel_chunks c ON c.id = e.chunk_row_id
+			WHERE c.owner_type = 'anchor' AND c.owner_row_id IN (%s)
+		`, inClause), args...); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+			DELETE FROM intel_embeddings
+			WHERE chunk_row_id IN (
+				SELECT id FROM intel_chunks
+				WHERE owner_type = 'anchor' AND owner_row_id IN (%s)
+			)
+		`, inClause), args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func syncMovedAnchorChunkSpansTx(ctx context.Context, tx *sql.Tx, movedByID map[string]movedAnchorSpan) error {
