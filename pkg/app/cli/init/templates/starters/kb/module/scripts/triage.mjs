@@ -74,11 +74,18 @@ async function byPaths(gql, paths, fields) {
 const active = (r) => !isWithdrawn(r) && !isSuperseded(r);
 
 /** Active assertions, Concepts with their active member node ids, and lookups. */
-async function readGraph(gql) {
-  const assertions = (await paged(gql, 'assertion', LIGHT)).filter(active);
+async function readGraph(gql, concept = null) {
+  const links = 'linkedAssertions { path } linkingAssertions { path }';
+  const rows = concept
+    ? (await gql(`{ r: concept(filters: [{field: "path", op: eq, value: ${JSON.stringify(concept)}}], first: 1) { path ${links} } }`)).r
+    : await paged(gql, 'concept', `nodeId path kbId name headline abstract aliases ${links}`);
+  const paths = (c) => [...new Set([...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].map((a) => a.path))];
+  const assertions = (concept
+    ? await byPaths(gql, rows.flatMap(paths), LIGHT)
+    : await paged(gql, 'assertion', LIGHT)).filter(active);
   const byPath = new Map(assertions.map((a) => [a.path, a]));
-  const concepts = (await paged(gql, 'concept', 'nodeId path kbId name headline abstract aliases linkedAssertions { path } linkingAssertions { path }')).map((c) => {
-    const members = [...new Set([...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].map((a) => a.path))].map((p) => byPath.get(p)).filter(Boolean);
+  const concepts = rows.map((c) => {
+    const members = paths(c).map((p) => byPath.get(p)).filter(Boolean);
     return { ...c, members, memberCount: members.length };
   });
   return { assertions, byPath, concepts, conceptByPath: new Map(concepts.map((c) => [c.path, c])) };
@@ -303,7 +310,7 @@ export async function runHygiene({ gql, caller, scope = {}, pairCache = new Map(
   if (!scope.concept && !scope.since && !scope.byConcept) throw new Error('hygiene needs an explicit scope: --concept PATH, --since ISO, or --by-concept');
   const credential = await caller.checkJevCredentials();
   const screened = !!credential?.configured;
-  const { assertions, concepts, conceptByPath } = await readGraph(gql);
+  const { assertions, concepts, conceptByPath } = await readGraph(gql, scope.concept);
   const sets = [];
   const skippedScopes = [];
   let label;

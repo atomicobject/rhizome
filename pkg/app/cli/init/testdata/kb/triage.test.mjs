@@ -69,6 +69,10 @@ function world({ assertions, concepts, areas = [], vectors, cosines = {} }) {
     const page = /offset: (\d+)/.exec(query);
     if (query.startsWith('{ r: assertion(first:')) return { r: page[1] === '0' ? assertions : [] };
     if (query.startsWith('{ r: concept(first:')) return { r: page[1] === '0' ? concepts : [] };
+    if (query.startsWith('{ r: concept(filters:')) {
+      const path = JSON.parse(/value: ("(?:[^"\\]|\\.)*")/.exec(query)[1]);
+      return { r: concepts.filter(c => c.path === path) };
+    }
     if (query.startsWith('{ r: area(')) return { r: areas };
     const values = /values: (\[.*?\])\}\]/.exec(query);
     if (query.startsWith('{ r: assertion(filters:') && values) return { r: JSON.parse(values[1]).map((p) => byPath.get(p)).filter(Boolean) };
@@ -292,6 +296,16 @@ test('hygiene: rejects an unscoped run before reading anything', async () => {
   const cli = spawnSync(process.execPath, [SCRIPT, 'hygiene'], { encoding: 'utf8' });
   assert.equal(cli.status, 1);
   assert.match(cli.stderr, /explicit scope/);
+});
+
+test('single-concept hygiene follows both link directions without enumerating the vault', async () => {
+  const rows = [claim('h1'), claim('h2'), claim('other'), claim('old', { status: 'withdrawn' })];
+  const concepts = [C('billing', { linkedAssertions: [rows[0], rows[3]], linkingAssertions: [rows[1], rows[0]] })];
+  const w = world({ assertions: rows, concepts, vectors: {} });
+  await runHygiene({ gql: w.gql, caller: fakeCaller(), scope: { concept: CONCEPT } });
+  assert.deepEqual(w.calls.similar[0].candidateNodeIds, ['n-h1', 'n-h2']);
+  assert.doesNotMatch(w.calls.queries.join(' '), /(?:assertion|concept)\(first:|other\.md/);
+  await assert.rejects(runHygiene({ gql: w.gql, caller: fakeCaller(), scope: { concept: 'missing.md' } }), /no Concept/);
 });
 
 test('hygiene: kind-aware floors, settled-edge skip, newer-first direction, prioritized', async () => {

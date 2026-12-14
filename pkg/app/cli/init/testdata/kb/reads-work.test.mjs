@@ -154,6 +154,9 @@ test('inquire reads related records only for the output or the redaction that us
   // Client redaction learns a restricted endpoint from its hydrated sensitivity.
   const client = inquireEngine();
   await run(root, 'inquire.js', { semantic: false, audience: 'client' }, client.rzm);
+  const scrub = client.calls.queries.find(q => q.includes('source(') && q.includes('offset:'));
+  assert.match(scrub, /field: "sensitivity", op: exists/);
+  assert.doesNotMatch(scrub, /\b(?:title|products|ref)\b/);
   assert.match(rootQuery(client.calls, 'kbClaim'), /subjects \{ __typename .*\.\.\. on KbItem \{ sensitivity \}/);
   assert.match(rootQuery(client.calls, 'kbRule'), /appliesTo \{ __typename /);
 });
@@ -253,4 +256,55 @@ test('inventory reads product tags only when a product scope can exclude a recor
   const alpha = await run(root, 'inventory.js', { type: 'Assertion', groupBy: ['kind'], kbProducts: ['alpha'] }, rzm);
   assert.equal(selections.at(-1), 'path kind products');
   assert.deepEqual([alpha.counted, alpha.archived, alpha.outOfScope], [2, 1, 1]);
+});
+
+test('inventory uses indexed String counts only when path and group coverage are complete', async (t) => {
+  const root = vault(t);
+  let pages = 0, archive = [], truncated = false;
+  const rzm = { async ontologyQuery({query}) {
+    if (query.includes('__type(')) return {ok:true, payload:{data:{__type:{kind:'OBJECT', fields:
+      ['path','kind'].map(name => ({name, type:{kind:'SCALAR', name:'String'}}))}}}};
+    if (query.includes('groupCounts(')) return {ok:true, payload:{data:{archive, counts:{total:3, truncated, groups:[
+      {values:[['fact']], count:2}, {values:[[]], count:1},
+    ]}}, extensions:{typedRoots:{archive:{status:'complete'}}}}};
+    pages++;
+    return {ok:true, payload:{data:{r:[{path:'a',kind:'fact'},{path:'b',kind:'fact'},
+      {path:archive.length ? '_archived/c' : 'c'}]}, extensions:{typedRoots:{r:{status:'complete'}}}}};
+  }};
+  const count = () => run(root, 'inventory.js', {type:'Assertion',groupBy:['kind']}, rzm);
+  const fast = await count();
+  assert.equal(pages, 0);
+  assert.deepEqual(fast.missing, {kind:1});
+  truncated = true;
+  assert.deepEqual(JSON.parse(JSON.stringify(await count())), JSON.parse(JSON.stringify(fast)));
+  assert.equal(pages, 1);
+  truncated = false;
+  archive = [{path:'_archived/c'}];
+  const scoped = await count();
+  assert.equal(pages, 2);
+  assert.deepEqual([scoped.archived,scoped.counted], [1,2]);
+});
+
+test('record focus counts duplicate incoming links without fetching unrelated field values', async (t) => {
+  const root = vault(t);
+  const name = 'AOKBModel_flow_single';
+  const ref = { notePath: 'flow.yaml', fragment: 'record:v1:one', typeName: name };
+  const target = { __typename:name, ref, title:'first', aoValue:'one', workspace:{fields:[
+    {name:'v_decision', values:['yes'], links:[]},
+    {name:'next', links:[{value:'unresolved',resolved:false}]},
+  ]}};
+  const record = ref.notePath + '#' + ref.fragment;
+  const rzm = {async ontologyQuery({query}) {
+    if (query.includes('__type(')) return {ok:true,payload:{data:{__type:{possibleTypes:[{name}]}}}};
+    if (query.includes('node(ref:')) return {ok:true,payload:{data:{node:target}}};
+    assert.doesNotMatch(query, /\b(?:values|value|title|aoValue|parentRef)\b/);
+    const link = {resolved:true,ref};
+    return {ok:true,payload:{data:{r:[{ref}, {ref:{...ref,fragment:'record:v1:two'},
+      workspace:{fields:[{name:'next',links:[link,link]}]}}]},extensions:{typedRoots:{r:{status:'complete'}}}}};
+  }};
+  const result = await run(root, 'model-links.js', {record}, rzm);
+  assert.deepEqual(result.in, {'flow.next':2});
+  assert.deepEqual(result.decision, ['yes']);
+  assert.equal(result.out[0].links[0].value, 'unresolved');
+  assert.equal(result.coverage[name], 'complete');
 });

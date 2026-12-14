@@ -295,7 +295,7 @@ if (audience === 'client') {
   const sourcePageSize = Number(args.sourcePageSize ?? args.pageSize);
   const sourceMaxPages = Number(args.sourceMaxPages ?? args.maxPages);
   clientSourceLookup = await readLib.fetchClientSources(rzm, {
-    selection: 'kbId title path sensitivity products ref { notePath }',
+    selection: 'kbId path sensitivity',
     ...(Number.isFinite(sourcePageSize) && sourcePageSize > 0 ? { pageSize: Math.floor(sourcePageSize) } : {}),
     ...(Number.isFinite(sourceMaxPages) && sourceMaxPages > 0 ? { maxPages: Math.floor(sourceMaxPages) } : {}),
   });

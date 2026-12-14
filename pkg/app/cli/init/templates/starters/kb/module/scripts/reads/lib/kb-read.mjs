@@ -138,12 +138,15 @@ export function classifyClientSourceLookup(res) {
 export async function fetchClientSources(
   rzm,
   {
-    selection = 'kbId title path sensitivity products ref { notePath }',
+    selection = 'kbId path sensitivity products',
     pageSize = 200,
     maxPages = 50,
   } = {},
 ) {
-  const res = await paginateRoot(rzm, 'source', selection, { pageSize, maxPages });
+  // Missing sensitivity cannot be restricted. Keep the policy and normalization in modeling-core.
+  const res = await paginateRoot(rzm, 'source', selection, {
+    pageSize, maxPages, filterArg: 'filters: [{field: "sensitivity", op: exists}]',
+  });
   return classifyClientSourceLookup(res);
 }
 

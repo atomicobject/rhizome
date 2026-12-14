@@ -27,16 +27,34 @@ const concrete = (types.payload?.data?.__type?.possibleTypes ?? [])
   .map(t => ({ type: t.type, kind: decode(t.m[1]), origin: t.m[2], root: t.type[0].toLowerCase() + t.type.slice(1) }));
 if (!concrete.length) return { error: 'No legacy compiled model types found; standalone kb vaults use model/**/*.yaml (kbItem/kbClaim/kbRule/kbAttribute/kbTransition/kbCheck) — use inquire.js or thin-ice.js instead.' };
 
-// Read every kind: links are needed across kinds to count incoming references.
-const SELECT = 'title aoValue ref { notePath fragment } workspace { parentRef { notePath fragment typeName } fields { name values links { value resolved ref { notePath fragment typeName } } } }';
+const needsTags = scope.kind === 'shared' && kbProducts !== null;
+const parent = needsTags ? 'parentRef { notePath fragment typeName }' : '';
+const full = `ref { notePath fragment } workspace { ${parent} fields { name values links { value resolved ref { notePath fragment typeName } } } }`;
+// Count incoming occurrences across kinds. Reverse edges alone can collapse duplicate
+// links. Only the focus needs authored values unless scope depends on product tags.
+let focus;
+if (args.record) {
+  const r = await rzm.ontologyQuery({ query: `{ node(ref: ${JSON.stringify(args.record)}) {
+    __typename title ... on AOKBModelRecord { aoValue } ${full}
+  } }` }).catch(() => null);
+  const node = r?.payload?.data?.node;
+  if (r?.ok && !r.payload.errors?.length && node?.ref && lib.modelRefKey(node.ref) === args.record &&
+      concrete.some(t => t.type === node.__typename)) focus = node;
+}
+const select = focus
+  ? `ref { notePath fragment } workspace { ${parent} fields { name ${needsTags ? 'values' : ''} links { resolved ref { notePath fragment typeName } } } }`
+  : `title aoValue ${full}`;
 const records = [];
 const coverage = {};
 const readType = async t => {
   let offset = 0;
   for (;;) {
-    const r = await rzm.ontologyQuery({ query: `{ r: ${t.root}(first: 1000, offset: ${offset}) { ${SELECT} } }` }, { timeoutMs: 120000 });
+    const r = await rzm.ontologyQuery({ query: `{ r: ${t.root}(first: 200, offset: ${offset}) { ${select} } }` }, { timeoutMs: 120000 });
     if (!r.ok || r.payload?.errors?.length) { coverage[t.type] = { error: r.payload?.errors?.[0]?.message ?? r.stderr }; return; }
-    for (const rec of r.payload.data.r) records.push({ ...rec, kind: t.kind, origin: t.origin });
+    for (const rec of r.payload.data.r) {
+      const detail = focus && t.type === focus.__typename && lib.modelRefKey(rec.ref) === args.record ? focus : rec;
+      records.push({ ...detail, kind: t.kind, origin: t.origin });
+    }
     const page = r.payload.extensions?.typedRoots?.r;
     coverage[t.type] = page?.status ?? 'unknown';
     if (page?.nextOffset == null || page.nextOffset <= offset) return;
@@ -49,7 +67,6 @@ const keyOf = lib.modelRefKey;
 const fieldValues = (rec, name) => rec.workspace?.fields?.find(f => f.name === name)?.values ?? [];
 const kindOfType = new Map(concrete.map(t => [t.type, t.kind]));
 
-const needsTags = scope.kind === 'shared' && kbProducts !== null;
 const loaded = new Map(records.map(r => [keyOf(r.ref), r]));
 const tags = needsTags ? new Map(records.map(r => [keyOf(r.ref), lib.modelProductTags(r, loaded)])) : new Map();
 const unknown = needsTags ? records.filter(r => tags.get(keyOf(r.ref)) === undefined).length : 0;
@@ -72,6 +89,7 @@ for (const rec of scoped) {
     for (const l of f.links ?? []) {
       if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_') || placement(l) !== 'in') continue;
       const k = keyOf(l.ref);
+      if (args.record && k !== args.record) continue;
       const via = `${rec.kind}.${f.name}`;
       (incoming.get(k) ?? incoming.set(k, new Map()).get(k)).set(via, (incoming.get(k)?.get(via) ?? 0) + 1);
     }

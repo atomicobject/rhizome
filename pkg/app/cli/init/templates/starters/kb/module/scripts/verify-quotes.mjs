@@ -22,6 +22,7 @@ import {
   normalizePassageText,
   resolvePassage,
   safeLocalPath,
+  selectLocator,
   sourceReference,
 } from './lib/locators-core.mjs';
 import { inSelectedProductScope } from './lib/modeling-core.mjs';
@@ -619,7 +620,7 @@ async function readVaultProducts(base) {
  * Safely reads a vault-relative file enforcing realpath containment, symlink refusal,
  * and selected-product scope for `products/<slug>/sources/_raw/...`.
  */
-async function readContainedFile(base, relPath, { effectiveProduct = null, checkRawScope = false } = {}) {
+async function readContainedFile(base, relPath, { effectiveProduct = null, checkRawScope = false, cache } = {}) {
   const normalized = String(relPath ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
   if (!safeLocalPath(normalized)) {
     throw new Error(`Invalid local path: ${relPath}`);
@@ -634,9 +635,10 @@ async function readContainedFile(base, relPath, { effectiveProduct = null, check
   // Check lstat on each segment from base to target to refuse symlinks decisively.
   const segments = normalized.split('/');
   let walk = base;
+  let st;
   for (const seg of segments) {
     walk = join(walk, seg);
-    const st = await lstat(walk);
+    st = await lstat(walk);
     if (st.isSymbolicLink()) {
       throw new Error(`Evidence symlinks are not supported: ${normalized}`);
     }
@@ -649,7 +651,15 @@ async function readContainedFile(base, relPath, { effectiveProduct = null, check
   if (rel.split(sep).join('/') !== normalized) {
     throw new Error(`Evidence symlinks are not supported: ${normalized}`);
   }
-  return await readFile(target, 'utf8');
+  if (!cache) return readFile(target, 'utf8');
+  // Recheck containment and file identity even on a hit. Only successful reads are shared.
+  const version = [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join(':');
+  const previous = cache.files.get(target);
+  if (previous?.version === version) return previous.text;
+  const text = await readFile(target, 'utf8');
+  if (cache.files.size >= 8) cache.files.delete(cache.files.keys().next().value);
+  cache.files.set(target, { version, text });
+  return text;
 }
 
 async function walkVaultFiles(base, startRel, filterFn) {
@@ -774,7 +784,7 @@ function lookupSource(index, sourceRef) {
  */
 export async function computePassageCitation(
   root,
-  { source: sourceRef, locator, product = null, _sourceIndex = null, _base = null, _registeredProducts = null } = {},
+  { source: sourceRef, locator, product = null, _sourceIndex = null, _base = null, _registeredProducts = null, _cache } = {},
 ) {
   const base = _base ?? (await realpath(root));
   const effectiveProduct = typeof product === 'string' && product.trim() ? product.trim() : null;
@@ -819,6 +829,7 @@ export async function computePassageCitation(
       const content = await readContainedFile(base, normalizedRef, {
         effectiveProduct,
         checkRawScope: true,
+        cache: _cache,
       });
       if (
         /\.md$/i.test(normalizedRef) &&
@@ -876,7 +887,10 @@ export async function computePassageCitation(
   }
 
   if (sourceObj && files.size === 0) {
-    for (const p of sourceObj.paths) {
+    const selected = locator && selectLocator(sourceObj.paths, locator);
+    const entry = selected?.entry;
+    const paths = entry ? [entry, ...sourceObj.paths.filter(p => p !== entry)] : sourceObj.paths;
+    for (const p of paths) {
       if (!safeLocalPath(p) || !TEXT_FILE_EXT.test(p)) continue;
       if (
         effectiveProduct &&
@@ -887,7 +901,7 @@ export async function computePassageCitation(
         continue;
       }
       try {
-        const text = await readContainedFile(base, p, { effectiveProduct, checkRawScope: true });
+        const text = await readContainedFile(base, p, { effectiveProduct, checkRawScope: true, cache: _cache });
         if (
           /\.md$/i.test(p) &&
           effectiveProduct &&
@@ -900,6 +914,7 @@ export async function computePassageCitation(
           }
         }
         files.set(p, text);
+        if (!entry || entry === p) break;
       } catch (err) {
         if (/symlink|outside/i.test(err.message)) {
           securityError = err.message;
@@ -912,7 +927,8 @@ export async function computePassageCitation(
     throw new Error(securityError);
   }
 
-  const passage = resolvePassage(sourceObj ?? undefined, locator, files, sourceRef);
+  const passage = resolvePassage(sourceObj ?? undefined, locator, files, sourceRef, _cache?.lines);
+  if (_cache?.lines.size > 8) _cache.lines.delete(_cache.lines.keys().next().value);
   if (passage.status !== 'resolved') {
     if (securityError && passage.reason === 'not a local text file') {
       throw new Error(securityError);
@@ -985,6 +1001,7 @@ export async function verifyVaultQuotes(root, opts = {}) {
   let unresolved = 0;
   let unverified = 0;
 
+  const cache = { files: new Map(), lines: new Map() };
   const evaluateCitation = async ({ id, file, source, locator, expectedHash }) => {
     // Only check records that declare a locator or a quote_hash.
     if (!locator && !expectedHash) return;
@@ -1014,6 +1031,7 @@ export async function verifyVaultQuotes(root, opts = {}) {
         _sourceIndex: sourceIndex,
         _base: base,
         _registeredProducts: registeredProducts,
+        _cache: cache,
       });
     } catch (err) {
       unresolved++;
