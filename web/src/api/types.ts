@@ -872,14 +872,14 @@ export type ElementInspection = {
   omitted?: string[];
 };
 
-/** A quote or element a person attached to a chat message. */
+/** A quote, element or file a person attached to a chat message. */
 export type ChatCitation = {
   id: string;
   /** Its label in the message, `[number]`; stable when another is removed. */
   number: number;
-  kind: "quote" | "element";
+  kind: "quote" | "element" | "file";
   label: string;
-  /** The exact quote, or the element's visible text. */
+  /** The exact quote, visible element text, or an empty string for a file. */
   text: string;
   source: CitationSource;
   capturedAt: string;

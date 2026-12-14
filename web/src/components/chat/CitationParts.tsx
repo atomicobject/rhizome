@@ -11,6 +11,7 @@ import {
   type ChatCitation,
   CITATION_LIMITS,
   citationName,
+  citationReference,
   citationRoute,
   citationSummary,
   citationTag,
@@ -29,12 +30,12 @@ import {
 } from "./chatSession";
 
 const KIND_ICONS: Record<ChatCitation["kind"], string> = {
-  // Quotation marks for a quote, a pointer for a picked element.
   quote: "M3.5 5.5h3v3H5c0 1.3-.5 2.1-1.5 2.6M9.5 5.5h3v3H11c0 1.3-.5 2.1-1.5 2.6",
+  file: "M5 9.5 10.5 4a1.5 1.5 0 0 1 2.1 2.1l-7 7a2.75 2.75 0 0 1-3.9-3.9l7-7a4 4 0 0 1 5.7 5.6l-6.1 6.1",
   element: "M4 3l8.5 4.6-3.7 1.1L7 12.5z",
 };
 
-function KindIcon({ kind }: { kind: ChatCitation["kind"] }) {
+export function KindIcon({ kind }: { kind: ChatCitation["kind"] }) {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.4}>
       <path d={KIND_ICONS[kind]} strokeLinecap="round" strokeLinejoin="round" />
@@ -178,9 +179,11 @@ export function CitationDetails({
 
   return (
     <div className="citation-details" id={id} role="region" aria-label={citationName(citation)}>
-      <blockquote className={`citation-details__text citation-details__text--${citation.kind}`}>
-        {citation.text}
-      </blockquote>
+      {citation.kind !== "file" ? (
+        <blockquote className={`citation-details__text citation-details__text--${citation.kind}`}>
+          {citation.text}
+        </blockquote>
+      ) : null}
       <dl className="citation-details__facts">
         <dt>Source</dt>
         <dd>
@@ -216,21 +219,23 @@ export function CitationDetails({
       ) : citation.note ? (
         <p className="citation-details__note">Note: {citation.note}</p>
       ) : null}
-      {citation.inspection ? (
+      {citation.kind !== "file" && citation.inspection ? (
         <details className="citation-details__inspect">
           <summary>View data</summary>
           <InspectionData inspection={citation.inspection} />
         </details>
       ) : null}
       <div className="citation-details__actions">
-        <button
-          type="button"
-          className="button"
-          disabled={!route}
-          onClick={() => void openCitationSource(citation, queryClient)}
-        >
-          Open source
-        </button>
+        {citation.kind !== "file" ? (
+          <button
+            type="button"
+            className="button"
+            disabled={!route}
+            onClick={() => void openCitationSource(citation, queryClient)}
+          >
+            Open source
+          </button>
+        ) : null}
         {onInsert ? (
           <button type="button" className="button" onClick={onInsert}>
             Insert reference
@@ -242,7 +247,7 @@ export function CitationDetails({
           </button>
         ) : null}
       </div>
-      {route ? null : (
+      {route || citation.kind === "file" ? null : (
         <p className="citation-details__hint">
           No address was captured with this item, so it can't be reopened. The capture above is what
           will be sent.
@@ -308,7 +313,7 @@ export function MessageCitations({ citations }: { citations?: ChatCitation[] }) 
 }
 
 /**
- * Puts `[n]` at the composer's caret and links it to its citation. The
+ * Puts the reference at the composer's caret and links it to its citation. The
  * browser's own insertion keeps typing undo; without it the text is set.
  */
 function insertReference(
@@ -317,7 +322,7 @@ function insertReference(
   citation: ChatCitation,
   field: HTMLTextAreaElement | null,
 ) {
-  const tag = citationTag(citation);
+  const tag = citationReference(citation);
   const start = field?.selectionStart ?? draft.text.length;
   const end = field?.selectionEnd ?? start;
 

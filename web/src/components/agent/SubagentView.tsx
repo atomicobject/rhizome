@@ -8,7 +8,7 @@ import { ApiError } from "../../api/client";
 import { cancelAgentSubagent } from "../../api/internalAgentClient";
 import type { AgentEvent, AgentSubagentNode } from "../../api/types";
 import { ChatTimeline } from "../chat/ChatTimeline";
-import { hasUnconfirmedSend, isDraftEmpty } from "../chat/chatDraft";
+import { canSubmitDraft, hasUnconfirmedSend } from "../chat/chatDraft";
 import {
   chatDraftKey,
   setChatDraftError,
@@ -46,7 +46,7 @@ function SubagentComposer({
   const key = chatDraftKey(sessionID);
   const draft = useChatDraft(key);
   const retry = hasUnconfirmedSend(draft);
-  const canSend = (retry || !isDraftEmpty(draft)) && draft.delivery?.status !== "sending";
+  const canSend = canSubmitDraft(draft);
   const error = draft.sendError || notice;
 
   const submit = async (event?: FormEvent) => {
@@ -96,33 +96,29 @@ function SubagentComposer({
             ? "Stop this subagent to send it a message."
             : "A message starts a new turn on this subagent. The parent is not rerun.")}
       </p>
-      <div className="agent-composer__frame">
-        <DraftField
-          draftKey={key}
-          fieldRef={fieldRef}
-          label="Message to subagent"
-          placeholder="Reply to this subagent…"
-          rows={2}
-          onKeyDown={(event) => {
-            const enter = event.key === "Enter" && !event.nativeEvent.isComposing;
+      <DraftField
+        draftKey={key}
+        fieldRef={fieldRef}
+        label="Message to subagent"
+        placeholder="Reply to this subagent…"
+        rows={2}
+        onKeyDown={(event) => {
+          const enter = event.key === "Enter" && !event.nativeEvent.isComposing;
 
-            if (enter && (event.metaKey || event.ctrlKey || (compact && !event.shiftKey))) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-        />
-        <div className="agent-composer__bar">
-          <span />
-          <button
-            type="submit"
-            className={`button${canSend && !running ? " button--primary" : ""}`}
-            disabled={!canSend}
-          >
-            {retry ? "Retry send" : "Send"}
-          </button>
-        </div>
-      </div>
+          if (enter && (event.metaKey || event.ctrlKey || (compact && !event.shiftKey))) {
+            event.preventDefault();
+            void submit();
+          }
+        }}
+      >
+        <button
+          type="submit"
+          className={`button${canSend && !running ? " button--primary" : ""}`}
+          disabled={!canSend}
+        >
+          {retry ? "Retry send" : "Send"}
+        </button>
+      </DraftField>
     </form>
   );
 }

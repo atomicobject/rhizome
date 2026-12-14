@@ -7,12 +7,13 @@ import {
   type ChatCitation,
   CITATION_LIMITS,
   type CitationCandidate,
-  citationTag,
+  citationReference,
+  fileCitation,
   runeLength,
   utf8Bytes,
 } from "./citation";
 
-/** A `[n]` the person inserted for a citation; typed text that looks the same is prose. */
+/** A reference the person inserted for a citation; typed text that looks the same is prose. */
 export type ChatMention = { citationId: string; start: number; end: number };
 
 /** What a send took from the draft, held until the server acknowledges it. */
@@ -35,6 +36,8 @@ export type ChatDraft = {
   text: string;
   citations: ChatCitation[];
   mentions: ChatMention[];
+  /** File insertion points follow edits until their uploads finish. */
+  uploads: { id: string; at: number }[];
   /** The next citation's number. Removing one never renumbers the others. */
   next: number;
   /** The submitted message stays separate from the next draft until settled. */
@@ -51,19 +54,25 @@ export const EMPTY_DRAFT: ChatDraft = {
   text: "",
   citations: [],
   mentions: [],
+  uploads: [],
   next: 1,
   notice: "",
 };
 
 /** Nothing to send: no words and no attachments. */
 export const isDraftEmpty = (draft: ChatDraft) =>
-  !draft.text.trim() && draft.citations.length === 0;
+  !draft.text.trim() && !draft.citations.length && !draft.uploads.length;
 
 export const hasUnconfirmedSend = (draft: ChatDraft) => draft.delivery?.status === "unconfirmed";
 
 /** Holds nothing worth keeping, so the store can forget it. */
 export const isDraftBlank = (draft: ChatDraft) =>
-  !draft.text && !draft.citations.length && !draft.delivery && !draft.notice && !draft.sendError;
+  !draft.text &&
+  !draft.citations.length &&
+  !draft.uploads.length &&
+  !draft.delivery &&
+  !draft.notice &&
+  !draft.sendError;
 
 const fingerprint = (text: string, citations: ChatCitation[]) => JSON.stringify([text, citations]);
 
@@ -87,7 +96,15 @@ export function withText(draft: ChatDraft, text: string, caret?: number): ChatDr
 
   const changedEnd = old.length - suffix;
   const delta = text.length - old.length;
-  const numbers = new Map(draft.citations.map((citation) => [citation.id, citation.number]));
+
+  const references = new Map(
+    draft.citations.map((citation) => [citation.id, citationReference(citation)]),
+  );
+
+  const uploads = draft.uploads.map(({ id, at }) => ({
+    id,
+    at: at >= changedEnd ? at + delta : Math.min(at, prefix),
+  }));
 
   const mentions = draft.mentions
     .flatMap((mention) =>
@@ -98,12 +115,10 @@ export function withText(draft: ChatDraft, text: string, caret?: number): ChatDr
           : [],
     )
     .filter(
-      (mention) =>
-        text.slice(mention.start, mention.end) ===
-        citationTag({ number: numbers.get(mention.citationId) ?? 0 }),
+      (mention) => text.slice(mention.start, mention.end) === references.get(mention.citationId),
     );
 
-  return { ...draft, text, mentions, notice: "" };
+  return { ...draft, text, mentions, uploads, notice: "" };
 }
 
 /**
@@ -172,7 +187,7 @@ function citationBudget(citations: ChatCitation[]): string | undefined {
 
 /** Removes a citation and every reference the person inserted to it. */
 export function withoutCitation(draft: ChatDraft, id: string): ChatDraft {
-  let { text } = draft;
+  let { text, uploads } = draft;
   let mentions = draft.mentions.filter((mention) => mention.citationId !== id);
 
   const cuts = draft.mentions
@@ -183,6 +198,10 @@ export function withoutCitation(draft: ChatDraft, id: string): ChatDraft {
     const length = cut.end - cut.start;
 
     text = text.slice(0, cut.start) + text.slice(cut.end);
+    uploads = uploads.map(({ id, at }) => ({
+      id,
+      at: at >= cut.end ? at - length : Math.min(at, cut.start),
+    }));
     mentions = mentions.map((mention) =>
       mention.start >= cut.end
         ? { ...mention, start: mention.start - length, end: mention.end - length }
@@ -194,6 +213,7 @@ export function withoutCitation(draft: ChatDraft, id: string): ChatDraft {
     ...draft,
     text,
     mentions,
+    uploads,
     citations: draft.citations.filter((citation) => citation.id !== id),
     notice: "",
   };
@@ -218,14 +238,15 @@ export function withNote(draft: ChatDraft, id: string, note: string): ChatDraft 
   return reason ? { ...draft, notice: reason } : { ...draft, citations, notice: "" };
 }
 
-/** Links the `[n]` at `start` to its citation; unchanged unless that text is there. */
+/** Links the reference at `start` to its citation; unchanged unless that text is there. */
 export function withMention(draft: ChatDraft, id: string, start: number): ChatDraft {
   const citation = draft.citations.find((item) => item.id === id);
 
   if (!citation) return draft;
-  const end = start + citationTag(citation).length;
+  const tag = citationReference(citation);
+  const end = start + tag.length;
 
-  if (draft.text.slice(start, end) !== citationTag(citation)) return draft;
+  if (draft.text.slice(start, end) !== tag) return draft;
 
   return {
     ...draft,
@@ -236,17 +257,59 @@ export function withMention(draft: ChatDraft, id: string, start: number): ChatDr
   };
 }
 
+export function beginUpload(draft: ChatDraft, id: string, at: number): ChatDraft {
+  return {
+    ...draft,
+    uploads: [...draft.uploads, { id, at }],
+    notice: draft.uploads.length ? draft.notice : "",
+  };
+}
+
+export function finishUpload(
+  draft: ChatDraft,
+  id: string,
+  result: { name: string; path: string } | { error: string },
+  capturedAt: string,
+): ChatDraft {
+  const upload = draft.uploads.find((item) => item.id === id);
+
+  if (!upload) return draft;
+  const remaining = { ...draft, uploads: draft.uploads.filter((item) => item !== upload) };
+  const candidate = "error" in result ? undefined : fileCitation(result.name, result.path);
+
+  if (!candidate) {
+    const error =
+      "error" in result ? result.error : "The upload returned an invalid file name or path.";
+
+    return { ...remaining, notice: [draft.notice, error].filter(Boolean).join(" ") };
+  }
+
+  const attached = withCitations(remaining, [candidate], () => id, capturedAt, draft.notice);
+  const citation = attached.citations[draft.citations.length];
+
+  if (!citation) return attached;
+  const tag = citationReference(citation);
+  const { at } = upload;
+  const text = draft.text.slice(0, at) + tag + draft.text.slice(at);
+  const linked = withMention(withText(attached, text, at + tag.length), id, at);
+
+  return { ...linked, notice: attached.notice };
+}
+
+export const canSubmitDraft = (draft: ChatDraft) =>
+  !draft.uploads.length &&
+  draft.delivery?.status !== "sending" &&
+  (hasUnconfirmedSend(draft) || !isDraftEmpty(draft));
+
 export function prepareSubmission(
   draft: ChatDraft,
   mintID: () => string,
   context?: AgentViewContext,
 ): ChatSubmission | null {
-  if (draft.delivery?.status === "sending") return null;
+  if (!canSubmitDraft(draft)) return null;
 
   // A new attempt object keeps an earlier completion from settling this retry.
   if (draft.delivery) return { ...draft.delivery.submission };
-
-  if (isDraftEmpty(draft)) return null;
 
   const print = fingerprint(draft.text, draft.citations);
 
@@ -283,7 +346,7 @@ export function settleDraft(
       delivery: { status: "unconfirmed", submission: { ...sent, ...outcome } },
     };
 
-  if (!draft.text && !draft.citations.length)
+  if (!draft.text && !draft.citations.length && !draft.uploads.length)
     return {
       ...draft,
       text: sent.text,
@@ -293,12 +356,13 @@ export function settleDraft(
       retry: { id: sent.clientSubmissionId, fingerprint: fingerprint(sent.text, sent.citations) },
     };
 
-  const shift = sent.text ? sent.text.length + 2 : 0;
+  const shift = sent.text.length + (sent.text && draft.text ? 2 : 0);
 
   return {
     ...draft,
     text: sent.text && draft.text ? `${sent.text}\n\n${draft.text}` : sent.text || draft.text,
     citations: [...sent.citations, ...draft.citations],
+    uploads: draft.uploads.map(({ id, at }) => ({ id, at: at + shift })),
     mentions: [
       ...sent.mentions,
       ...draft.mentions.map((mention) => ({

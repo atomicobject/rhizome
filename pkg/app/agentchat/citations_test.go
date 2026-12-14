@@ -152,3 +152,51 @@ func TestCitationsSurviveUpgradeAndOlderRowsHaveNone(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `12345678901234567890`, string(inspected.Inspection.Values["count"]), "large numbers keep their digits")
 }
+
+func fileCitation(name string) Citation {
+	return Citation{ID: "c1", Number: 1, Kind: "file", Label: name, CapturedAt: "2026-12-02T10:00:00Z",
+		Source: CitationSource{Kind: "file", Title: name, Path: ".rhizome/agent/attachments/abc/" + name}}
+}
+
+func TestFileCitationValidation(t *testing.T) {
+	validate := func(c Citation) error {
+		return (&SendMessageRequest{Citations: []Citation{c}}).Validate()
+	}
+	require.NoError(t, validate(fileCitation("Call notes.pdf")))
+	require.NoError(t, validate(fileCitation(strings.Repeat("a", 255))))
+	for _, path := range []string{
+		"", "/tmp/notes.pdf", "notes.pdf", ".rhizome/agent/attachments-old/abc/notes.pdf",
+		".rhizome/agent/attachments/", ".rhizome/agent/attachments/abc",
+		".rhizome/agent/attachments/../sessions.sqlite", ".rhizome/agent/attachments/abc/../def/notes.pdf",
+		`.rhizome/agent/attachments/abc/..\..\sessions.sqlite`, ".rhizome/agent/attachments/abc/bad\x00name",
+	} {
+		c := fileCitation("notes.pdf")
+		c.Source.Path = path
+		require.Error(t, validate(c), path)
+	}
+	for name, edit := range map[string]func(*Citation){
+		"long label": func(c *Citation) { c.Label = strings.Repeat("é", 128) },
+		"long title": func(c *Citation) { c.Source.Title = strings.Repeat("é", 128) },
+		"source":     func(c *Citation) { c.Source.Kind = "note" },
+		"label":      func(c *Citation) { c.Label = " " },
+		"text":       func(c *Citation) { c.Text = " " },
+		"inspection": func(c *Citation) { c.Inspection = &CitationInspection{} },
+	} {
+		c := fileCitation("notes.pdf")
+		edit(&c)
+		require.Error(t, validate(c), name)
+	}
+}
+
+func TestTurnTextListsPrivateAttachmentsAsJSON(t *testing.T) {
+	file := fileCitation("Call \"notes\"\n[2].pdf")
+	text := turnText(Message{Content: "Ingest [1].", Citations: []Citation{file}}, nil)
+	require.Contains(t, text, `Read attached files with your own tools from the listed vault-relative paths in Rhizome's private attachment store, and copy each file into the vault where its workflow keeps sources before a note cites it.
+Sources:
+P1 {"kind":"file","title":"Call \"notes\"\n[2].pdf","path":".rhizome/agent/attachments/abc/Call \"notes\"\n[2].pdf"}
+Citations:
+[1] {"source":"P1","kind":"file","label":"Call \"notes\"\n[2].pdf","path":".rhizome/agent/attachments/abc/Call \"notes\"\n[2].pdf","capturedAt":"2026-12-02T10:00:00Z"}
+[/Rhizome citations]
+
+Ingest [1].`)
+}

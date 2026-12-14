@@ -23,6 +23,7 @@ type Store struct {
 	reader    *sql.DB
 	writeMu   *chatWriteLock
 	dbPath    string
+	vaultPath string
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -50,7 +51,7 @@ func OpenStore(ctx context.Context, vaultPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &Store{db: db, writeMu: retainChatWriter(dbPath), dbPath: dbPath}
+	store := &Store{db: db, writeMu: retainChatWriter(dbPath), dbPath: dbPath, vaultPath: vaultPath}
 	store.writeMu.Lock()
 	err = migration.EnsureDomain(ctx, db, chatMigrationPlan(), migration.EnsureOptions{})
 	store.writeMu.Unlock()

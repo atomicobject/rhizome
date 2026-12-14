@@ -25,6 +25,17 @@ import type { AgentSendMessageResponse, TaskRunRef } from "./types";
 
 export type AgentMessageParts = ChatParts & { taskRunRef?: TaskRunRef };
 
+export function uploadAgentAttachment(file: File) {
+  return fetchJSON<{ name: string; size: number; path: string }>(
+    `/api/agent/attachments?name=${encodeURIComponent(file.name)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    },
+  );
+}
+
 export function sendAgentMessage(
   sessionID: string,
   content: string,

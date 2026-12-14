@@ -27,6 +27,43 @@ const row = {
 };
 
 describe("captured citations from outside chat", () => {
+  it("accepts a file only with an upload path and no quoted text or inspection", () => {
+    const file = {
+      kind: "file",
+      label: "plan.pdf",
+      text: "",
+      source: { kind: "file", title: "plan.pdf", path: ".rhizome/agent/attachments/a/plan.pdf" },
+    };
+
+    expect(
+      received({
+        detail: [
+          file,
+          { ...file, text: "quote" },
+          { ...file, inspection: row.inspection },
+          { ...file, source: { ...file.source, kind: "note" } },
+          { ...file, source: { ...file.source, path: "plan.pdf" } },
+          { ...file, source: { ...file.source, path: ".rhizome/agent/attachments/../plan.pdf" } },
+        ],
+      }),
+    ).toEqual([file]);
+  });
+
+  it("accepts a file name up to the server's 255 bytes, whole", () => {
+    const named = (name: string) => ({
+      kind: "file",
+      label: name,
+      text: "",
+      source: { kind: "file", title: name, path: `.rhizome/agent/attachments/a/${name}` },
+    });
+
+    const longest = `${"n".repeat(251)}.pdf`;
+
+    expect(received({ detail: [named(longest), named("é".repeat(128))] })).toEqual([
+      named(longest),
+    ]);
+  });
+
   it("keeps a well-formed element with what its renderer knew", () => {
     expect(received({ detail: [row] })).toEqual([row]);
     // Fields a capture left unset are simply absent.

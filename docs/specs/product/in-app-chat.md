@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0140
 summary: An AI chat in the app's right pane, in every section, that knows what the person is looking at, reads the page on demand, and acts through the Codex or Claude harness with few permission prompts.
 spec-status: active
-last-updated: 2026-12-02
+last-updated: 2026-12-13
 aliases: [SPEC-0140]
 ---
 
@@ -26,6 +26,7 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 
 ## Non-Goals
 
+- Native image or document blocks for attached files, text extraction from PDFs or Office files, and removing uploads when a chat is deleted. The agent reads attached files with its own tools.
 - Screenshots of the view. Capture needs a native snapshot in Rhizome Desktop and a separate browser path; it is a follow-up phase.
 - Staged edits the person reviews before they apply.
 - A second agent runtime. The pane uses the Agent page's sessions and harnesses.
@@ -129,10 +130,23 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 - The agent sees the request and numbered evidence from each source after navigation. It can resolve a selected record in the current vault, inspect its relationships and distinguish it from another record with the same title.
 - Both composers highlight complete skill invocations available for the selected agent and preserve their spelling on send.
 
+### US8 - Attach files to a message
+
+- id:: ^SPEC-0140-US8
+- summary:: A person drops, pastes, or picks files in either chat composer and the agent receives them as readable files, so they can ask it to read, summarize, or ingest them.
+- status:: satisfied
+
+#### Acceptance Criteria
+
+- Both composers take files three ways: dropped on the composer, pasted, or chosen with the paperclip button. Each file uploads at once and appears as a file chip, and its inline reference sits at the cursor like a citation's. A file that fails to upload leaves a notice and no chip.
+- A file is a citation of kind `file`, numbered with the draft's other attachments. Removing it, sending, a failed send, and recovery behave as for a quote. The sent transcript shows each file's name.
+- Rhizome keeps each upload under the vault's private `.rhizome/agent/attachments/`, which Git and the indexer ignore, so the agent reads it with its own tools and no extra permission prompt. The agent's message names each file and its vault-relative path, and tells it to copy the file into the vault before notes cite it.
+- A message whose attached file is gone is refused with "Attachment <name> is no longer available. Attach it again." A read-only vault refuses uploads.
+
 ## Requirements
 
 - The pane and the Agent page share one implementation of a session's thread, stream, and sending.
 - The page-text relay authenticates the tool with a random per-session token held in memory, and the relay itself keeps no page text. The tool's result is part of the session transcript, bounded like any tool output, as a file the agent reads is.
-- Context fields are bounded and validated at the HTTP boundary.
+- Context fields are bounded and validated at the HTTP boundary. An upload is at most 50 MiB, and a file citation's path must name an existing upload under `.rhizome/agent/attachments/`.
 - A turn runs on the model and effort saved for its session's agent. A saved model the agent no longer offers falls back to its default, and an effort the model lacks falls back to the model's default.
 - A turn never waits on a fresh status probe: an open process reuses the cached status, and only a new process probes.
