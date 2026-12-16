@@ -12,10 +12,6 @@
       "MinLength": 3,
       "Description": "Run-scoped private S3 bucket for sealed objects, mailbox frames, and bootstrap artifacts."
     },
-    "VpcId": {
-      "Type": "AWS::EC2::VPC::Id",
-      "Description": "Externally supplied disposable VPC."
-    },
     "HostSubnetId": {
       "Type": "AWS::EC2::Subnet::Id",
       "Description": "Externally supplied private IPv4 /28 host subnet with two free IPs."

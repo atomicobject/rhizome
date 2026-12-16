@@ -909,7 +909,6 @@ class Direct:
         params = [
             {"ParameterKey": "RunId", "ParameterValue": self.run},
             {"ParameterKey": "BucketName", "ParameterValue": self.bucket},
-            {"ParameterKey": "VpcId", "ParameterValue": self.network.vpc_id},
             {"ParameterKey": "HostSubnetId", "ParameterValue": self.network.host_subnet},
             {"ParameterKey": "SecurityGroupId", "ParameterValue": self.network.security_group},
             {"ParameterKey": "HostAmiId", "ParameterValue": preflight.host_ami_id},

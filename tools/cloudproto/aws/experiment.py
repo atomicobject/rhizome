@@ -7,6 +7,7 @@ import re
 import secrets
 import signal
 import sys
+import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -114,11 +115,21 @@ def execute(args):
     signal.alarm(105 * 60)
     try:
         with ExitStack() as cleanup:
+            if opt.runtime == "managed":
+                previous = os.environ.get("DOCKER_CONFIG")
+                if previous is None:
+                    cleanup.callback(os.environ.pop, "DOCKER_CONFIG", None)
+                else:
+                    cleanup.callback(os.environ.__setitem__, "DOCKER_CONFIG", previous)
+                os.environ["DOCKER_CONFIG"] = cleanup.enter_context(
+                    tempfile.TemporaryDirectory(prefix="rzm-ecr-")
+                )
             cleanup.callback(guard.close)
             guard.install()
             guard.rehearse()
             guard.create()
-            backend = Backend(session, run, guard.bucket, guard.network)
+            options = {"cpu_overcommit": True} if opt.runtime == "direct" else {}
+            backend = Backend(session, run, guard.bucket, guard.network, **options)
             arn = issuer_role(session, run, principal)
             exercise(
                 session,

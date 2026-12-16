@@ -194,6 +194,11 @@ class Connector:
         return channel
 
 
+def close_key(key, emit):
+    result = key.close()
+    emit("key_cleanup", status=result.status, scheduled_deletion=result.deletion_date)
+
+
 def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits, emit):
     from attest import VaultKey
     from identity import Identity
@@ -223,7 +228,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
             key = VaultKey(
                 session, run, rev.vault, rev.revision, measurements, role_arn
             )
-            cleanup.callback(key.close)
+            cleanup.callback(close_key, key, emit)
             key.create(rev.key)
             connector.targets[rev.vault] = (rev, box, measurements, key)
         fleet = Fleet(
@@ -237,6 +242,18 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
             cleanup.callback(fleet.drain, vault)
         cleanup.enter_context(fleet.maintain())
         trials = Trials(fleet, probes, emit, limits.check)
+        first, second = fixtures[:2]
+        # Use an independently attested, valid document for the other vault.
+        trials._pair(second.vault, 0, "u3")
+        other = fleet.leases[second.vault].reader.recipient
+        fleet.drain(second.vault)
+        trials._pair(first.vault, 0)
+        current = fleet.leases[first.vault].reader.recipient
+        results = connector.targets[first.vault][3].probe_negative_access(
+            valid_document=current, wrong_measurement_document=other
+        )
+        emit("kms_denials", checked=len(results))
+        fleet.drain(first.vault)
         trials.isolation()
         trials.scaling(runtime == "direct")
         for rev in fixtures[:2]:

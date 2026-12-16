@@ -165,10 +165,6 @@ Resources:
 
   CapacityProvider:
     Type: AWS::ECS::CapacityProvider
-    DependsOn:
-      - Cluster
-      - InstanceProfile
-      - InfrastructureRole
     Properties:
       Name: !Sub "${RunId}-managed-cp"
       ClusterName: !Ref Cluster

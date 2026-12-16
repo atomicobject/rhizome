@@ -45,7 +45,7 @@ if [[ -z "$out_dir" ]]; then
 fi
 
 if [[ "$download" -eq 1 ]]; then
-	base_url="https://amazon-ecs.s3.amazonaws.com/nitro-sandboxes/${version}/${arch}"
+	base_url="https://d1uvmbvklg8rt.cloudfront.net/${version}/${arch}"
 	for name in nitro-sandboxes-runtime.tar.gz SHA256SUM SHA256SUM.sig; do
 		curl --fail --silent --show-error --location \
 			--proto '=https' --tlsv1.2 \
