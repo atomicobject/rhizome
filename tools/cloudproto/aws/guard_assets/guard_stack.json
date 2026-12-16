@@ -27,6 +27,14 @@
           "Version": "2012-10-17",
           "Statement": [
             {
+              "Sid": "DenyGuardStackDeletion",
+              "Effect": "Deny",
+              "Action": "cloudformation:DeleteStack",
+              "Resource": {
+                "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-guard/*"
+              }
+            },
+            {
               "Sid": "DenyAccountAndSharedChanges",
               "Effect": "Deny",
               "Action": [
@@ -80,7 +88,6 @@
                 "ecr:List*",
                 "kms:Describe*",
                 "kms:List*",
-                "lambda:ListFunctions",
                 "scheduler:ListSchedules",
                 "logs:Describe*",
                 "logs:List*",
@@ -391,7 +398,6 @@
                     "kms:ListAliases",
                     "kms:DescribeKey",
                     "kms:ListResourceTags",
-                    "lambda:ListFunctions",
                     "scheduler:ListSchedules",
                     "logs:DescribeLogGroups",
                     "logs:ListTagsForResource",
@@ -427,9 +433,14 @@
                   "Sid": "AllowScopedCloudFormationDelete",
                   "Effect": "Allow",
                   "Action": "cloudformation:DeleteStack",
-                  "Resource": {
-                    "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-*/*"
-                  },
+                  "Resource": [
+                    {"Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-identity/*"},
+                    {"Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-issuer/*"},
+                    {"Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-managed/*"},
+                    {"Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-direct/*"},
+                    {"Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-network/*"},
+                    {"Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-rehearsal/*"}
+                  ],
                   "Condition": {
                     "StringEquals": {
                       "aws:ResourceTag/RunId": {

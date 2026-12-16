@@ -190,6 +190,7 @@ class FakeAWS:
         self.auto_fire_rehearsal_schedule = True
         self.role_propagation_failures_remaining = 0
         self.stuck_ecs_managed_retirement = False
+        self.deployed_ec2_discovery = []
         self.fail_delete_stacks: set[str] = set()
         self.fail_delete_stack_once: set[str] = set()
         self.fail_kms_schedule_keys: set[str] = set()
@@ -897,7 +898,7 @@ class FakeAWS:
                 raise _client_error("ResourceNotFoundException", Resource, "TagResource")
 
             def list_functions(self, **kwargs: Any) -> dict[str, Any]:
-                return {"Functions": [dict(fn) for fn in aws.lambdas.values()]}
+                raise AssertionError("regional Lambda inventory is forbidden")
 
             def list_tags(self, Resource: str) -> dict[str, Any]:
                 for fn in aws.lambdas.values():
@@ -1009,7 +1010,7 @@ class FakeAWS:
                 }
 
             def create_bucket(self, **kwargs: Any) -> dict[str, Any]:
-                if "CreateBucketConfiguration" in kwargs:
+                if "LocationConstraint" in kwargs.get("CreateBucketConfiguration", {}):
                     raise _client_error(
                         "InvalidLocationConstraint",
                         "us-east-1 does not accept CreateBucketConfiguration",
@@ -1021,7 +1022,7 @@ class FakeAWS:
                     "Owner": aws.account,
                     "PublicAccessBlock": {},
                     "Versioning": "Suspended",
-                    "Tags": [],
+                    "Tags": list(kwargs["CreateBucketConfiguration"]["Tags"]),
                     "Versions": [],
                     "DeleteMarkers": [],
                     "Uploads": [],
@@ -1438,6 +1439,8 @@ class FakeAWS:
                 return {}
 
             def describe_instances(self, **kwargs: Any) -> dict[str, Any]:
+                if os.environ.get("EVENT_AUTH_SECRET"):
+                    aws.deployed_ec2_discovery.append(kwargs.get("IncludeManagedResources"))
                 filters = kwargs.get("Filters")
                 matched = [
                     dict(inst)
@@ -2525,6 +2528,8 @@ class GuardTests(unittest.TestCase):
         guard.install()
 
         report = guard.rehearse()
+        self.assertTrue(aws.deployed_ec2_discovery)
+        self.assertTrue(all(aws.deployed_ec2_discovery))
         self.assertTrue(report.guard_still_armed)
         self.assertTrue(report.repeat_cleanup.is_clean)
         self.assertEqual(report.repeat_cleanup.residual, ())
@@ -2714,7 +2719,7 @@ class GuardTests(unittest.TestCase):
         )["KeyMetadata"]["KeyId"]
         kms.create_alias(AliasName=f"alias/{TEST_RUN}-vault-a", TargetKeyId=vault_key_id)
 
-        auth_fn = f"{TEST_RUN}-auth"
+        auth_fn = f"{TEST_RUN}-authorizer"
         aws.lambdas[auth_fn] = {
             "FunctionName": auth_fn,
             "FunctionArn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:{auth_fn}",
@@ -3176,6 +3181,7 @@ class GuardTests(unittest.TestCase):
             return [res] if isinstance(res, str) else list(res)
 
         for label, doc in (("GuardPermissionsBoundary", boundary_doc), ("CleanupLambdaRole", inline_doc)):
+            self.assertNotIn("lambda:ListFunctions", json.dumps(doc))
             dereg_stmts = [
                 s for s in doc["Statement"]
                 if s.get("Effect") == "Allow" and "ecs:DeregisterTaskDefinition" in _actions_of(s)
@@ -3201,6 +3207,15 @@ class GuardTests(unittest.TestCase):
                 TEST_RUN,
             )
 
+        guard_stack = f"arn:aws:cloudformation:{REGION}:{TEST_ACCOUNT}:stack/{TEST_RUN}-guard/*"
+        denied = next(s for s in boundary_doc["Statement"] if s["Sid"] == "DenyGuardStackDeletion")
+        self.assertEqual(denied["Effect"], "Deny")
+        self.assertEqual(denied["Resource"], guard_stack)
+        allowed = next(s for s in inline_doc["Statement"] if s["Sid"] == "AllowScopedCloudFormationDelete")
+        self.assertEqual(set(_resources_of(allowed)), {
+            f"arn:aws:cloudformation:{REGION}:{TEST_ACCOUNT}:stack/{TEST_RUN}-{name}/*"
+            for name in ("identity", "network", "managed", "direct", "rehearsal", "issuer")
+        })
         discovery = next(s for s in inline_doc["Statement"] if s["Sid"] == "AllowReadOnlyDiscovery")
         self.assertIn("ecs:ListTaskDefinitionFamilies", _actions_of(discovery))
         self.assertIn("ecs:ListTaskDefinitions", _actions_of(discovery))
@@ -3415,6 +3430,9 @@ class GuardTests(unittest.TestCase):
             guard2.close()
         stuck_report = ctx.exception.report
         self.assertFalse(stuck_report.guard_removed)
+        self.assertNotIn(f"{TEST_RUN}-network", aws2.stacks)
+        self.assertEqual(aws2.nat_gateways, {})
+        self.assertNotIn(guard2.bucket, aws2.buckets)
         self.assertIn(f"ecs:task_definition_delete_in_progress {stuck_arn}", stuck_report.actions)
         self.assertTrue(
             any("DELETE_IN_PROGRESS" in err and stuck_arn in err for err in stuck_report.errors)
@@ -3765,6 +3783,37 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(guard.close().guard_removed)
         self.assertNotIn(f"{TEST_RUN}-guard", aws.stacks)
 
+    def test_foreign_guard_roles_block_stack_deletion_even_without_consumers(self) -> None:
+        for suffix in ("expiry-cleanup-role", "expiry-scheduler-role"):
+            with self.subTest(role=suffix):
+                aws = FakeAWS()
+                guard = _new_guard(aws)
+                info = guard.install()
+                del aws.schedules[info.schedule_name]
+                del aws.lambdas[info.lambda_name]
+                role = f"{TEST_RUN}-{suffix}"
+                aws.iam_roles[role]["Tags"] = [{"Key": RUN_TAG_KEY, "Value": OTHER_RUN}]
+                with self.assertRaises(ResidualResourcesError):
+                    guard.close()
+                self.assertIn(role, aws.iam_roles)
+                self.assertIn(f"{TEST_RUN}-guard", aws.stacks)
+
+    def test_create_bucket_interruption_preserves_discoverable_ownership(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        guard.install()
+        s3 = guard._client("s3")
+        with (
+            mock.patch.object(s3, "put_public_access_block", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            guard.rehearse()
+        bucket = guard_mod._cleanup.rehearsal_bucket_name(TEST_RUN, TEST_ACCOUNT)
+        self.assertIn(bucket, aws.buckets)
+        self.assertIn(bucket, {item.identifier for item in guard.inventory().residual})
+        self.assertTrue(_new_guard(aws).close().is_clean)
+        self.assertNotIn(bucket, aws.buckets)
+
     def test_g04_conflicting_install_and_ambiguous_ownership_fail_closed(self) -> None:
         # 1. Pre-existing conflicting guard role before guard stack exists blocks install.
         aws1 = FakeAWS()
@@ -3935,7 +3984,7 @@ class GuardTests(unittest.TestCase):
         aws8 = FakeAWS()
         guard8 = _new_guard(aws8)
         guard8.install()
-        bad_non_guard_fn = f"{TEST_RUN}-ambiguous-fn"
+        bad_non_guard_fn = f"{TEST_RUN}-authorizer-always-allow"
         aws8.lambdas[bad_non_guard_fn] = {
             "FunctionName": bad_non_guard_fn,
             "FunctionArn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:{bad_non_guard_fn}",

@@ -963,6 +963,14 @@ class Guard:
             s3.create_bucket(
                 Bucket=rbucket,
                 ObjectOwnership="BucketOwnerEnforced",
+                CreateBucketConfiguration={
+                    "Tags": self._base_tags(
+                        f"{self.run}-rehearsal",
+                        expires_at=expires_at,
+                        purpose=REHEARSAL_PURPOSE,
+                        rehearsal_id=rehearsal_id,
+                    )
+                },
             )
             s3.put_public_access_block(
                 Bucket=rbucket,
@@ -978,18 +986,6 @@ class Guard:
                 Bucket=rbucket,
                 ExpectedBucketOwner=self.account,
                 VersioningConfiguration={"Status": "Enabled"},
-            )
-            s3.put_bucket_tagging(
-                Bucket=rbucket,
-                ExpectedBucketOwner=self.account,
-                Tagging={
-                    "TagSet": self._base_tags(
-                        f"{self.run}-rehearsal",
-                        expires_at=expires_at,
-                        purpose=REHEARSAL_PURPOSE,
-                        rehearsal_id=rehearsal_id,
-                    )
-                },
             )
             s3.put_object(
                 Bucket=rbucket,

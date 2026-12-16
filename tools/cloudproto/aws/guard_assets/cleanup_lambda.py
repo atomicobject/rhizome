@@ -1373,27 +1373,24 @@ class RunCleaner:
         self, *, exclude_guard: bool
     ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
         lam = self.client("lambda")
-        functions = _paginate_next_token(
-            lam.list_functions,
-            "Functions",
-            token_param="Marker",
-            response_token_key="NextMarker",
-        )
         owned: list[dict[str, Any]] = []
         ambiguous: list[tuple[str, str]] = []
-        guard_fn_name = cleanup_lambda_name(self.run)
-        for fn in functions:
-            name = str(fn.get("FunctionName", ""))
-            if not has_run_prefix(name, self.run):
-                continue
-            if name == guard_fn_name:
-                if exclude_guard:
+        if not exclude_guard:
+            status, cfg, reason = self.inspect_cleanup_lambda_ownership()
+            if status == "owned" and cfg is not None:
+                owned.append(cfg)
+            elif status == "ambiguous":
+                ambiguous.append((cleanup_lambda_name(self.run), reason))
+        for name in (f"{self.run}-authorizer", f"{self.run}-authorizer-always-allow"):
+            try:
+                fn = lam.get_function_configuration(FunctionName=name)
+            except ClientError as exc:
+                if is_not_found(exc):
                     continue
-                status, cfg, reason = self.inspect_cleanup_lambda_ownership()
-                if status == "owned" and cfg is not None:
-                    owned.append(cfg)
-                elif status == "ambiguous":
-                    ambiguous.append((name, reason))
+                raise
+            expected_arn = f"arn:aws:lambda:{REGION}:{self.account}:function:{name}"
+            if fn.get("FunctionArn") != expected_arn or fn.get("FunctionName") != name:
+                ambiguous.append((name, "function ARN mismatch"))
                 continue
             arn = str(fn.get("FunctionArn", ""))
             try:
@@ -2239,7 +2236,7 @@ class RunCleaner:
         )
 
     def _drain_and_delete_ecs(
-        self, actions: list[str], errors: list[str], *, invoked_in_lambda: bool
+        self, actions: list[str], errors: list[str]
     ) -> None:
         ecs = self.client("ecs")
         owned_clusters = self._list_owned_ecs_clusters()
@@ -2356,6 +2353,10 @@ class RunCleaner:
                 if not is_not_found(exc):
                     errors.append(f"ecs:delete_cluster {cname}: {exc}")
 
+    def _retire_task_definitions(
+        self, actions: list[str], errors: list[str], *, invoked_in_lambda: bool
+    ) -> None:
+        ecs = self.client("ecs")
         active_tds = [
             td_arn
             for td_arn, _ in self._list_owned_task_definitions(statuses=("ACTIVE",))
@@ -2417,7 +2418,7 @@ class RunCleaner:
             return dip_arns
 
         remaining_dip = _current_dip_arns()
-        if remaining_dip:
+        if remaining_dip and not invoked_in_lambda:
             drained_dip = self._wait_until(
                 lambda: len(_current_dip_arns()) == 0,
                 description="ECS task definitions DELETE_IN_PROGRESS completion",
@@ -3153,6 +3154,9 @@ class RunCleaner:
         scheduler_role_status, _, _ = self.inspect_guard_role_ownership(
             scheduler_role_name(self.run)
         )
+        if "ambiguous" in (cleanup_role_status, scheduler_role_status):
+            errors.append("iam:ambiguous guard role ownership, retaining guard stack")
+            return
         lambda_status, _, lambda_reason = self.inspect_cleanup_lambda_ownership(
             cleanup_role_status=cleanup_role_status
         )
@@ -3394,7 +3398,7 @@ class RunCleaner:
         actions: list[str] = []
         errors: list[str] = []
 
-        self._drain_and_delete_ecs(actions, errors, invoked_in_lambda=invoked_in_lambda)
+        self._drain_and_delete_ecs(actions, errors)
         self._terminate_direct_ec2_instances(actions, errors)
 
         self._empty_ecr_repositories(actions, errors, delete_repos=False)
@@ -3409,6 +3413,7 @@ class RunCleaner:
 
         # Keep the 9 host-subnet reservation ENIs until after ECS and <run>-managed delete (AWS-01).
         self._delete_network_and_storage(actions, errors)
+        self._retire_task_definitions(actions, errors, invoked_in_lambda=invoked_in_lambda)
 
         pre_guard_inventory = self.collect_inventory(exclude_guard=True)
         if keep_guard:
@@ -3687,6 +3692,8 @@ def lambda_handler(
             raise GuardStateError(
                 f"Refusing expired rehearsal event {rehearsal_id} after {not_after_raw} (now={format_utc(now)})."
             )
+        # Exercise the deployed SDK and discovery permissions before deleting the rehearsal markers.
+        collect_inventory(boto_session, run, account, exclude_guard=True)
         report = run_rehearsal_cleanup(
             boto_session,
             run,
