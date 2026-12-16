@@ -40,6 +40,15 @@ class IdentityFleetTests(unittest.TestCase):
         self.assertEqual(len(aws.lambda_invocations), count + 1)
         reader.request.assert_called_once()
 
+        with self.assertRaisesRegex(RuntimeError, "authorizer Lambda continued to allow"):
+            fleet.revoke("u1")
+        count = len(aws.lambda_invocations)
+        with self.assertRaises(PermissionError):
+            fleet.request("u1", "beta", "read", "opaque")
+        self.assertEqual(len(aws.lambda_invocations), count)
+        reader.request.assert_called_once()
+
+        aws.lambda_invoke_hook = None
         fleet.revoke("u1")
         with self.assertRaises(PermissionError):
             fleet.request("u1", "beta", "read", "opaque")

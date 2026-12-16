@@ -24,7 +24,13 @@ from typing import Any
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError, ConnectTimeoutError, ReadTimeoutError, WaiterError
+from botocore.exceptions import (
+    BotoCoreError,
+    ClientError,
+    ConnectTimeoutError,
+    ReadTimeoutError,
+    WaiterError,
+)
 
 RUN_ID_RE = re.compile(r"^rzm-[0-9a-f]{12}$")
 BUCKET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
@@ -56,6 +62,10 @@ class IdentityLifecycle(Enum):
     INIT = "init"
     READY = "ready"
     CLOSED = "closed"
+
+
+class RevocationProofError(RuntimeError):
+    """A failed or indeterminate proof never clears the local revocation."""
 
 
 class ProbeFailureError(RuntimeError):
@@ -428,37 +438,37 @@ def _verify_avp_token_denial(
     expected_forbid_policy_id: str,
 ) -> tuple[bool, str]:
     if not isinstance(response, dict):
-        raise RuntimeError("revocation remote denial proof failed: invalid Verified Permissions response")
+        raise RevocationProofError("revocation remote denial proof failed: invalid Verified Permissions response")
 
     errors = response.get("errors")
     if errors is not None and (not isinstance(errors, list) or len(errors) > 0):
-        raise RuntimeError("revocation remote denial proof failed: Verified Permissions returned evaluation errors")
+        raise RevocationProofError("revocation remote denial proof failed: Verified Permissions returned evaluation errors")
 
     principal = response.get("principal")
     if not isinstance(principal, dict):
-        raise RuntimeError("revocation remote denial proof failed: Verified Permissions response missing principal")
+        raise RevocationProofError("revocation remote denial proof failed: Verified Permissions response missing principal")
     if principal.get("entityType") != ENTITY_TYPE_USER:
-        raise RuntimeError("revocation remote denial proof failed: Verified Permissions principal entityType mismatch")
+        raise RevocationProofError("revocation remote denial proof failed: Verified Permissions principal entityType mismatch")
     entity_id = principal.get("entityId")
     try:
         pool_id, sub = validate_principal_id(entity_id)
     except (TypeError, ValueError):
-        raise RuntimeError("revocation remote denial proof failed: Verified Permissions principal entityId invalid") from None
+        raise RevocationProofError("revocation remote denial proof failed: Verified Permissions principal entityId invalid") from None
     if pool_id != expected_user_pool_id or sub != expected_sub:
-        raise RuntimeError("revocation remote denial proof failed: Verified Permissions principal mismatch")
+        raise RevocationProofError("revocation remote denial proof failed: Verified Permissions principal mismatch")
 
     determining = response.get("determiningPolicies")
     if not isinstance(determining, list) or any(
         not isinstance(item, dict) or not isinstance(item.get("policyId"), str) or not item["policyId"]
         for item in determining
     ):
-        raise RuntimeError("revocation remote denial proof failed: Verified Permissions determiningPolicies malformed")
+        raise RevocationProofError("revocation remote denial proof failed: Verified Permissions determiningPolicies malformed")
 
     decision = response.get("decision")
     if decision == "ALLOW":
         return False, "Verified Permissions continued to allow revoked token"
     if decision != "DENY":
-        raise RuntimeError("revocation remote denial proof failed: Verified Permissions returned indeterminate decision")
+        raise RevocationProofError("revocation remote denial proof failed: Verified Permissions returned indeterminate decision")
 
     determining_ids = {item["policyId"] for item in determining}
     if expected_forbid_policy_id not in determining_ids:
@@ -1066,7 +1076,7 @@ class Identity:
         try:
             allowed = self._invoke_authorizer(snapshot, vault, operation)
         except PermissionError as exc:
-            raise RuntimeError(f"revocation remote denial proof failed: {exc}") from None
+            raise RevocationProofError(f"revocation remote denial proof failed: {exc}") from None
         return not allowed
 
     def _probe_revocation_avp_with_token(
@@ -1085,11 +1095,11 @@ class Identity:
                 resource={"entityType": ENTITY_TYPE_VAULT, "entityId": vault},
             )
         except (ConnectTimeoutError, ReadTimeoutError, TimeoutError):
-            raise RuntimeError(
+            raise RevocationProofError(
                 "revocation remote denial proof failed: Verified Permissions token check timed out"
             ) from None
         except (ClientError, BotoCoreError):
-            raise RuntimeError(
+            raise RevocationProofError(
                 "revocation remote denial proof failed: Verified Permissions token check failed"
             ) from None
 
@@ -1109,7 +1119,7 @@ class Identity:
         forbid_policy_id: str,
     ) -> None:
         if not forbid_policy_id:
-            raise RuntimeError("revocation remote denial proof failed: missing forbid policy")
+            raise RevocationProofError("revocation remote denial proof failed: missing forbid policy")
 
         deadline = time.monotonic() + self._revocation_verify_timeout_seconds
         last_reason = "remote denial did not converge"
@@ -1145,7 +1155,7 @@ class Identity:
             if sleep_seconds > 0:
                 time.sleep(sleep_seconds)
 
-        raise RuntimeError(f"revocation remote denial proof failed: {last_reason}")
+        raise RevocationProofError(f"revocation remote denial proof failed: {last_reason}")
 
     def revoke(self, subject: str) -> None:
         with self._lock:

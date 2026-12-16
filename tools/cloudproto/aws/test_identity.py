@@ -23,7 +23,12 @@ from unittest.mock import patch
 
 import boto3
 import botocore.session
-from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError, WaiterError
+from botocore.exceptions import (
+    ClientError,
+    ConnectTimeoutError,
+    ReadTimeoutError,
+    WaiterError,
+)
 from botocore.validate import ParamValidator
 
 AWS_DIR = Path(__file__).resolve().parent
@@ -1059,10 +1064,12 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
             }
 
             monotonic_values = iter([100.0, 100.4, 101.2])
-            with patch("identity.time.monotonic", side_effect=lambda: next(monotonic_values)):
-                with patch("identity.time.sleep") as sleep_mock:
-                    with self.assertRaisesRegex(RuntimeError, "before convergence deadline"):
-                        ident.revoke("u2")
+            with (
+                patch("identity.time.monotonic", side_effect=lambda: next(monotonic_values)),
+                patch("identity.time.sleep") as sleep_mock,
+                self.assertRaisesRegex(RuntimeError, "before convergence deadline"),
+            ):
+                ident.revoke("u2")
 
             self.assertEqual(len(env.lambda_invocations), 2)
             self.assertEqual(sleep_mock.call_count, 1)
@@ -1122,9 +1129,11 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
                 }
 
             env.lambda_invoke_hook = allow_once_then_expire
-            with patch("identity.time.time", side_effect=lambda: clock["now"]):
-                with self.assertRaisesRegex(RuntimeError, "access token expired"):
-                    ident.revoke("u2")
+            with (
+                patch("identity.time.time", side_effect=lambda: clock["now"]),
+                self.assertRaisesRegex(RuntimeError, "access token expired"),
+            ):
+                ident.revoke("u2")
             self.assertEqual(len(env.lambda_invocations), 1)
             self.assertEqual(len(env.avp_token_calls), 0)
 

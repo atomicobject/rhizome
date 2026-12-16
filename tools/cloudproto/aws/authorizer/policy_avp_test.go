@@ -63,49 +63,25 @@ func TestAVPEvaluatorAllowAndFailClosedCases(t *testing.T) {
 		}
 	})
 
-	t.Run("allow without determining policy fails closed", func(t *testing.T) {
-		client := &fakeAVPClient{
-			out: &verifiedpermissions.IsAuthorizedOutput{
-				Decision: types.DecisionAllow,
-			},
-		}
-		eval, err := newAVPEvaluator(client, "PS1234567890", defaultPrincipalEntityType, defaultActionType, defaultResourceEntityType)
-		if err != nil {
-			t.Fatalf("newAVPEvaluator error: %v", err)
-		}
-		allow, err := eval.Decide(context.Background(), req)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if allow {
-			t.Fatalf("expected allow=false when determiningPolicies is empty")
-		}
-	})
-
-	t.Run("allow with evaluation errors fails closed", func(t *testing.T) {
-		client := &fakeAVPClient{
-			out: &verifiedpermissions.IsAuthorizedOutput{
-				Decision: types.DecisionAllow,
-				DeterminingPolicies: []types.DeterminingPolicyItem{
-					{PolicyId: aws.String("pol-1")},
-				},
-				Errors: []types.EvaluationErrorItem{
-					{ErrorDescription: aws.String("evaluation fault")},
-				},
-			},
-		}
-		eval, err := newAVPEvaluator(client, "PS1234567890", defaultPrincipalEntityType, defaultActionType, defaultResourceEntityType)
-		if err != nil {
-			t.Fatalf("newAVPEvaluator error: %v", err)
-		}
-		allow, err := eval.Decide(context.Background(), req)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if allow {
-			t.Fatalf("expected allow=false when AVP returns errors")
-		}
-	})
+	for name, output := range map[string]*verifiedpermissions.IsAuthorizedOutput{
+		"absent":                  nil,
+		"missing decision":        {},
+		"allow without policy":    {Decision: types.DecisionAllow},
+		"allow without policy ID": {Decision: types.DecisionAllow, DeterminingPolicies: []types.DeterminingPolicyItem{{}}},
+		"deny with errors":        {Decision: types.DecisionDeny, Errors: []types.EvaluationErrorItem{{}}},
+		"allow with errors":       {Decision: types.DecisionAllow, Errors: []types.EvaluationErrorItem{{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eval, err := newAVPEvaluator(&fakeAVPClient{out: output}, "PS1234567890", defaultPrincipalEntityType, defaultActionType, defaultResourceEntityType)
+			if err != nil {
+				t.Fatal(err)
+			}
+			allow, err := eval.Decide(context.Background(), req)
+			if allow || err == nil {
+				t.Fatal("indeterminate result must not count as a policy decision")
+			}
+		})
+	}
 
 	t.Run("deny returns allow false", func(t *testing.T) {
 		client := &fakeAVPClient{

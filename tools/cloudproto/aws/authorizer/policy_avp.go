@@ -80,16 +80,21 @@ func (e *avpEvaluator) Decide(ctx context.Context, req Request) (bool, error) {
 			EntityId:   aws.String(req.Resource),
 		},
 	})
-	if err != nil {
+	if err != nil || out == nil || len(out.Errors) != 0 {
 		return false, errors.New("verified permissions evaluation failed")
 	}
-	if out == nil || len(out.Errors) > 0 {
+	for _, policy := range out.DeterminingPolicies {
+		if aws.ToString(policy.PolicyId) == "" {
+			return false, errors.New("invalid determining policy")
+		}
+	}
+	if out.Decision == types.DecisionDeny {
 		return false, nil
 	}
 	if out.Decision == types.DecisionAllow && len(out.DeterminingPolicies) > 0 {
 		return true, nil
 	}
-	return false, nil
+	return false, errors.New("indeterminate policy decision")
 }
 
 func validCedarType(s string) bool {
