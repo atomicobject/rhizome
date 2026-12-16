@@ -71,6 +71,9 @@ Resources:
     DeletionPolicy: Delete
     Properties:
       Description: !Sub "${RunId}-policy-store"
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
       DeletionProtection:
         Mode: DISABLED
       ValidationSettings:

@@ -641,7 +641,7 @@ class Identity:
         self._upload_lambda_zip(self.always_allow_zip_key, always_allow_zip, account_id)
 
         stack_outputs = self._ensure_stack()
-        self._tag_non_cfn_resources(stack_outputs)
+        self._tag_boundary_policy(stack_outputs)
         bindings = self._provision_subjects_and_policies(stack_outputs, validated_vaults)
 
         with self._lock:
@@ -771,11 +771,7 @@ class Identity:
             raise RuntimeError(f"identity stack {self.stack_name} missing after deployment")
         return StackOutputs.from_cfn_outputs(final_stack.get("Outputs", []), self.run)
 
-    def _tag_non_cfn_resources(self, outputs: StackOutputs) -> None:
-        self._client("verifiedpermissions").tag_resource(
-            resourceArn=outputs.policy_store_arn,
-            tags={"RunId": self.run},
-        )
+    def _tag_boundary_policy(self, outputs: StackOutputs) -> None:
         self._client("iam").tag_policy(
             PolicyArn=outputs.authorizer_boundary_arn,
             Tags=[{"Key": "RunId", "Value": self.run}],

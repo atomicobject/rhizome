@@ -322,11 +322,6 @@ class _FakeAVPClient:
     def __init__(self, env: FakeAWSEnvironment) -> None:
         self.env = env
 
-    def tag_resource(self, **kwargs: Any) -> dict[str, Any]:
-        _validate_boto_params("verifiedpermissions", "TagResource", kwargs)
-        self.env.avp_tags[kwargs["resourceArn"]] = dict(kwargs["tags"])
-        return {}
-
     def list_policies(self, **kwargs: Any) -> dict[str, Any]:
         _validate_boto_params("verifiedpermissions", "ListPolicies", kwargs)
         store_id = kwargs["policyStoreId"]
@@ -520,7 +515,6 @@ class FakeAWSEnvironment:
         self.cfn_delete_calls: list[str] = []
         self.cognito_users: dict[tuple[str, str], dict[str, Any]] = {}
         self.avp_policies: dict[str, dict[str, str]] = {}
-        self.avp_tags: dict[str, dict[str, str]] = {}
         self.iam_policy_tags: dict[str, list[dict[str, str]]] = {}
         self.lambda_invocations: list[tuple[str, bytes]] = []
         self.avp_token_calls: list[dict[str, Any]] = []
@@ -690,7 +684,6 @@ class TestIdentityLifecycleAndPermissions(unittest.TestCase):
 
         self.assertEqual(env.s3_objects[(TEST_BUCKET, ident.normal_zip_key)]["Tagging"], f"RunId={TEST_RUN}")
         self.assertEqual(env.s3_objects[(TEST_BUCKET, ident.always_allow_zip_key)]["Tagging"], f"RunId={TEST_RUN}")
-        self.assertEqual(env.avp_tags[outputs["PolicyStoreArn"]], {"RunId": TEST_RUN})
         self.assertEqual(env.iam_policy_tags[outputs["AuthorizerBoundaryArn"]], [{"Key": "RunId", "Value": TEST_RUN}])
 
         for vault in ("vault-0", "vault-1", "vault-2"):
@@ -2151,7 +2144,7 @@ class TestCloudFormationTemplateAndGoZipBuild(unittest.TestCase):
         self.assertEqual(resources["PolicyStore"]["Properties"]["DeletionProtection"], {"Mode": "DISABLED"})
         self.assertEqual(resources["AuthorizerRole"]["Properties"]["PermissionsBoundary"], {"!Ref": "AuthorizerBoundaryPolicy"})
 
-        for name in ("AuthorizerRole", "AuthorizerFunction", "AlwaysAllowFunction", "AuthorizerLogGroup", "AlwaysAllowLogGroup"):
+        for name in ("PolicyStore", "AuthorizerRole", "AuthorizerFunction", "AlwaysAllowFunction", "AuthorizerLogGroup", "AlwaysAllowLogGroup"):
             tags = resources[name]["Properties"]["Tags"]
             self.assertIn({"Key": "RunId", "Value": {"!Ref": "RunId"}}, tags)
         self.assertEqual(resources["UserPool"]["Properties"]["UserPoolTags"], {"RunId": {"!Ref": "RunId"}})
