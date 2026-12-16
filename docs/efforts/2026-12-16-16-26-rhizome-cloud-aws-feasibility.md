@@ -83,13 +83,7 @@ The user requested plan, council, build and temporary testing in the Rhizome AWS
 
 The plan council reviewed the trust split, measured configuration, resource limits, and recovery. Round 1 required changes to all four. Round 2 approved implementation. Live trials still require account verification, implementation review, a cleanup rehearsal, and runtime-specific platform checks. A managed task stop proves reader recovery only. Record US2 as partial for ECS unless an actual managed host loss is observed.
 
-| Council | First plan | Revised plan | Implementation round 1 |
-| --- | --- | --- | --- |
-| Codex GPT-6.3 Astra | 8 | 9 | 5 |
-| Claude Fable 5.2 | 6.5 | 9 | 7 |
-| Gemini 4 Neon | 6.5 | 9 | 6.5 |
-
-All scores are out of ten. The implementation review held live trials for changes to cleanup, managed host visibility, credential lifetime, the Python 3.9 bridge, request budgets and recovery evidence.
+The first implementation review required fixes to cleanup, managed host visibility, credential lifetime, the Python 3.9 bridge, request budgets and recovery evidence. Rechecks identified interrupted-create and delayed-deletion cases. The expiry role can inspect only the three named functions and cannot delete its own guard stack or deregister arbitrary ECS task definitions.
 
 ## Original Intended Delivery
 
@@ -108,9 +102,12 @@ The [experiment and operator runbook](../../tools/cloudproto/aws/README.md) incl
 - The revised offline Firecracker build produced the same PCR0 twice for one synthetic vault and a different PCR0 for a second vault. Both Docker and Go race suites passed, including the four nested modules and the always-allow test binary. The idle bridge survived repeated accept timeouts on Python 3.9.6.
 - The revised trial waits for a healthy reservation and EC2 inventory, verifies loss and stale-handle rejection, records peak reader RSS through open and reports guest, queue, policy, relay and preparation times. A private journal records run ownership before provisioning. A separate cleanup pass must verify the entire inventory, including the guard stack and any pending KMS dates.
 
+- 2026-12-16T23:01:00Z. The combined suite at b6002772a passed 155 tests and 46 subtests with Python and CloudFormation lint clean. The updated interruption tests verify tags on bucket creation, task-specific event signatures, deployed discovery calls during rehearsal, protection of foreign guard roles and network removal despite pending task-definition deletion. Identity tests cover a persistent forged allow, recovery and explicit dual denial while the token remains unexpired.
+- The repository-wide `make check-full` run started at f5b20cb68 and passed. During that run, changes were confined to the AWS experiment's Python, templates and docs. The focused suite and repository validation were rerun after those changes. The frozen-scope check reported zero issues. No AWS services were provisioned.
+
 ## Deviations
 
-No change to frozen stories. Track managed reader loss separately from a physical host failure.
+No change to frozen stories. Managed task loss and physical host loss are separate results. The signed cleanup rehearsal seeds interrupted state and exercises the independent function. It does not demonstrate a real killed driver until run in AWS. The operator removes remaining guard resources and active task definitions. A delayed task definition is reported as residue even after compute and networking are removed. Live debug-mode rejection, altered policy rejection, actual cloud cost and timing remain unverified.
 
 ## Closure Checklist
 
