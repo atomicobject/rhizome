@@ -4,7 +4,7 @@ id: "EFF-2026-12-16-16-26"
 aliases: ["EFF-2026-12-16-16-26"]
 name: "Rhizome Cloud AWS feasibility"
 created-at: "2026-12-16T21:26:54Z"
-status: planned
+status: active
 summary: "Test confidential vault reads, autoscaling and recovery on temporary AWS infrastructure."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-aws-feasibility|SPEC-0149]]"]
 ---
@@ -85,15 +85,16 @@ Rerunnable, isolated AWS reader trials with scaling and verified teardown.
 
 ## Actual Delivered
 
-Record verified delivery, including partial outcomes.
+The local workstation driver, placement and revocation state machine, trial workloads and issuer role are under integration. No live result yet.
 
 ## Execution Notes
 
-Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
+- 2026-12-16T21:36:00Z. Council findings led to static measurements, two signed bootstrap stages, explicit run isolation, a two-address host limit and an expiry rehearsal.
+- 2026-12-16T21:43:46Z. Driver checks passed locally (23 fresh Python tests). The existing emulator smoke passed with two vaults, independent denial, stale revision and revocation. Live testing awaits an authenticated Rhizome profile.
 
 ## Deviations
 
-Record differences from the frozen plan and scope, with their authority.
+No change to frozen stories. Track managed reader loss separately from a physical host failure.
 
 ## Closure Checklist
 
@@ -104,8 +105,8 @@ Record differences from the frozen plan and scope, with their authority.
 
 ## Compounding Follow-ups
 
-Record recurring friction and the smallest durable improvement.
+Use the checkout wrapper for repository validation so global CLI version drift does not invalidate the index.
 
 ## Status
 
-Plan under council review. Live testing requires an authenticated Rhizome account.
+Offline implementation in progress. No AWS resources provisioned.

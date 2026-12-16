@@ -111,3 +111,12 @@ class FleetTests(unittest.TestCase):
         self.reader.request.side_effect = lambda *args: setattr(self, "now", 400)
         with self.assertRaises(TimeoutError):
             self.search()
+
+    def test_idle_readers_retired_automatically(self):
+        retired = Event()
+        self.backend.stop.side_effect = lambda _: retired.set()
+        self.search()
+        with self.pool.maintain(interval=0.01):
+            self.now = 6
+            self.assertTrue(retired.wait(2))
+        self.backend.stop.assert_called_once()

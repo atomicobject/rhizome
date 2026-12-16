@@ -1,9 +1,10 @@
 """Single-driver ownership of a temporary reader fleet."""
 
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from threading import Lock
+from threading import Event, Lock, Thread
 from time import monotonic
 
 
@@ -80,6 +81,32 @@ class Fleet:
         with lease.lock:
             self._stop(lease)
 
+    @contextmanager
+    def maintain(self, interval=5):
+        """Keep reclaiming unused readers while the driver is alive."""
+        stop = Event()
+        errors = []
+
+        def sweep():
+            while not stop.wait(interval):
+                try:
+                    self.expire()
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(exc)
+                    for vault in self.leases:
+                        self.invalidate(vault)
+                    return
+
+        worker = Thread(target=sweep, name="reader-expiry")
+        worker.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            worker.join()
+            if errors:
+                raise RuntimeError("idle reader cleanup failed") from errors[0]
+
     def expire(self):
         for lease in self.leases.values():
             if not lease.lock.acquire(blocking=False):
@@ -127,7 +154,8 @@ class Fleet:
                 authorize()
             with self._fence:
                 check_locked(generation)
-                if lease.state == State.ABSENT:
+                launching = lease.state == State.ABSENT
+                if launching:
                     if operation == "read":
                         raise LookupError("stale note handle")
                     lease.state = State.STARTING
@@ -135,7 +163,7 @@ class Fleet:
                     generation = lease.generation
                 elif lease.state != State.READY:
                     raise PermissionError("draining")
-            if lease.state == State.STARTING:
+            if launching:
                 try:
                     with self._placement:
                         authorize()

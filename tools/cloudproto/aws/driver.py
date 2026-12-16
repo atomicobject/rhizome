@@ -193,6 +193,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
         )
         for vault in probes:
             cleanup.callback(fleet.drain, vault)
+        cleanup.enter_context(fleet.maintain())
         trials = Trials(fleet, probes, emit, limits.check)
         trials.isolation()
         trials.scaling(runtime == "direct")
