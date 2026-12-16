@@ -23,7 +23,7 @@ The target Availability Zone must offer at least one non-bare-metal ARM64 Gravit
 Amazon ECS Managed Instances exposes no instance-count ceiling. To cap the fleet at two hosts, `create` enforces `AWS-01` before creating the CloudFormation stack `<run>-managed`:
 
 1. Verifies `HostSubnet` is IPv4-only, has prefix length `/28` (11 usable addresses after AWS reserves 5), and contains zero foreign ENIs.
-2. Creates nine detached run-owned ENIs named `<run>-host-cap-eni-01` through `<run>-host-cap-eni-09`, tagged `RunId=<run>` and `Purpose=host-subnet-cap-reservation`, using deterministic `ClientToken` values.
+2. Checks the nine detached ENIs that the network guard created with the run ID and `Purpose=host-subnet-ip-reservation`.
 3. Re-describes `HostSubnet` and verifies `AvailableIpAddressCount` equals 2 (or `AvailableIpAddressCount + owned_host_enis == 2` on an idempotent re-run) before enabling the capacity provider.
 4. Creates `AWS::ECS::CapacityProvider` `<run>-managed-cp` with `NitroEnclavesEnabled: true`, `Subnets: [HostSubnet]` only, `LocalStorage: excluded`, `PropagateTags: CAPACITY_PROVIDER`, and `ScaleInAfter` between 0 and 60 seconds (default 30).
 5. Places every task ENI in `TaskSubnet` with `assignPublicIp=DISABLED`, never in `HostSubnet`.
@@ -74,7 +74,7 @@ On Linux hosts matching the binary architecture, the adapter runs the verified b
 | Reader task definitions | `<run>-reader-<slug>:<rev>` | `prepare` / `close` |
 | Reservation task definitions | `<run>-reserve:<rev>` | `floor` / `close` |
 | Running tasks | Cluster `<run>` tasks | `start` / `floor` / `stop` / `close` |
-| Host-cap reservation ENIs | 9 ENIs in `HostSubnet` tagged `RunId=<run>`, `Purpose=host-subnet-cap-reservation` | `create` / `close` |
+| Host-cap reservation ENIs | Nine detached ENIs in the private host subnet | Network guard |
 
 ## Exact cleanup order for the external expiry guard
 
@@ -109,10 +109,7 @@ Run teardown in this exact dependency order for a single verified account, regio
 	- Deleting `<run>-managed` removes the capacity provider `<run>-managed-cp`, ECS cluster `<run>`, ECR repository `<run>`, and the three stack IAM roles (`<run>-ecs-infra-role`, `<run>-ecs-instance-role` with profile, `<run>-ecs-exec-role`).
 	- If stack deletion enters `DELETE_FAILED`, stop and report the failure; do not proceed to step 7 while `<run>-managed-cp` may still exist.
 
-7. **Delete the nine host-subnet reservation ENIs (only after step 6 succeeds).**
-	- Paginate `ec2:DescribeNetworkInterfaces` filtered by `subnet-id=<HostSubnet>`, `tag:RunId=<run>`, and `tag:Purpose=host-subnet-cap-reservation`.
-	- Verify each returned ENI has `Status="available"` and no `Attachment`, then call `ec2:DeleteNetworkInterface(NetworkInterfaceId=<eni-id>)`. Ignore `InvalidNetworkInterfaceID.NotFound`.
-	- Delete these ENIs before the external network cleanup attempts to delete `HostSubnet` and the disposable VPC.
+7. Let the guard remove the nine reservations with its network stack after step 6 succeeds.
 
 8. **Verify zero managed residue.**
 	- Confirm `cloudformation:DescribeStacks(StackName="<run>-managed")` reports does-not-exist.

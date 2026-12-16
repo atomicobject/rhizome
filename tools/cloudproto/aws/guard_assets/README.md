@@ -39,7 +39,7 @@ A `/28` subnet has 16 IPv4 addresses. AWS reserves 5 addresses, leaving 11 usabl
 ## Lifecycle order
 
 1. `guard = Guard(session, run, account)` validates arguments and verifies STS identity.
-2. `guard.install()` creates `<run>-guard`, zips and deploys `<run>-expiry-cleanup`, and arms the one-time EventBridge schedule `<run>-expiry-cleanup` at the absolute UTC deadline.
+2. `guard.install()` creates `<run>-guard`, zips and deploys `<run>-expiry-cleanup`, and arms the recurring EventBridge schedule `<run>-expiry-cleanup` at the absolute UTC deadline. It retries every 20 minutes until clean teardown removes the schedule.
 3. `guard.rehearse()` seeds `<run>-rehearsal`, an orphaned ENI outside CloudFormation, a versioned S3 bucket with multiple versions, a delete marker, and an open multipart upload, plus a test KMS key with an alias. It triggers `<run>-expiry-cleanup` through EventBridge Scheduler with `keep_guard=True`, waits for the Lambda to clear every seeded resource, repeats cleanup for idempotency, verifies the KMS key entered `PendingDeletion` with a recorded deletion date, and confirms the main expiry guard stays armed.
 4. `guard.create()` verifies the expiry guard is armed in AWS, creates `<run>-network`, verifies all bucket and AWS-01 network invariants, and populates `guard.bucket` and `guard.network`.
 5. `guard.close()` cleans all run-owned resources in dependency order and verifies zero residue. You can call `guard.close()` from a fresh `Guard(session, run, account)` instance after an interrupted run, and you can retry it safely.

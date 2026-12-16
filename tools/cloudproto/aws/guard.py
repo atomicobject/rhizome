@@ -7,18 +7,19 @@ networking, and idempotent dependency-ordered teardown with residue inventory.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 import importlib.util
 import io
 import json
-from pathlib import Path
 import re
 import sys
 import time
-from types import ModuleType
-from typing import Any, Callable, Sequence
 import zipfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Self
 
 import boto3
 from botocore.exceptions import ClientError
@@ -168,8 +169,8 @@ def package_cleanup_lambda() -> bytes:
 
 def _scheduler_at_expression(dt: datetime) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return f"at({dt.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')})"
+        dt = dt.replace(tzinfo=UTC)
+    return f"at({dt.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%S')})"
 
 
 def _is_role_propagation_error(exc: ClientError) -> bool:
@@ -238,17 +239,11 @@ class Guard:
         self.deadline: datetime | None = None
         self.rehearsed: bool = False
 
-    def __enter__(self) -> Guard:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
-        try:
-            self.close()
-        except Exception as close_exc:
-            if exc is not None:
-                raise close_exc from exc
-            raise
-        return False
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.close()
 
     def _client(self, service: str) -> Any:
         cached = self._clients.get(service)
@@ -452,13 +447,13 @@ class Guard:
     def _resolve_deadline(self, deadline: datetime | None) -> datetime:
         now = self.clock()
         if now.tzinfo is None:
-            now = now.replace(tzinfo=timezone.utc)
+            now = now.replace(tzinfo=UTC)
         if deadline is None:
             return now + timedelta(seconds=self.ttl_seconds)
         if deadline.tzinfo is None:
-            deadline = deadline.replace(tzinfo=timezone.utc)
+            deadline = deadline.replace(tzinfo=UTC)
         else:
-            deadline = deadline.astimezone(timezone.utc)
+            deadline = deadline.astimezone(UTC)
         delta = (deadline - now).total_seconds()
         if delta <= 0:
             raise GuardError(
@@ -636,6 +631,9 @@ class Guard:
         except ClientError as exc:
             if _cleanup.error_code(exc) != "ResourceConflictException":
                 raise
+            arn = lam.get_function_configuration(FunctionName=fn_name)["FunctionArn"]
+            if lam.list_tags(Resource=arn).get("Tags", {}).get("RunId") != self.run:
+                raise GuardStateError("refusing to replace an unowned cleanup function")
             lam.update_function_code(FunctionName=fn_name, ZipFile=zip_bytes)
             self._wait_lambda_ready(fn_name)
             lam.update_function_configuration(
@@ -654,7 +652,7 @@ class Guard:
         lambda_arn = str(fn_cfg["FunctionArn"])
 
         sched_name = _cleanup.expiry_schedule_name(self.run)
-        sched_expr = _scheduler_at_expression(resolved_deadline)
+        sched_expr = "rate(20 minutes)"
         sched_payload = json.dumps(
             {
                 "run": self.run,
@@ -669,6 +667,7 @@ class Guard:
         sched_kwargs: dict[str, Any] = {
             "Name": sched_name,
             "ScheduleExpression": sched_expr,
+            "StartDate": resolved_deadline,
             "ScheduleExpressionTimezone": "UTC",
             "FlexibleTimeWindow": {"Mode": "OFF"},
             "ActionAfterCompletion": "NONE",
@@ -690,6 +689,9 @@ class Guard:
         except ClientError as exc:
             if _cleanup.error_code(exc) != "ConflictException":
                 raise
+            target = sched.get_schedule(Name=sched_name).get("Target", {})
+            if target.get("Arn") != lambda_arn or target.get("RoleArn") != scheduler_role_arn:
+                raise GuardStateError("refusing to replace an unowned expiry schedule")
             sched.update_schedule(**sched_kwargs)
 
         self.deadline = resolved_deadline
@@ -955,8 +957,8 @@ class Guard:
         except Exception as exc:
             try:
                 self._cleaner().cleanup(keep_guard=True, invoked_in_lambda=False)
-            except Exception:
-                pass
+            except (GuardError, ClientError) as cleanup_error:
+                raise RehearsalError("Rehearsal and recovery both failed") from cleanup_error
             if isinstance(exc, RehearsalError):
                 raise
             raise RehearsalError(f"Guard rehearsal failed: {exc}") from exc

@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import importlib.util
 import io
 import json
 import os
-from pathlib import Path
 import sys
 import unittest
-from unittest import mock
 import zipfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from unittest import mock
 
 import boto3
 import botocore.session
@@ -22,8 +23,8 @@ AWS_DIR = Path(__file__).resolve().parent
 if str(AWS_DIR) not in sys.path:
     sys.path.insert(0, str(AWS_DIR))
 
-import guard as guard_mod  # noqa: E402
-from guard import (  # noqa: E402
+import guard as guard_mod
+from guard import (
     ASSETS_DIR,
     HOST_SUBNET_FREE_IPS,
     HOST_SUBNET_RESERVED_IPS,
@@ -47,7 +48,7 @@ TEST_ACCOUNT = "111122223333"
 OTHER_ACCOUNT = "999988887777"
 TEST_RUN = "rzm-0123456789ab"
 OTHER_RUN = "rzm-fedcba987654"
-FIXED_NOW = datetime(2026, 12, 16, 21, 30, 0, tzinfo=timezone.utc)
+FIXED_NOW = datetime(2026, 12, 16, 21, 30, 0, tzinfo=UTC)
 
 
 def _client_error(code: str, message: str, operation: str = "Op") -> ClientError:
@@ -216,7 +217,7 @@ class FakeAWS:
         assert spec is not None
         module = importlib.util.module_from_spec(spec)
         sys.modules[mod_name] = module
-        exec(compile(source, "cleanup_lambda.py", "exec"), module.__dict__)
+        exec(compile(source, "cleanup_lambda.py", "exec"), module.__dict__)  # noqa: S102 - run the locally packaged Lambda artifact
         env_vars = dict(fn.get("Environment", {}).get("Variables", {}))
         with mock.patch.dict(os.environ, env_vars, clear=False):
             return module.lambda_handler(
@@ -1114,15 +1115,11 @@ class FakeAWS:
                         return False
                     matched = False
                     for val in vals:
-                        if val.endswith("*") and actual.startswith(val[:-1]):
-                            matched = True
-                        elif actual == val:
+                        if val.endswith("*") and actual.startswith(val[:-1]) or actual == val:
                             matched = True
                     if not matched:
                         return False
-                elif name == "vpc-id" and item.get("VpcId") not in vals:
-                    return False
-                elif name == "subnet-id" and item.get("SubnetId") not in vals:
+                elif name == "vpc-id" and item.get("VpcId") not in vals or name == "subnet-id" and item.get("SubnetId") not in vals:
                     return False
             return True
 
@@ -2119,7 +2116,8 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(info1.stack_name, f"{TEST_RUN}-guard")
         self.assertEqual(info1.lambda_name, f"{TEST_RUN}-expiry-cleanup")
         self.assertEqual(info1.schedule_name, f"{TEST_RUN}-expiry-cleanup")
-        self.assertEqual(info1.schedule_expression, "at(2026-12-16T23:30:00)")
+        self.assertEqual(info1.schedule_expression, "rate(20 minutes)")
+        self.assertEqual(aws.schedules[info1.schedule_name]["StartDate"], FIXED_NOW + timedelta(seconds=MAX_TTL_SECONDS))
         self.assertEqual(info1.deadline_utc, "2026-12-16T23:30:00Z")
 
         info2 = guard.install()
@@ -2574,12 +2572,12 @@ class GuardTests(unittest.TestCase):
         guard.install()
         guard.create()
 
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(RuntimeError, "does not match pinned"):
             aws.invoke_packaged_lambda(
                 f"{TEST_RUN}-expiry-cleanup",
                 {"run": OTHER_RUN, "account": TEST_ACCOUNT, "region": REGION},
             )
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(RuntimeError, "does not match pinned"):
             aws.invoke_packaged_lambda(
                 f"{TEST_RUN}-expiry-cleanup",
                 {"run": TEST_RUN, "account": OTHER_ACCOUNT, "region": REGION},
@@ -2605,11 +2603,10 @@ class GuardTests(unittest.TestCase):
 
     def test_context_manager_cleans_up_on_exception(self) -> None:
         aws = FakeAWS()
-        with self.assertRaises(ValueError):
-            with _new_guard(aws) as guard:
-                guard.install()
-                guard.create()
-                raise ValueError("simulated driver failure")
+        with self.assertRaises(ValueError), _new_guard(aws) as guard:
+            guard.install()
+            guard.create()
+            raise ValueError("simulated driver failure")
 
         inv = _new_guard(aws).inventory()
         self.assertTrue(inv.is_clean)

@@ -48,7 +48,7 @@ REQUIRED_SLRS = ("AWSServiceRoleForECS", "AWSServiceRoleForECSCompute")
 HOST_CAP_MAX_HOSTS = 2
 HOST_CAP_PREFIXLEN = 28
 HOST_CAP_RESERVATION_COUNT = 9
-HOST_CAP_PURPOSE_TAG = "host-subnet-cap-reservation"
+HOST_CAP_PURPOSE_TAG = "host-subnet-ip-reservation"
 MIN_TASK_SUBNET_IPS = 4
 MIN_TMPFS_MIB = 128
 MAX_SCALE_IN_AFTER = 60
@@ -1099,7 +1099,6 @@ class Managed:
 
     def close(self) -> None:
         if self._describe_stack_if_exists() is None:
-            self._delete_reservation_enis()
             return
         errors: list[str] = []
 
@@ -1116,14 +1115,7 @@ class Managed:
         run_step("task_definitions", self._cleanup_task_definitions)
         run_step("vault_task_roles", self._cleanup_vault_task_roles)
         run_step("ecr_empty", self._empty_ecr_repository)
-        stack_deleted = run_step("delete_stack", self._delete_stack_and_wait)
-
-        if stack_deleted:
-            run_step("delete_reservation_enis", self._delete_reservation_enis)
-        else:
-            errors.append(
-                "delete_reservation_enis: skipped because managed stack/capacity provider was not confirmed deleted"
-            )
+        run_step("delete_stack", self._delete_stack_and_wait)
 
         self._prepared.clear()
         self._stack_outputs = None
@@ -1217,36 +1209,6 @@ class Managed:
             )
 
         live_host_ids = set(self.hosts()) if allow_existing_hosts else set()
-        reservation_enis, _ = self._classify_host_subnet_enis(
-            allow_existing_hosts=allow_existing_hosts,
-            live_host_ids=live_host_ids,
-        )
-        existing_slots = {
-            _tags_to_dict(eni.get("TagSet")).get("Name", eni.get("Description", ""))
-            for eni in reservation_enis
-        }
-
-        for idx in range(1, HOST_CAP_RESERVATION_COUNT + 1):
-            slot_name = f"{self.run}-host-cap-eni-{idx:02d}"
-            if slot_name in existing_slots:
-                continue
-            self._ec2.create_network_interface(
-                SubnetId=self.network.host_subnet,
-                Groups=[self.network.security_group],
-                Description=slot_name,
-                ClientToken=slot_name,
-                TagSpecifications=[
-                    {
-                        "ResourceType": "network-interface",
-                        "Tags": [
-                            {"Key": "Name", "Value": slot_name},
-                            {"Key": "RunId", "Value": self.run},
-                            {"Key": "Purpose", "Value": HOST_CAP_PURPOSE_TAG},
-                        ],
-                    }
-                ],
-            )
-
         return self._verify_host_subnet_cap_invariants(
             availability_zone=host_az,
             cidr_block=cidr,
@@ -2159,19 +2121,3 @@ class Managed:
             if self._monotonic() >= deadline:
                 raise CleanupError(f"timed out deleting stack {self.stack_name} (status={status!r})")
             self._sleep(self._poll_interval_s)
-
-    def _delete_reservation_enis(self) -> None:
-        enis = self._list_subnet_enis(self.network.host_subnet)
-        for eni in enis:
-            tags = _tags_to_dict(eni.get("TagSet"))
-            if tags.get("RunId") != self.run or tags.get("Purpose") != HOST_CAP_PURPOSE_TAG:
-                continue
-            eni_id = str(eni["NetworkInterfaceId"])
-            if eni.get("Status") != "available" or eni.get("Attachment") is not None:
-                raise CleanupError(f"reservation ENI {eni_id} is still attached; cannot delete")
-            try:
-                self._ec2.delete_network_interface(NetworkInterfaceId=eni_id)
-            except ClientError as exc:
-                if _client_error_code(exc) == "InvalidNetworkInterfaceID.NotFound":
-                    continue
-                raise

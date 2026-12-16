@@ -193,7 +193,17 @@ class FakeAWS:
         }
         self.enis: dict[str, dict[str, Any]] = {}
         self.ec2_instances: dict[str, dict[str, Any]] = {}
-        self._eni_seq = 0
+        self._eni_seq = 9
+        for index in range(9):
+            eni_id = f"eni-res-{index:04d}"
+            self.enis[eni_id] = {
+                "NetworkInterfaceId": eni_id, "SubnetId": NETWORK["HostSubnet"],
+                "Status": "available", "TagSet": [
+                    {"Key":"RunId", "Value":RUN_ID},
+                    {"Key":"Purpose", "Value":"host-subnet-ip-reservation"},
+                    {"Key":"Name", "Value":f"{RUN_ID}-host-ip-reserve-{index}"},
+                ],
+            }
         self.available_ip_override: int | None = None
 
         self.offerings: dict[str, list[str]] = {
@@ -391,33 +401,6 @@ class _FakeEC2:
                 sub_filter = set(f["Values"])
         out = [e for e in self._aws.enis.values() if sub_filter is None or e["SubnetId"] in sub_filter]
         return {"NetworkInterfaces": out}
-
-    def create_network_interface(self, **kwargs: Any) -> dict[str, Any]:
-        self._aws.record("ec2", "create_network_interface", kwargs)
-        self._aws._eni_seq += 1
-        eni_id = f"eni-res-{self._aws._eni_seq:04d}"
-        tags: list[dict[str, str]] = []
-        for spec in kwargs.get("TagSpecifications") or []:
-            if spec.get("ResourceType") == "network-interface":
-                tags.extend(spec.get("Tags") or [])
-        eni = {
-            "NetworkInterfaceId": eni_id,
-            "SubnetId": kwargs["SubnetId"],
-            "Description": kwargs.get("Description", ""),
-            "Status": "available",
-            "TagSet": tags,
-        }
-        self._aws.enis[eni_id] = eni
-        self._aws._recompute_host_subnet_ips()
-        return {"NetworkInterface": eni}
-
-    def delete_network_interface(self, *, NetworkInterfaceId: str) -> dict[str, Any]:
-        self._aws.record("ec2", "delete_network_interface", {"NetworkInterfaceId": NetworkInterfaceId})
-        if NetworkInterfaceId not in self._aws.enis:
-            raise client_error("InvalidNetworkInterfaceID.NotFound", "missing", "DeleteNetworkInterface")
-        self._aws.enis.pop(NetworkInterfaceId)
-        self._aws._recompute_host_subnet_ips()
-        return {}
 
     def describe_instances(self, *, InstanceIds: list[str]) -> dict[str, Any]:
         self._aws.record("ec2", "describe_instances", {"InstanceIds": InstanceIds})
@@ -925,16 +908,12 @@ def test_full_lifecycle_create_prepare_start_floor_healthy_stop_close(
     assert info["reader_image"].startswith(f"{ACCOUNT_ID}.dkr.ecr.{REGION}.amazonaws.com/{RUN_ID}@sha256:")
     assert info["pause_image"].startswith(f"{ACCOUNT_ID}.dkr.ecr.{REGION}.amazonaws.com/{RUN_ID}@sha256:")
 
-    eni_create_indices = [i for i, (s, op, _) in enumerate(aws.calls) if (s, op) == ("ec2", "create_network_interface")]
-    cfn_create_idx = next(i for i, (s, op, _) in enumerate(aws.calls) if (s, op) == ("cloudformation", "create_stack"))
-    assert len(eni_create_indices) == 9
-    assert max(eni_create_indices) < cfn_create_idx, "9 reservation ENIs must exist before enabling capacity provider"
     assert aws.subnets[NETWORK["HostSubnet"]]["AvailableIpAddressCount"] == 2
 
     info2 = m.create(artifacts)
     assert info2["reader_image"] == info["reader_image"]
     assert info2["pause_image"] == info["pause_image"]
-    assert len([c for c in aws.calls if c[:2] == ("ec2", "create_network_interface")]) == 9
+    assert not any(op == "create_network_interface" for _, op, _ in aws.calls)
     assert len([c for c in aws.calls if c[:2] == ("cloudformation", "create_stack")]) == 1
 
     prep = m.prepare("vault-alpha", ISSUER_HEX)
@@ -1031,13 +1010,8 @@ def test_full_lifecycle_create_prepare_start_floor_healthy_stop_close(
     assert aws.stacks == {}
     assert aws.task_defs == {}
     assert aws.roles == {}
-    assert aws.enis == {}
+    assert len(aws.enis) == 9
     assert aws.ecr_images[RUN_ID] == []
-
-    del_stack_idx = next(i for i, (s, op, _) in enumerate(aws.calls) if (s, op) == ("cloudformation", "delete_stack"))
-    del_eni_indices = [i for i, (s, op, _) in enumerate(aws.calls) if (s, op) == ("ec2", "delete_network_interface")]
-    assert len(del_eni_indices) == 9
-    assert min(del_eni_indices) > del_stack_idx, "reservation ENIs must only be deleted after stack/provider deletion"
 
     reattached.close()
 
@@ -1048,7 +1022,7 @@ def test_create_fails_closed_when_slr_missing(tmp_path: Path) -> None:
     m = mod.Managed(FakeSession(aws), RUN_ID, BUCKET, NETWORK, runner=FakeRunner(aws))
     with pytest.raises(mod.PrerequisiteError, match="AWSServiceRoleForECSCompute"):
         m.create(make_artifacts_dir(tmp_path))
-    assert aws.enis == {}
+    assert len(aws.enis) == 9
     assert aws.stacks == {}
 
 

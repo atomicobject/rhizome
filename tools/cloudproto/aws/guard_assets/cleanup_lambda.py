@@ -8,14 +8,15 @@ independent EventBridge-scheduled cleanup Lambda (<run>-expiry-cleanup).
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import json
 import os
 import re
 import sys
 import time
-from typing import Any, Callable, Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -71,7 +72,6 @@ NOT_FOUND_ERROR_CODES = frozenset(
         "InvalidKeyPair.NotFound",
         "InvalidInstanceID.NotFound",
         "InvalidAssociationID.NotFound",
-        "InvalidParameterException",
     }
 )
 
@@ -249,13 +249,13 @@ class ResidualResourcesError(GuardError):
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc).replace(microsecond=0)
+    return datetime.now(UTC).replace(microsecond=0)
 
 
 def format_utc(dt: datetime) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def guard_stack_name(run: str) -> str:
@@ -389,9 +389,7 @@ def has_run_prefix(name: str, run: str, *, allow_slash: bool = False) -> bool:
         return False
     if name == run or name.startswith(f"{run}-"):
         return True
-    if allow_slash and name.startswith(f"{run}/"):
-        return True
-    return False
+    return allow_slash and name.startswith(f"{run}/")
 
 
 def is_owned_named(
@@ -460,8 +458,6 @@ def is_not_found(exc: ClientError) -> bool:
     code = error_code(exc)
     msg = error_message(exc).lower()
     if code in NOT_FOUND_ERROR_CODES:
-        if code == "InvalidParameterException" and "not found" not in msg and "does not exist" not in msg:
-            return False
         return True
     if code == "ValidationError" and "does not exist" in msg:
         return True
@@ -1835,9 +1831,7 @@ class RunCleaner:
         if not completed:
             errors.append(f"cloudformation:delete timeout for {stack_name}")
             return False
-        if final_status["value"] == "DELETE_FAILED":
-            return False
-        return True
+        return final_status["value"] != "DELETE_FAILED"
 
     def _delete_stack_wave(
         self,
@@ -2239,6 +2233,9 @@ class RunCleaner:
             str(s["StackName"])
             for s in self._list_owned_stacks(exclude_guard=True)
         }
+        if existing_names - {net_stack} or errors:
+            errors.append("refusing network removal until workload cleanup completes")
+            return
         if net_stack in existing_names:
             self._delete_stack_wave(
                 [net_stack], actions, errors, include_host_reservations=True

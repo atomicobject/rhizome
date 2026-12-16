@@ -42,7 +42,6 @@
                 "account:*",
                 "budgets:*",
                 "s3:PutAccountPublicAccessBlock",
-                "s3:DeleteAccountPublicAccessBlock",
                 "ec2:EnableEbsEncryptionByDefault",
                 "ec2:DisableEbsEncryptionByDefault",
                 "ec2:ModifyEbsDefaultKmsKeyId",
