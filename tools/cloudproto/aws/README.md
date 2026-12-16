@@ -34,7 +34,7 @@ The 4,000-note test connects the workstation driver, Go relay, ARM64 reader and 
 
 Use an independently verified account ID, the named Rhizome CLI profile and the experiment's US East (N. Virginia) region. Keep run IDs and inventory locally. The default preview makes no AWS calls. The forecast is a planning allowance, not a billing limit. It covers one run of each arm. Recalculate the remaining budget before any retry.
 
-Do not run a workload until the independent cleanup guard has passed its interruption rehearsal and implementation review. Stop if the trial needs changes to shared IAM roles or other pre-existing resources. KMS deletion is delayed. Record pending keys and scheduled deletion dates separately from deleted resources.
+Do not run a workload until the independent cleanup guard has passed its interruption rehearsal and implementation review. Stop if the trial needs unauthorized changes to shared IAM roles or other pre-existing resources. The optional ECS compute role exception below requires explicit authorization. KMS deletion is delayed. Record pending keys and scheduled deletion dates separately from deleted resources.
 
 ## Operator sequence
 
@@ -61,6 +61,8 @@ Once the implementation review clears live trials, run one arm at a time. The ru
 umask 077
 cloud_trial run --runtime managed --artifacts "$work/artifacts" > "$work/managed.jsonl"
 ```
+
+If only the ECS compute service-linked role is missing and its creation is authorized, add `--allow-ecs-compute-role` to the managed check and run. This lets [ECS create its role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles-instances.html) when it provisions a capacity provider. Record its absence before the run. Verify its removal after teardown, and only request manual deletion if this trial created it and no other providers use it in any region. The expiry Lambda cannot mutate shared roles.
 
 After reconciliation, repeat with `--runtime direct` and a separate output file. Only compare cold samples after both search and exact note readback succeeded. The reader process reports peak RSS through database open. This excludes the guest kernel, relay, temporary filesystem and host. Guest and host timestamps are diagnostics. The trusted workstation measures complete elapsed time. The log scan covers events available at scan time in the run's two authorizer groups and cleanup group. It cannot rule out delayed log delivery or other disclosure channels.
 

@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-The adapter never creates or modifies shared account IAM roles. Verify both service-linked roles exist in the target AWS account before running `create`:
+By default, the adapter requires both service-linked roles. The [operator runbook](../README.md) describes the opt-in for ECS to create the compute role. The base role is always required.
 
 - `AWSServiceRoleForECS` under `/aws-service-role/`
 - `AWSServiceRoleForECSCompute` under `/aws-service-role/`

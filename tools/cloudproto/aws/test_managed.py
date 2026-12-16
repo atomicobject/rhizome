@@ -1488,6 +1488,16 @@ def test_full_lifecycle_create_prepare_start_floor_healthy_stop_close(
     reattached.close()
 
 
+def test_compute_role_opt_in_keeps_base_role_mandatory() -> None:
+    aws = FakeAWS()
+    del aws.slrs["AWSServiceRoleForECSCompute"]
+    m = mod.Managed(FakeSession(aws), RUN_ID, BUCKET, NETWORK, allow_ecs_compute_role=True)
+    m._verify_service_linked_roles()
+    del aws.slrs["AWSServiceRoleForECS"]
+    with pytest.raises(mod.PrerequisiteError, match="AWSServiceRoleForECS"):
+        m._verify_service_linked_roles()
+
+
 def test_create_fails_closed_when_slr_missing(tmp_path: Path) -> None:
     aws = FakeAWS()
     del aws.slrs["AWSServiceRoleForECSCompute"]

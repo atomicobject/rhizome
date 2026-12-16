@@ -32,7 +32,16 @@ def settings(args):
     parser.add_argument("--runtime", choices=["managed", "direct"])
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--run-id")
+    parser.add_argument(
+        "--allow-ecs-compute-role",
+        action="store_true",
+        help="Permit ECS to bootstrap its missing shared compute role",
+    )
     opt = parser.parse_args(args)
+    if opt.allow_ecs_compute_role and (
+        opt.runtime != "managed" or opt.operation not in ("run", "check")
+    ):
+        parser.error("compute role bootstrap applies only to managed checks or trials")
     if opt.operation != "preview" and not opt.account:
         parser.error("provide the independently verified Rhizome account ID")
     if opt.operation in ("check", "run") and not opt.runtime:
@@ -150,7 +159,12 @@ def execute(args):
         close_guard(Guard(session, opt.run_id, opt.account))
         report("cleanup_finished")
         return
-    principal = preflight(session, opt.account, opt.runtime)
+    principal = preflight(
+        session,
+        opt.account,
+        opt.runtime,
+        allow_ecs_compute_role=opt.allow_ecs_compute_role,
+    )
     report("account_verified", runtime=opt.runtime)
     if opt.operation == "check":
         return
@@ -173,6 +187,7 @@ def execute(args):
         runtime=opt.runtime,
         forecast=forecast(),
         expiry_seconds=7200,
+        allow_ecs_compute_role=opt.allow_ecs_compute_role,
     )
     limits.bind(session)
     report("starting", run_id=run)
@@ -204,7 +219,7 @@ def execute(args):
             options = (
                 {"cpu_overcommit": True, "emit": report}
                 if opt.runtime == "direct"
-                else {}
+                else {"allow_ecs_compute_role": opt.allow_ecs_compute_role}
             )
             backend = Backend(session, run, guard.bucket, guard.network, **options)
             arn = issuer_role(session, run, principal)

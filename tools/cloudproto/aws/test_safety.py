@@ -33,6 +33,10 @@ class SafetyTests(unittest.TestCase):
         )
         self.assertEqual(self.client.get_role.call_count, 2)
 
+    def test_opt_in_only_relaxes_the_compute_prerequisite(self):
+        preflight(self.session, self.account, "managed", allow_ecs_compute_role=True)
+        self.client.get_role.assert_called_once_with(RoleName="AWSServiceRoleForECS")
+
     def test_wrong_account_and_root(self):
         with self.assertRaises(PermissionError):
             preflight(self.session, "1" * 12, "managed")

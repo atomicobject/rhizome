@@ -805,6 +805,7 @@ class Managed:
         bucket: str,
         network: dict[str, str],
         *,
+        allow_ecs_compute_role: bool = False,
         scale_in_after: int = 30,
         tmpfs_size_mib: int = MIN_TMPFS_MIB,
         reader_cpu: str = "512",
@@ -844,6 +845,7 @@ class Managed:
         self.repository_name = self.run
         self.reserve_family = f"{self.run}-reserve"
 
+        self._allow_ecs_compute_role = allow_ecs_compute_role
         self._scale_in_after = scale_in_after
         self._tmpfs_size_mib = tmpfs_size_mib
         self._reader_cpu = reader_cpu
@@ -1231,6 +1233,8 @@ class Managed:
                     )
             except ClientError as exc:
                 if _client_error_code(exc) == "NoSuchEntity":
+                    if self._allow_ecs_compute_role and role_name == "AWSServiceRoleForECSCompute":
+                        continue
                     missing.append(role_name)
                 else:
                     raise PrerequisiteError(f"failed checking service-linked role {role_name!r}: {exc}") from exc

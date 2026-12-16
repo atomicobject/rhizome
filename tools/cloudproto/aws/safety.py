@@ -64,11 +64,13 @@ def verify_account(session, expected):
     return caller["Arn"]
 
 
-def preflight(session, expected, runtime):
+def preflight(session, expected, runtime, *, allow_ecs_compute_role=False):
     principal = verify_account(session, expected)
     if runtime == "managed":
         # Creating a cluster in a new account can create a shared role.
         for role in ("AWSServiceRoleForECS", "AWSServiceRoleForECSCompute"):
+            if role == "AWSServiceRoleForECSCompute" and allow_ecs_compute_role:
+                continue
             session.client("iam").get_role(RoleName=role)
     ec2 = session.client("ec2")
     info = ec2.describe_instance_types(InstanceTypes=["m6g.large", "c6g.large"])
