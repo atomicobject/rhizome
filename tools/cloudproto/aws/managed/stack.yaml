@@ -1,0 +1,227 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Run-scoped Amazon ECS Managed Instances cluster, Nitro Sandbox capacity provider,
+  private ECR repository, and scoped IAM roles for SPEC-0149 confidential vault readers.
+
+Parameters:
+  RunId:
+    Type: String
+    AllowedPattern: "^rzm-[0-9a-f]{12}$"
+    ConstraintDescription: Must match rzm-<12 lowercase hex characters>.
+  HostSubnet:
+    Type: String
+    AllowedPattern: "^subnet-[0-9a-f]+$"
+    ConstraintDescription: Dedicated IPv4-only /28 subnet with 9 reserved ENIs leaving 2 host IPs.
+  SecurityGroup:
+    Type: String
+    AllowedPattern: "^sg-[0-9a-f]+$"
+    ConstraintDescription: Run-scoped VPC security group ID.
+  InstanceType:
+    Type: String
+    AllowedPattern: "^[a-z0-9]+\\.[a-z0-9]+$"
+    ConstraintDescription: Eligible Graviton ARM64 instance type supporting Nitro Enclaves in HostSubnet AZ.
+  InstanceVCpu:
+    Type: Number
+    MinValue: 2
+    MaxValue: 16
+  InstanceMemoryMiB:
+    Type: Number
+    MinValue: 4096
+    MaxValue: 65536
+  ScaleInAfter:
+    Type: Number
+    Default: 30
+    MinValue: 0
+    MaxValue: 60
+    ConstraintDescription: Short idle scale-in delay in seconds (0 to 60).
+
+Resources:
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref RunId
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+        - Key: Component
+          Value: managed
+
+  Repository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Ref RunId
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      ImageScanningConfiguration:
+        ScanOnPush: false
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+        - Key: Component
+          Value: managed
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${RunId}-ecs-instance-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonECSInstanceRolePolicyForManagedInstances
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+        - Key: Component
+          Value: managed
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub "${RunId}-ecs-instance-profile"
+      Roles:
+        - !Ref InstanceRole
+
+  InfrastructureRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${RunId}-ecs-infra-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonECSInfrastructureRolePolicyForManagedInstances
+      Policies:
+        - PolicyName: PassRunInstanceRole
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - iam:PassRole
+                Resource: !GetAtt InstanceRole.Arn
+                Condition:
+                  StringLike:
+                    iam:PassedToService:
+                      - ec2.amazonaws.com
+                      - ec2.*
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+        - Key: Component
+          Value: managed
+
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${RunId}-ecs-exec-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*"
+      Policies:
+        - PolicyName: PullRunEcrImages
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource: !GetAtt Repository.Arn
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+        - Key: Component
+          Value: managed
+
+  CapacityProvider:
+    Type: AWS::ECS::CapacityProvider
+    DependsOn:
+      - Cluster
+      - InstanceProfile
+      - InfrastructureRole
+    Properties:
+      Name: !Sub "${RunId}-managed-cp"
+      ClusterName: !Ref Cluster
+      ManagedInstancesProvider:
+        InfrastructureRoleArn: !GetAtt InfrastructureRole.Arn
+        PropagateTags: CAPACITY_PROVIDER
+        InfrastructureOptimization:
+          ScaleInAfter: !Ref ScaleInAfter
+        InstanceLaunchTemplate:
+          Ec2InstanceProfileArn: !GetAtt InstanceProfile.Arn
+          CapacityOptionType: ON_DEMAND
+          NitroEnclavesEnabled: true
+          NetworkConfiguration:
+            Subnets:
+              - !Ref HostSubnet
+            SecurityGroups:
+              - !Ref SecurityGroup
+          InstanceRequirements:
+            VCpuCount:
+              Min: !Ref InstanceVCpu
+              Max: !Ref InstanceVCpu
+            MemoryMiB:
+              Min: !Ref InstanceMemoryMiB
+              Max: !Ref InstanceMemoryMiB
+            CpuManufacturers:
+              - amazon-web-services
+            AllowedInstanceTypes:
+              - !Ref InstanceType
+            BareMetal: excluded
+            BurstablePerformance: excluded
+            LocalStorage: excluded
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+        - Key: Component
+          Value: managed
+
+Outputs:
+  ClusterName:
+    Value: !Ref Cluster
+  ClusterArn:
+    Value: !GetAtt Cluster.Arn
+  CapacityProviderName:
+    Value: !Ref CapacityProvider
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  RepositoryArn:
+    Value: !GetAtt Repository.Arn
+  TaskExecutionRoleArn:
+    Value: !GetAtt TaskExecutionRole.Arn
+  InfrastructureRoleArn:
+    Value: !GetAtt InfrastructureRole.Arn
+  InstanceRoleArn:
+    Value: !GetAtt InstanceRole.Arn
+  InstanceProfileArn:
+    Value: !GetAtt InstanceProfile.Arn

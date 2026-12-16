@@ -1,0 +1,11 @@
+FROM scratch
+COPY --chown=0:0 --chmod=0555 relay /relay
+COPY --chown=0:0 --chmod=0555 cloudguest /cloudguest
+COPY --chown=0:0 --chmod=0555 recipient /recipient
+COPY --chown=0:0 --chmod=0444 ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --chown=0:0 --chmod=1777 tmp /tmp
+ENV PATH=""
+ENV TMPDIR=/tmp
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+USER 0:0
+ENTRYPOINT ["/relay"]
