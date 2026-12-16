@@ -1,17 +1,17 @@
 """Run one bounded AWS comparison arm. Default mode is offline."""
 
 import argparse
-from contextlib import ExitStack
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import signal
 import sys
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
-from safety import Limits, REGION, forecast, preflight, verify_account
+from safety import REGION, Limits, forecast, preflight, verify_account
 
 
 def report(event, **fields):
@@ -96,8 +96,9 @@ def execute(args):
     if opt.operation == "check":
         return
 
-    from driver import exercise
     from guard import Guard
+
+    from driver import exercise
     from issuer import issuer_role
 
     if opt.runtime == "managed":
@@ -139,7 +140,7 @@ def execute(args):
 if __name__ == "__main__":
     try:
         execute(sys.argv[1:])
-    except (Exception, KeyboardInterrupt) as exc:
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001
         # SDK exception strings may embed identifiers, credentials or request bodies.
         report("failed", error=type(exc).__name__)
         raise SystemExit(1) from None

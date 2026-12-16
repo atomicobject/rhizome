@@ -1,8 +1,8 @@
 """Local admission limits for one synthetic, single-region AWS experiment."""
 
-from dataclasses import dataclass
 import math
 import re
+from dataclasses import dataclass
 from time import monotonic
 
 REGION = "us-east-1"

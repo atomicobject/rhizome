@@ -1,10 +1,10 @@
 """Single-driver ownership of a temporary reader fleet."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from threading import Lock
 from time import monotonic
-from typing import Callable
 
 
 class State(Enum):
