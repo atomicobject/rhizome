@@ -2273,6 +2273,8 @@ class RunCleaner:
                     if not is_not_found(exc):
                         errors.append(f"ecs:stop_task {task_arn}: {exc}")
 
+            if errors:
+                return
             if tasks or services:
                 drained = self._wait_until(
                     lambda cn=cname: len(
@@ -2289,6 +2291,7 @@ class RunCleaner:
                 )
                 if not drained:
                     errors.append(f"ecs:tasks did not drain in cluster {cname}")
+                    return
 
             for svc_arn in services:
                 try:
@@ -2297,6 +2300,9 @@ class RunCleaner:
                 except ClientError as exc:
                     if not is_not_found(exc):
                         errors.append(f"ecs:delete_service {svc_arn}: {exc}")
+
+        if errors:
+            return
 
         def retired():
             for name in cluster_names:
@@ -2337,6 +2343,9 @@ class RunCleaner:
             )
             if not retired:
                 errors.append("ecs:capacity_providers did not finish deleting")
+
+        if errors:
+            return
 
         for cname in cluster_names:
             try:

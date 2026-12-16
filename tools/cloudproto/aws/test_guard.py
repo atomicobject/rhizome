@@ -2881,11 +2881,7 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(aws.igws, {})
         _assert_unowned_intact(self, aws, unowned)
 
-    def test_unclean_residue_fails_and_keeps_expiry_guard_armed(self) -> None:
-        aws = FakeAWS()
-        guard = _new_guard(aws)
-        guard.install()
-
+    def _seed_managed_cleanup(self, aws: FakeAWS) -> tuple[str, str]:
         stack = f"{TEST_RUN}-managed"
         aws.stacks[stack] = {
             "StackName": stack, "StackStatus": "CREATE_COMPLETE",
@@ -2897,7 +2893,6 @@ class GuardTests(unittest.TestCase):
             "RoleName": infra, "Arn": f"arn:aws:iam::{TEST_ACCOUNT}:role/{infra}",
             "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}],
         }
-        aws.stuck_ecs_managed_retirement = True
         aws.ecs_clusters[TEST_RUN] = {
             "clusterName": TEST_RUN,
             "clusterArn": f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:cluster/{TEST_RUN}",
@@ -2914,6 +2909,37 @@ class GuardTests(unittest.TestCase):
             "status": "ACTIVE",
             "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
         }
+        return stack, infra
+
+    def test_stop_failure_before_first_host_retains_provider_for_retry(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws, wait_timeout_seconds=0.5)
+        guard.install()
+        stack, infra = self._seed_managed_cleanup(aws)
+        task = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task/{TEST_RUN}/pending"
+        aws.ecs_tasks[(TEST_RUN, task)] = {"taskArn": task, "lastStatus": "PROVISIONING"}
+        cleaner = guard._cleaner()
+        with (
+            mock.patch.object(
+                cleaner.client("ecs"), "stop_task",
+                side_effect=_client_error("AccessDeniedException", "denied", "StopTask"),
+            ),
+            self.assertRaises(ResidualResourcesError),
+        ):
+            cleaner.cleanup()
+        self.assertIn(f"{TEST_RUN}-cp", aws.ecs_capacity_providers)
+        self.assertIn(TEST_RUN, aws.ecs_clusters)
+        self.assertIn(stack, aws.stacks)
+        self.assertIn(infra, aws.iam_roles)
+        self.assertTrue(guard.close().is_clean)
+
+    def test_unclean_residue_fails_and_keeps_expiry_guard_armed(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        guard.install()
+
+        stack, infra = self._seed_managed_cleanup(aws)
+        aws.stuck_ecs_managed_retirement = True
         stuck_host = "i-stuckmanaged"
         aws.instances[stuck_host] = {
             "InstanceId": stuck_host,
