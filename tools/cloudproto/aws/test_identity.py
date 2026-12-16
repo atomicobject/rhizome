@@ -1284,6 +1284,18 @@ class TestProbesAndRecovery(unittest.TestCase):
         self.assertEqual(env.s3_objects, {})
         self.assertEqual(env.cfn_delete_calls, [f"{TEST_RUN}-identity", f"{TEST_RUN}-identity"])
 
+    def test_no_deletion_after_stack_ownership_changes(self):
+        env = FakeAWSEnvironment()
+        ident = _new_identity(env)
+        ident.create(["vault-0", "vault-1"])
+        stack = env.stacks[f"{TEST_RUN}-identity"]
+        stack["Tags"] = [{"Key": "RunId", "Value": "other"}]
+        stack["StackStatus"] = "ROLLBACK_COMPLETE"
+        with self.assertRaisesRegex(RuntimeError, "RunId"):
+            ident.close()
+        self.assertFalse(env.cfn_delete_calls)
+        self.assertFalse(env.s3_delete_calls)
+
     def test_close_refuses_account_mismatch_and_surfaces_delete_failed(self) -> None:
         env = FakeAWSEnvironment()
         ident = _new_identity(env)

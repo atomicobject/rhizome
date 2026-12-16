@@ -578,7 +578,11 @@ class Identity:
         stacks = resp.get("Stacks") or []
         if not stacks:
             return None
-        return stacks[0]
+        stack = stacks[0]
+        tags = {tag["Key"]: tag["Value"] for tag in stack.get("Tags", [])}
+        if stack.get("StackName") != self.stack_name or tags.get("RunId") != self.run:
+            raise RuntimeError("identity stack name or RunId mismatch")
+        return stack
 
     def _stack_failure_summary(self) -> str:
         try:
@@ -640,9 +644,6 @@ class Identity:
                 self._delete_stack_if_present()
                 existing = None
             elif status in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
-                stack_tags = {t.get("Key"): t.get("Value") for t in existing.get("Tags", [])}
-                if stack_tags.get("RunId") != self.run:
-                    raise RuntimeError(f"existing stack {self.stack_name} does not carry RunId={self.run}")
                 try:
                     cfn.update_stack(
                         StackName=self.stack_name,

@@ -193,9 +193,6 @@ Resources:
 
   AuthorizerFunction:
     Type: AWS::Lambda::Function
-    DependsOn:
-      - AuthorizerLogGroup
-      - AuthorizerRole
     Properties:
       FunctionName: !Sub "${RunId}-authorizer"
       Runtime: provided.al2023
@@ -222,9 +219,6 @@ Resources:
 
   AlwaysAllowFunction:
     Type: AWS::Lambda::Function
-    DependsOn:
-      - AlwaysAllowLogGroup
-      - AuthorizerRole
     Properties:
       FunctionName: !Sub "${RunId}-authorizer-always-allow"
       Runtime: provided.al2023
