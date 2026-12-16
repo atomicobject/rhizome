@@ -100,6 +100,7 @@
               "Effect": "Allow",
               "Action": [
                 "cloudformation:DeleteStack",
+                "ecs:DeleteTaskDefinitions",
                 "ecr:BatchDeleteImage",
                 "ecr:DeleteRepository",
                 "kms:DisableKey",
@@ -113,6 +114,12 @@
               "Resource": [
                 {
                   "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-*/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}:*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}-*:*"
                 },
                 {
                   "Fn::Sub": "arn:aws:ecr:us-east-1:${AWS::AccountId}:repository/${RunId}*"
@@ -132,6 +139,17 @@
                   "aws:ResourceTag/RunId": {
                     "Ref": "RunId"
                   }
+                }
+              }
+            },
+            {
+              "Sid": "AllowEcsDeregisterTaskDefinition",
+              "Effect": "Allow",
+              "Action": "ecs:DeregisterTaskDefinition",
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "us-east-1"
                 }
               }
             },
@@ -198,8 +216,6 @@
                 "ecs:PutClusterCapacityProviders",
                 "ecs:DeleteCluster",
                 "ecs:DeleteCapacityProvider",
-                "ecs:DeregisterTaskDefinition",
-                "ecs:DeleteTaskDefinitions",
                 "s3:ListBucket",
                 "s3:ListBucketVersions",
                 "s3:ListBucketMultipartUploads",
@@ -239,9 +255,6 @@
                 },
                 {
                   "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:capacity-provider/${RunId}*"
-                },
-                {
-                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}*"
                 },
                 {
                   "Fn::Sub": "arn:aws:s3:::${RunId}*"
@@ -342,6 +355,7 @@
                     "ecs:ListContainerInstances",
                     "ecs:DescribeContainerInstances",
                     "ecs:DescribeCapacityProviders",
+                    "ecs:ListTaskDefinitionFamilies",
                     "ecs:ListTaskDefinitions",
                     "ecs:DescribeTaskDefinition",
                     "ecs:ListTagsForResource",
@@ -426,9 +440,7 @@
                     "ecs:UpdateContainerInstancesState",
                     "ecs:PutClusterCapacityProviders",
                     "ecs:DeleteCluster",
-                    "ecs:DeleteCapacityProvider",
-                    "ecs:DeregisterTaskDefinition",
-                    "ecs:DeleteTaskDefinitions"
+                    "ecs:DeleteCapacityProvider"
                   ],
                   "Resource": [
                     {
@@ -445,13 +457,42 @@
                     },
                     {
                       "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:capacity-provider/${RunId}*"
-                    },
-                    {
-                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}*"
                     }
                   ],
                   "Condition": {
                     "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowEcsDeregisterTaskDefinition",
+                  "Effect": "Allow",
+                  "Action": "ecs:DeregisterTaskDefinition",
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedTaskDefinitionDelete",
+                  "Effect": "Allow",
+                  "Action": "ecs:DeleteTaskDefinitions",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}:*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}-*:*"
+                    }
+                  ],
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      },
                       "aws:RequestedRegion": "us-east-1"
                     }
                   }

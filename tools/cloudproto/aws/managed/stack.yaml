@@ -62,10 +62,45 @@ Resources:
         - Key: Component
           Value: managed
 
+  InstancePermissionsBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${RunId}-ecs-instance-boundary"
+      Description: !Sub "Run-scoped permissions boundary for ${RunId} ECS Managed Instances EC2 instance role."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowDiscoverPollEndpointInRegion
+            Effect: Allow
+            Action:
+              - ecs:DiscoverPollEndpoint
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: !Ref AWS::Region
+          - Sid: AllowRunClusterAgentState
+            Effect: Allow
+            Action:
+              - ecs:RegisterContainerInstance
+              - ecs:PutSystemLogEvents
+              - ecs:SubmitAttachmentStateChanges
+              - ecs:SubmitTaskStateChange
+            Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${RunId}"
+          - Sid: AllowRunContainerInstanceAgentChannels
+            Effect: Allow
+            Action:
+              - ecs:Poll
+              - ecs:StartTelemetrySession
+              - ecs:PutSystemLogEvents
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:container-instance/${RunId}/*"
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-set/${RunId}/*"
+
   InstanceRole:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${RunId}-ecs-instance-role"
+      PermissionsBoundary: !Ref InstancePermissionsBoundary
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -88,10 +123,121 @@ Resources:
       Roles:
         - !Ref InstanceRole
 
+  InfrastructurePermissionsBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${RunId}-ecs-infra-boundary"
+      Description: !Sub "Run-scoped permissions boundary for ${RunId} ECS Managed Instances infrastructure role."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCreateLaunchTemplateManaged
+            Effect: Allow
+            Action:
+              - ec2:CreateLaunchTemplate
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/*"
+            Condition:
+              StringEquals:
+                aws:RequestTag/AmazonECSManaged: "true"
+          - Sid: AllowManageEcsLaunchTemplates
+            Effect: Allow
+            Action:
+              - ec2:CreateLaunchTemplateVersion
+              - ec2:ModifyLaunchTemplate
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/*"
+            Condition:
+              StringEquals:
+                ec2:ManagedResourceOperator: ecs.amazonaws.com
+          - Sid: AllowProvisionManagedCompute
+            Effect: Allow
+            Action:
+              - ec2:CreateFleet
+              - ec2:RunInstances
+              - ec2:CreateVolume
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:fleet/*"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*"
+            Condition:
+              StringEquals:
+                aws:RequestTag/AmazonECSManaged: "true"
+          - Sid: AllowManagedLaunchTemplates
+            Effect: Allow
+            Action:
+              - ec2:CreateFleet
+              - ec2:RunInstances
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/*"
+            Condition:
+              StringEquals:
+                ec2:ResourceTag/AmazonECSManaged: "true"
+          - Sid: AllowRunHostSubnetAndSecurityGroupOnly
+            Effect: Allow
+            Action:
+              - ec2:CreateFleet
+              - ec2:RunInstances
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${HostSubnet}"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/${SecurityGroup}"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}::image/*"
+              - !Sub "arn:${AWS::Partition}:resource-groups:${AWS::Region}:${AWS::AccountId}:group/*"
+          - Sid: AllowTagOnCreateManagedCompute
+            Effect: Allow
+            Action:
+              - ec2:CreateTags
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:fleet/*"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/*"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*"
+            Condition:
+              StringEquals:
+                ec2:CreateAction:
+                  - CreateFleet
+                  - CreateLaunchTemplate
+                  - RunInstances
+                  - CreateVolume
+          - Sid: AllowPassRunInstanceRoleOnly
+            Effect: Allow
+            Action:
+              - iam:PassRole
+            Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${RunId}-ecs-instance-role"
+            Condition:
+              StringLike:
+                iam:PassedToService:
+                  - ec2.amazonaws.com
+                  - ec2.*
+          - Sid: AllowReadOnlyInfraDiscoveryInRegion
+            Effect: Allow
+            Action:
+              - ec2:DescribeInstances
+              - ec2:DescribeInstanceTypes
+              - ec2:DescribeLaunchTemplates
+              - ec2:DescribeNetworkInterfaces
+              - ec2:DescribeInstanceTypeOfferings
+              - ec2:DescribeAvailabilityZones
+              - ec2:DescribeSecurityGroups
+              - ec2:DescribeSubnets
+              - ec2:DescribeVpcs
+              - ec2:DescribeCapacityReservations
+              - resource-groups:ListGroupResources
+              - cloudformation:DescribeStacks
+              - cloudformation:ListStackResources
+              - tag:GetResources
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: !Ref AWS::Region
+
   InfrastructureRole:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${RunId}-ecs-infra-role"
+      PermissionsBoundary: !Ref InfrastructurePermissionsBoundary
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -126,10 +272,35 @@ Resources:
         - Key: Component
           Value: managed
 
+  TaskExecutionPermissionsBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${RunId}-ecs-exec-boundary"
+      Description: !Sub "Run-scoped permissions boundary for ${RunId} ECS task execution role."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowEcrAuthTokenInRegion
+            Effect: Allow
+            Action:
+              - ecr:GetAuthorizationToken
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: !Ref AWS::Region
+          - Sid: AllowPullRunEcrRepositoryOnly
+            Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:GetDownloadUrlForLayer
+              - ecr:BatchGetImage
+            Resource: !GetAtt Repository.Arn
+
   TaskExecutionRole:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${RunId}-ecs-exec-role"
+      PermissionsBoundary: !Ref TaskExecutionPermissionsBoundary
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -215,9 +386,15 @@ Outputs:
     Value: !GetAtt Repository.Arn
   TaskExecutionRoleArn:
     Value: !GetAtt TaskExecutionRole.Arn
+  TaskExecutionPermissionsBoundaryArn:
+    Value: !Ref TaskExecutionPermissionsBoundary
   InfrastructureRoleArn:
     Value: !GetAtt InfrastructureRole.Arn
+  InfrastructurePermissionsBoundaryArn:
+    Value: !Ref InfrastructurePermissionsBoundary
   InstanceRoleArn:
     Value: !GetAtt InstanceRole.Arn
+  InstancePermissionsBoundaryArn:
+    Value: !Ref InstancePermissionsBoundary
   InstanceProfileArn:
     Value: !GetAtt InstanceProfile.Arn

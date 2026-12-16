@@ -14,6 +14,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +41,10 @@ SUBNET_ID_RE = re.compile(r"^subnet-[0-9a-f]{8,}$")
 SG_ID_RE = re.compile(r"^sg-[0-9a-f]{8,}$")
 VPC_ID_RE = re.compile(r"^vpc-[0-9a-f]{8,}$")
 SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(\./)?(\S+)$")
+TASK_DEF_ARN_RE = re.compile(r"^arn:aws:ecs:([a-z0-9-]+):([0-9]{12}):task-definition/([^:/]+):([0-9]+)$")
+
+IAM_MANAGED_POLICY_MAX_CHARS = 6144
+TASK_DEFINITION_STATUSES: tuple[str, ...] = ("ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS")
 
 REQUIRED_ARTIFACTS = ("relay", "cloudguest", "recipient", "ca-certificates.crt")
 REQUIRED_ELF_BINARIES = ("relay", "cloudguest", "recipient")
@@ -139,6 +144,32 @@ class PreparedVault:
     image_ref: str
     pcr17: str
     attestation_policy_b64: str
+    task_boundary_name: str = ""
+    task_boundary_arn: str = ""
+
+
+@dataclass(frozen=True)
+class TaskDefinitionCleanupEvidence:
+    families_checked: tuple[str, ...] = ()
+    deregistered: tuple[str, ...] = ()
+    delete_requested: tuple[str, ...] = ()
+    delete_in_progress_seen: tuple[str, ...] = ()
+    delete_in_progress_remaining: tuple[str, ...] = ()
+    remaining_active: tuple[str, ...] = ()
+    remaining_inactive: tuple[str, ...] = ()
+    failures: tuple[dict[str, str], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "families_checked": list(self.families_checked),
+            "deregistered": list(self.deregistered),
+            "delete_requested": list(self.delete_requested),
+            "delete_in_progress_seen": list(self.delete_in_progress_seen),
+            "delete_in_progress_remaining": list(self.delete_in_progress_remaining),
+            "remaining_active": list(self.remaining_active),
+            "remaining_inactive": list(self.remaining_inactive),
+            "failures": [dict(item) for item in self.failures],
+        }
 
 
 @dataclass(frozen=True)
@@ -246,6 +277,20 @@ def vault_slug(vault: str) -> str:
     return f"{cleaned}-{suffix}"
 
 
+def has_run_prefix(name: str, run: str) -> bool:
+    return bool(name) and (name == run or name.startswith(f"{run}-"))
+
+
+def parse_task_definition_arn(arn: str) -> tuple[str, str, str, str] | None:
+    if not isinstance(arn, str):
+        return None
+    match = TASK_DEF_ARN_RE.match(arn)
+    if not match:
+        return None
+    region, account_id, family, revision = match.groups()
+    return region, account_id, family, revision
+
+
 def inspect_elf_header(path: Path) -> tuple[int, bool]:
     """Return (e_machine, is_static) for a 64-bit little-endian Linux ELF binary."""
     if not path.is_file():
@@ -314,6 +359,34 @@ def build_vault_task_policy(bucket: str, vault: str) -> dict[str, Any]:
             },
         ],
     }
+
+
+def build_vault_task_permissions_boundary(bucket: str, vault: str) -> dict[str, Any]:
+    """Build a vault-scoped IAM permissions boundary capping the task role to one vault's S3 paths."""
+    return build_vault_task_policy(bucket, vault)
+
+
+def _decode_iam_policy_document(raw: Any) -> dict[str, Any] | None:
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str):
+        try:
+            decoded = json.loads(urllib.parse.unquote(raw))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return None
+        if isinstance(decoded, Mapping):
+            return dict(decoded)
+    return None
+
+
+def _is_task_definition_not_found(exc: ClientError) -> bool:
+    code = _client_error_code(exc)
+    if code == "ResourceNotFoundException":
+        return True
+    msg = _client_error_message(exc).lower()
+    return code in ("ClientException", "InvalidParameterException") and any(
+        needle in msg for needle in ("not found", "does not exist", "unable to describe", "cannot find")
+    )
 
 
 def build_task_trust_policy(account_id: str, region: str) -> dict[str, Any]:
@@ -796,6 +869,7 @@ class Managed:
         self._prepared: dict[str, PreparedVault] = {}
         self._verified_genpolicy: tuple[Path, str] | None = None
         self._genpolicy_docker_image: str | None = None
+        self.last_task_definition_cleanup: TaskDefinitionCleanupEvidence | None = None
 
     def create(self, artifacts: Path) -> dict[str, Any]:
         artifact_paths = validate_artifacts_dir(Path(artifacts))
@@ -808,6 +882,7 @@ class Managed:
 
         outputs = self._ensure_stack(existing_stack, selected)
         self._verify_capacity_provider()
+        self._verify_stack_role_boundaries(outputs)
 
         repo_uri = outputs["RepositoryUri"]
         self._docker_login_ecr(account_id, repo_uri)
@@ -835,7 +910,7 @@ class Managed:
         outputs = self._ensure_stack_outputs()
         reader_image = self._resolve_reader_image(outputs["RepositoryUri"])
 
-        role_name, role_arn = self._ensure_vault_task_role(vault_id)
+        role_name, role_arn, boundary_name, boundary_arn = self._ensure_vault_task_role(vault_id)
         unsigned_td = build_reader_task_definition(
             run=self.run,
             vault=vault_id,
@@ -916,6 +991,8 @@ class Managed:
             image_ref=reader_image,
             pcr17=pcr17,
             attestation_policy_b64=attestation_b64,
+            task_boundary_name=boundary_name,
+            task_boundary_arn=boundary_arn,
         )
         return {"pcr17": pcr17, "pcr8_service_name": EXPECTED_PCR8_SERVICE_NAME}
 
@@ -1098,8 +1175,7 @@ class Managed:
         return True
 
     def close(self) -> None:
-        if self._describe_stack_if_exists() is None:
-            return
+        stack = self._describe_stack_if_exists()
         errors: list[str] = []
 
         def run_step(label: str, fn: Callable[[], None]) -> bool:
@@ -1110,12 +1186,14 @@ class Managed:
                 errors.append(f"{label}: {exc}")
                 return False
 
-        run_step("stop_tasks", self._stop_all_cluster_tasks)
-        run_step("drain_hosts", self._wait_for_zero_hosts)
+        if stack is not None:
+            run_step("stop_tasks", self._stop_all_cluster_tasks)
+            run_step("drain_hosts", self._wait_for_zero_hosts)
         run_step("task_definitions", self._cleanup_task_definitions)
         run_step("vault_task_roles", self._cleanup_vault_task_roles)
-        run_step("ecr_empty", self._empty_ecr_repository)
-        run_step("delete_stack", self._delete_stack_and_wait)
+        if stack is not None:
+            run_step("ecr_empty", self._empty_ecr_repository)
+            run_step("delete_stack", self._delete_stack_and_wait)
 
         self._prepared.clear()
         self._stack_outputs = None
@@ -1509,6 +1587,37 @@ class Managed:
         if local_storage.get("useLocalStorage") is True:
             raise HostCapError("capacity provider cannot enable useLocalStorage alongside Nitro Sandboxes")
 
+    def _verify_stack_role_boundaries(self, outputs: Mapping[str, str]) -> None:
+        account_id = self._get_account_id()
+        expected_roles = (
+            (
+                f"{self.run}-ecs-instance-role",
+                outputs.get("InstancePermissionsBoundaryArn")
+                or f"arn:aws:iam::{account_id}:policy/{self.run}-ecs-instance-boundary",
+            ),
+            (
+                f"{self.run}-ecs-infra-role",
+                outputs.get("InfrastructurePermissionsBoundaryArn")
+                or f"arn:aws:iam::{account_id}:policy/{self.run}-ecs-infra-boundary",
+            ),
+            (
+                f"{self.run}-ecs-exec-role",
+                outputs.get("TaskExecutionPermissionsBoundaryArn")
+                or f"arn:aws:iam::{account_id}:policy/{self.run}-ecs-exec-boundary",
+            ),
+        )
+        for role_name, expected_boundary_arn in expected_roles:
+            try:
+                role = (self._iam.get_role(RoleName=role_name) or {}).get("Role") or {}
+            except ClientError as exc:
+                raise ValidationError(f"managed stack role {role_name!r} could not be verified: {exc}") from exc
+            actual_boundary = (role.get("PermissionsBoundary") or {}).get("PermissionsBoundaryArn")
+            if actual_boundary != expected_boundary_arn:
+                raise ValidationError(
+                    f"managed stack role {role_name!r} permissions boundary mismatch: "
+                    f"expected {expected_boundary_arn!r}, got {actual_boundary!r}"
+                )
+
     def _docker_login_ecr(self, account_id: str, repo_uri: str) -> None:
         resp = self._ecr.get_authorization_token(registryIds=[account_id])
         auth_data = resp.get("authorizationData") or []
@@ -1661,22 +1770,93 @@ class Managed:
             self._pause_image_ref = self._resolve_ecr_image(repo_uri, "pause-", "pause")
         return self._pause_image_ref
 
-    def _ensure_vault_task_role(self, vault: str) -> tuple[str, str]:
+    def _ensure_vault_task_boundary_policy(self, vault: str) -> tuple[str, str]:
+        account_id = self._get_account_id()
+        policy_name = f"{self.run}-task-{vault_slug(vault)}-boundary"
+        expected_doc = build_vault_task_permissions_boundary(self.bucket, vault)
+        policy_doc = json.dumps(expected_doc, separators=(",", ":"), sort_keys=True)
+        if len(policy_doc) > IAM_MANAGED_POLICY_MAX_CHARS:
+            raise ValidationError(
+                f"vault task permissions boundary {policy_name!r} exceeds IAM {IAM_MANAGED_POLICY_MAX_CHARS} char limit"
+            )
+        policy_arn = f"arn:aws:iam::{account_id}:policy/{policy_name}"
+        try:
+            resp = self._iam.get_policy(PolicyArn=policy_arn)
+            policy = resp.get("Policy") or {}
+            tags = _tags_to_dict(policy.get("Tags"))
+            if tags.get("RunId") != self.run or tags.get("Vault") != vault or tags.get("Role") != "reader-task-boundary":
+                raise ManagedError("refusing to change a policy outside this run")
+            default_ver = str(policy.get("DefaultVersionId", ""))
+            if default_ver:
+                ver_resp = self._iam.get_policy_version(PolicyArn=policy_arn, VersionId=default_ver)
+                current_doc = _decode_iam_policy_document((ver_resp.get("PolicyVersion") or {}).get("Document"))
+                if current_doc != expected_doc:
+                    versions: list[dict[str, Any]] = []
+                    marker: str | None = None
+                    while True:
+                        v_kwargs: dict[str, Any] = {"PolicyArn": policy_arn}
+                        if marker:
+                            v_kwargs["Marker"] = marker
+                        v_resp = self._iam.list_policy_versions(**v_kwargs)
+                        versions.extend(v_resp.get("Versions") or [])
+                        if v_resp.get("IsTruncated"):
+                            marker = v_resp.get("Marker")
+                        else:
+                            break
+                    if len(versions) >= 5:
+                        non_default = [v for v in versions if not v.get("IsDefaultVersion")]
+                        if non_default:
+                            non_default.sort(key=lambda v: str(v.get("CreateDate", "")))
+                            self._iam.delete_policy_version(
+                                PolicyArn=policy_arn, VersionId=str(non_default[0]["VersionId"])
+                            )
+                    self._iam.create_policy_version(
+                        PolicyArn=policy_arn,
+                        PolicyDocument=policy_doc,
+                        SetAsDefault=True,
+                    )
+            return policy_name, str(policy.get("Arn") or policy_arn)
+        except ClientError as exc:
+            if _client_error_code(exc) != "NoSuchEntity":
+                raise
+            resp = self._iam.create_policy(
+                PolicyName=policy_name,
+                PolicyDocument=policy_doc,
+                Description=f"Scoped permissions boundary for {self.run} vault {vault} task role",
+                Tags=[
+                    {"Key": "RunId", "Value": self.run},
+                    {"Key": "Vault", "Value": vault},
+                    {"Key": "Role", "Value": "reader-task-boundary"},
+                ],
+            )
+            created_arn = str((resp.get("Policy") or {}).get("Arn") or policy_arn)
+            return policy_name, created_arn
+
+    def _ensure_vault_task_role(self, vault: str) -> tuple[str, str, str, str]:
         account_id = self._get_account_id()
         role_name = f"{self.run}-task-{vault_slug(vault)}"
+        boundary_name, boundary_arn = self._ensure_vault_task_boundary_policy(vault)
         trust_doc = json.dumps(build_task_trust_policy(account_id, self.region), sort_keys=True)
         try:
             resp = self._iam.get_role(RoleName=role_name)
-            tags = _tags_to_dict(resp["Role"].get("Tags"))
+            role = resp["Role"]
+            tags = _tags_to_dict(role.get("Tags"))
             if tags.get("RunId") != self.run or tags.get("Vault") != vault or tags.get("Role") != "reader-task":
                 raise ManagedError("refusing to change a role outside this run")
-            role_arn = str(resp["Role"]["Arn"])
+            actual_boundary = (role.get("PermissionsBoundary") or {}).get("PermissionsBoundaryArn")
+            if actual_boundary != boundary_arn:
+                self._iam.put_role_permissions_boundary(
+                    RoleName=role_name,
+                    PermissionsBoundary=boundary_arn,
+                )
+            role_arn = str(role["Arn"])
         except ClientError as exc:
             if _client_error_code(exc) != "NoSuchEntity":
                 raise
             resp = self._iam.create_role(
                 RoleName=role_name,
                 AssumeRolePolicyDocument=trust_doc,
+                PermissionsBoundary=boundary_arn,
                 Description=f"Scoped read/mailbox task role for {self.run} vault {vault}",
                 Tags=[
                     {"Key": "RunId", "Value": self.run},
@@ -1692,7 +1872,7 @@ class Managed:
             PolicyName="VaultMailboxReadOnly",
             PolicyDocument=policy_doc,
         )
-        return role_name, role_arn
+        return role_name, role_arn, boundary_name, boundary_arn
 
     def _resolve_verified_genpolicy(self) -> tuple[Path, str]:
         if self._verified_genpolicy is not None:
@@ -1990,37 +2170,187 @@ class Managed:
             self._sleep(self._poll_interval_s)
 
     def _cleanup_task_definitions(self) -> None:
-        for status in ("ACTIVE",):
-            for td_arn in self._list_run_task_definitions(status):
-                self._ecs.deregister_task_definition(taskDefinition=td_arn)
+        families_checked: set[str] = set()
+        deregistered: list[str] = []
+        delete_requested: list[str] = []
+        delete_in_progress_seen: set[str] = set()
+        failures: list[dict[str, str]] = []
 
-        inactive = self._list_run_task_definitions("INACTIVE")
+        families = self._list_run_task_definition_families()
+        families_checked.update(families)
+        active = self._list_run_task_definitions("ACTIVE", families=families)
+        for td_arn in active:
+            try:
+                self._ecs.deregister_task_definition(taskDefinition=td_arn)
+                deregistered.append(td_arn)
+            except ClientError as exc:
+                if _is_task_definition_not_found(exc):
+                    continue
+                failures.append(
+                    {
+                        "arn": td_arn,
+                        "reason": _client_error_code(exc) or "DeregisterError",
+                        "detail": _client_error_message(exc),
+                    }
+                )
+
+        families = self._list_run_task_definition_families()
+        families_checked.update(families)
+        inactive = self._list_run_task_definitions("INACTIVE", families=families)
         for start in range(0, len(inactive), 10):
             batch = inactive[start : start + 10]
-            resp = self._ecs.delete_task_definitions(taskDefinitions=batch)
-            failures = resp.get("failures") or []
-            if failures:
-                raise CleanupError(f"delete_task_definitions failures: {failures!r}")
+            delete_requested.extend(batch)
+            try:
+                resp = self._ecs.delete_task_definitions(taskDefinitions=batch)
+            except ClientError as exc:
+                if _is_task_definition_not_found(exc):
+                    continue
+                failures.append(
+                    {
+                        "arn": ",".join(batch),
+                        "reason": _client_error_code(exc) or "DeleteError",
+                        "detail": _client_error_message(exc),
+                    }
+                )
+                continue
+            for item in resp.get("failures") or []:
+                failures.append(
+                    {
+                        "arn": str(item.get("arn", "")),
+                        "reason": str(item.get("reason", "")),
+                        "detail": str(item.get("detail", "")),
+                    }
+                )
+            for td in resp.get("taskDefinitions") or []:
+                if td.get("status") == "DELETE_IN_PROGRESS" and td.get("taskDefinitionArn"):
+                    delete_in_progress_seen.add(str(td["taskDefinitionArn"]))
 
-    def _list_run_task_definitions(self, status: str) -> list[str]:
-        arns: list[str] = []
+        dip_remaining = self._list_run_task_definitions("DELETE_IN_PROGRESS")
+        delete_in_progress_seen.update(dip_remaining)
+        if dip_remaining:
+            deadline = self._monotonic() + self._drain_timeout_s
+            while dip_remaining and self._monotonic() < deadline:
+                self._sleep(self._poll_interval_s)
+                dip_remaining = self._list_run_task_definitions("DELETE_IN_PROGRESS")
+                delete_in_progress_seen.update(dip_remaining)
+
+        post_families = self._list_run_task_definition_families()
+        families_checked.update(post_families)
+        remaining_active = self._list_run_task_definitions("ACTIVE", families=post_families)
+        remaining_inactive = self._list_run_task_definitions("INACTIVE", families=post_families)
+
+        self.last_task_definition_cleanup = TaskDefinitionCleanupEvidence(
+            families_checked=tuple(sorted(families_checked)),
+            deregistered=tuple(deregistered),
+            delete_requested=tuple(delete_requested),
+            delete_in_progress_seen=tuple(sorted(delete_in_progress_seen)),
+            delete_in_progress_remaining=tuple(sorted(dip_remaining)),
+            remaining_active=tuple(sorted(remaining_active)),
+            remaining_inactive=tuple(sorted(remaining_inactive)),
+            failures=tuple(failures),
+        )
+
+        error_parts: list[str] = []
+        if failures:
+            error_parts.append(f"delete_task_definitions failures: {failures!r}")
+        if dip_remaining:
+            error_parts.append(f"task definitions still DELETE_IN_PROGRESS: {sorted(dip_remaining)!r}")
+        if remaining_active:
+            error_parts.append(f"task definitions still ACTIVE: {sorted(remaining_active)!r}")
+        if remaining_inactive:
+            error_parts.append(f"task definitions still INACTIVE: {sorted(remaining_inactive)!r}")
+        if error_parts:
+            raise CleanupError("; ".join(error_parts))
+
+    def _list_run_task_definition_families(self) -> list[str]:
+        families: set[str] = set()
         next_token: str | None = None
         while True:
-            kwargs: dict[str, Any] = {"familyPrefix": f"{self.run}-", "status": status}
+            kwargs: dict[str, Any] = {"familyPrefix": self.run, "status": "ALL"}
             if next_token:
                 kwargs["nextToken"] = next_token
-            resp = self._ecs.list_task_definitions(**kwargs)
-            for arn in resp.get("taskDefinitionArns") or []:
-                tags = self._ecs.list_tags_for_resource(resourceArn=arn).get("tags")
-                if _tags_to_dict(tags).get("RunId") == self.run:
-                    arns.append(arn)
+            resp = self._ecs.list_task_definition_families(**kwargs)
+            for family in resp.get("families") or []:
+                fam = str(family)
+                if has_run_prefix(fam, self.run):
+                    families.add(fam)
             next_token = resp.get("nextToken")
             if not next_token:
                 break
-        return arns
+        return sorted(families)
+
+    def _is_owned_task_definition_arn(self, arn: str, account_id: str) -> bool:
+        parsed = parse_task_definition_arn(arn)
+        if parsed is None:
+            return False
+        region, arn_account, family, _ = parsed
+        return region == self.region and arn_account == account_id and has_run_prefix(family, self.run)
+
+    def _list_run_task_definitions(
+        self, status: str, *, families: Sequence[str] | None = None
+    ) -> list[str]:
+        if status not in TASK_DEFINITION_STATUSES:
+            raise ValidationError(f"unsupported task definition status: {status!r}")
+        account_id = self._get_account_id()
+        target_families = (
+            list(families) if families is not None else self._list_run_task_definition_families()
+        )
+        candidate_arns: list[str] = []
+        seen_candidates: set[str] = set()
+
+        for family in target_families:
+            if not has_run_prefix(family, self.run):
+                continue
+            next_token: str | None = None
+            while True:
+                kwargs: dict[str, Any] = {"familyPrefix": family, "status": status}
+                if next_token:
+                    kwargs["nextToken"] = next_token
+                resp = self._ecs.list_task_definitions(**kwargs)
+                for arn in resp.get("taskDefinitionArns") or []:
+                    arn_str = str(arn)
+                    if arn_str not in seen_candidates and self._is_owned_task_definition_arn(
+                        arn_str, account_id
+                    ):
+                        seen_candidates.add(arn_str)
+                        candidate_arns.append(arn_str)
+                next_token = resp.get("nextToken")
+                if not next_token:
+                    break
+
+        if status == "DELETE_IN_PROGRESS":
+            next_token = None
+            while True:
+                kwargs = {"status": "DELETE_IN_PROGRESS"}
+                if next_token:
+                    kwargs["nextToken"] = next_token
+                resp = self._ecs.list_task_definitions(**kwargs)
+                for arn in resp.get("taskDefinitionArns") or []:
+                    arn_str = str(arn)
+                    if arn_str not in seen_candidates and self._is_owned_task_definition_arn(
+                        arn_str, account_id
+                    ):
+                        seen_candidates.add(arn_str)
+                        candidate_arns.append(arn_str)
+                next_token = resp.get("nextToken")
+                if not next_token:
+                    break
+
+        owned: list[str] = []
+        for arn in candidate_arns:
+            try:
+                tags = self._ecs.list_tags_for_resource(resourceArn=arn).get("tags")
+            except ClientError as exc:
+                if _is_task_definition_not_found(exc):
+                    continue
+                raise
+            if _tags_to_dict(tags).get("RunId") == self.run:
+                owned.append(arn)
+        return owned
 
     def _cleanup_vault_task_roles(self) -> None:
         role_names: set[str] = {p.task_role_name for p in self._prepared.values()}
+        boundary_arns: set[str] = {p.task_boundary_arn for p in self._prepared.values() if p.task_boundary_arn}
         prefix = f"{self.run}-task-"
         marker: str | None = None
         while True:
@@ -2043,6 +2373,11 @@ class Managed:
                 tags = _tags_to_dict(role.get("Tags"))
                 if tags.get("RunId") != self.run or tags.get("Role") != "reader-task":
                     continue
+                pb_arn = (role.get("PermissionsBoundary") or {}).get("PermissionsBoundaryArn")
+                if isinstance(pb_arn, str) and pb_arn.endswith("-boundary"):
+                    policy_name = pb_arn.rsplit("/", 1)[-1]
+                    if policy_name.startswith(prefix):
+                        boundary_arns.add(pb_arn)
                 pol_marker: str | None = None
                 while True:
                     pol_kwargs: dict[str, Any] = {"RoleName": role_name}
@@ -2068,6 +2403,50 @@ class Managed:
                     else:
                         break
                 self._iam.delete_role(RoleName=role_name)
+            except ClientError as exc:
+                if _client_error_code(exc) == "NoSuchEntity":
+                    continue
+                raise
+
+        pol_list_marker: str | None = None
+        while True:
+            pol_list_kwargs: dict[str, Any] = {"Scope": "Local"}
+            if pol_list_marker:
+                pol_list_kwargs["Marker"] = pol_list_marker
+            pol_list_resp = self._iam.list_policies(**pol_list_kwargs)
+            for pol in pol_list_resp.get("Policies") or []:
+                pol_name = str(pol.get("PolicyName", ""))
+                pol_arn = str(pol.get("Arn", ""))
+                if pol_name.startswith(prefix) and pol_name.endswith("-boundary") and pol_arn:
+                    boundary_arns.add(pol_arn)
+            if pol_list_resp.get("IsTruncated"):
+                pol_list_marker = pol_list_resp.get("Marker")
+            else:
+                break
+
+        for policy_arn in sorted(boundary_arns):
+            try:
+                pol_detail = (self._iam.get_policy(PolicyArn=policy_arn) or {}).get("Policy") or {}
+                pol_tags = _tags_to_dict(pol_detail.get("Tags"))
+                if pol_tags.get("RunId") != self.run or pol_tags.get("Role") != "reader-task-boundary":
+                    continue
+                ver_marker: str | None = None
+                while True:
+                    ver_kwargs: dict[str, Any] = {"PolicyArn": policy_arn}
+                    if ver_marker:
+                        ver_kwargs["Marker"] = ver_marker
+                    ver_resp = self._iam.list_policy_versions(**ver_kwargs)
+                    for version in ver_resp.get("Versions") or []:
+                        if not version.get("IsDefaultVersion") and version.get("VersionId"):
+                            self._iam.delete_policy_version(
+                                PolicyArn=policy_arn,
+                                VersionId=str(version["VersionId"]),
+                            )
+                    if ver_resp.get("IsTruncated"):
+                        ver_marker = ver_resp.get("Marker")
+                    else:
+                        break
+                self._iam.delete_policy(PolicyArn=policy_arn)
             except ClientError as exc:
                 if _client_error_code(exc) == "NoSuchEntity":
                     continue

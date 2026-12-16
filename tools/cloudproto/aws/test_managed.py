@@ -8,6 +8,7 @@ import json
 import struct
 import subprocess
 import tarfile
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -165,6 +166,8 @@ class FakeAWS:
         self.roles: dict[str, dict[str, Any]] = {}
         self.role_inline_policies: dict[str, dict[str, str]] = {}
         self.role_attached_policies: dict[str, list[dict[str, str]]] = {}
+        self.policies: dict[str, dict[str, Any]] = {}
+        self.iam_page_size: int | None = None
 
         self.subnets: dict[str, dict[str, Any]] = {
             NETWORK["HostSubnet"]: {
@@ -248,6 +251,10 @@ class FakeAWS:
         self.task_def_revs: dict[str, int] = {}
         self.mutate_registered_td: Any = None
         self.delete_task_def_failures: list[dict[str, Any]] = []
+        self.delete_task_def_failures_by_arn: dict[str, dict[str, Any]] = {}
+        self.task_def_delete_in_progress_polls: dict[str, int] = {}
+        self.ecs_page_size: int | None = None
+        self.omit_dip_only_families_from_family_list: bool = False
 
         self.tasks: dict[str, dict[str, Any]] = {}
         self._task_seq = 0
@@ -323,17 +330,184 @@ class _FakeIAM:
     def create_role(self, **kwargs: Any) -> dict[str, Any]:
         self._aws.record("iam", "create_role", kwargs)
         name = kwargs["RoleName"]
-        role = {
+        pb_arn = kwargs.get("PermissionsBoundary")
+        if pb_arn is not None and pb_arn not in self._aws.policies:
+            raise client_error("NoSuchEntity", f"policy {pb_arn} not found", "CreateRole")
+        role: dict[str, Any] = {
             "RoleName": name,
             "Path": "/",
             "Arn": f"arn:aws:iam::{self._aws.account_id}:role/{name}",
             "AssumeRolePolicyDocument": kwargs["AssumeRolePolicyDocument"],
             "Tags": kwargs.get("Tags", []),
         }
+        if pb_arn is not None:
+            role["PermissionsBoundary"] = {
+                "PermissionsBoundaryType": "Policy",
+                "PermissionsBoundaryArn": pb_arn,
+            }
         self._aws.roles[name] = role
         self._aws.role_inline_policies.setdefault(name, {})
         self._aws.role_attached_policies.setdefault(name, [])
-        return {"Role": role}
+        return {"Role": copy.deepcopy(role)}
+
+    def put_role_permissions_boundary(self, *, RoleName: str, PermissionsBoundary: str) -> dict[str, Any]:
+        self._aws.record(
+            "iam",
+            "put_role_permissions_boundary",
+            {"RoleName": RoleName, "PermissionsBoundary": PermissionsBoundary},
+        )
+        if RoleName not in self._aws.roles:
+            raise client_error("NoSuchEntity", f"role {RoleName} not found", "PutRolePermissionsBoundary")
+        if PermissionsBoundary not in self._aws.policies:
+            raise client_error("NoSuchEntity", f"policy {PermissionsBoundary} not found", "PutRolePermissionsBoundary")
+        self._aws.roles[RoleName]["PermissionsBoundary"] = {
+            "PermissionsBoundaryType": "Policy",
+            "PermissionsBoundaryArn": PermissionsBoundary,
+        }
+        return {}
+
+    def create_policy(self, **kwargs: Any) -> dict[str, Any]:
+        self._aws.record("iam", "create_policy", kwargs)
+        name = kwargs["PolicyName"]
+        arn = f"arn:aws:iam::{self._aws.account_id}:policy/{name}"
+        if arn in self._aws.policies:
+            raise client_error("EntityAlreadyExists", f"policy {name} already exists", "CreatePolicy")
+        doc = kwargs["PolicyDocument"]
+        if len("".join(doc.split())) > 6144:
+            raise client_error("LimitExceeded", "policy exceeds 6144 character limit", "CreatePolicy")
+        policy = {
+            "PolicyName": name,
+            "Arn": arn,
+            "Description": kwargs.get("Description", ""),
+            "DefaultVersionId": "v1",
+            "Tags": list(kwargs.get("Tags", [])),
+            "_versions": {
+                "v1": {
+                    "VersionId": "v1",
+                    "Document": doc,
+                    "IsDefaultVersion": True,
+                    "CreateDate": "2026-12-16T00:00:00Z",
+                }
+            },
+            "_next_ver": 2,
+        }
+        self._aws.policies[arn] = policy
+        return {"Policy": {k: v for k, v in policy.items() if not k.startswith("_")}}
+
+    def get_policy(self, *, PolicyArn: str) -> dict[str, Any]:
+        self._aws.record("iam", "get_policy", {"PolicyArn": PolicyArn})
+        pol = self._aws.policies.get(PolicyArn)
+        if pol is None:
+            raise client_error("NoSuchEntity", f"policy {PolicyArn} not found", "GetPolicy")
+        return {"Policy": {k: copy.deepcopy(v) for k, v in pol.items() if not k.startswith("_")}}
+
+    def get_policy_version(self, *, PolicyArn: str, VersionId: str) -> dict[str, Any]:
+        self._aws.record("iam", "get_policy_version", {"PolicyArn": PolicyArn, "VersionId": VersionId})
+        pol = self._aws.policies.get(PolicyArn)
+        if pol is None or VersionId not in pol["_versions"]:
+            raise client_error("NoSuchEntity", f"policy version {PolicyArn}:{VersionId} not found", "GetPolicyVersion")
+        ver = pol["_versions"][VersionId]
+        return {
+            "PolicyVersion": {
+                "VersionId": ver["VersionId"],
+                "Document": urllib.parse.quote(ver["Document"]),
+                "IsDefaultVersion": ver["IsDefaultVersion"],
+                "CreateDate": ver["CreateDate"],
+            }
+        }
+
+    def list_policies(self, **kwargs: Any) -> dict[str, Any]:
+        self._aws.record("iam", "list_policies", kwargs)
+        items = [
+            {k: copy.deepcopy(v) for k, v in pol.items() if not k.startswith("_")}
+            for pol in self._aws.policies.values()
+        ]
+        page_size = self._aws.iam_page_size
+        if page_size:
+            start = int(kwargs.get("Marker", "0"))
+            chunk = items[start : start + page_size]
+            if start + page_size < len(items):
+                return {"Policies": chunk, "IsTruncated": True, "Marker": str(start + page_size)}
+            return {"Policies": chunk, "IsTruncated": False}
+        return {"Policies": items, "IsTruncated": False}
+
+    def list_policy_versions(self, *, PolicyArn: str, **kwargs: Any) -> dict[str, Any]:
+        self._aws.record("iam", "list_policy_versions", {"PolicyArn": PolicyArn, **kwargs})
+        pol = self._aws.policies.get(PolicyArn)
+        if pol is None:
+            raise client_error("NoSuchEntity", f"policy {PolicyArn} not found", "ListPolicyVersions")
+        versions = [
+            {k: v for k, v in ver.items() if k != "Document"}
+            for ver in pol["_versions"].values()
+        ]
+        return {"Versions": versions, "IsTruncated": False}
+
+    def create_policy_version(
+        self, *, PolicyArn: str, PolicyDocument: str, SetAsDefault: bool = False
+    ) -> dict[str, Any]:
+        self._aws.record(
+            "iam",
+            "create_policy_version",
+            {"PolicyArn": PolicyArn, "PolicyDocument": PolicyDocument, "SetAsDefault": SetAsDefault},
+        )
+        pol = self._aws.policies.get(PolicyArn)
+        if pol is None:
+            raise client_error("NoSuchEntity", f"policy {PolicyArn} not found", "CreatePolicyVersion")
+        if len(pol["_versions"]) >= 5:
+            raise client_error("LimitExceeded", "cannot exceed 5 policy versions", "CreatePolicyVersion")
+        if len("".join(PolicyDocument.split())) > 6144:
+            raise client_error("LimitExceeded", "policy exceeds 6144 character limit", "CreatePolicyVersion")
+        vid = f"v{pol['_next_ver']}"
+        pol["_next_ver"] += 1
+        if SetAsDefault:
+            for existing in pol["_versions"].values():
+                existing["IsDefaultVersion"] = False
+            pol["DefaultVersionId"] = vid
+        ver = {
+            "VersionId": vid,
+            "Document": PolicyDocument,
+            "IsDefaultVersion": bool(SetAsDefault),
+            "CreateDate": f"2026-12-16T00:00:{pol['_next_ver']:02d}Z",
+        }
+        pol["_versions"][vid] = ver
+        return {"PolicyVersion": {k: v for k, v in ver.items() if k != "Document"}}
+
+    def delete_policy_version(self, *, PolicyArn: str, VersionId: str) -> dict[str, Any]:
+        self._aws.record("iam", "delete_policy_version", {"PolicyArn": PolicyArn, "VersionId": VersionId})
+        pol = self._aws.policies.get(PolicyArn)
+        if pol is None or VersionId not in pol["_versions"]:
+            raise client_error("NoSuchEntity", "missing", "DeletePolicyVersion")
+        if pol["_versions"][VersionId]["IsDefaultVersion"]:
+            raise client_error("DeleteConflict", "cannot delete default version", "DeletePolicyVersion")
+        del pol["_versions"][VersionId]
+        return {}
+
+    def delete_policy(self, *, PolicyArn: str) -> dict[str, Any]:
+        self._aws.record("iam", "delete_policy", {"PolicyArn": PolicyArn})
+        pol = self._aws.policies.get(PolicyArn)
+        if pol is None:
+            raise client_error("NoSuchEntity", "missing", "DeletePolicy")
+        for rname, role in self._aws.roles.items():
+            if (role.get("PermissionsBoundary") or {}).get("PermissionsBoundaryArn") == PolicyArn:
+                raise client_error(
+                    "DeleteConflict",
+                    f"Cannot delete policy {PolicyArn}; still set as permissions boundary on role {rname}",
+                    "DeletePolicy",
+                )
+            if any(p["PolicyArn"] == PolicyArn for p in self._aws.role_attached_policies.get(rname, [])):
+                raise client_error(
+                    "DeleteConflict",
+                    f"Cannot delete policy {PolicyArn}; still attached to role {rname}",
+                    "DeletePolicy",
+                )
+        if any(not v["IsDefaultVersion"] for v in pol["_versions"].values()):
+            raise client_error(
+                "DeleteConflict",
+                f"Cannot delete policy {PolicyArn}; non-default versions remain",
+                "DeletePolicy",
+            )
+        del self._aws.policies[PolicyArn]
+        return {}
 
     def put_role_policy(self, *, RoleName: str, PolicyName: str, PolicyDocument: str) -> dict[str, Any]:
         self._aws.record(
@@ -449,6 +623,38 @@ class _FakeCFN:
         repo_uri = f"{self._aws.account_id}.dkr.ecr.{REGION}.amazonaws.com/{run}"
         self._aws.ecr_repo_exists = True
         self._aws.ecr_images.setdefault(run, [])
+        stack_role_boundaries = (
+            (f"{run}-ecs-instance-role", f"{run}-ecs-instance-boundary"),
+            (f"{run}-ecs-infra-role", f"{run}-ecs-infra-boundary"),
+            (f"{run}-ecs-exec-role", f"{run}-ecs-exec-boundary"),
+        )
+        for rname, pname in stack_role_boundaries:
+            parn = f"arn:aws:iam::{self._aws.account_id}:policy/{pname}"
+            self._aws.policies[parn] = {
+                "PolicyName": pname,
+                "Arn": parn,
+                "DefaultVersionId": "v1",
+                "Tags": [],
+                "_versions": {
+                    "v1": {
+                        "VersionId": "v1",
+                        "Document": '{"Version":"2012-10-17","Statement":[]}',
+                        "IsDefaultVersion": True,
+                        "CreateDate": "2026-12-16T00:00:00Z",
+                    }
+                },
+                "_next_ver": 2,
+            }
+            self._aws.roles[rname] = {
+                "RoleName": rname,
+                "Path": "/",
+                "Arn": f"arn:aws:iam::{self._aws.account_id}:role/{rname}",
+                "PermissionsBoundary": {
+                    "PermissionsBoundaryType": "Policy",
+                    "PermissionsBoundaryArn": parn,
+                },
+                "Tags": [{"Key": "RunId", "Value": run}, {"Key": "Component", "Value": "managed"}],
+            }
         self._aws.stacks[name] = {
             "StackName": name,
             "StackStatus": "CREATE_COMPLETE",
@@ -463,6 +669,26 @@ class _FakeCFN:
                 {
                     "OutputKey": "TaskExecutionRoleArn",
                     "OutputValue": f"arn:aws:iam::{self._aws.account_id}:role/{run}-ecs-exec-role",
+                },
+                {
+                    "OutputKey": "TaskExecutionPermissionsBoundaryArn",
+                    "OutputValue": f"arn:aws:iam::{self._aws.account_id}:policy/{run}-ecs-exec-boundary",
+                },
+                {
+                    "OutputKey": "InfrastructureRoleArn",
+                    "OutputValue": f"arn:aws:iam::{self._aws.account_id}:role/{run}-ecs-infra-role",
+                },
+                {
+                    "OutputKey": "InfrastructurePermissionsBoundaryArn",
+                    "OutputValue": f"arn:aws:iam::{self._aws.account_id}:policy/{run}-ecs-infra-boundary",
+                },
+                {
+                    "OutputKey": "InstanceRoleArn",
+                    "OutputValue": f"arn:aws:iam::{self._aws.account_id}:role/{run}-ecs-instance-role",
+                },
+                {
+                    "OutputKey": "InstancePermissionsBoundaryArn",
+                    "OutputValue": f"arn:aws:iam::{self._aws.account_id}:policy/{run}-ecs-instance-boundary",
                 },
             ],
         }
@@ -494,7 +720,13 @@ class _FakeCFN:
             self._aws.stacks[StackName]["StackStatus"] = "DELETE_FAILED"
             self._aws.stacks[StackName]["StackStatusReason"] = "Simulated stack deletion failure"
             return {}
-        self._aws.stacks.pop(StackName)
+        stack = self._aws.stacks.pop(StackName)
+        params = {p["ParameterKey"]: p["ParameterValue"] for p in stack.get("Parameters") or []}
+        run = params.get("RunId", "")
+        if run:
+            for suffix in ("ecs-instance", "ecs-infra", "ecs-exec"):
+                self._aws.roles.pop(f"{run}-{suffix}-role", None)
+                self._aws.policies.pop(f"arn:aws:iam::{self._aws.account_id}:policy/{run}-{suffix}-boundary", None)
         self._aws.capacity_providers.clear()
         self._aws.ecr_repo_exists = False
         return {}
@@ -655,30 +887,141 @@ class _FakeECS:
         self._aws.record("ecs", "describe_container_instances", {"cluster": cluster, "containerInstances": containerInstances})
         return {"containerInstances": [self._aws.container_instances[a] for a in containerInstances if a in self._aws.container_instances]}
 
-    def list_task_definitions(self, *, familyPrefix: str = "", status: str = "ACTIVE", **kwargs: Any) -> dict[str, Any]:
-        self._aws.record("ecs", "list_task_definitions", {"familyPrefix": familyPrefix, "status": status, **kwargs})
-        arns = [
+    def list_task_definition_families(
+        self,
+        *,
+        familyPrefix: str | None = None,
+        status: str = "ALL",
+        nextToken: str | None = None,
+        maxResults: int | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"status": status}
+        if familyPrefix is not None:
+            params["familyPrefix"] = familyPrefix
+        if nextToken is not None:
+            params["nextToken"] = nextToken
+        if maxResults is not None:
+            params["maxResults"] = maxResults
+        self._aws.record("ecs", "list_task_definition_families", params)
+        if status not in ("ACTIVE", "INACTIVE", "ALL"):
+            raise client_error("InvalidParameterException", f"invalid status {status}", "ListTaskDefinitionFamilies")
+        by_family: dict[str, set[str]] = {}
+        for td in self._aws.task_defs.values():
+            by_family.setdefault(td["family"], set()).add(td["status"])
+        families: list[str] = []
+        for fam in sorted(by_family):
+            if familyPrefix and not fam.startswith(familyPrefix):
+                continue
+            statuses = by_family[fam]
+            if self._aws.omit_dip_only_families_from_family_list and statuses == {"DELETE_IN_PROGRESS"}:
+                continue
+            if status == "ACTIVE" and "ACTIVE" not in statuses:
+                continue
+            if status == "INACTIVE" and "ACTIVE" in statuses:
+                continue
+            families.append(fam)
+        page_size = maxResults or self._aws.ecs_page_size
+        if page_size:
+            start = int(nextToken or "0")
+            chunk = families[start : start + page_size]
+            if start + page_size < len(families):
+                return {"families": chunk, "nextToken": str(start + page_size)}
+            return {"families": chunk}
+        return {"families": families}
+
+    def list_task_definitions(
+        self,
+        *,
+        familyPrefix: str | None = None,
+        status: str = "ACTIVE",
+        nextToken: str | None = None,
+        maxResults: int | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"status": status}
+        if familyPrefix is not None:
+            params["familyPrefix"] = familyPrefix
+        if nextToken is not None:
+            params["nextToken"] = nextToken
+        if maxResults is not None:
+            params["maxResults"] = maxResults
+        self._aws.record("ecs", "list_task_definitions", params)
+        if status not in ("ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"):
+            raise client_error("InvalidParameterException", f"invalid status {status}", "ListTaskDefinitions")
+
+        if status == "DELETE_IN_PROGRESS" and familyPrefix is None and nextToken is None:
+            for arn in list(self._aws.task_def_delete_in_progress_polls.keys()):
+                remaining = self._aws.task_def_delete_in_progress_polls[arn]
+                if remaining <= 0:
+                    self._aws.task_def_delete_in_progress_polls.pop(arn, None)
+                    td = self._aws.task_defs.get(arn)
+                    if td and td.get("status") == "DELETE_IN_PROGRESS":
+                        self._aws.task_defs.pop(arn, None)
+                else:
+                    self._aws.task_def_delete_in_progress_polls[arn] = remaining - 1
+
+        # Real AWS ECS ListTaskDefinitions requires the EXACT full family name for familyPrefix.
+        arns = sorted(
             arn
             for arn, td in self._aws.task_defs.items()
-            if td["family"].startswith(familyPrefix) and td["status"] == status
-        ]
+            if td["status"] == status
+            and (familyPrefix is None or td["family"] == familyPrefix)
+        )
+        page_size = maxResults or self._aws.ecs_page_size
+        if page_size:
+            start = int(nextToken or "0")
+            chunk = arns[start : start + page_size]
+            if start + page_size < len(arns):
+                return {"taskDefinitionArns": chunk, "nextToken": str(start + page_size)}
+            return {"taskDefinitionArns": chunk}
         return {"taskDefinitionArns": arns}
 
     def list_tags_for_resource(self, *, resourceArn: str) -> dict[str, Any]:
-        return {"tags": self._aws.task_defs[resourceArn].get("tags", [])}
+        self._aws.record("ecs", "list_tags_for_resource", {"resourceArn": resourceArn})
+        if resourceArn not in self._aws.task_defs:
+            raise client_error("ClientException", "The specified task definition was not found.", "ListTagsForResource")
+        return {"tags": list(self._aws.task_defs[resourceArn].get("tags", []))}
 
     def deregister_task_definition(self, *, taskDefinition: str) -> dict[str, Any]:
         self._aws.record("ecs", "deregister_task_definition", {"taskDefinition": taskDefinition})
+        if taskDefinition not in self._aws.task_defs:
+            raise client_error("ClientException", "The specified task definition was not found.", "DeregisterTaskDefinition")
         self._aws.task_defs[taskDefinition]["status"] = "INACTIVE"
-        return {"taskDefinition": self._aws.task_defs[taskDefinition]}
+        return {"taskDefinition": copy.deepcopy(self._aws.task_defs[taskDefinition])}
 
     def delete_task_definitions(self, *, taskDefinitions: list[str]) -> dict[str, Any]:
         self._aws.record("ecs", "delete_task_definitions", {"taskDefinitions": taskDefinitions})
+        if len(taskDefinitions) > 10:
+            raise client_error("ClientException", "delete_task_definitions accepts at most 10 items", "DeleteTaskDefinitions")
         if self._aws.delete_task_def_failures:
             return {"taskDefinitions": [], "failures": list(self._aws.delete_task_def_failures)}
+        deleted: list[dict[str, Any]] = []
+        failures: list[dict[str, Any]] = []
         for arn in taskDefinitions:
-            self._aws.task_defs.pop(arn, None)
-        return {"taskDefinitions": [], "failures": []}
+            if arn in self._aws.delete_task_def_failures_by_arn:
+                failures.append(dict(self._aws.delete_task_def_failures_by_arn[arn]))
+                continue
+            td = self._aws.task_defs.get(arn)
+            if td is None:
+                failures.append({"arn": arn, "reason": "MISSING", "detail": "not found"})
+                continue
+            if td["status"] != "INACTIVE":
+                failures.append(
+                    {
+                        "arn": arn,
+                        "reason": "CLIENT",
+                        "detail": f"task definition must be INACTIVE before delete, got {td['status']}",
+                    }
+                )
+                continue
+            if arn in self._aws.task_def_delete_in_progress_polls:
+                td["status"] = "DELETE_IN_PROGRESS"
+                deleted.append(copy.deepcopy(td))
+            else:
+                td_copy = copy.deepcopy(td)
+                td_copy["status"] = "DELETE_IN_PROGRESS"
+                deleted.append(td_copy)
+                self._aws.task_defs.pop(arn, None)
+        return {"taskDefinitions": deleted, "failures": failures}
 
 
 class _FakeCredentials:
@@ -873,6 +1216,125 @@ def test_stack_template_and_official_pubkey_structure() -> None:
     assert infra_policies[0]["PolicyDocument"]["Statement"][0]["Action"] == ["iam:PassRole"]
     assert infra_policies[0]["PolicyDocument"]["Statement"][0]["Resource"] == {"!GetAtt": "InstanceRole.Arn"}
 
+    def _resolve_cfn_yaml(obj: Any) -> Any:
+        if isinstance(obj, dict):
+            if "!Ref" in obj:
+                return {
+                    "RunId": RUN_ID,
+                    "AWS::Region": REGION,
+                    "AWS::AccountId": ACCOUNT_ID,
+                    "AWS::Partition": "aws",
+                    "HostSubnet": NETWORK["HostSubnet"],
+                    "SecurityGroup": NETWORK["SecurityGroup"],
+                }.get(obj["!Ref"], obj["!Ref"])
+            if "!Sub" in obj:
+                return (
+                    obj["!Sub"]
+                    .replace("${RunId}", RUN_ID)
+                    .replace("${AWS::Region}", REGION)
+                    .replace("${AWS::AccountId}", ACCOUNT_ID)
+                    .replace("${AWS::Partition}", "aws")
+                    .replace("${HostSubnet}", NETWORK["HostSubnet"])
+                    .replace("${SecurityGroup}", NETWORK["SecurityGroup"])
+                )
+            if "!GetAtt" in obj:
+                if obj["!GetAtt"] == "Repository.Arn":
+                    return f"arn:aws:ecr:{REGION}:{ACCOUNT_ID}:repository/{RUN_ID}"
+                if obj["!GetAtt"] == "InstanceRole.Arn":
+                    return f"arn:aws:iam::{ACCOUNT_ID}:role/{RUN_ID}-ecs-instance-role"
+                return obj["!GetAtt"]
+            return {k: _resolve_cfn_yaml(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [_resolve_cfn_yaml(v) for v in obj]
+        return obj
+
+    managed_policies = {
+        k: v for k, v in resources.items() if v["Type"] == "AWS::IAM::ManagedPolicy"
+    }
+    assert set(managed_policies.keys()) == {
+        "InstancePermissionsBoundary",
+        "InfrastructurePermissionsBoundary",
+        "TaskExecutionPermissionsBoundary",
+    }
+    for pol_logical, pol_res in managed_policies.items():
+        pol_name = _resolve_cfn_yaml(pol_res["Properties"]["ManagedPolicyName"])
+        assert pol_name.startswith(f"{RUN_ID}-"), f"{pol_logical} name must carry run prefix"
+        resolved_doc = _resolve_cfn_yaml(pol_res["Properties"]["PolicyDocument"])
+        minified = json.dumps(resolved_doc, separators=(",", ":"))
+        assert len(minified) <= mod.IAM_MANAGED_POLICY_MAX_CHARS, f"{pol_logical} exceeds 6144 chars"
+
+    for role_logical, expected_boundary in (
+        ("InstanceRole", "InstancePermissionsBoundary"),
+        ("InfrastructureRole", "InfrastructurePermissionsBoundary"),
+        ("TaskExecutionRole", "TaskExecutionPermissionsBoundary"),
+    ):
+        assert resources[role_logical]["Properties"]["PermissionsBoundary"] == {"!Ref": expected_boundary}
+    for logical, res in resources.items():
+        if res["Type"] == "AWS::IAM::Role":
+            pb = res["Properties"].get("PermissionsBoundary")
+            assert isinstance(pb, dict) and pb.get("!Ref") in managed_policies, (
+                f"IAM role {logical} must attach a run-scoped PermissionsBoundary"
+            )
+
+    inst_boundary = _resolve_cfn_yaml(managed_policies["InstancePermissionsBoundary"]["Properties"]["PolicyDocument"])
+    inst_actions = {
+        a
+        for s in inst_boundary["Statement"]
+        for a in (s["Action"] if isinstance(s["Action"], list) else [s["Action"]])
+    }
+    assert inst_actions == {
+        "ecs:DiscoverPollEndpoint",
+        "ecs:RegisterContainerInstance",
+        "ecs:Poll",
+        "ecs:StartTelemetrySession",
+        "ecs:PutSystemLogEvents",
+        "ecs:SubmitAttachmentStateChanges",
+        "ecs:SubmitTaskStateChange",
+    }
+    inst_resources = [
+        r
+        for s in inst_boundary["Statement"]
+        for r in (s["Resource"] if isinstance(s["Resource"], list) else [s["Resource"]])
+    ]
+    assert f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:cluster/{RUN_ID}" in inst_resources
+    assert f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:container-instance/{RUN_ID}/*" in inst_resources
+    assert not any(r.endswith((":cluster/*", ":container-instance/*")) for r in inst_resources)
+
+    infra_boundary = _resolve_cfn_yaml(
+        managed_policies["InfrastructurePermissionsBoundary"]["Properties"]["PolicyDocument"]
+    )
+    infra_actions = {
+        a
+        for s in infra_boundary["Statement"]
+        for a in (s["Action"] if isinstance(s["Action"], list) else [s["Action"]])
+    }
+    assert "iam:CreateServiceLinkedRole" not in infra_actions
+    assert not any(a.startswith(("kms:", "s3:", "logs:", "verifiedpermissions:", "cognito-idp:")) for a in infra_actions)
+    pass_role_stmt = next(
+        s for s in infra_boundary["Statement"] if "iam:PassRole" in (s["Action"] if isinstance(s["Action"], list) else [s["Action"]])
+    )
+    assert pass_role_stmt["Resource"] == f"arn:aws:iam::{ACCOUNT_ID}:role/{RUN_ID}-ecs-instance-role"
+    subnet_stmt = next(s for s in infra_boundary["Statement"] if s["Sid"] == "AllowRunHostSubnetAndSecurityGroupOnly")
+    assert f"arn:aws:ec2:{REGION}:{ACCOUNT_ID}:subnet/{NETWORK['HostSubnet']}" in subnet_stmt["Resource"]
+    assert f"arn:aws:ec2:{REGION}:{ACCOUNT_ID}:security-group/{NETWORK['SecurityGroup']}" in subnet_stmt["Resource"]
+    assert not any(r.endswith((":subnet/*", ":security-group/*")) for r in subnet_stmt["Resource"])
+
+    exec_boundary = _resolve_cfn_yaml(
+        managed_policies["TaskExecutionPermissionsBoundary"]["Properties"]["PolicyDocument"]
+    )
+    exec_boundary_actions = {
+        a
+        for s in exec_boundary["Statement"]
+        for a in (s["Action"] if isinstance(s["Action"], list) else [s["Action"]])
+    }
+    assert exec_boundary_actions == {
+        "ecr:GetAuthorizationToken",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchGetImage",
+    }
+    assert not any(a.startswith(("logs:", "kms:", "s3:", "iam:")) for a in exec_boundary_actions)
+
     res = subprocess.run(
         ["openssl", "pkey", "-pubin", "-in", str(mod.GENPOLICY_PUBKEY_PATH), "-text", "-noout"],
         text=True,
@@ -1010,6 +1472,7 @@ def test_full_lifecycle_create_prepare_start_floor_healthy_stop_close(
     assert aws.stacks == {}
     assert aws.task_defs == {}
     assert aws.roles == {}
+    assert aws.policies == {}
     assert len(aws.enis) == 9
     assert aws.ecr_images[RUN_ID] == []
 
@@ -1299,3 +1762,371 @@ def test_managed_cleanup_refuses_unowned_stack(tmp_path: Path):
         managed.close()
     assert managed.stack_name in aws.stacks
     assert len(aws.enis) == 9
+
+
+def test_managed_permissions_boundaries_for_stack_and_vault_roles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aws = FakeAWS()
+    sess = FakeSession(aws)
+    runner = FakeRunner(aws)
+    artifacts = make_artifacts_dir(tmp_path)
+    bundle_dir, pub_key = make_signed_genpolicy_bundle(tmp_path)
+    monkeypatch.setattr(mod, "GENPOLICY_PUBKEY_PATH", pub_key)
+
+    m = mod.Managed(
+        sess,
+        RUN_ID,
+        BUCKET,
+        NETWORK,
+        genpolicy_bundle_dir=bundle_dir,
+        runner=runner,
+        sleep_fn=lambda _: None,
+    )
+    m.create(artifacts)
+
+    # Verify create() fails closed if a stack role loses its permissions boundary on reattach.
+    infra_role = f"{RUN_ID}-ecs-infra-role"
+    saved_pb = aws.roles[infra_role].pop("PermissionsBoundary")
+    with pytest.raises(mod.ValidationError, match="permissions boundary mismatch"):
+        m.create(artifacts)
+    aws.roles[infra_role]["PermissionsBoundary"] = saved_pb
+
+    m.prepare("vault-alpha", ISSUER_HEX)
+    m.prepare("vault-beta", ISSUER_HEX)
+
+    for vault in ("vault-alpha", "vault-beta"):
+        slug = mod.vault_slug(vault)
+        role_name = f"{RUN_ID}-task-{slug}"
+        boundary_name = f"{role_name}-boundary"
+        boundary_arn = f"arn:aws:iam::{ACCOUNT_ID}:policy/{boundary_name}"
+        assert aws.roles[role_name]["PermissionsBoundary"] == {
+            "PermissionsBoundaryType": "Policy",
+            "PermissionsBoundaryArn": boundary_arn,
+        }
+        pol = aws.policies[boundary_arn]
+        assert mod._tags_to_dict(pol["Tags"]) == {
+            "RunId": RUN_ID,
+            "Vault": vault,
+            "Role": "reader-task-boundary",
+        }
+        doc_str = pol["_versions"][pol["DefaultVersionId"]]["Document"]
+        assert len("".join(doc_str.split())) <= mod.IAM_MANAGED_POLICY_MAX_CHARS
+        doc = json.loads(doc_str)
+        resources = [r for s in doc["Statement"] for r in s["Resource"]]
+        assert resources == [
+            f"arn:aws:s3:::{BUCKET}/objects/{vault}/*",
+            f"arn:aws:s3:::{BUCKET}/mail/{vault}/in/*",
+            f"arn:aws:s3:::{BUCKET}/mail/{vault}/out/*",
+        ]
+        other = "vault-beta" if vault == "vault-alpha" else "vault-alpha"
+        assert all(other not in r for r in resources)
+
+    # Drift both the boundary document and the role's attached boundary; re-prepare must reconcile both.
+    alpha_slug = mod.vault_slug("vault-alpha")
+    alpha_role = f"{RUN_ID}-task-{alpha_slug}"
+    alpha_boundary_arn = f"arn:aws:iam::{ACCOUNT_ID}:policy/{alpha_role}-boundary"
+    aws.policies[alpha_boundary_arn]["_versions"]["v1"]["Document"] = json.dumps(
+        {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}]}
+    )
+    aws.roles[alpha_role].pop("PermissionsBoundary")
+    m.prepare("vault-alpha", ISSUER_HEX)
+    assert aws.roles[alpha_role]["PermissionsBoundary"]["PermissionsBoundaryArn"] == alpha_boundary_arn
+    reconciled_ver = aws.policies[alpha_boundary_arn]["DefaultVersionId"]
+    assert reconciled_ver == "v2"
+    reconciled_doc = json.loads(aws.policies[alpha_boundary_arn]["_versions"][reconciled_ver]["Document"])
+    assert reconciled_doc == mod.build_vault_task_permissions_boundary(BUCKET, "vault-alpha")
+
+    # Foreign boundary policy with matching name prefix but wrong RunId tag must not be modified or deleted.
+    foreign_pol_arn = f"arn:aws:iam::{ACCOUNT_ID}:policy/{RUN_ID}-task-foreign-boundary"
+    aws.policies[foreign_pol_arn] = {
+        "PolicyName": f"{RUN_ID}-task-foreign-boundary",
+        "Arn": foreign_pol_arn,
+        "DefaultVersionId": "v1",
+        "Tags": [{"Key": "RunId", "Value": "rzm-ffffffffffff"}, {"Key": "Role", "Value": "reader-task-boundary"}],
+        "_versions": {
+            "v1": {
+                "VersionId": "v1",
+                "Document": '{"Version":"2012-10-17","Statement":[]}',
+                "IsDefaultVersion": True,
+                "CreateDate": "2026-12-16T00:00:00Z",
+            }
+        },
+        "_next_ver": 2,
+    }
+    # Refuses to overwrite an unowned boundary policy during prepare.
+    unowned_slug = mod.vault_slug("vault-gamma")
+    unowned_pol_arn = f"arn:aws:iam::{ACCOUNT_ID}:policy/{RUN_ID}-task-{unowned_slug}-boundary"
+    aws.policies[unowned_pol_arn] = {
+        "PolicyName": f"{RUN_ID}-task-{unowned_slug}-boundary",
+        "Arn": unowned_pol_arn,
+        "DefaultVersionId": "v1",
+        "Tags": [{"Key": "RunId", "Value": "rzm-ffffffffffff"}],
+        "_versions": {
+            "v1": {
+                "VersionId": "v1",
+                "Document": '{"Version":"2012-10-17","Statement":[]}',
+                "IsDefaultVersion": True,
+                "CreateDate": "2026-12-16T00:00:00Z",
+            }
+        },
+        "_next_ver": 2,
+    }
+    with pytest.raises(mod.ManagedError, match="outside this run"):
+        m.prepare("vault-gamma", ISSUER_HEX)
+
+    # close() deletes roles BEFORE deleting boundary policies (enforced by _FakeIAM DeleteConflict)
+    # and removes non-default policy versions (v1) cleanly while sparing unowned policies.
+    aws.iam_page_size = 2
+    m.close()
+    assert aws.roles == {}
+    assert set(aws.policies.keys()) == {foreign_pol_arn, unowned_pol_arn}
+
+
+def test_task_definition_cleanup_uses_full_family_paginates_reconciles_active_inactive_and_enforces_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aws = FakeAWS()
+    sess = FakeSession(aws)
+    runner = FakeRunner(aws)
+    artifacts = make_artifacts_dir(tmp_path)
+    bundle_dir, pub_key = make_signed_genpolicy_bundle(tmp_path)
+    monkeypatch.setattr(mod, "GENPOLICY_PUBKEY_PATH", pub_key)
+
+    m = mod.Managed(
+        sess,
+        RUN_ID,
+        BUCKET,
+        NETWORK,
+        genpolicy_bundle_dir=bundle_dir,
+        runner=runner,
+        sleep_fn=lambda _: None,
+    )
+    m.create(artifacts)
+
+    # Add 12 owned revisions across multiple families mixing ACTIVE and pre-existing INACTIVE
+    # (exceeds DeleteTaskDefinitions max batch size of 10 and forces pagination).
+    owned_arns: set[str] = set()
+    for fam_suffix in ("reader-v1", "reader-v2", "reserve"):
+        family = f"{RUN_ID}-{fam_suffix}"
+        for rev in range(1, 5):
+            arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/{family}:{rev}"
+            status = "INACTIVE" if rev <= 2 else "ACTIVE"
+            aws.task_defs[arn] = {
+                "family": family,
+                "revision": rev,
+                "taskDefinitionArn": arn,
+                "status": status,
+                "tags": [{"key": "RunId", "value": RUN_ID}],
+            }
+            owned_arns.add(arn)
+
+    # Confusable prefix (no '-' delimiter after RUN_ID) even if tagged with RUN_ID.
+    confusable_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/{RUN_ID}extra:1"
+    aws.task_defs[confusable_arn] = {
+        "family": f"{RUN_ID}extra",
+        "revision": 1,
+        "taskDefinitionArn": confusable_arn,
+        "status": "ACTIVE",
+        "tags": [{"key": "RunId", "value": RUN_ID}],
+    }
+    # Completely unrelated account families across all 3 statuses.
+    foreign_active = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/prod-app:1"
+    foreign_inactive = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/prod-app:2"
+    foreign_dip = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/prod-app:3"
+    for arn, st in ((foreign_active, "ACTIVE"), (foreign_inactive, "INACTIVE"), (foreign_dip, "DELETE_IN_PROGRESS")):
+        aws.task_defs[arn] = {
+            "family": "prod-app",
+            "revision": int(arn.rsplit(":", 1)[1]),
+            "taskDefinitionArn": arn,
+            "status": st,
+            "tags": [{"key": "Env", "value": "prod"}],
+        }
+    # Matching run prefix but untagged or owned by another run.
+    untagged_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/{RUN_ID}-untagged:1"
+    aws.task_defs[untagged_arn] = {
+        "family": f"{RUN_ID}-untagged",
+        "revision": 1,
+        "taskDefinitionArn": untagged_arn,
+        "status": "ACTIVE",
+        "tags": [],
+    }
+    other_run_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/{RUN_ID}-other:1"
+    aws.task_defs[other_run_arn] = {
+        "family": f"{RUN_ID}-other",
+        "revision": 1,
+        "taskDefinitionArn": other_run_arn,
+        "status": "INACTIVE",
+        "tags": [{"key": "RunId", "value": "rzm-ffffffffffff"}],
+    }
+
+    aws.ecs_page_size = 2
+    aws.calls.clear()
+    m.close()
+
+    # Every owned ACTIVE + pre-existing INACTIVE revision is gone; all non-owned remain untouched.
+    assert set(aws.task_defs.keys()) == {
+        confusable_arn,
+        foreign_active,
+        foreign_inactive,
+        foreign_dip,
+        untagged_arn,
+        other_run_arn,
+    }
+    assert aws.task_defs[untagged_arn]["status"] == "ACTIVE"
+    assert aws.task_defs[other_run_arn]["status"] == "INACTIVE"
+
+    # Never pass a partial family prefix to ListTaskDefinitions.
+    ltd_calls = [k for s, op, k in aws.calls if (s, op) == ("ecs", "list_task_definitions")]
+    assert ltd_calls
+    for call_kwargs in ltd_calls:
+        fp = call_kwargs.get("familyPrefix")
+        if fp is not None:
+            assert fp not in (RUN_ID, f"{RUN_ID}-")
+            assert fp in {
+                f"{RUN_ID}-reader-v1",
+                f"{RUN_ID}-reader-v2",
+                f"{RUN_ID}-reserve",
+                f"{RUN_ID}-untagged",
+                f"{RUN_ID}-other",
+            }
+
+    # Exact-filter before ListTagsForResource: never query tags for confusable or unrelated families.
+    tag_arns = {k["resourceArn"] for s, op, k in aws.calls if (s, op) == ("ecs", "list_tags_for_resource")}
+    assert confusable_arn not in tag_arns
+    assert foreign_active not in tag_arns
+    assert foreign_inactive not in tag_arns
+    assert foreign_dip not in tag_arns
+
+    # Deregister was only called for the 6 owned ACTIVE revisions (never pre-existing INACTIVE).
+    dereg_arns = [k["taskDefinition"] for s, op, k in aws.calls if (s, op) == ("ecs", "deregister_task_definition")]
+    assert len(dereg_arns) == 6
+    assert set(dereg_arns) <= owned_arns
+
+    # Delete batches respected AWS max batch size of 10 across all 12 revisions.
+    del_calls = [k["taskDefinitions"] for s, op, k in aws.calls if (s, op) == ("ecs", "delete_task_definitions")]
+    assert [len(b) for b in del_calls] == [10, 2]
+    assert {arn for b in del_calls for arn in b} == owned_arns
+
+    evidence = m.last_task_definition_cleanup
+    assert evidence is not None
+    assert set(evidence.deregistered) == set(dereg_arns)
+    assert set(evidence.delete_requested) == owned_arns
+    assert evidence.delete_in_progress_remaining == ()
+    assert evidence.failures == ()
+
+
+def test_task_definition_cleanup_retains_delete_in_progress_evidence_and_handles_stuck_and_partial_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Case 1: Transient DELETE_IN_PROGRESS clears after 2 polls and retains evidence.
+    aws = FakeAWS()
+    runner = FakeRunner(aws)
+    artifacts = make_artifacts_dir(tmp_path / "case1")
+    bundle_dir, pub_key = make_signed_genpolicy_bundle(tmp_path / "case1")
+    monkeypatch.setattr(mod, "GENPOLICY_PUBKEY_PATH", pub_key)
+
+    clock = [0.0]
+
+    def fake_sleep(dt: float) -> None:
+        clock[0] += dt
+
+    m = mod.Managed(
+        FakeSession(aws),
+        RUN_ID,
+        BUCKET,
+        NETWORK,
+        genpolicy_bundle_dir=bundle_dir,
+        runner=runner,
+        sleep_fn=fake_sleep,
+        monotonic_fn=lambda: clock[0],
+        drain_timeout_s=30.0,
+        poll_interval_s=5.0,
+    )
+    m.create(artifacts)
+    m.prepare("vault-transient", ISSUER_HEX)
+    td_arn = next(iter(aws.task_defs))
+    aws.task_def_delete_in_progress_polls[td_arn] = 2
+
+    m.close()
+    assert aws.task_defs == {}
+    assert m.last_task_definition_cleanup is not None
+    assert td_arn in m.last_task_definition_cleanup.delete_in_progress_seen
+    assert m.last_task_definition_cleanup.delete_in_progress_remaining == ()
+
+    # Case 2: Stuck DELETE_IN_PROGRESS (even when omitted from ListTaskDefinitionFamilies) fails loudly & retains evidence.
+    aws2 = FakeAWS()
+    runner2 = FakeRunner(aws2)
+    artifacts2 = make_artifacts_dir(tmp_path / "case2")
+    clock2 = [0.0]
+
+    def fake_sleep2(dt: float) -> None:
+        clock2[0] += dt
+
+    m2 = mod.Managed(
+        FakeSession(aws2),
+        RUN_ID,
+        BUCKET,
+        NETWORK,
+        genpolicy_bundle_dir=bundle_dir,
+        runner=runner2,
+        sleep_fn=fake_sleep2,
+        monotonic_fn=lambda: clock2[0],
+        drain_timeout_s=10.0,
+        poll_interval_s=5.0,
+    )
+    m2.create(artifacts2)
+    stuck_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/{RUN_ID}-stuck:1"
+    aws2.task_defs[stuck_arn] = {
+        "family": f"{RUN_ID}-stuck",
+        "revision": 1,
+        "taskDefinitionArn": stuck_arn,
+        "status": "DELETE_IN_PROGRESS",
+        "tags": [{"key": "RunId", "value": RUN_ID}],
+    }
+    aws2.task_def_delete_in_progress_polls[stuck_arn] = 99
+    aws2.omit_dip_only_families_from_family_list = True
+
+    with pytest.raises(mod.CleanupError, match="DELETE_IN_PROGRESS"):
+        m2.close()
+    assert m2.last_task_definition_cleanup is not None
+    assert m2.last_task_definition_cleanup.delete_in_progress_seen == (stuck_arn,)
+    assert m2.last_task_definition_cleanup.delete_in_progress_remaining == (stuck_arn,)
+
+    # Case 3: Partial delete failure in batch 1 still deletes batch 2 and reports the exact failure.
+    aws3 = FakeAWS()
+    m3 = mod.Managed(
+        FakeSession(aws3),
+        RUN_ID,
+        BUCKET,
+        NETWORK,
+        genpolicy_bundle_dir=bundle_dir,
+        runner=FakeRunner(aws3),
+        sleep_fn=lambda _: None,
+        drain_timeout_s=5.0,
+    )
+    m3.create(artifacts2)
+    failing_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/{RUN_ID}-batch:1"
+    for rev in range(1, 13):
+        arn = f"arn:aws:ecs:{REGION}:{ACCOUNT_ID}:task-definition/{RUN_ID}-batch:{rev}"
+        aws3.task_defs[arn] = {
+            "family": f"{RUN_ID}-batch",
+            "revision": rev,
+            "taskDefinitionArn": arn,
+            "status": "INACTIVE",
+            "tags": [{"key": "RunId", "value": RUN_ID}],
+        }
+    aws3.delete_task_def_failures_by_arn[failing_arn] = {
+        "arn": failing_arn,
+        "reason": "CLIENT",
+        "detail": "IN_USE",
+    }
+    with pytest.raises(mod.CleanupError, match="IN_USE"):
+        m3.close()
+    # The other 11 revisions across both batches were still deleted.
+    assert set(aws3.task_defs.keys()) == {failing_arn}
+    assert m3.last_task_definition_cleanup is not None
+    assert m3.last_task_definition_cleanup.failures == (
+        {"arn": failing_arn, "reason": "CLIENT", "detail": "IN_USE"},
+    )
+    assert m3.last_task_definition_cleanup.remaining_inactive == (failing_arn,)

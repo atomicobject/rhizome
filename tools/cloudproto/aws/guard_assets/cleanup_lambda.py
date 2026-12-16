@@ -688,31 +688,110 @@ class RunCleaner:
                 found[name] = cp
         return list(found.values())
 
-    def _list_owned_task_definitions(self) -> list[str]:
+    @staticmethod
+    def _is_task_definition_not_found(exc: ClientError) -> bool:
+        if is_not_found(exc):
+            return True
+        code = error_code(exc)
+        msg = error_message(exc).lower()
+        return code in ("ClientException", "InvalidParameterException") and any(
+            needle in msg
+            for needle in ("not found", "does not exist", "unable to describe", "cannot find")
+        )
+
+    def _is_owned_task_definition_arn(self, arn: str) -> bool:
+        if not isinstance(arn, str) or ":task-definition/" not in arn:
+            return False
+        parts = arn.split(":", 5)
+        if len(parts) != 6 or parts[0] != "arn" or parts[2] != "ecs":
+            return False
+        if parts[3] != REGION or parts[4] != self.account:
+            return False
+        resource = parts[5]
+        if not resource.startswith("task-definition/"):
+            return False
+        fam_rev = resource[len("task-definition/") :]
+        if ":" not in fam_rev:
+            return False
+        family, rev = fam_rev.rsplit(":", 1)
+        if not rev.isdigit():
+            return False
+        return has_run_prefix(family, self.run)
+
+    def _list_owned_task_definition_families(self) -> list[str]:
         ecs = self.client("ecs")
-        arns = _paginate_next_token(
-            ecs.list_task_definitions,
-            "taskDefinitionArns",
+        raw_families = _paginate_next_token(
+            ecs.list_task_definition_families,
+            "families",
             token_param="nextToken",
             response_token_key="nextToken",
             familyPrefix=self.run,
-            status="ACTIVE",
+            status="ALL",
         )
-        owned: list[str] = []
-        for arn in arns:
-            family = arn.rsplit("/", 1)[-1].split(":", 1)[0]
-            if not has_run_prefix(family, self.run):
-                continue
+        return sorted(
+            {
+                str(family)
+                for family in raw_families
+                if has_run_prefix(str(family), self.run)
+            }
+        )
+
+    def _list_owned_task_definitions(
+        self,
+        *,
+        statuses: tuple[str, ...] = ("ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"),
+    ) -> list[tuple[str, str]]:
+        ecs = self.client("ecs")
+        families = self._list_owned_task_definition_families()
+        candidates: list[tuple[str, str]] = []
+        seen_arns: set[str] = set()
+
+        for status in statuses:
+            for family in families:
+                arns = _paginate_next_token(
+                    ecs.list_task_definitions,
+                    "taskDefinitionArns",
+                    token_param="nextToken",
+                    response_token_key="nextToken",
+                    familyPrefix=family,
+                    status=status,
+                )
+                for arn in arns:
+                    arn_str = str(arn)
+                    if arn_str not in seen_arns and self._is_owned_task_definition_arn(
+                        arn_str
+                    ):
+                        seen_arns.add(arn_str)
+                        candidates.append((arn_str, status))
+
+            if status == "DELETE_IN_PROGRESS":
+                dip_arns = _paginate_next_token(
+                    ecs.list_task_definitions,
+                    "taskDefinitionArns",
+                    token_param="nextToken",
+                    response_token_key="nextToken",
+                    status="DELETE_IN_PROGRESS",
+                )
+                for arn in dip_arns:
+                    arn_str = str(arn)
+                    if arn_str not in seen_arns and self._is_owned_task_definition_arn(
+                        arn_str
+                    ):
+                        seen_arns.add(arn_str)
+                        candidates.append((arn_str, status))
+
+        owned: list[tuple[str, str]] = []
+        for arn, status in candidates:
             try:
                 tags = tags_to_dict(
                     ecs.list_tags_for_resource(resourceArn=arn).get("tags", [])
                 )
             except ClientError as exc:
-                if is_not_found(exc):
+                if self._is_task_definition_not_found(exc):
                     continue
                 raise
             if tags.get(RUN_TAG_KEY) == self.run:
-                owned.append(arn)
+                owned.append((arn, status))
         return owned
 
     def _list_owned_ec2_instances(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1209,13 +1288,16 @@ class RunCleaner:
                 )
             )
 
-        for td_arn in self._list_owned_task_definitions():
+        for td_arn, td_status in self._list_owned_task_definitions():
             residual.append(
                 ResidualResource(
                     service="ecs",
                     kind="task-definition",
                     identifier=td_arn,
-                    state="ACTIVE",
+                    state=td_status,
+                    detail="delete-in-progress"
+                    if td_status == "DELETE_IN_PROGRESS"
+                    else "",
                 )
             )
 
@@ -1515,21 +1597,74 @@ class RunCleaner:
                 if not is_not_found(exc):
                     errors.append(f"ecs:delete_cluster {cname}: {exc}")
 
-        owned_tds = self._list_owned_task_definitions()
-        for td_arn in owned_tds:
+        active_tds = [
+            td_arn
+            for td_arn, _ in self._list_owned_task_definitions(statuses=("ACTIVE",))
+        ]
+        for td_arn in active_tds:
             try:
                 ecs.deregister_task_definition(taskDefinition=td_arn)
                 actions.append(f"ecs:deregister_task_definition {td_arn}")
             except ClientError as exc:
-                if not is_not_found(exc):
+                if not self._is_task_definition_not_found(exc):
                     errors.append(f"ecs:deregister_task_definition {td_arn}: {exc}")
-        for batch in _chunks(owned_tds, 10):
+
+        inactive_tds = [
+            td_arn
+            for td_arn, _ in self._list_owned_task_definitions(statuses=("INACTIVE",))
+        ]
+        recorded_dip: set[str] = set()
+        for batch in _chunks(inactive_tds, 10):
             try:
-                ecs.delete_task_definitions(taskDefinitions=batch)
+                resp = ecs.delete_task_definitions(taskDefinitions=batch)
                 actions.append(f"ecs:delete_task_definitions ({len(batch)})")
             except ClientError as exc:
-                if not is_not_found(exc):
+                if not self._is_task_definition_not_found(exc):
                     errors.append(f"ecs:delete_task_definitions: {exc}")
+                continue
+            for failure in resp.get("failures", []):
+                failed_arn = str(failure.get("arn", ""))
+                reason = str(failure.get("reason", ""))
+                detail = str(failure.get("detail", ""))
+                suffix = f" ({detail})" if detail else ""
+                errors.append(
+                    f"ecs:delete_task_definitions failure {failed_arn}: {reason}{suffix}"
+                )
+            for deleted_td in resp.get("taskDefinitions", []):
+                td_arn = str(deleted_td.get("taskDefinitionArn", ""))
+                if (
+                    deleted_td.get("status") == "DELETE_IN_PROGRESS"
+                    and td_arn
+                    and td_arn not in recorded_dip
+                ):
+                    recorded_dip.add(td_arn)
+                    actions.append(f"ecs:task_definition_delete_in_progress {td_arn}")
+
+        def _current_dip_arns() -> list[str]:
+            dip_arns = [
+                td_arn
+                for td_arn, _ in self._list_owned_task_definitions(
+                    statuses=("DELETE_IN_PROGRESS",)
+                )
+            ]
+            for td_arn in dip_arns:
+                if td_arn not in recorded_dip:
+                    recorded_dip.add(td_arn)
+                    actions.append(f"ecs:task_definition_delete_in_progress {td_arn}")
+            return dip_arns
+
+        remaining_dip = _current_dip_arns()
+        if remaining_dip:
+            drained_dip = self._wait_until(
+                lambda: len(_current_dip_arns()) == 0,
+                description="ECS task definitions DELETE_IN_PROGRESS completion",
+            )
+            if not drained_dip:
+                still_dip = _current_dip_arns()
+                if still_dip:
+                    errors.append(
+                        f"ecs:task_definitions still DELETE_IN_PROGRESS: {', '.join(still_dip)}"
+                    )
 
     def _terminate_direct_ec2_instances(
         self, actions: list[str], errors: list[str]

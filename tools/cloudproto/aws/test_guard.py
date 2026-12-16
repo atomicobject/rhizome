@@ -174,6 +174,12 @@ class FakeAWS:
         self.ecs_container_instances: dict[tuple[str, str], dict[str, Any]] = {}
         self.ecs_capacity_providers: dict[str, dict[str, Any]] = {}
         self.ecs_task_definitions: dict[str, dict[str, Any]] = {}
+        self.ecs_td_page_size: int | None = None
+        self.ecs_td_omit_dip_only_families: bool = False
+        self.ecs_td_delete_failures: dict[str, dict[str, str]] = {}
+        self.ecs_td_delete_in_progress_polls: dict[str, int] = {}
+        self.ecs_td_calls: list[tuple[str, dict[str, Any]]] = []
+        self.ecs_td_tag_calls: list[str] = []
 
         self.ecr_repos: dict[str, dict[str, Any]] = {}
         self.kms_keys: dict[str, dict[str, Any]] = {}
@@ -1554,33 +1560,154 @@ class FakeAWS:
                 del aws.ecs_clusters[cluster]
                 return {}
 
-            def list_task_definitions(self, **kwargs: Any) -> dict[str, Any]:
+            def list_task_definition_families(self, **kwargs: Any) -> dict[str, Any]:
+                aws.ecs_td_calls.append(("list_task_definition_families", dict(kwargs)))
                 prefix = kwargs.get("familyPrefix", "")
+                status = kwargs.get("status", "ALL")
+                if status not in ("ACTIVE", "INACTIVE", "ALL"):
+                    raise _client_error(
+                        "InvalidParameterException",
+                        f"Invalid status {status}",
+                        "ListTaskDefinitionFamilies",
+                    )
+                by_family: dict[str, set[str]] = {}
+                for td in aws.ecs_task_definitions.values():
+                    by_family.setdefault(td["family"], set()).add(td["status"])
+                families: list[str] = []
+                for fam in sorted(by_family):
+                    if prefix and not fam.startswith(prefix):
+                        continue
+                    statuses = by_family[fam]
+                    if (
+                        aws.ecs_td_omit_dip_only_families
+                        and statuses == {"DELETE_IN_PROGRESS"}
+                    ):
+                        continue
+                    if status == "ACTIVE" and "ACTIVE" not in statuses:
+                        continue
+                    if status == "INACTIVE" and "ACTIVE" in statuses:
+                        continue
+                    families.append(fam)
+                page_size = kwargs.get("maxResults") or aws.ecs_td_page_size
+                if page_size:
+                    start = int(kwargs.get("nextToken") or "0")
+                    chunk = families[start : start + page_size]
+                    if start + page_size < len(families):
+                        return {
+                            "families": chunk,
+                            "nextToken": str(start + page_size),
+                        }
+                    return {"families": chunk}
+                return {"families": families}
+
+            def list_task_definitions(self, **kwargs: Any) -> dict[str, Any]:
+                aws.ecs_td_calls.append(("list_task_definitions", dict(kwargs)))
+                family_exact = kwargs.get("familyPrefix")
                 status = kwargs.get("status", "ACTIVE")
-                return {
-                    "taskDefinitionArns": [
-                        arn
-                        for arn, td in aws.ecs_task_definitions.items()
-                        if td["status"] == status
-                        and (not prefix or td["family"].startswith(prefix))
-                    ]
-                }
+                if status not in ("ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"):
+                    raise _client_error(
+                        "InvalidParameterException",
+                        f"Invalid status {status}",
+                        "ListTaskDefinitions",
+                    )
+                if (
+                    status == "DELETE_IN_PROGRESS"
+                    and family_exact is None
+                    and kwargs.get("nextToken") is None
+                ):
+                    for arn in list(aws.ecs_td_delete_in_progress_polls.keys()):
+                        remaining = aws.ecs_td_delete_in_progress_polls[arn]
+                        if remaining <= 0:
+                            aws.ecs_td_delete_in_progress_polls.pop(arn, None)
+                            td = aws.ecs_task_definitions.get(arn)
+                            if td and td.get("status") == "DELETE_IN_PROGRESS":
+                                aws.ecs_task_definitions.pop(arn, None)
+                        else:
+                            aws.ecs_td_delete_in_progress_polls[arn] = remaining - 1
+                # Real AWS ECS ListTaskDefinitions requires exact full family name when familyPrefix is set.
+                arns = sorted(
+                    arn
+                    for arn, td in aws.ecs_task_definitions.items()
+                    if td["status"] == status
+                    and (family_exact is None or td["family"] == family_exact)
+                )
+                page_size = kwargs.get("maxResults") or aws.ecs_td_page_size
+                if page_size:
+                    start = int(kwargs.get("nextToken") or "0")
+                    chunk = arns[start : start + page_size]
+                    if start + page_size < len(arns):
+                        return {
+                            "taskDefinitionArns": chunk,
+                            "nextToken": str(start + page_size),
+                        }
+                    return {"taskDefinitionArns": chunk}
+                return {"taskDefinitionArns": arns}
 
             def list_tags_for_resource(self, resourceArn: str) -> dict[str, Any]:
+                aws.ecs_td_tag_calls.append(resourceArn)
                 td = aws.ecs_task_definitions.get(resourceArn)
                 if td is None:
-                    raise _client_error("ResourceNotFoundException", resourceArn, "ListTagsForResource")
+                    raise _client_error(
+                        "ClientException",
+                        f"The specified task definition {resourceArn} was not found.",
+                        "ListTagsForResource",
+                    )
                 return {"tags": list(td.get("tags", []))}
 
             def deregister_task_definition(self, taskDefinition: str) -> dict[str, Any]:
-                if taskDefinition in aws.ecs_task_definitions:
-                    aws.ecs_task_definitions[taskDefinition]["status"] = "INACTIVE"
-                return {}
+                aws.ecs_td_calls.append(
+                    ("deregister_task_definition", {"taskDefinition": taskDefinition})
+                )
+                td = aws.ecs_task_definitions.get(taskDefinition)
+                if td is None:
+                    raise _client_error(
+                        "ClientException",
+                        f"The specified task definition {taskDefinition} was not found.",
+                        "DeregisterTaskDefinition",
+                    )
+                td["status"] = "INACTIVE"
+                return {"taskDefinition": dict(td, taskDefinitionArn=taskDefinition)}
 
             def delete_task_definitions(self, taskDefinitions: list[str]) -> dict[str, Any]:
+                aws.ecs_td_calls.append(
+                    ("delete_task_definitions", {"taskDefinitions": list(taskDefinitions)})
+                )
+                if len(taskDefinitions) > 10:
+                    raise _client_error(
+                        "ClientException",
+                        "DeleteTaskDefinitions accepts at most 10 task definitions per call.",
+                        "DeleteTaskDefinitions",
+                    )
+                deleted: list[dict[str, Any]] = []
+                failures: list[dict[str, str]] = []
                 for arn in taskDefinitions:
-                    aws.ecs_task_definitions.pop(arn, None)
-                return {"taskDefinitions": [], "failures": []}
+                    if arn in aws.ecs_td_delete_failures:
+                        failures.append(dict(aws.ecs_td_delete_failures[arn]))
+                        continue
+                    td = aws.ecs_task_definitions.get(arn)
+                    if td is None:
+                        failures.append({"arn": arn, "reason": "MISSING", "detail": "not found"})
+                        continue
+                    if td["status"] != "INACTIVE":
+                        failures.append(
+                            {
+                                "arn": arn,
+                                "reason": "CLIENT",
+                                "detail": f"task definition must be INACTIVE, got {td['status']}",
+                            }
+                        )
+                        continue
+                    if arn in aws.ecs_td_delete_in_progress_polls:
+                        td["status"] = "DELETE_IN_PROGRESS"
+                        deleted.append(
+                            {"taskDefinitionArn": arn, "status": "DELETE_IN_PROGRESS"}
+                        )
+                    else:
+                        aws.ecs_task_definitions.pop(arn, None)
+                        deleted.append(
+                            {"taskDefinitionArn": arn, "status": "DELETE_IN_PROGRESS"}
+                        )
+                return {"taskDefinitions": deleted, "failures": failures}
 
         return ECS()
 
@@ -2716,6 +2843,282 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(guard.region, REGION)
         finally:
             stubber.deactivate()
+
+    def test_guard_stack_task_definition_iam_scope_and_policy_sizes(self) -> None:
+        guard_tpl = json.loads((ASSETS_DIR / "guard_stack.json").read_text(encoding="utf-8"))
+
+        def resolve_cfn(obj: Any) -> Any:
+            if isinstance(obj, dict):
+                if list(obj.keys()) == ["Ref"]:
+                    return {"RunId": TEST_RUN, "AWS::AccountId": TEST_ACCOUNT}.get(
+                        obj["Ref"], obj["Ref"]
+                    )
+                if list(obj.keys()) == ["Fn::Sub"]:
+                    return (
+                        obj["Fn::Sub"]
+                        .replace("${RunId}", TEST_RUN)
+                        .replace("${AWS::AccountId}", TEST_ACCOUNT)
+                    )
+                return {k: resolve_cfn(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [resolve_cfn(v) for v in obj]
+            return obj
+
+        boundary_doc = resolve_cfn(
+            guard_tpl["Resources"]["GuardPermissionsBoundary"]["Properties"]["PolicyDocument"]
+        )
+        inline_doc = resolve_cfn(
+            guard_tpl["Resources"]["CleanupLambdaRole"]["Properties"]["Policies"][0]["PolicyDocument"]
+        )
+        self.assertLessEqual(len(json.dumps(boundary_doc, separators=(",", ":"))), 6144)
+        self.assertLessEqual(len(json.dumps(inline_doc, separators=(",", ":"))), 10240)
+        self.assertLessEqual(len((ASSETS_DIR / "guard_stack.json").read_bytes()), 51200)
+
+        def _actions_of(stmt: dict[str, Any]) -> set[str]:
+            act = stmt.get("Action", [])
+            return {act} if isinstance(act, str) else set(act)
+
+        def _resources_of(stmt: dict[str, Any]) -> list[str]:
+            res = stmt.get("Resource", [])
+            return [res] if isinstance(res, str) else list(res)
+
+        for label, doc in (("GuardPermissionsBoundary", boundary_doc), ("CleanupLambdaRole", inline_doc)):
+            dereg_stmts = [
+                s for s in doc["Statement"]
+                if s.get("Effect") == "Allow" and "ecs:DeregisterTaskDefinition" in _actions_of(s)
+            ]
+            self.assertEqual(len(dereg_stmts), 1, f"{label} must have exact DeregisterTaskDefinition statement")
+            # AWS IAM Service Authorization Reference defines no resource-level permissions for DeregisterTaskDefinition.
+            self.assertEqual(_resources_of(dereg_stmts[0]), ["*"])
+            self.assertEqual(
+                dereg_stmts[0]["Condition"]["StringEquals"]["aws:RequestedRegion"],
+                REGION,
+            )
+
+            del_stmts = [
+                s for s in doc["Statement"]
+                if s.get("Effect") == "Allow" and "ecs:DeleteTaskDefinitions" in _actions_of(s)
+            ]
+            self.assertEqual(len(del_stmts), 1, f"{label} must have exact DeleteTaskDefinitions statement")
+            del_resources = _resources_of(del_stmts[0])
+            expected_exact = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}:*"
+            expected_prefixed = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}-*:*"
+            self.assertIn(expected_exact, del_resources)
+            self.assertIn(expected_prefixed, del_resources)
+            self.assertNotIn(
+                f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}*",
+                del_resources,
+            )
+            self.assertEqual(
+                del_stmts[0]["Condition"]["StringEquals"]["aws:ResourceTag/RunId"],
+                TEST_RUN,
+            )
+
+        discovery = next(s for s in inline_doc["Statement"] if s["Sid"] == "AllowReadOnlyDiscovery")
+        self.assertIn("ecs:ListTaskDefinitionFamilies", _actions_of(discovery))
+        self.assertIn("ecs:ListTaskDefinitions", _actions_of(discovery))
+
+    def test_guard_task_definition_exact_family_reconciliation_active_inactive_and_ownership(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        guard.install()
+        guard.create()
+
+        # 12 owned revisions across exact TEST_RUN and TEST_RUN-* families, mixing ACTIVE & INACTIVE.
+        owned_active: set[str] = set()
+        owned_inactive: set[str] = set()
+        for family in (TEST_RUN, f"{TEST_RUN}-reader-a", f"{TEST_RUN}-reserve"):
+            for rev in range(1, 5):
+                arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{family}:{rev}"
+                status = "INACTIVE" if rev <= 2 else "ACTIVE"
+                aws.ecs_task_definitions[arn] = {
+                    "family": family,
+                    "status": status,
+                    "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+                }
+                if status == "ACTIVE":
+                    owned_active.add(arn)
+                else:
+                    owned_inactive.add(arn)
+
+        # Non-owned resources that must never be touched (or tag-probed when prefix does not match).
+        confusable_arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}extra:1"
+        aws.ecs_task_definitions[confusable_arn] = {
+            "family": f"{TEST_RUN}extra",
+            "status": "ACTIVE",
+            "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+        }
+        foreign_active = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/prod-service:1"
+        foreign_dip = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/prod-service:2"
+        aws.ecs_task_definitions[foreign_active] = {
+            "family": "prod-service",
+            "status": "ACTIVE",
+            "tags": [{"key": "Env", "value": "prod"}],
+        }
+        aws.ecs_task_definitions[foreign_dip] = {
+            "family": "prod-service",
+            "status": "DELETE_IN_PROGRESS",
+            "tags": [{"key": "Env", "value": "prod"}],
+        }
+        untagged_arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}-untagged:1"
+        aws.ecs_task_definitions[untagged_arn] = {
+            "family": f"{TEST_RUN}-untagged",
+            "status": "ACTIVE",
+            "tags": [],
+        }
+        other_run_arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}-other:1"
+        aws.ecs_task_definitions[other_run_arn] = {
+            "family": f"{TEST_RUN}-other",
+            "status": "INACTIVE",
+            "tags": [{"key": RUN_TAG_KEY, "value": OTHER_RUN}],
+        }
+
+        aws.ecs_td_page_size = 2
+        aws.ecs_td_calls.clear()
+        aws.ecs_td_tag_calls.clear()
+
+        inv = guard.inventory(exclude_guard=True)
+        td_residue = {
+            r.identifier: r.state
+            for r in inv.residual
+            if r.service == "ecs" and r.kind == "task-definition"
+        }
+        self.assertEqual(
+            td_residue,
+            {
+                **{a: "ACTIVE" for a in owned_active},
+                **{a: "INACTIVE" for a in owned_inactive},
+            },
+        )
+        # Never call ListTagsForResource for foreign or confusable-prefix families.
+        self.assertNotIn(confusable_arn, aws.ecs_td_tag_calls)
+        self.assertNotIn(foreign_active, aws.ecs_td_tag_calls)
+        self.assertNotIn(foreign_dip, aws.ecs_td_tag_calls)
+
+        aws.ecs_td_calls.clear()
+        aws.ecs_td_tag_calls.clear()
+        report = guard.close()
+
+        self.assertTrue(report.is_clean)
+        self.assertTrue(report.guard_removed)
+        self.assertEqual(
+            set(aws.ecs_task_definitions.keys()),
+            {confusable_arn, foreign_active, foreign_dip, untagged_arn, other_run_arn},
+        )
+        self.assertEqual(aws.ecs_task_definitions[untagged_arn]["status"], "ACTIVE")
+        self.assertEqual(aws.ecs_task_definitions[other_run_arn]["status"], "INACTIVE")
+
+        # Never call ListTaskDefinitions with partial family prefix for TEST_RUN-* families.
+        ltd_calls = [k for op, k in aws.ecs_td_calls if op == "list_task_definitions"]
+        self.assertTrue(ltd_calls)
+        for call_kwargs in ltd_calls:
+            fp = call_kwargs.get("familyPrefix")
+            if fp is not None:
+                self.assertIn(
+                    fp,
+                    {
+                        TEST_RUN,
+                        f"{TEST_RUN}-reader-a",
+                        f"{TEST_RUN}-reserve",
+                        f"{TEST_RUN}-untagged",
+                        f"{TEST_RUN}-other",
+                    },
+                )
+        dereg_calls = [k["taskDefinition"] for op, k in aws.ecs_td_calls if op == "deregister_task_definition"]
+        self.assertEqual(set(dereg_calls), owned_active)
+        del_batches = [k["taskDefinitions"] for op, k in aws.ecs_td_calls if op == "delete_task_definitions"]
+        self.assertEqual([len(b) for b in del_batches], [10, 2])
+        self.assertEqual(
+            {arn for b in del_batches for arn in b},
+            owned_active | owned_inactive,
+        )
+
+    def test_guard_task_definition_delete_failures_keep_guard_armed(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        guard.install()
+        guard.create()
+
+        td_arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}-reader:1"
+        aws.ecs_task_definitions[td_arn] = {
+            "family": f"{TEST_RUN}-reader",
+            "status": "INACTIVE",
+            "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+        }
+        aws.ecs_td_delete_failures[td_arn] = {
+            "arn": td_arn,
+            "reason": "CLIENT",
+            "detail": "IN_USE",
+        }
+
+        with self.assertRaises(ResidualResourcesError) as ctx:
+            guard.close()
+        report = ctx.exception.report
+        self.assertFalse(report.guard_removed)
+        self.assertTrue(
+            any("ecs:delete_task_definitions failure" in err and "IN_USE" in err for err in report.errors)
+        )
+        td_res = [
+            r for r in report.inventory.residual
+            if r.service == "ecs" and r.kind == "task-definition"
+        ]
+        self.assertEqual(len(td_res), 1)
+        self.assertEqual(td_res[0].identifier, td_arn)
+        self.assertEqual(td_res[0].state, "INACTIVE")
+
+    def test_guard_task_definition_delete_in_progress_transient_and_stuck_evidence(self) -> None:
+        # Case 1: Transient DELETE_IN_PROGRESS finishes during polling and retains evidence in actions.
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        guard.install()
+        guard.create()
+
+        td_arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}-transient:1"
+        aws.ecs_task_definitions[td_arn] = {
+            "family": f"{TEST_RUN}-transient",
+            "status": "ACTIVE",
+            "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+        }
+        aws.ecs_td_delete_in_progress_polls[td_arn] = 2
+
+        report = guard.close()
+        self.assertTrue(report.is_clean)
+        self.assertTrue(report.guard_removed)
+        self.assertEqual(aws.ecs_task_definitions, {})
+        self.assertIn(f"ecs:task_definition_delete_in_progress {td_arn}", report.actions)
+
+        # Case 2: Stuck DELETE_IN_PROGRESS (even if omitted from ListTaskDefinitionFamilies)
+        # keeps guard armed and retains full DELETE_IN_PROGRESS evidence in actions, errors, and residual.
+        aws2 = FakeAWS()
+        guard2 = _new_guard(aws2, wait_timeout_seconds=0.5)
+        guard2.install()
+        guard2.create()
+
+        stuck_arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{TEST_RUN}-stuck:1"
+        aws2.ecs_task_definitions[stuck_arn] = {
+            "family": f"{TEST_RUN}-stuck",
+            "status": "DELETE_IN_PROGRESS",
+            "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+        }
+        aws2.ecs_td_delete_in_progress_polls[stuck_arn] = 99
+        aws2.ecs_td_omit_dip_only_families = True
+
+        with self.assertRaises(ResidualResourcesError) as ctx:
+            guard2.close()
+        stuck_report = ctx.exception.report
+        self.assertFalse(stuck_report.guard_removed)
+        self.assertIn(f"ecs:task_definition_delete_in_progress {stuck_arn}", stuck_report.actions)
+        self.assertTrue(
+            any("DELETE_IN_PROGRESS" in err and stuck_arn in err for err in stuck_report.errors)
+        )
+        dip_res = [
+            r for r in stuck_report.inventory.residual
+            if r.service == "ecs" and r.kind == "task-definition"
+        ]
+        self.assertEqual(len(dip_res), 1)
+        self.assertEqual(dip_res[0].identifier, stuck_arn)
+        self.assertEqual(dip_res[0].state, "DELETE_IN_PROGRESS")
+        self.assertEqual(dip_res[0].detail, "delete-in-progress")
 
 
 if __name__ == "__main__":

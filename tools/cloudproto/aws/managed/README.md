@@ -56,7 +56,7 @@ On Linux hosts matching the binary architecture, the adapter runs the verified b
 - **Immutable scratch images.** `create(artifacts)` validates that `relay`, `cloudguest`, and `recipient` are statically linked Linux ARM64 ELF64 binaries and that `ca-certificates.crt` is a PEM bundle. It builds `Dockerfile.reader` (`FROM scratch`) and `Dockerfile.pause` (`FROM scratch`, built from `pause.go`), pushes both to the run's `IMMUTABLE` ECR repository `<run>`, and pins every task definition to `@sha256:<digest>`.
 - **Verified tmpfs scratch.** Reader containers set `readonlyRootFilesystem: true`, `TMPDIR=/tmp`, `capabilities.drop=["ALL"]`, and a `linuxParameters.tmpfs` mount at `/tmp` of at least `128` MiB with `rw`, `nosuid`, `nodev`, `noexec`. Both pre-registration and AWS-returned task definitions are checked against this invariant.
 - **Stable measured command.** Reader tasks invoke entrypoint `/relay` with exact arguments `--vault <ID> --issuer <HEX> --bucket <NAME> --region <REGION>` and no launch ID, no container log driver, and no task overrides.
-- **Scoped task role.** `prepare(vault, issuer_hex)` creates `<run>-task-<slug>` with an inline policy allowing only `s3:GetObject` on `objects/<vault>/*` and `mail/<vault>/in/*`, and `s3:PutObject` on `mail/<vault>/out/*`. The task role has no KMS permissions and no bucket listing permissions.
+- **Scoped task role and permissions boundaries.** Every managed IAM role carries a run-scoped permissions boundary: stack roles `<run>-ecs-instance-role`, `<run>-ecs-infra-role`, and `<run>-ecs-exec-role` attach `<run>-ecs-instance-boundary`, `<run>-ecs-infra-boundary` (excluding `iam:CreateServiceLinkedRole`, locking `iam:PassRole` to `<run>-ecs-instance-role`, and locking EC2 compute placement to `HostSubnet` and `SecurityGroup`), and `<run>-ecs-exec-boundary` (locking ECR pulls to repository `<run>`). `prepare(vault, issuer_hex)` creates `<run>-task-<slug>` with both an inline policy and a dedicated permissions boundary `<run>-task-<slug>-boundary` allowing only `s3:GetObject` on `objects/<vault>/*` and `mail/<vault>/in/*`, and `s3:PutObject` on `mail/<vault>/out/*`. The task role has no KMS permissions, no bucket listing permissions, and no cross-vault access.
 - **Data-free reservation floor.** `floor(count)` reconciles `<run>-reserve` tasks using `Dockerfile.pause`, `CONFIDENTIAL_SANDBOX`, no `taskRoleArn`, and `placementConstraints=[{"type": "distinctInstance"}]`. Calling `floor(0)` stops all reservation tasks so ECS Managed Instances scales the fleet to zero after `ScaleInAfter`.
 
 ## Resource inventory for `<run>`
@@ -67,10 +67,10 @@ On Linux hosts matching the binary architecture, the adapter runs the verified b
 | ECS cluster | `<run>` | Stack `<run>-managed` |
 | ECS capacity provider | `<run>-managed-cp` | Stack `<run>-managed` |
 | Private ECR repository | `<run>` | Stack `<run>-managed` |
-| ECS infrastructure role | `<run>-ecs-infra-role` | Stack `<run>-managed` |
-| ECS instance role & profile | `<run>-ecs-instance-role`, `<run>-ecs-instance-profile` | Stack `<run>-managed` |
-| Task execution role | `<run>-ecs-exec-role` | Stack `<run>-managed` |
-| Per-vault task IAM roles | `<run>-task-<slug>` | `prepare` / `close` |
+| ECS infrastructure role & boundary | `<run>-ecs-infra-role`, `<run>-ecs-infra-boundary` | Stack `<run>-managed` |
+| ECS instance role, boundary & profile | `<run>-ecs-instance-role`, `<run>-ecs-instance-boundary`, `<run>-ecs-instance-profile` | Stack `<run>-managed` |
+| Task execution role & boundary | `<run>-ecs-exec-role`, `<run>-ecs-exec-boundary` | Stack `<run>-managed` |
+| Per-vault task IAM roles & boundaries | `<run>-task-<slug>`, `<run>-task-<slug>-boundary` | `prepare` / `close` |
 | Reader task definitions | `<run>-reader-<slug>:<rev>` | `prepare` / `close` |
 | Reservation task definitions | `<run>-reserve:<rev>` | `floor` / `close` |
 | Running tasks | Cluster `<run>` tasks | `start` / `floor` / `stop` / `close` |
@@ -90,13 +90,16 @@ Run teardown in this exact dependency order for a single verified account, regio
 	- Poll until zero container instances remain. With `ScaleInAfter <= 60`, ECS terminates the managed hosts automatically after all tasks stop.
 	- Do not call `ec2:TerminateInstances`; fail the cleanup if managed instances refuse to retire before the deadline.
 
-3. **Deregister and delete all `<run>-*` ECS task definitions.**
-	- Paginate `ecs:ListTaskDefinitions(familyPrefix="<run>-", status="ACTIVE")` and call `ecs:DeregisterTaskDefinition(taskDefinition=<arn>)` for each revision.
-	- Paginate `ecs:ListTaskDefinitions(familyPrefix="<run>-", status="INACTIVE")` and call `ecs:DeleteTaskDefinitions(taskDefinitions=<batch>)` in batches of at most 10 ARNs. Check the `failures` array on each response and fail cleanup if any deletion fails.
+3. **Deregister and delete all owned `<run>` / `<run>-*` ECS task definitions.**
+	- Paginate `ecs:ListTaskDefinitionFamilies(familyPrefix="<run>", status="ALL")` and exact-filter families to `family == <run>` or `family.startswith("<run>-")`. Never pass a partial family prefix to `ecs:ListTaskDefinitions` (which requires a full family name).
+	- For each matched full family, paginate `ecs:ListTaskDefinitions(familyPrefix=<family>, status="ACTIVE")` and verify ARN account/region and `ecs:ListTagsForResource` tag `RunId=<run>` before calling `ecs:DeregisterTaskDefinition(taskDefinition=<arn>)`.
+	- For each matched full family, paginate `ecs:ListTaskDefinitions(familyPrefix=<family>, status="INACTIVE")`, verify ownership, and call `ecs:DeleteTaskDefinitions(taskDefinitions=<batch>)` in batches of at most 10 ARNs. Check the `failures` array on each response and fail cleanup if any deletion fails.
+	- Enumerate `DELETE_IN_PROGRESS` revisions via both full-family `ecs:ListTaskDefinitions(familyPrefix=<family>, status="DELETE_IN_PROGRESS")` and account-wide `ecs:ListTaskDefinitions(status="DELETE_IN_PROGRESS")` (exact-filtering family before `ecs:ListTagsForResource`), wait for async ECS deletion to finish, and retain explicit `DELETE_IN_PROGRESS` evidence and fail cleanup if any owned revision remains `DELETE_IN_PROGRESS`.
 
-4. **Delete all per-vault task IAM roles (`<run>-task-*`).**
-	- Paginate `iam:ListRoles` and select only roles whose `RoleName` starts with `<run>-task-`.
+4. **Delete all per-vault task IAM roles (`<run>-task-*`) and their boundary policies (`<run>-task-*-boundary`).**
+	- Paginate `iam:ListRoles` and select only roles whose `RoleName` starts with `<run>-task-` and carry `RunId=<run>` and `Role=reader-task`.
 	- For each role, paginate `iam:ListRolePolicies` and call `iam:DeleteRolePolicy`, paginate `iam:ListAttachedRolePolicies` and call `iam:DetachRolePolicy`, then call `iam:DeleteRole`. Ignore `NoSuchEntity`.
+	- After the roles are deleted, paginate `iam:ListPolicies(Scope="Local")`, verify `RunId=<run>` and `Role=reader-task-boundary` via `iam:GetPolicy`, delete non-default versions via `iam:DeletePolicyVersion`, and call `iam:DeletePolicy`.
 
 5. **Empty the private ECR repository `<run>`.**
 	- Paginate `ecr:ListImages(repositoryName=<run>)`. Ignore `RepositoryNotFoundException`.
@@ -113,7 +116,7 @@ Run teardown in this exact dependency order for a single verified account, regio
 
 8. **Verify zero managed residue.**
 	- Confirm `cloudformation:DescribeStacks(StackName="<run>-managed")` reports does-not-exist.
-	- Confirm `ecs:ListTaskDefinitions(familyPrefix="<run>-", status="ACTIVE")` and `status="INACTIVE"` are both empty.
+	- Confirm no owned task definitions remain in `ACTIVE`, `INACTIVE`, or `DELETE_IN_PROGRESS` (enumerated via `ecs:ListTaskDefinitionFamilies(familyPrefix="<run>", status="ALL")` + full-family `ecs:ListTaskDefinitions`, plus exact-filtered `ecs:ListTaskDefinitions(status="DELETE_IN_PROGRESS")`).
 	- Confirm `ecr:DescribeRepositories(repositoryNames=[<run>])` reports `RepositoryNotFoundException`.
-	- Confirm no IAM role starts with `<run>-`.
+	- Confirm no IAM role or customer-managed boundary policy starts with `<run>-`.
 	- Confirm `ec2:DescribeNetworkInterfaces` for `tag:RunId=<run>` in `HostSubnet` returns an empty list.
