@@ -13,7 +13,6 @@ from pathlib import Path
 from threading import Lock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
 from fleet import Fleet
 from trials import Trials, decode_probes, duration, require
 
@@ -189,7 +188,6 @@ class Connector:
 
 def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits, emit):
     from attest import VaultKey
-
     from identity import Identity
     from mailbox_transport import Mailbox
 

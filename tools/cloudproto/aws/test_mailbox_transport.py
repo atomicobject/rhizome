@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 import boto3
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mailbox_transport import (  # noqa: E402
+from mailbox_transport import (
     Mailbox,
     MailboxBudgetError,
     MailboxProtocolError,
@@ -47,7 +47,7 @@ def _xml_error(code: str) -> bytes:
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>'
         f"<Error><Code>{code}</Code><Message>{code}</Message></Error>"
-    ).encode("utf-8")
+    ).encode()
 
 
 class StrictMockS3:
@@ -148,7 +148,7 @@ class StrictMockS3:
                     return
 
                 if role == "relay":
-                    allowed = key.startswith(f"objects/{mock.vault}/") or key.startswith(f"mail/{mock.vault}/in/")
+                    allowed = key.startswith((f"objects/{mock.vault}/", f"mail/{mock.vault}/in/"))
                     if not allowed:
                         self._reject(role, key)
                         return
@@ -192,7 +192,7 @@ class StrictMockS3:
                         self._reject(role, key)
                         return
                 else:
-                    allowed = key.startswith(f"objects/{mock.vault}/") or key.startswith(f"mail/{mock.vault}/in/")
+                    allowed = key.startswith((f"objects/{mock.vault}/", f"mail/{mock.vault}/in/"))
                     if not allowed:
                         self._reject(role, key)
                         return
@@ -619,7 +619,7 @@ class MailboxTransportIntegrationTests(unittest.TestCase):
         def worker(op_name: str) -> None:
             try:
                 results.append(mb.exchange({"op": op_name}))
-            except Exception as exc:  # pragma: no cover
+            except RuntimeError as exc:  # pragma: no cover
                 errors.append(exc)
 
         t1 = threading.Thread(target=worker, args=("op-a",))

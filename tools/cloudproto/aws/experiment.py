@@ -96,9 +96,8 @@ def execute(args):
     if opt.operation == "check":
         return
 
-    from guard import Guard
-
     from driver import exercise
+    from guard import Guard
     from issuer import issuer_role
 
     if opt.runtime == "managed":

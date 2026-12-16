@@ -157,14 +157,14 @@ def validate_run_id(run: str) -> str:
 def validate_bucket(bucket: str, run: str) -> str:
     if not isinstance(bucket, str) or not BUCKET_NAME_RE.fullmatch(bucket) or ".." in bucket:
         raise ValueError("bucket must be a valid S3 bucket name")
-    if not (bucket == run or bucket.startswith(f"{run}-") or bucket.startswith(f"{run}.")):
+    if not (bucket == run or bucket.startswith((f"{run}-", f"{run}."))):
         raise ValueError("bucket must be prefixed with the run identifier")
     return bucket
 
 
 def validate_vaults(vaults: Sequence[str]) -> tuple[str, ...]:
     if isinstance(vaults, (str, bytes)):
-        raise ValueError("vaults must be a sequence of vault identifiers")
+        raise TypeError("vaults must be a sequence of vault identifiers")
     items = tuple(vaults)
     if len(items) < 2:
         raise ValueError("at least two distinct vaults are required")
@@ -188,7 +188,7 @@ def subject_vault_grants(vaults: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
 
 def validate_principal_id(principal_id: str) -> tuple[str, str]:
     if not isinstance(principal_id, str):
-        raise ValueError("principal must be a string")
+        raise TypeError("principal must be a string")
     pool_id, sep, sub = principal_id.partition("|")
     if not sep or "|" in sub:
         raise ValueError("principal must have format <userPoolId>|<sub>")
@@ -587,7 +587,7 @@ class Identity:
     def _stack_failure_summary(self) -> str:
         try:
             events = self._client("cloudformation").describe_stack_events(StackName=self.stack_name).get("StackEvents", [])
-        except Exception:
+        except (ClientError, BotoCoreError):
             return "stack event details unavailable"
         reasons = [
             f"{ev.get('LogicalResourceId')}: {ev.get('ResourceStatusReason')}"
@@ -1167,7 +1167,7 @@ class Identity:
                 and (stmt.get("Condition") or {}).get("StringEquals", {}).get("aws:SourceAccount") == account_id
                 for stmt in stmts
             )
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
             trust_ok = False
 
         checks: list[dict[str, Any]] = [

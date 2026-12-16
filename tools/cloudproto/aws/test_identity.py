@@ -26,11 +26,11 @@ AWS_DIR = Path(__file__).resolve().parent
 if str(AWS_DIR) not in sys.path:
     sys.path.insert(0, str(AWS_DIR))
 
-import identity as idmod  # noqa: E402
-from identity import (  # noqa: E402
+import identity as idmod
+from identity import (
+    STACK_TEMPLATE_PATH,
     Identity,
     ProbeFailureError,
-    STACK_TEMPLATE_PATH,
     build_authorizer_zip,
 )
 
@@ -91,27 +91,17 @@ class _FakeWaiter:
     def wait(self, *, StackName: str, WaiterConfig: dict[str, Any] | None = None) -> None:
         env = self._cfn.env
         stack = env.stacks.get(StackName)
-        if self._waiter_name == "stack_create_complete":
-            if stack is None or stack["StackStatus"] != "CREATE_COMPLETE":
-                raise WaiterError(
-                    name=self._waiter_name,
-                    reason="Waiter encountered a terminal failure state",
-                    last_response={"Stacks": [stack] if stack else []},
-                )
-        elif self._waiter_name == "stack_update_complete":
-            if stack is None or stack["StackStatus"] != "UPDATE_COMPLETE":
-                raise WaiterError(
-                    name=self._waiter_name,
-                    reason="Waiter encountered a terminal failure state",
-                    last_response={"Stacks": [stack] if stack else []},
-                )
-        elif self._waiter_name == "stack_delete_complete":
-            if stack is not None and stack["StackStatus"] != "DELETE_COMPLETE":
-                raise WaiterError(
-                    name=self._waiter_name,
-                    reason="Waiter encountered a terminal failure state",
-                    last_response={"Stacks": [stack]},
-                )
+        expected = {
+            "stack_create_complete": "CREATE_COMPLETE",
+            "stack_update_complete": "UPDATE_COMPLETE",
+            "stack_delete_complete": "DELETE_COMPLETE",
+        }[self._waiter_name]
+        if (stack["StackStatus"] if stack else "DELETE_COMPLETE") != expected:
+            raise WaiterError(
+                name=self._waiter_name,
+                reason="Waiter encountered a terminal failure state",
+                last_response={"Stacks": [stack] if stack else []},
+            )
 
 
 class _FakeSTSClient:
@@ -484,9 +474,7 @@ class _FakeIAMClient:
         for action, resource in chunk:
             if (action, resource) in self.env.iam_decision_overrides:
                 decision = self.env.iam_decision_overrides[(action, resource)]
-            elif action in self.env.iam_allowed_actions_override:
-                decision = "allowed"
-            elif action == "verifiedpermissions:IsAuthorized" and resource == self.env.policy_store_arn:
+            elif action in self.env.iam_allowed_actions_override or action == "verifiedpermissions:IsAuthorized" and resource == self.env.policy_store_arn:
                 decision = "allowed"
             else:
                 decision = "implicitDeny"
@@ -644,7 +632,9 @@ class TestIdentityLifecycleAndPermissions(unittest.TestCase):
         env = FakeAWSEnvironment()
         ident = _new_identity(env)
 
-        for bad_vaults in ([], ["only-one"], ["dup", "dup"], ["ok", "bad space"], "v0"):
+        with self.assertRaises(TypeError):
+            ident.create("v0")  # type: ignore[arg-type]
+        for bad_vaults in ([], ["only-one"], ["dup", "dup"], ["ok", "bad space"]):
             with self.assertRaises(ValueError):
                 ident.create(bad_vaults)  # type: ignore[arg-type]
 
@@ -762,7 +752,6 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
 
         def avp_hook(_kwargs: dict[str, Any]) -> None:
             avp_called.set()
-            return None
 
         env.lambda_invoke_hook = lambda_hook
         env.avp_token_hook = avp_hook
@@ -773,7 +762,7 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
             try:
                 ident.authorize("u2", "vault-0", "read")
                 result.append(None)
-            except BaseException as exc:
+            except PermissionError as exc:
                 result.append(exc)
 
         t = threading.Thread(target=worker)
@@ -815,7 +804,7 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
             try:
                 ident.authorize("u2", "vault-0", "read")
                 result.append(None)
-            except BaseException as exc:
+            except PermissionError as exc:
                 result.append(exc)
 
         t = threading.Thread(target=worker)
@@ -855,7 +844,7 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
             try:
                 ident.authorize("u1", "vault-0", "search")
                 result.append(None)
-            except BaseException as exc:
+            except PermissionError as exc:
                 result.append(exc)
 
         t = threading.Thread(target=worker)
