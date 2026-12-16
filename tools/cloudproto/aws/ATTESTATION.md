@@ -36,7 +36,7 @@ The verifier enforces these checks:
 Policy helpers let the caller create and scope the dedicated issuer role:
 
 - `kms_key_policy(...)` allows key administration on the account root, restricts `kms:Decrypt` to `role_arn` with exact encryption context and `kms:RecipientAttestation:*` conditions, and adds explicit `Deny` statements on `Principal: "*"` for non-issuer callers, absent recipients, mismatched measurements, mismatched or unexpected context keys, and non-decrypt export actions (`GenerateDataKey*`, `DeriveSharedSecret`, `ReEncrypt*`, `CreateGrant`).
-- `issuer_role_policy(key_arn, run, vault, revision, measurements)` scopes the issuer role to exact key ARN, `aws:ResourceTag/RunId`, encryption context, and attestation measurements.
+- `issuer_role_policy(key_arn, run, vault, revision, measurements)` is passed to STS as an inline session policy for each key. It scopes that session to the exact key ARN, `aws:ResourceTag/RunId`, encryption context, and attestation measurements.
 - `issuer_permissions_boundary(account_id, region, run)` limits the issuer role to `kms:Encrypt` and `kms:Decrypt` on keys tagged `RunId=run` in the target account and region.
 - `issuer_trust_policy(principal_arn, external_id=None)` restricts `sts:AssumeRole` to the designated caller principal.
 

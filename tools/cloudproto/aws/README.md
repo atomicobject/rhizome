@@ -32,6 +32,46 @@ The 4,000-note test connects the workstation driver, Go relay, ARM64 reader and 
 
 ## Live prerequisites
 
-Use an independently verified account ID, the named Rhizome CLI profile and the experiment's US East (N. Virginia) region. Keep run IDs and inventory locally. The default preview makes no AWS calls. The forecast is a planning allowance, not a billing limit. It applies to a single invocation. Recalculate the remaining budget before any retry.
+Use an independently verified account ID, the named Rhizome CLI profile and the experiment's US East (N. Virginia) region. Keep run IDs and inventory locally. The default preview makes no AWS calls. The forecast is a planning allowance, not a billing limit. It covers one run of each arm. Recalculate the remaining budget before any retry.
 
 Do not run a workload until the independent cleanup guard has passed its interruption rehearsal and implementation review. Stop if the trial needs changes to shared IAM roles or other pre-existing resources. KMS deletion is delayed. Record pending keys and scheduled deletion dates separately from deleted resources.
+
+## Operator sequence
+
+The preview reports a conservative allowance for one run per runtime. Its inputs are in [safety.py](safety.py). Each arm has a two-hour deadline and reserves the last 15 minutes for teardown. The driver counts HTTP attempts including retries and payload bytes across its SDK clients. It admits up to 80,000 attempts, 8 GiB of payloads and 30 reader launches. Each Go relay has its own 12,000-request ceiling. Host bootstrap, Docker image transfers, AWS-internal operations and independent cleanup have separate cost allowances. A failed run still consumes budget.
+
+Use an operator role in the designated test account. Confirm the account number from an independent record before setting RHIZOME_ACCOUNT_ID. Never copy login tokens into a shell command. If using AWS CLI login, the pinned Python environment includes the CRT support that boto3 needs to read that profile.
+
+After building the artifacts above, check local prerequisites and read-only account access.
+
+```sh
+export RZM_GENPOLICY_DIR="$work/genpolicy"
+"$awsdir/managed/verify_genpolicy.sh" --download --arch aarch64 --bundle-dir "$RZM_GENPOLICY_DIR"
+cloud_trial() {
+    uv run --no-project --python 3.12 --with-requirements "$awsdir/requirements.txt" \
+        python -B "$awsdir/experiment.py" "$@" --profile rhizome --account "${RHIZOME_ACCOUNT_ID:?}"
+}
+cloud_trial check --runtime managed --artifacts "$work/artifacts"
+cloud_trial check --runtime direct --artifacts "$work/artifacts"
+```
+
+Once the implementation review clears live trials, run one arm at a time. The run itself installs the expiry guard, rehearses independent cleanup, and verifies the private network before allowing a workload. The managed arm also requires the cleanup Lambda to stop a specific data-free reservation and observes physical retirement. A failed safety check stops that arm. Review the exit status, inventory and remaining budget before starting another arm.
+
+```sh
+umask 077
+cloud_trial run --runtime managed --artifacts "$work/artifacts" > "$work/managed.jsonl"
+```
+
+After reconciliation, repeat with `--runtime direct` and a separate output file. Only compare cold samples after both search and exact note readback succeeded. The reader process reports peak RSS through database open. This excludes the guest kernel, relay, temporary filesystem and host. Guest and host timestamps are diagnostics. The trusted workstation measures complete elapsed time. The log scan covers events available at scan time in the run's two authorizer groups and cleanup group. It cannot rule out delayed log delivery or other disclosure channels.
+
+### Recovery
+
+The first mutation follows creation of a private journal under `~/.local/state/rhizome/cloudproto/<run-id>.jsonl`. It records the account, region, runtime, deadline, and final inventory including KMS deletion dates when available. Keep this file private. The CLI's `starting` event also contains the run ID.
+
+If the driver stops or cleanup fails, use the same verified account and the original run ID. Repeat cleanup to verify convergence.
+
+```sh
+cloud_trial clean --run-id "${RUN_ID:?}"
+```
+
+On independent expiry the cleanup function removes the workload before retiring its schedule and function. The operator's final cleanup removes the guard stack, including the execution role used by that function. Resolve residual resources before considering the trial finished. Report pending KMS keys with their deletion dates. The [guard reference](guard_assets/README.md) describes the inventory and ownership checks.
