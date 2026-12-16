@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fleet import Fleet
 from trials import Probe, Trials
@@ -66,3 +66,15 @@ class TrialsTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "wrong note"):
             self.trials.cold("a", 0)
         self.assertNotIn("cold", [c.args[0] for c in self.emit.call_args_list])
+
+    def test_must_observe_ready_reservation_and_physical_zero(self):
+        self.backend.floor.side_effect = None
+        self.backend.floor.return_value = ["reserved"]
+        self.backend.hosts.side_effect = [["host"], ["host"], [], []]
+        self.backend.healthy.side_effect = [False, True]
+        self.trials.host_count = Mock(side_effect=[1, 1, 1, 0])
+        with patch("trials.time.sleep") as wait:
+            self.trials.set_floor(1)
+            self.backend.floor.return_value = []
+            self.trials.set_floor(0)
+        self.assertEqual(wait.call_count, 2)

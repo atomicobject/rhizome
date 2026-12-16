@@ -31,7 +31,7 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(
             preflight(self.session, self.account, "managed"), self.caller["Arn"]
         )
-        self.client.get_role.assert_called_once()
+        self.assertEqual(self.client.get_role.call_count, 2)
 
     def test_wrong_account_and_root(self):
         with self.assertRaises(PermissionError):

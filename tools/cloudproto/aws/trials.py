@@ -30,12 +30,18 @@ def duration(start):
 
 
 class Trials:
-    def __init__(self, fleet, probes, emit, check):
+    def __init__(self, fleet, probes, emit, check, *, host_count=None):
         self.fleet = fleet
         self.backend = fleet.backend
         self.probes = probes
         self.emit = emit
         self.check = check
+        self.host_count = host_count
+        self.reservations = []
+
+    def set_floor(self, count):
+        self.reservations = self.backend.floor(count) or []
+        self._hosts(count)
 
     def _hosts(self, expected):
         start = time.monotonic()
@@ -43,7 +49,11 @@ class Trials:
             self.check()
             count = len(self.backend.hosts())
             require(count <= 2, "host limit exceeded")
-            if count == expected:
+            physical = self.host_count() if self.host_count else count
+            require(physical <= 2, "physical host limit exceeded")
+            if count == physical == expected and all(
+                self.backend.healthy(task) for task in self.reservations
+            ):
                 self.emit("capacity", hosts=count, wait_ms=duration(start))
                 return
             require(duration(start) < 360_000, "host transition timeout")
@@ -63,7 +73,7 @@ class Trials:
 
     def cold(self, vault, floor, repeats=3):
         self.fleet.drain(vault)
-        self.backend.floor(floor)
+        self.set_floor(floor)
         for i in range(repeats):
             self._hosts(floor)
             _, search, read, verified = self._pair(vault, i)
@@ -148,8 +158,7 @@ class Trials:
 
     def scaling(self, direct):
         # Each new vault receives its own keys. Stop as soon as the pool grows.
-        self.backend.floor(1)
-        self._hosts(1)
+        self.set_floor(1)
         active = []
         for vault in self.probes:
             self._pair(vault, 0)

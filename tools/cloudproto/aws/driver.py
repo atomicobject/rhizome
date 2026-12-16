@@ -218,8 +218,42 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
         limits.check()
         cleanup.callback(backend.close)
         backend.create(artifacts)
-        backend.floor(1)
-        backend.floor(0)
+        fleet = Fleet(
+            backend,
+            identity,
+            probes,
+            connector,
+            timeout=600,
+            before_start=lambda vault: connector.targets[vault][1].reset(),
+        )
+        for vault in probes:
+            cleanup.callback(fleet.drain, vault)
+        cleanup.enter_context(fleet.maintain())
+        ec2 = session.client("ec2")
+
+        def physical_hosts():
+            # ECS may deregister a container instance before EC2 releases its host.
+            response = ec2.describe_instances(
+                Filters=[
+                    {"Name": "subnet-id", "Values": [guard.network["HostSubnet"]]},
+                    {
+                        "Name": "instance-state-name",
+                        "Values": [
+                            "pending",
+                            "running",
+                            "stopping",
+                            "stopped",
+                            "shutting-down",
+                        ],
+                    },
+                ]
+            )
+            require(not response.get("NextToken"), "unexpected instance inventory size")
+            return sum(len(r["Instances"]) for r in response["Reservations"])
+
+        trials = Trials(fleet, probes, emit, limits.check, host_count=physical_hosts)
+        trials.set_floor(1)
+        trials.set_floor(0)
         for rev in fixtures:
             limits.check(size=len(rev.ciphertext))
             box = Mailbox(session, guard.bucket, rev.vault)
@@ -231,17 +265,6 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
             cleanup.callback(close_key, key, emit)
             key.create(rev.key)
             connector.targets[rev.vault] = (rev, box, measurements, key)
-        fleet = Fleet(
-            backend,
-            identity,
-            probes,
-            connector,
-            before_start=lambda vault: connector.targets[vault][1].reset(),
-        )
-        for vault in probes:
-            cleanup.callback(fleet.drain, vault)
-        cleanup.enter_context(fleet.maintain())
-        trials = Trials(fleet, probes, emit, limits.check)
         first, second = fixtures[:2]
         # Use an independently attested, valid document for the other vault.
         trials._pair(second.vault, 0, "u3")
@@ -272,5 +295,4 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
                     **transport_delta(before, mailbox.metrics, 0),
                 )
             fleet.drain(rev.vault)
-        backend.floor(0)
-        trials._hosts(0)
+        trials.set_floor(0)
