@@ -11,7 +11,7 @@ awsdir=tools/cloudproto/aws
 work=$(mktemp -d)
 "$awsdir/build.sh" "$work/artifacts"
 uv run --no-project --python 3.12 --with-requirements "$awsdir/requirements.txt" python -B -m pytest -p no:cacheprovider -q "$awsdir"
-go test -mod=vendor -tags fts5 -race -count=1 ./tools/cloudproto/...
+go test -mod=vendor -tags "fts5 cloudproto_docker" -race -count=1 ./tools/cloudproto/...
 for component in authorizer recipient relay direct/guestinit; do
   (cd "$awsdir/$component" && go vet ./... && go test -race -count=1 ./...) || exit 1
 done
