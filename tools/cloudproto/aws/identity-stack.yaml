@@ -58,8 +58,8 @@ Resources:
         - ALLOW_REFRESH_TOKEN_AUTH
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
-      AccessTokenValidity: 60
-      IdTokenValidity: 60
+      AccessTokenValidity: 120
+      IdTokenValidity: 120
       RefreshTokenValidity: 1
       TokenValidityUnits:
         AccessToken: minutes

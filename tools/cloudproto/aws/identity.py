@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -23,7 +24,7 @@ from typing import Any
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError, WaiterError
+from botocore.exceptions import BotoCoreError, ClientError, ConnectTimeoutError, ReadTimeoutError, WaiterError
 
 RUN_ID_RE = re.compile(r"^rzm-[0-9a-f]{12}$")
 BUCKET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
@@ -41,6 +42,11 @@ ENTITY_TYPE_VAULT = "RhizomeCloud::Vault"
 
 MAX_LAMBDA_REPLY_BYTES = 4096
 EXPECTED_LAMBDA_REPLY_KEYS = frozenset({"principal", "action", "resource", "correlation_id", "allow"})
+
+DEFAULT_REVOCATION_VERIFY_MAX_ATTEMPTS = 10
+DEFAULT_REVOCATION_VERIFY_DELAY_SECONDS = 0.5
+DEFAULT_REVOCATION_VERIFY_TIMEOUT_SECONDS = 30.0
+REVOCATION_PROOF_OPERATION = "read"
 
 STACK_TEMPLATE_PATH = Path(__file__).with_name("identity-stack.yaml")
 AUTHORIZER_DIR = Path(__file__).with_name("authorizer")
@@ -131,6 +137,9 @@ class _SubjectBinding:
     forbid_policy_id: str | None = None
     revoked: bool = False
     generation: int = 1
+    revocation_token: str = field(default="", repr=False)
+    remote_denial_verified: bool = False
+    revoke_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,10 +414,56 @@ def _verify_avp_token_decision(
     entity_id = principal.get("entityId")
     try:
         pool_id, sub = validate_principal_id(entity_id)
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         raise PermissionError("Verified Permissions principal entityId invalid") from exc
     if pool_id != expected_user_pool_id or sub != expected_sub:
         raise PermissionError("Verified Permissions principal mismatch between token and authorizer")
+
+
+def _verify_avp_token_denial(
+    response: dict[str, Any],
+    *,
+    expected_user_pool_id: str,
+    expected_sub: str,
+    expected_forbid_policy_id: str,
+) -> tuple[bool, str]:
+    if not isinstance(response, dict):
+        raise RuntimeError("revocation remote denial proof failed: invalid Verified Permissions response")
+
+    errors = response.get("errors")
+    if errors is not None and (not isinstance(errors, list) or len(errors) > 0):
+        raise RuntimeError("revocation remote denial proof failed: Verified Permissions returned evaluation errors")
+
+    principal = response.get("principal")
+    if not isinstance(principal, dict):
+        raise RuntimeError("revocation remote denial proof failed: Verified Permissions response missing principal")
+    if principal.get("entityType") != ENTITY_TYPE_USER:
+        raise RuntimeError("revocation remote denial proof failed: Verified Permissions principal entityType mismatch")
+    entity_id = principal.get("entityId")
+    try:
+        pool_id, sub = validate_principal_id(entity_id)
+    except (TypeError, ValueError):
+        raise RuntimeError("revocation remote denial proof failed: Verified Permissions principal entityId invalid") from None
+    if pool_id != expected_user_pool_id or sub != expected_sub:
+        raise RuntimeError("revocation remote denial proof failed: Verified Permissions principal mismatch")
+
+    determining = response.get("determiningPolicies")
+    if not isinstance(determining, list) or any(
+        not isinstance(item, dict) or not isinstance(item.get("policyId"), str) or not item["policyId"]
+        for item in determining
+    ):
+        raise RuntimeError("revocation remote denial proof failed: Verified Permissions determiningPolicies malformed")
+
+    decision = response.get("decision")
+    if decision == "ALLOW":
+        return False, "Verified Permissions continued to allow revoked token"
+    if decision != "DENY":
+        raise RuntimeError("revocation remote denial proof failed: Verified Permissions returned indeterminate decision")
+
+    determining_ids = {item["policyId"] for item in determining}
+    if expected_forbid_policy_id not in determining_ids:
+        return False, "Verified Permissions denial did not cite revoke forbid policy"
+    return True, ""
 
 
 def _region_from_arn(arn: str) -> str | None:
@@ -459,13 +514,41 @@ class Identity:
         authorizer_zip_builder: Callable[[bool, str], bytes] | None = None,
         waiter_delay: int = 5,
         waiter_max_attempts: int = 120,
+        revocation_verify_max_attempts: int = DEFAULT_REVOCATION_VERIFY_MAX_ATTEMPTS,
+        revocation_verify_delay_seconds: float = DEFAULT_REVOCATION_VERIFY_DELAY_SECONDS,
+        revocation_verify_timeout_seconds: float = DEFAULT_REVOCATION_VERIFY_TIMEOUT_SECONDS,
     ) -> None:
         if session is None or not callable(getattr(session, "client", None)):
             raise ValueError("session must be a boto3.Session")
         if architecture not in ARCHITECTURES:
             raise ValueError(f"architecture must be one of {sorted(ARCHITECTURES)}")
-        if lambda_timeout_seconds <= 0:
+        if (
+            isinstance(lambda_timeout_seconds, bool)
+            or not isinstance(lambda_timeout_seconds, (int, float))
+            or not math.isfinite(lambda_timeout_seconds)
+            or lambda_timeout_seconds <= 0
+        ):
             raise ValueError("lambda_timeout_seconds must be positive")
+        if (
+            isinstance(revocation_verify_max_attempts, bool)
+            or not isinstance(revocation_verify_max_attempts, int)
+            or revocation_verify_max_attempts < 1
+        ):
+            raise ValueError("revocation_verify_max_attempts must be a positive integer")
+        if (
+            isinstance(revocation_verify_delay_seconds, bool)
+            or not isinstance(revocation_verify_delay_seconds, (int, float))
+            or not math.isfinite(revocation_verify_delay_seconds)
+            or revocation_verify_delay_seconds < 0
+        ):
+            raise ValueError("revocation_verify_delay_seconds must be non-negative")
+        if (
+            isinstance(revocation_verify_timeout_seconds, bool)
+            or not isinstance(revocation_verify_timeout_seconds, (int, float))
+            or not math.isfinite(revocation_verify_timeout_seconds)
+            or revocation_verify_timeout_seconds <= 0
+        ):
+            raise ValueError("revocation_verify_timeout_seconds must be positive")
 
         self.run = validate_run_id(run)
         self.bucket = validate_bucket(bucket, self.run)
@@ -479,6 +562,9 @@ class Identity:
         self._zip_builder = authorizer_zip_builder
         self._waiter_delay = waiter_delay
         self._waiter_max_attempts = waiter_max_attempts
+        self._revocation_verify_max_attempts = revocation_verify_max_attempts
+        self._revocation_verify_delay_seconds = float(revocation_verify_delay_seconds)
+        self._revocation_verify_timeout_seconds = float(revocation_verify_timeout_seconds)
 
         self._lock = threading.RLock()
         self._state = IdentityLifecycle.INIT
@@ -881,9 +967,13 @@ class Identity:
                 InvocationType="RequestResponse",
                 Payload=payload,
             )
-        except (ClientError, BotoCoreError, TimeoutError) as exc:
+        except (ConnectTimeoutError, ReadTimeoutError, TimeoutError) as exc:
+            raise PermissionError("authorizer Lambda invocation timed out") from exc
+        except (ClientError, BotoCoreError) as exc:
             raise PermissionError("authorizer Lambda invocation failed") from exc
 
+        if not isinstance(resp, dict):
+            raise PermissionError("authorizer Lambda returned malformed response")
         if resp.get("StatusCode") != 200 or resp.get("FunctionError"):
             raise PermissionError("authorizer Lambda returned function error")
         body_stream = resp.get("Payload")
@@ -954,56 +1044,206 @@ class Identity:
     def authorize(self, subject: str, vault: str, operation: str) -> None:
         self._authorize_with_function(function_name=None, subject=subject, vault=vault, operation=operation)
 
+    def _ensure_ready_for_revocation(self) -> None:
+        with self._lock:
+            if self._state != IdentityLifecycle.READY or self._outputs is None:
+                raise RuntimeError("Identity closed during revocation")
+
+    def _ensure_unexpired_revocation_token(self, snapshot: _AuthSnapshot) -> None:
+        try:
+            _verify_access_token_binding(
+                snapshot.access_token,
+                user_pool_id=snapshot.user_pool_id,
+                client_id=snapshot.user_pool_client_id,
+                cognito_sub=snapshot.cognito_sub,
+                username=snapshot.username,
+                region=snapshot.expected_region,
+            )
+        except PermissionError as exc:
+            raise RuntimeError(f"revocation remote denial proof failed: {exc}") from None
+
+    def _probe_revocation_lambda(self, snapshot: _AuthSnapshot, vault: str, operation: str) -> bool:
+        try:
+            allowed = self._invoke_authorizer(snapshot, vault, operation)
+        except PermissionError as exc:
+            raise RuntimeError(f"revocation remote denial proof failed: {exc}") from None
+        return not allowed
+
+    def _probe_revocation_avp_with_token(
+        self,
+        snapshot: _AuthSnapshot,
+        vault: str,
+        operation: str,
+        *,
+        expected_forbid_policy_id: str,
+    ) -> tuple[bool, str]:
+        try:
+            resp = self._client("verifiedpermissions").is_authorized_with_token(
+                policyStoreId=snapshot.policy_store_id,
+                accessToken=snapshot.access_token,
+                action={"actionType": ACTION_TYPE, "actionId": operation},
+                resource={"entityType": ENTITY_TYPE_VAULT, "entityId": vault},
+            )
+        except (ConnectTimeoutError, ReadTimeoutError, TimeoutError):
+            raise RuntimeError(
+                "revocation remote denial proof failed: Verified Permissions token check timed out"
+            ) from None
+        except (ClientError, BotoCoreError):
+            raise RuntimeError(
+                "revocation remote denial proof failed: Verified Permissions token check failed"
+            ) from None
+
+        return _verify_avp_token_denial(
+            resp,
+            expected_user_pool_id=snapshot.user_pool_id,
+            expected_sub=snapshot.cognito_sub,
+            expected_forbid_policy_id=expected_forbid_policy_id,
+        )
+
+    def _verify_remote_revocation_denial(
+        self,
+        snapshot: _AuthSnapshot,
+        *,
+        vault: str,
+        operation: str,
+        forbid_policy_id: str,
+    ) -> None:
+        if not forbid_policy_id:
+            raise RuntimeError("revocation remote denial proof failed: missing forbid policy")
+
+        deadline = time.monotonic() + self._revocation_verify_timeout_seconds
+        last_reason = "remote denial did not converge"
+
+        for attempt in range(1, self._revocation_verify_max_attempts + 1):
+            self._ensure_ready_for_revocation()
+            self._ensure_unexpired_revocation_token(snapshot)
+
+            lambda_denied = self._probe_revocation_lambda(snapshot, vault, operation)
+            if not lambda_denied:
+                last_reason = "authorizer Lambda continued to allow revoked subject"
+            else:
+                self._ensure_unexpired_revocation_token(snapshot)
+                avp_denied, avp_reason = self._probe_revocation_avp_with_token(
+                    snapshot,
+                    vault,
+                    operation,
+                    expected_forbid_policy_id=forbid_policy_id,
+                )
+                if avp_denied:
+                    self._ensure_unexpired_revocation_token(snapshot)
+                    self._ensure_ready_for_revocation()
+                    return
+                last_reason = avp_reason
+
+            if attempt >= self._revocation_verify_max_attempts:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                last_reason = f"{last_reason} before convergence deadline"
+                break
+            sleep_seconds = min(self._revocation_verify_delay_seconds, remaining)
+            if sleep_seconds > 0:
+                time.sleep(sleep_seconds)
+
+        raise RuntimeError(f"revocation remote denial proof failed: {last_reason}")
+
     def revoke(self, subject: str) -> None:
         with self._lock:
             if self._state != IdentityLifecycle.READY or self._outputs is None:
                 raise RuntimeError("Identity is not ready")
             binding = self._subjects.get(subject)
             if binding is None:
-                raise ValueError(f"unknown subject: {subject}")
+                raise ValueError("unknown subject")
             # Fence locally first so new and in-flight authorize calls fail closed immediately.
             binding.revoked = True
             binding.generation += 1
-            binding.access_token = ""
+            if binding.access_token:
+                binding.revocation_token = binding.access_token
+                binding.access_token = ""
 
-            policy_store_id = self._outputs.policy_store_id
-            user_pool_id = binding.user_pool_id
-            principal_id = binding.principal_id
-            username = binding.username
-            forbid_policy_id = binding.forbid_policy_id
-            permit_policy_ids = list(binding.policy_ids)
-
-        vp = self._client("verifiedpermissions")
-        if forbid_policy_id is None:
-            created = vp.create_policy(
-                policyStoreId=policy_store_id,
-                definition={
-                    "static": {
-                        "description": f"{self.run}-{subject}-revoked",
-                        "statement": build_forbid_statement(principal_id),
-                    }
-                },
-            )
-            new_forbid_id = created.get("policyId")
-            if not new_forbid_id:
-                raise RuntimeError("Verified Permissions CreatePolicy omitted forbid policyId")
+        with binding.revoke_lock:
             with self._lock:
-                binding.forbid_policy_id = str(new_forbid_id)
+                if (
+                    self._state != IdentityLifecycle.READY
+                    or self._outputs is None
+                    or self._subjects.get(subject) is not binding
+                ):
+                    raise RuntimeError("Identity closed during revocation")
+                policy_store_id = self._outputs.policy_store_id
+                user_pool_id = binding.user_pool_id
+                user_pool_client_id = self._outputs.user_pool_client_id
+                cognito_sub = binding.cognito_sub
+                principal_id = binding.principal_id
+                username = binding.username
+                forbid_policy_id = binding.forbid_policy_id
+                permit_policy_ids = list(binding.policy_ids)
+                retained_token = binding.revocation_token
+                remote_denial_verified = binding.remote_denial_verified
+                allowed_vaults = binding.allowed_vaults
+                authorizer_function_name = self._outputs.authorizer_function_name
+                expected_region = self._session.region_name or _region_from_arn(self._outputs.user_pool_arn)
+                generation = binding.generation
 
-        for idx, policy_id in enumerate(permit_policy_ids):
-            try:
-                vp.delete_policy(policyStoreId=policy_store_id, policyId=policy_id)
-            except ClientError as exc:
-                if _error_code(exc) != "ResourceNotFoundException":
-                    with self._lock:
-                        binding.policy_ids = list(permit_policy_ids[idx:])
-                    raise
-        with self._lock:
-            binding.policy_ids = []
+            vp = self._client("verifiedpermissions")
+            if forbid_policy_id is None:
+                created = vp.create_policy(
+                    policyStoreId=policy_store_id,
+                    definition={
+                        "static": {
+                            "description": f"{self.run}-{subject}-revoked",
+                            "statement": build_forbid_statement(principal_id),
+                        }
+                    },
+                )
+                new_forbid_id = created.get("policyId")
+                if not new_forbid_id:
+                    raise RuntimeError("Verified Permissions CreatePolicy omitted forbid policyId")
+                forbid_policy_id = str(new_forbid_id)
+                with self._lock:
+                    binding.forbid_policy_id = forbid_policy_id
 
-        cognito = self._client("cognito-idp")
-        cognito.admin_disable_user(UserPoolId=user_pool_id, Username=username)
-        cognito.admin_user_global_sign_out(UserPoolId=user_pool_id, Username=username)
+            for idx, policy_id in enumerate(permit_policy_ids):
+                try:
+                    vp.delete_policy(policyStoreId=policy_store_id, policyId=policy_id)
+                except ClientError as exc:
+                    if _error_code(exc) != "ResourceNotFoundException":
+                        with self._lock:
+                            binding.policy_ids = list(permit_policy_ids[idx:])
+                        raise
+            with self._lock:
+                binding.policy_ids = []
+
+            cognito = self._client("cognito-idp")
+            cognito.admin_disable_user(UserPoolId=user_pool_id, Username=username)
+            cognito.admin_user_global_sign_out(UserPoolId=user_pool_id, Username=username)
+
+            if not remote_denial_verified:
+                if not allowed_vaults:
+                    raise RuntimeError("revocation remote denial proof failed: subject has no previously allowed vault")
+                proof_snapshot = _AuthSnapshot(
+                    subject=subject,
+                    username=username,
+                    user_pool_id=user_pool_id,
+                    user_pool_client_id=user_pool_client_id,
+                    cognito_sub=cognito_sub,
+                    principal_id=principal_id,
+                    access_token=retained_token,
+                    generation=generation,
+                    policy_store_id=policy_store_id,
+                    expected_region=expected_region,
+                    function_name=authorizer_function_name,
+                )
+                self._verify_remote_revocation_denial(
+                    proof_snapshot,
+                    vault=allowed_vaults[0],
+                    operation=REVOCATION_PROOF_OPERATION,
+                    forbid_policy_id=forbid_policy_id,
+                )
+                with self._lock:
+                    if self._state != IdentityLifecycle.READY or self._subjects.get(subject) is not binding:
+                        raise RuntimeError("Identity closed during revocation")
+                    binding.remote_denial_verified = True
+                    binding.revocation_token = ""
 
     def _simulate_policy(
         self,
@@ -1331,6 +1571,7 @@ class Identity:
                 binding.revoked = True
                 binding.generation += 1
                 binding.access_token = ""
+                binding.revocation_token = ""
 
         account_id = self._verify_account(require_match=True)
         self._delete_stack_if_present()

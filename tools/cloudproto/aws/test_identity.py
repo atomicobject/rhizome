@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import json
+import logging
 import re
 import struct
 import sys
 import threading
 import time
+import traceback
 import unittest
 import urllib.parse
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import boto3
 import botocore.session
-from botocore.exceptions import ClientError, ReadTimeoutError, WaiterError
+from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError, WaiterError
 from botocore.validate import ParamValidator
 
 AWS_DIR = Path(__file__).resolve().parent
@@ -288,13 +292,13 @@ class _FakeCognitoClient:
             "client_id": client_id,
             "token_use": "access",
             "username": username,
-            "exp": int(time.time()) + 3600,
+            "exp": int(time.time()) + 7200,
         }
         if self.env.token_claims_hook is not None:
             token_claims = self.env.token_claims_hook(username, token_claims)
         access_token = _make_jwt(token_claims)
         self.env.recorded_secrets.add(access_token)
-        return {"AuthenticationResult": {"AccessToken": access_token, "TokenType": "Bearer", "ExpiresIn": 3600}}
+        return {"AuthenticationResult": {"AccessToken": access_token, "TokenType": "Bearer", "ExpiresIn": 7200}}
 
     def admin_disable_user(self, **kwargs: Any) -> dict[str, Any]:
         _validate_boto_params("cognito-idp", "AdminDisableUser", kwargs)
@@ -348,6 +352,7 @@ class _FakeAVPClient:
 
     def is_authorized_with_token(self, **kwargs: Any) -> dict[str, Any]:
         _validate_boto_params("verifiedpermissions", "IsAuthorizedWithToken", kwargs)
+        self.env.avp_token_calls.append(dict(kwargs))
         if self.env.avp_token_hook is not None:
             override = self.env.avp_token_hook(kwargs)
             if override is not None:
@@ -513,6 +518,7 @@ class FakeAWSEnvironment:
         self.avp_tags: dict[str, dict[str, str]] = {}
         self.iam_policy_tags: dict[str, list[dict[str, str]]] = {}
         self.lambda_invocations: list[tuple[str, bytes]] = []
+        self.avp_token_calls: list[dict[str, Any]] = []
         self.recorded_secrets: set[str] = set()
 
         self.fail_next_create_stack = False
@@ -592,7 +598,15 @@ class FakeAWSEnvironment:
         )
 
 
-def _new_identity(env: FakeAWSEnvironment, *, run: str = TEST_RUN, bucket: str = TEST_BUCKET) -> Identity:
+def _new_identity(
+    env: FakeAWSEnvironment,
+    *,
+    run: str = TEST_RUN,
+    bucket: str = TEST_BUCKET,
+    revocation_verify_max_attempts: int = 5,
+    revocation_verify_delay_seconds: float = 0.0,
+    revocation_verify_timeout_seconds: float = 5.0,
+) -> Identity:
     return Identity(
         env.session(),
         run,
@@ -600,6 +614,9 @@ def _new_identity(env: FakeAWSEnvironment, *, run: str = TEST_RUN, bucket: str =
         authorizer_zip_builder=_dummy_zip_builder,
         waiter_delay=0,
         waiter_max_attempts=2,
+        revocation_verify_max_attempts=revocation_verify_max_attempts,
+        revocation_verify_delay_seconds=revocation_verify_delay_seconds,
+        revocation_verify_timeout_seconds=revocation_verify_timeout_seconds,
     )
 
 
@@ -621,6 +638,21 @@ class TestIdentityLifecycleAndPermissions(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             Identity(session, TEST_RUN, TEST_BUCKET, architecture="mips")
+
+        for bad_attempts in (0, -1, True):
+            with self.assertRaises(ValueError):
+                Identity(session, TEST_RUN, TEST_BUCKET, revocation_verify_max_attempts=bad_attempts)  # type: ignore[arg-type]
+
+        for bad_delay in (-0.1, float("nan"), float("inf"), True):
+            with self.assertRaises(ValueError):
+                Identity(session, TEST_RUN, TEST_BUCKET, revocation_verify_delay_seconds=bad_delay)  # type: ignore[arg-type]
+
+        for bad_timeout in (0.0, -1.0, float("nan"), float("inf"), False):
+            with self.assertRaises(ValueError):
+                Identity(session, TEST_RUN, TEST_BUCKET, revocation_verify_timeout_seconds=bad_timeout)  # type: ignore[arg-type]
+
+        default_ident = Identity(session, TEST_RUN, TEST_BUCKET)
+        self.assertEqual(default_ident.stack_name, f"{TEST_RUN}-identity")
 
         ident = _new_identity(env)
         self.assertEqual(ident.stack_name, f"{TEST_RUN}-identity")
@@ -705,10 +737,42 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
         ident.authorize("u1", "vault-shared", "read")
         ident.authorize("u2", "vault-shared", "read")
 
-        u2_unexpired_token = ident._subjects["u2"].access_token
+        u2_binding = ident._subjects["u2"]
+        u2_unexpired_token = u2_binding.access_token
+        u2_principal = u2_binding.principal_id
         self.assertTrue(u2_unexpired_token)
 
+        lambda_before = len(env.lambda_invocations)
+        avp_before = len(env.avp_token_calls)
+
         ident.revoke("u2")
+
+        # Verify revoke() itself proved explicit remote denial on BOTH normal Go Lambda and AVP IsAuthorizedWithToken.
+        revoke_lambdas = env.lambda_invocations[lambda_before:]
+        self.assertEqual(len(revoke_lambdas), 1)
+        fn_name, raw_payload = revoke_lambdas[0]
+        self.assertEqual(fn_name, outputs["AuthorizerFunctionName"])
+        payload = json.loads(raw_payload.decode("utf-8"))
+        self.assertEqual(set(payload.keys()), {"principal", "action", "resource", "correlation_id"})
+        self.assertEqual(payload["principal"], u2_principal)
+        self.assertEqual(payload["action"], "read")
+        self.assertEqual(payload["resource"], "vault-shared")
+        self.assertNotIn(u2_unexpired_token, raw_payload.decode("utf-8"))
+
+        revoke_avp_calls = env.avp_token_calls[avp_before:]
+        self.assertEqual(len(revoke_avp_calls), 1)
+        self.assertEqual(revoke_avp_calls[0]["policyStoreId"], outputs["PolicyStoreId"])
+        self.assertEqual(revoke_avp_calls[0]["accessToken"], u2_unexpired_token)
+        self.assertEqual(revoke_avp_calls[0]["action"], {"actionType": "RhizomeCloud::Action", "actionId": "read"})
+        self.assertEqual(
+            revoke_avp_calls[0]["resource"],
+            {"entityType": "RhizomeCloud::Vault", "entityId": "vault-shared"},
+        )
+
+        # Retained token is wiped after proof succeeds.
+        self.assertEqual(u2_binding.access_token, "")
+        self.assertEqual(u2_binding.revocation_token, "")
+        self.assertTrue(u2_binding.remote_denial_verified)
 
         with self.assertRaises(PermissionError):
             ident.authorize("u2", "vault-shared", "read")
@@ -722,6 +786,7 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
             resource={"entityType": "RhizomeCloud::Vault", "entityId": "vault-shared"},
         )
         self.assertEqual(avp_resp["decision"], "DENY")
+        self.assertEqual(avp_resp["determiningPolicies"], [{"policyId": u2_binding.forbid_policy_id}])
 
         u2_user = env.cognito_users[(outputs["UserPoolId"], f"{TEST_RUN}-u2")]
         self.assertFalse(u2_user["enabled"])
@@ -741,17 +806,21 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
 
         entered_lambda = threading.Event()
         release_lambda = threading.Event()
-        avp_called = threading.Event()
+        worker_avp_called = threading.Event()
+        worker_thread_id: list[int] = []
 
-        def lambda_hook(_fn: str, payload: bytes) -> dict[str, Any]:
-            entered_lambda.set()
-            release_lambda.wait(timeout=5)
-            req = json.loads(payload.decode("utf-8"))
-            req["allow"] = True
-            return {"StatusCode": 200, "Payload": io.BytesIO(json.dumps(req).encode("utf-8"))}
+        def lambda_hook(_fn: str, payload: bytes) -> dict[str, Any] | None:
+            if worker_thread_id and threading.get_ident() == worker_thread_id[0]:
+                entered_lambda.set()
+                release_lambda.wait(timeout=5)
+                req = json.loads(payload.decode("utf-8"))
+                req["allow"] = True
+                return {"StatusCode": 200, "Payload": io.BytesIO(json.dumps(req).encode("utf-8"))}
+            return None
 
         def avp_hook(_kwargs: dict[str, Any]) -> None:
-            avp_called.set()
+            if worker_thread_id and threading.get_ident() == worker_thread_id[0]:
+                worker_avp_called.set()
 
         env.lambda_invoke_hook = lambda_hook
         env.avp_token_hook = avp_hook
@@ -759,6 +828,7 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
         result: list[BaseException | None] = []
 
         def worker() -> None:
+            worker_thread_id.append(threading.get_ident())
             try:
                 ident.authorize("u2", "vault-0", "read")
                 result.append(None)
@@ -775,7 +845,7 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
 
         self.assertEqual(len(result), 1)
         self.assertIsInstance(result[0], PermissionError)
-        self.assertFalse(avp_called.is_set())
+        self.assertFalse(worker_avp_called.is_set())
 
     def test_inflight_revocation_during_avp_token_check_fails_closed(self) -> None:
         env = FakeAWSEnvironment()
@@ -785,22 +855,26 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
         entered_avp = threading.Event()
         release_avp = threading.Event()
         u2_principal = ident._subjects["u2"].principal_id
+        worker_thread_id: list[int] = []
 
-        def avp_hook(_kwargs: dict[str, Any]) -> dict[str, Any]:
-            entered_avp.set()
-            release_avp.wait(timeout=5)
-            return {
-                "decision": "ALLOW",
-                "determiningPolicies": [{"policyId": "stale-pol"}],
-                "errors": [],
-                "principal": {"entityType": "RhizomeCloud::User", "entityId": u2_principal},
-            }
+        def avp_hook(_kwargs: dict[str, Any]) -> dict[str, Any] | None:
+            if worker_thread_id and threading.get_ident() == worker_thread_id[0]:
+                entered_avp.set()
+                release_avp.wait(timeout=5)
+                return {
+                    "decision": "ALLOW",
+                    "determiningPolicies": [{"policyId": "stale-pol"}],
+                    "errors": [],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": u2_principal},
+                }
+            return None
 
         env.avp_token_hook = avp_hook
 
         result: list[BaseException | None] = []
 
         def worker() -> None:
+            worker_thread_id.append(threading.get_ident())
             try:
                 ident.authorize("u2", "vault-0", "read")
                 result.append(None)
@@ -817,6 +891,588 @@ class TestRevocationAndInFlightFencing(unittest.TestCase):
 
         self.assertEqual(len(result), 1)
         self.assertIsInstance(result[0], PermissionError)
+
+    def test_revoke_converges_across_bounded_retries_for_lambda_and_avp(self) -> None:
+        env = FakeAWSEnvironment()
+        ident = _new_identity(
+            env,
+            revocation_verify_max_attempts=6,
+            revocation_verify_delay_seconds=0.25,
+            revocation_verify_timeout_seconds=10.0,
+        )
+        ident.create(["vault-shared", "vault-other"])
+        u2_principal = ident._subjects["u2"].principal_id
+
+        lambda_calls = {"count": 0}
+        avp_calls = {"count": 0}
+        fenced_before_first_remote_probe: list[bool] = []
+
+        def flaky_lambda(_fn: str, payload: bytes) -> dict[str, Any] | None:
+            lambda_calls["count"] += 1
+            if lambda_calls["count"] == 1:
+                # Confirm the immediate local fence is active before the first remote proof call.
+                try:
+                    ident.authorize("u2", "vault-shared", "read")
+                    fenced_before_first_remote_probe.append(False)
+                except PermissionError:
+                    fenced_before_first_remote_probe.append(True)
+            if lambda_calls["count"] <= 2:
+                req = json.loads(payload.decode("utf-8"))
+                req["allow"] = True
+                return {"StatusCode": 200, "Payload": io.BytesIO(json.dumps(req).encode("utf-8"))}
+            return None
+
+        def flaky_avp(_kwargs: dict[str, Any]) -> dict[str, Any] | None:
+            avp_calls["count"] += 1
+            if avp_calls["count"] == 1:
+                return {
+                    "decision": "ALLOW",
+                    "determiningPolicies": [{"policyId": "stale-permit"}],
+                    "errors": [],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": u2_principal},
+                }
+            if avp_calls["count"] == 2:
+                # Default/implicit DENY before forbid policy propagates.
+                return {
+                    "decision": "DENY",
+                    "determiningPolicies": [],
+                    "errors": [],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": u2_principal},
+                }
+            return None
+
+        env.lambda_invoke_hook = flaky_lambda
+        env.avp_token_hook = flaky_avp
+
+        with patch("identity.time.sleep") as sleep_mock:
+            ident.revoke("u2")
+
+        self.assertEqual(fenced_before_first_remote_probe, [True])
+        self.assertEqual(lambda_calls["count"], 5)
+        self.assertEqual(avp_calls["count"], 3)
+        self.assertEqual(sleep_mock.call_count, 4)
+        for call in sleep_mock.call_args_list:
+            self.assertAlmostEqual(call.args[0], 0.25)
+        self.assertTrue(ident._subjects["u2"].remote_denial_verified)
+        self.assertEqual(ident._subjects["u2"].revocation_token, "")
+
+    def test_revoke_fails_after_bounded_retries_and_recovers_while_preserving_local_fence(self) -> None:
+        with self.subTest("normal Lambda persistently allows"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=3)
+            outputs = ident.create(["vault-0", "vault-1"])
+            env.lambda_invoke_hook = lambda _fn, p: {
+                "StatusCode": 200,
+                "Payload": io.BytesIO(json.dumps({**json.loads(p), "allow": True}).encode()),
+            }
+
+            with self.assertRaisesRegex(RuntimeError, "authorizer Lambda continued to allow"):
+                ident.revoke("u2")
+
+            self.assertEqual(len(env.lambda_invocations), 3)
+            self.assertEqual(len(env.avp_token_calls), 0)
+            with self.assertRaises(PermissionError):
+                ident.authorize("u2", "vault-0", "read")
+            self.assertTrue(ident._subjects["u2"].revocation_token)
+            self.assertFalse(ident._subjects["u2"].remote_denial_verified)
+
+            # Clearing the fault allows a retry of revoke() to succeed without duplicate forbid policies.
+            env.lambda_invoke_hook = None
+            ident.revoke("u2")
+            forbid_count = sum(
+                1 for stmt in env.avp_policies[outputs["PolicyStoreId"]].values() if stmt.startswith("forbid(")
+            )
+            self.assertEqual(forbid_count, 1)
+            self.assertTrue(ident._subjects["u2"].remote_denial_verified)
+            self.assertEqual(ident._subjects["u2"].revocation_token, "")
+
+        with self.subTest("AVP persistently allows"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=3)
+            ident.create(["vault-0", "vault-1"])
+            u2_principal = ident._subjects["u2"].principal_id
+            env.avp_token_hook = lambda _kw: {
+                "decision": "ALLOW",
+                "determiningPolicies": [{"policyId": "stale-permit"}],
+                "errors": [],
+                "principal": {"entityType": "RhizomeCloud::User", "entityId": u2_principal},
+            }
+
+            with self.assertRaisesRegex(RuntimeError, "Verified Permissions continued to allow"):
+                ident.revoke("u2")
+
+            self.assertEqual(len(env.lambda_invocations), 3)
+            self.assertEqual(len(env.avp_token_calls), 3)
+            with self.assertRaises(PermissionError):
+                ident.authorize("u2", "vault-0", "read")
+
+            env.avp_token_hook = None
+            ident.revoke("u2")
+            self.assertTrue(ident._subjects["u2"].remote_denial_verified)
+
+        with self.subTest("AVP implicit deny without forbid policy"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=3)
+            ident.create(["vault-0", "vault-1"])
+            u2_principal = ident._subjects["u2"].principal_id
+            env.avp_token_hook = lambda _kw: {
+                "decision": "DENY",
+                "determiningPolicies": [],
+                "errors": [],
+                "principal": {"entityType": "RhizomeCloud::User", "entityId": u2_principal},
+            }
+
+            with self.assertRaisesRegex(RuntimeError, "did not cite revoke forbid policy"):
+                ident.revoke("u2")
+            self.assertEqual(len(env.avp_token_calls), 3)
+            with self.assertRaises(PermissionError):
+                ident.authorize("u2", "vault-0", "read")
+
+        with self.subTest("AVP deny cites unrelated policy id"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=2)
+            ident.create(["vault-0", "vault-1"])
+            u2_principal = ident._subjects["u2"].principal_id
+            env.avp_token_hook = lambda _kw: {
+                "decision": "DENY",
+                "determiningPolicies": [{"policyId": "pol-unrelated"}],
+                "errors": [],
+                "principal": {"entityType": "RhizomeCloud::User", "entityId": u2_principal},
+            }
+
+            with self.assertRaisesRegex(RuntimeError, "did not cite revoke forbid policy"):
+                ident.revoke("u2")
+            self.assertEqual(len(env.avp_token_calls), 2)
+
+        with self.subTest("convergence deadline exceeded before max_attempts"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(
+                env,
+                revocation_verify_max_attempts=10,
+                revocation_verify_delay_seconds=0.5,
+                revocation_verify_timeout_seconds=1.0,
+            )
+            ident.create(["vault-0", "vault-1"])
+            env.lambda_invoke_hook = lambda _fn, p: {
+                "StatusCode": 200,
+                "Payload": io.BytesIO(json.dumps({**json.loads(p), "allow": True}).encode()),
+            }
+
+            monotonic_values = iter([100.0, 100.4, 101.2])
+            with patch("identity.time.monotonic", side_effect=lambda: next(monotonic_values)):
+                with patch("identity.time.sleep") as sleep_mock:
+                    with self.assertRaisesRegex(RuntimeError, "before convergence deadline"):
+                        ident.revoke("u2")
+
+            self.assertEqual(len(env.lambda_invocations), 2)
+            self.assertEqual(sleep_mock.call_count, 1)
+
+    def test_revoke_fails_immediately_on_expired_token_error_timeout_and_indeterminate(self) -> None:
+        with self.subTest("retained token already expired before revoke"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=5)
+            outputs = ident.create(["vault-0", "vault-1"])
+            u2 = ident._subjects["u2"]
+            u2.access_token = _make_jwt(
+                {
+                    "sub": u2.cognito_sub,
+                    "iss": f"https://cognito-idp.{TEST_REGION}.amazonaws.com/{env.user_pool_id}",
+                    "client_id": outputs["UserPoolClientId"],
+                    "token_use": "access",
+                    "username": u2.username,
+                    "exp": int(time.time()) - 5,
+                }
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "access token expired"):
+                ident.revoke("u2")
+
+            self.assertEqual(len(env.lambda_invocations), 0)
+            self.assertEqual(len(env.avp_token_calls), 0)
+            # Local fence and remote policy/Cognito revocation still took effect.
+            with self.assertRaises(PermissionError):
+                ident.authorize("u2", "vault-0", "read")
+            self.assertIsNotNone(u2.forbid_policy_id)
+            self.assertEqual(u2.policy_ids, [])
+            self.assertFalse(env.cognito_users[(outputs["UserPoolId"], u2.username)]["enabled"])
+
+        with self.subTest("retained token expires mid-convergence retry"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=5)
+            outputs = ident.create(["vault-0", "vault-1"])
+            u2 = ident._subjects["u2"]
+            exp_ts = 2_000_000_000
+            u2.access_token = _make_jwt(
+                {
+                    "sub": u2.cognito_sub,
+                    "iss": f"https://cognito-idp.{TEST_REGION}.amazonaws.com/{env.user_pool_id}",
+                    "client_id": outputs["UserPoolClientId"],
+                    "token_use": "access",
+                    "username": u2.username,
+                    "exp": exp_ts,
+                }
+            )
+            clock = {"now": float(exp_ts - 1)}
+
+            def allow_once_then_expire(_fn: str, payload: bytes) -> dict[str, Any]:
+                clock["now"] = float(exp_ts + 1)
+                return {
+                    "StatusCode": 200,
+                    "Payload": io.BytesIO(json.dumps({**json.loads(payload), "allow": True}).encode()),
+                }
+
+            env.lambda_invoke_hook = allow_once_then_expire
+            with patch("identity.time.time", side_effect=lambda: clock["now"]):
+                with self.assertRaisesRegex(RuntimeError, "access token expired"):
+                    ident.revoke("u2")
+            self.assertEqual(len(env.lambda_invocations), 1)
+            self.assertEqual(len(env.avp_token_calls), 0)
+
+        with self.subTest("retained token is ID token instead of access token"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=5)
+            outputs = ident.create(["vault-0", "vault-1"])
+            u2 = ident._subjects["u2"]
+            u2.access_token = _make_jwt(
+                {
+                    "sub": u2.cognito_sub,
+                    "iss": f"https://cognito-idp.{TEST_REGION}.amazonaws.com/{env.user_pool_id}",
+                    "client_id": outputs["UserPoolClientId"],
+                    "token_use": "id",
+                    "username": u2.username,
+                    "exp": int(time.time()) + 7200,
+                }
+            )
+            with self.assertRaisesRegex(RuntimeError, "not a Cognito access token"):
+                ident.revoke("u2")
+            self.assertEqual(len(env.lambda_invocations), 0)
+
+        lambda_faults: list[tuple[str, Any, str]] = [
+            (
+                "lambda read timeout",
+                lambda _fn, _p: (_ for _ in ()).throw(
+                    ReadTimeoutError(endpoint_url="https://lambda.us-east-1.amazonaws.com")
+                ),
+                "timed out",
+            ),
+            (
+                "lambda connect timeout",
+                lambda _fn, _p: (_ for _ in ()).throw(
+                    ConnectTimeoutError(endpoint_url="https://lambda.us-east-1.amazonaws.com")
+                ),
+                "timed out",
+            ),
+            (
+                "lambda client error",
+                lambda _fn, _p: (_ for _ in ()).throw(_client_error("Invoke", "ServiceException", "throttle")),
+                "invocation failed",
+            ),
+            (
+                "lambda function error",
+                lambda _fn, _p: {"StatusCode": 200, "FunctionError": "Unhandled", "Payload": io.BytesIO(b"{}")},
+                "function error",
+            ),
+            (
+                "lambda HTTP 500",
+                lambda _fn, _p: {"StatusCode": 500, "Payload": io.BytesIO(b"{}")},
+                "function error",
+            ),
+            (
+                "lambda malformed JSON",
+                lambda _fn, _p: {"StatusCode": 200, "Payload": io.BytesIO(b"not-json")},
+                "malformed",
+            ),
+            (
+                "lambda non-boolean allow",
+                lambda _fn, p: {
+                    "StatusCode": 200,
+                    "Payload": io.BytesIO(json.dumps({**json.loads(p), "allow": "false"}).encode()),
+                },
+                "boolean",
+            ),
+            (
+                "lambda correlation mismatch",
+                lambda _fn, p: {
+                    "StatusCode": 200,
+                    "Payload": io.BytesIO(json.dumps({**json.loads(p), "correlation_id": "wrong", "allow": False}).encode()),
+                },
+                "correlation mismatch",
+            ),
+        ]
+        for label, hook, expected_msg in lambda_faults:
+            with self.subTest(label):
+                env = FakeAWSEnvironment()
+                ident = _new_identity(env, revocation_verify_max_attempts=5)
+                ident.create(["vault-0", "vault-1"])
+                env.lambda_invoke_hook = hook
+                with self.assertRaisesRegex(RuntimeError, expected_msg):
+                    ident.revoke("u2")
+                self.assertEqual(len(env.lambda_invocations), 1)
+                self.assertEqual(len(env.avp_token_calls), 0)
+                with self.assertRaises(PermissionError):
+                    ident.authorize("u2", "vault-0", "read")
+
+        avp_faults: list[tuple[str, Any, str]] = [
+            (
+                "AVP read timeout",
+                lambda _kw, _p, _u1: (_ for _ in ()).throw(
+                    ReadTimeoutError(endpoint_url="https://verifiedpermissions.us-east-1.amazonaws.com")
+                ),
+                "timed out",
+            ),
+            (
+                "AVP ValidationException expired token",
+                lambda _kw, _p, _u1: (_ for _ in ()).throw(
+                    _client_error("IsAuthorizedWithToken", "ValidationException", "Token is expired")
+                ),
+                "token check failed",
+            ),
+            (
+                "AVP evaluation errors on DENY",
+                lambda _kw, p, _u1: {
+                    "decision": "DENY",
+                    "determiningPolicies": [{"policyId": "pol-forbid"}],
+                    "errors": [{"errorDescription": "partial error"}],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": p},
+                },
+                "evaluation errors",
+            ),
+            (
+                "AVP missing principal on DENY",
+                lambda _kw, _p, _u1: {
+                    "decision": "DENY",
+                    "determiningPolicies": [{"policyId": "pol-forbid"}],
+                    "errors": [],
+                },
+                "missing principal",
+            ),
+            (
+                "AVP wrong principal entityType",
+                lambda _kw, p, _u1: {
+                    "decision": "DENY",
+                    "determiningPolicies": [{"policyId": "pol-forbid"}],
+                    "errors": [],
+                    "principal": {"entityType": "Other::User", "entityId": p},
+                },
+                "entityType mismatch",
+            ),
+            (
+                "AVP wrong subject principal",
+                lambda _kw, _p, u1: {
+                    "decision": "DENY",
+                    "determiningPolicies": [{"policyId": "pol-forbid"}],
+                    "errors": [],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": u1},
+                },
+                "principal mismatch",
+            ),
+            (
+                "AVP indeterminate decision",
+                lambda _kw, p, _u1: {
+                    "decision": "INDETERMINATE",
+                    "determiningPolicies": [],
+                    "errors": [],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": p},
+                },
+                "indeterminate decision",
+            ),
+            (
+                "AVP malformed determiningPolicies",
+                lambda _kw, p, _u1: {
+                    "decision": "DENY",
+                    "determiningPolicies": [{}],
+                    "errors": [],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": p},
+                },
+                "determiningPolicies malformed",
+            ),
+            (
+                "AVP non-dict response",
+                lambda _kw, _p, _u1: ["unexpected"],
+                "invalid Verified Permissions response",
+            ),
+        ]
+        for label, hook_factory, expected_msg in avp_faults:
+            with self.subTest(label):
+                env = FakeAWSEnvironment()
+                ident = _new_identity(env, revocation_verify_max_attempts=5)
+                ident.create(["vault-0", "vault-1"])
+                u2_principal = ident._subjects["u2"].principal_id
+                u1_principal = ident._subjects["u1"].principal_id
+                env.avp_token_hook = lambda kw, f=hook_factory, p=u2_principal, u1=u1_principal: f(kw, p, u1)
+                with self.assertRaisesRegex(RuntimeError, expected_msg):
+                    ident.revoke("u2")
+                self.assertEqual(len(env.lambda_invocations), 1)
+                self.assertEqual(len(env.avp_token_calls), 1)
+                with self.assertRaises(PermissionError):
+                    ident.authorize("u2", "vault-0", "read")
+
+    def test_revoke_concurrent_calls_and_concurrent_close(self) -> None:
+        with self.subTest("concurrent revoke creates single forbid policy"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env)
+            outputs = ident.create(["vault-0", "vault-1"])
+
+            barrier = threading.Barrier(2)
+            errors: list[BaseException] = []
+
+            def run_revoke() -> None:
+                try:
+                    barrier.wait(timeout=5)
+                    ident.revoke("u2")
+                except BaseException as exc:  # noqa: BLE001
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=run_revoke) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=5)
+
+            self.assertEqual(errors, [])
+            forbid_count = sum(
+                1 for stmt in env.avp_policies[outputs["PolicyStoreId"]].values() if stmt.startswith("forbid(")
+            )
+            self.assertEqual(forbid_count, 1)
+            self.assertTrue(ident._subjects["u2"].remote_denial_verified)
+            self.assertEqual(ident._subjects["u2"].revocation_token, "")
+
+        with self.subTest("close during revoke convergence stops cleanly and clears token"):
+            env = FakeAWSEnvironment()
+            ident = _new_identity(env, revocation_verify_max_attempts=5)
+            ident.create(["vault-0", "vault-1"])
+            u2 = ident._subjects["u2"]
+
+            entered_probe = threading.Event()
+            release_probe = threading.Event()
+
+            def close_mid_retry(_fn: str, payload: bytes) -> dict[str, Any]:
+                entered_probe.set()
+                release_probe.wait(timeout=5)
+                return {
+                    "StatusCode": 200,
+                    "Payload": io.BytesIO(json.dumps({**json.loads(payload), "allow": True}).encode()),
+                }
+
+            env.lambda_invoke_hook = close_mid_retry
+            result: list[BaseException | None] = []
+
+            def run_revoke() -> None:
+                try:
+                    ident.revoke("u2")
+                    result.append(None)
+                except BaseException as exc:  # noqa: BLE001
+                    result.append(exc)
+
+            t = threading.Thread(target=run_revoke)
+            t.start()
+            self.assertTrue(entered_probe.wait(timeout=5))
+            ident.close()
+            release_probe.set()
+            t.join(timeout=5)
+
+            self.assertEqual(len(result), 1)
+            self.assertIsInstance(result[0], RuntimeError)
+            self.assertIn("closed during revocation", str(result[0]))
+            self.assertEqual(u2.access_token, "")
+            self.assertEqual(u2.revocation_token, "")
+
+    def test_revoke_never_logs_or_leaks_tokens_or_identifiers(self) -> None:
+        env = FakeAWSEnvironment()
+        ident = _new_identity(env, revocation_verify_max_attempts=2)
+        outputs = ident.create(["vault-secret-0", "vault-secret-1"])
+        u2 = ident._subjects["u2"]
+        u2_token = u2.access_token
+        u2_sub = u2.cognito_sub
+        u2_principal = u2.principal_id
+        u2_username = u2.username
+
+        captured_logs: list[logging.LogRecord] = []
+
+        class _CaptureHandler(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                captured_logs.append(record)
+
+        root_logger = logging.getLogger()
+        handler = _CaptureHandler()
+        root_logger.addHandler(handler)
+        self.addCleanup(root_logger.removeHandler, handler)
+
+        # Inject an AWS SDK error containing every sensitive token and identifier to verify sanitization.
+        sensitive_sdk_message = (
+            f"token={u2_token} sub={u2_sub} principal={u2_principal} user={u2_username} "
+            f"pool={outputs['UserPoolId']} store={outputs['PolicyStoreId']} run={TEST_RUN} vault=vault-secret-0"
+        )
+        env.avp_token_hook = lambda _kw: (_ for _ in ()).throw(
+            _client_error("IsAuthorizedWithToken", "ValidationException", sensitive_sdk_message)
+        )
+
+        target_subject = "u2"
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        error_texts: list[str] = []
+        formatted_tbs: list[str] = []
+        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+            # 1. Unknown subject error must not echo arbitrary caller identifier.
+            try:
+                ident.revoke("secret-caller-subject-id")
+                self.fail("expected ValueError on unknown subject")
+            except ValueError as exc:
+                error_texts.append(str(exc))
+
+            # 2. AVP SDK error containing token and all identifiers must be fully sanitized.
+            try:
+                ident.revoke(target_subject)
+                self.fail("expected RuntimeError on AVP client error")
+            except RuntimeError as exc:
+                error_texts.append(str(exc))
+                formatted_tbs.append(traceback.format_exc())
+
+            # 3. Lambda SDK error containing token and all identifiers must be fully sanitized.
+            env.avp_token_hook = None
+            env.lambda_invoke_hook = lambda _fn, _p: (_ for _ in ()).throw(
+                _client_error("Invoke", "ServiceException", sensitive_sdk_message)
+            )
+            try:
+                ident.revoke(target_subject)
+                self.fail("expected RuntimeError on Lambda client error")
+            except RuntimeError as exc:
+                error_texts.append(str(exc))
+                formatted_tbs.append(traceback.format_exc())
+
+            # 4. Successful retry path produces no logs or token leaks.
+            env.lambda_invoke_hook = None
+            ident.revoke(target_subject)
+
+        self.assertEqual(captured_logs, [])
+        self.assertEqual(stdout_buf.getvalue(), "")
+        self.assertEqual(stderr_buf.getvalue(), "")
+
+        combined_errors = "\n".join(error_texts)
+        combined_tbs = "\n".join(formatted_tbs)
+        forbid_id = u2.forbid_policy_id or ""
+        self.assertTrue(forbid_id)
+        for forbidden_value in (
+            u2_token,
+            u2_sub,
+            u2_principal,
+            u2_username,
+            outputs["UserPoolId"],
+            outputs["UserPoolClientId"],
+            outputs["PolicyStoreId"],
+            forbid_id,
+            TEST_RUN,
+            "vault-secret-0",
+            "secret-caller-subject-id",
+            target_subject,
+        ):
+            self.assertNotIn(forbidden_value, combined_errors)
+            self.assertNotIn(forbidden_value, combined_tbs)
+
+        for secret in env.recorded_secrets:
+            self.assertNotIn(secret, repr(ident))
+            self.assertNotIn(secret, repr(u2))
+            self.assertNotIn(secret, "\n".join(p.decode("utf-8") for _, p in env.lambda_invocations))
 
     def test_inflight_close_during_authorize_fails_closed(self) -> None:
         env = FakeAWSEnvironment()
@@ -1128,6 +1784,10 @@ class TestProbesAndRecovery(unittest.TestCase):
         )
         self.assertEqual(forbid_count_after_retry, 1)
         self.assertEqual(ident._subjects["u1"].policy_ids, [])
+        self.assertTrue(ident._subjects["u1"].remote_denial_verified)
+        self.assertEqual(ident._subjects["u1"].revocation_token, "")
+        self.assertGreaterEqual(len(env.lambda_invocations), 1)
+        self.assertGreaterEqual(len(env.avp_token_calls), 1)
         self.assertFalse(env.cognito_users[(outputs["UserPoolId"], f"{TEST_RUN}-u1")]["enabled"])
 
     def test_partial_cognito_create_failure_recovers_on_retry(self) -> None:
@@ -1254,6 +1914,68 @@ class TestProbesAndRecovery(unittest.TestCase):
             snap = ident._snapshot_for_authorize("u1", None)
             ident._check_avp_with_token(snap, "vault-0", "read")
 
+        cog = ident._client("cognito-idp")
+        with Stubber(vp) as vp_stub, Stubber(cog) as cog_stub, patch.object(
+            ident, "_invoke_authorizer", return_value=False
+        ) as mock_lambda:
+            vp_stub.add_response(
+                "create_policy",
+                {
+                    "policyStoreId": outputs.policy_store_id,
+                    "policyId": "pol-forbid-stub",
+                    "policyType": "STATIC",
+                    "createdDate": "2026-12-16T00:00:00Z",
+                    "lastUpdatedDate": "2026-12-16T00:00:00Z",
+                },
+                {
+                    "policyStoreId": outputs.policy_store_id,
+                    "definition": {
+                        "static": {
+                            "description": f"{TEST_RUN}-u1-revoked",
+                            "statement": idmod.build_forbid_statement(principal_id),
+                        }
+                    },
+                },
+            )
+            vp_stub.add_response(
+                "delete_policy",
+                {},
+                {"policyStoreId": outputs.policy_store_id, "policyId": "pol-1"},
+            )
+            cog_stub.add_response(
+                "admin_disable_user",
+                {},
+                {"UserPoolId": pool_id, "Username": f"{TEST_RUN}-u1"},
+            )
+            cog_stub.add_response(
+                "admin_user_global_sign_out",
+                {},
+                {"UserPoolId": pool_id, "Username": f"{TEST_RUN}-u1"},
+            )
+            vp_stub.add_response(
+                "is_authorized_with_token",
+                {
+                    "decision": "DENY",
+                    "determiningPolicies": [{"policyId": "pol-forbid-stub"}],
+                    "errors": [],
+                    "principal": {"entityType": "RhizomeCloud::User", "entityId": principal_id},
+                },
+                {
+                    "policyStoreId": outputs.policy_store_id,
+                    "accessToken": token,
+                    "action": {"actionType": "RhizomeCloud::Action", "actionId": "read"},
+                    "resource": {"entityType": "RhizomeCloud::Vault", "entityId": "vault-0"},
+                },
+            )
+            ident.revoke("u1")
+            mock_lambda.assert_called_once()
+            called_snapshot, called_vault, called_op = mock_lambda.call_args.args
+            self.assertEqual(called_snapshot.function_name, outputs.authorizer_function_name)
+            self.assertEqual(called_vault, "vault-0")
+            self.assertEqual(called_op, "read")
+            self.assertTrue(ident._subjects["u1"].remote_denial_verified)
+            self.assertEqual(ident._subjects["u1"].revocation_token, "")
+
     def test_partial_create_rollback_recovery_and_crash_close(self) -> None:
         env = FakeAWSEnvironment()
         env.fail_next_create_stack = True
@@ -1350,6 +2072,8 @@ class TestCloudFormationTemplateAndGoZipBuild(unittest.TestCase):
             "Mode: DISABLED",
             "Mode: STRICT",
             "GenerateSecret: false",
+            "AccessTokenValidity: 120",
+            "IdTokenValidity: 120",
             "ALLOW_ADMIN_USER_PASSWORD_AUTH",
             "PrincipalEntityType: RhizomeCloud::User",
             "Runtime: provided.al2023",
@@ -1406,6 +2130,15 @@ class TestCloudFormationTemplateAndGoZipBuild(unittest.TestCase):
         parsed = yaml.load(text, Loader=_CFNLoader)
         resources = parsed["Resources"]
         self.assertEqual(resources["UserPool"]["Properties"]["DeletionProtection"], "INACTIVE")
+        client_props = resources["UserPoolClient"]["Properties"]
+        self.assertEqual(client_props["AccessTokenValidity"], 120)
+        self.assertEqual(client_props["IdTokenValidity"], 120)
+        self.assertEqual(
+            client_props["TokenValidityUnits"],
+            {"AccessToken": "minutes", "IdToken": "minutes", "RefreshToken": "days"},
+        )
+        self.assertGreaterEqual(client_props["AccessTokenValidity"], 105)
+        self.assertGreaterEqual(client_props["IdTokenValidity"], 105)
         self.assertEqual(resources["PolicyStore"]["Properties"]["DeletionProtection"], {"Mode": "DISABLED"})
         self.assertEqual(resources["AuthorizerRole"]["Properties"]["PermissionsBoundary"], {"!Ref": "AuthorizerBoundaryPolicy"})
 
