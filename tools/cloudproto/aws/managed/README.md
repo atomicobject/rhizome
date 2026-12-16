@@ -76,7 +76,9 @@ On Linux hosts matching the binary architecture, the adapter runs the verified b
 | Running tasks | Cluster `<run>` tasks | `start` / `floor` / `stop` / `close` |
 | Host-cap reservation ENIs | Nine detached ENIs in the private host subnet | Network guard |
 
-## Exact cleanup order for the external expiry guard
+## Cleanup order
+
+The operator performs the full sequence below. The expiry Lambda can retire hosts and remove storage and networking. It leaves active task definitions for the operator because [ECS requires account-wide regional permission to deregister them](https://docs.aws.amazon.com/service-authorization/latest/reference/list_ecs.html). The guard reports those revisions as residue and stays armed until the operator runs cleanup.
 
 Run teardown in this exact dependency order for a single verified account, region, and `run`. Never call `ec2:TerminateInstances` on ECS Managed Instances, never modify shared IAM roles or service-linked roles, and never delete the nine host-subnet reservation ENIs until the `<run>-managed` stack and capacity provider are confirmed deleted.
 

@@ -2887,13 +2887,7 @@ class GuardTests(unittest.TestCase):
                 s for s in doc["Statement"]
                 if s.get("Effect") == "Allow" and "ecs:DeregisterTaskDefinition" in _actions_of(s)
             ]
-            self.assertEqual(len(dereg_stmts), 1, f"{label} must have exact DeregisterTaskDefinition statement")
-            # AWS IAM Service Authorization Reference defines no resource-level permissions for DeregisterTaskDefinition.
-            self.assertEqual(_resources_of(dereg_stmts[0]), ["*"])
-            self.assertEqual(
-                dereg_stmts[0]["Condition"]["StringEquals"]["aws:RequestedRegion"],
-                REGION,
-            )
+            self.assertEqual(dereg_stmts, [], f"{label} grants unscoped deregistration")
 
             del_stmts = [
                 s for s in doc["Statement"]
@@ -2917,6 +2911,27 @@ class GuardTests(unittest.TestCase):
         discovery = next(s for s in inline_doc["Statement"] if s["Sid"] == "AllowReadOnlyDiscovery")
         self.assertIn("ecs:ListTaskDefinitionFamilies", _actions_of(discovery))
         self.assertIn("ecs:ListTaskDefinitions", _actions_of(discovery))
+
+    def test_expiry_removes_network_but_reports_active_definitions_until_operator_cleanup(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        guard.install()
+        guard.create()
+        family = f"{TEST_RUN}-reader"
+        arn = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:task-definition/{family}:1"
+        aws.ecs_task_definitions[arn] = {
+            "family": family, "status": "ACTIVE",
+            "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+        }
+        with self.assertRaises(ResidualResourcesError) as ctx:
+            guard._cleaner().cleanup(invoked_in_lambda=True)
+        self.assertNotIn(f"{TEST_RUN}-network", aws.stacks)
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws.schedules)
+        self.assertEqual([item.identifier for item in ctx.exception.report.residual], [arn])
+        self.assertNotIn("deregister_task_definition", [op for op, _ in aws.ecs_td_calls])
+        self.assertTrue(guard.close().is_clean)
+        self.assertNotIn(arn, aws.ecs_task_definitions)
+        self.assertTrue(guard.close().is_clean)
 
     def test_guard_task_definition_exact_family_reconciliation_active_inactive_and_ownership(self) -> None:
         aws = FakeAWS()

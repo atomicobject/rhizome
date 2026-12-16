@@ -74,4 +74,4 @@ If the driver stops or cleanup fails, use the same verified account and the orig
 cloud_trial clean --run-id "${RUN_ID:?}"
 ```
 
-On independent expiry the cleanup function removes the workload before retiring its schedule and function. The operator's final cleanup removes the guard stack, including the execution role used by that function. Resolve residual resources before considering the trial finished. Report pending KMS keys with their deletion dates. The [guard reference](guard_assets/README.md) describes the inventory and ownership checks.
+The expiry Lambda removes compute, storage and networking. It cannot deregister active ECS task definitions because AWS requires region-wide permission for that operation. If any remain, the guard reports them and stays armed. The operator's cleanup verifies ownership, deregisters those revisions and removes the guard stack, including the execution role used by the function. Resolve residual resources before considering the trial finished. Report pending KMS keys with their deletion dates. The [guard reference](guard_assets/README.md) describes the inventory and ownership checks.

@@ -1480,7 +1480,7 @@ class RunCleaner:
         )
 
     def _drain_and_delete_ecs(
-        self, actions: list[str], errors: list[str]
+        self, actions: list[str], errors: list[str], *, invoked_in_lambda: bool
     ) -> None:
         ecs = self.client("ecs")
         owned_clusters = self._list_owned_ecs_clusters()
@@ -1602,6 +1602,10 @@ class RunCleaner:
             for td_arn, _ in self._list_owned_task_definitions(statuses=("ACTIVE",))
         ]
         for td_arn in active_tds:
+            # ECS requires regional wildcard authority to deregister a revision.
+            if invoked_in_lambda:
+                actions.append(f"ecs:operator_deregistration_required {td_arn}")
+                continue
             try:
                 ecs.deregister_task_definition(taskDefinition=td_arn)
                 actions.append(f"ecs:deregister_task_definition {td_arn}")
@@ -2385,7 +2389,7 @@ class RunCleaner:
         actions: list[str] = []
         errors: list[str] = []
 
-        self._drain_and_delete_ecs(actions, errors)
+        self._drain_and_delete_ecs(actions, errors, invoked_in_lambda=invoked_in_lambda)
         self._terminate_direct_ec2_instances(actions, errors)
 
         self._empty_ecr_repositories(actions, errors, delete_repos=False)
