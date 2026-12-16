@@ -325,18 +325,19 @@ func verifyStandaloneCopy(ctx context.Context, verifyDBPath, vault, revision str
 		return err
 	}
 
+	return verifyLexicalHits(ctx, st, vault, revision, len(notes))
+}
+
+func verifyLexicalHits(ctx context.Context, st *store.Store, vault, revision string, count int) error {
 	probeIndices := []int{0}
-	if len(notes) > 2 {
-		probeIndices = append(probeIndices, len(notes)/2)
+	if count > 2 {
+		probeIndices = append(probeIndices, count/2)
 	}
-	if len(notes) > 1 {
-		probeIndices = append(probeIndices, len(notes)-1)
+	if count > 1 {
+		probeIndices = append(probeIndices, count-1)
 	}
 	for _, idx := range probeIndices {
-		query, wantBody := Fixture(vault, revision, idx)
-		if !bytes.Equal(notes[idx].body, wantBody) {
-			return fmt.Errorf("%w: fixture body mismatch at index %d", ErrDatabaseMismatch, idx)
-		}
+		query := fixtureQuery(vault, revision, idx)
 		rows, err := st.SearchIntelFTSFiltered(ctx, query, 10, store.IntelSearchFilters{Types: []string{"note"}})
 		if err != nil {
 			return fmt.Errorf("%w: lexical verification query failed: %w", ErrDatabaseMismatch, err)
@@ -348,7 +349,7 @@ func verifyStandaloneCopy(ctx context.Context, verifyDBPath, vault, revision str
 		if len(unique) != 1 {
 			return fmt.Errorf("%w: expected 1 unique lexical hit at index %d, got %d", ErrDatabaseMismatch, idx, len(unique))
 		}
-		if _, ok := unique[notes[idx].path]; !ok {
+		if _, ok := unique[fixturePath(idx)]; !ok {
 			return fmt.Errorf("%w: lexical hit path mismatch at index %d", ErrDatabaseMismatch, idx)
 		}
 	}

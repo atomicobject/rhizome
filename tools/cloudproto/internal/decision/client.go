@@ -2,6 +2,7 @@ package decision
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -59,8 +60,7 @@ func startWithLauncher(ctx context.Context, launcher helperLauncher) (*Client, e
 	}
 
 	if _, err := c.launchAndVerify(ctx); err != nil {
-		_ = os.RemoveAll(hostWorkDir)
-		return nil, err
+		return nil, errors.Join(err, c.closeErr, os.RemoveAll(hostWorkDir))
 	}
 	return c, nil
 }
@@ -86,10 +86,10 @@ func (c *Client) Close() error {
 		c.proc = nil
 		c.procMu.Unlock()
 		if proc != nil {
-			proc.reap()
+			c.closeErr = errors.Join(c.closeErr, proc.reap())
 		}
 		if c.hostWorkDir != "" {
-			c.closeErr = os.RemoveAll(c.hostWorkDir)
+			c.closeErr = errors.Join(c.closeErr, os.RemoveAll(c.hostWorkDir))
 		}
 		<-c.slot
 		close(c.closeDone)
@@ -103,29 +103,6 @@ func (c *Client) Restarts() int64 {
 		return 0
 	}
 	return c.restarts.Load()
-}
-
-func (c *Client) Health(ctx context.Context) error {
-	if c == nil {
-		return ErrClosed
-	}
-	if ctx == nil {
-		return ErrInvalidInput
-	}
-	if _, err := c.acquireSlot(ctx); err != nil {
-		return err
-	}
-	defer func() { <-c.slot }()
-
-	proc := c.currentProc()
-	if proc == nil {
-		return ErrHelperExited
-	}
-	if err := c.probeHealth(ctx, proc); err != nil {
-		c.discardAndReap(proc)
-		return err
-	}
-	return nil
 }
 
 func (c *Client) Decide(ctx context.Context, subject, vault, operation string) (allowed bool, queue, roundTrip time.Duration, err error) {
@@ -240,7 +217,7 @@ func (c *Client) launchAndVerify(ctx context.Context) (*helperProcess, error) {
 	c.procMu.Lock()
 	if c.closing {
 		c.procMu.Unlock()
-		proc.reap()
+		c.closeErr = errors.Join(c.closeErr, proc.reap())
 		return nil, ErrClosed
 	}
 	c.proc = proc
@@ -248,9 +225,6 @@ func (c *Client) launchAndVerify(ctx context.Context) (*helperProcess, error) {
 
 	if err := c.probeHealth(ctx, proc); err != nil {
 		c.discardAndReap(proc)
-		if msg := proc.stderrSummary(); msg != "" && ctx.Err() == nil && !c.isClosed() {
-			return nil, fmt.Errorf("%w: %s", err, msg)
-		}
 		return nil, err
 	}
 	return proc, nil
@@ -339,7 +313,7 @@ func (c *Client) discardAndReap(proc *helperProcess) {
 	}
 	c.procMu.Unlock()
 	if proc != nil {
-		proc.reap()
+		c.closeErr = errors.Join(c.closeErr, proc.reap())
 	}
 }
 
@@ -350,12 +324,4 @@ func (c *Client) isClosed() bool {
 	default:
 		return false
 	}
-}
-
-func (c *Client) containerName() string {
-	proc := c.currentProc()
-	if proc == nil {
-		return ""
-	}
-	return proc.containerName
 }

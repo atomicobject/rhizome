@@ -172,8 +172,7 @@ func (h *helperServer) finishResponse(resp responseMeta, beforePuts, beforeGets 
 	afterPuts, afterGets := h.counts()
 	resp.ReqPuts = afterPuts - beforePuts
 	resp.ReqGets = afterGets - beforeGets
-	resp.TotalPuts = afterPuts
-	resp.TotalGets = afterGets
+
 	return resp
 }
 

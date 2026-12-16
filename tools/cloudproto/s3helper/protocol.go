@@ -61,15 +61,13 @@ type requestMeta struct {
 }
 
 type responseMeta struct {
-	Version   int       `json:"v"`
-	ID        uint64    `json:"id"`
-	OK        bool      `json:"ok"`
-	Code      errorCode `json:"code,omitempty"`
-	Error     string    `json:"error,omitempty"`
-	ReqPuts   int64     `json:"req_puts"`
-	ReqGets   int64     `json:"req_gets"`
-	TotalPuts int64     `json:"total_puts"`
-	TotalGets int64     `json:"total_gets"`
+	Version int       `json:"v"`
+	ID      uint64    `json:"id"`
+	OK      bool      `json:"ok"`
+	Code    errorCode `json:"code,omitempty"`
+	Error   string    `json:"error,omitempty"`
+	ReqPuts int64     `json:"req_puts"`
+	ReqGets int64     `json:"req_gets"`
 }
 
 type objectKey string

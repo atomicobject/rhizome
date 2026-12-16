@@ -1,3 +1,5 @@
+//go:build cloudproto_docker
+
 package emulator
 
 import (

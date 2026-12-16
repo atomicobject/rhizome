@@ -414,8 +414,8 @@ func TestServeRoundTripIgnoresAmbientAWSAndCountsTransport(t *testing.T) {
 	if !initResp.OK {
 		t.Fatalf("init failed: code=%s err=%s", initResp.Code, initResp.Error)
 	}
-	if initResp.TotalPuts != 0 || initResp.TotalGets != 0 {
-		t.Fatalf("CreateBucket must not count as PutObject/GetObject, got puts=%d gets=%d", initResp.TotalPuts, initResp.TotalGets)
+	if initResp.ReqPuts != 0 || initResp.ReqGets != 0 {
+		t.Fatalf("CreateBucket must not count as PutObject/GetObject, got puts=%d gets=%d", initResp.ReqPuts, initResp.ReqGets)
 	}
 
 	payload := []byte("opaque-ciphertext-bytes-\x00\xff")
@@ -428,7 +428,7 @@ func TestServeRoundTripIgnoresAmbientAWSAndCountsTransport(t *testing.T) {
 	if !putResp.OK {
 		t.Fatalf("put failed: code=%s err=%s", putResp.Code, putResp.Error)
 	}
-	if putResp.ReqPuts != 1 || putResp.ReqGets != 0 || putResp.TotalPuts != 1 || putResp.TotalGets != 0 {
+	if putResp.ReqPuts != 1 || putResp.ReqGets != 0 {
 		t.Fatalf("unexpected put counts: %+v", putResp)
 	}
 
@@ -458,7 +458,7 @@ func TestServeRoundTripIgnoresAmbientAWSAndCountsTransport(t *testing.T) {
 	if !bytes.Equal(gotPayload, payload) {
 		t.Fatalf("payload mismatch: got %x want %x", gotPayload, payload)
 	}
-	if getResp.ReqPuts != 0 || getResp.ReqGets != 1 || getResp.TotalPuts != 1 || getResp.TotalGets != 1 {
+	if getResp.ReqPuts != 0 || getResp.ReqGets != 1 {
 		t.Fatalf("unexpected get counts: %+v", getResp)
 	}
 
@@ -472,7 +472,7 @@ func TestServeRoundTripIgnoresAmbientAWSAndCountsTransport(t *testing.T) {
 	if missResp.OK || missResp.Code != errCodeNotFound || len(missPayload) != 0 {
 		t.Fatalf("expected not_found error, got %+v payloadLen=%d", missResp, len(missPayload))
 	}
-	if missResp.ReqGets != 1 || missResp.TotalGets != 2 {
+	if missResp.ReqGets != 1 {
 		t.Fatalf("missing GetObject must still count at transport, got %+v", missResp)
 	}
 }

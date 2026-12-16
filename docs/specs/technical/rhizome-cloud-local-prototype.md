@@ -27,7 +27,7 @@ No deployment, real repositories, user sign-in, cloud credentials, collaborative
 
 - id:: ^SPEC-0148-US1
 - summary:: A developer publishes synthetic Markdown and its real SQLite index to the local emulator and restores them without the original workspace.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -39,7 +39,7 @@ No deployment, real repositories, user sign-in, cloud credentials, collaborative
 
 - id:: ^SPEC-0148-US2
 - summary:: A local client can search one vault and read the matching Markdown without gaining access to the other vault.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -51,7 +51,7 @@ No deployment, real repositories, user sign-in, cloud credentials, collaborative
 
 - id:: ^SPEC-0148-US3
 - summary:: A developer can repeat a workload and distinguish restore cost from the latency of a resident vault.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 

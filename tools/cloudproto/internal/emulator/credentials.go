@@ -12,11 +12,7 @@ import (
 const objectKeyHexLen = 64
 
 type startupInfo struct {
-	Message        string `json:"message"`
-	EndpointURL    string `json:"endpoint_url"`
-	HealthCheckURL string `json:"health_check_url"`
-	CAFile         string `json:"ca_file"`
-	ConfigFile     string `json:"config_file"`
+	Message string `json:"message"`
 }
 
 func parseStartupLine(line []byte) (startupInfo, bool) {

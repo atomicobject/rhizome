@@ -4,9 +4,10 @@ id: "EFF-2026-12-16-13-44"
 aliases: ["EFF-2026-12-16-13-44"]
 name: "Rhizome Cloud local prototype"
 created-at: "2026-12-16T18:44:55Z"
-status: active
+status: complete
 summary: "Publish and restore encrypted synthetic vaults through AWS Emulator and measure authorized read-only queries."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-local-prototype|SPEC-0148]]"]
+closed-at: "2026-12-16T20:15:13Z"
 ---
 
 # Rhizome Cloud local prototype
@@ -84,11 +85,29 @@ A local end-to-end prototype with the AWS emulator and performance tests.
 
 ## Actual Delivered
 
-Planning only.
+The [local runner](../../tools/cloudproto/README.md) built and verified two synthetic vaults, published encrypted revisions through the SDK helper to AWS Emulator, and checked search and follow-up reads through a real isolated decision helper. The always-allow image could not widen grants. The test rejected another vault's valid object and retained the prior revision after eviction.
+
+The [complete local benchmark output](2026-12-16-13-44-rhizome-cloud-local-prototype/materials/bench.txt) covers five fresh readers per corpus on a 14-CPU Apple Silicon Mac with Go 1.27.4, Docker 29.10.1 and AWS Emulator 1.0.1289-1. Images were prebuilt and the OS cache was left intact. Every fourth query used a multi-hit term. All ten readers made exactly one GET each, none on warm reads. All 4,330 decisions, including warmup and cold requests, completed with zero reported failures.
+
+- First correct response on 4,000 notes took 576 to 647 ms with a median of 602 ms. The 16-note median was 124 ms. Transferring the 54,728,622-byte ciphertext through the emulator and local pipes accounted for 388 ms of the median 4,000-note trial. Median peak reader RSS was 237 MiB, with a high of 250.4 MiB. This excludes the runner, emulator and authorization container.
+- The mixed 4,000-note search p95 was 8.29 ms over loopback versus 7.82 ms direct at concurrency one, and 8.68 ms versus 8.05 ms at four. Each pooled series includes 500 successful samples. The single-slot decision helper changes request pacing. Subtracting direct from loopback under concurrency does not isolate authorization overhead. An earlier single-hit-only run even had a lower loopback p95 at four clients (1.35 vs 1.93 ms). The mixed workload supersedes that run.
+- Both local targets were met. These results cannot predict semantic ranking, cloud storage, VM boot, actual AWS enforcement or latency under production load.
 
 ## Execution Notes
 
 - 2026-12-16T18:44:55Z Created the effort and verified three ready story locators. Current user is unconfigured.
+
+- 2026-12-16T19:43:09Z Started the approved local experiment. Three Neon workers own the S3 adapter, the indexed snapshot and the authorization helper. From tools/cloudproto, `go test -mod=vendor -tags fts5 -race -count=5 service.go http.go service_test.go boundary_test.go` passed with controlled fixtures, including revocation during authorization and reads racing eviction. The runtime code evidence query succeeded on retry after the concurrent source edit ended.
+
+- 2026-12-16T19:50:59Z Integrated helper 3f0beeef6 and separated Docker tests with an explicit build tag. Ran `go test -mod=vendor -tags 'fts5 cloudproto_docker' -race -count=1 ./tools/cloudproto/cmd/authorizer ./tools/cloudproto/internal/decision`, the same race tests with only fts5, and vet with both tags. All passed. No helper containers remained.
+
+- 2026-12-16T19:53:26Z Integrated the snapshot package at 8b4024312. Ran `RZM_CLOUDPROTO_CLI="$PWD/bin/darwin/rzm-cli" go test -tags fts5 -mod=vendor -count=1 -race ./tools/cloudproto/internal/snapshot` including the 4,000-note case. A separate diagnostic used an in-memory object source with a real Docker authorizer and five 16-note reader processes. This only checked component integration. It does not count as emulator evidence. Reader-local IDs expire on eviction. The runner checks bytes in the new reader before it accepts a trial.
+
+- 2026-12-16T19:56:35Z Integrated c0becca6f. Ran `tools/cloudproto/run.sh smoke` and `tools/cloudproto/run.sh bench` successfully. Vet and fresh race tests passed in tools/cloudproto/s3helper and in the root module with `-mod=vendor -tags 'fts5 cloudproto_docker'` for ./tools/cloudproto/... . The first `make check-full` flagged a temporary diagnostic Go overlay in the ignored audit directory. Removed that local probe before repeating the gate.
+
+- 2026-12-16T20:08:09Z The second `make check-full` passed while review edits were in progress. It did not include all fixes. After those edits, repeated `go vet ./...` and `go test -race -count=1 ./...` in s3helper. From the root ran `go vet -mod=vendor -tags 'fts5 cloudproto_docker' ./tools/cloudproto/...` and `go test -mod=vendor -tags 'fts5 cloudproto_docker' -race -count=1 ./tools/cloudproto/...` with RZM_CLOUDPROTO_CLI pointing to the checkout binary. All passed. Ran `tools/cloudproto/run.sh smoke` and `tools/cloudproto/run.sh bench` again, both passed. No matching Docker containers remained. The full raw report is from the tools/cloudproto tree 3986956d0 before the README clarification. The earlier report omitted the random image tag line.
+
+- 2026-12-16T20:14:05Z Final verification on reviewed tree 1e9e6dd17. The third `make check-full` passed, including the new cleanup package, 311 web test files and integration checks. Some unchanged packages and integration checks used cached results. `./scripts/rzm validate` and `./scripts/rzm validate frozen-scope-drift` both reported zero issues. Repeated both modules’ vet and fresh race commands above, including the Docker tests. They passed. Local logs are in .audit/cloud-full3.log, .audit/cloud-focused-final.log, .audit/cloud-validate-final.log and .audit/cloud-drift-final.log. No Windows or live cloud run was performed.
 
 ## Review Ledger
 
@@ -106,21 +125,36 @@ Each reviewer used extra-high effort. Scores assess the local plan out of ten fo
 | 3 | Gemini 4 Neon | 8 | Clarify N4 helper lifecycle, N5 timing attribution and N6 build placement and always-allow test evidence |
 | 3 recheck | Gemini 4 Neon | 9.5 | Approved. N4–N6 resolved by specifying helper lifetime and recovery, separating authorization timings and requiring proof of a matching allow before independent denial. |
 
+### Implementation council
+
+The first round assessed tree 466e6eb61 against the approved prototype. All scores are out of ten at extra-high effort.
+
+| Round | Reviewer | Score | Findings and corrections |
+| --- | --- | --- | --- |
+| 1 | Fable 5.2 | 8 | W1 platform checks, P1 direct comparison, V1 gate evidence. E1 retain raw output, C1 bounded cleanup, D1 reproduction and M1 unused fields. |
+| 1 | Gemini 4 Neon | 8.3 | N7 synchronize helper cleanup, N8 cancel before waiting, N9 broaden workload and report stages, N10 exercise denial and revocation and avoid stale fetches, N11 record reruns. |
+| 1 | GPT-6.3 Astra | 7.5 | R5 platform checks, R6 reject ambiguous JSON, R7 require positive lexical probes, R8 cancel blocked reads, R9 report failed container removal. |
+| 2 | Fable 5.2 | 9.2 | Approved pending final gate and evidence. Corrected the timeline and saved the post-fix checks. |
+| 2 | Gemini 4 Neon | 9.5 | Approved pending final gate. N7–N11 resolved. |
+| 2 | GPT-6.3 Astra | 9.5 | Approved pending final gate. R5–R9 resolved. The reader reports a generic startup failure if the helper cannot start. |
+
+All final gate conditions passed. Round 2 reviewed tree 1e9e6dd17. The approval covers the local synthetic prototype only.
+
 ## Deviations
 
 - Drew specified managed authentication and authorization with an isolated small Go process during planning. Revision 3 adds this boundary to US2 and the implementation requirements. The three stories remain unchanged. No live infrastructure is authorized.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-None yet.
+Future cloud experiments should budget for simultaneous ciphertext and plaintext during restore. The measured peak leaves little memory headroom at 256 MiB.
 
 ## Status
 
-Active. The council completed its review. Start with the local emulator and index checks.
+Verified locally against the three frozen stories. No publication, deployment or live data access. Production IAM, Cognito, Verified Permissions, hardware isolation and cloud latency are separate future decisions.

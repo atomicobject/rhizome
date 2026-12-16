@@ -120,6 +120,9 @@ func Open(ctx context.Context, vault, revision string, key Key, ciphertext []byt
 	if err := verifyDatabaseAgainstNotes(ctx, st, expected); err != nil {
 		return nil, timings, err
 	}
+	if err := verifyLexicalHits(ctx, st, vault, revision, len(decoded.notes)); err != nil {
+		return nil, timings, err
+	}
 	timings.Open = time.Since(openStart)
 
 	cleanup = false
@@ -301,8 +304,5 @@ func verifyDatabaseAgainstNotes(ctx context.Context, st *store.Store, expected m
 		}
 	}
 
-	if _, err := st.SearchIntelFTSFiltered(ctx, "rhizomeintegrityprobe", 1, store.IntelSearchFilters{Types: []string{"note"}}); err != nil {
-		return fmt.Errorf("%w: FTS probe failed: %w", ErrDatabaseMismatch, err)
-	}
 	return nil
 }

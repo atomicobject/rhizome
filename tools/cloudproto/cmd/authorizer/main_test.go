@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -194,6 +195,10 @@ func TestBuiltBinariesNormalAndAlwaysAllow(t *testing.T) {
 	tmp := t.TempDir()
 	normalBin := filepath.Join(tmp, "authorizer-normal")
 	alwaysAllowBin := filepath.Join(tmp, "authorizer-always-allow")
+	if runtime.GOOS == "windows" {
+		normalBin += ".exe"
+		alwaysAllowBin += ".exe"
+	}
 
 	build := func(dst string, tags string) {
 		args := []string{"build", "-mod=vendor"}

@@ -40,15 +40,13 @@ type requestMeta struct {
 }
 
 type responseMeta struct {
-	Version   int    `json:"v"`
-	ID        uint64 `json:"id"`
-	OK        bool   `json:"ok"`
-	Code      string `json:"code,omitempty"`
-	Error     string `json:"error,omitempty"`
-	ReqPuts   int64  `json:"req_puts"`
-	ReqGets   int64  `json:"req_gets"`
-	TotalPuts int64  `json:"total_puts"`
-	TotalGets int64  `json:"total_gets"`
+	Version int    `json:"v"`
+	ID      uint64 `json:"id"`
+	OK      bool   `json:"ok"`
+	Code    string `json:"code,omitempty"`
+	Error   string `json:"error,omitempty"`
+	ReqPuts int64  `json:"req_puts"`
+	ReqGets int64  `json:"req_gets"`
 }
 
 type helperInitConfig struct {
@@ -70,16 +68,15 @@ func (c *helperInitConfig) clearSecrets() {
 }
 
 type helperSession struct {
-	cmd       *exec.Cmd
-	reqW      *os.File
-	respR     *os.File
-	workDir   string
-	stderr    *cappedBuffer
-	waitDone  chan struct{}
-	nextID    uint64
-	secrets   []string
-	closeMu   sync.Mutex
-	closed    bool
+	cmd      *exec.Cmd
+	reqW     *os.File
+	respR    *os.File
+	workDir  string
+	stderr   *cappedBuffer
+	waitDone chan struct{}
+	nextID   uint64
+	secrets  []string
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -247,22 +244,6 @@ func (s *helperSession) abort() error {
 }
 
 func (s *helperSession) shutdown(force bool) error {
-	s.closeMu.Lock()
-	alreadyClosing := s.closed
-	s.closed = true
-	if force {
-		_ = s.reqW.Close()
-		_ = s.respR.Close()
-		if s.cmd.Process != nil {
-			_ = s.cmd.Process.Kill()
-		}
-	}
-	s.closeMu.Unlock()
-
-	if alreadyClosing && !force {
-		return s.closeErr
-	}
-
 	s.closeOnce.Do(func() {
 		_ = s.reqW.Close()
 		if force {

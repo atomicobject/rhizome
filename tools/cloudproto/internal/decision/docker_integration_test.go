@@ -1,3 +1,5 @@
+//go:build cloudproto_docker
+
 package decision
 
 import (
@@ -556,7 +558,7 @@ func main() {
 	}
 	line, err := readBoundedLine(proc.stdout)
 	if err != nil {
-		t.Fatalf("read probe response: %v (stderr=%q)", err, proc.stderrSummary())
+		t.Fatalf("read probe response: %v", err)
 	}
 
 	var resp struct {
@@ -931,4 +933,12 @@ func TestDockerConcurrencyLevels1And4(t *testing.T) {
 	if client.Restarts() != 0 {
 		t.Fatalf("expected 0 restarts during healthy concurrency tests, got %d", client.Restarts())
 	}
+}
+
+func (c *Client) containerName() string {
+	proc := c.currentProc()
+	if proc == nil {
+		return ""
+	}
+	return proc.containerName
 }

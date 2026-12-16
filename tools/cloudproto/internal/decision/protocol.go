@@ -115,14 +115,14 @@ func readBoundedLine(reader *bufio.Reader) ([]byte, error) {
 
 func decodeStrictResponse(raw []byte) (wireResponse, error) {
 	var resp wireResponse
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&resp); err != nil {
-		return wireResponse{}, fmt.Errorf("%w: malformed json", ErrProtocol)
+	// Both ends emit compact struct JSON. A round trip rejects duplicate
+	// fields and case aliases that encoding/json otherwise silently merges.
+	if json.Unmarshal(raw, &resp) != nil {
+		return wireResponse{}, ErrProtocol
 	}
-	var trailing any
-	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return wireResponse{}, fmt.Errorf("%w: trailing response data", ErrProtocol)
+	encoded, err := json.Marshal(resp)
+	if err != nil || !bytes.Equal(encoded, raw) {
+		return wireResponse{}, fmt.Errorf("%w: noncanonical response", ErrProtocol)
 	}
 	return resp, nil
 }

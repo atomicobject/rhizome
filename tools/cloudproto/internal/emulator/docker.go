@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/containercleanup"
 )
 
 const (
@@ -163,7 +165,9 @@ func launchContainerAttempt(ctx context.Context, imageTag string, port uint16, r
 
 	artifacts, err := waitForEmulatorReady(ctx, handle, startupCh, readinessLimit)
 	if err != nil {
-		_ = handle.stop()
+		if cleanupErr := handle.stop(); cleanupErr != nil {
+			return nil, emulatorArtifacts{}, cleanupErr
+		}
 		return nil, emulatorArtifacts{}, err
 	}
 	return handle, artifacts, nil
@@ -296,7 +300,7 @@ func (c *containerHandle) stop() error {
 
 			deadline := time.Now().Add(5 * time.Second)
 			for !waitDoneWithTimeout(c.doneCh, 200*time.Millisecond) && time.Now().Before(deadline) {
-				forceRemoveContainer(c.name)
+				_ = containercleanup.Remove(c.name, "", dockerCLIEnv())
 			}
 
 			if !waitDoneWithTimeout(c.doneCh, 0) {
@@ -309,7 +313,9 @@ func (c *containerHandle) stop() error {
 			}
 		}
 
-		forceRemoveContainer(c.name)
+		if err := containercleanup.Remove(c.name, "", dockerCLIEnv()); err != nil {
+			errs = append(errs, err)
+		}
 
 		if err := os.RemoveAll(c.runDir); err != nil {
 			errs = append(errs, fmt.Errorf("emulator: remove run dir: %w", err))
@@ -317,14 +323,6 @@ func (c *containerHandle) stop() error {
 		c.stopErr = errors.Join(errs...)
 	})
 	return c.stopErr
-}
-
-func forceRemoveContainer(name string) {
-	rmCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	rmCmd := exec.CommandContext(rmCtx, "docker", "rm", "-f", name)
-	rmCmd.Env = dockerCLIEnv()
-	_ = rmCmd.Run()
 }
 
 func waitDoneWithTimeout(doneCh <-chan struct{}, d time.Duration) bool {

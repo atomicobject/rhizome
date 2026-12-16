@@ -85,6 +85,12 @@ func TestHelperProcess(t *testing.T) {
 			time.Sleep(time.Hour)
 		case "invalid_json":
 			fmt.Fprint(os.Stdout, "{not-valid-json\n")
+		case "duplicate_allow", "case_alias":
+			field := "allow"
+			if mode == "case_alias" {
+				field = "Allow"
+			}
+			fmt.Fprintf(os.Stdout, `{"kind":"decide","id":%q,"subject":%q,"vault":%q,"operation":%q,"allow":false,%q:true}`+"\n", req.ID, req.Subject, req.Vault, req.Operation, field)
 		case "missing_allow":
 			fmt.Fprintf(os.Stdout, `{"kind":"decide","id":%q,"subject":%q,"vault":%q,"operation":%q}`+"\n",
 				req.ID, req.Subject, req.Vault, req.Operation)
@@ -588,6 +594,8 @@ func TestMalformedAndMismatchedRepliesFailClosedAndReap(t *testing.T) {
 		wantErr error
 	}{
 		{mode: "invalid_json", wantErr: ErrProtocol},
+		{mode: "duplicate_allow", wantErr: ErrProtocol},
+		{mode: "case_alias", wantErr: ErrProtocol},
 		{mode: "missing_allow", wantErr: ErrProtocol},
 		{mode: "unknown_field", wantErr: ErrProtocol},
 		{mode: "trailing_garbage", wantErr: ErrProtocol},
@@ -753,4 +761,27 @@ func TestStartContextCancelAfterStartDoesNotKillHelper(t *testing.T) {
 	if client.Restarts() != 0 {
 		t.Fatalf("expected 0 restarts, got %d", client.Restarts())
 	}
+}
+
+func (c *Client) Health(ctx context.Context) error {
+	if c == nil {
+		return ErrClosed
+	}
+	if ctx == nil {
+		return ErrInvalidInput
+	}
+	if _, err := c.acquireSlot(ctx); err != nil {
+		return err
+	}
+	defer func() { <-c.slot }()
+
+	proc := c.currentProc()
+	if proc == nil {
+		return ErrHelperExited
+	}
+	if err := c.probeHealth(ctx, proc); err != nil {
+		c.discardAndReap(proc)
+		return err
+	}
+	return nil
 }

@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 }
 
 func resolveTestCLI(t *testing.T) string {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture CLI requires Unix permissions")
+	}
 	t.Helper()
 	testCLIOnce.Do(func() {
 		if envPath := strings.TrimSpace(os.Getenv("RZM_CLOUDPROTO_CLI")); envPath != "" {
@@ -60,9 +63,6 @@ func resolveTestCLI(t *testing.T) string {
 			return
 		}
 		exe := "rzm-cli"
-		if runtime.GOOS == "windows" {
-			exe += ".exe"
-		}
 		candidate := filepath.Join(repoRoot, "bin", runtime.GOOS, exe)
 		if validateCLIPath(candidate) == nil {
 			testCLIPath = candidate
@@ -410,6 +410,9 @@ func TestBuildAndOpenSmoke(t *testing.T) {
 }
 
 func TestBuildIsolatesCLIEnvironmentAndCleansUpOnFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture CLI environment test uses /bin/sh")
+	}
 	poisonAmbientEnv(t)
 	tmp := isolatedTempDir(t)
 	probeFile := filepath.Join(t.TempDir(), "env.txt")
@@ -854,6 +857,10 @@ func TestOpenRejectsMixedRevisionsAndCorruptOrIncompatibleDB(t *testing.T) {
 		wantFutureType bool
 	}{
 		{
+			name:  "empty lexical index",
+			db:    mutateStandaloneDB(t, dbR1, `DELETE FROM intel_fts`),
+			notes: notesR1,
+		}, {
 			name:  "mixed revisions",
 			db:    dbR1,
 			notes: notesR2,

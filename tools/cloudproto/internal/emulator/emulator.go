@@ -108,8 +108,7 @@ func startWithOptions(ctx context.Context, helperPath string, opts startOptions)
 
 	bucketSuffix, err := randomHex(8)
 	if err != nil {
-		_ = handle.stop()
-		return nil, fmt.Errorf("emulator: generate bucket name: %w", err)
+		return nil, errors.Join(fmt.Errorf("emulator: generate bucket name: %w", err), handle.stop())
 	}
 
 	initCfg := helperInitConfig{
@@ -124,8 +123,7 @@ func startWithOptions(ctx context.Context, helperPath string, opts startOptions)
 	sess, err := startHelperSession(ctx, helperPath, initCfg, true)
 	if err != nil {
 		initCfg.clearSecrets()
-		_ = handle.stop()
-		return nil, err
+		return nil, errors.Join(err, handle.stop())
 	}
 
 	return &Emulator{

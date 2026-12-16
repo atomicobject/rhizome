@@ -2,8 +2,6 @@ package decision
 
 import (
 	"bufio"
-	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -12,14 +10,13 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/containercleanup"
 )
 
 const (
-	containerUser       = "65532:65532"
-	containerWorkDir    = "/empty"
-	stderrLimitBytes    = 4096
-	containerReapWindow = 10 * time.Second
+	containerUser    = "65532:65532"
+	containerWorkDir = "/empty"
 )
 
 var allowedHostEnvKeys = map[string]struct{}{
@@ -46,10 +43,10 @@ type helperProcess struct {
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
 	stdout        *bufio.Reader
-	stderr        *limitedBuffer
 
 	termOnce sync.Once
 	reapOnce sync.Once
+	reapErr  error
 }
 
 func (l dockerLauncher) launch(hostWorkDir string) (*helperProcess, error) {
@@ -97,8 +94,6 @@ func startCommandProcess(name string, args []string, hostWorkDir, containerName 
 		_ = stdin.Close()
 		return nil, fmt.Errorf("open helper stdout: %w", err)
 	}
-	stderr := &limitedBuffer{limit: stderrLimitBytes}
-	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
@@ -111,7 +106,6 @@ func startCommandProcess(name string, args []string, hostWorkDir, containerName 
 		cmd:           cmd,
 		stdin:         stdin,
 		stdout:        bufio.NewReaderSize(stdoutPipe, maxMessageBytes),
-		stderr:        stderr,
 	}, nil
 }
 
@@ -123,7 +117,7 @@ func (p *helperProcess) terminate() {
 	})
 }
 
-func (p *helperProcess) reap() {
+func (p *helperProcess) reap() error {
 	p.reapOnce.Do(func() {
 		p.terminate()
 		if p.stdin != nil {
@@ -133,42 +127,10 @@ func (p *helperProcess) reap() {
 			_ = p.cmd.Wait()
 		}
 		if p.containerName != "" {
-			forceRemoveContainer(p.containerName, p.hostWorkDir)
+			p.reapErr = containercleanup.Remove(p.containerName, p.hostWorkDir, allowlistedDockerEnv(os.Environ()))
 		}
 	})
-}
-
-func (p *helperProcess) stderrSummary() string {
-	if p.stderr == nil {
-		return ""
-	}
-	return strings.TrimSpace(p.stderr.String())
-}
-
-func forceRemoveContainer(containerName, hostWorkDir string) {
-	ctx, cancel := context.WithTimeout(context.Background(), containerReapWindow)
-	defer cancel()
-
-	env := allowlistedDockerEnv(os.Environ())
-	for {
-		cmd := exec.CommandContext(ctx, "docker", "rm", "-f", containerName)
-		cmd.Dir = hostWorkDir
-		cmd.Env = env
-		cmd.ExtraFiles = nil
-		out, err := cmd.CombinedOutput()
-		if err == nil {
-			return
-		}
-		// Docker's --rm auto-removal can return 409 "already in progress" before removal finishes; wait until gone.
-		if !strings.Contains(strings.ToLower(string(out)), "already in progress") || ctx.Err() != nil {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
+	return p.reapErr
 }
 
 func newContainerName() (string, error) {
@@ -191,31 +153,4 @@ func allowlistedDockerEnv(environ []string) []string {
 		}
 	}
 	return filtered
-}
-
-type limitedBuffer struct {
-	mu    sync.Mutex
-	buf   bytes.Buffer
-	limit int
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	remaining := b.limit - b.buf.Len()
-	if remaining > 0 {
-		if len(p) <= remaining {
-			b.buf.Write(p)
-		} else {
-			b.buf.Write(p[:remaining])
-		}
-	}
-	return len(p), nil
-}
-
-func (b *limitedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
