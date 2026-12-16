@@ -1,0 +1,297 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Disposable SPEC-0149 batch 2 identity stack for a single Rhizome Cloud AWS feasibility run.
+
+Parameters:
+  RunId:
+    Type: String
+    AllowedPattern: "^rzm-[0-9a-f]{12}$"
+    Description: Run identifier prefix applied to every named resource and RunId tag.
+  LambdaBucket:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: "^rzm-[0-9a-f]{12}([.-][a-z0-9.-]+)?$"
+    Description: Private same-run S3 bucket storing the compiled Go authorizer zip archives.
+  NormalZipKey:
+    Type: String
+    MinLength: 1
+    Description: S3 object key for the normal AVP Go authorizer zip archive.
+  AlwaysAllowZipKey:
+    Type: String
+    MinLength: 1
+    Description: S3 object key for the always-allow negative-test Go authorizer zip archive.
+  LambdaArchitecture:
+    Type: String
+    Default: arm64
+    AllowedValues:
+      - arm64
+      - x86_64
+    Description: Target CPU architecture for the provided.al2023 Go Lambda binaries.
+
+Resources:
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Delete
+    Properties:
+      UserPoolName: !Sub "${RunId}-user-pool"
+      DeletionProtection: INACTIVE
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 16
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      UserPoolTags:
+        RunId: !Ref RunId
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "${RunId}-user-pool-client"
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_ADMIN_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 1
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  PolicyStore:
+    Type: AWS::VerifiedPermissions::PolicyStore
+    DeletionPolicy: Delete
+    Properties:
+      Description: !Sub "${RunId}-policy-store"
+      DeletionProtection:
+        Mode: DISABLED
+      ValidationSettings:
+        Mode: STRICT
+      Schema:
+        CedarJson: |
+          {
+            "RhizomeCloud": {
+              "entityTypes": {
+                "User": {},
+                "Vault": {}
+              },
+              "actions": {
+                "search": {
+                  "appliesTo": {
+                    "principalTypes": ["User"],
+                    "resourceTypes": ["Vault"]
+                  }
+                },
+                "read": {
+                  "appliesTo": {
+                    "principalTypes": ["User"],
+                    "resourceTypes": ["Vault"]
+                  }
+                }
+              }
+            }
+          }
+
+  IdentitySource:
+    Type: AWS::VerifiedPermissions::IdentitySource
+    Properties:
+      PolicyStoreId: !GetAtt PolicyStore.PolicyStoreId
+      PrincipalEntityType: RhizomeCloud::User
+      Configuration:
+        CognitoUserPoolConfiguration:
+          UserPoolArn: !GetAtt UserPool.Arn
+          ClientIds:
+            - !Ref UserPoolClient
+
+  AuthorizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub "${RunId}-authorizer-logs"
+      RetentionInDays: 1
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  AlwaysAllowLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub "${RunId}-authorizer-always-allow-logs"
+      RetentionInDays: 1
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  AuthorizerBoundaryPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${RunId}-authorizer-boundary"
+      Description: !Sub "Run-scoped permissions boundary for ${RunId} authorizer Lambdas."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowRunPolicyStoreIsAuthorized
+            Effect: Allow
+            Action:
+              - verifiedpermissions:IsAuthorized
+            Resource: !GetAtt PolicyStore.Arn
+          - Sid: AllowRunAuthorizerLogStreams
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource:
+              - !GetAtt AuthorizerLogGroup.Arn
+              - !GetAtt AlwaysAllowLogGroup.Arn
+
+  AuthorizerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${RunId}-authorizer-role"
+      PermissionsBoundary: !Ref AuthorizerBoundaryPolicy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowLambdaServiceFromAccount
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: !Sub "${RunId}-authorizer-policy"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AllowRunPolicyStoreIsAuthorized
+                Effect: Allow
+                Action:
+                  - verifiedpermissions:IsAuthorized
+                Resource: !GetAtt PolicyStore.Arn
+              - Sid: AllowRunAuthorizerLogStreams
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt AuthorizerLogGroup.Arn
+                  - !GetAtt AlwaysAllowLogGroup.Arn
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  AuthorizerFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - AuthorizerLogGroup
+      - AuthorizerRole
+    Properties:
+      FunctionName: !Sub "${RunId}-authorizer"
+      Runtime: provided.al2023
+      Handler: bootstrap
+      Architectures:
+        - !Ref LambdaArchitecture
+      MemorySize: 128
+      Timeout: 10
+      Role: !GetAtt AuthorizerRole.Arn
+      Code:
+        S3Bucket: !Ref LambdaBucket
+        S3Key: !Ref NormalZipKey
+      Environment:
+        Variables:
+          POLICY_STORE_ID: !GetAtt PolicyStore.PolicyStoreId
+          PRINCIPAL_ENTITY_TYPE: RhizomeCloud::User
+          ACTION_TYPE: RhizomeCloud::Action
+          RESOURCE_ENTITY_TYPE: RhizomeCloud::Vault
+      LoggingConfig:
+        LogGroup: !Ref AuthorizerLogGroup
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  AlwaysAllowFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - AlwaysAllowLogGroup
+      - AuthorizerRole
+    Properties:
+      FunctionName: !Sub "${RunId}-authorizer-always-allow"
+      Runtime: provided.al2023
+      Handler: bootstrap
+      Architectures:
+        - !Ref LambdaArchitecture
+      MemorySize: 128
+      Timeout: 10
+      Role: !GetAtt AuthorizerRole.Arn
+      Code:
+        S3Bucket: !Ref LambdaBucket
+        S3Key: !Ref AlwaysAllowZipKey
+      Environment:
+        Variables:
+          POLICY_STORE_ID: !GetAtt PolicyStore.PolicyStoreId
+      LoggingConfig:
+        LogGroup: !Ref AlwaysAllowLogGroup
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+Outputs:
+  RunId:
+    Description: Run identifier for this identity stack.
+    Value: !Ref RunId
+  UserPoolId:
+    Description: Disposable Cognito User Pool identifier.
+    Value: !Ref UserPool
+  UserPoolArn:
+    Description: Disposable Cognito User Pool ARN.
+    Value: !GetAtt UserPool.Arn
+  UserPoolClientId:
+    Description: Disposable Cognito User Pool public app client identifier.
+    Value: !Ref UserPoolClient
+  PolicyStoreId:
+    Description: Disposable Amazon Verified Permissions policy store identifier.
+    Value: !GetAtt PolicyStore.PolicyStoreId
+  PolicyStoreArn:
+    Description: Disposable Amazon Verified Permissions policy store ARN.
+    Value: !GetAtt PolicyStore.Arn
+  IdentitySourceId:
+    Description: Verified Permissions Cognito identity source identifier.
+    Value: !GetAtt IdentitySource.IdentitySourceId
+  AuthorizerFunctionName:
+    Description: Normal Go AVP authorizer Lambda function name.
+    Value: !Ref AuthorizerFunction
+  AuthorizerFunctionArn:
+    Description: Normal Go AVP authorizer Lambda function ARN.
+    Value: !GetAtt AuthorizerFunction.Arn
+  AlwaysAllowFunctionName:
+    Description: Negative-test always-allow Go Lambda function name.
+    Value: !Ref AlwaysAllowFunction
+  AlwaysAllowFunctionArn:
+    Description: Negative-test always-allow Go Lambda function ARN.
+    Value: !GetAtt AlwaysAllowFunction.Arn
+  AuthorizerRoleName:
+    Description: Least-privilege IAM role name shared by the authorizer Lambdas.
+    Value: !Ref AuthorizerRole
+  AuthorizerRoleArn:
+    Description: Least-privilege IAM role ARN shared by the authorizer Lambdas.
+    Value: !GetAtt AuthorizerRole.Arn
+  AuthorizerBoundaryArn:
+    Description: Run-scoped IAM permissions boundary ARN attached to the authorizer role.
+    Value: !Ref AuthorizerBoundaryPolicy
+  AuthorizerLogGroupName:
+    Description: CloudWatch log group name for the normal authorizer Lambda.
+    Value: !Ref AuthorizerLogGroup
+  AlwaysAllowLogGroupName:
+    Description: CloudWatch log group name for the always-allow negative-test Lambda.
+    Value: !Ref AlwaysAllowLogGroup
