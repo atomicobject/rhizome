@@ -83,11 +83,47 @@ class ConnectorTests(unittest.TestCase):
         after = MailboxMetrics(
             substituted_refs=1, substituted_bytes=11, relay_guest_ms=5
         )
-        self.assertEqual(checked_transfer_delta(baseline, after, 11)["relay_guest_ms"], 5)
+        self.assertEqual(
+            checked_transfer_delta(baseline, after, 11)["relay_guest_ms"], 5
+        )
         with self.assertRaises(RuntimeError):
             checked_transfer_delta(baseline, baseline, 11)
         with self.assertRaises(RuntimeError):
             checked_transfer_delta(baseline, after, 0)
+
+    def test_exhaustion_disarms_before_inner_cleanup(self):
+        import time
+
+        from driver import workload_cleanup
+        from safety import MAX_REQUESTS, Limits
+
+        limits = Limits(time.monotonic(), requests=MAX_REQUESTS)
+        closed = []
+        with self.assertRaises(RuntimeError), workload_cleanup(limits) as stack:
+            stack.callback(lambda: closed.append(limits.cleanup))
+            limits.check(attempt=True)
+        self.assertEqual(closed, [True])
+
+    def test_log_scan_checks_ownership_and_does_not_echo_a_canary(self):
+        from driver import check_logs
+
+        session = Mock()
+        logs = session.client.return_value
+        logs.describe_log_groups.side_effect = lambda logGroupNamePrefix: {
+            "logGroups": [{"logGroupName": logGroupNamePrefix, "arn": "arn:test:*"}]
+        }
+        paginate = logs.get_paginator.return_value.paginate
+        logs.list_tags_for_resource.return_value = {"tags": {"RunId": "other"}}
+        with self.assertRaises(RuntimeError):
+            check_logs(session, "test", [self.rev])
+        paginate.assert_not_called()
+        logs.list_tags_for_resource.return_value = {"tags": {"RunId": "test"}}
+        paginate.return_value = [{"events": [{"message": "safe"}]}]
+        self.assertEqual(check_logs(session, "test", [self.rev]), 3)
+        paginate.return_value = [{"events": [{"message": "secret example-query"}]}]
+        with self.assertRaises(RuntimeError) as caught:
+            check_logs(session, "test", [self.rev])
+        self.assertNotIn("example-query", str(caught.exception))
 
     def test_transport_leak(self):
         for leaked in ("secret", base64.b64encode(b"secret").decode()):

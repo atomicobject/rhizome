@@ -19,6 +19,7 @@ class TrialsTest(unittest.TestCase):
         self.backend = Mock()
         self.backend.start.side_effect = lambda v: self.active.add(v) or v
         self.backend.stop.side_effect = self.active.discard
+        self.backend.lose.side_effect = self.active.discard
         self.backend.hosts.side_effect = lambda: list(
             range(max(self.minimum, len(self.active)))
         )
@@ -39,8 +40,12 @@ class TrialsTest(unittest.TestCase):
             def request(user, op, value, authorize):
                 authorize()
                 if op == "search":
-                    return [value] if value.isdigit() else ["0", "1"]
-                return b"wrong" if self.wrong else self.data[vault][int(value)].body
+                    return [f"{generation}-{value}"] if value.isdigit() else ["0", "1"]
+                return (
+                    b"wrong"
+                    if self.wrong
+                    else self.data[vault][int(value.split("-")[-1])].body
+                )
 
             reader.request.side_effect = request
             return reader
@@ -60,6 +65,17 @@ class TrialsTest(unittest.TestCase):
         self.assertEqual(events.count("warm"), 2)
         self.assertIn("recovery", events)
         self.assertIn("driver_revocation", events)
+
+    def test_managed_task_loss_restarts_reader_after_scale_in(self):
+        self.trials.scaling(False)
+        self.backend.lose.assert_not_called()
+        events = self.emit.call_args_list
+        recovery = next(
+            i for i, call in enumerate(events) if call.args[0] == "recovery"
+        )
+        self.assertEqual(events[recovery - 1].kwargs["hosts"], 1)
+        self.assertEqual(events[recovery].kwargs["loss"], "task")
+        self.assertGreaterEqual(events[recovery].kwargs["recovery_ms"], 0)
 
     def test_wrong_answer_invalidates_run(self):
         self.wrong = True

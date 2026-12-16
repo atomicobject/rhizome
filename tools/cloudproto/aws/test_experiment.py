@@ -23,6 +23,7 @@ class ExperimentTests(unittest.TestCase):
         self.exercise = Mock()
         self.session = self.sdk.Session.return_value
         self.instance = self.guard.Guard.return_value
+        self.instance.rehearse.return_value.pending_deletions = []
         self.result = self.instance.close.return_value
         self.result.run = "rzm-000000000000"
         self.instance.deadline.isoformat.return_value = "2026-12-16T23:59:00Z"

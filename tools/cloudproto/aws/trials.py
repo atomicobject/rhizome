@@ -175,14 +175,22 @@ class Trials:
         for other in active:
             self.fleet.drain(other)
             self._pair(keep, 0)
+        self._hosts(1)
+        old_note = self._pair(keep, 0)[0]
         lease = self.fleet.leases[keep]
         generation = lease.generation
-        self.fleet.invalidate(keep)
-        if direct:
-            self.backend.lose(lease.handle)
-        self.fleet.drain(keep)
-        self._pair(keep, 0)
-        require(lease.generation > generation, "stale generation after loss")
-        self.emit("recovery", loss="host" if direct else "task")
+        self.fleet.inject_loss(keep, direct)
+        try:
+            self.fleet.request("u1", keep, "read", old_note)
+        except LookupError:
+            pass
+        else:
+            raise RuntimeError("lost reader accepted stale handle")
+        new_note, _, _, elapsed = self._pair(keep, 0)
+        require(
+            lease.generation > generation and old_note != new_note,
+            "reader did not rotate after loss",
+        )
+        self.emit("recovery", loss="host" if direct else "task", recovery_ms=elapsed)
         self.fleet.drain(keep)
         self._hosts(1)

@@ -1207,7 +1207,7 @@ class Identity:
             (
                 "deny_other_policy_store",
                 ["verifiedpermissions:IsAuthorized"],
-                [f"arn:aws:verifiedpermissions:{region}:{account_id}:policy-store/unrelatedstore000000"],
+                [f"arn:aws:verifiedpermissions::{account_id}:policy-store/unrelatedstore000000"],
             ),
             (
                 "deny_bucket_listing",

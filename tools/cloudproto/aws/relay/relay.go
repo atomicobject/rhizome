@@ -40,7 +40,7 @@ func (c relayConfig) withDefaults() relayConfig {
 		c.bindTimeout = 2 * time.Minute
 	}
 	if c.idleTimeout <= 0 {
-		c.idleTimeout = 5 * time.Minute
+		c.idleTimeout = 15 * time.Minute
 	}
 	if c.exchangeTimeout <= 0 {
 		c.exchangeTimeout = 2 * time.Minute

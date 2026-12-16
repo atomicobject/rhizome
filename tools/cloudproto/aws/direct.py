@@ -441,6 +441,7 @@ class Direct:
         firecracker_tarball: Path | None = None,
         guest_init_bin: Path | None = None,
         poll_interval: float = 2.0,
+        emit=None,
         host_ready_timeout: float = 420.0,
         terminate_timeout: float = 300.0,
         stack_timeout: float = 300.0,
@@ -474,6 +475,7 @@ class Direct:
         self.cpu_overcommit = bool(cpu_overcommit)
 
         self._poll_interval = max(0.0, float(poll_interval))
+        self._emit = emit
         self._host_ready_timeout = float(host_ready_timeout)
         self._terminate_timeout = float(terminate_timeout)
         self._stack_timeout = float(stack_timeout)
@@ -1294,6 +1296,9 @@ class Direct:
                     f"host {instance_id} failed Nitro Sandbox runtime preflight: {limitation}"
                 )
 
+            elapsed = ready.get("reboot_to_preflight_ms")
+            if self._emit and type(elapsed) is int and 0 <= elapsed <= self._host_ready_timeout * 1000:
+                self._emit("host_report", reboot_to_preflight_ms=elapsed)
             supported_flags = int(ready.get("supported_flags", 0))
             if (supported_flags & _eif.SANDBOX_BASE_MATCHED_FLAGS) != _eif.SANDBOX_BASE_MATCHED_FLAGS:
                 self._terminate_failed_host(instance_id)

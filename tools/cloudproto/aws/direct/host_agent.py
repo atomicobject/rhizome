@@ -247,6 +247,9 @@ def run_preflight(
         "cpu_overcommit_supported": bool(supported_flags & NE_FLAG_CPU_OVERCOMMIT),
         "firecracker_version": fc_version_out,
     }
+    marker = Path("/var/lib/rhizome-direct/mempool-rebooted")
+    if marker.is_file():
+        report["reboot_to_preflight_ms"] = time.time_ns() // 1_000_000 - int(marker.read_text())
     if ready_path is not None:
         _atomic_write_json(ready_path, report)
     return report

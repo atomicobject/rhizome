@@ -1759,6 +1759,8 @@ class Managed:
                     "ALL",
                     "--security-opt",
                     "no-new-privileges",
+                    "--tmpfs",
+                    "/tmp:rw,noexec,nosuid,nodev,size=64m",
                     "--env-file",
                     str(env_file),
                     "-v",

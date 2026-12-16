@@ -1403,7 +1403,6 @@ class RunCleaner:
         ecs = self.client("ecs")
         owned_clusters = self._list_owned_ecs_clusters()
         cluster_names = [str(c["clusterName"]) for c in owned_clusters]
-        managed_instance_ids: set[str] = set()
 
         for cluster in owned_clusters:
             cname = str(cluster["clusterName"])
@@ -1468,52 +1467,16 @@ class RunCleaner:
                     if not is_not_found(exc):
                         errors.append(f"ecs:delete_service {svc_arn}: {exc}")
 
-            ci_arns = _paginate_next_token(
-                ecs.list_container_instances,
-                "containerInstanceArns",
-                token_param="nextToken",
-                response_token_key="nextToken",
-                cluster=cname,
-            )
-            if ci_arns:
-                for batch in _chunks(ci_arns, 100):
-                    desc = ecs.describe_container_instances(
-                        cluster=cname, containerInstances=batch
-                    )
-                    for ci in desc.get("containerInstances", []):
-                        ec2_id = ci.get("ec2InstanceId")
-                        if ec2_id:
-                            managed_instance_ids.add(str(ec2_id))
-                    try:
-                        ecs.update_container_instances_state(
-                            cluster=cname,
-                            containerInstances=batch,
-                            status="DRAINING",
-                        )
-                        actions.append(
-                            f"ecs:drain_container_instances {cname} ({len(batch)})"
-                        )
-                    except ClientError as exc:
-                        if not is_not_found(exc):
-                            errors.append(
-                                f"ecs:update_container_instances_state {cname}: {exc}"
-                            )
+        def retired():
+            for name in cluster_names:
+                for status in ("ACTIVE", "DRAINING", "REGISTERING"):
+                    if ecs.list_container_instances(cluster=name, status=status).get("containerInstanceArns"):
+                        return False
+            return not self._list_owned_ec2_instances()[1]
 
-            if cluster.get("capacityProviders") or cluster.get(
-                "defaultCapacityProviderStrategy"
-            ):
-                try:
-                    ecs.put_cluster_capacity_providers(
-                        cluster=cname,
-                        capacityProviders=[],
-                        defaultCapacityProviderStrategy=[],
-                    )
-                    actions.append(f"ecs:detach_capacity_providers {cname}")
-                except ClientError as exc:
-                    if not is_not_found(exc):
-                        errors.append(
-                            f"ecs:put_cluster_capacity_providers {cname}: {exc}"
-                        )
+        if not self._wait_until(retired, description="ECS-managed host retirement"):
+            errors.append("ecs:hosts still present, retaining capacity provider")
+            return
 
         capacity_providers = self._list_owned_capacity_providers(cluster_names)
         for cp in capacity_providers:
@@ -1543,20 +1506,6 @@ class RunCleaner:
             )
             if not retired:
                 errors.append("ecs:capacity_providers did not finish deleting")
-
-        # Wait for provider-managed retirement instead of calling ec2:TerminateInstances (B5).
-        _, ecs_managed_instances = self._list_owned_ec2_instances()
-        for inst in ecs_managed_instances:
-            managed_instance_ids.add(str(inst["InstanceId"]))
-        if managed_instance_ids:
-            retired_hosts = self._wait_until(
-                lambda: len(self._list_owned_ec2_instances()[1]) == 0,
-                description="ECS-managed EC2 host retirement",
-            )
-            if not retired_hosts:
-                errors.append(
-                    "ec2:ECS-managed hosts still active after provider deletion; refusing direct EC2 termination"
-                )
 
         for cname in cluster_names:
             try:

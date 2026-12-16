@@ -7,7 +7,7 @@ import secrets
 import subprocess
 import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -67,6 +67,35 @@ def check_transport(frame, canaries):
     for token in canaries:
         if token in data or base64.b64encode(token) in data:
             raise RuntimeError("canary in relay traffic")
+
+
+def check_logs(session, run, fixtures):
+    logs = session.client("logs")
+    groups = (
+        run + "-authorizer-logs",
+        run + "-authorizer-always-allow-logs",
+        "/aws/lambda/" + run + "-expiry-cleanup",
+    )
+    markers = [
+        token
+        for fixture in fixtures
+        for token in (
+            fixture.key,
+            fixture.probes[0].body,
+            fixture.probes[0].query.encode(),
+        )
+    ]
+    scanned = 0
+    for name in groups:
+        groups_found = logs.describe_log_groups(logGroupNamePrefix=name)["logGroups"]
+        (entry,) = [group for group in groups_found if group["logGroupName"] == name]
+        tags = logs.list_tags_for_resource(resourceArn=entry["arn"].removesuffix(":*"))
+        require(tags["tags"].get("RunId") == run, "unexpected log group owner")
+        for page in logs.get_paginator("filter_log_events").paginate(logGroupName=name):
+            for event in page["events"]:
+                check_transport(event["message"], markers)
+                scanned += 1
+    return scanned
 
 
 def publish_chunks(mailbox, ciphertext):
@@ -231,6 +260,15 @@ def rehearse_retirement(session, guard, trials):
     trials._hosts(0)
 
 
+@contextmanager
+def workload_cleanup(limits):
+    with ExitStack() as stack:
+        try:
+            yield stack
+        finally:
+            limits.begin_cleanup()
+
+
 def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits, emit):
     from attest import VaultKey
     from identity import Identity
@@ -241,7 +279,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
     connector = Connector(run, signer, limits.check, emit)
     fixtures = [publish(artifacts, n) for n in SCALE_OUT_FIXTURES]
     probes = {r.vault: r.probes for r in fixtures}
-    with ExitStack() as cleanup:
+    with workload_cleanup(limits) as cleanup:
         identity = Identity(session, run, guard.bucket)
         cleanup.callback(identity.close)
         identity.create(list(probes))
@@ -301,11 +339,13 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
                 session,
                 guard.bucket,
                 rev.vault,
-                bind_timeout_s=420,
-                max_polls_per_exchange=2400,
+                bind_timeout_s=480,
+                max_polls_per_exchange=2500,
             )
             publish_chunks(box, rev.ciphertext)
+            start = time.monotonic()
             measurements = backend.prepare(rev.vault, issuer)
+            emit("prepared", runtime=runtime, prepare_ms=duration(start))
             key = VaultKey(
                 session,
                 run,
@@ -349,3 +389,4 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
                 )
             fleet.drain(rev.vault)
         trials.set_floor(0)
+        emit("log_scan", events=check_logs(session, run, fixtures))

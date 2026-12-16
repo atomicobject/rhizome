@@ -1465,6 +1465,14 @@ class FakeAWS:
                 return {}
 
             def list_container_instances(self, cluster: str, **kwargs: Any) -> dict[str, Any]:
+                if not aws.stuck_ecs_managed_retirement:
+                    for key in list(aws.ecs_container_instances.keys()):
+                        if key[0] == cluster:
+                            del aws.ecs_container_instances[key]
+                    for inst in aws.instances.values():
+                        t = _tags_dict(inst.get("Tags", []))
+                        if t.get("aws:ecs:clusterName") == cluster:
+                            inst["State"] = {"Name": "terminated"}
                 return {
                     "containerInstanceArns": [
                         ci["containerInstanceArn"]
@@ -1498,6 +1506,7 @@ class FakeAWS:
                 capacityProviders: list[str],
                 defaultCapacityProviderStrategy: list[dict[str, Any]],
             ) -> dict[str, Any]:
+                assert not any(cp.get("type") == "MANAGED_INSTANCES" for cp in aws.ecs_capacity_providers.values())
                 c = aws.ecs_clusters.get(cluster)
                 if c is None:
                     raise _client_error("ClusterNotFoundException", cluster, "PutClusterCapacityProviders")
@@ -1526,15 +1535,8 @@ class FakeAWS:
                         "DeleteCapacityProvider",
                     )
                 cluster = cp.get("cluster")
+                assert not any(key[0] == cluster for key in aws.ecs_container_instances)
                 del aws.ecs_capacity_providers[name]
-                if not aws.stuck_ecs_managed_retirement:
-                    for key in list(aws.ecs_container_instances.keys()):
-                        if key[0] == cluster:
-                            del aws.ecs_container_instances[key]
-                    for inst in aws.instances.values():
-                        t = _tags_dict(inst.get("Tags", []))
-                        if t.get("aws:ecs:clusterName") == cluster:
-                            inst["State"] = {"Name": "terminated"}
                 return {}
 
             def delete_cluster(self, cluster: str) -> dict[str, Any]:

@@ -499,7 +499,7 @@ class FakeAWSEnvironment:
         self.region = region
         self.user_pool_id = f"{region}_SynthPool1"
         self.policy_store_id = "PS1234567890abcdef"
-        self.policy_store_arn = f"arn:aws:verifiedpermissions:{region}:{account_id}:policy-store/{self.policy_store_id}"
+        self.policy_store_arn = f"arn:aws:verifiedpermissions::{account_id}:policy-store/{self.policy_store_id}"
         self.boundary_arn = f"arn:aws:iam::{account_id}:policy/{run}-authorizer-boundary"
 
         self.s3_objects: dict[tuple[str, str], dict[str, Any]] = {}

@@ -77,7 +77,7 @@ systemctl enable rhizome-direct-ready.service
 if ! grep -q "nitro_enclaves.mempool=" /proc/cmdline; then
   if [[ ! -f /var/lib/rhizome-direct/mempool-rebooted ]]; then
     grubby --update-kernel=ALL --args="nitro_enclaves.mempool=${MEMPOOL_SPEC}"
-    touch /var/lib/rhizome-direct/mempool-rebooted
+    date +%s%3N > /var/lib/rhizome-direct/mempool-rebooted
     systemctl reboot
     exit 0
   fi

@@ -37,7 +37,7 @@ def settings(args):
         parser.error("provide the independently verified Rhizome account ID")
     if opt.operation in ("check", "run") and not opt.runtime:
         parser.error("choose a runtime")
-    if opt.operation == "run" and not opt.artifacts:
+    if opt.operation in ("check", "run") and not opt.artifacts:
         parser.error("supply a private artifact directory")
     if opt.operation == "clean" and not re.fullmatch(
         "rzm-[0-9a-f]{12}", opt.run_id or ""
@@ -131,7 +131,8 @@ def execute(args):
     )
     if opt.operation == "preview":
         return
-    if opt.operation == "run":
+    if opt.operation in ("check", "run"):
+        report("checking_artifacts", runtime=opt.runtime)
         validate_artifacts(opt.artifacts, opt.runtime)
     import boto3
 
@@ -191,9 +192,16 @@ def execute(args):
             cleanup.callback(signal.alarm, 0)
             guard.install()
             record(run, expiry=guard.deadline.isoformat())
-            guard.rehearse()
+            rehearsal = guard.rehearse()
+            dates = [item.deletion_date for item in rehearsal.pending_deletions]
+            record(run, rehearsal_key_deletion_dates=dates)
+            report("rehearsed", key_deletion_dates=dates)
             guard.create()
-            options = {"cpu_overcommit": True} if opt.runtime == "direct" else {}
+            options = (
+                {"cpu_overcommit": True, "emit": report}
+                if opt.runtime == "direct"
+                else {}
+            )
             backend = Backend(session, run, guard.bucket, guard.network, **options)
             arn = issuer_role(session, run, principal)
             exercise(

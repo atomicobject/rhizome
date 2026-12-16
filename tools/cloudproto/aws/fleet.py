@@ -78,6 +78,22 @@ class Fleet:
         with self._fence:
             lease.state = State.ABSENT
 
+    def inject_loss(self, vault, direct):
+        lease = self.leases[vault]
+        with lease.mailbox_lock, self._placement:
+            handle = lease.handle
+            self.invalidate(vault)
+            if direct:
+                self.backend.lose(handle)
+            else:
+                self.backend.stop(handle)
+            if self.backend.healthy(handle):
+                raise RuntimeError("old reader still healthy after loss")
+            with self._fence:
+                lease.handle = None
+                lease.reader = None
+                lease.state = State.ABSENT
+
     def drain(self, vault):
         self.invalidate(vault)
         lease = self.leases[vault]

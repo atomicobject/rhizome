@@ -70,7 +70,7 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	fs.Int64Var(&mmapCapBytes, "mmap-cap", 0, "SQLite mmap cap in bytes passed via RHIZOME_SQLITE_MMAP_SIZE")
 	fs.StringVar(&rawS3Endpoint, "s3-endpoint", "", "loopback S3 endpoint URL for local testing")
 	fs.DurationVar(&bindTimeout, "bind-timeout", 2*time.Minute, "maximum wait for initial launch bind")
-	fs.DurationVar(&idleTimeout, "idle-timeout", 5*time.Minute, "maximum idle wait between frames")
+	fs.DurationVar(&idleTimeout, "idle-timeout", 15*time.Minute, "maximum idle wait between frames")
 	fs.DurationVar(&exchangeTO, "exchange-timeout", 2*time.Minute, "maximum duration for a single frame exchange")
 	fs.DurationVar(&maxLifetime, "max-lifetime", 2*time.Hour, "hard relay process lifetime limit")
 	fs.DurationVar(&s3CallTimeout, "s3-call-timeout", 30*time.Second, "timeout per S3 mailbox request")
