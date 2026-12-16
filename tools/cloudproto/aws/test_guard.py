@@ -193,6 +193,11 @@ class FakeAWS:
         self.fail_delete_stacks: set[str] = set()
         self.fail_delete_stack_once: set[str] = set()
         self.fail_kms_schedule_keys: set[str] = set()
+        self.fail_s3_delete_keys: set[str] = set()
+        self.fail_ecr_delete_digests: set[str] = set()
+        self.deny_bucket_tagging: set[str] = set()
+        self.deny_cognito_list = False
+        self.deny_avp_list = False
         self.terminated_ec2_ids: list[str] = []
 
     def next_id(self, prefix: str) -> str:
@@ -257,7 +262,10 @@ class FakeAWS:
                 role = aws.iam_roles.get(RoleName)
                 if role is None:
                     raise _client_error("NoSuchEntity", f"Role {RoleName} not found", "GetRole")
-                return {"Role": {"RoleName": role["RoleName"], "Arn": role["Arn"]}}
+                out: dict[str, Any] = {"RoleName": role["RoleName"], "Arn": role["Arn"]}
+                if "PermissionsBoundary" in role:
+                    out["PermissionsBoundary"] = dict(role["PermissionsBoundary"])
+                return {"Role": out}
 
             def list_roles(self, **kwargs: Any) -> dict[str, Any]:
                 return {
@@ -402,7 +410,12 @@ class FakeAWS:
             self.iam_roles[cname] = {
                 "RoleName": cname,
                 "Arn": carn,
-                "Tags": [{"Key": RUN_TAG_KEY, "Value": run}, {"Key": "Name", "Value": cname}],
+                "PermissionsBoundary": {"PermissionsBoundaryArn": barn},
+                "Tags": [
+                    {"Key": RUN_TAG_KEY, "Value": run},
+                    {"Key": "Name", "Value": cname},
+                    {"Key": "ManagedBy", "Value": "rhizome-cloudproto-aws-guard"},
+                ],
                 "InlinePolicies": {f"{run}-expiry-cleanup-policy": {}},
                 "AttachedPolicies": [],
                 "InstanceProfiles": [],
@@ -412,7 +425,12 @@ class FakeAWS:
             self.iam_roles[sname] = {
                 "RoleName": sname,
                 "Arn": sarn,
-                "Tags": [{"Key": RUN_TAG_KEY, "Value": run}, {"Key": "Name", "Value": sname}],
+                "PermissionsBoundary": {"PermissionsBoundaryArn": barn},
+                "Tags": [
+                    {"Key": RUN_TAG_KEY, "Value": run},
+                    {"Key": "Name", "Value": sname},
+                    {"Key": "ManagedBy", "Value": "rhizome-cloudproto-aws-guard"},
+                ],
                 "InlinePolicies": {f"{run}-expiry-scheduler-invoke": {}},
                 "AttachedPolicies": [],
                 "InstanceProfiles": [],
@@ -421,7 +439,11 @@ class FakeAWS:
             self.log_groups[lg_name] = {
                 "logGroupName": lg_name,
                 "arn": f"arn:aws:logs:{REGION}:{self.account}:log-group:{lg_name}:*",
-                "Tags": {RUN_TAG_KEY: run, "Name": f"{run}-expiry-cleanup-logs"},
+                "Tags": {
+                    RUN_TAG_KEY: run,
+                    "Name": f"{run}-expiry-cleanup-logs",
+                    "ManagedBy": "rhizome-cloudproto-aws-guard",
+                },
             }
             created = {
                 "policies": [barn],
@@ -621,12 +643,23 @@ class FakeAWS:
 
         if "RehearsalVpc" in resources:
             az = params["AvailabilityZone"]
+            propagated = [
+                t for t in stack_tags if t.get("Key") not in ("Name", RUN_TAG_KEY)
+            ]
+
+            def _rehearsal_tags(name: str) -> list[dict[str, str]]:
+                merged = {t["Key"]: t["Value"] for t in propagated}
+                merged[RUN_TAG_KEY] = run
+                merged["Name"] = name
+                merged["Purpose"] = "guard-rehearsal"
+                return [{"Key": k, "Value": v} for k, v in merged.items()]
+
             vpc_id = self.next_id("vpc")
             self.vpcs[vpc_id] = {
                 "VpcId": vpc_id,
                 "CidrBlock": "10.98.0.0/26",
                 "State": "available",
-                "Tags": [{"Key": RUN_TAG_KEY, "Value": run}, {"Key": "Name", "Value": f"{run}-rehearsal-vpc"}],
+                "Tags": _rehearsal_tags(f"{run}-rehearsal-vpc"),
             }
             sub_id = self.next_id("subnet")
             self.subnets[sub_id] = {
@@ -638,7 +671,7 @@ class FakeAWS:
                 "AssignIpv6AddressOnCreation": False,
                 "Ipv6CidrBlockAssociationSet": [],
                 "State": "available",
-                "Tags": [{"Key": RUN_TAG_KEY, "Value": run}, {"Key": "Name", "Value": f"{run}-rehearsal-subnet"}],
+                "Tags": _rehearsal_tags(f"{run}-rehearsal-subnet"),
             }
             sg_id = self.next_id("sg")
             self.security_groups[sg_id] = {
@@ -646,7 +679,7 @@ class FakeAWS:
                 "GroupName": f"{run}-rehearsal-sg",
                 "VpcId": vpc_id,
                 "IpPermissions": [],
-                "Tags": [{"Key": RUN_TAG_KEY, "Value": run}, {"Key": "Name", "Value": f"{run}-rehearsal-sg"}],
+                "Tags": _rehearsal_tags(f"{run}-rehearsal-sg"),
             }
             created = {
                 "subnets": [sub_id],
@@ -886,9 +919,12 @@ class FakeAWS:
         class Scheduler:
             def create_schedule(self, **kwargs: Any) -> dict[str, Any]:
                 name = kwargs["Name"]
+                group = kwargs.get("GroupName", "default")
                 if name in aws.schedules:
                     raise _client_error("ConflictException", f"Schedule {name} exists", "CreateSchedule")
-                aws.schedules[name] = dict(kwargs)
+                stored = dict(kwargs)
+                stored["GroupName"] = group
+                aws.schedules[name] = stored
                 if (
                     aws.auto_fire_rehearsal_schedule
                     and name.endswith("-expiry-rehearsal")
@@ -898,12 +934,15 @@ class FakeAWS:
                     payload = json.loads(target["Input"])
                     aws.invoke_packaged_lambda(fn_name, payload)
                 return {
-                    "ScheduleArn": f"arn:aws:scheduler:{REGION}:{aws.account}:schedule/default/{name}"
+                    "ScheduleArn": f"arn:aws:scheduler:{REGION}:{aws.account}:schedule/{group}/{name}"
                 }
 
             def update_schedule(self, **kwargs: Any) -> dict[str, Any]:
                 name = kwargs["Name"]
-                aws.schedules[name] = dict(kwargs)
+                group = kwargs.get("GroupName", "default")
+                stored = dict(kwargs)
+                stored["GroupName"] = group
+                aws.schedules[name] = stored
                 if (
                     aws.auto_fire_rehearsal_schedule
                     and name.endswith("-expiry-rehearsal")
@@ -913,26 +952,35 @@ class FakeAWS:
                     payload = json.loads(target["Input"])
                     aws.invoke_packaged_lambda(fn_name, payload)
                 return {
-                    "ScheduleArn": f"arn:aws:scheduler:{REGION}:{aws.account}:schedule/default/{name}"
+                    "ScheduleArn": f"arn:aws:scheduler:{REGION}:{aws.account}:schedule/{group}/{name}"
                 }
 
             def get_schedule(self, Name: str, **kwargs: Any) -> dict[str, Any]:
                 item = aws.schedules.get(Name)
-                if item is None:
+                group = kwargs.get("GroupName", "default")
+                if item is None or item.get("GroupName", "default") != group:
                     raise _client_error("ResourceNotFoundException", Name, "GetSchedule")
                 return dict(item)
 
             def list_schedules(self, **kwargs: Any) -> dict[str, Any]:
                 prefix = kwargs.get("NamePrefix", "")
+                group = kwargs.get("GroupName", "default")
                 items = [
-                    {"Name": name, "State": item.get("State", "ENABLED")}
+                    {
+                        "Name": name,
+                        "GroupName": item.get("GroupName", "default"),
+                        "State": item.get("State", "ENABLED"),
+                    }
                     for name, item in aws.schedules.items()
-                    if not prefix or name.startswith(prefix)
+                    if item.get("GroupName", "default") == group
+                    and (not prefix or name.startswith(prefix))
                 ]
                 return {"Schedules": items}
 
             def delete_schedule(self, Name: str, **kwargs: Any) -> dict[str, Any]:
-                if Name not in aws.schedules:
+                group = kwargs.get("GroupName", "default")
+                item = aws.schedules.get(Name)
+                if item is None or item.get("GroupName", "default") != group:
                     raise _client_error("ResourceNotFoundException", Name, "DeleteSchedule")
                 del aws.schedules[Name]
                 return {}
@@ -1000,6 +1048,8 @@ class FakeAWS:
                 return {}
 
             def get_bucket_tagging(self, **kwargs: Any) -> dict[str, Any]:
+                if kwargs["Bucket"] in aws.deny_bucket_tagging:
+                    raise _client_error("AccessDenied", "Access Denied", "GetBucketTagging")
                 b = get_bucket(kwargs["Bucket"], kwargs.get("ExpectedBucketOwner"))
                 if not b["Tags"]:
                     raise _client_error("NoSuchTagSet", "No tags", "GetBucketTagging")
@@ -1068,8 +1118,12 @@ class FakeAWS:
 
             def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
                 b = get_bucket(kwargs["Bucket"], kwargs.get("ExpectedBucketOwner"))
+                delete_errors: list[dict[str, str]] = []
                 for target in kwargs["Delete"]["Objects"]:
                     key = target["Key"]
+                    if key in aws.fail_s3_delete_keys:
+                        delete_errors.append({"Key": key, "Code": "AccessDenied", "Message": "Injected failure"})
+                        continue
                     vid = target.get("VersionId")
                     if vid is not None:
                         b["Versions"] = [
@@ -1084,7 +1138,7 @@ class FakeAWS:
                         ]
                     else:
                         b["Versions"] = [v for v in b["Versions"] if v["Key"] != key]
-                return {"Deleted": [], "Errors": []}
+                return {"Deleted": [], "Errors": delete_errors}
 
             def delete_bucket(self, **kwargs: Any) -> dict[str, Any]:
                 b = get_bucket(kwargs["Bucket"], kwargs.get("ExpectedBucketOwner"))
@@ -1335,12 +1389,33 @@ class FakeAWS:
                     sg["IpPermissions"] = []
                 return {}
 
+            def revoke_security_group_egress(self, GroupId: str, **kwargs: Any) -> dict[str, Any]:
+                sg = aws.security_groups.get(GroupId)
+                if sg:
+                    sg["IpPermissionsEgress"] = [
+                        p
+                        for p in sg.get("IpPermissionsEgress", [])
+                        if not p.get("UserIdGroupPairs")
+                    ]
+                return {}
+
             def delete_security_group(self, GroupId: str) -> dict[str, Any]:
                 sg = aws.security_groups.get(GroupId)
                 if sg is None:
                     raise _client_error("InvalidGroup.NotFound", GroupId, "DeleteSecurityGroup")
                 if sg.get("GroupName") == "default":
                     raise _client_error("CannotDelete", "Cannot delete default SG", "DeleteSecurityGroup")
+                for other_id, other in aws.security_groups.items():
+                    if other_id == GroupId:
+                        continue
+                    for perm in list(other.get("IpPermissions", [])) + list(other.get("IpPermissionsEgress", [])):
+                        for pair in perm.get("UserIdGroupPairs", []):
+                            if pair.get("GroupId") == GroupId:
+                                raise _client_error(
+                                    "DependencyViolation",
+                                    f"SG {GroupId} is still referenced by {other_id}",
+                                    "DeleteSecurityGroup",
+                                )
                 del aws.security_groups[GroupId]
                 return {}
 
@@ -1463,6 +1538,9 @@ class FakeAWS:
                         if c == cluster and t.get("lastStatus") != "STOPPED"
                     ]
                 }
+
+            def describe_tasks(self, cluster: str, tasks: list[str], **kwargs: Any) -> dict[str, Any]:
+                return {"tasks": [aws.ecs_tasks[(cluster, task)] for task in tasks]}
 
             def stop_task(self, cluster: str, task: str, **kwargs: Any) -> dict[str, Any]:
                 key = (cluster, task)
@@ -1744,11 +1822,24 @@ class FakeAWS:
                 repo = aws.ecr_repos.get(repositoryName)
                 if repo is None:
                     raise _client_error("RepositoryNotFoundException", repositoryName, "BatchDeleteImage")
-                digests = {img.get("imageDigest") for img in imageIds}
+                failures = []
+                deleted_digests = set()
+                for img in imageIds:
+                    digest = img.get("imageDigest")
+                    if digest in aws.fail_ecr_delete_digests:
+                        failures.append(
+                            {
+                                "imageId": img,
+                                "failureCode": "KmsError",
+                                "failureReason": "Injected ECR failure",
+                            }
+                        )
+                    elif digest:
+                        deleted_digests.add(digest)
                 repo["images"] = [
-                    img for img in repo["images"] if img.get("imageDigest") not in digests
+                    img for img in repo["images"] if img.get("imageDigest") not in deleted_digests
                 ]
-                return {"imageIds": imageIds, "failures": []}
+                return {"imageIds": imageIds, "failures": failures}
 
             def delete_repository(self, repositoryName: str, force: bool = False) -> dict[str, Any]:
                 repo = aws.ecr_repos.get(repositoryName)
@@ -1889,6 +1980,8 @@ class FakeAWS:
 
         class Cognito:
             def list_user_pools(self, MaxResults: int, **kwargs: Any) -> dict[str, Any]:
+                if aws.deny_cognito_list:
+                    raise _client_error("AccessDeniedException", "Denied", "ListUserPools")
                 return {
                     "UserPools": [
                         {"Id": p["Id"], "Name": p["Name"]}
@@ -1902,7 +1995,20 @@ class FakeAWS:
                     raise _client_error("ResourceNotFoundException", UserPoolId, "DescribeUserPool")
                 return {"UserPool": dict(pool)}
 
+            def delete_user_pool_domain(self, Domain: str, UserPoolId: str) -> dict[str, Any]:
+                pool = aws.cognito_pools.get(UserPoolId)
+                if pool and pool.get("Domain") == Domain:
+                    pool.pop("Domain", None)
+                return {}
+
             def delete_user_pool(self, UserPoolId: str) -> dict[str, Any]:
+                pool = aws.cognito_pools.get(UserPoolId)
+                if pool and pool.get("Domain"):
+                    raise _client_error(
+                        "InvalidParameterException",
+                        "User pool still has an associated domain",
+                        "DeleteUserPool",
+                    )
                 aws.cognito_pools.pop(UserPoolId, None)
                 return {}
 
@@ -1913,6 +2019,8 @@ class FakeAWS:
 
         class AVP:
             def list_policy_stores(self, **kwargs: Any) -> dict[str, Any]:
+                if aws.deny_avp_list:
+                    raise _client_error("AccessDeniedException", "Denied", "ListPolicyStores")
                 return {
                     "policyStores": [
                         {"policyStoreId": s["policyStoreId"], "arn": s["arn"]}
@@ -2171,11 +2279,159 @@ class GuardTests(unittest.TestCase):
             trust_cond = props["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
             self.assertEqual(trust_cond["StringEquals"]["aws:SourceAccount"], {"Ref": "AWS::AccountId"})
 
+        # G01: SchedulerExecutionRole trusts exact default schedule-group ARN (not schedule ARN)
+        # and both role policy and permissions boundary restrict lambda:InvokeFunction to the run cleanup Lambda.
+        sched_trust = guard_tpl["Resources"]["SchedulerExecutionRole"]["Properties"][
+            "AssumeRolePolicyDocument"
+        ]["Statement"][0]
+        self.assertNotIn("ArnLike", sched_trust["Condition"])
+        self.assertEqual(
+            sched_trust["Condition"]["StringEquals"]["aws:SourceArn"],
+            {"Fn::Sub": "arn:aws:scheduler:us-east-1:${AWS::AccountId}:schedule-group/default"},
+        )
+        self.assertEqual(
+            guard_tpl["Resources"]["SchedulerExecutionRole"].get("DependsOn"),
+            "CleanupLambdaRole",
+        )
+        self.assertEqual(
+            guard_tpl["Resources"]["CleanupLogGroup"].get("DependsOn"),
+            "CleanupLambdaRole",
+        )
+
         sched_policy = guard_tpl["Resources"]["SchedulerExecutionRole"]["Properties"]["Policies"][0][
             "PolicyDocument"
         ]["Statement"]
         self.assertEqual(len(sched_policy), 1)
         self.assertEqual(sched_policy[0]["Action"], ["lambda:InvokeFunction"])
+        self.assertEqual(
+            sched_policy[0]["Resource"],
+            {"Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-expiry-cleanup"},
+        )
+        self.assertEqual(
+            sched_policy[0]["Condition"]["StringEquals"]["aws:RequestedRegion"],
+            "us-east-1",
+        )
+        self.assertEqual(
+            sched_policy[0]["Condition"]["StringEquals"]["aws:ResourceTag/RunId"],
+            {"Ref": "RunId"},
+        )
+
+        boundary_invoke_stmts = [
+            s
+            for s in boundary_stmts
+            if s["Effect"] == "Allow"
+            and (
+                s["Action"] == "lambda:InvokeFunction"
+                or (isinstance(s["Action"], list) and "lambda:InvokeFunction" in s["Action"])
+            )
+        ]
+        self.assertEqual(len(boundary_invoke_stmts), 1)
+        self.assertEqual(
+            boundary_invoke_stmts[0]["Resource"],
+            {"Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-expiry-cleanup"},
+        )
+        self.assertEqual(
+            boundary_invoke_stmts[0]["Condition"]["StringEquals"]["aws:ResourceTag/RunId"],
+            {"Ref": "RunId"},
+        )
+
+        # G02: kms:DeleteAlias allowed on BOTH run-prefixed alias AND run-tagged target key in policy AND boundary.
+        cleanup_stmts = guard_tpl["Resources"]["CleanupLambdaRole"]["Properties"]["Policies"][0][
+            "PolicyDocument"
+        ]["Statement"]
+        for label, stmts in (("boundary", boundary_stmts), ("cleanup_role", cleanup_stmts)):
+            has_alias_delete = False
+            has_tagged_key_delete = False
+            for s in stmts:
+                if s["Effect"] != "Allow":
+                    continue
+                actions = [s["Action"]] if isinstance(s["Action"], str) else list(s["Action"])
+                if "kms:DeleteAlias" not in actions:
+                    continue
+                resources = [s["Resource"]] if isinstance(s["Resource"], (str, dict)) else list(s["Resource"])
+                if {"Fn::Sub": "arn:aws:kms:us-east-1:${AWS::AccountId}:alias/${RunId}*"} in resources:
+                    has_alias_delete = True
+                if (
+                    {"Fn::Sub": "arn:aws:kms:us-east-1:${AWS::AccountId}:key/*"} in resources
+                    and s.get("Condition", {}).get("StringEquals", {}).get("aws:ResourceTag/RunId")
+                    == {"Ref": "RunId"}
+                ):
+                    has_tagged_key_delete = True
+            self.assertTrue(has_alias_delete, f"{label} missing kms:DeleteAlias on run-prefixed alias")
+            self.assertTrue(has_tagged_key_delete, f"{label} missing kms:DeleteAlias on run-tagged key")
+
+        # G05: no account-wide lambda:GetFunction/lambda:Get*/scheduler:Get*; run-scoped AVP DeleteIdentitySource.
+        for label, stmts in (("boundary", boundary_stmts), ("cleanup_role", cleanup_stmts)):
+            for s in stmts:
+                if s["Effect"] != "Allow":
+                    continue
+                actions = [s["Action"]] if isinstance(s["Action"], str) else list(s["Action"])
+                self.assertNotIn("s3:GetObject", actions, f"{label} must never grant s3:GetObject")
+                if s["Resource"] == "*":
+                    for forbidden_wide in (
+                        "lambda:Get*",
+                        "lambda:GetFunction",
+                        "lambda:GetFunctionConfiguration",
+                        "lambda:List*",
+                        "lambda:ListTags",
+                        "scheduler:Get*",
+                        "scheduler:GetSchedule",
+                    ):
+                        self.assertNotIn(
+                            forbidden_wide,
+                            actions,
+                            f"{label} grants account-wide {forbidden_wide}",
+                        )
+            has_avp_delete_id_src = any(
+                s["Effect"] == "Allow"
+                and "verifiedpermissions:DeleteIdentitySource"
+                in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])
+                and {"Fn::Sub": "arn:aws:verifiedpermissions::${AWS::AccountId}:policy-store/*"}
+                in ([s["Resource"]] if isinstance(s["Resource"], (str, dict)) else s["Resource"])
+                and s.get("Condition", {}).get("StringEquals", {}).get("aws:ResourceTag/RunId")
+                == {"Ref": "RunId"}
+                for s in stmts
+            )
+            self.assertTrue(
+                has_avp_delete_id_src,
+                f"{label} missing run-scoped verifiedpermissions:DeleteIdentitySource",
+            )
+            has_run_scoped_s3_get_policy = any(
+                s["Effect"] == "Allow"
+                and "s3:GetBucketPolicy"
+                in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])
+                and {"Fn::Sub": "arn:aws:s3:::${RunId}*"}
+                in ([s["Resource"]] if isinstance(s["Resource"], (str, dict)) else s["Resource"])
+                for s in stmts
+            )
+            self.assertTrue(
+                has_run_scoped_s3_get_policy,
+                f"{label} missing run-scoped s3:GetBucketPolicy",
+            )
+            has_run_scoped_lambda_get = any(
+                s["Effect"] == "Allow"
+                and "lambda:GetFunction"
+                in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])
+                and {"Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-*"}
+                in ([s["Resource"]] if isinstance(s["Resource"], (str, dict)) else s["Resource"])
+                for s in stmts
+            )
+            self.assertTrue(
+                has_run_scoped_lambda_get,
+                f"{label} missing run-scoped lambda:GetFunction for CFN stack delete",
+            )
+
+        cleanup_discovery_actions = next(
+            s["Action"] for s in cleanup_stmts if s["Sid"] == "AllowReadOnlyDiscovery"
+        )
+        for required_cfn_read in (
+            "verifiedpermissions:GetIdentitySource",
+            "verifiedpermissions:ListIdentitySources",
+            "ec2:DescribeVpcAttribute",
+            "ec2:DescribeSecurityGroupRules",
+            "ec2:DescribeLaunchTemplateVersions",
+        ):
+            self.assertIn(required_cfn_read, cleanup_discovery_actions)
 
         def resolve_cfn(obj: Any) -> Any:
             if isinstance(obj, dict):
@@ -2462,6 +2718,7 @@ class GuardTests(unittest.TestCase):
         aws.lambdas[auth_fn] = {
             "FunctionName": auth_fn,
             "FunctionArn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:{auth_fn}",
+            "Role": f"arn:aws:iam::{TEST_ACCOUNT}:role/{TEST_RUN}-authorizer-role",
             "Tags": {RUN_TAG_KEY: TEST_RUN},
             "State": "Active",
             "ZipFile": b"",
@@ -2698,29 +2955,40 @@ class GuardTests(unittest.TestCase):
         aws = FakeAWS()
         unowned = _seed_unowned_resources(aws)
         guard = _new_guard(aws)
-        guard.install()
+        info = guard.install()
         guard.create()
 
-        with self.assertRaisesRegex(RuntimeError, "does not match pinned"):
-            aws.invoke_packaged_lambda(
-                f"{TEST_RUN}-expiry-cleanup",
-                {"run": OTHER_RUN, "account": TEST_ACCOUNT, "region": REGION},
-            )
-        with self.assertRaisesRegex(RuntimeError, "does not match pinned"):
-            aws.invoke_packaged_lambda(
-                f"{TEST_RUN}-expiry-cleanup",
-                {"run": TEST_RUN, "account": OTHER_ACCOUNT, "region": REGION},
-            )
+        expiry_payload = json.loads(
+            aws.schedules[info.schedule_name]["Target"]["Input"]
+        )
 
+        with self.assertRaisesRegex(RuntimeError, "does not match pinned"):
+            aws.invoke_packaged_lambda(
+                f"{TEST_RUN}-expiry-cleanup",
+                {**expiry_payload, "run": OTHER_RUN},
+            )
+        with self.assertRaisesRegex(RuntimeError, "does not match pinned"):
+            aws.invoke_packaged_lambda(
+                f"{TEST_RUN}-expiry-cleanup",
+                {**expiry_payload, "account": OTHER_ACCOUNT},
+            )
+        with self.assertRaisesRegex(RuntimeError, "authentication failed"):
+            aws.invoke_packaged_lambda(
+                f"{TEST_RUN}-expiry-cleanup",
+                {k: v for k, v in expiry_payload.items() if k != "auth_mac"},
+            )
+        with self.assertRaisesRegex(RuntimeError, "premature expiry"):
+            aws.invoke_packaged_lambda(
+                f"{TEST_RUN}-expiry-cleanup",
+                expiry_payload,
+            )
+        self.assertIn(f"{TEST_RUN}-network", aws.stacks)
+        self.assertIn(f"{TEST_RUN}-guard", aws.stacks)
+
+        aws.now = FIXED_NOW + timedelta(seconds=MAX_TTL_SECONDS)
         result = aws.invoke_packaged_lambda(
             f"{TEST_RUN}-expiry-cleanup",
-            {
-                "run": TEST_RUN,
-                "account": TEST_ACCOUNT,
-                "region": REGION,
-                "keep_guard": False,
-                "reason": "expiry",
-            },
+            expiry_payload,
         )
         self.assertTrue(result["is_clean"])
         self.assertFalse(result["guard_removed"])
@@ -2843,6 +3111,31 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(guard.region, REGION)
         finally:
             stubber.deactivate()
+
+    def test_signed_reservation_event_is_task_bound_and_expires(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        info = guard.install()
+        prefix = f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:"
+        arn = f"{prefix}task/{TEST_RUN}/" + "b" * 32
+        task = {
+            "taskArn": arn, "clusterArn": prefix + "cluster/" + TEST_RUN,
+            "taskDefinitionArn": prefix + "task-definition/" + TEST_RUN + "-reserve:1",
+            "group": TEST_RUN + ":reserve", "startedBy": TEST_RUN,
+            "desiredStatus": "RUNNING", "lastStatus": "RUNNING",
+            "tags": [{"key": "Role", "value": "reservation"}, {"key":"RunId","value":TEST_RUN}],
+        }
+        aws.ecs_tasks[(TEST_RUN, arn)] = task
+        event = guard.reservation_event(arn)
+        with self.assertRaisesRegex(RuntimeError, "authentication failed"):
+            aws.invoke_packaged_lambda(info.lambda_name, {**event, "task": arn + "1"})
+        self.assertEqual(task["lastStatus"], "RUNNING")
+        self.assertEqual(aws.invoke_packaged_lambda(info.lambda_name, event), {"retired": arn})
+        self.assertEqual(task["lastStatus"], "STOPPED")
+        self.assertIn(info.schedule_name, aws.schedules)
+        aws.now += timedelta(minutes=3)
+        with self.assertRaisesRegex(RuntimeError, "expired reservation"):
+            aws.invoke_packaged_lambda(info.lambda_name, event)
 
     def test_guard_stack_task_definition_iam_scope_and_policy_sizes(self) -> None:
         guard_tpl = json.loads((ASSETS_DIR / "guard_stack.json").read_text(encoding="utf-8"))
@@ -3134,6 +3427,659 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(dip_res[0].identifier, stuck_arn)
         self.assertEqual(dip_res[0].state, "DELETE_IN_PROGRESS")
         self.assertEqual(dip_res[0].detail, "delete-in-progress")
+
+    def test_g02_kms_alias_verification_rejects_unowned_target_keys(self) -> None:
+        aws = FakeAWS()
+        unowned = _seed_unowned_resources(aws)
+        guard = _new_guard(aws)
+        guard.install()
+
+        untagged_key = "key-untagged-customer"
+        aws.kms_keys[untagged_key] = {
+            "KeyId": untagged_key,
+            "Arn": f"arn:aws:kms:{REGION}:{TEST_ACCOUNT}:key/{untagged_key}",
+            "KeyManager": "CUSTOMER",
+            "KeyState": "Enabled",
+            "Tags": [],
+        }
+
+        kms = aws.make_session().client("kms")
+        owned_key = kms.create_key(
+            Description=f"Owned key for {TEST_RUN}",
+            Tags=[{"TagKey": RUN_TAG_KEY, "TagValue": TEST_RUN}],
+        )["KeyMetadata"]["KeyId"]
+
+        owned_alias = f"alias/{TEST_RUN}-owned"
+        unrelated_alias_on_owned = "alias/unrelated-custom-alias"
+        foreign_aliases = {
+            f"alias/{TEST_RUN}-foreign-other": unowned["other_key"],
+            f"alias/{TEST_RUN}-foreign-aws": unowned["aws_managed_key"],
+            f"alias/{TEST_RUN}-foreign-restricted": unowned["restricted_key"],
+            f"alias/{TEST_RUN}-foreign-untagged": untagged_key,
+        }
+        kms.create_alias(AliasName=owned_alias, TargetKeyId=owned_key)
+        kms.create_alias(AliasName=unrelated_alias_on_owned, TargetKeyId=owned_key)
+        for aname, target_kid in foreign_aliases.items():
+            kms.create_alias(AliasName=aname, TargetKeyId=target_kid)
+        dangling_alias = f"alias/{TEST_RUN}-dangling"
+        aws.kms_aliases[dangling_alias] = {"AliasName": dangling_alias}
+
+        inv = guard.inventory(exclude_guard=True)
+        inv_aliases = {r.identifier for r in inv.residual if r.service == "kms" and r.kind == "alias"}
+        self.assertEqual(inv_aliases, {owned_alias})
+
+        report = guard.close()
+        self.assertTrue(report.is_clean)
+        self.assertNotIn(owned_alias, aws.kms_aliases)
+        self.assertEqual(aws.kms_keys[owned_key]["KeyState"], "PendingDeletion")
+
+        self.assertIn(unrelated_alias_on_owned, aws.kms_aliases)
+        self.assertIn(dangling_alias, aws.kms_aliases)
+        for aname in foreign_aliases:
+            self.assertIn(aname, aws.kms_aliases)
+        self.assertEqual(aws.kms_keys[untagged_key]["KeyState"], "Enabled")
+        _assert_unowned_intact(self, aws, unowned)
+
+    def test_g03_duplicate_and_delayed_rehearsal_never_touches_active_workload(self) -> None:
+        aws = FakeAWS()
+        unowned = _seed_unowned_resources(aws)
+        guard = _new_guard(aws)
+        guard.install()
+
+        rehearsal_report = guard.rehearse()
+        self.assertTrue(rehearsal_report.guard_still_armed)
+        rehearsal_create_calls = [
+            kwargs
+            for svc, op, kwargs in aws.call_log
+            if svc == "scheduler"
+            and op in ("create_schedule", "update_schedule")
+            and kwargs.get("Name") == f"{TEST_RUN}-expiry-rehearsal"
+        ]
+        self.assertTrue(rehearsal_create_calls)
+        rehearsal_payload = json.loads(rehearsal_create_calls[-1]["Target"]["Input"])
+        self.assertEqual(rehearsal_payload["reason"], "rehearsal")
+        self.assertTrue(rehearsal_payload["keep_guard"])
+        self.assertIn("rehearsal_id", rehearsal_payload)
+        self.assertIn("auth_mac", rehearsal_payload)
+
+        # Provision full active workload after rehearsal succeeded.
+        guard.create()
+        assert guard.bucket is not None
+        s3 = aws.make_session().client("s3")
+        s3.put_object(Bucket=guard.bucket, Key="mailbox/active", Body=b"live-ciphertext")
+
+        for suffix in ("issuer", "managed", "direct", "identity"):
+            sname = f"{TEST_RUN}-{suffix}"
+            aws.stacks[sname] = {
+                "StackName": sname,
+                "StackStatus": "CREATE_COMPLETE",
+                "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}],
+                "Outputs": [],
+            }
+            aws.stack_resources[sname] = {}
+        aws.ecs_clusters[TEST_RUN] = {
+            "clusterName": TEST_RUN,
+            "clusterArn": f"arn:aws:ecs:{REGION}:{TEST_ACCOUNT}:cluster/{TEST_RUN}",
+            "status": "ACTIVE",
+            "capacityProviders": [f"{TEST_RUN}-cp"],
+            "defaultCapacityProviderStrategy": [],
+            "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+        }
+        aws.ecs_capacity_providers[f"{TEST_RUN}-cp"] = {
+            "name": f"{TEST_RUN}-cp",
+            "cluster": TEST_RUN,
+            "type": "MANAGED_INSTANCES",
+            "managedInstancesProvider": {},
+            "status": "ACTIVE",
+            "tags": [{"key": RUN_TAG_KEY, "value": TEST_RUN}],
+        }
+        direct_ec2 = "i-activedirect1"
+        aws.instances[direct_ec2] = {
+            "InstanceId": direct_ec2,
+            "State": {"Name": "running"},
+            "Tags": [
+                {"Key": RUN_TAG_KEY, "Value": TEST_RUN},
+                {"Key": "Name", "Value": f"{TEST_RUN}-direct-0"},
+            ],
+        }
+        aws.ecr_repos[TEST_RUN] = {
+            "repositoryName": TEST_RUN,
+            "repositoryArn": f"arn:aws:ecr:{REGION}:{TEST_ACCOUNT}:repository/{TEST_RUN}",
+            "tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}],
+            "images": [{"imageDigest": "sha256:liveimage"}],
+        }
+        kms = aws.make_session().client("kms")
+        vault_key_id = kms.create_key(
+            Description=f"Live vault key for {TEST_RUN}",
+            Tags=[{"TagKey": RUN_TAG_KEY, "TagValue": TEST_RUN}],
+        )["KeyMetadata"]["KeyId"]
+        kms.create_alias(AliasName=f"alias/{TEST_RUN}-vault-a", TargetKeyId=vault_key_id)
+        aws.lambdas[f"{TEST_RUN}-authorizer"] = {
+            "FunctionName": f"{TEST_RUN}-authorizer",
+            "FunctionArn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:{TEST_RUN}-authorizer",
+            "Role": f"arn:aws:iam::{TEST_ACCOUNT}:role/{TEST_RUN}-authorizer-role",
+            "Tags": {RUN_TAG_KEY: TEST_RUN},
+            "State": "Active",
+            "ZipFile": b"",
+            "Environment": {"Variables": {}},
+        }
+        aws.cognito_pools["us-east-1_livepool"] = {
+            "Id": "us-east-1_livepool",
+            "Name": f"{TEST_RUN}-user-pool",
+            "UserPoolTags": {RUN_TAG_KEY: TEST_RUN},
+        }
+        aws.avp_stores["ps-live"] = {
+            "policyStoreId": "ps-live",
+            "arn": f"arn:aws:verifiedpermissions::{TEST_ACCOUNT}:policy-store/ps-live",
+            "tags": {RUN_TAG_KEY: TEST_RUN},
+        }
+
+        # Replay duplicate/delayed rehearsal delivery 30s later while active workload is running.
+        aws.now = FIXED_NOW + timedelta(seconds=90)
+        aws.call_log.clear()
+        dup_result = aws.invoke_packaged_lambda(
+            f"{TEST_RUN}-expiry-cleanup",
+            rehearsal_payload,
+        )
+        self.assertTrue(dup_result["is_clean"])
+        self.assertFalse(dup_result["guard_removed"])
+        self.assertTrue(dup_result["keep_guard"])
+        self.assertEqual(dup_result["actions"], [])
+
+        mutating_ops = [
+            (svc, op)
+            for svc, op, _ in aws.call_log
+            if op.startswith(("delete_", "terminate_", "stop_", "disable_", "schedule_", "abort_", "batch_delete_", "deregister_", "update_"))
+        ]
+        self.assertEqual(mutating_ops, [])
+
+        # Every active workload resource and the expiry guard remain completely intact.
+        for sname in (
+            f"{TEST_RUN}-guard",
+            f"{TEST_RUN}-network",
+            f"{TEST_RUN}-issuer",
+            f"{TEST_RUN}-managed",
+            f"{TEST_RUN}-direct",
+            f"{TEST_RUN}-identity",
+        ):
+            self.assertIn(sname, aws.stacks)
+        self.assertIn(guard.bucket, aws.buckets)
+        self.assertEqual(len(aws.buckets[guard.bucket]["Versions"]), 1)
+        self.assertIn(TEST_RUN, aws.ecs_clusters)
+        self.assertIn(f"{TEST_RUN}-cp", aws.ecs_capacity_providers)
+        self.assertEqual(aws.instances[direct_ec2]["State"]["Name"], "running")
+        self.assertIn(TEST_RUN, aws.ecr_repos)
+        self.assertEqual(len(aws.ecr_repos[TEST_RUN]["images"]), 1)
+        self.assertEqual(aws.kms_keys[vault_key_id]["KeyState"], "Enabled")
+        self.assertIn(f"alias/{TEST_RUN}-vault-a", aws.kms_aliases)
+        self.assertIn(f"{TEST_RUN}-authorizer", aws.lambdas)
+        self.assertIn("us-east-1_livepool", aws.cognito_pools)
+        self.assertIn("ps-live", aws.avp_stores)
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws.schedules)
+        _assert_unowned_intact(self, aws, unowned)
+
+        # Replay of an earlier rehearsal_id also never touches a newer rehearsal's seeded bucket/key.
+        newer_rehearsal_id = "reh-ffffffffffffffff"
+        newer_bucket = f"{TEST_RUN}-{TEST_ACCOUNT}-rehearsal"
+        aws.buckets[newer_bucket] = {
+            "Name": newer_bucket,
+            "Owner": TEST_ACCOUNT,
+            "PublicAccessBlock": {},
+            "Versioning": "Enabled",
+            "Tags": [
+                {"Key": RUN_TAG_KEY, "Value": TEST_RUN},
+                {"Key": "Purpose", "Value": "guard-rehearsal"},
+                {"Key": "RehearsalId", "Value": newer_rehearsal_id},
+            ],
+            "Versions": [{"Key": "fresh.bin", "VersionId": "v1", "Body": b"new"}],
+            "DeleteMarkers": [],
+            "Uploads": [],
+        }
+        dup_result2 = aws.invoke_packaged_lambda(
+            f"{TEST_RUN}-expiry-cleanup",
+            rehearsal_payload,
+        )
+        self.assertTrue(dup_result2["is_clean"])
+        self.assertIn(newer_bucket, aws.buckets)
+        self.assertEqual(len(aws.buckets[newer_bucket]["Versions"]), 1)
+
+    def test_g03_lambda_authenticates_events_and_rejects_premature_or_stale_triggers(
+        self,
+    ) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        info = guard.install()
+        guard.create()
+
+        fn_name = f"{TEST_RUN}-expiry-cleanup"
+        auth_secret = aws.lambdas[fn_name]["Environment"]["Variables"]["EVENT_AUTH_SECRET"]
+        expiry_payload = json.loads(
+            aws.schedules[info.schedule_name]["Target"]["Input"]
+        )
+        deadline_dt = FIXED_NOW + timedelta(seconds=MAX_TTL_SECONDS)
+
+        def sign(payload: dict[str, Any]) -> dict[str, Any]:
+            return guard_mod.sign_event_payload(auth_secret, payload)
+
+        bad_cases: list[tuple[Any, str]] = [
+            (None, "JSON object"),
+            ({}, "does not match pinned"),
+            ({k: v for k, v in expiry_payload.items() if k != "auth_mac"}, "authentication failed"),
+            ({**expiry_payload, "auth_mac": "0" * 64}, "authentication failed"),
+            ({**expiry_payload, "keep_guard": True}, "authentication failed"),
+            (
+                sign(
+                    {
+                        "run": TEST_RUN,
+                        "account": TEST_ACCOUNT,
+                        "region": REGION,
+                        "keep_guard": True,
+                        "deadline_utc": info.deadline_utc,
+                        "reason": "expiry",
+                    }
+                ),
+                "keep_guard=False",
+            ),
+            (
+                sign(
+                    {
+                        "run": TEST_RUN,
+                        "account": TEST_ACCOUNT,
+                        "region": REGION,
+                        "keep_guard": False,
+                        "reason": "rehearsal",
+                        "rehearsal_id": "reh-0123456789abcdef",
+                        "not_after_utc": guard_mod.format_utc(FIXED_NOW + timedelta(seconds=300)),
+                    }
+                ),
+                "keep_guard=True",
+            ),
+            (
+                sign(
+                    {
+                        "run": TEST_RUN,
+                        "account": TEST_ACCOUNT,
+                        "region": REGION,
+                        "keep_guard": False,
+                        "reason": "manual",
+                    }
+                ),
+                "Unsupported cleanup event reason",
+            ),
+            (
+                sign(
+                    {
+                        "run": TEST_RUN,
+                        "account": TEST_ACCOUNT,
+                        "region": REGION,
+                        "keep_guard": False,
+                        "deadline_utc": guard_mod.format_utc(FIXED_NOW),
+                        "reason": "expiry",
+                    }
+                ),
+                "does not match pinned DEADLINE_UTC",
+            ),
+        ]
+
+        aws.call_log.clear()
+        for bad_event, expected_msg in bad_cases:
+            with self.assertRaisesRegex(RuntimeError, expected_msg):
+                aws.invoke_packaged_lambda(fn_name, bad_event)  # type: ignore[arg-type]
+        self.assertEqual(aws.call_log, [])
+
+        # Premature expiry: 1 second before deadline must fail closed with zero AWS calls.
+        aws.now = deadline_dt - timedelta(seconds=1)
+        with self.assertRaisesRegex(RuntimeError, "premature expiry"):
+            aws.invoke_packaged_lambda(fn_name, expiry_payload)
+        self.assertEqual(aws.call_log, [])
+        self.assertIn(f"{TEST_RUN}-network", aws.stacks)
+
+        # Stale/expired rehearsal: 1 second past not_after_utc must fail closed with zero AWS calls.
+        stale_rehearsal = sign(
+            {
+                "run": TEST_RUN,
+                "account": TEST_ACCOUNT,
+                "region": REGION,
+                "keep_guard": True,
+                "reason": "rehearsal",
+                "rehearsal_id": "reh-0123456789abcdef",
+                "not_after_utc": guard_mod.format_utc(FIXED_NOW + timedelta(seconds=300)),
+            }
+        )
+        aws.now = FIXED_NOW + timedelta(seconds=301)
+        with self.assertRaisesRegex(RuntimeError, "expired rehearsal"):
+            aws.invoke_packaged_lambda(fn_name, stale_rehearsal)
+        self.assertEqual(aws.call_log, [])
+
+        # Missing EVENT_AUTH_SECRET in Lambda environment fails closed.
+        saved_secret = aws.lambdas[fn_name]["Environment"]["Variables"].pop("EVENT_AUTH_SECRET")
+        aws.now = deadline_dt
+        with self.assertRaisesRegex(RuntimeError, "EVENT_AUTH_SECRET"):
+            aws.invoke_packaged_lambda(fn_name, expiry_payload)
+        aws.lambdas[fn_name]["Environment"]["Variables"]["EVENT_AUTH_SECRET"] = saved_secret
+
+        res = aws.invoke_packaged_lambda(fn_name, expiry_payload)
+        self.assertTrue(res["is_clean"])
+        self.assertFalse(res["guard_removed"])
+        self.assertNotIn(f"{TEST_RUN}-network", aws.stacks)
+        self.assertTrue(guard.close().guard_removed)
+        self.assertNotIn(f"{TEST_RUN}-guard", aws.stacks)
+
+    def test_g04_conflicting_install_and_ambiguous_ownership_fail_closed(self) -> None:
+        # 1. Pre-existing conflicting guard role before guard stack exists blocks install.
+        aws1 = FakeAWS()
+        conflict_role = f"{TEST_RUN}-expiry-cleanup-role"
+        aws1.iam_roles[conflict_role] = {
+            "RoleName": conflict_role,
+            "Arn": f"arn:aws:iam::{TEST_ACCOUNT}:role/{conflict_role}",
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": OTHER_RUN}],
+            "InlinePolicies": {},
+            "AttachedPolicies": [],
+            "InstanceProfiles": [],
+        }
+        guard1 = _new_guard(aws1)
+        with self.assertRaisesRegex(GuardStateError, "conflicting pre-existing role"):
+            guard1.install()
+        self.assertNotIn(f"{TEST_RUN}-guard", aws1.stacks)
+        self.assertIn(conflict_role, aws1.iam_roles)
+
+        # 2. Conflicting cleanup Lambda (wrong Role even with matching RunId tag) blocks install.
+        aws2 = FakeAWS()
+        guard2 = _new_guard(aws2)
+        fn_name = f"{TEST_RUN}-expiry-cleanup"
+        aws2.lambdas[fn_name] = {
+            "FunctionName": fn_name,
+            "FunctionArn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:{fn_name}",
+            "Role": f"arn:aws:iam::{TEST_ACCOUNT}:role/foreign-admin-role",
+            "Runtime": "python3.12",
+            "Handler": "foreign.handler",
+            "ZipFile": b"foreign-code",
+            "Environment": {"Variables": {"RUN_ID": TEST_RUN, "EXPECTED_ACCOUNT": TEST_ACCOUNT, "EXPECTED_REGION": REGION}},
+            "Tags": {RUN_TAG_KEY: TEST_RUN, "ManagedBy": "rhizome-cloudproto-aws-guard"},
+            "State": "Active",
+            "LastUpdateStatus": "Successful",
+        }
+        with self.assertRaisesRegex(GuardStateError, "unowned or ambiguous cleanup function"):
+            guard2.install()
+        self.assertEqual(aws2.lambdas[fn_name]["ZipFile"], b"foreign-code")
+
+        # 3. Conflicting expiry schedule blocks install; conflicting rehearsal schedule blocks rehearse before seeding.
+        aws3 = FakeAWS()
+        guard3 = _new_guard(aws3)
+        sched_name = f"{TEST_RUN}-expiry-cleanup"
+        aws3.schedules[sched_name] = {
+            "Name": sched_name,
+            "GroupName": "default",
+            "State": "ENABLED",
+            "Target": {
+                "Arn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:other-fn",
+                "RoleArn": f"arn:aws:iam::{TEST_ACCOUNT}:role/other-role",
+                "Input": json.dumps({"other": True}),
+            },
+        }
+        with self.assertRaisesRegex(GuardStateError, "unowned or ambiguous expiry schedule"):
+            guard3.install()
+        self.assertEqual(
+            aws3.schedules[sched_name]["Target"]["Arn"],
+            f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:other-fn",
+        )
+
+        # Cleanly install on fresh FakeAWS and test conflicting rehearsal schedule + tampered guard verification.
+        aws4 = FakeAWS()
+        guard4 = _new_guard(aws4)
+        info4 = guard4.install()
+
+        rsched_name = f"{TEST_RUN}-expiry-rehearsal"
+        aws4.schedules[rsched_name] = {
+            "Name": rsched_name,
+            "GroupName": "default",
+            "State": "ENABLED",
+            "Target": {
+                "Arn": info4.lambda_arn,
+                "RoleArn": f"arn:aws:iam::{TEST_ACCOUNT}:role/foreign-scheduler-role",
+                "Input": json.dumps({"run": TEST_RUN, "account": TEST_ACCOUNT, "region": REGION, "reason": "rehearsal", "keep_guard": True}),
+            },
+        }
+        with self.assertRaisesRegex(GuardStateError, "conflicting or ambiguous schedule"):
+            guard4.rehearse()
+        self.assertNotIn(f"{TEST_RUN}-rehearsal", aws4.stacks)
+        self.assertNotIn(f"{TEST_RUN}-{TEST_ACCOUNT}-rehearsal", aws4.buckets)
+        self.assertIn(rsched_name, aws4.schedules)
+        del aws4.schedules[rsched_name]
+
+        # Conflicting rehearsal schedule appearing mid-rehearsal (ConflictException race)
+        # refuses overwrite AND recovery cleans only seeded rehearsal resources without touching the foreign schedule.
+        orig_create_key = aws4._kms_client
+        injected_conflict = {"done": False}
+
+        def race_kms_client() -> Any:
+            real_kms = orig_create_key()
+            real_create_alias = real_kms.create_alias
+
+            def create_alias_with_race(AliasName: str, TargetKeyId: str) -> dict[str, Any]:
+                res = real_create_alias(AliasName=AliasName, TargetKeyId=TargetKeyId)
+                if not injected_conflict["done"]:
+                    injected_conflict["done"] = True
+                    aws4.schedules[rsched_name] = {
+                        "Name": rsched_name,
+                        "GroupName": "default",
+                        "State": "ENABLED",
+                        "Target": {
+                            "Arn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:raced-foreign-fn",
+                            "RoleArn": f"arn:aws:iam::{TEST_ACCOUNT}:role/raced-foreign-role",
+                            "Input": json.dumps({"other": True}),
+                        },
+                    }
+                return res
+
+            real_kms.create_alias = create_alias_with_race
+            return real_kms
+
+        with (
+            mock.patch.object(aws4, "_kms_client", side_effect=race_kms_client),
+            self.assertRaisesRegex(GuardStateError, "unowned or ambiguous rehearsal schedule"),
+        ):
+            guard4.rehearse()
+        self.assertIn(rsched_name, aws4.schedules)
+        self.assertEqual(
+            aws4.schedules[rsched_name]["Target"]["Arn"],
+            f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:raced-foreign-fn",
+        )
+        self.assertNotIn(f"{TEST_RUN}-rehearsal", aws4.stacks)
+        self.assertNotIn(f"{TEST_RUN}-{TEST_ACCOUNT}-rehearsal", aws4.buckets)
+        del aws4.schedules[rsched_name]
+
+        # Tampered expiry schedule MAC fails _require_installed_guard().
+        orig_input = aws4.schedules[info4.schedule_name]["Target"]["Input"]
+        tampered = json.loads(orig_input)
+        tampered["auth_mac"] = "f" * 64
+        aws4.schedules[info4.schedule_name]["Target"]["Input"] = json.dumps(tampered)
+        with self.assertRaisesRegex(GuardStateError, "authentication verification"):
+            guard4.create()
+        aws4.schedules[info4.schedule_name]["Target"]["Input"] = orig_input
+
+        # 4. Ambiguous schedule ownership on close: target Lambda deleted out-of-band -> refuses to delete schedule.
+        aws5 = FakeAWS()
+        guard5 = _new_guard(aws5)
+        guard5.install()
+        del aws5.lambdas[f"{TEST_RUN}-expiry-cleanup"]
+        with self.assertRaises(ResidualResourcesError) as ctx5:
+            guard5.close()
+        self.assertFalse(ctx5.exception.report.guard_removed)
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws5.schedules)
+
+        # 5. Ambiguous schedule ownership on close: scheduler role missing RunId tag -> refuses to delete schedule.
+        aws6 = FakeAWS()
+        guard6 = _new_guard(aws6)
+        guard6.install()
+        aws6.iam_roles[f"{TEST_RUN}-expiry-scheduler-role"]["Tags"] = []
+        with self.assertRaises(ResidualResourcesError) as ctx6:
+            guard6.close()
+        self.assertFalse(ctx6.exception.report.guard_removed)
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws6.schedules)
+
+        # 6. Ambiguous cleanup Lambda role on close -> refuses to delete BOTH schedule and Lambda.
+        aws7 = FakeAWS()
+        guard7 = _new_guard(aws7)
+        guard7.install()
+        aws7.lambdas[f"{TEST_RUN}-expiry-cleanup"]["Role"] = (
+            f"arn:aws:iam::{TEST_ACCOUNT}:role/foreign-role"
+        )
+        with self.assertRaises(ResidualResourcesError) as ctx7:
+            guard7.close()
+        self.assertFalse(ctx7.exception.report.guard_removed)
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws7.schedules)
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws7.lambdas)
+
+        # 7. Non-guard Lambda tagged with RunId but pointing to a foreign role -> refuses delete & keeps guard armed.
+        aws8 = FakeAWS()
+        guard8 = _new_guard(aws8)
+        guard8.install()
+        bad_non_guard_fn = f"{TEST_RUN}-ambiguous-fn"
+        aws8.lambdas[bad_non_guard_fn] = {
+            "FunctionName": bad_non_guard_fn,
+            "FunctionArn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:{bad_non_guard_fn}",
+            "Role": f"arn:aws:iam::{TEST_ACCOUNT}:role/shared-prod-role",
+            "Tags": {RUN_TAG_KEY: TEST_RUN},
+            "State": "Active",
+            "ZipFile": b"",
+            "Environment": {"Variables": {}},
+        }
+        with self.assertRaises(ResidualResourcesError) as ctx8:
+            guard8.close()
+        self.assertFalse(ctx8.exception.report.guard_removed)
+        self.assertIn(bad_non_guard_fn, aws8.lambdas)
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws8.schedules)
+
+        # 8. Clearly foreign run-prefixed schedule targeting unrelated Lambda/role is untouched and does not block close.
+        aws9 = FakeAWS()
+        guard9 = _new_guard(aws9)
+        guard9.install()
+        foreign_sched = f"{TEST_RUN}-other-team"
+        aws9.schedules[foreign_sched] = {
+            "Name": foreign_sched,
+            "GroupName": "default",
+            "State": "ENABLED",
+            "Target": {
+                "Arn": f"arn:aws:lambda:{REGION}:{TEST_ACCOUNT}:function:other-team-fn",
+                "RoleArn": f"arn:aws:iam::{TEST_ACCOUNT}:role/other-team-role",
+                "Input": json.dumps({"team": "other"}),
+            },
+        }
+        rep9 = guard9.close()
+        self.assertTrue(rep9.is_clean)
+        self.assertTrue(rep9.guard_removed)
+        self.assertIn(foreign_sched, aws9.schedules)
+        self.assertNotIn(f"{TEST_RUN}-expiry-cleanup", aws9.schedules)
+
+    def test_g05_fail_closed_discovery_partial_errors_and_real_deletion_order(self) -> None:
+        # 1. Account list / run-prefixed AccessDenied must fail closed (never appear clean).
+        aws1 = FakeAWS()
+        guard1 = _new_guard(aws1)
+        aws1.deny_cognito_list = True
+        with self.assertRaises(ClientError):
+            guard1.inventory()
+        aws1.deny_cognito_list = False
+
+        aws1.deny_avp_list = True
+        with self.assertRaises(ClientError):
+            guard1.inventory()
+        aws1.deny_avp_list = False
+
+        blocked_bucket = f"{TEST_RUN}-blocked-tags"
+        aws1.buckets[blocked_bucket] = {
+            "Name": blocked_bucket,
+            "Owner": TEST_ACCOUNT,
+            "PublicAccessBlock": {},
+            "Versioning": "Suspended",
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}],
+            "Versions": [],
+            "DeleteMarkers": [],
+            "Uploads": [],
+        }
+        aws1.deny_bucket_tagging.add(blocked_bucket)
+        with self.assertRaises(ClientError):
+            guard1.inventory()
+
+        # 2. Partial S3 delete_objects error in list_objects_v2 path fails closed and keeps guard armed.
+        aws2 = FakeAWS()
+        guard2 = _new_guard(aws2)
+        guard2.install()
+        unversioned = f"{TEST_RUN}-unversioned"
+        aws2.buckets[unversioned] = {
+            "Name": unversioned,
+            "Owner": TEST_ACCOUNT,
+            "PublicAccessBlock": {},
+            "Versioning": "Suspended",
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}],
+            "Versions": [{"Key": "stuck.bin", "VersionId": "null", "Body": b"x"}],
+            "DeleteMarkers": [],
+            "Uploads": [],
+        }
+        aws2.fail_s3_delete_keys.add("stuck.bin")
+        with self.assertRaises(ResidualResourcesError) as ctx2:
+            guard2.close()
+        self.assertFalse(ctx2.exception.report.guard_removed)
+        self.assertTrue(any("s3:delete_objects" in e for e in ctx2.exception.report.errors))
+        self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws2.schedules)
+
+        # 3. Partial ECR batch_delete_image failures fail closed and keep guard armed.
+        aws3 = FakeAWS()
+        guard3 = _new_guard(aws3)
+        guard3.install()
+        aws3.ecr_repos[f"{TEST_RUN}-repo"] = {
+            "repositoryName": f"{TEST_RUN}-repo",
+            "repositoryArn": f"arn:aws:ecr:{REGION}:{TEST_ACCOUNT}:repository/{TEST_RUN}-repo",
+            "tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}],
+            "images": [{"imageDigest": "sha256:stuck"}],
+        }
+        aws3.fail_ecr_delete_digests.add("sha256:stuck")
+        with self.assertRaises(ResidualResourcesError) as ctx3:
+            guard3.close()
+        self.assertFalse(ctx3.exception.report.guard_removed)
+        self.assertTrue(any("ecr:batch_delete_image" in e for e in ctx3.exception.report.errors))
+
+        # 4. Cognito pool with domain + mutually cross-referencing security groups delete cleanly in order.
+        aws4 = FakeAWS()
+        guard4 = _new_guard(aws4)
+        guard4.install()
+        aws4.cognito_pools["us-east-1_dompool"] = {
+            "Id": "us-east-1_dompool",
+            "Name": f"{TEST_RUN}-users",
+            "Domain": f"{TEST_RUN}-auth",
+            "UserPoolTags": {RUN_TAG_KEY: TEST_RUN},
+        }
+        vpc_id = aws4.next_id("vpc")
+        aws4.vpcs[vpc_id] = {
+            "VpcId": vpc_id,
+            "CidrBlock": "10.99.0.0/22",
+            "State": "available",
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}, {"Key": "Name", "Value": f"{TEST_RUN}-vpc"}],
+        }
+        sg_a = aws4.next_id("sg")
+        sg_b = aws4.next_id("sg")
+        aws4.security_groups[sg_a] = {
+            "GroupId": sg_a,
+            "GroupName": f"{TEST_RUN}-sg-a",
+            "VpcId": vpc_id,
+            "IpPermissions": [{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "UserIdGroupPairs": [{"GroupId": sg_b}]}],
+            "IpPermissionsEgress": [{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "UserIdGroupPairs": [{"GroupId": sg_b}]}],
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}, {"Key": "Name", "Value": f"{TEST_RUN}-sg-a"}],
+        }
+        aws4.security_groups[sg_b] = {
+            "GroupId": sg_b,
+            "GroupName": f"{TEST_RUN}-sg-b",
+            "VpcId": vpc_id,
+            "IpPermissions": [{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "UserIdGroupPairs": [{"GroupId": sg_a}]}],
+            "IpPermissionsEgress": [{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "UserIdGroupPairs": [{"GroupId": sg_a}]}],
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}, {"Key": "Name", "Value": f"{TEST_RUN}-sg-b"}],
+        }
+        rep4 = guard4.close()
+        self.assertTrue(rep4.is_clean)
+        self.assertTrue(rep4.guard_removed)
+        self.assertEqual(aws4.cognito_pools, {})
+        self.assertEqual(aws4.security_groups, {})
+        self.assertEqual(aws4.vpcs, {})
 
 
 if __name__ == "__main__":

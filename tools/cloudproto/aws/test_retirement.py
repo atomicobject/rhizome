@@ -52,6 +52,7 @@ def test_no_local_stop_can_mask_failed_expiry_role():
         Mock(run="r", account="a"),
         Mock(reservations=["task"]),
     )
+    guard.reservation_event.return_value = {"task": "task"}
     invoke = session.client.return_value.invoke
     invoke.return_value = {"StatusCode": 200, "FunctionError": "Unhandled"}
     with pytest.raises(RuntimeError):

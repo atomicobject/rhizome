@@ -8,6 +8,8 @@ independent EventBridge-scheduled cleanup Lambda (<run>-expiry-cleanup).
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -22,16 +24,28 @@ import boto3
 from botocore.exceptions import ClientError
 
 REGION = "us-east-1"
+DEFAULT_SCHEDULE_GROUP = "default"
 RUN_ID_RE = re.compile(r"\Arzm-[0-9a-f]{12}\Z")
 ACCOUNT_ID_RE = re.compile(r"\A[0-9]{12}\Z")
+REHEARSAL_ID_RE = re.compile(r"\Areh-[0-9a-f]{16}\Z")
+UTC_TIMESTAMP_RE = re.compile(
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z"
+)
+IAM_ROLE_ARN_RE = re.compile(
+    r"\Aarn:aws:iam::([0-9]{12}):role/(?:.+/)?([A-Za-z0-9_+=,.@-]{1,64})\Z"
+)
 
 RUN_TAG_KEY = "RunId"
 MANAGED_BY_TAG_KEY = "ManagedBy"
 MANAGED_BY_TAG_VALUE = "rhizome-cloudproto-aws-guard"
 EXPIRES_AT_TAG_KEY = "ExpiresAt"
 PURPOSE_TAG_KEY = "Purpose"
+REHEARSAL_ID_TAG_KEY = "RehearsalId"
 HOST_RESERVE_PURPOSE = "host-subnet-ip-reservation"
 REHEARSAL_PURPOSE = "guard-rehearsal"
+
+EVENT_AUTH_SECRET_ENV = "EVENT_AUTH_SECRET"
+MIN_EVENT_AUTH_SECRET_LEN = 32
 
 KMS_PENDING_WINDOW_DAYS = 7
 DEFAULT_POLL_INTERVAL_SECONDS = 5.0
@@ -258,6 +272,67 @@ def format_utc(dt: datetime) -> str:
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def parse_utc(value: Any, *, field_name: str = "timestamp") -> datetime:
+    if not isinstance(value, str) or not UTC_TIMESTAMP_RE.fullmatch(value):
+        raise GuardError(
+            f"Invalid {field_name} {value!r}: expected UTC ISO-8601 YYYY-MM-DDTHH:MM:SSZ."
+        )
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError as exc:
+        raise GuardError(f"Invalid {field_name} {value!r}: {exc}") from exc
+
+
+def validate_rehearsal_id(rehearsal_id: Any) -> str:
+    if not isinstance(rehearsal_id, str) or not REHEARSAL_ID_RE.fullmatch(
+        rehearsal_id
+    ):
+        raise GuardError(
+            f"Invalid rehearsal_id {rehearsal_id!r}: expected 'reh-' followed by 16 lowercase hex characters."
+        )
+    return rehearsal_id
+
+
+def validate_event_auth_secret(secret: Any) -> str:
+    if not isinstance(secret, str) or len(secret) < MIN_EVENT_AUTH_SECRET_LEN:
+        raise GuardStateError(
+            f"{EVENT_AUTH_SECRET_ENV} is missing or shorter than {MIN_EVENT_AUTH_SECRET_LEN} characters."
+        )
+    return secret
+
+
+def compute_event_auth_mac(secret: str, payload: dict[str, Any]) -> str:
+    validated_secret = validate_event_auth_secret(secret)
+    unsigned = {k: v for k, v in payload.items() if k != "auth_mac"}
+    canonical = json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+    return hmac.new(
+        validated_secret.encode("utf-8"), canonical, hashlib.sha256
+    ).hexdigest()
+
+
+def sign_event_payload(secret: str, payload: dict[str, Any]) -> dict[str, Any]:
+    signed = {k: v for k, v in payload.items() if k != "auth_mac"}
+    signed["auth_mac"] = compute_event_auth_mac(secret, signed)
+    return signed
+
+
+def verify_event_auth_mac(secret: str, payload: dict[str, Any]) -> bool:
+    provided = payload.get("auth_mac")
+    if not isinstance(provided, str) or not provided:
+        return False
+    expected = compute_event_auth_mac(secret, payload)
+    return hmac.compare_digest(expected, provided)
+
+
+def parse_iam_role_arn(role_arn: str) -> tuple[str, str] | None:
+    match = IAM_ROLE_ARN_RE.fullmatch(role_arn)
+    if match is None:
+        return None
+    return match.group(1), match.group(2)
+
+
 def guard_stack_name(run: str) -> str:
     return f"{run}-guard"
 
@@ -282,6 +357,10 @@ def rehearsal_schedule_name(run: str) -> str:
     return f"{run}-expiry-rehearsal"
 
 
+def rehearsal_alias_name(run: str) -> str:
+    return f"alias/{run}-rehearsal"
+
+
 def cleanup_log_group_name(run: str) -> str:
     return f"/aws/lambda/{run}-expiry-cleanup"
 
@@ -304,6 +383,26 @@ def work_bucket_name(run: str, account: str) -> str:
 
 def rehearsal_bucket_name(run: str, account: str) -> str:
     return f"{run}-{account}-rehearsal"
+
+
+def expected_cleanup_lambda_arn(account: str, run: str) -> str:
+    return f"arn:aws:lambda:{REGION}:{account}:function:{cleanup_lambda_name(run)}"
+
+
+def expected_cleanup_role_arn(account: str, run: str) -> str:
+    return f"arn:aws:iam::{account}:role/{cleanup_role_name(run)}"
+
+
+def expected_scheduler_role_arn(account: str, run: str) -> str:
+    return f"arn:aws:iam::{account}:role/{scheduler_role_name(run)}"
+
+
+def expected_guard_boundary_arn(account: str, run: str) -> str:
+    return f"arn:aws:iam::{account}:policy/{guard_boundary_name(run)}"
+
+
+def expected_default_schedule_group_arn(account: str) -> str:
+    return f"arn:aws:scheduler:{REGION}:{account}:schedule-group/{DEFAULT_SCHEDULE_GROUP}"
 
 
 def validate_run_id(run: str) -> str:
@@ -824,25 +923,40 @@ class RunCleaner:
                 direct.append(inst)
         return direct, ecs_managed
 
-    def _list_owned_buckets(self) -> list[str]:
+    def _list_owned_buckets(
+        self, *, rehearsal_only: bool = False, rehearsal_id: str | None = None
+    ) -> list[str]:
         s3 = self.client("s3")
         buckets = s3.list_buckets().get("Buckets", [])
+        expected_rehearsal_bucket = rehearsal_bucket_name(self.run, self.account)
         owned: list[str] = []
         for bucket in buckets:
             name = str(bucket.get("Name", ""))
-            if not has_run_prefix(name, self.run):
+            if rehearsal_only:
+                if name != expected_rehearsal_bucket:
+                    continue
+            elif not has_run_prefix(name, self.run):
                 continue
             try:
                 tag_set = s3.get_bucket_tagging(
                     Bucket=name, ExpectedBucketOwner=self.account
                 ).get("TagSet", [])
             except ClientError as exc:
-                if is_not_found(exc) or is_access_denied(exc):
+                if is_not_found(exc):
                     continue
                 raise
             tags = tags_to_dict(tag_set)
-            if tags.get(RUN_TAG_KEY) == self.run:
-                owned.append(name)
+            if tags.get(RUN_TAG_KEY) != self.run:
+                continue
+            if rehearsal_only:
+                if tags.get(PURPOSE_TAG_KEY) != REHEARSAL_PURPOSE:
+                    continue
+                if (
+                    rehearsal_id is not None
+                    and tags.get(REHEARSAL_ID_TAG_KEY) != rehearsal_id
+                ):
+                    continue
+            owned.append(name)
         return sorted(owned)
 
     def _list_owned_ecr_repositories(self) -> list[dict[str, Any]]:
@@ -869,7 +983,7 @@ class RunCleaner:
                     ecr.list_tags_for_resource(resourceArn=arn).get("tags", [])
                 )
             except ClientError as exc:
-                if is_not_found(exc) or is_access_denied(exc):
+                if is_not_found(exc):
                     continue
                 raise
             if tags.get(RUN_TAG_KEY) == self.run:
@@ -877,7 +991,7 @@ class RunCleaner:
         return owned
 
     def _list_owned_kms_keys_and_aliases(
-        self,
+        self, *, rehearsal_only: bool = False, rehearsal_id: str | None = None
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         kms = self.client("kms")
         keys = _paginate_next_token(
@@ -910,23 +1024,354 @@ class RunCleaner:
                     continue
                 raise
             tags = tags_to_dict(raw_tags)
-            if tags.get(RUN_TAG_KEY) == self.run:
-                owned_keys.append(meta)
+            if tags.get(RUN_TAG_KEY) != self.run:
+                continue
+            if rehearsal_only:
+                if tags.get(PURPOSE_TAG_KEY) != REHEARSAL_PURPOSE:
+                    continue
+                if (
+                    rehearsal_id is not None
+                    and tags.get(REHEARSAL_ID_TAG_KEY) != rehearsal_id
+                ):
+                    continue
+            owned_keys.append(meta)
 
+        owned_key_ids = {str(meta["KeyId"]) for meta in owned_keys}
         aliases = _paginate_next_token(
             kms.list_aliases,
             "Aliases",
             token_param="Marker",
             response_token_key="NextMarker",
         )
-        owned_aliases = [
-            alias
-            for alias in aliases
-            if str(alias.get("AliasName", "")).startswith(f"alias/{self.run}")
-        ]
+        expected_rehearsal_alias = rehearsal_alias_name(self.run)
+        owned_aliases: list[dict[str, Any]] = []
+        for alias in aliases:
+            alias_name = str(alias.get("AliasName", ""))
+            if not alias_name.startswith("alias/"):
+                continue
+            if rehearsal_only:
+                if alias_name != expected_rehearsal_alias:
+                    continue
+            else:
+                short_name = alias_name.removeprefix("alias/")
+                if not has_run_prefix(short_name, self.run, allow_slash=True):
+                    continue
+            target_key_id = str(alias.get("TargetKeyId", ""))
+            if not target_key_id or target_key_id not in owned_key_ids:
+                continue
+            owned_aliases.append(alias)
         return owned_keys, owned_aliases
 
-    def _list_owned_lambdas(self, *, exclude_guard: bool) -> list[dict[str, Any]]:
+    def inspect_guard_role_ownership(
+        self, role_name: str
+    ) -> tuple[str, dict[str, Any] | None, str]:
+        if role_name == cleanup_role_name(self.run):
+            expected_arn = expected_cleanup_role_arn(self.account, self.run)
+        elif role_name == scheduler_role_name(self.run):
+            expected_arn = expected_scheduler_role_arn(self.account, self.run)
+        else:
+            return ("ambiguous", None, f"unexpected guard role name {role_name!r}")
+
+        iam = self.client("iam")
+        try:
+            role = iam.get_role(RoleName=role_name).get("Role", {})
+        except ClientError as exc:
+            if is_not_found(exc):
+                return ("missing", None, f"role {role_name} does not exist")
+            if is_access_denied(exc):
+                return ("ambiguous", None, f"access denied reading role {role_name}")
+            raise
+
+        actual_arn = str(role.get("Arn", ""))
+        if actual_arn != expected_arn:
+            return (
+                "ambiguous",
+                role,
+                f"role {role_name} ARN {actual_arn!r} does not match expected {expected_arn!r}",
+            )
+
+        boundary = role.get("PermissionsBoundary")
+        if isinstance(boundary, dict):
+            boundary_arn = str(boundary.get("PermissionsBoundaryArn", ""))
+            expected_boundary = expected_guard_boundary_arn(self.account, self.run)
+            if boundary_arn != expected_boundary:
+                return (
+                    "ambiguous",
+                    role,
+                    f"role {role_name} boundary {boundary_arn!r} does not match expected {expected_boundary!r}",
+                )
+
+        try:
+            raw_tags = _paginate_next_token(
+                iam.list_role_tags,
+                "Tags",
+                token_param="Marker",
+                response_token_key="Marker",
+                RoleName=role_name,
+            )
+        except ClientError as exc:
+            if is_not_found(exc):
+                return ("missing", None, f"role {role_name} disappeared")
+            if is_access_denied(exc):
+                return ("ambiguous", role, f"access denied reading tags for role {role_name}")
+            raise
+
+        tags = tags_to_dict(raw_tags)
+        if tags.get(RUN_TAG_KEY) != self.run:
+            return (
+                "ambiguous",
+                role,
+                f"role {role_name} missing tag {RUN_TAG_KEY}={self.run}",
+            )
+        if tags.get(MANAGED_BY_TAG_KEY) != MANAGED_BY_TAG_VALUE:
+            return (
+                "ambiguous",
+                role,
+                f"role {role_name} missing tag {MANAGED_BY_TAG_KEY}={MANAGED_BY_TAG_VALUE}",
+            )
+        return ("owned", role, "")
+
+    def inspect_cleanup_lambda_ownership(
+        self, *, cleanup_role_status: str | None = None
+    ) -> tuple[str, dict[str, Any] | None, str]:
+        fn_name = cleanup_lambda_name(self.run)
+        expected_arn = expected_cleanup_lambda_arn(self.account, self.run)
+        expected_role = expected_cleanup_role_arn(self.account, self.run)
+        lam = self.client("lambda")
+        try:
+            fn_cfg = lam.get_function_configuration(FunctionName=fn_name)
+        except ClientError as exc:
+            if is_not_found(exc):
+                return ("missing", None, f"function {fn_name} does not exist")
+            if is_access_denied(exc):
+                return ("ambiguous", None, f"access denied reading function {fn_name}")
+            raise
+
+        actual_arn = str(fn_cfg.get("FunctionArn", ""))
+        if actual_arn != expected_arn:
+            return (
+                "ambiguous",
+                fn_cfg,
+                f"function {fn_name} ARN {actual_arn!r} does not match expected {expected_arn!r}",
+            )
+
+        actual_role = str(fn_cfg.get("Role", ""))
+        if actual_role != expected_role:
+            return (
+                "ambiguous",
+                fn_cfg,
+                f"function {fn_name} role {actual_role!r} does not match expected {expected_role!r}",
+            )
+
+        env_vars = fn_cfg.get("Environment", {}).get("Variables", {})
+        if not isinstance(env_vars, dict):
+            env_vars = {}
+        if (
+            env_vars.get("RUN_ID") != self.run
+            or env_vars.get("EXPECTED_ACCOUNT") != self.account
+            or env_vars.get("EXPECTED_REGION") != REGION
+        ):
+            return (
+                "ambiguous",
+                fn_cfg,
+                f"function {fn_name} environment does not match pinned run/account/region",
+            )
+
+        try:
+            tags = tags_to_dict(lam.list_tags(Resource=expected_arn).get("Tags", {}))
+        except ClientError as exc:
+            if is_not_found(exc):
+                return ("missing", None, f"function {fn_name} disappeared")
+            if is_access_denied(exc):
+                return ("ambiguous", fn_cfg, f"access denied reading tags for function {fn_name}")
+            raise
+
+        if tags.get(RUN_TAG_KEY) != self.run:
+            return (
+                "ambiguous",
+                fn_cfg,
+                f"function {fn_name} missing tag {RUN_TAG_KEY}={self.run}",
+            )
+        if tags.get(MANAGED_BY_TAG_KEY) != MANAGED_BY_TAG_VALUE:
+            return (
+                "ambiguous",
+                fn_cfg,
+                f"function {fn_name} missing tag {MANAGED_BY_TAG_KEY}={MANAGED_BY_TAG_VALUE}",
+            )
+
+        role_status = cleanup_role_status
+        role_reason = ""
+        if role_status is None:
+            role_status, _, role_reason = self.inspect_guard_role_ownership(
+                cleanup_role_name(self.run)
+            )
+        if role_status != "owned":
+            return (
+                "ambiguous",
+                fn_cfg,
+                f"cleanup execution role ownership unverified ({role_reason or role_status})",
+            )
+        return ("owned", fn_cfg, "")
+
+    def inspect_schedule_ownership(
+        self,
+        schedule_name: str,
+        *,
+        expected_reason: str | None = None,
+        expected_rehearsal_id: str | None = None,
+        lambda_status: str | None = None,
+        scheduler_role_status: str | None = None,
+    ) -> tuple[str, dict[str, Any] | None, str]:
+        sched = self.client("scheduler")
+        try:
+            sched_cfg = sched.get_schedule(
+                Name=schedule_name, GroupName=DEFAULT_SCHEDULE_GROUP
+            )
+        except ClientError as exc:
+            if is_not_found(exc):
+                return ("missing", None, f"schedule {schedule_name} does not exist")
+            if is_access_denied(exc):
+                return (
+                    "ambiguous",
+                    None,
+                    f"access denied reading schedule {schedule_name}",
+                )
+            raise
+
+        group_name = str(sched_cfg.get("GroupName") or DEFAULT_SCHEDULE_GROUP)
+        target = sched_cfg.get("Target")
+        target_dict = target if isinstance(target, dict) else {}
+        target_arn = str(target_dict.get("Arn", ""))
+        role_arn = str(target_dict.get("RoleArn", ""))
+        raw_input = target_dict.get("Input")
+        payload: dict[str, Any] | None = None
+        if isinstance(raw_input, str) and raw_input:
+            try:
+                parsed = json.loads(raw_input)
+                if isinstance(parsed, dict):
+                    payload = parsed
+            except json.JSONDecodeError:
+                payload = None
+
+        exp_lambda_arn = expected_cleanup_lambda_arn(self.account, self.run)
+        exp_role_arn = expected_scheduler_role_arn(self.account, self.run)
+        is_guard_sched_name = schedule_name in (
+            expiry_schedule_name(self.run),
+            rehearsal_schedule_name(self.run),
+        )
+        claims_our_run = (
+            is_guard_sched_name
+            or target_arn == exp_lambda_arn
+            or role_arn == exp_role_arn
+            or (payload is not None and payload.get("run") == self.run)
+        )
+        if not claims_our_run:
+            return ("foreign", sched_cfg, "schedule targets unrelated resources")
+
+        if group_name != DEFAULT_SCHEDULE_GROUP:
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} group {group_name!r} != {DEFAULT_SCHEDULE_GROUP!r}",
+            )
+        if target_arn != exp_lambda_arn:
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} target {target_arn!r} != {exp_lambda_arn!r}",
+            )
+        if role_arn != exp_role_arn:
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} role {role_arn!r} != {exp_role_arn!r}",
+            )
+        if payload is None:
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} target Input is missing or invalid JSON",
+            )
+        if (
+            payload.get("run") != self.run
+            or payload.get("account") != self.account
+            or payload.get("region") != REGION
+        ):
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} payload run/account/region mismatch",
+            )
+
+        payload_reason = payload.get("reason")
+        if schedule_name == expiry_schedule_name(self.run):
+            if payload_reason != "expiry" or payload.get("keep_guard") is not False:
+                return (
+                    "ambiguous",
+                    sched_cfg,
+                    f"expiry schedule {schedule_name} payload must have reason='expiry' and keep_guard=False",
+                )
+        elif schedule_name == rehearsal_schedule_name(self.run):
+            if payload_reason != "rehearsal" or payload.get("keep_guard") is not True:
+                return (
+                    "ambiguous",
+                    sched_cfg,
+                    f"rehearsal schedule {schedule_name} payload must have reason='rehearsal' and keep_guard=True",
+                )
+        elif payload_reason not in ("expiry", "rehearsal"):
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} has unexpected reason {payload_reason!r}",
+            )
+
+        if expected_reason is not None and payload_reason != expected_reason:
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} reason {payload_reason!r} != expected {expected_reason!r}",
+            )
+        if (
+            expected_rehearsal_id is not None
+            and payload.get("rehearsal_id") != expected_rehearsal_id
+        ):
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"schedule {schedule_name} rehearsal_id {payload.get('rehearsal_id')!r} != expected {expected_rehearsal_id!r}",
+            )
+
+        resolved_sched_role_status = scheduler_role_status
+        sched_role_reason = ""
+        if resolved_sched_role_status is None:
+            resolved_sched_role_status, _, sched_role_reason = (
+                self.inspect_guard_role_ownership(scheduler_role_name(self.run))
+            )
+        if resolved_sched_role_status != "owned":
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"scheduler execution role ownership unverified ({sched_role_reason or resolved_sched_role_status})",
+            )
+
+        resolved_lambda_status = lambda_status
+        lambda_reason = ""
+        if resolved_lambda_status is None:
+            resolved_lambda_status, _, lambda_reason = (
+                self.inspect_cleanup_lambda_ownership()
+            )
+        if resolved_lambda_status != "owned":
+            return (
+                "ambiguous",
+                sched_cfg,
+                f"target cleanup function ownership unverified ({lambda_reason or resolved_lambda_status})",
+            )
+
+        return ("owned", sched_cfg, "")
+
+    def _inspect_run_lambdas(
+        self, *, exclude_guard: bool
+    ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
         lam = self.client("lambda")
         functions = _paginate_next_token(
             lam.list_functions,
@@ -935,39 +1380,94 @@ class RunCleaner:
             response_token_key="NextMarker",
         )
         owned: list[dict[str, Any]] = []
+        ambiguous: list[tuple[str, str]] = []
+        guard_fn_name = cleanup_lambda_name(self.run)
         for fn in functions:
             name = str(fn.get("FunctionName", ""))
             if not has_run_prefix(name, self.run):
                 continue
-            if exclude_guard and name == cleanup_lambda_name(self.run):
+            if name == guard_fn_name:
+                if exclude_guard:
+                    continue
+                status, cfg, reason = self.inspect_cleanup_lambda_ownership()
+                if status == "owned" and cfg is not None:
+                    owned.append(cfg)
+                elif status == "ambiguous":
+                    ambiguous.append((name, reason))
                 continue
             arn = str(fn.get("FunctionArn", ""))
             try:
                 tags = tags_to_dict(lam.list_tags(Resource=arn).get("Tags", {}))
             except ClientError as exc:
-                if is_not_found(exc) or is_access_denied(exc):
+                if is_not_found(exc):
                     continue
                 raise
-            if tags.get(RUN_TAG_KEY) == self.run:
-                owned.append(fn)
-        return owned
+            if tags.get(RUN_TAG_KEY) != self.run:
+                continue
+            role_arn = str(fn.get("Role", ""))
+            parsed_role = parse_iam_role_arn(role_arn)
+            if (
+                parsed_role is None
+                or parsed_role[0] != self.account
+                or not has_run_prefix(parsed_role[1], self.run)
+            ):
+                ambiguous.append(
+                    (
+                        name,
+                        f"function role {role_arn!r} is not owned by {self.run} in account {self.account}",
+                    )
+                )
+                continue
+            owned.append(fn)
+        return owned, ambiguous
 
-    def _list_owned_schedules(self, *, exclude_guard: bool) -> list[dict[str, Any]]:
+    def _inspect_run_schedules(
+        self, *, exclude_guard: bool
+    ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
         sched = self.client("scheduler")
         schedules = _paginate_next_token(
             sched.list_schedules,
             "Schedules",
-            NamePrefix=self.run,
+            GroupName=DEFAULT_SCHEDULE_GROUP,
+            NamePrefix=f"{self.run}-",
         )
+        candidates = [
+            item
+            for item in schedules
+            if str(item.get("Name", "")).startswith(f"{self.run}-")
+        ]
+        if not candidates:
+            return [], []
+
+        cleanup_role_status, _, _ = self.inspect_guard_role_ownership(
+            cleanup_role_name(self.run)
+        )
+        scheduler_role_status, _, _ = self.inspect_guard_role_ownership(
+            scheduler_role_name(self.run)
+        )
+        lambda_status, _, _ = self.inspect_cleanup_lambda_ownership(
+            cleanup_role_status=cleanup_role_status
+        )
+
         owned: list[dict[str, Any]] = []
-        for item in schedules:
+        ambiguous: list[tuple[str, str]] = []
+        expiry_name = expiry_schedule_name(self.run)
+        for item in candidates:
             name = str(item.get("Name", ""))
-            if not has_run_prefix(name, self.run):
+            status, cfg, reason = self.inspect_schedule_ownership(
+                name,
+                lambda_status=lambda_status,
+                scheduler_role_status=scheduler_role_status,
+            )
+            if status in ("missing", "foreign"):
                 continue
-            if exclude_guard and name == expiry_schedule_name(self.run):
-                continue
-            owned.append(item)
-        return owned
+            if status == "owned":
+                if exclude_guard and name == expiry_name:
+                    continue
+                owned.append(cfg or item)
+            elif status == "ambiguous":
+                ambiguous.append((name, reason))
+        return owned, ambiguous
 
     def _list_owned_cognito_pools(self) -> list[dict[str, Any]]:
         cognito = self.client("cognito-idp")
@@ -978,7 +1478,7 @@ class RunCleaner:
                 MaxResults=60,
             )
         except ClientError as exc:
-            if is_not_found(exc) or is_access_denied(exc):
+            if is_not_found(exc):
                 return []
             raise
         owned: list[dict[str, Any]] = []
@@ -992,7 +1492,7 @@ class RunCleaner:
                     "UserPool", {}
                 )
             except ClientError as exc:
-                if is_not_found(exc) or is_access_denied(exc):
+                if is_not_found(exc):
                     continue
                 raise
             tags = tags_to_dict(detail.get("UserPoolTags", {}))
@@ -1010,7 +1510,7 @@ class RunCleaner:
                 response_token_key="nextToken",
             )
         except ClientError as exc:
-            if is_not_found(exc) or is_access_denied(exc):
+            if is_not_found(exc):
                 return []
             raise
         owned: list[dict[str, Any]] = []
@@ -1023,7 +1523,7 @@ class RunCleaner:
                     avp.list_tags_for_resource(resourceArn=arn).get("tags", {})
                 )
             except ClientError as exc:
-                if is_not_found(exc) or is_access_denied(exc):
+                if is_not_found(exc):
                     continue
                 raise
             if tags.get(RUN_TAG_KEY) == self.run:
@@ -1061,7 +1561,7 @@ class RunCleaner:
                         logs.list_tags_for_resource(resourceArn=arn).get("tags", {})
                     )
                 except ClientError as exc:
-                    if is_not_found(exc) or is_access_denied(exc):
+                    if is_not_found(exc):
                         continue
                     raise
                 if tags.get(RUN_TAG_KEY) == self.run:
@@ -1094,7 +1594,7 @@ class RunCleaner:
                     RoleName=name,
                 )
             except ClientError as exc:
-                if is_not_found(exc) or is_access_denied(exc):
+                if is_not_found(exc):
                     continue
                 raise
             if tags_to_dict(raw_tags).get(RUN_TAG_KEY) == self.run:
@@ -1120,12 +1620,105 @@ class RunCleaner:
             try:
                 detail = iam.get_policy(PolicyArn=policy["Arn"]).get("Policy", {})
             except ClientError as exc:
-                if is_not_found(exc) or is_access_denied(exc):
+                if is_not_found(exc):
                     continue
                 raise
             if tags_to_dict(detail.get("Tags", [])).get(RUN_TAG_KEY) == self.run:
                 owned_policies.append(policy)
         return owned_roles, owned_policies
+
+    def _list_rehearsal_stacks(self, *, rehearsal_id: str) -> list[dict[str, Any]]:
+        cfn = self.client("cloudformation")
+        rstack = rehearsal_stack_name(self.run)
+        try:
+            stacks = cfn.describe_stacks(StackName=rstack).get("Stacks", [])
+        except ClientError as exc:
+            if is_not_found(exc):
+                return []
+            raise
+        matched: list[dict[str, Any]] = []
+        for stack in stacks:
+            if str(stack.get("StackStatus", "")) == "DELETE_COMPLETE":
+                continue
+            tags = tags_to_dict(stack.get("Tags", []))
+            if (
+                tags.get(RUN_TAG_KEY) == self.run
+                and tags.get(PURPOSE_TAG_KEY) == REHEARSAL_PURPOSE
+                and tags.get(REHEARSAL_ID_TAG_KEY) == rehearsal_id
+            ):
+                matched.append(stack)
+        return matched
+
+    def _list_rehearsal_network_resources(
+        self, *, rehearsal_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        ec2 = self.client("ec2")
+        tag_filter = [
+            {"Name": f"tag:{RUN_TAG_KEY}", "Values": [self.run]},
+            {"Name": f"tag:{PURPOSE_TAG_KEY}", "Values": [REHEARSAL_PURPOSE]},
+        ]
+        rehearsal_prefix = f"{self.run}-rehearsal"
+
+        def filter_rehearsal(
+            items: list[dict[str, Any]],
+            *,
+            tags_field: str = "Tags",
+            require_rehearsal_id: bool,
+            skip_predicate: Callable[[dict[str, Any]], bool] | None = None,
+        ) -> list[dict[str, Any]]:
+            matched: list[dict[str, Any]] = []
+            for item in items:
+                if skip_predicate and skip_predicate(item):
+                    continue
+                tags = tags_to_dict(item.get(tags_field, []))
+                name = tags.get("Name", "")
+                if not is_owned_named(name, tags, self.run):
+                    continue
+                if not name.startswith(rehearsal_prefix):
+                    continue
+                if tags.get(PURPOSE_TAG_KEY) != REHEARSAL_PURPOSE:
+                    continue
+                if is_host_reservation_eni(tags, self.run):
+                    continue
+                tag_reh_id = tags.get(REHEARSAL_ID_TAG_KEY)
+                if require_rehearsal_id:
+                    if tag_reh_id != rehearsal_id:
+                        continue
+                elif tag_reh_id is not None and tag_reh_id != rehearsal_id:
+                    continue
+                matched.append(item)
+            return matched
+
+        enis = filter_rehearsal(
+            _paginate_next_token(
+                ec2.describe_network_interfaces,
+                "NetworkInterfaces",
+                Filters=tag_filter,
+            ),
+            tags_field="TagSet",
+            require_rehearsal_id=True,
+        )
+        subnets = filter_rehearsal(
+            _paginate_next_token(ec2.describe_subnets, "Subnets", Filters=tag_filter),
+            require_rehearsal_id=False,
+        )
+        security_groups = filter_rehearsal(
+            _paginate_next_token(
+                ec2.describe_security_groups, "SecurityGroups", Filters=tag_filter
+            ),
+            require_rehearsal_id=False,
+            skip_predicate=lambda sg: sg.get("GroupName") == "default",
+        )
+        vpcs = filter_rehearsal(
+            _paginate_next_token(ec2.describe_vpcs, "Vpcs", Filters=tag_filter),
+            require_rehearsal_id=False,
+        )
+        return {
+            "network_interfaces": enis,
+            "subnets": subnets,
+            "security_groups": security_groups,
+            "vpcs": vpcs,
+        }
 
     def _list_owned_network_resources(self) -> dict[str, list[dict[str, Any]]]:
         ec2 = self.client("ec2")
@@ -1402,7 +1995,10 @@ class RunCleaner:
                     )
                 )
 
-        for fn in self._list_owned_lambdas(exclude_guard=exclude_guard):
+        owned_lambdas, ambiguous_lambdas = self._inspect_run_lambdas(
+            exclude_guard=exclude_guard
+        )
+        for fn in owned_lambdas:
             residual.append(
                 ResidualResource(
                     service="lambda",
@@ -1410,14 +2006,37 @@ class RunCleaner:
                     identifier=str(fn["FunctionName"]),
                 )
             )
+        for name, detail in ambiguous_lambdas:
+            residual.append(
+                ResidualResource(
+                    service="lambda",
+                    kind="function",
+                    identifier=name,
+                    state="ambiguous-ownership",
+                    detail=detail,
+                )
+            )
 
-        for sched in self._list_owned_schedules(exclude_guard=exclude_guard):
+        owned_schedules, ambiguous_schedules = self._inspect_run_schedules(
+            exclude_guard=exclude_guard
+        )
+        for sched in owned_schedules:
             residual.append(
                 ResidualResource(
                     service="scheduler",
                     kind="schedule",
                     identifier=str(sched["Name"]),
                     state=str(sched.get("State", "")),
+                )
+            )
+        for name, detail in ambiguous_schedules:
+            residual.append(
+                ResidualResource(
+                    service="scheduler",
+                    kind="schedule",
+                    identifier=name,
+                    state="ambiguous-ownership",
+                    detail=detail,
                 )
             )
 
@@ -1475,6 +2094,146 @@ class RunCleaner:
             region=REGION,
             checked_at=format_utc(self.clock()),
             exclude_guard=exclude_guard,
+            residual=tuple(residual),
+            pending_deletions=tuple(pending),
+        )
+
+    def collect_rehearsal_inventory(self, *, rehearsal_id: str) -> InventoryReport:
+        self.verify()
+        validate_rehearsal_id(rehearsal_id)
+        residual: list[ResidualResource] = []
+        pending: list[PendingDeletion] = []
+
+        for stack in self._list_rehearsal_stacks(rehearsal_id=rehearsal_id):
+            residual.append(
+                ResidualResource(
+                    service="cloudformation",
+                    kind="stack",
+                    identifier=str(stack["StackName"]),
+                    state=str(stack.get("StackStatus", "")),
+                )
+            )
+
+        for bucket_name in self._list_owned_buckets(
+            rehearsal_only=True, rehearsal_id=rehearsal_id
+        ):
+            residual.append(
+                ResidualResource(
+                    service="s3",
+                    kind="bucket",
+                    identifier=bucket_name,
+                )
+            )
+
+        owned_keys, owned_aliases = self._list_owned_kms_keys_and_aliases(
+            rehearsal_only=True, rehearsal_id=rehearsal_id
+        )
+        for meta in owned_keys:
+            key_id = str(meta["KeyId"])
+            key_arn = str(meta.get("Arn", ""))
+            state = str(meta.get("KeyState", ""))
+            if state == "PendingDeletion":
+                pending.append(
+                    PendingDeletion(
+                        service="kms",
+                        kind="key",
+                        identifier=key_id,
+                        arn=key_arn,
+                        state=state,
+                        deletion_date=_format_deletion_date(
+                            meta.get("DeletionDate", "")
+                        ),
+                    )
+                )
+            else:
+                residual.append(
+                    ResidualResource(
+                        service="kms",
+                        kind="key",
+                        identifier=key_id,
+                        state=state,
+                        detail=key_arn,
+                    )
+                )
+        for alias in owned_aliases:
+            residual.append(
+                ResidualResource(
+                    service="kms",
+                    kind="alias",
+                    identifier=str(alias["AliasName"]),
+                )
+            )
+
+        net = self._list_rehearsal_network_resources(rehearsal_id=rehearsal_id)
+        for key, kind, id_field, state_field in (
+            ("network_interfaces", "network-interface", "NetworkInterfaceId", "Status"),
+            ("subnets", "subnet", "SubnetId", "State"),
+            ("security_groups", "security-group", "GroupId", ""),
+            ("vpcs", "vpc", "VpcId", "State"),
+        ):
+            for item in net[key]:
+                residual.append(
+                    ResidualResource(
+                        service="ec2",
+                        kind=kind,
+                        identifier=str(item.get(id_field, "")),
+                        state=str(item.get(state_field, "")) if state_field else "",
+                    )
+                )
+
+        rsched = rehearsal_schedule_name(self.run)
+        sched_status, sched_cfg, sched_reason = self.inspect_schedule_ownership(
+            rsched,
+            expected_reason="rehearsal",
+            expected_rehearsal_id=rehearsal_id,
+        )
+        if sched_status == "owned" and sched_cfg is not None:
+            residual.append(
+                ResidualResource(
+                    service="scheduler",
+                    kind="schedule",
+                    identifier=rsched,
+                    state=str(sched_cfg.get("State", "")),
+                )
+            )
+        elif sched_status == "ambiguous":
+            base_status, _, _ = self.inspect_schedule_ownership(
+                rsched, expected_reason="rehearsal"
+            )
+            if base_status != "owned":
+                raw_input = (
+                    sched_cfg.get("Target", {}).get("Input")
+                    if isinstance(sched_cfg, dict)
+                    and isinstance(sched_cfg.get("Target"), dict)
+                    else None
+                )
+                matches_this_rehearsal = False
+                if isinstance(raw_input, str):
+                    try:
+                        parsed = json.loads(raw_input)
+                        matches_this_rehearsal = (
+                            isinstance(parsed, dict)
+                            and parsed.get("rehearsal_id") == rehearsal_id
+                        )
+                    except json.JSONDecodeError:
+                        matches_this_rehearsal = False
+                if matches_this_rehearsal:
+                    residual.append(
+                        ResidualResource(
+                            service="scheduler",
+                            kind="schedule",
+                            identifier=rsched,
+                            state="ambiguous-ownership",
+                            detail=sched_reason,
+                        )
+                    )
+
+        return InventoryReport(
+            run=self.run,
+            account=self.account,
+            region=REGION,
+            checked_at=format_utc(self.clock()),
+            exclude_guard=True,
             residual=tuple(residual),
             pending_deletions=tuple(pending),
         )
@@ -1714,8 +2473,14 @@ class RunCleaner:
                 continue
             for batch in _chunks(images, 100):
                 try:
-                    ecr.batch_delete_image(repositoryName=name, imageIds=batch)
+                    resp = ecr.batch_delete_image(repositoryName=name, imageIds=batch)
                     actions.append(f"ecr:batch_delete_image {name} ({len(batch)})")
+                    for failure in resp.get("failures", []):
+                        code = str(failure.get("failureCode", ""))
+                        if code != "ImageNotFound":
+                            errors.append(
+                                f"ecr:batch_delete_image {name}: {code} {failure.get('failureReason', '')}"
+                            )
                 except ClientError as exc:
                     if not is_not_found(exc):
                         errors.append(f"ecr:batch_delete_image {name}: {exc}")
@@ -1829,7 +2594,7 @@ class RunCleaner:
                 if contents:
                     batch = [{"Key": str(obj["Key"])} for obj in contents]
                     for chunk in _chunks(batch, 1000):
-                        s3.delete_objects(
+                        del_resp = s3.delete_objects(
                             Bucket=bucket_name,
                             Delete={"Objects": chunk, "Quiet": True},
                             ExpectedBucketOwner=self.account,
@@ -1837,6 +2602,10 @@ class RunCleaner:
                         actions.append(
                             f"s3:delete_objects {bucket_name} ({len(chunk)})"
                         )
+                        for err in del_resp.get("Errors", []):
+                            errors.append(
+                                f"s3:delete_objects {bucket_name}/{err.get('Key')}: {err.get('Code')}"
+                            )
                 if not resp.get("IsTruncated"):
                     break
                 continuation = resp.get("NextContinuationToken")
@@ -1977,12 +2746,23 @@ class RunCleaner:
         self._delete_stack_wave(wave2, actions, errors)
 
     def _schedule_owned_kms_deletions(
-        self, actions: list[str], errors: list[str]
+        self,
+        actions: list[str],
+        errors: list[str],
+        *,
+        rehearsal_only: bool = False,
+        rehearsal_id: str | None = None,
     ) -> None:
         kms = self.client("kms")
-        owned_keys, owned_aliases = self._list_owned_kms_keys_and_aliases()
+        owned_keys, owned_aliases = self._list_owned_kms_keys_and_aliases(
+            rehearsal_only=rehearsal_only, rehearsal_id=rehearsal_id
+        )
+        owned_key_ids = {str(meta["KeyId"]) for meta in owned_keys}
         for alias in owned_aliases:
             alias_name = str(alias["AliasName"])
+            target_key_id = str(alias.get("TargetKeyId", ""))
+            if not target_key_id or target_key_id not in owned_key_ids:
+                continue
             try:
                 kms.delete_alias(AliasName=alias_name)
                 actions.append(f"kms:delete_alias {alias_name}")
@@ -2019,7 +2799,12 @@ class RunCleaner:
         self, actions: list[str], errors: list[str]
     ) -> None:
         lam = self.client("lambda")
-        for fn in self._list_owned_lambdas(exclude_guard=True):
+        owned_lambdas, ambiguous_lambdas = self._inspect_run_lambdas(exclude_guard=True)
+        for name, reason in ambiguous_lambdas:
+            errors.append(
+                f"lambda:refusing to delete function {name} with ambiguous ownership: {reason}"
+            )
+        for fn in owned_lambdas:
             name = str(fn["FunctionName"])
             try:
                 lam.delete_function(FunctionName=name)
@@ -2029,10 +2814,17 @@ class RunCleaner:
                     errors.append(f"lambda:delete_function {name}: {exc}")
 
         sched = self.client("scheduler")
-        for item in self._list_owned_schedules(exclude_guard=True):
+        owned_schedules, ambiguous_schedules = self._inspect_run_schedules(
+            exclude_guard=True
+        )
+        for name, reason in ambiguous_schedules:
+            errors.append(
+                f"scheduler:refusing to delete schedule {name} with ambiguous ownership: {reason}"
+            )
+        for item in owned_schedules:
             name = str(item["Name"])
             try:
-                sched.delete_schedule(Name=name)
+                sched.delete_schedule(Name=name, GroupName=DEFAULT_SCHEDULE_GROUP)
                 actions.append(f"scheduler:delete_schedule {name}")
             except ClientError as exc:
                 if not is_not_found(exc):
@@ -2114,6 +2906,18 @@ class RunCleaner:
         cognito = self.client("cognito-idp")
         for pool in self._list_owned_cognito_pools():
             pool_id = str(pool["Id"])
+            domain = str(pool.get("Domain", ""))
+            if domain:
+                try:
+                    cognito.delete_user_pool_domain(
+                        Domain=domain, UserPoolId=pool_id
+                    )
+                    actions.append(f"cognito-idp:delete_user_pool_domain {domain}")
+                except ClientError as exc:
+                    if not is_not_found(exc):
+                        errors.append(
+                            f"cognito-idp:delete_user_pool_domain {domain}: {exc}"
+                        )
             try:
                 cognito.delete_user_pool(UserPoolId=pool_id)
                 actions.append(f"cognito-idp:delete_user_pool {pool_id}")
@@ -2253,7 +3057,8 @@ class RunCleaner:
                 if not is_not_found(exc):
                     errors.append(f"ec2:delete_subnet {subnet_id}: {exc}")
 
-        for sg in self._list_owned_network_resources()["security_groups"]:
+        owned_sgs = self._list_owned_network_resources()["security_groups"]
+        for sg in owned_sgs:
             sg_id = str(sg["GroupId"])
             if sg.get("IpPermissions"):
                 try:
@@ -2280,6 +3085,8 @@ class RunCleaner:
                         errors.append(
                             f"ec2:revoke_security_group_egress {sg_id}: {exc}"
                         )
+        for sg in owned_sgs:
+            sg_id = str(sg["GroupId"])
             try:
                 ec2.delete_security_group(GroupId=sg_id)
                 actions.append(f"ec2:delete_security_group {sg_id}")
@@ -2340,10 +3147,36 @@ class RunCleaner:
         *,
         invoked_in_lambda: bool,
     ) -> None:
+        cleanup_role_status, _, _ = self.inspect_guard_role_ownership(
+            cleanup_role_name(self.run)
+        )
+        scheduler_role_status, _, _ = self.inspect_guard_role_ownership(
+            scheduler_role_name(self.run)
+        )
+        lambda_status, _, lambda_reason = self.inspect_cleanup_lambda_ownership(
+            cleanup_role_status=cleanup_role_status
+        )
+
         sched = self.client("scheduler")
-        for sname in (rehearsal_schedule_name(self.run), expiry_schedule_name(self.run)):
+        for sname, expected_reason in (
+            (rehearsal_schedule_name(self.run), "rehearsal"),
+            (expiry_schedule_name(self.run), "expiry"),
+        ):
+            status, _, reason = self.inspect_schedule_ownership(
+                sname,
+                expected_reason=expected_reason,
+                lambda_status=lambda_status,
+                scheduler_role_status=scheduler_role_status,
+            )
+            if status in ("missing", "foreign"):
+                continue
+            if status != "owned":
+                errors.append(
+                    f"scheduler:refusing to delete guard schedule {sname}: {reason}"
+                )
+                continue
             try:
-                sched.delete_schedule(Name=sname)
+                sched.delete_schedule(Name=sname, GroupName=DEFAULT_SCHEDULE_GROUP)
                 actions.append(f"scheduler:delete_schedule {sname}")
             except ClientError as exc:
                 if not is_not_found(exc):
@@ -2351,12 +3184,17 @@ class RunCleaner:
 
         lam = self.client("lambda")
         fn_name = cleanup_lambda_name(self.run)
-        try:
-            lam.delete_function(FunctionName=fn_name)
-            actions.append(f"lambda:delete_function {fn_name}")
-        except ClientError as exc:
-            if not is_not_found(exc):
-                errors.append(f"lambda:delete_function {fn_name}: {exc}")
+        if lambda_status == "owned":
+            try:
+                lam.delete_function(FunctionName=fn_name)
+                actions.append(f"lambda:delete_function {fn_name}")
+            except ClientError as exc:
+                if not is_not_found(exc):
+                    errors.append(f"lambda:delete_function {fn_name}: {exc}")
+        elif lambda_status == "ambiguous":
+            errors.append(
+                f"lambda:refusing to delete cleanup function {fn_name}: {lambda_reason}"
+            )
 
         gstack = guard_stack_name(self.run)
         existing_guard_stacks = [
@@ -2364,8 +3202,17 @@ class RunCleaner:
             for s in self._list_owned_stacks(exclude_guard=False)
             if str(s["StackName"]) == gstack
         ]
-        if existing_guard_stacks and not invoked_in_lambda:
-            self._delete_stack_wave([gstack], actions, errors)
+        if existing_guard_stacks:
+            gtags = tags_to_dict(existing_guard_stacks[0].get("Tags", []))
+            if (
+                MANAGED_BY_TAG_KEY in gtags
+                and gtags.get(MANAGED_BY_TAG_KEY) != MANAGED_BY_TAG_VALUE
+            ):
+                errors.append(
+                    f"cloudformation:refusing to delete guard stack {gstack} with conflicting {MANAGED_BY_TAG_KEY}={gtags.get(MANAGED_BY_TAG_KEY)!r}"
+                )
+            elif not invoked_in_lambda and not errors:
+                self._delete_stack_wave([gstack], actions, errors)
 
         if not invoked_in_lambda:
             logs = self.client("logs")
@@ -2378,6 +3225,164 @@ class RunCleaner:
                     except ClientError as exc:
                         if not is_not_found(exc):
                             errors.append(f"logs:delete_log_group {lg_name}: {exc}")
+
+    def cleanup_rehearsal(
+        self,
+        *,
+        rehearsal_id: str,
+        invoked_in_lambda: bool = False,
+    ) -> CleanupReport:
+        """Clean ONLY resources tagged for the specific rehearsal; never touch active workloads."""
+        identity = self.verify()
+        validate_rehearsal_id(rehearsal_id)
+        actions: list[str] = []
+        errors: list[str] = []
+
+        s3 = self.client("s3")
+        ec2 = self.client("ec2")
+
+        for bucket_name in self._list_owned_buckets(
+            rehearsal_only=True, rehearsal_id=rehearsal_id
+        ):
+            self._empty_s3_bucket(bucket_name, actions, errors)
+
+        def delete_rehearsal_enis() -> None:
+            for eni in self._list_rehearsal_network_resources(
+                rehearsal_id=rehearsal_id
+            )["network_interfaces"]:
+                if eni.get("Status") != "available":
+                    continue
+                eni_id = str(eni["NetworkInterfaceId"])
+                try:
+                    ec2.delete_network_interface(NetworkInterfaceId=eni_id)
+                    actions.append(f"ec2:delete_network_interface {eni_id}")
+                except ClientError as exc:
+                    if not is_not_found(exc):
+                        errors.append(f"ec2:delete_network_interface {eni_id}: {exc}")
+
+        delete_rehearsal_enis()
+
+        for stack in self._list_rehearsal_stacks(rehearsal_id=rehearsal_id):
+            sname = str(stack["StackName"])
+            ok = self._delete_stack_and_wait(sname, actions, errors)
+            if not ok:
+                delete_rehearsal_enis()
+                for bucket_name in self._list_owned_buckets(
+                    rehearsal_only=True, rehearsal_id=rehearsal_id
+                ):
+                    self._empty_s3_bucket(bucket_name, actions, errors)
+                retry_ok = self._delete_stack_and_wait(sname, actions, errors)
+                if not retry_ok:
+                    errors.append(f"cloudformation:stack {sname} failed deletion")
+
+        for bucket_name in self._list_owned_buckets(
+            rehearsal_only=True, rehearsal_id=rehearsal_id
+        ):
+            self._empty_s3_bucket(bucket_name, actions, errors)
+            try:
+                s3.delete_bucket(Bucket=bucket_name, ExpectedBucketOwner=self.account)
+                actions.append(f"s3:delete_bucket {bucket_name}")
+            except ClientError as exc:
+                if not is_not_found(exc):
+                    errors.append(f"s3:delete_bucket {bucket_name}: {exc}")
+
+        delete_rehearsal_enis()
+        rehearsal_net = self._list_rehearsal_network_resources(
+            rehearsal_id=rehearsal_id
+        )
+        for subnet in rehearsal_net["subnets"]:
+            subnet_id = str(subnet["SubnetId"])
+            try:
+                ec2.delete_subnet(SubnetId=subnet_id)
+                actions.append(f"ec2:delete_subnet {subnet_id}")
+            except ClientError as exc:
+                if not is_not_found(exc):
+                    errors.append(f"ec2:delete_subnet {subnet_id}: {exc}")
+
+        rehearsal_sgs = self._list_rehearsal_network_resources(
+            rehearsal_id=rehearsal_id
+        )["security_groups"]
+        for sg in rehearsal_sgs:
+            sg_id = str(sg["GroupId"])
+            if sg.get("IpPermissions"):
+                try:
+                    ec2.revoke_security_group_ingress(
+                        GroupId=sg_id, IpPermissions=sg["IpPermissions"]
+                    )
+                except ClientError as exc:
+                    if not is_not_found(exc):
+                        errors.append(
+                            f"ec2:revoke_security_group_ingress {sg_id}: {exc}"
+                        )
+            sg_ref_egress = [
+                perm
+                for perm in sg.get("IpPermissionsEgress", [])
+                if perm.get("UserIdGroupPairs")
+            ]
+            if sg_ref_egress:
+                try:
+                    ec2.revoke_security_group_egress(
+                        GroupId=sg_id, IpPermissions=sg_ref_egress
+                    )
+                except ClientError as exc:
+                    if not is_not_found(exc):
+                        errors.append(
+                            f"ec2:revoke_security_group_egress {sg_id}: {exc}"
+                        )
+        for sg in rehearsal_sgs:
+            sg_id = str(sg["GroupId"])
+            try:
+                ec2.delete_security_group(GroupId=sg_id)
+                actions.append(f"ec2:delete_security_group {sg_id}")
+            except ClientError as exc:
+                if not is_not_found(exc):
+                    errors.append(f"ec2:delete_security_group {sg_id}: {exc}")
+
+        for vpc in self._list_rehearsal_network_resources(rehearsal_id=rehearsal_id)[
+            "vpcs"
+        ]:
+            vpc_id = str(vpc["VpcId"])
+            try:
+                ec2.delete_vpc(VpcId=vpc_id)
+                actions.append(f"ec2:delete_vpc {vpc_id}")
+            except ClientError as exc:
+                if not is_not_found(exc):
+                    errors.append(f"ec2:delete_vpc {vpc_id}: {exc}")
+
+        self._schedule_owned_kms_deletions(
+            actions, errors, rehearsal_only=True, rehearsal_id=rehearsal_id
+        )
+
+        rsched = rehearsal_schedule_name(self.run)
+        sched_status, _, _ = self.inspect_schedule_ownership(
+            rsched,
+            expected_reason="rehearsal",
+            expected_rehearsal_id=rehearsal_id,
+        )
+        if sched_status == "owned":
+            sched = self.client("scheduler")
+            try:
+                sched.delete_schedule(Name=rsched, GroupName=DEFAULT_SCHEDULE_GROUP)
+                actions.append(f"scheduler:delete_schedule {rsched}")
+            except ClientError as exc:
+                if not is_not_found(exc):
+                    errors.append(f"scheduler:delete_schedule {rsched}: {exc}")
+
+        inventory = self.collect_rehearsal_inventory(rehearsal_id=rehearsal_id)
+        report = CleanupReport(
+            run=self.run,
+            account=self.account,
+            region=REGION,
+            verified_account=identity.account,
+            keep_guard=True,
+            guard_removed=False,
+            actions=tuple(actions),
+            errors=tuple(errors),
+            inventory=inventory,
+        )
+        if not report.is_clean:
+            raise ResidualResourcesError(_format_residual_error(report), report)
+        return report
 
     def cleanup(
         self,
@@ -2449,13 +3454,14 @@ class RunCleaner:
             if invoked_in_lambda
             else self.collect_inventory(exclude_guard=False)
         )
+        guard_removed = not invoked_in_lambda and not errors and final_inventory.is_clean
         report = CleanupReport(
             run=self.run,
             account=self.account,
             region=REGION,
             verified_account=identity.account,
             keep_guard=False,
-            guard_removed=not invoked_in_lambda,
+            guard_removed=guard_removed,
             actions=tuple(actions),
             errors=tuple(errors),
             inventory=final_inventory,
@@ -2505,6 +3511,32 @@ def run_cleanup(
     )
     return cleaner.cleanup(
         keep_guard=keep_guard, invoked_in_lambda=invoked_in_lambda
+    )
+
+
+def run_rehearsal_cleanup(
+    session: boto3.Session,
+    run: str,
+    account: str,
+    *,
+    rehearsal_id: str,
+    invoked_in_lambda: bool = False,
+    poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS,
+    wait_timeout_seconds: float = DEFAULT_WAIT_TIMEOUT_SECONDS,
+    clock: Callable[[], datetime] | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> CleanupReport:
+    cleaner = RunCleaner(
+        session,
+        run,
+        account,
+        poll_interval_seconds=poll_interval_seconds,
+        wait_timeout_seconds=wait_timeout_seconds,
+        clock=clock,
+        sleep=sleep,
+    )
+    return cleaner.cleanup_rehearsal(
+        rehearsal_id=rehearsal_id, invoked_in_lambda=invoked_in_lambda
     )
 
 
@@ -2559,10 +3591,11 @@ def lambda_handler(
     clock: Callable[[], datetime] | None = None,
     sleep: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
-    payload = event if isinstance(event, dict) else {}
     env_run = os.environ.get("RUN_ID", "")
     env_account = os.environ.get("EXPECTED_ACCOUNT", "")
-    env_region = os.environ.get("EXPECTED_REGION", REGION)
+    env_region = os.environ.get("EXPECTED_REGION", "")
+    env_deadline_raw = os.environ.get("DEADLINE_UTC", "")
+    auth_secret = validate_event_auth_secret(os.environ.get(EVENT_AUTH_SECRET_ENV, ""))
 
     run = validate_run_id(env_run)
     account = validate_account_id(env_account)
@@ -2570,42 +3603,106 @@ def lambda_handler(
         raise AccountVerificationError(
             f"Lambda EXPECTED_REGION must be {REGION!r}, got {env_region!r}."
         )
+    env_deadline = parse_utc(env_deadline_raw, field_name="DEADLINE_UTC")
+
+    if not isinstance(event, dict):
+        raise GuardStateError("Lambda event must be a JSON object.")
+    payload = event
 
     event_run = payload.get("run")
-    if event_run is not None and event_run != run:
+    if event_run != run:
         raise GuardError(
             f"Event run {event_run!r} does not match pinned RUN_ID {run!r}."
         )
     event_account = payload.get("account")
-    if event_account is not None and event_account != account:
+    if event_account != account:
         raise AccountVerificationError(
             f"Event account {event_account!r} does not match pinned EXPECTED_ACCOUNT {account!r}."
         )
     event_region = payload.get("region")
-    if event_region is not None and event_region != REGION:
+    if event_region != REGION:
         raise AccountVerificationError(
             f"Event region {event_region!r} does not match pinned region {REGION!r}."
         )
+    if not verify_event_auth_mac(auth_secret, payload):
+        raise GuardStateError(
+            "Event authentication failed: missing or invalid auth_mac."
+        )
 
-    keep_guard = bool(payload.get("keep_guard", False))
+    reason = payload.get("reason")
+    keep_guard = payload.get("keep_guard")
+    if not isinstance(keep_guard, bool):
+        raise GuardStateError(
+            f"Event keep_guard must be a boolean, got {keep_guard!r}."
+        )
+
+    now = (clock or utc_now)()
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    else:
+        now = now.astimezone(UTC)
+
     boto_session = session or boto3.Session(region_name=REGION)
-    if payload.get("reason") == "reservation":
+    if reason == "reservation":
+        not_after = parse_utc(payload.get("not_after_utc"), field_name="not_after_utc")
+        if not keep_guard or now >= min(not_after, env_deadline):
+            raise GuardStateError("Invalid or expired reservation rehearsal")
         verify_account(boto_session, account)
         return retire_reservation(
             boto_session.client("ecs", region_name=REGION), run, account, payload.get("task")
         )
-    report = run_cleanup(
-        boto_session,
-        run,
-        account,
-        keep_guard=keep_guard,
-        invoked_in_lambda=True,
-        poll_interval_seconds=poll_interval_seconds,
-        wait_timeout_seconds=wait_timeout_seconds,
-        clock=clock,
-        sleep=sleep,
+
+    if reason == "expiry":
+        if keep_guard is not False:
+            raise GuardStateError("Expiry event must set keep_guard=False.")
+        event_deadline_raw = payload.get("deadline_utc")
+        if event_deadline_raw != env_deadline_raw:
+            raise GuardStateError(
+                f"Event deadline_utc {event_deadline_raw!r} does not match pinned DEADLINE_UTC {env_deadline_raw!r}."
+            )
+        if now < env_deadline:
+            raise GuardStateError(
+                f"Refusing premature expiry cleanup before {env_deadline_raw} (now={format_utc(now)})."
+            )
+        report = run_cleanup(
+            boto_session,
+            run,
+            account,
+            keep_guard=False,
+            invoked_in_lambda=True,
+            poll_interval_seconds=poll_interval_seconds,
+            wait_timeout_seconds=wait_timeout_seconds,
+            clock=clock,
+            sleep=sleep,
+        )
+        return report.to_dict()
+
+    if reason == "rehearsal":
+        if keep_guard is not True:
+            raise GuardStateError("Rehearsal event must set keep_guard=True.")
+        rehearsal_id = validate_rehearsal_id(payload.get("rehearsal_id"))
+        not_after_raw = payload.get("not_after_utc")
+        not_after = parse_utc(not_after_raw, field_name="not_after_utc")
+        if now > not_after:
+            raise GuardStateError(
+                f"Refusing expired rehearsal event {rehearsal_id} after {not_after_raw} (now={format_utc(now)})."
+            )
+        report = run_rehearsal_cleanup(
+            boto_session,
+            run,
+            account,
+            rehearsal_id=rehearsal_id,
+            invoked_in_lambda=True,
+            poll_interval_seconds=poll_interval_seconds,
+            wait_timeout_seconds=wait_timeout_seconds,
+            clock=clock,
+            sleep=sleep,
+        )
+        return report.to_dict()
+
+    raise GuardStateError(
+        f"Unsupported cleanup event reason {reason!r}; expected 'expiry', 'reservation' or 'rehearsal'."
     )
-    return report.to_dict()
 
 
 def main(

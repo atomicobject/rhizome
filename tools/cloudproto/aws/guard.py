@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import re
+import secrets
 import sys
 import time
 import zipfile
@@ -45,13 +46,16 @@ def _load_cleanup_module() -> ModuleType:
 _cleanup = _load_cleanup_module()
 
 REGION: str = _cleanup.REGION
+DEFAULT_SCHEDULE_GROUP: str = _cleanup.DEFAULT_SCHEDULE_GROUP
 RUN_TAG_KEY: str = _cleanup.RUN_TAG_KEY
 MANAGED_BY_TAG_KEY: str = _cleanup.MANAGED_BY_TAG_KEY
 MANAGED_BY_TAG_VALUE: str = _cleanup.MANAGED_BY_TAG_VALUE
 EXPIRES_AT_TAG_KEY: str = _cleanup.EXPIRES_AT_TAG_KEY
 PURPOSE_TAG_KEY: str = _cleanup.PURPOSE_TAG_KEY
+REHEARSAL_ID_TAG_KEY: str = _cleanup.REHEARSAL_ID_TAG_KEY
 HOST_RESERVE_PURPOSE: str = _cleanup.HOST_RESERVE_PURPOSE
 REHEARSAL_PURPOSE: str = _cleanup.REHEARSAL_PURPOSE
+EVENT_AUTH_SECRET_ENV: str = _cleanup.EVENT_AUTH_SECRET_ENV
 KMS_PENDING_WINDOW_DAYS: int = _cleanup.KMS_PENDING_WINDOW_DAYS
 
 MAX_TTL_SECONDS = 7200
@@ -87,8 +91,13 @@ validate_session = _cleanup.validate_session
 verify_account = _cleanup.verify_account
 collect_inventory = _cleanup.collect_inventory
 run_cleanup = _cleanup.run_cleanup
+run_rehearsal_cleanup = _cleanup.run_rehearsal_cleanup
 format_utc = _cleanup.format_utc
+parse_utc = _cleanup.parse_utc
 utc_now = _cleanup.utc_now
+sign_event_payload = _cleanup.sign_event_payload
+verify_event_auth_mac = _cleanup.verify_event_auth_mac
+validate_event_auth_secret = _cleanup.validate_event_auth_secret
 
 
 @dataclass(frozen=True)
@@ -238,6 +247,7 @@ class Guard:
         self.guard_info: GuardInstallation | None = None
         self.deadline: datetime | None = None
         self.rehearsed: bool = False
+        self._event_auth_secret: str | None = None
 
     def __enter__(self) -> Self:
         return self
@@ -322,7 +332,14 @@ class Guard:
             )
         return found
 
-    def _base_tags(self, name: str, *, expires_at: str, purpose: str | None = None) -> list[dict[str, str]]:
+    def _base_tags(
+        self,
+        name: str,
+        *,
+        expires_at: str,
+        purpose: str | None = None,
+        rehearsal_id: str | None = None,
+    ) -> list[dict[str, str]]:
         tags = [
             {"Key": RUN_TAG_KEY, "Value": self.run},
             {"Key": "Name", "Value": name},
@@ -331,6 +348,8 @@ class Guard:
         ]
         if purpose is not None:
             tags.append({"Key": PURPOSE_TAG_KEY, "Value": purpose})
+        if rehearsal_id is not None:
+            tags.append({"Key": REHEARSAL_ID_TAG_KEY, "Value": rehearsal_id})
         return tags
 
     def _describe_stack(self, stack_name: str) -> dict[str, Any] | None:
@@ -371,6 +390,13 @@ class Guard:
             if existing_tags.get(RUN_TAG_KEY) != self.run:
                 raise GuardStateError(
                     f"Existing stack {stack_name} is not owned by {self.run}."
+                )
+            if (
+                MANAGED_BY_TAG_KEY in existing_tags
+                and existing_tags.get(MANAGED_BY_TAG_KEY) != MANAGED_BY_TAG_VALUE
+            ):
+                raise GuardStateError(
+                    f"Existing stack {stack_name} has conflicting {MANAGED_BY_TAG_KEY}={existing_tags.get(MANAGED_BY_TAG_KEY)!r}."
                 )
             status = str(existing.get("StackStatus", ""))
             if status in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
@@ -515,10 +541,28 @@ class Guard:
         self.availability_zone = names[0]
         return self.availability_zone
 
+    def _verify_guard_stack_outputs(self, outputs: dict[str, str]) -> None:
+        expected = {
+            "CleanupRoleArn": _cleanup.expected_cleanup_role_arn(
+                self.account, self.run
+            ),
+            "SchedulerRoleArn": _cleanup.expected_scheduler_role_arn(
+                self.account, self.run
+            ),
+            "BoundaryArn": _cleanup.expected_guard_boundary_arn(
+                self.account, self.run
+            ),
+            "LogGroupName": _cleanup.cleanup_log_group_name(self.run),
+        }
+        for key, expected_val in expected.items():
+            actual = outputs.get(key)
+            if actual != expected_val:
+                raise GuardStateError(
+                    f"Guard stack output {key}={actual!r} does not match expected {expected_val!r}."
+                )
+
     def _require_installed_guard(self) -> GuardInstallation:
         """Verify that the independent expiry cleanup Lambda and schedule are armed in AWS."""
-        lam = self._client("lambda")
-        sched = self._client("scheduler")
         gstack = _cleanup.guard_stack_name(self.run)
         fn_name = _cleanup.cleanup_lambda_name(self.run)
         sched_name = _cleanup.expiry_schedule_name(self.run)
@@ -528,37 +572,90 @@ class Guard:
             raise GuardStateError(
                 f"Expiry guard stack {gstack} is not installed; call guard.install() first."
             )
-        outputs = self._stack_outputs(stack)
-
-        try:
-            fn_cfg = lam.get_function_configuration(FunctionName=fn_name)
-        except ClientError as exc:
+        stack_tags = _cleanup.tags_to_dict(stack.get("Tags", []))
+        if stack_tags.get(RUN_TAG_KEY) != self.run:
             raise GuardStateError(
-                f"Expiry cleanup Lambda {fn_name} is not installed; call guard.install() first."
-            ) from exc
+                f"Expiry guard stack {gstack} is not owned by {self.run}."
+            )
+        if (
+            MANAGED_BY_TAG_KEY in stack_tags
+            and stack_tags.get(MANAGED_BY_TAG_KEY) != MANAGED_BY_TAG_VALUE
+        ):
+            raise GuardStateError(
+                f"Expiry guard stack {gstack} has conflicting {MANAGED_BY_TAG_KEY}."
+            )
+        outputs = self._stack_outputs(stack)
+        self._verify_guard_stack_outputs(outputs)
+
+        cleaner = self._cleaner()
+        for role_name in (
+            _cleanup.cleanup_role_name(self.run),
+            _cleanup.scheduler_role_name(self.run),
+        ):
+            r_status, _, r_reason = cleaner.inspect_guard_role_ownership(role_name)
+            if r_status != "owned":
+                raise GuardStateError(
+                    f"Expiry guard role {role_name} ownership check failed: {r_reason}"
+                )
+
+        fn_status, fn_cfg, fn_reason = cleaner.inspect_cleanup_lambda_ownership(
+            cleanup_role_status="owned"
+        )
+        if fn_status != "owned" or fn_cfg is None:
+            raise GuardStateError(
+                f"Expiry cleanup Lambda {fn_name} is not validly installed ({fn_reason}); call guard.install() first."
+            )
         if fn_cfg.get("State", "Active") != "Active":
             raise GuardStateError(
                 f"Expiry cleanup Lambda {fn_name} is not Active (state={fn_cfg.get('State')})."
             )
 
+        env_vars = fn_cfg.get("Environment", {}).get("Variables", {})
+        deadline_utc = str(env_vars.get("DEADLINE_UTC", ""))
         try:
-            sched_cfg = sched.get_schedule(Name=sched_name)
-        except ClientError as exc:
+            parse_utc(deadline_utc, field_name="DEADLINE_UTC")
+        except GuardError as exc:
             raise GuardStateError(
-                f"Expiry schedule {sched_name} is not installed; call guard.install() first."
+                f"Expiry cleanup Lambda {fn_name} has invalid DEADLINE_UTC: {exc}"
             ) from exc
+        auth_secret = validate_event_auth_secret(env_vars.get(EVENT_AUTH_SECRET_ENV, ""))
+
+        sched_status, sched_cfg, sched_reason = cleaner.inspect_schedule_ownership(
+            sched_name,
+            expected_reason="expiry",
+            lambda_status="owned",
+            scheduler_role_status="owned",
+        )
+        if sched_status != "owned" or sched_cfg is None:
+            raise GuardStateError(
+                f"Expiry schedule {sched_name} is not validly installed ({sched_reason}); call guard.install() first."
+            )
         if sched_cfg.get("State") != "ENABLED":
             raise GuardStateError(
                 f"Expiry schedule {sched_name} is not ENABLED (state={sched_cfg.get('State')})."
             )
 
-        env_vars = fn_cfg.get("Environment", {}).get("Variables", {})
-        deadline_utc = str(
-            env_vars.get(
-                "DEADLINE_UTC",
-                format_utc(self.deadline) if self.deadline else "",
+        raw_input = sched_cfg.get("Target", {}).get("Input", "")
+        try:
+            sched_payload = json.loads(raw_input) if isinstance(raw_input, str) else None
+        except json.JSONDecodeError as exc:
+            raise GuardStateError(
+                f"Expiry schedule {sched_name} has invalid JSON payload."
+            ) from exc
+        if not isinstance(sched_payload, dict):
+            raise GuardStateError(
+                f"Expiry schedule {sched_name} payload must be a JSON object."
             )
-        )
+        if sched_payload.get("deadline_utc") != deadline_utc:
+            raise GuardStateError(
+                f"Expiry schedule {sched_name} deadline_utc {sched_payload.get('deadline_utc')!r} does not match Lambda DEADLINE_UTC {deadline_utc!r}."
+            )
+        if not verify_event_auth_mac(auth_secret, sched_payload):
+            raise GuardStateError(
+                f"Expiry schedule {sched_name} payload failed event authentication verification."
+            )
+
+        self._event_auth_secret = auth_secret
         info = GuardInstallation(
             run=self.run,
             account=self.account,
@@ -584,6 +681,24 @@ class Guard:
         expires_at = format_utc(resolved_deadline)
 
         gstack = _cleanup.guard_stack_name(self.run)
+        cleaner = self._cleaner()
+        existing_gstack = self._describe_stack(gstack)
+        if existing_gstack is None or str(existing_gstack.get("StackStatus", "")) in (
+            "ROLLBACK_COMPLETE",
+            "CREATE_FAILED",
+            "ROLLBACK_FAILED",
+            "DELETE_IN_PROGRESS",
+        ):
+            for role_name in (
+                _cleanup.cleanup_role_name(self.run),
+                _cleanup.scheduler_role_name(self.run),
+            ):
+                r_status, _, r_reason = cleaner.inspect_guard_role_ownership(role_name)
+                if r_status != "missing":
+                    raise GuardStateError(
+                        f"Refusing to install guard stack {gstack}: conflicting pre-existing role {role_name} ({r_reason or r_status})."
+                    )
+
         outputs = self._ensure_stack(
             gstack,
             "guard_stack.json",
@@ -591,6 +706,17 @@ class Guard:
             self._base_tags(gstack, expires_at=expires_at),
             capabilities=("CAPABILITY_NAMED_IAM",),
         )
+        self._verify_guard_stack_outputs(outputs)
+
+        for role_name in (
+            _cleanup.cleanup_role_name(self.run),
+            _cleanup.scheduler_role_name(self.run),
+        ):
+            r_status, _, r_reason = cleaner.inspect_guard_role_ownership(role_name)
+            if r_status != "owned":
+                raise GuardStateError(
+                    f"Guard role {role_name} failed ownership verification after stack ensure: {r_reason}"
+                )
 
         cleanup_role_arn = outputs["CleanupRoleArn"]
         scheduler_role_arn = outputs["SchedulerRoleArn"]
@@ -599,11 +725,13 @@ class Guard:
 
         fn_name = _cleanup.cleanup_lambda_name(self.run)
         zip_bytes = package_cleanup_lambda()
+        auth_secret = secrets.token_hex(32)
         env_vars = {
             "RUN_ID": self.run,
             "EXPECTED_ACCOUNT": self.account,
             "EXPECTED_REGION": REGION,
             "DEADLINE_UTC": expires_at,
+            EVENT_AUTH_SECRET_ENV: auth_secret,
         }
         fn_tags = {
             RUN_TAG_KEY: self.run,
@@ -631,9 +759,13 @@ class Guard:
         except ClientError as exc:
             if _cleanup.error_code(exc) != "ResourceConflictException":
                 raise
-            arn = lam.get_function_configuration(FunctionName=fn_name)["FunctionArn"]
-            if lam.list_tags(Resource=arn).get("Tags", {}).get("RunId") != self.run:
-                raise GuardStateError("refusing to replace an unowned cleanup function")
+            fn_status, _, fn_reason = cleaner.inspect_cleanup_lambda_ownership(
+                cleanup_role_status="owned"
+            )
+            if fn_status != "owned":
+                raise GuardStateError(
+                    f"Refusing to replace an unowned or ambiguous cleanup function: {fn_reason}"
+                ) from exc
             lam.update_function_code(FunctionName=fn_name, ZipFile=zip_bytes)
             self._wait_lambda_ready(fn_name)
             lam.update_function_configuration(
@@ -650,22 +782,30 @@ class Guard:
 
         fn_cfg = self._wait_lambda_ready(fn_name)
         lambda_arn = str(fn_cfg["FunctionArn"])
+        if lambda_arn != _cleanup.expected_cleanup_lambda_arn(self.account, self.run):
+            raise GuardStateError(
+                f"Cleanup Lambda ARN {lambda_arn!r} does not match expected run ARN."
+            )
 
         sched_name = _cleanup.expiry_schedule_name(self.run)
         sched_expr = "rate(20 minutes)"
         sched_payload = json.dumps(
-            {
-                "run": self.run,
-                "account": self.account,
-                "region": REGION,
-                "deadline_utc": expires_at,
-                "keep_guard": False,
-                "reason": "expiry",
-            },
+            sign_event_payload(
+                auth_secret,
+                {
+                    "run": self.run,
+                    "account": self.account,
+                    "region": REGION,
+                    "deadline_utc": expires_at,
+                    "keep_guard": False,
+                    "reason": "expiry",
+                },
+            ),
             sort_keys=True,
         )
         sched_kwargs: dict[str, Any] = {
             "Name": sched_name,
+            "GroupName": DEFAULT_SCHEDULE_GROUP,
             "ScheduleExpression": sched_expr,
             "StartDate": resolved_deadline,
             "ScheduleExpressionTimezone": "UTC",
@@ -689,11 +829,19 @@ class Guard:
         except ClientError as exc:
             if _cleanup.error_code(exc) != "ConflictException":
                 raise
-            target = sched.get_schedule(Name=sched_name).get("Target", {})
-            if target.get("Arn") != lambda_arn or target.get("RoleArn") != scheduler_role_arn:
-                raise GuardStateError("refusing to replace an unowned expiry schedule")
+            sched_status, _, sched_reason = cleaner.inspect_schedule_ownership(
+                sched_name,
+                expected_reason="expiry",
+                lambda_status="owned",
+                scheduler_role_status="owned",
+            )
+            if sched_status != "owned":
+                raise GuardStateError(
+                    f"Refusing to replace an unowned or ambiguous expiry schedule: {sched_reason}"
+                ) from exc
             sched.update_schedule(**sched_kwargs)
 
+        self._event_auth_secret = auth_secret
         self.deadline = resolved_deadline
         self.guard_info = GuardInstallation(
             run=self.run,
@@ -712,10 +860,40 @@ class Guard:
         )
         return self.guard_info
 
+    def reservation_event(self, task: str) -> dict[str, Any]:
+        self._require_installed_guard()
+        return sign_event_payload(
+            validate_event_auth_secret(self._event_auth_secret),
+            {
+                "reason": "reservation",
+                "task": task,
+                "run": self.run,
+                "region": REGION,
+                "account": self.account,
+                "keep_guard": True,
+                "not_after_utc": format_utc(self.clock() + timedelta(minutes=2)),
+            },
+        )
+
     def rehearse(self, *, timeout_seconds: float | None = None) -> RehearsalReport:
         """Prove independent EventBridge cleanup against partial resources, populated S3, and KMS."""
         self.verify_account()
         info = self._require_installed_guard()
+        auth_secret = validate_event_auth_secret(self._event_auth_secret)
+
+        rsched = _cleanup.rehearsal_schedule_name(self.run)
+        cleaner = self._cleaner()
+        rsched_status, _, rsched_reason = cleaner.inspect_schedule_ownership(
+            rsched,
+            expected_reason="rehearsal",
+            lambda_status="owned",
+            scheduler_role_status="owned",
+        )
+        if rsched_status not in ("missing", "owned"):
+            raise GuardStateError(
+                f"Refusing to rehearse over conflicting or ambiguous schedule {rsched}: {rsched_reason}"
+            )
+
         pre_inv = self.inventory(exclude_guard=True)
         if not pre_inv.is_clean:
             raise GuardStateError(
@@ -726,10 +904,16 @@ class Guard:
         expires_at = info.deadline_utc or format_utc(
             self.clock() + timedelta(seconds=self.ttl_seconds)
         )
+        rehearsal_id = f"reh-{secrets.token_hex(8)}"
         rstack = _cleanup.rehearsal_stack_name(self.run)
         rbucket = _cleanup.rehearsal_bucket_name(self.run, self.account)
-        rsched = _cleanup.rehearsal_schedule_name(self.run)
-        ralias = f"alias/{self.run}-rehearsal"
+        ralias = _cleanup.rehearsal_alias_name(self.run)
+
+        rehearsal_timeout = (
+            max(self.rehearsal_delay_seconds + 300.0, self.wait_timeout_seconds)
+            if timeout_seconds is None
+            else float(timeout_seconds)
+        )
 
         s3 = self._client("s3")
         ec2 = self._client("ec2")
@@ -748,7 +932,10 @@ class Guard:
                     "ExpiresAt": expires_at,
                 },
                 self._base_tags(
-                    rstack, expires_at=expires_at, purpose=REHEARSAL_PURPOSE
+                    rstack,
+                    expires_at=expires_at,
+                    purpose=REHEARSAL_PURPOSE,
+                    rehearsal_id=rehearsal_id,
                 ),
             )
             r_subnet = r_outputs["RehearsalSubnetId"]
@@ -766,6 +953,7 @@ class Guard:
                             f"{self.run}-rehearsal-orphan-eni",
                             expires_at=expires_at,
                             purpose=REHEARSAL_PURPOSE,
+                            rehearsal_id=rehearsal_id,
                         ),
                     }
                 ],
@@ -799,6 +987,7 @@ class Guard:
                         f"{self.run}-rehearsal",
                         expires_at=expires_at,
                         purpose=REHEARSAL_PURPOSE,
+                        rehearsal_id=rehearsal_id,
                     )
                 },
             )
@@ -837,6 +1026,7 @@ class Guard:
                     {"TagKey": RUN_TAG_KEY, "TagValue": self.run},
                     {"TagKey": "Name", "TagValue": f"{self.run}-rehearsal-key"},
                     {"TagKey": PURPOSE_TAG_KEY, "TagValue": REHEARSAL_PURPOSE},
+                    {"TagKey": REHEARSAL_ID_TAG_KEY, "TagValue": rehearsal_id},
                     {"TagKey": MANAGED_BY_TAG_KEY, "TagValue": MANAGED_BY_TAG_VALUE},
                 ],
             )
@@ -852,18 +1042,27 @@ class Guard:
                     )
 
             fire_at = self.clock() + timedelta(seconds=self.rehearsal_delay_seconds)
+            not_after = fire_at + timedelta(
+                seconds=max(300, min(900, int(rehearsal_timeout)))
+            )
             rehearsal_payload = json.dumps(
-                {
-                    "run": self.run,
-                    "account": self.account,
-                    "region": REGION,
-                    "keep_guard": True,
-                    "reason": "rehearsal",
-                },
+                sign_event_payload(
+                    auth_secret,
+                    {
+                        "run": self.run,
+                        "account": self.account,
+                        "region": REGION,
+                        "keep_guard": True,
+                        "reason": "rehearsal",
+                        "rehearsal_id": rehearsal_id,
+                        "not_after_utc": format_utc(not_after),
+                    },
+                ),
                 sort_keys=True,
             )
             sched_kwargs: dict[str, Any] = {
                 "Name": rsched,
+                "GroupName": DEFAULT_SCHEDULE_GROUP,
                 "ScheduleExpression": _scheduler_at_expression(fire_at),
                 "ScheduleExpressionTimezone": "UTC",
                 "FlexibleTimeWindow": {"Mode": "OFF"},
@@ -885,13 +1084,18 @@ class Guard:
             except ClientError as exc:
                 if _cleanup.error_code(exc) != "ConflictException":
                     raise
+                conflict_status, _, conflict_reason = cleaner.inspect_schedule_ownership(
+                    rsched,
+                    expected_reason="rehearsal",
+                    lambda_status="owned",
+                    scheduler_role_status="owned",
+                )
+                if conflict_status != "owned":
+                    raise GuardStateError(
+                        f"Refusing to replace an unowned or ambiguous rehearsal schedule: {conflict_reason}"
+                    ) from exc
                 sched.update_schedule(**sched_kwargs)
 
-            rehearsal_timeout = (
-                max(self.rehearsal_delay_seconds + 300.0, self.wait_timeout_seconds)
-                if timeout_seconds is None
-                else float(timeout_seconds)
-            )
             observed_first: dict[str, InventoryReport] = {}
 
             def independent_cleanup_done() -> bool:
@@ -917,15 +1121,27 @@ class Guard:
                     f"(remaining={len(last_inv.residual) if last_inv else 'unknown'})."
                 )
 
-            try:
-                sched.delete_schedule(Name=rsched)
-            except ClientError as exc:
-                if not _cleanup.is_not_found(exc):
-                    raise
+            del_status, _, del_reason = cleaner.inspect_schedule_ownership(
+                rsched,
+                expected_reason="rehearsal",
+                expected_rehearsal_id=rehearsal_id,
+                lambda_status="owned",
+                scheduler_role_status="owned",
+            )
+            if del_status == "owned":
+                try:
+                    sched.delete_schedule(Name=rsched, GroupName=DEFAULT_SCHEDULE_GROUP)
+                except ClientError as exc:
+                    if not _cleanup.is_not_found(exc):
+                        raise
+            elif del_status != "missing":
+                raise RehearsalError(
+                    f"Refusing to delete rehearsal schedule {rsched} with unexpected ownership: {del_reason}"
+                )
 
             self.verify_account()
-            repeat_report = self._cleaner().cleanup(
-                keep_guard=True, invoked_in_lambda=False
+            repeat_report = self._cleaner().cleanup_rehearsal(
+                rehearsal_id=rehearsal_id, invoked_in_lambda=False
             )
             pending_ids = {
                 p.identifier: p for p in repeat_report.pending_deletions
@@ -937,6 +1153,12 @@ class Guard:
             if not pending_ids[rehearsal_key_id].deletion_date:
                 raise RehearsalError(
                     f"Rehearsal KMS key {rehearsal_key_id} is missing its scheduled deletion date."
+                )
+
+            post_inv = self.inventory(exclude_guard=True)
+            if not post_inv.is_clean:
+                raise RehearsalError(
+                    f"Non-guard residue remained after rehearsal cleanup: {len(post_inv.residual)} found."
                 )
 
             self._require_installed_guard()
@@ -956,10 +1178,12 @@ class Guard:
             )
         except Exception as exc:
             try:
-                self._cleaner().cleanup(keep_guard=True, invoked_in_lambda=False)
+                self._cleaner().cleanup_rehearsal(
+                    rehearsal_id=rehearsal_id, invoked_in_lambda=False
+                )
             except (GuardError, ClientError) as cleanup_error:
                 raise RehearsalError("Rehearsal and recovery both failed") from cleanup_error
-            if isinstance(exc, RehearsalError):
+            if isinstance(exc, (RehearsalError, GuardStateError)):
                 raise
             raise RehearsalError(f"Guard rehearsal failed: {exc}") from exc
 
@@ -1228,4 +1452,5 @@ class Guard:
         self.network = {}
         self.network_details = None
         self.guard_info = None
+        self._event_auth_secret = None
         return report

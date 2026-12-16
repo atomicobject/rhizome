@@ -236,13 +236,7 @@ def close_key(key, emit):
 def rehearse_retirement(session, guard, trials):
     trials.set_floor(1)
     (task,) = trials.reservations
-    payload = {
-        "reason": "reservation",
-        "task": task,
-        "run": guard.run,
-        "region": "us-east-1",
-        "account": guard.account,
-    }
+    payload = guard.reservation_event(task)
     result = session.client("lambda").invoke(
         FunctionName=guard.guard_info.lambda_arn,
         InvocationType="RequestResponse",

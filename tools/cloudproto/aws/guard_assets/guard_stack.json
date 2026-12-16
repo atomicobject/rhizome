@@ -80,10 +80,8 @@
                 "ecr:List*",
                 "kms:Describe*",
                 "kms:List*",
-                "lambda:Get*",
-                "lambda:List*",
-                "scheduler:Get*",
-                "scheduler:List*",
+                "lambda:ListFunctions",
+                "scheduler:ListSchedules",
                 "logs:Describe*",
                 "logs:List*",
                 "iam:Get*",
@@ -105,11 +103,13 @@
                 "ecr:DeleteRepository",
                 "kms:DisableKey",
                 "kms:ScheduleKeyDeletion",
+                "kms:DeleteAlias",
                 "cognito-idp:DeleteUserPool",
                 "cognito-idp:DeleteUserPoolClient",
                 "cognito-idp:DeleteUserPoolDomain",
                 "verifiedpermissions:DeletePolicyStore",
-                "verifiedpermissions:DeletePolicy"
+                "verifiedpermissions:DeletePolicy",
+                "verifiedpermissions:DeleteIdentitySource"
               ],
               "Resource": [
                 {
@@ -209,14 +209,18 @@
                 "s3:ListBucketVersions",
                 "s3:ListBucketMultipartUploads",
                 "s3:GetBucketTagging",
+                "s3:GetBucketPolicy",
                 "s3:DeleteBucketPolicy",
                 "s3:DeleteBucket",
                 "s3:DeleteObject",
                 "s3:DeleteObjectVersion",
                 "s3:AbortMultipartUpload",
                 "kms:DeleteAlias",
+                "lambda:GetFunction",
+                "lambda:GetFunctionConfiguration",
+                "lambda:ListTags",
                 "lambda:DeleteFunction",
-                "lambda:InvokeFunction",
+                "scheduler:GetSchedule",
                 "scheduler:DeleteSchedule",
                 "logs:CreateLogStream",
                 "logs:PutLogEvents",
@@ -285,6 +289,21 @@
                   "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:policy/${RunId}-*"
                 }
               ]
+            },
+            {
+              "Sid": "AllowInvokeRunCleanupLambdaOnly",
+              "Effect": "Allow",
+              "Action": "lambda:InvokeFunction",
+              "Resource": {
+                "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-expiry-cleanup"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/RunId": {
+                    "Ref": "RunId"
+                  }
+                }
+              }
             }
           ]
         }
@@ -357,8 +376,11 @@
                     "ec2:DescribeRouteTables",
                     "ec2:DescribeSubnets",
                     "ec2:DescribeSecurityGroups",
+                    "ec2:DescribeSecurityGroupRules",
                     "ec2:DescribeVpcs",
+                    "ec2:DescribeVpcAttribute",
                     "ec2:DescribeLaunchTemplates",
+                    "ec2:DescribeLaunchTemplateVersions",
                     "ec2:DescribeKeyPairs",
                     "ec2:DescribeTags",
                     "s3:ListAllMyBuckets",
@@ -370,11 +392,7 @@
                     "kms:DescribeKey",
                     "kms:ListResourceTags",
                     "lambda:ListFunctions",
-                    "lambda:GetFunction",
-                    "lambda:GetFunctionConfiguration",
-                    "lambda:ListTags",
                     "scheduler:ListSchedules",
-                    "scheduler:GetSchedule",
                     "logs:DescribeLogGroups",
                     "logs:ListTagsForResource",
                     "iam:GetRole",
@@ -399,6 +417,8 @@
                     "verifiedpermissions:ListPolicyStores",
                     "verifiedpermissions:GetPolicyStore",
                     "verifiedpermissions:ListPolicies",
+                    "verifiedpermissions:GetIdentitySource",
+                    "verifiedpermissions:ListIdentitySources",
                     "verifiedpermissions:ListTagsForResource"
                   ],
                   "Resource": "*"
@@ -537,6 +557,7 @@
                     "s3:ListBucketVersions",
                     "s3:ListBucketMultipartUploads",
                     "s3:GetBucketTagging",
+                    "s3:GetBucketPolicy",
                     "s3:DeleteBucketPolicy",
                     "s3:DeleteBucket",
                     "s3:DeleteObject",
@@ -576,7 +597,8 @@
                   "Effect": "Allow",
                   "Action": [
                     "kms:DisableKey",
-                    "kms:ScheduleKeyDeletion"
+                    "kms:ScheduleKeyDeletion",
+                    "kms:DeleteAlias"
                   ],
                   "Resource": {
                     "Fn::Sub": "arn:aws:kms:us-east-1:${AWS::AccountId}:key/*"
@@ -606,7 +628,12 @@
                 {
                   "Sid": "AllowScopedLambdaDelete",
                   "Effect": "Allow",
-                  "Action": "lambda:DeleteFunction",
+                  "Action": [
+                    "lambda:GetFunction",
+                    "lambda:GetFunctionConfiguration",
+                    "lambda:ListTags",
+                    "lambda:DeleteFunction"
+                  ],
                   "Resource": {
                     "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-*"
                   },
@@ -619,7 +646,10 @@
                 {
                   "Sid": "AllowScopedSchedulerDelete",
                   "Effect": "Allow",
-                  "Action": "scheduler:DeleteSchedule",
+                  "Action": [
+                    "scheduler:GetSchedule",
+                    "scheduler:DeleteSchedule"
+                  ],
                   "Resource": {
                     "Fn::Sub": "arn:aws:scheduler:us-east-1:${AWS::AccountId}:schedule/default/${RunId}-*"
                   },
@@ -691,7 +721,8 @@
                     "cognito-idp:DeleteUserPoolClient",
                     "cognito-idp:DeleteUserPoolDomain",
                     "verifiedpermissions:DeletePolicyStore",
-                    "verifiedpermissions:DeletePolicy"
+                    "verifiedpermissions:DeletePolicy",
+                    "verifiedpermissions:DeleteIdentitySource"
                   ],
                   "Resource": [
                     {
@@ -742,6 +773,7 @@
     },
     "SchedulerExecutionRole": {
       "Type": "AWS::IAM::Role",
+      "DependsOn": "CleanupLambdaRole",
       "Properties": {
         "RoleName": {
           "Fn::Sub": "${RunId}-expiry-scheduler-role"
@@ -762,11 +794,9 @@
                 "StringEquals": {
                   "aws:SourceAccount": {
                     "Ref": "AWS::AccountId"
-                  }
-                },
-                "ArnLike": {
+                  },
                   "aws:SourceArn": {
-                    "Fn::Sub": "arn:aws:scheduler:us-east-1:${AWS::AccountId}:schedule/default/${RunId}-*"
+                    "Fn::Sub": "arn:aws:scheduler:us-east-1:${AWS::AccountId}:schedule-group/default"
                   }
                 }
               }
@@ -792,7 +822,10 @@
                   },
                   "Condition": {
                     "StringEquals": {
-                      "aws:RequestedRegion": "us-east-1"
+                      "aws:RequestedRegion": "us-east-1",
+                      "aws:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      }
                     }
                   }
                 }
@@ -828,6 +861,7 @@
     },
     "CleanupLogGroup": {
       "Type": "AWS::Logs::LogGroup",
+      "DependsOn": "CleanupLambdaRole",
       "Properties": {
         "LogGroupName": {
           "Fn::Sub": "/aws/lambda/${RunId}-expiry-cleanup"
