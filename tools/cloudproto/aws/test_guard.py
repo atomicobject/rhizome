@@ -2596,8 +2596,10 @@ class GuardTests(unittest.TestCase):
             },
         )
         self.assertTrue(result["is_clean"])
-        self.assertTrue(result["guard_removed"])
+        self.assertFalse(result["guard_removed"])
         self.assertNotIn(f"{TEST_RUN}-network", aws.stacks)
+        self.assertIn(f"{TEST_RUN}-guard", aws.stacks)
+        self.assertTrue(guard.close().guard_removed)
         self.assertNotIn(f"{TEST_RUN}-guard", aws.stacks)
         self.assertNotIn(f"{TEST_RUN}-expiry-cleanup", aws.lambdas)
         self.assertNotIn(f"{TEST_RUN}-expiry-cleanup", aws.schedules)

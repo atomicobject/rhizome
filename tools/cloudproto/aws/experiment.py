@@ -48,6 +48,10 @@ def settings(args):
     return opt
 
 
+class ArtifactError(ValueError):
+    pass
+
+
 def validate_artifacts(folder, runtime):
     if runtime == "managed":
         from managed import (
@@ -58,7 +62,7 @@ def validate_artifacts(folder, runtime):
 
         bundle = os.environ.get("RZM_GENPOLICY_DIR")
         if not bundle:
-            raise ValueError("missing RZM_GENPOLICY_DIR")
+            raise ArtifactError("missing_genpolicy_bundle")
         verify_genpolicy_bundle(Path(bundle), GENPOLICY_PUBKEY_PATH, SubprocessRunner())
 
     for filename in (
@@ -71,12 +75,12 @@ def validate_artifacts(folder, runtime):
     ):
         source = folder / filename
         if not source.is_file() or source.is_symlink() or not source.stat().st_size:
-            raise ValueError("missing or invalid artifact: " + filename)
+            raise ArtifactError("missing_or_invalid_" + filename)
         if filename in ("cloudguest", "relay", "recipient"):
             with source.open("rb") as binary:
                 header = binary.read(20)
             if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\xb7\x00":
-                raise ValueError("expected arm64 ELF: " + filename)
+                raise ArtifactError("expected_arm64_" + filename)
 
 
 def interrupt(*_):
@@ -229,6 +233,9 @@ def execute(args):
 if __name__ == "__main__":
     try:
         execute(sys.argv[1:])
+    except ArtifactError as exc:
+        report("failed", error="ArtifactError", reason=str(exc))
+        raise SystemExit(1) from None
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001
         # SDK exception strings may embed identifiers, credentials or request bodies.
         report("failed", error=type(exc).__name__)

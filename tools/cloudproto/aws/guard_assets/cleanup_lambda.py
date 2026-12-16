@@ -1469,7 +1469,7 @@ class RunCleaner:
 
         def retired():
             for name in cluster_names:
-                for status in ("ACTIVE", "DRAINING", "REGISTERING"):
+                for status in ("ACTIVE", "DRAINING", "REGISTERING", "DEREGISTERING"):
                     if ecs.list_container_instances(cluster=name, status=status).get("containerInstanceArns"):
                         return False
             return not self._list_owned_ec2_instances()[1]
@@ -2225,17 +2225,8 @@ class RunCleaner:
             for s in self._list_owned_stacks(exclude_guard=False)
             if str(s["StackName"]) == gstack
         ]
-        if existing_guard_stacks:
-            if invoked_in_lambda:
-                cfn = self.client("cloudformation")
-                try:
-                    cfn.delete_stack(StackName=gstack)
-                    actions.append(f"cloudformation:delete_stack {gstack}")
-                except ClientError as exc:
-                    if not is_not_found(exc):
-                        errors.append(f"cloudformation:delete_stack {gstack}: {exc}")
-            else:
-                self._delete_stack_wave([gstack], actions, errors)
+        if existing_guard_stacks and not invoked_in_lambda:
+            self._delete_stack_wave([gstack], actions, errors)
 
         if not invoked_in_lambda:
             logs = self.client("logs")
@@ -2325,7 +2316,7 @@ class RunCleaner:
             region=REGION,
             verified_account=identity.account,
             keep_guard=False,
-            guard_removed=True,
+            guard_removed=not invoked_in_lambda,
             actions=tuple(actions),
             errors=tuple(errors),
             inventory=final_inventory,
