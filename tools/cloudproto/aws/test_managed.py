@@ -938,7 +938,7 @@ def test_full_lifecycle_create_prepare_start_floor_healthy_stop_close(
     assert len([c for c in aws.calls if c[:2] == ("cloudformation", "create_stack")]) == 1
 
     prep = m.prepare("vault-alpha", ISSUER_HEX)
-    assert prep == {"pcr17": SAMPLE_PCR17}
+    assert prep == {"pcr17": SAMPLE_PCR17, "pcr8_service_name": "ecs.amazonaws.com"}
 
     task_roles = [r for r in aws.roles if r.startswith(f"{RUN_ID}-task-")]
     assert len(task_roles) == 1
@@ -1024,7 +1024,7 @@ def test_full_lifecycle_create_prepare_start_floor_healthy_stop_close(
         runner=runner,
         sleep_fn=lambda _: None,
     )
-    assert reattached.prepare("vault-beta", ISSUER_HEX) == {"pcr17": SAMPLE_PCR17}
+    assert reattached.prepare("vault-beta", ISSUER_HEX) == {"pcr17": SAMPLE_PCR17, "pcr8_service_name": "ecs.amazonaws.com"}
     reattached.close()
 
     assert aws.terminated_ec2_instances == []

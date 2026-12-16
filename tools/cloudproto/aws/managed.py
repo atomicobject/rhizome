@@ -917,7 +917,7 @@ class Managed:
             pcr17=pcr17,
             attestation_policy_b64=attestation_b64,
         )
-        return {"pcr17": pcr17}
+        return {"pcr17": pcr17, "pcr8_service_name": EXPECTED_PCR8_SERVICE_NAME}
 
     def start(self, vault: str) -> str:
         vault_id = validate_vault_id(vault)
