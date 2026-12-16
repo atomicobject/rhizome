@@ -71,6 +71,29 @@ def interrupt(*_):
     raise KeyboardInterrupt
 
 
+def close_guard(guard):
+    from guard import ResidualResourcesError
+
+    def inventory(result):
+        report(
+            "cleanup_inventory",
+            guard_removed=result.guard_removed,
+            residual=len(result.residual),
+            errors=len(result.errors),
+            pending_deletions=[
+                {"state": item.state, "scheduled_deletion": item.deletion_date}
+                for item in result.pending_deletions
+            ],
+        )
+
+    try:
+        result = guard.close()
+    except ResidualResourcesError as exc:
+        inventory(exc.report)
+        raise
+    inventory(result)
+
+
 def execute(args):
     opt = settings(args)
     report(
@@ -89,7 +112,7 @@ def execute(args):
         verify_account(session, opt.account)
         from guard import Guard
 
-        Guard(session, opt.run_id, opt.account).close()
+        close_guard(Guard(session, opt.run_id, opt.account))
         report("cleanup_finished")
         return
     principal = preflight(session, opt.account, opt.runtime)
@@ -124,7 +147,7 @@ def execute(args):
                 os.environ["DOCKER_CONFIG"] = cleanup.enter_context(
                     tempfile.TemporaryDirectory(prefix="rzm-ecr-")
                 )
-            cleanup.callback(guard.close)
+            cleanup.callback(close_guard, guard)
             guard.install()
             guard.rehearse()
             guard.create()

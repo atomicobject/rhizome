@@ -1,19 +1,26 @@
 import io
+import json
 import sys
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
-from experiment import execute
+from experiment import close_guard, execute
 
 
 class ExperimentTests(unittest.TestCase):
     def setUp(self):
         self.guard = Mock()
+        self.guard.ResidualResourcesError = type(
+            "ResidualResourcesError", (RuntimeError,), {}
+        )
         self.sdk = Mock()
         self.exercise = Mock()
         self.session = self.sdk.Session.return_value
         self.instance = self.guard.Guard.return_value
+        self.result = self.instance.close.return_value
+        self.result.guard_removed = True
+        self.result.residual = self.result.errors = self.result.pending_deletions = ()
         self.args = [
             "run",
             "--account",
@@ -65,3 +72,26 @@ class ExperimentTests(unittest.TestCase):
         self.instance.close.side_effect = RuntimeError
         with self.assertRaises(RuntimeError):
             execute(self.args)
+
+    def test_cleanup_inventory_excludes_identifiers_even_on_residue(self):
+        self.result.pending_deletions = [
+            Mock(
+                identifier="sensitive",
+                state="PendingDeletion",
+                deletion_date="2026-12-23",
+            )
+        ]
+        self.result.residual = [Mock(identifier="sensitive")]
+        self.result.guard_removed = False
+        failure = self.guard.ResidualResourcesError()
+        failure.report = self.result
+        self.instance.close.side_effect = failure
+        with redirect_stdout(io.StringIO()) as stream, self.assertRaises(type(failure)):
+            close_guard(self.instance)
+        event = json.loads(stream.getvalue())
+        self.assertFalse(event["guard_removed"])
+        self.assertEqual(event["residual"], 1)
+        self.assertEqual(
+            event["pending_deletions"][0]["scheduled_deletion"], "2026-12-23"
+        )
+        self.assertNotIn("sensitive", stream.getvalue())
