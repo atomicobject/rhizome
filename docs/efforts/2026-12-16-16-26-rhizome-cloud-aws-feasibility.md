@@ -105,6 +105,9 @@ The [experiment and operator runbook](../../tools/cloudproto/aws/README.md) incl
 - 2026-12-16T23:01:00Z. The combined suite at b6002772a passed 155 tests and 46 subtests with Python and CloudFormation lint clean. The updated interruption tests verify tags on bucket creation, task-specific event signatures, deployed discovery calls during rehearsal, protection of foreign guard roles and network removal despite pending task-definition deletion. Identity tests cover a persistent forged allow, recovery and explicit dual denial while the token remains unexpired.
 - The repository-wide `make check-full` run started at f5b20cb68 and passed. During that run, changes were confined to the AWS experiment's Python, templates and docs. The focused suite and repository validation were rerun after those changes. The frozen-scope check reported zero issues. No AWS services were provisioned.
 
+- 2026-12-16T23:11:00Z. At f07f93905 the offline suite passed 158 tests and 48 subtests. Python and CloudFormation lint, repository validation and frozen-scope checks passed. The managed adapter and the guard retain infrastructure on failed task shutdown or physical EC2 retirement. The expiry guard refuses missing role boundaries, and its policies explicitly deny deletion of its own IAM resources. Five reproduced failure cases now pass.
+- An independent account reference is available through the repository's production deployment role configuration. Only compare the account number. The experiment uses its own operator profile, synthetic fixtures and run-scoped resources.
+
 ## Deviations
 
 No change to frozen stories. Managed task loss and physical host loss are separate results. The signed cleanup rehearsal seeds interrupted state and exercises the independent function. It does not demonstrate a real killed driver until run in AWS. The operator removes remaining guard resources and active task definitions. A delayed task definition is reported as residue even after compute and networking are removed. Live debug-mode rejection, altered policy rejection, actual cloud cost and timing remain unverified.
@@ -122,4 +125,4 @@ Use the checkout wrapper for repository validation so global CLI version drift d
 
 ## Status
 
-Implementation review fixes in progress. Live testing requires an authenticated, independently verified Rhizome account. The named CLI profile is absent. No resources were provisioned.
+Offline verification passed. Live testing requires an authenticated, independently verified Rhizome account. The named CLI profile is absent and the default session expired. No AWS resources were provisioned.
