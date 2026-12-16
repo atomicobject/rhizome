@@ -3,6 +3,8 @@
 import json
 import re
 
+from attest import issuer_permissions_boundary, issuer_trust_policy
+
 
 def issuer_template(run, principal):
     if not re.fullmatch(r"rzm-[0-9a-f]{12}", run):
@@ -12,24 +14,9 @@ def issuer_template(run, principal):
         principal,
     ):
         raise ValueError("unsupported operator principal")
-    # A key's separate policy pins the exact vault, purpose and PCRs. This role
-    # can never administer keys, change measurements or obtain plaintext.
-    policy = {
-        "Version": "2012-10-17",
-        "Statement": [
-            {
-                "Effect": "Allow",
-                "Action": ["kms:Decrypt"],
-                "Resource": {
-                    "Fn::Sub": "arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/*"
-                },
-                "Condition": {
-                    "StringEquals": {"aws:ResourceTag/RunId": run},
-                    "Null": {"kms:RecipientAttestation:PCR0": "false"},
-                },
-            }
-        ],
-    }
+    # The boundary permits creation of a challenge. Each key policy separately
+    # denies decrypt without matching measurements and vault context.
+    policy = issuer_permissions_boundary(principal.split(":")[4], "us-east-1", run)
     name = run + "-issuer"
     return {
         "Resources": {
@@ -42,16 +29,7 @@ def issuer_template(run, principal):
                 "Properties": {
                     "RoleName": name,
                     "Tags": [{"Key": "RunId", "Value": run}],
-                    "AssumeRolePolicyDocument": {
-                        "Version": "2012-10-17",
-                        "Statement": [
-                            {
-                                "Effect": "Allow",
-                                "Action": "sts:AssumeRole",
-                                "Principal": {"AWS": principal},
-                            }
-                        ],
-                    },
+                    "AssumeRolePolicyDocument": issuer_trust_policy(principal),
                     "PermissionsBoundary": {"Ref": "Boundary"},
                     "ManagedPolicyArns": [{"Ref": "Boundary"}],
                 },

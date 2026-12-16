@@ -14,12 +14,12 @@ class IssuerTests(unittest.TestCase):
         (trust,) = role["AssumeRolePolicyDocument"]["Statement"]
         self.assertEqual(trust["Principal"], {"AWS": principal})
         (rights,) = resources["Boundary"]["Properties"]["PolicyDocument"]["Statement"]
-        self.assertEqual(rights["Action"], ["kms:Decrypt"])
+        self.assertEqual(rights["Action"], ["kms:Encrypt", "kms:Decrypt"])
         self.assertEqual(
             rights["Condition"]["StringEquals"]["aws:ResourceTag/RunId"], run
         )
         self.assertEqual(
-            rights["Condition"]["Null"]["kms:RecipientAttestation:PCR0"], "false"
+            rights["Condition"]["StringEquals"]["kms:EncryptionContext:run"], run
         )
 
     def test_no_wildcard_trust(self):

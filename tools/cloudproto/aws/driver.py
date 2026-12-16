@@ -14,6 +14,7 @@ from threading import Lock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fleet import Fleet
+from protocol import DEFAULT_CHUNK_BYTES
 from trials import Trials, decode_probes, duration, require
 
 
@@ -67,12 +68,19 @@ def check_transport(frame, canaries):
             raise RuntimeError("canary in relay traffic")
 
 
+def publish_chunks(mailbox, ciphertext):
+    # Match Session.start's framing so the relay can replace each chunk by hash.
+    for offset in range(0, len(ciphertext), DEFAULT_CHUNK_BYTES):
+        mailbox.publish(ciphertext[offset : offset + DEFAULT_CHUNK_BYTES])
+
+
 def transport_delta(before, after, expected_bytes):
     """Require the client to have sent only references to in-region objects."""
     count = after.substituted_refs - before.substituted_refs
     size = after.substituted_bytes - before.substituted_bytes
     require(
-        count == int(expected_bytes > 0) and size == expected_bytes,
+        count == (expected_bytes + DEFAULT_CHUNK_BYTES - 1) // DEFAULT_CHUNK_BYTES
+        and size == expected_bytes,
         "unexpected snapshot transfer",
     )
     return {
@@ -210,7 +218,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
         for rev in fixtures:
             limits.check(size=len(rev.ciphertext))
             box = Mailbox(session, guard.bucket, rev.vault)
-            box.publish(rev.ciphertext)
+            publish_chunks(box, rev.ciphertext)
             measurements = backend.prepare(rev.vault, issuer)
             key = VaultKey(
                 session, run, rev.vault, rev.revision, measurements, role_arn

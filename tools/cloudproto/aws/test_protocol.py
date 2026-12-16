@@ -647,6 +647,84 @@ class RealGuestDockerInteropTests(unittest.TestCase):
         proc.wait(timeout=15)
         return stderr
 
+    def test_4000_note_driver_relay_and_guest(self):
+        import socket
+        from unittest.mock import Mock, patch
+
+        import test_mailbox_transport as transport
+        from driver import Connector, Revision, publish_chunks
+        from trials import decode_probes
+
+        vault = transport.VAULT
+        root = Path(self.tmp_dir.name)
+        out = root / "large"
+        subprocess.run(
+            [root / "cloudpublish", "--cli", root / "rzm-cli", "--vault", vault,
+             "--revision", "r1", "--count", "4000", "--out", out], check=True,
+        )
+        rev = Revision(vault, "r1", (out / "key.bin").read_bytes(), (out / "ciphertext.bin").read_bytes(),
+                       decode_probes(json.loads((out / "probes.json").read_bytes())))
+        signer = Ed25519PrivateKey.generate()
+        guest = self._spawn_guest(vault, protocol.issuer_public_key_hex(signer))
+        self.addCleanup(self._close_guest, guest)
+
+        relay = transport.MailboxTransportIntegrationTests()
+        relay.setUpClass()
+        self.addCleanup(relay.tearDownClass)
+        relay.setUp()
+        self.addCleanup(relay.tearDown)
+        box = relay._new_mailbox(timeout_s=30)
+        publish_chunks(box, rev.ciphertext)
+        box.reset()
+
+        sock_dir = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(sock_dir.cleanup)
+        path = str(Path(sock_dir.name) / "reader.sock")
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(path)
+        server.settimeout(15)
+        server.listen(1)
+
+        def bridge():
+            conn, _ = server.accept()
+            with conn, conn.makefile("rb") as stream:
+                for request in stream:
+                    guest.stdin.write(request)
+                    guest.stdin.flush()
+                    reply = guest.stdout.readline()
+                    if not reply:
+                        return
+                    conn.sendall(reply)
+
+        thread = threading.Thread(target=bridge, daemon=True)
+        thread.start()
+        process = relay._start_relay(socket_path=path)
+        key = Mock()
+        key.wrap.side_effect = lambda doc, secret: _wrap_test_oaep(
+            _extract_pub_from_test_doc(doc), rev.key if secret is None else secret)
+        events = []
+        connector = Connector("rzm-123456789abc", signer, lambda: None,
+                              lambda event, **fields: events.append(fields))
+        connector.targets[vault] = (rev, box, {}, key)
+        verify = _verify_test_attest()
+        with patch("attest.verify", lambda n, d, k, m: verify(n, d, k)):
+            channel = connector(vault, 1, lambda: None)
+        self.assertEqual(events[0]["relay_object_bytes"], len(rev.ciphertext))
+        self.assertGreater(box.metrics.substituted_refs, 1)
+        fetched = box.metrics.relay_object_bytes
+        for i in [0, 3999]:
+            probe = rev.probes[i]
+            ids = channel.request("u1", "search", probe.query, lambda: None)
+            self.assertEqual(len(ids), 1)
+            self.assertEqual(channel.request("u2", "read", ids[0], lambda: None), probe.body)
+        self.assertEqual(box.metrics.relay_object_bytes, fetched)
+        self.assertFalse(relay.mock_s3.forbidden_ops)
+        process.terminate()
+        process.communicate(timeout=5)
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+
     def test_real_static_arm64_guest_full_lifecycle_chunked_and_canary_scan(self) -> None:
         signing_key = Ed25519PrivateKey.generate()
         key_a1 = (self.pub_alpha_r1 / "key.bin").read_bytes()
