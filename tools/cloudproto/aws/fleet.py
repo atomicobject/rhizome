@@ -145,7 +145,13 @@ class Fleet:
             with self._fence:
                 generation = lease.generation
             authorize()
-            if lease.state == State.READY and not self.backend.healthy(lease.handle):
+            # SSM health probes add a management round trip. Active readers
+            # already prove liveness with each authenticated reply.
+            if (
+                lease.state == State.READY
+                and self.clock() - lease.last_use >= 30
+                and not self.backend.healthy(lease.handle)
+            ):
                 self._stop(lease)
                 if operation == "read":
                     raise LookupError("stale note handle")

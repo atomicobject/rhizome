@@ -85,8 +85,16 @@ class FleetTests(unittest.TestCase):
         self.search()
         self.assertEqual(self.backend.start.call_count, 2)
 
+    def test_active_reader_checks_access_without_host_management_calls(self):
+        self.search()
+        self.identity.authorize.reset_mock()
+        self.search("u2")
+        self.identity.authorize.assert_called_with("u2", "a", "search")
+        self.backend.healthy.assert_not_called()
+
     def test_host_lost_search_can_recover(self):
         self.search()
+        self.now = 45
         self.backend.healthy.return_value = False
         self.search()
         self.assertEqual(self.connect.call_count, 2)
