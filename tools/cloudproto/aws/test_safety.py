@@ -27,7 +27,7 @@ class SafetyTests(unittest.TestCase):
         }
 
     def test_admission(self):
-        self.assertLess(sum(forecast().values()), LIMIT)
+        self.assertLess(2 * sum(forecast().values()), LIMIT)
         self.assertEqual(
             preflight(self.session, self.account, "managed"), self.caller["Arn"]
         )
@@ -51,6 +51,39 @@ class SafetyTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             Limits(time.monotonic() - 7200).check()
         with self.assertRaises(RuntimeError):
-            Limits(time.monotonic(), requests=MAX_REQUESTS).check()
+            Limits(time.monotonic(), requests=MAX_REQUESTS).check(attempt=True)
         with self.assertRaises(RuntimeError):
             Limits(time.monotonic()).check(size=MAX_BYTES + 1)
+
+    def test_cross_client_attempts_and_transfer_share_one_budget(self):
+        from io import BytesIO
+
+        import boto3
+        from botocore.awsrequest import AWSResponse
+
+        class Raw(BytesIO):
+            def stream(self):
+                yield self.read()
+
+        limits = Limits(time.monotonic(), requests=MAX_REQUESTS - 2)
+        session = limits.bind(
+            boto3.Session(
+                region_name=REGION,
+                aws_access_key_id="synthetic",
+                aws_secret_access_key="synthetic",
+            )
+        )
+
+        def fake(request, **kwargs):
+            return AWSResponse(request.url, 200, {"content-length": "2"}, Raw(b"ok"))
+
+        sessions = [session.client("s3") for _ in range(2)]
+        for client in sessions:
+            client.meta.events.register("before-send", fake)
+            client.get_object(Bucket="synthetic", Key="a")
+        self.assertEqual(limits.requests, MAX_REQUESTS)
+        self.assertEqual(limits.transferred, 4)
+        with self.assertRaises(RuntimeError):
+            sessions[0].get_object(Bucket="synthetic", Key="b")
+        limits.begin_cleanup()
+        sessions[1].get_object(Bucket="synthetic", Key="b")

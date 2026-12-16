@@ -48,7 +48,7 @@ def parse_al2023_kernel_version(release: str) -> tuple[int, int, int, int, int] 
     match = _KERNEL_RE.match(release.strip())
     if not match:
         return None
-    return tuple(int(part) for part in match.groups())  # type: ignore[return-value]
+    return (int(match[1]), int(match[2]), int(match[3]), int(match[4]), int(match[5]))
 
 
 def sha256_file(path: Path) -> str:
@@ -408,7 +408,7 @@ class VsockUnixBridge:
         while not self._stop.is_set():
             try:
                 client, _ = self._server.accept()
-            except TimeoutError:
+            except socket.timeout:  # noqa: UP041 - AL2023 Python 3.9 uses a distinct exception.
                 continue
             except OSError:
                 break

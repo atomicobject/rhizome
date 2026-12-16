@@ -727,6 +727,7 @@ class RunCleaner:
                 ec2.describe_instances,
                 "Reservations",
                 Filters=filters,
+                IncludeManagedResources=True,
             )
             for reservation in reservations:
                 for inst in reservation.get("Instances", []):
@@ -1083,6 +1084,7 @@ class RunCleaner:
                 ec2.describe_network_interfaces,
                 "NetworkInterfaces",
                 Filters=tag_filter,
+                IncludeManagedResources=True,
             ),
             tags_field="TagSet",
         )
@@ -1118,7 +1120,7 @@ class RunCleaner:
         )
         launch_templates = filter_named(
             _paginate_next_token(
-                ec2.describe_launch_templates, "LaunchTemplates", Filters=tag_filter
+                ec2.describe_launch_templates, "LaunchTemplates", Filters=tag_filter, IncludeManagedResources=True
             )
         )
         key_pairs = filter_named(
@@ -2439,6 +2441,35 @@ def collect_inventory(
     return cleaner.collect_inventory(exclude_guard=exclude_guard)
 
 
+def retire_reservation(ecs, run, account, arn):
+    prefix = f"arn:aws:ecs:{REGION}:{account}:"
+    if not isinstance(arn, str) or not re.fullmatch(
+        re.escape(f"{prefix}task/{run}/") + "[0-9a-f]{32}", arn
+    ):
+        raise GuardError("invalid reservation ARN")
+    result = ecs.describe_tasks(cluster=run, tasks=[arn], include=["TAGS"])
+    if result.get("failures") or len(result.get("tasks", [])) != 1:
+        raise GuardError("missing reservation")
+    task = result["tasks"][0]
+    tags = tags_to_dict(task.get("tags", []))
+    if not (
+        task.get("taskArn") == arn
+        and task.get("clusterArn") == prefix + "cluster/" + run
+        and task.get("startedBy") == run
+        and task.get("group") == run + ":reserve"
+        and tags.get("RunId") == run
+        and tags.get("Role") == "reservation"
+        and re.fullmatch(
+            re.escape(f"{prefix}task-definition/{run}-reserve:") + "[0-9]+",
+            task.get("taskDefinitionArn", ""),
+        )
+    ):
+        raise GuardError("unowned reservation")
+    if task.get("desiredStatus") != "STOPPED":
+        ecs.stop_task(cluster=run, task=arn, reason="reservation cleanup rehearsal")
+    return {"retired": arn}
+
+
 def lambda_handler(
     event: dict[str, Any] | None,
     context: Any,
@@ -2479,6 +2510,11 @@ def lambda_handler(
 
     keep_guard = bool(payload.get("keep_guard", False))
     boto_session = session or boto3.Session(region_name=REGION)
+    if payload.get("reason") == "reservation":
+        verify_account(boto_session, account)
+        return retire_reservation(
+            boto_session.client("ecs", region_name=REGION), run, account, payload.get("task")
+        )
     report = run_cleanup(
         boto_session,
         run,

@@ -48,7 +48,19 @@ def settings(args):
     return opt
 
 
-def validate_artifacts(folder):
+def validate_artifacts(folder, runtime):
+    if runtime == "managed":
+        from managed import (
+            GENPOLICY_PUBKEY_PATH,
+            SubprocessRunner,
+            verify_genpolicy_bundle,
+        )
+
+        bundle = os.environ.get("RZM_GENPOLICY_DIR")
+        if not bundle:
+            raise ValueError("missing RZM_GENPOLICY_DIR")
+        verify_genpolicy_bundle(Path(bundle), GENPOLICY_PUBKEY_PATH, SubprocessRunner())
+
     for filename in (
         "cloudguest",
         "cloudpublish",
@@ -71,10 +83,24 @@ def interrupt(*_):
     raise KeyboardInterrupt
 
 
+def record(run, **event):
+    directory = Path.home() / ".local/state/rhizome/cloudproto"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / (run + ".jsonl")
+    flags = os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW
+    with os.fdopen(os.open(path, flags, 0o600), "a") as out:
+        print(json.dumps({"run": run, "time": time.time(), **event}), file=out)
+        out.flush()
+        os.fsync(out.fileno())
+
+
 def close_guard(guard):
     from guard import ResidualResourcesError
 
     def inventory(result):
+        record(
+            result.run, inventory=result.inventory.to_dict(), errors=len(result.errors)
+        )
         report(
             "cleanup_inventory",
             guard_removed=result.guard_removed,
@@ -97,12 +123,16 @@ def close_guard(guard):
 def execute(args):
     opt = settings(args)
     report(
-        "forecast", region=REGION, usd=forecast(), total_usd=sum(forecast().values())
+        "forecast",
+        region=REGION,
+        usd=forecast(),
+        per_arm_usd=sum(forecast().values()),
+        comparison_usd=2 * sum(forecast().values()),
     )
     if opt.operation == "preview":
         return
     if opt.operation == "run":
-        validate_artifacts(opt.artifacts)
+        validate_artifacts(opt.artifacts, opt.runtime)
     import boto3
 
     os.environ["AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"] = "true"
@@ -131,6 +161,15 @@ def execute(args):
 
     run = "rzm-" + secrets.token_hex(6)
     limits = Limits(time.monotonic())
+    record(
+        run,
+        account=opt.account,
+        region=REGION,
+        runtime=opt.runtime,
+        forecast=forecast(),
+        expiry_seconds=7200,
+    )
+    limits.bind(session)
     report("starting", run_id=run)
     guard = Guard(session, run, opt.account)
     signal.signal(signal.SIGTERM, interrupt)
@@ -148,7 +187,10 @@ def execute(args):
                     tempfile.TemporaryDirectory(prefix="rzm-ecr-")
                 )
             cleanup.callback(close_guard, guard)
+            cleanup.callback(limits.begin_cleanup)
+            cleanup.callback(signal.alarm, 0)
             guard.install()
+            record(run, expiry=guard.deadline.isoformat())
             guard.rehearse()
             guard.create()
             options = {"cpu_overcommit": True} if opt.runtime == "direct" else {}
@@ -167,6 +209,12 @@ def execute(args):
             )
     finally:
         signal.alarm(0)
+        report(
+            "workload_budget",
+            requests=limits.requests,
+            payload_bytes=limits.transferred,
+            launches=limits.launches,
+        )
     report("completed", run_id=run)
 
 

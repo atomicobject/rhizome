@@ -199,6 +199,33 @@ def close_key(key, emit):
     emit("key_cleanup", status=result.status, scheduled_deletion=result.deletion_date)
 
 
+def rehearse_retirement(session, guard, trials):
+    trials.set_floor(1)
+    (task,) = trials.reservations
+    payload = {
+        "reason": "reservation",
+        "task": task,
+        "run": guard.run,
+        "region": "us-east-1",
+        "account": guard.account,
+    }
+    result = session.client("lambda").invoke(
+        FunctionName=guard.guard_info.lambda_arn,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(payload).encode(),
+    )
+    require(
+        result["StatusCode"] == 200 and not result.get("FunctionError"),
+        "reservation cleanup invocation failed",
+    )
+    require(
+        json.loads(result["Payload"].read(2048)) == {"retired": task},
+        "reservation cleanup mismatch",
+    )
+    trials.reservations = []
+    trials._hosts(0)
+
+
 def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits, emit):
     from attest import VaultKey
     from identity import Identity
@@ -218,13 +245,18 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
         limits.check()
         cleanup.callback(backend.close)
         backend.create(artifacts)
+
+        def rendezvous(vault):
+            limits.check(launch=True)
+            connector.targets[vault][1].reset()
+
         fleet = Fleet(
             backend,
             identity,
             probes,
             connector,
             timeout=600,
-            before_start=lambda vault: connector.targets[vault][1].reset(),
+            before_start=rendezvous,
         )
         for vault in probes:
             cleanup.callback(fleet.drain, vault)
@@ -234,6 +266,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
         def physical_hosts():
             # ECS may deregister a container instance before EC2 releases its host.
             response = ec2.describe_instances(
+                IncludeManagedResources=True,
                 Filters=[
                     {"Name": "subnet-id", "Values": [guard.network["HostSubnet"]]},
                     {
@@ -246,21 +279,36 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
                             "shutting-down",
                         ],
                     },
-                ]
+                ],
             )
             require(not response.get("NextToken"), "unexpected instance inventory size")
             return sum(len(r["Instances"]) for r in response["Reservations"])
 
         trials = Trials(fleet, probes, emit, limits.check, host_count=physical_hosts)
-        trials.set_floor(1)
-        trials.set_floor(0)
+        if runtime == "managed":
+            rehearse_retirement(session, guard, trials)
+        else:
+            trials.set_floor(1)
+            trials.set_floor(0)
         for rev in fixtures:
-            limits.check(size=len(rev.ciphertext))
-            box = Mailbox(session, guard.bucket, rev.vault)
+            limits.check()
+            box = Mailbox(
+                session,
+                guard.bucket,
+                rev.vault,
+                bind_timeout_s=420,
+                max_polls_per_exchange=2400,
+            )
             publish_chunks(box, rev.ciphertext)
             measurements = backend.prepare(rev.vault, issuer)
             key = VaultKey(
-                session, run, rev.vault, rev.revision, measurements, role_arn
+                session,
+                run,
+                rev.vault,
+                rev.revision,
+                measurements,
+                role_arn,
+                assumed_session_factory=limits.issuer_session,
             )
             cleanup.callback(close_key, key, emit)
             key.create(rev.key)
@@ -269,13 +317,13 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
         # Use an independently attested, valid document for the other vault.
         trials._pair(second.vault, 0, "u3")
         other = fleet.leases[second.vault].reader.recipient
-        fleet.drain(second.vault)
         trials._pair(first.vault, 0)
         current = fleet.leases[first.vault].reader.recipient
         results = connector.targets[first.vault][3].probe_negative_access(
             valid_document=current, wrong_measurement_document=other
         )
         emit("kms_denials", checked=len(results))
+        fleet.drain(second.vault)
         fleet.drain(first.vault)
         trials.isolation()
         trials.scaling(runtime == "direct")

@@ -1059,6 +1059,7 @@ class Guard:
             raise NetworkInvariantError("HostSubnet must be IPv4-only.")
 
         host_enis = ec2.describe_network_interfaces(
+            IncludeManagedResources=True,
             Filters=[{"Name": "subnet-id", "Values": [host_subnet_id]}]
         ).get("NetworkInterfaces", [])
         reserved_eni_ids: list[str] = []

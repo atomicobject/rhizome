@@ -1273,7 +1273,7 @@ class Managed:
         if not instance_ids:
             return set()
         owned: set[str] = set()
-        resp = self._ec2.describe_instances(InstanceIds=list(instance_ids))
+        resp = self._ec2.describe_instances(InstanceIds=list(instance_ids), IncludeManagedResources=True)
         for res in resp.get("Reservations") or []:
             for inst in res.get("Instances") or []:
                 tags = _tags_to_dict(inst.get("Tags"))
@@ -1936,7 +1936,7 @@ class Managed:
             }
             if next_token:
                 kwargs["NextToken"] = next_token
-            resp = self._ec2.describe_network_interfaces(**kwargs)
+            resp = self._ec2.describe_network_interfaces(IncludeManagedResources=True, **kwargs)
             enis.extend(resp.get("NetworkInterfaces") or [])
             next_token = resp.get("NextToken")
             if not next_token:

@@ -74,7 +74,7 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	fs.DurationVar(&exchangeTO, "exchange-timeout", 2*time.Minute, "maximum duration for a single frame exchange")
 	fs.DurationVar(&maxLifetime, "max-lifetime", 2*time.Hour, "hard relay process lifetime limit")
 	fs.DurationVar(&s3CallTimeout, "s3-call-timeout", 30*time.Second, "timeout per S3 mailbox request")
-	fs.Int64Var(&maxRequests, "max-requests", 50000, "maximum total S3 requests per relay process")
+	fs.Int64Var(&maxRequests, "max-requests", 12000, "maximum total S3 requests per relay process")
 	fs.Uint64Var(&maxFrames, "max-frames", 10000, "maximum frames processed per relay process")
 	fs.DurationVar(&pollInitial, "poll-initial", 25*time.Millisecond, "initial mailbox poll interval")
 	fs.DurationVar(&pollMax, "poll-max", 250*time.Millisecond, "maximum bound mailbox poll interval")

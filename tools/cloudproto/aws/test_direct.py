@@ -1307,6 +1307,8 @@ def test_host_vsock_unix_bridge_raw_stream_and_health_probe():
         bridge_thread.start()
 
         try:
+            bridge_thread.join(timeout=0.45)
+            assert bridge_thread.is_alive(), "idle bridge exited on accept timeout"
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(2.0)
                 client.connect(relay_sock)

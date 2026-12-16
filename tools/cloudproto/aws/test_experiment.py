@@ -1,8 +1,10 @@
 import io
 import json
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from experiment import close_guard, execute
@@ -10,6 +12,9 @@ from experiment import close_guard, execute
 
 class ExperimentTests(unittest.TestCase):
     def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.home = Path(root.name)
         self.guard = Mock()
         self.guard.ResidualResourcesError = type(
             "ResidualResourcesError", (RuntimeError,), {}
@@ -19,6 +24,12 @@ class ExperimentTests(unittest.TestCase):
         self.session = self.sdk.Session.return_value
         self.instance = self.guard.Guard.return_value
         self.result = self.instance.close.return_value
+        self.result.run = "rzm-000000000000"
+        self.instance.deadline.isoformat.return_value = "2026-12-16T23:59:00Z"
+        self.result.inventory.to_dict.return_value = {
+            "pending_deletions": [],
+            "residual": [],
+        }
         self.result.guard_removed = True
         self.result.residual = self.result.errors = self.result.pending_deletions = ()
         self.args = [
@@ -41,6 +52,7 @@ class ExperimentTests(unittest.TestCase):
                     "issuer": Mock(),
                 },
             ),
+            patch("experiment.Path.home", return_value=self.home),
             patch("experiment.signal"),
             patch("experiment.validate_artifacts"),
             patch("experiment.preflight"),
@@ -95,3 +107,6 @@ class ExperimentTests(unittest.TestCase):
             event["pending_deletions"][0]["scheduled_deletion"], "2026-12-23"
         )
         self.assertNotIn("sensitive", stream.getvalue())
+        (path,) = self.home.rglob("*.jsonl")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertIn("inventory", json.loads(path.read_text()))
