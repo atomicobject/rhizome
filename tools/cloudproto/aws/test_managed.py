@@ -576,9 +576,17 @@ class _FakeEC2:
         out = [e for e in self._aws.enis.values() if sub_filter is None or e["SubnetId"] in sub_filter]
         return {"NetworkInterfaces": out}
 
-    def describe_instances(self, *, InstanceIds: list[str]) -> dict[str, Any]:
-        self._aws.record("ec2", "describe_instances", {"InstanceIds": InstanceIds})
-        insts = [self._aws.ec2_instances[i] for i in InstanceIds if i in self._aws.ec2_instances]
+    def describe_instances(self, **kwargs: Any) -> dict[str, Any]:
+        self._aws.record("ec2", "describe_instances", kwargs)
+        assert kwargs["IncludeManagedResources"] is True
+        if "InstanceIds" in kwargs:
+            ids = kwargs["InstanceIds"]
+        else:
+            filters = {f["Name"]: f["Values"] for f in kwargs["Filters"]}
+            assert filters["subnet-id"] == [NETWORK["HostSubnet"]]
+            assert "shutting-down" in filters["instance-state-name"]
+            ids = self._aws.ec2_instances
+        insts = [self._aws.ec2_instances[i] for i in ids if i in self._aws.ec2_instances]
         return {"Reservations": [{"Instances": insts}] if insts else []}
 
     def terminate_instances(self, **kwargs: Any) -> dict[str, Any]:
@@ -840,6 +848,7 @@ class _FakeECS:
             if not active_tasks:
                 for ci in list(self._aws.container_instances.values()):
                     iid = ci["ec2InstanceId"]
+                    self._aws.ec2_instances.pop(iid, None)
                     self._aws.enis = {
                         k: v
                         for k, v in self._aws.enis.items()
@@ -1690,6 +1699,35 @@ def test_plaintext_fallback_tmpfs_health_and_host_cap_enforcement(
     with pytest.raises(mod.ValidationError, match="does not belong to cluster"):
         m.stop(foreign_task)
     assert m.healthy(foreign_task) is False
+
+
+@pytest.mark.parametrize("failure", ["stop_tasks", "drain_hosts"])
+def test_close_preserves_managed_stack_until_tasks_and_physical_hosts_are_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    aws = FakeAWS()
+    m = mod.Managed(
+        FakeSession(aws), RUN_ID, BUCKET, NETWORK, runner=FakeRunner(aws),
+        drain_timeout_s=0.0, sleep_fn=lambda _: None,
+    )
+    m.create(make_artifacts_dir(tmp_path))
+    if failure == "drain_hosts":
+        aws.add_managed_host("i-hidden")
+        aws.container_instances.clear()
+        assert not m.hosts()
+    else:
+        def fail_stop():
+            raise mod.CleanupError("failed to stop a task")
+
+        monkeypatch.setattr(m, "_stop_all_cluster_tasks", fail_stop)
+    with pytest.raises(mod.CleanupError, match=failure):
+        m.close()
+    assert m.stack_name in aws.stacks
+    assert aws.terminated_ec2_instances == []
+    aws.ec2_instances.clear()
+    monkeypatch.undo()
+    m.close()
+    assert not aws.stacks
 
 
 def test_close_keeps_reservation_enis_if_stack_delete_fails(

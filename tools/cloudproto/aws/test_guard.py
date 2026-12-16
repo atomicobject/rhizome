@@ -2886,6 +2886,17 @@ class GuardTests(unittest.TestCase):
         guard = _new_guard(aws)
         guard.install()
 
+        stack = f"{TEST_RUN}-managed"
+        aws.stacks[stack] = {
+            "StackName": stack, "StackStatus": "CREATE_COMPLETE",
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}], "Outputs": [],
+        }
+        aws.stack_resources[stack] = {}
+        infra = f"{TEST_RUN}-ecs-infra-role"
+        aws.iam_roles[infra] = {
+            "RoleName": infra, "Arn": f"arn:aws:iam::{TEST_ACCOUNT}:role/{infra}",
+            "Tags": [{"Key": RUN_TAG_KEY, "Value": TEST_RUN}],
+        }
         aws.stuck_ecs_managed_retirement = True
         aws.ecs_clusters[TEST_RUN] = {
             "clusterName": TEST_RUN,
@@ -2917,6 +2928,9 @@ class GuardTests(unittest.TestCase):
         with self.assertRaises(ResidualResourcesError) as ctx:
             guard.close()
 
+        self.assertIn(stack, aws.stacks)
+        self.assertIn(infra, aws.iam_roles)
+        self.assertIn(f"{TEST_RUN}-cp", aws.ecs_capacity_providers)
         self.assertNotIn(stuck_host, aws.terminated_ec2_ids)
         self.assertFalse(ctx.exception.report.guard_removed)
         self.assertIn(f"{TEST_RUN}-expiry-cleanup", aws.lambdas)
@@ -3181,6 +3195,14 @@ class GuardTests(unittest.TestCase):
             return [res] if isinstance(res, str) else list(res)
 
         for label, doc in (("GuardPermissionsBoundary", boundary_doc), ("CleanupLambdaRole", inline_doc)):
+            protection = next(s for s in doc["Statement"] if s["Sid"] == "ProtectGuardIAM")
+            self.assertEqual(protection["Effect"], "Deny")
+            self.assertEqual(_actions_of(protection), {"iam:Delete*", "iam:DetachRolePolicy"})
+            self.assertEqual(set(_resources_of(protection)), {
+                f"arn:aws:iam::{TEST_ACCOUNT}:role/{TEST_RUN}-expiry-cleanup-role",
+                f"arn:aws:iam::{TEST_ACCOUNT}:role/{TEST_RUN}-expiry-scheduler-role",
+                f"arn:aws:iam::{TEST_ACCOUNT}:policy/{TEST_RUN}-guard-boundary",
+            })
             self.assertNotIn("lambda:ListFunctions", json.dumps(doc))
             dereg_stmts = [
                 s for s in doc["Statement"]
@@ -3782,6 +3804,21 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn(f"{TEST_RUN}-network", aws.stacks)
         self.assertTrue(guard.close().guard_removed)
         self.assertNotIn(f"{TEST_RUN}-guard", aws.stacks)
+
+    def test_guard_role_without_boundary_is_not_owned(self) -> None:
+        for suffix in ("expiry-cleanup-role", "expiry-scheduler-role"):
+            with self.subTest(role=suffix):
+                aws = FakeAWS()
+                guard = _new_guard(aws)
+                info = guard.install()
+                role = f"{TEST_RUN}-{suffix}"
+                del aws.iam_roles[role]["PermissionsBoundary"]
+                with self.assertRaises(ResidualResourcesError):
+                    guard.close()
+                self.assertIn(role, aws.iam_roles)
+                self.assertIn(info.schedule_name, aws.schedules)
+                self.assertIn(info.lambda_name, aws.lambdas)
+                self.assertIn(f"{TEST_RUN}-guard", aws.stacks)
 
     def test_foreign_guard_roles_block_stack_deletion_even_without_consumers(self) -> None:
         for suffix in ("expiry-cleanup-role", "expiry-scheduler-role"):

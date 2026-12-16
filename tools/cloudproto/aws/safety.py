@@ -29,6 +29,29 @@ def forecast():
     }
 
 
+def physical_host_count(ec2, subnet):
+    # ECS may deregister a container instance before EC2 releases its host.
+    response = ec2.describe_instances(
+        IncludeManagedResources=True,
+        Filters=[
+            {"Name": "subnet-id", "Values": [subnet]},
+            {
+                "Name": "instance-state-name",
+                "Values": [
+                    "pending",
+                    "running",
+                    "stopping",
+                    "stopped",
+                    "shutting-down",
+                ],
+            },
+        ],
+    )
+    if response.get("NextToken"):
+        raise RuntimeError("unexpected instance inventory size")
+    return sum(len(r["Instances"]) for r in response["Reservations"])
+
+
 def verify_account(session, expected):
     if not re.fullmatch("[0-9]{12}", expected) or session.region_name != REGION:
         raise ValueError("expected a confirmed account and the experiment region")

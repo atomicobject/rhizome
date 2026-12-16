@@ -88,6 +88,7 @@ Run teardown in this exact dependency order for a single verified account, regio
 	- Poll `ecs:ListTasks` across `RUNNING` and `PENDING` until both lists are empty.
 
 2. **Wait for ECS Managed Instances provider-managed host retirement.**
+	- Check both container instances and EC2 instances in the dedicated subnet with `IncludeManagedResources=True`. Retain the stack if task shutdown fails or either inventory remains nonempty.
 	- Paginate `ecs:ListContainerInstances(cluster=<run>, status=S)` for `S` in `ACTIVE`, `REGISTERING`, `DRAINING`, `DEREGISTERING`. Ignore `ClusterNotFoundException`.
 	- Poll until zero container instances remain. With `ScaleInAfter <= 60`, ECS terminates the managed hosts automatically after all tasks stop.
 	- Do not call `ec2:TerminateInstances`; fail the cleanup if managed instances refuse to retire before the deadline.

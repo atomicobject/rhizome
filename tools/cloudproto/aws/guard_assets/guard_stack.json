@@ -27,6 +27,25 @@
           "Version": "2012-10-17",
           "Statement": [
             {
+              "Sid": "ProtectGuardIAM",
+              "Effect": "Deny",
+              "Action": [
+                "iam:Delete*",
+                "iam:DetachRolePolicy"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/${RunId}-expiry-cleanup-role"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/${RunId}-expiry-scheduler-role"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:policy/${RunId}-guard-boundary"
+                }
+              ]
+            },
+            {
               "Sid": "DenyGuardStackDeletion",
               "Effect": "Deny",
               "Action": "cloudformation:DeleteStack",
@@ -697,6 +716,25 @@
                     },
                     {
                       "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:${RunId}-*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "ProtectGuardIAM",
+                  "Effect": "Deny",
+                  "Action": [
+                    "iam:Delete*",
+                    "iam:DetachRolePolicy"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/${RunId}-expiry-cleanup-role"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/${RunId}-expiry-scheduler-role"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:policy/${RunId}-guard-boundary"
                     }
                   ]
                 },

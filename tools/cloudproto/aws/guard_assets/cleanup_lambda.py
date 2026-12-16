@@ -1091,15 +1091,8 @@ class RunCleaner:
             )
 
         boundary = role.get("PermissionsBoundary")
-        if isinstance(boundary, dict):
-            boundary_arn = str(boundary.get("PermissionsBoundaryArn", ""))
-            expected_boundary = expected_guard_boundary_arn(self.account, self.run)
-            if boundary_arn != expected_boundary:
-                return (
-                    "ambiguous",
-                    role,
-                    f"role {role_name} boundary {boundary_arn!r} does not match expected {expected_boundary!r}",
-                )
+        if not isinstance(boundary, dict) or boundary.get("PermissionsBoundaryArn") != expected_guard_boundary_arn(self.account, self.run):
+            return ("ambiguous", role, f"role {role_name} has a missing or mismatched boundary")
 
         try:
             raw_tags = _paginate_next_token(
@@ -2719,12 +2712,14 @@ class RunCleaner:
                 errors.append(f"cloudformation:stack {stack_name} failed deletion")
 
     def _delete_workload_stacks(
-        self, actions: list[str], errors: list[str]
+        self, actions: list[str], errors: list[str], *, retain_managed: bool
     ) -> None:
         owned = self._list_owned_stacks(exclude_guard=True)
         names = {str(stack["StackName"]) for stack in owned}
         net_name = network_stack_name(self.run)
         names.discard(net_name)
+        if retain_managed:
+            names.discard(f"{self.run}-managed")
 
         wave1: list[str] = []
         for suffix in PRIMARY_WORKLOAD_SUFFIXES:
@@ -2797,7 +2792,7 @@ class RunCleaner:
                     errors.append(f"kms:schedule_key_deletion {key_id}: {exc}")
 
     def _delete_non_guard_lambdas_schedules_logs_iam(
-        self, actions: list[str], errors: list[str]
+        self, actions: list[str], errors: list[str], *, retain_managed: bool
     ) -> None:
         lam = self.client("lambda")
         owned_lambdas, ambiguous_lambdas = self._inspect_run_lambdas(exclude_guard=True)
@@ -2840,6 +2835,10 @@ class RunCleaner:
             except ClientError as exc:
                 if not is_not_found(exc):
                     errors.append(f"logs:delete_log_group {name}: {exc}")
+
+        if retain_managed:
+            # The provider may still need its infrastructure role to finish retiring hosts.
+            return
 
         iam = self.client("iam")
         roles, policies = self._list_owned_iam_roles_and_policies(exclude_guard=True)
@@ -3399,16 +3398,18 @@ class RunCleaner:
         errors: list[str] = []
 
         self._drain_and_delete_ecs(actions, errors)
+        retain_managed = bool(errors)
         self._terminate_direct_ec2_instances(actions, errors)
 
         self._empty_ecr_repositories(actions, errors, delete_repos=False)
         self._empty_all_owned_buckets(actions, errors, delete_buckets=False)
 
-        self._delete_workload_stacks(actions, errors)
+        self._delete_workload_stacks(actions, errors, retain_managed=retain_managed)
 
-        self._empty_ecr_repositories(actions, errors, delete_repos=True)
+        if not retain_managed:
+            self._empty_ecr_repositories(actions, errors, delete_repos=True)
         self._terminate_direct_ec2_instances(actions, errors)
-        self._delete_non_guard_lambdas_schedules_logs_iam(actions, errors)
+        self._delete_non_guard_lambdas_schedules_logs_iam(actions, errors, retain_managed=retain_managed)
         self._schedule_owned_kms_deletions(actions, errors)
 
         # Keep the 9 host-subnet reservation ENIs until after ECS and <run>-managed delete (AWS-01).

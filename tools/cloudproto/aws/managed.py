@@ -23,6 +23,11 @@ from typing import Any, Protocol
 import boto3
 from botocore.exceptions import ClientError
 
+if __package__:
+    from .safety import physical_host_count
+else:
+    from safety import physical_host_count
+
 MANAGED_DIR = Path(__file__).resolve().parent / "managed"
 STACK_TEMPLATE_PATH = MANAGED_DIR / "stack.yaml"
 READER_DOCKERFILE_PATH = MANAGED_DIR / "Dockerfile.reader"
@@ -1186,9 +1191,11 @@ class Managed:
                 errors.append(f"{label}: {exc}")
                 return False
 
-        if stack is not None:
+        if stack is not None and not (
             run_step("stop_tasks", self._stop_all_cluster_tasks)
-            run_step("drain_hosts", self._wait_for_zero_hosts)
+            and run_step("drain_hosts", self._wait_for_zero_hosts)
+        ):
+            raise CleanupError("; ".join(errors))
         run_step("task_definitions", self._cleanup_task_definitions)
         run_step("vault_task_roles", self._cleanup_vault_task_roles)
         if stack is not None:
@@ -2161,11 +2168,12 @@ class Managed:
         deadline = self._monotonic() + self._drain_timeout_s
         while True:
             remaining = self.hosts()
-            if not remaining:
+            physical = physical_host_count(self._ec2, self.network.host_subnet)
+            if not remaining and physical == 0:
                 return
             if self._monotonic() >= deadline:
                 raise CleanupError(
-                    f"timed out waiting for ECS Managed Instances retirement in {self.cluster_name}: {remaining}"
+                    f"timed out waiting for ECS Managed Instances retirement in {self.cluster_name}: {remaining}, physical={physical}"
                 )
             self._sleep(self._poll_interval_s)
 

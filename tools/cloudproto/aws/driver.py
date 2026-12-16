@@ -15,6 +15,7 @@ from threading import Lock
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fleet import Fleet
 from protocol import DEFAULT_CHUNK_BYTES, snapshot_chunks
+from safety import physical_host_count
 from trials import Trials, decode_probes, duration, require
 
 SCALE_OUT_FIXTURES = (4000,) + (16,) * 7
@@ -301,25 +302,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
         ec2 = session.client("ec2")
 
         def physical_hosts():
-            # ECS may deregister a container instance before EC2 releases its host.
-            response = ec2.describe_instances(
-                IncludeManagedResources=True,
-                Filters=[
-                    {"Name": "subnet-id", "Values": [guard.network["HostSubnet"]]},
-                    {
-                        "Name": "instance-state-name",
-                        "Values": [
-                            "pending",
-                            "running",
-                            "stopping",
-                            "stopped",
-                            "shutting-down",
-                        ],
-                    },
-                ],
-            )
-            require(not response.get("NextToken"), "unexpected instance inventory size")
-            return sum(len(r["Instances"]) for r in response["Reservations"])
+            return physical_host_count(ec2, guard.network["HostSubnet"])
 
         trials = Trials(fleet, probes, emit, limits.check, host_count=physical_hosts)
         if runtime == "managed":
