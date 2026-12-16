@@ -3,7 +3,8 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
-from driver import Connector, Revision, check_transport
+from driver import Connector, Revision, check_transport, transport_delta
+from mailbox_transport import MailboxMetrics
 from trials import Probe
 
 
@@ -14,6 +15,7 @@ class ConnectorTests(unittest.TestCase):
         self.key = Mock()
         self.key.wrap.return_value = b"opaque"
         self.mail = Mock()
+        self.mail.metrics = MailboxMetrics()
         self.mail.exchange.return_value = {"answer": "ciphertext"}
         self.rev = Revision(
             "a",
@@ -54,6 +56,7 @@ class ConnectorTests(unittest.TestCase):
         def start(exchange, verify, wrap, ciphertext, authorize):
             verify(b"nonce", b"doc", b"pub")
             exchange({"challenge": "sealed"})
+            self.mail.metrics = MailboxMetrics(substituted_refs=1, substituted_bytes=6)
             wrap(b"doc", b"secret")
             wrap(b"doc", None)
 
@@ -74,6 +77,17 @@ class ConnectorTests(unittest.TestCase):
             self.connector("a", 1, check)
         self.key.wrap.assert_called_once()
         self.mail.exchange.assert_not_called()
+
+    def test_reference_counts_invalidate_cold_upload_and_warm_refetch(self):
+        baseline = MailboxMetrics()
+        after = MailboxMetrics(
+            substituted_refs=1, substituted_bytes=11, relay_guest_ms=5
+        )
+        self.assertEqual(transport_delta(baseline, after, 11)["relay_guest_ms"], 5)
+        with self.assertRaises(RuntimeError):
+            transport_delta(baseline, baseline, 11)
+        with self.assertRaises(RuntimeError):
+            transport_delta(baseline, after, 0)
 
     def test_transport_leak(self):
         for leaked in ("secret", base64.b64encode(b"secret").decode()):

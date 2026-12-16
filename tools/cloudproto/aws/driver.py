@@ -68,6 +68,32 @@ def check_transport(frame, canaries):
             raise RuntimeError("canary in relay traffic")
 
 
+def transport_delta(before, after, expected_bytes):
+    """Require the client to have sent only references to in-region objects."""
+    count = after.substituted_refs - before.substituted_refs
+    size = after.substituted_bytes - before.substituted_bytes
+    require(
+        count == int(expected_bytes > 0) and size == expected_bytes,
+        "unexpected snapshot transfer",
+    )
+    return {
+        field: getattr(after, field) - getattr(before, field)
+        for field in (
+            "exchanges",
+            "s3_gets",
+            "s3_puts",
+            "bind_ms",
+            "in_put_ms",
+            "out_poll_ms",
+            "substituted_bytes",
+            "relay_guest_ms",
+            "relay_object_fetch_ms",
+            "relay_object_bytes",
+            "relay_total_ms",
+        )
+    }
+
+
 class Channel:
     def __init__(self, protocol, mailbox, revision, check, emit):
         self.protocol = protocol
@@ -145,7 +171,9 @@ class Connector:
 
         authorize()
         start = time.monotonic()
+        before = mailbox.metrics
         session.start(channel.exchange, verify, wrap, revision.ciphertext, authorize)
+        transfer = transport_delta(before, mailbox.metrics, len(revision.ciphertext))
         require(
             "release_ms" in stages and "challenge_ms" in stages, "incomplete bootstrap"
         )
@@ -154,12 +182,14 @@ class Connector:
             session_ms=duration(start),
             relay_ms=channel.transport_ms,
             **stages,
+            **transfer,
         )
         return channel
 
 
 def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits, emit):
     from attest import VaultKey
+
     from identity import Identity
     from mailbox_transport import Mailbox
 
@@ -207,8 +237,17 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
             if len(rev.probes) == 4000:
                 trials.cold(rev.vault, 0)
             trials.cold(rev.vault, 1)
+            trials._pair(rev.vault, 0)
+            mailbox = connector.targets[rev.vault][1]
             for clients in (1, 4):
+                before = mailbox.metrics
                 trials.warm(rev.vault, clients)
+                emit(
+                    "warm_transport",
+                    clients=clients,
+                    notes=len(rev.probes),
+                    **transport_delta(before, mailbox.metrics, 0),
+                )
             fleet.drain(rev.vault)
         backend.floor(0)
         trials._hosts(0)
