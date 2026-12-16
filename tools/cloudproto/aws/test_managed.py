@@ -575,7 +575,7 @@ class _FakeECS:
         self._aws.task_def_revs[fam] = rev
         arn = f"arn:aws:ecs:{REGION}:{self._aws.account_id}:task-definition/{fam}:{rev}"
         td = copy.deepcopy(kwargs)
-        td.pop("tags", None)
+
         td["taskDefinitionArn"] = arn
         td["revision"] = rev
         td["status"] = "ACTIVE"
@@ -680,6 +680,9 @@ class _FakeECS:
             if td["family"].startswith(familyPrefix) and td["status"] == status
         ]
         return {"taskDefinitionArns": arns}
+
+    def list_tags_for_resource(self, *, resourceArn: str) -> dict[str, Any]:
+        return {"tags": self._aws.task_defs[resourceArn].get("tags", [])}
 
     def deregister_task_definition(self, *, taskDefinition: str) -> dict[str, Any]:
         self._aws.record("ecs", "deregister_task_definition", {"taskDefinition": taskDefinition})
@@ -1311,3 +1314,14 @@ def test_close_fails_loudly_on_task_definition_or_ecr_delete_errors(
     msg = str(exc_info.value)
     assert "task_definitions" in msg
     assert "ecr_empty" in msg
+
+
+def test_managed_cleanup_refuses_unowned_stack(tmp_path: Path):
+    aws = FakeAWS()
+    managed = mod.Managed(FakeSession(aws), RUN_ID, BUCKET, NETWORK, runner=FakeRunner(aws))
+    managed.create(make_artifacts_dir(tmp_path))
+    aws.stacks[managed.stack_name]["Tags"] = []
+    with pytest.raises(mod.CleanupError, match="ownership"):
+        managed.close()
+    assert managed.stack_name in aws.stacks
+    assert len(aws.enis) == 9

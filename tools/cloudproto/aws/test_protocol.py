@@ -354,12 +354,12 @@ class SessionUnitTests(unittest.TestCase):
                 exchange_calls = 0
                 auth_calls = 0
 
-                def exchange(msg: dict[str, Any]) -> dict[str, Any]:
+                def exchange(msg: dict[str, Any], guest=guest) -> dict[str, Any]:
                     nonlocal exchange_calls
                     exchange_calls += 1
                     return guest.exchange(msg)
 
-                def authorize() -> None:
+                def authorize(fail_on_call=fail_on_call) -> None:
                     nonlocal auth_calls
                     auth_calls += 1
                     if auth_calls == fail_on_call:
@@ -443,7 +443,7 @@ class SessionUnitTests(unittest.TestCase):
                     body = sess.request(guest.exchange, "u1", "read", ids[0], lambda: None)
                     assert isinstance(body, bytes)
                     bodies.append(body)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - collect thread failures for the test
                 errors.append(exc)
 
         rthreads = [threading.Thread(target=worker) for _ in range(4)]
@@ -528,7 +528,7 @@ class RealGuestDockerInteropTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         if shutil.which("docker") is None:
             raise unittest.SkipTest("docker unavailable")
-        if subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        if subprocess.run(["docker", "info"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
             raise unittest.SkipTest("docker daemon unavailable")
 
         cls.tmp_dir = tempfile.TemporaryDirectory(prefix="cloudproto-py-interop-")
@@ -590,7 +590,7 @@ class RealGuestDockerInteropTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         if hasattr(cls, "image_tag"):
-            subprocess.run(["docker", "image", "rm", "-f", cls.image_tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["docker", "image", "rm", "-f", cls.image_tag], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if hasattr(cls, "tmp_dir"):
             cls.tmp_dir.cleanup()
 
@@ -637,10 +637,7 @@ class RealGuestDockerInteropTests(unittest.TestCase):
 
     def _close_guest(self, proc: subprocess.Popen[bytes]) -> bytes:
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
-        try:
-            proc.stdin.close()
-        except Exception:
-            pass
+        proc.stdin.close()
         stderr = proc.stderr.read()
         proc.stdout.close()
         proc.stderr.close()
@@ -778,7 +775,7 @@ class RealGuestDockerInteropTests(unittest.TestCase):
                     assert isinstance(found, list) and len(found) == 1
                     got = sess.request(exchange, f"u{idx}", "read", found[0], lambda: None)
                     assert got == want
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - collect thread failures for the test
                     errors.append(exc)
 
             threads = [threading.Thread(target=warm_worker, args=(i,)) for i in range(4)]

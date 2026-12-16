@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import gzip
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import stat
 import struct
@@ -13,6 +11,8 @@ import subprocess
 import tempfile
 import urllib.request
 import zlib
+from dataclasses import dataclass
+from pathlib import Path
 
 EIF_MAGIC = b".eif"
 EIF_VERSION = 4
@@ -731,6 +731,7 @@ def compile_guest_init(source_dir: Path, cache_dir: Path) -> Path:
             ".",
         ],
         cwd=str(source_dir),
+        check=False,
         env=env,
         capture_output=True,
         text=True,

@@ -155,7 +155,7 @@ def _is_exact_int(value: Any) -> bool:
 
 def _validate_label(value: Any, name: str) -> str:
     if not isinstance(value, str):
-        raise ValueError(f"{name} must be a string")
+        raise TypeError(f"{name} must be a string")
     raw = value.encode("utf-8")
     if not raw or len(raw) > MAX_LABEL_BYTES or value in (".", ".."):
         raise ValueError(f"invalid {name}")
@@ -169,7 +169,7 @@ def _validate_label(value: Any, name: str) -> str:
 
 def _validate_token(value: Any, name: str) -> str:
     if not isinstance(value, str):
-        raise ValueError(f"{name} must be a string")
+        raise TypeError(f"{name} must be a string")
     raw = value.encode("utf-8")
     if not raw or len(raw) > MAX_TOKEN_BYTES or value in (".", "..") or ".." in value:
         raise ValueError(f"invalid {name}")
@@ -183,7 +183,7 @@ def _validate_token(value: Any, name: str) -> str:
 
 def _validate_operation_value(operation: str, value: Any) -> str:
     if not isinstance(value, str):
-        raise ValueError("value must be a string")
+        raise TypeError("value must be a string")
     if operation == "search":
         trimmed = value.strip()
         if not trimmed or len(trimmed.encode("utf-8")) > MAX_QUERY_BYTES:
@@ -285,7 +285,7 @@ class Session:
         self._signing_key = signing_key
 
         if isinstance(grant_ttl, bool) or not isinstance(grant_ttl, (int, float)):
-            raise ValueError("grant_ttl must be numeric")
+            raise TypeError("grant_ttl must be numeric")
         if not math.isfinite(grant_ttl) or grant_ttl <= 0 or grant_ttl > MAX_GRANT_TTL_SECONDS:
             raise ValueError(f"grant_ttl must be in (0, {MAX_GRANT_TTL_SECONDS}]")
         self._grant_ttl = float(grant_ttl)
@@ -673,7 +673,7 @@ class Session:
                 authorize()
 
             now_ms = int(self._clock() * 1000)
-            ttl_ms = int(round(self._grant_ttl * 1000))
+            ttl_ms = round(self._grant_ttl * 1000)
             if now_ms <= 0 or ttl_ms <= 0 or ttl_ms > MAX_GRANT_TTL_MS:
                 raise GrantExpiredError("invalid grant deadline window")
             issued_at_ms = now_ms

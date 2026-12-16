@@ -1,0 +1,37 @@
+# Confidential vault reader experiment
+
+[The feasibility plan](../../../docs/efforts/2026-12-16-16-26-rhizome-cloud-aws-feasibility.md) compares ECS confidential tasks and self-managed Firecracker confidential sandboxes. This is a synthetic, read-only experiment. Keep customer data and production credentials out of it.
+
+## Build and test without an AWS session
+
+Run these commands from the repository root with Go, Docker with Linux ARM64 support, OpenSSL, uv and Python 3.12. The build downloads public dependencies and builder images. The guest requires a Linux memory filesystem and disabled swap. On Linux set SSL_CERT_FILE to the system CA bundle if /etc/ssl/cert.pem is missing.
+
+```sh
+awsdir=tools/cloudproto/aws
+work=$(mktemp -d)
+"$awsdir/build.sh" "$work/artifacts"
+uv run --no-project --python 3.12 --with-requirements "$awsdir/requirements.txt" python -B -m pytest -p no:cacheprovider -q "$awsdir"
+go test -mod=vendor -tags fts5 -race -count=1 ./tools/cloudproto/...
+for component in authorizer recipient relay direct/guestinit; do
+  (cd "$awsdir/$component" && go vet ./... && go test -race -count=1 ./...) || exit 1
+done
+(cd "$awsdir/authorizer" && go test -tags cloudproto_always_allow -race -count=1 ./...)
+python3 "$awsdir/experiment.py" preview
+```
+
+The 4,000-note test connects the workstation driver, Go relay, ARM64 reader and SQLite. It uses a local S3 test server and a separate test recipient. The build script excludes the test recipient. Passing this test establishes framing, authorization flow and exact readback. It cannot establish AWS policy enforcement, isolation from a compromised host or cloud latency.
+
+## Trust and measurement
+
+- The workstation publishes a sealed revision and runs the trusted issuer. It must remain available when the reader fleet reaches zero. The controller tracks one generation per vault in memory. Restarting the driver requires cleanup and a new run.
+- [Identity](identity.md) requires a Go Lambda decision and an independent Verified Permissions token decision. The issuer also checks local revocation. A compromised reader can access its own vault. Every user sharing that reader must be allowed to see the entire vault.
+- [Attestation](ATTESTATION.md) checks the signed document, recipient, nonce and measurements. The guest proves possession of a new session secret before it receives the second signed envelope. The trusted publisher and operator can see synthetic plaintext. Exclude their compromise from any conclusions.
+- The [S3 mailbox](MAILBOX_TRANSPORT.md) carries signed bootstrap messages and encrypted operations. Publish each sealed snapshot in 4 MiB objects. A cold restore must use the expected count and byte total. Warm operations still use S3 for mailbox traffic. Relay-reported timing is diagnostic, since the relay can lie.
+- A cold sample starts before authorization. Report time to first search separately from time through verified note readback. Four concurrent clients queue on one ordered session per vault. Do not interpret that workload as parallel SQL execution. Compare the same fixture sizes and query shapes. Treat unanswered requests, wrong content, failed denials or cleanup errors as failed trials.
+- [Managed ECS](managed/README.md) and [self-managed Firecracker](direct/README.md) use different launch mechanisms. ECS task loss establishes reader recovery only. The Firecracker trial terminates an owned host to measure recovery.
+
+## Live prerequisites
+
+Use an independently verified account ID, the named Rhizome CLI profile and the experiment's US East (N. Virginia) region. Keep run IDs and inventory locally. The default preview makes no AWS calls. The forecast is a planning allowance, not a billing limit. It applies to a single invocation. Recalculate the remaining budget before any retry.
+
+Do not run a workload until the independent cleanup guard has passed its interruption rehearsal and implementation review. Stop if the trial needs changes to shared IAM roles or other pre-existing resources. KMS deletion is delayed. Record pending keys and scheduled deletion dates separately from deleted resources.

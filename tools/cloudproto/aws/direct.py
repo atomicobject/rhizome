@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from enum import Enum
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import shlex
 import tempfile
 import time
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
 from typing import Any
 
 import boto3
@@ -102,7 +102,7 @@ class NetworkConfig:
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> NetworkConfig:
         if not isinstance(raw, dict):
-            raise ValueError("network must be a dict")
+            raise TypeError("network must be a dict")
         missing = [k for k in REQUIRED_NETWORK_KEYS if k not in raw]
         if missing:
             raise ValueError(f"network missing required keys: {', '.join(missing)}")
@@ -949,7 +949,13 @@ class Direct:
     def _describe_stack_or_none(self) -> dict[str, Any] | None:
         try:
             stacks = self._cfn.describe_stacks(StackName=self.stack_name).get("Stacks", [])
-            return stacks[0] if stacks else None
+            if not stacks:
+                return None
+            stack = stacks[0]
+            tags = {tag["Key"]: tag["Value"] for tag in stack.get("Tags", [])}
+            if stack.get("StackName") != self.stack_name or tags.get("RunId") != self.run:
+                raise DirectError("direct stack ownership mismatch")
+            return stack
         except ClientError as exc:
             msg = str(exc)
             if _client_error_code(exc) == "ValidationError" and "does not exist" in msg:
@@ -1122,7 +1128,7 @@ class Direct:
                         image_id=str(inst.get("ImageId", self._ledger.host_ami_id)),
                         launch_template_id=self._ledger.launch_template_id,
                         launch_template_version=self._ledger.launch_template_version,
-                        created_at_utc=datetime.now(timezone.utc).isoformat(),
+                        created_at_utc=datetime.now(UTC).isoformat(),
                         instance_id=iid,
                         status="confirmed",
                     )
@@ -1376,7 +1382,7 @@ class Direct:
                 image_id=self._ledger.host_ami_id,
                 launch_template_id=self._ledger.launch_template_id,
                 launch_template_version=self._ledger.launch_template_version,
-                created_at_utc=datetime.now(timezone.utc).isoformat(),
+                created_at_utc=datetime.now(UTC).isoformat(),
                 instance_id=None,
                 status="dispatched",
             )
@@ -1668,13 +1674,13 @@ class Direct:
             )
             if to_term:
                 self._terminate_and_wait(to_term)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - attempt every independent cleanup
             errors.append(f"EC2 host cleanup failed: {exc}")
 
         try:
             s3_errors = self._delete_run_s3_objects()
             errors.extend(s3_errors)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - attempt every independent cleanup
             errors.append(f"S3 bootstrap cleanup failed: {exc}")
 
         try:
@@ -1682,7 +1688,7 @@ class Direct:
             if stack is not None and stack.get("StackStatus") != "DELETE_COMPLETE":
                 self._cfn.delete_stack(StackName=self.stack_name)
                 self._wait_for_stack({"DELETE_COMPLETE"})
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - attempt every independent cleanup
             errors.append(f"CloudFormation stack {self.stack_name} cleanup failed: {exc}")
 
         try:
@@ -1693,7 +1699,7 @@ class Direct:
             ]
             if remaining_hosts:
                 errors.append(f"residual EC2 hosts remain: {remaining_hosts}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - attempt every independent cleanup
             errors.append(f"residual EC2 inventory check failed: {exc}")
 
         if errors:

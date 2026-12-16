@@ -1098,6 +1098,9 @@ class Managed:
         return True
 
     def close(self) -> None:
+        if self._describe_stack_if_exists() is None:
+            self._delete_reservation_enis()
+            return
         errors: list[str] = []
 
         def run_step(label: str, fn: Callable[[], None]) -> bool:
@@ -1446,6 +1449,8 @@ class Managed:
             return None
         if stacks[0].get("StackStatus") == "DELETE_COMPLETE":
             return None
+        if stacks[0].get("StackName") != self.stack_name or _tags_to_dict(stacks[0].get("Tags")).get("RunId") != self.run:
+            raise CleanupError("managed stack ownership mismatch")
         return stacks[0]
 
     def _ensure_stack(
@@ -1700,6 +1705,9 @@ class Managed:
         trust_doc = json.dumps(build_task_trust_policy(account_id, self.region), sort_keys=True)
         try:
             resp = self._iam.get_role(RoleName=role_name)
+            tags = _tags_to_dict(resp["Role"].get("Tags"))
+            if tags.get("RunId") != self.run or tags.get("Vault") != vault or tags.get("Role") != "reader-task":
+                raise ManagedError("refusing to change a role outside this run")
             role_arn = str(resp["Role"]["Arn"])
         except ClientError as exc:
             if _client_error_code(exc) != "NoSuchEntity":
@@ -2038,7 +2046,10 @@ class Managed:
             if next_token:
                 kwargs["nextToken"] = next_token
             resp = self._ecs.list_task_definitions(**kwargs)
-            arns.extend(str(a) for a in (resp.get("taskDefinitionArns") or []))
+            for arn in resp.get("taskDefinitionArns") or []:
+                tags = self._ecs.list_tags_for_resource(resourceArn=arn).get("tags")
+                if _tags_to_dict(tags).get("RunId") == self.run:
+                    arns.append(arn)
             next_token = resp.get("nextToken")
             if not next_token:
                 break
@@ -2064,6 +2075,10 @@ class Managed:
 
         for role_name in sorted(role_names):
             try:
+                role = self._iam.get_role(RoleName=role_name)["Role"]
+                tags = _tags_to_dict(role.get("Tags"))
+                if tags.get("RunId") != self.run or tags.get("Role") != "reader-task":
+                    continue
                 pol_marker: str | None = None
                 while True:
                     pol_kwargs: dict[str, Any] = {"RoleName": role_name}

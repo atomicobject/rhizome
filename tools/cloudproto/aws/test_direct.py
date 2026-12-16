@@ -4,7 +4,6 @@ import base64
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
 import re
 import socket
 import struct
@@ -12,10 +11,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+from pathlib import Path
 from typing import Any
 
-from botocore.exceptions import ClientError
 import pytest
+from botocore.exceptions import ClientError
 
 AWS_DIR = Path(__file__).resolve().parent
 DIRECT_DIR = AWS_DIR / "direct"
@@ -633,18 +633,18 @@ def offline_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     session = FakeSession(state)
 
     def make_direct(**kwargs):
-        defaults = dict(
-            state_dir=tmp_path / "state",
-            cache_dir=tmp_path / "cache",
-            kernel_assets=kernel_assets,
-            firecracker_tarball=fc_tgz,
-            guest_init_bin=guest_init,
-            poll_interval=0.0,
-            host_ready_timeout=5.0,
-            terminate_timeout=5.0,
-            stack_timeout=5.0,
-            ssm_timeout=5.0,
-        )
+        defaults = {
+            "state_dir": tmp_path / "state",
+            "cache_dir": tmp_path / "cache",
+            "kernel_assets": kernel_assets,
+            "firecracker_tarball": fc_tgz,
+            "guest_init_bin": guest_init,
+            "poll_interval": 0.0,
+            "host_ready_timeout": 5.0,
+            "terminate_timeout": 5.0,
+            "stack_timeout": 5.0,
+            "ssm_timeout": 5.0,
+        }
         defaults.update(kwargs)
         return Direct(session, state.run, state.bucket, state.network, **defaults)
 
@@ -1262,7 +1262,7 @@ def test_host_vsock_unix_bridge_raw_stream_and_health_probe():
             while not stop_fc.is_set():
                 try:
                     conn, _ = fc_srv.accept()
-                except socket.timeout:
+                except TimeoutError:
                     continue
                 except OSError:
                     break
@@ -1331,3 +1331,13 @@ def test_host_vsock_unix_bridge_raw_stream_and_health_probe():
 
         assert "CONNECT 5001" in seen_connects
         assert "CONNECT 5000" in seen_connects
+
+
+def test_direct_cleanup_refuses_unowned_stack(offline_env):
+    state = offline_env["state"]
+    direct = offline_env["make_direct"]()
+    direct.create(offline_env["artifacts"])
+    state.stacks[direct.stack_name]["Tags"] = []
+    with pytest.raises(DirectCleanupError, match="ownership"):
+        direct.close()
+    assert direct.stack_name in state.stacks

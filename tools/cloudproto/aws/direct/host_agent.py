@@ -6,7 +6,6 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import platform
 import re
 import signal
@@ -17,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 NE_DEV_PATH = "/dev/nitro_enclaves"
 NE_SYSFS_DIR = Path("/sys/class/misc/nitro_enclaves")
@@ -294,7 +294,7 @@ def probe_guest_health(
         data = json.loads(raw.decode("utf-8"))
         if isinstance(data, dict):
             return data
-    except Exception:
+    except (OSError, ValueError, RuntimeError):
         return None
     return None
 
@@ -388,8 +388,8 @@ class VsockUnixBridge:
             t2.start()
             t1.join()
             t2.join()
-        except Exception:
-            pass
+        except (OSError, RuntimeError):
+            return
         finally:
             try:
                 client.close()
@@ -408,7 +408,7 @@ class VsockUnixBridge:
         while not self._stop.is_set():
             try:
                 client, _ = self._server.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -752,8 +752,8 @@ def main(argv: list[str] | None = None) -> int:
             bridge.bind()
             bridge.serve_forever()
             return 0
-    except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}))
+    except Exception as exc:  # noqa: BLE001 - redact arbitrary host failures
+        print(json.dumps({"ok": False, "error": type(exc).__name__}))
         return 1
     return 1
 
