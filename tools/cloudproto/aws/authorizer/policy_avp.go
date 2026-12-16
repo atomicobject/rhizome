@@ -29,7 +29,7 @@ type avpEvaluator struct {
 
 func newRuntimeEvaluator(ctx context.Context) (evaluator, error) {
 	storeID := strings.TrimSpace(os.Getenv("POLICY_STORE_ID"))
-	if !validIdentifier(storeID, false) {
+	if !validIdentifier(storeID, "") {
 		return nil, errors.New("POLICY_STORE_ID must be a valid opaque identifier")
 	}
 	cfg, err := config.LoadDefaultConfig(ctx)
@@ -49,7 +49,7 @@ func newAVPEvaluator(client avpClient, policyStoreID, principalType, actionType,
 	if client == nil {
 		return nil, errors.New("verified permissions client is required")
 	}
-	if !validIdentifier(policyStoreID, false) {
+	if !validIdentifier(policyStoreID, "") {
 		return nil, errors.New("policyStoreID is invalid")
 	}
 	if !validCedarType(principalType) || !validCedarType(actionType) || !validCedarType(resourceType) {
@@ -98,7 +98,7 @@ func validCedarType(s string) bool {
 	}
 	parts := strings.Split(s, "::")
 	for _, part := range parts {
-		if !validIdentifier(part, false) {
+		if !validIdentifier(part, "") {
 			return false
 		}
 	}

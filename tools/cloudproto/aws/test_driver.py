@@ -3,7 +3,7 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
-from driver import Connector, Revision, check_transport, transport_delta
+from driver import Connector, Revision, check_transport, checked_transfer_delta
 from mailbox_transport import MailboxMetrics
 from trials import Probe
 
@@ -83,11 +83,11 @@ class ConnectorTests(unittest.TestCase):
         after = MailboxMetrics(
             substituted_refs=1, substituted_bytes=11, relay_guest_ms=5
         )
-        self.assertEqual(transport_delta(baseline, after, 11)["relay_guest_ms"], 5)
+        self.assertEqual(checked_transfer_delta(baseline, after, 11)["relay_guest_ms"], 5)
         with self.assertRaises(RuntimeError):
-            transport_delta(baseline, baseline, 11)
+            checked_transfer_delta(baseline, baseline, 11)
         with self.assertRaises(RuntimeError):
-            transport_delta(baseline, after, 0)
+            checked_transfer_delta(baseline, after, 0)
 
     def test_transport_leak(self):
         for leaked in ("secret", base64.b64encode(b"secret").decode()):

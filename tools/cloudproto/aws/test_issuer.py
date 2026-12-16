@@ -10,7 +10,7 @@ class IssuerTests(unittest.TestCase):
         resources = issuer_template(run, principal)["Resources"]
         role = resources["Issuer"]["Properties"]
         self.assertEqual(role["PermissionsBoundary"], {"Ref": "Boundary"})
-        self.assertEqual(role["ManagedPolicyArns"], [{"Ref": "Boundary"}])
+        self.assertNotIn("ManagedPolicyArns", role)
         (trust,) = role["AssumeRolePolicyDocument"]["Statement"]
         self.assertEqual(trust["Principal"], {"AWS": principal})
         (rights,) = resources["Boundary"]["Properties"]["PolicyDocument"]["Statement"]

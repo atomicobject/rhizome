@@ -259,6 +259,17 @@ def _check_outer_response(resp: Any, expected_op: str) -> dict[str, Any]:
     return resp
 
 
+def snapshot_chunks(ciphertext: bytes, size: int = DEFAULT_CHUNK_BYTES):
+    for offset in range(0, len(ciphertext), size):
+        yield ciphertext[offset:offset + size]
+
+
+def _milliseconds(value):
+    if value is not None and (type(value) not in (int, float) or not 0 <= value < math.inf):
+        raise AuthenticationError("malformed guest timing")
+    return value
+
+
 class Session:
     """Confidential client session binding one guest lease, sequence, and key set."""
 
@@ -293,6 +304,9 @@ class Session:
         if not _is_exact_int(chunk_size) or chunk_size <= 0 or chunk_size > MAX_CHUNK_BYTES:
             raise ValueError(f"chunk_size must be in [1, {MAX_CHUNK_BYTES}]")
         self._chunk_size = chunk_size
+        self.peak_rss_kib = None
+        self.open_ms = None
+        self.query_ms = None
 
         if clock is not None and not callable(clock):
             raise TypeError("clock must be callable")
@@ -537,7 +551,8 @@ class Session:
         )
         open_sig = self._signing_key.sign(open_transcript)
 
-        first_chunk = ciphertext[: self._chunk_size]
+        chunks = snapshot_chunks(ciphertext, self._chunk_size)
+        first_chunk = next(chunks)
         resp = _check_outer_response(
             exchange({
                 "v": PROTOCOL_VERSION,
@@ -554,13 +569,11 @@ class Session:
         )
 
         offset = len(first_chunk)
-        while offset < ciphertext_len:
+        for chunk in chunks:
             if resp.get("done") is not False:
                 raise StaleReplyError("guest reported premature open completion")
             if not _is_exact_int(resp.get("received")) or resp.get("received") != offset:
                 raise StaleReplyError("guest reported mismatched chunk offset")
-            end = min(offset + self._chunk_size, ciphertext_len)
-            chunk = ciphertext[offset:end]
             resp = _check_outer_response(
                 exchange({
                     "v": PROTOCOL_VERSION,
@@ -572,7 +585,7 @@ class Session:
                 }),
                 "open_chunk",
             )
-            offset = end
+            offset += len(chunk)
 
         if resp.get("done") is not True:
             raise StaleReplyError("guest did not finalize open after full ciphertext")
@@ -595,6 +608,11 @@ class Session:
 
         authorize()
 
+        rss = ack.get("peak_rss_kib")
+        if rss is not None and (not _is_exact_int(rss) or rss < 1):
+            raise AuthenticationError("invalid reader footprint")
+        self.peak_rss_kib = rss
+        self.open_ms = _milliseconds(ack.get("open_ms"))
         self._recipient_key_hash = recipient_key_hash
         self._c2g = AESGCM(c2g_key)
         self._g2c = g2c
@@ -781,6 +799,7 @@ class Session:
             if inner.get("revision") != self._revision:
                 raise StaleReplyError("reply revision does not match session revision")
 
+            self.query_ms = _milliseconds(inner.get("query_ms"))
             if operation == "search":
                 ids = inner.get("ids")
                 if not isinstance(ids, list) or not all(isinstance(item, str) and item for item in ids):

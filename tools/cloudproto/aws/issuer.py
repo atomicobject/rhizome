@@ -14,8 +14,6 @@ def issuer_template(run, principal):
         principal,
     ):
         raise ValueError("unsupported operator principal")
-    # The boundary permits creation of a challenge. Each key policy separately
-    # denies decrypt without matching measurements and vault context.
     policy = issuer_permissions_boundary(principal.split(":")[4], "us-east-1", run)
     name = run + "-issuer"
     return {
@@ -31,7 +29,6 @@ def issuer_template(run, principal):
                     "Tags": [{"Key": "RunId", "Value": run}],
                     "AssumeRolePolicyDocument": issuer_trust_policy(principal),
                     "PermissionsBoundary": {"Ref": "Boundary"},
-                    "ManagedPolicyArns": [{"Ref": "Boundary"}],
                 },
             },
         },

@@ -89,10 +89,10 @@ class Trials:
             self.fleet.drain(vault)
 
     def warm(self, vault, clients, samples=100):
-        # Reuse only IDs verified against exact bytes in the current activation.
         probes = self.probes[vault]
         indices = [n * (len(probes) - 1) // 11 for n in range(12)]
         unique = [(probes[i].query, [self._pair(vault, i)[0]]) for i in indices]
+        oracle = {probe.body for probe in probes}
         broad = []
         for term in ("revision", "synthetic", "topic", "note"):
             ids = self.fleet.request("u1", vault, "search", term)
@@ -101,7 +101,10 @@ class Trials:
             )
             for note in ids:
                 raw = self.fleet.request("u1", vault, "read", note)
-                require(term.encode() in raw.lower(), "unexpected broad match")
+                require(
+                    raw in oracle and term.encode() in raw.lower(),
+                    "unexpected broad match",
+                )
             broad.append((term, ids))
 
         def measure(i):
@@ -157,7 +160,6 @@ class Trials:
         self.fleet.drain(a)
 
     def scaling(self, direct):
-        # Each new vault receives its own keys. Stop as soon as the pool grows.
         self.set_floor(1)
         active = []
         for vault in self.probes:

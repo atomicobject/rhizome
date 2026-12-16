@@ -171,6 +171,7 @@ func (g *Guest) finalizeOpenLocked(ctx context.Context, op string, vaultKeyEnvel
 	ackPlain, err := json.Marshal(openAckPlaintext{
 		NextChallenge: base64.StdEncoding.EncodeToString(nextChallenge[:]),
 		OpenMS:        openMS,
+		PeakRSSKiB:    peakRSSKiB(),
 	})
 	if err != nil {
 		_ = reader.Close()

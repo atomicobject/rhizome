@@ -102,7 +102,6 @@ func parseRequest(raw []byte) (Request, error) {
 	return req, nil
 }
 
-// validPrincipal enforces Cognito's <userPoolId>|<sub> format and rejects dots so JWTs cannot pass as principals.
 func validPrincipal(s string) bool {
 	if len(s) == 0 || len(s) > maxFieldBytes {
 		return false
@@ -111,7 +110,7 @@ func validPrincipal(s string) bool {
 	if !ok || len(pool) == 0 || len(sub) == 0 || strings.ContainsRune(sub, '|') {
 		return false
 	}
-	return validIdentifier(pool, false) && validIdentifier(sub, false)
+	return validIdentifier(pool, "") && validIdentifier(sub, "")
 }
 
 func validAction(s string) bool {
@@ -119,14 +118,14 @@ func validAction(s string) bool {
 }
 
 func validResource(s string) bool {
-	return validIdentifier(s, true)
+	return validIdentifier(s, ".:")
 }
 
 func validCorrelationID(s string) bool {
-	return validIdentifier(s, false)
+	return validIdentifier(s, "")
 }
 
-func validIdentifier(s string, allowDotColon bool) bool {
+func validIdentifier(s, extra string) bool {
 	if len(s) == 0 || len(s) > maxFieldBytes {
 		return false
 	}
@@ -135,7 +134,7 @@ func validIdentifier(s string, allowDotColon bool) bool {
 		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 		isDigit := c >= '0' && c <= '9'
 		isBasic := c == '_' || c == '-'
-		isExtra := allowDotColon && (c == '.' || c == ':')
+		isExtra := strings.IndexByte(extra, c) >= 0
 		if !isAlpha && !isDigit && !isBasic && !isExtra {
 			return false
 		}

@@ -236,6 +236,7 @@ type openResponse struct {
 type openAckPlaintext struct {
 	NextChallenge string  `json:"next_challenge"`
 	OpenMS        float64 `json:"open_ms"`
+	PeakRSSKiB    int64   `json:"peak_rss_kib,omitempty"`
 }
 
 type nonceRequest struct {

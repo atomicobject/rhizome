@@ -14,8 +14,10 @@ from threading import Lock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fleet import Fleet
-from protocol import DEFAULT_CHUNK_BYTES
+from protocol import DEFAULT_CHUNK_BYTES, snapshot_chunks
 from trials import Trials, decode_probes, duration, require
+
+SCALE_OUT_FIXTURES = (4000,) + (16,) * 7
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,6 @@ def publish(artifacts, count):
 
 
 def check_transport(frame, canaries):
-    # The mailbox carries base64 ciphertext and public metadata only.
     data = json.dumps(frame, separators=(",", ":")).encode()
     for token in canaries:
         if token in data or base64.b64encode(token) in data:
@@ -69,13 +70,11 @@ def check_transport(frame, canaries):
 
 
 def publish_chunks(mailbox, ciphertext):
-    # Match Session.start's framing so the relay can replace each chunk by hash.
-    for offset in range(0, len(ciphertext), DEFAULT_CHUNK_BYTES):
-        mailbox.publish(ciphertext[offset : offset + DEFAULT_CHUNK_BYTES])
+    for chunk in snapshot_chunks(ciphertext):
+        mailbox.publish(chunk)
 
 
-def transport_delta(before, after, expected_bytes):
-    """Require the client to have sent only references to in-region objects."""
+def checked_transfer_delta(before, after, expected_bytes):
     count = after.substituted_refs - before.substituted_refs
     size = after.substituted_bytes - before.substituted_bytes
     require(
@@ -126,9 +125,11 @@ class Channel:
 
     def request(self, subject, operation, value, authorize):
         self.check()
-        return self.protocol.request(
+        result = self.protocol.request(
             self.exchange, subject, operation, value, authorize
         )
+        self.emit("guest_query", operation=operation, ms=self.protocol.query_ms)
+        return result
 
 
 class Connector:
@@ -180,7 +181,9 @@ class Connector:
         start = time.monotonic()
         before = mailbox.metrics
         session.start(channel.exchange, verify, wrap, revision.ciphertext, authorize)
-        transfer = transport_delta(before, mailbox.metrics, len(revision.ciphertext))
+        transfer = checked_transfer_delta(
+            before, mailbox.metrics, len(revision.ciphertext)
+        )
         require(
             "release_ms" in stages and "challenge_ms" in stages, "incomplete bootstrap"
         )
@@ -188,6 +191,8 @@ class Connector:
             "connected",
             session_ms=duration(start),
             relay_ms=channel.transport_ms,
+            guest_open_ms=session.open_ms,
+            reader_peak_rss_at_open_kib=session.peak_rss_kib,
             **stages,
             **transfer,
         )
@@ -234,8 +239,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
     signer = Ed25519PrivateKey.generate()
     issuer = signer.public_key().public_bytes_raw().hex()
     connector = Connector(run, signer, limits.check, emit)
-    # More than two leases are needed to measure the shared-host case.
-    fixtures = [publish(artifacts, n) for n in (4000, 16, 16, 16, 16, 16, 16, 16)]
+    fixtures = [publish(artifacts, n) for n in SCALE_OUT_FIXTURES]
     probes = {r.vault: r.probes for r in fixtures}
     with ExitStack() as cleanup:
         identity = Identity(session, run, guard.bucket)
@@ -256,6 +260,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
             probes,
             connector,
             timeout=600,
+            emit=emit,
             before_start=rendezvous,
         )
         for vault in probes:
@@ -340,7 +345,7 @@ def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits,
                     "warm_transport",
                     clients=clients,
                     notes=len(rev.probes),
-                    **transport_delta(before, mailbox.metrics, 0),
+                    **checked_transfer_delta(before, mailbox.metrics, 0),
                 )
             fleet.drain(rev.vault)
         trials.set_floor(0)

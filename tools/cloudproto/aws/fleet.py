@@ -7,6 +7,8 @@ from enum import Enum, auto
 from threading import Event, Lock, Thread
 from time import monotonic
 
+HEALTH_PROBE_IDLE_SECONDS = 30
+
 
 class State(Enum):
     ABSENT = auto()
@@ -17,8 +19,7 @@ class State(Enum):
 
 @dataclass
 class Lease:
-    # Serialize the ordered mailbox for one vault. Other vaults run independently.
-    lock: Lock = field(default_factory=Lock)
+    mailbox_lock: Lock = field(default_factory=Lock)
     generation: int = 0
     state: State = State.ABSENT
     handle: str | None = None
@@ -38,11 +39,13 @@ class Fleet:
         timeout=300,
         idle=900,
         before_start=None,
+        emit=None,
     ):
         self.backend = backend
         self.identity = identity
         self.connect = connect
         self.before_start = before_start
+        self.emit = emit
         self.clock = clock
         self.timeout = timeout
         self.idle = idle
@@ -78,7 +81,7 @@ class Fleet:
     def drain(self, vault):
         self.invalidate(vault)
         lease = self.leases[vault]
-        with lease.lock:
+        with lease.mailbox_lock:
             self._stop(lease)
 
     @contextmanager
@@ -109,7 +112,7 @@ class Fleet:
 
     def expire(self):
         for lease in self.leases.values():
-            if not lease.lock.acquire(blocking=False):
+            if not lease.mailbox_lock.acquire(blocking=False):
                 continue
             try:
                 if lease.state == State.DRAINING or (
@@ -118,12 +121,15 @@ class Fleet:
                 ):
                     self._stop(lease)
             finally:
-                lease.lock.release()
+                lease.mailbox_lock.release()
 
     def request(self, subject, vault, operation, value):
         if vault not in self.leases or operation not in ("search", "read"):
             raise PermissionError("invalid request")
-        deadline = self.clock() + self.timeout
+        started = self.clock()
+        deadline = started + self.timeout
+        policy_seconds = 0
+        launch_seconds = 0
         lease = self.leases[vault]
 
         def check_locked(generation):
@@ -135,21 +141,23 @@ class Fleet:
         def authorize():
             with self._fence:
                 check_locked(generation)
+            nonlocal policy_seconds
+            before = self.clock()
             self.identity.authorize(subject, vault, operation)
+            policy_seconds += self.clock() - before
             with self._fence:
                 check_locked(generation)
 
-        if not lease.lock.acquire(timeout=self.timeout):
+        if not lease.mailbox_lock.acquire(timeout=self.timeout):
             raise TimeoutError("reader queue")
+        queued = self.clock() - started
         try:
             with self._fence:
                 generation = lease.generation
             authorize()
-            # SSM health probes add a management round trip. Active readers
-            # already prove liveness with each authenticated reply.
             if (
                 lease.state == State.READY
-                and self.clock() - lease.last_use >= 30
+                and self.clock() - lease.last_use >= HEALTH_PROBE_IDLE_SECONDS
                 and not self.backend.healthy(lease.handle)
             ):
                 self._stop(lease)
@@ -176,7 +184,9 @@ class Fleet:
                         if self.before_start:
                             self.before_start(vault)
                             authorize()
+                        before = self.clock()
                         lease.handle = self.backend.start(vault)
+                        launch_seconds = self.clock() - before
                     authorize()
                     lease.reader = self.connect(vault, generation, authorize)
                     with self._fence:
@@ -192,9 +202,17 @@ class Fleet:
             except Exception:
                 self.invalidate(vault)
                 raise
+            if self.emit:
+                self.emit(
+                    "request_stages",
+                    operation=operation,
+                    queue_ms=1000 * queued,
+                    policy_ms=1000 * policy_seconds,
+                    backend_start_ms=1000 * launch_seconds,
+                )
             with self._fence:
                 check_locked(generation)
                 lease.last_use = self.clock()
                 return result
         finally:
-            lease.lock.release()
+            lease.mailbox_lock.release()

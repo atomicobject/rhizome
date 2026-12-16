@@ -708,6 +708,8 @@ class RealGuestDockerInteropTests(unittest.TestCase):
         with patch("attest.verify", lambda n, d, k, m: verify(n, d, k)):
             channel = connector(vault, 1, lambda: None)
         self.assertEqual(events[0]["relay_object_bytes"], len(rev.ciphertext))
+        self.assertGreater(events[0]["guest_open_ms"], 0)
+        self.assertGreater(events[0]["reader_peak_rss_at_open_kib"], 0)
         self.assertGreater(box.metrics.substituted_refs, 1)
         fetched = box.metrics.relay_object_bytes
         for i in [0, 3999]:
@@ -715,6 +717,7 @@ class RealGuestDockerInteropTests(unittest.TestCase):
             ids = channel.request("u1", "search", probe.query, lambda: None)
             self.assertEqual(len(ids), 1)
             self.assertEqual(channel.request("u2", "read", ids[0], lambda: None), probe.body)
+        self.assertTrue(all(e["ms"] >= 0 for e in events[1:]))
         self.assertEqual(box.metrics.relay_object_bytes, fetched)
         self.assertFalse(relay.mock_s3.forbidden_ops)
         process.terminate()

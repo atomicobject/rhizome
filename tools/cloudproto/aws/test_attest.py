@@ -1216,6 +1216,8 @@ def test_vault_key_validation_lifecycle_cleanup_and_negative_probe() -> None:
     assert env_vault and env_session and env_vault != env_session
     assert len(backend.assume_role_calls) == 1
     assert backend.assume_role_calls[0]["RoleArn"] == ISSUER_ROLE_ARN
+    scope = backend.assume_role_calls[0]["Policy"]
+    assert len(scope) <= 2048 and json.loads(scope) == vk.issuer_role_policy()
 
     report1 = vk.close()
     assert report1.status == "pending_deletion"

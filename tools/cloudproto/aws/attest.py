@@ -1104,6 +1104,7 @@ class VaultKey:
             RoleArn=self.role_arn,
             RoleSessionName=f"{self.run}-issuer",
             DurationSeconds=900,
+            Policy=json.dumps(self.issuer_role_policy(), separators=(",", ":")),
         )
         creds = assumed["Credentials"]
         if self._assumed_session_factory is not None:

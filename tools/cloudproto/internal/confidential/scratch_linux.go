@@ -94,3 +94,11 @@ func verifyNoSwap() error {
 	}
 	return nil
 }
+
+func peakRSSKiB() int64 {
+	var usage unix.Rusage
+	if unix.Getrusage(unix.RUSAGE_SELF, &usage) != nil {
+		return 0
+	}
+	return int64(usage.Maxrss)
+}
