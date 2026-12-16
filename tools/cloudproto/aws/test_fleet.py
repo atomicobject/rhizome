@@ -15,8 +15,14 @@ class FleetTests(unittest.TestCase):
         self.reader = Mock()
         self.reader.request.return_value = ["opaque"]
         self.connect = Mock(return_value=self.reader)
-        self.pool = Fleet(self.backend, self.identity, ["a", "b"], self.connect,
-                          idle=5, clock=lambda: self.now)
+        self.pool = Fleet(
+            self.backend,
+            self.identity,
+            ["a", "b"],
+            self.connect,
+            idle=5,
+            clock=lambda: self.now,
+        )
 
     def search(self, user="u1", vault="a"):
         return self.pool.request(user, vault, "search", "term")
@@ -32,7 +38,9 @@ class FleetTests(unittest.TestCase):
 
     def test_coalesces_and_expires(self):
         with ThreadPoolExecutor(4) as ex:
-            self.assertEqual(list(ex.map(self.search, ["u1", "u2"] * 8)), [["opaque"]] * 16)
+            self.assertEqual(
+                list(ex.map(self.search, ["u1", "u2"] * 8)), [["opaque"]] * 16
+            )
         self.backend.start.assert_called_once_with("a")
         self.pool.revoke("u1")
         with self.assertRaises(PermissionError):
@@ -48,6 +56,7 @@ class FleetTests(unittest.TestCase):
         def start(_):
             self.pool.revoke("u1")
             return "late"
+
         self.backend.start.side_effect = start
         with self.assertRaises(PermissionError):
             self.search()
@@ -81,8 +90,10 @@ class FleetTests(unittest.TestCase):
         self.backend.healthy.return_value = False
         self.search()
         self.assertEqual(self.connect.call_count, 2)
-        self.assertGreater(self.connect.call_args_list[1].args[1],
-                           self.connect.call_args_list[0].args[1])
+        self.assertGreater(
+            self.connect.call_args_list[1].args[1],
+            self.connect.call_args_list[0].args[1],
+        )
 
     def test_stop_failure_fences_until_reconciled(self):
         self.search()

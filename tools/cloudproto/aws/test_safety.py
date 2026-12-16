@@ -11,15 +11,26 @@ class SafetyTests(unittest.TestCase):
         self.account = "0" * 12
         self.client = self.session.client.return_value
         self.client.meta.endpoint_url = f"https://sts.{REGION}.amazonaws.com"
-        self.caller = {"Account": self.account, "Arn": "arn:aws:iam::000000000000:user/test"}
+        self.caller = {
+            "Account": self.account,
+            "Arn": "arn:aws:iam::000000000000:user/test",
+        }
         self.client.get_caller_identity.return_value = self.caller
-        self.client.describe_instance_types.return_value = {"InstanceTypes": [{
-            "InstanceType": "m6g.large", "NitroEnclavesSupport": "supported",
-            "ProcessorInfo": {"SupportedArchitectures": ["arm64"]}}]}
+        self.client.describe_instance_types.return_value = {
+            "InstanceTypes": [
+                {
+                    "InstanceType": "m6g.large",
+                    "NitroEnclavesSupport": "supported",
+                    "ProcessorInfo": {"SupportedArchitectures": ["arm64"]},
+                }
+            ]
+        }
 
     def test_admission(self):
         self.assertLess(sum(forecast().values()), LIMIT)
-        self.assertEqual(preflight(self.session, self.account, "managed"), self.caller["Arn"])
+        self.assertEqual(
+            preflight(self.session, self.account, "managed"), self.caller["Arn"]
+        )
         self.client.get_role.assert_called_once()
 
     def test_wrong_account_and_root(self):

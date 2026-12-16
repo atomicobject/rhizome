@@ -44,9 +44,12 @@ def preflight(session, expected, runtime):
         session.client("iam").get_role(RoleName="AWSServiceRoleForECS")
     ec2 = session.client("ec2")
     info = ec2.describe_instance_types(InstanceTypes=["m6g.large", "c6g.large"])
-    eligible = [t["InstanceType"] for t in info["InstanceTypes"]
-                if t.get("NitroEnclavesSupport") == "supported"
-                and "arm64" in t["ProcessorInfo"]["SupportedArchitectures"]]
+    eligible = [
+        t["InstanceType"]
+        for t in info["InstanceTypes"]
+        if t.get("NitroEnclavesSupport") == "supported"
+        and "arm64" in t["ProcessorInfo"]["SupportedArchitectures"]
+    ]
     if not eligible:
         raise RuntimeError("no eligible Graviton instance")
     amount = sum(forecast().values())

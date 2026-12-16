@@ -7,14 +7,21 @@ from trials import Probe, Trials
 
 class TrialsTest(unittest.TestCase):
     def setUp(self):
-        self.data = {v: [Probe(str(i), f"{v} {i} synthetic revision topic note".encode())
-                         for i in range(16)] for v in ("a", "b")}
+        self.data = {
+            v: [
+                Probe(str(i), f"{v} {i} synthetic revision topic note".encode())
+                for i in range(16)
+            ]
+            for v in ("a", "b")
+        }
         self.active = set()
         self.minimum = 0
         self.backend = Mock()
         self.backend.start.side_effect = lambda v: self.active.add(v) or v
         self.backend.stop.side_effect = self.active.discard
-        self.backend.hosts.side_effect = lambda: list(range(max(self.minimum, len(self.active))))
+        self.backend.hosts.side_effect = lambda: list(
+            range(max(self.minimum, len(self.active)))
+        )
         self.backend.floor.side_effect = lambda count: setattr(self, "minimum", count)
         self.backend.healthy.side_effect = self.active.__contains__
         self.identity = Mock()

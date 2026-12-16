@@ -1,0 +1,207 @@
+"""Trusted workstation driver for synthetic reads. No HTTP listener."""
+
+import base64
+import hashlib
+import json
+import secrets
+import subprocess
+import tempfile
+import time
+from contextlib import ExitStack
+from dataclasses import dataclass
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from fleet import Fleet
+from trials import Trials, decode_probes, duration, require
+
+
+@dataclass(frozen=True)
+class Revision:
+    vault: str
+    revision: str
+    key: bytes
+    ciphertext: bytes
+    probes: list
+
+
+def publish(artifacts, count):
+    vault = "v" + secrets.token_hex(8)
+    revision = "r" + secrets.token_hex(12)
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "fixture"
+        subprocess.run(
+            [
+                artifacts / "cloudpublish",
+                "--cli",
+                artifacts / "rzm-cli",
+                "--vault",
+                vault,
+                "--revision",
+                revision,
+                "--count",
+                str(count),
+                "--out",
+                out,
+            ],
+            check=True,
+            timeout=180,
+        )
+        probes = decode_probes(json.loads((out / "probes.json").read_bytes()))
+        require(len(probes) == count, "incomplete oracle")
+        return Revision(
+            vault,
+            revision,
+            (out / "key.bin").read_bytes(),
+            (out / "ciphertext.bin").read_bytes(),
+            probes,
+        )
+
+
+def check_transport(frame, canaries):
+    # The mailbox carries base64 ciphertext and public metadata only.
+    data = json.dumps(frame, separators=(",", ":")).encode()
+    for token in canaries:
+        if token in data or base64.b64encode(token) in data:
+            raise RuntimeError("canary in relay traffic")
+
+
+class Channel:
+    def __init__(self, protocol, mailbox, revision, check, emit):
+        self.protocol = protocol
+        self.mailbox = mailbox
+        self.check = check
+        self.emit = emit
+        self.canaries = [
+            revision.key,
+            revision.probes[0].query.encode(),
+            revision.probes[0].body,
+        ]
+        self.recipient = None
+        self.transport_ms = 0
+
+    def exchange(self, request):
+        self.check()
+        check_transport(request, self.canaries)
+        start = time.monotonic()
+        reply = self.mailbox.exchange(request)
+        self.transport_ms += duration(start)
+        check_transport(reply, self.canaries)
+        return reply
+
+    def request(self, subject, operation, value, authorize):
+        self.check()
+        return self.protocol.request(
+            self.exchange, subject, operation, value, authorize
+        )
+
+
+class Connector:
+    def __init__(self, run, signer, check, emit):
+        self.run = run
+        self.signer = signer
+        self.check = check
+        self.emit = emit
+        self.used = set()
+        self.targets = {}
+
+    def __call__(self, vault, generation, authorize):
+        import attest
+        import protocol
+
+        revision, mailbox, measurements, key = self.targets[vault]
+        session = protocol.Session(
+            vault, revision.revision, self.run, generation, self.signer
+        )
+        channel = Channel(session, mailbox, revision, self.check, self.emit)
+        stages = {}
+
+        def verify(nonce, document, public_key):
+            start = time.monotonic()
+            attest.verify(nonce, document, public_key, measurements)
+            fingerprint = hashlib.sha256(public_key).digest()
+            if fingerprint in self.used or channel.recipient is not None:
+                raise PermissionError("repeated registration")
+            self.used.add(fingerprint)
+            channel.recipient = document
+            stages["attestation_ms"] = duration(start)
+
+        def wrap(document, secret):
+            if channel.recipient is None or channel.recipient != document:
+                raise PermissionError("unregistered recipient")
+            authorize()
+            start = time.monotonic()
+            envelope = key.wrap(document, secret)
+            stages["release_ms" if secret is None else "challenge_ms"] = duration(start)
+            authorize()
+            return envelope
+
+        authorize()
+        start = time.monotonic()
+        session.start(channel.exchange, verify, wrap, revision.ciphertext, authorize)
+        require(
+            "release_ms" in stages and "challenge_ms" in stages, "incomplete bootstrap"
+        )
+        self.emit(
+            "connected",
+            session_ms=duration(start),
+            relay_ms=channel.transport_ms,
+            **stages,
+        )
+        return channel
+
+
+def exercise(session, run, guard, backend, artifacts, runtime, role_arn, limits, emit):
+    from attest import VaultKey
+    from identity import Identity
+    from mailbox_transport import Mailbox
+
+    signer = Ed25519PrivateKey.generate()
+    issuer = signer.public_key().public_bytes_raw().hex()
+    connector = Connector(run, signer, limits.check, emit)
+    # More than two leases are needed to measure the shared-host case.
+    fixtures = [publish(artifacts, n) for n in (4000, 16, 16, 16, 16, 16, 16, 16)]
+    probes = {r.vault: r.probes for r in fixtures}
+    with ExitStack() as cleanup:
+        identity = Identity(session, run, guard.bucket)
+        cleanup.callback(identity.close)
+        identity.create(list(probes))
+        identity.probes()
+        limits.check()
+        cleanup.callback(backend.close)
+        backend.create(artifacts)
+        backend.floor(1)
+        backend.floor(0)
+        for rev in fixtures:
+            limits.check(size=len(rev.ciphertext))
+            box = Mailbox(session, guard.bucket, rev.vault)
+            box.publish(rev.ciphertext)
+            measurements = backend.prepare(rev.vault, issuer)
+            key = VaultKey(
+                session, run, rev.vault, rev.revision, measurements, role_arn
+            )
+            cleanup.callback(key.close)
+            key.create(rev.key)
+            connector.targets[rev.vault] = (rev, box, measurements, key)
+        fleet = Fleet(
+            backend,
+            identity,
+            probes,
+            connector,
+            before_start=lambda vault: connector.targets[vault][1].reset(),
+        )
+        for vault in probes:
+            cleanup.callback(fleet.drain, vault)
+        trials = Trials(fleet, probes, emit, limits.check)
+        trials.isolation()
+        trials.scaling(runtime == "direct")
+        for rev in fixtures[:2]:
+            if len(rev.probes) == 4000:
+                trials.cold(rev.vault, 0)
+            trials.cold(rev.vault, 1)
+            for clients in (1, 4):
+                trials.warm(rev.vault, clients)
+            fleet.drain(rev.vault)
+        backend.floor(0)
+        trials._hosts(0)

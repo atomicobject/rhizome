@@ -15,7 +15,9 @@ class Probe:
 
 
 def decode_probes(records):
-    return [Probe(p["query"], base64.b64decode(p["body"], validate=True)) for p in records]
+    return [
+        Probe(p["query"], base64.b64decode(p["body"], validate=True)) for p in records
+    ]
 
 
 def require(condition, message):
@@ -65,8 +67,15 @@ class Trials:
         for i in range(repeats):
             self._hosts(floor)
             _, search, read, verified = self._pair(vault, i)
-            self.emit("cold", notes=len(self.probes[vault]), floor=floor, trial=i,
-                      search_ms=search, read_ms=read, verified_pair_ms=verified)
+            self.emit(
+                "cold",
+                notes=len(self.probes[vault]),
+                floor=floor,
+                trial=i,
+                search_ms=search,
+                read_ms=read,
+                verified_pair_ms=verified,
+            )
             self.fleet.drain(vault)
 
     def warm(self, vault, clients, samples=100):
@@ -77,7 +86,9 @@ class Trials:
         broad = []
         for term in ("revision", "synthetic", "topic", "note"):
             ids = self.fleet.request("u1", vault, "search", term)
-            require(len(set(ids)) == len(ids) >= 2, "expected multiple distinct matches")
+            require(
+                len(set(ids)) == len(ids) >= 2, "expected multiple distinct matches"
+            )
             for note in ids:
                 raw = self.fleet.request("u1", vault, "read", note)
                 require(term.encode() in raw.lower(), "unexpected broad match")
@@ -99,10 +110,19 @@ class Trials:
         with ThreadPoolExecutor(clients) as pool:
             list(pool.map(measure, range(8)))
             pairs = list(pool.map(measure, range(samples)))
-        for name, times in zip(("search", "read"), zip(*pairs)):
-            self.emit("warm", operation=name, notes=len(probes), clients=clients,
-                      n=len(times), median_ms=statistics.median(times),
-                      p95_ms=sorted(times)[math.ceil(len(times) * .95) - 1], ms=times)
+        for name, times in zip(
+            ("search", "read"), zip(*pairs, strict=True), strict=True
+        ):
+            self.emit(
+                "warm",
+                operation=name,
+                notes=len(probes),
+                clients=clients,
+                n=len(times),
+                median_ms=statistics.median(times),
+                p95_ms=sorted(times)[math.ceil(len(times) * 0.95) - 1],
+                ms=times,
+            )
 
     def isolation(self):
         a, b = list(self.probes)[:2]

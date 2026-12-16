@@ -26,11 +26,22 @@ class Lease:
 
 
 class Fleet:
-    def __init__(self, backend, identity, vaults, connect: Callable,
-                 *, clock=monotonic, timeout=300, idle=900):
+    def __init__(
+        self,
+        backend,
+        identity,
+        vaults,
+        connect: Callable,
+        *,
+        clock=monotonic,
+        timeout=300,
+        idle=900,
+        before_start=None,
+    ):
         self.backend = backend
         self.identity = identity
         self.connect = connect
+        self.before_start = before_start
         self.clock = clock
         self.timeout = timeout
         self.idle = idle
@@ -75,7 +86,8 @@ class Fleet:
                 continue
             try:
                 if lease.state == State.DRAINING or (
-                    lease.state == State.READY and self.clock() - lease.last_use >= self.idle
+                    lease.state == State.READY
+                    and self.clock() - lease.last_use >= self.idle
                 ):
                     self._stop(lease)
             finally:
@@ -127,6 +139,9 @@ class Fleet:
                 try:
                     with self._placement:
                         authorize()
+                        if self.before_start:
+                            self.before_start(vault)
+                            authorize()
                         lease.handle = self.backend.start(vault)
                     authorize()
                     lease.reader = self.connect(vault, generation, authorize)
