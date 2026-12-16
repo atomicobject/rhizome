@@ -83,18 +83,30 @@ The user requested plan, council, build and temporary testing in the Rhizome AWS
 
 The plan council reviewed the trust split, measured configuration, resource limits, and recovery. Round 1 required changes to all four. Round 2 approved implementation. Live trials still require account verification, implementation review, a cleanup rehearsal, and runtime-specific platform checks. A managed task stop proves reader recovery only. Record US2 as partial for ECS unless an actual managed host loss is observed.
 
+| Council | First plan | Revised plan | Implementation round 1 |
+| --- | --- | --- | --- |
+| Codex GPT-6.3 Astra | 8 | 9 | 5 |
+| Claude Fable 5.2 | 6.5 | 9 | 7 |
+| Gemini 4 Neon | 6.5 | 9 | 6.5 |
+
+All scores are out of ten. The implementation review held live trials for changes to cleanup, managed host visibility, credential lifetime, the Python 3.9 bridge, request budgets and recovery evidence.
+
 ## Original Intended Delivery
 
 Rerunnable, isolated AWS reader trials with scaling and verified teardown.
 
 ## Actual Delivered
 
-The local workstation driver, placement and revocation state machine, trial workloads and issuer role are under integration. No live result yet.
+The [experiment and operator runbook](../../tools/cloudproto/aws/README.md) include the synthetic publisher, signed reader protocol, Go guest and recipient, Cognito and Verified Permissions stack, isolated Lambda, per-vault KMS policy, S3 mailbox, both runtime adapters and recovery tooling. Authorization, lifecycle and timing are exercised offline. No AWS resources created. No live latency, density, policy enforcement or cost result yet.
 
 ## Execution Notes
 
 - 2026-12-16T21:36:00Z. Council findings led to static measurements, two signed bootstrap stages, explicit run isolation, a two-address host limit and an expiry rehearsal.
 - 2026-12-16T21:43:46Z. Driver checks passed locally (23 fresh Python tests). The existing emulator smoke passed with two vaults, independent denial, stale revision and revocation. Live testing awaits an authenticated Rhizome profile.
+
+- 2026-12-16T22:37:00Z. The ARM64 guest ran against a separate test recipient over the compiled relay and local S3 test server. The 4,000-note fixture restored in chunks, searches returned the expected handles, and two subjects read exact Markdown without a second snapshot fetch. These checks use locally simulated identities and attestation.
+- The revised offline Firecracker build produced the same PCR0 twice for one synthetic vault and a different PCR0 for a second vault. Both Docker and Go race suites passed, including the four nested modules and the always-allow test binary. The idle bridge survived repeated accept timeouts on Python 3.9.6.
+- The revised trial waits for a healthy reservation and EC2 inventory, verifies loss and stale-handle rejection, records peak reader RSS through open and reports guest, queue, policy, relay and preparation times. A private journal records run ownership before provisioning. A separate cleanup pass must verify the entire inventory, including the guard stack and any pending KMS dates.
 
 ## Deviations
 
@@ -113,4 +125,4 @@ Use the checkout wrapper for repository validation so global CLI version drift d
 
 ## Status
 
-Offline implementation in progress. No AWS resources provisioned.
+Implementation review fixes in progress. Live testing requires an authenticated, independently verified Rhizome account. The named CLI profile is absent. No resources were provisioned.
