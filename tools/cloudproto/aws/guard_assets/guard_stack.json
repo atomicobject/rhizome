@@ -1,0 +1,873 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Run-scoped independent expiry cleanup IAM boundary, execution roles, and log group for Rhizome AWS feasibility runs (SPEC-0149).",
+  "Parameters": {
+    "RunId": {
+      "Type": "String",
+      "AllowedPattern": "^rzm-[0-9a-f]{12}$",
+      "ConstraintDescription": "RunId must match rzm-<12 lower hex>."
+    },
+    "ExpiresAt": {
+      "Type": "String",
+      "AllowedPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "ConstraintDescription": "ExpiresAt must be an ISO-8601 UTC second-precision timestamp."
+    }
+  },
+  "Resources": {
+    "GuardPermissionsBoundary": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "ManagedPolicyName": {
+          "Fn::Sub": "${RunId}-guard-boundary"
+        },
+        "Description": {
+          "Fn::Sub": "Least-privilege boundary for ${RunId} guard roles locked to us-east-1 and RunId-owned resources."
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyAccountAndSharedChanges",
+              "Effect": "Deny",
+              "Action": [
+                "iam:CreateServiceLinkedRole",
+                "iam:DeleteServiceLinkedRole",
+                "iam:CreateAccountAlias",
+                "iam:DeleteAccountAlias",
+                "iam:UpdateAccountPasswordPolicy",
+                "iam:DeleteAccountPasswordPolicy",
+                "iam:PutRolePermissionsBoundary",
+                "iam:DeleteRolePermissionsBoundary",
+                "organizations:*",
+                "account:*",
+                "budgets:*",
+                "s3:PutAccountPublicAccessBlock",
+                "s3:DeleteAccountPublicAccessBlock",
+                "ec2:EnableEbsEncryptionByDefault",
+                "ec2:DisableEbsEncryptionByDefault",
+                "ec2:ModifyEbsDefaultKmsKeyId",
+                "ec2:ResetEbsDefaultKmsKeyId",
+                "ec2:ModifyInstanceMetadataDefaults"
+              ],
+              "Resource": "*"
+            },
+            {
+              "Sid": "DenyOutsideUsEast1",
+              "Effect": "Deny",
+              "NotAction": [
+                "sts:GetCallerIdentity",
+                "iam:*",
+                "s3:ListAllMyBuckets"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringNotEquals": {
+                  "aws:RequestedRegion": "us-east-1"
+                }
+              }
+            },
+            {
+              "Sid": "AllowReadOnlyDiscovery",
+              "Effect": "Allow",
+              "Action": [
+                "sts:GetCallerIdentity",
+                "cloudformation:Describe*",
+                "cloudformation:List*",
+                "ecs:Describe*",
+                "ecs:List*",
+                "ec2:Describe*",
+                "s3:ListAllMyBuckets",
+                "ecr:Describe*",
+                "ecr:List*",
+                "kms:Describe*",
+                "kms:List*",
+                "lambda:Get*",
+                "lambda:List*",
+                "scheduler:Get*",
+                "scheduler:List*",
+                "logs:Describe*",
+                "logs:List*",
+                "iam:Get*",
+                "iam:List*",
+                "cognito-idp:Describe*",
+                "cognito-idp:List*",
+                "verifiedpermissions:Get*",
+                "verifiedpermissions:List*"
+              ],
+              "Resource": "*"
+            },
+            {
+              "Sid": "AllowRunTaggedCleanup",
+              "Effect": "Allow",
+              "Action": [
+                "cloudformation:DeleteStack",
+                "ecr:BatchDeleteImage",
+                "ecr:DeleteRepository",
+                "kms:DisableKey",
+                "kms:ScheduleKeyDeletion",
+                "cognito-idp:DeleteUserPool",
+                "cognito-idp:DeleteUserPoolClient",
+                "cognito-idp:DeleteUserPoolDomain",
+                "verifiedpermissions:DeletePolicyStore",
+                "verifiedpermissions:DeletePolicy"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-*/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecr:us-east-1:${AWS::AccountId}:repository/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:kms:us-east-1:${AWS::AccountId}:key/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cognito-idp:us-east-1:${AWS::AccountId}:userpool/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:verifiedpermissions::${AWS::AccountId}:policy-store/*"
+                }
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/RunId": {
+                    "Ref": "RunId"
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "AllowScopedDirectEc2Terminate",
+              "Effect": "Allow",
+              "Action": "ec2:TerminateInstances",
+              "Resource": {
+                "Fn::Sub": "arn:aws:ec2:us-east-1:${AWS::AccountId}:instance/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "ec2:ResourceTag/RunId": {
+                    "Ref": "RunId"
+                  }
+                },
+                "Null": {
+                  "ec2:ResourceTag/aws:ecs:clusterName": "true",
+                  "ec2:ResourceTag/aws:ecs:capacityProvider": "true",
+                  "ec2:ResourceTag/aws:ecs:managedBy": "true",
+                  "ec2:ResourceTag/AmazonECSManaged": "true"
+                }
+              }
+            },
+            {
+              "Sid": "AllowScopedEc2NetworkCleanup",
+              "Effect": "Allow",
+              "Action": [
+                "ec2:DeleteNetworkInterface",
+                "ec2:DeleteNatGateway",
+                "ec2:DisassociateAddress",
+                "ec2:ReleaseAddress",
+                "ec2:DeleteVpcEndpoints",
+                "ec2:DetachInternetGateway",
+                "ec2:DeleteInternetGateway",
+                "ec2:DeleteRoute",
+                "ec2:DisassociateRouteTable",
+                "ec2:DeleteRouteTable",
+                "ec2:DeleteSubnet",
+                "ec2:RevokeSecurityGroupEgress",
+                "ec2:RevokeSecurityGroupIngress",
+                "ec2:DeleteSecurityGroup",
+                "ec2:DeleteVpc",
+                "ec2:DeleteLaunchTemplate",
+                "ec2:DeleteKeyPair"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "ec2:ResourceTag/RunId": {
+                    "Ref": "RunId"
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "AllowRunPrefixedCleanup",
+              "Effect": "Allow",
+              "Action": [
+                "ecs:UpdateService",
+                "ecs:DeleteService",
+                "ecs:StopTask",
+                "ecs:UpdateContainerInstancesState",
+                "ecs:PutClusterCapacityProviders",
+                "ecs:DeleteCluster",
+                "ecs:DeleteCapacityProvider",
+                "ecs:DeregisterTaskDefinition",
+                "ecs:DeleteTaskDefinitions",
+                "s3:ListBucket",
+                "s3:ListBucketVersions",
+                "s3:ListBucketMultipartUploads",
+                "s3:GetBucketTagging",
+                "s3:DeleteBucketPolicy",
+                "s3:DeleteBucket",
+                "s3:DeleteObject",
+                "s3:DeleteObjectVersion",
+                "s3:AbortMultipartUpload",
+                "kms:DeleteAlias",
+                "lambda:DeleteFunction",
+                "lambda:InvokeFunction",
+                "scheduler:DeleteSchedule",
+                "logs:CreateLogStream",
+                "logs:PutLogEvents",
+                "logs:DeleteLogGroup",
+                "iam:DeleteRole",
+                "iam:DeleteRolePolicy",
+                "iam:DetachRolePolicy",
+                "iam:RemoveRoleFromInstanceProfile",
+                "iam:DeleteInstanceProfile",
+                "iam:DeletePolicy",
+                "iam:DeletePolicyVersion"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:cluster/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:service/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:container-instance/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:capacity-provider/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:s3:::${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:s3:::${RunId}*/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:kms:us-east-1:${AWS::AccountId}:alias/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:scheduler:us-east-1:${AWS::AccountId}:schedule/default/${RunId}-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/${RunId}-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/${RunId}-expiry-cleanup:*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/ecs/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/rhizome/${RunId}*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:${RunId}-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/${RunId}-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:instance-profile/${RunId}-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:policy/${RunId}-*"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "CleanupLambdaRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "${RunId}-expiry-cleanup-role"
+        },
+        "PermissionsBoundary": {
+          "Ref": "GuardPermissionsBoundary"
+        },
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": {
+              "Fn::Sub": "${RunId}-expiry-cleanup-policy"
+            },
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "AllowReadOnlyDiscovery",
+                  "Effect": "Allow",
+                  "Action": [
+                    "sts:GetCallerIdentity",
+                    "cloudformation:DescribeStacks",
+                    "cloudformation:DescribeStackEvents",
+                    "cloudformation:ListStacks",
+                    "cloudformation:ListStackResources",
+                    "ecs:ListClusters",
+                    "ecs:DescribeClusters",
+                    "ecs:ListServices",
+                    "ecs:DescribeServices",
+                    "ecs:ListTasks",
+                    "ecs:DescribeTasks",
+                    "ecs:ListContainerInstances",
+                    "ecs:DescribeContainerInstances",
+                    "ecs:DescribeCapacityProviders",
+                    "ecs:ListTaskDefinitions",
+                    "ecs:DescribeTaskDefinition",
+                    "ecs:ListTagsForResource",
+                    "ec2:DescribeInstances",
+                    "ec2:DescribeNetworkInterfaces",
+                    "ec2:DescribeNatGateways",
+                    "ec2:DescribeAddresses",
+                    "ec2:DescribeVpcEndpoints",
+                    "ec2:DescribeInternetGateways",
+                    "ec2:DescribeRouteTables",
+                    "ec2:DescribeSubnets",
+                    "ec2:DescribeSecurityGroups",
+                    "ec2:DescribeVpcs",
+                    "ec2:DescribeLaunchTemplates",
+                    "ec2:DescribeKeyPairs",
+                    "ec2:DescribeTags",
+                    "s3:ListAllMyBuckets",
+                    "ecr:DescribeRepositories",
+                    "ecr:ListImages",
+                    "ecr:ListTagsForResource",
+                    "kms:ListKeys",
+                    "kms:ListAliases",
+                    "kms:DescribeKey",
+                    "kms:ListResourceTags",
+                    "lambda:ListFunctions",
+                    "lambda:GetFunction",
+                    "lambda:GetFunctionConfiguration",
+                    "lambda:ListTags",
+                    "scheduler:ListSchedules",
+                    "scheduler:GetSchedule",
+                    "logs:DescribeLogGroups",
+                    "logs:ListTagsForResource",
+                    "iam:GetRole",
+                    "iam:GetRolePolicy",
+                    "iam:ListRoleTags",
+                    "iam:ListRolePolicies",
+                    "iam:ListAttachedRolePolicies",
+                    "iam:ListInstanceProfilesForRole",
+                    "iam:GetPolicy",
+                    "iam:GetPolicyVersion",
+                    "iam:ListPolicyVersions",
+                    "iam:ListEntitiesForPolicy",
+                    "iam:GetInstanceProfile",
+                    "iam:ListInstanceProfiles",
+                    "iam:ListRoles",
+                    "iam:ListPolicies",
+                    "cognito-idp:ListUserPools",
+                    "cognito-idp:DescribeUserPool",
+                    "cognito-idp:DescribeUserPoolClient",
+                    "cognito-idp:ListUserPoolClients",
+                    "cognito-idp:ListTagsForResource",
+                    "verifiedpermissions:ListPolicyStores",
+                    "verifiedpermissions:GetPolicyStore",
+                    "verifiedpermissions:ListPolicies",
+                    "verifiedpermissions:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Sid": "AllowScopedCloudFormationDelete",
+                  "Effect": "Allow",
+                  "Action": "cloudformation:DeleteStack",
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/${RunId}-*/*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      },
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedEcsCleanup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecs:UpdateService",
+                    "ecs:DeleteService",
+                    "ecs:StopTask",
+                    "ecs:UpdateContainerInstancesState",
+                    "ecs:PutClusterCapacityProviders",
+                    "ecs:DeleteCluster",
+                    "ecs:DeleteCapacityProvider",
+                    "ecs:DeregisterTaskDefinition",
+                    "ecs:DeleteTaskDefinitions"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:cluster/${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:service/${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task/${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:container-instance/${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:capacity-provider/${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:ecs:us-east-1:${AWS::AccountId}:task-definition/${RunId}*"
+                    }
+                  ],
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedDirectEc2Terminate",
+                  "Effect": "Allow",
+                  "Action": "ec2:TerminateInstances",
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:ec2:us-east-1:${AWS::AccountId}:instance/*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "ec2:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      },
+                      "aws:RequestedRegion": "us-east-1"
+                    },
+                    "Null": {
+                      "ec2:ResourceTag/aws:ecs:clusterName": "true",
+                      "ec2:ResourceTag/aws:ecs:capacityProvider": "true",
+                      "ec2:ResourceTag/aws:ecs:managedBy": "true",
+                      "ec2:ResourceTag/AmazonECSManaged": "true"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedEc2NetworkCleanup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:DeleteNetworkInterface",
+                    "ec2:DeleteNatGateway",
+                    "ec2:DisassociateAddress",
+                    "ec2:ReleaseAddress",
+                    "ec2:DeleteVpcEndpoints",
+                    "ec2:DetachInternetGateway",
+                    "ec2:DeleteInternetGateway",
+                    "ec2:DeleteRoute",
+                    "ec2:DisassociateRouteTable",
+                    "ec2:DeleteRouteTable",
+                    "ec2:DeleteSubnet",
+                    "ec2:RevokeSecurityGroupEgress",
+                    "ec2:RevokeSecurityGroupIngress",
+                    "ec2:DeleteSecurityGroup",
+                    "ec2:DeleteVpc",
+                    "ec2:DeleteLaunchTemplate",
+                    "ec2:DeleteKeyPair"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "ec2:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      },
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedS3Cleanup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:ListBucket",
+                    "s3:ListBucketVersions",
+                    "s3:ListBucketMultipartUploads",
+                    "s3:GetBucketTagging",
+                    "s3:DeleteBucketPolicy",
+                    "s3:DeleteBucket",
+                    "s3:DeleteObject",
+                    "s3:DeleteObjectVersion",
+                    "s3:AbortMultipartUpload"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:s3:::${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::${RunId}*/*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "AllowScopedEcrCleanup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchDeleteImage",
+                    "ecr:DeleteRepository"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:ecr:us-east-1:${AWS::AccountId}:repository/${RunId}*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      },
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedKmsCleanup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "kms:DisableKey",
+                    "kms:ScheduleKeyDeletion"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:kms:us-east-1:${AWS::AccountId}:key/*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      },
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedKmsAliasCleanup",
+                  "Effect": "Allow",
+                  "Action": "kms:DeleteAlias",
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:kms:us-east-1:${AWS::AccountId}:alias/${RunId}*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedLambdaDelete",
+                  "Effect": "Allow",
+                  "Action": "lambda:DeleteFunction",
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedSchedulerDelete",
+                  "Effect": "Allow",
+                  "Action": "scheduler:DeleteSchedule",
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:scheduler:us-east-1:${AWS::AccountId}:schedule/default/${RunId}-*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowScopedLogs",
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/${RunId}-expiry-cleanup:*"
+                  }
+                },
+                {
+                  "Sid": "AllowScopedLogsDelete",
+                  "Effect": "Allow",
+                  "Action": "logs:DeleteLogGroup",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/${RunId}-*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/ecs/${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/rhizome/${RunId}*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:${RunId}-*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "AllowScopedIamCleanup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "iam:DeleteRole",
+                    "iam:DeleteRolePolicy",
+                    "iam:DetachRolePolicy",
+                    "iam:RemoveRoleFromInstanceProfile",
+                    "iam:DeleteInstanceProfile",
+                    "iam:DeletePolicy",
+                    "iam:DeletePolicyVersion"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/${RunId}-*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:instance-profile/${RunId}-*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:policy/${RunId}-*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "AllowScopedIdentityCleanup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "cognito-idp:DeleteUserPool",
+                    "cognito-idp:DeleteUserPoolClient",
+                    "cognito-idp:DeleteUserPoolDomain",
+                    "verifiedpermissions:DeletePolicyStore",
+                    "verifiedpermissions:DeletePolicy"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:cognito-idp:us-east-1:${AWS::AccountId}:userpool/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:verifiedpermissions::${AWS::AccountId}:policy-store/*"
+                    }
+                  ],
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/RunId": {
+                        "Ref": "RunId"
+                      },
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-expiry-cleanup-role"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "SchedulerExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "${RunId}-expiry-scheduler-role"
+        },
+        "PermissionsBoundary": {
+          "Ref": "GuardPermissionsBoundary"
+        },
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "scheduler.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:aws:scheduler:us-east-1:${AWS::AccountId}:schedule/default/${RunId}-*"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": {
+              "Fn::Sub": "${RunId}-expiry-scheduler-invoke"
+            },
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "AllowInvokeRunCleanupLambdaOnly",
+                  "Effect": "Allow",
+                  "Action": [
+                    "lambda:InvokeFunction"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${RunId}-expiry-cleanup"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-expiry-scheduler-role"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "CleanupLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${RunId}-expiry-cleanup"
+        },
+        "RetentionInDays": 7,
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-expiry-cleanup-logs"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "BoundaryArn": {
+      "Value": {
+        "Ref": "GuardPermissionsBoundary"
+      }
+    },
+    "CleanupRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "CleanupLambdaRole",
+          "Arn"
+        ]
+      }
+    },
+    "SchedulerRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "SchedulerExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "LogGroupName": {
+      "Value": {
+        "Ref": "CleanupLogGroup"
+      }
+    }
+  }
+}
