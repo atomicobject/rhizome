@@ -10,6 +10,7 @@ import time
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -103,6 +104,7 @@ class Connector:
         self.signer = signer
         self.check = check
         self.emit = emit
+        self.registry_lock = Lock()
         self.used = set()
         self.targets = {}
 
@@ -121,15 +123,19 @@ class Connector:
             start = time.monotonic()
             attest.verify(nonce, document, public_key, measurements)
             fingerprint = hashlib.sha256(public_key).digest()
-            if fingerprint in self.used or channel.recipient is not None:
-                raise PermissionError("repeated registration")
-            self.used.add(fingerprint)
-            channel.recipient = document
+            with self.registry_lock:
+                if fingerprint in self.used or channel.recipient is not None:
+                    raise PermissionError("repeated registration")
+                self.used.add(fingerprint)
+                channel.recipient = document
             stages["attestation_ms"] = duration(start)
 
         def wrap(document, secret):
             if channel.recipient is None or channel.recipient != document:
                 raise PermissionError("unregistered recipient")
+            challenged = "challenge_ms" in stages
+            if "release_ms" in stages or challenged != (secret is None):
+                raise PermissionError("out-of-order envelope")
             authorize()
             start = time.monotonic()
             envelope = key.wrap(document, secret)

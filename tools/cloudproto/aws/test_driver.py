@@ -40,6 +40,16 @@ class ConnectorTests(unittest.TestCase):
             self.connector("a", 1, Mock())
         self.key.wrap.assert_not_called()
 
+    def test_release_cannot_precede_challenge(self):
+        def start(exchange, verify, wrap, ciphertext, authorize):
+            verify(b"nonce", b"doc", b"pub")
+            wrap(b"doc", None)
+
+        self.session.return_value.start.side_effect = start
+        with self.assertRaises(PermissionError):
+            self.connector("a", 1, Mock())
+        self.key.wrap.assert_not_called()
+
     def test_replay_after_new_generation(self):
         def start(exchange, verify, wrap, ciphertext, authorize):
             verify(b"nonce", b"doc", b"pub")
