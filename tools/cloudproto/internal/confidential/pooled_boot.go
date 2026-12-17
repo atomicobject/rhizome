@@ -75,12 +75,12 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 	if err != nil {
 		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	attestNonceSlice, err := readerwire.DecodeBase64Exact(req.AttestNonce, 32)
+	issuerNonceSlice, err := readerwire.DecodeBase64Exact(req.AttestNonce, 32)
 	if err != nil {
 		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	var attestNonce [32]byte
-	copy(attestNonce[:], attestNonceSlice)
+	var issuerNonce [32]byte
+	copy(issuerNonce[:], issuerNonceSlice)
 
 	sigBytes, err := readerwire.DecodeBase64Exact(req.Signature, ed25519.SignatureSize)
 	if err != nil {
@@ -109,7 +109,7 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 		SessionBinding:      binding,
 		RecipientKeyHash:    g.recipientKeyHash,
 		AssignmentChallenge: g.assignmentChallenge,
-		AttestNonce:         attestNonce,
+		AttestNonce:         issuerNonce,
 	})
 	if !ed25519.Verify(g.issuer, transcript, sigBytes) {
 		return nil, readerwire.CodeUnauthorized, readerwire.ErrAuthFailed
@@ -118,6 +118,12 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 	if err := g.recipient.Bind(ctx, req.Run, req.Vault); err != nil {
 		return nil, readerwire.CodeRecipientError, err
 	}
+	modelKey, signer, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, readerwire.CodeInternal, err
+	}
+	g.modelSigner = signer
+	attestNonce := readerwire.ModelAttestNonceV2(transcript, modelKey)
 	doc, pubKey, err := g.recipient.Attest(ctx, attestNonce)
 	if err != nil {
 		return nil, readerwire.CodeRecipientError, err
@@ -135,11 +141,12 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 	g.state = pooledStateAttested
 
 	resp, err := json.Marshal(pooledAssignResponse{
-		Version:   readerwire.PooledProtocolVersion,
-		Op:        readerwire.OpAssign,
-		OK:        true,
-		Document:  base64.StdEncoding.EncodeToString(doc),
-		PublicKey: base64.StdEncoding.EncodeToString(pubKey),
+		Version:        readerwire.PooledProtocolVersion,
+		Op:             readerwire.OpAssign,
+		OK:             true,
+		Document:       base64.StdEncoding.EncodeToString(doc),
+		PublicKey:      base64.StdEncoding.EncodeToString(pubKey),
+		ModelPublicKey: base64.StdEncoding.EncodeToString(modelKey),
 	})
 	if err != nil {
 		return nil, readerwire.CodeInternal, err

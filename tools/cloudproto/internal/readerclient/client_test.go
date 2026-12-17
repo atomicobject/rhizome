@@ -656,48 +656,55 @@ func TestMalformedFramesAndBootContextCancellation(t *testing.T) {
 	}
 }
 
+func startRealGuest(
+	t *testing.T,
+	priv ed25519.PrivateKey,
+	before func(context.Context, uint64, string, string),
+	onC2G func([]byte, bool) ([][]byte, bool),
+	onG2C func([]byte) ([][]byte, bool),
+) (*Client, *maliciousRelayProxy) {
+	t.Helper()
+	rec := newInProcessTestRecipient(t)
+	pg, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
+		Issuer:        priv.Public().(ed25519.PublicKey),
+		OnBeforeExec:  before,
+		Recipient:     rec,
+		TmpDir:        t.TempDir(),
+		VerifyScratch: func(string) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("NewPooledGuest: %v", err)
+	}
+	guestConn, relayConn := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = pg.ServeStdio(ctx, guestConn, guestConn)
+		_ = guestConn.Close()
+	}()
+	proxy := startMaliciousRelayProxy(relayConn, onC2G, onG2C)
+	t.Cleanup(func() {
+		cancel()
+		proxy.close()
+		_ = guestConn.Close()
+		<-done
+		_ = pg.Close()
+	})
+	guest, err := New(context.Background(), proxy.clientStream, priv)
+	if err != nil {
+		t.Fatalf("New over real pooled guest: %v", err)
+	}
+	t.Cleanup(func() { _ = guest.Close() })
+	return guest.(*Client), proxy
+}
+
 func TestInProcessRealConfidentialPooledGuestAndMaliciousRelay(t *testing.T) {
-	pub, priv, _ := testSignerAndKey(t)
+	_, priv, _ := testSignerAndKey(t)
 	cli := buildTestCLI(t)
 	vaultKey, ctA1, probes := buildTestSnapshot(t, cli, "alpha", "r1", 8)
 
-	spawnRealInProcess := func(onC2G func([]byte, bool) ([][]byte, bool), onG2C func([]byte) ([][]byte, bool)) (hosted.Guest, *maliciousRelayProxy) {
-		t.Helper()
-		rec := newInProcessTestRecipient(t)
-		pg, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
-			Issuer:        pub,
-			Recipient:     rec,
-			TmpDir:        t.TempDir(),
-			VerifyScratch: func(string) error { return nil },
-		})
-		if err != nil {
-			t.Fatalf("NewPooledGuest: %v", err)
-		}
-		guestConn, relayConn := net.Pipe()
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			_ = pg.ServeStdio(ctx, guestConn, guestConn)
-			_ = guestConn.Close()
-		}()
-		proxy := startMaliciousRelayProxy(relayConn, onC2G, onG2C)
-		t.Cleanup(func() {
-			cancel()
-			proxy.close()
-			_ = guestConn.Close()
-			<-done
-			_ = pg.Close()
-		})
-		guest, err := New(context.Background(), proxy.clientStream, priv)
-		if err != nil {
-			t.Fatalf("New over real pooled guest: %v", err)
-		}
-		t.Cleanup(func() { _ = guest.Close() })
-		return guest, proxy
-	}
-
-	guest, proxy := spawnRealInProcess(nil, nil)
+	guest, proxy := startRealGuest(t, priv, nil, nil, nil)
 	if err := guest.Open(context.Background(), makeAssignment("inproc-run", "alpha", "r1", "lease-1", 1, vaultKey, ctA1), noopAuthorize); err != nil {
 		t.Fatalf("Open real confidential.PooledGuest: %v", err)
 	}
@@ -775,7 +782,7 @@ func TestInProcessRealConfidentialPooledGuestAndMaliciousRelay(t *testing.T) {
 		t.Fatal("replayed request frame must fence real pooled guest and client")
 	}
 
-	guestTB, _ := spawnRealInProcess(func(frame []byte, isRaw bool) ([][]byte, bool) {
+	guestTB, _ := startRealGuest(t, priv, nil, func(frame []byte, isRaw bool) ([][]byte, bool) {
 		if isRaw {
 			mut := append([]byte(nil), frame...)
 			mut[len(mut)/2] ^= 0xFF
@@ -788,7 +795,7 @@ func TestInProcessRealConfidentialPooledGuestAndMaliciousRelay(t *testing.T) {
 		t.Fatalf("tampered raw body: got %v, want GuestError(snapshot_error)", err)
 	}
 
-	guestCH, _ := spawnRealInProcess(nil, func(frame []byte) ([][]byte, bool) {
+	guestCH, _ := startRealGuest(t, priv, nil, nil, func(frame []byte) ([][]byte, bool) {
 		var m map[string]any
 		if json.Unmarshal(frame, &m) == nil && m["op"] == "hello" {
 			ch := m["challenge"].(string)
@@ -806,7 +813,7 @@ func TestInProcessRealConfidentialPooledGuestAndMaliciousRelay(t *testing.T) {
 		t.Fatalf("tampered hello challenge: got %v, want ErrAuthentication", err)
 	}
 
-	guestEOF, proxyEOF := spawnRealInProcess(nil, nil)
+	guestEOF, proxyEOF := startRealGuest(t, priv, nil, nil, nil)
 	if err := guestEOF.Open(context.Background(), makeAssignment("inproc-eof", "alpha", "r1", "lease-4", 1, vaultKey, ctA1), noopAuthorize); err != nil {
 		t.Fatalf("Open eof: %v", err)
 	}

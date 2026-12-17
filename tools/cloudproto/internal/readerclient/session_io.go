@@ -262,13 +262,20 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 		c.mu.Unlock()
 	}
 
-	if pending.operation == readerwire.ActionSearch {
+	switch pending.operation {
+	case readerwire.ActionModelTurn:
+		sig, err := inner.reqBase64Exact("signature", ed25519.SignatureSize)
+		if err != nil {
+			return failAndFence(err)
+		}
+		pending.reply = hosted.Reply{Body: sig}
+	case readerwire.ActionSearch:
 		ids, err := inner.reqNonEmptyStrings("ids")
 		if err != nil {
 			return failAndFence(err)
 		}
 		pending.reply = hosted.Reply{Handles: ids}
-	} else {
+	case readerwire.ActionRead:
 		bodyStr, err := inner.reqString("body")
 		if err != nil {
 			return failAndFence(authErr("malformed read body in reply"))

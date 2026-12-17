@@ -14,6 +14,48 @@ import (
 )
 
 func (c *Client) Request(ctx context.Context, subject, operation, value string, check hosted.Authorize) (hosted.Reply, error) {
+	if readerwire.ValidateOperationValue(operation, value) != nil {
+		return hosted.Reply{}, fmt.Errorf("%w: invalid operation or value", ErrInvalidInput)
+	}
+	return c.request(ctx, subject, operation, value, check)
+}
+
+// ModelPublicKey returns a copy of the attested key only for a live, open lease.
+func (c *Client) ModelPublicKey() ed25519.PublicKey {
+	if c.aliveProbe != nil && !c.aliveProbe() {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state != stateReady {
+		return nil
+	}
+	return append(ed25519.PublicKey(nil), c.modelKey...)
+}
+
+// SignModelTurn is for the trusted issuer only. It must compute digest from
+// the canonical signed grant, including the payload digest and this lease's key.
+func (c *Client) SignModelTurn(ctx context.Context, subject string, digest [32]byte, authorize func(context.Context) error) ([]byte, error) {
+	if !c.Alive() {
+		return nil, disconnectedErr(stateErr("model signing lease retired"))
+	}
+	reply, err := c.request(ctx, subject, readerwire.ActionModelTurn, hex.EncodeToString(digest[:]), authorize)
+	if err != nil {
+		return nil, err
+	}
+	key := c.ModelPublicKey()
+	if key == nil {
+		return nil, disconnectedErr(stateErr("model signing lease retired"))
+	}
+	if !ed25519.Verify(key, readerwire.ModelTurnTranscript(digest), reply.Body) {
+		err := authErr("invalid guest model signature")
+		c.fence(err)
+		return nil, disconnectedErr(err)
+	}
+	return reply.Body, nil
+}
+
+func (c *Client) request(ctx context.Context, subject, operation, value string, check hosted.Authorize) (hosted.Reply, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -22,9 +64,6 @@ func (c *Client) Request(ctx context.Context, subject, operation, value string, 
 	}
 	if readerwire.ValidateToken(subject) != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: invalid subject", ErrInvalidInput)
-	}
-	if readerwire.ValidateOperationValue(operation, value) != nil {
-		return hosted.Reply{}, fmt.Errorf("%w: invalid operation or value", ErrInvalidInput)
 	}
 	if err := ctx.Err(); err != nil {
 		return hosted.Reply{}, mapContextErr(err, "request cancelled before dispatch")

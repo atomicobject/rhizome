@@ -92,6 +92,7 @@ type Client struct {
 	fenceErr     error
 
 	signer       []byte
+	modelKey     ed25519.PublicKey
 	binding      readerwire.SessionBinding
 	keys         readerwire.PooledSessionKeys
 	sessionNonce [32]byte

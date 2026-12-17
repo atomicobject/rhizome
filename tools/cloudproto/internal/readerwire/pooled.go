@@ -1,6 +1,7 @@
 package readerwire
 
 import (
+	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -17,6 +18,9 @@ const (
 	OpHello  = "hello"
 	OpAssign = "assign"
 	OpCancel = "cancel"
+
+	// Only the trusted issuer can request this operation via SignModelTurn.
+	ActionModelTurn = "model-turn"
 
 	CodeBusy      = "busy"
 	CodeCancelled = "cancelled"
@@ -102,6 +106,18 @@ func AssignTranscriptV2(p AssignParamsV2) []byte {
 	out = appendLP(out, p.AssignmentChallenge[:])
 	out = appendLP(out, p.AttestNonce[:])
 	return out
+}
+
+// ModelAttestNonceV2 commits the guest key to the complete signed assignment,
+// including the issuer's fresh nonce. The challenge uses this same commitment.
+func ModelAttestNonceV2(assignTranscript []byte, key ed25519.PublicKey) [32]byte {
+	out := appendLPString(nil, "rhizome-cloudproto-model-attest-v2")
+	out = appendLP(out, assignTranscript)
+	return sha256.Sum256(appendLP(out, key))
+}
+
+func ModelTurnTranscript(digest [32]byte) []byte {
+	return append([]byte("rhizome-model-turn-v1\x00"), digest[:]...)
 }
 
 func ChallengeTranscriptV2(p ChallengeParamsV2) []byte {

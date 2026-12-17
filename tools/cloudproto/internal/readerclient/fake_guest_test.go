@@ -165,6 +165,11 @@ func (g *fakePooledGuest) serve() {
 		}
 		pubOut, _ = x509.MarshalPKIXPublicKey(&other.PublicKey)
 	}
+	modelKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return
+	}
+	attestNonce = readerwire.ModelAttestNonceV2(assignTr, modelKey)
 	pcr16, _ := ExpectedTestPCR16(run, vault)
 	doc, _ := json.Marshal(map[string]any{
 		"test_only":    true,
@@ -177,11 +182,12 @@ func (g *fakePooledGuest) serve() {
 		"pcr16_locked": true,
 	})
 	if err := g.send(map[string]any{
-		"v":          2,
-		"op":         "assign",
-		"ok":         true,
-		"document":   base64.StdEncoding.EncodeToString(doc),
-		"public_key": base64.StdEncoding.EncodeToString(pubOut),
+		"v":                2,
+		"op":               "assign",
+		"ok":               true,
+		"document":         base64.StdEncoding.EncodeToString(doc),
+		"public_key":       base64.StdEncoding.EncodeToString(pubOut),
+		"model_public_key": base64.StdEncoding.EncodeToString(modelKey),
 	}); err != nil {
 		return
 	}
@@ -400,6 +406,9 @@ func (g *fakePooledGuest) runWorker(
 		reply = map[string]any{"ok": false, "code": "cancelled", "query_ms": 0.1}
 	default:
 		switch op {
+		case readerwire.ActionModelTurn:
+			// Exercise a valid encrypted reply without proof of the model key.
+			reply = map[string]any{"ok": true, "revision": replyRev, "signature": base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))}
 		case "search":
 			switch value {
 			case "__invalid_query__":

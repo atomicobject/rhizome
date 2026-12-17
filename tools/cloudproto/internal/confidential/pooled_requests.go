@@ -79,7 +79,13 @@ func (g *PooledGuest) handleRequest(
 		_ = sendFatalError(writer, readerwire.OpRequest, req.Seq, readerwire.CodeUnauthorized)
 		return readerwire.ErrAuthFailed
 	}
-	if readerwire.ValidateToken(grant.Subject) != nil || readerwire.ValidateOperationValue(grant.Operation, inner.Value) != nil {
+	var modelDigest [32]byte
+	if grant.Operation == readerwire.ActionModelTurn {
+		modelDigest, err = readerwire.DecodeHex32(inner.Value)
+	} else {
+		err = readerwire.ValidateOperationValue(grant.Operation, inner.Value)
+	}
+	if readerwire.ValidateToken(grant.Subject) != nil || err != nil {
 		g.mu.Unlock()
 		_ = sendFatalError(writer, readerwire.OpRequest, req.Seq, readerwire.CodeInvalidRequest)
 		return readerwire.ErrInvalidInput
@@ -221,6 +227,19 @@ func (g *PooledGuest) handleRequest(
 			replyPayload = contextErrorReply(flight, time.Since(start))
 		} else {
 			switch op {
+			case readerwire.ActionModelTurn:
+				g.mu.Lock()
+				if g.state != pooledStateReady || reqCtx.Err() != nil || g.now().UnixMilli() >= grant.ExpiresAtMS {
+					replyPayload = contextErrorReply(flight, time.Since(start))
+				} else {
+					signature := ed25519.Sign(g.modelSigner, readerwire.ModelTurnTranscript(modelDigest))
+					replyPayload = pooledInnerModelReply{
+						OK:        true,
+						Revision:  binding.Revision,
+						Signature: base64.StdEncoding.EncodeToString(signature),
+					}
+				}
+				g.mu.Unlock()
 			case readerwire.ActionSearch:
 				ids, err := reader.Search(reqCtx, val)
 				queryMS := float64(time.Since(start).Microseconds()) / 1000.0

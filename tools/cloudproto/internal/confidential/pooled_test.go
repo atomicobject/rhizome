@@ -290,6 +290,19 @@ func (h *pooledTestHarness) readFrame() []byte {
 	return raw
 }
 
+func (h *pooledTestHarness) readAttestationNonce(transcript []byte) [32]byte {
+	h.t.Helper()
+	var assignResp pooledAssignResponse
+	if err := json.Unmarshal(h.readFrame(), &assignResp); err != nil || !assignResp.OK {
+		h.t.Fatalf("assign failed: resp=%+v err=%v", assignResp, err)
+	}
+	key, err := readerwire.DecodeBase64Exact(assignResp.ModelPublicKey, ed25519.PublicKeySize)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return readerwire.ModelAttestNonceV2(transcript, key)
+}
+
 func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultKey snapshot.Key, ciphertext []byte) {
 	h.t.Helper()
 	var leaseRaw [16]byte
@@ -326,10 +339,7 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 		AttestNonce: base64.StdEncoding.EncodeToString(h.attestNonce[:]),
 		Signature:   base64.StdEncoding.EncodeToString(ed25519.Sign(h.priv, assignTranscript)),
 	})
-	var assignResp pooledAssignResponse
-	if err := json.Unmarshal(h.readFrame(), &assignResp); err != nil || !assignResp.OK {
-		h.t.Fatalf("assign failed: resp=%+v err=%v", assignResp, err)
-	}
+	h.attestNonce = h.readAttestationNonce(assignTranscript)
 
 	var secret [32]byte
 	_, _ = rand.Read(secret[:])
@@ -799,7 +809,6 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		h := startPooledHarness(t, pub, priv, rec, PooledGuestConfig{TmpDir: tmp})
 		var an [32]byte
 		_, _ = rand.Read(an[:])
-		h.attestNonce = an
 		h.binding = readerwire.SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
 		tr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 			SessionBinding: h.binding, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge, AttestNonce: an,
@@ -812,7 +821,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 			AttestNonce: base64.StdEncoding.EncodeToString(an[:]),
 			Signature:   base64.StdEncoding.EncodeToString(ed25519.Sign(priv, tr)),
 		})
-		_ = h.readFrame()
+		an = h.readAttestationNonce(tr)
 
 		var secret [32]byte
 		_, _ = rand.Read(secret[:])

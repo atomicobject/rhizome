@@ -36,7 +36,7 @@ type PooledGuestConfig struct {
 	Now           func() time.Time
 	MaxConcurrent int
 	// OnBeforeExec is an optional test hook invoked inside a request worker
-	// immediately before executing a search or read. Leave nil in production.
+	// immediately before executing an authenticated operation. Leave nil in production.
 	OnBeforeExec func(ctx context.Context, seq uint64, operation, value string)
 }
 
@@ -102,6 +102,7 @@ type PooledGuest struct {
 	recipientKeyHashHex string
 	assignmentChallenge [32]byte
 	attestNonce         [32]byte
+	modelSigner         ed25519.PrivateKey
 	binding             readerwire.SessionBinding
 	challengeEnvHash    [32]byte
 	keys                readerwire.PooledSessionKeys
@@ -164,6 +165,8 @@ func (g *PooledGuest) Close() error {
 	g.reader = nil
 	g.recipient = nil
 	g.keys.Zero()
+	readerwire.ZeroBytes(g.modelSigner)
+	g.modelSigner = nil
 	readerwire.ZeroBytes(g.assignmentChallenge[:])
 	readerwire.ZeroBytes(g.attestNonce[:])
 	readerwire.ZeroBytes(g.handshakeNonce[:])

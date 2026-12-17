@@ -71,12 +71,13 @@ type pooledAssignRequest struct {
 }
 
 type pooledAssignResponse struct {
-	Version   int    `json:"v"`
-	Op        string `json:"op"`
-	OK        bool   `json:"ok"`
-	Document  string `json:"document,omitempty"`
-	PublicKey string `json:"public_key,omitempty"`
-	Code      string `json:"code,omitempty"`
+	Version        int    `json:"v"`
+	Op             string `json:"op"`
+	OK             bool   `json:"ok"`
+	Document       string `json:"document,omitempty"`
+	PublicKey      string `json:"public_key,omitempty"`
+	ModelPublicKey string `json:"model_public_key,omitempty"`
+	Code           string `json:"code,omitempty"`
 }
 
 type pooledChallengeRequest struct {
@@ -168,6 +169,12 @@ type pooledInnerReadReply struct {
 	Revision string  `json:"revision"`
 	Body     string  `json:"body"`
 	QueryMS  float64 `json:"query_ms"`
+}
+
+type pooledInnerModelReply struct {
+	OK        bool   `json:"ok"`
+	Revision  string `json:"revision"`
+	Signature string `json:"signature"`
 }
 
 type pooledInnerErrorReply struct {

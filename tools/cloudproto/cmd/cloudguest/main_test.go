@@ -591,6 +591,14 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 	docBytes, _ := base64.StdEncoding.DecodeString(assignResp["document"].(string))
 	var docMap map[string]any
 	_ = json.Unmarshal(docBytes, &docMap)
+	modelKey, err := readerwire.DecodeBase64Exact(assignResp["model_public_key"].(string), ed25519.PublicKeySize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attestNonce = readerwire.ModelAttestNonceV2(assignTr, modelKey)
+	if docMap["nonce"] != base64.StdEncoding.EncodeToString(attestNonce[:]) {
+		t.Fatal("attestation did not bind model key and assignment")
+	}
 	if docMap["run"] != run || docMap["vault"] != vault || docMap["pcr16_locked"] != true {
 		t.Fatalf("test attestation did not bind run/vault/pcr16: %+v", docMap)
 	}

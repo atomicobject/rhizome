@@ -2,6 +2,7 @@ package readerclient
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -33,8 +34,8 @@ func (c *Client) startHandshake(
 	}
 	sessionID := hex.EncodeToString(rawSessionID[:])
 
-	var attestNonce [32]byte
-	if _, err := rand.Read(attestNonce[:]); err != nil {
+	var issuerNonce [32]byte
+	if _, err := rand.Read(issuerNonce[:]); err != nil {
 		return fmt.Errorf("%w: generate attest nonce: %v", ErrProtocol, err)
 	}
 
@@ -50,7 +51,7 @@ func (c *Client) startHandshake(
 		SessionBinding:      binding,
 		RecipientKeyHash:    c.fingerprint,
 		AssignmentChallenge: c.challenge,
-		AttestNonce:         attestNonce,
+		AttestNonce:         issuerNonce,
 	})
 	assignSig, err := c.signTranscript(assignTranscript)
 	if err != nil {
@@ -68,7 +69,7 @@ func (c *Client) startHandshake(
 		"session_id":   sessionID,
 		"fingerprint":  c.fingerprintHex,
 		"challenge":    c.challengeHex,
-		"attest_nonce": base64.StdEncoding.EncodeToString(attestNonce[:]),
+		"attest_nonce": base64.StdEncoding.EncodeToString(issuerNonce[:]),
 		"signature":    base64.StdEncoding.EncodeToString(assignSig),
 	}); err != nil {
 		return c.preferContextErr(ctx, err)
@@ -97,6 +98,11 @@ func (c *Client) startHandshake(
 		return authErr("attested public key does not match boot hello fingerprint")
 	}
 
+	modelKey, err := assignResp.reqBase64Exact("model_public_key", ed25519.PublicKeySize)
+	if err != nil {
+		return err
+	}
+	attestNonce := readerwire.ModelAttestNonceV2(assignTranscript, modelKey)
 	if err := assign.Attest(ctx, attestNonce[:], document, publicKey); err != nil {
 		return err
 	}
@@ -193,12 +199,13 @@ func (c *Client) startHandshake(
 		return err
 	}
 
-	return c.finishOpen(ctx, binding, keys, challengeEnvHash, vaultEnv, handshakeNonce, assign.Ciphertext, check, stopWatch, &committed)
+	return c.finishOpen(ctx, binding, modelKey, keys, challengeEnvHash, vaultEnv, handshakeNonce, assign.Ciphertext, check, stopWatch, &committed)
 }
 
 func (c *Client) finishOpen(
 	ctx context.Context,
 	binding readerwire.SessionBinding,
+	modelKey ed25519.PublicKey,
 	keys readerwire.PooledSessionKeys,
 	challengeEnvHash [32]byte,
 	vaultEnv []byte,
@@ -335,6 +342,7 @@ func (c *Client) finishOpen(
 		return disconnectedErr(stateErr("session closed during open"))
 	}
 	c.binding = binding
+	c.modelKey = modelKey
 	c.keys = keys
 	readerwire.ZeroBytes(c.keys.ProofKey[:])
 	c.sessionNonce = sessionNonce
