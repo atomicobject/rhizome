@@ -105,6 +105,7 @@ Drew approved revision 2 after council review on 2026-12-17 with “Approve with
 - council, revision 2. Claude Fable 5.2 8.5/10. Approved conditional on clarifying checkout retention and the hosted surface, with no further round requested. Added the preservation matrix, private checkout lifetime, dedicated trusted server and page, and explicit batch 5 tool and denial tests.
 - council, revision 1. Antigravity Gemini 4 Neon 5.5/10. WRG-B1 through B7 clarified local relay and baseline, PCR16 assignment, multiplexing, spare arithmetic, safe working trees, handoff and controller ownership. Use SQLite online backup to preserve the schema proof. A rewritten branch fences prior content even while the old checkout remains intact.
 - council, revision 2. Antigravity Gemini 4 Neon 8/10. Clarified pre-checkout validation, transport key binding and disconnect, persisted lineage and slot arithmetic. Retain PCR16 in both issuer and KMS checks. The [KMS condition documentation](https://docs.aws.amazon.com/kms/latest/developerguide/conditions-nitro-enclave.html) explicitly permits a custom PCR ID. Offline tests can verify policy construction only.
+- council, final local plan. Antigravity Gemini 4 Neon 9.5/10. Approved the checkout, transport, slot accounting and measurement corrections at 1a511bfeb.
 
 ## Original Intended Delivery
 
