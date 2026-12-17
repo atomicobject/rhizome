@@ -1,0 +1,18 @@
+{
+  "result": "verified",
+  "push_to_view_ms": {
+    "edited": 1785.12,
+    "renamed": 1662.7,
+    "deleted": 1304.09
+  },
+  "published_generation": 4,
+  "github_calls_during_read": {
+    "GET /app/installations/:id": 2,
+    "GET /user": 2,
+    "GET /user/installations": 2,
+    "GET /repositories/:id": 2,
+    "GET /repositories/:id/branches/:branch": 2,
+    "GET /repositories/:id/commits/:sha": 2
+  },
+  "mode": "local-docker"
+}

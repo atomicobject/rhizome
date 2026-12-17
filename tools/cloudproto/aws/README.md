@@ -2,6 +2,10 @@
 
 [The feasibility plan](../../../docs/efforts/2026-12-16-16-26-rhizome-cloud-aws-feasibility.md) compares ECS confidential tasks and self-managed Firecracker confidential sandboxes. This is a synthetic, read-only experiment. Keep customer data and production credentials out of it.
 
+## Local hosted reader
+
+The [local-only GitHub and warm reader trial](LOCAL.md) exercises signed push handling, watched projections, authorized browser updates and the pooled reader. It uses synthetic inputs without provisioning. The instructions below describe the earlier feasibility harness.
+
 ## Build and test without an AWS session
 
 Run these commands from the repository root with Go, Docker with Linux ARM64 support, OpenSSL, uv and Python 3.12. The build downloads public dependencies and builder images. The guest requires a Linux memory filesystem and disabled swap. On Linux set SSL_CERT_FILE to the system CA bundle if /etc/ssl/cert.pem is missing.

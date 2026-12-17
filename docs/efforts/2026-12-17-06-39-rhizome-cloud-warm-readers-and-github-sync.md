@@ -107,13 +107,63 @@ Drew approved revision 2 after council review on 2026-12-17 with “Approve with
 - council, revision 2. Antigravity Gemini 4 Neon 8/10. Clarified pre-checkout validation, transport key binding and disconnect, persisted lineage and slot arithmetic. Retain PCR16 in both issuer and KMS checks. The [KMS condition documentation](https://docs.aws.amazon.com/kms/latest/developerguide/conditions-nitro-enclave.html) explicitly permits a custom PCR ID. Offline tests can verify policy construction only.
 - council, final local plan. Antigravity Gemini 4 Neon 9.5/10. Approved the checkout, transport, slot accounting and measurement corrections at 1a511bfeb.
 
+- council, implementation. Codex GPT-6.3 Astra 7/10. WR-05 through WR-10 cover membership replay, recovery after unsafe trees, durable selection identity, CRLF baselines, acquisition failure and lost claims.
+- council, implementation. Claude Fable 5.2 6.5/10. Findings cover background error isolation, infrastructure directories, Unicode tokenization, stale search and note refresh, and recovery after a rewrite.
+- council, implementation. Antigravity Gemini 4 Neon 7/10. Findings cover cancellation order, admission wakeups, dead spares, grant deadlines, issuer replay and unmatched benchmark settings.
+- council, implementation rechecks. Claude Fable 5.2 approved at 9/10 after the worker, directory, Unicode and browser fixes. Codex GPT-6.3 Astra approved at 10/10 at f209e341b after WR-05 through WR-10. Antigravity Gemini 4 Neon approved at 9.5/10 after all six fixes. The later admission timing instrumentation is covered by the benchmark tests.
+
 ## Original Intended Delivery
 
 A reproducible integrated read path for GitHub events, incremental indexing, publication, subscriptions and spare reader capacity.
 
 ## Actual Delivered
 
-Planning in progress.
+The [local trial](../../tools/cloudproto/aws/LOCAL.md) joins the GitHub App connector, mock policy checks, disposable Git origin, real watched Markdown working directory, SQLite backup, Docker guest, binary relay and dedicated browser. No account access or deployment. The earlier mailbox path remains available. The hosted model broker remains a design requirement.
+
+### Visible updates and access checks
+
+The [Chromium trial](2026-12-17-06-39-rhizome-cloud-warm-readers-and-github-sync/materials/browser.json) reached generation four. From a signed local push to the expected visible result, an edit took 1.79 seconds, a rename 1.66 seconds and a deletion 1.30 seconds. These are single observations. The unpublished local edit survived byte for byte. A separate subscriber test verified revocation of one user while a peer kept access.
+
+A warm read at the current tip made 12 calls to the GitHub fixture. Two used app credentials and ten used the linked user's token. At [5,000 requests per hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) this gives an upper bound of 500 such reads per hour per user before searches, subscriptions, other clients, pagination or retries. This is a design constraint for any live service. The offline performance comparison omits these calls.
+
+The local capacity tests simulate up to two four-slot hosts. They exercise the default one-host floor, two empty guests, replenishment at one usable slot, one reserved handoff slot at the cap, a zero floor, fragmented placement and relocation after sustained surplus. With both hosts full except the reserved slot, seven distinct vaults can be active. A guest belongs to one vault and may serve multiple authorized users. No EC2 launch or live fleet sizing was measured.
+
+### Local performance
+
+The [raw measurements](2026-12-17-06-39-rhizome-cloud-warm-readers-and-github-sync/materials/benchmark.json) compare a fresh Linux arm64 Docker guest using a loopback S3 mailbox with a prebooted Docker guest using a persistent relay and locally staged ciphertext. Both arms used the same verified synthetic snapshot per size, 1 GiB RAM, a 640 MiB Go memory target, a read-only filesystem and identical Docker isolation. Five alternating runs per size and arm completed. All 20 first pairs and 4,000 measured warm operations passed with zero failures. Each run discarded eight warmups before 100 mixed operations at each concurrency. Times are milliseconds. Each warm p95 pools 500 operations.
+
+| Notes | Path | Median first verified search and read | Range | Warm p95 at one client | Warm p95 at four clients | Admission p95 at four clients |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 16 | Fresh guest and mailbox | 362.4 | 281.2–373.0 | 49.1 | 164.9 | 128.943 |
+| 16 | Ready guest and stream | 28.3 | 25.8–29.7 | 1.7 | 2.7 | 0.030 |
+| 4,000 | Fresh guest and mailbox | 1,991.1 | 1,916.1–2,018.9 | 91.0 | 209.4 | 177.222 |
+| 4,000 | Ready guest and stream | 624.5 | 614.0–673.4 | 33.1 | 33.3 | 0.015 |
+
+Admission runs from request entry to the first authorization callback, including local validation, scheduling and waiting for a transport slot. The mailbox serializes exchanges. The stream admits concurrent requests. At 4,000 notes the guest's median open stage took 339.9 ms on the baseline and 349.3 ms on the stream. Median peak resident memory at open was 202.0 MiB and 180.6 MiB respectively. The faster first response comes from work outside the SQLite open stage.
+
+All ten candidate claims started with an available guest and staged object by construction. At 4,000 notes the excluded preboot median was 177.6 ms. These results compare the combined changes in placement and transport, including different local object stores. They cannot isolate the effect of either change or predict spare availability. Both arms use mock authorization. The comparison excludes GitHub, cloud network latency, real KMS, Nitro, fleet misses and browser rendering. The final delivery deadline check was added after this measurement and exercised separately.
+
+### Storage experiment
+
+A separate synthetic 4,000-note build produced a 50,380,800-byte SQLite database without embeddings. The comparison used native LZ4 1.11.1 block compression and Zstandard 1.6.0 on darwin/arm64, alternating order for twelve in-memory passes, dropping three warmups and checking round-trip equality. Median times exclude disk, network, encryption and opening SQLite.
+
+| Codec | Bytes | Compress ms | Decompress ms |
+| --- | ---: | ---: | ---: |
+| LZ4 default | 12,788,821 | 29.4 | 6.0 |
+| zstd level 1 | 7,867,763 | 41.5 | 17.0 |
+| zstd level 3 | 6,777,909 | 55.6 | 17.6 |
+| zstd level 6 | 6,397,104 | 184.2 | 18.2 |
+
+Prefer zstd level 3 for a future versioned envelope. It saved another 6.01 MB over LZ4 at a cost of 11.6 ms per decode. If transfer and decoding run sequentially, those bytes pay for the extra decoding below roughly 520 MB/s. This estimate ignores CPU contention and overlap. It also compressed the full 54,728,589-byte plaintext bundle to 7,289,703 bytes. A check on the already sealed 54,728,622-byte object at level 1 grew to 54,729,886 bytes. Compress before encryption, authenticate before decompressing, enforce output and memory limits and skip expansion. Measure vector-heavy vaults and the actual target CPU first. This comparison did not change snapshot formats for compression.
+
+### Verification scope
+
+- The repository gates `make check` and `make check-full` passed, including both integration stages. They covered the Go changes and the main web application. They ran before the last Python and evidence changes. Dedicated Python, Chromium and Docker checks cover the separate hosted prototype.
+- All eleven root-module cloud packages passed a fresh race run with `fts5 cloudproto_docker`. Focused race runs passed in the relay, recipient, guestinit and authorizer modules, including the test-only authorizer build. The local Chromium trial passed again after the delivery check.
+- A stricter Python pass with warnings as errors exposed unclosed test pipes and a journal lock in the restart fixture. It also exposed the replay test's assumption that the first valid reply would always reach the caller before the duplicate. The test now holds final authorization until the replay retires the session and requires denial. The 52-test focused rerun passed. The final full run with warnings treated as errors passed all 325 tests and 67 subtests in 208.79 seconds.
+- The file-size check and focused Ruff checks for syntax, undefined names, imports, loop captures and self-comparisons passed. The optional Ruff 0.17.7 default check still reports 31 findings across broad exception handlers, exception type preferences and obsolete lint annotations. Treat exceptions from callbacks at the service boundary as failures without recording raw provider messages or secrets.
+
+- Repository validation and frozen-scope-drift reported zero issues. An earlier portfolio drift check matched all five stories. Its final graph query timed out even with a longer deadline. Separate final closure-drift-pack and story-acceptance-pack reads confirmed all five locators and summaries against the approved scope, with no owed checks recorded.
 
 ## Execution Notes
 
@@ -124,21 +174,24 @@ Planning in progress.
 
 - Before source changes, tools/cloudproto/run.sh bench passed all ten restores, forged-allow and revocation probes. On darwin/arm64, Go 1.27.4 and Docker 29.10.1, the SPEC-0148 loopback path measured a 127.604 ms median first response for 16 notes (120.375–143.205 ms) and 683.530 ms for 4,000 (659.336–729.417 ms). Every warm series reported zero object GETs and zero failures. This older local reader lacks the guest protocol and GitHub checks. Use it for regression context only.
 
+- The real watcher uses the existing SyncWatcher barrier through a dedicated private process. The service-owned projection follows approved Git blobs. The repository checkout observer checks dirtiness separately. Changes in the checkout cannot configure the runtime.
+- The [ownership selector](../../pkg/app/noteownership/selector.go) skips infrastructure directories even with a nonempty ignore file. Limit the projection to eligible regular Markdown and keep the system context convention separate. Preserve the original checkout bytes.
+
 ## Deviations
 
 Drew clarified the checkout requirement after the initial scope freeze and raised the need for a read-only assistant and UI. Revision 2 includes US5 and preserves local edits. All five story locators and summaries match the spec. Frozen-scope-drift reported zero issues.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-Keep a reproducible checkout-to-subscription test with the operator commands.
+Keep the [reproducible checkout-to-subscription test](../../tools/cloudproto/aws/LOCAL.md) with the operator commands. Before deployment, measure the GitHub request budget on a real installation and validate PCR enforcement and fleet behavior on hardware. Real model calls, writes and any new compressed wire format need separate decisions.
 
 ## Status
 
-Active. Approved for local and Docker work following plan review.
+Implementation and council review complete within the approved local and Docker scope. Awaiting acceptance. No deployment or production change.
