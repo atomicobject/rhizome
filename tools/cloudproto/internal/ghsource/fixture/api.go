@@ -270,6 +270,17 @@ func (f *Fixture) routeAPILocked(
 		return f.handleUserInstallationsLocked(u, query)
 	}
 
+	if method == http.MethodGet && path == fmt.Sprintf("/user/installations/%d/repositories", f.binding.InstallationID) {
+		if authKind != "user" {
+			return f.jsonRespLocked(http.StatusForbidden, nil, nil)
+		}
+		repos := []any{}
+		if f.checkRepoAccessLocked(strconv.FormatInt(f.binding.RepoID, 10), authKind, principal, false) == nil {
+			repos = append(repos, f.repoPayloadLocked(true))
+		}
+		return f.jsonRespLocked(http.StatusOK, map[string]any{"repositories": repos, "total_count": len(repos)}, nil)
+	}
+
 	if method == http.MethodGet && strings.HasPrefix(path, "/repositories/") {
 		return f.handleRepoRoutesLocked(strings.TrimPrefix(path, "/repositories/"), authKind, principal)
 	}

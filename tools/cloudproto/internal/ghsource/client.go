@@ -81,6 +81,10 @@ func NewClient(cfg Config) (*Client, error) {
 	if err := ValidateBinding(cfg.Binding); err != nil {
 		return nil, fmt.Errorf("invalid binding: %w", err)
 	}
+	return newClient(cfg)
+}
+
+func newClient(cfg Config) (*Client, error) {
 	if cfg.AppCredentials == nil {
 		return nil, errors.New("app credentials are required")
 	}

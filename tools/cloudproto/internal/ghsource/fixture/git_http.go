@@ -58,6 +58,19 @@ func (f *Fixture) checkRepoAccessLocked(repoIDStr, authKind string, principal an
 	}
 }
 
+func (f *Fixture) repoPayloadLocked(pullPerm bool) map[string]any {
+	return map[string]any{
+		"id":             f.binding.RepoID,
+		"name":           f.repoName,
+		"full_name":      f.FullName(),
+		"default_branch": f.binding.Branch,
+		"private":        true,
+		"disabled":       f.repoDisabled,
+		"owner":          map[string]any{"id": f.currentOwnerID, "login": f.ownerLogin},
+		"permissions":    map[string]any{"pull": pullPerm, "push": false, "admin": false},
+	}
+}
+
 func (f *Fixture) handleRepoRoutesLocked(rest, authKind string, principal any) apiResp {
 	parts := strings.SplitN(rest, "/", 3)
 	repoIDStr := parts[0]
@@ -70,17 +83,19 @@ func (f *Fixture) handleRepoRoutesLocked(rest, authKind string, principal any) a
 		if authKind == "user" {
 			pullPerm = principal.(*fixtureUser).pull
 		}
-		return f.jsonRespLocked(http.StatusOK, map[string]any{
-			"id":          f.binding.RepoID,
-			"name":        f.repoName,
-			"full_name":   f.FullName(),
-			"private":     true,
-			"disabled":    f.repoDisabled,
-			"owner":       map[string]any{"id": f.currentOwnerID, "login": f.ownerLogin},
-			"permissions": map[string]any{"pull": pullPerm, "push": false, "admin": false},
-		}, nil)
+		return f.jsonRespLocked(http.StatusOK, f.repoPayloadLocked(pullPerm), nil)
 	}
 
+	if len(parts) == 2 && parts[1] == "branches" {
+		if denied := f.checkRepoAccessLocked(repoIDStr, authKind, principal, true); denied != nil {
+			return *denied
+		}
+		branches := []any{}
+		if !f.branchDeleted && !f.branchDeletedOverride && f.head != "" {
+			branches = append(branches, map[string]any{"name": f.binding.Branch, "commit": map[string]any{"sha": f.head}})
+		}
+		return f.jsonRespLocked(http.StatusOK, branches, nil)
+	}
 	if len(parts) < 3 {
 		return f.jsonRespLocked(http.StatusNotFound, map[string]any{"message": "Not Found"}, nil)
 	}
