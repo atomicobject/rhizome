@@ -936,6 +936,26 @@ def test_artifact_and_kernel_validation_rejects_bad_inputs(offline_env):
         offline_env["make_direct"](firecracker_tarball=bad_fc).create(artifacts)
 
 
+def test_host_launch_waits_for_instance_visibility_without_relaunch(offline_env, monkeypatch):
+    backend = offline_env["make_direct"]()
+    backend.create(offline_env["artifacts"])
+    describe = backend._ec2.describe_instances
+    observed = []
+
+    def delayed(**params):
+        if params.get("InstanceIds"):
+            observed.append(params["InstanceIds"])
+            if len(observed) <= 2:
+                raise make_client_error("InvalidInstanceID.NotFound")
+        return describe(**params)
+
+    monkeypatch.setattr(backend._ec2, "describe_instances", delayed)
+    backend.floor(1)
+    assert len(offline_env["state"].instances) == 1
+    assert observed[:3] == [list(offline_env["state"].instances)] * 3
+    backend.close()
+
+
 def test_host_runtime_preflight_failure_terminates_host_and_never_falls_back(offline_env):
     state = offline_env["state"]
     state.host_ready_payload = {

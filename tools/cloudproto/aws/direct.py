@@ -1243,15 +1243,24 @@ class Direct:
 
     def _wait_for_host_ready(self, instance_id: str) -> HostRuntimeInfo:
         deadline = time.monotonic() + self._host_ready_timeout
+        visibility_delay = self._poll_interval
         while True:
             if time.monotonic() >= deadline:
                 self._terminate_failed_host(instance_id)
                 raise DirectPreflightError(
                     f"host {instance_id} timed out waiting for Nitro Sandbox boot-time mempool and readiness"
                 )
-            insts = self._ec2.describe_instances(InstanceIds=[instance_id]).get(
-                "Reservations", []
-            )
+            try:
+                insts = self._ec2.describe_instances(InstanceIds=[instance_id]).get(
+                    "Reservations", []
+                )
+            except ClientError as exc:
+                if _client_error_code(exc) != "InvalidInstanceID.NotFound":
+                    raise
+                # RunInstances can return before the new ID is visible to DescribeInstances.
+                time.sleep(min(visibility_delay, max(0, deadline - time.monotonic())))
+                visibility_delay = min(10, visibility_delay * 2)
+                continue
             state = ""
             for res in insts:
                 for inst in res.get("Instances", []):
