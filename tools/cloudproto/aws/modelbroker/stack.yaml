@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Private hosted answer broker. The secret starts empty and the authority table denies every request until populated.
+Description: Private hosted answer broker. The secret starts empty and every invocation requires a fresh controller-approved challenge.
 Parameters:
   BrokerName:
     Type: String
@@ -38,6 +38,7 @@ Resources:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
       KeySchema: [{AttributeName: pk, KeyType: HASH}]
+      TimeToLiveSpecification: {AttributeName: purgeAt, Enabled: true}
   Ledger:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -100,7 +101,18 @@ Resources:
                   ForAnyValue:StringEquals:
                     kms:ResourceAliases: [!Ref ProjectAlias]
               - Effect: Allow
-                Action: dynamodb:ConditionCheckItem
+                Action: dynamodb:PutItem
+                Resource: !GetAtt Authority.Arn
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:Attributes: [pk, grantDigest, challenge, purgeAt]
+                  Null:
+                    dynamodb:Attributes: 'false'
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt Authority.Arn
+              - Effect: Allow
+                Action: dynamodb:DeleteItem
                 Resource: !GetAtt Authority.Arn
                 Condition:
                   ForAnyValue:StringEquals:
@@ -175,6 +187,17 @@ Resources:
           - Effect: Allow
             Action: lambda:InvokeFunction
             Resource: !Ref Live
+          - Effect: Allow
+            Action: dynamodb:GetItem
+            Resource: !GetAtt Authority.Arn
+          - Effect: Allow
+            Action: dynamodb:UpdateItem
+            Resource: !GetAtt Authority.Arn
+            Condition:
+              ForAllValues:StringEquals:
+                dynamodb:Attributes: [pk, grantDigest, challenge, approved, approvedUntilMs]
+              Null:
+                dynamodb:Attributes: 'false'
 Outputs:
   AliasArn:
     Value: !Ref Live

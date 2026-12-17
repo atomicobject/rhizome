@@ -1,19 +1,31 @@
 package modelbroker
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"strconv"
+	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/modelcall"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-const inputOverhead = 4096
+const (
+	inputOverhead      = 4096
+	challengeTTLBuffer = 300
+	approvalTTL        = 2500 * time.Millisecond
+	maxApprovalWindow  = 3 * time.Second
+	clientWaitTimeout  = 5 * time.Second
+	brokerWaitTimeout  = 4 * time.Second
+	pollInitialBackoff = 25 * time.Millisecond
+	pollMaxBackoff     = 250 * time.Millisecond
+)
 
 // Standard pricing in microdollars. Reserve one token per serialized byte,
 // plus framing headroom and the entire output allowance including reasoning.
@@ -21,8 +33,15 @@ func reserveCost(bytes int) int64 {
 	return int64(2*(bytes+inputOverhead) + 10*maxOutput)
 }
 
-type transactions interface {
+type brokerStore interface {
+	PutItem(context.Context, *dynamodb.PutItemInput, ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
+	GetItem(context.Context, *dynamodb.GetItemInput, ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
 	TransactWriteItems(context.Context, *dynamodb.TransactWriteItemsInput, ...func(*dynamodb.Options)) (*dynamodb.TransactWriteItemsOutput, error)
+}
+
+type authorityStore interface {
+	GetItem(context.Context, *dynamodb.GetItemInput, ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
+	UpdateItem(context.Context, *dynamodb.UpdateItemInput, ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error)
 }
 
 func fingerprint(values ...any) string {
@@ -31,14 +50,53 @@ func fingerprint(values ...any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AuthorityBindings returns the pk and binding strings for the trusted
-// lifecycle writer. Ask never creates or refreshes authority.
-func AuthorityBindings(t modelcall.Turn) map[string]string {
-	return map[string]string{
-		"subject/" + fingerprint(t.Subject):          fingerprint(t.Epoch),
-		"session/" + fingerprint(t.Session, t.Vault): fingerprint(t.Subject, t.Epoch, t.RepoID),
-		"lease/" + fingerprint(t.Vault):              fingerprint(t.RepoID, t.Revision, t.Generation, t.Lease, t.GuestKey),
+func challengeKey(nonce []byte) string {
+	return "challenge/" + hex.EncodeToString(nonce)
+}
+
+func validHex32(s string) bool {
+	if len(s) != 64 {
+		return false
 	}
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == 32 && hex.EncodeToString(b) == s && !bytes.Equal(b, make([]byte, 32))
+}
+
+func maxApprovalUntilMs(now time.Time, grantExpires int64) int64 {
+	return min(now.UnixMilli()+maxApprovalWindow.Milliseconds(), grantExpires*1000)
+}
+
+func approvalUntilMs(now time.Time, grantExpires int64) int64 {
+	return min(now.UnixMilli()+approvalTTL.Milliseconds(), grantExpires*1000)
+}
+
+func sleepBackoff(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer func() {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+	}()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func nextBackoff(cur, max time.Duration) time.Duration {
+	if cur <= 0 {
+		return pollInitialBackoff
+	}
+	next := cur * 2
+	if next > max {
+		return max
+	}
+	return next
 }
 
 type attributes = map[string]types.AttributeValue
@@ -48,30 +106,158 @@ func number(v int64) types.AttributeValue {
 }
 func str(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }
 
-func (b *Broker) reserve(ctx context.Context, g grant, cost int64) error {
+func stringAttr(item attributes, name string) (string, bool) {
+	v, ok := item[name].(*types.AttributeValueMemberS)
+	if !ok {
+		return "", false
+	}
+	return v.Value, true
+}
+
+func boolAttr(item attributes, name string) (bool, bool) {
+	v, ok := item[name].(*types.AttributeValueMemberBOOL)
+	if !ok {
+		return false, false
+	}
+	return v.Value, true
+}
+
+func int64Attr(item attributes, name string) (int64, bool) {
+	v, ok := item[name].(*types.AttributeValueMemberN)
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(v.Value, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func (b *Broker) issueChallenge(ctx context.Context, g grant, digest [32]byte) (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", denied
+	}
+	challengeHex := hex.EncodeToString(raw[:])
+	out, err := b.db.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName: &b.authority,
+		Item: attributes{
+			"pk":          str(challengeKey(g.Nonce)),
+			"grantDigest": str(hex.EncodeToString(digest[:])),
+			"challenge":   str(challengeHex),
+			"purgeAt":     number(g.Expires + challengeTTLBuffer),
+		},
+		ConditionExpression: aws.String("attribute_not_exists(pk)"),
+	})
+	if err != nil || out == nil {
+		return "", denied
+	}
+	return challengeHex, nil
+}
+
+func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, challengeHex string) error {
+	remaining := b.waitTimeout()
+	if untilExpiry := time.Unix(g.Expires, 0).Sub(b.clock()); untilExpiry < remaining {
+		remaining = untilExpiry
+	}
+	if remaining <= 0 {
+		return denied
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, remaining)
+	defer cancel()
+
+	pk := challengeKey(g.Nonce)
+	digestHex := hex.EncodeToString(digest[:])
+	backoff, maxBackoff := b.pollBounds()
+
+	for {
+		if waitCtx.Err() != nil || !g.valid(b.clock(), b.alias) {
+			return denied
+		}
+		out, err := b.db.GetItem(waitCtx, &dynamodb.GetItemInput{
+			TableName:      &b.authority,
+			Key:            attributes{"pk": str(pk)},
+			ConsistentRead: aws.Bool(true),
+		})
+		if err != nil || out == nil || len(out.Item) == 0 {
+			return denied
+		}
+		gotDigest, okDigest := stringAttr(out.Item, "grantDigest")
+		gotChallenge, okChallenge := stringAttr(out.Item, "challenge")
+		if !okDigest || !okChallenge ||
+			subtle.ConstantTimeCompare([]byte(gotDigest), []byte(digestHex)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(gotChallenge), []byte(challengeHex)) != 1 {
+			return denied
+		}
+		_, hasApproved := out.Item["approved"]
+		_, hasUntil := out.Item["approvedUntilMs"]
+		if hasApproved || hasUntil {
+			approved, okApproved := boolAttr(out.Item, "approved")
+			untilMs, okUntil := int64Attr(out.Item, "approvedUntilMs")
+			now := b.clock()
+			nowMs := now.UnixMilli()
+			maxUntil := maxApprovalUntilMs(now, g.Expires)
+			if !hasApproved || !hasUntil || !okApproved || !approved || !okUntil || untilMs <= nowMs || untilMs > maxUntil {
+				return denied
+			}
+			return nil
+		}
+		if !sleepBackoff(waitCtx, backoff) {
+			return denied
+		}
+		backoff = nextBackoff(backoff, maxBackoff)
+	}
+}
+
+func (b *Broker) reserve(ctx context.Context, g grant, digest [32]byte, challengeHex string, cost int64) error {
 	if cost > b.subjectLimit || cost > b.globalLimit {
 		return denied
 	}
-	table := aws.String(b.ledger)
-	items := make([]types.TransactWriteItem, 0, 6)
-	for pk, binding := range AuthorityBindings(g.Turn) {
-		items = append(items, types.TransactWriteItem{ConditionCheck: &types.ConditionCheck{
-			TableName: &b.authority, Key: attributes{"pk": str(pk)},
-			ConditionExpression:       aws.String("bindingHash = :hash AND allowed = :yes AND validUntil >= :expiry"),
-			ExpressionAttributeValues: attributes{":hash": str(binding), ":yes": &types.AttributeValueMemberBOOL{Value: true}, ":expiry": number(g.Expires)},
-		}})
+	now := b.clock()
+	if !g.valid(now, b.alias) {
+		return denied
 	}
-	items = append(items, types.TransactWriteItem{Put: &types.Put{
-		TableName: table, Item: attributes{"pk": str("nonce/" + hex.EncodeToString(g.Nonce)), "purgeAt": number(g.Expires + 86400)},
-		ConditionExpression: aws.String("attribute_not_exists(pk)"),
-	}})
-	for pk, limit := range map[string]int64{"global": b.globalLimit, "user/" + fingerprint(g.Turn.Subject): b.subjectLimit} {
-		items = append(items, types.TransactWriteItem{Update: &types.Update{
-			TableName: table, Key: attributes{"pk": str(pk)},
+	nowMs := now.UnixMilli()
+	maxUntil := maxApprovalUntilMs(now, g.Expires)
+	if maxUntil <= nowMs {
+		return denied
+	}
+	table := aws.String(b.ledger)
+	items := []types.TransactWriteItem{
+		{Delete: &types.Delete{
+			TableName: &b.authority,
+			Key:       attributes{"pk": str(challengeKey(g.Nonce))},
+			ConditionExpression: aws.String(
+				"attribute_exists(pk) AND grantDigest = :digest AND challenge = :challenge AND approved = :yes AND approvedUntilMs > :now AND approvedUntilMs <= :maxUntil",
+			),
+			ExpressionAttributeValues: attributes{
+				":digest":    str(hex.EncodeToString(digest[:])),
+				":challenge": str(challengeHex),
+				":yes":       &types.AttributeValueMemberBOOL{Value: true},
+				":now":       number(nowMs),
+				":maxUntil":  number(maxUntil),
+			},
+		}},
+		{Put: &types.Put{
+			TableName:           table,
+			Item:                attributes{"pk": str("nonce/" + hex.EncodeToString(g.Nonce)), "purgeAt": number(g.Expires + 86400)},
+			ConditionExpression: aws.String("attribute_not_exists(pk)"),
+		}},
+		{Update: &types.Update{
+			TableName:                 table,
+			Key:                       attributes{"pk": str("global")},
 			UpdateExpression:          aws.String("ADD spentMicros :cost"),
 			ConditionExpression:       aws.String("attribute_not_exists(pk) OR (spentMicros >= :zero AND spentMicros <= :remaining)"),
-			ExpressionAttributeValues: attributes{":cost": number(cost), ":remaining": number(limit - cost), ":zero": number(0)},
-		}})
+			ExpressionAttributeValues: attributes{":cost": number(cost), ":remaining": number(b.globalLimit - cost), ":zero": number(0)},
+		}},
+		{Update: &types.Update{
+			TableName:                 table,
+			Key:                       attributes{"pk": str("user/" + fingerprint(g.Turn.Subject))},
+			UpdateExpression:          aws.String("ADD spentMicros :cost"),
+			ConditionExpression:       aws.String("attribute_not_exists(pk) OR (spentMicros >= :zero AND spentMicros <= :remaining)"),
+			ExpressionAttributeValues: attributes{":cost": number(cost), ":remaining": number(b.subjectLimit - cost), ":zero": number(0)},
+		}},
 	}
 	result, err := b.db.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: items})
 	if err != nil || result == nil {

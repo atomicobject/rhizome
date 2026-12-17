@@ -30,9 +30,13 @@ type settings struct {
 
 type Broker struct {
 	settings
-	db        transactions
+	db        brokerStore
 	secrets   secrets
 	transport http.RoundTripper
+	now       func() time.Time
+	wait      time.Duration
+	pollMin   time.Duration
+	pollMax   time.Duration
 }
 
 var (
@@ -86,9 +90,43 @@ func NewBroker(cfg aws.Config, env func(string) string) (*Broker, error) {
 	if err != nil || cfg.Region != aliasPattern.FindStringSubmatch(s.alias)[1] {
 		return nil, denied
 	}
-	return &Broker{s, dynamodb.NewFromConfig(cfg), secretsmanager.NewFromConfig(cfg), &http.Transport{
-		TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 30 * time.Second,
-	}}, nil
+	return &Broker{
+		settings: s,
+		db:       dynamodb.NewFromConfig(cfg),
+		secrets:  secretsmanager.NewFromConfig(cfg),
+		transport: &http.Transport{
+			TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 30 * time.Second,
+		},
+		now:     time.Now,
+		wait:    brokerWaitTimeout,
+		pollMin: pollInitialBackoff,
+		pollMax: pollMaxBackoff,
+	}, nil
+}
+
+func (b *Broker) clock() time.Time {
+	if b.now != nil {
+		return b.now()
+	}
+	return time.Now()
+}
+
+func (b *Broker) waitTimeout() time.Duration {
+	if b.wait > 0 {
+		return b.wait
+	}
+	return brokerWaitTimeout
+}
+
+func (b *Broker) pollBounds() (time.Duration, time.Duration) {
+	minD, maxD := b.pollMin, b.pollMax
+	if minD <= 0 {
+		minD = pollInitialBackoff
+	}
+	if maxD < minD {
+		maxD = max(minD, pollMaxBackoff)
+	}
+	return minD, maxD
 }
 
 func (b *Broker) credential(ctx context.Context) (string, error) {
@@ -106,19 +144,31 @@ func (b *Broker) credential(ctx context.Context) (string, error) {
 func (b *Broker) Handle(ctx context.Context, raw json.RawMessage) (string, error) {
 	lc, ok := lambdacontext.FromContext(ctx)
 	var e envelope
-	if !ok || lc == nil || lc.InvokedFunctionArn != b.alias || len(raw) > maxEnvelope || !canonical(raw, &e) || !e.Grant.valid(time.Now(), b.alias) {
+	if !ok || lc == nil || lc.InvokedFunctionArn != b.alias || len(raw) > maxEnvelope || !canonical(raw, &e) || !e.Grant.valid(b.clock(), b.alias) {
 		return "", denied
 	}
 	g := e.Grant
 	body := payload(g.Turn)
-	if !e.verify(b.issuer, g.digest(body)) {
+	digest := g.digest(body)
+	if !e.verify(b.issuer, digest) {
+		return "", denied
+	}
+	cost := reserveCost(len(body))
+	if cost > b.subjectLimit || cost > b.globalLimit {
+		return "", denied
+	}
+	challengeHex, err := b.issueChallenge(ctx, g, digest)
+	if err != nil {
+		return "", denied
+	}
+	if b.waitApproval(ctx, g, digest, challengeHex) != nil {
 		return "", denied
 	}
 	key, err := b.credential(ctx)
-	if err != nil || !g.valid(time.Now(), b.alias) {
+	if err != nil || !g.valid(b.clock(), b.alias) {
 		return "", denied
 	}
-	if b.reserve(ctx, g, reserveCost(len(body))) != nil || !g.valid(time.Now(), b.alias) || ctx.Err() != nil {
+	if b.reserve(ctx, g, digest, challengeHex, cost) != nil || !g.valid(b.clock(), b.alias) || ctx.Err() != nil {
 		return "", denied
 	}
 	return respond(ctx, b.transport, key, body)
