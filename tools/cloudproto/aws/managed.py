@@ -722,7 +722,7 @@ def parse_genpolicy_envelope(output: str) -> str:
 
 
 def parse_genpolicy_pcrs(output: str) -> str:
-    raw = output.strip()
+    raw = output.strip().removeprefix("--- KMS Key Policy Condition ---\n").strip()
     if not raw:
         raise GenpolicyError("ecs-nitro-sandbox-genpolicy --output pcrs returned empty output")
     try:

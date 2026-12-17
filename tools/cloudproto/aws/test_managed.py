@@ -1609,6 +1609,9 @@ def test_genpolicy_verification_rejects_tampering_and_bad_outputs(tmp_path: Path
         "}"
     )
     assert mod.parse_genpolicy_pcrs(fragment) == SAMPLE_PCR17
+    assert mod.parse_genpolicy_pcrs("--- KMS Key Policy Condition ---\n" + fragment + "\n") == SAMPLE_PCR17
+    with pytest.raises(mod.GenpolicyError):
+        mod.parse_genpolicy_pcrs("--- Unknown result ---\n" + fragment)
 
     good_bundle, good_pub = make_signed_genpolicy_bundle(tmp_path / "script-ok")
     script = mod.MANAGED_DIR / "verify_genpolicy.sh"
