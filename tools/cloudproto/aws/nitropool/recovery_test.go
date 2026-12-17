@@ -510,11 +510,27 @@ func TestStartupSucceedsWhenPreferredHostAlreadyDeadAndNeverFallsBackToUnapprove
 	if err != nil {
 		t.Fatalf("openPool should succeed on surviving peer hostB: %v", err)
 	}
-	defer func() { _ = rt.Pool.Close() }()
+	defer rt.Pool.Close()
 
 	claim, err := rt.Pool.Acquire(ctx, "a", false)
 	if err != nil || claim.HostID() != hostB {
 		t.Fatalf("expected claim on surviving peer %s, got claim=%v err=%v", hostB, claim, err)
+	}
+	_ = claim.Release()
+
+	// Re-open the actual ledger after failover, without reseeding host capacity.
+	if err := rt.Pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := offlineDirectWith(t, c, inv, cmds)
+	rt, err = openPool(ctx, reopened, clients, c)
+	if err != nil {
+		t.Fatalf("restart on surviving host: %v", err)
+	}
+	defer rt.Pool.Close()
+	claim, err = rt.Pool.Acquire(ctx, "reopened", false)
+	if err != nil || claim.HostID() != hostB {
+		t.Fatal("restart failed to retain survivor", err)
 	}
 	_ = claim.Release()
 
@@ -679,12 +695,18 @@ func TestConfirmedPreBootVsAmbiguousStartAcrossRestart(t *testing.T) {
 			StandardOutputContent: aws.String(`{"ok":false,"error":"preflight"`), // truncated/malformed
 		}, nil
 	}
-	dAmbig := offlineDirectWith(t, c, inventory{}, cmdsAmbig)
+	inv := newMultiInventory(host)
+	dAmbig := offlineDirectWith(t, c, inv, cmdsAmbig)
 	if _, err := dAmbig.AttachPreparedHosts([]string{host}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := dAmbig.StartPooled(t.Context(), host); !errors.Is(err, direct.ErrDirect) {
 		t.Fatalf("expected direct error on malformed SSM output, got %v", err)
+	}
+	// A tag-filtered inventory can omit a still-running host.
+	delete(inv.instances, host)
+	if states, err := dAmbig.PreparedHostStates(t.Context()); err != nil || states[host] != "unhealthy" {
+		t.Errorf("missing host treated as confirmed loss: %v %v", states, err)
 	}
 	reopenedAfterAmbig := offlineDirectWith(t, c, inventory{}, newMultiCommands(host))
 	if _, err := reopenedAfterAmbig.AttachPreparedHosts([]string{host}); err == nil {
@@ -703,4 +725,93 @@ func mustAddrPort(t *testing.T, raw string) (ap netip.AddrPort) {
 		t.Fatal(err)
 	}
 	return ap
+}
+
+func TestInventoryCancellationDuringSSMStart(t *testing.T) {
+	c, _ := fixture(t)
+	commands := newMultiCommands(host)
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	commands.customStartFn = func(context.Context, string, string) (*ssm.GetCommandInvocationOutput, error) {
+		close(entered)
+		<-release
+		return nil, errors.New("lost reply")
+	}
+	d := offlineDirectWith(t, c, inventory{}, commands)
+	if _, err := d.AttachPreparedHosts([]string{host}); err != nil {
+		t.Fatal(err)
+	}
+	go func() { defer close(done); _, _ = d.StartPooled(t.Context(), host) }()
+	select {
+	case <-entered:
+	case <-done:
+		t.Fatal("SSM was not called")
+	}
+	defer func() { close(release); <-done }()
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := d.PreparedHostStates(ctx); result <- err }()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Error("inventory blocked on SSM after cancellation")
+	}
+}
+
+func TestUncertainBootCannotSpendReplacementSlot(t *testing.T) {
+	for _, spares := range []int{0, 1} {
+		t.Run(fmt.Sprintf("spares-%d", spares), func(t *testing.T) {
+			c, tlsConfig := multiHostFixture(t, map[string]int{hostA: 2})
+			addr, stopStream := startFakeGuestStream(t, tlsConfig, strings.Repeat("aa", 32))
+			defer stopStream()
+			cmds := newMultiCommands(hostA)
+			cmds.customStartFn = func(context.Context, string, string) (*ssm.GetCommandInvocationOutput, error) {
+				return nil, errors.New("lost reply")
+			}
+			d := offlineDirectWith(t, c, newMultiInventory(hostA), cmds)
+			if _, err := d.AttachPreparedHosts([]string{hostA}); err != nil {
+				t.Fatal(err)
+			}
+			seed, err := os.ReadFile(c.SignerFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := warmpool.DefaultConfig()
+			cfg.Floor, cfg.MaxHosts, cfg.TargetSpares = 1, 1, spares
+			cfg.FixedHosts, cfg.Background = true, false
+			cfg.Provider = &fixedHosts{d: d, hosts: []warmpool.HostInfo{{HostID: hostA, State: "ready", Capacity: &warmpool.HostCapacity{Slots: 2, MempoolMiB: 8192, VCPUs: 2}}}}
+			cfg.Boot = boot(d, map[string]netip.AddrPort{hostA: mustAddrPort(t, addr)}, tlsConfig, ed25519.NewKeyFromSeed(seed))
+			pool, err := warmpool.New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			if spares == 1 {
+				_, _ = pool.Maintain(t.Context())
+			} else if _, err := pool.Acquire(t.Context(), "attempt", false); err == nil {
+				t.Fatal("lost reply accepted")
+			}
+			cmds.mu.Lock()
+			cmds.customStartFn = nil
+			cmds.mu.Unlock()
+			if _, err := pool.Maintain(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if st := pool.Stats(); st.ReservedSlots != 1 || st.UsableForNormal != 0 || st.UsableSlots != 1 {
+				t.Fatalf("lost reply overstated capacity: %+v", st)
+			}
+			timeout := 25 * time.Millisecond
+			if _, err := pool.AcquireWithOptions(t.Context(), "unrelated", warmpool.AcquireOptions{Timeout: &timeout}); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("expected replacement headroom, got %v", err)
+			}
+			claim, err := pool.Acquire(t.Context(), "replacement", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = claim.Release()
+		})
+	}
 }

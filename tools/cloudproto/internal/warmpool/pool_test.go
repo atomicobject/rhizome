@@ -2143,3 +2143,73 @@ func TestFixedPoolSharesMaintenanceAcrossVaults(t *testing.T) {
 		t.Fatal("maintenance didn't resume", err, provider.listCalls)
 	}
 }
+
+func TestFixedAdmissionCanCancelBehindInventory(t *testing.T) {
+	provider := &fixedTestProvider{hosts: []HostInfo{{HostID: "primary", State: "ready"}}}
+	cfg := DefaultConfig()
+	cfg.Provider, cfg.FixedHosts, cfg.Background = provider, true, false
+	cfg.Boot = newGuestTracker(false).Boot
+	pool, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	provider.listHook = func() { once.Do(func() { close(entered); <-release }) }
+	go func() { defer close(done); _, _ = pool.Maintain(t.Context()) }()
+	<-entered
+	defer func() { close(release); <-done }()
+	result := make(chan error, 1)
+	go func() {
+		_, err := pool.AcquireWithOptions(t.Context(), "other", AcquireOptions{Timeout: durPtr(25 * time.Millisecond)})
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Error("acquire timeout excluded inventory wait")
+	}
+}
+
+func TestCanceledFixedBootKeepsSlotUntilRemoteStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	tracker := newGuestTracker(false)
+	tracker.setBootHook(func(context.Context, string, int) error {
+		cancel()
+		return nil // Successful boot raced cancellation.
+	})
+	release := make(chan struct{})
+	tracker.setDestroyHook(func(string) error { <-release; return nil })
+	cfg := DefaultConfig()
+	cfg.Boot, cfg.FixedHosts, cfg.TargetSpares = tracker.Boot, true, 0
+	cfg.Provider = &fixedTestProvider{hosts: []HostInfo{{HostID: "primary", State: "ready"}}}
+	pool, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		close(release)
+		if err := pool.Close(); err != nil {
+			t.Error(err)
+		}
+		tracker.assertClean(t)
+	}()
+	result := make(chan error, 1)
+	go func() {
+		_, err := pool.Acquire(ctx, "a", false)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) || pool.Stats().DestroyingSlots != 1 {
+			t.Fatal("canceled admission lost ownership of cleanup", err, pool.Stats())
+		}
+	case <-time.After(time.Second):
+		t.Error("canceled admission waited for remote stop")
+	}
+}

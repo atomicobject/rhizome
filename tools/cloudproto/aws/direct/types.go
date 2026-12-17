@@ -30,6 +30,7 @@ var (
 	ErrDirect          = errors.New("direct error")
 	ErrPreflight       = errors.New("direct preflight error")
 	ErrCapacity        = errors.New("direct capacity error")
+	ErrUnconfirmedBoot = errors.New("sandbox boot reservation retained")
 	ErrHostUnavailable = errors.New("direct host unavailable")
 	ErrCleanup         = errors.New("direct cleanup error")
 	ErrInvalid         = errors.New("direct invalid argument")

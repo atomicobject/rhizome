@@ -89,6 +89,11 @@ func TestSnapshotRetention(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// Simulate a crash during the write, before the complete object is linked.
+	partial := filepath.Join(cfg.Root, ".pending-snapshot")
+	if err := os.WriteFile(partial, []byte("incomplete"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	other := filepath.Join(cfg.Root, unrelated)
 	if err := os.WriteFile(other, []byte("unrelated"), 0600); err != nil {
 		t.Fatal(err)
@@ -103,6 +108,9 @@ func TestSnapshotRetention(t *testing.T) {
 	}
 	defer reopened.Close()
 	check(reopened, revB)
+	if _, err := os.Lstat(partial); !os.IsNotExist(err) {
+		t.Fatal("partial object retained", err)
+	}
 	if _, err := os.Stat(link); err != nil {
 		t.Fatal("removed unrelated path", err)
 	}

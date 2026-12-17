@@ -20,9 +20,9 @@ Use one runtime and one writer per ledger. Share it across the controllers for t
 
 ## Host recovery
 
-The pool checks the attached inventory before assigning a guest, including a ready spare. Concurrent admissions can share one inventory call. Controllers share a background inventory check every 30 seconds. The controller can use another prepared host on confirmed loss, provided a usable slot remains after reserving replacement capacity. It never provisions a replacement EC2 instance.
+The pool checks the attached inventory before assigning a guest, including a ready spare. Concurrent admissions can share one inventory call. Controllers share a background inventory check every 30 seconds. The controller can use another prepared host on confirmed loss, provided a usable slot remains after reserving replacement capacity. The acquisition deadline covers both inventory and admission. The ledger retains the original host configuration so a clean restart can use the surviving host. The service never provisions a replacement EC2 instance.
 
-A failed launch releases its reservation only when the agent explicitly confirms that Firecracker never started for that exact sandbox. A timeout, malformed response or post-launch error leaves the slot reserved. If EC2 still reports a host as running but its agent has stopped responding, reconcile that host and the ledger before reusing any uncertain slots. A running EC2 instance alone does not prove the guest has stopped.
+A failed launch releases its reservation only when the agent explicitly confirms that Firecracker never started for that exact sandbox. A timeout, malformed response or post-launch error leaves the slot reserved in both the scheduler and the durable ledger. A missing inventory entry alone cannot release it. If EC2 still reports a host as running but its agent has stopped responding, reconcile that host and the ledger before reusing any uncertain slots. A running EC2 instance alone does not prove the guest has stopped.
 
 ## Provisioning prerequisites
 

@@ -60,8 +60,10 @@ func (d *Direct) Start(ctx context.Context, vault string) (string, error) {
 	return handle, nil
 }
 
-func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error) {
-	d.mu.Lock()
+func (d *Direct) StartPooled(ctx context.Context, hostID string) (_ string, resultErr error) {
+	if err := d.mu.lockContext(ctx); err != nil {
+		return "", err
+	}
 	defer d.mu.Unlock()
 	if err := d.requireCreated(); err != nil {
 		return "", err
@@ -131,6 +133,13 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error)
 			return "", newErr(ErrDirect, err, "record pending sandbox: %v", err)
 		}
 	}
+	// Mirror any reservation retained by the ledger in the scheduler, even
+	// when the launch succeeded but the final ledger write failed.
+	defer func() {
+		if resultErr != nil && pending != nil && d.ledger.Sandboxes[handle] != nil {
+			resultErr = errors.Join(ErrUnconfirmedBoot, resultErr)
+		}
+	}()
 	inv, err := d.runSSMCommand(ctx, targetHost, d.buildStartPooledCommand(handle, prep))
 	if err != nil {
 		return "", err
@@ -179,8 +188,16 @@ func (d *Direct) Stop(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
-	if d.fixedHosts != nil && (!sb.Pooled || !d.fixedHosts[sb.HostID]) {
-		return newErr(ErrInvalid, nil, "sandbox outside prepared inventory")
+	if d.fixedHosts != nil {
+		if !sb.Pooled || !d.fixedHosts[sb.HostID] {
+			return newErr(ErrInvalid, nil, "sandbox outside prepared inventory")
+		}
+		if sb.State == string(SandboxStateLost) {
+			return nil
+		}
+		if d.preparedHostStateLocked(reconciled, sb.HostID) != "ready" {
+			return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
+		}
 	}
 	for _, iid := range reconciled.RunningInstances {
 		if iid == sb.HostID {

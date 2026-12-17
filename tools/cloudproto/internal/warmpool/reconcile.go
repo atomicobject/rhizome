@@ -98,8 +98,12 @@ func (p *Pool) detachLostHostLocked(h *host) []detachedGuest {
 }
 
 func (p *Pool) reconcileHosts(ctx context.Context) bool {
-	p.reconcileMu.Lock()
-	defer p.reconcileMu.Unlock()
+	select {
+	case p.reconcileGate <- struct{}{}:
+		defer func() { <-p.reconcileGate }()
+	case <-ctx.Done():
+		return false
+	}
 	if !p.cfg.FixedHosts {
 		return p.reconcileHostsLocked(ctx) == nil
 	}
@@ -115,8 +119,12 @@ func (p *Pool) reconcileHosts(ctx context.Context) bool {
 
 func (p *Pool) reconcileHostsForAcquire(ctx context.Context) error {
 	seen := p.reconcileGen.Load()
-	p.reconcileMu.Lock()
-	defer p.reconcileMu.Unlock()
+	select {
+	case p.reconcileGate <- struct{}{}:
+		defer func() { <-p.reconcileGate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 
 	if err := ctx.Err(); err != nil {
 		return err
@@ -245,7 +253,7 @@ func (p *Pool) reconcileHostsLocked(ctx context.Context) error {
 		}
 	}
 	for _, dg := range sparesToDestroy {
-		_ = p.destroySlotGuest(dg.hostID, dg.slotIdx, dg.guest, true)
+		p.discardGuest(dg.hostID, dg.slotIdx, dg.guest)
 	}
 	p.reconcileGen.Add(1)
 	return nil

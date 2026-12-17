@@ -189,6 +189,10 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 			if ok {
 				st = instanceStateName(inst)
 			}
+			// A missing tag match cannot prove a prepared VM stopped.
+			if d.fixedHosts[sb.HostID] && (!ok || (st != "terminated" && st != "stopped")) {
+				continue
+			}
 			if !activeEC2States[st] {
 				sb.State = string(SandboxStateLost)
 				dirty = true
@@ -197,6 +201,12 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 	}
 
 	for iid := range d.ledger.HostRuntime {
+		// The ledger records the original provisioned capacity.
+		// Keep the original attachment across restarts. PreparedHostStates
+		// and StartPooled both require fresh EC2 evidence before admission.
+		if d.fixedHosts[iid] {
+			continue
+		}
 		inst, ok := byID[iid]
 		if !ok || !activeEC2States[instanceStateName(inst)] {
 			delete(d.ledger.HostRuntime, iid)

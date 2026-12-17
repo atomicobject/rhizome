@@ -96,6 +96,15 @@ func (p *Pool) releaseClaim(c *Claim) error {
 	return err
 }
 
+// A lost boot reply can leave a live VM without a usable guest handle.
+// Only operator reconciliation and a clean restart release that slot.
+func failedBootState(err error) slotState {
+	if errors.Is(err, ErrSlotReserved) {
+		return slotReserved
+	}
+	return slotFree
+}
+
 func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing bool, hostID string, slotIdx int) (*Claim, error) {
 	guest, err := p.cfg.Boot(ctx, hostID, slotIdx)
 	if err == nil && guest == nil {
@@ -108,7 +117,7 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing boo
 		if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
 			s := &h.slots[slotIdx]
 			if s.state == slotBootingClaim {
-				s.state = slotFree
+				s.state = failedBootState(err)
 				s.vault = ""
 				s.replacing = false
 			}
@@ -134,9 +143,9 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing boo
 	p.mu.Lock()
 	h := p.hosts[hostID]
 	now := p.now()
-	if p.closed {
+	if p.closed || ctx.Err() != nil {
 		mustDestroy = true
-		closedAbort = true
+		closedAbort = p.closed
 		if h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
 			s := &h.slots[slotIdx]
 			s.state = slotDestroying
@@ -163,7 +172,7 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing boo
 	p.mu.Unlock()
 
 	if mustDestroy {
-		_ = p.destroySlotGuest(hostID, slotIdx, guest, true)
+		p.discardGuest(hostID, slotIdx, guest)
 		if closedAbort {
 			return nil, ErrClosed
 		}
@@ -185,7 +194,7 @@ func (p *Pool) runBootSpare(ctx context.Context, hostID string, slotIdx int) boo
 		p.bootFailures++
 		p.lastError = err
 		if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) && h.slots[slotIdx].state == slotBootingSpare {
-			h.slots[slotIdx].state = slotFree
+			h.slots[slotIdx].state = failedBootState(err)
 		}
 		p.notifyLocked()
 		p.mu.Unlock()
@@ -218,6 +227,25 @@ func (p *Pool) runBootSpare(ctx context.Context, hostID string, slotIdx int) boo
 		return false
 	}
 	return true
+}
+
+// A retired spare can need a slow remote stop. Keep its slot unavailable
+// through cleanup without putting that work on the admission path.
+func (p *Pool) discardGuest(hostID string, slotIdx int, guest hosted.Guest) {
+	if p.cfg.FixedHosts && p.cfg.Background {
+		p.mu.Lock()
+		if !p.closed {
+			p.bgWG.Add(1)
+			p.mu.Unlock()
+			go func() {
+				defer p.bgWG.Done()
+				_ = p.destroySlotGuest(hostID, slotIdx, guest, true)
+			}()
+			return
+		}
+		p.mu.Unlock()
+	}
+	_ = p.destroySlotGuest(hostID, slotIdx, guest, true)
 }
 
 func (p *Pool) destroySlotGuest(hostID string, slotIdx int, guest hosted.Guest, ignoreHostError bool) error {

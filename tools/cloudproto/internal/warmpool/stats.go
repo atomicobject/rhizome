@@ -35,6 +35,7 @@ func (p *Pool) Stats() PoolStats {
 		bootingClaims    int
 		destroyingSlots  int
 		destroyFailed    int
+		reserved         int
 	)
 	for _, h := range p.hosts {
 		switch h.state {
@@ -52,6 +53,7 @@ func (p *Pool) Stats() PoolStats {
 		bootingClaims += h.countState(slotBootingClaim)
 		destroyingSlots += h.countState(slotDestroying)
 		destroyFailed += h.countState(slotDestroyFailed)
+		reserved += h.countState(slotReserved)
 	}
 
 	unresolvedTokens := p.unresolvedLaunchTokensLocked()
@@ -139,6 +141,7 @@ func (p *Pool) Stats() PoolStats {
 		BootingClaims:          bootingClaims,
 		DestroyingSlots:        destroyingSlots,
 		DestroyFailedSlots:     destroyFailed,
+		ReservedSlots:          reserved,
 		QueuedOpens:            queuedOpens,
 		QueuedReplacements:     queuedReplacements,
 		AtHostCap:              atCap,

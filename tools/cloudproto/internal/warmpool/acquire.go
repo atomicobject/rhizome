@@ -37,7 +37,16 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 		return nil, err
 	}
 
+	fakeDeadline := p.now().Add(effectiveTimeout)
+	wallDeadline := time.Now().Add(effectiveTimeout)
 	if p.cfg.FixedHosts && p.lister != nil {
+		// Admission includes the wait for fresh inventory. Zero still
+		// permits an immediately available claim without queueing.
+		if effectiveTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, wallDeadline)
+			defer cancel()
+		}
 		p.mu.Lock()
 		closed := p.closed
 		p.mu.Unlock()
@@ -64,9 +73,6 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			excluded[id] = struct{}{}
 		}
 	}
-
-	fakeDeadline := p.now().Add(effectiveTimeout)
-	wallDeadline := time.Now().Add(effectiveTimeout)
 
 	w := &waiter{
 		vault:        vault,
@@ -114,6 +120,13 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 		if p.closed {
 			p.mu.Unlock()
 			return nil, ErrClosed
+		}
+		if err := ctx.Err(); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				p.acquireTimeouts++
+			}
+			p.mu.Unlock()
+			return nil, err
 		}
 		now := p.now()
 		p.maybeCancelDrainForDemandLocked(vault, opts.Replacing, excluded)

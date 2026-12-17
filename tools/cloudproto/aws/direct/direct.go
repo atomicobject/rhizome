@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/direct/eif"
@@ -20,8 +19,27 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
+// SSM commands hold the ledger lock across I/O. An unrelated reader
+// waiting to inspect host state must be able to abandon that wait.
+type ledgerLock chan struct{}
+
+func (m ledgerLock) Lock()   { m <- struct{}{} }
+func (m ledgerLock) Unlock() { <-m }
+func (m ledgerLock) lockContext(ctx context.Context) error {
+	select {
+	case m <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			m.Unlock()
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 type Direct struct {
-	mu sync.Mutex
+	mu ledgerLock
 
 	run                 string
 	account             string
@@ -153,7 +171,7 @@ func New(cfg aws.Config, run, account, bucket string, network map[string]string,
 		return nil, newErr(ErrDirect, err, "load ledger: %v", err)
 	}
 
-	return &Direct{
+	return &Direct{mu: make(ledgerLock, 1),
 		run:                        validRun,
 		account:                    validAccount,
 		bucket:                     validBucket,

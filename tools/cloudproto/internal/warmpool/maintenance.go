@@ -51,7 +51,7 @@ func (p *Pool) discardStaleSpares() {
 		}
 		p.mu.Unlock()
 		if detached {
-			_ = p.destroySlotGuest(sp.hostID, sp.slotIdx, sp.guest, true)
+			p.discardGuest(sp.hostID, sp.slotIdx, sp.guest)
 		}
 	}
 }

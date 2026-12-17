@@ -48,7 +48,9 @@ func (d *Direct) AttachPreparedHosts(ids []string) (map[string]HostRuntimeInfo, 
 // state of each attached prepared host without launching or terminating instances.
 // Only hosts attached via AttachPreparedHosts are returned.
 func (d *Direct) PreparedHostStates(ctx context.Context) (map[string]string, error) {
-	d.mu.Lock()
+	if err := d.mu.lockContext(ctx); err != nil {
+		return nil, err
+	}
 	defer d.mu.Unlock()
 	if err := d.requireCreated(); err != nil {
 		return nil, err
@@ -70,7 +72,7 @@ func (d *Direct) PreparedHostStates(ctx context.Context) (map[string]string, err
 func (d *Direct) preparedHostStateLocked(reconciled reconciledHosts, id string) string {
 	inst, ok := reconciled.ByID[id]
 	if !ok {
-		return "terminated"
+		return "unhealthy"
 	}
 	ec2State := instanceStateName(inst)
 	switch ec2State {

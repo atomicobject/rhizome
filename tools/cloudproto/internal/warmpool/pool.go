@@ -22,7 +22,7 @@ type Pool struct {
 	customClock         bool
 	submitBG            func([]bgTask)
 
-	reconcileMu       sync.Mutex
+	reconcileGate     chan struct{}
 	nextInventory     time.Time
 	inventoryOK       bool
 	reconcileGen      atomic.Uint64
@@ -98,6 +98,7 @@ func New(config Config) (*Pool, error) {
 		clock:               clock,
 		customClock:         customClock,
 		notifyCh:            make(chan struct{}),
+		reconcileGate:       make(chan struct{}, 1),
 		hosts:               make(map[string]*host),
 		launchSeq:           loadedSeq,
 		launches:            loadedLaunches,

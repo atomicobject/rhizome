@@ -201,6 +201,27 @@ type artifact struct {
 }
 
 const maxObject = 128 << 20
+const pendingSnapshot = ".pending-snapshot"
+
+// The build lock admits one writer. Never expose a partial ciphertext under
+// a content address. A crash can only strand the reserved staging name.
+func (j *journal) storeSnapshot(digest string, data []byte) error {
+	if err := j.store(pendingSnapshot, data); err != nil {
+		return err
+	}
+	linkErr := j.root.Link(pendingSnapshot, digest)
+	if err := j.root.Remove(pendingSnapshot); err != nil {
+		return err
+	}
+	if linkErr != nil {
+		return linkErr
+	}
+	dir, err := j.root.Open(".")
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
+}
 
 var digestPattern = regexp.MustCompile("^[a-f0-9]{64}$")
 
@@ -209,7 +230,7 @@ func (j *journal) stage(s hosted.Snapshot) (artifact, error) {
 		return artifact{}, errors.New("invalid sealed object size")
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(s.Ciphertext))
-	if err := j.store(digest, s.Ciphertext); err != nil {
+	if err := j.storeSnapshot(digest, s.Ciphertext); err != nil {
 		if !errors.Is(err, os.ErrExist) {
 			return artifact{}, err
 		}
@@ -305,6 +326,9 @@ func (j *journal) commit(base version, a artifact, lease string, ticket int64) (
 // pruneSnapshots runs only with exclusive publication ownership. Ignore
 // unrelated files and links even if their names resemble a snapshot.
 func (j *journal) pruneSnapshots() error {
+	if err := j.root.Remove(pendingSnapshot); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	var keep string
 	if err := j.db.QueryRow("SELECT digest FROM binding WHERE singleton=1").Scan(&keep); err != nil {
 		return err

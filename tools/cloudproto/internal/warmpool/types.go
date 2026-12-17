@@ -32,6 +32,7 @@ const (
 var (
 	ErrClosed            = errors.New("warmpool: pool closed")
 	ErrCapacity          = hosted.ErrCapacity
+	ErrSlotReserved      = errors.New("warmpool: uncertain boot holds slot")
 	ErrHostUnavailable   = errors.New("warmpool: host unavailable")
 	ErrHostLaunchRefused = errors.New("warmpool: host launch refused")
 	ErrInvalidConfig     = errors.New("warmpool: invalid config")
@@ -57,6 +58,7 @@ const (
 	slotClaimed
 	slotDestroying
 	slotDestroyFailed
+	slotReserved
 )
 
 type LaunchStatus string
@@ -179,6 +181,7 @@ type PoolStats struct {
 	BootingClaims          int
 	DestroyingSlots        int
 	DestroyFailedSlots     int
+	ReservedSlots          int
 	QueuedOpens            int
 	QueuedReplacements     int
 
