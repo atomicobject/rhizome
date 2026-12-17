@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"encoding/hex"
 	"errors"
 	"path"
 	"strings"
@@ -11,18 +12,21 @@ import (
 const (
 	MaxCiphertextBytes = 128 << 20
 
-	maxLabelBytes     = 64
-	maxNoteCount      = 65536
-	maxPathBytes      = 512
-	maxNoteBodyBytes  = 4 << 20
-	maxQueryBytes     = 1024
-	maxSearchResults  = 25
-	searchFetchFactor = 4
+	maxLabelBytes        = 64
+	maxNoteCount         = 65536
+	maxPathBytes         = 512
+	maxNoteBodyBytes     = 4 << 20
+	maxQueryBytes        = 1024
+	maxSearchResults     = 25
+	searchFetchFactor    = 4
+	maxManifestFileBytes = 32 << 20
 
-	envelopeMagic   = "RCSP"
-	envelopeVersion = byte(1)
-	payloadMagic    = "RCPL"
-	payloadVersion  = byte(1)
+	envelopeMagic    = "RCSP"
+	envelopeVersion  = byte(1)
+	payloadMagic     = "RCPL"
+	payloadVersion   = byte(1)
+	payloadVersionV2 = byte(2)
+	stableIDSize     = 16
 
 	gcmNonceSize       = 12
 	gcmTagSize         = 16
@@ -53,10 +57,19 @@ type Timings struct {
 	Verify, Write, Open time.Duration
 }
 
+// ManifestEntry describes one pinned regular Markdown note in a projection
+// manifest passed to SealProjection or cloudseal.
+type ManifestEntry struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+	ID     string `json:"id"`
+}
+
 type sourceNote struct {
-	path   string
-	body   []byte
-	sha256 [32]byte
+	path     string
+	body     []byte
+	sha256   [32]byte
+	stableID [stableIDSize]byte
 }
 
 func validateLabel(value string) error {
@@ -98,6 +111,33 @@ func validateNotePath(p string) error {
 	}
 	if !strings.HasSuffix(p, ".md") {
 		return ErrInvalidPayload
+	}
+	return nil
+}
+
+func validateProjectionNotePath(p string) error {
+	if err := validateNotePath(p); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(p, "notes/") || len(p) <= len("notes/") {
+		return ErrInvalidPayload
+	}
+	return nil
+}
+
+func decodeLowerHexExact(s string, dst []byte) error {
+	if len(s) != len(dst)*2 {
+		return ErrInvalidInput
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return ErrInvalidInput
+		}
+	}
+	n, err := hex.Decode(dst, []byte(s))
+	if err != nil || n != len(dst) {
+		return ErrInvalidInput
 	}
 	return nil
 }

@@ -12,19 +12,23 @@ import (
 )
 
 const (
-	minNotePathBytes   = 4
-	minNoteRecordBytes = 4 + minNotePathBytes + 4 + sha256.Size
+	minNotePathBytes     = 4
+	minNotePathBytesV2   = len("notes/") + 3
+	minNoteRecordBytes   = 4 + minNotePathBytes + 4 + sha256.Size
+	minNoteRecordBytesV2 = stableIDSize + 4 + minNotePathBytesV2 + 4 + sha256.Size
 )
 
 type decodedPayload struct {
+	version byte
 	dbBytes []byte
 	notes   []decodedNote
 }
 
 type decodedNote struct {
-	path   string
-	body   []byte
-	sha256 [32]byte
+	path     string
+	body     []byte
+	sha256   [32]byte
+	stableID [stableIDSize]byte
 }
 
 func buildAAD(vault, revision string) []byte {
@@ -115,6 +119,99 @@ func sealPayload(vault, revision string, dbBytes []byte, notes []sourceNote) (Ke
 		return Key{}, nil, fmt.Errorf("snapshot: generate key: %w", err)
 	}
 	plaintext, err := encodePayload(vault, revision, dbBytes, notes)
+	if err != nil {
+		return Key{}, nil, err
+	}
+	ciphertext, err := encryptPlaintext(vault, revision, key, plaintext)
+	if err != nil {
+		return Key{}, nil, err
+	}
+	return key, ciphertext, nil
+}
+
+func encodedPayloadV2Size(vault, revision string, dbLen int, notes []sourceNote) (int, error) {
+	if err := validateLabel(vault); err != nil {
+		return 0, err
+	}
+	if err := validateLabel(revision); err != nil {
+		return 0, err
+	}
+	if dbLen < sqliteHeaderSize {
+		return 0, fmt.Errorf("%w: database shorter than SQLite header", ErrInvalidPayload)
+	}
+	if len(notes) > maxNoteCount {
+		return 0, fmt.Errorf("%w: note count out of bounds", ErrInvalidPayload)
+	}
+
+	total := uint64(len(payloadMagic) + 1 + 4 + len(vault) + 4 + len(revision) + 4 + sha256.Size)
+	total += uint64(dbLen) + 4
+	for _, n := range notes {
+		if err := validateProjectionNotePath(n.path); err != nil {
+			return 0, err
+		}
+		if len(n.body) > maxNoteBodyBytes {
+			return 0, fmt.Errorf("%w: note body exceeds limit", ErrInvalidPayload)
+		}
+		total += stableIDSize + 4 + uint64(len(n.path)) + 4 + sha256.Size + uint64(len(n.body))
+		if total > maxPlaintextBytes {
+			return 0, ErrOversizedCiphertext
+		}
+	}
+	if total > maxPlaintextBytes {
+		return 0, ErrOversizedCiphertext
+	}
+	return int(total), nil
+}
+
+func encodePayloadV2(vault, revision string, dbBytes []byte, notes []sourceNote) ([]byte, error) {
+	totalSize, err := encodedPayloadV2Size(vault, revision, len(dbBytes), notes)
+	if err != nil {
+		return nil, err
+	}
+
+	seenPaths := make(map[string]struct{}, len(notes))
+	seenIDs := make(map[[stableIDSize]byte]struct{}, len(notes))
+	for _, n := range notes {
+		lower := strings.ToLower(n.path)
+		if _, dup := seenPaths[lower]; dup {
+			return nil, fmt.Errorf("%w: duplicate note path", ErrInvalidPayload)
+		}
+		seenPaths[lower] = struct{}{}
+		if _, dup := seenIDs[n.stableID]; dup {
+			return nil, fmt.Errorf("%w: duplicate stable note id", ErrInvalidPayload)
+		}
+		seenIDs[n.stableID] = struct{}{}
+	}
+
+	dbSum := sha256.Sum256(dbBytes)
+	out := make([]byte, 0, totalSize)
+	out = append(out, payloadMagic...)
+	out = append(out, payloadVersionV2)
+	out = binary.BigEndian.AppendUint32(out, uint32(len(vault)))
+	out = append(out, vault...)
+	out = binary.BigEndian.AppendUint32(out, uint32(len(revision)))
+	out = append(out, revision...)
+	out = binary.BigEndian.AppendUint32(out, uint32(len(dbBytes)))
+	out = append(out, dbSum[:]...)
+	out = append(out, dbBytes...)
+	out = binary.BigEndian.AppendUint32(out, uint32(len(notes)))
+	for _, n := range notes {
+		out = append(out, n.stableID[:]...)
+		out = binary.BigEndian.AppendUint32(out, uint32(len(n.path)))
+		out = append(out, n.path...)
+		out = binary.BigEndian.AppendUint32(out, uint32(len(n.body)))
+		out = append(out, n.sha256[:]...)
+		out = append(out, n.body...)
+	}
+	return out, nil
+}
+
+func sealPayloadV2(vault, revision string, dbBytes []byte, notes []sourceNote) (Key, []byte, error) {
+	var key Key
+	if _, err := rand.Read(key[:]); err != nil {
+		return Key{}, nil, fmt.Errorf("snapshot: generate key: %w", err)
+	}
+	plaintext, err := encodePayloadV2(vault, revision, dbBytes, notes)
 	if err != nil {
 		return Key{}, nil, err
 	}
@@ -247,7 +344,7 @@ func decodePayload(expectedVault, expectedRevision string, plaintext []byte) (de
 		return decodedPayload{}, fmt.Errorf("%w: bad payload magic", ErrInvalidPayload)
 	}
 	version, err := c.readByte()
-	if err != nil || version != payloadVersion {
+	if err != nil || (version != payloadVersion && version != payloadVersionV2) {
 		return decodedPayload{}, fmt.Errorf("%w: unsupported payload version", ErrInvalidPayload)
 	}
 
@@ -290,22 +387,43 @@ func decodePayload(expectedVault, expectedRevision string, plaintext []byte) (de
 	}
 
 	noteCount, err := c.readUint32()
-	if err != nil || noteCount == 0 || noteCount > maxNoteCount {
+	if err != nil || noteCount > maxNoteCount || (version == payloadVersion && noteCount == 0) {
 		return decodedPayload{}, fmt.Errorf("%w: note count out of bounds", ErrInvalidPayload)
 	}
-	if uint64(noteCount)*minNoteRecordBytes > uint64(c.remaining()) {
+	minRecBytes := uint64(minNoteRecordBytes)
+	if version == payloadVersionV2 {
+		minRecBytes = uint64(minNoteRecordBytesV2)
+	}
+	if uint64(noteCount)*minRecBytes > uint64(c.remaining()) {
 		return decodedPayload{}, fmt.Errorf("%w: note count exceeds payload bounds", ErrInvalidPayload)
 	}
 
 	// Copy note bodies into a standalone arena so the caller can release the
 	// larger decrypted plaintext buffer (which includes dbBytes) after writing
 	// index.sqlite to disk.
-	arenaCap := c.remaining() - int(noteCount)*minNoteRecordBytes
+	arenaCap := c.remaining() - int(uint64(noteCount)*minRecBytes)
 	arena := make([]byte, 0, arenaCap)
 	notes := make([]decodedNote, 0, noteCount)
 	seenPaths := make(map[string]struct{}, noteCount)
+	var seenIDs map[[stableIDSize]byte]struct{}
+	if version == payloadVersionV2 {
+		seenIDs = make(map[[stableIDSize]byte]struct{}, noteCount)
+	}
 
 	for i := uint32(0); i < noteCount; i++ {
+		var stableID [stableIDSize]byte
+		if version == payloadVersionV2 {
+			rawID, err := c.readSlice(stableIDSize)
+			if err != nil {
+				return decodedPayload{}, err
+			}
+			copy(stableID[:], rawID)
+			if _, dup := seenIDs[stableID]; dup {
+				return decodedPayload{}, fmt.Errorf("%w: duplicate stable note id", ErrInvalidPayload)
+			}
+			seenIDs[stableID] = struct{}{}
+		}
+
 		pathLen, err := c.readUint32()
 		if err != nil || pathLen == 0 || pathLen > maxPathBytes {
 			return decodedPayload{}, fmt.Errorf("%w: note path length out of bounds", ErrInvalidPayload)
@@ -315,7 +433,11 @@ func decodePayload(expectedVault, expectedRevision string, plaintext []byte) (de
 			return decodedPayload{}, err
 		}
 		notePath := string(rawPath)
-		if err := validateNotePath(notePath); err != nil {
+		if version == payloadVersionV2 {
+			if err := validateProjectionNotePath(notePath); err != nil {
+				return decodedPayload{}, err
+			}
+		} else if err := validateNotePath(notePath); err != nil {
 			return decodedPayload{}, err
 		}
 		lowerPath := strings.ToLower(notePath)
@@ -345,9 +467,10 @@ func decodePayload(expectedVault, expectedRevision string, plaintext []byte) (de
 		arena = append(arena, rawBody...)
 		bodyCopy := arena[start:len(arena):len(arena)]
 		notes = append(notes, decodedNote{
-			path:   notePath,
-			body:   bodyCopy,
-			sha256: gotBodySum,
+			path:     notePath,
+			body:     bodyCopy,
+			sha256:   gotBodySum,
+			stableID: stableID,
 		})
 	}
 
@@ -356,6 +479,7 @@ func decodePayload(expectedVault, expectedRevision string, plaintext []byte) (de
 	}
 
 	return decodedPayload{
+		version: version,
 		dbBytes: dbBytes,
 		notes:   notes,
 	}, nil

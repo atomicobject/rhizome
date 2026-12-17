@@ -62,15 +62,35 @@ func Open(ctx context.Context, vault, revision string, key Key, ciphertext []byt
 	}
 
 	pathToID := make(map[string]string, len(decoded.notes))
-	notesByID := make(map[string][]byte, len(decoded.notes))
+	notesByIDCap := len(decoded.notes)
+	if decoded.version == payloadVersionV2 {
+		notesByIDCap *= 2
+	}
+	notesByID := make(map[string][]byte, notesByIDCap)
 	expected := make(map[string]noteExpectation, len(decoded.notes))
 	for _, n := range decoded.notes {
-		id := deriveOpaqueNoteID(salt, n.path)
-		if _, collision := notesByID[id]; collision {
-			return nil, timings, fmt.Errorf("%w: opaque id collision", ErrInvalidPayload)
+		if decoded.version == payloadVersionV2 {
+			stableHex := hex.EncodeToString(n.stableID[:])
+			perOpenHex := derivePerOpenNoteToken(salt, n.stableID, n.path)
+			handle := "n_" + perOpenHex + "_" + stableHex
+			stableHandle := "s_" + stableHex
+			if _, collision := notesByID[handle]; collision {
+				return nil, timings, fmt.Errorf("%w: opaque id collision", ErrInvalidPayload)
+			}
+			if _, collision := notesByID[stableHandle]; collision {
+				return nil, timings, fmt.Errorf("%w: stable id collision", ErrInvalidPayload)
+			}
+			pathToID[n.path] = handle
+			notesByID[handle] = n.body
+			notesByID[stableHandle] = n.body
+		} else {
+			id := deriveOpaqueNoteID(salt, n.path)
+			if _, collision := notesByID[id]; collision {
+				return nil, timings, fmt.Errorf("%w: opaque id collision", ErrInvalidPayload)
+			}
+			pathToID[n.path] = id
+			notesByID[id] = n.body
 		}
-		pathToID[n.path] = id
-		notesByID[id] = n.body
 		expected[n.path] = noteExpectation{
 			sha256Hex: hex.EncodeToString(n.sha256[:]),
 			size:      int64(len(n.body)),
@@ -117,11 +137,17 @@ func Open(ctx context.Context, vault, revision string, key Key, ciphertext []byt
 	if err != nil {
 		return nil, timings, fmt.Errorf("%w: open read-only index: %w", ErrDatabaseMismatch, err)
 	}
-	if err := verifyDatabaseAgainstNotes(ctx, st, expected); err != nil {
-		return nil, timings, err
-	}
-	if err := verifyLexicalHits(ctx, st, vault, revision, len(decoded.notes)); err != nil {
-		return nil, timings, err
+	if decoded.version == payloadVersionV2 {
+		if err := verifyDatabaseAndLexicalV2(ctx, st, expected, decoded.notes); err != nil {
+			return nil, timings, err
+		}
+	} else {
+		if err := verifyDatabaseAgainstNotes(ctx, st, expected); err != nil {
+			return nil, timings, err
+		}
+		if err := verifyLexicalHits(ctx, st, vault, revision, len(decoded.notes)); err != nil {
+			return nil, timings, err
+		}
 	}
 	timings.Open = time.Since(openStart)
 
@@ -246,6 +272,17 @@ func deriveOpaqueNoteID(salt [32]byte, notePath string) string {
 	return "n_" + hex.EncodeToString(sum[:16])
 }
 
+func derivePerOpenNoteToken(salt [32]byte, stableID [stableIDSize]byte, notePath string) string {
+	h := sha256.New()
+	h.Write([]byte("rhizome-cloudproto-open-handle-v2\x00"))
+	h.Write(salt[:])
+	h.Write(stableID[:])
+	h.Write([]byte(notePath))
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return hex.EncodeToString(sum[:16])
+}
+
 func writeReadOnlyFile(dst string, data []byte) error {
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o400)
 	if err != nil {
@@ -270,6 +307,13 @@ func verifyDatabaseAgainstNotes(ctx context.Context, st *store.Store, expected m
 	}
 	if !state.Ready || state.LoadedAt <= 0 {
 		return fmt.Errorf("%w: note metadata state not ready", ErrDatabaseMismatch)
+	}
+	var totalNoteRows int
+	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM notes`).Scan(&totalNoteRows); err != nil {
+		return fmt.Errorf("%w: count notes table: %w", ErrDatabaseMismatch, err)
+	}
+	if totalNoteRows != len(expected) {
+		return fmt.Errorf("%w: total notes table count %d does not match packaged %d", ErrDatabaseMismatch, totalNoteRows, len(expected))
 	}
 	rows, err := st.CurrentNoteMetadataRows(ctx)
 	if err != nil {
