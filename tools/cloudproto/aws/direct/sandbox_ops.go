@@ -8,6 +8,9 @@ import (
 )
 
 func (d *Direct) startReservedSandbox(ctx context.Context, targetHost, handle, command string, pending *SandboxRecord) (_ string, resultErr error) {
+	if _, used := d.ledger.Sandboxes[handle]; used {
+		return "", newErr(ErrDirect, nil, "sandbox handle already used")
+	}
 	// Durably reserve capacity before SSM I/O so an ambiguous outcome
 	// (timeout, lost reply, post-spawn failure) remains accounted for
 	// across retries and restarts until reconciled or explicitly stopped.
@@ -54,6 +57,7 @@ func (d *Direct) startReservedSandbox(ctx context.Context, targetHost, handle, c
 	running.State = string(SandboxStateRunning)
 	d.ledger.Sandboxes[handle] = &running
 	if err := d.ledgerStore.Save(d.ledger); err != nil {
+		d.ledger.Sandboxes[handle] = pending
 		return "", newErr(ErrDirect, err, "save ledger: %v", err)
 	}
 	return handle, nil

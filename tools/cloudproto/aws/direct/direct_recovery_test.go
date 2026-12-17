@@ -907,9 +907,9 @@ func TestLegacyStartAndNonFixedStartPooledReserveDurablyOnSSMTimeout(t *testing.
 
 			// The controller cannot tell a lost reply from a delayed start still
 			// downloading its image. No directory exists yet on this host.
-			rt := &hostagent.Runtime{RunDir: t.TempDir()}
+			rt := &hostagent.Runtime{RunDir: t.TempDir(), StateDir: t.TempDir()}
 			var stopOut *ssm.GetCommandInvocationOutput
-			recovery := makeNonFixedDirectWithSSM(t, f, &scriptedSSM{
+			stopSSM := &scriptedSSM{
 				base: baseSSM,
 				sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
 					stopOut = runRealHostAgentCommand(ctx, rt, "", in.Parameters["commands"][0])
@@ -918,7 +918,8 @@ func TestLegacyStartAndNonFixedStartPooledReserveDurablyOnSSMTimeout(t *testing.
 				invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
 					return stopOut, nil
 				},
-			})
+			}
+			recovery := makeNonFixedDirectWithSSM(t, f, stopSSM)
 			if err := recovery.Stop(ctx, observedHandle); !errors.Is(err, ErrDirect) || !strings.Contains(err.Error(), hostagent.StopStageStateMissing) {
 				t.Fatalf("missing evidence released a delayed start: %v", err)
 			}
@@ -962,6 +963,50 @@ func TestLegacyStartAndNonFixedStartPooledReserveDurablyOnSSMTimeout(t *testing.
 			if err := dRestarted.Stop(ctx, h2); err != nil {
 				t.Fatalf("Stop(h2) failed: %v", err)
 			}
+			// The delayed command finishes. Lose the first successful stop
+			// reply, then restart both the controller and the host agent.
+			dir := filepath.Join(rt.RunDir, observedHandle)
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			state := hostagent.SandboxState{Handle: observedHandle, Pooled: pooled, EIFSHA256: strings.Repeat("a", 64),
+				FirecrackerPID: 99999991, VsockUDS: filepath.Join(dir, "v.sock")}
+			if !pooled {
+				state.RelayPID, state.BridgePID, state.RelaySock = 99999992, 99999993, filepath.Join(dir, "relay.sock")
+			}
+			raw, err := json.Marshal(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "state.json"), raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			lostReply := scriptedSSM{base: baseSSM, sendFn: stopSSM.sendFn}
+			lostReply.invFn = func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+				return nil, errors.New("lost stop reply")
+			}
+			if err := makeNonFixedDirectWithSSM(t, f, &lostReply).Stop(ctx, observedHandle); err == nil || stopOut.Status != "Success" {
+				t.Fatalf("expected lost reply after successful stop: %v %+v", err, stopOut)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("sandbox survived confirmed host stop: %v", err)
+			}
+			rt = &hostagent.Runtime{RunDir: t.TempDir(), StateDir: rt.StateDir}
+			// Even if the controller receives the receipt but cannot persist
+			// its ledger, another retry must still be able to finish.
+			failedSave := scriptedSSM{base: baseSSM, sendFn: stopSSM.sendFn}
+			retry := makeNonFixedDirectWithSSM(t, f, &failedSave)
+			failedSave.invFn = func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+				retry.ledgerStore.path = filepath.Join(retry.ledgerStore.path, "invalid")
+				return stopOut, nil
+			}
+			if err := retry.Stop(ctx, observedHandle); err == nil || !strings.Contains(err.Error(), "save ledger") {
+				t.Fatalf("expected ledger failure after stop confirmation: %v", err)
+			}
+			if rec, err := retry.SandboxInfo(observedHandle); err != nil || rec.State != string(SandboxStateStarting) {
+				t.Fatalf("reservation lost after failed save: %+v %v", rec, err)
+			}
+			dRestarted = makeNonFixedDirectWithSSM(t, f, stopSSM)
 			if err := dRestarted.Stop(ctx, observedHandle); err != nil {
 				t.Fatalf("Stop(ambiguous handle) failed: %v", err)
 			}

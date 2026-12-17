@@ -43,6 +43,8 @@ Preflight returns `ErrPreflight` with the exact limitation and never substitutes
 
 Host launches are capped at two instances, counting `pending`, `running`, `stopping`, `stopped`, `shutting-down`, and unresolved dispatched launches. Before calling `ec2:RunInstances`, `Direct` atomically persists `ClientToken`, Availability Zone, and launch template parameters to a `0600` ledger file so lost responses reconcile by `RunId` tags or retry with identical parameters.
 
+An uncertain sandbox start still occupies a slot. Retry `Direct.Stop` with the same handle. An empty runtime directory alone cannot prove that a delayed start has finished. After verifying process exit for an uncertain start, the agent writes a private receipt under `/var/lib/rhizome-direct/stopped-<handle>` before removing the runtime files. Keep these receipts for the host's lifetime so retries can confirm a stop across reboots or a lost response. Ordinary stops need no receipt.
+
 ## Offline verification
 
 Run all Go tests, static checks, and the Linux ARM64 `hostagent` build without AWS credentials or network calls:

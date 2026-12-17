@@ -263,7 +263,7 @@ func (r *Runtime) stopSandbox(handle string, requireState bool) (StopResult, err
 	fi, err := os.Lstat(sbDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			if requireState {
+			if requireState && !r.hasStopReceipt(handle) {
 				return StopResult{}, &StopError{Stage: StopStageStateMissing}
 			}
 			return StopResult{OK: true, Handle: handle}, nil
@@ -275,6 +275,14 @@ func (r *Runtime) stopSandbox(handle string, requireState bool) (StopResult, err
 	}
 
 	statePath := filepath.Join(sbDir, "state.json")
+	if requireState && r.hasStopReceipt(handle) {
+		// Removal may have been interrupted after the verified stop. The
+		// handle is single-use, so never signal its old PIDs again.
+		if err := removeSandboxDirVerified(sbDir, statePath); err != nil {
+			return StopResult{}, err
+		}
+		return StopResult{OK: true, Handle: handle}, nil
+	}
 	st, err := r.readVerifiedStopState(handle, sbDir, statePath)
 	if err != nil {
 		return StopResult{}, err
@@ -311,6 +319,9 @@ func (r *Runtime) stopSandbox(handle string, requireState bool) (StopResult, err
 		}
 	}
 
+	if requireState && r.recordStop(handle) != nil {
+		return StopResult{}, &StopError{Stage: StopStageCleanupFailed}
+	}
 	if err := removeSandboxDirVerified(sbDir, statePath); err != nil {
 		return StopResult{}, err
 	}

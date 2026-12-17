@@ -24,11 +24,10 @@ func (r *Runtime) StartSandbox(ctx context.Context, req StartRequest) (StartResu
 		return StartResult{}, preBootStartError(err, StageImageFetch)
 	}
 
-	sbDir := filepath.Join(r.runDir(), req.Handle)
-	if err := os.MkdirAll(sbDir, 0o700); err != nil {
-		return StartResult{}, &StartError{Stage: StageSandboxPrepare, PreBoot: true}
+	sbDir, err := r.reserveSandboxDir(req.Handle)
+	if err != nil {
+		return StartResult{}, err
 	}
-	_ = os.Chmod(sbDir, 0o700)
 	vsockUDS := filepath.Join(sbDir, "v.sock")
 	relaySock := filepath.Join(sbDir, "relay.sock")
 	fcCfgPath := filepath.Join(sbDir, "sandbox.json")
@@ -173,11 +172,10 @@ func (r *Runtime) StartPooledSandbox(ctx context.Context, req StartPooledRequest
 		return StartResult{}, preBootStartError(err, StageImageFetch)
 	}
 
-	sbDir := filepath.Join(r.runDir(), req.Handle)
-	if err := os.MkdirAll(sbDir, 0o700); err != nil {
-		return StartResult{}, &StartError{Stage: StageSandboxPrepare, PreBoot: true}
+	sbDir, err := r.reserveSandboxDir(req.Handle)
+	if err != nil {
+		return StartResult{}, err
 	}
-	_ = os.Chmod(sbDir, 0o700)
 	vsockUDS := filepath.Join(sbDir, "v.sock")
 	fcCfgPath := filepath.Join(sbDir, "sandbox.json")
 	statePath := filepath.Join(sbDir, "state.json")
