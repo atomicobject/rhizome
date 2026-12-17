@@ -1,4 +1,4 @@
-package hosted
+package controller
 
 import (
 	"context"
@@ -18,10 +18,12 @@ import (
 	"regexp"
 
 	_ "github.com/mattn/go-sqlite3"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 type version struct {
-	Status
+	hosted.Status
 	fence, lineage int64
 	lease, digest  string
 }
@@ -51,7 +53,7 @@ CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, kind TEXT NOT NULL,
 func openJournal(dir, identity string) (*journal, version, error) {
 	var v version
 	if !filepath.IsAbs(dir) || identity == "" {
-		return nil, v, ErrDenied
+		return nil, v, hosted.ErrDenied
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, v, err
@@ -76,7 +78,7 @@ func openJournal(dir, identity string) (*journal, version, error) {
 			continue
 		}
 		if e != nil || !f.Mode().IsRegular() || f.Mode().Perm()&0077 != 0 {
-			return nil, v, ErrDenied
+			return nil, v, hosted.ErrDenied
 		}
 	}
 	const filename = "journal.sqlite"
@@ -119,7 +121,7 @@ func openJournal(dir, identity string) (*journal, version, error) {
 		err = j.store(keyName, key)
 	}
 	if err != nil || len(key) != 32 {
-		return nil, v, ErrDenied
+		return nil, v, hosted.ErrDenied
 	}
 	block, err := aes.NewCipher(key)
 	clear(key)
@@ -177,7 +179,7 @@ func change(tx *sql.Tx, stmt string, args ...any) error {
 		return err
 	}
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return ErrStale
+		return hosted.ErrStale
 	}
 	return nil
 }
@@ -191,7 +193,7 @@ const maxObject = 128 << 20
 
 var digestPattern = regexp.MustCompile("^[a-f0-9]{64}$")
 
-func (j *journal) stage(s Snapshot) (artifact, error) {
+func (j *journal) stage(s hosted.Snapshot) (artifact, error) {
 	if len(s.Ciphertext) == 0 || len(s.Ciphertext) > maxObject {
 		return artifact{}, errors.New("invalid sealed object size")
 	}
@@ -215,7 +217,7 @@ func (j *journal) stage(s Snapshot) (artifact, error) {
 
 func (j *journal) readObject(digest string) ([]byte, error) {
 	if !digestPattern.MatchString(digest) {
-		return nil, ErrDenied
+		return nil, hosted.ErrDenied
 	}
 	f, err := j.root.Open(digest)
 	if err != nil {
@@ -225,13 +227,13 @@ func (j *journal) readObject(digest string) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(f, maxObject+1))
 	hash := sha256.Sum256(data)
 	if err != nil || len(data) > maxObject || hex.EncodeToString(hash[:]) != digest {
-		return nil, ErrDenied
+		return nil, hosted.ErrDenied
 	}
 	return data, nil
 }
 
-func (j *journal) load(base version, withObject bool) (Snapshot, artifact, error) {
-	var s Snapshot
+func (j *journal) load(base version, withObject bool) (hosted.Snapshot, artifact, error) {
+	var s hosted.Snapshot
 	a := artifact{revision: base.Revision, digest: base.digest}
 	if base.digest == "" {
 		return s, a, nil
@@ -242,7 +244,7 @@ func (j *journal) load(base version, withObject bool) (Snapshot, artifact, error
 	}
 	plain, err := j.wrap.Open(nil, nil, a.wrapped, []byte(a.revision+a.digest))
 	if err != nil || len(plain) < 32 {
-		return s, a, ErrDenied
+		return s, a, hosted.ErrDenied
 	}
 	defer clear(plain)
 	if err = json.Unmarshal(plain[32:], &s.Manifest); err != nil {
@@ -261,7 +263,7 @@ func (j *journal) register(ctx context.Context, v version, lease, fingerprint, c
 		return ctx.Err()
 	}
 	if !digestPattern.MatchString(fingerprint) || !digestPattern.MatchString(challenge) || lease == "" {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	return j.write(func(tx *sql.Tx) error {
 		if err := change(tx, "UPDATE binding SET pending=? WHERE pending='' AND generation=? AND lineage=? AND fence=?", lease, v.Generation, v.lineage, v.fence); err != nil {
@@ -272,7 +274,7 @@ func (j *journal) register(ctx context.Context, v version, lease, fingerprint, c
 }
 
 func (j *journal) commit(base version, a artifact, lease string, ticket int64) (version, error) {
-	next := version{Status: Status{Generation: base.Generation + 1, Revision: a.revision}, lineage: base.lineage, fence: base.fence, digest: a.digest, lease: lease}
+	next := version{Status: hosted.Status{Generation: base.Generation + 1, Revision: a.revision}, lineage: base.lineage, fence: base.fence, digest: a.digest, lease: lease}
 	err := j.write(func(tx *sql.Tx) error {
 		if err := change(tx, `UPDATE binding SET revision=?,digest=?,wrapped_key=?,generation=?,lease=?,pending='',reason='',dirty=dirty-?
     WHERE generation=? AND lineage=? AND fence=? AND pending=? AND dirty>=?

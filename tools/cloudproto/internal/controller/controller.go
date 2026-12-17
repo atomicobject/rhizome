@@ -1,4 +1,4 @@
-package hosted
+package controller
 
 import (
 	"context"
@@ -7,17 +7,19 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 type Policy func(ctx context.Context, subject, vault, operation string) error
-type Envelopes func(ctx context.Context, assignment *Assignment, key [32]byte) error
+type Envelopes func(ctx context.Context, assignment *hosted.Assignment, key [32]byte) error
 
 type Config struct {
 	Root, Mirror, Vault, Run string
-	Binding                  Binding
-	Source                   Source
-	Publisher                Publisher
-	Pool                     Pool
+	Binding                  hosted.Binding
+	Source                   hosted.Source
+	Publisher                hosted.Publisher
+	Pool                     hosted.Pool
 	Policy                   Policy
 	Envelopes                Envelopes
 	Now                      func() time.Time
@@ -28,7 +30,7 @@ type Controller struct {
 	mu                     sync.Mutex
 	j                      *journal
 	current                version
-	active                 Claim
+	active                 hosted.Claim
 	labels                 map[string]string
 	allowed                map[string]permission
 	checking               map[ticket]chan struct{}
@@ -41,9 +43,9 @@ type Controller struct {
 	build, wake            chan struct{}
 	stop                   context.CancelFunc
 	worker                 sync.WaitGroup
-	source                 Source
-	publisher              Publisher
-	pool                   Pool
+	source                 hosted.Source
+	publisher              hosted.Publisher
+	pool                   hosted.Pool
 	policy                 Policy
 	envelopes              Envelopes
 	now                    func() time.Time
@@ -54,7 +56,7 @@ type Controller struct {
 func New(cfg Config) (*Controller, error) {
 	b := cfg.Binding
 	if cfg.Source == nil || cfg.Publisher == nil || cfg.Policy == nil || cfg.Envelopes == nil || cfg.Pool == nil || cfg.Vault == "" || cfg.Run == "" || b.InstallationID <= 0 || b.OwnerID <= 0 || b.RepoID <= 0 || b.Branch == "" {
-		return nil, ErrDenied
+		return nil, hosted.ErrDenied
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -70,7 +72,7 @@ func New(cfg Config) (*Controller, error) {
 	}
 	id, err := json.Marshal(struct {
 		Vault   string
-		Binding Binding
+		Binding hosted.Binding
 	}{cfg.Vault, b})
 	if err != nil {
 		return nil, err
@@ -113,7 +115,7 @@ func (c *Controller) loadSubjects() error {
 	return rows.Err()
 }
 
-func (c *Controller) detachLocked(reason string, rewrite bool) Claim {
+func (c *Controller) detachLocked(reason string, rewrite bool) hosted.Claim {
 	c.current.fence++
 	if rewrite {
 		c.current.lineage++
@@ -128,11 +130,11 @@ func (c *Controller) detachLocked(reason string, rewrite bool) Claim {
 	return old
 }
 
-func (c *Controller) retire(expected Claim, reason string, rewrite bool) error {
+func (c *Controller) retire(expected hosted.Claim, reason string, rewrite bool) error {
 	c.mu.Lock()
 	if c.closed || c.active != expected {
 		c.mu.Unlock()
-		return ErrStale
+		return hosted.ErrStale
 	}
 	_, err := c.j.db.Exec("UPDATE binding SET lease='',pending='',reason=?,fence=fence+1,lineage=lineage+?,dirty=dirty+1", reason, rewrite)
 	old := c.detachLocked(reason, rewrite)
@@ -143,13 +145,13 @@ func (c *Controller) retire(expected Claim, reason string, rewrite bool) error {
 	return err
 }
 
-func (c *Controller) currentClaim() Claim {
+func (c *Controller) currentClaim() hosted.Claim {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.active
 }
 
-func (c *Controller) Changed(subject string, previous Status) bool {
+func (c *Controller) Changed(subject string, previous hosted.Status) bool {
 	t, err := c.ticket(subject)
 	if err != nil {
 		return true
@@ -159,53 +161,53 @@ func (c *Controller) Changed(subject string, previous Status) bool {
 	return c.active == nil || c.current.Status != previous || !c.allowed[subject].valid(t, c.now())
 }
 
-func (c *Controller) Status(ctx context.Context, subject string) (Status, error) {
+func (c *Controller) Status(ctx context.Context, subject string) (hosted.Status, error) {
 	active := c.currentClaim()
 	if active != nil && !active.Healthy() {
 		if err := c.retire(active, "host_lost", false); err != nil {
-			return Status{}, err
+			return hosted.Status{}, err
 		}
 		active = nil
 	}
 	if active == nil {
 		if err := c.refresh(ctx, subject, open); err != nil {
-			return Status{}, err
+			return hosted.Status{}, err
 		}
 	}
 	t, err := c.ticket(subject)
 	if err != nil {
-		return Status{}, err
+		return hosted.Status{}, err
 	}
 	if t.base.lease == "" {
-		return Status{}, ErrStale
+		return hosted.Status{}, hosted.ErrStale
 	}
 	if err = c.check(ctx, t, "read", t.base.Revision, true); err != nil {
-		return Status{}, err
+		return hosted.Status{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err = c.validLocked(t); err != nil {
-		return Status{}, err
+		return hosted.Status{}, err
 	}
 	if c.current != t.base || !c.allowed[subject].valid(t, c.now()) {
-		return Status{}, ErrStale
+		return hosted.Status{}, hosted.ErrStale
 	}
 	c.visits[subject] = c.now()
 	return c.current.Status, nil
 }
 
-func (c *Controller) request(ctx context.Context, subject string, generation int64, op, value string) (Reply, error) {
+func (c *Controller) request(ctx context.Context, subject string, generation int64, op, value string) (hosted.Reply, error) {
 	t, err := c.ticket(subject)
 	if err != nil {
-		return Reply{}, err
+		return hosted.Reply{}, err
 	}
 	active := c.currentClaim()
 	if active == nil || t.base.Generation != generation || t.base.lease == "" {
-		return Reply{}, ErrStale
+		return hosted.Reply{}, hosted.ErrStale
 	}
 	if !active.Healthy() {
 		_ = c.retire(active, "host_lost", false)
-		return Reply{}, ErrStale
+		return hosted.Reply{}, hosted.ErrStale
 	}
 	checks := 0
 	reply, err := active.Guest().Request(ctx, subject, op, value, func(ctx context.Context) error {
@@ -215,23 +217,23 @@ func (c *Controller) request(ctx context.Context, subject string, generation int
 		checks++
 		return nil
 	})
-	if errors.Is(err, ErrDisconnected) || !active.Healthy() {
+	if errors.Is(err, hosted.ErrDisconnected) || !active.Healthy() {
 		_ = c.retire(active, "disconnected", false)
-		return Reply{}, ErrStale
+		return hosted.Reply{}, hosted.ErrStale
 	}
 	if err != nil {
-		return Reply{}, err
+		return hosted.Reply{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err = c.validLocked(t); err != nil {
-		return Reply{}, err
+		return hosted.Reply{}, err
 	}
 	if checks < 2 || !c.allowed[subject].valid(t, c.now()) {
-		return Reply{}, ErrDenied
+		return hosted.Reply{}, hosted.ErrDenied
 	}
 	if c.active != active || ctx.Err() != nil {
-		return Reply{}, ErrStale
+		return hosted.Reply{}, hosted.ErrStale
 	}
 	c.visits[subject] = c.now()
 	return reply, nil

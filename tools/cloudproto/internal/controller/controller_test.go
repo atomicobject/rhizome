@@ -1,6 +1,6 @@
 //go:build unix && cgo
 
-package hosted
+package controller
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 var revA = strings.Repeat("a", 40)
@@ -26,49 +28,49 @@ type fake struct {
 	generation                                                       byte
 	calls, boots, builds, policies                                   atomic.Int32
 	afterRequest, onCheck, onBuild, onOpen                           func()
-	links                                                            map[string]Link
+	links                                                            map[string]hosted.Link
 }
 
-func (f *fake) Link(s string) (Link, error)         { return f.links[s], nil }
+func (f *fake) Link(s string) (hosted.Link, error)  { return f.links[s], nil }
 func (f *fake) Tip(context.Context) (string, error) { return f.tip, nil }
-func (f *fake) Authorize(_ context.Context, subject, revision string, link Link) error {
+func (f *fake) Authorize(_ context.Context, subject, revision string, link hosted.Link) error {
 	f.calls.Add(1)
 	if f.onCheck != nil {
 		f.onCheck()
 	}
 	if f.offline || f.denied && subject == "alice" || f.tip == "" || revision > f.tip || f.links[subject] != link {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	return nil
 }
 func (f *fake) Fetch(context.Context, string, string) error {
 	if f.failFetch {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	return nil
 }
 func (f *fake) Ancestor(_ context.Context, older, newer string) (bool, error) {
 	return older < newer, nil
 }
-func (f *fake) Build(_ context.Context, s string, prev []Entry) (Snapshot, error) {
+func (f *fake) Build(_ context.Context, s string, prev []hosted.Entry) (hosted.Snapshot, error) {
 	f.builds.Add(1)
 	if f.onBuild != nil {
 		f.onBuild()
 	}
 	if f.failBuild {
-		return Snapshot{}, ErrDenied
+		return hosted.Snapshot{}, hosted.ErrDenied
 	}
 	f.generation++
 	id := fmt.Sprint(f.generation)
 	if len(prev) > 0 {
 		id = prev[0].ID
 	}
-	return Snapshot{Revision: s, Key: [32]byte{1}, Ciphertext: []byte(s), Manifest: []Entry{{Path: "notes/" + s + ".md", ID: id}}}, nil
+	return hosted.Snapshot{Revision: s, Key: [32]byte{1}, Ciphertext: []byte(s), Manifest: []hosted.Entry{{Path: "notes/" + s + ".md", ID: id}}}, nil
 }
 func (f *fake) Close() error { return nil }
-func (f *fake) Acquire(context.Context, string, bool) (Claim, error) {
+func (f *fake) Acquire(context.Context, string, bool) (hosted.Claim, error) {
 	if f.contested {
-		return nil, ErrCapacity
+		return nil, hosted.ErrCapacity
 	}
 	return &reader{f: f, id: f.boots.Add(1)}, nil
 }
@@ -84,56 +86,56 @@ type reader struct {
 func (r *reader) HostID() string { return "host" }
 func (r *reader) Activate(commit func() error) error {
 	if r.f.lose {
-		return ErrDisconnected
+		return hosted.ErrDisconnected
 	}
 	return commit()
 }
-func (r *reader) Guest() Guest     { return r }
-func (r *reader) Release() error   { return r.Close() }
-func (r *reader) Healthy() bool    { return r.Alive() }
-func (r *reader) Alive() bool      { return !r.closed.Load() }
-func (r *reader) Close() error     { r.closed.Store(true); return nil }
-func (r *reader) Metrics() Metrics { return Metrics{} }
+func (r *reader) Guest() hosted.Guest     { return r }
+func (r *reader) Release() error          { return r.Close() }
+func (r *reader) Healthy() bool           { return r.Alive() }
+func (r *reader) Alive() bool             { return !r.closed.Load() }
+func (r *reader) Close() error            { r.closed.Store(true); return nil }
+func (r *reader) Metrics() hosted.Metrics { return hosted.Metrics{} }
 func (r *reader) Recipient() (string, string) {
 	return fmt.Sprintf("%064x", r.id), fmt.Sprintf("%064x", r.id+100)
 }
-func (r *reader) Open(ctx context.Context, a Assignment, auth Authorize) error {
+func (r *reader) Open(ctx context.Context, a hosted.Assignment, auth hosted.Authorize) error {
 	if err := auth(ctx); err != nil {
 		return err
 	}
 	r.rev = a.Revision
 	if string(a.Ciphertext) != r.rev {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	if r.f.onOpen != nil {
 		r.f.onOpen()
 	}
 	return auth(ctx)
 }
-func (r *reader) Request(ctx context.Context, _, _, _ string, auth Authorize) (Reply, error) {
+func (r *reader) Request(ctx context.Context, _, _, _ string, auth hosted.Authorize) (hosted.Reply, error) {
 	if r.f.noChecks {
-		return Reply{Body: []byte("forged")}, nil
+		return hosted.Reply{Body: []byte("forged")}, nil
 	}
 	if err := auth(ctx); err != nil {
-		return Reply{}, err
+		return hosted.Reply{}, err
 	}
 	if r.f.afterRequest != nil {
 		r.f.afterRequest()
 	}
 	if err := auth(ctx); err != nil {
-		return Reply{}, err
+		return hosted.Reply{}, err
 	}
-	return Reply{Body: []byte(r.rev), Handles: []string{"id"}}, nil
+	return hosted.Reply{Body: []byte(r.rev), Handles: []string{"id"}}, nil
 }
 func setup(t *testing.T) (*Controller, *fake, Config) {
 	t.Helper()
-	f := &fake{tip: revA, now: time.Unix(100, 0), links: map[string]Link{"alice": {UserID: 1, Fingerprint: [32]byte{1}}, "bob": {UserID: 2, Fingerprint: [32]byte{2}}}}
-	cfg := Config{Root: filepath.Join(t.TempDir(), "state"), Run: "trial", Vault: "alpha", Binding: Binding{1, 2, 3, "main"}, Source: f, Publisher: f, Pool: f,
+	f := &fake{tip: revA, now: time.Unix(100, 0), links: map[string]hosted.Link{"alice": {UserID: 1, Fingerprint: [32]byte{1}}, "bob": {UserID: 2, Fingerprint: [32]byte{2}}}}
+	cfg := Config{Root: filepath.Join(t.TempDir(), "state"), Run: "trial", Vault: "alpha", Binding: hosted.Binding{InstallationID: 1, OwnerID: 2, RepoID: 3, Branch: "main"}, Source: f, Publisher: f, Pool: f,
 		Now:    func() time.Time { return f.now },
 		Policy: func(context.Context, string, string, string) error { f.policies.Add(1); return nil },
-		Envelopes: func(_ context.Context, a *Assignment, k [32]byte) error {
+		Envelopes: func(_ context.Context, a *hosted.Assignment, k [32]byte) error {
 			if k[0] != 1 {
-				return ErrDenied
+				return hosted.ErrDenied
 			}
 			a.Attest = func(context.Context, []byte, []byte, []byte) error { return nil }
 			a.Wrap = func(context.Context, []byte, []byte) ([]byte, error) { return nil, nil }
@@ -219,7 +221,7 @@ func TestDuplicateAndAmbiguousWebhooks(t *testing.T) {
 	openA(t, c)
 	read(t, c, "bob", 1, revA)
 	f.calls.Store(0)
-	event := Delivery{"one", "member.removed", 1, InvalidateUsers}
+	event := hosted.Delivery{ID: "one", Kind: "member.removed", UserID: 1, Scope: hosted.InvalidateUsers}
 	if err := c.Enqueue(t.Context(), event); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +238,7 @@ func TestDuplicateAndAmbiguousWebhooks(t *testing.T) {
 	if err := c.Enqueue(t.Context(), event); err == nil {
 		t.Fatal("accepted conflicting id")
 	}
-	if err := c.Enqueue(t.Context(), Delivery{"two", "membership.removed", 0, InvalidateUsers}); err != nil {
+	if err := c.Enqueue(t.Context(), hosted.Delivery{ID: "two", Kind: "membership.removed", UserID: 0, Scope: hosted.InvalidateUsers}); err != nil {
 		t.Fatal(err)
 	}
 	read(t, c, "alice", 1, revA)
@@ -251,7 +253,7 @@ func TestInvalidationDuringCheckAndAnswer(t *testing.T) {
 			c, f, _ := setup(t)
 			openA(t, c)
 			invalidate := func() {
-				if err := c.Enqueue(t.Context(), Delivery{"remove", "member.removed", 2, InvalidateUsers}); err != nil {
+				if err := c.Enqueue(t.Context(), hosted.Delivery{ID: "remove", Kind: "member.removed", UserID: 2, Scope: hosted.InvalidateUsers}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -351,7 +353,7 @@ func TestDurableOwnerAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer next.Close()
-	if _, err = next.Status(t.Context(), "bob"); !errors.Is(err, ErrDenied) {
+	if _, err = next.Status(t.Context(), "bob"); !errors.Is(err, hosted.ErrDenied) {
 		t.Fatal("revocation lost")
 	}
 	st, err := next.Status(t.Context(), "alice")

@@ -1,10 +1,12 @@
 //go:build unix
 
-package hosted
+package controller
 
 import (
 	"os"
 	"syscall"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 func privateDir(path string) error {
@@ -14,7 +16,7 @@ func privateDir(path string) error {
 	}
 	stat, ok := fi.Sys().(*syscall.Stat_t)
 	if !fi.IsDir() || fi.Mode().Perm()&0077 != 0 || !ok || stat.Uid != uint32(os.Getuid()) {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	return nil
 }

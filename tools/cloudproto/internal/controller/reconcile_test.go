@@ -1,11 +1,13 @@
 //go:build unix && cgo
 
-package hosted
+package controller
 
 import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 func TestPollDoesNotSlideUserPermission(t *testing.T) {
@@ -39,12 +41,12 @@ func TestLinkRecoveryAndDeliveryCollision(t *testing.T) {
 	f.links["alice"] = link
 	f.denied = true
 	read(t, c, "alice", 1, "")
-	d := Delivery{"id", "member.removed", 1, InvalidateUsers}
+	d := hosted.Delivery{ID: "id", Kind: "member.removed", UserID: 1, Scope: hosted.InvalidateUsers}
 	if err := c.Enqueue(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
 	d.UserID = 2
-	if err := c.Enqueue(t.Context(), d); !errors.Is(err, ErrDenied) {
+	if err := c.Enqueue(t.Context(), d); !errors.Is(err, hosted.ErrDenied) {
 		t.Fatal("accepted conflicting subject")
 	}
 }
@@ -84,7 +86,7 @@ func TestOfflinePublicationAndDormantQueue(t *testing.T) {
 	}
 	f.now = f.now.Add(time.Hour)
 	f.tip = rewrite
-	if err := c.Enqueue(t.Context(), Delivery{"late", "push", 0, SyncOnly}); err != nil {
+	if err := c.Enqueue(t.Context(), hosted.Delivery{ID: "late", Kind: "push", UserID: 0, Scope: hosted.SyncOnly}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Maintain(t.Context()); err != nil {
@@ -105,7 +107,7 @@ func TestFenceDuringPreparationAndDelivery(t *testing.T) {
 			c, f, _ := setup(t)
 			openA(t, c)
 			invalidate := func() {
-				if err := c.Enqueue(t.Context(), Delivery{"fence", "installation.suspend", 0, InvalidateBinding}); err != nil {
+				if err := c.Enqueue(t.Context(), hosted.Delivery{ID: "fence", Kind: "installation.suspend", UserID: 0, Scope: hosted.InvalidateBinding}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -135,7 +137,7 @@ func TestPushArrivingDuringBuildIsRetained(t *testing.T) {
 	f.onBuild = func() {
 		f.onBuild = nil
 		f.tip = revB
-		if err := c.Enqueue(t.Context(), Delivery{"next", "push", 0, SyncOnly}); err != nil {
+		if err := c.Enqueue(t.Context(), hosted.Delivery{ID: "next", Kind: "push", UserID: 0, Scope: hosted.SyncOnly}); err != nil {
 			t.Fatal(err)
 		}
 	}

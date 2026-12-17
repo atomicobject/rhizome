@@ -1,10 +1,12 @@
-package hosted
+package controller
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 const permissionLife = time.Hour
@@ -13,7 +15,7 @@ const permissionLife = time.Hour
 // for a guest. The same credential and publication must authorize delivery.
 type ticket struct {
 	subject string
-	link    Link
+	link    hosted.Link
 	epoch   int64
 	base    version
 }
@@ -29,13 +31,13 @@ func (p permission) valid(t ticket, now time.Time) bool {
 
 func (c *Controller) ticket(subject string) (ticket, error) {
 	if subject == "" {
-		return ticket{}, ErrDenied
+		return ticket{}, hosted.ErrDenied
 	}
 	link, err := c.source.Link(subject)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || c.blocked[subject] {
-		return ticket{}, ErrDenied
+		return ticket{}, hosted.ErrDenied
 	}
 	expected, known := c.users[subject]
 	if err != nil || link.UserID <= 0 || link.Fingerprint == [32]byte{} ||
@@ -43,7 +45,7 @@ func (c *Controller) ticket(subject string) (ticket, error) {
 		if known {
 			c.invalidateUser(subject)
 		}
-		return ticket{}, ErrDenied
+		return ticket{}, hosted.ErrDenied
 	}
 	if cached, ok := c.allowed[subject]; ok && cached.ticket.link != link {
 		c.invalidateUser(subject)
@@ -54,10 +56,10 @@ func (c *Controller) ticket(subject string) (ticket, error) {
 
 func (c *Controller) validLocked(t ticket) error {
 	if c.closed || c.blocked[t.subject] || c.epoch[t.subject] != t.epoch || !t.link.Expires.IsZero() && !c.now().Before(t.link.Expires) {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	if c.current.Generation != t.base.Generation || c.current.fence != t.base.fence || c.current.lineage != t.base.lineage {
-		return ErrStale
+		return hosted.ErrStale
 	}
 	return nil
 }
@@ -67,7 +69,7 @@ func (c *Controller) check(ctx context.Context, t ticket, op, revision string, w
 		return ctx.Err()
 	}
 	if c.policy(ctx, t.subject, c.vault, op) != nil {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	for {
 		link, err := c.source.Link(t.subject)
@@ -77,7 +79,7 @@ func (c *Controller) check(ctx context.Context, t ticket, op, revision string, w
 				c.invalidateUser(t.subject)
 			}
 			c.mu.Unlock()
-			return ErrDenied
+			return hosted.ErrDenied
 		}
 		c.mu.Lock()
 		if err = c.validLocked(t); err != nil {
@@ -119,7 +121,7 @@ func (c *Controller) check(ctx context.Context, t ticket, op, revision string, w
 			// A definitive denial found by refresh also fences earlier warm reads.
 			delete(c.allowed, t.subject)
 			c.epoch[t.subject]++
-			return ErrDenied
+			return hosted.ErrDenied
 		}
 		if warm {
 			c.allowed[t.subject] = p
@@ -132,7 +134,7 @@ func (c *Controller) Revoke(subject string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	c.blocked[subject] = true
 	c.invalidateUser(subject)
@@ -146,18 +148,18 @@ func (c *Controller) invalidateUser(subject string) {
 	delete(c.visits, subject)
 }
 
-func (c *Controller) Enqueue(ctx context.Context, d Delivery) error {
-	if d.ID == "" || len(d.ID) > 256 || d.Kind == "" || len(d.Kind) > 128 || d.Scope > InvalidateBinding || d.UserID < 0 {
-		return ErrDenied
+func (c *Controller) Enqueue(ctx context.Context, d hosted.Delivery) error {
+	if d.ID == "" || len(d.ID) > 256 || d.Kind == "" || len(d.Kind) > 128 || d.Scope > hosted.InvalidateBinding || d.UserID < 0 {
+		return hosted.ErrDenied
 	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	added := false
 	var affected []string
-	if d.Scope == InvalidateUsers {
+	if d.Scope == hosted.InvalidateUsers {
 		for subject, id := range c.users {
 			if d.UserID == 0 || d.UserID == id {
 				affected = append(affected, subject)
@@ -168,11 +170,11 @@ func (c *Controller) Enqueue(ctx context.Context, d Delivery) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var prior Delivery
+		var prior hosted.Delivery
 		err := tx.QueryRow("SELECT kind,user_id,scope FROM deliveries WHERE id=?", d.ID).Scan(&prior.Kind, &prior.UserID, &prior.Scope)
 		if err == nil {
 			if prior.Kind != d.Kind || prior.UserID != d.UserID || prior.Scope != d.Scope {
-				return ErrDenied
+				return hosted.ErrDenied
 			}
 			return nil
 		}
@@ -188,7 +190,7 @@ func (c *Controller) Enqueue(ctx context.Context, d Delivery) error {
 				return err
 			}
 		}
-		if d.Scope == InvalidateBinding {
+		if d.Scope == hosted.InvalidateBinding {
 			return change(tx, "UPDATE binding SET fence=fence+1,pending='',lease='',reason='access_changed',dirty=dirty+1")
 		}
 		return change(tx, "UPDATE binding SET dirty=dirty+1")
@@ -200,8 +202,8 @@ func (c *Controller) Enqueue(ctx context.Context, d Delivery) error {
 	for _, subject := range affected {
 		c.invalidateUser(subject)
 	}
-	var old Claim
-	if d.Scope == InvalidateBinding {
+	var old hosted.Claim
+	if d.Scope == hosted.InvalidateBinding {
 		old = c.detachLocked("access_changed", false)
 	}
 	c.mu.Unlock()

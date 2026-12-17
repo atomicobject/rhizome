@@ -1,4 +1,4 @@
-package hosted
+package controller
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 type intent uint8
@@ -41,7 +43,7 @@ func (c *Controller) refresh(ctx context.Context, subject string, mode intent) e
 		return nil
 	}
 	if c.policy(ctx, subject, c.vault, "read") != nil {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	var dirty int64
 	if err = c.j.db.QueryRow("SELECT dirty FROM binding").Scan(&dirty); err != nil {
@@ -49,7 +51,7 @@ func (c *Controller) refresh(ctx context.Context, subject string, mode intent) e
 	}
 	tip, err := c.source.Tip(ctx)
 	if err != nil || !sha.MatchString(tip) {
-		return errors.Join(ErrDenied, c.retire(c.currentClaim(), "source_unavailable", false))
+		return errors.Join(hosted.ErrDenied, c.retire(c.currentClaim(), "source_unavailable", false))
 	}
 	unchanged := t.base.Revision == tip && !t.base.Stale && (mode == offline || t.base.lease != "")
 	if !unchanged || mode != poll && mode != offline {
@@ -104,7 +106,7 @@ func (c *Controller) refresh(ctx context.Context, subject string, mode intent) e
 	}
 	defer clear(next.Key[:])
 	var lease string
-	var claim Claim
+	var claim hosted.Claim
 	if mode != offline || t.base.lease != "" {
 		lease, claim, err = c.prepareReader(ctx, t, next)
 	}
@@ -138,30 +140,30 @@ func (c *Controller) abort(v version, reason string, cause error) error {
 	return errors.Join(cause, err)
 }
 
-func (c *Controller) prepareSnapshot(ctx context.Context, base version, tip string) (Snapshot, artifact, error) {
+func (c *Controller) prepareSnapshot(ctx context.Context, base version, tip string) (hosted.Snapshot, artifact, error) {
 	if base.Revision == tip {
 		return c.j.load(base, true)
 	}
-	var previous Snapshot
+	var previous hosted.Snapshot
 	if base.Reason != "history_rewritten" {
 		s, _, err := c.j.load(base, false)
 		if err != nil {
-			return Snapshot{}, artifact{}, err
+			return hosted.Snapshot{}, artifact{}, err
 		}
 		previous = s
 	}
 	s, err := c.publisher.Build(ctx, tip, previous.Manifest)
 	if err != nil {
-		return Snapshot{}, artifact{}, err
+		return hosted.Snapshot{}, artifact{}, err
 	}
 	if s.Revision != tip {
-		return Snapshot{}, artifact{}, ErrDenied
+		return hosted.Snapshot{}, artifact{}, hosted.ErrDenied
 	}
 	a, err := c.j.stage(s)
 	return s, a, err
 }
 
-func (c *Controller) prepareReader(ctx context.Context, t ticket, s Snapshot) (string, Claim, error) {
+func (c *Controller) prepareReader(ctx context.Context, t ticket, s hosted.Snapshot) (string, hosted.Claim, error) {
 	id := make([]byte, 16)
 	rand.Read(id)
 	lease := hex.EncodeToString(id)
@@ -180,7 +182,7 @@ func (c *Controller) prepareReader(ctx context.Context, t ticket, s Snapshot) (s
 		return "", claim, err
 	}
 	check := func(ctx context.Context) error { return c.check(ctx, t, "read", s.Revision, false) }
-	a := Assignment{Run: c.run, Vault: c.vault, Revision: s.Revision, Lease: lease, Generation: t.base.Generation + 1, Ciphertext: s.Ciphertext}
+	a := hosted.Assignment{Run: c.run, Vault: c.vault, Revision: s.Revision, Lease: lease, Generation: t.base.Generation + 1, Ciphertext: s.Ciphertext}
 	if err = check(ctx); err != nil {
 		return "", claim, err
 	}
@@ -188,7 +190,7 @@ func (c *Controller) prepareReader(ctx context.Context, t ticket, s Snapshot) (s
 		return "", claim, err
 	}
 	if a.Attest == nil || a.Wrap == nil {
-		return "", claim, ErrDenied
+		return "", claim, hosted.ErrDenied
 	}
 	if err = guest.Open(ctx, a, check); err != nil {
 		return "", claim, err
@@ -196,13 +198,13 @@ func (c *Controller) prepareReader(ctx context.Context, t ticket, s Snapshot) (s
 	return lease, claim, nil
 }
 
-func (c *Controller) publish(ctx context.Context, t ticket, s Snapshot, a artifact, lease string, claim Claim, dirty int64) error {
+func (c *Controller) publish(ctx context.Context, t ticket, s hosted.Snapshot, a artifact, lease string, claim hosted.Claim, dirty int64) error {
 	labels := make(map[string]string, len(s.Manifest))
 	for _, e := range s.Manifest {
 		labels["s_"+e.ID] = e.Path
 	}
 	c.mu.Lock()
-	var old Claim
+	var old hosted.Claim
 	commit := func() error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -244,7 +246,7 @@ func (c *Controller) Maintain(ctx context.Context) error {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	now := c.now()
 	type visit struct {
@@ -290,7 +292,7 @@ func (c *Controller) Maintain(ctx context.Context) error {
 	}
 	for _, user := range users {
 		err = c.refresh(ctx, user.subject, mode)
-		if !errors.Is(err, ErrDenied) {
+		if !errors.Is(err, hosted.ErrDenied) {
 			return err
 		}
 	}
@@ -301,7 +303,7 @@ func (c *Controller) Start(parent context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || c.stop != nil {
-		return ErrDenied
+		return hosted.ErrDenied
 	}
 	ctx, stop := context.WithCancel(parent)
 	c.stop = stop
