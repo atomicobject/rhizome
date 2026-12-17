@@ -4,9 +4,10 @@ id: "EFF-2026-12-17-06-39"
 aliases: ["EFF-2026-12-17-06-39"]
 name: "Rhizome Cloud warm readers and GitHub sync"
 created-at: "2026-12-17T11:39:49Z"
-status: active
+status: complete
 summary: "Open one-use readers from spare capacity and publish verified branch revisions to authorized subscribers."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-warm-readers-and-github-sync|SPEC-0150]]"]
+closed-at: "2026-12-17T16:23:48Z"
 ---
 
 # Rhizome Cloud warm readers and GitHub sync
@@ -227,4 +228,4 @@ Keep the [reproducible checkout-to-subscription test](../../tools/cloudproto/aws
 
 ## Status
 
-Go migration implemented and verified locally with Docker. Earlier council review covered the original design and prototype. Awaiting acceptance. No deployment or production change.
+Go migration implemented and verified locally with Docker. Earlier council review covered the original design and prototype. The [AO reader follow-up](2026-12-17-10-51-rhizome-cloud-ao-reader.md) adds separate sign-in, enrollment and hosted chat under a later approval. No deployment or production change.

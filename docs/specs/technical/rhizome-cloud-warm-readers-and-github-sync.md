@@ -33,7 +33,7 @@ Keep one real watched Git checkout per tracked vault. Preserve local edits, incl
 
 - id:: ^SPEC-0150-US1
 - summary:: An authorized person can claim a prebooted reader without exposing the previous or next vault.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -44,7 +44,7 @@ Keep one real watched Git checkout per tracked vault. Preserve local edits, incl
 
 - id:: ^SPEC-0150-US2
 - summary:: The operator can preserve spare readers during normal demand and retire fragmented capacity.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -55,7 +55,7 @@ Keep one real watched Git checkout per tracked vault. Preserve local edits, incl
 
 - id:: ^SPEC-0150-US3
 - summary:: A person with current GitHub access sees the published revision for the configured repository and branch.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -66,7 +66,7 @@ Keep one real watched Git checkout per tracked vault. Preserve local edits, incl
 
 - id:: ^SPEC-0150-US4
 - summary:: A subscriber sees one coherent transition after a successful update and can recover after missing a notification.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -77,7 +77,7 @@ Keep one real watched Git checkout per tracked vault. Preserve local edits, incl
 
 - id:: ^SPEC-0150-US5
 - summary:: A hosted reader can search and open published notes without granting mutation or code execution to the browser or an assistant.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 

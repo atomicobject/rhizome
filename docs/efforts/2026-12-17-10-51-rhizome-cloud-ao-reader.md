@@ -4,9 +4,10 @@ id: "EFF-2026-12-17-10-51"
 aliases: ["EFF-2026-12-17-10-51"]
 name: "Rhizome Cloud AO reader and hosted chat"
 created-at: "2026-12-17T15:51:20Z"
-status: active
+status: complete
 summary: "Let AO members open authorized GitHub vaults and opt in to bounded model calls from an attested reader."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-ao-reader|SPEC-0151]]"]
+closed-at: "2026-12-17T16:24:14Z"
 ---
 
 # Rhizome Cloud AO reader and hosted chat
@@ -68,16 +69,25 @@ The desktop client retains its own entry point. The top bar no longer exposes Ap
 - Desktop verification included a packaged build, native Help menu selection and a visible shortcut dialog. The existing browser suites passed 394 cases with 30 skips. A pane assertion failed in the first unit run, passed in isolation and passed on the full rerun. The first full gate found unformatted working copies outside the source tree. They were removed from the formatting scan.
 - Offline tests verify request signatures, link and permission expiry, blocked delivery, per-user vault isolation and encrypted restart state. Separate Go modules keep AWS dependencies out of the root module. The hosted endpoints are deliberately read-only except for account and personal catalog operations.
 
+### Verification evidence
+
+- `make check-full` passed, including 311 web test files, the race-enabled Go suite (some cached packages) and integration tests. After the last controller, membership and Lambda changes, `make check-fast`, the focused fresh race tests, and the Docker tests below passed. The first fast recheck found a Docker-only cleanup function unused in the ordinary build. Moving cleanup into the test removed it.
+- `tools/cloudproto/aws/run-local.sh test` and `go test -mod=vendor -race -tags "fts5 cloudproto_docker" -count=1 -timeout 12m -p 3 ./tools/cloudproto/...` passed. The latter used a freshly built v84 CLI. The final focused Docker rerun replaced a duplicate catalog fixture with the encrypted catalog. The server test runs synthetic sign-in, linked GitHub, real git, watched publication, actual encrypted guest reads and a synthetic model signature verifier. The browser suite uses an intercepted API.
+- From web, `./node_modules/.bin/tsc --noEmit -p cloud`, `node cloud/build.mjs` and `node --test cloud/browser.test.mjs` passed six Chromium scenarios. `make web-e2e`, `make desktop-check` and `make desktop-build` covered the desktop and shared toolbar changes.
+- `go vet -mod=readonly ./...` and `go test -mod=readonly -race -count=1 ./...` passed in cloudserver, nitropool and modelbroker. `tools/cloudproto/aws/modelbroker/test-local.sh` passed with DynamoDB Local. A test delayed a successful spend reservation past approval expiry. It reached the fake provider before the fix and stopped before egress afterward. `tools/cloudproto/aws/check-deps.sh` passed. The stripped controller build was about 18 MiB on macOS arm64.
+- The integration run caught housekeeping retiring an opening reader while its permission check was incomplete. The visit and publication now commit under one controller lock. The cold-open regression passes on the first attempt. Logout with an outstanding request returns an empty 401. Duplicate browser-origin metadata is rejected.
+- `./scripts/rzm validate` and `./scripts/rzm validate frozen-scope-drift` passed after adding the missing Goals and Requirements sections. The closure drift recipe and agentic engineering drift check found all three stories aligned.
+
 ## Deviations
 
 The existing AWS comparison used Cognito policies for synthetic users. As approved for this alpha, the active issuer checks AO membership, linked GitHub authorization and private catalog consent. Chat is single-turn with a selected note and no provider tools. The alpha uses pre-provisioned EC2 capacity and keeps warm guests inside that inventory. It does not provision hosts. The React reader checks the generation every five seconds. The separate prototype continues exercising server-sent events. Live tests, credentials, service enrollment and deployment are excluded by Drew's merge-only instruction.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
@@ -85,4 +95,4 @@ Treat desktop and hosted builds as separate consumers when changing schema proof
 
 ## Status
 
-Implementation in progress. Live identity, DNS/TLS, provider and Nitro validation belong to deployment after merge.
+Implementation verified locally on the branch. Live identity, DNS/TLS, provider and Nitro validation belong to deployment after merge.

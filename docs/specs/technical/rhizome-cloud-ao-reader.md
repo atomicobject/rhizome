@@ -27,7 +27,7 @@ No deployment, live credentials, real repository enrollment, client release, mod
 
 - id:: ^SPEC-0151-US1
 - summary:: An AO member can link GitHub, add an authorized repository and branch, and switch between saved vaults.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -38,7 +38,7 @@ No deployment, live credentials, real repository enrollment, client release, mod
 
 - id:: ^SPEC-0151-US2
 - summary:: A user reads a published revision through a single assigned Nitro guest and loses access on invalidation.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -49,7 +49,7 @@ No deployment, live credentials, real repository enrollment, client release, mod
 
 - id:: ^SPEC-0151-US3
 - summary:: A reader can opt in to sending selected context from one vault to Sol Medium.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
