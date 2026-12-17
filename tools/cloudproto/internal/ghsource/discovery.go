@@ -153,21 +153,21 @@ func (d *Discovery) repository(ctx context.Context, userToken string, b hosted.B
 	return Repository{Binding: b, Path: path, Private: private}, nil
 }
 
-func (d *Discovery) Branches(ctx context.Context, subject string, link hosted.Link, repoID int64) ([]string, error) {
+func (d *Discovery) Branches(ctx context.Context, subject string, link hosted.Link, repoID int64) ([]string, hosted.Binding, error) {
 	repos, err := d.Repositories(ctx, subject, link, map[int64]bool{repoID: true})
 	if err != nil {
-		return nil, err
+		return nil, hosted.Binding{}, err
 	}
 	if len(repos) != 1 {
-		return nil, hosted.ErrDenied
+		return nil, hosted.Binding{}, hosted.ErrDenied
 	}
 	u, err := d.api.resolveAndMatchLink(subject, link)
 	if err != nil {
-		return nil, err
+		return nil, hosted.Binding{}, err
 	}
 	items, err := d.api.pages(ctx, u.UserToken, fmt.Sprintf("/repositories/%d/branches", repoID), "")
 	if err != nil {
-		return nil, err
+		return nil, hosted.Binding{}, err
 	}
 	names := make([]string, 0, len(items))
 	for _, item := range items {
@@ -175,15 +175,15 @@ func (d *Discovery) Branches(ctx context.Context, subject string, link hosted.Li
 		commit, _ := asObject(item["commit"])
 		sha, _ := asString(commit["sha"])
 		if ValidateBranch(name) != nil || ValidateSHA(sha) != nil {
-			return nil, ErrBinding
+			return nil, hosted.Binding{}, ErrBinding
 		}
 		names = append(names, name)
 	}
 	if _, err = d.api.resolveAndMatchLink(subject, link); err != nil {
-		return nil, err
+		return nil, hosted.Binding{}, err
 	}
 	slices.Sort(names)
-	return slices.Compact(names), nil
+	return slices.Compact(names), repos[0].Binding, nil
 }
 
 func (c *Client) pages(ctx context.Context, token, path, field string) ([]map[string]any, error) {

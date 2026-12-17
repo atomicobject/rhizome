@@ -46,12 +46,12 @@ func TestDiscovery(t *testing.T) {
 		t.Fatalf("repos %v, %v", repos, err)
 	}
 	page("/repositories/9/branches", fmt.Sprintf(`[{"name":"alpha","commit":{"sha":%q}}]`, f.Head()))
-	branches, err := d.Branches(ctx, "alice", link, 9)
-	if err != nil || !slices.Equal(branches, []string{"alpha", b.Branch}) {
+	branches, binding, err := d.Branches(ctx, "alice", link, 9)
+	if err != nil || binding != b || !slices.Equal(branches, []string{"alpha", b.Branch}) {
 		t.Fatalf("branches %v, %v", branches, err)
 	}
 	f.InjectFault(fixture.FaultRule{EndpointPrefix: "/repositories/9/branches", Count: 1, Status: 200, Body: []byte("[]"), Headers: map[string]string{"Link": `<https://example.invalid/repositories/9/branches?page=2>; rel="next"`}})
-	if _, err = d.Branches(ctx, "alice", link, 9); err == nil {
+	if _, _, err = d.Branches(ctx, "alice", link, 9); err == nil {
 		t.Fatal("accepted off-host pagination")
 	}
 	deny := func() {
@@ -59,7 +59,7 @@ func TestDiscovery(t *testing.T) {
 		if rows, _ := d.Repositories(ctx, "alice", link, map[int64]bool{9: true}); len(rows) != 0 {
 			t.Fatal("returned denied repository")
 		}
-		if names, err := d.Branches(ctx, "alice", link, 9); len(names) != 0 || err == nil {
+		if names, _, err := d.Branches(ctx, "alice", link, 9); len(names) != 0 || err == nil {
 			t.Fatal("returned denied branches")
 		}
 	}
@@ -80,7 +80,7 @@ func TestDiscovery(t *testing.T) {
 			f.SetLinkedUserID("alice", 22)
 		}
 	})
-	if _, err = d.Branches(ctx, "alice", link, 9); err == nil {
+	if _, _, err = d.Branches(ctx, "alice", link, 9); err == nil {
 		t.Fatal("link changed during branch discovery")
 	}
 }
