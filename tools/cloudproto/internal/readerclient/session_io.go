@@ -26,15 +26,80 @@ func (c *Client) signTranscript(transcript []byte) ([]byte, error) {
 	return ed25519.Sign(ed25519.PrivateKey(localSigner[:]), transcript), nil
 }
 
-func (c *Client) writeJSONLocked(obj any) error {
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	return writeJSONFrame(c.stream, obj)
+func (c *Client) acquireWrite(ctx context.Context) error {
+	select {
+	case <-c.closedCh:
+		return disconnectedErr(stateErr("pooled guest session is not ready"))
+	default:
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case c.writeSem <- struct{}{}:
+		return nil
+	case <-c.closedCh:
+		return disconnectedErr(stateErr("pooled guest session is not ready"))
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
-func (c *Client) writeRequestFrame(seq uint64, outerFrame map[string]any) error {
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+func (c *Client) releaseWrite() {
+	<-c.writeSem
+}
+
+func (c *Client) writeFrameBounded(ctx context.Context, payload []byte, label string) error {
+	stopWatch := watchContext(ctx, func() {
+		c.fence(mapContextErr(ctx.Err(), fmt.Sprintf("interrupted writing %s", label)))
+	})
+	writeErr := writeFrame(c.stream, payload)
+	interrupted := stopWatch()
+	if interrupted {
+		return disconnectedErr(mapContextErr(ctx.Err(), fmt.Sprintf("interrupted writing %s", label)))
+	}
+	if writeErr != nil {
+		werr := fmt.Errorf("%w: failed writing %s: %v", ErrProtocol, label, writeErr)
+		c.fence(werr)
+		return disconnectedErr(werr)
+	}
+	return nil
+}
+
+func (c *Client) writeJSONLocked(ctx context.Context, obj any) error {
+	payload, err := encodeJSONFrame(obj)
+	if err != nil {
+		return err
+	}
+	if err := c.acquireWrite(ctx); err != nil {
+		return err
+	}
+	defer c.releaseWrite()
+	return writeFrame(c.stream, payload)
+}
+
+func (c *Client) writeRequestFrame(ctx context.Context, seq uint64, outerFrame map[string]any) error {
+	payload, err := encodeJSONFrame(outerFrame)
+	if err != nil {
+		c.removePending(seq)
+		return err
+	}
+
+	if err := c.acquireWrite(ctx); err != nil {
+		c.removePending(seq)
+		if errors.Is(err, hosted.ErrDisconnected) {
+			return err
+		}
+		c.mu.Lock()
+		if c.state != stateReady {
+			notReady := c.notReadyErrLocked("pooled guest session is not ready")
+			c.mu.Unlock()
+			return notReady
+		}
+		c.mu.Unlock()
+		return mapContextErr(err, "request deadline exceeded or cancelled while waiting to write")
+	}
+	defer c.releaseWrite()
 
 	c.mu.Lock()
 	if c.state != stateReady {
@@ -43,13 +108,16 @@ func (c *Client) writeRequestFrame(seq uint64, outerFrame map[string]any) error 
 		c.mu.Unlock()
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		delete(c.pending, seq)
+		c.mu.Unlock()
+		return mapContextErr(err, "request deadline exceeded or cancelled before write")
+	}
 	c.mu.Unlock()
 
-	if err := writeJSONFrame(c.stream, outerFrame); err != nil {
+	if err := c.writeFrameBounded(ctx, payload, "request frame"); err != nil {
 		c.removePending(seq)
-		werr := fmt.Errorf("%w: failed writing request frame: %v", ErrProtocol, err)
-		c.fence(werr)
-		return disconnectedErr(werr)
+		return err
 	}
 	return nil
 }
@@ -60,9 +128,32 @@ func (c *Client) removePending(seq uint64) {
 	c.mu.Unlock()
 }
 
-func (c *Client) sendCancelBestEffort(targetSeq uint64) {
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+func (c *Client) sendCancelBestEffort(targetSeq uint64) error {
+	c.mu.Lock()
+	if c.state != stateReady {
+		err := c.notReadyErrLocked("pooled guest session is not ready")
+		c.mu.Unlock()
+		if errors.Is(err, hosted.ErrDisconnected) {
+			return err
+		}
+		return nil
+	}
+	if c.cancelSeq >= maxValidSeq {
+		c.mu.Unlock()
+		return nil
+	}
+	timeout := c.cancelWriteTimeout
+	c.mu.Unlock()
+
+	lockCtx, lockCancel := context.WithTimeout(context.Background(), timeout)
+	defer lockCancel()
+	if err := c.acquireWrite(lockCtx); err != nil {
+		if errors.Is(err, hosted.ErrDisconnected) {
+			return err
+		}
+		return nil
+	}
+	defer c.releaseWrite()
 
 	var (
 		cancelSeq uint64
@@ -71,9 +162,21 @@ func (c *Client) sendCancelBestEffort(targetSeq uint64) {
 		binding   readerwire.SessionBinding
 	)
 	c.mu.Lock()
-	if c.state != stateReady || c.cancelSeq >= maxValidSeq {
+	if c.state != stateReady {
+		err := c.notReadyErrLocked("pooled guest session is not ready")
 		c.mu.Unlock()
-		return
+		if errors.Is(err, hosted.ErrDisconnected) {
+			return err
+		}
+		return nil
+	}
+	if c.cancelSeq >= maxValidSeq {
+		c.mu.Unlock()
+		return nil
+	}
+	if _, stillCancelled := c.cancelled[targetSeq]; !stillCancelled {
+		c.mu.Unlock()
+		return nil
 	}
 	c.cancelSeq++
 	cancelSeq = c.cancelSeq
@@ -87,23 +190,18 @@ func (c *Client) sendCancelBestEffort(targetSeq uint64) {
 
 	inner, err := marshalCompactJSON(map[string]any{"target_seq": targetSeq})
 	if err != nil {
-		return
+		return nil
 	}
+	defer readerwire.ZeroBytes(inner)
+
 	nonce := readerwire.DeriveDirectionalNonceV2(c2gIV, dirC2GCancel, cancelSeq)
 	aad := readerwire.CancelAADV2(binding, cancelSeq)
 	sealed, err := readerwire.SealAESGCM(c2gKey, nonce, inner, aad)
 	if err != nil {
-		return
+		return nil
 	}
 
-	c.mu.Lock()
-	ready := c.state == stateReady
-	c.mu.Unlock()
-	if !ready {
-		return
-	}
-
-	err = writeJSONFrame(c.stream, map[string]any{
+	payload, err := encodeJSONFrame(map[string]any{
 		"v":          readerwire.PooledProtocolVersion,
 		"op":         readerwire.OpCancel,
 		"lease":      binding.Lease,
@@ -112,8 +210,23 @@ func (c *Client) sendCancelBestEffort(targetSeq uint64) {
 		"ciphertext": base64.StdEncoding.EncodeToString(sealed),
 	})
 	if err != nil {
-		c.fence(fmt.Errorf("%w: failed writing cancel frame: %v", ErrProtocol, err))
+		return nil
 	}
+
+	c.mu.Lock()
+	if c.state != stateReady {
+		err := c.notReadyErrLocked("pooled guest session is not ready")
+		c.mu.Unlock()
+		if errors.Is(err, hosted.ErrDisconnected) {
+			return err
+		}
+		return nil
+	}
+	c.mu.Unlock()
+
+	writeCtx, writeCancel := context.WithTimeout(context.Background(), timeout)
+	defer writeCancel()
+	return c.writeFrameBounded(writeCtx, payload, "cancel frame")
 }
 
 func (c *Client) readerLoop(done chan struct{}) {
@@ -312,7 +425,7 @@ func (c *Client) fence(err error) {
 }
 
 // Close terminates the client transport and wakes all waiting callers without
-// waiting on writeMu, preventing deadlocks during blocked or partial writes.
+// waiting on writeSem, preventing deadlocks during blocked or partial writes.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	c.closing = true
@@ -341,6 +454,9 @@ func (c *Client) Close() error {
 
 func (c *Client) closeStream() error {
 	c.closeStreamOnce.Do(func() {
+		if ds, ok := c.stream.(interface{ SetDeadline(time.Time) error }); ok {
+			_ = ds.SetDeadline(time.Now())
+		}
 		c.closeStreamErr = c.stream.Close()
 	})
 	return c.closeStreamErr

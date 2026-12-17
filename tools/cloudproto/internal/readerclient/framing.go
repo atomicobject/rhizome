@@ -38,7 +38,7 @@ func writeAll(w io.Writer, data []byte) error {
 		if err != nil {
 			return err
 		}
-		if n <= 0 {
+		if n <= 0 || n > len(chunk) {
 			return io.ErrShortWrite
 		}
 		data = data[n:]
@@ -100,13 +100,21 @@ func marshalCompactJSON(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), nil
 }
 
-func writeJSONFrame(w io.Writer, v any) error {
+func encodeJSONFrame(v any) ([]byte, error) {
 	encoded, err := marshalCompactJSON(v)
 	if err != nil {
-		return fmt.Errorf("%w: encode JSON frame: %v", ErrProtocol, err)
+		return nil, fmt.Errorf("%w: encode JSON frame: %v", ErrProtocol, err)
 	}
 	if len(encoded) > MaxControlFrameBytes {
-		return fmt.Errorf("%w: control frame exceeds maximum size", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: control frame exceeds maximum size", ErrInvalidInput)
+	}
+	return encoded, nil
+}
+
+func writeJSONFrame(w io.Writer, v any) error {
+	encoded, err := encodeJSONFrame(v)
+	if err != nil {
+		return err
 	}
 	return writeFrame(w, encoded)
 }

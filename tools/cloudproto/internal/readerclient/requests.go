@@ -236,7 +236,7 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 		"seq":        seq,
 		"ciphertext": base64.StdEncoding.EncodeToString(sealed),
 	}
-	if err := c.writeRequestFrame(seq, outerFrame); err != nil {
+	if err := c.writeRequestFrame(reqCtx, seq, outerFrame); err != nil {
 		return hosted.Reply{}, err
 	}
 
@@ -265,7 +265,9 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 			return hosted.Reply{}, disconnectedErr(mapContextErr(reqCtx.Err(), "too many abandoned in-flight requests"))
 		}
 		if shouldCancel {
-			c.sendCancelBestEffort(seq)
+			if err := c.sendCancelBestEffort(seq); err != nil {
+				return hosted.Reply{}, disconnectedErr(mapContextErr(reqCtx.Err(), "request cancelled and cancel write failed"))
+			}
 		}
 		return hosted.Reply{}, mapContextErr(reqCtx.Err(), "request deadline exceeded or cancelled")
 	}

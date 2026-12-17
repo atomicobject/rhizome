@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
@@ -18,8 +17,9 @@ const (
 	dirG2CReply  byte = 0x02
 	dirC2GCancel byte = 0x03
 
-	maxCancelledTracked = 64
-	maxValidSeq         = (uint64(1) << 62) - 1
+	maxCancelledTracked       = 64
+	maxValidSeq               = (uint64(1) << 62) - 1
+	defaultCancelWriteTimeout = 500 * time.Millisecond
 )
 
 type guestState uint8
@@ -38,12 +38,13 @@ type objectStager interface {
 }
 
 type clientOptions struct {
-	grantTTL      time.Duration
-	clock         func() time.Time
-	maxConcurrent int
-	prebootStart  time.Time
-	aliveProbe    func() bool
-	extraClose    func() error
+	grantTTL           time.Duration
+	cancelWriteTimeout time.Duration
+	clock              func() time.Time
+	maxConcurrent      int
+	prebootStart       time.Time
+	aliveProbe         func() bool
+	extraClose         func() error
 }
 
 type pendingRequest struct {
@@ -79,17 +80,18 @@ type Client struct {
 	challengeHex   string
 	challenge      [32]byte
 
-	writeMu         sync.Mutex
+	writeSem        chan struct{}
 	closeStreamOnce sync.Once
 	closeStreamErr  error
 
-	mu           sync.Mutex
-	grantTTL     time.Duration
-	state        guestState
-	closing      bool
-	closedCh     chan struct{}
-	closedChOnce sync.Once
-	fenceErr     error
+	mu                 sync.Mutex
+	grantTTL           time.Duration
+	cancelWriteTimeout time.Duration
+	state              guestState
+	closing            bool
+	closedCh           chan struct{}
+	closedChOnce       sync.Once
+	fenceErr           error
 
 	signer       []byte
 	modelKey     ed25519.PublicKey
@@ -132,6 +134,13 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 	if grantTTL <= 0 || grantTTL > readerwire.MaxGrantTTL {
 		return nil, fmt.Errorf("%w: grant TTL out of bounds", ErrInvalidInput)
 	}
+	cancelWriteTimeout := opts.cancelWriteTimeout
+	if cancelWriteTimeout == 0 {
+		cancelWriteTimeout = defaultCancelWriteTimeout
+	}
+	if cancelWriteTimeout < 0 {
+		return nil, fmt.Errorf("%w: cancel write timeout must be non-negative", ErrInvalidInput)
+	}
 	clockFn := opts.clock
 	if clockFn == nil {
 		clockFn = time.Now
@@ -156,19 +165,21 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 
 	stager, _ := stream.(objectStager)
 	c := &Client{
-		stream:     stream,
-		stager:     stager,
-		grantTTL:   grantTTL,
-		clock:      clockFn,
-		maxConc:    maxConc,
-		slots:      make(chan struct{}, maxConc),
-		aliveProbe: opts.aliveProbe,
-		extraClose: opts.extraClose,
-		state:      stateBooted,
-		closedCh:   make(chan struct{}),
-		signer:     signerCopy,
-		pending:    make(map[uint64]*pendingRequest),
-		cancelled:  make(map[uint64]cancelledMeta),
+		stream:             stream,
+		stager:             stager,
+		grantTTL:           grantTTL,
+		cancelWriteTimeout: cancelWriteTimeout,
+		clock:              clockFn,
+		maxConc:            maxConc,
+		slots:              make(chan struct{}, maxConc),
+		writeSem:           make(chan struct{}, 1),
+		aliveProbe:         opts.aliveProbe,
+		extraClose:         opts.extraClose,
+		state:              stateBooted,
+		closedCh:           make(chan struct{}),
+		signer:             signerCopy,
+		pending:            make(map[uint64]*pendingRequest),
+		cancelled:          make(map[uint64]cancelledMeta),
 	}
 
 	stopWatch := watchContext(ctx, func() {
@@ -215,29 +226,20 @@ func watchContext(ctx context.Context, onCancel func()) func() bool {
 		return func() bool { return false }
 	}
 	var (
-		active    atomic.Bool
 		stopOnce  sync.Once
 		cancelled bool
 	)
-	active.Store(true)
 	done := make(chan struct{})
-	watchDone := make(chan struct{})
-	go func() {
-		defer close(watchDone)
-		select {
-		case <-ctx.Done():
-			if active.Swap(false) {
-				onCancel()
-			}
-		case <-done:
-		}
-	}()
+	stopAfter := context.AfterFunc(ctx, func() {
+		defer close(done)
+		onCancel()
+	})
 	return func() bool {
 		stopOnce.Do(func() {
-			wasActive := active.Swap(false)
-			close(done)
-			<-watchDone
-			cancelled = !wasActive
+			if !stopAfter() {
+				<-done
+				cancelled = true
+			}
 		})
 		return cancelled
 	}

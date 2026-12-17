@@ -58,7 +58,7 @@ func (c *Client) startHandshake(
 		return err
 	}
 
-	if err := c.writeJSONLocked(map[string]any{
+	if err := c.writeJSONLocked(ctx, map[string]any{
 		"v":            readerwire.PooledProtocolVersion,
 		"op":           readerwire.OpAssign,
 		"run":          assign.Run,
@@ -151,7 +151,7 @@ func (c *Client) startHandshake(
 		}
 	}()
 
-	if err := c.writeJSONLocked(map[string]any{
+	if err := c.writeJSONLocked(ctx, map[string]any{
 		"v":          readerwire.PooledProtocolVersion,
 		"op":         readerwire.OpChallenge,
 		"lease":      assign.Lease,
@@ -257,8 +257,11 @@ func (c *Client) finishOpen(
 	// reply so a large ciphertext cannot deadlock if the guest rejects open early.
 	writeErrCh := make(chan error, 1)
 	go func() {
-		c.writeMu.Lock()
-		defer c.writeMu.Unlock()
+		if err := c.acquireWrite(ctx); err != nil {
+			writeErrCh <- err
+			return
+		}
+		defer c.releaseWrite()
 		if err := writeJSONFrame(c.stream, openHeader); err != nil {
 			writeErrCh <- err
 			return
