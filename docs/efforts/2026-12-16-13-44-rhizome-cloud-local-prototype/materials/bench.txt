@@ -1,0 +1,130 @@
+go version go1.27.4 darwin/arm64
+docker=29.10.1
+built normal=rhizome-cloudproto-cloudproto.mueuz9ba:auth always-allow=rhizome-cloudproto-cloudproto.mueuz9ba:allow platform=linux/arm64
+15:07  up 8 days, 18:35, 6 users, load averages: 6.41 13.18 12.14
+runtime=go1.27.4 os=darwin arch=arm64 CPUs=14 mode=bench
+PASS publication, two-vault retrieval, stale revision, independent denial and revocation
+cold notes=16 run=1 payload_bytes=1268371 reader_peak_rss_bytes=29376512 first_ms=114.439 helper_start_ms=87.461 queue_ms=0.000 ipc_ms=0.589 fetch_ms=13.797 verify_ms=1.362 write_ms=0.423 open_ms=3.215 query_ms=0.182 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=1 path=direct op=search c=1 n=100 failures=0 p50_ms=0.1831 p95_ms=0.4660
+warm run=1 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.6937 p95_ms=1.0553 queue_p50_ms=0.0002 queue_p95_ms=0.0003 ipc_p50_ms=0.3048 ipc_p95_ms=0.4903
+warm run=1 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0005
+warm run=1 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3872 p95_ms=0.4394 queue_p50_ms=0.0003 queue_p95_ms=0.0004 ipc_p50_ms=0.2923 ipc_p95_ms=0.3238
+warm run=1 path=direct op=search c=4 n=100 failures=0 p50_ms=1.3531 p95_ms=2.1196
+warm run=1 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.3093 p95_ms=1.6189 queue_p50_ms=0.6061 queue_p95_ms=0.8725 ipc_p50_ms=0.2938 ipc_p95_ms=0.3960
+warm run=1 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0018
+warm run=1 path=loopback op=read c=4 n=100 failures=0 p50_ms=0.9527 p95_ms=1.1420 queue_p50_ms=0.6441 queue_p95_ms=0.7827 ipc_p50_ms=0.2199 ipc_p95_ms=0.2745
+cold notes=16 run=2 payload_bytes=1268371 reader_peak_rss_bytes=30621696 first_ms=124.683 helper_start_ms=92.609 queue_ms=0.000 ipc_ms=0.643 fetch_ms=18.287 verify_ms=1.199 write_ms=0.798 open_ms=3.099 query_ms=0.171 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=2 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.7848 p95_ms=1.3035 queue_p50_ms=0.0003 queue_p95_ms=0.0004 ipc_p50_ms=0.3646 ipc_p95_ms=0.6683
+warm run=2 path=direct op=search c=1 n=100 failures=0 p50_ms=0.1633 p95_ms=0.3792
+warm run=2 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3643 p95_ms=0.4229 queue_p50_ms=0.0003 queue_p95_ms=0.0004 ipc_p50_ms=0.2637 ipc_p95_ms=0.3129
+warm run=2 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0000 p95_ms=0.0003
+warm run=2 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.0784 p95_ms=1.4938 queue_p50_ms=0.4945 queue_p95_ms=0.6530 ipc_p50_ms=0.2535 ipc_p95_ms=0.3145
+warm run=2 path=direct op=search c=4 n=100 failures=0 p50_ms=1.3990 p95_ms=2.0939
+warm run=2 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.1166 p95_ms=1.2042 queue_p50_ms=0.7486 queue_p95_ms=0.8333 ipc_p50_ms=0.2615 ipc_p95_ms=0.2953
+warm run=2 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0004
+cold notes=16 run=3 payload_bytes=1268371 reader_peak_rss_bytes=31211520 first_ms=123.748 helper_start_ms=89.424 queue_ms=0.000 ipc_ms=0.474 fetch_ms=20.857 verify_ms=1.205 write_ms=0.588 open_ms=3.015 query_ms=0.163 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=3 path=direct op=search c=1 n=100 failures=0 p50_ms=0.1744 p95_ms=0.4297
+warm run=3 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.6216 p95_ms=0.9579 queue_p50_ms=0.0003 queue_p95_ms=0.0004 ipc_p50_ms=0.2890 ipc_p95_ms=0.4321
+warm run=3 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0000 p95_ms=0.0005
+warm run=3 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3569 p95_ms=0.3977 queue_p50_ms=0.0002 queue_p95_ms=0.0003 ipc_p50_ms=0.2647 ipc_p95_ms=0.2950
+warm run=3 path=direct op=search c=4 n=100 failures=0 p50_ms=1.4762 p95_ms=2.5641
+warm run=3 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.2177 p95_ms=1.4786 queue_p50_ms=0.5909 queue_p95_ms=0.7041 ipc_p50_ms=0.2869 ipc_p95_ms=0.3372
+warm run=3 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0000 p95_ms=0.0005
+warm run=3 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.1209 p95_ms=1.2050 queue_p50_ms=0.7590 queue_p95_ms=0.8336 ipc_p50_ms=0.2629 ipc_p95_ms=0.2952
+cold notes=16 run=4 payload_bytes=1268371 reader_peak_rss_bytes=30998528 first_ms=121.598 helper_start_ms=89.855 queue_ms=0.000 ipc_ms=0.462 fetch_ms=18.387 verify_ms=1.179 write_ms=0.756 open_ms=3.117 query_ms=0.162 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=4 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.7945 p95_ms=1.1066 queue_p50_ms=0.0003 queue_p95_ms=0.0004 ipc_p50_ms=0.3858 ipc_p95_ms=0.5792
+warm run=4 path=direct op=search c=1 n=100 failures=0 p50_ms=0.1685 p95_ms=0.3930
+warm run=4 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3652 p95_ms=0.4867 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2641 ipc_p95_ms=0.3673
+warm run=4 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0000 p95_ms=0.0005
+warm run=4 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.2750 p95_ms=1.4758 queue_p50_ms=0.5800 queue_p95_ms=0.7564 ipc_p50_ms=0.2925 ipc_p95_ms=0.3371
+warm run=4 path=direct op=search c=4 n=100 failures=0 p50_ms=1.5745 p95_ms=2.5829
+warm run=4 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.3043 p95_ms=1.4590 queue_p50_ms=0.8950 queue_p95_ms=1.0172 ipc_p50_ms=0.3085 ipc_p95_ms=0.3406
+warm run=4 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0005
+cold notes=16 run=5 payload_bytes=1268371 reader_peak_rss_bytes=30769152 first_ms=125.977 helper_start_ms=91.813 queue_ms=0.001 ipc_ms=0.534 fetch_ms=19.777 verify_ms=1.291 write_ms=0.629 open_ms=3.383 query_ms=0.260 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=5 path=direct op=search c=1 n=100 failures=0 p50_ms=0.1815 p95_ms=0.4257
+warm run=5 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.6755 p95_ms=1.1797 queue_p50_ms=0.0003 queue_p95_ms=0.0004 ipc_p50_ms=0.3237 ipc_p95_ms=0.5645
+warm run=5 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0005
+warm run=5 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3787 p95_ms=0.4467 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2879 ipc_p95_ms=0.3350
+warm run=5 path=direct op=search c=4 n=100 failures=0 p50_ms=1.6250 p95_ms=2.7644
+warm run=5 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.3161 p95_ms=1.6026 queue_p50_ms=0.6567 queue_p95_ms=0.7932 ipc_p50_ms=0.3127 ipc_p95_ms=0.3396
+warm run=5 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0004
+warm run=5 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.2440 p95_ms=1.3613 queue_p50_ms=0.8465 queue_p95_ms=0.9331 ipc_p50_ms=0.2917 ipc_p95_ms=0.3403
+pooled notes=16 runs=5 first_ms_median=123.748 min_ms=114.439 max_ms=125.977 rss_bytes_median=30769152 rss_min=29376512 rss_max=31211520 warmup_per_series=8
+stage name=helper_start median_ms=89.8551 min_ms=87.4607 max_ms=92.6090
+stage name=queue median_ms=0.0004 min_ms=0.0002 max_ms=0.0007
+stage name=ipc median_ms=0.5342 min_ms=0.4622 max_ms=0.6435
+stage name=fetch median_ms=18.3871 min_ms=13.7968 max_ms=20.8568
+stage name=verify median_ms=1.2045 min_ms=1.1789 max_ms=1.3624
+stage name=write median_ms=0.6290 min_ms=0.4231 max_ms=0.7976
+stage name=open median_ms=3.1168 min_ms=3.0153 max_ms=3.3831
+stage name=query median_ms=0.1708 min_ms=0.1616 max_ms=0.2601
+warm run=all path=direct op=search c=1 n=500 failures=0 p50_ms=0.1724 p95_ms=0.4169
+warm run=all path=loopback op=search c=1 n=500 failures=0 p50_ms=0.7262 p95_ms=1.1435 queue_p50_ms=0.0003 queue_p95_ms=0.0004 ipc_p50_ms=0.3224 ipc_p95_ms=0.5701
+warm run=all path=direct op=read c=1 n=500 failures=0 p50_ms=0.0001 p95_ms=0.0005
+warm run=all path=loopback op=read c=1 n=500 failures=0 p50_ms=0.3710 p95_ms=0.4377 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2778 ipc_p95_ms=0.3244
+warm run=all path=direct op=search c=4 n=500 failures=0 p50_ms=1.4709 p95_ms=2.5347
+warm run=all path=loopback op=search c=4 n=500 failures=0 p50_ms=1.2516 p95_ms=1.5693 queue_p50_ms=0.5825 queue_p95_ms=0.7775 ipc_p50_ms=0.2891 ipc_p95_ms=0.3498
+warm run=all path=direct op=read c=4 n=500 failures=0 p50_ms=0.0001 p95_ms=0.0007
+warm run=all path=loopback op=read c=4 n=500 failures=0 p50_ms=1.1486 p95_ms=1.3544 queue_p50_ms=0.7781 queue_p95_ms=0.9325 ipc_p50_ms=0.2707 ipc_p95_ms=0.3334
+cold notes=4000 run=1 payload_bytes=54728622 reader_peak_rss_bytes=248348672 first_ms=603.522 helper_start_ms=85.896 queue_ms=0.001 ipc_ms=0.767 fetch_ms=395.709 verify_ms=33.685 write_ms=5.037 open_ms=73.760 query_ms=0.199 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=1 path=direct op=search c=1 n=100 failures=0 p50_ms=0.2047 p95_ms=7.6659
+warm run=1 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.6605 p95_ms=8.1234 queue_p50_ms=0.0002 queue_p95_ms=0.0003 ipc_p50_ms=0.2790 ipc_p95_ms=0.5164
+warm run=1 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0013
+warm run=1 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3802 p95_ms=0.4263 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2841 ipc_p95_ms=0.3242
+warm run=1 path=direct op=search c=4 n=100 failures=0 p50_ms=1.6553 p95_ms=8.4982
+warm run=1 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.4315 p95_ms=9.1117 queue_p50_ms=0.1634 queue_p95_ms=0.6571 ipc_p50_ms=0.3659 ipc_p95_ms=0.5240
+warm run=1 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0002 p95_ms=0.0025
+warm run=1 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.3295 p95_ms=1.8104 queue_p50_ms=0.9046 queue_p95_ms=1.2613 ipc_p50_ms=0.3128 ipc_p95_ms=0.4300
+cold notes=4000 run=2 payload_bytes=54728622 reader_peak_rss_bytes=249004032 first_ms=576.406 helper_start_ms=103.676 queue_ms=0.000 ipc_ms=0.599 fetch_ms=353.557 verify_ms=33.050 write_ms=5.206 open_ms=71.811 query_ms=0.183 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=2 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.6779 p95_ms=7.9316 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2851 ipc_p95_ms=0.4765
+warm run=2 path=direct op=search c=1 n=100 failures=0 p50_ms=0.2098 p95_ms=7.7363
+warm run=2 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3236 p95_ms=0.4217 queue_p50_ms=0.0001 queue_p95_ms=0.0004 ipc_p50_ms=0.2275 ipc_p95_ms=0.3086
+warm run=2 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0014
+warm run=2 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.2794 p95_ms=8.3758 queue_p50_ms=0.0617 queue_p95_ms=0.6330 ipc_p50_ms=0.3299 ipc_p95_ms=0.3841
+warm run=2 path=direct op=search c=4 n=100 failures=0 p50_ms=1.3655 p95_ms=7.8623
+warm run=2 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.1502 p95_ms=1.2541 queue_p50_ms=0.7650 queue_p95_ms=0.8522 ipc_p50_ms=0.2658 ipc_p95_ms=0.3187
+warm run=2 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0002 p95_ms=0.0019
+cold notes=4000 run=3 payload_bytes=54728622 reader_peak_rss_bytes=245399552 first_ms=602.072 helper_start_ms=96.086 queue_ms=0.000 ipc_ms=0.813 fetch_ms=387.873 verify_ms=30.258 write_ms=5.100 open_ms=73.910 query_ms=0.193 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=3 path=direct op=search c=1 n=100 failures=0 p50_ms=0.2175 p95_ms=8.4081
+warm run=3 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.6807 p95_ms=7.8746 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.3095 ipc_p95_ms=0.3947
+warm run=3 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0014
+warm run=3 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3718 p95_ms=0.4095 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2775 ipc_p95_ms=0.3106
+warm run=3 path=direct op=search c=4 n=100 failures=0 p50_ms=1.3866 p95_ms=7.9594
+warm run=3 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.2031 p95_ms=8.6477 queue_p50_ms=0.1475 queue_p95_ms=0.3595 ipc_p50_ms=0.3220 ipc_p95_ms=0.4497
+warm run=3 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0002 p95_ms=0.0021
+warm run=3 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.0482 p95_ms=1.2563 queue_p50_ms=0.7150 queue_p95_ms=0.8619 ipc_p50_ms=0.2462 ipc_p95_ms=0.3089
+cold notes=4000 run=4 payload_bytes=54728622 reader_peak_rss_bytes=248545280 first_ms=583.479 helper_start_ms=92.763 queue_ms=0.000 ipc_ms=0.899 fetch_ms=372.428 verify_ms=30.657 write_ms=5.017 open_ms=73.067 query_ms=0.182 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=4 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.6839 p95_ms=8.1583 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2905 ipc_p95_ms=0.3654
+warm run=4 path=direct op=search c=1 n=100 failures=0 p50_ms=0.1929 p95_ms=7.6376
+warm run=4 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3623 p95_ms=0.5138 queue_p50_ms=0.0002 queue_p95_ms=0.0003 ipc_p50_ms=0.2657 ipc_p95_ms=0.4185
+warm run=4 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0013
+warm run=4 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.2282 p95_ms=8.6066 queue_p50_ms=0.0004 queue_p95_ms=0.5177 ipc_p50_ms=0.3147 ipc_p95_ms=0.3669
+warm run=4 path=direct op=search c=4 n=100 failures=0 p50_ms=1.2802 p95_ms=7.7795
+warm run=4 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.1226 p95_ms=1.6133 queue_p50_ms=0.7670 queue_p95_ms=1.1803 ipc_p50_ms=0.2638 ipc_p95_ms=0.3751
+warm run=4 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0002 p95_ms=0.0020
+cold notes=4000 run=5 payload_bytes=54728622 reader_peak_rss_bytes=262602752 first_ms=646.846 helper_start_ms=102.574 queue_ms=0.000 ipc_ms=1.998 fetch_ms=417.907 verify_ms=33.123 write_ms=4.962 open_ms=77.248 query_ms=0.177 gets=1 warm_gets=0 decisions=433 failures=0
+warm run=5 path=direct op=search c=1 n=100 failures=0 p50_ms=0.1881 p95_ms=7.8482
+warm run=5 path=loopback op=search c=1 n=100 failures=0 p50_ms=0.7059 p95_ms=8.2945 queue_p50_ms=0.0002 queue_p95_ms=0.0003 ipc_p50_ms=0.3037 ipc_p95_ms=0.4523
+warm run=5 path=direct op=read c=1 n=100 failures=0 p50_ms=0.0001 p95_ms=0.0013
+warm run=5 path=loopback op=read c=1 n=100 failures=0 p50_ms=0.3723 p95_ms=0.5016 queue_p50_ms=0.0002 queue_p95_ms=0.0003 ipc_p50_ms=0.2713 ipc_p95_ms=0.3687
+warm run=5 path=direct op=search c=4 n=100 failures=0 p50_ms=1.3320 p95_ms=7.8259
+warm run=5 path=loopback op=search c=4 n=100 failures=0 p50_ms=1.3181 p95_ms=8.5840 queue_p50_ms=0.1827 queue_p95_ms=0.6426 ipc_p50_ms=0.3320 ipc_p95_ms=0.5408
+warm run=5 path=direct op=read c=4 n=100 failures=0 p50_ms=0.0002 p95_ms=0.0030
+warm run=5 path=loopback op=read c=4 n=100 failures=0 p50_ms=1.1348 p95_ms=1.2599 queue_p50_ms=0.7724 queue_p95_ms=0.8714 ipc_p50_ms=0.2680 ipc_p95_ms=0.3075
+pooled notes=4000 runs=5 first_ms_median=602.072 min_ms=576.406 max_ms=646.846 rss_bytes_median=248545280 rss_min=245399552 rss_max=262602752 warmup_per_series=8
+stage name=helper_start median_ms=96.0856 min_ms=85.8962 max_ms=103.6759
+stage name=queue median_ms=0.0004 min_ms=0.0003 max_ms=0.0008
+stage name=ipc median_ms=0.8130 min_ms=0.5988 max_ms=1.9979
+stage name=fetch median_ms=387.8727 min_ms=353.5573 max_ms=417.9074
+stage name=verify median_ms=33.0500 min_ms=30.2576 max_ms=33.6845
+stage name=write median_ms=5.0371 min_ms=4.9625 max_ms=5.2057
+stage name=open median_ms=73.7596 min_ms=71.8114 max_ms=77.2479
+stage name=query median_ms=0.1834 min_ms=0.1769 max_ms=0.1985
+warm run=all path=direct op=search c=1 n=500 failures=0 p50_ms=0.2041 p95_ms=7.8245
+warm run=all path=loopback op=search c=1 n=500 failures=0 p50_ms=0.6873 p95_ms=8.2945 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2958 ipc_p95_ms=0.4523
+warm run=all path=direct op=read c=1 n=500 failures=0 p50_ms=0.0001 p95_ms=0.0014
+warm run=all path=loopback op=read c=1 n=500 failures=0 p50_ms=0.3668 p95_ms=0.4606 queue_p50_ms=0.0002 queue_p95_ms=0.0004 ipc_p50_ms=0.2705 ipc_p95_ms=0.3373
+warm run=all path=direct op=search c=4 n=500 failures=0 p50_ms=1.4187 p95_ms=8.0522
+warm run=all path=loopback op=search c=4 n=500 failures=0 p50_ms=1.2969 p95_ms=8.6847 queue_p50_ms=0.1219 queue_p95_ms=0.6213 ipc_p50_ms=0.3322 ipc_p95_ms=0.4717
+warm run=all path=direct op=read c=4 n=500 failures=0 p50_ms=0.0002 p95_ms=0.0024
+warm run=all path=loopback op=read c=4 n=500 failures=0 p50_ms=1.1567 p95_ms=1.4925 queue_p50_ms=0.7852 queue_p95_ms=1.0234 ipc_p50_ms=0.2718 ipc_p95_ms=0.3590

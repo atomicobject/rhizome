@@ -1,0 +1,83 @@
+.workspace-home__body.vault-reader {
+  max-width: 728px;
+  padding-block: 18px;
+}
+.vault-reader :is(.reader-nav, .reader-source, h1, .reader-nav > span, .reader-source > span) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vault-reader :is(.reader-nav, .reader-source) {
+  color: var(--wh-muted);
+  font-size: var(--fs-sm);
+  flex-wrap: wrap;
+  column-gap: 14px;
+}
+.vault-reader .reader-nav {
+  justify-content: space-between;
+}
+.vault-reader h1 {
+  margin: 20px 0 8px;
+  font: 600 22px/1.3 var(--font-sans);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  gap: 10px;
+}
+.vault-reader .reader-source {
+  margin-bottom: 22px;
+}
+.vault-reader article {
+  border-top: 1px solid var(--wh-line);
+  padding-top: 20px;
+}
+.vault-reader h2 {
+  margin: 0;
+  font: 600 19px/1.35 var(--font-sans);
+  letter-spacing: -0.015em;
+}
+.vault-reader .note-label {
+  margin: 0;
+  color: var(--wh-muted);
+  font-size: var(--fs-sm);
+}
+.vault-reader p {
+  margin: 10px 0 0;
+  max-width: 64ch;
+  font: 400 var(--fs-md)/1.65 var(--font-sans);
+}
+.vault-reader {
+  overflow-wrap: anywhere;
+}
+.vault-reader pre {
+  font: var(--fs-base)/1.65 var(--font-mono);
+  white-space: pre-wrap;
+  max-height: 45vh;
+  overflow: auto;
+  padding: var(--sp-4);
+  background: var(--surface-sunk);
+  border-radius: var(--r);
+}
+.vault-reader .workspace-home__block {
+  margin-top: var(--sp-7);
+}
+.search-notes kbd {
+  margin-left: auto;
+  font: var(--label-font);
+  color: var(--text-muted);
+}
+.search-notes.button {
+  width: 100%;
+  margin-bottom: var(--sp-5);
+  justify-content: flex-start;
+}
+.question label,
+.question textarea {
+  display: block;
+  width: 100%;
+  margin-block: var(--sp-4);
+}
+.question textarea {
+  padding: var(--sp-3);
+  font: inherit;
+  resize: vertical;
+}

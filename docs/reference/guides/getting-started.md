@@ -2,7 +2,7 @@
 type: ReferenceDoc
 reference-kind: guide
 summary: "Install Rhizome Desktop, set up a repository or join one your team already uses, connect a coding agent, find your way around the app, and configure optional providers."
-last-verified: 2026-12-11
+last-verified: 2026-12-17
 status: active
 ---
 
@@ -153,7 +153,9 @@ The toolbar's section switcher (or ⌥⌘1–⌥⌘6; Ctrl+Shift+1–6 on Window
 | **Tasks** | Scheduled agent work and the inbox of items that need you |
 | **GraphQL** | Ask structured questions of the project's notes |
 
-Press ⌘K to search the project, ⌘P to open a note or file, ⌥⌘1–⌥⌘6 to switch sections (see above for Windows and Linux), ⌘1–⌘9 to jump between note tabs in Rhizome Desktop, and ? to see every shortcut.
+Press ⌘K to search the project, ⌘P to open a note or file, ⌥⌘1–⌥⌘6 to switch sections (see above for Windows and Linux), and ⌘1–⌘9 to jump between note tabs in Rhizome Desktop.
+
+For the shortcut list, choose **Help → Keyboard Shortcuts** on desktop or **More → Keyboard shortcuts** in a browser. You can also press **?** outside a text field if the shortcut is enabled. Appearance settings are under **View** on desktop and **More** in a browser.
 
 **Agentic Engineering.** This group in the **Notes** sidebar tracks specs, stories and efforts from planning through completion. Its pages show where each piece of work stands, and **Send to Rhizome chat** sends the prompt that continues it to the chat pane, or its menu copies the prompt for another agent. You decide when to send the prompt.
 

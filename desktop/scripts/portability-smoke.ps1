@@ -57,8 +57,8 @@ function Save-FailureScreenshot {
     }
 }
 
-function Wait-Windows([Diagnostics.Process]$Process, [int]$Expected) {
-    $deadline = [DateTime]::UtcNow.AddSeconds(25)
+function Wait-Windows([Diagnostics.Process]$Process, [int]$Expected, [int]$TimeoutSeconds = 25) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     do {
         $Process.Refresh()
         if ($Process.HasExited) { throw "Desktop exited before $Expected windows appeared." }
@@ -101,7 +101,8 @@ try {
     $process = Start-Process -FilePath $app -PassThru `
         -RedirectStandardOutput (Join-Path $output 'stdout.log') `
         -RedirectStandardError (Join-Path $output 'stderr.log')
-    $windows = @(Wait-Windows $process 1)
+    # A cold WebView2 profile took 33s to show the first window on a hosted runner.
+    $windows = @(Wait-Windows $process 1 -TimeoutSeconds 60)
     Save-WindowEvidence $process 'initial'
     if ($windows.Count -ne 1) { throw "Fresh desktop state opened $($windows.Count) windows instead of one." }
     $initialWindows = $windows.Count

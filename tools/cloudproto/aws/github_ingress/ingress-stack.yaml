@@ -1,0 +1,316 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Disposable SPEC-0150 GitHub webhook HTTP API v2, Lambda verifier, and SQS FIFO intake stack.
+
+Parameters:
+  RunId:
+    Type: String
+    AllowedPattern: "^rzm-[0-9a-f]{12}$"
+    Description: Run identifier prefix applied to every named resource and RunId tag.
+  LambdaBucket:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: "^rzm-[0-9a-f]{12}([.-][a-z0-9.-]+)?$"
+    Description: Private same-run S3 bucket storing the compiled Go webhook ingress zip archive.
+  IngressZipKey:
+    Type: String
+    MinLength: 1
+    Description: S3 object key for the GitHub webhook ingress zip archive.
+  WebhookSecretArn:
+    Type: String
+    AllowedPattern: "^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+    Description: Secrets Manager ARN holding the GitHub webhook HMAC-SHA256 secret (never passed in plaintext).
+  GitHubInstallationId:
+    Type: Number
+    MinValue: 1
+    Description: Exact numeric GitHub App installation ID bound to this vault.
+  GitHubOwnerId:
+    Type: Number
+    MinValue: 1
+    Description: Exact numeric GitHub owner/organization ID bound to this vault.
+  GitHubRepoId:
+    Type: Number
+    MinValue: 1
+    Description: Exact numeric GitHub repository ID bound to this vault.
+  GitHubBranch:
+    Type: String
+    MinLength: 1
+    MaxLength: 255
+    AllowedPattern: "^[A-Za-z0-9._/-]+$"
+    Description: Exact Git branch name (without refs/heads/ prefix) bound to this vault.
+  MaxBodyBytes:
+    Type: Number
+    Default: 1048576
+    MinValue: 1024
+    MaxValue: 1048576
+    Description: Maximum raw webhook payload size accepted before signature verification.
+  ThrottleRateLimit:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    MaxValue: 500
+    Description: Steady-state API Gateway requests per second limit.
+  ThrottleBurstLimit:
+    Type: Number
+    Default: 40
+    MinValue: 1
+    MaxValue: 1000
+    Description: Burst API Gateway requests limit.
+  LambdaArchitecture:
+    Type: String
+    Default: arm64
+    AllowedValues:
+      - arm64
+      - x86_64
+    Description: Target CPU architecture for the provided.al2023 Go Lambda binary.
+
+Resources:
+  WebhookDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Delete
+    Properties:
+      QueueName: !Sub "${RunId}-github-webhook-dlq.fifo"
+      FifoQueue: true
+      ContentBasedDeduplication: false
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 345600
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  WebhookQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Delete
+    Properties:
+      QueueName: !Sub "${RunId}-github-webhook.fifo"
+      FifoQueue: true
+      ContentBasedDeduplication: false
+      DeduplicationScope: messageGroup
+      FifoThroughputLimit: perMessageGroupId
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 60
+      MessageRetentionPeriod: 345600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt WebhookDeadLetterQueue.Arn
+        maxReceiveCount: 5
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  IngressLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${RunId}-github-ingress"
+      RetentionInDays: 1
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  IngressBoundaryPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${RunId}-github-ingress-boundary"
+      Description: !Sub "Run-scoped permissions boundary for ${RunId} GitHub webhook ingress."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowEnqueueWebhookQueue
+            Effect: Allow
+            Action:
+              - sqs:SendMessage
+            Resource: !GetAtt WebhookQueue.Arn
+          - Sid: AllowReadWebhookSecret
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource: !Ref WebhookSecretArn
+          - Sid: AllowIngressLogStreams
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !GetAtt IngressLogGroup.Arn
+          - Sid: DenySharedAccountMutation
+            Effect: Deny
+            Action:
+              - iam:*
+              - organizations:*
+              - s3:PutAccountPublicAccessBlock
+            Resource: "*"
+
+  IngressRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${RunId}-github-ingress-role"
+      PermissionsBoundary: !Ref IngressBoundaryPolicy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowLambdaServiceFromAccount
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: !Sub "${RunId}-github-ingress-policy"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AllowEnqueueWebhookQueue
+                Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt WebhookQueue.Arn
+              - Sid: AllowReadWebhookSecret
+                Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource: !Ref WebhookSecretArn
+              - Sid: AllowIngressLogStreams
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt IngressLogGroup.Arn
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  WebhookQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref WebhookQueue
+        - !Ref WebhookDeadLetterQueue
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sqs:*
+            Resource:
+              - !GetAtt WebhookQueue.Arn
+              - !GetAtt WebhookDeadLetterQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          - Sid: AllowIngressSendMessage
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt IngressRole.Arn
+            Action: sqs:SendMessage
+            Resource: !GetAtt WebhookQueue.Arn
+
+  IngressFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${RunId}-github-ingress"
+      Runtime: provided.al2023
+      Handler: bootstrap
+      Architectures:
+        - !Ref LambdaArchitecture
+      MemorySize: 256
+      Timeout: 8
+      Role: !GetAtt IngressRole.Arn
+      Code:
+        S3Bucket: !Ref LambdaBucket
+        S3Key: !Ref IngressZipKey
+      Environment:
+        Variables:
+          GITHUB_INSTALLATION_ID: !Sub "${GitHubInstallationId}"
+          GITHUB_OWNER_ID: !Sub "${GitHubOwnerId}"
+          GITHUB_REPO_ID: !Sub "${GitHubRepoId}"
+          GITHUB_BRANCH: !Ref GitHubBranch
+          WEBHOOK_QUEUE_URL: !Ref WebhookQueue
+          WEBHOOK_SECRET_ARN: !Ref WebhookSecretArn
+          WEBHOOK_MAX_BODY_BYTES: !Sub "${MaxBodyBytes}"
+          WEBHOOK_PATH: /webhook
+      LoggingConfig:
+        LogGroup: !Ref IngressLogGroup
+      Tags:
+        - Key: RunId
+          Value: !Ref RunId
+
+  WebhookApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${RunId}-github-webhook-api"
+      ProtocolType: HTTP
+      Tags:
+        RunId: !Ref RunId
+
+  WebhookIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref WebhookApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt IngressFunction.Arn
+      PayloadFormatVersion: "2.0"
+      TimeoutInMillis: 8500
+
+  WebhookRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebhookApi
+      RouteKey: "POST /webhook"
+      Target: !Sub "integrations/${WebhookIntegration}"
+
+  WebhookStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref WebhookApi
+      StageName: "$default"
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: !Ref ThrottleBurstLimit
+        ThrottlingRateLimit: !Ref ThrottleRateLimit
+      Tags:
+        RunId: !Ref RunId
+
+  WebhookApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref IngressFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebhookApi}/$default/POST/webhook"
+
+Outputs:
+  RunId:
+    Description: Run identifier for this GitHub webhook ingress stack.
+    Value: !Ref RunId
+  WebhookEndpointUrl:
+    Description: HTTPS webhook endpoint URL accepting POST /webhook.
+    Value: !Sub "https://${WebhookApi}.execute-api.${AWS::Region}.amazonaws.com/webhook"
+  QueueUrl:
+    Description: SQS FIFO queue URL carrying opaque routing metadata.
+    Value: !Ref WebhookQueue
+  QueueArn:
+    Description: SQS FIFO queue ARN.
+    Value: !GetAtt WebhookQueue.Arn
+  DeadLetterQueueUrl:
+    Description: SQS FIFO dead-letter queue URL.
+    Value: !Ref WebhookDeadLetterQueue
+  DeadLetterQueueArn:
+    Description: SQS FIFO dead-letter queue ARN.
+    Value: !GetAtt WebhookDeadLetterQueue.Arn
+  IngressFunctionName:
+    Description: Webhook ingress Lambda function name.
+    Value: !Ref IngressFunction
+  IngressFunctionArn:
+    Description: Webhook ingress Lambda function ARN.
+    Value: !GetAtt IngressFunction.Arn
+  IngressRoleArn:
+    Description: Least-privilege webhook ingress Lambda role ARN.
+    Value: !GetAtt IngressRole.Arn
+  IngressBoundaryArn:
+    Description: Permissions boundary ARN for the webhook ingress Lambda role.
+    Value: !GetAtt IngressBoundaryPolicy.Arn
+  IngressLogGroupName:
+    Description: CloudWatch LogGroup for the webhook ingress Lambda.
+    Value: !Ref IngressLogGroup

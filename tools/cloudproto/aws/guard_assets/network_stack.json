@@ -1,0 +1,1130 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Run-scoped temporary private S3 bucket and single-AZ VPC with /28 HostSubnet (9 IPs reserved, 2 free), private TaskSubnet, NAT gateway, S3 gateway endpoint, and no-inbound SecurityGroup (SPEC-0149 AWS-01).",
+  "Parameters": {
+    "RunId": {
+      "Type": "String",
+      "AllowedPattern": "^rzm-[0-9a-f]{12}$",
+      "ConstraintDescription": "RunId must match rzm-<12 lower hex>."
+    },
+    "AccountId": {
+      "Type": "String",
+      "AllowedPattern": "^[0-9]{12}$",
+      "ConstraintDescription": "AccountId must be a 12-digit AWS account ID."
+    },
+    "AvailabilityZone": {
+      "Type": "String",
+      "AllowedPattern": "^us-east-1[a-z]$",
+      "ConstraintDescription": "AvailabilityZone must be a single AZ in us-east-1."
+    },
+    "ExpiresAt": {
+      "Type": "String",
+      "AllowedPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "ConstraintDescription": "ExpiresAt must be an ISO-8601 UTC second-precision timestamp."
+    }
+  },
+  "Resources": {
+    "PrivateBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketName": {
+          "Fn::Sub": "${RunId}-${AccountId}-work"
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-work"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "PrivateBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "PrivateBucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyInsecureTransport",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:s3:::${PrivateBucket}"
+                },
+                {
+                  "Fn::Sub": "arn:aws:s3:::${PrivateBucket}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.99.0.0/22",
+        "EnableDnsSupport": true,
+        "EnableDnsHostnames": true,
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-vpc"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "InternetGateway": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-igw"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "VpcGatewayAttachment": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "InternetGatewayId": {
+          "Ref": "InternetGateway"
+        }
+      }
+    },
+    "PublicSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.99.2.0/28",
+        "AvailabilityZone": {
+          "Ref": "AvailabilityZone"
+        },
+        "MapPublicIpOnLaunch": false,
+        "AssignIpv6AddressOnCreation": false,
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-public-subnet"
+            }
+          },
+          {
+            "Key": "SubnetRole",
+            "Value": "nat-public"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "PublicRouteTable": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-public-rt"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "PublicDefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "DependsOn": "VpcGatewayAttachment",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "PublicRouteTable"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": {
+          "Ref": "InternetGateway"
+        }
+      }
+    },
+    "PublicSubnetRouteTableAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "PublicSubnet"
+        },
+        "RouteTableId": {
+          "Ref": "PublicRouteTable"
+        }
+      }
+    },
+    "NatEip": {
+      "Type": "AWS::EC2::EIP",
+      "DependsOn": "VpcGatewayAttachment",
+      "Properties": {
+        "Domain": "vpc",
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-nat-eip"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "NatGateway": {
+      "Type": "AWS::EC2::NatGateway",
+      "DependsOn": "PublicSubnetRouteTableAssociation",
+      "Properties": {
+        "AllocationId": {
+          "Fn::GetAtt": [
+            "NatEip",
+            "AllocationId"
+          ]
+        },
+        "SubnetId": {
+          "Ref": "PublicSubnet"
+        },
+        "ConnectivityType": "public",
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-nat-gw"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "PrivateRouteTable": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-private-rt"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "PrivateDefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "PrivateRouteTable"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "NatGatewayId": {
+          "Ref": "NatGateway"
+        }
+      }
+    },
+    "S3GatewayEndpoint": {
+      "Type": "AWS::EC2::VPCEndpoint",
+      "Properties": {
+        "VpcEndpointType": "Gateway",
+        "ServiceName": "com.amazonaws.us-east-1.s3",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "RouteTableIds": [
+          {
+            "Ref": "PrivateRouteTable"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-s3-endpoint"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.99.0.0/28",
+        "AvailabilityZone": {
+          "Ref": "AvailabilityZone"
+        },
+        "MapPublicIpOnLaunch": false,
+        "AssignIpv6AddressOnCreation": false,
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-subnet"
+            }
+          },
+          {
+            "Key": "SubnetRole",
+            "Value": "host-cap-28"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostSubnetRouteTableAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRouteTable"
+        }
+      }
+    },
+    "TaskSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.99.1.0/24",
+        "AvailabilityZone": {
+          "Ref": "AvailabilityZone"
+        },
+        "MapPublicIpOnLaunch": false,
+        "AssignIpv6AddressOnCreation": false,
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-task-subnet"
+            }
+          },
+          {
+            "Key": "SubnetRole",
+            "Value": "task-private"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "TaskSubnetRouteTableAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "TaskSubnet"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRouteTable"
+        }
+      }
+    },
+    "SecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": {
+          "Fn::Sub": "No-inbound private workload security group for ${RunId}."
+        },
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [],
+        "SecurityGroupEgress": [
+          {
+            "Description": "HTTPS egress for AWS APIs, ECR, and S3 gateway endpoint",
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          },
+          {
+            "Description": "VPC DNS UDP",
+            "IpProtocol": "udp",
+            "FromPort": 53,
+            "ToPort": 53,
+            "CidrIp": "10.99.0.2/32"
+          },
+          {
+            "Description": "VPC DNS TCP",
+            "IpProtocol": "tcp",
+            "FromPort": 53,
+            "ToPort": 53,
+            "CidrIp": "10.99.0.2/32"
+          },
+          {
+            "Description": "Amazon link-local DNS UDP",
+            "IpProtocol": "udp",
+            "FromPort": 53,
+            "ToPort": 53,
+            "CidrIp": "169.254.169.253/32"
+          },
+          {
+            "Description": "Amazon link-local DNS TCP",
+            "IpProtocol": "tcp",
+            "FromPort": 53,
+            "ToPort": 53,
+            "CidrIp": "169.254.169.253/32"
+          },
+          {
+            "Description": "Amazon Time Sync",
+            "IpProtocol": "udp",
+            "FromPort": 123,
+            "ToPort": 123,
+            "CidrIp": "169.254.169.123/32"
+          },
+          {
+            "Description": "EC2 IMDSv2 link-local endpoint",
+            "IpProtocol": "tcp",
+            "FromPort": 80,
+            "ToPort": 80,
+            "CidrIp": "169.254.169.254/32"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-sg"
+            }
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni0": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.4",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 0"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-0"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni1": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.5",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 1"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-1"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni2": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.6",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 2"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-2"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni3": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.7",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 3"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-3"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni4": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.8",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 4"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-4"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni5": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.9",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 5"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-5"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni6": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.10",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 6"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-6"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni7": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.11",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 7"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-7"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "HostReserveEni8": {
+      "Type": "AWS::EC2::NetworkInterface",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "HostSubnet"
+        },
+        "PrivateIpAddress": "10.99.0.12",
+        "GroupSet": [
+          {
+            "Ref": "SecurityGroup"
+          }
+        ],
+        "Description": {
+          "Fn::Sub": "${RunId} host subnet IP reservation 8"
+        },
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-host-ip-reserve-8"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "host-subnet-ip-reservation"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "BucketName": {
+      "Value": {
+        "Ref": "PrivateBucket"
+      }
+    },
+    "VpcId": {
+      "Value": {
+        "Ref": "Vpc"
+      }
+    },
+    "HostSubnet": {
+      "Value": {
+        "Ref": "HostSubnet"
+      }
+    },
+    "TaskSubnet": {
+      "Value": {
+        "Ref": "TaskSubnet"
+      }
+    },
+    "SecurityGroup": {
+      "Value": {
+        "Ref": "SecurityGroup"
+      }
+    },
+    "PublicSubnet": {
+      "Value": {
+        "Ref": "PublicSubnet"
+      }
+    },
+    "NatGatewayId": {
+      "Value": {
+        "Ref": "NatGateway"
+      }
+    },
+    "NatEipAllocationId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "NatEip",
+          "AllocationId"
+        ]
+      }
+    },
+    "S3EndpointId": {
+      "Value": {
+        "Ref": "S3GatewayEndpoint"
+      }
+    },
+    "AvailabilityZone": {
+      "Value": {
+        "Ref": "AvailabilityZone"
+      }
+    },
+    "ReservedEniIds": {
+      "Value": {
+        "Fn::Join": [
+          ",",
+          [
+            {
+              "Ref": "HostReserveEni0"
+            },
+            {
+              "Ref": "HostReserveEni1"
+            },
+            {
+              "Ref": "HostReserveEni2"
+            },
+            {
+              "Ref": "HostReserveEni3"
+            },
+            {
+              "Ref": "HostReserveEni4"
+            },
+            {
+              "Ref": "HostReserveEni5"
+            },
+            {
+              "Ref": "HostReserveEni6"
+            },
+            {
+              "Ref": "HostReserveEni7"
+            },
+            {
+              "Ref": "HostReserveEni8"
+            }
+          ]
+        ]
+      }
+    }
+  }
+}

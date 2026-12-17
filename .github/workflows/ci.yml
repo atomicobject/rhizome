@@ -115,6 +115,20 @@ jobs:
       - name: Check Go file sizes
         run: python3 scripts/quality/file_size.py
 
+      - name: Check desktop and cloudproto dependency boundaries
+        run: ./tools/cloudproto/aws/check-deps.sh
+
+      # Independent modules are outside the root go test ./... pattern.
+      - name: Verify hosted reader, private model broker and Nitro adapter offline
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_SHARED_CREDENTIALS_FILE: /dev/null
+          AWS_CONFIG_FILE: /dev/null
+        run: |
+          for module in cloudserver modelbroker nitropool; do
+            (cd "tools/cloudproto/aws/$module" && go test -mod=readonly -race -count=1 ./...)
+          done
+
       - name: Analyze Go correctness and unused code
         uses: golangci/golangci-lint-action@v8
         with:
@@ -186,6 +200,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      # The mailbox tests build the separately pinned relay with GOPROXY=off.
+      - name: Cache dependencies for offline relay builds
+        if: matrix.shard == 'rest' && runner.os == 'Linux'
+        working-directory: tools/cloudproto/aws/relay
+        run: go mod download && go mod verify
 
       - name: Run unit tests
         shell: bash
@@ -425,6 +445,13 @@ jobs:
       - name: Install Playwright Chromium and WebKit
         working-directory: web
         run: npx playwright install --with-deps chromium webkit
+
+      - name: Check isolated Cloud entry point with synthetic accounts
+        working-directory: web
+        run: |
+          ./node_modules/.bin/tsc --noEmit -p cloud
+          node cloud/build.mjs
+          node --test cloud/browser.test.mjs
 
       - name: Run web e2e
         run: make web-e2e

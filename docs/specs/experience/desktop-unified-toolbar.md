@@ -1,9 +1,9 @@
 ---
 type: ExperienceSpec
 id: SPEC-0119
-summary: "In Rhizome Desktop, the native toolbar carries the workspace's section tabs, project search, issue badge, and shortcuts, and the web UI hides its own header, so a window has one top bar."
+summary: "Rhizome Desktop has one native toolbar for section navigation, project search, and validation. The Help menu opens Keyboard Shortcuts."
 spec-status: active
-last-updated: 2026-11-12
+last-updated: 2026-12-17
 aliases:
   - SPEC-0119
 ---
@@ -12,16 +12,14 @@ aliases:
 
 ## Summary
 
-A [[rhizome-desktop|Rhizome Desktop]] window today stacks two top bars. The native toolbar holds the sidebar toggle, back, forward, reload, the worktree selector, and Settings. Directly below it, the web UI's own header repeats the vault name and path and adds the section tabs (Notes, Ontology, Explorer, Agent, GraphQL), project search, the typed and type counts, the validation issue badge, and the keyboard shortcuts button.
-
-This spec merges them into the native toolbar. The toolbar gains the section tabs, project search, the issue badge, and the shortcuts button. The web UI, when it runs inside the desktop app, hides its header. The vault name and path are already in the worktree selector, and the typed and type counts are dropped from the desktop toolbar. The web UI in a browser keeps its header unchanged.
+A [[rhizome-desktop|Rhizome Desktop]] window combines the native navigation and workspace controls in one toolbar. The embedded web UI hides its own header. The Help menu opens the workspace's keyboard shortcuts dialog. Appearance and theme settings remain in the native menus and Settings.
 
 The two webviews stay separated as [[rhizome-desktop|SPEC-0113]] requires: the content webview gains no native command permissions. The page reports its state through its document title, which the native layer reads, checks, and passes to the shell. The native layer sends commands to the page as fixed DOM events, as Close Tab already does.
 
 ## Goals
 
 - One top bar in a desktop window that shows a workspace page.
-- The toolbar's section tabs, search, issue badge, and shortcuts behave like the web header's and always reflect the page's current state.
+- The toolbar's section tabs, search, and issue badge behave like the web header's and always reflect the page's current state.
 - No new native permissions for runtime content.
 - An older runtime that does not support this still shows a working window, with its own header and no duplicate tabs.
 
@@ -38,17 +36,17 @@ The two webviews stay separated as [[rhizome-desktop|SPEC-0113]] requires: the c
 ### US1 - Use one top bar in the desktop app
 
 - id:: ^SPEC-0119-US1
-- summary:: A person using a workspace in Rhizome Desktop switches sections, searches, checks validation, and finds shortcuts from the native toolbar, with no second header below it.
+- summary:: A person using a workspace in Rhizome Desktop switches sections, searches, and checks validation from one toolbar and finds keyboard shortcuts in Help.
 - status:: draft
 
 #### Acceptance Criteria
 
 - While the content area shows a workspace page from a runtime that supports this spec, the window shows one top bar, the native toolbar, and the page draws no header of its own.
-- After the worktree selector, the toolbar shows the section tabs Notes, Ontology, Explorer, Agent, and GraphQL, with the page's current section marked active, then a search field, the issue badge while the section is Notes, and a keyboard shortcuts button. Settings stays last. Neither the vault name and path block nor the typed and type counts appear.
+- After the worktree selector, the toolbar shows section navigation with the page's current section marked active, a search field, and the issue badge while the section is Notes. Settings stays last. The toolbar omits the vault name and path block, typed and type counts, and dedicated Appearance and Keyboard Shortcuts buttons.
 - Choosing a tab switches the page's section without reloading it, so open note tabs and unsaved page state survive. The active tab follows every section change, including links inside the page and back and forward.
 - Submitting the search field runs the same project search as the web header, and the field shows the current page's search text. ⌘K focuses the field from anywhere in the window.
 - The issue badge shows the same count and health as the web header and opens the validation issues view.
-- The shortcuts button opens the page's keyboard shortcuts dialog; the `?` key inside the page still opens it.
+- Help → Keyboard Shortcuts opens the current workspace's shortcuts dialog. The `?` key inside the page still opens it when the single-key shortcut is enabled.
 - The page controls are hidden while the shell draws over the content area (Settings, setup, What gets indexed, and open status screens) and while the content view shows anything other than a workspace page that has reported its state.
 - At the minimum window width, every toolbar control stays reachable without overlapping another; the worktree selector and search field shrink first.
 - A runtime that does not support this spec keeps its own header, and the toolbar shows no page controls.

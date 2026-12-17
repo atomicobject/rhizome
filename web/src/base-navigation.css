@@ -289,11 +289,6 @@
   font: 600 11px/18px var(--font-mono);
 }
 
-.section-switcher .section-switcher__menu {
-  left: auto;
-  right: 0;
-}
-
 @media (max-width: 980px) {
   .app-shell__nav {
     gap: var(--sp-2);

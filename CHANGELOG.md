@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The separately built Rhizome Cloud alpha lets AO members link GitHub, add approved branches to My Vaults, switch with ⌘O, and search or read notes. Optional Sol Medium chat uses only the selected note. Deployment is separate.
+
+- Desktop opens Keyboard Shortcuts from Help. In the browser, find Appearance and Keyboard shortcuts under More.
+
 - Opening an older index for writing now repairs empty vector tables that could prevent embeddings from saving. Background indexing pauses the affected work after a schema failure and keeps it queued for restart.
 
 - Indexing limits how much embedding work queues up when providers are busy. Ontology indexing can now use more than eight concurrent requests when the provider allows it.

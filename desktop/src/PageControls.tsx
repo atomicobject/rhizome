@@ -174,14 +174,6 @@ export function PageTools({
       )}
       <ActivityBadge state={state} onOpen={() => onCommand({ command: "activity" })} />
       <IssueBadge state={state} onOpen={() => onCommand({ command: "issues" })} />
-      <button
-        className="icon-button"
-        aria-label="Keyboard shortcuts"
-        title="Keyboard shortcuts (?)"
-        onClick={() => onCommand({ command: "shortcuts" })}
-      >
-        ?
-      </button>
     </>
   );
 }

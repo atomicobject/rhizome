@@ -49,6 +49,12 @@ describe("SectionSwitcher", () => {
     fireEvent.keyDown(tasks, { key: "Home" });
     expect(screen.getByRole("menuitemradio", { name: "Ontology" })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: "End" });
+    const shortcuts = screen.getByRole("menuitem", { name: "Keyboard shortcuts" });
+    expect(shortcuts).toHaveFocus();
+    fireEvent.keyDown(shortcuts, { key: "ArrowUp" });
+    const appearance = screen.getByRole("menuitem", { name: "Appearance" });
+    expect(appearance).toHaveFocus();
+    fireEvent.keyDown(appearance, { key: "ArrowUp" });
     expect(tasks).toHaveFocus();
     fireEvent.keyDown(tasks, { key: " " });
     expect(onSelect).toHaveBeenLastCalledWith("tasks");

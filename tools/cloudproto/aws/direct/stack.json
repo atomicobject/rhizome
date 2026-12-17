@@ -1,0 +1,426 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Temporary direct Firecracker confidential Nitro Sandbox host resources for Rhizome Cloud AWS feasibility (SPEC-0149).",
+  "Parameters": {
+    "RunId": {
+      "Type": "String",
+      "AllowedPattern": "^rzm-[0-9a-f]{12}$",
+      "Description": "Opaque per-run identifier prefixing all resource names and RunId tags."
+    },
+    "BucketName": {
+      "Type": "String",
+      "MinLength": 3,
+      "Description": "Run-scoped private S3 bucket for sealed objects, mailbox frames, and bootstrap artifacts."
+    },
+    "HostSubnetId": {
+      "Type": "AWS::EC2::Subnet::Id",
+      "Description": "Externally supplied private IPv4 /28 host subnet with two free IPs."
+    },
+    "SecurityGroupId": {
+      "Type": "AWS::EC2::SecurityGroup::Id",
+      "Description": "Externally supplied security group with no public inbound listener."
+    },
+    "HostAmiId": {
+      "Type": "AWS::EC2::Image::Id",
+      "Description": "Verified Amazon Linux 2023 ARM64 kernel 6.18+ AMI."
+    },
+    "InstanceType": {
+      "Type": "String",
+      "AllowedPattern": "^[a-z0-9]+\\.[a-z0-9]+$",
+      "Description": "Verified Nitro Sandbox-compatible ARM64 Graviton instance type."
+    },
+    "BootstrapPrefix": {
+      "Type": "String",
+      "MinLength": 1,
+      "Description": "S3 key prefix containing run-owned direct bootstrap objects and prepared EIF images."
+    }
+  },
+  "Resources": {
+    "HostPermissionsBoundary": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "ManagedPolicyName": {
+          "Fn::Sub": "${RunId}-direct-host-boundary"
+        },
+        "Description": "Permissions boundary for untrusted direct Nitro Sandbox parent hosts.",
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "BoundedS3Read",
+              "Effect": "Allow",
+              "Action": [
+                "s3:GetObject"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/objects/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/mail/*/in/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/${BootstrapPrefix}/*"
+                }
+              ]
+            },
+            {
+              "Sid": "BoundedS3WriteMailboxOut",
+              "Effect": "Allow",
+              "Action": [
+                "s3:PutObject"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/mail/*/out/*"
+                }
+              ]
+            },
+            {
+              "Sid": "BoundedS3ListMailboxIn",
+              "Effect": "Allow",
+              "Action": [
+                "s3:ListBucket"
+              ],
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}"
+              },
+              "Condition": {
+                "StringLike": {
+                  "s3:prefix": [
+                    "mail/*/in/*"
+                  ]
+                }
+              }
+            },
+            {
+              "Sid": "BoundedSSMAgent",
+              "Effect": "Allow",
+              "Action": [
+                "ssm:UpdateInstanceInformation",
+                "ssmmessages:CreateControlChannel",
+                "ssmmessages:CreateDataChannel",
+                "ssmmessages:OpenControlChannel",
+                "ssmmessages:OpenDataChannel",
+                "ec2messages:AcknowledgeMessage",
+                "ec2messages:DeleteMessage",
+                "ec2messages:FailMessage",
+                "ec2messages:GetEndpoint",
+                "ec2messages:GetMessages",
+                "ec2messages:SendReply"
+              ],
+              "Resource": "*"
+            }
+          ]
+        }
+      }
+    },
+    "HostRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "${RunId}-direct-host-role"
+        },
+        "PermissionsBoundary": {
+          "Ref": "HostPermissionsBoundary"
+        },
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": {
+              "Fn::Sub": "${RunId}-direct-host-policy"
+            },
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "ReadSealedObjectsMailboxInAndBootstrap",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/objects/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/mail/*/in/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/${BootstrapPrefix}/*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "WriteMailboxOut",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:PutObject"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}/mail/*/out/*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "ListMailboxIn",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:ListBucket"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::${BucketName}"
+                  },
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": [
+                        "mail/*/in/*"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Sid": "SSMAgentControlPlane",
+                  "Effect": "Allow",
+                  "Action": [
+                    "ssm:UpdateInstanceInformation",
+                    "ssmmessages:CreateControlChannel",
+                    "ssmmessages:CreateDataChannel",
+                    "ssmmessages:OpenControlChannel",
+                    "ssmmessages:OpenDataChannel",
+                    "ec2messages:AcknowledgeMessage",
+                    "ec2messages:DeleteMessage",
+                    "ec2messages:FailMessage",
+                    "ec2messages:GetEndpoint",
+                    "ec2messages:GetMessages",
+                    "ec2messages:SendReply"
+                  ],
+                  "Resource": "*"
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "RhizomeComponent",
+            "Value": "direct"
+          }
+        ]
+      }
+    },
+    "HostInstanceProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "InstanceProfileName": {
+          "Fn::Sub": "${RunId}-direct-host-profile"
+        },
+        "Roles": [
+          {
+            "Ref": "HostRole"
+          }
+        ]
+      }
+    },
+    "HostLaunchTemplate": {
+      "Type": "AWS::EC2::LaunchTemplate",
+      "Properties": {
+        "LaunchTemplateName": {
+          "Fn::Sub": "${RunId}-direct-host-lt"
+        },
+        "TagSpecifications": [
+          {
+            "ResourceType": "launch-template",
+            "Tags": [
+              {
+                "Key": "Name",
+                "Value": {
+                  "Fn::Sub": "${RunId}-direct-host-lt"
+                }
+              },
+              {
+                "Key": "RunId",
+                "Value": {
+                  "Ref": "RunId"
+                }
+              },
+              {
+                "Key": "RhizomeComponent",
+                "Value": "direct"
+              }
+            ]
+          }
+        ],
+        "LaunchTemplateData": {
+          "ImageId": {
+            "Ref": "HostAmiId"
+          },
+          "InstanceType": {
+            "Ref": "InstanceType"
+          },
+          "EnclaveOptions": {
+            "Enabled": true
+          },
+          "IamInstanceProfile": {
+            "Arn": {
+              "Fn::GetAtt": [
+                "HostInstanceProfile",
+                "Arn"
+              ]
+            }
+          },
+          "MetadataOptions": {
+            "HttpEndpoint": "enabled",
+            "HttpTokens": "required",
+            "HttpPutResponseHopLimit": 1
+          },
+          "NetworkInterfaces": [
+            {
+              "DeviceIndex": 0,
+              "SubnetId": {
+                "Ref": "HostSubnetId"
+              },
+              "Groups": [
+                {
+                  "Ref": "SecurityGroupId"
+                }
+              ],
+              "AssociatePublicIpAddress": false
+            }
+          ],
+          "BlockDeviceMappings": [
+            {
+              "DeviceName": "/dev/xvda",
+              "Ebs": {
+                "VolumeSize": 30,
+                "VolumeType": "gp3",
+                "Encrypted": true,
+                "DeleteOnTermination": true
+              }
+            }
+          ],
+          "TagSpecifications": [
+            {
+              "ResourceType": "instance",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": {
+                    "Fn::Sub": "${RunId}-direct-host"
+                  }
+                },
+                {
+                  "Key": "RunId",
+                  "Value": {
+                    "Ref": "RunId"
+                  }
+                },
+                {
+                  "Key": "RhizomeComponent",
+                  "Value": "direct-host"
+                }
+              ]
+            },
+            {
+              "ResourceType": "volume",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": {
+                    "Fn::Sub": "${RunId}-direct-host-vol"
+                  }
+                },
+                {
+                  "Key": "RunId",
+                  "Value": {
+                    "Ref": "RunId"
+                  }
+                },
+                {
+                  "Key": "RhizomeComponent",
+                  "Value": "direct-host"
+                }
+              ]
+            },
+            {
+              "ResourceType": "network-interface",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": {
+                    "Fn::Sub": "${RunId}-direct-host-eni"
+                  }
+                },
+                {
+                  "Key": "RunId",
+                  "Value": {
+                    "Ref": "RunId"
+                  }
+                },
+                {
+                  "Key": "RhizomeComponent",
+                  "Value": "direct-host"
+                }
+              ]
+            }
+          ],
+          "UserData": "__USER_DATA_BASE64__"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "HostRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "HostRole",
+          "Arn"
+        ]
+      }
+    },
+    "HostInstanceProfileArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "HostInstanceProfile",
+          "Arn"
+        ]
+      }
+    },
+    "HostPermissionsBoundaryArn": {
+      "Value": {
+        "Ref": "HostPermissionsBoundary"
+      }
+    },
+    "LaunchTemplateId": {
+      "Value": {
+        "Ref": "HostLaunchTemplate"
+      }
+    },
+    "LaunchTemplateVersion": {
+      "Value": {
+        "Fn::GetAtt": [
+          "HostLaunchTemplate",
+          "LatestVersionNumber"
+        ]
+      }
+    }
+  }
+}

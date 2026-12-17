@@ -136,7 +136,7 @@
   z-index: 40;
   top: calc(100% + 6px);
   left: 0;
-  min-width: 210px;
+  min-width: 236px;
   padding: 5px;
   border: 1px solid color-mix(in srgb, var(--chrome-text) 13%, transparent);
   border-radius: 10px;

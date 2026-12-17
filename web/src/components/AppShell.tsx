@@ -38,7 +38,6 @@ import { ExplorerWorkspace } from "./ExplorerWorkspace";
 import { FinderQuickOpen } from "./FinderQuickOpen";
 import { StarterReadiness } from "./StarterReadiness";
 import { IndexReadyBanner } from "./IndexReadyBanner";
-import { AppearanceMenu } from "./AppearanceMenu";
 import { KeyboardShortcuts, typingIn } from "./KeyboardShortcuts";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NotesShell } from "./NotesShell";
@@ -657,7 +656,7 @@ export function AppShell() {
             open={desktopActivityOpen}
             onClose={() => setDesktopActivityOpen(false)}
           />
-          <KeyboardShortcuts trigger={false} />
+          <KeyboardShortcuts />
         </>
       ) : (
         <header className="app-shell__nav">
@@ -677,8 +676,6 @@ export function AppShell() {
             {chatHere ? <CitePickToggle disabled={pageTools.pickDisabled} /> : null}
             <ActivityIndicator />
             <VaultTools />
-            <AppearanceMenu />
-            <KeyboardShortcuts />
             {route === "tasks" ? (
               <button
                 type="button"

@@ -1,0 +1,167 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Disposable partial-failure rehearsal stack removed by the independent expiry cleanup Lambda during Guard.rehearse() (SPEC-0149 AWS-02).",
+  "Parameters": {
+    "RunId": {
+      "Type": "String",
+      "AllowedPattern": "^rzm-[0-9a-f]{12}$",
+      "ConstraintDescription": "RunId must match rzm-<12 lower hex>."
+    },
+    "AvailabilityZone": {
+      "Type": "String",
+      "AllowedPattern": "^us-east-1[a-z]$",
+      "ConstraintDescription": "AvailabilityZone must be a single AZ in us-east-1."
+    },
+    "ExpiresAt": {
+      "Type": "String",
+      "AllowedPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "ConstraintDescription": "ExpiresAt must be an ISO-8601 UTC second-precision timestamp."
+    }
+  },
+  "Resources": {
+    "RehearsalVpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.98.0.0/26",
+        "EnableDnsSupport": true,
+        "EnableDnsHostnames": false,
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-rehearsal-vpc"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "guard-rehearsal"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "RehearsalSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "RehearsalVpc"
+        },
+        "CidrBlock": "10.98.0.0/28",
+        "AvailabilityZone": {
+          "Ref": "AvailabilityZone"
+        },
+        "MapPublicIpOnLaunch": false,
+        "AssignIpv6AddressOnCreation": false,
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-rehearsal-subnet"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "guard-rehearsal"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    },
+    "RehearsalSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": {
+          "Fn::Sub": "Disposable no-inbound rehearsal security group for ${RunId}."
+        },
+        "VpcId": {
+          "Ref": "RehearsalVpc"
+        },
+        "SecurityGroupIngress": [],
+        "SecurityGroupEgress": [
+          {
+            "Description": "HTTPS egress only",
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "RunId",
+            "Value": {
+              "Ref": "RunId"
+            }
+          },
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${RunId}-rehearsal-sg"
+            }
+          },
+          {
+            "Key": "Purpose",
+            "Value": "guard-rehearsal"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "rhizome-cloudproto-aws-guard"
+          },
+          {
+            "Key": "ExpiresAt",
+            "Value": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "RehearsalVpcId": {
+      "Value": {
+        "Ref": "RehearsalVpc"
+      }
+    },
+    "RehearsalSubnetId": {
+      "Value": {
+        "Ref": "RehearsalSubnet"
+      }
+    },
+    "RehearsalSecurityGroupId": {
+      "Value": {
+        "Ref": "RehearsalSecurityGroup"
+      }
+    }
+  }
+}

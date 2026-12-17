@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["*.tsx", "*.ts", "../src/*.d.ts", "../src/components/desktopViewState.ts"]
+}
