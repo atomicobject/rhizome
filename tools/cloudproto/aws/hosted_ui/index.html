@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rhizome Hosted Reader</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div
+    id="app"
+    class="hosted-shell"
+    data-testid="hosted-app"
+    data-mode="read-only"
+    data-access-state="loading"
+    data-generation=""
+    data-revision=""
+    data-stale="false"
+    data-stream-state="connecting"
+  >
+    <header class="topbar" role="banner">
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1 class="brand-title">Rhizome Hosted Reader</h1>
+        <span class="badge badge-readonly" data-testid="readonly-badge" aria-label="Read-only mode">Read-only</span>
+      </div>
+      <div class="topbar-status">
+        <span class="meta-chip" data-testid="generation-status" aria-live="polite">Connecting…</span>
+        <span class="stream-pill" data-testid="stream-status" data-state="connecting" aria-live="polite">
+          <span class="stream-dot" aria-hidden="true"></span>
+          <span class="stream-label" data-testid="stream-label">Connecting</span>
+        </span>
+        <button type="button" class="btn btn-secondary" data-testid="refresh-button">Refresh</button>
+      </div>
+    </header>
+
+    <div class="banner banner-warning" data-testid="stale-banner" role="status" hidden></div>
+    <div class="banner banner-danger" data-testid="access-denied" role="alert" hidden></div>
+
+    <main class="workspace" data-testid="workspace">
+      <aside class="sidebar" aria-label="Search published notes">
+        <form class="search-form" role="search" data-testid="search-form" novalidate>
+          <label class="sr-only" for="search-input">Search published notes</label>
+          <input
+            id="search-input"
+            class="search-input"
+            type="search"
+            role="searchbox"
+            aria-label="Search published notes"
+            data-testid="search-input"
+            placeholder="Search published notes…"
+            autocomplete="off"
+            spellcheck="false"
+            disabled
+          >
+          <button type="submit" class="btn btn-primary" data-testid="search-submit" disabled>Search</button>
+        </form>
+        <div class="search-summary" data-testid="search-summary" aria-live="polite">Waiting for revision…</div>
+        <ul class="result-list" aria-label="Search results" data-testid="search-results"></ul>
+      </aside>
+
+      <section
+        class="reader-pane"
+        aria-label="Note viewer"
+        data-testid="note-viewer"
+        data-note-state="idle"
+        data-handle=""
+        data-stable-handle=""
+        data-generation=""
+      >
+        <div class="reader-meta" data-testid="note-meta" hidden>
+          <span class="mono-chip" data-testid="selected-handle"></span>
+          <span class="mono-chip mono-chip-muted" data-testid="selected-stable-handle"></span>
+          <span class="mono-chip mono-chip-muted" data-testid="note-generation"></span>
+        </div>
+
+        <div class="notice notice-removed" data-testid="note-removed" role="status" hidden></div>
+        <div class="notice notice-stale" data-testid="note-stale" role="alert" hidden></div>
+
+        <div class="empty-state" data-testid="empty-state">
+          <p class="empty-title">Published notes (read-only)</p>
+          <p class="empty-detail">Search published notes on the left to open an inert Markdown view.</p>
+        </div>
+
+        <article class="note-content" role="document" aria-label="Note content" data-testid="note-content" hidden></article>
+      </section>
+    </main>
+  </div>
+
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
