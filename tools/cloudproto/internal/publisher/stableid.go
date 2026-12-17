@@ -37,6 +37,13 @@ func (p *Publisher) assignStableIDs(
 	currBlobs map[string][]byte,
 	existingFiles map[string]struct{},
 ) (map[string]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	assigned := make(map[string]string, len(currNotes))
 	usedIDs := make(map[string]struct{}, len(currNotes))
 
@@ -149,22 +156,46 @@ func (p *Publisher) assignStableIDs(
 		if len(remLeft) > 0 && len(addLeft) > 0 &&
 			len(remLeft) <= similarityMaxUnmatched && len(addLeft) <= similarityMaxUnmatched {
 			remBytes := p.resolveRemovedNoteBlobs(ctx, remLeft, prevEntries, currCommit, existingFiles)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if remBytes != nil {
+				budget := newSimilarityBudget()
+				remDocs := make(map[string]*similarityDoc, len(remLeft))
+				for _, r := range remLeft {
+					doc, err := newSimilarityDoc(ctx, remBytes[r])
+					if err != nil {
+						return nil, err
+					}
+					remDocs[r] = doc
+				}
+				addDocs := make(map[string]*similarityDoc, len(addLeft))
+				for _, a := range addLeft {
+					doc, err := newSimilarityDoc(ctx, currBlobs[currNotes[a].oid])
+					if err != nil {
+						return nil, err
+					}
+					addDocs[a] = doc
+				}
+
 				type simPair struct{ r, a string }
 				type simCandidate struct {
 					sim float64
 					r   string
 					a   string
 				}
-				sims := make(map[simPair]float64, len(remLeft)*len(addLeft))
+				sims := make(map[simPair]similarityResult, len(remLeft)*len(addLeft))
 				var candidates []simCandidate
 				for _, r := range remLeft {
-					rData := remBytes[r]
+					rDoc := remDocs[r]
 					for _, a := range addLeft {
-						sim := textSimilarity(rData, currBlobs[currNotes[a].oid])
-						sims[simPair{r, a}] = sim
-						if sim >= similarityRenameMin {
-							candidates = append(candidates, simCandidate{sim: sim, r: r, a: a})
+						res, err := compareSimilarityDocs(ctx, rDoc, addDocs[a], budget)
+						if err != nil {
+							return nil, err
+						}
+						sims[simPair{r, a}] = res
+						if !res.bounded && res.score >= similarityRenameMin {
+							candidates = append(candidates, simCandidate{sim: res.score, r: r, a: a})
 						}
 					}
 				}
@@ -184,14 +215,14 @@ func (p *Publisher) assignStableIDs(
 					threshold := max(similarityAmbiguousFloor, cand.sim-similarityAmbiguousMargin)
 					competing := false
 					for _, otherA := range addLeft {
-						if otherA != cand.a && sims[simPair{cand.r, otherA}] >= threshold {
+						if otherA != cand.a && sims[simPair{cand.r, otherA}].upperBound >= threshold {
 							competing = true
 							break
 						}
 					}
 					if !competing {
 						for _, otherR := range remLeft {
-							if otherR != cand.r && sims[simPair{otherR, cand.a}] >= threshold {
+							if otherR != cand.r && sims[simPair{otherR, cand.a}].upperBound >= threshold {
 								competing = true
 								break
 							}

@@ -94,8 +94,14 @@ func (p *Publisher) resolveRemovedNoteBlobs(
 	currCommit string,
 	existingFiles map[string]struct{},
 ) map[string][]byte {
+	if ctx != nil && ctx.Err() != nil {
+		return nil
+	}
 	resolved := make(map[string][]byte, len(remLeft))
 	for _, r := range remLeft {
+		if ctx != nil && ctx.Err() != nil {
+			return nil
+		}
 		rel := strings.TrimPrefix(r, "notes/")
 		if _, ok := existingFiles[rel]; !ok {
 			continue
@@ -128,6 +134,9 @@ func (p *Publisher) resolveRemovedNoteBlobs(
 	}
 	p.collectHistoryBlobCandidates(ctx, currCommit, missingRel, historyLogLimit, candidatesByProj, seenByProj)
 	for _, r := range missing {
+		if ctx != nil && ctx.Err() != nil {
+			return nil
+		}
 		if len(candidatesByProj[r]) == 0 {
 			p.collectHistoryBlobCandidates(ctx, currCommit, []string{strings.TrimPrefix(r, "notes/")},
 				historyCandidatesPerPath, candidatesByProj, seenByProj)
