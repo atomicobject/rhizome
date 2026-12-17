@@ -115,6 +115,9 @@ jobs:
       - name: Check Go file sizes
         run: python3 scripts/quality/file_size.py
 
+      - name: Check desktop and cloudproto dependency boundaries
+        run: ./tools/cloudproto/aws/check-deps.sh
+
       - name: Analyze Go correctness and unused code
         uses: golangci/golangci-lint-action@v8
         with:

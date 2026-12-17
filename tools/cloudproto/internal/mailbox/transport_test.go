@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 const (
@@ -43,6 +45,7 @@ func TestMain(m *testing.M) {
 	if relayBinDir != "" {
 		_ = os.RemoveAll(relayBinDir)
 	}
+	testcli.Cleanup()
 	os.Exit(code)
 }
 

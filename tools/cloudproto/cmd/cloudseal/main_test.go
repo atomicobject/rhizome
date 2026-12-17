@@ -7,20 +7,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 const testOfflineConfig = `notes:
@@ -38,84 +36,15 @@ runtime:
   autostart: false
 `
 
-var (
-	testCLIOnce   sync.Once
-	testCLIPath   string
-	testCLIErr    error
-	testCLITmpDir string
-	v2HandleRe    = regexp.MustCompile(`^n_[0-9a-f]{32}_[0-9a-f]{32}$`)
-)
+var v2HandleRe = regexp.MustCompile(`^n_[0-9a-f]{32}_[0-9a-f]{32}$`)
 
 func TestMain(m *testing.M) {
-	code := m.Run()
-	if testCLITmpDir != "" {
-		_ = os.RemoveAll(testCLITmpDir)
-	}
-	os.Exit(code)
+	testcli.Main(m)
 }
 
 func resolveTestCLI(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture CLI requires Unix permissions")
-	}
-	testCLIOnce.Do(func() {
-		if envPath := strings.TrimSpace(os.Getenv("RZM_CLOUDPROTO_CLI")); envPath != "" {
-			abs, err := filepath.Abs(envPath)
-			if err != nil {
-				testCLIErr = err
-				return
-			}
-			testCLIPath = abs
-			return
-		}
-		repoRoot, err := findRepoRoot()
-		if err != nil {
-			testCLIErr = err
-			return
-		}
-		candidate := filepath.Join(repoRoot, "bin", runtime.GOOS, "rzm-cli")
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
-			testCLIPath = candidate
-			return
-		}
-		tmpDir, err := os.MkdirTemp("", "cloudseal-test-cli-*")
-		if err != nil {
-			testCLIErr = err
-			return
-		}
-		testCLITmpDir = tmpDir
-		built := filepath.Join(tmpDir, "rzm-cli")
-		cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", built, ".")
-		cmd.Dir = repoRoot
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			testCLIErr = fmt.Errorf("build rzm-cli: %w\n%s", err, string(out))
-			return
-		}
-		testCLIPath = built
-	})
-	if testCLIErr != nil {
-		t.Fatalf("resolve rzm-cli: %v", testCLIErr)
-	}
-	return testCLIPath
-}
-
-func findRepoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", errors.New("go.mod not found")
-		}
-		dir = parent
-	}
+	return testcli.Resolve(t)
 }
 
 func buildRealProjection(t *testing.T, cliPath string, files map[string][]byte, ids map[string]string) (string, string) {

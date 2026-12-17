@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +24,7 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 type dockerTestEnv struct {
@@ -49,18 +49,7 @@ func prepareDockerTestEnv(t *testing.T) dockerTestEnv {
 		t.Fatal(err)
 	}
 
-	cliPath := filepath.Join(artifactsDir, "rzm-cli")
-	if envCLI := strings.TrimSpace(os.Getenv("RZM_CLOUDPROTO_CLI")); envCLI != "" {
-		cliPath = envCLI
-	} else if candidate := filepath.Join(root, "bin", runtime.GOOS, "rzm-cli"); isExecFile(candidate) {
-		cliPath = candidate
-	} else {
-		cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", cliPath, ".")
-		cmd.Dir = root
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build rzm-cli: %v\n%s", err, out)
-		}
-	}
+	cliPath := testcli.Resolve(t)
 
 	relayPath := filepath.Join(artifactsDir, "relay")
 	relayCmd := exec.Command("go", "build", "-o", relayPath, ".")
@@ -110,11 +99,6 @@ func prepareDockerTestEnv(t *testing.T) dockerTestEnv {
 		cliPath:      cliPath,
 		imageTag:     imageTag,
 	}
-}
-
-func isExecFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0
 }
 
 func copyTestFile(t *testing.T, src, dst string, mode os.FileMode) {
