@@ -14,16 +14,11 @@ No OAuth login flows, live AWS calls, or customer credentials live here.
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
 import hashlib
 import hmac
 import http.client
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import socket
@@ -34,8 +29,13 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, Protocol
 import urllib.parse
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Protocol, Self
 
 HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z")
 ZERO_SHA = "0" * 40
@@ -214,13 +214,7 @@ def _validate_full_name(value: Any) -> str:
         raise GitHubBindingError("repository full_name has invalid format")
     owner_part, repo_part = match.group(1), match.group(2)
     if (
-        ".." in owner_part
-        or ".." in repo_part
-        or owner_part in (".", "..")
-        or repo_part in (".", "..")
-        or repo_part.startswith(".")
-        or repo_part.endswith(".git")
-        or repo_part.endswith(".")
+        ".." in owner_part or ".." in repo_part or owner_part in (".", "..") or repo_part in (".", "..") or repo_part.startswith(".") or repo_part.endswith((".git", "."))
     ):
         raise GitHubBindingError("repository full_name has unsafe path segment")
     return value
@@ -342,7 +336,7 @@ class Binding:
         material = (
             f"rhizome-github-binding-v1:{self.installation_id}:"
             f"{self.owner_id}:{self.repo_id}:{self.branch}"
-        ).encode("utf-8")
+        ).encode()
         return hashlib.sha256(material).hexdigest()[:32]
 
 
@@ -581,7 +575,7 @@ class _AskPassSocketServer:
         self._thread: threading.Thread | None = None
         self.script_path: Path | None = None
 
-    def __enter__(self) -> _AskPassSocketServer:
+    def __enter__(self) -> Self:
         base_dir = tempfile.mkdtemp(prefix="rzm-gh-")
         sock_candidate = os.path.join(base_dir, "a.sock")
         if len(sock_candidate.encode("utf-8")) >= 96:
@@ -653,9 +647,9 @@ class _AskPassSocketServer:
         if not prompt.startswith(prefix):
             return False
         rest = prompt[len(prefix) :]
-        return rest.startswith("'") or rest.startswith("/")
+        return rest.startswith(("'", "/"))
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self._stop.set()
         if self._sock is not None:
             try:
@@ -2114,7 +2108,7 @@ class SQSEnqueueAdapter:
         )
         body = envelope.to_json()
         dedup_id = hashlib.sha256(
-            f"{self._binding_key}:{delivery_id}".encode("utf-8")
+            f"{self._binding_key}:{delivery_id}".encode()
         ).hexdigest()
         resp = self._sqs.send_message(
             QueueUrl=self._queue_url,
@@ -2165,6 +2159,7 @@ class SQSConsumerAdapter:
         self._binding_key = binding.opaque_key()
         self._on_event = on_event
         self._fence = fence
+        self.failed_deliveries = 0
         self._max_messages = max_messages
         self._wait_time_seconds = wait_time_seconds
 
@@ -2195,8 +2190,8 @@ class SQSConsumerAdapter:
                 self.process_message(msg)
                 processed += 1
             except Exception:
-                # Leave message unacknowledged for SQS retry / DLQ redrive.
-                continue
+                # Preserve retries and continue processing any later access revocation.
+                self.failed_deliveries += 1
         return processed
 
 
@@ -2246,7 +2241,7 @@ class LambdaWebhookAdapter:
                 return self._response(413)
             try:
                 body_bytes = base64.b64decode(raw_body.encode("ascii"), validate=True)
-            except Exception:
+            except ValueError:
                 return self._response(400)
         else:
             if len(raw_body) > max_bytes:
@@ -2434,8 +2429,8 @@ class HTTPWebhookServer:
             self._thread.join(timeout=2.0)
             self._thread = None
 
-    def __enter__(self) -> HTTPWebhookServer:
+    def __enter__(self) -> Self:
         return self.start()
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.close()

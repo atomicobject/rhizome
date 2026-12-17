@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
 import struct
 import threading
 
+import protocol
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
-
-import protocol
 
 TEST_ENVELOPE_LABEL = b"rhizome-cloudproto-test-envelope-v1"
 _PCR16_DOMAIN = b"rhizome-cloudproto-pcr16-vault-binding-v2"
@@ -20,8 +18,8 @@ _ZERO_PCR16 = bytes(48)
 
 __all__ = [
     "TEST_ENVELOPE_LABEL",
-    "expected_pcr16",
     "callbacks",
+    "expected_pcr16",
 ]
 
 

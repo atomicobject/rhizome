@@ -913,8 +913,14 @@ def test_single_kms_key_per_vault_wraps_multiple_revision_deks_and_blocks_cross_
     with pytest.raises(attest.AttestationError, match="must pass pooled attestation verification"):
         rev_issuer.wrap(valid_doc, None)
     rev_issuer.verify(nonce, valid_doc, pub_spki)
-    assert rev_issuer.wrap(valid_doc, None)
+    with pytest.raises(attest.AttestationError):
+        rev_issuer.wrap(valid_doc, None)
     assert rev_issuer.wrap(valid_doc, os.urandom(32))
+    assert rev_issuer.wrap(valid_doc, None)
+    with pytest.raises(attest.AttestationError):
+        rev_issuer.wrap(valid_doc, None)
+    with pytest.raises(attest.AttestationError):
+        rev_issuer.verify(nonce, valid_doc, pub_spki)
 
     # Cleanup schedules deletion idempotently and finds the pooled key by RunId tag.
     found = pooled_attest.PooledVaultKey.find_run_keys(admin_session, RUN_ID, account_id=ACCOUNT_ID)
@@ -1241,8 +1247,8 @@ sys.stdout.buffer.write(cbor2.dumps(resp))
             now_fn=lambda: BASE_TIME,
         )
         issuer.verify(nonce, document, prepared_pub_der)
-        env_dek = issuer.wrap(document, None)
         env_session = issuer.wrap(document, session_secret)
+        env_dek = issuer.wrap(document, None)
 
         # 8. Go pooled recipient unwraps both CMS envelopes on the SAME RSA private key.
         dek_resp = send_recv({"envelope": base64.b64encode(env_dek).decode("ascii")})
@@ -1276,3 +1282,6 @@ sys.stdout.buffer.write(cbor2.dumps(resp))
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
+        proc.stdout.close()
+        proc.stderr.close()
+        proc.stdin.close()

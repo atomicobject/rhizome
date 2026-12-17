@@ -224,9 +224,7 @@ def _is_dotgit_component(segment: str) -> bool:
     normalized = stripped.rstrip(". ").casefold()
     if normalized in (".git", "git~1"):
         return True
-    if normalized.startswith(".git:") or normalized.startswith("git~1:"):
-        return True
-    return False
+    return normalized.startswith((".git:", "git~1:"))
 
 
 def _validate_tree_path(path_bytes: bytes, limits: TreeLimits) -> tuple[str, tuple[str, ...]]:

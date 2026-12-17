@@ -4,7 +4,6 @@ import hashlib
 import importlib.util
 import io
 import json
-import os
 import re
 import socket
 import stat
@@ -13,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +25,6 @@ if str(AWS_DIR) not in sys.path:
     sys.path.insert(0, str(AWS_DIR))
 
 import direct as direct_mod
-import warm_relay
 from direct import Direct, DirectCapacityError, DirectError
 from warm_relay import (
     MAX_CONTROL_FRAME_BYTES,
@@ -35,7 +32,6 @@ from warm_relay import (
     OBJECT_REF_HEADER,
     OBJECT_REF_WIRE_BYTES,
     ObjectWriter,
-    WarmRelayError,
     WarmRelayIntegrityError,
     WarmRelayStateError,
     WarmRelayValidationError,
@@ -73,6 +69,24 @@ def relay_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     )
     assert proc.returncode == 0, f"go build relay failed: {proc.stderr}"
     return bin_path
+
+
+@pytest.fixture
+def spawn(request):
+    popen = subprocess.Popen
+
+    def start(*args, **kwargs):
+        proc = popen(*args, **kwargs)
+
+        def reap():
+            with proc:
+                if proc.poll() is None:
+                    proc.kill()
+
+        request.addfinalizer(reap)
+        return proc
+
+    return start
 
 
 class _CountingStream:
@@ -294,7 +308,7 @@ def test_object_writer_rejects_tampered_files_symlinks_and_forged_headers(tmp_pa
 
 
 def test_popen_pooled_relay_with_object_writer_multiplex_and_raw_substitution(
-    relay_binary: Path, tmp_path: Path
+    spawn, relay_binary: Path, tmp_path: Path
 ):
     """Exact parent integration pattern: Popen relay --pooled --socket <UDS> --objects <dir> + ObjectWriter."""
     obj_dir = tmp_path / "objects"
@@ -358,7 +372,7 @@ def test_popen_pooled_relay_with_object_writer_multiplex_and_raw_substitution(
             str(obj_dir),
         ]
 
-        proc = subprocess.Popen(
+        proc = spawn(
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -404,12 +418,12 @@ def test_popen_pooled_relay_with_object_writer_multiplex_and_raw_substitution(
         assert guest_received[1] == snapshot_bytes  # Exact unmodified raw bytes!
         assert len(replies) == 10
         assert [r["idx"] for r in replies] == list(range(9, -1, -1))
-        snap_reply = [r for r in replies if r["idx"] == 1][0]
+        snap_reply = next(r for r in replies if r["idx"] == 1)
         assert snap_reply == {"idx": 1, "len": len(snapshot_bytes), "sha256": snap_digest}
 
 
 def test_popen_pooled_relay_tampered_missing_symlink_and_oversized_guest_fail_closed(
-    relay_binary: Path, tmp_path: Path
+    spawn, relay_binary: Path, tmp_path: Path
 ):
     # Case 1: Tampered object bytes on disk after publish -> guest never gets complete frame, relay rc != 0.
     obj_dir = tmp_path / "tamper_objs"
@@ -439,7 +453,7 @@ def test_popen_pooled_relay_tampered_missing_symlink_and_oversized_guest_fail_cl
         t = threading.Thread(target=mock_guest, daemon=True)
         t.start()
 
-        proc = subprocess.Popen(
+        proc = spawn(
             [str(relay_binary), "--pooled", "--socket", str(sock_path), "--objects", str(obj_dir)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -489,7 +503,7 @@ def test_popen_pooled_relay_tampered_missing_symlink_and_oversized_guest_fail_cl
         t = threading.Thread(target=accept_and_drain, daemon=True)
         t.start()
 
-        proc = subprocess.Popen(
+        proc = spawn(
             [str(relay_binary), "--pooled", "--socket", str(sock_path), "--objects", str(obj_dir2)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -518,7 +532,7 @@ def test_popen_pooled_relay_tampered_missing_symlink_and_oversized_guest_fail_cl
             srv.bind(str(sock_path))
             srv.listen(4)
 
-            def hostile_guest(hdr_val=bad_hdr):
+            def hostile_guest(hdr_val=bad_hdr, srv=srv):
                 try:
                     conn, _ = srv.accept()
                     with conn:
@@ -529,7 +543,7 @@ def test_popen_pooled_relay_tampered_missing_symlink_and_oversized_guest_fail_cl
             t = threading.Thread(target=hostile_guest, daemon=True)
             t.start()
 
-            proc = subprocess.Popen(
+            proc = spawn(
                 [str(relay_binary), "--pooled", "--socket", str(sock_path)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -750,7 +764,7 @@ def test_direct_prepare_pool_and_start_pooled_vault_free_and_packing(
 
 
 def test_host_agent_start_pooled_firecracker_connect_5000_end_to_end(
-    relay_binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    spawn, relay_binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """End-to-end local mock Firecracker: host_agent start-pooled -> health -> relay CONNECT 5000 -> ObjectWriter -> stop."""
     # Mock Firecracker executable that reads --config-file, binds vsock UDS, serves health:5001 and single-conn data:5000.
@@ -891,7 +905,10 @@ while not stop_ev.is_set():
         )()
 
         try:
-            res = host_agent_mod.start_pooled_sandbox(args)
+            # The real host agent exits after launch. This test remains the mock VM's parent.
+            with monkeypatch.context() as scope:
+                scope.setattr(host_agent_mod.subprocess, "Popen", spawn)
+                res = host_agent_mod.start_pooled_sandbox(args)
             assert res["ok"] is True
             state_doc = res["state"]
             assert state_doc["pooled"] is True
@@ -916,7 +933,7 @@ while not stop_ev.is_set():
                 objects_dir=obj_dir,
                 idle_timeout="5s",
             )
-            proc = subprocess.Popen(
+            proc = spawn(
                 cmd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -936,7 +953,7 @@ while not stop_ev.is_set():
             assert health_after["healthy"] is True and health_after["claimed"] is True
 
             # Second relay attempting CONNECT 5000 on the same pooled sandbox fails closed!
-            proc2 = subprocess.Popen(
+            proc2 = spawn(
                 cmd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -1007,4 +1024,3 @@ def test_host_agent_start_pooled_rejects_bad_digest_and_vault_flag(
             ]
         )
     assert exc_info.value.code == 2
-

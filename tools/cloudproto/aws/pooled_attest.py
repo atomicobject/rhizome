@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import struct
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -1140,7 +1141,11 @@ class PooledRevisionIssuer:
         self._now_fn = now_fn
         self._max_age_seconds = max_age_seconds
         self._max_future_skew_seconds = max_future_skew_seconds
-        self._verified_doc_hashes: set[bytes] = set()
+        self._lock = threading.Lock()
+        self._stage = "new"
+        self._proof = None
+        self._document = None
+        self._expires = None
 
     def verify(self, nonce: bytes, document: bytes, public_key: bytes) -> dict[str, str]:
         """Verify pooled attestation (PCR0 + canonical PCR16) and authorize document for wrapping."""
@@ -1158,15 +1163,34 @@ class PooledRevisionIssuer:
             max_age_seconds=self._max_age_seconds,
             max_future_skew_seconds=self._max_future_skew_seconds,
         )
-        self._verified_doc_hashes.add(hashlib.sha256(document).digest())
+        with self._lock:
+            if self._stage != "new":
+                raise attest.AttestationError("one issuer per guest handshake")
+            self._document = hashlib.sha256(document).digest()
+            self._proof = nonce, public_key
+            self._expires = (now or datetime.now(UTC)) + timedelta(seconds=self._max_age_seconds)
+            self._stage = "challenge"
         return verified
 
     def wrap(self, document: bytes, secret: bytes | None = None) -> bytes:
         """Wrap the revision DEK (secret=None) or a fresh session secret only for a verified document."""
-        if not isinstance(document, bytes) or hashlib.sha256(document).digest() not in self._verified_doc_hashes:
-            raise attest.AttestationError(
-                "document must pass pooled attestation verification before key wrap"
+        with self._lock:
+            now = self._now_fn() if self._now_fn else datetime.now(UTC)
+            if (not isinstance(document, bytes) or hashlib.sha256(document).digest() != self._document
+                    or self._expires is None or now >= self._expires
+                    or self._stage != ("release" if secret is None else "challenge")):
+                raise attest.AttestationError("document must pass pooled attestation verification and stage checks")
+            # Any ambiguous KMS outcome burns this issuer.
+            self._stage = "spent"
+            nonce, public_key = self._proof
+            verify_pooled_attestation(
+                nonce, document, public_key, run=self._vault_key.run, vault=self._vault_key.vault,
+                pcr0=self._vault_key.pcr0, extra_measurements=self._vault_key._extra_measurements,
+                root_cert=self._root_cert, now=now, max_age_seconds=self._max_age_seconds,
+                max_future_skew_seconds=self._max_future_skew_seconds,
             )
-        if secret is None:
-            return self._vault_key.wrap_revision_dek(self._revision, self._wrapped_dek, document)
-        return self._vault_key.wrap_session_secret(self._revision, secret, document)
+            if secret is None:
+                return self._vault_key.wrap_revision_dek(self._revision, self._wrapped_dek, document)
+            wrapped = self._vault_key.wrap_session_secret(self._revision, secret, document)
+            self._stage = "release"
+            return wrapped

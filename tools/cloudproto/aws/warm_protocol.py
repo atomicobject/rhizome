@@ -12,17 +12,17 @@ import struct
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Self
 
+import protocol
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-
-import protocol
 from protocol import (
     DEFAULT_GRANT_TTL_SECONDS,
     MAX_CIPHERTEXT_BYTES,
@@ -76,31 +76,31 @@ _DOMAIN_RESP_AAD_V2 = b"rhizome-cloudproto-resp-v2"
 _DOMAIN_CANCEL_AAD_V2 = b"rhizome-cloudproto-cancel-v2"
 
 __all__ = [
-    "PROTOCOL_VERSION",
+    "DEFAULT_GRANT_TTL_SECONDS",
+    "MAX_CIPHERTEXT_BYTES",
     "MAX_CONCURRENT_REQUESTS",
     "MAX_CONTROL_FRAME_BYTES",
-    "MAX_REPLY_FRAME_BYTES",
-    "MAX_CIPHERTEXT_BYTES",
-    "DEFAULT_GRANT_TTL_SECONDS",
     "MAX_GRANT_TTL_SECONDS",
+    "MAX_REPLY_FRAME_BYTES",
+    "PROTOCOL_VERSION",
     "AttestFn",
-    "WrapFn",
-    "AuthorizeFn",
-    "ProtocolError",
-    "StateError",
     "AuthenticationError",
-    "StaleReplyError",
-    "ReplayError",
+    "AuthorizeFn",
     "GrantExpiredError",
-    "StaleHandleError",
     "GuestError",
+    "PooledGuest",
+    "ProtocolError",
+    "ReplayError",
     "RequestCancelledError",
+    "StaleHandleError",
+    "StaleReplyError",
+    "StateError",
+    "WrapFn",
     "issuer_public_key_hex",
     "read_frame",
     "read_json_frame",
     "write_frame",
     "write_json_frame",
-    "PooledGuest",
 ]
 
 
@@ -377,10 +377,10 @@ class PooledGuest:
         self._challenge = ch_hex
         self._challenge_bytes = ch_bytes
 
-    def __enter__(self) -> PooledGuest:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.close()
 
     @property
@@ -752,10 +752,7 @@ class PooledGuest:
             if self._state is not _State.READY:
                 raise StateError("pooled guest session is not ready")
 
-        # Policy admission check runs outside transport locks and slot queue.
-        authorize()
-
-        deadline_mono = (time.monotonic() + float(timeout)) if timeout is not None else None
+        deadline_mono = time.monotonic() + min(self._grant_ttl, timeout or self._grant_ttl)
         slot_acquired = False
         pending: _PendingRequest | None = None
 
@@ -780,6 +777,15 @@ class PooledGuest:
                 self._active_slots += 1
                 slot_acquired = True
 
+            # Queued requests must obtain fresh permission once capacity is available.
+            authorize()
+            with self._cond:
+                if self._state is not _State.READY or self._c2g is None or self._session_nonce is None:
+                    raise StateError("pooled guest session is not ready")
+                if time.monotonic() >= deadline_mono:
+                    raise GrantExpiredError("request expired during authorization")
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RequestCancelledError("request cancelled")
                 now_ms = int(self._clock() * 1000)
                 ttl_ms = round(self._grant_ttl * 1000)
                 if now_ms <= 0 or ttl_ms <= 0 or ttl_ms > MAX_GRANT_TTL_MS:
@@ -904,6 +910,7 @@ class PooledGuest:
                         removed = self._pending.pop(seq, None)
                         if removed is not None:
                             self._cancelled[seq] = (req_digest, req_nonce)
+                            slot_acquired = False  # Release only after the guest replies.
                             should_send_cancel = True
                             if len(self._cancelled) > _MAX_CANCELLED_TRACKED:
                                 overflow_err = ProtocolError("too many abandoned in-flight requests")
@@ -921,9 +928,15 @@ class PooledGuest:
             if int(self._clock() * 1000) > expires_at_ms:
                 raise GrantExpiredError("reply received after grant deadline")
 
-            # Post-reply authorization check runs outside transport locks.
+            # Authorization can itself outlast the grant or race session retirement.
             authorize()
-
+            with self._cond:
+                if self._state is not _State.READY:
+                    raise StateError("session retired before delivery")
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RequestCancelledError("request cancelled")
+                if time.monotonic() >= deadline_mono or int(self._clock() * 1000) >= expires_at_ms:
+                    raise GrantExpiredError("request expired during delivery authorization")
             assert pending.result is not None
             return pending.result
         finally:
@@ -933,6 +946,10 @@ class PooledGuest:
                     self._cond.notify()
 
     def _send_cancel_best_effort(self, target_seq: int) -> None:
+        with self._write_lock:
+            self._write_cancel(target_seq)
+
+    def _write_cancel(self, target_seq: int) -> None:
         with self._cond:
             if self._state is not _State.READY or self._c2g is None:
                 return
@@ -952,21 +969,20 @@ class PooledGuest:
         aad = _lp(_DOMAIN_CANCEL_AAD_V2) + binding + _be64(cancel_seq)
         sealed = c2g.encrypt(nonce, inner, aad)
         try:
-            with self._write_lock:
-                with self._cond:
-                    if self._state is not _State.READY:
-                        return
-                write_json_frame(
-                    self._writer,
-                    {
-                        "v": PROTOCOL_VERSION,
-                        "op": "cancel",
-                        "lease": lease,
-                        "session_id": session_id,
-                        "cancel_seq": cancel_seq,
-                        "ciphertext": _b64e(sealed),
-                    },
-                )
+            with self._cond:
+                if self._state is not _State.READY:
+                    return
+            write_json_frame(
+                self._writer,
+                {
+                    "v": PROTOCOL_VERSION,
+                    "op": "cancel",
+                    "lease": lease,
+                    "session_id": session_id,
+                    "cancel_seq": cancel_seq,
+                    "ciphertext": _b64e(sealed),
+                },
+            )
         except Exception as exc:  # noqa: BLE001
             self._fence(ProtocolError(f"failed writing cancel frame: {exc}"))
 
@@ -1035,8 +1051,9 @@ class PooledGuest:
                 raise AuthenticationError("encrypted reply payload must be an object")
 
             if pending is None:
-                # Cancelled/timed-out request reply verified cleanly; discard without
-                # disturbing sibling requests.
+                with self._cond:
+                    self._active_slots -= 1
+                    self._cond.notify()
                 return
 
             inner_ok = inner.get("ok")
@@ -1119,10 +1136,8 @@ class PooledGuest:
         with self._write_lock:
             close_w = getattr(self._writer, "close", None)
             if callable(close_w):
-                try:
+                with suppress(OSError, ValueError):
                     close_w()
-                except Exception:  # noqa: BLE001
-                    pass
 
         if reader_thread is not None and reader_thread is not threading.current_thread():
             reader_thread.join(timeout=2.0)
@@ -1130,7 +1145,5 @@ class PooledGuest:
         if reader_thread is None or not reader_thread.is_alive():
             close_r = getattr(self._reader, "close", None)
             if callable(close_r):
-                try:
+                with suppress(OSError, ValueError):
                     close_r()
-                except Exception:  # noqa: BLE001
-                    pass

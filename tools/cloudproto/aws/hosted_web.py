@@ -10,7 +10,6 @@ authorized SSE invalidations, and an optional raw-body ``POST /webhook`` receive
 from __future__ import annotations
 
 import hmac
-import http.client
 import json
 import re
 import threading
@@ -776,7 +775,7 @@ class _HostedRequestHandler(BaseHTTPRequestHandler):
             )
 
     def _check_forged_headers(self) -> None:
-        for header_name in self.headers.keys():
+        for header_name in self.headers:
             lname = header_name.lower()
             for prefix in _FORGED_HEADER_PREFIXES:
                 if lname.startswith(prefix):
@@ -827,14 +826,13 @@ class _HostedRequestHandler(BaseHTTPRequestHandler):
                         "FORBIDDEN_ORIGIN",
                         "Cross-site POST requests are not allowed.",
                     )
-            elif is_api:
-                if site not in ("same-origin", "none"):
-                    raise _RequestRejected(
-                        HTTPStatus.FORBIDDEN,
-                        "forbidden_origin",
-                        "FORBIDDEN_ORIGIN",
-                        "Cross-site API requests are not allowed.",
-                    )
+            elif is_api and site not in ("same-origin", "none"):
+                raise _RequestRejected(
+                    HTTPStatus.FORBIDDEN,
+                    "forbidden_origin",
+                    "FORBIDDEN_ORIGIN",
+                    "Cross-site API requests are not allowed.",
+                )
 
     def _authenticate_cookie(self) -> tuple[str, str]:
         cookie_headers = self.headers.get_all("Cookie") or []

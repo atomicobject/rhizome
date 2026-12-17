@@ -47,7 +47,7 @@ def _make_fake_fixture(note_count: int) -> compare_readers.Fixture:
             f"Sentinel {token} identifies note {i} in vault {vault} "
             f"revision {revision} for topic architecture and indexing.\n"
             f"{'extra ' * ((i % 4) + 1)}\n"
-        ).encode("utf-8")
+        ).encode()
         probes.append(Probe(token, body))
     ciphertext = b"RCSP\x01" + hashlib.sha256(vault.encode()).digest() * 16
     return compare_readers.Fixture(
@@ -341,6 +341,9 @@ class CompareReadersOfflineTests(unittest.TestCase):
                     self.assertEqual(warm["succeeded_total"], 60)
                     self.assertEqual(warm["failures_total"], 0)
                     self.assertEqual(warm["all"]["n"], 60)
+                    self.assertEqual(warm["admission"]["n"], 60)
+                    self.assertGreaterEqual(warm["admission"]["min_ms"], 0)
+                    self.assertLessEqual(warm["admission"]["p95_ms"], warm["all"]["p95_ms"])
                     self.assertEqual(warm["search"]["n"], 30)
                     self.assertEqual(warm["unique_search"]["n"], 15)
                     self.assertEqual(warm["broad_search"]["n"], 15)
@@ -437,7 +440,10 @@ class CompareReadersOfflineTests(unittest.TestCase):
                 raw_factory = make_cand()
 
                 @contextmanager
-                def tracked_candidate(vault: str, revision: str, key: bytes, ciphertext: bytes):
+                def tracked_candidate(
+                    vault: str, revision: str, key: bytes, ciphertext: bytes,
+                    *, raw_factory=raw_factory, cleanup_count=cleanup_count,
+                ):
                     with raw_factory(vault, revision, key, ciphertext) as reader:
                         try:
                             yield reader
@@ -589,7 +595,9 @@ class CompareReadersOfflineTests(unittest.TestCase):
         self.assertEqual(open_m["valid_ms"], 2.5)
 
     def test_input_and_artifact_validation(self) -> None:
-        noop = lambda v, r, k, c: None  # noqa: E731
+        def noop(v, r, k, c):
+            return None
+
         with tempfile.TemporaryDirectory(prefix="rzm-art-test-") as tmp:
             art = Path(tmp)
             with self.assertRaises(TypeError):
@@ -615,9 +623,11 @@ class CompareReadersOfflineTests(unittest.TestCase):
             for name in ("rzm-cli", "cloudpublish", "relay"):
                 (art / name).chmod(stat.S_IRWXU)
             (art / "relay").write_bytes(b"\x7fELF" + b"\x00" * 32)
-            with patch.object(compare_readers.sys, "platform", "darwin"):
-                with self.assertRaisesRegex(ValueError, "Linux ELF"):
-                    compare_readers._validate_artifacts(art)
+            with (
+                patch.object(compare_readers.sys, "platform", "darwin"),
+                self.assertRaisesRegex(ValueError, "Linux ELF"),
+            ):
+                compare_readers._validate_artifacts(art)
 
 
 class RealBaselineSmokeTests(unittest.TestCase):

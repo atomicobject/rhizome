@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ def _locate_playwright_module() -> Path | None:
     candidates.append(repo_root / "web" / "node_modules" / "playwright")
     candidates.append(repo_root / "web" / "node_modules" / "playwright-core")
 
-    try:
+    with suppress(OSError, subprocess.CalledProcessError):
         common_dir = subprocess.check_output(
             ["git", "rev-parse", "--git-common-dir"],
             cwd=str(repo_root),
@@ -41,8 +42,6 @@ def _locate_playwright_module() -> Path | None:
             common_root = (repo_root / common_dir).resolve().parent
             candidates.append(common_root / "web" / "node_modules" / "playwright")
             candidates.append(common_root / "web" / "node_modules" / "playwright-core")
-    except Exception:
-        pass
 
     for path in candidates:
         if (path / "package.json").is_file():
@@ -258,10 +257,8 @@ class _PlaywrightBridge:
 
     def close(self) -> None:
         if self._proc.poll() is None:
-            try:
+            with suppress(OSError, ValueError, RuntimeError, AssertionError):
                 self.call("quit")
-            except Exception:
-                pass
             try:
                 self._proc.wait(timeout=5.0)
             except subprocess.TimeoutExpired:

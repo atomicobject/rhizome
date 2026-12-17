@@ -4,16 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
-import os
-from pathlib import Path
 import stat
 import subprocess
 import threading
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
 from github_fixture import GitHubFixture, commit_to_origin, create_local_bare_origin
 from github_sync import (
     KIND_APP_AUTH_REVOKED,
@@ -46,7 +43,6 @@ from github_sync import (
     GitHubBindingError,
     GitHubError,
     GitHubRateLimitError,
-    GitHubUnavailableError,
     UserLink,
     Webhook,
 )

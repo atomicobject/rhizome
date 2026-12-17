@@ -9,7 +9,6 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
 from protocol import ProtocolError, StaleHandleError, issuer_public_key_hex
 from warm_protocol import PooledGuest
 from warm_protocol_fixture import callbacks
@@ -45,7 +44,7 @@ class DockerReader:
 
     def __init__(self, artifacts, image, signer, run):
         self.run = run
-        self._stages = {}
+        self._stages = {"ready_vm_hit": True}
         started = time.monotonic()
         with ExitStack() as stack:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/tmp")))
@@ -109,6 +108,7 @@ class DockerReader:
                 )
                 stack.callback(_reap, proc)
                 stack.callback(_remove, name)
+            self._relay, self._docker = relay, proc
             self._writer = ObjectWriter(relay.stdin, objects)
             self._session = PooledGuest(relay.stdout, self._writer, signer)
             stack.callback(self._session.close)
@@ -116,6 +116,9 @@ class DockerReader:
             self.challenge = self._session.challenge
             self._resources = stack.pop_all()
         self._stages["preboot_ms"] = (time.monotonic() - started) * 1000
+
+    def is_alive(self):
+        return self._relay.poll() is None and self._docker.poll() is None and not self._session.closed
 
     def open(self, vault, revision, generation, lease, key, data, authorize):
         self._writer.publish(data)
@@ -132,10 +135,10 @@ class DockerReader:
             or self._writer.substituted_bytes != len(data)
         ):
             raise RuntimeError("snapshot did not use the object channel")
-        for name in ("open_ms", "peak_rss_kib"):
+        for name, metric in (("open_ms", "guest_open_ms"), ("peak_rss_kib", "reader_peak_rss_at_open_kib")):
             value = getattr(self._session, name, None)
             if isinstance(value, (float, int)):
-                self._stages[name] = value
+                self._stages[metric] = value
         self._stages["object_bytes"] = self._writer.substituted_bytes
         self._stages["guest_start_ms"] = (time.monotonic() - started) * 1000
 

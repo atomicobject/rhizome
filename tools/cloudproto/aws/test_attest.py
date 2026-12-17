@@ -1489,3 +1489,6 @@ sys.stdout.buffer.write(cbor2.dumps({{"Attestation": {{"document": doc}}}}))
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
+        proc.stdout.close()
+        proc.stderr.close()
+        proc.stdin.close()

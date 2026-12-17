@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
 import json
 import os
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -16,6 +14,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -280,14 +279,12 @@ class FakePooledGuest:
                 t = threading.Thread(target=self._run_worker, args=(seq, inner, cancel_ev), daemon=True)
                 t.start()
                 workers.append(t)
-        except Exception:  # noqa: BLE001
-            pass
+        except (protocol.ProtocolError, OSError, ValueError):
+            return
         finally:
             for s in (self._w, self._r):
-                try:
+                with suppress(OSError, ValueError):
                     s.close()
-                except Exception:  # noqa: BLE001
-                    pass
 
     def _run_worker(self, seq: int, inner: dict[str, Any], cancel_ev: threading.Event) -> None:
         assert self.g2c is not None
@@ -364,8 +361,8 @@ class FakePooledGuest:
             self._send(frame)
             if self._duplicate_reply_seq == seq:
                 self._send(frame)
-        except Exception:  # noqa: BLE001
-            pass
+        except (protocol.ProtocolError, OSError, ValueError):
+            return
         finally:
             with self.cancel_lock:
                 self.cancel_events.pop(seq, None)
@@ -459,10 +456,10 @@ class PooledGuestUnitTests(unittest.TestCase):
             "q_beta": b"# Beta\n\nsecret beta\n",
         }
 
-    def _spawn_fake(self, **kwargs: Any) -> tuple[warm_protocol.PooledGuest, FakePooledGuest]:
+    def _spawn_fake(self, *, clock=None, **kwargs: Any) -> tuple[warm_protocol.PooledGuest, FakePooledGuest]:
         (cr, cw), (gr, gw) = _make_pipe_pair()
         fake = FakePooledGuest(gr, gw, self.signing_key.public_key(), self.vault_key, self.notes, **kwargs)
-        guest = warm_protocol.PooledGuest(cr, cw, self.signing_key)
+        guest = warm_protocol.PooledGuest(cr, cw, self.signing_key, clock=clock)
         self.addCleanup(guest.close)
         return guest, fake
 
@@ -546,6 +543,27 @@ class PooledGuestUnitTests(unittest.TestCase):
         # Sibling user still succeeds!
         self.assertEqual(guest.request("u_ok", "search", "q_alpha", lambda: None), ["n_0000"])
 
+    def test_final_authorization_cannot_deliver_after_expiry_or_cancellation(self) -> None:
+        now = time.time()
+        guest, _ = self._spawn_fake(clock=lambda: now)
+        attest, wrap = warm_protocol_fixture.callbacks("run-1", "alpha", self.vault_key)
+        guest.start("run-1", "alpha", "r1", 1, "lease-1", self.ciphertext, attest, wrap, lambda: None)
+        cancelled = threading.Event()
+
+        def expire():
+            nonlocal now
+            now += 600
+
+        def request_with_final_action(action):
+            actions = iter((lambda: None, action))
+            guest.request("u1", "search", "q_alpha", lambda: next(actions)(), cancel_event=cancelled)
+
+        with self.assertRaises(protocol.GrantExpiredError):
+            request_with_final_action(expire)
+        with self.assertRaises(warm_protocol.RequestCancelledError):
+            request_with_final_action(cancelled.set)
+        self.assertEqual(guest.request("u2", "search", "q_beta", lambda: None), ["n_0001"])
+
     def test_tampered_proof_and_fingerprint_swap_block_vault_key(self) -> None:
         guest, _ = self._spawn_fake(tamper_proof=True)
         attest, base_wrap = warm_protocol_fixture.callbacks("run-1", "alpha", self.vault_key)
@@ -599,6 +617,31 @@ class PooledGuestUnitTests(unittest.TestCase):
         with self.assertRaises(protocol.GrantExpiredError):
             guest.request("u1", "search", "__expired__", lambda: None)
         self.assertEqual(guest.request("u1", "search", "q_alpha", lambda: None), ["n_0000"])
+
+    def test_no_explicit_timeout_uses_grant_ttl_and_cancel_holds_slot_until_reply(self) -> None:
+        blocked = threading.Event()
+        cancel_seen = threading.Event()
+        def hold(seq, op, value, cancel):
+            if seq == 1:
+                cancel.wait(2)
+                cancel_seen.set()
+                blocked.wait(2)
+
+        guest, _ = self._spawn_fake(before_exec=hold)
+        guest._max_concurrent = 1
+        guest._grant_ttl = 0.1
+        attest, wrap = warm_protocol_fixture.callbacks("run-1", "alpha", self.vault_key)
+        guest.start("run-1", "alpha", "r1", 1, "lease-1", self.ciphertext, attest, wrap, lambda: None)
+        try:
+            with self.assertRaises(protocol.GrantExpiredError):
+                guest.request("u1", "search", "q_alpha", lambda: None)
+            self.assertTrue(cancel_seen.wait(1))
+            with self.assertRaisesRegex(protocol.GrantExpiredError, "queued"):
+                guest.request("u2", "search", "q_beta", lambda: None, timeout=0.05)
+        finally:
+            blocked.set()
+        guest._grant_ttl = 3
+        self.assertEqual(guest.request("u2", "search", "q_beta", lambda: None), ["n_0001"])
 
     def test_cancel_and_timeout_isolation_vs_tampered_reply_fence(self) -> None:
         seq1_started = threading.Event()
@@ -689,10 +732,17 @@ class PooledGuestUnitTests(unittest.TestCase):
         guest_dup, _ = self._spawn_fake(duplicate_reply_seq=1)
         a3, w3 = warm_protocol_fixture.callbacks("run-1", "alpha", self.vault_key)
         guest_dup.start("run-1", "alpha", "r1", 1, "lease-1", self.ciphertext, a3, w3, lambda: None)
-        self.assertEqual(guest_dup.request("u1", "search", "q_alpha", lambda: None), ["n_0000"])
-        deadline = time.monotonic() + 2.0
-        while guest_dup.ready and time.monotonic() < deadline:
-            time.sleep(0.01)
+
+        def wait_for_replay():
+            deadline = time.monotonic() + 2.0
+            while guest_dup.ready and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertFalse(guest_dup.ready)
+
+        # Hold delivery authorization until the second frame has fenced the session.
+        gates = iter((lambda: None, wait_for_replay))
+        with self.assertRaisesRegex(protocol.StateError, "retired before delivery"):
+            guest_dup.request("u1", "search", "q_alpha", lambda: next(gates)())
         self.assertFalse(guest_dup.ready)
         with self.assertRaises(protocol.StateError):
             guest_dup.request("u1", "search", "q_alpha", lambda: None)
@@ -733,10 +783,8 @@ class MaliciousRelay:
             warm_protocol.write_frame(self._proxy_w, payload)
 
     def drop_client_side(self) -> None:
-        try:
+        with suppress(OSError, ValueError):
             self._proxy_w.close()
-        except Exception:  # noqa: BLE001
-            pass
 
     def _pump_c2g(self) -> None:
         assert self.proc.stdin is not None
@@ -749,12 +797,10 @@ class MaliciousRelay:
                 if expect_raw_body:
                     expect_raw_body = False
                 else:
-                    try:
+                    with suppress(ValueError):
                         parsed = json.loads(frame.decode("utf-8"))
                         if isinstance(parsed, dict) and parsed.get("op") == "open":
                             expect_raw_body = True
-                    except Exception:  # noqa: BLE001
-                        pass
 
                 with self._lock:
                     self.captured_c2g.append(frame)
@@ -768,13 +814,11 @@ class MaliciousRelay:
                 for f in out_frames:
                     with self._guest_write_lock:
                         warm_protocol.write_frame(self.proc.stdin, f)
-        except Exception:  # noqa: BLE001
-            pass
+        except (protocol.ProtocolError, OSError, ValueError):
+            return
         finally:
-            try:
+            with suppress(OSError, ValueError):
                 self.proc.stdin.close()
-            except Exception:  # noqa: BLE001
-                pass
 
     def _pump_g2c(self) -> None:
         assert self.proc.stdout is not None
@@ -792,26 +836,20 @@ class MaliciousRelay:
                 for f in out_frames:
                     with self._client_write_lock:
                         warm_protocol.write_frame(self._proxy_w, f)
-        except Exception:  # noqa: BLE001
-            pass
+        except (protocol.ProtocolError, OSError, ValueError):
+            return
         finally:
-            try:
+            with suppress(OSError, ValueError):
                 self._proxy_w.close()
-            except Exception:  # noqa: BLE001
-                pass
 
     def close(self) -> None:
         for s in (self.client_w, self._proxy_r, self._proxy_w):
-            try:
+            with suppress(OSError, ValueError):
                 s.close()
-            except Exception:  # noqa: BLE001
-                pass
         self._t_c2g.join(timeout=2.0)
         self._t_g2c.join(timeout=2.0)
-        try:
+        with suppress(OSError, ValueError):
             self.client_r.close()
-        except Exception:  # noqa: BLE001
-            pass
 
 
 class RealPooledGuestDockerInteropTests(unittest.TestCase):
@@ -912,19 +950,15 @@ class RealPooledGuestDockerInteropTests(unittest.TestCase):
 
     def _reap_proc(self, proc: subprocess.Popen[bytes]) -> bytes:
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
-        try:
+        with suppress(OSError, ValueError):
             proc.stdin.close()
-        except Exception:  # noqa: BLE001
-            pass
         try:
             stderr = proc.stderr.read()
-        except Exception:  # noqa: BLE001
+        except (OSError, ValueError):
             stderr = b""
         for s in (proc.stdout, proc.stderr):
-            try:
+            with suppress(OSError, ValueError):
                 s.close()
-            except Exception:  # noqa: BLE001
-                pass
         try:
             proc.wait(timeout=15)
         except subprocess.TimeoutExpired:
@@ -1083,14 +1117,12 @@ class RealPooledGuestDockerInteropTests(unittest.TestCase):
                 warm_protocol.write_frame(proc_b.stdin, assign_frame)
                 reply = warm_protocol.read_frame(proc_b.stdout, max_bytes=warm_protocol.MAX_CONTROL_FRAME_BYTES)
                 warm_protocol.write_frame(pw, reply)
-            except Exception:  # noqa: BLE001
-                pass
+            except (protocol.ProtocolError, OSError, ValueError):
+                return
             finally:
                 for s in (pw, pr):
-                    try:
+                    with suppress(OSError, ValueError):
                         s.close()
-                    except Exception:  # noqa: BLE001
-                        pass
 
         st = threading.Thread(target=swap_proxy, daemon=True)
         st.start()

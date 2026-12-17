@@ -17,9 +17,8 @@ import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
 from checkout import Checkout
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from github_fixture import GitHubFixture
 from github_sync import Binding, Webhook
 from hosted import HostedVault

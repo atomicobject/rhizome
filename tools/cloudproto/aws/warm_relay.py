@@ -17,7 +17,7 @@ import stat
 import struct
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 MAX_CONTROL_FRAME_BYTES = 10 * 1024 * 1024
 MAX_OBJECT_BYTES = 128 * 1024 * 1024
@@ -408,7 +408,7 @@ class ObjectWriter:
     def seekable(self) -> bool:
         return False
 
-    def __enter__(self) -> ObjectWriter:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:

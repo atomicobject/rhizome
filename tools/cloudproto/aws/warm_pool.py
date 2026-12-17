@@ -9,6 +9,7 @@ callbacks with persisted idempotent launch tokens.
 from __future__ import annotations
 
 import json
+import math
 import os
 import secrets
 import tempfile
@@ -20,13 +21,15 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 
 DEFAULT_FLOOR = 1
 DEFAULT_MAX_HOSTS = 2
 DEFAULT_SLOTS_PER_HOST = 4
 DEFAULT_TARGET_SPARES = 2
 DEFAULT_SCALE_OUT_THRESHOLD = 1
+# Retire spares before the relay reaches its 15-minute idle timeout.
+SPARE_LIFETIME_SECONDS = 12 * 60
 DEFAULT_DRAIN_HEADROOM = 2
 DEFAULT_SURPLUS_WINDOW_SECONDS = 900.0
 DEFAULT_MAX_QUEUE = 16
@@ -310,6 +313,7 @@ class PoolStats:
 @dataclass
 class _Slot:
     index: int
+    ready_at: float = 0.0
     state: _SlotState = _SlotState.FREE
     guest: Any = None
     claim: Claim | None = None
@@ -403,10 +407,10 @@ class Claim:
         """Idempotently release the claim and destroy its guest outside the global lock."""
         self._pool._release_claim(self)
 
-    def __enter__(self) -> Claim:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.release()
 
 
@@ -424,7 +428,7 @@ def _require_non_negative_float(value: Any, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a number, got {value!r}")
     val = float(value)
-    if val < 0 or val != val:  # NaN check
+    if val < 0 or not math.isfinite(val):
         raise ValueError(f"{name} must be >= 0, got {value!r}")
     return val
 
@@ -621,10 +625,10 @@ class Pool:
         )
         self._bg_futures: set[Future[Any]] = set()
 
-    def __enter__(self) -> Pool:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.close()
 
     # ------------------------------------------------------------------
@@ -662,6 +666,7 @@ class Pool:
 
         try:
             while True:
+                self._discard_stale_spares()
                 action: str
                 target_host_id: str | None = None
                 target_slot_idx: int | None = None
@@ -794,20 +799,8 @@ class Pool:
                     return claim_result
 
                 if action == "dispatch_then_wait":
-                    with self._cond:
-                        if self._closed:
-                            raise PoolClosedError("warm pool is closed")
-                        rem_fake = fake_deadline - self._clock()
-                        rem_wall = wall_deadline - time.monotonic()
-                        if rem_fake <= 0 or rem_wall <= 0:
-                            self._acquire_timeouts += 1
-                            raise TimeoutError(
-                                f"timed out acquiring guest for vault {vault!r}"
-                            )
-                        wait_slice = min(rem_wall, rem_fake)
-                        if self._clock is not time.monotonic:
-                            wait_slice = min(wait_slice, 0.02)
-                        self._cond.wait(timeout=max(0.0, wait_slice))
+                    # A dispatched task may have finished before submit returned.
+                    # Re-evaluate the predicate before releasing the lock to wait.
                     continue
 
                 if action == "sync_launch":
@@ -816,9 +809,9 @@ class Pool:
                         self._execute_host_launch(launch_token, launch_snapshot)
                     except HostLaunchRefusedError as exc:
                         raise PoolCapacityError(f"host launch refused: {exc}") from exc
-                    except Exception:
-                        # Lost/ambiguous launch response: loop will check deadline and wait/timeout.
-                        pass
+                    except (OSError, RuntimeError) as exc:
+                        # Retain the launch token for reconciliation after a lost reply.
+                        self.last_error = exc
                     continue
 
                 if action == "boot_claim":
@@ -842,6 +835,29 @@ class Pool:
                         self._refresh_surplus_locked(self._clock())
                         self._cond.notify_all()
 
+    def _discard_stale_spares(self) -> None:
+        with self._cond:
+            spares = [
+                (h.host_id, s.index, s.guest, s.ready_at)
+                for h in self._ready_hosts_locked()
+                for s in h.slots
+                if s.state is _SlotState.READY_SPARE
+            ]
+        for host_id, index, guest, ready_at in spares:
+            probe = getattr(guest, "is_alive", None)
+            if self._clock() - ready_at < SPARE_LIFETIME_SECONDS and (probe is None or probe()):
+                continue
+            with self._cond:
+                host = self._hosts.get(host_id)
+                if host is None or index >= len(host.slots):
+                    continue
+                slot = host.slots[index]
+                if slot.state is not _SlotState.READY_SPARE or slot.guest is not guest:
+                    continue
+                slot.state = _SlotState.DESTROYING
+                slot.guest = None
+            self._destroy_slot_guest(host_id, index, guest, ignore_host_error=True)
+
     def maintain(self) -> list[str]:
         """Reconcile hosts, retry cleanups, expire idle claims, handle drains, and top up spares.
 
@@ -860,6 +876,7 @@ class Pool:
 
         # 2. Retry any slots that previously failed destroy.
         self._retry_failed_destroys()
+        self._discard_stale_spares()
 
         # 3. Expire idle claims if idle_timeout is configured.
         if self.idle_timeout is not None:
@@ -1357,15 +1374,11 @@ class Pool:
                 incoming_replacing=incoming_replacing,
             )
             need_cancel = False
-            if len(ready) < self.floor:
-                need_cancel = True
-            elif not ready and steady_demand > 0:
+            if len(ready) < self.floor or (not ready and steady_demand > 0):
                 need_cancel = True
             elif ready:
                 ready_cap = sum(h.effective_slots for h in ready)
-                if ready_cap - steady_demand < self.drain_headroom:
-                    need_cancel = True
-                elif (
+                if ready_cap - steady_demand < self.drain_headroom or (
                     incoming_vault is not None
                     and host.host_id not in incoming_exclude
                     and self._uncommitted_eligible_slots_locked(incoming_exclude) == 0
@@ -1399,15 +1412,14 @@ class Pool:
             uncommitted = self._uncommitted_eligible_slots_locked()
             unplaced = len(self._waiters)
             usable = uncommitted - unplaced
-            if len(ready) + active_launching == 0 and not idle:
-                need_for_demand = True
-            elif active_launching == 0 and not draining and usable <= self.scale_out_threshold:
-                need_for_demand = True
-            elif active_launching == 0 and any(
-                self._uncommitted_eligible_slots_locked(w.exclude_hosts) == 0
-                for w in self._waiters
-            ):
-                need_for_demand = True
+            need_for_demand = active_launching == 0 and (
+                (not ready and not idle)
+                or (not draining and usable <= self.scale_out_threshold)
+                or any(
+                    self._uncommitted_eligible_slots_locked(w.exclude_hosts) == 0
+                    for w in self._waiters
+                )
+            )
 
         if not (need_for_floor or need_for_demand):
             return False
@@ -1851,26 +1863,17 @@ class Pool:
         """Boot an unbound spare outside the global lock. Returns True on success."""
         try:
             guest = self._boot(host_id, slot_idx)
-        except HostUnavailableError as exc:
-            with self._cond:
-                self._boot_failures += 1
-                self.last_error = exc
-                host = self._hosts.get(host_id)
-                if host is not None and 0 <= slot_idx < len(host.slots):
-                    if host.slots[slot_idx].state is _SlotState.BOOTING_SPARE:
-                        host.slots[slot_idx].state = _SlotState.FREE
-                self._cond.notify_all()
-            self.mark_host_unhealthy(host_id)
-            return False
         except Exception as exc:
             with self._cond:
                 self._boot_failures += 1
                 self.last_error = exc
                 host = self._hosts.get(host_id)
-                if host is not None and 0 <= slot_idx < len(host.slots):
-                    if host.slots[slot_idx].state is _SlotState.BOOTING_SPARE:
-                        host.slots[slot_idx].state = _SlotState.FREE
+                if (host is not None and 0 <= slot_idx < len(host.slots)
+                        and host.slots[slot_idx].state is _SlotState.BOOTING_SPARE):
+                    host.slots[slot_idx].state = _SlotState.FREE
                 self._cond.notify_all()
+            if isinstance(exc, HostUnavailableError):
+                self.mark_host_unhealthy(host_id)
             return False
 
         discard = False
@@ -1883,6 +1886,7 @@ class Pool:
             else:
                 slot = host.slots[slot_idx]
                 slot.guest = guest
+                slot.ready_at = self._clock()
                 slot.state = _SlotState.READY_SPARE
             self._cond.notify_all()
 
@@ -1910,10 +1914,10 @@ class Pool:
             # Host is gone; release slot reference on our side so cleanup doesn't loop forever.
             with self._cond:
                 host = self._hosts.get(host_id)
-                if host is not None and 0 <= slot_idx < len(host.slots):
-                    if host.slots[slot_idx].state is _SlotState.DESTROYING:
-                        host.slots[slot_idx].state = _SlotState.FREE
-                        host.slots[slot_idx].guest = None
+                if (host is not None and 0 <= slot_idx < len(host.slots)
+                        and host.slots[slot_idx].state is _SlotState.DESTROYING):
+                    host.slots[slot_idx].state = _SlotState.FREE
+                    host.slots[slot_idx].guest = None
                 self._cond.notify_all()
             return err
         except Exception as exc:
@@ -2417,7 +2421,6 @@ class Pool:
 
 
 __all__ = [
-    "Claim",
     "DEFAULT_ACQUIRE_TIMEOUT_SECONDS",
     "DEFAULT_DRAIN_HEADROOM",
     "DEFAULT_FLOOR",
@@ -2432,6 +2435,7 @@ __all__ = [
     "DEFAULT_SLOTS_PER_HOST",
     "DEFAULT_SURPLUS_WINDOW_SECONDS",
     "DEFAULT_TARGET_SPARES",
+    "Claim",
     "GuestSpec",
     "HostCapacity",
     "HostFactory",

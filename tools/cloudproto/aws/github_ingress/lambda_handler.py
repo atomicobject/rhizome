@@ -7,15 +7,15 @@ Never stores the webhook secret in environment variables or logs raw payloads.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 import io
 import os
-from pathlib import Path
 import sys
 import threading
 import time
-from typing import Any
 import zipfile
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
 
 # Allow importing sibling github_sync both inside a flat Lambda zip and from the repo tree.
 _THIS_DIR = Path(__file__).resolve().parent

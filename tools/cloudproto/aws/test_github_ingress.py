@@ -6,15 +6,14 @@ import base64
 import hashlib
 import http.client
 import json
-from pathlib import Path
 import subprocess
 import sys
 import urllib.parse
 import zipfile
+from pathlib import Path
 
 import pytest
 import yaml
-
 from github_fixture import GitHubFixture
 from github_ingress import lambda_handler as ingress_lambda
 from github_sync import (
@@ -23,7 +22,6 @@ from github_sync import (
     KIND_PUSH_FORCED,
     Binding,
     HTTPWebhookServer,
-    LambdaWebhookAdapter,
     QueueEnvelope,
     SQSConsumerAdapter,
     SQSEnqueueAdapter,
@@ -194,6 +192,7 @@ def test_sqs_enqueue_opaque_metadata_dedupe_and_consumer_retry():
     )
     # First message fails (stays in queue); second message succeeds and fences.
     assert consumer.poll_once() == 1
+    assert consumer.failed_deliveries == 1
     assert handled == [("del-rm", KIND_MEMBER_REMOVED)]
     assert fenced[0] == 1
     assert len(sqs.messages) == 1

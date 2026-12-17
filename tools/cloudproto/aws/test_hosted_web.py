@@ -223,8 +223,7 @@ def _read_sse_event(fp: Any) -> dict[str, str] | None:
         if line.startswith(":"):
             continue
         field, _, value = line.partition(":")
-        if value.startswith(" "):
-            value = value[1:]
+        value = value.removeprefix(" ")
         if field == "data":
             data_lines.append(value)
         else:

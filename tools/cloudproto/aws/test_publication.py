@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-
 from hosted import HostedVault
 from publication import Journal
 
@@ -118,8 +117,8 @@ def service(tmp_path):
         yield vault
     finally:
         vault.close()
+        vault.db.close()
         assert not vault.pool.live
-        db.close()
 
 
 def test_shared_open_notification_and_resume(service):

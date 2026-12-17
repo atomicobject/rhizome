@@ -26,7 +26,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -60,10 +60,6 @@ from checkout_validate import (
 )
 
 __all__ = [
-    "Checkout",
-    "CheckoutError",
-    "CheckoutLockedError",
-    "CheckoutObservation",
     "DEFAULT_MAX_BLOB_BYTES",
     "DEFAULT_MAX_NOTE_BYTES",
     "DEFAULT_MAX_NOTE_COUNT",
@@ -71,6 +67,10 @@ __all__ = [
     "DEFAULT_MAX_PATH_DEPTH",
     "DEFAULT_MAX_TREE_BYTES",
     "DEFAULT_MAX_TREE_ENTRIES",
+    "Checkout",
+    "CheckoutError",
+    "CheckoutLockedError",
+    "CheckoutObservation",
     "SyncResult",
     "TreeEntry",
     "TreeLimits",
@@ -509,8 +509,7 @@ class Checkout:
             cmd,
             input=input_bytes,
             stdin=None if input_bytes is not None else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             env=self._git_env(read_only=read_only, alternates=alternates),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
@@ -2065,7 +2064,7 @@ class Checkout:
             )
             staging, baseline = self._build_fresh_tree_in_staging(target_commit)
 
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             retained_path = self._retained_dir / f"tree-{stamp}-{secrets.token_hex(4)}"
             while retained_path.exists():
                 retained_path = self._retained_dir / f"tree-{stamp}-{secrets.token_hex(4)}"
@@ -2185,9 +2184,9 @@ class Checkout:
                     fp = self._stat_fingerprint()
                     if fp == last_fp:
                         continue
-                    last_fp = fp
                     obs = self.observe()
-                except CheckoutError:
+                    last_fp = fp
+                except (CheckoutError, OSError):
                     continue
                 key = (
                     obs.status,

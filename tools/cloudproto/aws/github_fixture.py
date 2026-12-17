@@ -9,28 +9,28 @@ authentication. Uses disposable local bare Git repositories only.
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
 import gzip
 import hashlib
 import hmac
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import secrets
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
-from typing import Any
 import urllib.parse
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Self
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
-
 from github_sync import (
     HEX40_RE,
     AppCredentials,
@@ -808,10 +808,10 @@ class GitHubFixture:
             self._thread.join(timeout=2.0)
             self._thread = None
 
-    def __enter__(self) -> GitHubFixture:
+    def __enter__(self) -> Self:
         return self.start()
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.close()
 
     # --- Internal strict GitHub REST API dispatcher ---
@@ -945,7 +945,7 @@ class GitHubFixture:
             signing_input = f"{head_b64}.{pay_b64}".encode("ascii")
             self._rsa_public.verify(sig, signing_input, padding.PKCS1v15(), hashes.SHA256())
             return True
-        except Exception:
+        except (InvalidSignature, ValueError, TypeError, AttributeError, RecursionError):
             return False
 
     def _installation_payload_locked(self, *, permissions: dict[str, str] | None = None) -> dict[str, Any]:
@@ -1030,7 +1030,7 @@ class GitHubFixture:
             return self._json_resp_locked(403, {"message": "Installation suspended"})
         try:
             req = json.loads(body.decode("utf-8")) if body else {}
-        except Exception:
+        except (ValueError, RecursionError):
             return self._json_resp_locked(400, {"message": "Invalid JSON"})
         if not isinstance(req, dict):
             return self._json_resp_locked(400, {"message": "Invalid request"})
@@ -1421,7 +1421,7 @@ class GitHubFixture:
             return False
         try:
             decoded = base64.b64decode(auth_header[6:].strip().encode("ascii")).decode("utf-8")
-        except Exception:
+        except ValueError:
             return False
         if ":" not in decoded:
             return False

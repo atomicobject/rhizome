@@ -28,7 +28,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Self, TextIO
 from unittest.mock import patch
 
 import boto3
@@ -584,7 +584,7 @@ class _V1BaselineReader:
         self._claim_auth_calls = 0
         self._closed = False
 
-    def __enter__(self) -> _V1BaselineReader:
+    def __enter__(self) -> Self:
         prep_start = time.monotonic_ns()
         try:
             self._mock_s3 = test_mailbox_transport.StrictMockS3(
@@ -628,7 +628,7 @@ class _V1BaselineReader:
             self._cleanup()
             raise
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self._cleanup()
 
     def _bounded_sleep(self, seconds: float) -> None:
@@ -744,8 +744,15 @@ class _V1BaselineReader:
                 container_name,
                 "--read-only",
                 "--network=none",
-                "--memory=512m",
-                "--memory-swap=512m",
+                "--cap-drop=ALL",
+                "--log-driver=none",
+                "--security-opt=no-new-privileges:true",
+                "--pids-limit=96",
+                "--user=65532:65532",
+                "--memory=1g",
+                "--memory-swap=1g",
+                "-e",
+                "GOMEMLIMIT=640MiB",
                 "--tmpfs",
                 "/tmp:rw,noexec,nosuid,size=128m",
                 "-e",
@@ -781,7 +788,7 @@ class _V1BaselineReader:
         bridge.start()
         self._bridge_thread = bridge
 
-        timeout_int = max(10, int(math.ceil(self._trial_timeout_s)))
+        timeout_int = max(10, math.ceil(self._trial_timeout_s))
         call_timeout_int = min(60, timeout_int)
         relay_cmd = [
             str(self._artifacts / "relay"),
@@ -1080,12 +1087,16 @@ def _checked_request(
     *,
     deadline: float,
     label: str,
-) -> tuple[list[str] | bytes, float, int]:
+) -> tuple[list[str] | bytes, float, int, float]:
     _check_deadline(deadline, label)
     auth_calls = 0
+    admission_ms = 0.0
 
     def authorize() -> None:
-        nonlocal auth_calls
+        nonlocal auth_calls, admission_ms
+        # Both protocols call this after acquiring their transport slot.
+        if auth_calls == 0:
+            admission_ms = _elapsed_ms(start_ns)
         _check_deadline(deadline, label)
         auth_calls += 1
 
@@ -1094,7 +1105,7 @@ def _checked_request(
     elapsed = _elapsed_ms(start_ns)
     if auth_calls < 1:
         raise VerificationError("authorization callback was not invoked")
-    return result, elapsed, auth_calls
+    return result, elapsed, auth_calls, admission_ms
 
 
 def _collect_metrics(reader: Any, claim_ret: Any = None) -> dict[str, Any]:
@@ -1128,6 +1139,7 @@ def _execute_warm_batch(
             "auth_calls": 0,
             "elapsed_ms": 0.0,
             "all_ms": [],
+            "admission_ms": [],
             "search_ms": [],
             "unique_search_ms": [],
             "broad_search_ms": [],
@@ -1138,6 +1150,7 @@ def _execute_warm_batch(
 
     records_lock = threading.Lock()
     all_ms: list[float] = []
+    admission_ms: list[float] = []
     search_ms: list[float] = []
     unique_search_ms: list[float] = []
     broad_search_ms: list[float] = []
@@ -1158,7 +1171,7 @@ def _execute_warm_batch(
                 assert item.note_index is not None
                 query = fixture.probes[item.note_index].query
                 want_ids = [handle_by_index[item.note_index]]
-                res, ms, calls = _checked_request(
+                res, ms, calls, admission = _checked_request(
                     reader, item.subject, "search", query, deadline=deadline, label=label
                 )
                 if not isinstance(res, list) or res != want_ids:
@@ -1166,7 +1179,7 @@ def _execute_warm_batch(
             elif item.kind == "broad_search":
                 assert item.term is not None
                 want_ids = expected_broad[item.term]
-                res, ms, calls = _checked_request(
+                res, ms, calls, admission = _checked_request(
                     reader, item.subject, "search", item.term, deadline=deadline, label=label
                 )
                 if not isinstance(res, list) or res != want_ids:
@@ -1175,7 +1188,7 @@ def _execute_warm_batch(
                 assert item.note_index is not None
                 handle = handle_by_index[item.note_index]
                 want_body = fixture.probes[item.note_index].body
-                res, ms, calls = _checked_request(
+                res, ms, calls, admission = _checked_request(
                     reader, item.subject, "read", handle, deadline=deadline, label=label
                 )
                 if not isinstance(res, (bytes, bytearray)) or bytes(res) != want_body:
@@ -1196,6 +1209,7 @@ def _execute_warm_batch(
             succeeded += 1
             auth_calls_total += calls
             all_ms.append(ms)
+            admission_ms.append(admission)
             if item.operation == "search":
                 search_ms.append(ms)
                 if item.kind == "unique_search":
@@ -1276,6 +1290,7 @@ def _execute_warm_batch(
         "auth_calls": auth_calls_total,
         "elapsed_ms": elapsed,
         "all_ms": all_ms,
+        "admission_ms": admission_ms,
         "search_ms": search_ms,
         "unique_search_ms": unique_search_ms,
         "broad_search_ms": broad_search_ms,
@@ -1342,7 +1357,7 @@ def _run_trial(
                 t_claim = time.monotonic_ns()
 
                 stage = "first_search"
-                hits, _, search_auth = _checked_request(
+                hits, _, search_auth, _ = _checked_request(
                     reader,
                     "u1",
                     "search",
@@ -1355,7 +1370,7 @@ def _run_trial(
                     raise VerificationError("first search did not return a single note handle")
 
                 stage = "first_read"
-                body, _, read_auth = _checked_request(
+                body, _, read_auth, _ = _checked_request(
                     reader,
                     "u1",
                     "read",
@@ -1389,12 +1404,12 @@ def _run_trial(
                     if idx in handle_by_index:
                         continue
                     probe = fixture.probes[idx]
-                    s_hits, _, _ = _checked_request(
+                    s_hits, _, _, _ = _checked_request(
                         reader, "u1", "search", probe.query, deadline=trial_deadline, label="setup_handles"
                     )
                     if not isinstance(s_hits, list) or len(s_hits) != 1 or not isinstance(s_hits[0], str) or not s_hits[0]:
                         raise VerificationError("setup unique search did not return a single handle")
-                    s_body, _, _ = _checked_request(
+                    s_body, _, _, _ = _checked_request(
                         reader, "u1", "read", s_hits[0], deadline=trial_deadline, label="setup_handles"
                     )
                     if not isinstance(s_body, (bytes, bytearray)) or bytes(s_body) != probe.body:
@@ -1405,7 +1420,7 @@ def _run_trial(
                 oracle_bodies = {p.body for p in fixture.probes}
                 expected_broad: dict[str, list[str]] = {}
                 for term in plan.broad_terms:
-                    b_hits, _, _ = _checked_request(
+                    b_hits, _, _, _ = _checked_request(
                         reader, "u1", "search", term, deadline=trial_deadline, label="setup_broad"
                     )
                     if (
@@ -1418,7 +1433,7 @@ def _run_trial(
                     term_bytes = term.encode("utf-8")
                     for handle in b_hits:
                         if handle not in verified_bodies:
-                            raw, _, _ = _checked_request(
+                            raw, _, _, _ = _checked_request(
                                 reader, "u1", "read", handle, deadline=trial_deadline, label="setup_broad"
                             )
                             if not isinstance(raw, (bytes, bytearray)):
@@ -1485,6 +1500,7 @@ def _run_trial(
                         "auth_calls": measured_res["auth_calls"],
                         "elapsed_ms": measured_res["elapsed_ms"],
                         "all": _summarize_numbers(measured_res["all_ms"]),
+                        "admission": _summarize_numbers(measured_res["admission_ms"]),
                         "search": _summarize_numbers(measured_res["search_ms"]),
                         "unique_search": _summarize_numbers(measured_res["unique_search_ms"]),
                         "broad_search": _summarize_numbers(measured_res["broad_search_ms"]),
@@ -1492,6 +1508,7 @@ def _run_trial(
                     }
                     warm_raw_latencies[c] = {
                         "all": measured_res["all_ms"],
+                        "admission": measured_res["admission_ms"],
                         "search": measured_res["search_ms"],
                         "unique_search": measured_res["unique_search_ms"],
                         "broad_search": measured_res["broad_search_ms"],
@@ -1580,6 +1597,7 @@ def _summarize_arm(
             "failures_total": sum(s["failures"] + s["warmup_failures"] for s in series_list),
             "auth_calls_total": sum(s["auth_calls"] for s in series_list),
             "all": _summarize_numbers(raw.get("all", [])),
+            "admission": _summarize_numbers(raw.get("admission", [])),
             "search": _summarize_numbers(raw.get("search", [])),
             "unique_search": _summarize_numbers(raw.get("unique_search", [])),
             "broad_search": _summarize_numbers(raw.get("broad_search", [])),
@@ -1754,7 +1772,7 @@ def compare(
         arm_trials: dict[str, list[dict[str, Any]]] = {"baseline": [], "candidate": []}
         arm_raw: dict[str, dict[int, dict[str, list[float]]]] = {
             arm_name: {
-                c: {"all": [], "search": [], "unique_search": [], "broad_search": [], "read": [], "batch_elapsed": []}
+                c: {"all": [], "admission": [], "search": [], "unique_search": [], "broad_search": [], "read": [], "batch_elapsed": []}
                 for c in client_tuple
             }
             for arm_name in ("baseline", "candidate")

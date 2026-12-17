@@ -15,7 +15,6 @@ AWS_DIR = Path(__file__).resolve().parent
 if str(AWS_DIR) not in sys.path:
     sys.path.insert(0, str(AWS_DIR))
 
-import warm_pool
 from warm_pool import (
     GuestSpec,
     HostCapacity,
@@ -218,6 +217,45 @@ def wait_until(predicate: Any, *, timeout: float = 3.0) -> None:
 
 
 class WarmPoolTests(unittest.TestCase):
+    def test_unhealthy_and_expired_spares_are_replaced_before_delivery(self) -> None:
+        class Reader:
+            alive = True
+            def is_alive(self):
+                return self.alive
+
+        readers, closed = [], []
+        clock = FakeClock(0)
+        def boot(host, slot):
+            readers.append(Reader())
+            return readers[-1]
+        with Pool(boot, closed.append, clock=clock, background=False) as pool:
+            pool.maintain()
+            self.assertEqual(len(readers), 2)
+            readers[0].alive = False
+            first = pool.acquire("one")
+            self.assertIn(readers[0], closed)
+            self.assertTrue(first.guest.is_alive())
+            pool.maintain()
+            original = tuple(readers)
+            clock.advance(750)
+            second = pool.acquire("two")
+            self.assertNotIn(second.guest, original)
+            self.assertNotIn(first.guest, closed)
+            self.assertTrue(first.healthy)
+
+    def test_fast_launch_does_not_lose_notification(self) -> None:
+        with Pool(lambda *_: object(), lambda _: None, floor=0) as pool:
+            def submit_now(tasks):
+                for kind, args in tasks:
+                    if kind == "launch_host":
+                        pool._run_bg_host_launch(*args)
+                    elif kind == "boot_spare":
+                        pool._run_boot_spare(*args)
+                    else:
+                        raise AssertionError(kind)
+            pool._submit_bg_tasks = submit_now
+            self.assertTrue(pool.acquire("first", timeout=1).healthy)
+
     def test_defaults_floor_spares_no_double_count_and_opaque_guests(self) -> None:
         clock = FakeClock(100.0)
         tracker = GuestTracker(unhashable=True)
@@ -1258,7 +1296,7 @@ class WarmPoolTests(unittest.TestCase):
         )
         pool.maintain()
         # Hold slot 0 so slot 1 is reserved at cap for replacing=True.
-        c1 = pool.acquire("v1")
+        pool.acquire("v1")
         with ThreadPoolExecutor(2) as ex:
             # Normal waiter blocks because last slot is reserved at cap.
             waiter_fut = ex.submit(pool.acquire, "v2", timeout=5.0)

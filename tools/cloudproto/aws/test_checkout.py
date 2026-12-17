@@ -11,9 +11,8 @@ import threading
 import time
 from pathlib import Path
 
-import pytest
-
 import checkout
+import pytest
 from checkout import (
     Checkout,
     CheckoutLockedError,
@@ -40,8 +39,7 @@ def _git(repo: Path, *args: str, env_extra: dict[str, str] | None = None, check:
         env.update(env_extra)
     return subprocess.run(
         ["git", "-C", str(repo), *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         env=env,
         check=check,
     )
@@ -63,8 +61,7 @@ def _git_bare(bare: Path, *args: str, input_bytes: bytes | None = None, check: b
     return subprocess.run(
         ["git", f"--git-dir={bare}", *args],
         input=input_bytes,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         env=env,
         check=check,
     )
@@ -202,10 +199,10 @@ class LocalOriginHarness:
                         .stdout.decode("ascii")
                         .strip()
                     )
-                top_lines.append(f"{mode} {obj_type} {oid}\t{name}\0".encode("utf-8"))
+                top_lines.append(f"{mode} {obj_type} {oid}\t{name}\0".encode())
         for dirname, subitems in subdirs.items():
             sub_oid = self._build_tree(subitems)
-            top_lines.append(f"040000 tree {sub_oid}\t{dirname}\0".encode("utf-8"))
+            top_lines.append(f"040000 tree {sub_oid}\t{dirname}\0".encode())
         return (
             _git_bare(self.origin, "mktree", "-z", input_bytes=b"".join(top_lines))
             .stdout.decode("ascii")
@@ -317,13 +314,13 @@ def test_unborn_empty_origin_and_file_dir_replacement(tmp_path: Path) -> None:
     assert co.head == c1
 
     # Replace file `topic.md` with directory `topic.md/child.md` and back.
-    c2 = h.commit_files({"topic.md": None})
+    h.commit_files({"topic.md": None})
     c3 = h.commit_files({"topic.md/child.md": "nested\n"})
     m3 = co.project(c3, h.projection)
     assert [e["path"] for e in m3] == ["notes/topic.md/child.md"]
     assert (h.projection / "notes" / "topic.md" / "child.md").read_text() == "nested\n"
 
-    c4 = h.commit_files({"topic.md/child.md": None})
+    h.commit_files({"topic.md/child.md": None})
     c5 = h.commit_files({"topic.md": "back to file\n"})
     m5 = co.project(c5, h.projection)
     assert [e["path"] for e in m5] == ["notes/topic.md"]
@@ -601,7 +598,7 @@ def test_crlf_conversion_gitattributes_and_autocrlf(tmp_path: Path) -> None:
 
     # Part B: Local core.autocrlf=true in .git/config must not hide LF<->CRLF edits.
     h2 = LocalOriginHarness(tmp_path / "b")
-    c_b1 = h2.commit_files({"doc.md": b"hello\nworld\n"})
+    h2.commit_files({"doc.md": b"hello\nworld\n"})
     co_b = Checkout(h2.root, h2.origin, "main")
     _git(co_b.tree, "config", "core.autocrlf", "true")
     (co_b.tree / "doc.md").write_bytes(b"hello\r\nworld\r\n")
@@ -1530,4 +1527,3 @@ def test_gitattributes_missing_baseline_nested_attributes_and_ignored_collision(
     assert co2.sync(c_plain2).updated is True
     assert (h2.root / "state" / "clean_baseline.json").exists()
     assert co2.status == "clean"
-
