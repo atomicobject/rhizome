@@ -40,9 +40,6 @@ func newSimilarityBudget() *similarityBudget {
 }
 
 func (b *similarityBudget) checkCancel(ctx context.Context, steps int) error {
-	if ctx == nil {
-		return nil
-	}
 	b.stepsSinceCtx += steps
 	if b.stepsSinceCtx >= similarityCancelCheckSteps {
 		b.stepsSinceCtx = 0
@@ -56,10 +53,8 @@ func (b *similarityBudget) consumeTotal(ctx context.Context, steps int) (bool, e
 		return false, err
 	}
 	if steps > b.totalRemaining {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
+		if err := ctx.Err(); err != nil {
+			return false, err
 		}
 		return false, nil
 	}
@@ -88,10 +83,8 @@ func (p *similarityPairBudget) consume(ctx context.Context, steps int) (bool, er
 		return false, err
 	}
 	if steps > p.pairRemaining || steps > p.parent.totalRemaining {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
+		if err := ctx.Err(); err != nil {
+			return false, err
 		}
 		return false, nil
 	}
@@ -100,235 +93,15 @@ func (p *similarityPairBudget) consume(ctx context.Context, steps int) (bool, er
 	return true, nil
 }
 
-type similarityDoc struct {
-	raw        []byte
-	lineCount  int
-	lines      []string
-	counts     map[string]int
-	b2j        map[string][]int
-	prepared   bool
-	bounded    bool
-	b2jBounded bool
-}
-
-func newSimilarityDoc(ctx context.Context, raw []byte) (*similarityDoc, error) {
-	lineCount, err := countLinesKeepEnds(ctx, raw)
-	if err != nil {
-		return nil, err
-	}
-	return &similarityDoc{
-		raw:       raw,
-		lineCount: lineCount,
-	}, nil
-}
-
-func countLinesKeepEnds(ctx context.Context, data []byte) (int, error) {
-	if ctx != nil {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-	}
-	if len(data) == 0 {
-		return 0, nil
-	}
-	lines := 0
-	start := 0
-	nextCheck := similarityCountCheckBytes
-	for i := 0; i < len(data); i++ {
-		if i >= nextCheck {
-			if ctx != nil {
-				if err := ctx.Err(); err != nil {
-					return 0, err
-				}
-			}
-			nextCheck = i + similarityCountCheckBytes
-		}
-		if data[i] == '\r' {
-			if i+1 < len(data) && data[i+1] == '\n' {
-				i++
-			}
-			lines++
-			start = i + 1
-		} else if data[i] == '\n' {
-			lines++
-			start = i + 1
-		}
-	}
-	if start < len(data) {
-		lines++
-	}
-	return lines, nil
-}
-
-func splitLinesKeepEnds(ctx context.Context, data []byte, expectedLines int) ([]string, error) {
-	if ctx != nil {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	text := string(data)
-	lines := make([]string, 0, expectedLines)
-	start := 0
-	nextCheck := similarityCountCheckBytes
-	for i := 0; i < len(text); i++ {
-		if i >= nextCheck {
-			if ctx != nil {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-			}
-			nextCheck = i + similarityCountCheckBytes
-		}
-		if text[i] == '\r' {
-			if i+1 < len(text) && text[i+1] == '\n' {
-				i++
-			}
-			lines = append(lines, text[start:i+1])
-			start = i + 1
-		} else if text[i] == '\n' {
-			lines = append(lines, text[start:i+1])
-			start = i + 1
-		}
-	}
-	if start < len(text) {
-		lines = append(lines, text[start:])
-	}
-	return lines, nil
-}
-
-func (d *similarityDoc) ensureLines(ctx context.Context, budget *similarityBudget) (bool, error) {
-	if d.prepared {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-		}
-		return !d.bounded, nil
-	}
-	if d.lineCount == 0 {
-		d.prepared = true
-		return true, nil
-	}
-	if d.lineCount > budget.maxDocLines {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-		}
-		d.prepared = true
-		d.bounded = true
-		return false, nil
-	}
-	ok, err := budget.consumeTotal(ctx, d.lineCount)
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		d.prepared = true
-		d.bounded = true
-		return false, nil
-	}
-	lines, err := splitLinesKeepEnds(ctx, d.raw, d.lineCount)
-	if err != nil {
-		return false, err
-	}
-	counts := make(map[string]int, min(len(lines), 1024))
-	for i, line := range lines {
-		if i&1023 == 0 && ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-		}
-		counts[line]++
-	}
-	d.lines = lines
-	d.counts = counts
-	d.prepared = true
-	return true, nil
-}
-
-func (d *similarityDoc) ensureB2J(ctx context.Context, budget *similarityBudget) (bool, error) {
-	if d.b2j != nil {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-		}
-		return true, nil
-	}
-	if d.b2jBounded {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-		}
-		return false, nil
-	}
-	ok, err := budget.consumeTotal(ctx, len(d.lines))
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		d.b2jBounded = true
-		return false, nil
-	}
-	b2j := make(map[string][]int, len(d.counts))
-	for j, line := range d.lines {
-		if j&1023 == 0 && ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-		}
-		b2j[line] = append(b2j[line], j)
-	}
-	d.b2j = b2j
-	return true, nil
-}
-
-// textSimilarity computes Ratcliff/Obershelp line similarity without autojunk heuristics,
-// bounded deterministically by budget and cancellable via ctx.
-func textSimilarity(ctx context.Context, a, b []byte, budget *similarityBudget) (similarityResult, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return similarityResult{}, err
-	}
-	if budget == nil {
-		budget = newSimilarityBudget()
-	}
-	if len(a) == 0 && len(b) == 0 {
-		return similarityResult{score: 1.0, upperBound: 1.0}, nil
-	}
-	if len(a) == 0 || len(b) == 0 {
-		return similarityResult{score: 0.0, upperBound: 0.0}, nil
-	}
-	if bytes.Equal(a, b) {
-		return similarityResult{score: 1.0, upperBound: 1.0}, nil
-	}
-	docA, err := newSimilarityDoc(ctx, a)
-	if err != nil {
-		return similarityResult{}, err
-	}
-	docB, err := newSimilarityDoc(ctx, b)
-	if err != nil {
-		return similarityResult{}, err
-	}
-	return compareSimilarityDocs(ctx, docA, docB, budget)
-}
-
+// Compare lines with a bounded Ratcliff/Obershelp search. Upper bounds
+// preserve ambiguity when the work budget rules out an exact score.
 func compareSimilarityDocs(
 	ctx context.Context,
 	a, b *similarityDoc,
 	budget *similarityBudget,
 ) (similarityResult, error) {
-	if ctx != nil {
-		if err := ctx.Err(); err != nil {
-			return similarityResult{}, err
-		}
+	if err := ctx.Err(); err != nil {
+		return similarityResult{}, err
 	}
 	if budget == nil {
 		budget = newSimilarityBudget()
@@ -374,10 +147,8 @@ func compareSimilarityDocs(
 		small, large = large, small
 	}
 	if len(small) > pair.remaining() {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return similarityResult{}, err
-			}
+		if err := ctx.Err(); err != nil {
+			return similarityResult{}, err
 		}
 		return similarityResult{upperBound: lenUpper, bounded: true}, nil
 	}
@@ -409,20 +180,16 @@ func compareSimilarityDocs(
 	availAfterB2J := pair.remaining()
 	if b.b2j == nil {
 		if b.b2jBounded || len(b.lines) > budget.totalRemaining {
-			if ctx != nil {
-				if err := ctx.Err(); err != nil {
-					return similarityResult{}, err
-				}
+			if err := ctx.Err(); err != nil {
+				return similarityResult{}, err
 			}
 			return similarityResult{upperBound: quickRatio, bounded: true}, nil
 		}
 		availAfterB2J = min(pair.pairRemaining, budget.totalRemaining-len(b.lines))
 	}
 	if minFirstPassWork > int64(availAfterB2J) {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return similarityResult{}, err
-			}
+		if err := ctx.Err(); err != nil {
+			return similarityResult{}, err
 		}
 		return similarityResult{upperBound: quickRatio, bounded: true}, nil
 	}
@@ -475,10 +242,8 @@ func compareSimilarityDocs(
 			endIdx := startIdx + sort.SearchInts(positions[startIdx:], cur.bhi)
 			spanMatches := endIdx - startIdx
 			if spanMatches > pair.remaining() {
-				if ctx != nil {
-					if err := ctx.Err(); err != nil {
-						return similarityResult{}, err
-					}
+				if err := ctx.Err(); err != nil {
+					return similarityResult{}, err
 				}
 				return similarityResult{upperBound: quickRatio, bounded: true}, nil
 			}

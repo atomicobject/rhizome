@@ -524,3 +524,15 @@ func TestStableIDRepetitiveNoteFallbackPreservesUnchangedAndNormalRenames(t *tes
 		t.Fatalf("ordinary unambiguous edited rename lost stable ID alongside repetitive note")
 	}
 }
+
+func textSimilarity(ctx context.Context, a, b []byte, budget *similarityBudget) (similarityResult, error) {
+	docA, err := newSimilarityDoc(ctx, a)
+	if err != nil {
+		return similarityResult{}, err
+	}
+	docB, err := newSimilarityDoc(ctx, b)
+	if err != nil {
+		return similarityResult{}, err
+	}
+	return compareSimilarityDocs(ctx, docA, docB, budget)
+}
