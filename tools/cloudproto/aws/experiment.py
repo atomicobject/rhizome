@@ -9,7 +9,7 @@ import signal
 import sys
 import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from safety import REGION, Limits, forecast, preflight, verify_account
@@ -17,6 +17,31 @@ from safety import REGION, Limits, forecast, preflight, verify_account
 
 def report(event, **fields):
     print(json.dumps({"event": event, **fields}, allow_nan=False), flush=True)
+
+
+@contextmanager
+def isolated_docker(account):
+    previous = os.environ.get("DOCKER_CONFIG")
+    source = Path(previous) if previous else Path.home() / ".docker"
+    with tempfile.TemporaryDirectory(prefix="rzm-ecr-") as directory:
+        root = Path(directory)
+        buildx = source / "cli-plugins" / "docker-buildx"
+        if buildx.is_file() and os.access(buildx, os.X_OK):
+            (root / "cli-plugins").mkdir(mode=0o700)
+            (root / "cli-plugins/docker-buildx").symlink_to(buildx.resolve())
+        # Docker auto-selects the host keychain when no registry is configured.
+        registry = f"{account}.dkr.ecr.{REGION}.amazonaws.com"
+        config = root / "config.json"
+        config.write_text(json.dumps({"auths": {registry: {}}}))
+        config.chmod(0o600)
+        os.environ["DOCKER_CONFIG"] = directory
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop("DOCKER_CONFIG", None)
+            else:
+                os.environ["DOCKER_CONFIG"] = previous
 
 
 def settings(args):
@@ -198,14 +223,7 @@ def execute(args):
     try:
         with ExitStack() as cleanup:
             if opt.runtime == "managed":
-                previous = os.environ.get("DOCKER_CONFIG")
-                if previous is None:
-                    cleanup.callback(os.environ.pop, "DOCKER_CONFIG", None)
-                else:
-                    cleanup.callback(os.environ.__setitem__, "DOCKER_CONFIG", previous)
-                os.environ["DOCKER_CONFIG"] = cleanup.enter_context(
-                    tempfile.TemporaryDirectory(prefix="rzm-ecr-")
-                )
+                cleanup.enter_context(isolated_docker(opt.account))
             cleanup.callback(close_guard, guard)
             cleanup.callback(limits.begin_cleanup)
             cleanup.callback(signal.alarm, 0)

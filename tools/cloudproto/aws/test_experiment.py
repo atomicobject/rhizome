@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from experiment import close_guard, execute
+from experiment import close_guard, execute, isolated_docker
 
 
 class ExperimentTests(unittest.TestCase):
@@ -66,6 +67,23 @@ class ExperimentTests(unittest.TestCase):
         execute([])
         self.sdk.Session.assert_not_called()
         self.guard.Guard.assert_not_called()
+
+    def test_buildx_available_without_importing_host_auth(self):
+        source = self.home / "docker"
+        plugins = source / "cli-plugins"
+        plugins.mkdir(parents=True)
+        binary = plugins / "docker-buildx"
+        binary.touch(mode=0o700)
+        (source / "config.json").write_text('{"credsStore":"host"}')
+        with patch.dict(os.environ, DOCKER_CONFIG=str(source)):
+            with self.assertRaises(KeyboardInterrupt), isolated_docker("0" * 12):
+                root = Path(os.environ["DOCKER_CONFIG"])
+                self.assertTrue((root / "cli-plugins/docker-buildx").samefile(binary))
+                config = json.loads((root / "config.json").read_text())
+                self.assertEqual(config, {"auths": {"000000000000.dkr.ecr.us-east-1.amazonaws.com": {}}})
+                raise KeyboardInterrupt
+            self.assertEqual(os.environ["DOCKER_CONFIG"], str(source))
+            self.assertFalse(root.exists())
 
     def test_rehearsal_failure_prevents_workload(self):
         self.instance.rehearse.side_effect = RuntimeError
