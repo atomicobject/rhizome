@@ -787,9 +787,11 @@ class _FakeECS:
     def __init__(self, aws: FakeAWS) -> None:
         self._aws = aws
 
-    def describe_capacity_providers(self, *, capacityProviders: list[str], cluster: str) -> dict[str, Any]:
-        self._aws.record("ecs", "describe_capacity_providers", {"capacityProviders": capacityProviders, "cluster": cluster})
-        return {"capacityProviders": [self._aws.capacity_providers[c] for c in capacityProviders if c in self._aws.capacity_providers]}
+    def describe_capacity_providers(self, *, cluster: str) -> dict[str, Any]:
+        self._aws.record("ecs", "describe_capacity_providers", {"cluster": cluster})
+        return {"capacityProviders": [
+            cp for cp in self._aws.capacity_providers.values() if cp["cluster"] == cluster
+        ]}
 
     def register_task_definition(self, **kwargs: Any) -> dict[str, Any]:
         self._aws.record("ecs", "register_task_definition", kwargs)

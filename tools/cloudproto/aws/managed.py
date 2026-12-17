@@ -1575,12 +1575,10 @@ class Managed:
             self._sleep(self._poll_interval_s)
 
     def _verify_capacity_provider(self) -> None:
-        resp = self._ecs.describe_capacity_providers(
-            capacityProviders=[self.capacity_provider_name],
-            cluster=self.cluster_name,
-        )
-        cps = resp.get("capacityProviders") or []
-        if len(cps) != 1:
+        # ECS rejects a cluster selector combined with a provider list.
+        resp = self._ecs.describe_capacity_providers(cluster=self.cluster_name)
+        cps = [cp for cp in resp.get("capacityProviders", []) if cp.get("name") == self.capacity_provider_name]
+        if resp.get("failures") or resp.get("nextToken") or len(cps) != 1:
             raise HostCapError(f"capacity provider {self.capacity_provider_name!r} not found")
         cp = cps[0]
         if cp.get("status") != "ACTIVE":
