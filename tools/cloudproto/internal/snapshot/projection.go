@@ -9,11 +9,11 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax/sectionparse"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
-	"github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readindex"
 )
 
 func verifyStandaloneCopyV2(ctx context.Context, verifyDBPath string, notes []sourceNote) error {
-	st, err := store.OpenReadOnlyExisting(verifyDBPath, ctx, sqliteutil.Options{MaxOpenConns: 1, MaxIdleConns: 1})
+	st, err := readindex.OpenReadOnlyExisting(verifyDBPath, ctx, sqliteutil.Options{MaxOpenConns: 1, MaxIdleConns: 1})
 	if err != nil {
 		return fmt.Errorf("%w: open standalone copy: %w", ErrDatabaseMismatch, err)
 	}
@@ -56,7 +56,7 @@ type expectedFTSDocSection struct {
 	body  string
 }
 
-func verifyDatabaseAndLexicalV2(ctx context.Context, st *store.Store, expected map[string]noteExpectation, notes []decodedNote) error {
+func verifyDatabaseAndLexicalV2(ctx context.Context, st *readindex.Index, expected map[string]noteExpectation, notes []decodedNote) error {
 	if err := verifyDatabaseAgainstNotes(ctx, st, expected); err != nil {
 		return err
 	}

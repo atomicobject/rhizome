@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
-	"github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readindex"
 )
 
 const offlineVaultConfig = `notes:
@@ -308,7 +308,7 @@ func readBoundedStandaloneDB(dbPath string) ([]byte, error) {
 }
 
 func verifyStandaloneCopy(ctx context.Context, verifyDBPath, vault, revision string, notes []sourceNote) error {
-	st, err := store.OpenReadOnlyExisting(verifyDBPath, ctx, sqliteutil.Options{MaxOpenConns: 1, MaxIdleConns: 1})
+	st, err := readindex.OpenReadOnlyExisting(verifyDBPath, ctx, sqliteutil.Options{MaxOpenConns: 1, MaxIdleConns: 1})
 	if err != nil {
 		return fmt.Errorf("%w: open standalone copy: %w", ErrDatabaseMismatch, err)
 	}
@@ -328,7 +328,7 @@ func verifyStandaloneCopy(ctx context.Context, verifyDBPath, vault, revision str
 	return verifyLexicalHits(ctx, st, vault, revision, len(notes))
 }
 
-func verifyLexicalHits(ctx context.Context, st *store.Store, vault, revision string, count int) error {
+func verifyLexicalHits(ctx context.Context, st *readindex.Index, vault, revision string, count int) error {
 	probeIndices := []int{0}
 	if count > 2 {
 		probeIndices = append(probeIndices, count/2)
@@ -338,7 +338,7 @@ func verifyLexicalHits(ctx context.Context, st *store.Store, vault, revision str
 	}
 	for _, idx := range probeIndices {
 		query := fixtureQuery(vault, revision, idx)
-		rows, err := st.SearchIntelFTSFiltered(ctx, query, 10, store.IntelSearchFilters{Types: []string{"note"}})
+		rows, err := st.SearchNoteFTS(ctx, query, 10)
 		if err != nil {
 			return fmt.Errorf("%w: lexical verification query failed: %w", ErrDatabaseMismatch, err)
 		}

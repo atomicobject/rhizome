@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
-	"github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readindex"
 )
 
 type noteExpectation struct {
@@ -26,7 +26,7 @@ type noteExpectation struct {
 type Reader struct {
 	mu        sync.RWMutex
 	closed    bool
-	store     *store.Store
+	store     *readindex.Index
 	tempDir   string
 	pathToID  map[string]string
 	notesByID map[string][]byte
@@ -108,7 +108,7 @@ func Open(ctx context.Context, vault, revision string, key Key, ciphertext []byt
 		return nil, timings, fmt.Errorf("snapshot: secure reader directory: %w", err)
 	}
 
-	var st *store.Store
+	var st *readindex.Index
 	cleanup := true
 	defer func() {
 		if cleanup {
@@ -130,7 +130,7 @@ func Open(ctx context.Context, vault, revision string, key Key, ciphertext []byt
 	timings.Write = time.Since(writeStart)
 
 	openStart := time.Now()
-	st, err = store.OpenReadOnlyExisting(dbPath, ctx, sqliteutil.Options{
+	st, err = readindex.OpenReadOnlyExisting(dbPath, ctx, sqliteutil.Options{
 		MaxOpenConns: 8,
 		MaxIdleConns: 4,
 	})
@@ -212,12 +212,7 @@ func (r *Reader) Search(ctx context.Context, query string) ([]string, error) {
 		return nil, ErrReaderClosed
 	}
 
-	rows, err := r.store.SearchIntelFTSFiltered(
-		ctx,
-		trimmed,
-		maxSearchResults*searchFetchFactor,
-		store.IntelSearchFilters{Types: []string{"note"}},
-	)
+	rows, err := r.store.SearchNoteFTS(ctx, trimmed, maxSearchResults*searchFetchFactor)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: search failed: %w", err)
 	}
@@ -297,7 +292,7 @@ func writeReadOnlyFile(dst string, data []byte) error {
 	return nil
 }
 
-func verifyDatabaseAgainstNotes(ctx context.Context, st *store.Store, expected map[string]noteExpectation) error {
+func verifyDatabaseAgainstNotes(ctx context.Context, st *readindex.Index, expected map[string]noteExpectation) error {
 	if err := st.CheckIntegrity(ctx); err != nil {
 		return fmt.Errorf("%w: integrity check: %w", ErrDatabaseMismatch, err)
 	}
@@ -334,7 +329,7 @@ func verifyDatabaseAgainstNotes(ctx context.Context, st *store.Store, expected m
 		if !ok {
 			return fmt.Errorf("%w: indexed note absent from payload", ErrDatabaseMismatch)
 		}
-		if row.Projection.Status != store.NoteProjectionStatusCurrent {
+		if row.Projection.Status != readindex.NoteProjectionStatusCurrent {
 			return fmt.Errorf("%w: note projection not current", ErrDatabaseMismatch)
 		}
 		if row.ContentHash != want.sha256Hex || row.Projection.SourceContentHash != want.sha256Hex {

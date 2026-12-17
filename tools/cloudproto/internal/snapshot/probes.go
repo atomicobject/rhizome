@@ -8,18 +8,18 @@ import (
 	"unicode"
 
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
-	"github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readindex"
 )
 
 func verifyPositiveLexicalMatches(
 	ctx context.Context,
-	st *store.Store,
+	st *readindex.Index,
 	expected map[string]noteExpectation,
 	notes []decodedNote,
 	sectionsByNote map[string][]expectedDocSection,
 ) error {
 	if len(notes) == 0 {
-		rows, err := st.SearchIntelFTSFiltered(ctx, "notes", 10, store.IntelSearchFilters{Types: []string{"note"}})
+		rows, err := st.SearchNoteFTS(ctx, "notes", 10)
 		if err != nil {
 			return fmt.Errorf("%w: empty vault lexical probe failed: %w", ErrDatabaseMismatch, err)
 		}
@@ -99,14 +99,14 @@ func verifyPositiveLexicalMatches(
 		return fmt.Errorf("%w: commit lexical verification tx: %w", ErrDatabaseMismatch, err)
 	}
 
-	// Also exercise the full SearchIntelFTSFiltered retrieval path on
+	// Also exercise the full SearchNoteFTS retrieval path on
 	// representative notes without assuming synthetic sentinels.
 	probeLimit := maxSearchResults * searchFetchFactor
 	probeIndices := selectRepresentativeProbeIndices(len(notes), chosenToken, docFreq)
 	for _, idx := range probeIndices {
 		notePath := notes[idx].path
 		query := chosenToken[idx]
-		rows, err := st.SearchIntelFTSFiltered(ctx, query, probeLimit, store.IntelSearchFilters{Types: []string{"note"}})
+		rows, err := st.SearchNoteFTS(ctx, query, probeLimit)
 		if err != nil {
 			return fmt.Errorf("%w: lexical search probe failed at index %d: %w", ErrDatabaseMismatch, idx, err)
 		}
