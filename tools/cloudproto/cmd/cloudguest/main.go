@@ -15,7 +15,7 @@ import (
 
 const liveRecipientPath = "/recipient"
 
-var errUsage = errors.New("usage: cloudguest --vault ID --issuer HEX")
+var errUsage = errors.New("usage: cloudguest (--vault ID | --pooled) --issuer HEX")
 
 type guestOptions struct {
 	recipientPath string
@@ -44,7 +44,9 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 	fs.SetOutput(io.Discard)
 
 	var vault, issuerHex string
+	var pooled bool
 	fs.StringVar(&vault, "vault", "", "measured vault ID")
+	fs.BoolVar(&pooled, "pooled", false, "pooled prebooted v2 guest mode")
 	fs.StringVar(&issuerHex, "issuer", "", "measured issuer Ed25519 public key hex")
 
 	if err := fs.Parse(args); err != nil {
@@ -53,8 +55,14 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 	if fs.NArg() != 0 {
 		return fmt.Errorf("%w: unexpected positional arguments", errUsage)
 	}
-	if err := confidential.ValidateLabel(vault); err != nil {
-		return fmt.Errorf("%w: invalid --vault", errUsage)
+	if pooled {
+		if vault != "" {
+			return fmt.Errorf("%w: --vault cannot be combined with --pooled", errUsage)
+		}
+	} else {
+		if err := confidential.ValidateLabel(vault); err != nil {
+			return fmt.Errorf("%w: invalid --vault", errUsage)
+		}
 	}
 	issuerPub, err := confidential.ParseIssuerPublicKeyHex(issuerHex)
 	if err != nil {
@@ -77,6 +85,25 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 	if recipientPath == "" {
 		recipientPath = liveRecipientPath
 	}
+
+	if pooled {
+		recipient, err := confidential.StartPooledProcessRecipient(recipientPath)
+		if err != nil {
+			return fmt.Errorf("cloudguest: start pooled recipient helper: %w", err)
+		}
+		guest, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
+			Issuer:        issuerPub,
+			Recipient:     recipient,
+			TmpDir:        tmpDir,
+			VerifyScratch: verifyScratch,
+		})
+		if err != nil {
+			_ = recipient.Close()
+			return fmt.Errorf("cloudguest: init pooled guest: %w", err)
+		}
+		return guest.ServeStdio(ctx, in, out)
+	}
+
 	recipient, err := confidential.StartProcessRecipient(recipientPath)
 	if err != nil {
 		return fmt.Errorf("cloudguest: start recipient helper: %w", err)

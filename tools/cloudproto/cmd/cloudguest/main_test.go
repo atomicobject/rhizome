@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -127,6 +128,10 @@ func TestCloudguestArgumentValidation(t *testing.T) {
 		{"unknown flag recipient", []string{"--vault", "alpha", "--issuer", issuerHex, "--recipient", "/tmp/fake"}},
 		{"unknown flag debug", []string{"--vault", "alpha", "--issuer", issuerHex, "--debug"}},
 		{"positional arg", []string{"--vault", "alpha", "--issuer", issuerHex, "extra"}},
+		{"pooled missing issuer", []string{"--pooled"}},
+		{"pooled with vault", []string{"--pooled", "--vault", "alpha", "--issuer", issuerHex}},
+		{"pooled bad issuer", []string{"--pooled", "--issuer", "abcd"}},
+		{"pooled extra arg", []string{"--pooled", "--issuer", issuerHex, "extra"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := runGuest(context.Background(), tc.args, strings.NewReader(""), io.Discard, guestOptions{
@@ -431,5 +436,341 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 	gotBody, _ := base64.StdEncoding.DecodeString(readOut["body"].(string))
 	if !bytes.Equal(gotBody, wantBody0) {
 		t.Fatal("exact note bytes mismatch from real guest binary")
+	}
+}
+
+func TestCloudguestPooledWithExternalTestRecipientSubprocess(t *testing.T) {
+	cli := resolveTestCLI(t)
+	repoRoot, err := findRepoRoot()
+	if err != nil {
+		t.Fatalf("find repo root: %v", err)
+	}
+
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
+
+	recBin := filepath.Join(tmp, "testrecipient")
+	buildCmd := exec.Command("go", "build", "-mod=vendor", "-tags", "cloudproto_test_recipient", "-o", recBin, "./tools/cloudproto/cmd/cloudguest/testrecipient")
+	buildCmd.Dir = repoRoot
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("build testrecipient: %v\n%s", err, out)
+	}
+
+	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
+	if err != nil {
+		t.Fatalf("snapshot.Build: %v", err)
+	}
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ed25519: %v", err)
+	}
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- runGuest(context.Background(), []string{
+			"--pooled",
+			"--issuer", hex.EncodeToString(pub),
+		}, inR, outW, guestOptions{
+			recipientPath: recBin,
+			verifyScratch: func(string) error { return nil },
+		})
+		_ = outW.Close()
+		_ = inR.Close()
+	}()
+
+	exercisePooledPipeGuest(t, inW, outR, priv, "offline-pooled-run", "alpha", "r1", keyA1, ctA1)
+
+	_ = inW.Close()
+	if err := <-errCh; err != nil {
+		t.Fatalf("pooled runGuest exited with error: %v", err)
+	}
+}
+
+func writeTestFrame(t *testing.T, w io.Writer, payload []byte) {
+	t.Helper()
+	var hdr [4]byte
+	binary.BigEndian.PutUint32(hdr[:], uint32(len(payload)))
+	if _, err := w.Write(hdr[:]); err != nil {
+		t.Fatalf("write frame hdr: %v", err)
+	}
+	if _, err := w.Write(payload); err != nil {
+		t.Fatalf("write frame payload: %v", err)
+	}
+}
+
+func readTestFrame(t *testing.T, r io.Reader) []byte {
+	t.Helper()
+	var hdr [4]byte
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		t.Fatalf("read frame hdr: %v", err)
+	}
+	n := binary.BigEndian.Uint32(hdr[:])
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		t.Fatalf("read frame body: %v", err)
+	}
+	return buf
+}
+
+func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.PrivateKey, run, vault, rev string, vaultKey snapshot.Key, ciphertext []byte) {
+	t.Helper()
+	sendJSON := func(msg map[string]any) {
+		raw, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatalf("marshal msg: %v", err)
+		}
+		writeTestFrame(t, w, raw)
+	}
+	recvJSON := func() map[string]any {
+		raw := readTestFrame(t, r)
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("unmarshal reply %q: %v", string(raw), err)
+		}
+		return out
+	}
+
+	hello := recvJSON()
+	if hello["ok"] != true || hello["op"] != confidential.OpHello {
+		t.Fatalf("unexpected hello: %+v", hello)
+	}
+	fpHex := hello["fingerprint"].(string)
+	chHex := hello["challenge"].(string)
+	fpBytes, err := confidential.DecodeHex32(fpHex)
+	if err != nil {
+		t.Fatalf("bad fingerprint: %v", err)
+	}
+	chBytes, err := confidential.DecodeHex32(chHex)
+	if err != nil {
+		t.Fatalf("bad challenge: %v", err)
+	}
+
+	var attestNonce [32]byte
+	_, _ = rand.Read(attestNonce[:])
+	binding := confidential.SessionBinding{
+		Run:        run,
+		Vault:      vault,
+		Revision:   rev,
+		Lease:      "lease-pooled-1",
+		Generation: 1,
+		SessionID:  "session-pooled-1",
+	}
+	assignTr := confidential.AssignTranscriptV2(confidential.AssignParamsV2{
+		SessionBinding:      binding,
+		RecipientKeyHash:    fpBytes,
+		AssignmentChallenge: chBytes,
+		AttestNonce:         attestNonce,
+	})
+	sendJSON(map[string]any{
+		"v":            confidential.PooledProtocolVersion,
+		"op":           confidential.OpAssign,
+		"run":          binding.Run,
+		"vault":        binding.Vault,
+		"revision":     binding.Revision,
+		"lease":        binding.Lease,
+		"generation":   binding.Generation,
+		"session_id":   binding.SessionID,
+		"fingerprint":  fpHex,
+		"challenge":    chHex,
+		"attest_nonce": base64.StdEncoding.EncodeToString(attestNonce[:]),
+		"signature":    base64.StdEncoding.EncodeToString(ed25519.Sign(priv, assignTr)),
+	})
+	assignResp := recvJSON()
+	if assignResp["ok"] != true {
+		t.Fatalf("assign failed: %+v", assignResp)
+	}
+	pubDER, _ := base64.StdEncoding.DecodeString(assignResp["public_key"].(string))
+	if sha256.Sum256(pubDER) != fpBytes {
+		t.Fatal("assign public_key hash mismatch with hello fingerprint")
+	}
+	docBytes, _ := base64.StdEncoding.DecodeString(assignResp["document"].(string))
+	var docMap map[string]any
+	_ = json.Unmarshal(docBytes, &docMap)
+	if docMap["run"] != run || docMap["vault"] != vault || docMap["pcr16_locked"] != true {
+		t.Fatalf("test attestation did not bind run/vault/pcr16: %+v", docMap)
+	}
+	parsedPub, _ := x509.ParsePKIXPublicKey(pubDER)
+	rsaPub := parsedPub.(*rsa.PublicKey)
+
+	var secret [32]byte
+	_, _ = rand.Read(secret[:])
+	chalEnv, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, rsaPub, secret[:], []byte(testEnvelopeLabel))
+	chalEnvHash := sha256.Sum256(chalEnv)
+	chalTr := confidential.ChallengeTranscriptV2(confidential.ChallengeParamsV2{
+		SessionBinding:        binding,
+		RecipientKeyHash:      fpBytes,
+		AssignmentChallenge:   chBytes,
+		AttestNonce:           attestNonce,
+		ChallengeEnvelopeHash: chalEnvHash,
+	})
+	chalTransHash := sha256.Sum256(chalTr)
+	keys, err := confidential.DerivePooledSessionKeys(secret, chalTransHash)
+	if err != nil {
+		t.Fatalf("derive pooled keys: %v", err)
+	}
+	sendJSON(map[string]any{
+		"v":          confidential.PooledProtocolVersion,
+		"op":         confidential.OpChallenge,
+		"lease":      binding.Lease,
+		"session_id": binding.SessionID,
+		"envelope":   base64.StdEncoding.EncodeToString(chalEnv),
+		"signature":  base64.StdEncoding.EncodeToString(ed25519.Sign(priv, chalTr)),
+	})
+	chalResp := recvJSON()
+	if chalResp["ok"] != true {
+		t.Fatalf("challenge failed: %+v", chalResp)
+	}
+	hsSlice, _ := base64.StdEncoding.DecodeString(chalResp["guest_challenge"].(string))
+	var hsNonce [32]byte
+	copy(hsNonce[:], hsSlice)
+	gotProof, _ := base64.StdEncoding.DecodeString(chalResp["proof"].(string))
+	wantProof := confidential.ComputeProofV2(keys.ProofKey, chalTransHash, hsNonce)
+	if !hmac.Equal(gotProof, wantProof[:]) {
+		t.Fatal("pooled proof mismatch")
+	}
+
+	vaultEnv, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, rsaPub, vaultKey[:], []byte(testEnvelopeLabel))
+	ctHash := sha256.Sum256(ciphertext)
+	openTr := confidential.OpenTranscriptV2(confidential.OpenParamsV2{
+		SessionBinding:        binding,
+		RecipientKeyHash:      fpBytes,
+		AssignmentChallenge:   chBytes,
+		ChallengeEnvelopeHash: chalEnvHash,
+		VaultKeyEnvelopeHash:  sha256.Sum256(vaultEnv),
+		CiphertextHash:        ctHash,
+		CiphertextLen:         uint64(len(ciphertext)),
+		HandshakeNonce:        hsNonce,
+	})
+	openDone := make(chan struct{})
+	go func() {
+		defer close(openDone)
+		sendJSON(map[string]any{
+			"v":                 confidential.PooledProtocolVersion,
+			"op":                confidential.OpOpen,
+			"lease":             binding.Lease,
+			"session_id":        binding.SessionID,
+			"envelope":          base64.StdEncoding.EncodeToString(vaultEnv),
+			"ciphertext_len":    len(ciphertext),
+			"ciphertext_sha256": hex.EncodeToString(ctHash[:]),
+			"signature":         base64.StdEncoding.EncodeToString(ed25519.Sign(priv, openTr)),
+		})
+		writeTestFrame(t, w, ciphertext)
+	}()
+	openResp := recvJSON()
+	<-openDone
+	if openResp["ok"] != true || openResp["done"] != true {
+		t.Fatalf("pooled open failed: %+v", openResp)
+	}
+	ackCT, _ := base64.StdEncoding.DecodeString(openResp["ciphertext"].(string))
+	ackPlain, err := confidential.OpenAESGCM(
+		keys.G2CKey,
+		confidential.DeriveDirectionalNonceV2(keys.G2CIV, 0x02, 0),
+		ackCT,
+		confidential.OpenAckAADV2(binding, ctHash, hsNonce),
+	)
+	if err != nil {
+		t.Fatalf("decrypt open ack: %v", err)
+	}
+	var ackMap map[string]any
+	_ = json.Unmarshal(ackPlain, &ackMap)
+	snSlice, _ := base64.StdEncoding.DecodeString(ackMap["session_nonce"].(string))
+	var sessionNonce [32]byte
+	copy(sessionNonce[:], snSlice)
+
+	doOp := func(seq uint64, op, value string) map[string]any {
+		var reqNonce [16]byte
+		_, _ = rand.Read(reqNonce[:])
+		now := time.Now()
+		digest := confidential.RequestDigestV2(op, value)
+		gt := confidential.GrantTranscriptV2(confidential.GrantParamsV2{
+			SessionBinding:   binding,
+			RecipientKeyHash: fpBytes,
+			Subject:          "u1",
+			Operation:        op,
+			Seq:              seq,
+			RequestDigest:    digest,
+			SessionNonce:     sessionNonce,
+			RequestNonce:     reqNonce,
+			IssuedAtMS:       now.UnixMilli(),
+			ExpiresAtMS:      now.Add(confidential.DefaultGrantTTL).UnixMilli(),
+		})
+		innerBytes, _ := json.Marshal(map[string]any{
+			"grant": map[string]any{
+				"run":                binding.Run,
+				"vault":              binding.Vault,
+				"revision":           binding.Revision,
+				"lease":              binding.Lease,
+				"generation":         binding.Generation,
+				"session_id":         binding.SessionID,
+				"recipient_key_hash": fpHex,
+				"subject":            "u1",
+				"operation":          op,
+				"seq":                seq,
+				"request_digest":     hex.EncodeToString(digest[:]),
+				"session_nonce":      base64.StdEncoding.EncodeToString(sessionNonce[:]),
+				"request_nonce":      base64.StdEncoding.EncodeToString(reqNonce[:]),
+				"issued_at_ms":       now.UnixMilli(),
+				"expires_at_ms":      now.Add(confidential.DefaultGrantTTL).UnixMilli(),
+				"signature":          base64.StdEncoding.EncodeToString(ed25519.Sign(priv, gt)),
+			},
+			"value": value,
+		})
+		sealed, err := confidential.SealAESGCM(
+			keys.C2GKey,
+			confidential.DeriveDirectionalNonceV2(keys.C2GIV, 0x01, seq),
+			innerBytes,
+			confidential.RequestAADV2(binding, seq),
+		)
+		if err != nil {
+			t.Fatalf("seal req: %v", err)
+		}
+		sendJSON(map[string]any{
+			"v":          confidential.PooledProtocolVersion,
+			"op":         confidential.OpRequest,
+			"lease":      binding.Lease,
+			"session_id": binding.SessionID,
+			"seq":        seq,
+			"ciphertext": base64.StdEncoding.EncodeToString(sealed),
+		})
+		resp := recvJSON()
+		if resp["ok"] != true {
+			t.Fatalf("request %s failed: %+v", op, resp)
+		}
+		rc, _ := base64.StdEncoding.DecodeString(resp["ciphertext"].(string))
+		plain, err := confidential.OpenAESGCM(
+			keys.G2CKey,
+			confidential.DeriveDirectionalNonceV2(keys.G2CIV, 0x02, seq),
+			rc,
+			confidential.ResponseAADV2(binding, seq, digest, reqNonce),
+		)
+		if err != nil {
+			t.Fatalf("decrypt resp: %v", err)
+		}
+		var out map[string]any
+		_ = json.Unmarshal(plain, &out)
+		return out
+	}
+
+	q0, wantBody0 := snapshot.Fixture(vault, rev, 0)
+	searchOut := doOp(1, confidential.ActionSearch, q0)
+	if searchOut["ok"] != true {
+		t.Fatalf("search failed: %+v", searchOut)
+	}
+	ids := searchOut["ids"].([]any)
+	if len(ids) != 1 {
+		t.Fatalf("expected 1 hit, got %v", ids)
+	}
+	readOut := doOp(2, confidential.ActionRead, ids[0].(string))
+	if readOut["ok"] != true {
+		t.Fatalf("read failed: %+v", readOut)
+	}
+	gotBody, _ := base64.StdEncoding.DecodeString(readOut["body"].(string))
+	if !bytes.Equal(gotBody, wantBody0) {
+		t.Fatal("exact note bytes mismatch from pooled guest")
 	}
 }

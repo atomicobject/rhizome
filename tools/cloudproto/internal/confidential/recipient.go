@@ -26,6 +26,33 @@ type Recipient interface {
 	Close() error
 }
 
+type PooledRecipient interface {
+	Recipient
+	Prepare(ctx context.Context) (publicKey []byte, err error)
+	Bind(ctx context.Context, run, vault string) error
+}
+
+type recipientPrepareRequest struct {
+	Op string `json:"op"`
+}
+
+type recipientPrepareResponse struct {
+	OK        bool   `json:"ok"`
+	PublicKey string `json:"public_key,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+type recipientBindRequest struct {
+	Op    string `json:"op"`
+	Run   string `json:"run"`
+	Vault string `json:"vault"`
+}
+
+type recipientBindResponse struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
 type recipientAttestRequest struct {
 	Nonce string `json:"nonce"`
 }
@@ -55,10 +82,18 @@ type ProcessRecipient struct {
 }
 
 func StartProcessRecipient(binaryPath string) (*ProcessRecipient, error) {
+	return startProcessRecipient(binaryPath)
+}
+
+func StartPooledProcessRecipient(binaryPath string) (*ProcessRecipient, error) {
+	return startProcessRecipient(binaryPath, "--pooled")
+}
+
+func startProcessRecipient(binaryPath string, args ...string) (*ProcessRecipient, error) {
 	if binaryPath == "" || !filepath.IsAbs(binaryPath) {
 		return nil, fmt.Errorf("%w: recipient path must be absolute", ErrInvalidInput)
 	}
-	cmd := exec.Command(binaryPath)
+	cmd := exec.Command(binaryPath, args...)
 	cmd.Env = []string{}
 	cmd.Stderr = io.Discard
 
@@ -88,6 +123,98 @@ func StartProcessRecipient(binaryPath string) (*ProcessRecipient, error) {
 		stdout: bufio.NewReaderSize(stdoutPipe, 64<<10),
 		waitCh: waitCh,
 	}, nil
+}
+
+func (r *ProcessRecipient) Prepare(ctx context.Context) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil, ErrRecipientClosed
+	}
+
+	payload, err := json.Marshal(recipientPrepareRequest{Op: "prepare"})
+	if err != nil {
+		return nil, err
+	}
+
+	line, err := r.roundTripLocked(ctx, payload)
+	if err != nil {
+		return nil, err
+	}
+
+	var resp recipientPrepareResponse
+	if err := decodeStrictJSON(line, &resp); err != nil {
+		r.terminateLocked()
+		return nil, ErrRecipientProtocol
+	}
+	if resp.Error != "" || !resp.OK {
+		r.terminateLocked()
+		return nil, ErrRecipientProtocol
+	}
+
+	pubKey, err := DecodeBase64Strict(resp.PublicKey, MaxPublicKeyBytes)
+	if err != nil {
+		r.terminateLocked()
+		return nil, ErrRecipientProtocol
+	}
+	if err := ValidateRSAPublicKeySPKI(pubKey); err != nil {
+		r.terminateLocked()
+		return nil, ErrRecipientProtocol
+	}
+	return pubKey, nil
+}
+
+func (r *ProcessRecipient) Bind(ctx context.Context, run, vault string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := ValidateLabel(run); err != nil {
+		return err
+	}
+	if err := ValidateLabel(vault); err != nil {
+		return err
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return ErrRecipientClosed
+	}
+
+	payload, err := json.Marshal(recipientBindRequest{
+		Op:    "bind",
+		Run:   run,
+		Vault: vault,
+	})
+	if err != nil {
+		return err
+	}
+
+	line, err := r.roundTripLocked(ctx, payload)
+	if err != nil {
+		return err
+	}
+
+	var resp recipientBindResponse
+	if err := decodeStrictJSON(line, &resp); err != nil {
+		r.terminateLocked()
+		return ErrRecipientProtocol
+	}
+	if resp.Error != "" || !resp.OK {
+		r.terminateLocked()
+		return ErrRecipientProtocol
+	}
+	return nil
 }
 
 func (r *ProcessRecipient) Attest(ctx context.Context, nonce [32]byte) ([]byte, []byte, error) {

@@ -131,6 +131,53 @@ func TestRealStaticARM64GuestOfflineInDocker(t *testing.T) {
 	if stderrBuf.Len() != 0 {
 		t.Fatalf("expected clean empty stderr from healthy guest, got %q", stderrBuf.String())
 	}
+
+	// Pooled v2 mode checks on the exact same static scratch container image.
+	pooledNoTmpfs := exec.Command("docker", "run", "--rm", "--platform", "linux/arm64",
+		"--network=none", "--memory=512m", "--memory-swap=512m",
+		"-e", "TMPDIR=/",
+		imageTag, "--pooled", "--issuer", issuerHex,
+	)
+	if out, err := pooledNoTmpfs.CombinedOutput(); err == nil {
+		t.Fatalf("expected non-tmpfs pooled guest to fail closed, output=%s", out)
+	}
+
+	pooledBadCombo := exec.Command("docker", "run", "--rm", "--platform", "linux/arm64",
+		"--read-only", "--network=none", "--memory=512m", "--memory-swap=512m",
+		"--tmpfs", "/tmp:rw,noexec,nosuid,size=128m", "-e", "TMPDIR=/tmp",
+		imageTag, "--pooled", "--vault", "alpha", "--issuer", issuerHex,
+	)
+	if out, err := pooledBadCombo.Output(); err == nil || len(out) != 0 {
+		t.Fatalf("expected --pooled --vault failure with empty stdout, err=%v stdout=%q", err, out)
+	}
+
+	pooledCmd := exec.Command("docker", "run", "--rm", "-i", "--platform", "linux/arm64",
+		"--read-only", "--network=none", "--memory=512m", "--memory-swap=512m",
+		"--tmpfs", "/tmp:rw,noexec,nosuid,size=128m", "-e", "TMPDIR=/tmp",
+		imageTag, "--pooled", "--issuer", issuerHex,
+	)
+	pStdin, err := pooledCmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("pooled stdin pipe: %v", err)
+	}
+	pStdout, err := pooledCmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("pooled stdout pipe: %v", err)
+	}
+	var pStderr bytes.Buffer
+	pooledCmd.Stderr = &pStderr
+
+	if err := pooledCmd.Start(); err != nil {
+		t.Fatalf("start pooled docker guest: %v", err)
+	}
+	exercisePooledPipeGuest(t, pStdin, pStdout, priv, "docker-pooled-run", "alpha", "r1", keyA1, ctA1)
+	_ = pStdin.Close()
+	if err := pooledCmd.Wait(); err != nil {
+		t.Fatalf("pooled docker guest exited with error: %v (stderr=%q)", err, pStderr.String())
+	}
+	if pStderr.Len() != 0 {
+		t.Fatalf("expected clean empty stderr from healthy pooled guest, got %q", pStderr.String())
+	}
 }
 
 func copyFile(t *testing.T, src, dst string, mode os.FileMode) {
