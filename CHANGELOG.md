@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Opening an older index for writing now repairs empty vector tables that could prevent embeddings from saving. Background indexing pauses the affected work after a schema failure and keeps it queued for restart.
+
+- Indexing limits how much embedding work queues up when providers are busy. Ontology indexing can now use more than eight concurrent requests when the provider allows it.
+
 ## [v0.59.0] - 2026-12-14
 
 - Unified Agents, sidebar chat, and Tasks: **Notes** and **Agents** are now the two primary toolbar destinations (with **Ontology**, **Explorer**, **GraphQL**, and **Tasks** in the **More** menu across Web and Desktop). Sidebar chat adds multiple tabs with independent drafts and citations, immediate Agents rail updates, and **In sidebar** / **Back to note** continuity. Tasks live under **Agents** with an **All runs** view, **Needs you** filter, blocker-first status, verified delivery evidence, a per-vault delivery default (`tasks.defaultLand`), and one private conversation per task with separate drafts per run and for future instructions.

@@ -69,6 +69,16 @@ func repartitionIntelEmbeddingOwnersTx(ctx context.Context, tx *sql.Tx, chunkIDs
 
 	for _, dims := range dimensions {
 		table := intelVecTableName(dims)
+		exists, hasOwnerPartition, err := inspectIntelVecTableSchemaQuery(ctx, tx, table)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return intelSchemaDrift("missing vector table %s", table)
+		}
+		if !hasOwnerPartition {
+			return intelSchemaDrift("vector table %s is missing owner_type partition", table)
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+staging); err != nil {
 			return err
 		}

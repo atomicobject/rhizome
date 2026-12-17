@@ -8,34 +8,16 @@ import (
 )
 
 func validateIntelVecOwnerPartitionsTx(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT dimensions FROM intel_embeddings WHERE dimensions > 0 ORDER BY dimensions`)
+	targets, err := collectIntelVecPartitionTargets(ctx, tx)
 	if err != nil {
 		return err
 	}
-	var dimensions []int
-	for rows.Next() {
-		var dims int
-		if err := rows.Scan(&dims); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		dimensions = append(dimensions, dims)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	_ = rows.Close()
-	for _, dims := range dimensions {
-		table := intelVecTableName(dims)
-		exists, err := tableExistsQuery(ctx, tx, table)
-		if err != nil {
-			return err
-		}
-		if !exists {
+	for _, target := range targets {
+		table := intelVecTableName(target.dims)
+		if !target.physicalVecTable {
 			return intelSchemaDrift("missing vector table %s", table)
 		}
-		hasOwnerPartition, err := vecOwnerPartitionReadyTx(ctx, tx, table)
+		hasOwnerPartition, err := vecOwnerPartitionReadyQuery(ctx, tx, table)
 		if err != nil {
 			return err
 		}
@@ -46,14 +28,35 @@ func validateIntelVecOwnerPartitionsTx(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func vecOwnerPartitionReadyTx(ctx context.Context, tx *sql.Tx, table string) (bool, error) {
-	var ddl string
-	if err := tx.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&ddl); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
+func vecOwnerPartitionReadyQuery(ctx context.Context, q queryRower, table string) (bool, error) {
+	exists, hasOwnerPartition, err := inspectIntelVecTableSchemaQuery(ctx, q, table)
+	if err != nil || !exists {
 		return false, err
 	}
+	return hasOwnerPartition, nil
+}
+
+func inspectIntelVecTableSchemaQuery(ctx context.Context, q queryRower, table string) (exists bool, hasOwnerPartition bool, err error) {
+	var ddl string
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1`, table).Scan(&ddl); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, false, nil
+		}
+		return false, false, err
+	}
+	return true, ddlHasVecOwnerPartition(ddl), nil
+}
+
+func isCanonicalIntelVecDDL(ddl string) bool {
 	normalized := strings.ToLower(strings.Join(strings.Fields(ddl), " "))
-	return strings.Contains(normalized, "owner_type text partition key"), nil
+	return strings.HasPrefix(normalized, "create virtual table ") &&
+		(strings.Contains(normalized, "using vec0(") || strings.Contains(normalized, "using vec0 ") || strings.HasSuffix(normalized, "using vec0"))
+}
+
+func ddlHasVecOwnerPartition(ddl string) bool {
+	if !isCanonicalIntelVecDDL(ddl) {
+		return false
+	}
+	normalized := strings.ToLower(strings.Join(strings.Fields(ddl), " "))
+	return strings.Contains(normalized, "owner_type text partition key")
 }

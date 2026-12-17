@@ -123,7 +123,7 @@ func computeAndPublish[R derivedResult](s *derivedScheduler, ctx context.Context
 	}
 	if cache != nil && len(unpublished) > 0 {
 		if cacheErr := s.inLane(context.WithoutCancel(ctx), "derived_vector_cache", func(ctx context.Context) error { return cache(ctx, unpublished...) }); cacheErr != nil && ctx.Err() == nil {
-			watcherEvent(ctx, slog.LevelWarn, "derived.vector_cache_failed", append(derivedAttrs(tickets[0]), slog.String("error", cacheErr.Error()))...)
+			watcherEvent(ctx, slog.LevelWarn, "derived.vector_cache_failed", append(derivedAttrs(tickets[0]), slog.String("reason_code", classifyDerivedError(cacheErr)))...)
 		}
 	}
 	if publishErr != nil {

@@ -52,7 +52,8 @@ func (s *Store) UpsertEmbeddings(ctx context.Context, embeddings map[string]embe
 		vecExists := make(map[int]bool, len(dimsList))
 		for _, dims := range dimsList {
 			if !s.hasVecReadyForSchemaVer(txSchemaVer, dims) {
-				exists, err := tableExistsQuery(ctx, tx, intelVecTableName(dims))
+				table := intelVecTableName(dims)
+				exists, hasOwnerPartition, err := inspectIntelVecTableSchemaQuery(ctx, tx, table)
 				if err != nil {
 					return err
 				}
@@ -60,6 +61,8 @@ func (s *Store) UpsertEmbeddings(ctx context.Context, embeddings map[string]embe
 					if err := createIntelVecTable(ctx, tx, dims); err != nil {
 						return err
 					}
+				} else if !hasOwnerPartition {
+					return intelSchemaDrift("vector table %s is missing owner_type partition", table)
 				}
 				readyDims = append(readyDims, dims)
 			}

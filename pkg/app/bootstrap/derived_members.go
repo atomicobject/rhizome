@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -139,7 +140,7 @@ func (s *derivedScheduler) withLease(parent context.Context, members []codeancho
 		}
 		if len(dropped) > 0 {
 			if delayErr := s.watcher.intelStore.RetryDerivedWorkBatch(ctx, dropped, time.Now().Add(time.Second), false); delayErr != nil {
-				return delayErr
+				return errors.Join(err, delayErr)
 			}
 		}
 		s.members = live
