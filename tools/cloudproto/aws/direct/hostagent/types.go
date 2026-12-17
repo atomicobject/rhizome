@@ -263,7 +263,6 @@ type Runtime struct {
 
 	signalPIDFn  func(pid int, sig syscall.Signal) error
 	inspectPIDFn func(pid int) (procInfo, error)
-	listProcsFn  func() ([]procInfo, error)
 }
 
 func DefaultRuntime() *Runtime {

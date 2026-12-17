@@ -1396,17 +1396,6 @@ func TestStopSandboxFailClosedOwnershipAndRecovery(t *testing.T) {
 			t.Fatalf("state.json must be preserved on PID ownership mismatch: %v", err)
 		}
 
-		// Operator cleanup safely removes stale state without touching the unrelated process.
-		rc, got = runStopCLIJSON(t, rt, "cleanup", handle)
-		if rc != 0 || got["ok"] != true || got["handle"] != handle {
-			t.Fatalf("expected operator cleanup to succeed for stale recycled PID, got rc=%d %v", rc, got)
-		}
-		if !pidAlive(unrelated.pid) {
-			t.Fatalf("CleanupSandbox must never kill an unrelated process")
-		}
-		if _, err := os.Stat(sbDir); !os.IsNotExist(err) {
-			t.Fatalf("expected sbDir removed by operator cleanup, got %v", err)
-		}
 	})
 
 	t.Run("process_surviving_kill_refuses_and_preserves_state", func(t *testing.T) {
@@ -1567,59 +1556,4 @@ func TestStopSandboxFailClosedOwnershipAndRecovery(t *testing.T) {
 		}
 	})
 
-	t.Run("operator_cleanup_refuses_live_sandbox_process_then_cleans_corrupt_dir", func(t *testing.T) {
-		runDir := t.TempDir()
-		handle := "rzm-0123456789ab-opclean"
-		sbDir := filepath.Join(runDir, handle)
-		if err := os.MkdirAll(sbDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		cfgPath := filepath.Join(sbDir, "sandbox.json")
-		if err := os.WriteFile(cfgPath, []byte(`{}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		statePath := filepath.Join(sbDir, "state.json")
-		if err := os.WriteFile(statePath, []byte(`corrupt-json`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		liveFC := filepath.Join(runDir, "live-fc")
-		if err := os.WriteFile(liveFC, []byte("#!/bin/sh\ntrap 'exit 0' TERM INT\nwhile true; do sleep 1; done\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		proc, err := spawnDetached(liveFC, "--no-api", "--config-file", cfgPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			_ = syscall.Kill(proc.pid, syscall.SIGKILL)
-			<-proc.done
-		})
-
-		rt := &Runtime{RunDir: runDir}
-		// Cleanup must refuse while a process referencing sbDir is still alive.
-		rc, got := runStopCLIJSON(t, rt, "cleanup", handle)
-		if rc != 1 || got["ok"] != false || got["error"] != StopStageProcessStillRunning {
-			t.Fatalf("expected cleanup refusal while sandbox process alive, got rc=%d %v", rc, got)
-		}
-		if _, err := os.Stat(statePath); err != nil {
-			t.Fatalf("evidence must remain while process alive: %v", err)
-		}
-
-		// Operator stops the process, then reruns cleanup.
-		_ = syscall.Kill(proc.pid, syscall.SIGTERM)
-		<-proc.done
-
-		rc, got = runStopCLIJSON(t, rt, "cleanup", handle)
-		if rc != 0 || got["ok"] != true || got["handle"] != handle {
-			t.Fatalf("expected cleanup success after process exited, got rc=%d %v", rc, got)
-		}
-		if _, err := os.Stat(sbDir); !os.IsNotExist(err) {
-			t.Fatalf("expected sbDir removed by operator cleanup, got %v", err)
-		}
-		// Idempotent second cleanup.
-		rc, got = runStopCLIJSON(t, rt, "cleanup", handle)
-		if rc != 0 || got["ok"] != true || got["handle"] != handle {
-			t.Fatalf("expected idempotent cleanup success, got rc=%d %v", rc, got)
-		}
-	})
 }

@@ -281,7 +281,7 @@ func TestBudgetUnknownLengthEOFAndConcurrencyHardBound(t *testing.T) {
 					return &http.Response{
 						StatusCode:    200,
 						ContentLength: 8,
-						Body: &trackingReadCloser{data: bytes.Repeat([]byte("x"), 8)},
+						Body:          &trackingReadCloser{data: bytes.Repeat([]byte("x"), 8)},
 					}, nil
 				}
 				return &http.Response{StatusCode: 200, ContentLength: 4, Body: io.NopCloser(strings.NewReader("1234"))}, nil

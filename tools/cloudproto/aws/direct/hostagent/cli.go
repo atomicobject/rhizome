@@ -71,8 +71,6 @@ func RunCLI(ctx context.Context, rt *Runtime, args []string, stdout io.Writer) i
 		return runStartPooledCLI(ctx, rt, rest, stdout)
 	case "stop":
 		return runStopCLI(rt, rest, stdout)
-	case "cleanup":
-		return runCleanupCLI(rt, rest, stdout)
 	case "health":
 		return runHealthCLI(ctx, rt, rest, stdout)
 	case "bridge":
@@ -197,21 +195,6 @@ func runStopCLI(rt *Runtime, args []string, stdout io.Writer) int {
 		return 2
 	}
 	res, err := rt.StopSandbox(*handle)
-	if err != nil {
-		return writeRedactedError(stdout, err)
-	}
-	writeJSONLine(stdout, res)
-	return 0
-}
-
-func runCleanupCLI(rt *Runtime, args []string, stdout io.Writer) int {
-	fs := flag.NewFlagSet("cleanup", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	handle := fs.String("handle", "", "")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *handle == "" {
-		return 2
-	}
-	res, err := rt.CleanupSandbox(*handle)
 	if err != nil {
 		return writeRedactedError(stdout, err)
 	}

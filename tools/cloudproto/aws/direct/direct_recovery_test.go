@@ -1321,13 +1321,10 @@ func TestDirectStopRequiresExactConfirmationAndOperatorCleanupRecovery(t *testin
 			t.Fatalf("ledger must keep running state after refused stop: %+v %v", rec, err)
 		}
 
-		// Operator verifies host and runs explicit hostagent cleanup.
-		var cleanOut bytes.Buffer
-		if rc := hostagent.RunCLI(ctx, rt, []string{"cleanup", "--handle", handle}, &cleanOut); rc != 0 {
-			t.Fatalf("operator cleanup failed rc=%d out=%q", rc, cleanOut.String())
+		// Simulate out-of-band operator reconciliation on the disposable host.
+		if err := os.Rename(sbDir, sbDir+".retained"); err != nil {
+			t.Fatal(err)
 		}
-
-		// Retry Direct.Stop -> hostagent stop sees absent sbDir (safe idempotence) and emits exact confirmation.
 		if err := d.Stop(ctx, handle); err != nil {
 			t.Fatalf("expected Direct.Stop to succeed after operator cleanup, got %v", err)
 		}

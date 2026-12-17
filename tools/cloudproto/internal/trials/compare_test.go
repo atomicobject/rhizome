@@ -1118,9 +1118,9 @@ func TestCompareBroadSearchExpectedCountsAndIncompleteRegression(t *testing.T) {
 		}
 
 		for _, tc := range []struct {
-			name    string
-			limit   int
-			wantOK  bool
+			name   string
+			limit  int
+			wantOK bool
 		}{
 			{name: "exact_cap_25", limit: 25, wantOK: true},
 			{name: "consistently_incomplete_24", limit: 24, wantOK: false},

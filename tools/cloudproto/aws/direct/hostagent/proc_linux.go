@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"syscall"
 )
@@ -87,39 +86,4 @@ func inspectProcessOS(pid int) (procInfo, error) {
 		Args:      parseProcCmdline(cmdRaw),
 		StartTime: startTime,
 	}, nil
-}
-
-func listLiveProcessesOS() ([]procInfo, error) {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil, err
-	}
-	myUID := uint32(os.Geteuid())
-	var out []procInfo
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil || pid <= 0 {
-			continue
-		}
-		info, err := inspectProcessOS(pid)
-		if err != nil {
-			// Skip unreadable processes owned by another UID; fail closed on our own UID.
-			if info.UIDValid && info.UID != myUID {
-				continue
-			}
-			if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
-				if myUID != 0 {
-					continue
-				}
-			}
-			return nil, err
-		}
-		if info.Alive {
-			out = append(out, info)
-		}
-	}
-	return out, nil
 }
