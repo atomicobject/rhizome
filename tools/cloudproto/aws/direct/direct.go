@@ -67,6 +67,7 @@ type Direct struct {
 	ssmClient SSMClient
 	cfnClient CFNClient
 
+	fixedHosts  map[string]bool
 	ledgerStore ledgerStore
 	ledger      Ledger
 }

@@ -68,6 +68,9 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error)
 	if d.ledger.PreparedPool == nil {
 		return "", newErr(ErrDirect, nil, "pooled image must be prepared with PreparePool() before StartPooled()")
 	}
+	if d.fixedHosts != nil && !d.fixedHosts[hostID] {
+		return "", newErr(ErrInvalid, nil, "host is outside prepared inventory")
+	}
 	prep := *d.ledger.PreparedPool
 	reconciled, err := d.reconcileHosts(ctx)
 	if err != nil {
@@ -86,7 +89,16 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error)
 		if !found {
 			return "", newErr(ErrCapacity, nil, "host %q is not an active owned host", hostID)
 		}
+		if d.fixedHosts != nil {
+			inst := reconciled.ByID[hostID]
+			if instanceStateName(inst) != "running" || aws.ToString(inst.VpcId) != d.network.VpcID || aws.ToString(inst.SubnetId) != d.network.HostSubnet {
+				return "", newErr(ErrInvalid, nil, "prepared host must be running in the configured network")
+			}
+		}
 		if _, ok := d.ledger.HostRuntime[hostID]; !ok {
+			if d.fixedHosts != nil {
+				return "", newErr(ErrCapacity, nil, "host %q lost prepared state", hostID)
+			}
 			if _, err := d.waitForHostReady(ctx, hostID); err != nil {
 				return "", err
 			}
@@ -107,6 +119,15 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error)
 		return "", newErr(ErrDirect, err, "generate pooled handle: %v", err)
 	}
 	handle := d.run + "-p-" + suffix
+	if d.fixedHosts != nil {
+		// An ambiguous SSM outcome needs operator reconciliation before reusing capacity.
+		d.ledger.Sandboxes[handle] = &SandboxRecord{Handle: handle, HostID: targetHost, Pooled: true,
+			MemSizeMiB: prep.MemSizeMiB, VCPUCount: prep.VCPUCount, State: string(SandboxStateStarting)}
+		if err := d.ledgerStore.Save(d.ledger); err != nil {
+			delete(d.ledger.Sandboxes, handle)
+			return "", newErr(ErrDirect, err, "record pending sandbox: %v", err)
+		}
+	}
 	res, err := d.runSSMJSON(ctx, targetHost, d.buildStartPooledCommand(handle, prep))
 	if err != nil {
 		return "", err
@@ -144,10 +165,17 @@ func (d *Direct) Stop(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
+	if d.fixedHosts != nil && (!sb.Pooled || !d.fixedHosts[sb.HostID]) {
+		return newErr(ErrInvalid, nil, "sandbox outside prepared inventory")
+	}
 	for _, iid := range reconciled.RunningInstances {
 		if iid == sb.HostID {
-			if _, err := d.runSSMJSON(ctx, sb.HostID, buildStopCommand(handle)); err != nil {
+			res, err := d.runSSMJSON(ctx, sb.HostID, buildStopCommand(handle))
+			if err != nil {
 				return err
+			}
+			if d.fixedHosts != nil && (res["ok"] != true || res["handle"] != handle) {
+				return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
 			}
 			break
 		}
@@ -155,6 +183,9 @@ func (d *Direct) Stop(ctx context.Context, handle string) error {
 	sb.State = string(SandboxStateStopped)
 	if err := d.ledgerStore.Save(d.ledger); err != nil {
 		return newErr(ErrDirect, err, "save ledger: %v", err)
+	}
+	if d.fixedHosts != nil {
+		return nil
 	}
 	return d.drainIdleHostsToFloor(ctx)
 }
