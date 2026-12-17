@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	unifiedStreamingQueueSize = 128
-	unifiedStreamingBatchIdle = 75 * time.Millisecond
+	unifiedStreamingQueueSize     = 128
+	unifiedStreamingCodeQueueSize = 2
+	unifiedStreamingBatchIdle     = 75 * time.Millisecond
 	// Early code work is intentionally coalesced before it enters the shared
 	// embed lane. Very small streamed batches improved overlap but regressed
 	// provider packing and created extra writer churn, so the default here
@@ -71,10 +72,11 @@ type unifiedStreamingCoordinator struct {
 	closeOnce     sync.Once
 	noteProcessed bool
 
-	codeCh   chan codeStreamingBatch
-	noteCh   chan noteStreamingBatch
-	codeDone chan struct{}
-	wg       sync.WaitGroup
+	codeCh              chan codeStreamingBatch
+	codeSlots, codeWave int
+	noteCh              chan noteStreamingBatch
+	codeDone            chan struct{}
+	wg                  sync.WaitGroup
 
 	prepareCodePaths  func(context.Context, []string) (embedindex.PreparedCodePaths, error)
 	prepareCodeWorks  func(context.Context, []codeanchor.CodeIndexWork) (embedindex.PreparedCodePaths, error)
@@ -98,7 +100,14 @@ func newUnifiedStreamingCoordinator(
 		ctx: ctx, cancel: cancel,
 	}
 	if codeSyncer != nil {
-		c.codeCh = make(chan codeStreamingBatch, unifiedStreamingQueueSize)
+		c.codeCh = make(chan codeStreamingBatch, unifiedStreamingCodeQueueSize)
+		c.codeSlots = embedindex.EffectiveMaxConcurrent(codeSyncer.Provider, codeSyncer.MaxConcurrent)
+		opts := embedindex.EmbedPackerOptions{}
+		if codeSyncer.CodeEmbedPacker != nil {
+			opts = *codeSyncer.CodeEmbedPacker
+		}
+		opts = embedindex.ApplyProviderPackerLimits(codeSyncer.Provider, opts)
+		c.codeWave = c.codeSlots * min(opts.MaxTexts, embedindex.EffectiveBatchSize(codeSyncer.Provider, codeSyncer.BatchSize))
 		c.codeDone = make(chan struct{})
 		c.prepareCodePaths = codeSyncer.PreparePathsEarly
 		c.prepareCodeWorks = codeSyncer.PrepareCodeIndexWorksEarly

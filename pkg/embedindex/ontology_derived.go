@@ -35,10 +35,6 @@ type OntologyDerivedResult struct {
 // HasVectors reports whether the result holds provider vectors to cache.
 func (r OntologyDerivedResult) HasVectors() bool { return len(r.vectors) > 0 }
 
-// ontologyEmbedNodeInFlightSlices bounds slices submitted to the shared node
-// at once.
-const ontologyEmbedNodeInFlightSlices = 8
-
 // ComputeDerived embeds the plan's texts in independent slices. When a slice
 // fails it returns the error with a result holding only the vectors that
 // succeeded: callers cache that result (never publish it) so a retry sends only
@@ -47,27 +43,24 @@ func (s OntologyNodeSyncer) ComputeDerived(ctx context.Context, plan OntologyDer
 	ctx = indexingperf.WithPhase(ctx, "embed_ontology_nodes")
 	vectors := make([]embeddings.Embedding, len(plan.texts))
 	sliceTexts := EffectiveBatchSize(s.Provider, s.BatchSize)
-	if s.EmbeddingNode != nil {
-		sliceTexts = derivedPackerOptions(s.Provider, s.BatchSize, s.EmbeddingNode, s.EmbeddingNode.config().opts).MaxTexts
-	}
-	embed := func(ctx context.Context, texts []string) ([]embeddings.Embedding, error) {
-		return s.EmbeddingNode.Submit(ctx, "embed_ontology_nodes", texts)
-	}
-	// Slices start only as capacity frees, so goroutines stay bounded on a
-	// cold index. The shared node packs and limits provider calls itself; a
-	// few slices in flight keep its batches full.
-	slicesInFlight := ontologyEmbedNodeInFlightSlices
-	if s.EmbeddingNode != nil {
-		slicesInFlight = min(slicesInFlight, s.EmbeddingNode.config().maxConcurrent)
-	}
-	sem := make(chan struct{}, slicesInFlight)
-	if s.EmbeddingNode == nil {
-		batchSize := sliceTexts
-		sem = make(chan struct{}, EffectiveMaxConcurrent(s.Provider, s.MaxConcurrent))
+	slots := EffectiveMaxConcurrent(s.Provider, s.MaxConcurrent)
+	var embed func(context.Context, []string) ([]embeddings.Embedding, error)
+	if node := s.EmbeddingNode; node != nil {
+		cfg := node.config()
+		sliceTexts = derivedPackerOptions(s.Provider, s.BatchSize, node, cfg.opts).MaxTexts
+		slots = cfg.maxConcurrent
+		if s.MaxConcurrent > 0 {
+			slots = min(slots, s.MaxConcurrent)
+		}
 		embed = func(ctx context.Context, texts []string) ([]embeddings.Embedding, error) {
-			return embedProviderBatch(ctx, s.Provider, texts, batchSize, s.EmbedGate)
+			return node.Submit(ctx, "embed_ontology_nodes", texts)
+		}
+	} else {
+		embed = func(ctx context.Context, texts []string) ([]embeddings.Embedding, error) {
+			return embedProviderBatch(ctx, s.Provider, texts, sliceTexts, s.EmbedGate)
 		}
 	}
+	sem := make(chan struct{}, slots)
 	errs := make([]error, (len(plan.texts)+sliceTexts-1)/sliceTexts)
 	// After a failure, slices that have not started are skipped; slices
 	// already at the provider finish so their vectors are kept.

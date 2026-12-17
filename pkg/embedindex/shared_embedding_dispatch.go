@@ -13,6 +13,7 @@ import (
 
 func (n *SharedEmbeddingNode) run() {
 	defer n.wg.Done()
+	closing := n.closing
 	var (
 		pending []sharedEmbeddingJob
 		bytes   int
@@ -97,7 +98,7 @@ func (n *SharedEmbeddingNode) run() {
 			MaxConcurrent: cfg.maxConcurrent,
 			Warmups:       adaptiveWarmups,
 			OldestAge:     oldestAge(),
-			Draining:      draining || cfg.opts.FlushOnSubmit,
+			Draining:      draining || closing == nil || cfg.opts.FlushOnSubmit,
 		})
 	}
 	ready := func() bool {
@@ -164,6 +165,7 @@ func (n *SharedEmbeddingNode) run() {
 			totalBytes = pending[0].bytes
 		}
 		out := append([]sharedEmbeddingJob(nil), pending[:count]...)
+		clear(pending[:count])
 		pending = pending[count:]
 		bytes -= totalBytes
 		if bytes < 0 {
@@ -412,20 +414,23 @@ func (n *SharedEmbeddingNode) run() {
 		default:
 			setWait("")
 		}
-		if n.requests == nil && len(pending) == 0 && active == 0 {
+		if closing == nil && len(pending) == 0 && active == 0 {
 			return
+		}
+		requests := n.requests
+		cfg := n.config()
+		if closing == nil || cfg.opts.readyFull(cfg.maxConcurrent, len(pending), bytes) {
+			requests = nil
 		}
 		select {
 		case <-n.ctx.Done():
 			return
-		case req, ok := <-n.requests:
-			if !ok {
-				n.requests = nil
-				stopTimer()
-				dropCancelled()
-				dispatchReady(true)
-				continue
-			}
+		case <-closing:
+			closing = nil
+			stopTimer()
+			dropCancelled()
+			dispatchReady(true)
+		case req := <-requests:
 			if err := req.ctx.Err(); err != nil {
 				req.err = err
 				close(req.done)

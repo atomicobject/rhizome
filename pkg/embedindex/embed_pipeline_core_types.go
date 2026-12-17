@@ -43,9 +43,7 @@ type embedPipelineCore[K comparable, Prepared any, Owner embedPipelineOwnerState
 	preparedCh chan Prepared
 	resultCh   chan embedPipelineBatchResult[Owner, Job]
 
-	readyMaxTexts int
-	readyMaxBytes int
-	completeStat  indexingperf.MetricName
+	completeStat indexingperf.MetricName
 
 	acceptPrepared func(Prepared) (K, Owner, []Job)
 	applyResult    func(Owner, Job, embeddings.Embedding) error
@@ -81,8 +79,6 @@ func newEmbedPipelineCoreWithNode[K comparable, Prepared any, Owner embedPipelin
 		opts:           opts,
 		preparedCh:     preparedCh,
 		resultCh:       make(chan embedPipelineBatchResult[Owner, Job], maxConcurrent*2),
-		readyMaxTexts:  defaultCodePipelineReadyTexts,
-		readyMaxBytes:  defaultCodePipelineReadyBytes,
 		completeStat:   indexingperf.CodeembedCompleteWait,
 		acceptPrepared: acceptPrepared,
 		applyResult:    applyResult,

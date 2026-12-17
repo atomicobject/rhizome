@@ -9,11 +9,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
-const (
-	defaultCodePipelineReadyTexts = 16384
-	defaultCodePipelineReadyBytes = 32 << 20
-)
-
 type codePipelineJobKind uint8
 
 const (
