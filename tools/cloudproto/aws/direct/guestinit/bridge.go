@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,45 +13,112 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
-var ErrLineTooLong = errors.New("line exceeds maximum bounded size")
+const (
+	DefaultPooledMaxInFrameBytes  = 128 * 1024 * 1024
+	DefaultPooledMaxOutFrameBytes = 10 * 1024 * 1024
+	pooledIssuerHexLen            = 64
+	frameCopyBufBytes             = 64 * 1024
+)
+
+var (
+	ErrLineTooLong      = errors.New("line exceeds maximum bounded size")
+	ErrFrameTooLong     = errors.New("frame exceeds maximum bounded size")
+	ErrMalformedFrame   = errors.New("malformed length-prefixed frame")
+	ErrSecondConnection = errors.New("pooled guest rejected second data connection")
+)
+
+type streamListener interface {
+	Accept() (io.ReadWriteCloser, error)
+	Close() error
+}
 
 type GuestConfig struct {
-	Vault        string   `json:"vault"`
-	IssuerHex    string   `json:"issuer_hex"`
-	VsockPort    uint32   `json:"vsock_port"`
-	HealthPort   uint32   `json:"health_port"`
-	TmpfsMiB     int      `json:"tmpfs_mib"`
-	MaxLineBytes int      `json:"max_line_bytes"`
-	Modules      []string `json:"modules"`
+	Pooled           bool     `json:"pooled,omitempty"`
+	Vault            string   `json:"vault,omitempty"`
+	IssuerHex        string   `json:"issuer_hex"`
+	VsockPort        uint32   `json:"vsock_port"`
+	HealthPort       uint32   `json:"health_port"`
+	TmpfsMiB         int      `json:"tmpfs_mib"`
+	MaxLineBytes     int      `json:"max_line_bytes,omitempty"`
+	MaxInFrameBytes  int      `json:"max_in_frame_bytes,omitempty"`
+	MaxOutFrameBytes int      `json:"max_out_frame_bytes,omitempty"`
+	Modules          []string `json:"modules"`
+}
+
+func isLowerHexString(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 func ParseConfig(raw []byte) (GuestConfig, error) {
 	var cfg GuestConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
 		return GuestConfig{}, fmt.Errorf("parse guest config: %w", err)
 	}
-	if cfg.Vault == "" || strings.ContainsAny(cfg.Vault, "/\x00 \t\r\n") {
-		return GuestConfig{}, errors.New("guest config: invalid vault id")
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return GuestConfig{}, errors.New("parse guest config: trailing data")
 	}
-	if len(cfg.IssuerHex) < 2 || len(cfg.IssuerHex)%2 != 0 {
-		return GuestConfig{}, errors.New("guest config: invalid issuer_hex length")
-	}
-	for i := 0; i < len(cfg.IssuerHex); i++ {
-		c := cfg.IssuerHex[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return GuestConfig{}, errors.New("guest config: issuer_hex must be lowercase hex")
-		}
-	}
+
 	if cfg.VsockPort == 0 || cfg.HealthPort == 0 || cfg.VsockPort == cfg.HealthPort {
 		return GuestConfig{}, errors.New("guest config: invalid vsock or health port")
 	}
 	if cfg.TmpfsMiB <= 0 {
 		return GuestConfig{}, errors.New("guest config: tmpfs_mib must be positive")
 	}
+
+	if cfg.Pooled {
+		if cfg.Vault != "" {
+			return GuestConfig{}, errors.New("guest config: pooled mode must not set vault")
+		}
+		if len(cfg.IssuerHex) != pooledIssuerHexLen || !isLowerHexString(cfg.IssuerHex) {
+			return GuestConfig{}, errors.New("guest config: pooled issuer_hex must be 64 lowercase hex characters")
+		}
+		if cfg.MaxLineBytes != 0 {
+			return GuestConfig{}, errors.New("guest config: pooled mode must not set max_line_bytes")
+		}
+		if cfg.MaxInFrameBytes == 0 {
+			cfg.MaxInFrameBytes = DefaultPooledMaxInFrameBytes
+		}
+		if cfg.MaxOutFrameBytes == 0 {
+			cfg.MaxOutFrameBytes = DefaultPooledMaxOutFrameBytes
+		}
+		if cfg.MaxInFrameBytes < 1 || cfg.MaxInFrameBytes > DefaultPooledMaxInFrameBytes {
+			return GuestConfig{}, errors.New("guest config: max_in_frame_bytes out of bounds")
+		}
+		if cfg.MaxOutFrameBytes < 1 || cfg.MaxOutFrameBytes > DefaultPooledMaxOutFrameBytes {
+			return GuestConfig{}, errors.New("guest config: max_out_frame_bytes out of bounds")
+		}
+		return cfg, nil
+	}
+
+	if cfg.Vault == "" || strings.ContainsAny(cfg.Vault, "/\x00 \t\r\n") {
+		return GuestConfig{}, errors.New("guest config: invalid vault id")
+	}
+	if len(cfg.IssuerHex) < 2 || len(cfg.IssuerHex)%2 != 0 {
+		return GuestConfig{}, errors.New("guest config: invalid issuer_hex length")
+	}
+	if !isLowerHexString(cfg.IssuerHex) {
+		return GuestConfig{}, errors.New("guest config: issuer_hex must be lowercase hex")
+	}
 	if cfg.MaxLineBytes <= 0 {
 		return GuestConfig{}, errors.New("guest config: max_line_bytes must be positive")
+	}
+	if cfg.MaxInFrameBytes != 0 || cfg.MaxOutFrameBytes != 0 {
+		return GuestConfig{}, errors.New("guest config: frame limits require pooled mode")
 	}
 	return cfg, nil
 }
@@ -72,7 +140,7 @@ func BoundedLineCopy(dst io.Writer, src io.Reader, maxLineBytes int) error {
 	if maxLineBytes <= 0 {
 		return errors.New("maxLineBytes must be positive")
 	}
-	buf := make([]byte, 64*1024)
+	buf := make([]byte, frameCopyBufBytes)
 	lineBytes := 0
 	for {
 		n, readErr := src.Read(buf)
@@ -109,6 +177,81 @@ func BoundedLineCopy(dst io.Writer, src io.Reader, maxLineBytes int) error {
 	}
 }
 
+func writeAllBytes(w io.Writer, data []byte) error {
+	for len(data) > 0 {
+		n, err := w.Write(data)
+		if err != nil {
+			return err
+		}
+		if n <= 0 {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
+	}
+	return nil
+}
+
+// BoundedFrameCopy streams u32 big-endian length-prefixed frames from src to dst
+// in O(64 KiB) memory, rejecting zero-length, oversized, or truncated frames.
+func BoundedFrameCopy(dst io.Writer, src io.Reader, maxFrameBytes int) error {
+	if maxFrameBytes <= 0 {
+		return errors.New("maxFrameBytes must be positive")
+	}
+	br := bufio.NewReaderSize(src, frameCopyBufBytes)
+	bw := bufio.NewWriterSize(dst, frameCopyBufBytes)
+	buf := make([]byte, frameCopyBufBytes)
+	var hdr [4]byte
+
+	for {
+		n, err := io.ReadFull(br, hdr[:])
+		if err != nil {
+			if errors.Is(err, io.EOF) && n == 0 {
+				return nil
+			}
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return ErrMalformedFrame
+			}
+			return err
+		}
+		length := binary.BigEndian.Uint32(hdr[:])
+		if length == 0 {
+			return ErrMalformedFrame
+		}
+		if uint64(length) > uint64(maxFrameBytes) {
+			return ErrFrameTooLong
+		}
+		if err := writeAllBytes(bw, hdr[:]); err != nil {
+			return err
+		}
+		remaining := uint64(length)
+		for remaining > 0 {
+			chunkLen := uint64(len(buf))
+			if remaining < chunkLen {
+				chunkLen = remaining
+			}
+			rn, rerr := br.Read(buf[:chunkLen])
+			if rn > 0 {
+				if werr := writeAllBytes(bw, buf[:rn]); werr != nil {
+					return werr
+				}
+				remaining -= uint64(rn)
+			}
+			if rerr != nil {
+				if errors.Is(rerr, io.EOF) && remaining == 0 {
+					break
+				}
+				if errors.Is(rerr, io.EOF) {
+					return ErrMalformedFrame
+				}
+				return rerr
+			}
+		}
+		if err := bw.Flush(); err != nil {
+			return err
+		}
+	}
+}
+
 func readBoundedLine(r *bufio.Reader, maxLineBytes int) ([]byte, error) {
 	var out []byte
 	for {
@@ -128,18 +271,29 @@ func readBoundedLine(r *bufio.Reader, maxLineBytes int) ([]byte, error) {
 }
 
 type GuestSession struct {
-	cmd          *exec.Cmd
-	stdin        io.WriteCloser
-	stdinMu      sync.Mutex
-	outCh        chan []byte
-	outErr       atomic.Pointer[error]
-	alive        atomic.Bool
-	done         chan struct{}
-	maxLineBytes int
+	cmd              *exec.Cmd
+	stdin            io.WriteCloser
+	stdinMu          sync.Mutex
+	pooled           bool
+	pooledStdout     io.ReadCloser
+	outCh            chan []byte
+	outErr           atomic.Pointer[error]
+	alive            atomic.Bool
+	claimed          atomic.Bool
+	done             chan struct{}
+	maxLineBytes     int
+	maxInFrameBytes  int
+	maxOutFrameBytes int
 }
 
 func StartGuestSession(binary string, cfg GuestConfig, extraEnv []string) (*GuestSession, error) {
-	cmd := exec.Command(binary, "--vault", cfg.Vault, "--issuer", cfg.IssuerHex)
+	var args []string
+	if cfg.Pooled {
+		args = []string{"--pooled", "--issuer", cfg.IssuerHex}
+	} else {
+		args = []string{"--vault", cfg.Vault, "--issuer", cfg.IssuerHex}
+	}
+	cmd := exec.Command(binary, args...)
 	env := []string{
 		"PATH=/",
 		"HOME=/tmp",
@@ -165,23 +319,39 @@ func StartGuestSession(binary string, cfg GuestConfig, extraEnv []string) (*Gues
 		return nil, fmt.Errorf("start %s: %w", binary, err)
 	}
 
+	maxIn := cfg.MaxInFrameBytes
+	if maxIn <= 0 {
+		maxIn = DefaultPooledMaxInFrameBytes
+	}
+	maxOut := cfg.MaxOutFrameBytes
+	if maxOut <= 0 {
+		maxOut = DefaultPooledMaxOutFrameBytes
+	}
+
 	s := &GuestSession{
-		cmd:          cmd,
-		stdin:        stdin,
-		outCh:        make(chan []byte, 32),
-		done:         make(chan struct{}),
-		maxLineBytes: cfg.MaxLineBytes,
+		cmd:              cmd,
+		stdin:            stdin,
+		pooled:           cfg.Pooled,
+		done:             make(chan struct{}),
+		maxLineBytes:     cfg.MaxLineBytes,
+		maxInFrameBytes:  maxIn,
+		maxOutFrameBytes: maxOut,
 	}
 	s.alive.Store(true)
 
-	go s.pumpStdout(stdout)
+	if cfg.Pooled {
+		s.pooledStdout = stdout
+	} else {
+		s.outCh = make(chan []byte, 32)
+		go s.pumpStdout(stdout)
+	}
 	go s.waitExit()
 	return s, nil
 }
 
 func (s *GuestSession) pumpStdout(stdout io.Reader) {
 	defer close(s.outCh)
-	reader := bufio.NewReaderSize(stdout, 64*1024)
+	reader := bufio.NewReaderSize(stdout, frameCopyBufBytes)
 	for {
 		line, err := readBoundedLine(reader, s.maxLineBytes)
 		if err != nil {
@@ -205,6 +375,10 @@ func (s *GuestSession) Alive() bool {
 	return s.alive.Load()
 }
 
+func (s *GuestSession) Claimed() bool {
+	return s.claimed.Load()
+}
+
 func (s *GuestSession) Done() <-chan struct{} {
 	return s.done
 }
@@ -224,6 +398,176 @@ func (s *GuestSession) Close() error {
 		_ = s.cmd.Process.Kill()
 	}
 	<-s.done
+	return nil
+}
+
+// ServePooled accepts at most one framed connection on ln and fails closed on
+// disconnect, framing violation, child exit, or any second connection attempt.
+func (s *GuestSession) ServePooled(ctx context.Context, ln streamListener) error {
+	if !s.pooled {
+		return errors.New("ServePooled requires pooled guest session")
+	}
+	defer func() {
+		_ = ln.Close()
+		_ = s.Close()
+	}()
+
+	acceptDone := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = ln.Close()
+		case <-s.done:
+			_ = ln.Close()
+		case <-acceptDone:
+		}
+	}()
+
+	conn, err := ln.Accept()
+	close(acceptDone)
+	if err != nil {
+		select {
+		case <-s.done:
+			return errors.New("cloudguest exited before data connection")
+		default:
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+
+	if !s.claimed.CompareAndSwap(false, true) {
+		return ErrSecondConnection
+	}
+
+	sessCtx, cancelSess := context.WithCancelCause(ctx)
+	defer cancelSess(nil)
+
+	var ending atomic.Bool
+	var closeConnOnce sync.Once
+	closeConn := func() {
+		closeConnOnce.Do(func() {
+			_ = conn.Close()
+		})
+	}
+	killChild := func() {
+		s.stdinMu.Lock()
+		_ = s.stdin.Close()
+		s.stdinMu.Unlock()
+		if s.cmd != nil && s.cmd.Process != nil {
+			_ = s.cmd.Process.Kill()
+		}
+	}
+
+	// Watch for any second connection attempt on the same listener and fail closed.
+	secondDone := make(chan struct{})
+	go func() {
+		defer close(secondDone)
+		conn2, acceptErr := ln.Accept()
+		if acceptErr == nil {
+			_ = conn2.Close()
+			if !ending.Load() {
+				cancelSess(ErrSecondConnection)
+				_ = ln.Close()
+				closeConn()
+				killChild()
+			}
+		}
+	}()
+
+	stopWatch := make(chan struct{})
+	defer close(stopWatch)
+	go func() {
+		select {
+		case <-sessCtx.Done():
+			closeConn()
+			if cause := context.Cause(sessCtx); cause != nil {
+				killChild()
+			}
+		case <-stopWatch:
+		}
+	}()
+
+	inErrCh := make(chan error, 1)
+	outErrCh := make(chan error, 1)
+
+	go func() {
+		s.stdinMu.Lock()
+		copyErr := BoundedFrameCopy(s.stdin, conn, s.maxInFrameBytes)
+		_ = s.stdin.Close()
+		s.stdinMu.Unlock()
+		if copyErr != nil {
+			cancelSess(copyErr)
+			closeConn()
+			killChild()
+		}
+		inErrCh <- copyErr
+	}()
+
+	go func() {
+		copyErr := BoundedFrameCopy(conn, s.pooledStdout, s.maxOutFrameBytes)
+		if copyErr != nil {
+			cancelSess(copyErr)
+			killChild()
+		}
+		closeConn()
+		outErrCh <- copyErr
+	}()
+
+	// Wait for either stdout pump to complete or inbound EOF followed by bounded drain.
+	var (
+		inErr  error
+		outErr error
+	)
+	select {
+	case outErr = <-outErrCh:
+		ending.Store(true)
+		closeConn()
+		_ = ln.Close()
+		inErr = <-inErrCh
+	case inErr = <-inErrCh:
+		if inErr != nil {
+			ending.Store(true)
+			closeConn()
+			_ = ln.Close()
+			killChild()
+			outErr = <-outErrCh
+		} else {
+			drainTimer := time.NewTimer(5 * time.Second)
+			select {
+			case outErr = <-outErrCh:
+				drainTimer.Stop()
+			case <-drainTimer.C:
+				closeConn()
+				killChild()
+				outErr = <-outErrCh
+			}
+			ending.Store(true)
+			closeConn()
+			_ = ln.Close()
+		}
+	}
+	_ = s.Close()
+
+	select {
+	case <-secondDone:
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	if cause := context.Cause(sessCtx); cause != nil && !errors.Is(cause, context.Canceled) {
+		return cause
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if inErr != nil {
+		return inErr
+	}
+	if outErr != nil {
+		return outErr
+	}
 	return nil
 }
 

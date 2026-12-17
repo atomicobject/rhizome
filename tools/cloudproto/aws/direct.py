@@ -48,6 +48,7 @@ _RUN_ID_RE = re.compile(r"^rzm-[0-9a-f]{12}$")
 _BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 _VAULT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _LOWER_HEX_RE = re.compile(r"^[0-9a-f]{2,}$")
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 _ACTIVE_EC2_STATES = frozenset({"pending", "running"})
 _CAP_EC2_STATES = frozenset({"pending", "running", "stopping", "stopped", "shutting-down"})
@@ -196,6 +197,22 @@ class PreparedVaultRecord:
 
 
 @dataclass
+class PreparedPoolRecord:
+    issuer_hex: str
+    eif_s3_key: str
+    eif_sha256: str
+    eif_size: int
+    pcr0: str
+    pcr1: str
+    pcr2: str
+    pcr6: str | None
+    matched_flags: int
+    cmdline: str
+    mem_size_mib: int
+    vcpu_count: int
+
+
+@dataclass
 class SandboxRecord:
     handle: str
     vault: str
@@ -206,6 +223,7 @@ class SandboxRecord:
     mem_size_mib: int
     vcpu_count: int
     state: str = SandboxState.RUNNING.value
+    pooled: bool = False
 
 
 @dataclass
@@ -238,6 +256,7 @@ class DirectLedger:
     host_role_arn: str = ""
     launches: dict[str, PendingLaunchRecord] = field(default_factory=dict)
     prepared: dict[str, PreparedVaultRecord] = field(default_factory=dict)
+    prepared_pool: PreparedPoolRecord | None = None
     sandboxes: dict[str, SandboxRecord] = field(default_factory=dict)
     host_runtime: dict[str, HostRuntimeInfo] = field(default_factory=dict)
 
@@ -267,6 +286,12 @@ def validate_issuer_hex(issuer_hex: str) -> str:
         or len(issuer_hex) % 2 != 0
     ):
         raise ValueError("issuer_hex must be non-empty even-length lowercase hex")
+    return issuer_hex
+
+
+def validate_pooled_issuer_hex(issuer_hex: str) -> str:
+    if not isinstance(issuer_hex, str) or not _HEX64_RE.fullmatch(issuer_hex):
+        raise ValueError("pooled issuer_hex must be 64 lowercase hex characters")
     return issuer_hex
 
 
@@ -399,6 +424,11 @@ class _LedgerStore:
             prepared={
                 k: PreparedVaultRecord(**v) for k, v in raw.get("prepared", {}).items()
             },
+            prepared_pool=(
+                PreparedPoolRecord(**raw["prepared_pool"])
+                if raw.get("prepared_pool") is not None
+                else None
+            ),
             sandboxes={
                 k: SandboxRecord(**v) for k, v in raw.get("sandboxes", {}).items()
             },
@@ -530,6 +560,16 @@ class Direct:
         if vault not in self._ledger.prepared:
             raise KeyError(f"vault {vault!r} has not been prepared")
         return self._ledger.prepared[vault]
+
+    def prepared_pool_info(self) -> PreparedPoolRecord:
+        if self._ledger.prepared_pool is None:
+            raise KeyError("pooled guest image has not been prepared")
+        return self._ledger.prepared_pool
+
+    def sandbox_info(self, handle: str) -> SandboxRecord:
+        if handle not in self._ledger.sandboxes:
+            raise KeyError(f"unknown sandbox handle: {handle!r}")
+        return self._ledger.sandboxes[handle]
 
     def _resolve_build_assets(self, artifacts: Path) -> None:
         self._artifacts = validate_local_artifacts(artifacts)
@@ -1071,6 +1111,59 @@ class Direct:
         self._ledger_store.save(self._ledger)
         return {"pcr0": pcr0}
 
+    def prepare_pool(self, issuer_hex: str) -> dict[str, str]:
+        """Build and upload a deterministic vault-free pooled EIF image."""
+        self._require_created()
+        issuer_hex = validate_pooled_issuer_hex(issuer_hex)
+        if self._artifacts is None or self._kernel_assets is None or self._guest_init_bin is None:
+            raise DirectError("local artifacts not loaded; call create(artifacts) first")
+
+        module_bytes = {
+            name: self._kernel_assets.modules[name].read_bytes()
+            for name, _ in _eif.REQUIRED_GUEST_MODULES
+        }
+        initramfs = _eif.build_pooled_guest_initramfs(
+            issuer_hex=issuer_hex,
+            guest_init_bytes=self._guest_init_bin.read_bytes(),
+            cloudguest_bytes=self._artifacts.cloudguest.read_bytes(),
+            recipient_bytes=self._artifacts.recipient.read_bytes(),
+            ca_certs_bytes=self._artifacts.ca_certificates.read_bytes(),
+            kernel_modules=module_bytes,
+        )
+        matched_flags = _eif.matched_flags_for_sandbox(cpu_overcommit=self.cpu_overcommit)
+        built = _eif.build_eif(
+            kernel_bytes=self._kernel_assets.kernel_path.read_bytes(),
+            cmdline=_eif.DEFAULT_GUEST_CMDLINE,
+            ramdisks=(initramfs,),
+            matched_flags=matched_flags,
+            arm64=True,
+            default_mem=self.guest_mem_mib * 1024 * 1024,
+            default_cpus=self.guest_vcpu_count,
+            image_name=f"{self.run}-pool",
+            kernel_version=self._kernel_assets.kernel_version,
+        )
+        pcr0 = built.measurements.pcr0.lower()
+        s3_key = f"{self.images_prefix}/pool-{pcr0[:16]}.eif"
+        self._s3.put_object(Bucket=self.bucket, Key=s3_key, Body=built.data)
+
+        record = PreparedPoolRecord(
+            issuer_hex=issuer_hex,
+            eif_s3_key=s3_key,
+            eif_sha256=built.sha256,
+            eif_size=len(built.data),
+            pcr0=pcr0,
+            pcr1=built.measurements.pcr1.lower(),
+            pcr2=built.measurements.pcr2.lower(),
+            pcr6=built.measurements.pcr6.lower() if built.measurements.pcr6 else None,
+            matched_flags=matched_flags,
+            cmdline=_eif.DEFAULT_GUEST_CMDLINE,
+            mem_size_mib=self.guest_mem_mib,
+            vcpu_count=self.guest_vcpu_count,
+        )
+        self._ledger.prepared_pool = record
+        self._ledger_store.save(self._ledger)
+        return {"pcr0": pcr0}
+
     def _describe_owned_instances(self) -> list[dict[str, Any]]:
         instances: list[dict[str, Any]] = []
         next_token: str | None = None
@@ -1591,6 +1684,98 @@ class Direct:
         self._ledger_store.save(self._ledger)
         return handle
 
+    def start_pooled(self, *, host_id: str | None = None) -> str:
+        """Start an empty, vault-free pooled Nitro Sandbox on the fullest suitable host."""
+        self._require_created()
+        prep = self._ledger.prepared_pool
+        if prep is None:
+            raise DirectError("pooled image must be prepared with prepare_pool() before start_pooled()")
+
+        reconciled = self._reconcile_hosts()
+        target_host: str | None = None
+
+        if host_id is not None:
+            if host_id not in reconciled["active_instances"]:
+                raise DirectCapacityError(f"host {host_id!r} is not an active owned host")
+            if host_id not in self._ledger.host_runtime:
+                self._wait_for_host_ready(host_id)
+            if not self._host_can_admit(host_id, prep.mem_size_mib, prep.vcpu_count):
+                raise DirectCapacityError(
+                    f"host {host_id} cannot admit pooled sandbox "
+                    f"({prep.mem_size_mib} MiB, {prep.vcpu_count} vCPU)"
+                )
+            target_host = host_id
+        else:
+            running_candidates = sorted(
+                reconciled["running_instances"],
+                key=lambda iid: (-len(self._active_sandboxes_on_host(iid)), iid),
+            )
+            for iid in running_candidates:
+                if iid not in self._ledger.host_runtime:
+                    self._wait_for_host_ready(iid)
+                if self._host_can_admit(iid, prep.mem_size_mib, prep.vcpu_count):
+                    target_host = iid
+                    break
+
+            if target_host is None:
+                for iid in reconciled["active_instances"]:
+                    if iid not in reconciled["running_instances"]:
+                        self._wait_for_host_ready(iid)
+                        if self._host_can_admit(iid, prep.mem_size_mib, prep.vcpu_count):
+                            target_host = iid
+                            break
+
+            if target_host is None:
+                target_host = self._launch_one_host()
+                if not self._host_can_admit(target_host, prep.mem_size_mib, prep.vcpu_count):
+                    raise DirectCapacityError(
+                        f"newly launched host {target_host} cannot admit pooled sandbox "
+                        f"({prep.mem_size_mib} MiB, {prep.vcpu_count} vCPU)"
+                    )
+
+        handle = f"{self.run}-p-{secrets.token_hex(6)}"
+        cmd = " ".join(
+            [
+                "python3",
+                "/usr/local/lib/rhizome-direct/host_agent.py",
+                "start-pooled",
+                "--handle",
+                shlex.quote(handle),
+                "--eif-s3-key",
+                shlex.quote(prep.eif_s3_key),
+                "--eif-sha256",
+                shlex.quote(prep.eif_sha256),
+                "--mem-mib",
+                str(prep.mem_size_mib),
+                "--vcpu-count",
+                str(prep.vcpu_count),
+                "--cpu-overcommit",
+                "1" if self.cpu_overcommit else "0",
+                "--bucket",
+                shlex.quote(self.bucket),
+                "--region",
+                shlex.quote(self.region),
+            ]
+        )
+        res = self._run_ssm_json(target_host, cmd)
+        if not res.get("ok"):
+            raise DirectError(f"failed to start pooled Nitro Sandbox on {target_host}: {res.get('error')}")
+
+        self._ledger.sandboxes[handle] = SandboxRecord(
+            handle=handle,
+            vault="",
+            issuer_hex=prep.issuer_hex,
+            host_id=target_host,
+            eif_sha256=prep.eif_sha256,
+            pcr0=prep.pcr0,
+            mem_size_mib=prep.mem_size_mib,
+            vcpu_count=prep.vcpu_count,
+            state=SandboxState.RUNNING.value,
+            pooled=True,
+        )
+        self._ledger_store.save(self._ledger)
+        return handle
+
     def stop(self, handle: str) -> None:
         sb = self._ledger.sandboxes.get(handle)
         if sb is None or sb.state in (SandboxState.STOPPED.value, SandboxState.LOST.value):
@@ -1723,6 +1908,7 @@ class Direct:
         self._ledger.floor_count = 0
         self._ledger.launches.clear()
         self._ledger.prepared.clear()
+        self._ledger.prepared_pool = None
         self._ledger.sandboxes.clear()
         self._ledger.host_runtime.clear()
         self._ledger_store.remove()

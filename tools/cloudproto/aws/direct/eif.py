@@ -91,6 +91,8 @@ DEFAULT_VSOCK_PORT = 5000
 DEFAULT_HEALTH_PORT = 5001
 DEFAULT_TMPFS_MIB = 128
 DEFAULT_MAX_LINE_BYTES = 192 * 1024 * 1024
+DEFAULT_POOLED_MAX_IN_FRAME_BYTES = 128 * 1024 * 1024
+DEFAULT_POOLED_MAX_OUT_FRAME_BYTES = 10 * 1024 * 1024
 
 _ELF_MAGIC = b"\x7fELF"
 _ELFCLASS64 = 2
@@ -582,10 +584,95 @@ def build_guest_initramfs(
     return build_deterministic_cpio_gz(entries)
 
 
-def parse_cpio_gz_paths(data: bytes) -> list[str]:
+def build_pooled_guest_initramfs(
+    *,
+    issuer_hex: str,
+    guest_init_bytes: bytes,
+    cloudguest_bytes: bytes,
+    recipient_bytes: bytes,
+    ca_certs_bytes: bytes,
+    kernel_modules: dict[str, bytes],
+    vsock_port: int = DEFAULT_VSOCK_PORT,
+    health_port: int = DEFAULT_HEALTH_PORT,
+    tmpfs_mib: int = DEFAULT_TMPFS_MIB,
+    max_in_frame_bytes: int = DEFAULT_POOLED_MAX_IN_FRAME_BYTES,
+    max_out_frame_bytes: int = DEFAULT_POOLED_MAX_OUT_FRAME_BYTES,
+) -> bytes:
+    """Build a deterministic vault-free zero-shell initramfs for prebooted pooled guests."""
+    if (
+        not isinstance(issuer_hex, str)
+        or len(issuer_hex) != 64
+        or any(ch not in "0123456789abcdef" for ch in issuer_hex)
+    ):
+        raise EifFormatError("pooled issuer_hex must be 64 lowercase hexadecimal characters")
+    if vsock_port <= 0 or health_port <= 0 or vsock_port == health_port:
+        raise EifFormatError("invalid vsock_port or health_port")
+    if tmpfs_mib <= 0:
+        raise EifFormatError("tmpfs_mib must be positive")
+    if not (1 <= max_in_frame_bytes <= DEFAULT_POOLED_MAX_IN_FRAME_BYTES):
+        raise EifFormatError("max_in_frame_bytes out of bounds")
+    if not (1 <= max_out_frame_bytes <= DEFAULT_POOLED_MAX_OUT_FRAME_BYTES):
+        raise EifFormatError("max_out_frame_bytes out of bounds")
+
+    required_names = [name for name, _ in REQUIRED_GUEST_MODULES]
+    missing = [name for name in required_names if name not in kernel_modules]
+    if missing:
+        raise EifFormatError(f"missing guest kernel modules: {', '.join(missing)}")
+
+    config_payload = json.dumps(
+        {
+            "pooled": True,
+            "issuer_hex": issuer_hex,
+            "vsock_port": vsock_port,
+            "health_port": health_port,
+            "tmpfs_mib": tmpfs_mib,
+            "max_in_frame_bytes": max_in_frame_bytes,
+            "max_out_frame_bytes": max_out_frame_bytes,
+            "modules": required_names,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+
+    entries: list[InitramfsEntry] = [
+        InitramfsEntry("dev", stat.S_IFDIR | 0o755, nlink=2),
+        InitramfsEntry("proc", stat.S_IFDIR | 0o555, nlink=2),
+        InitramfsEntry("sys", stat.S_IFDIR | 0o555, nlink=2),
+        InitramfsEntry("tmp", stat.S_IFDIR | 0o1777, nlink=2),
+        InitramfsEntry("etc", stat.S_IFDIR | 0o755, nlink=2),
+        InitramfsEntry("etc/ssl", stat.S_IFDIR | 0o755, nlink=2),
+        InitramfsEntry("etc/ssl/certs", stat.S_IFDIR | 0o755, nlink=2),
+        InitramfsEntry("modules", stat.S_IFDIR | 0o755, nlink=2),
+        InitramfsEntry("init", stat.S_IFREG | 0o755, guest_init_bytes),
+        InitramfsEntry("cloudguest", stat.S_IFREG | 0o755, cloudguest_bytes),
+        InitramfsEntry("recipient", stat.S_IFREG | 0o755, recipient_bytes),
+        InitramfsEntry(
+            "etc/ssl/certs/ca-certificates.crt",
+            stat.S_IFREG | 0o444,
+            ca_certs_bytes,
+        ),
+        InitramfsEntry(
+            "ca-certificates.crt",
+            stat.S_IFLNK | 0o777,
+            b"/etc/ssl/certs/ca-certificates.crt",
+        ),
+        InitramfsEntry("etc/rhizome-guest.json", stat.S_IFREG | 0o444, config_payload),
+    ]
+    for name in required_names:
+        entries.append(
+            InitramfsEntry(
+                f"modules/{name}",
+                stat.S_IFREG | 0o444,
+                kernel_modules[name],
+            )
+        )
+    return build_deterministic_cpio_gz(entries)
+
+
+def parse_cpio_gz_entries(data: bytes) -> dict[str, bytes]:
     raw = gzip.decompress(data)
     offset = 0
-    paths: list[str] = []
+    entries: dict[str, bytes] = {}
     while offset + 110 <= len(raw):
         magic = raw[offset : offset + 6]
         if magic != b"070701":
@@ -600,8 +687,12 @@ def parse_cpio_gz_paths(data: bytes) -> list[str]:
         offset = data_end + ((4 - (data_end % 4)) % 4)
         if name == "TRAILER!!!":
             break
-        paths.append(name)
-    return paths
+        entries[name] = raw[data_start:data_end]
+    return entries
+
+
+def parse_cpio_gz_paths(data: bytes) -> list[str]:
+    return list(parse_cpio_gz_entries(data).keys())
 
 
 def _download_verified(url: str, dest: Path, expected_sha256: str) -> Path:

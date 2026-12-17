@@ -42,6 +42,7 @@ RELAY_BIN = Path("/relay")
 
 _KERNEL_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)-(\d+)\.(\d+)\.amzn2023")
 _HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,96}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 class SandboxStartError(RuntimeError):
@@ -503,6 +504,21 @@ def _validate_handle(handle: str) -> None:
         raise ValueError(f"invalid sandbox handle {handle!r}")
 
 
+def _validate_sha256(digest: str) -> None:
+    if not _SHA256_RE.fullmatch(digest):
+        raise ValueError("invalid sha256 digest")
+
+
+def _verify_local_eif(eif_path: str, expected_sha256: str) -> Path:
+    _validate_sha256(expected_sha256)
+    target = Path(eif_path)
+    if target.is_symlink() or not target.is_file():
+        raise SandboxStartError("image_fetch")
+    if sha256_file(target) != expected_sha256:
+        raise SandboxStartError("image_digest")
+    return target
+
+
 def start_sandbox(args: argparse.Namespace) -> dict:
     _validate_handle(args.handle)
     cfg_path = Path(args.host_config)
@@ -655,6 +671,109 @@ def start_sandbox(args: argparse.Namespace) -> dict:
         raise
 
 
+def start_pooled_sandbox(args: argparse.Namespace) -> dict:
+    """Boot a vault-free, credential-free pooled Firecracker Nitro Sandbox."""
+    _validate_handle(args.handle)
+    _validate_sha256(args.eif_sha256)
+    cfg_path = Path(args.host_config)
+    host_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    host_cfg["require_cpu_overcommit"] = bool(args.cpu_overcommit)
+    pre = run_preflight(host_cfg)
+    if not pre["ok"]:
+        raise RuntimeError(f"preflight failed: {pre['error']}")
+
+    needed_bytes = (args.mem_mib + CONTROL_PAGE_MIB + VSOCK_DMB_MIB) * 1024 * 1024
+    if pre["mempool_free_bytes"] < needed_bytes:
+        raise RuntimeError(
+            f"insufficient mempool free bytes: free={pre['mempool_free_bytes']} needed={needed_bytes}"
+        )
+    if not args.cpu_overcommit and pre["cpu_pool_free"] < args.vcpu_count:
+        raise RuntimeError(
+            f"insufficient dedicated CPUs in pool: free={pre['cpu_pool_free']} needed={args.vcpu_count}"
+        )
+
+    if getattr(args, "eif_path", None) and getattr(args, "eif_s3_key", None):
+        raise ValueError("--eif-path and --eif-s3-key are mutually exclusive")
+    if getattr(args, "eif_path", None):
+        eif_path = _verify_local_eif(args.eif_path, args.eif_sha256)
+    else:
+        if not args.bucket or not args.region or not args.eif_s3_key:
+            raise ValueError("either --eif-path or (--eif-s3-key, --bucket, --region) is required")
+        eif_path = _download_eif(args.bucket, args.eif_s3_key, args.eif_sha256, args.region)
+
+    sb_dir = RUN_DIR / args.handle
+    sb_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(sb_dir, 0o700)
+    vsock_uds = str(sb_dir / "v.sock")
+    Path(vsock_uds).unlink(missing_ok=True)
+
+    fc_cfg = build_firecracker_config(
+        eif_path=str(eif_path),
+        uds_path=vsock_uds,
+        mem_size_mib=args.mem_mib,
+        vcpu_count=args.vcpu_count,
+        cpu_overcommit=bool(args.cpu_overcommit),
+    )
+    fc_cfg_path = sb_dir / "sandbox.json"
+    _atomic_write_json(fc_cfg_path, fc_cfg)
+
+    started_pids: list[int] = []
+    try:
+        with open(os.devnull, "rb") as devnull_in, open(os.devnull, "wb") as devnull_out:
+            fc_proc = subprocess.Popen(
+                [str(FIRECRACKER_BIN), "--no-api", "--config-file", str(fc_cfg_path)],
+                stdin=devnull_in,
+                stdout=devnull_out,
+                stderr=devnull_out,
+                start_new_session=True,
+                close_fds=True,
+            )
+            started_pids.append(fc_proc.pid)
+
+            deadline = time.monotonic() + float(args.boot_timeout)
+            health_doc: dict | None = None
+            while time.monotonic() < deadline:
+                if fc_proc.poll() is not None:
+                    raise SandboxStartError("firecracker_exit")
+                if Path(vsock_uds).exists():
+                    health_doc = probe_guest_health(vsock_uds, VSOCK_HEALTH_PORT, timeout=1.0)
+                    if (
+                        health_doc
+                        and health_doc.get("status") == "ok"
+                        and health_doc.get("nsm") is True
+                        and health_doc.get("cloudguest_alive") is True
+                        and health_doc.get("pooled") is True
+                    ):
+                        break
+                time.sleep(0.1)
+            else:
+                raise SandboxStartError("guest_readiness_timeout")
+
+        state = {
+            "handle": args.handle,
+            "pooled": True,
+            "eif_sha256": args.eif_sha256,
+            "firecracker_pid": fc_proc.pid,
+            "vsock_uds": vsock_uds,
+            "vsock_port": VSOCK_DATA_PORT,
+            "mem_mib": args.mem_mib,
+            "vcpu_count": args.vcpu_count,
+            "cpu_overcommit": bool(args.cpu_overcommit),
+        }
+        _atomic_write_json(sb_dir / "state.json", state)
+        return {"ok": True, "state": state}
+    except Exception:
+        for pid in reversed(started_pids):
+            _kill_pid(pid)
+        for p in (vsock_uds, str(fc_cfg_path), str(sb_dir / "state.json")):
+            Path(p).unlink(missing_ok=True)
+        try:
+            sb_dir.rmdir()
+        except OSError:
+            pass
+        raise
+
+
 def stop_sandbox(handle: str) -> dict:
     _validate_handle(handle)
     sb_dir = RUN_DIR / handle
@@ -681,6 +800,24 @@ def health_sandbox(handle: str) -> dict:
     if not state_file.is_file():
         return {"healthy": False, "reason": "unknown handle"}
     state = json.loads(state_file.read_text(encoding="utf-8"))
+    if state.get("pooled") is True:
+        if not _pid_alive(int(state.get("firecracker_pid", 0))):
+            return {"healthy": False, "reason": "firecracker_pid not alive"}
+        guest = probe_guest_health(state["vsock_uds"], VSOCK_HEALTH_PORT, timeout=2.0)
+        if (
+            not guest
+            or guest.get("status") != "ok"
+            or not guest.get("nsm")
+            or not guest.get("cloudguest_alive")
+            or guest.get("pooled") is not True
+        ):
+            return {"healthy": False, "reason": "guest health probe failed", "guest": guest}
+        return {
+            "healthy": True,
+            "handle": handle,
+            "pooled": True,
+            "claimed": bool(guest.get("claimed", False)),
+        }
     for key in ("firecracker_pid", "bridge_pid", "relay_pid"):
         if not _pid_alive(int(state.get(key, 0))):
             return {"healthy": False, "reason": f"{key} not alive"}
@@ -711,6 +848,19 @@ def main(argv: list[str] | None = None) -> int:
     p_start.add_argument("--region", required=True)
     p_start.add_argument("--boot-timeout", type=float, default=30.0)
 
+    p_start_pooled = sub.add_parser("start-pooled")
+    p_start_pooled.add_argument("--host-config", default="/etc/rhizome-direct/host-config.json")
+    p_start_pooled.add_argument("--handle", required=True)
+    p_start_pooled.add_argument("--eif-path", default="")
+    p_start_pooled.add_argument("--eif-s3-key", default="")
+    p_start_pooled.add_argument("--eif-sha256", required=True)
+    p_start_pooled.add_argument("--mem-mib", type=int, required=True)
+    p_start_pooled.add_argument("--vcpu-count", type=int, required=True)
+    p_start_pooled.add_argument("--cpu-overcommit", type=int, choices=[0, 1], default=0)
+    p_start_pooled.add_argument("--bucket", default="")
+    p_start_pooled.add_argument("--region", default="")
+    p_start_pooled.add_argument("--boot-timeout", type=float, default=30.0)
+
     p_stop = sub.add_parser("stop")
     p_stop.add_argument("--handle", required=True)
 
@@ -732,6 +882,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["ok"] else 1
         if args.cmd == "start":
             res = start_sandbox(args)
+            print(json.dumps(res))
+            return 0
+        if args.cmd == "start-pooled":
+            res = start_pooled_sandbox(args)
             print(json.dumps(res))
             return 0
         if args.cmd == "stop":

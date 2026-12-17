@@ -44,7 +44,9 @@ func (c *vsockConn) Write(p []byte) (int, error) { return c.file.Write(p) }
 func (c *vsockConn) Close() error                { return c.file.Close() }
 
 type vsockListener struct {
-	fd int
+	fd        int
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func listenVsock(port uint32) (*vsockListener, error) {
@@ -96,7 +98,11 @@ func (l *vsockListener) Accept() (io.ReadWriteCloser, error) {
 }
 
 func (l *vsockListener) Close() error {
-	return syscall.Close(l.fd)
+	l.closeOnce.Do(func() {
+		_ = syscall.Shutdown(l.fd, syscall.SHUT_RDWR)
+		l.closeErr = syscall.Close(l.fd)
+	})
+	return l.closeErr
 }
 
 func mountEssential(tmpfsMiB int) error {
@@ -271,15 +277,24 @@ func run() error {
 				return
 			}
 			_, nsmErr := os.Stat("/dev/nsm")
-			payload, _ := json.Marshal(map[string]any{
+			resp := map[string]any{
 				"status":           "ok",
 				"nsm":              nsmErr == nil,
 				"cloudguest_alive": session.Alive(),
-			})
+			}
+			if cfg.Pooled {
+				resp["pooled"] = true
+				resp["claimed"] = session.Claimed()
+			}
+			payload, _ := json.Marshal(resp)
 			_, _ = conn.Write(append(payload, '\n'))
 			_ = conn.Close()
 		}
 	}()
+
+	if cfg.Pooled {
+		return session.ServePooled(ctx, dataLn)
+	}
 
 	var connMu sync.Mutex
 	var activeCancel context.CancelFunc

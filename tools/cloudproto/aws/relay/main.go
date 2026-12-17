@@ -13,11 +13,15 @@ import (
 )
 
 type cliConfig struct {
+	pooled          bool
 	vault           vaultID
 	issuer          issuerHex
 	bucket          bucketName
 	region          regionName
 	socketPath      string
+	vsockPort       uint32
+	objectsDir      string
+	objectPrefix    string
 	guestBin        string
 	tmpDir          string
 	mmapCapBytes    int64
@@ -39,32 +43,40 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	fs.SetOutput(io.Discard)
 
 	var (
-		rawVault      string
-		rawIssuer     string
-		rawBucket     string
-		rawRegion     string
-		socketPath    string
-		guestBin      string
-		tmpDir        string
-		mmapCapBytes  int64
-		rawS3Endpoint string
-		bindTimeout   time.Duration
-		idleTimeout   time.Duration
-		exchangeTO    time.Duration
-		maxLifetime   time.Duration
-		s3CallTimeout time.Duration
-		maxRequests   int64
-		maxFrames     uint64
-		pollInitial   time.Duration
-		pollMax       time.Duration
-		socketWait    time.Duration
+		pooled          bool
+		rawVault        string
+		rawIssuer       string
+		rawBucket       string
+		rawRegion       string
+		socketPath      string
+		rawVsockPort    uint
+		objectsDir      string
+		rawObjectPrefix string
+		guestBin        string
+		tmpDir          string
+		mmapCapBytes    int64
+		rawS3Endpoint   string
+		bindTimeout     time.Duration
+		idleTimeout     time.Duration
+		exchangeTO      time.Duration
+		maxLifetime     time.Duration
+		s3CallTimeout   time.Duration
+		maxRequests     int64
+		maxFrames       uint64
+		pollInitial     time.Duration
+		pollMax         time.Duration
+		socketWait      time.Duration
 	)
 
-	fs.StringVar(&rawVault, "vault", "", "opaque vault identifier")
-	fs.StringVar(&rawIssuer, "issuer", "", "pinned issuer public key hex")
-	fs.StringVar(&rawBucket, "bucket", "", "S3 mailbox bucket name")
+	fs.BoolVar(&pooled, "pooled", false, "persistent bidirectional framed relay over stdin/stdout to one guest")
+	fs.StringVar(&rawVault, "vault", "", "opaque vault identifier (v1 mailbox mode only)")
+	fs.StringVar(&rawIssuer, "issuer", "", "pinned issuer public key hex (v1 mailbox mode only)")
+	fs.StringVar(&rawBucket, "bucket", "", "S3 bucket name")
 	fs.StringVar(&rawRegion, "region", "", "AWS region")
-	fs.StringVar(&socketPath, "socket", "", "raw Unix stream socket path for direct host mode")
+	fs.StringVar(&socketPath, "socket", "", "Unix stream socket path to guest or Firecracker vsock UDS")
+	fs.UintVar(&rawVsockPort, "vsock-port", 0, "Firecracker vsock port for CONNECT handshake on --socket (--pooled only)")
+	fs.StringVar(&objectsDir, "objects", "", "private local directory of immutable sha256 objects (--pooled only)")
+	fs.StringVar(&rawObjectPrefix, "object-prefix", "", "S3 key prefix for immutable sha256 objects (--pooled only)")
 	fs.StringVar(&guestBin, "guest-bin", "/cloudguest", "guest executable path for ECS mode")
 	fs.StringVar(&tmpDir, "tmp-dir", "/tmp", "isolated temporary directory for child guest")
 	fs.Int64Var(&mmapCapBytes, "mmap-cap", 0, "SQLite mmap cap in bytes passed via RHIZOME_SQLITE_MMAP_SIZE")
@@ -73,7 +85,7 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	fs.DurationVar(&idleTimeout, "idle-timeout", 15*time.Minute, "maximum idle wait between frames")
 	fs.DurationVar(&exchangeTO, "exchange-timeout", 2*time.Minute, "maximum duration for a single frame exchange")
 	fs.DurationVar(&maxLifetime, "max-lifetime", 2*time.Hour, "hard relay process lifetime limit")
-	fs.DurationVar(&s3CallTimeout, "s3-call-timeout", 30*time.Second, "timeout per S3 mailbox request")
+	fs.DurationVar(&s3CallTimeout, "s3-call-timeout", 30*time.Second, "timeout per S3 request")
 	fs.Int64Var(&maxRequests, "max-requests", 12000, "maximum total S3 requests per relay process")
 	fs.Uint64Var(&maxFrames, "max-frames", 10000, "maximum frames processed per relay process")
 	fs.DurationVar(&pollInitial, "poll-initial", 25*time.Millisecond, "initial mailbox poll interval")
@@ -85,6 +97,96 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	}
 	if fs.NArg() != 0 {
 		return cliConfig{}, errors.New("unexpected positional arguments")
+	}
+
+	setFlags := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) {
+		setFlags[f.Name] = true
+	})
+
+	if maxRequests <= 0 {
+		return cliConfig{}, errors.New("max-requests must be positive")
+	}
+	if maxFrames == 0 {
+		return cliConfig{}, errors.New("max-frames must be positive")
+	}
+	if bindTimeout <= 0 || idleTimeout <= 0 || exchangeTO <= 0 || maxLifetime <= 0 || s3CallTimeout <= 0 || pollInitial <= 0 || pollMax <= 0 || socketWait <= 0 {
+		return cliConfig{}, errors.New("all timeouts and poll intervals must be positive")
+	}
+
+	if pooled {
+		for _, forbidden := range []string{"vault", "issuer", "guest-bin", "tmp-dir", "mmap-cap", "bind-timeout", "exchange-timeout", "poll-initial", "poll-max"} {
+			if setFlags[forbidden] {
+				return cliConfig{}, fmt.Errorf("--%s is not permitted in --pooled mode", forbidden)
+			}
+		}
+		if socketPath == "" {
+			return cliConfig{}, errors.New("--socket is required in --pooled mode")
+		}
+		if uint64(rawVsockPort) > 0xFFFFFFFF {
+			return cliConfig{}, errors.New("--vsock-port out of uint32 range")
+		}
+		if setFlags["vsock-port"] && rawVsockPort == 0 {
+			return cliConfig{}, errors.New("--vsock-port must be positive when specified")
+		}
+		if setFlags["objects"] && objectsDir == "" {
+			return cliConfig{}, errors.New("--objects must not be empty")
+		}
+		if objectsDir != "" && (setFlags["bucket"] || setFlags["region"] || setFlags["object-prefix"] || setFlags["s3-endpoint"]) {
+			return cliConfig{}, errors.New("--objects cannot be combined with S3 flags in --pooled mode")
+		}
+
+		var (
+			bucket       bucketName
+			region       regionName
+			objectPrefix string
+			loopback     *loopbackEndpoint
+		)
+		if setFlags["bucket"] || setFlags["region"] || setFlags["object-prefix"] || setFlags["s3-endpoint"] {
+			var err error
+			bucket, err = parseBucketName(rawBucket)
+			if err != nil {
+				return cliConfig{}, err
+			}
+			region, err = parseRegionName(rawRegion)
+			if err != nil {
+				return cliConfig{}, err
+			}
+			objectPrefix, err = parseObjectPrefix(rawObjectPrefix)
+			if err != nil {
+				return cliConfig{}, err
+			}
+			if rawS3Endpoint != "" {
+				ep, err := parseLoopbackEndpoint(rawS3Endpoint)
+				if err != nil {
+					return cliConfig{}, err
+				}
+				loopback = &ep
+			}
+		}
+
+		return cliConfig{
+			pooled:         true,
+			bucket:         bucket,
+			region:         region,
+			socketPath:     socketPath,
+			vsockPort:      uint32(rawVsockPort),
+			objectsDir:     objectsDir,
+			objectPrefix:   objectPrefix,
+			loopback:       loopback,
+			idleTimeout:    idleTimeout,
+			maxLifetime:    maxLifetime,
+			s3CallTimeout:  s3CallTimeout,
+			maxRequests:    maxRequests,
+			maxFrames:      maxFrames,
+			socketDialWait: socketWait,
+		}, nil
+	}
+
+	for _, pooledOnly := range []string{"objects", "vsock-port", "object-prefix"} {
+		if setFlags[pooledOnly] {
+			return cliConfig{}, fmt.Errorf("--%s requires --pooled", pooledOnly)
+		}
 	}
 
 	vault, err := parseVaultID(rawVault)
@@ -105,15 +207,6 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	}
 	if mmapCapBytes < 0 || mmapCapBytes > maxMmapCapBytes {
 		return cliConfig{}, errors.New("mmap-cap must be between 0 and 67108864 bytes")
-	}
-	if maxRequests <= 0 {
-		return cliConfig{}, errors.New("max-requests must be positive")
-	}
-	if maxFrames == 0 {
-		return cliConfig{}, errors.New("max-frames must be positive")
-	}
-	if bindTimeout <= 0 || idleTimeout <= 0 || exchangeTO <= 0 || maxLifetime <= 0 || s3CallTimeout <= 0 || pollInitial <= 0 || pollMax <= 0 || socketWait <= 0 {
-		return cliConfig{}, errors.New("all timeouts and poll intervals must be positive")
 	}
 	if pollInitial > pollMax {
 		return cliConfig{}, errors.New("poll-initial cannot exceed poll-max")
@@ -152,6 +245,10 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 }
 
 func runCLI(ctx context.Context, args []string, logOut io.Writer) error {
+	return runCLIWithIO(ctx, args, os.Stdin, os.Stdout, logOut)
+}
+
+func runCLIWithIO(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, logOut io.Writer) error {
 	cfg, err := parseCLIArgs(args)
 	if err != nil {
 		return err
@@ -160,6 +257,10 @@ func runCLI(ctx context.Context, args []string, logOut io.Writer) error {
 		if logOut != nil {
 			_, _ = fmt.Fprintf(logOut, "relay: "+format+"\n", a...)
 		}
+	}
+
+	if cfg.pooled {
+		return runPooledCLI(ctx, cfg, stdin, stdout, logf)
 	}
 
 	creds, err := buildCredentialsProvider(credentialOptions{})
@@ -241,6 +342,57 @@ func runCLI(ctx context.Context, args []string, logOut io.Writer) error {
 		}
 	}
 	return err
+}
+
+func runPooledCLI(ctx context.Context, cfg cliConfig, stdin io.Reader, stdout io.Writer, logf func(string, ...any)) error {
+	var objStore pooledObjectStore
+	storeKind := "none"
+	switch {
+	case cfg.objectsDir != "":
+		storeKind = "local"
+		ls, err := newLocalObjectStore(cfg.objectsDir)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = ls.Close() }()
+		objStore = ls
+	case cfg.bucket != "":
+		storeKind = "s3"
+		creds, err := buildCredentialsProvider(credentialOptions{})
+		if err != nil {
+			return err
+		}
+		ss, err := newPooledS3ObjectStore(pooledS3StoreConfig{
+			bucket:           cfg.bucket,
+			region:           cfg.region,
+			objectPrefix:     cfg.objectPrefix,
+			creds:            creds,
+			loopback:         cfg.loopback,
+			maxTotalRequests: cfg.maxRequests,
+			callTimeout:      cfg.s3CallTimeout,
+		})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = ss.Close() }()
+		objStore = ss
+	}
+
+	dialCtx, cancelDial := context.WithTimeout(ctx, cfg.socketDialWait)
+	conn, err := dialPooledGuest(dialCtx, cfg.socketPath, cfg.vsockPort)
+	cancelDial()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+
+	logf("started mode=pooled vsock_port=%d store=%s", cfg.vsockPort, storeKind)
+	return runPooledRelay(ctx, pooledRelayConfig{
+		idleTimeout: cfg.idleTimeout,
+		maxLifetime: cfg.maxLifetime,
+		maxFrames:   cfg.maxFrames,
+		logf:        logf,
+	}, stdin, stdout, conn, objStore)
 }
 
 func main() {
