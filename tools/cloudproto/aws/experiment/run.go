@@ -1,6 +1,7 @@
 package experiment
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"debug/elf"
@@ -59,6 +60,53 @@ func ValidateArtifacts(path string) error {
 					return ErrSafety
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// ValidateAWSDir verifies that path is an absolute directory containing the
+// identity CloudFormation template and Go authorizer module sources required
+// before any cloud calls or resource creation.
+func ValidateAWSDir(path string) error {
+	if path == "" || strings.ContainsRune(path, 0) || !filepath.IsAbs(path) {
+		return ErrSafety
+	}
+	dir, err := os.Stat(path)
+	if err != nil || !dir.IsDir() {
+		return ErrSafety
+	}
+	templatePath := filepath.Join(path, "identity-stack.yaml")
+	templateStat, err := os.Lstat(templatePath)
+	if err != nil || !templateStat.Mode().IsRegular() || templateStat.Size() == 0 {
+		return ErrSafety
+	}
+	templateBytes, err := os.ReadFile(templatePath)
+	if err != nil || !bytes.Contains(templateBytes, []byte("AWSTemplateFormatVersion")) {
+		return ErrSafety
+	}
+	authDir := filepath.Join(path, "authorizer")
+	authStat, err := os.Lstat(authDir)
+	if err != nil || !authStat.IsDir() {
+		return ErrSafety
+	}
+	for _, req := range []struct {
+		name   string
+		marker []byte
+	}{
+		{name: "go.mod", marker: []byte("module ")},
+		{name: "main.go", marker: []byte("package main")},
+		{name: "policy_avp.go", marker: []byte("package main")},
+		{name: "policy_always_allow.go", marker: []byte("package main")},
+	} {
+		src := filepath.Join(authDir, req.name)
+		st, err := os.Lstat(src)
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			return ErrSafety
+		}
+		data, err := os.ReadFile(src)
+		if err != nil || !bytes.Contains(data, req.marker) {
+			return ErrSafety
 		}
 	}
 	return nil

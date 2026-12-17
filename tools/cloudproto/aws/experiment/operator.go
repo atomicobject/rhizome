@@ -112,6 +112,9 @@ func (op Operator) Execute(ctx context.Context, operation string, o Options, exi
 	if existing != "" || operation != "run" && operation != "check" {
 		return ErrSafety
 	}
+	if err := ValidateAWSDir(op.AWSDir); err != nil {
+		return err
+	}
 	if err := localCheck(o); err != nil {
 		return err
 	}
@@ -119,7 +122,7 @@ func (op Operator) Execute(ctx context.Context, operation string, o Options, exi
 		_, err := Preflight(ctx, op.Config, o)
 		return err
 	}
-	if op.Record == nil || op.Emit == nil || !filepath.IsAbs(op.AWSDir) {
+	if op.Record == nil || op.Emit == nil {
 		return ErrSafety
 	}
 	w := workload{cfg: op.Config, options: o, awsDir: op.AWSDir, emit: op.Emit}

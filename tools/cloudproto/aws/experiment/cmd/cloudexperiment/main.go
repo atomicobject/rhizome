@@ -12,11 +12,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/experiment"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/trials"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 )
 
@@ -42,7 +44,63 @@ func main() {
 	}
 }
 
+const experimentModuleLine = "module github.com/atomicobject/rhizome/tools/cloudproto/aws/experiment"
+
+type runnerDeps struct {
+	getwd      func() (string, error)
+	loadConfig func(context.Context, string) (aws.Config, error)
+	runOp      func(context.Context, experiment.Operator, string, experiment.Options, string) error
+}
+
+func defaultRunnerDeps() runnerDeps {
+	return runnerDeps{
+		getwd: os.Getwd,
+		loadConfig: func(ctx context.Context, profile string) (aws.Config, error) {
+			return config.LoadDefaultConfig(ctx, config.WithSharedConfigProfile(profile), config.WithRegion(experiment.Region))
+		},
+		runOp: func(ctx context.Context, op experiment.Operator, operation string, o experiment.Options, existing string) error {
+			return op.Execute(ctx, operation, o, existing)
+		},
+	}
+}
+
+func resolveAWSDir(explicit string, getwd func() (string, error)) (string, error) {
+	if explicit != "" {
+		return filepath.Abs(explicit)
+	}
+	cwd, err := getwd()
+	if err != nil {
+		return "", err
+	}
+	if !isExperimentModuleDir(cwd) {
+		return "", experiment.ErrSafety
+	}
+	return filepath.Dir(cwd), nil
+}
+
+func isExperimentModuleDir(dir string) bool {
+	modPath := filepath.Join(dir, "go.mod")
+	st, err := os.Lstat(modPath)
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+		return false
+	}
+	raw, err := os.ReadFile(modPath)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == experimentModuleLine {
+			return true
+		}
+	}
+	return false
+}
+
 func execute(ctx context.Context, args []string, out io.Writer) error {
+	return executeWithDeps(ctx, args, out, defaultRunnerDeps())
+}
+
+func executeWithDeps(ctx context.Context, args []string, out io.Writer, deps runnerDeps) error {
 	op := "preview"
 	if len(args) > 0 {
 		op, args = args[0], args[1:]
@@ -57,6 +115,7 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 	f.StringVar(&o.Runtime, "runtime", "", "managed or direct")
 	f.StringVar(&o.Artifacts, "artifacts", "", "private build directory")
 	f.BoolVar(&o.AllowComputeRole, "allow-ecs-compute-role", false, "allow ECS to create its compute role")
+	awsDirFlag := f.String("aws-dir", "", "AWS experiment source directory containing identity-stack.yaml and authorizer/")
 	profile := f.String("profile", "rhizome", "operator profile")
 	run := f.String("run-id", "", "existing run to clean")
 	if err := f.Parse(args); err != nil || f.NArg() != 0 {
@@ -72,6 +131,7 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 	if o.Account == "" || *profile == "" || (op == "clean") != (*run != "") {
 		return experiment.ErrSafety
 	}
+	var awsDir string
 	if op != "clean" {
 		if o.Validate() != nil || o.Artifacts == "" {
 			return experiment.ErrSafety
@@ -81,7 +141,14 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		o.Artifacts = abs
-	} else if o.AllowComputeRole || o.Runtime != "" || o.Artifacts != "" {
+		awsDir, err = resolveAWSDir(*awsDirFlag, deps.getwd)
+		if err != nil {
+			return err
+		}
+		if err := experiment.ValidateAWSDir(awsDir); err != nil {
+			return err
+		}
+	} else if o.AllowComputeRole || o.Runtime != "" || o.Artifacts != "" || *awsDirFlag != "" {
 		return experiment.ErrSafety
 	}
 	for key, val := range map[string]string{"AWS_EC2_METADATA_DISABLED": "true", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "true"} {
@@ -89,15 +156,11 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
-	cfg, err := config.LoadDefaultConfig(ctx, config.WithSharedConfigProfile(*profile), config.WithRegion(experiment.Region))
+	cfg, err := deps.loadConfig(ctx, *profile)
 	if err != nil {
 		return err
 	}
 	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
@@ -111,7 +174,7 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 			writeErr = enc.Encode(map[string]any{"event": phase, "metrics": fields})
 		}
 	}
-	operator := experiment.Operator{Config: cfg, AWSDir: filepath.Dir(root), Emit: emit, Record: func(e experiment.Event) error {
+	operator := experiment.Operator{Config: cfg, AWSDir: awsDir, Emit: emit, Record: func(e experiment.Event) error {
 		if err := journal(e); err != nil {
 			return err
 		}
@@ -125,6 +188,6 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 		emit(e.Phase, summary)
 		return nil
 	}}
-	err = operator.Execute(ctx, op, o, *run)
+	err = deps.runOp(ctx, operator, op, o, *run)
 	return errors.Join(err, writeErr)
 }

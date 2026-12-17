@@ -50,18 +50,24 @@ func setupTrialOracle(
 		verifiedBodies[sReply.Handles[0]] = probe.Body
 	}
 
-	oracleBodies := make(map[string]struct{}, len(fix.Probes))
-	for _, pr := range fix.Probes {
-		oracleBodies[string(pr.Body)] = struct{}{}
+	oracleBodies := make(map[string]int, len(fix.Probes))
+	lowerBodies := make([][]byte, len(fix.Probes))
+	for i, pr := range fix.Probes {
+		oracleBodies[string(pr.Body)]++
+		lowerBodies[i] = bytes.ToLower(pr.Body)
 	}
 	expectedBroad := make(map[string][]string, len(plan.BroadTerms))
 	for _, term := range plan.BroadTerms {
+		wantCount := expectedBroadHitCount(lowerBodies, term)
+		if wantCount < 2 {
+			return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad term expects fewer than 2 matching notes", ErrVerification)
+		}
 		bReply, _, _, _, err := checkedRequest(ctx, guest, "u1", "search", term, deadline, "setup_broad")
 		if err != nil {
 			return nil, nil, "setup_broad", err
 		}
-		if len(bReply.Handles) < 2 {
-			return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad search did not return multiple distinct handles", ErrVerification)
+		if len(bReply.Handles) != wantCount {
+			return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad search returned %d handles, want %d", ErrVerification, len(bReply.Handles), wantCount)
 		}
 		seen := make(map[string]struct{}, len(bReply.Handles))
 		for _, h := range bReply.Handles {
@@ -73,7 +79,7 @@ func setupTrialOracle(
 			}
 			seen[h] = struct{}{}
 		}
-		termBytes := []byte(term)
+		seenBodies := make(map[string]int, len(bReply.Handles))
 		for _, h := range bReply.Handles {
 			body, ok := verifiedBodies[h]
 			if !ok {
@@ -81,13 +87,18 @@ func setupTrialOracle(
 				if err != nil {
 					return nil, nil, "setup_broad", err
 				}
-				if _, exists := oracleBodies[string(rReply.Body)]; !exists {
+				if oracleBodies[string(rReply.Body)] == 0 {
 					return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad read returned unknown note body", ErrVerification)
 				}
 				body = rReply.Body
 				verifiedBodies[h] = body
 			}
-			if !bytes.Contains(bytes.ToLower(body), termBytes) {
+			bodyKey := string(body)
+			seenBodies[bodyKey]++
+			if seenBodies[bodyKey] > oracleBodies[bodyKey] {
+				return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad search returned duplicate note body across distinct handles", ErrVerification)
+			}
+			if !bodyMatchesBroadTerm(body, term) {
 				return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad match does not contain query term", ErrVerification)
 			}
 		}

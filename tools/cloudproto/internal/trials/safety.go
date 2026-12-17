@@ -179,6 +179,20 @@ func (l *Limits) Snapshot() BudgetSnapshot {
 	}
 }
 
+// RemainingBytes returns the remaining transfer allowance and whether transfer
+// enforcement is active (false once cleanup mode begins).
+func (l *Limits) RemainingBytes() (int64, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cleanup {
+		return 0, false
+	}
+	if l.transferred >= l.maxBytes {
+		return 0, true
+	}
+	return l.maxBytes - l.transferred, true
+}
+
 // WithCleanup guarantees limits.BeginCleanup runs before cleanup executes even
 // when fn exhausts the workload budget.
 func WithCleanup(limits *Limits, fn func() error, cleanup func() error) error {

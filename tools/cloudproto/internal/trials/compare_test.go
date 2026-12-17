@@ -62,6 +62,8 @@ type fakeGuestOpts struct {
 	corruptFirstRead    bool
 	corruptReadOnCall   int
 	corruptSearchOnCall int
+	searchResultLimit   int
+	aliasBroadHandles   bool
 	failOpen            bool
 	failClose           bool
 	refetchWarmObject   bool
@@ -200,14 +202,30 @@ func (g *fakeGuest) Request(ctx context.Context, subject, operation, value strin
 			return hosted.Reply{Handles: []string{"n_wrong_handle"}}, nil
 		}
 		needle := bytes.ToLower([]byte(value))
+		limit := 25
+		if g.opts.searchResultLimit > 0 {
+			limit = g.opts.searchResultLimit
+		}
 		var hits []string
 		for _, item := range ordered {
 			if bytes.Contains(bytes.ToLower(item.body), needle) {
 				hits = append(hits, item.handle)
-				if len(hits) == 25 {
+				if len(hits) == limit {
 					break
 				}
 			}
+		}
+		if g.opts.aliasBroadHandles && len(hits) >= 2 {
+			aliased := make([]string, len(hits))
+			g.mu.Lock()
+			firstBody := g.handleToBody[hits[0]]
+			for i := range aliased {
+				h := fmt.Sprintf("alias_%s_%05d", g.salt, i)
+				g.handleToBody[h] = firstBody
+				aliased[i] = h
+			}
+			g.mu.Unlock()
+			hits = aliased
 		}
 		if !g.opts.skipRequestAuth && check != nil {
 			if err := check(ctx); err != nil {
@@ -644,6 +662,34 @@ func TestCompareVerificationMissingAuthAndLifecycleFailures(t *testing.T) {
 			},
 		},
 		{
+			name:          "consistently_incomplete_broad_search",
+			expectedStage: "setup_broad",
+			expectCleanup: true,
+			factory: func(closed *int) trials.Factory {
+				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
+					return newFakeGuest(fakeGuestOpts{
+						notes:             probeBodies(fix.Probes),
+						searchResultLimit: 2,
+						closedCounter:     closed,
+					}), nil
+				}
+			},
+		},
+		{
+			name:          "aliased_broad_search_handles",
+			expectedStage: "setup_broad",
+			expectCleanup: true,
+			factory: func(closed *int) trials.Factory {
+				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
+					return newFakeGuest(fakeGuestOpts{
+						notes:             probeBodies(fix.Probes),
+						aliasBroadHandles: true,
+						closedCounter:     closed,
+					}), nil
+				}
+			},
+		},
+		{
 			name:          "forbidden_s3_ops",
 			expectedStage: "final_metrics",
 			expectCleanup: true,
@@ -1004,6 +1050,20 @@ func TestCompareRealCloudpublishEndToEnd(t *testing.T) {
 			if sum.PeakRSSAtOpenKiB.N != 5 || *sum.PeakRSSAtOpenKiB.P50 != 24576 {
 				t.Fatalf("size %s arm %s peak RSS: %+v", sizeKey, arm, sum.PeakRSSAtOpenKiB)
 			}
+			wantBroad := 16
+			if sizeKey == "4000" {
+				wantBroad = 25
+			}
+			for _, run := range sr.Arms[arm].Runs {
+				if len(run.BroadHitCounts) != len(trials.BroadTerms) {
+					t.Fatalf("size %s arm %s run %d broad hit counts = %v", sizeKey, arm, run.Run, run.BroadHitCounts)
+				}
+				for _, term := range trials.BroadTerms {
+					if run.BroadHitCounts[term] != wantBroad {
+						t.Fatalf("size %s arm %s run %d term %q hits = %d, want %d", sizeKey, arm, run.Run, term, run.BroadHitCounts[term], wantBroad)
+					}
+				}
+			}
 		}
 	}
 	if strings.Contains(out.String(), "Synthetic Note 00000") {
@@ -1042,4 +1102,172 @@ func (g *corruptReadGuest) Request(ctx context.Context, subj, op, value string, 
 		reply.Body = []byte("tampered body")
 	}
 	return reply, nil
+}
+
+func TestCompareBroadSearchExpectedCountsAndIncompleteRegression(t *testing.T) {
+	t.Run("capped_fixture_rejects_under_and_over_limit", func(t *testing.T) {
+		fix := makeFakeFixture(40)
+		builder := func(_ context.Context, _ string, _ int) (trials.Fixture, error) { return fix, nil }
+		makeFactory := func(limit int) trials.Factory {
+			return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
+				return newFakeGuest(fakeGuestOpts{
+					notes:             probeBodies(fix.Probes),
+					searchResultLimit: limit,
+				}), nil
+			}
+		}
+
+		for _, tc := range []struct {
+			name    string
+			limit   int
+			wantOK  bool
+		}{
+			{name: "exact_cap_25", limit: 25, wantOK: true},
+			{name: "consistently_incomplete_24", limit: 24, wantOK: false},
+			{name: "exceeds_cap_26", limit: 26, wantOK: false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				cfg := trials.DefaultCompareConfig("/unused", makeFactory(25), makeFactory(tc.limit))
+				cfg.Runs = 1
+				cfg.Count = 4
+				cfg.Sizes = []int{40}
+				cfg.Clients = []int{1}
+				cfg.Warmup = 1
+				cfg.Progress = &bytes.Buffer{}
+				cfg.FixtureBuilder = builder
+
+				report, err := trials.CompareWithConfig(t.Context(), cfg)
+				if tc.wantOK {
+					if err != nil || !report.OK {
+						t.Fatalf("expected ok, got err=%v ok=%t", err, report.OK)
+					}
+					for _, term := range trials.BroadTerms {
+						if got := report.Results["40"].Arms["candidate"].Runs[0].BroadHitCounts[term]; got != 25 {
+							t.Fatalf("term %q broad hits = %d, want 25", term, got)
+						}
+					}
+					return
+				}
+				if !errors.Is(err, trials.ErrCompareFailed) || report.OK {
+					t.Fatalf("expected ErrCompareFailed, got err=%v ok=%t", err, report.OK)
+				}
+				cand := report.Results["40"].Arms["candidate"].Runs[0]
+				if len(cand.Errors) == 0 || cand.Errors[0].Stage != "setup_broad" || cand.Errors[0].Type != "VerificationError" {
+					t.Fatalf("expected setup_broad VerificationError, got %+v", cand.Errors)
+				}
+			})
+		}
+	})
+
+	t.Run("partial_fixture_uses_lexical_token_semantics", func(t *testing.T) {
+		vault := "partial-12-a1b2c3d4"
+		rev := "r1-0000000c"
+		key := sha256.Sum256([]byte("key:" + vault + ":" + rev))
+		probes := make([]trials.Probe, 12)
+		for i := range 12 {
+			sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%d", vault, rev, i)))
+			token := "rzms" + hex.EncodeToString(sum[:10]) + "9"
+			var extra string
+			switch {
+			case i < 5:
+				extra = "discusses topic alpha"
+			case i < 8:
+				extra = "discusses subtopic beta"
+			default:
+				extra = "discusses gamma"
+			}
+			body := fmt.Sprintf("Sentinel %s item %d %s.\n", token, i, extra)
+			probes[i] = trials.Probe{Query: token, Body: []byte(body)}
+		}
+		fix := trials.Fixture{
+			Vault:      vault,
+			Revision:   rev,
+			NoteCount:  12,
+			Key:        key,
+			Ciphertext: []byte("RCSP\x01partial"),
+			Probes:     probes,
+			BuildMS:    1.0,
+		}
+		builder := func(_ context.Context, _ string, _ int) (trials.Fixture, error) { return fix, nil }
+
+		lexicalFactory := func(maxHits int) trials.Factory {
+			return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
+				return &lexicalSearchGuest{
+					fakeGuest: newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes)}),
+					maxHits:   maxHits,
+				}, nil
+			}
+		}
+
+		cfg := trials.DefaultCompareConfig("/unused", lexicalFactory(25), lexicalFactory(25))
+		cfg.Runs = 1
+		cfg.Count = 4
+		cfg.Sizes = []int{12}
+		cfg.Clients = []int{1}
+		cfg.Warmup = 1
+		cfg.Progress = &bytes.Buffer{}
+		cfg.FixtureBuilder = builder
+
+		report, err := trials.CompareWithConfig(t.Context(), cfg)
+		if err != nil || !report.OK {
+			t.Fatalf("expected partial lexical fixture to pass, got err=%v report=%+v", err, report)
+		}
+		if !slices.Equal(report.Fixtures["12"].BroadTerms, []string{"topic"}) {
+			t.Fatalf("broad terms = %v, want [topic]", report.Fixtures["12"].BroadTerms)
+		}
+		if got := report.Results["12"].Arms["candidate"].Runs[0].BroadHitCounts["topic"]; got != 5 {
+			t.Fatalf("topic hits = %d, want 5", got)
+		}
+
+		// Candidate consistently returning 4 of 5 matching notes must fail setup_broad.
+		cfg.Candidate = lexicalFactory(4)
+		report, err = trials.CompareWithConfig(t.Context(), cfg)
+		if !errors.Is(err, trials.ErrCompareFailed) || report.OK {
+			t.Fatalf("expected incomplete partial broad search to fail, got err=%v ok=%t", err, report.OK)
+		}
+		cand := report.Results["12"].Arms["candidate"].Runs[0]
+		if len(cand.Errors) == 0 || cand.Errors[0].Stage != "setup_broad" || cand.Errors[0].Type != "VerificationError" {
+			t.Fatalf("expected setup_broad VerificationError, got %+v", cand.Errors)
+		}
+	})
+}
+
+type lexicalSearchGuest struct {
+	*fakeGuest
+	maxHits int
+}
+
+func (g *lexicalSearchGuest) Request(ctx context.Context, subject, operation, value string, check hosted.Authorize) (hosted.Reply, error) {
+	if operation != "search" {
+		return g.fakeGuest.Request(ctx, subject, operation, value, check)
+	}
+	if check != nil {
+		if err := check(ctx); err != nil {
+			return hosted.Reply{}, err
+		}
+	}
+	g.mu.Lock()
+	ordered := g.orderedHandles
+	g.mu.Unlock()
+	needle := strings.ToLower(value)
+	var hits []string
+	for _, item := range ordered {
+		for _, word := range strings.FieldsFunc(strings.ToLower(string(item.body)), func(r rune) bool {
+			return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+		}) {
+			if word == needle {
+				hits = append(hits, item.handle)
+				break
+			}
+		}
+		if len(hits) == g.maxHits {
+			break
+		}
+	}
+	if check != nil {
+		if err := check(ctx); err != nil {
+			return hosted.Reply{}, err
+		}
+	}
+	return hosted.Reply{Handles: hits}, nil
 }

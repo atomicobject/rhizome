@@ -16,9 +16,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 var errContextDeadline = context.DeadlineExceeded
+
+// maxBroadSearchResults matches snapshot.Reader's bounded lexical search limit.
+const maxBroadSearchResults = 25
 
 // BroadTerms are the shared multi-note search terms exercised across fixtures.
 var BroadTerms = []string{"revision", "synthetic", "topic", "note"}
@@ -246,14 +251,7 @@ func BuildWorkloadPlan(probes []Probe, count, warmup int) (WorkloadPlan, error) 
 			lowerBodies[i] = bytes.ToLower(p.Body)
 		}
 		for _, term := range BroadTerms {
-			needle := []byte(term)
-			hits := 0
-			for _, body := range lowerBodies {
-				if bytes.Contains(body, needle) {
-					hits++
-				}
-			}
-			if hits >= 2 {
+			if countBroadMatchesLower(lowerBodies, term) >= 2 {
 				broadTerms = append(broadTerms, term)
 			}
 		}
@@ -349,4 +347,60 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 func (b *limitedBuffer) String() string {
 	return b.buf.String()
+}
+
+func isLexicalTokenRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+func lowerBodyMatchesBroadTerm(lower, needle []byte) bool {
+	if len(needle) == 0 {
+		return false
+	}
+	for offset := 0; offset < len(lower); {
+		idx := bytes.Index(lower[offset:], needle)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(needle)
+		leftOK := start == 0
+		if !leftOK {
+			r, _ := utf8.DecodeLastRune(lower[:start])
+			leftOK = !isLexicalTokenRune(r)
+		}
+		rightOK := end == len(lower)
+		if !rightOK {
+			r, _ := utf8.DecodeRune(lower[end:])
+			rightOK = !isLexicalTokenRune(r)
+		}
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func bodyMatchesBroadTerm(body []byte, term string) bool {
+	needle := bytes.ToLower([]byte(strings.TrimSpace(term)))
+	return lowerBodyMatchesBroadTerm(bytes.ToLower(body), needle)
+}
+
+func countBroadMatchesLower(lowerBodies [][]byte, term string) int {
+	needle := bytes.ToLower([]byte(strings.TrimSpace(term)))
+	if len(needle) == 0 {
+		return 0
+	}
+	hits := 0
+	for _, body := range lowerBodies {
+		if lowerBodyMatchesBroadTerm(body, needle) {
+			hits++
+		}
+	}
+	return hits
+}
+
+func expectedBroadHitCount(lowerBodies [][]byte, term string) int {
+	return min(countBroadMatchesLower(lowerBodies, term), maxBroadSearchResults)
 }

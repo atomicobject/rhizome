@@ -4,9 +4,11 @@ package experiment
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/trials"
@@ -79,13 +81,61 @@ func (b *Budget) Do(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	length := resp.ContentLength
-	if r.Method == "HEAD" || resp.Body == http.NoBody {
-		length = 0
+	if r.Method == "HEAD" || resp.Body == nil || resp.Body == http.NoBody {
+		if err = b.limits.Check(trials.BudgetCheck{}); err != nil {
+			if resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			return nil, err
+		}
+		return resp, nil
 	}
-	if err = b.limits.Check(trials.BudgetCheck{Size: length}); err != nil {
+	if resp.ContentLength > 0 {
+		if err = b.limits.Check(trials.BudgetCheck{Size: resp.ContentLength}); err != nil {
+			_ = resp.Body.Close()
+			return nil, err
+		}
+		return resp, nil
+	}
+	if err = b.limits.Check(trials.BudgetCheck{}); err != nil {
 		_ = resp.Body.Close()
 		return nil, err
 	}
+	resp.Body = &budgetedBody{body: resp.Body, limits: b.limits}
 	return resp, nil
+}
+
+type budgetedBody struct {
+	body      io.ReadCloser
+	limits    *trials.Limits
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func (b *budgetedBody) Read(p []byte) (int, error) {
+	if err := b.limits.Check(trials.BudgetCheck{}); err != nil {
+		_ = b.Close()
+		return 0, err
+	}
+	readBuf := p
+	if len(p) > 0 {
+		if rem, limited := b.limits.RemainingBytes(); limited && rem < int64(len(p))-1 {
+			readBuf = p[:int(rem+1)]
+		}
+	}
+	n, err := b.body.Read(readBuf)
+	if n > 0 {
+		if checkErr := b.limits.Check(trials.BudgetCheck{Size: int64(n)}); checkErr != nil {
+			_ = b.Close()
+			return 0, checkErr
+		}
+	}
+	return n, err
+}
+
+func (b *budgetedBody) Close() error {
+	b.closeOnce.Do(func() {
+		b.closeErr = b.body.Close()
+	})
+	return b.closeErr
 }
