@@ -33,4 +33,5 @@ for pkg in hosted mailbox readerclient readerwire publisher ingress hostweb ghso
 done
 reject cloudtrial '/rhizome/pkg/|/aws-sdk-go|tree-sitter|/go-git/' ./tools/cloudproto/cmd/cloudtrial
 reject controller '/rhizome/pkg/|/aws-sdk-go|tree-sitter|/go-git/' ./tools/cloudproto/internal/controller
+reject cloudapp '/aws-sdk-go|tree-sitter|/go-git/|/rhizome/pkg/(app|embeddings|team[^/]*|store|vault)(/|$)' ./tools/cloudproto/internal/cloudapp
 echo 'Desktop, controller, webhook and guest dependency checks passed.'

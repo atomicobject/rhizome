@@ -17,7 +17,7 @@ import (
 
 const subject = "private-ao-subject"
 
-func setup(t *testing.T) (*fixture.Fixture, Config, ghsource.Config) {
+func setup(t *testing.T) (*fixture.Fixture, Config) {
 	t.Helper()
 	f, err := fixture.New(hosted.Binding{InstallationID: 11, OwnerID: 12, RepoID: 13, Branch: "project/private"}, "")
 	if err != nil {
@@ -26,13 +26,13 @@ func setup(t *testing.T) (*fixture.Fixture, Config, ghsource.Config) {
 	t.Cleanup(f.Close)
 	f.AddUser(subject, 17)
 	f.AddUser("peer", 18)
-	cfg := Config{Dir: filepath.Join(t.TempDir(), "catalog"), Key: [32]byte{42}, Allowed: []int64{13}, Links: f.UserLinkResolver, App: f.AppCredentials()}
-	return f, cfg, ghsource.Config{APIBaseURL: f.APIBaseURL(), GitBaseURL: f.GitBaseURL(), AllowLoopbackHTTP: true}
+	cfg := Config{Dir: filepath.Join(t.TempDir(), "catalog"), Key: [32]byte{42}, Prepared: []hosted.Binding{f.Binding()}, GitHub: ghsource.Config{UserLinks: f.UserLinkResolver, AppCredentials: f.AppCredentials(), APIBaseURL: f.APIBaseURL(), GitBaseURL: f.GitBaseURL(), AllowLoopbackHTTP: true}}
+	return f, cfg
 }
 
-func mustOpen(t *testing.T, cfg Config, client ghsource.Config) *Catalog {
+func mustOpen(t *testing.T, cfg Config) *Catalog {
 	t.Helper()
-	c, err := open(cfg, client)
+	c, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,9 +45,9 @@ func mustOpen(t *testing.T, cfg Config, client ghsource.Config) *Catalog {
 }
 
 func TestPrivateMembership(t *testing.T) {
-	f, cfg, client := setup(t)
+	f, cfg := setup(t)
 	ctx := t.Context()
-	c := mustOpen(t, cfg, client)
+	c := mustOpen(t, cfg)
 	b := f.Binding()
 	repos, err := c.Repositories(ctx, subject)
 	if err != nil || !slices.Equal(repos, []Repository{{ID: 13, Path: f.FullName(), Private: true, DefaultBranch: b.Branch}}) {
@@ -115,7 +115,7 @@ func TestPrivateMembership(t *testing.T) {
 	if _, err = New(wrong); err != hosted.ErrDenied {
 		t.Fatal("wrong key", err)
 	}
-	c = mustOpen(t, cfg, client)
+	c = mustOpen(t, cfg)
 	f.ClearRequestLog()
 	f.RotateUserToken(subject)
 	if got, err := c.Get(ctx, subject, v.ID); err != nil || got != on {
@@ -149,16 +149,16 @@ func TestPrivateMembership(t *testing.T) {
 }
 
 func TestFailClosed(t *testing.T) {
-	f, cfg, client := setup(t)
+	f, cfg := setup(t)
 	ctx := t.Context()
 	b := f.Binding()
 	empty := cfg
-	empty.Allowed = nil
+	empty.Prepared = nil
 	if _, err := New(empty); err != hosted.ErrDenied {
 		t.Fatal("empty enrollment", err)
 	}
-	c := mustOpen(t, cfg, client)
-	cfg.Allowed[0] = 999
+	c := mustOpen(t, cfg)
+	cfg.Prepared[0].RepoID = 999
 	if _, err := c.Repositories(ctx, "unlinked"); err != hosted.ErrDenied {
 		t.Fatal(err)
 	}
@@ -231,8 +231,8 @@ func TestFailClosed(t *testing.T) {
 }
 
 func TestConsentCannotCrossRemoval(t *testing.T) {
-	f, cfg, client := setup(t)
-	c := mustOpen(t, cfg, client)
+	f, cfg := setup(t)
+	c := mustOpen(t, cfg)
 	ctx := t.Context()
 	v, err := c.Add(ctx, subject, 13, f.Binding().Branch, "")
 	if err != nil {
@@ -273,8 +273,8 @@ func TestConsentCannotCrossRemoval(t *testing.T) {
 }
 
 func TestTamperingAndFilePermissions(t *testing.T) {
-	f, cfg, client := setup(t)
-	c := mustOpen(t, cfg, client)
+	f, cfg := setup(t)
+	c := mustOpen(t, cfg)
 	ctx := t.Context()
 	v, err := c.Add(ctx, subject, 13, f.Binding().Branch, "private")
 	if err != nil {
@@ -302,8 +302,8 @@ func TestTamperingAndFilePermissions(t *testing.T) {
 }
 
 func TestTransferToAnotherInstallation(t *testing.T) {
-	f, cfg, client := setup(t)
-	c := mustOpen(t, cfg, client)
+	f, cfg := setup(t)
+	c := mustOpen(t, cfg)
 	ctx := t.Context()
 	if _, err := c.Add(ctx, subject, 13, f.Binding().Branch, "private"); err != nil {
 		t.Fatal(err)
@@ -320,11 +320,11 @@ func TestTransferToAnotherInstallation(t *testing.T) {
 	}
 	defer next.Close()
 	next.AddUser("peer", 18)
-	cfg.App = next.AppCredentials()
-	cfg.Links = next.UserLinkResolver
-	client.APIBaseURL = next.APIBaseURL()
-	client.GitBaseURL = next.GitBaseURL()
-	c = mustOpen(t, cfg, client)
+	cfg.GitHub.AppCredentials = next.AppCredentials()
+	cfg.GitHub.UserLinks = next.UserLinkResolver
+	cfg.GitHub.APIBaseURL = next.APIBaseURL()
+	cfg.GitHub.GitBaseURL = next.GitBaseURL()
+	c = mustOpen(t, cfg)
 	if repos, _ := c.Repositories(ctx, "peer"); len(repos) > 0 {
 		t.Error("rediscovered transferred repository")
 	}
@@ -337,9 +337,9 @@ func TestTransferToAnotherInstallation(t *testing.T) {
 }
 
 func TestConcurrentAddsAcrossConnections(t *testing.T) {
-	f, cfg, client := setup(t)
+	f, cfg := setup(t)
 	ctx := t.Context()
-	first, second := mustOpen(t, cfg, client), mustOpen(t, cfg, client)
+	first, second := mustOpen(t, cfg), mustOpen(t, cfg)
 	type result struct {
 		v   Vault
 		err error
@@ -357,5 +357,29 @@ func TestConcurrentAddsAcrossConnections(t *testing.T) {
 	}
 	if rows, err := first.List(ctx, subject); err != nil || !slices.Equal(rows, []Vault{a.v}) {
 		t.Fatal(rows, err)
+	}
+}
+
+func TestPreparedBindingRequiredBeforeFirstAdd(t *testing.T) {
+	f, cfg := setup(t)
+	b := f.Binding()
+	cfg.Prepared[0].Branch = "another"
+	c := mustOpen(t, cfg)
+	branches, err := c.Branches(t.Context(), subject, b.RepoID)
+	if err != nil || len(branches) > 0 {
+		t.Fatal(branches, err)
+	}
+	if _, err = c.Add(t.Context(), subject, b.RepoID, b.Branch, "project"); err != hosted.ErrDenied {
+		t.Fatal("unenrolled branch", err)
+	}
+	if _, err = c.Source(b); err != hosted.ErrDenied {
+		t.Fatal("unenrolled source", err)
+	}
+	cfg.Prepared[0] = b
+	cfg.Prepared[0].OwnerID++
+	cfg.Dir = filepath.Join(t.TempDir(), "other")
+	other := mustOpen(t, cfg)
+	if repos, err := other.Repositories(t.Context(), subject); err != nil || len(repos) > 0 {
+		t.Fatal("different owner", repos, err)
 	}
 }

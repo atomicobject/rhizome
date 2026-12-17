@@ -54,15 +54,23 @@ A Go hosted reader and bounded model client ready for post-merge configuration a
 
 ## Actual Delivered
 
-The schema and session fixes are in 0cb647750. Integration evidence follows the implementation.
+The [AO reader](../../tools/cloudproto/aws/cloudserver/README.md) is a separate HTTPS service and isolated React build. Google Workspace sign-in is followed by GitHub App authorization. The server stores encrypted account links and private memberships. It matches the exact owner, installation, repository and branch to the KMS enrollment before an add. Reading requires both catalog membership and a current GitHub proof. The browser cannot supply a model, credentials, note content or a signed grant.
+
+The [prepared host pool](../../tools/cloudproto/aws/nitropool/README.md) connects the issuer to confidential Nitro Sandboxes via a mutually authenticated Firecracker bridge. One keypair per guest signs the digest of an individual model turn. The [private answer broker](../../tools/cloudproto/aws/modelbroker/README.md) verifies issuer and guest signatures, asks for current authorization through a short-lived DynamoDB challenge, and atomically consumes the approval and nonce with two spending limits. A successful reservation is charged even when the provider fails. Only the broker can read the OpenAI secret under the supplied role policy.
+
+The desktop client retains its own entry point. The top bar no longer exposes Appearance or Keyboard Shortcuts. The web app keeps those controls under More and the desktop app exposes Keyboard Shortcuts through Help.
 
 ## Execution Notes
 
 - 2026-12-17T15:51:20Z. Synced upstream v84. Reproduced and fixed in-flight logout disclosure. A stale v83 test CLI caused snapshot rejection until it was rebuilt. Fresh v84 readindex, snapshot, projectionwatch and hostweb race tests passed.
 
+- The local Docker publication trial reached generation 4. Edits, renames and deletes arrived in 1.14 to 1.18 seconds on the trial subscriber. A peer's first search needed six synthetic GitHub requests. A warm read needed zero. Revocation cleared the reader, and the simulated outage denied access at the one-hour deadline.
+- Desktop verification included a packaged build, native Help menu selection and a visible shortcut dialog. The existing browser suites passed 394 cases with 30 skips. A pane assertion failed in the first unit run, passed in isolation and passed on the full rerun. The first full gate found unformatted working copies outside the source tree. They were removed from the formatting scan.
+- Offline tests verify request signatures, link and permission expiry, blocked delivery, per-user vault isolation and encrypted restart state. Separate Go modules keep AWS dependencies out of the root module. The hosted endpoints are deliberately read-only except for account and personal catalog operations.
+
 ## Deviations
 
-None recorded.
+The existing AWS comparison used Cognito policies for synthetic users. As approved for this alpha, the active issuer checks AO membership, linked GitHub authorization and private catalog consent. Chat is single-turn with a selected note and no provider tools. The alpha uses pre-provisioned EC2 capacity and keeps warm guests inside that inventory. It does not provision hosts. The React reader checks the generation every five seconds. The separate prototype continues exercising server-sent events. Live tests, credentials, service enrollment and deployment are excluded by Drew's merge-only instruction.
 
 ## Closure Checklist
 

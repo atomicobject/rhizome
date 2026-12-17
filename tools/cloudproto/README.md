@@ -1,5 +1,7 @@
 # Rhizome Cloud local prototype
 
+For the separate [AO hosted reader and opt-in chat](aws/cloudserver/README.md), use its own build and security guide.
+
 Run this experiment on macOS or Linux with Docker, Bash, Go matching the repository, and a C compiler. It uses synthetic Markdown only. Keep the Docker daemon and host trusted. The harness has no production mode.
 
 From the repository root, run one of these commands.

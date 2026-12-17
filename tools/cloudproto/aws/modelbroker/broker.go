@@ -161,14 +161,17 @@ func (b *Broker) Handle(ctx context.Context, raw json.RawMessage) (string, error
 	if err != nil {
 		return "", denied
 	}
-	if b.waitApproval(ctx, g, digest, challengeHex) != nil {
+	approvedUntil, err := b.waitApproval(ctx, g, digest, challengeHex)
+	if err != nil {
 		return "", denied
 	}
 	key, err := b.credential(ctx)
 	if err != nil || !g.valid(b.clock(), b.alias) {
 		return "", denied
 	}
-	if b.reserve(ctx, g, digest, challengeHex, cost) != nil || !g.valid(b.clock(), b.alias) || ctx.Err() != nil {
+	// The reservation condition uses the time before the DynamoDB round trip.
+	// Keep the charge on an ambiguous delay, but withhold the provider request.
+	if b.reserve(ctx, g, digest, challengeHex, cost) != nil || b.clock().UnixMilli() >= approvedUntil || !g.valid(b.clock(), b.alias) || ctx.Err() != nil {
 		return "", denied
 	}
 	return respond(ctx, b.transport, key, body)

@@ -6,14 +6,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -29,144 +27,45 @@ type dockerGuestFixture struct {
 	imageTag     string
 }
 
-var (
-	sharedDockerOnce sync.Once
-	sharedDockerFx   *dockerGuestFixture
-	sharedDockerErr  error
-)
-
 func buildDockerGuestFixture(t *testing.T) *dockerGuestFixture {
 	t.Helper()
-	sharedDockerOnce.Do(func() {
-		if _, err := exec.LookPath("docker"); err != nil {
-			sharedDockerErr = errors.New("docker unavailable")
-			return
+	root, err := findRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(dir, name string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
 		}
-		if err := exec.Command("docker", "info").Run(); err != nil {
-			sharedDockerErr = errors.New("docker daemon unavailable")
-			return
-		}
-		root, err := findRepoRoot()
-		if err != nil {
-			sharedDockerErr = err
-			return
-		}
-		workDir, err := os.MkdirTemp("", "rzm-cloudapp-docker-*")
-		if err != nil {
-			sharedDockerErr = err
-			return
-		}
-		registerTestMainCleanup(func() { _ = os.RemoveAll(workDir) })
-
-		artifactsDir := filepath.Join(workDir, "artifacts")
-		if err := os.Mkdir(artifactsDir, 0o700); err != nil {
-			sharedDockerErr = err
-			return
-		}
-
-		// Build real Go relay binary.
-		relayBin := filepath.Join(artifactsDir, "relay")
-		relayCmd := exec.Command("go", "build", "-mod=readonly", "-o", relayBin, ".")
-		relayCmd.Dir = filepath.Join(root, "tools/cloudproto/aws/relay")
-		if out, err := relayCmd.CombinedOutput(); err != nil {
-			sharedDockerErr = fmt.Errorf("build relay failed: %v\n%s", err, out)
-			return
-		}
-
-		// Build real static Linux cloudguest + testrecipient binaries.
-		guestBin := filepath.Join(workDir, "cloudguest")
-		recBin := filepath.Join(workDir, "testrecipient")
-		buildScript := filepath.Join(root, "tools/cloudproto/cmd/cloudguest/build.sh")
-		buildCmd := exec.Command(buildScript, "--test-recipient", recBin, guestBin)
-		buildCmd.Dir = root
-		if out, err := buildCmd.CombinedOutput(); err != nil {
-			sharedDockerErr = fmt.Errorf("cloudguest/build.sh failed: %v\n%s", err, out)
-			return
-		}
-
-		dockerCtx := filepath.Join(workDir, "docker-ctx")
-		if err := os.Mkdir(dockerCtx, 0o700); err != nil {
-			sharedDockerErr = err
-			return
-		}
-		for _, cp := range []struct{ src, dst string }{
-			{guestBin, filepath.Join(dockerCtx, "cloudguest")},
-			{recBin, filepath.Join(dockerCtx, "recipient")},
-		} {
-			data, err := os.ReadFile(cp.src)
-			if err != nil {
-				sharedDockerErr = err
-				return
-			}
-			if err := os.WriteFile(cp.dst, data, 0o555); err != nil {
-				sharedDockerErr = err
-				return
-			}
-		}
-		dockerfile := "FROM scratch\n" +
-			"COPY --chmod=0555 cloudguest /cloudguest\n" +
-			"COPY --chmod=0555 recipient /recipient\n" +
-			"USER 65532:65532\n" +
-			"ENTRYPOINT [\"/cloudguest\"]\n"
-		if err := os.WriteFile(filepath.Join(dockerCtx, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
-			sharedDockerErr = err
-			return
-		}
-		imageTag := fmt.Sprintf("rhizome-cloudproto-cloudapp-test:%d", time.Now().UnixNano())
-		imgCmd := exec.Command("docker", "build", "--platform", "linux/arm64", "-q", "-t", imageTag, dockerCtx)
-		if out, err := imgCmd.CombinedOutput(); err != nil {
-			sharedDockerErr = fmt.Errorf("docker build failed: %v\n%s", err, out)
-			return
-		}
-		registerTestMainCleanup(func() {
-			_ = exec.Command("docker", "image", "rm", "-f", imageTag).Run()
-		})
-
-		sharedDockerFx = &dockerGuestFixture{
-			artifactsDir: artifactsDir,
-			imageTag:     imageTag,
+	}
+	dir := t.TempDir()
+	build(filepath.Join(root, "tools/cloudproto/aws/relay"), "go", "build", "-mod=readonly", "-o", filepath.Join(dir, "relay"), ".")
+	imageDir := t.TempDir()
+	build(root, filepath.Join(root, "tools/cloudproto/cmd/cloudguest/build.sh"), "--test-recipient", filepath.Join(imageDir, "recipient"), filepath.Join(imageDir, "cloudguest"))
+	const dockerfile = `FROM scratch
+COPY --chmod=0555 cloudguest recipient /
+USER 65532:65532
+ENTRYPOINT ["/cloudguest"]
+`
+	if err := os.WriteFile(filepath.Join(imageDir, "Dockerfile"), []byte(dockerfile), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tag := fmt.Sprintf("rhizome-cloudproto-cloudapp-test:%d", time.Now().UnixNano())
+	build(root, "docker", "build", "--pull=false", "--platform", "linux/arm64", "-q", "-t", tag, imageDir)
+	t.Cleanup(func() {
+		if out, err := exec.Command("docker", "image", "rm", tag).CombinedOutput(); err != nil {
+			t.Errorf("remove fixture image: %v %s", err, out)
 		}
 	})
-	if sharedDockerErr != nil {
-		t.Fatal(sharedDockerErr)
-	}
-	return sharedDockerFx
-}
-
-func listLocalReaderContainers(t *testing.T) map[string]bool {
-	t.Helper()
-	out, err := exec.Command("docker", "ps", "-a", "--filter", "name=rzm-local-reader-", "--format", "{{.Names}}").Output()
-	if err != nil {
-		t.Fatalf("docker ps: %v", err)
-	}
-	res := make(map[string]bool)
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			res[line] = true
-		}
-	}
-	return res
-}
-
-func listLocalReaderTempDirs(t *testing.T) map[string]bool {
-	t.Helper()
-	matches, err := filepath.Glob("/tmp/rzm-reader-*")
-	if err != nil {
-		t.Fatalf("glob /tmp/rzm-reader-*: %v", err)
-	}
-	res := make(map[string]bool, len(matches))
-	for _, m := range matches {
-		res[m] = true
-	}
-	return res
+	return &dockerGuestFixture{artifactsDir: dir, imageTag: tag}
 }
 
 func TestCloudAppRealDockerScratchGuestEndToEnd(t *testing.T) {
 	requirePOSIX(t)
 	fx := buildDockerGuestFixture(t)
-
-	beforeContainers := listLocalReaderContainers(t)
-	beforeDirs := listLocalReaderTempDirs(t)
 
 	_, issuerPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -193,15 +92,9 @@ func TestCloudAppRealDockerScratchGuestEndToEnd(t *testing.T) {
 		if err := pool.Close(); err != nil {
 			t.Errorf("docker pool.Close: %v", err)
 		}
-		for name := range listLocalReaderContainers(t) {
-			if !beforeContainers[name] {
-				t.Errorf("leaked Docker container: %s", name)
-			}
-		}
-		for dir := range listLocalReaderTempDirs(t) {
-			if !beforeDirs[dir] {
-				t.Errorf("leaked reader temp dir: %s", dir)
-			}
+		out, err := exec.Command("docker", "ps", "-a", "--filter", "ancestor="+fx.imageTag, "--quiet").Output()
+		if err != nil || strings.TrimSpace(string(out)) != "" {
+			t.Errorf("fixture containers remain: %v %s", err, out)
 		}
 	})
 

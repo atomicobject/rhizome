@@ -108,3 +108,18 @@ func TestControllerExternalKey(t *testing.T) {
 		t.Fatal("restart", err)
 	}
 }
+
+func TestColdOpenSurvivesMaintenanceBeforeFinalPermissionCheck(t *testing.T) {
+	c, _, _ := setup(t)
+	if err := c.refresh(t.Context(), "alice", open); err != nil {
+		t.Fatal(err)
+	}
+	active := c.currentClaim()
+	if err := c.Maintain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if active == nil || !active.Healthy() || c.currentClaim() != active {
+		t.Fatal("new reader retired before status could return")
+	}
+	openA(t, c)
+}

@@ -510,7 +510,7 @@ func TestForgedInputOriginAndTransportGuards(t *testing.T) {
 			{"post_cross_site", http.MethodPost, "/api/vaults", validBody, []string{s.originURL}, []string{"cross-site"}, http.StatusForbidden},
 			{"get_evil_origin", http.MethodGet, "/api/me", nil, []string{"https://evil.example"}, nil, http.StatusForbidden},
 			{"get_cross_site", http.MethodGet, "/api/me", nil, nil, []string{"cross-site"}, http.StatusForbidden},
-			{"get_duplicate_site_header", http.MethodGet, "/api/me", nil, nil, []string{"same-origin", "cross-site"}, http.StatusUnauthorized},
+			{"get_duplicate_site_header", http.MethodGet, "/api/me", nil, nil, []string{"same-origin", "cross-site"}, http.StatusForbidden},
 			{"logout_missing_origin", http.MethodPost, "/auth/logout", nil, nil, nil, http.StatusForbidden},
 			{"logout_evil_origin", http.MethodPost, "/auth/logout", nil, []string{"https://evil.example"}, nil, http.StatusForbidden},
 		} {
@@ -808,9 +808,7 @@ func TestLogoutRacingQueuedResult(t *testing.T) {
 			if res.code == http.StatusOK {
 				t.Fatalf("%s returned 200 after logout: %q", tc.name, res.body)
 			}
-			// For search and read, the queued result returns from route() after logout,
-			// so Server.ServeHTTP must suppress it with an empty 401 Unauthorized.
-			if (tc.hookOp == "search" || tc.hookOp == "read") && (res.code != http.StatusUnauthorized || res.body != "") {
+			if res.code != http.StatusUnauthorized || res.body != "" {
 				t.Fatalf("%s queued result after logout = %d %q, want empty 401", tc.name, res.code, res.body)
 			}
 			// Subsequent request on the logged-out cookie must fail with 401.

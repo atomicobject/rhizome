@@ -1,5 +1,7 @@
 # Confidential vault reader experiment
 
+For the separate [AO hosted reader and opt-in chat](cloudserver/README.md), use its own build and security guide.
+
 [The feasibility plan](../../../docs/efforts/2026-12-16-16-26-rhizome-cloud-aws-feasibility.md) compares ECS confidential tasks and self-managed Firecracker confidential sandboxes. This is a synthetic, read-only experiment. Keep customer data and production credentials out of it.
 
 ## Local hosted reader

@@ -18,11 +18,10 @@ import (
 )
 
 type Config struct {
-	Dir     string
-	Key     [32]byte
-	App     *ghsource.AppCredentials
-	Links   ghsource.UserLinkFunc
-	Allowed []int64
+	Dir      string
+	Key      [32]byte
+	GitHub   ghsource.Config
+	Prepared []hosted.Binding
 }
 
 type Repository struct {
@@ -49,30 +48,27 @@ type Catalog struct {
 	pinKey   []byte
 	github   *ghsource.Discovery
 	allowed  map[int64]bool
+	prepared map[hosted.Binding]bool
 }
 
 func New(cfg Config) (*Catalog, error) {
-	return open(cfg, ghsource.Config{})
-}
-
-func open(cfg Config, client ghsource.Config) (*Catalog, error) {
-	if cfg.App == nil || cfg.App.AppID() <= 0 || cfg.Links == nil || len(cfg.Allowed) == 0 || cfg.Key == [32]byte{} {
+	if cfg.GitHub.UserLinks == nil || len(cfg.Prepared) == 0 || cfg.Key == [32]byte{} {
 		return nil, hosted.ErrDenied
 	}
-	allowed := make(map[int64]bool, len(cfg.Allowed))
-	for _, id := range cfg.Allowed {
-		if id <= 0 {
+	allowed := make(map[int64]bool, len(cfg.Prepared))
+	prepared := make(map[hosted.Binding]bool, len(cfg.Prepared))
+	for _, b := range cfg.Prepared {
+		if ghsource.ValidateBinding(b) != nil || prepared[b] {
 			return nil, hosted.ErrDenied
 		}
-		allowed[id] = true
+		allowed[b.RepoID] = true
+		prepared[b] = true
 	}
-	client.AppCredentials = cfg.App
-	client.UserLinks = cfg.Links
-	github, err := ghsource.NewDiscovery(client)
+	github, err := ghsource.NewDiscovery(cfg.GitHub)
 	if err != nil {
 		return nil, hosted.ErrDenied
 	}
-	c := &Catalog{github: github, allowed: allowed}
+	c := &Catalog{github: github, allowed: allowed, prepared: prepared}
 	if err = c.initStore(cfg.Dir, cfg.Key); err != nil {
 		return nil, err
 	}
@@ -82,7 +78,7 @@ func open(cfg Config, client ghsource.Config) (*Catalog, error) {
 func (c *Catalog) Close() error { return c.db.Close() }
 
 func (c *Catalog) Source(binding hosted.Binding) (hosted.Source, error) {
-	if !c.allowed[binding.RepoID] {
+	if !c.prepared[binding] {
 		return nil, hosted.ErrDenied
 	}
 	if err := c.checkEnrollment(context.Background(), nil, binding); err != nil {
@@ -113,6 +109,16 @@ func (c *Catalog) Repositories(ctx context.Context, subject string) ([]Repositor
 	}
 	out := make([]Repository, 0, len(repos))
 	for _, r := range repos {
+		enrolled := false
+		for b := range c.prepared {
+			if b.RepoID == r.Binding.RepoID && b.OwnerID == r.Binding.OwnerID && b.InstallationID == r.Binding.InstallationID {
+				enrolled = true
+				break
+			}
+		}
+		if !enrolled {
+			continue
+		}
 		if err = c.checkEnrollment(ctx, nil, r.Binding); err == hosted.ErrDenied {
 			continue
 		}
@@ -142,7 +148,10 @@ func (c *Catalog) Branches(ctx context.Context, subject string, repoID int64) ([
 	if !c.current(subject, link) {
 		return nil, hosted.ErrDenied
 	}
-	return names, nil
+	return slices.DeleteFunc(names, func(branch string) bool {
+		binding.Branch = branch
+		return !c.prepared[binding]
+	}), nil
 }
 
 func (c *Catalog) prove(ctx context.Context, subject string, link hosted.Link, b hosted.Binding) error {
@@ -250,7 +259,7 @@ func (c *Catalog) get(ctx context.Context, subject, id string, link hosted.Link)
 		return Vault{}, hosted.ErrDenied
 	}
 	v, ok := saved[id]
-	if !ok || !c.allowed[v.Binding.RepoID] {
+	if !ok || !c.prepared[v.Binding] {
 		return Vault{}, hosted.ErrRemoved
 	}
 	return v, nil
@@ -267,7 +276,7 @@ func (c *Catalog) Remove(ctx context.Context, subject, id string) error {
 		return hosted.ErrDenied
 	}
 	_, err = c.change(ctx, subject, link, id, func(old Vault) (Vault, error) {
-		if old.ID == "" || !c.allowed[old.Binding.RepoID] {
+		if old.ID == "" || !c.prepared[old.Binding] {
 			return Vault{}, hosted.ErrRemoved
 		}
 		return Vault{}, nil

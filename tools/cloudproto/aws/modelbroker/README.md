@@ -6,7 +6,7 @@ The root controller depends only on [modelcall](../../internal/modelcall/client.
 
 Call `client.Ask(ctx, turn, signGuest, authorize)` once per authenticated turn. Build the evidence from authorized guest reads. Never accept a serialized turn, evidence, subject, guest key, or signing instructions from the browser. Use the stable AO subject for billing. `Epoch` is the subject revocation epoch. `Lease` must identify a unique attested assignment, including its lease epoch. Never reuse lease or session identifiers.
 
-The authorization callback checks the same authenticated session, subject epoch, Cognito and Verified Permissions decisions, fresh GitHub access to the exact revision, active guest assignment, and explicit consent for this vault. The client runs `authorize(ctx)` before guest signing, before issuer signing, while approving the live invocation challenge, and before delivering an answer. The guest signs the digest prefixed with `rhizome-model-turn-v1\x00`. The nonce identifies the turn. Both signatures bind the full turn and the hash of the exact provider request.
+The authorization callback checks the same authenticated session, subject epoch, verified AO Google identity and current catalog membership, fresh GitHub access to the exact revision, active guest assignment, and explicit consent for this vault. The client runs `authorize(ctx)` before guest signing, before issuer signing, while approving the live invocation challenge, and before delivering an answer. The guest signs the digest prefixed with `rhizome-model-turn-v1\x00`. The nonce identifies the turn. Both signatures bind the full turn and the hash of the exact provider request.
 
 The alias accepts one canonical JSON envelope with a lifetime of at most 30 seconds. It returns one JSON string of up to 32 KiB. Render that string as text, with no Markdown, HTML, links, images, or tool execution. The provider can see the question and evidence. Revocation cannot retract data already sent.
 
@@ -23,7 +23,7 @@ Every synchronous invocation proves live controller authority through a one-time
 
 Limits are positive integer millionths of a US dollar over the ledger's lifetime. The global limit must cover the subject limit. At the supplied standard rates of $2 and $10 per million input and output tokens, the reservation is `2 * (serialized request bytes + 4096) + 10 * 4096` microdollars. The extra input allowance covers framing. There are no automatic resets or refunds. Both `Authority` challenge rows and `Ledger` nonce rows expire via DynamoDB TTL (`purgeAt`); spend counter rows never expire.
 
-IAM enforces role separation:
+The template separates IAM permissions.
 - Only `IssuerRoleName` can approve an existing challenge (`dynamodb:GetItem` and attribute-restricted `dynamodb:UpdateItem` on `Authority`, with no `PutItem`, `DeleteItem`, or `Ledger` access).
 - Only `ExecutionRole` can issue challenges (attribute-restricted `dynamodb:PutItem` excluding `approved` and `approvedUntilMs`), consume them inside `TransactWriteItems` (`dynamodb:DeleteItem` with `dynamodb:EnclosingOperation = TransactWriteItems`), reserve spend in `Ledger`, and read the provider secret.
 

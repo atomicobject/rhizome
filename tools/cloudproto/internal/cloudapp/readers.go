@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/controller"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
@@ -43,11 +44,12 @@ type instance struct {
 }
 
 type Registry struct {
-	cfg    ReaderConfig
-	mu     sync.Mutex
-	slots  map[string]*instance
-	ctx    context.Context
-	cancel context.CancelFunc
+	cfg         ReaderConfig
+	mu          sync.Mutex
+	slots       map[string]*instance
+	ctx         context.Context
+	cancel      context.CancelFunc
+	maintenance sync.WaitGroup
 }
 
 func NewRegistry(parent context.Context, cfg ReaderConfig) (*Registry, error) {
@@ -62,7 +64,35 @@ func NewRegistry(parent context.Context, cfg ReaderConfig) (*Registry, error) {
 		return nil, errors.New("reader directory must be private")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &Registry{cfg: cfg, slots: make(map[string]*instance), ctx: ctx, cancel: cancel}, nil
+	r := &Registry{cfg: cfg, slots: make(map[string]*instance), ctx: ctx, cancel: cancel}
+	r.maintenance.Go(r.beforeFirstOpen)
+	return r, nil
+}
+
+// Until the first controller takes over maintenance, refresh spares even if
+// nobody connects for longer than the lifetime of a prebooted guest.
+func (r *Registry) beforeFirstOpen() {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		r.mu.Lock()
+		for _, s := range r.slots {
+			select {
+			case <-s.ready:
+				r.mu.Unlock()
+				return
+			default:
+			}
+		}
+		r.mu.Unlock()
+		_, _ = r.cfg.Pool.Maintain(r.ctx)
+	}
+
 }
 
 // Publish each controller once. Concurrent first opens of different vaults do
@@ -211,6 +241,7 @@ func (r *Registry) Webhook(w http.ResponseWriter, req *http.Request) {
 // Close after HTTP shutdown so requests can no longer open or use a controller.
 func (r *Registry) Close() error {
 	r.cancel()
+	r.maintenance.Wait()
 	r.mu.Lock()
 	slots := r.slots
 	r.slots = nil

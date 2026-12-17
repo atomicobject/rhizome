@@ -114,7 +114,7 @@ func (c *Controller) refresh(ctx context.Context, subject string, mode intent) e
 		err = c.check(ctx, t, "read", tip, false)
 	}
 	if err == nil {
-		err = c.publish(ctx, t, next, a, lease, claim, dirty)
+		err = c.publish(ctx, t, next, a, lease, claim, dirty, mode)
 	}
 	if err != nil {
 		if claim != nil {
@@ -198,7 +198,7 @@ func (c *Controller) prepareReader(ctx context.Context, t ticket, s hosted.Snaps
 	return lease, claim, nil
 }
 
-func (c *Controller) publish(ctx context.Context, t ticket, s hosted.Snapshot, a artifact, lease string, claim hosted.Claim, dirty int64) error {
+func (c *Controller) publish(ctx context.Context, t ticket, s hosted.Snapshot, a artifact, lease string, claim hosted.Claim, dirty int64, mode intent) error {
 	labels := make(map[string]string, len(s.Manifest))
 	for _, e := range s.Manifest {
 		labels["s_"+e.ID] = e.Path
@@ -219,6 +219,11 @@ func (c *Controller) publish(ctx context.Context, t ticket, s hosted.Snapshot, a
 		old, c.active = c.active, claim
 		c.current = next
 		c.labels = labels
+		// Status still needs a GitHub round trip. Maintenance must see the
+		// opening visit at the same instant it sees the new reader.
+		if mode == open {
+			c.visits[t.subject] = c.now()
+		}
 		clear(c.allowed)
 		return nil
 	}

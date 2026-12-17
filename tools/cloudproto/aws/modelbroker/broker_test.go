@@ -48,7 +48,9 @@ func environment(pub ed25519.PublicKey) map[string]string {
 
 type zeroSigner struct{}
 
-func (zeroSigner) Public() crypto.PublicKey { return ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)) }
+func (zeroSigner) Public() crypto.PublicKey {
+	return ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))
+}
 func (zeroSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) {
 	return nil, errors.New("unused")
 }
@@ -81,14 +83,17 @@ func TestConfiguration(t *testing.T) {
 		t.Fatalf("expected valid NewClient, got %v", err)
 	}
 	for name, err := range map[string]error{
-		"bad alias":      func() error { _, e := NewClient("invalid", issuer, inv, "authority", realDB); return e }(),
-		"nil signer":     func() error { _, e := NewClient(alias, nil, inv, "authority", realDB); return e }(),
-		"short key":      func() error { _, e := NewClient(alias, ed25519.PrivateKey("short"), inv, "authority", realDB); return e }(),
-		"zero pubkey":    func() error { _, e := NewClient(alias, zeroSigner{}, inv, "authority", realDB); return e }(),
-		"nil invoker":    func() error { _, e := NewClient(alias, issuer, nil, "authority", realDB); return e }(),
-		"empty table":    func() error { _, e := NewClient(alias, issuer, inv, "", realDB); return e }(),
-		"invalid table":  func() error { _, e := NewClient(alias, issuer, inv, "bad/table", realDB); return e }(),
-		"nil db":         func() error { _, e := NewClient(alias, issuer, inv, "authority", nil); return e }(),
+		"bad alias":  func() error { _, e := NewClient("invalid", issuer, inv, "authority", realDB); return e }(),
+		"nil signer": func() error { _, e := NewClient(alias, nil, inv, "authority", realDB); return e }(),
+		"short key": func() error {
+			_, e := NewClient(alias, ed25519.PrivateKey("short"), inv, "authority", realDB)
+			return e
+		}(),
+		"zero pubkey":   func() error { _, e := NewClient(alias, zeroSigner{}, inv, "authority", realDB); return e }(),
+		"nil invoker":   func() error { _, e := NewClient(alias, issuer, nil, "authority", realDB); return e }(),
+		"empty table":   func() error { _, e := NewClient(alias, issuer, inv, "", realDB); return e }(),
+		"invalid table": func() error { _, e := NewClient(alias, issuer, inv, "bad/table", realDB); return e }(),
+		"nil db":        func() error { _, e := NewClient(alias, issuer, inv, "authority", nil); return e }(),
 	} {
 		if err != denied {
 			t.Errorf("%s: expected denied, got %v", name, err)
@@ -569,5 +574,20 @@ func TestClientGoroutinesFinish(t *testing.T) {
 				t.Fatalf("approver still active after Ask returned: %d", got)
 			}
 		})
+	}
+}
+
+// A slow DynamoDB commit may succeed using the time supplied before the RPC.
+// A consumed request must still fail closed if its short approval has expired.
+func TestApprovalExpiresDuringReservation(t *testing.T) {
+	f := setup(t)
+	base := time.Now()
+	now := base
+	f.client.now = func() time.Time { return base }
+	f.b.now = func() time.Time { return now }
+	f.db.beforeTransact = func() { now = base.Add(4 * time.Second) }
+	answer, err := f.client.Ask(t.Context(), f.turn, f.sign, allow)
+	if err != denied || answer != "" || f.calls.Load() != 0 || len(f.db.seen) != 1 {
+		t.Fatal("late reservation reached provider or lost ledger entry", err, f.calls.Load())
 	}
 }

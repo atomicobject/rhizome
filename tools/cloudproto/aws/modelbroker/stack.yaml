@@ -106,7 +106,7 @@ Resources:
                 Condition:
                   ForAllValues:StringEquals:
                     dynamodb:Attributes: [pk, grantDigest, challenge, purgeAt]
-                  Null:
+                  'Null':
                     dynamodb:Attributes: 'false'
               - Effect: Allow
                 Action: dynamodb:GetItem
@@ -196,7 +196,7 @@ Resources:
             Condition:
               ForAllValues:StringEquals:
                 dynamodb:Attributes: [pk, grantDigest, challenge, approved, approvedUntilMs]
-              Null:
+              'Null':
                 dynamodb:Attributes: 'false'
 Outputs:
   AliasArn:

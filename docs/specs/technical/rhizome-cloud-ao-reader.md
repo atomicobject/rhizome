@@ -13,6 +13,10 @@ last-updated: 2026-12-17
 
 Promote the [warm reader prototype](rhizome-cloud-warm-readers-and-github-sync.md) to a separate service entry point. A hidden URL confers no access. The server verifies an AO Google Workspace identity and a linked GitHub identity. All reads follow the same repository and revision rules. The desktop app remains independent.
 
+## Goals
+
+Let AO members choose which eligible GitHub branches appear in their own library, open a shared read-only revision quickly, and choose whether a particular vault can send one selected note to a model. Preserve desktop behavior and make the hosted trust boundary explicit.
+
 ## Non-Goals
 
 No deployment, live credentials, real repository enrollment, client release, model traffic, embeddings, repository writes, general agent shell or change to the team API. Hardware and account-side enforcement remain post-merge checks.
@@ -52,3 +56,10 @@ No deployment, live credentials, real repository enrollment, client release, mod
 - The server constructs the bounded context from authorized reads. A separate private Go Lambda validates a short-lived issuer grant and a guest signature bound to the request, subject, session, vault, revision and current lease. No provider credential enters the launcher, browser or guest.
 - Bind the fixed model, reasoning effort and token ceiling. Disable response storage and external tools. Consume each grant once and reserve bounded per-user and global spend before provider I/O. Deny stale permissions, forged, expired and over-budget requests without contacting a provider. Render responses as inert text.
 - Test with fake accounts, synthetic notes and an isolated fake provider. Keep chat disabled on absent configuration. No deployment occurs with merge.
+
+## Requirements
+
+- Run [the hosted service](../../../tools/cloudproto/aws/cloudserver/README.md) separately from desktop. Keep the UI on the same HTTPS origin. Require a verified Google Workspace account in atomicobject.com, an unexpired linked GitHub identity and an enrolled repository binding.
+- Each binding fixes the installation, owner, repository, branch and key. Revalidate on signed access events, credential replacement, expiry and reader handoff. A cached success may last at most one hour. No access check can be extended by an upstream outage.
+- Keep secrets out of requests to readers and browser responses. Preserve failed and unpublished work during refresh. The trusted controller terminates encryption and sees selected plaintext.
+- When enabled, the [model broker](../../../tools/cloudproto/aws/modelbroker/README.md) checks both signatures, obtains a fresh one-time approval, consumes it with replay and spend checks, and rejects delayed approval before sending context. Only the broker may read the OpenAI credential. No embedding or team API credentials are required.

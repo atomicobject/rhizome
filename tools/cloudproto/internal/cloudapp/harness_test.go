@@ -23,7 +23,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,17 +43,7 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/warmpool"
 )
 
-var (
-	sharedArtifactsDir string
-	testMainCleanupsMu sync.Mutex
-	testMainCleanups   []func()
-)
-
-func registerTestMainCleanup(fn func()) {
-	testMainCleanupsMu.Lock()
-	defer testMainCleanupsMu.Unlock()
-	testMainCleanups = append(testMainCleanups, fn)
-}
+var sharedArtifactsDir string
 
 func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
@@ -90,12 +79,6 @@ func TestMain(m *testing.M) {
 	sharedArtifactsDir = dir
 	code := m.Run()
 
-	testMainCleanupsMu.Lock()
-	fns := append([]func(){}, testMainCleanups...)
-	testMainCleanupsMu.Unlock()
-	for i := len(fns) - 1; i >= 0; i-- {
-		fns[i]()
-	}
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -193,18 +176,9 @@ func (g *gitOrigin) commit(files map[string][]byte, message string) string {
 	return g.run(g.work, "rev-parse", "HEAD")
 }
 
-// testCatalog implements both cloudapp.Catalog and cloudapp.Directory using
-// real ghsource.Discovery + ghsource.Client backed by a local ghsource/fixture,
-// gated by real cloudauth.Auth links so unlinked/revoked users fail closed.
-type testCatalog struct {
-	mu          sync.Mutex
-	discovery   *ghsource.Discovery
-	allowed     map[int64]bool
-	epoch       int64
-	memberships map[string]map[string]vaultcatalog.Vault
-}
-
-func newTestCatalog(t *testing.T, auth *cloudauth.Auth, fix *fixture.Fixture, allowed []int64) *testCatalog {
+// The browser and fixture issue independent synthetic tokens. Use the Git
+// fixture's credential only for the numeric identity verified during linking.
+func newTestCatalog(t *testing.T, auth *cloudauth.Auth, fix *fixture.Fixture) *vaultcatalog.Catalog {
 	t.Helper()
 	links := func(subject string) (ghsource.UserLink, bool, error) {
 		authLink, err := auth.Link(subject)
@@ -227,241 +201,21 @@ func newTestCatalog(t *testing.T, auth *cloudauth.Auth, fix *fixture.Fixture, al
 			Revoked:      fixLink.Revoked,
 		}, true, nil
 	}
-	disc, err := ghsource.NewDiscovery(ghsource.Config{
-		AppCredentials:    fix.AppCredentials(),
-		UserLinks:         links,
-		APIBaseURL:        fix.APIBaseURL(),
-		GitBaseURL:        fix.GitBaseURL(),
-		AllowLoopbackHTTP: true,
+	var key [32]byte
+	rand.Read(key[:])
+	cat, err := vaultcatalog.New(vaultcatalog.Config{
+		Dir: filepath.Join(t.TempDir(), "vaults"), Key: key, Prepared: []hosted.Binding{fix.Binding()},
+		GitHub: ghsource.Config{AppCredentials: fix.AppCredentials(), UserLinks: links, APIBaseURL: fix.APIBaseURL(), GitBaseURL: fix.GitBaseURL(), AllowLoopbackHTTP: true},
 	})
 	if err != nil {
-		t.Fatalf("ghsource.NewDiscovery: %v", err)
+		t.Fatal(err)
 	}
-	allowMap := make(map[int64]bool, len(allowed))
-	for _, id := range allowed {
-		allowMap[id] = true
-	}
-	return &testCatalog{
-		discovery:   disc,
-		allowed:     allowMap,
-		memberships: make(map[string]map[string]vaultcatalog.Vault),
-	}
-}
-
-func (c *testCatalog) Source(b hosted.Binding) (hosted.Source, error) {
-	if !c.allowed[b.RepoID] {
-		return nil, hosted.ErrDenied
-	}
-	src, err := c.discovery.Source(b)
-	if err != nil {
-		return nil, hosted.ErrDenied
-	}
-	return src, nil
-}
-
-func (c *testCatalog) prove(ctx context.Context, subject string, link hosted.Link, b hosted.Binding) error {
-	src, err := c.Source(b)
-	if err != nil {
-		return err
-	}
-	tip, err := src.Tip(ctx)
-	if err != nil {
-		if errors.Is(err, ghsource.ErrUnavailable) {
-			return hosted.ErrStale
+	t.Cleanup(func() {
+		if err := cat.Close(); err != nil {
+			t.Error(err)
 		}
-		return hosted.ErrDenied
-	}
-	if err := src.Authorize(ctx, subject, tip, link); err != nil {
-		if errors.Is(err, ghsource.ErrUnavailable) {
-			return hosted.ErrStale
-		}
-		return hosted.ErrDenied
-	}
-	return nil
-}
-
-func (c *testCatalog) principalKey(subject string, link hosted.Link) string {
-	return fmt.Sprintf("%s#%d", subject, link.UserID)
-}
-
-func (c *testCatalog) Repositories(ctx context.Context, subject string) ([]vaultcatalog.Repository, error) {
-	link, err := c.discovery.Link(subject)
-	if err != nil {
-		return nil, hosted.ErrDenied
-	}
-	repos, err := c.discovery.Repositories(ctx, subject, link, c.allowed)
-	if err != nil {
-		if errors.Is(err, ghsource.ErrUnavailable) {
-			return nil, hosted.ErrStale
-		}
-		return nil, hosted.ErrDenied
-	}
-	out := make([]vaultcatalog.Repository, 0, len(repos))
-	for _, r := range repos {
-		out = append(out, vaultcatalog.Repository{
-			ID:            r.Binding.RepoID,
-			Path:          r.Path,
-			Private:       r.Private,
-			DefaultBranch: r.Binding.Branch,
-		})
-	}
-	return out, nil
-}
-
-func (c *testCatalog) Branches(ctx context.Context, subject string, repoID int64) ([]string, error) {
-	link, err := c.discovery.Link(subject)
-	if err != nil || !c.allowed[repoID] {
-		return nil, hosted.ErrDenied
-	}
-	names, _, err := c.discovery.Branches(ctx, subject, link, repoID)
-	if err != nil {
-		if errors.Is(err, ghsource.ErrUnavailable) {
-			return nil, hosted.ErrStale
-		}
-		return nil, hosted.ErrDenied
-	}
-	return names, nil
-}
-
-func (c *testCatalog) Add(ctx context.Context, subject string, repoID int64, branch, name string) (vaultcatalog.Vault, error) {
-	link, err := c.discovery.Link(subject)
-	if err != nil || !c.allowed[repoID] || ghsource.ValidateBranch(branch) != nil {
-		return vaultcatalog.Vault{}, hosted.ErrDenied
-	}
-	repos, err := c.discovery.Repositories(ctx, subject, link, map[int64]bool{repoID: true})
-	if err != nil {
-		if errors.Is(err, ghsource.ErrUnavailable) {
-			return vaultcatalog.Vault{}, hosted.ErrStale
-		}
-		return vaultcatalog.Vault{}, hosted.ErrDenied
-	}
-	if len(repos) != 1 {
-		return vaultcatalog.Vault{}, hosted.ErrDenied
-	}
-	b := repos[0].Binding
-	b.Branch = branch
-	if err := c.prove(ctx, subject, link, b); err != nil {
-		return vaultcatalog.Vault{}, err
-	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = repos[0].Path
-	}
-	id := ghsource.BindingOpaqueKey(b)
-	pk := c.principalKey(subject, link)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if m := c.memberships[pk]; m != nil {
-		if existing, ok := m[id]; ok {
-			return existing, nil
-		}
-	} else {
-		c.memberships[pk] = make(map[string]vaultcatalog.Vault)
-	}
-	c.epoch++
-	v := vaultcatalog.Vault{
-		ID:      id,
-		Name:    name,
-		Path:    repos[0].Path,
-		Branch:  branch,
-		Binding: b,
-		Epoch:   c.epoch,
-	}
-	c.memberships[pk][id] = v
-	return v, nil
-}
-
-func (c *testCatalog) List(ctx context.Context, subject string) ([]vaultcatalog.Vault, error) {
-	link, err := c.discovery.Link(subject)
-	if err != nil {
-		return nil, hosted.ErrDenied
-	}
-	pk := c.principalKey(subject, link)
-	c.mu.Lock()
-	saved := make([]vaultcatalog.Vault, 0, len(c.memberships[pk]))
-	for _, v := range c.memberships[pk] {
-		saved = append(saved, v)
-	}
-	c.mu.Unlock()
-
-	out := make([]vaultcatalog.Vault, 0, len(saved))
-	for _, v := range saved {
-		if err := c.prove(ctx, subject, link, v.Binding); err == hosted.ErrDenied {
-			continue
-		} else if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	slices.SortFunc(out, func(a, b vaultcatalog.Vault) int {
-		if a.Name == b.Name {
-			return strings.Compare(a.ID, b.ID)
-		}
-		return strings.Compare(a.Name, b.Name)
 	})
-	return out, nil
-}
-
-func (c *testCatalog) Get(_ context.Context, subject, id string) (vaultcatalog.Vault, error) {
-	link, err := c.discovery.Link(subject)
-	if err != nil {
-		return vaultcatalog.Vault{}, hosted.ErrDenied
-	}
-	pk := c.principalKey(subject, link)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	v, ok := c.memberships[pk][id]
-	if !ok || !c.allowed[v.Binding.RepoID] {
-		return vaultcatalog.Vault{}, hosted.ErrRemoved
-	}
-	return v, nil
-}
-
-func (c *testCatalog) Consent(ctx context.Context, subject, id string, enabled bool) (vaultcatalog.Vault, error) {
-	link, err := c.discovery.Link(subject)
-	if err != nil {
-		return vaultcatalog.Vault{}, hosted.ErrDenied
-	}
-	v, err := c.Get(ctx, subject, id)
-	if err != nil {
-		return vaultcatalog.Vault{}, err
-	}
-	if enabled {
-		if err := c.prove(ctx, subject, link, v.Binding); err != nil {
-			return vaultcatalog.Vault{}, err
-		}
-	}
-	pk := c.principalKey(subject, link)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	cur, ok := c.memberships[pk][id]
-	if !ok {
-		return vaultcatalog.Vault{}, hosted.ErrRemoved
-	}
-	if cur.Epoch != v.Epoch {
-		return vaultcatalog.Vault{}, hosted.ErrStale
-	}
-	c.epoch++
-	cur.Chat = enabled
-	cur.Epoch = c.epoch
-	c.memberships[pk][id] = cur
-	return cur, nil
-}
-
-func (c *testCatalog) Remove(_ context.Context, subject, id string) error {
-	link, err := c.discovery.Link(subject)
-	if err != nil {
-		return hosted.ErrDenied
-	}
-	pk := c.principalKey(subject, link)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.memberships[pk][id]; !ok {
-		return hosted.ErrRemoved
-	}
-	c.epoch++
-	delete(c.memberships[pk], id)
-	return nil
+	return cat
 }
 
 // inProcessTestRecipient pairs with readerclient.TestEnvelopes and runs inside
@@ -782,7 +536,7 @@ type testStack struct {
 	fixture       *fixture.Fixture
 	auth          *cloudauth.Auth
 	provider      *authtest.Provider
-	catalog       *testCatalog
+	catalog       *vaultcatalog.Catalog
 	registry      *cloudapp.Registry
 	model         *syntheticModel
 	server        *cloudapp.Server
@@ -837,7 +591,7 @@ func newTestStack(t *testing.T, opts stackOptions) *testStack {
 	authCfg.Origin = originURL
 	auth, provider := authtest.New(t, authCfg)
 
-	cat := newTestCatalog(t, auth, fix, []int64{binding.RepoID})
+	cat := newTestCatalog(t, auth, fix)
 
 	pool := opts.pool
 	if pool == nil {
@@ -1036,26 +790,9 @@ func (s *testStack) logout(cookie *http.Cookie) int {
 	return resp.StatusCode
 }
 
-// openStatus opens a vault via GET /api/vaults/{id}/status. It retries once on
-// 409 Conflict to work around a controller race where the 1s Maintain ticker
-// can retire a freshly published reader before Status records c.visits[subject].
 func (s *testStack) openStatus(cookie *http.Cookie, vaultID string) hosted.Status {
 	s.t.Helper()
-	for attempt := range 3 {
-		resp, body := s.do(http.MethodGet, "/api/vaults/"+vaultID+"/status", cookie, nil, nil)
-		if resp.StatusCode == http.StatusConflict && attempt < 2 {
-			s.t.Logf("cold open /status hit transient 409 Conflict (attempt %d; controller Maintain idle_or_lost race)", attempt+1)
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			s.t.Fatalf("GET /api/vaults/%s/status: status=%d want=200 body=%q", vaultID, resp.StatusCode, string(body))
-		}
-		var st hosted.Status
-		if err := json.Unmarshal(body, &st); err != nil {
-			s.t.Fatalf("decode status %q: %v", string(body), err)
-		}
-		return st
-	}
-	s.t.Fatalf("GET /api/vaults/%s/status: exhausted retries", vaultID)
-	return hosted.Status{}
+	var st hosted.Status
+	s.doJSON(http.MethodGet, "/api/vaults/"+vaultID+"/status", cookie, nil, http.StatusOK, &st)
+	return st
 }

@@ -156,13 +156,13 @@ func (b *Broker) issueChallenge(ctx context.Context, g grant, digest [32]byte) (
 	return challengeHex, nil
 }
 
-func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, challengeHex string) error {
+func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, challengeHex string) (int64, error) {
 	remaining := b.waitTimeout()
 	if untilExpiry := time.Unix(g.Expires, 0).Sub(b.clock()); untilExpiry < remaining {
 		remaining = untilExpiry
 	}
 	if remaining <= 0 {
-		return denied
+		return 0, denied
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, remaining)
 	defer cancel()
@@ -173,7 +173,7 @@ func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, cha
 
 	for {
 		if waitCtx.Err() != nil || !g.valid(b.clock(), b.alias) {
-			return denied
+			return 0, denied
 		}
 		out, err := b.db.GetItem(waitCtx, &dynamodb.GetItemInput{
 			TableName:      &b.authority,
@@ -181,14 +181,14 @@ func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, cha
 			ConsistentRead: aws.Bool(true),
 		})
 		if err != nil || out == nil || len(out.Item) == 0 {
-			return denied
+			return 0, denied
 		}
 		gotDigest, okDigest := stringAttr(out.Item, "grantDigest")
 		gotChallenge, okChallenge := stringAttr(out.Item, "challenge")
 		if !okDigest || !okChallenge ||
 			subtle.ConstantTimeCompare([]byte(gotDigest), []byte(digestHex)) != 1 ||
 			subtle.ConstantTimeCompare([]byte(gotChallenge), []byte(challengeHex)) != 1 {
-			return denied
+			return 0, denied
 		}
 		_, hasApproved := out.Item["approved"]
 		_, hasUntil := out.Item["approvedUntilMs"]
@@ -199,12 +199,12 @@ func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, cha
 			nowMs := now.UnixMilli()
 			maxUntil := maxApprovalUntilMs(now, g.Expires)
 			if !hasApproved || !hasUntil || !okApproved || !approved || !okUntil || untilMs <= nowMs || untilMs > maxUntil {
-				return denied
+				return 0, denied
 			}
-			return nil
+			return untilMs, nil
 		}
 		if !sleepBackoff(waitCtx, backoff) {
-			return denied
+			return 0, denied
 		}
 		backoff = nextBackoff(backoff, maxBackoff)
 	}
