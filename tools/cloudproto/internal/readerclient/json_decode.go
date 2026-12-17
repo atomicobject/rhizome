@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 type jsonObject map[string]json.RawMessage
@@ -150,7 +150,7 @@ func (o jsonObject) reqHex32(key string) (string, [32]byte, error) {
 	if err != nil {
 		return "", [32]byte{}, err
 	}
-	raw, err := confidential.DecodeHex32(s)
+	raw, err := readerwire.DecodeHex32(s)
 	if err != nil {
 		return "", [32]byte{}, authErr(key + " must be 64 lowercase hex characters")
 	}
@@ -162,7 +162,7 @@ func (o jsonObject) reqBase64(key string, maxBytes int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := confidential.DecodeBase64Strict(s, maxBytes)
+	raw, err := readerwire.DecodeBase64Strict(s, maxBytes)
 	if err != nil {
 		return nil, authErr("malformed base64 " + key + " field")
 	}
@@ -174,7 +174,7 @@ func (o jsonObject) reqBase64Exact(key string, exactLen int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := confidential.DecodeBase64Exact(s, exactLen)
+	raw, err := readerwire.DecodeBase64Exact(s, exactLen)
 	if err != nil {
 		return nil, authErr("malformed base64 " + key + " field")
 	}
@@ -211,7 +211,7 @@ func (o jsonObject) reqNonEmptyStrings(key string) ([]string, error) {
 
 func checkOuterV2(obj jsonObject, expectedOp string) error {
 	v, err := obj.reqUint64("v")
-	if err != nil || v != confidential.PooledProtocolVersion {
+	if err != nil || v != readerwire.PooledProtocolVersion {
 		return staleReplyErr("unexpected protocol version in response")
 	}
 	op, err := obj.reqString("op")

@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 type baselineState uint8
@@ -110,7 +110,7 @@ func NewBaseline(
 	if err := ValidateVault(vault); err != nil {
 		return nil, err
 	}
-	if err := confidential.ValidateLabel(revision); err != nil {
+	if err := readerwire.ValidateLabel(revision); err != nil {
 		return nil, fmt.Errorf("%w: invalid revision", ErrInvalidInput)
 	}
 	if len(ciphertext) == 0 || len(ciphertext) > MaxCiphertextBytes {
@@ -351,8 +351,8 @@ func (b *Baseline) Close() error {
 	b.closeOnce.Do(func() {
 		b.mu.Lock()
 		b.state = baselineClosed
-		confidential.ZeroBytes(b.key[:])
-		confidential.ZeroBytes(b.signer)
+		readerwire.ZeroBytes(b.key[:])
+		readerwire.ZeroBytes(b.signer)
 		b.ciphertext = nil
 		b.mu.Unlock()
 
@@ -375,4 +375,15 @@ func (b *Baseline) Close() error {
 		b.closeErr = errors.Join(errs...)
 	})
 	return b.closeErr
+}
+
+func (b *Baseline) ExtraMetrics() map[string]any {
+	m := b.BaselineMetrics()
+	return map[string]any{
+		"ready_vm_hit": false, "forbidden_s3_ops": m.ForbiddenS3Ops,
+		"guest_spawn_ms":        float64(m.GuestSpawn.Microseconds()) / 1000,
+		"relay_object_fetch_ms": m.Mailbox.RelayObjectFetchMS,
+		"s3_gets":               m.Mailbox.S3Gets, "s3_puts": m.Mailbox.S3Puts,
+		"relay_stderr_bytes": m.RelayStderrBytes, "guest_stderr_bytes": m.GuestStderrBytes,
+	}
 }

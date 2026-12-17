@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 type ClientConfig struct {
@@ -69,8 +69,8 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if chunkSize <= 0 || chunkSize > MaxChunkBytes {
 		return nil, fmt.Errorf("%w: chunk size out of bounds", ErrInvalidInput)
 	}
-	grantTTL := defaultDuration(cfg.GrantTTL, confidential.DefaultGrantTTL)
-	if grantTTL <= 0 || grantTTL > confidential.MaxGrantTTL {
+	grantTTL := defaultDuration(cfg.GrantTTL, readerwire.DefaultGrantTTL)
+	if grantTTL <= 0 || grantTTL > readerwire.MaxGrantTTL {
 		return nil, fmt.Errorf("%w: grant TTL out of bounds", ErrInvalidInput)
 	}
 
@@ -351,7 +351,7 @@ func (c *Client) Close() error {
 	sess := c.session
 	c.mu.Unlock()
 
-	confidential.ZeroBytes(c.signer)
+	readerwire.ZeroBytes(c.signer)
 	if sess != nil {
 		return sess.Close()
 	}

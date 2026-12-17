@@ -10,8 +10,8 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 func (s *Session) startLocked(
@@ -30,23 +30,23 @@ func (s *Session) startLocked(
 	if _, err := rand.Read(attestNonce[:]); err != nil {
 		return fmt.Errorf("mailbox: generate attest nonce: %w", err)
 	}
-	attestResp, err := exchangeJSON(ctx, exchange, confidential.OpAttest, attestReq{
+	attestResp, err := exchangeJSON(ctx, exchange, readerwire.OpAttest, attestReq{
 		V:     ProtocolVersion,
-		Op:    confidential.OpAttest,
+		Op:    readerwire.OpAttest,
 		Nonce: base64.StdEncoding.EncodeToString(attestNonce[:]),
 	})
 	if err != nil {
 		return err
 	}
-	document, err := decodeStrictB64Field(attestResp, "document", confidential.MaxDocumentBytes)
+	document, err := decodeStrictB64Field(attestResp, "document", readerwire.MaxDocumentBytes)
 	if err != nil {
 		return err
 	}
-	publicKey, err := decodeStrictB64Field(attestResp, "public_key", confidential.MaxPublicKeyBytes)
+	publicKey, err := decodeStrictB64Field(attestResp, "public_key", readerwire.MaxPublicKeyBytes)
 	if err != nil {
 		return err
 	}
-	if err := confidential.ValidateRSAPublicKeySPKI(publicKey); err != nil {
+	if err := readerwire.ValidateRSAPublicKeySPKI(publicKey); err != nil {
 		return fmt.Errorf("%w: recipient public key invalid", ErrAuthentication)
 	}
 	recipientHash := sha256.Sum256(publicKey)
@@ -62,13 +62,13 @@ func (s *Session) startLocked(
 	if _, err := rand.Read(sessionSecret[:]); err != nil {
 		return fmt.Errorf("mailbox: generate session secret: %w", err)
 	}
-	defer confidential.ZeroBytes(sessionSecret[:])
+	defer readerwire.ZeroBytes(sessionSecret[:])
 
 	challengeEnv, err := wrap(ctx, document, sessionSecret[:])
 	if err != nil {
 		return err
 	}
-	if len(challengeEnv) == 0 || len(challengeEnv) > confidential.MaxEnvelopeBytes {
+	if len(challengeEnv) == 0 || len(challengeEnv) > readerwire.MaxEnvelopeBytes {
 		return fmt.Errorf("%w: wrap(document, challenge) returned invalid envelope", ErrProtocol)
 	}
 	if err := authorize(ctx); err != nil {
@@ -76,7 +76,7 @@ func (s *Session) startLocked(
 	}
 
 	challengeEnvHash := sha256.Sum256(challengeEnv)
-	challengeTranscript := confidential.ChallengeTranscript(confidential.ChallengeParams{
+	challengeTranscript := readerwire.ChallengeTranscript(readerwire.ChallengeParams{
 		SessionBinding:        s.binding,
 		RecipientKeyHash:      recipientHash,
 		ChallengeEnvelopeHash: challengeEnvHash,
@@ -85,7 +85,7 @@ func (s *Session) startLocked(
 	challengeTransHash := sha256.Sum256(challengeTranscript)
 	challengeSig := ed25519.Sign(s.signingKey, challengeTranscript)
 
-	keys, err := confidential.DeriveSessionKeys(sessionSecret, challengeTransHash)
+	keys, err := readerwire.DeriveSessionKeys(sessionSecret, challengeTransHash)
 	if err != nil {
 		return fmt.Errorf("%w: derive session keys failed", ErrProtocol)
 	}
@@ -96,9 +96,9 @@ func (s *Session) startLocked(
 		}
 	}()
 
-	challengeResp, err := exchangeJSON(ctx, exchange, confidential.OpChallenge, challengeReq{
+	challengeResp, err := exchangeJSON(ctx, exchange, readerwire.OpChallenge, challengeReq{
 		V:          ProtocolVersion,
-		Op:         confidential.OpChallenge,
+		Op:         readerwire.OpChallenge,
 		Run:        s.binding.Run,
 		Vault:      s.binding.Vault,
 		Revision:   s.binding.Revision,
@@ -121,7 +121,7 @@ func (s *Session) startLocked(
 	}
 	var guestChallenge [32]byte
 	copy(guestChallenge[:], guestChallengeSlice)
-	wantProof := confidential.ComputeProof(keys.ProofKey, challengeTransHash, guestChallenge)
+	wantProof := readerwire.ComputeProof(keys.ProofKey, challengeTransHash, guestChallenge)
 	if subtle.ConstantTimeCompare(gotProof, wantProof[:]) != 1 {
 		return fmt.Errorf("%w: guest failed challenge proof of possession", ErrAuthentication)
 	}
@@ -133,8 +133,8 @@ func (s *Session) startLocked(
 	if err != nil {
 		return err
 	}
-	defer confidential.ZeroBytes(vaultEnv)
-	if len(vaultEnv) == 0 || len(vaultEnv) > confidential.MaxEnvelopeBytes {
+	defer readerwire.ZeroBytes(vaultEnv)
+	if len(vaultEnv) == 0 || len(vaultEnv) > readerwire.MaxEnvelopeBytes {
 		return fmt.Errorf("%w: wrap(document, nil) returned invalid envelope", ErrProtocol)
 	}
 	if err := authorize(ctx); err != nil {
@@ -144,7 +144,7 @@ func (s *Session) startLocked(
 	vaultEnvHash := sha256.Sum256(vaultEnv)
 	ctHash := sha256.Sum256(ciphertext)
 	ctLen := uint64(len(ciphertext))
-	openTranscript := confidential.OpenTranscript(confidential.OpenParams{
+	openTranscript := readerwire.OpenTranscript(readerwire.OpenParams{
 		SessionBinding:        s.binding,
 		RecipientKeyHash:      recipientHash,
 		ChallengeEnvelopeHash: challengeEnvHash,
@@ -156,9 +156,9 @@ func (s *Session) startLocked(
 	openSig := ed25519.Sign(s.signingKey, openTranscript)
 
 	chunks := SnapshotChunks(ciphertext, s.chunkSize)
-	resp, err := exchangeJSON(ctx, exchange, confidential.OpOpen, openReq{
+	resp, err := exchangeJSON(ctx, exchange, readerwire.OpOpen, openReq{
 		V:                ProtocolVersion,
-		Op:               confidential.OpOpen,
+		Op:               readerwire.OpOpen,
 		Lease:            s.binding.Lease,
 		SessionID:        s.binding.SessionID,
 		Envelope:         base64.StdEncoding.EncodeToString(vaultEnv),
@@ -181,9 +181,9 @@ func (s *Session) startLocked(
 		if !ok || received != offset {
 			return fmt.Errorf("%w: guest reported mismatched chunk offset", ErrStaleReply)
 		}
-		resp, err = exchangeJSON(ctx, exchange, confidential.OpOpenChunk, openChunkReq{
+		resp, err = exchangeJSON(ctx, exchange, readerwire.OpOpenChunk, openChunkReq{
 			V:         ProtocolVersion,
-			Op:        confidential.OpOpenChunk,
+			Op:        readerwire.OpOpenChunk,
 			Lease:     s.binding.Lease,
 			SessionID: s.binding.SessionID,
 			Offset:    offset,
@@ -209,11 +209,11 @@ func (s *Session) startLocked(
 	}
 	var ackNonce [12]byte
 	copy(ackNonce[:], ackNonceSlice)
-	ackPlain, err := confidential.OpenAESGCM(keys.G2CKey, ackNonce, ackCT, confidential.OpenAckAAD(s.binding, ctHash))
+	ackPlain, err := readerwire.OpenAESGCM(keys.G2CKey, ackNonce, ackCT, readerwire.OpenAckAAD(s.binding, ctHash))
 	if err != nil {
 		return fmt.Errorf("%w: open acknowledgment failed authentication", ErrStaleReply)
 	}
-	defer confidential.ZeroBytes(ackPlain)
+	defer readerwire.ZeroBytes(ackPlain)
 
 	ackFields, err := decodeJSONObjectMap(ackPlain)
 	if err != nil {
@@ -243,7 +243,7 @@ func (s *Session) startLocked(
 		s.openMS = openMS
 		s.hasOpenMS = true
 	}
-	confidential.ZeroBytes(keys.ProofKey[:])
+	readerwire.ZeroBytes(keys.ProofKey[:])
 	s.recipientKeyHash = recipientHash
 	s.hasRecipientHash = true
 	s.keys = keys

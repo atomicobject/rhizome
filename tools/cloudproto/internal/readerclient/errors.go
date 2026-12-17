@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 var (
@@ -68,17 +68,17 @@ func errorFromCode(code string) error {
 	switch code {
 	case "":
 		return authErr("guest returned malformed error code")
-	case confidential.CodeReplay:
+	case readerwire.CodeReplay:
 		return fmt.Errorf("%w: %w: guest rejected replayed request", ErrProtocol, ErrReplay)
-	case confidential.CodeGrantExpired:
+	case readerwire.CodeGrantExpired:
 		return fmt.Errorf("%w: %w: %w: guest rejected expired grant", context.DeadlineExceeded, ErrProtocol, ErrGrantExpired)
-	case confidential.CodeStaleHandle:
+	case readerwire.CodeStaleHandle:
 		return fmt.Errorf("%w: %w: %w: note handle is stale or unknown", hosted.ErrRemoved, ErrProtocol, ErrStaleHandle)
-	case confidential.CodeCancelled:
+	case readerwire.CodeCancelled:
 		return fmt.Errorf("%w: %w: %w: guest cancelled request", context.Canceled, ErrProtocol, ErrCancelled)
-	case confidential.CodeUnauthorized:
+	case readerwire.CodeUnauthorized:
 		return authErr("guest rejected authorization")
-	case confidential.CodeInvalidState:
+	case readerwire.CodeInvalidState:
 		return stateErr("guest rejected request for current state")
 	default:
 		return &GuestError{Code: code}

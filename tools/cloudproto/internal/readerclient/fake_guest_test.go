@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 type fakeGuestConfig struct {
@@ -143,10 +143,10 @@ func (g *fakePooledGuest) serve() {
 	}
 	var attestNonce [32]byte
 	copy(attestNonce[:], attestNonceSlice)
-	binding := confidential.SessionBinding{
+	binding := readerwire.SessionBinding{
 		Run: run, Vault: vault, Revision: rev, Lease: lease, Generation: gen, SessionID: sessionID,
 	}
-	assignTr := confidential.AssignTranscriptV2(confidential.AssignParamsV2{
+	assignTr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 		SessionBinding:      binding,
 		RecipientKeyHash:    g.pubHash,
 		AssignmentChallenge: g.assignCh,
@@ -190,7 +190,7 @@ func (g *fakePooledGuest) serve() {
 	if err != nil {
 		return
 	}
-	chalEnv, err := chalObj.reqBase64("envelope", confidential.MaxEnvelopeBytes)
+	chalEnv, err := chalObj.reqBase64("envelope", readerwire.MaxEnvelopeBytes)
 	if err != nil {
 		return
 	}
@@ -199,7 +199,7 @@ func (g *fakePooledGuest) serve() {
 		return
 	}
 	chalEnvHash := sha256.Sum256(chalEnv)
-	chalTr := confidential.ChallengeTranscriptV2(confidential.ChallengeParamsV2{
+	chalTr := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
 		SessionBinding:        binding,
 		RecipientKeyHash:      g.pubHash,
 		AssignmentChallenge:   g.assignCh,
@@ -217,13 +217,13 @@ func (g *fakePooledGuest) serve() {
 	var secret [32]byte
 	copy(secret[:], secretSlice)
 	chalTransHash := sha256.Sum256(chalTr)
-	keys, err := confidential.DerivePooledSessionKeys(secret, chalTransHash)
+	keys, err := readerwire.DerivePooledSessionKeys(secret, chalTransHash)
 	if err != nil {
 		return
 	}
 	var hsNonce [32]byte
 	_, _ = rand.Read(hsNonce[:])
-	proof := confidential.ComputeProofV2(keys.ProofKey, chalTransHash, hsNonce)
+	proof := readerwire.ComputeProofV2(keys.ProofKey, chalTransHash, hsNonce)
 	if g.cfg.tamperProof {
 		proof[0] ^= 0xFF
 	}
@@ -263,8 +263,8 @@ func (g *fakePooledGuest) serve() {
 		"open_ms":       1.25,
 		"peak_rss_kib":  4096,
 	})
-	ackAAD := confidential.OpenAckAADV2(binding, ctHash, hsNonce)
-	ackCT, err := confidential.SealAESGCM(keys.G2CKey, confidential.DeriveDirectionalNonceV2(keys.G2CIV, dirG2CReply, 0), ackPlain, ackAAD)
+	ackAAD := readerwire.OpenAckAADV2(binding, ctHash, hsNonce)
+	ackCT, err := readerwire.SealAESGCM(keys.G2CKey, readerwire.DeriveDirectionalNonceV2(keys.G2CIV, dirG2CReply, 0), ackPlain, ackAAD)
 	if err != nil {
 		return
 	}
@@ -300,11 +300,11 @@ func (g *fakePooledGuest) serve() {
 			if err != nil {
 				return
 			}
-			cplain, err := confidential.OpenAESGCM(
+			cplain, err := readerwire.OpenAESGCM(
 				keys.C2GKey,
-				confidential.DeriveDirectionalNonceV2(keys.C2GIV, dirC2GCancel, cseq),
+				readerwire.DeriveDirectionalNonceV2(keys.C2GIV, dirC2GCancel, cseq),
 				ct,
-				confidential.CancelAADV2(binding, cseq),
+				readerwire.CancelAADV2(binding, cseq),
 			)
 			if err != nil {
 				return
@@ -340,11 +340,11 @@ func (g *fakePooledGuest) serve() {
 		if err != nil {
 			return
 		}
-		plain, err := confidential.OpenAESGCM(
+		plain, err := readerwire.OpenAESGCM(
 			keys.C2GKey,
-			confidential.DeriveDirectionalNonceV2(keys.C2GIV, dirC2GReq, seq),
+			readerwire.DeriveDirectionalNonceV2(keys.C2GIV, dirC2GReq, seq),
 			ct,
-			confidential.RequestAADV2(binding, seq),
+			readerwire.RequestAADV2(binding, seq),
 		)
 		if err != nil {
 			return
@@ -379,8 +379,8 @@ func (g *fakePooledGuest) serve() {
 }
 
 func (g *fakePooledGuest) runWorker(
-	binding confidential.SessionBinding,
-	keys confidential.PooledSessionKeys,
+	binding readerwire.SessionBinding,
+	keys readerwire.PooledSessionKeys,
 	seq uint64,
 	op, value, reqDigestHex, reqNonceB64 string,
 	cancelCh <-chan struct{},
@@ -429,14 +429,14 @@ func (g *fakePooledGuest) runWorker(
 		}
 	}
 
-	reqDigest, _ := confidential.DecodeHex32(reqDigestHex)
-	reqNonceSlice, _ := confidential.DecodeBase64Exact(reqNonceB64, 16)
+	reqDigest, _ := readerwire.DecodeHex32(reqDigestHex)
+	reqNonceSlice, _ := readerwire.DecodeBase64Exact(reqNonceB64, 16)
 	var reqNonce [16]byte
 	copy(reqNonce[:], reqNonceSlice)
 
 	replyPlain, _ := json.Marshal(reply)
-	respAAD := confidential.ResponseAADV2(binding, seq, reqDigest, reqNonce)
-	sealed, err := confidential.SealAESGCM(keys.G2CKey, confidential.DeriveDirectionalNonceV2(keys.G2CIV, dirG2CReply, seq), replyPlain, respAAD)
+	respAAD := readerwire.ResponseAADV2(binding, seq, reqDigest, reqNonce)
+	sealed, err := readerwire.SealAESGCM(keys.G2CKey, readerwire.DeriveDirectionalNonceV2(keys.G2CIV, dirG2CReply, seq), replyPlain, respAAD)
 	if err != nil {
 		return
 	}

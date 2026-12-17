@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 func (c *Client) Request(ctx context.Context, subject, operation, value string, check hosted.Authorize) (hosted.Reply, error) {
@@ -20,10 +20,10 @@ func (c *Client) Request(ctx context.Context, subject, operation, value string, 
 	if check == nil {
 		return hosted.Reply{}, fmt.Errorf("%w: authorize callback is required", ErrInvalidInput)
 	}
-	if confidential.ValidateToken(subject) != nil {
+	if readerwire.ValidateToken(subject) != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: invalid subject", ErrInvalidInput)
 	}
-	if confidential.ValidateOperationValue(operation, value) != nil {
+	if readerwire.ValidateOperationValue(operation, value) != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: invalid operation or value", ErrInvalidInput)
 	}
 	if err := ctx.Err(); err != nil {
@@ -70,8 +70,8 @@ func (c *Client) Request(ctx context.Context, subject, operation, value string, 
 	var (
 		seq          uint64
 		reqNonce     [16]byte
-		reqDigest    = confidential.RequestDigestV2(operation, value)
-		binding      confidential.SessionBinding
+		reqDigest    = readerwire.RequestDigestV2(operation, value)
+		binding      readerwire.SessionBinding
 		c2gKey       [32]byte
 		c2gIV        [12]byte
 		sessionNonce [32]byte
@@ -80,10 +80,10 @@ func (c *Client) Request(ctx context.Context, subject, operation, value string, 
 		expiresAtMS  int64
 		pending      *pendingRequest
 	)
-	defer confidential.ZeroBytes(c2gKey[:])
-	defer confidential.ZeroBytes(c2gIV[:])
-	defer confidential.ZeroBytes(sessionNonce[:])
-	defer confidential.ZeroBytes(localSigner[:])
+	defer readerwire.ZeroBytes(c2gKey[:])
+	defer readerwire.ZeroBytes(c2gIV[:])
+	defer readerwire.ZeroBytes(sessionNonce[:])
+	defer readerwire.ZeroBytes(localSigner[:])
 
 	if _, err := rand.Read(reqNonce[:]); err != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: generate request nonce: %v", ErrProtocol, err)
@@ -110,7 +110,7 @@ func (c *Client) Request(ctx context.Context, subject, operation, value string, 
 	if ttlMS == 0 && effectiveTTL > 0 {
 		ttlMS = 1
 	}
-	if nowMS <= 0 || ttlMS <= 0 || ttlMS > confidential.MaxGrantTTL.Milliseconds() {
+	if nowMS <= 0 || ttlMS <= 0 || ttlMS > readerwire.MaxGrantTTL.Milliseconds() {
 		c.mu.Unlock()
 		return hosted.Reply{}, mapContextErr(context.DeadlineExceeded, "invalid grant deadline window")
 	}
@@ -139,7 +139,7 @@ func (c *Client) Request(ctx context.Context, subject, operation, value string, 
 	c.pending[seq] = pending
 	c.mu.Unlock()
 
-	grantTranscript := confidential.GrantTranscriptV2(confidential.GrantParamsV2{
+	grantTranscript := readerwire.GrantTranscriptV2(readerwire.GrantParamsV2{
 		SessionBinding:   binding,
 		RecipientKeyHash: c.fingerprint,
 		Subject:          subject,
@@ -179,19 +179,19 @@ func (c *Client) Request(ctx context.Context, subject, operation, value string, 
 		c.removePending(seq)
 		return hosted.Reply{}, fmt.Errorf("%w: marshal request: %v", ErrProtocol, err)
 	}
-	defer confidential.ZeroBytes(innerBytes)
+	defer readerwire.ZeroBytes(innerBytes)
 
-	aeadNonce := confidential.DeriveDirectionalNonceV2(c2gIV, dirC2GReq, seq)
-	reqAAD := confidential.RequestAADV2(binding, seq)
-	sealed, err := confidential.SealAESGCM(c2gKey, aeadNonce, innerBytes, reqAAD)
+	aeadNonce := readerwire.DeriveDirectionalNonceV2(c2gIV, dirC2GReq, seq)
+	reqAAD := readerwire.RequestAADV2(binding, seq)
+	sealed, err := readerwire.SealAESGCM(c2gKey, aeadNonce, innerBytes, reqAAD)
 	if err != nil {
 		c.removePending(seq)
 		return hosted.Reply{}, fmt.Errorf("%w: seal request: %v", ErrProtocol, err)
 	}
 
 	outerFrame := map[string]any{
-		"v":          confidential.PooledProtocolVersion,
-		"op":         confidential.OpRequest,
+		"v":          readerwire.PooledProtocolVersion,
+		"op":         readerwire.OpRequest,
 		"lease":      binding.Lease,
 		"session_id": binding.SessionID,
 		"seq":        seq,

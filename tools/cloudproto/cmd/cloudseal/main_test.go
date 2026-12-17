@@ -19,7 +19,7 @@ import (
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -278,10 +278,10 @@ func TestCloudsealWritesPrivateArtifactsFromLiveWALProjection(t *testing.T) {
 	if err != nil || len(ids) != 1 || !v2HandleRe.MatchString(ids[0]) || !strings.HasSuffix(ids[0], "_"+idOne) {
 		t.Fatalf("unexpected search result: err=%v ids=%v", err, ids)
 	}
-	if err := confidential.ValidateOperationValue(confidential.ActionRead, ids[0]); err != nil {
+	if err := readerwire.ValidateOperationValue(readerwire.ActionRead, ids[0]); err != nil {
 		t.Fatalf("guest ValidateOperationValue rejected search handle %q: %v", ids[0], err)
 	}
-	if err := confidential.ValidateOperationValue(confidential.ActionRead, "s_"+idOne); err != nil {
+	if err := readerwire.ValidateOperationValue(readerwire.ActionRead, "s_"+idOne); err != nil {
 		t.Fatalf("guest ValidateOperationValue rejected stable handle: %v", err)
 	}
 	gotBody, err := r1.Note(ids[0])

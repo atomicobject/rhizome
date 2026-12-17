@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const streamChunkBytes = 64 << 10
@@ -185,7 +185,7 @@ func verifyStagedFile(root *os.Root, expectedDigest string, expectedSize int64) 
 }
 
 func stageImmutableObject(root *os.Root, data []byte, digest string) (bool, error) {
-	if _, err := confidential.DecodeHex32(digest); err != nil {
+	if _, err := readerwire.DecodeHex32(digest); err != nil {
 		return false, fmt.Errorf("%w: invalid sha256 digest", ErrRelayValidation)
 	}
 	fi, err := root.Lstat(digest)

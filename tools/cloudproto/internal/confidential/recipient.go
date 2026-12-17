@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const maxRecipientLineBytes = 256 << 10
@@ -91,7 +93,7 @@ func StartPooledProcessRecipient(binaryPath string) (*ProcessRecipient, error) {
 
 func startProcessRecipient(binaryPath string, args ...string) (*ProcessRecipient, error) {
 	if binaryPath == "" || !filepath.IsAbs(binaryPath) {
-		return nil, fmt.Errorf("%w: recipient path must be absolute", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: recipient path must be absolute", readerwire.ErrInvalidInput)
 	}
 	cmd := exec.Command(binaryPath, args...)
 	cmd.Env = []string{}
@@ -159,12 +161,12 @@ func (r *ProcessRecipient) Prepare(ctx context.Context) ([]byte, error) {
 		return nil, ErrRecipientProtocol
 	}
 
-	pubKey, err := DecodeBase64Strict(resp.PublicKey, MaxPublicKeyBytes)
+	pubKey, err := readerwire.DecodeBase64Strict(resp.PublicKey, readerwire.MaxPublicKeyBytes)
 	if err != nil {
 		r.terminateLocked()
 		return nil, ErrRecipientProtocol
 	}
-	if err := ValidateRSAPublicKeySPKI(pubKey); err != nil {
+	if err := readerwire.ValidateRSAPublicKeySPKI(pubKey); err != nil {
 		r.terminateLocked()
 		return nil, ErrRecipientProtocol
 	}
@@ -178,10 +180,10 @@ func (r *ProcessRecipient) Bind(ctx context.Context, run, vault string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := ValidateLabel(run); err != nil {
+	if err := readerwire.ValidateLabel(run); err != nil {
 		return err
 	}
-	if err := ValidateLabel(vault); err != nil {
+	if err := readerwire.ValidateLabel(vault); err != nil {
 		return err
 	}
 
@@ -252,17 +254,17 @@ func (r *ProcessRecipient) Attest(ctx context.Context, nonce [32]byte) ([]byte, 
 		return nil, nil, ErrRecipientProtocol
 	}
 
-	doc, err := DecodeBase64Strict(resp.Document, MaxDocumentBytes)
+	doc, err := readerwire.DecodeBase64Strict(resp.Document, readerwire.MaxDocumentBytes)
 	if err != nil {
 		r.terminateLocked()
 		return nil, nil, ErrRecipientProtocol
 	}
-	pubKey, err := DecodeBase64Strict(resp.PublicKey, MaxPublicKeyBytes)
+	pubKey, err := readerwire.DecodeBase64Strict(resp.PublicKey, readerwire.MaxPublicKeyBytes)
 	if err != nil {
 		r.terminateLocked()
 		return nil, nil, ErrRecipientProtocol
 	}
-	if err := ValidateRSAPublicKeySPKI(pubKey); err != nil {
+	if err := readerwire.ValidateRSAPublicKeySPKI(pubKey); err != nil {
 		r.terminateLocked()
 		return nil, nil, ErrRecipientProtocol
 	}
@@ -277,8 +279,8 @@ func (r *ProcessRecipient) Unwrap(ctx context.Context, envelope []byte) ([32]byt
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
-	if len(envelope) == 0 || len(envelope) > MaxEnvelopeBytes {
-		return zero, ErrInvalidInput
+	if len(envelope) == 0 || len(envelope) > readerwire.MaxEnvelopeBytes {
+		return zero, readerwire.ErrInvalidInput
 	}
 
 	r.mu.Lock()
@@ -298,7 +300,7 @@ func (r *ProcessRecipient) Unwrap(ctx context.Context, envelope []byte) ([32]byt
 	if err != nil {
 		return zero, err
 	}
-	defer ZeroBytes(line)
+	defer readerwire.ZeroBytes(line)
 
 	var resp recipientUnwrapResponse
 	if err := decodeStrictJSON(line, &resp); err != nil {
@@ -309,14 +311,14 @@ func (r *ProcessRecipient) Unwrap(ctx context.Context, envelope []byte) ([32]byt
 		return zero, ErrRecipientProtocol
 	}
 
-	secretRaw, err := DecodeBase64Exact(resp.Secret, 32)
+	secretRaw, err := readerwire.DecodeBase64Exact(resp.Secret, 32)
 	if err != nil {
 		r.terminateLocked()
 		return zero, ErrRecipientProtocol
 	}
 	var secret [32]byte
 	copy(secret[:], secretRaw)
-	ZeroBytes(secretRaw)
+	readerwire.ZeroBytes(secretRaw)
 	return secret, nil
 }
 
@@ -360,7 +362,7 @@ func (r *ProcessRecipient) terminateLocked() {
 func (r *ProcessRecipient) roundTripLocked(ctx context.Context, payload []byte) ([]byte, error) {
 	frame := append(payload, '\n')
 	if len(frame) > maxRecipientLineBytes {
-		return nil, ErrMessageTooLong
+		return nil, readerwire.ErrMessageTooLong
 	}
 
 	type readResult struct {

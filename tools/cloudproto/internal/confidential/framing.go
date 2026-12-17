@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 func readBoundedLine(reader *bufio.Reader, maxBytes int) ([]byte, bool, error) {
@@ -13,7 +15,7 @@ func readBoundedLine(reader *bufio.Reader, maxBytes int) ([]byte, bool, error) {
 	for {
 		frag, err := reader.ReadSlice('\n')
 		if len(line)+len(frag) > maxBytes {
-			return nil, false, ErrMessageTooLong
+			return nil, false, readerwire.ErrMessageTooLong
 		}
 		if err == nil {
 			if len(line) == 0 {
@@ -24,7 +26,7 @@ func readBoundedLine(reader *bufio.Reader, maxBytes int) ([]byte, bool, error) {
 			line = bytes.TrimSuffix(line, []byte{'\n'})
 			line = bytes.TrimSuffix(line, []byte{'\r'})
 			if len(line) == 0 {
-				return nil, false, ErrMalformedFrame
+				return nil, false, readerwire.ErrMalformedFrame
 			}
 			return line, false, nil
 		}
@@ -36,7 +38,7 @@ func readBoundedLine(reader *bufio.Reader, maxBytes int) ([]byte, bool, error) {
 			if len(line) == 0 && len(frag) == 0 {
 				return nil, true, nil
 			}
-			return nil, false, ErrMalformedFrame
+			return nil, false, readerwire.ErrMalformedFrame
 		}
 		return nil, false, err
 	}
@@ -50,7 +52,7 @@ func readFrameLength(r io.Reader) (uint32, bool, error) {
 			return 0, true, nil
 		}
 		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
-			return 0, false, ErrMalformedFrame
+			return 0, false, readerwire.ErrMalformedFrame
 		}
 		return 0, false, err
 	}
@@ -63,15 +65,15 @@ func readBoundedFrame(r io.Reader, maxBytes uint32) ([]byte, bool, error) {
 		return nil, eof, err
 	}
 	if length == 0 {
-		return nil, false, ErrMalformedFrame
+		return nil, false, readerwire.ErrMalformedFrame
 	}
 	if length > maxBytes {
-		return nil, false, ErrMessageTooLong
+		return nil, false, readerwire.ErrMessageTooLong
 	}
 	buf := make([]byte, length)
 	if _, err := io.ReadFull(r, buf); err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, false, ErrMalformedFrame
+			return nil, false, readerwire.ErrMalformedFrame
 		}
 		return nil, false, err
 	}
@@ -80,7 +82,7 @@ func readBoundedFrame(r io.Reader, maxBytes uint32) ([]byte, bool, error) {
 
 func writeFramed(w io.Writer, payload []byte) error {
 	if len(payload) == 0 || uint64(len(payload)) > uint64(^uint32(0)) {
-		return ErrInvalidInput
+		return readerwire.ErrInvalidInput
 	}
 	var hdr [4]byte
 	binary.BigEndian.PutUint32(hdr[:], uint32(len(payload)))

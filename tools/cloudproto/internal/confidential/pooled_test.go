@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -75,9 +76,10 @@ func (f *fakePooledRecipient) Bind(_ context.Context, run, vault string) error {
 	h := sha512.New384()
 	_, _ = h.Write(f.pcr16[:])
 	var data []byte
-	data = appendLPString(data, "rhizome-cloudproto-pcr16-vault-binding-v2")
-	data = appendLPString(data, run)
-	data = appendLPString(data, vault)
+	for _, value := range []string{"rhizome-cloudproto-pcr16-vault-binding-v2", run, vault} {
+		data = binary.BigEndian.AppendUint32(data, uint32(len(value)))
+		data = append(data, value...)
+	}
 	_, _ = h.Write(data)
 	h.Sum(f.pcr16[:0])
 	f.bound = true
@@ -158,9 +160,9 @@ type pooledTestHarness struct {
 	assignChalHex   string
 	assignChallenge [32]byte
 	attestNonce     [32]byte
-	binding         SessionBinding
+	binding         readerwire.SessionBinding
 	chalEnvHash     [32]byte
-	keys            PooledSessionKeys
+	keys            readerwire.PooledSessionKeys
 	handshakeNonce  [32]byte
 	sessionNonce    [32]byte
 	nowFn           func() time.Time
@@ -225,14 +227,14 @@ func startPooledHarness(
 	if err := json.Unmarshal(helloRaw, &hello); err != nil {
 		t.Fatalf("unmarshal hello: %v", err)
 	}
-	if hello.Version != PooledProtocolVersion || hello.Op != OpHello || !hello.OK {
+	if hello.Version != readerwire.PooledProtocolVersion || hello.Op != readerwire.OpHello || !hello.OK {
 		t.Fatalf("unexpected hello: %+v", hello)
 	}
-	fp, err := DecodeHex32(hello.Fingerprint)
+	fp, err := readerwire.DecodeHex32(hello.Fingerprint)
 	if err != nil {
 		t.Fatalf("bad hello fingerprint: %v", err)
 	}
-	ch, err := DecodeHex32(hello.Challenge)
+	ch, err := readerwire.DecodeHex32(hello.Challenge)
 	if err != nil {
 		t.Fatalf("bad hello challenge: %v", err)
 	}
@@ -278,7 +280,7 @@ func (h *pooledTestHarness) writeRawFrame(payload []byte) {
 
 func (h *pooledTestHarness) readFrame() []byte {
 	h.t.Helper()
-	raw, eof, err := readBoundedFrame(h.outR, MaxV2ReplyFrameBytes)
+	raw, eof, err := readBoundedFrame(h.outR, readerwire.MaxV2ReplyFrameBytes)
 	if err != nil || eof {
 		h.t.Fatalf("readBoundedFrame: eof=%v err=%v", eof, err)
 	}
@@ -295,7 +297,7 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 	_, _ = rand.Read(leaseRaw[:])
 	_, _ = rand.Read(sessRaw[:])
 	_, _ = rand.Read(h.attestNonce[:])
-	h.binding = SessionBinding{
+	h.binding = readerwire.SessionBinding{
 		Run:        run,
 		Vault:      vault,
 		Revision:   rev,
@@ -304,15 +306,15 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 		SessionID:  hex.EncodeToString(sessRaw[:]),
 	}
 
-	assignTranscript := AssignTranscriptV2(AssignParamsV2{
+	assignTranscript := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 		SessionBinding:      h.binding,
 		RecipientKeyHash:    h.fingerprint,
 		AssignmentChallenge: h.assignChallenge,
 		AttestNonce:         h.attestNonce,
 	})
 	h.writeJSON(pooledAssignRequest{
-		Version:     PooledProtocolVersion,
-		Op:          OpAssign,
+		Version:     readerwire.PooledProtocolVersion,
+		Op:          readerwire.OpAssign,
 		Run:         h.binding.Run,
 		Vault:       h.binding.Vault,
 		Revision:    h.binding.Revision,
@@ -333,7 +335,7 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 	_, _ = rand.Read(secret[:])
 	chalEnv := h.rec.wrap(h.t, secret)
 	h.chalEnvHash = sha256.Sum256(chalEnv)
-	chalTranscript := ChallengeTranscriptV2(ChallengeParamsV2{
+	chalTranscript := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
 		SessionBinding:        h.binding,
 		RecipientKeyHash:      h.fingerprint,
 		AssignmentChallenge:   h.assignChallenge,
@@ -341,15 +343,15 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 		ChallengeEnvelopeHash: h.chalEnvHash,
 	})
 	chalTransHash := sha256.Sum256(chalTranscript)
-	keys, err := DerivePooledSessionKeys(secret, chalTransHash)
+	keys, err := readerwire.DerivePooledSessionKeys(secret, chalTransHash)
 	if err != nil {
 		h.t.Fatalf("derive keys: %v", err)
 	}
 	h.keys = keys
 
 	h.writeJSON(pooledChallengeRequest{
-		Version:   PooledProtocolVersion,
-		Op:        OpChallenge,
+		Version:   readerwire.PooledProtocolVersion,
+		Op:        readerwire.OpChallenge,
 		Lease:     h.binding.Lease,
 		SessionID: h.binding.SessionID,
 		Envelope:  base64.StdEncoding.EncodeToString(chalEnv),
@@ -362,14 +364,14 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 	hsSlice, _ := base64.StdEncoding.DecodeString(chalResp.GuestChallenge)
 	copy(h.handshakeNonce[:], hsSlice)
 	gotProof, _ := base64.StdEncoding.DecodeString(chalResp.Proof)
-	wantProof := ComputeProofV2(keys.ProofKey, chalTransHash, h.handshakeNonce)
+	wantProof := readerwire.ComputeProofV2(keys.ProofKey, chalTransHash, h.handshakeNonce)
 	if !hmac.Equal(gotProof, wantProof[:]) {
 		h.t.Fatal("proof mismatch")
 	}
 
 	vaultEnv := h.rec.wrap(h.t, [32]byte(vaultKey))
 	ctHash := sha256.Sum256(ciphertext)
-	openTranscript := OpenTranscriptV2(OpenParamsV2{
+	openTranscript := readerwire.OpenTranscriptV2(readerwire.OpenParamsV2{
 		SessionBinding:        h.binding,
 		RecipientKeyHash:      h.fingerprint,
 		AssignmentChallenge:   h.assignChallenge,
@@ -381,8 +383,8 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 	})
 
 	openReq := pooledOpenRequest{
-		Version:          PooledProtocolVersion,
-		Op:               OpOpen,
+		Version:          readerwire.PooledProtocolVersion,
+		Op:               readerwire.OpOpen,
 		Lease:            h.binding.Lease,
 		SessionID:        h.binding.SessionID,
 		Envelope:         base64.StdEncoding.EncodeToString(vaultEnv),
@@ -404,11 +406,11 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 	<-writeDone
 
 	ackCT, _ := base64.StdEncoding.DecodeString(openResp.Ciphertext)
-	ackPlain, err := OpenAESGCM(
+	ackPlain, err := readerwire.OpenAESGCM(
 		h.keys.G2CKey,
-		DeriveDirectionalNonceV2(h.keys.G2CIV, dirG2CReply, 0),
+		readerwire.DeriveDirectionalNonceV2(h.keys.G2CIV, dirG2CReply, 0),
 		ackCT,
-		OpenAckAADV2(h.binding, ctHash, h.handshakeNonce),
+		readerwire.OpenAckAADV2(h.binding, ctHash, h.handshakeNonce),
 	)
 	if err != nil {
 		h.t.Fatalf("open ack decrypt: %v", err)
@@ -417,7 +419,7 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 	if err := json.Unmarshal(ackPlain, &ack); err != nil {
 		h.t.Fatalf("unmarshal open ack: %v", err)
 	}
-	sn, err := DecodeBase64Exact(ack.SessionNonce, 32)
+	sn, err := readerwire.DecodeBase64Exact(ack.SessionNonce, 32)
 	if err != nil {
 		h.t.Fatalf("bad session_nonce: %v", err)
 	}
@@ -428,8 +430,8 @@ func (h *pooledTestHarness) makeRequest(subject, op, value string, seq uint64, i
 	h.t.Helper()
 	var reqNonce [16]byte
 	_, _ = rand.Read(reqNonce[:])
-	digest := RequestDigestV2(op, value)
-	gt := GrantTranscriptV2(GrantParamsV2{
+	digest := readerwire.RequestDigestV2(op, value)
+	gt := readerwire.GrantTranscriptV2(readerwire.GrantParamsV2{
 		SessionBinding:   h.binding,
 		RecipientKeyHash: h.fingerprint,
 		Subject:          subject,
@@ -462,18 +464,18 @@ func (h *pooledTestHarness) makeRequest(subject, op, value string, seq uint64, i
 		},
 		Value: value,
 	})
-	sealed, err := SealAESGCM(
+	sealed, err := readerwire.SealAESGCM(
 		h.keys.C2GKey,
-		DeriveDirectionalNonceV2(h.keys.C2GIV, dirC2GReq, seq),
+		readerwire.DeriveDirectionalNonceV2(h.keys.C2GIV, dirC2GReq, seq),
 		innerBytes,
-		RequestAADV2(h.binding, seq),
+		readerwire.RequestAADV2(h.binding, seq),
 	)
 	if err != nil {
 		h.t.Fatalf("seal req: %v", err)
 	}
 	return pooledEncryptedRequest{
-		Version:    PooledProtocolVersion,
-		Op:         OpRequest,
+		Version:    readerwire.PooledProtocolVersion,
+		Op:         readerwire.OpRequest,
 		Lease:      h.binding.Lease,
 		SessionID:  h.binding.SessionID,
 		Seq:        seq,
@@ -490,15 +492,15 @@ func (h *pooledTestHarness) decryptReply(raw []byte, digestBySeq map[uint64][32]
 	if !resp.OK {
 		return resp, nil
 	}
-	ct, err := DecodeBase64Strict(resp.Ciphertext, MaxV2ReplyFrameBytes)
+	ct, err := readerwire.DecodeBase64Strict(resp.Ciphertext, readerwire.MaxV2ReplyFrameBytes)
 	if err != nil {
 		h.t.Fatalf("decode reply ct: %v", err)
 	}
-	plain, err := OpenAESGCM(
+	plain, err := readerwire.OpenAESGCM(
 		h.keys.G2CKey,
-		DeriveDirectionalNonceV2(h.keys.G2CIV, dirG2CReply, resp.Seq),
+		readerwire.DeriveDirectionalNonceV2(h.keys.G2CIV, dirG2CReply, resp.Seq),
 		ct,
-		ResponseAADV2(h.binding, resp.Seq, digestBySeq[resp.Seq], nonceBySeq[resp.Seq]),
+		readerwire.ResponseAADV2(h.binding, resp.Seq, digestBySeq[resp.Seq], nonceBySeq[resp.Seq]),
 	)
 	if err != nil {
 		h.t.Fatalf("decrypt reply seq=%d: %v", resp.Seq, err)
@@ -608,8 +610,8 @@ func TestPooledGuestConcurrentOutOfOrderCancelAndIsolation(t *testing.T) {
 	nonces := make(map[uint64][16]byte)
 
 	// Send seq 1 (blocked in hook) and seq 2 (immediate) -> seq 2 must complete BEFORE seq 1!
-	req1, d1, n1 := h.makeRequest("u1", ActionSearch, q0, 1, now, now.Add(DefaultGrantTTL))
-	req2, d2, n2 := h.makeRequest("u2", ActionSearch, q1, 2, now, now.Add(DefaultGrantTTL))
+	req1, d1, n1 := h.makeRequest("u1", readerwire.ActionSearch, q0, 1, now, now.Add(readerwire.DefaultGrantTTL))
+	req2, d2, n2 := h.makeRequest("u2", readerwire.ActionSearch, q1, 2, now, now.Add(readerwire.DefaultGrantTTL))
 	digests[1], nonces[1] = d1, n1
 	digests[2], nonces[2] = d2, n2
 
@@ -629,7 +631,7 @@ func TestPooledGuestConcurrentOutOfOrderCancelAndIsolation(t *testing.T) {
 
 	// Verify read body matches exact bytes.
 	ids0 := innerSecond["ids"].([]any)
-	reqRead, dr, nr := h.makeRequest("u1", ActionRead, ids0[0].(string), 4, now, now.Add(DefaultGrantTTL))
+	reqRead, dr, nr := h.makeRequest("u1", readerwire.ActionRead, ids0[0].(string), 4, now, now.Add(readerwire.DefaultGrantTTL))
 	digests[4], nonces[4] = dr, nr
 	h.writeJSON(reqRead)
 	_, innerRead := h.decryptReply(h.readFrame(), digests, nonces)
@@ -639,63 +641,63 @@ func TestPooledGuestConcurrentOutOfOrderCancelAndIsolation(t *testing.T) {
 	}
 
 	// Explicit cancellation of in-flight seq 3 while seq 5 executes cleanly.
-	req3, d3, n3 := h.makeRequest("u1", ActionSearch, q0, 3, now, now.Add(DefaultGrantTTL))
+	req3, d3, n3 := h.makeRequest("u1", readerwire.ActionSearch, q0, 3, now, now.Add(readerwire.DefaultGrantTTL))
 	digests[3], nonces[3] = d3, n3
 	h.writeJSON(req3)
 	<-seq3Started
 
 	cancelPlain, _ := json.Marshal(pooledCancelPlaintext{TargetSeq: 3})
-	cancelCT, err := SealAESGCM(
+	cancelCT, err := readerwire.SealAESGCM(
 		h.keys.C2GKey,
-		DeriveDirectionalNonceV2(h.keys.C2GIV, dirC2GCancel, 1),
+		readerwire.DeriveDirectionalNonceV2(h.keys.C2GIV, dirC2GCancel, 1),
 		cancelPlain,
-		CancelAADV2(h.binding, 1),
+		readerwire.CancelAADV2(h.binding, 1),
 	)
 	if err != nil {
 		t.Fatalf("seal cancel: %v", err)
 	}
 	h.writeJSON(pooledCancelRequest{
-		Version:    PooledProtocolVersion,
-		Op:         OpCancel,
+		Version:    readerwire.PooledProtocolVersion,
+		Op:         readerwire.OpCancel,
 		Lease:      h.binding.Lease,
 		SessionID:  h.binding.SessionID,
 		CancelSeq:  1,
 		Ciphertext: base64.StdEncoding.EncodeToString(cancelCT),
 	})
 	rCancel, innerCancel := h.decryptReply(h.readFrame(), digests, nonces)
-	if !rCancel.OK || rCancel.Seq != 3 || innerCancel["ok"] != false || innerCancel["code"] != CodeCancelled {
+	if !rCancel.OK || rCancel.Seq != 3 || innerCancel["ok"] != false || innerCancel["code"] != readerwire.CodeCancelled {
 		t.Fatalf("expected isolated cancelled reply for seq 3, got resp=%+v inner=%+v", rCancel, innerCancel)
 	}
 
 	// Isolated errors: stale_handle, expired grant — session remains healthy!
-	reqStale, ds, ns := h.makeRequest("u1", ActionRead, "n_stale_handle", 5, now, now.Add(DefaultGrantTTL))
+	reqStale, ds, ns := h.makeRequest("u1", readerwire.ActionRead, "n_stale_handle", 5, now, now.Add(readerwire.DefaultGrantTTL))
 	digests[5], nonces[5] = ds, ns
 	h.writeJSON(reqStale)
 	_, innerStale := h.decryptReply(h.readFrame(), digests, nonces)
-	if innerStale["ok"] != false || innerStale["code"] != CodeStaleHandle {
+	if innerStale["ok"] != false || innerStale["code"] != readerwire.CodeStaleHandle {
 		t.Fatalf("expected stale_handle, got %+v", innerStale)
 	}
 
-	reqExp, de, ne := h.makeRequest("u1", ActionSearch, q0, 6, now.Add(-60*time.Second), now.Add(-10*time.Second))
+	reqExp, de, ne := h.makeRequest("u1", readerwire.ActionSearch, q0, 6, now.Add(-60*time.Second), now.Add(-10*time.Second))
 	digests[6], nonces[6] = de, ne
 	h.writeJSON(reqExp)
 	_, innerExp := h.decryptReply(h.readFrame(), digests, nonces)
-	if innerExp["ok"] != false || innerExp["code"] != CodeGrantExpired {
+	if innerExp["ok"] != false || innerExp["code"] != readerwire.CodeGrantExpired {
 		t.Fatalf("expected isolated grant_expired, got %+v", innerExp)
 	}
 
 	// Fill all 8 concurrency slots (seq 10..17), verify seq 18 gets isolated busy!
 	for seq := uint64(10); seq <= 17; seq++ {
-		rq, d, n := h.makeRequest("u1", ActionSearch, q0, seq, now, now.Add(DefaultGrantTTL))
+		rq, d, n := h.makeRequest("u1", readerwire.ActionSearch, q0, seq, now, now.Add(readerwire.DefaultGrantTTL))
 		digests[seq], nonces[seq] = d, n
 		h.writeJSON(rq)
 	}
 	<-eightBlocked
-	req18, d18, n18 := h.makeRequest("u1", ActionSearch, q0, 18, now, now.Add(DefaultGrantTTL))
+	req18, d18, n18 := h.makeRequest("u1", readerwire.ActionSearch, q0, 18, now, now.Add(readerwire.DefaultGrantTTL))
 	digests[18], nonces[18] = d18, n18
 	h.writeJSON(req18)
 	r18, inner18 := h.decryptReply(h.readFrame(), digests, nonces)
-	if !r18.OK || r18.Seq != 18 || inner18["ok"] != false || inner18["code"] != CodeBusy {
+	if !r18.OK || r18.Seq != 18 || inner18["ok"] != false || inner18["code"] != readerwire.CodeBusy {
 		t.Fatalf("expected isolated busy for 9th concurrent op, got resp=%+v inner=%+v", r18, inner18)
 	}
 	close(blockAll)
@@ -741,12 +743,12 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		h := startPooledHarness(t, pub, wrongPriv, rec, PooledGuestConfig{TmpDir: tmp})
 		var an [32]byte
 		_, _ = rand.Read(an[:])
-		b := SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
-		tr := AssignTranscriptV2(AssignParamsV2{
+		b := readerwire.SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
+		tr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 			SessionBinding: b, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge, AttestNonce: an,
 		})
 		h.writeJSON(pooledAssignRequest{
-			Version: PooledProtocolVersion, Op: OpAssign,
+			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpAssign,
 			Run: b.Run, Vault: b.Vault, Revision: b.Revision, Lease: b.Lease, Generation: b.Generation, SessionID: b.SessionID,
 			Fingerprint: h.fingerprintHex, Challenge: h.assignChalHex,
 			AttestNonce: base64.StdEncoding.EncodeToString(an[:]),
@@ -754,7 +756,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		})
 		var resp pooledErrorResponse
 		_ = json.Unmarshal(h.readFrame(), &resp)
-		if resp.OK || resp.Code != CodeUnauthorized {
+		if resp.OK || resp.Code != readerwire.CodeUnauthorized {
 			t.Fatalf("expected unauthorized, got %+v", resp)
 		}
 		if rec.bindHits.Load() != 0 || rec.attestHits.Load() != 0 {
@@ -771,12 +773,12 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		h := startPooledHarness(t, pub, priv, rec, PooledGuestConfig{TmpDir: tmp})
 		var an [32]byte
 		_, _ = rand.Read(an[:])
-		b := SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
-		tr := AssignTranscriptV2(AssignParamsV2{
+		b := readerwire.SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
+		tr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 			SessionBinding: b, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge, AttestNonce: an,
 		})
 		h.writeJSON(pooledAssignRequest{
-			Version: PooledProtocolVersion, Op: OpAssign,
+			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpAssign,
 			Run: b.Run, Vault: b.Vault, Revision: b.Revision, Lease: b.Lease, Generation: b.Generation, SessionID: b.SessionID,
 			Fingerprint: h.fingerprintHex, Challenge: h.assignChalHex,
 			AttestNonce: base64.StdEncoding.EncodeToString(an[:]),
@@ -784,7 +786,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		})
 		var resp pooledErrorResponse
 		_ = json.Unmarshal(h.readFrame(), &resp)
-		if resp.OK || resp.Code != CodeRecipientError {
+		if resp.OK || resp.Code != readerwire.CodeRecipientError {
 			t.Fatalf("expected recipient_error on swapped attest key, got %+v", resp)
 		}
 		if err := h.waitExit(); err == nil {
@@ -798,12 +800,12 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		var an [32]byte
 		_, _ = rand.Read(an[:])
 		h.attestNonce = an
-		h.binding = SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
-		tr := AssignTranscriptV2(AssignParamsV2{
+		h.binding = readerwire.SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
+		tr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 			SessionBinding: h.binding, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge, AttestNonce: an,
 		})
 		h.writeJSON(pooledAssignRequest{
-			Version: PooledProtocolVersion, Op: OpAssign,
+			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpAssign,
 			Run: h.binding.Run, Vault: h.binding.Vault, Revision: h.binding.Revision, Lease: h.binding.Lease,
 			Generation: h.binding.Generation, SessionID: h.binding.SessionID,
 			Fingerprint: h.fingerprintHex, Challenge: h.assignChalHex,
@@ -816,12 +818,12 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		_, _ = rand.Read(secret[:])
 		chalEnv := rec.wrap(t, secret)
 		h.chalEnvHash = sha256.Sum256(chalEnv)
-		ctr := ChallengeTranscriptV2(ChallengeParamsV2{
+		ctr := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
 			SessionBinding: h.binding, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge,
 			AttestNonce: an, ChallengeEnvelopeHash: h.chalEnvHash,
 		})
 		h.writeJSON(pooledChallengeRequest{
-			Version: PooledProtocolVersion, Op: OpChallenge, Lease: h.binding.Lease, SessionID: h.binding.SessionID,
+			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpChallenge, Lease: h.binding.Lease, SessionID: h.binding.SessionID,
 			Envelope: base64.StdEncoding.EncodeToString(chalEnv), Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, ctr)),
 		})
 		var chalResp pooledChallengeResponse
@@ -832,7 +834,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 
 		vaultEnv := rec.wrap(t, [32]byte(keyA1))
 		ctHash := sha256.Sum256(ctA1)
-		openTr := OpenTranscriptV2(OpenParamsV2{
+		openTr := readerwire.OpenTranscriptV2(readerwire.OpenParamsV2{
 			SessionBinding: h.binding, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge,
 			ChallengeEnvelopeHash: h.chalEnvHash, VaultKeyEnvelopeHash: sha256.Sum256(vaultEnv),
 			CiphertextHash: ctHash, CiphertextLen: uint64(len(ctA1)), HandshakeNonce: h.handshakeNonce,
@@ -842,7 +844,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 
 		go func() {
 			h.writeJSON(pooledOpenRequest{
-				Version: PooledProtocolVersion, Op: OpOpen, Lease: h.binding.Lease, SessionID: h.binding.SessionID,
+				Version: readerwire.PooledProtocolVersion, Op: readerwire.OpOpen, Lease: h.binding.Lease, SessionID: h.binding.SessionID,
 				Envelope: base64.StdEncoding.EncodeToString(vaultEnv), CiphertextLen: uint64(len(ctA1)),
 				CiphertextSHA256: hex.EncodeToString(ctHash[:]),
 				Signature:        base64.StdEncoding.EncodeToString(ed25519.Sign(priv, openTr)),
@@ -852,7 +854,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 
 		var openErr pooledErrorResponse
 		_ = json.Unmarshal(h.readFrame(), &openErr)
-		if openErr.OK || openErr.Code != CodeSnapshotError {
+		if openErr.OK || openErr.Code != readerwire.CodeSnapshotError {
 			t.Fatalf("expected snapshot_error on tampered raw body, got %+v", openErr)
 		}
 		if rec.unwrapHits.Load() != unwrapsBeforeOpen {
@@ -877,7 +879,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		h.handshake("run-1", "alpha", "r1", 1, keyA1, ctA1)
 
 		q0, _ := snapshot.Fixture("alpha", "r1", 0)
-		req1, d1, n1 := h.makeRequest("u1", ActionSearch, q0, 1, getNow(), getNow().Add(DefaultGrantTTL))
+		req1, d1, n1 := h.makeRequest("u1", readerwire.ActionSearch, q0, 1, getNow(), getNow().Add(readerwire.DefaultGrantTTL))
 		h.writeJSON(req1)
 		r1, inner1 := h.decryptReply(h.readFrame(), map[uint64][32]byte{1: d1}, map[uint64][16]byte{1: n1})
 		if !r1.OK || inner1["ok"] != true {
@@ -891,7 +893,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		h.writeJSON(req1)
 		var replayErr pooledErrorResponse
 		_ = json.Unmarshal(h.readFrame(), &replayErr)
-		if replayErr.OK || replayErr.Code != CodeReplay {
+		if replayErr.OK || replayErr.Code != readerwire.CodeReplay {
 			t.Fatalf("expected replay error, got %+v", replayErr)
 		}
 		if err := h.waitExit(); err == nil {
@@ -903,9 +905,9 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		rec := newFakePooledRecipient(t)
 		h := startPooledHarness(t, pub, priv, rec, PooledGuestConfig{TmpDir: tmp})
 		var hdr [4]byte
-		binary.BigEndian.PutUint32(hdr[:], MaxV2RequestFrameBytes+1)
+		binary.BigEndian.PutUint32(hdr[:], readerwire.MaxV2RequestFrameBytes+1)
 		_, _ = h.inW.Write(hdr[:])
-		if err := h.waitExit(); !errors.Is(err, ErrMessageTooLong) {
+		if err := h.waitExit(); !errors.Is(err, readerwire.ErrMessageTooLong) {
 			t.Fatalf("expected ErrMessageTooLong, got %v", err)
 		}
 	})

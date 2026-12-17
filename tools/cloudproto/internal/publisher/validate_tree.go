@@ -8,19 +8,18 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
-var infrastructureDirs = func() map[string]struct{} {
-	dirs := make(map[string]struct{})
-	for _, name := range ignore.DefaultIgnoreDirnames() {
-		dirs[name] = struct{}{}
-	}
-	return dirs
-}()
+// Keep the publisher independent of the Git parser. The contract test checks
+// these non-hidden directories against Rhizome's defaults.
+var infrastructureDirs = map[string]struct{}{
+	"node_modules": {}, "vendor": {}, "dist": {}, "build": {}, "out": {},
+	"tmp": {}, "temp": {}, "venv": {}, "__pycache__": {}, "coverage": {},
+	"target": {}, "bin": {},
+}
 
 // Codepoints stripped by HFS+ / APFS or NTFS path matching in Git dotgit checks.
 var ignorableCodepoints = map[rune]struct{}{
@@ -43,7 +42,7 @@ func (e TreeEntry) IsProjectedNote() bool {
 	if e.Mode != "100644" || !strings.HasSuffix(e.Path, ".md") {
 		return false
 	}
-	if path.Base(e.Path) == ignore.SystemContextFilename {
+	if path.Base(e.Path) == "CONTEXT.md" {
 		return false
 	}
 	for _, seg := range strings.Split(e.Path, "/") {

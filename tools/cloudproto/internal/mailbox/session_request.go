@@ -8,8 +8,8 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 func (s *Session) Request(
@@ -24,10 +24,10 @@ func (s *Session) Request(
 	if exchange == nil || authorize == nil {
 		return hosted.Reply{}, fmt.Errorf("%w: exchange and authorize are required", ErrInvalidInput)
 	}
-	if err := confidential.ValidateToken(subject); err != nil {
+	if err := readerwire.ValidateToken(subject); err != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: invalid subject", ErrInvalidInput)
 	}
-	if err := confidential.ValidateOperationValue(operation, value); err != nil {
+	if err := readerwire.ValidateOperationValue(operation, value); err != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: invalid operation or value", ErrInvalidInput)
 	}
 
@@ -54,7 +54,7 @@ func (s *Session) Request(
 
 	nowMS := s.clock().UnixMilli()
 	ttlMS := s.grantTTL.Milliseconds()
-	if nowMS <= 0 || ttlMS <= 0 || ttlMS > confidential.MaxGrantTTL.Milliseconds() {
+	if nowMS <= 0 || ttlMS <= 0 || ttlMS > readerwire.MaxGrantTTL.Milliseconds() {
 		return hosted.Reply{}, fmt.Errorf("%w: invalid grant deadline window", ErrGrantExpired)
 	}
 	issuedAtMS := nowMS
@@ -73,8 +73,8 @@ func (s *Session) Request(
 	if _, err := rand.Read(aeadNonce[:]); err != nil {
 		return hosted.Reply{}, fmt.Errorf("mailbox: generate aead nonce: %w", err)
 	}
-	reqDigest := confidential.RequestDigest(operation, value)
-	grantTranscript := confidential.GrantTranscript(confidential.GrantParams{
+	reqDigest := readerwire.RequestDigest(operation, value)
+	grantTranscript := readerwire.GrantTranscript(readerwire.GrantParams{
 		SessionBinding:   s.binding,
 		RecipientKeyHash: s.recipientKeyHash,
 		Subject:          subject,
@@ -112,16 +112,16 @@ func (s *Session) Request(
 	if err != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: encode encrypted request failed", ErrProtocol)
 	}
-	defer confidential.ZeroBytes(innerPlain)
+	defer readerwire.ZeroBytes(innerPlain)
 
-	sealedReq, err := confidential.SealAESGCM(s.keys.C2GKey, aeadNonce, innerPlain, confidential.RequestAAD(s.binding, seq))
+	sealedReq, err := readerwire.SealAESGCM(s.keys.C2GKey, aeadNonce, innerPlain, readerwire.RequestAAD(s.binding, seq))
 	if err != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: encrypt request failed", ErrProtocol)
 	}
 
-	resp, err := exchangeJSON(ctx, exchange, confidential.OpRequest, encryptedReq{
+	resp, err := exchangeJSON(ctx, exchange, readerwire.OpRequest, encryptedReq{
 		V:          ProtocolVersion,
-		Op:         confidential.OpRequest,
+		Op:         readerwire.OpRequest,
 		Lease:      s.binding.Lease,
 		SessionID:  s.binding.SessionID,
 		Seq:        seq,
@@ -147,13 +147,13 @@ func (s *Session) Request(
 	}
 	var respNonce [12]byte
 	copy(respNonce[:], respNonceSlice)
-	replyPlain, err := confidential.OpenAESGCM(
-		s.keys.G2CKey, respNonce, respCT, confidential.ResponseAAD(s.binding, seq, reqDigest, reqNonce),
+	replyPlain, err := readerwire.OpenAESGCM(
+		s.keys.G2CKey, respNonce, respCT, readerwire.ResponseAAD(s.binding, seq, reqDigest, reqNonce),
 	)
 	if err != nil {
 		return hosted.Reply{}, fmt.Errorf("%w: reply failed authentication", ErrStaleReply)
 	}
-	defer confidential.ZeroBytes(replyPlain)
+	defer readerwire.ZeroBytes(replyPlain)
 
 	inner, err := decodeJSONObjectMap(replyPlain)
 	if err != nil {
@@ -193,7 +193,7 @@ func (s *Session) Request(
 		s.lastQueryMS = queryMS
 	}
 
-	if operation == confidential.ActionSearch {
+	if operation == readerwire.ActionSearch {
 		ids, err := decodeSearchIDs(inner)
 		if err != nil {
 			return hosted.Reply{}, err
@@ -225,14 +225,14 @@ func (s *Session) refreshChallengeLocked(ctx context.Context, exchange ExchangeF
 	if err != nil {
 		return [32]byte{}, fmt.Errorf("%w: encode nonce request failed", ErrProtocol)
 	}
-	sealed, err := confidential.SealAESGCM(s.keys.C2GKey, aeadNonce, reqPlain, confidential.NonceReqAAD(s.binding, ctrlSeq))
+	sealed, err := readerwire.SealAESGCM(s.keys.C2GKey, aeadNonce, reqPlain, readerwire.NonceReqAAD(s.binding, ctrlSeq))
 	if err != nil {
 		return [32]byte{}, fmt.Errorf("%w: encrypt nonce request failed", ErrProtocol)
 	}
 
-	resp, err := exchangeJSON(ctx, exchange, confidential.OpNonce, nonceReq{
+	resp, err := exchangeJSON(ctx, exchange, readerwire.OpNonce, nonceReq{
 		V:          ProtocolVersion,
-		Op:         confidential.OpNonce,
+		Op:         readerwire.OpNonce,
 		Lease:      s.binding.Lease,
 		SessionID:  s.binding.SessionID,
 		CtrlSeq:    ctrlSeq,
@@ -258,13 +258,13 @@ func (s *Session) refreshChallengeLocked(ctx context.Context, exchange ExchangeF
 	}
 	var respNonce [12]byte
 	copy(respNonce[:], respNonceSlice)
-	plain, err := confidential.OpenAESGCM(
-		s.keys.G2CKey, respNonce, respCT, confidential.NonceRespAAD(s.binding, ctrlSeq, clientNonce),
+	plain, err := readerwire.OpenAESGCM(
+		s.keys.G2CKey, respNonce, respCT, readerwire.NonceRespAAD(s.binding, ctrlSeq, clientNonce),
 	)
 	if err != nil {
 		return [32]byte{}, fmt.Errorf("%w: nonce reply failed authentication", ErrStaleReply)
 	}
-	defer confidential.ZeroBytes(plain)
+	defer readerwire.ZeroBytes(plain)
 
 	inner, err := decodeJSONObjectMap(plain)
 	if err != nil {

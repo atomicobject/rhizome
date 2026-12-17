@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -238,8 +238,8 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 	var attestNonce [32]byte
 	_, _ = rand.Read(attestNonce[:])
 	attResp := exchange(map[string]any{
-		"v":     confidential.ProtocolVersion,
-		"op":    confidential.OpAttest,
+		"v":     readerwire.ProtocolVersion,
+		"op":    readerwire.OpAttest,
 		"nonce": base64.StdEncoding.EncodeToString(attestNonce[:]),
 	})
 	if attResp["ok"] != true {
@@ -264,7 +264,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 	}
 	chalEnvHash := sha256.Sum256(chalEnv)
 
-	binding := confidential.SessionBinding{
+	binding := readerwire.SessionBinding{
 		Run:        "offline-run-1",
 		Vault:      vault,
 		Revision:   rev,
@@ -272,21 +272,21 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 		Generation: 1,
 		SessionID:  "session-0001",
 	}
-	chalTranscript := confidential.ChallengeTranscript(confidential.ChallengeParams{
+	chalTranscript := readerwire.ChallengeTranscript(readerwire.ChallengeParams{
 		SessionBinding:        binding,
 		RecipientKeyHash:      pubHash,
 		ChallengeEnvelopeHash: chalEnvHash,
 		AttestNonce:           attestNonce,
 	})
 	chalTransHash := sha256.Sum256(chalTranscript)
-	keys, err := confidential.DeriveSessionKeys(secret, chalTransHash)
+	keys, err := readerwire.DeriveSessionKeys(secret, chalTransHash)
 	if err != nil {
 		t.Fatalf("derive keys: %v", err)
 	}
 
 	chalResp := exchange(map[string]any{
-		"v":          confidential.ProtocolVersion,
-		"op":         confidential.OpChallenge,
+		"v":          readerwire.ProtocolVersion,
+		"op":         readerwire.OpChallenge,
 		"run":        binding.Run,
 		"vault":      binding.Vault,
 		"revision":   binding.Revision,
@@ -303,7 +303,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 	var gc [32]byte
 	copy(gc[:], gcSlice)
 	gotProof, _ := base64.StdEncoding.DecodeString(chalResp["proof"].(string))
-	wantProof := confidential.ComputeProof(keys.ProofKey, chalTransHash, gc)
+	wantProof := readerwire.ComputeProof(keys.ProofKey, chalTransHash, gc)
 	if !hmac.Equal(gotProof, wantProof[:]) {
 		t.Fatal("proof mismatch")
 	}
@@ -313,7 +313,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 		t.Fatalf("encrypt vault key: %v", err)
 	}
 	ctHash := sha256.Sum256(ciphertext)
-	openTranscript := confidential.OpenTranscript(confidential.OpenParams{
+	openTranscript := readerwire.OpenTranscript(readerwire.OpenParams{
 		SessionBinding:        binding,
 		RecipientKeyHash:      pubHash,
 		ChallengeEnvelopeHash: chalEnvHash,
@@ -323,8 +323,8 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 		GuestChallenge:        gc,
 	})
 	openResp := exchange(map[string]any{
-		"v":                 confidential.ProtocolVersion,
-		"op":                confidential.OpOpen,
+		"v":                 readerwire.ProtocolVersion,
+		"op":                readerwire.OpOpen,
 		"lease":             binding.Lease,
 		"session_id":        binding.SessionID,
 		"envelope":          base64.StdEncoding.EncodeToString(vaultEnv),
@@ -340,7 +340,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 	var ackNonce [12]byte
 	copy(ackNonce[:], ackNonceSlice)
 	ackCT, _ := base64.StdEncoding.DecodeString(openResp["ciphertext"].(string))
-	ackPlain, err := confidential.OpenAESGCM(keys.G2CKey, ackNonce, ackCT, confidential.OpenAckAAD(binding, ctHash))
+	ackPlain, err := readerwire.OpenAESGCM(keys.G2CKey, ackNonce, ackCT, readerwire.OpenAckAAD(binding, ctHash))
 	if err != nil {
 		t.Fatalf("decrypt open ack: %v", err)
 	}
@@ -355,8 +355,8 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 		_, _ = rand.Read(reqNonce[:])
 		_, _ = rand.Read(aeadNonce[:])
 		now := time.Now()
-		digest := confidential.RequestDigest(op, value)
-		gt := confidential.GrantTranscript(confidential.GrantParams{
+		digest := readerwire.RequestDigest(op, value)
+		gt := readerwire.GrantTranscript(readerwire.GrantParams{
 			SessionBinding:   binding,
 			RecipientKeyHash: pubHash,
 			Subject:          "u1",
@@ -366,7 +366,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 			GuestChallenge:   gc,
 			RequestNonce:     reqNonce,
 			IssuedAtMS:       now.UnixMilli(),
-			ExpiresAtMS:      now.Add(confidential.DefaultGrantTTL).UnixMilli(),
+			ExpiresAtMS:      now.Add(readerwire.DefaultGrantTTL).UnixMilli(),
 		})
 		innerBytes, _ := json.Marshal(map[string]any{
 			"grant": map[string]any{
@@ -384,18 +384,18 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 				"guest_challenge":    base64.StdEncoding.EncodeToString(gc[:]),
 				"request_nonce":      base64.StdEncoding.EncodeToString(reqNonce[:]),
 				"issued_at_ms":       now.UnixMilli(),
-				"expires_at_ms":      now.Add(confidential.DefaultGrantTTL).UnixMilli(),
+				"expires_at_ms":      now.Add(readerwire.DefaultGrantTTL).UnixMilli(),
 				"signature":          base64.StdEncoding.EncodeToString(ed25519.Sign(priv, gt)),
 			},
 			"value": value,
 		})
-		sealed, err := confidential.SealAESGCM(keys.C2GKey, aeadNonce, innerBytes, confidential.RequestAAD(binding, seq))
+		sealed, err := readerwire.SealAESGCM(keys.C2GKey, aeadNonce, innerBytes, readerwire.RequestAAD(binding, seq))
 		if err != nil {
 			t.Fatalf("seal request: %v", err)
 		}
 		resp := exchange(map[string]any{
-			"v":          confidential.ProtocolVersion,
-			"op":         confidential.OpRequest,
+			"v":          readerwire.ProtocolVersion,
+			"op":         readerwire.OpRequest,
 			"lease":      binding.Lease,
 			"session_id": binding.SessionID,
 			"seq":        seq,
@@ -409,7 +409,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 		var rn [12]byte
 		copy(rn[:], rnSlice)
 		rc, _ := base64.StdEncoding.DecodeString(resp["ciphertext"].(string))
-		plain, err := confidential.OpenAESGCM(keys.G2CKey, rn, rc, confidential.ResponseAAD(binding, seq, digest, reqNonce))
+		plain, err := readerwire.OpenAESGCM(keys.G2CKey, rn, rc, readerwire.ResponseAAD(binding, seq, digest, reqNonce))
 		if err != nil {
 			t.Fatalf("decrypt response: %v", err)
 		}
@@ -421,7 +421,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 	}
 
 	q0, wantBody0 := snapshot.Fixture(vault, rev, 0)
-	searchOut := doOp(1, confidential.ActionSearch, q0)
+	searchOut := doOp(1, readerwire.ActionSearch, q0)
 	if searchOut["ok"] != true {
 		t.Fatalf("search failed: %+v", searchOut)
 	}
@@ -429,7 +429,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 	if len(ids) != 1 {
 		t.Fatalf("expected 1 hit, got %v", ids)
 	}
-	readOut := doOp(2, confidential.ActionRead, ids[0].(string))
+	readOut := doOp(2, readerwire.ActionRead, ids[0].(string))
 	if readOut["ok"] != true {
 		t.Fatalf("read failed: %+v", readOut)
 	}
@@ -536,23 +536,23 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 	}
 
 	hello := recvJSON()
-	if hello["ok"] != true || hello["op"] != confidential.OpHello {
+	if hello["ok"] != true || hello["op"] != readerwire.OpHello {
 		t.Fatalf("unexpected hello: %+v", hello)
 	}
 	fpHex := hello["fingerprint"].(string)
 	chHex := hello["challenge"].(string)
-	fpBytes, err := confidential.DecodeHex32(fpHex)
+	fpBytes, err := readerwire.DecodeHex32(fpHex)
 	if err != nil {
 		t.Fatalf("bad fingerprint: %v", err)
 	}
-	chBytes, err := confidential.DecodeHex32(chHex)
+	chBytes, err := readerwire.DecodeHex32(chHex)
 	if err != nil {
 		t.Fatalf("bad challenge: %v", err)
 	}
 
 	var attestNonce [32]byte
 	_, _ = rand.Read(attestNonce[:])
-	binding := confidential.SessionBinding{
+	binding := readerwire.SessionBinding{
 		Run:        run,
 		Vault:      vault,
 		Revision:   rev,
@@ -560,15 +560,15 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 		Generation: 1,
 		SessionID:  "session-pooled-1",
 	}
-	assignTr := confidential.AssignTranscriptV2(confidential.AssignParamsV2{
+	assignTr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 		SessionBinding:      binding,
 		RecipientKeyHash:    fpBytes,
 		AssignmentChallenge: chBytes,
 		AttestNonce:         attestNonce,
 	})
 	sendJSON(map[string]any{
-		"v":            confidential.PooledProtocolVersion,
-		"op":           confidential.OpAssign,
+		"v":            readerwire.PooledProtocolVersion,
+		"op":           readerwire.OpAssign,
 		"run":          binding.Run,
 		"vault":        binding.Vault,
 		"revision":     binding.Revision,
@@ -601,7 +601,7 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 	_, _ = rand.Read(secret[:])
 	chalEnv, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, rsaPub, secret[:], []byte(testEnvelopeLabel))
 	chalEnvHash := sha256.Sum256(chalEnv)
-	chalTr := confidential.ChallengeTranscriptV2(confidential.ChallengeParamsV2{
+	chalTr := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
 		SessionBinding:        binding,
 		RecipientKeyHash:      fpBytes,
 		AssignmentChallenge:   chBytes,
@@ -609,13 +609,13 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 		ChallengeEnvelopeHash: chalEnvHash,
 	})
 	chalTransHash := sha256.Sum256(chalTr)
-	keys, err := confidential.DerivePooledSessionKeys(secret, chalTransHash)
+	keys, err := readerwire.DerivePooledSessionKeys(secret, chalTransHash)
 	if err != nil {
 		t.Fatalf("derive pooled keys: %v", err)
 	}
 	sendJSON(map[string]any{
-		"v":          confidential.PooledProtocolVersion,
-		"op":         confidential.OpChallenge,
+		"v":          readerwire.PooledProtocolVersion,
+		"op":         readerwire.OpChallenge,
 		"lease":      binding.Lease,
 		"session_id": binding.SessionID,
 		"envelope":   base64.StdEncoding.EncodeToString(chalEnv),
@@ -629,14 +629,14 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 	var hsNonce [32]byte
 	copy(hsNonce[:], hsSlice)
 	gotProof, _ := base64.StdEncoding.DecodeString(chalResp["proof"].(string))
-	wantProof := confidential.ComputeProofV2(keys.ProofKey, chalTransHash, hsNonce)
+	wantProof := readerwire.ComputeProofV2(keys.ProofKey, chalTransHash, hsNonce)
 	if !hmac.Equal(gotProof, wantProof[:]) {
 		t.Fatal("pooled proof mismatch")
 	}
 
 	vaultEnv, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, rsaPub, vaultKey[:], []byte(testEnvelopeLabel))
 	ctHash := sha256.Sum256(ciphertext)
-	openTr := confidential.OpenTranscriptV2(confidential.OpenParamsV2{
+	openTr := readerwire.OpenTranscriptV2(readerwire.OpenParamsV2{
 		SessionBinding:        binding,
 		RecipientKeyHash:      fpBytes,
 		AssignmentChallenge:   chBytes,
@@ -650,8 +650,8 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 	go func() {
 		defer close(openDone)
 		sendJSON(map[string]any{
-			"v":                 confidential.PooledProtocolVersion,
-			"op":                confidential.OpOpen,
+			"v":                 readerwire.PooledProtocolVersion,
+			"op":                readerwire.OpOpen,
 			"lease":             binding.Lease,
 			"session_id":        binding.SessionID,
 			"envelope":          base64.StdEncoding.EncodeToString(vaultEnv),
@@ -667,11 +667,11 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 		t.Fatalf("pooled open failed: %+v", openResp)
 	}
 	ackCT, _ := base64.StdEncoding.DecodeString(openResp["ciphertext"].(string))
-	ackPlain, err := confidential.OpenAESGCM(
+	ackPlain, err := readerwire.OpenAESGCM(
 		keys.G2CKey,
-		confidential.DeriveDirectionalNonceV2(keys.G2CIV, 0x02, 0),
+		readerwire.DeriveDirectionalNonceV2(keys.G2CIV, 0x02, 0),
 		ackCT,
-		confidential.OpenAckAADV2(binding, ctHash, hsNonce),
+		readerwire.OpenAckAADV2(binding, ctHash, hsNonce),
 	)
 	if err != nil {
 		t.Fatalf("decrypt open ack: %v", err)
@@ -686,8 +686,8 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 		var reqNonce [16]byte
 		_, _ = rand.Read(reqNonce[:])
 		now := time.Now()
-		digest := confidential.RequestDigestV2(op, value)
-		gt := confidential.GrantTranscriptV2(confidential.GrantParamsV2{
+		digest := readerwire.RequestDigestV2(op, value)
+		gt := readerwire.GrantTranscriptV2(readerwire.GrantParamsV2{
 			SessionBinding:   binding,
 			RecipientKeyHash: fpBytes,
 			Subject:          "u1",
@@ -697,7 +697,7 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 			SessionNonce:     sessionNonce,
 			RequestNonce:     reqNonce,
 			IssuedAtMS:       now.UnixMilli(),
-			ExpiresAtMS:      now.Add(confidential.DefaultGrantTTL).UnixMilli(),
+			ExpiresAtMS:      now.Add(readerwire.DefaultGrantTTL).UnixMilli(),
 		})
 		innerBytes, _ := json.Marshal(map[string]any{
 			"grant": map[string]any{
@@ -715,23 +715,23 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 				"session_nonce":      base64.StdEncoding.EncodeToString(sessionNonce[:]),
 				"request_nonce":      base64.StdEncoding.EncodeToString(reqNonce[:]),
 				"issued_at_ms":       now.UnixMilli(),
-				"expires_at_ms":      now.Add(confidential.DefaultGrantTTL).UnixMilli(),
+				"expires_at_ms":      now.Add(readerwire.DefaultGrantTTL).UnixMilli(),
 				"signature":          base64.StdEncoding.EncodeToString(ed25519.Sign(priv, gt)),
 			},
 			"value": value,
 		})
-		sealed, err := confidential.SealAESGCM(
+		sealed, err := readerwire.SealAESGCM(
 			keys.C2GKey,
-			confidential.DeriveDirectionalNonceV2(keys.C2GIV, 0x01, seq),
+			readerwire.DeriveDirectionalNonceV2(keys.C2GIV, 0x01, seq),
 			innerBytes,
-			confidential.RequestAADV2(binding, seq),
+			readerwire.RequestAADV2(binding, seq),
 		)
 		if err != nil {
 			t.Fatalf("seal req: %v", err)
 		}
 		sendJSON(map[string]any{
-			"v":          confidential.PooledProtocolVersion,
-			"op":         confidential.OpRequest,
+			"v":          readerwire.PooledProtocolVersion,
+			"op":         readerwire.OpRequest,
 			"lease":      binding.Lease,
 			"session_id": binding.SessionID,
 			"seq":        seq,
@@ -742,11 +742,11 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 			t.Fatalf("request %s failed: %+v", op, resp)
 		}
 		rc, _ := base64.StdEncoding.DecodeString(resp["ciphertext"].(string))
-		plain, err := confidential.OpenAESGCM(
+		plain, err := readerwire.OpenAESGCM(
 			keys.G2CKey,
-			confidential.DeriveDirectionalNonceV2(keys.G2CIV, 0x02, seq),
+			readerwire.DeriveDirectionalNonceV2(keys.G2CIV, 0x02, seq),
 			rc,
-			confidential.ResponseAADV2(binding, seq, digest, reqNonce),
+			readerwire.ResponseAADV2(binding, seq, digest, reqNonce),
 		)
 		if err != nil {
 			t.Fatalf("decrypt resp: %v", err)
@@ -757,7 +757,7 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 	}
 
 	q0, wantBody0 := snapshot.Fixture(vault, rev, 0)
-	searchOut := doOp(1, confidential.ActionSearch, q0)
+	searchOut := doOp(1, readerwire.ActionSearch, q0)
 	if searchOut["ok"] != true {
 		t.Fatalf("search failed: %+v", searchOut)
 	}
@@ -765,7 +765,7 @@ func exercisePooledPipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed2551
 	if len(ids) != 1 {
 		t.Fatalf("expected 1 hit, got %v", ids)
 	}
-	readOut := doOp(2, confidential.ActionRead, ids[0].(string))
+	readOut := doOp(2, readerwire.ActionRead, ids[0].(string))
 	if readOut["ok"] != true {
 		t.Fatalf("read failed: %+v", readOut)
 	}

@@ -17,8 +17,8 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const (
@@ -41,11 +41,11 @@ func VerifyTestAttest(seen map[[32]byte]struct{}) AttestFunc {
 		if err != nil || !bytes.Equal(docNonce, nonce) {
 			return fmt.Errorf("%w: attestation nonce mismatch", ErrAuthentication)
 		}
-		docPub, err := decodeStrictB64Field(fields, "public_key", confidential.MaxPublicKeyBytes)
+		docPub, err := decodeStrictB64Field(fields, "public_key", readerwire.MaxPublicKeyBytes)
 		if err != nil || !bytes.Equal(docPub, publicKey) {
 			return fmt.Errorf("%w: attestation public_key mismatch", ErrAuthentication)
 		}
-		if err := confidential.ValidateRSAPublicKeySPKI(publicKey); err != nil {
+		if err := readerwire.ValidateRSAPublicKeySPKI(publicKey); err != nil {
 			return fmt.Errorf("%w: invalid recipient public key", ErrAuthentication)
 		}
 		if seen != nil {
@@ -75,11 +75,11 @@ func WrapTestOAEP(vaultKey [32]byte) WrapFunc {
 		if !ok || !testOnly {
 			return nil, fmt.Errorf("%w: expected synthetic test_only attestation document", ErrAuthentication)
 		}
-		pubDER, err := decodeStrictB64Field(fields, "public_key", confidential.MaxPublicKeyBytes)
+		pubDER, err := decodeStrictB64Field(fields, "public_key", readerwire.MaxPublicKeyBytes)
 		if err != nil {
 			return nil, err
 		}
-		if err := confidential.ValidateRSAPublicKeySPKI(pubDER); err != nil {
+		if err := readerwire.ValidateRSAPublicKeySPKI(pubDER); err != nil {
 			return nil, fmt.Errorf("%w: test recipient key is not valid RSA", ErrAuthentication)
 		}
 		parsed, err := x509.ParsePKIXPublicKey(pubDER)
@@ -240,14 +240,14 @@ func bridgeUnixToGuest(
 	connReader := bufio.NewReaderSize(conn, 64<<10)
 	guestReader := bufio.NewReaderSize(guestStdout, 64<<10)
 	for {
-		reqLine, eof, err := readBoundedLineWithNL(connReader, confidential.MaxLineBytes)
+		reqLine, eof, err := readBoundedLineWithNL(connReader, readerwire.MaxLineBytes)
 		if err != nil || eof {
 			return
 		}
 		if err := writeAllBytes(guestStdin, reqLine); err != nil {
 			return
 		}
-		replyLine, eof, err := readBoundedLineWithNL(guestReader, confidential.MaxLineBytes)
+		replyLine, eof, err := readBoundedLineWithNL(guestReader, readerwire.MaxLineBytes)
 		if err != nil || eof {
 			return
 		}
@@ -279,11 +279,11 @@ func (b *Baseline) resolveAssignment(assign hosted.Assignment) (hosted.Assignmen
 			return hosted.Assignment{}, err
 		}
 		runID = "rzm-" + suffix
-	} else if err := confidential.ValidateLabel(runID); err != nil {
+	} else if err := readerwire.ValidateLabel(runID); err != nil {
 		return hosted.Assignment{}, fmt.Errorf("%w: invalid run label", ErrInvalidInput)
 	}
 	if assign.Lease != "" {
-		if err := confidential.ValidateLabel(assign.Lease); err != nil {
+		if err := readerwire.ValidateLabel(assign.Lease); err != nil {
 			return hosted.Assignment{}, fmt.Errorf("%w: invalid lease label", ErrInvalidInput)
 		}
 	}

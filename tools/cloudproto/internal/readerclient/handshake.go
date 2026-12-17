@@ -11,8 +11,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 func (c *Client) startHandshake(
@@ -38,7 +38,7 @@ func (c *Client) startHandshake(
 		return fmt.Errorf("%w: generate attest nonce: %v", ErrProtocol, err)
 	}
 
-	binding := confidential.SessionBinding{
+	binding := readerwire.SessionBinding{
 		Run:        assign.Run,
 		Vault:      assign.Vault,
 		Revision:   assign.Revision,
@@ -46,7 +46,7 @@ func (c *Client) startHandshake(
 		Generation: uint64(assign.Generation),
 		SessionID:  sessionID,
 	}
-	assignTranscript := confidential.AssignTranscriptV2(confidential.AssignParamsV2{
+	assignTranscript := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 		SessionBinding:      binding,
 		RecipientKeyHash:    c.fingerprint,
 		AssignmentChallenge: c.challenge,
@@ -58,8 +58,8 @@ func (c *Client) startHandshake(
 	}
 
 	if err := c.writeJSONLocked(map[string]any{
-		"v":            confidential.PooledProtocolVersion,
-		"op":           confidential.OpAssign,
+		"v":            readerwire.PooledProtocolVersion,
+		"op":           readerwire.OpAssign,
 		"run":          assign.Run,
 		"vault":        assign.Vault,
 		"revision":     assign.Revision,
@@ -78,18 +78,18 @@ func (c *Client) startHandshake(
 	if err != nil {
 		return c.preferContextErr(ctx, err)
 	}
-	if err := checkOuterV2(assignResp, confidential.OpAssign); err != nil {
+	if err := checkOuterV2(assignResp, readerwire.OpAssign); err != nil {
 		return err
 	}
-	document, err := assignResp.reqBase64("document", confidential.MaxDocumentBytes)
+	document, err := assignResp.reqBase64("document", readerwire.MaxDocumentBytes)
 	if err != nil {
 		return err
 	}
-	publicKey, err := assignResp.reqBase64("public_key", confidential.MaxPublicKeyBytes)
+	publicKey, err := assignResp.reqBase64("public_key", readerwire.MaxPublicKeyBytes)
 	if err != nil {
 		return err
 	}
-	if err := confidential.ValidateRSAPublicKeySPKI(publicKey); err != nil {
+	if err := readerwire.ValidateRSAPublicKeySPKI(publicKey); err != nil {
 		return authErr("recipient public key must be RSA-2048 or larger")
 	}
 	gotFP := sha256.Sum256(publicKey)
@@ -105,7 +105,7 @@ func (c *Client) startHandshake(
 	}
 
 	var sessionSecret [32]byte
-	defer confidential.ZeroBytes(sessionSecret[:])
+	defer readerwire.ZeroBytes(sessionSecret[:])
 	if _, err := rand.Read(sessionSecret[:]); err != nil {
 		return fmt.Errorf("%w: generate session secret: %v", ErrProtocol, err)
 	}
@@ -113,7 +113,7 @@ func (c *Client) startHandshake(
 	if err != nil {
 		return err
 	}
-	if len(challengeEnv) == 0 || len(challengeEnv) > confidential.MaxEnvelopeBytes {
+	if len(challengeEnv) == 0 || len(challengeEnv) > readerwire.MaxEnvelopeBytes {
 		return protocolErr("wrap(document, secret) returned invalid envelope")
 	}
 	if err := check(ctx); err != nil {
@@ -121,7 +121,7 @@ func (c *Client) startHandshake(
 	}
 
 	challengeEnvHash := sha256.Sum256(challengeEnv)
-	challengeTranscript := confidential.ChallengeTranscriptV2(confidential.ChallengeParamsV2{
+	challengeTranscript := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
 		SessionBinding:        binding,
 		RecipientKeyHash:      c.fingerprint,
 		AssignmentChallenge:   c.challenge,
@@ -134,7 +134,7 @@ func (c *Client) startHandshake(
 		return err
 	}
 
-	keys, err := confidential.DerivePooledSessionKeys(sessionSecret, challengeTransHash)
+	keys, err := readerwire.DerivePooledSessionKeys(sessionSecret, challengeTransHash)
 	if err != nil {
 		return fmt.Errorf("%w: derive session keys: %v", ErrProtocol, err)
 	}
@@ -146,8 +146,8 @@ func (c *Client) startHandshake(
 	}()
 
 	if err := c.writeJSONLocked(map[string]any{
-		"v":          confidential.PooledProtocolVersion,
-		"op":         confidential.OpChallenge,
+		"v":          readerwire.PooledProtocolVersion,
+		"op":         readerwire.OpChallenge,
 		"lease":      assign.Lease,
 		"session_id": sessionID,
 		"envelope":   base64.StdEncoding.EncodeToString(challengeEnv),
@@ -160,7 +160,7 @@ func (c *Client) startHandshake(
 	if err != nil {
 		return c.preferContextErr(ctx, err)
 	}
-	if err := checkOuterV2(chalResp, confidential.OpChallenge); err != nil {
+	if err := checkOuterV2(chalResp, readerwire.OpChallenge); err != nil {
 		return err
 	}
 	gotProof, err := chalResp.reqBase64Exact("proof", 32)
@@ -173,7 +173,7 @@ func (c *Client) startHandshake(
 	}
 	var handshakeNonce [32]byte
 	copy(handshakeNonce[:], hsSlice)
-	wantProof := confidential.ComputeProofV2(keys.ProofKey, challengeTransHash, handshakeNonce)
+	wantProof := readerwire.ComputeProofV2(keys.ProofKey, challengeTransHash, handshakeNonce)
 	if subtle.ConstantTimeCompare(gotProof, wantProof[:]) != 1 {
 		return authErr("guest failed challenge proof of possession")
 	}
@@ -186,7 +186,7 @@ func (c *Client) startHandshake(
 	if err != nil {
 		return err
 	}
-	if len(vaultEnv) == 0 || len(vaultEnv) > confidential.MaxEnvelopeBytes {
+	if len(vaultEnv) == 0 || len(vaultEnv) > readerwire.MaxEnvelopeBytes {
 		return protocolErr("wrap(document, nil) returned invalid envelope")
 	}
 	if err := check(ctx); err != nil {
@@ -198,8 +198,8 @@ func (c *Client) startHandshake(
 
 func (c *Client) finishOpen(
 	ctx context.Context,
-	binding confidential.SessionBinding,
-	keys confidential.PooledSessionKeys,
+	binding readerwire.SessionBinding,
+	keys readerwire.PooledSessionKeys,
 	challengeEnvHash [32]byte,
 	vaultEnv []byte,
 	handshakeNonce [32]byte,
@@ -212,7 +212,7 @@ func (c *Client) finishOpen(
 	ctHash := sha256.Sum256(ciphertext)
 	ctLen := uint64(len(ciphertext))
 
-	openTranscript := confidential.OpenTranscriptV2(confidential.OpenParamsV2{
+	openTranscript := readerwire.OpenTranscriptV2(readerwire.OpenParamsV2{
 		SessionBinding:        binding,
 		RecipientKeyHash:      c.fingerprint,
 		AssignmentChallenge:   c.challenge,
@@ -236,8 +236,8 @@ func (c *Client) finishOpen(
 	}
 
 	openHeader := map[string]any{
-		"v":                 confidential.PooledProtocolVersion,
-		"op":                confidential.OpOpen,
+		"v":                 readerwire.PooledProtocolVersion,
+		"op":                readerwire.OpOpen,
 		"lease":             binding.Lease,
 		"session_id":        binding.SessionID,
 		"envelope":          base64.StdEncoding.EncodeToString(vaultEnv),
@@ -265,7 +265,7 @@ func (c *Client) finishOpen(
 		<-writeErrCh
 		return c.preferContextErr(ctx, readErr)
 	}
-	if err := checkOuterV2(openResp, confidential.OpOpen); err != nil {
+	if err := checkOuterV2(openResp, readerwire.OpOpen); err != nil {
 		_ = c.closeStream()
 		<-writeErrCh
 		return err
@@ -293,13 +293,13 @@ func (c *Client) finishOpen(
 	if err != nil {
 		return err
 	}
-	ackNonce := confidential.DeriveDirectionalNonceV2(keys.G2CIV, dirG2CReply, 0)
-	ackAAD := confidential.OpenAckAADV2(binding, ctHash, handshakeNonce)
-	ackPlain, err := confidential.OpenAESGCM(keys.G2CKey, ackNonce, ackCT, ackAAD)
+	ackNonce := readerwire.DeriveDirectionalNonceV2(keys.G2CIV, dirG2CReply, 0)
+	ackAAD := readerwire.OpenAckAADV2(binding, ctHash, handshakeNonce)
+	ackPlain, err := readerwire.OpenAESGCM(keys.G2CKey, ackNonce, ackCT, ackAAD)
 	if err != nil {
 		return staleReplyErr("open acknowledgment failed authentication")
 	}
-	defer confidential.ZeroBytes(ackPlain)
+	defer readerwire.ZeroBytes(ackPlain)
 
 	ack, err := parseStrictJSONObject(ackPlain)
 	if err != nil {
@@ -336,7 +336,7 @@ func (c *Client) finishOpen(
 	}
 	c.binding = binding
 	c.keys = keys
-	confidential.ZeroBytes(c.keys.ProofKey[:])
+	readerwire.ZeroBytes(c.keys.ProofKey[:])
 	c.sessionNonce = sessionNonce
 	if hasRSS {
 		c.metrics.PeakRSSKiB = rss

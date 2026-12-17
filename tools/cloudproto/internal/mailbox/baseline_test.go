@@ -7,12 +7,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
 func TestNewBaselineOfflineValidationAndPrestageOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix relay executable and socket fixtures")
+	}
 	var key [32]byte
 	_, _ = rand.Read(key[:])
 	ct := bytes.Repeat([]byte("prestage-snapshot-chunk-"), 512)

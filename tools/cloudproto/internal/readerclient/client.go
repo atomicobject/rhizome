@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const (
@@ -92,8 +92,8 @@ type Client struct {
 	fenceErr     error
 
 	signer       []byte
-	binding      confidential.SessionBinding
-	keys         confidential.PooledSessionKeys
+	binding      readerwire.SessionBinding
+	keys         readerwire.PooledSessionKeys
 	sessionNonce [32]byte
 
 	seq       uint64
@@ -126,9 +126,9 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 	}
 	grantTTL := opts.grantTTL
 	if grantTTL == 0 {
-		grantTTL = confidential.DefaultGrantTTL
+		grantTTL = readerwire.DefaultGrantTTL
 	}
-	if grantTTL <= 0 || grantTTL > confidential.MaxGrantTTL {
+	if grantTTL <= 0 || grantTTL > readerwire.MaxGrantTTL {
 		return nil, fmt.Errorf("%w: grant TTL out of bounds", ErrInvalidInput)
 	}
 	clockFn := opts.clock
@@ -137,9 +137,9 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 	}
 	maxConc := opts.maxConcurrent
 	if maxConc == 0 {
-		maxConc = confidential.MaxConcurrentRequests
+		maxConc = readerwire.MaxConcurrentRequests
 	}
-	if maxConc < 1 || maxConc > confidential.MaxConcurrentRequests {
+	if maxConc < 1 || maxConc > readerwire.MaxConcurrentRequests {
 		return nil, fmt.Errorf("%w: max concurrent out of bounds", ErrInvalidInput)
 	}
 	started := opts.prebootStart
@@ -184,7 +184,7 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 		c.zeroSecretsLocked()
 		return nil, err
 	}
-	if err := checkOuterV2(hello, confidential.OpHello); err != nil {
+	if err := checkOuterV2(hello, readerwire.OpHello); err != nil {
 		c.zeroSecretsLocked()
 		return nil, err
 	}
@@ -296,10 +296,10 @@ func (c *Client) Open(ctx context.Context, assign hosted.Assignment, check hoste
 }
 
 func validateAssignment(assign hosted.Assignment, check hosted.Authorize) error {
-	if confidential.ValidateLabel(assign.Run) != nil ||
-		confidential.ValidateLabel(assign.Vault) != nil ||
-		confidential.ValidateLabel(assign.Revision) != nil ||
-		confidential.ValidateLabel(assign.Lease) != nil {
+	if readerwire.ValidateLabel(assign.Run) != nil ||
+		readerwire.ValidateLabel(assign.Vault) != nil ||
+		readerwire.ValidateLabel(assign.Revision) != nil ||
+		readerwire.ValidateLabel(assign.Lease) != nil {
 		return fmt.Errorf("%w: invalid assignment label", ErrInvalidInput)
 	}
 	if assign.Generation < 0 {

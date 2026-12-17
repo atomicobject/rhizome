@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -352,7 +352,7 @@ func (g *dockerPipeGuest) exchange(captured *[][]byte) ExchangeFunc {
 		if err := writeAllBytes(g.stdin, line); err != nil {
 			return nil, err
 		}
-		reply, eof, err := readBoundedLineWithNL(g.reader, confidential.MaxLineBytes)
+		reply, eof, err := readBoundedLineWithNL(g.reader, readerwire.MaxLineBytes)
 		if err != nil || eof {
 			return nil, fmt.Errorf("%w: guest closed stdout unexpectedly", ErrProtocol)
 		}
@@ -445,7 +445,7 @@ func TestRealDockerGuestProtocolSecurityAndRecovery(t *testing.T) {
 	}
 	var replayResp map[string]any
 	_ = json.Unmarshal(replayRaw, &replayResp)
-	if replayResp["ok"] != false || replayResp["code"] != confidential.CodeReplay {
+	if replayResp["ok"] != false || replayResp["code"] != readerwire.CodeReplay {
 		t.Fatalf("expected replay rejection, got %v", replayResp)
 	}
 	for _, frame := range captured {
@@ -466,7 +466,7 @@ func TestRealDockerGuestProtocolSecurityAndRecovery(t *testing.T) {
 	sessSwap, _ := NewSession(SessionConfig{Vault: "alpha", Revision: "r1", Run: "go-swap", Generation: 1, SigningKey: priv})
 	err = sessSwap.Start(ctx, procSwap.exchange(nil), VerifyTestAttest(nil), WrapTestOAEP([32]byte(keyA1)), ctA2, noopAuth)
 	var gErr *GuestError
-	if !errors.As(err, &gErr) || gErr.Code != confidential.CodeSnapshotError {
+	if !errors.As(err, &gErr) || gErr.Code != readerwire.CodeSnapshotError {
 		t.Fatalf("expected snapshot_error for swapped revision, got %v", err)
 	}
 	_ = procSwap.close(t)

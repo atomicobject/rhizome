@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const (
@@ -34,7 +34,7 @@ const (
 // ExpectedTestPCR16 computes the simulated SHA-384 PCR16 hex binding (run, vault)
 // emitted by cmd/cloudguest/testrecipient --pooled for offline Docker tests only.
 func ExpectedTestPCR16(run, vault string) (string, error) {
-	if confidential.ValidateLabel(run) != nil || confidential.ValidateLabel(vault) != nil {
+	if readerwire.ValidateLabel(run) != nil || readerwire.ValidateLabel(vault) != nil {
 		return "", fmt.Errorf("%w: invalid run or vault label", ErrInvalidInput)
 	}
 	var zero [48]byte
@@ -81,10 +81,10 @@ func TestEnvelopes(run, vault string, key [32]byte) (
 		if len(nonce) != 32 {
 			return authErr("attestation nonce must be 32 bytes")
 		}
-		if len(document) == 0 || len(document) > confidential.MaxDocumentBytes {
+		if len(document) == 0 || len(document) > readerwire.MaxDocumentBytes {
 			return authErr("attestation document must be non-empty bytes")
 		}
-		if err := confidential.ValidateRSAPublicKeySPKI(publicKey); err != nil {
+		if err := readerwire.ValidateRSAPublicKeySPKI(publicKey); err != nil {
 			return authErr("recipient public key must be RSA-2048 or larger")
 		}
 		parsedPub, err := x509.ParsePKIXPublicKey(publicKey)
@@ -112,7 +112,7 @@ func TestEnvelopes(run, vault string, key [32]byte) (
 		if err != nil || subtle.ConstantTimeCompare(docNonce, nonce) != 1 {
 			return authErr("attestation nonce mismatch")
 		}
-		docPub, err := obj.reqBase64("public_key", confidential.MaxPublicKeyBytes)
+		docPub, err := obj.reqBase64("public_key", readerwire.MaxPublicKeyBytes)
 		if err != nil || subtle.ConstantTimeCompare(docPub, publicKey) != 1 {
 			return authErr("attestation public_key mismatch")
 		}
@@ -155,7 +155,7 @@ func TestEnvelopes(run, vault string, key [32]byte) (
 		}
 
 		var payload [32]byte
-		defer confidential.ZeroBytes(payload[:])
+		defer readerwire.ZeroBytes(payload[:])
 
 		mu.Lock()
 		var pub *rsa.PublicKey

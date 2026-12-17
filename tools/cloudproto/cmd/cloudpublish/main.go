@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -53,10 +53,10 @@ func run(ctx context.Context, args []string) error {
 	if cliPath == "" || vault == "" || revision == "" || outDir == "" || count <= 0 {
 		return fmt.Errorf("%w: all flags (--cli, --vault, --revision, --count, --out) are required", errUsage)
 	}
-	if err := confidential.ValidateLabel(vault); err != nil {
+	if err := readerwire.ValidateLabel(vault); err != nil {
 		return fmt.Errorf("%w: invalid vault", errUsage)
 	}
-	if err := confidential.ValidateLabel(revision); err != nil {
+	if err := readerwire.ValidateLabel(revision); err != nil {
 		return fmt.Errorf("%w: invalid revision", errUsage)
 	}
 
@@ -86,7 +86,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("cloudpublish: build snapshot: %w", err)
 	}
-	defer confidential.ZeroBytes(key[:])
+	defer readerwire.ZeroBytes(key[:])
 
 	probes := make([]probeEntry, count)
 	for i := range count {

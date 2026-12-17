@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -45,10 +45,10 @@ func run(ctx context.Context, args []string) error {
 	if rootDir == "" || manifestPath == "" || vault == "" || revision == "" || outDir == "" {
 		return fmt.Errorf("%w: all flags (--root, --manifest, --vault, --revision, --out) are required", errUsage)
 	}
-	if err := confidential.ValidateLabel(vault); err != nil {
+	if err := readerwire.ValidateLabel(vault); err != nil {
 		return fmt.Errorf("%w: invalid vault", errUsage)
 	}
-	if err := confidential.ValidateLabel(revision); err != nil {
+	if err := readerwire.ValidateLabel(revision); err != nil {
 		return fmt.Errorf("%w: invalid revision", errUsage)
 	}
 
@@ -87,7 +87,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("cloudseal: seal projection: %w", err)
 	}
-	defer confidential.ZeroBytes(key[:])
+	defer readerwire.ZeroBytes(key[:])
 
 	if err := writePrivateFile(filepath.Join(absOut, "key.bin"), key[:]); err != nil {
 		return fmt.Errorf("cloudseal: write key.bin: %w", err)

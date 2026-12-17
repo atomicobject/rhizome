@@ -1,4 +1,4 @@
-package confidential
+package readerwire
 
 import (
 	"crypto/aes"

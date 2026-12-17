@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const (
@@ -138,15 +138,15 @@ func errorFromCode(code string) error {
 		return fmt.Errorf("%w: guest returned malformed error code", ErrAuthentication)
 	}
 	switch code {
-	case confidential.CodeReplay:
+	case readerwire.CodeReplay:
 		return ErrReplay
-	case confidential.CodeGrantExpired:
+	case readerwire.CodeGrantExpired:
 		return ErrGrantExpired
-	case confidential.CodeStaleHandle:
+	case readerwire.CodeStaleHandle:
 		return ErrStaleHandle
-	case confidential.CodeUnauthorized:
+	case readerwire.CodeUnauthorized:
 		return fmt.Errorf("%w: guest rejected authorization", ErrAuthentication)
-	case confidential.CodeInvalidState:
+	case readerwire.CodeInvalidState:
 		return fmt.Errorf("%w: guest rejected request for current state", ErrState)
 	default:
 		return &GuestError{Code: code}

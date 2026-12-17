@@ -13,6 +13,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -20,14 +21,14 @@ func (g *PooledGuest) bootAndSendHello(ctx context.Context, writer *pooledFrameW
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.state != pooledStateInit || g.recipient == nil {
-		return ErrInvalidInput
+		return readerwire.ErrInvalidInput
 	}
 
 	pubKey, err := g.recipient.Prepare(ctx)
 	if err != nil {
 		return fmt.Errorf("confidential: recipient prepare failed: %w", err)
 	}
-	if err := ValidateRSAPublicKeySPKI(pubKey); err != nil {
+	if err := readerwire.ValidateRSAPublicKeySPKI(pubKey); err != nil {
 		return fmt.Errorf("confidential: recipient prepared invalid public key: %w", err)
 	}
 
@@ -42,8 +43,8 @@ func (g *PooledGuest) bootAndSendHello(ctx context.Context, writer *pooledFrameW
 	g.state = pooledStateWaitingAssign
 
 	helloBytes, err := json.Marshal(pooledHelloMessage{
-		Version:     PooledProtocolVersion,
-		Op:          OpHello,
+		Version:     readerwire.PooledProtocolVersion,
+		Op:          readerwire.OpHello,
 		OK:          true,
 		Fingerprint: g.recipientKeyHashHex,
 		Challenge:   hex.EncodeToString(challenge[:]),
@@ -57,46 +58,46 @@ func (g *PooledGuest) bootAndSendHello(ctx context.Context, writer *pooledFrameW
 func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, string, error) {
 	var req pooledAssignRequest
 	if err := decodeStrictJSON(raw, &req); err != nil {
-		return nil, CodeInvalidRequest, ErrMalformedFrame
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrMalformedFrame
 	}
-	if ValidateLabel(req.Run) != nil ||
-		ValidateLabel(req.Vault) != nil ||
-		ValidateLabel(req.Revision) != nil ||
-		ValidateLabel(req.Lease) != nil ||
-		ValidateLabel(req.SessionID) != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+	if readerwire.ValidateLabel(req.Run) != nil ||
+		readerwire.ValidateLabel(req.Vault) != nil ||
+		readerwire.ValidateLabel(req.Revision) != nil ||
+		readerwire.ValidateLabel(req.Lease) != nil ||
+		readerwire.ValidateLabel(req.SessionID) != nil {
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	reqFP, err := DecodeHex32(req.Fingerprint)
+	reqFP, err := readerwire.DecodeHex32(req.Fingerprint)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	reqChallenge, err := DecodeHex32(req.Challenge)
+	reqChallenge, err := readerwire.DecodeHex32(req.Challenge)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	attestNonceSlice, err := DecodeBase64Exact(req.AttestNonce, 32)
+	attestNonceSlice, err := readerwire.DecodeBase64Exact(req.AttestNonce, 32)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
 	var attestNonce [32]byte
 	copy(attestNonce[:], attestNonceSlice)
 
-	sigBytes, err := DecodeBase64Exact(req.Signature, ed25519.SignatureSize)
+	sigBytes, err := readerwire.DecodeBase64Exact(req.Signature, ed25519.SignatureSize)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.state != pooledStateWaitingAssign || g.recipient == nil {
-		return nil, CodeInvalidState, ErrAuthFailed
+		return nil, readerwire.CodeInvalidState, readerwire.ErrAuthFailed
 	}
 	if subtle.ConstantTimeCompare(reqFP[:], g.recipientKeyHash[:]) != 1 ||
 		subtle.ConstantTimeCompare(reqChallenge[:], g.assignmentChallenge[:]) != 1 {
-		return nil, CodeUnauthorized, ErrAuthFailed
+		return nil, readerwire.CodeUnauthorized, readerwire.ErrAuthFailed
 	}
 
-	binding := SessionBinding{
+	binding := readerwire.SessionBinding{
 		Run:        req.Run,
 		Vault:      req.Vault,
 		Revision:   req.Revision,
@@ -104,29 +105,29 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 		Generation: req.Generation,
 		SessionID:  req.SessionID,
 	}
-	transcript := AssignTranscriptV2(AssignParamsV2{
+	transcript := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
 		SessionBinding:      binding,
 		RecipientKeyHash:    g.recipientKeyHash,
 		AssignmentChallenge: g.assignmentChallenge,
 		AttestNonce:         attestNonce,
 	})
 	if !ed25519.Verify(g.issuer, transcript, sigBytes) {
-		return nil, CodeUnauthorized, ErrAuthFailed
+		return nil, readerwire.CodeUnauthorized, readerwire.ErrAuthFailed
 	}
 
 	if err := g.recipient.Bind(ctx, req.Run, req.Vault); err != nil {
-		return nil, CodeRecipientError, err
+		return nil, readerwire.CodeRecipientError, err
 	}
 	doc, pubKey, err := g.recipient.Attest(ctx, attestNonce)
 	if err != nil {
-		return nil, CodeRecipientError, err
+		return nil, readerwire.CodeRecipientError, err
 	}
-	if len(doc) == 0 || len(doc) > MaxDocumentBytes || ValidateRSAPublicKeySPKI(pubKey) != nil {
-		return nil, CodeRecipientError, ErrRecipientProtocol
+	if len(doc) == 0 || len(doc) > readerwire.MaxDocumentBytes || readerwire.ValidateRSAPublicKeySPKI(pubKey) != nil {
+		return nil, readerwire.CodeRecipientError, ErrRecipientProtocol
 	}
 	pubHash := sha256.Sum256(pubKey)
 	if subtle.ConstantTimeCompare(pubHash[:], g.recipientKeyHash[:]) != 1 {
-		return nil, CodeRecipientError, ErrRecipientProtocol
+		return nil, readerwire.CodeRecipientError, ErrRecipientProtocol
 	}
 
 	g.binding = binding
@@ -134,14 +135,14 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 	g.state = pooledStateAttested
 
 	resp, err := json.Marshal(pooledAssignResponse{
-		Version:   PooledProtocolVersion,
-		Op:        OpAssign,
+		Version:   readerwire.PooledProtocolVersion,
+		Op:        readerwire.OpAssign,
 		OK:        true,
 		Document:  base64.StdEncoding.EncodeToString(doc),
 		PublicKey: base64.StdEncoding.EncodeToString(pubKey),
 	})
 	if err != nil {
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
 	return resp, "", nil
 }
@@ -149,28 +150,28 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 func (g *PooledGuest) handleChallenge(ctx context.Context, raw []byte) ([]byte, string, error) {
 	var req pooledChallengeRequest
 	if err := decodeStrictJSON(raw, &req); err != nil {
-		return nil, CodeInvalidRequest, ErrMalformedFrame
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrMalformedFrame
 	}
-	envBytes, err := DecodeBase64Strict(req.Envelope, MaxEnvelopeBytes)
+	envBytes, err := readerwire.DecodeBase64Strict(req.Envelope, readerwire.MaxEnvelopeBytes)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	sigBytes, err := DecodeBase64Exact(req.Signature, ed25519.SignatureSize)
+	sigBytes, err := readerwire.DecodeBase64Exact(req.Signature, ed25519.SignatureSize)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.state != pooledStateAttested || g.recipient == nil {
-		return nil, CodeInvalidState, ErrAuthFailed
+		return nil, readerwire.CodeInvalidState, readerwire.ErrAuthFailed
 	}
 	if req.Lease != g.binding.Lease || req.SessionID != g.binding.SessionID {
-		return nil, CodeUnauthorized, ErrAuthFailed
+		return nil, readerwire.CodeUnauthorized, readerwire.ErrAuthFailed
 	}
 
 	envHash := sha256.Sum256(envBytes)
-	transcript := ChallengeTranscriptV2(ChallengeParamsV2{
+	transcript := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
 		SessionBinding:        g.binding,
 		RecipientKeyHash:      g.recipientKeyHash,
 		AssignmentChallenge:   g.assignmentChallenge,
@@ -178,27 +179,27 @@ func (g *PooledGuest) handleChallenge(ctx context.Context, raw []byte) ([]byte, 
 		ChallengeEnvelopeHash: envHash,
 	})
 	if !ed25519.Verify(g.issuer, transcript, sigBytes) {
-		return nil, CodeUnauthorized, ErrAuthFailed
+		return nil, readerwire.CodeUnauthorized, readerwire.ErrAuthFailed
 	}
 
 	secret, err := g.recipient.Unwrap(ctx, envBytes)
 	if err != nil {
-		return nil, CodeRecipientError, err
+		return nil, readerwire.CodeRecipientError, err
 	}
-	defer ZeroBytes(secret[:])
+	defer readerwire.ZeroBytes(secret[:])
 
 	transHash := sha256.Sum256(transcript)
-	keys, err := DerivePooledSessionKeys(secret, transHash)
+	keys, err := readerwire.DerivePooledSessionKeys(secret, transHash)
 	if err != nil {
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
 
 	var handshakeNonce [32]byte
 	if _, err := rand.Read(handshakeNonce[:]); err != nil {
 		keys.Zero()
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
-	proof := ComputeProofV2(keys.ProofKey, transHash, handshakeNonce)
+	proof := readerwire.ComputeProofV2(keys.ProofKey, transHash, handshakeNonce)
 
 	g.challengeEnvHash = envHash
 	g.keys = keys
@@ -206,14 +207,14 @@ func (g *PooledGuest) handleChallenge(ctx context.Context, raw []byte) ([]byte, 
 	g.state = pooledStateChallenged
 
 	resp, err := json.Marshal(pooledChallengeResponse{
-		Version:        PooledProtocolVersion,
-		Op:             OpChallenge,
+		Version:        readerwire.PooledProtocolVersion,
+		Op:             readerwire.OpChallenge,
 		OK:             true,
 		Proof:          base64.StdEncoding.EncodeToString(proof[:]),
 		GuestChallenge: base64.StdEncoding.EncodeToString(handshakeNonce[:]),
 	})
 	if err != nil {
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
 	return resp, "", nil
 }
@@ -221,37 +222,37 @@ func (g *PooledGuest) handleChallenge(ctx context.Context, raw []byte) ([]byte, 
 func (g *PooledGuest) handleOpen(ctx context.Context, raw []byte, bodyReader io.Reader) ([]byte, string, error) {
 	var req pooledOpenRequest
 	if err := decodeStrictJSON(raw, &req); err != nil {
-		return nil, CodeInvalidRequest, ErrMalformedFrame
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrMalformedFrame
 	}
 	if req.CiphertextLen == 0 || req.CiphertextLen > snapshot.MaxCiphertextBytes {
-		return nil, CodeOversized, ErrMessageTooLong
+		return nil, readerwire.CodeOversized, readerwire.ErrMessageTooLong
 	}
-	envBytes, err := DecodeBase64Strict(req.Envelope, MaxEnvelopeBytes)
+	envBytes, err := readerwire.DecodeBase64Strict(req.Envelope, readerwire.MaxEnvelopeBytes)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	defer ZeroBytes(envBytes)
+	defer readerwire.ZeroBytes(envBytes)
 
-	sigBytes, err := DecodeBase64Exact(req.Signature, ed25519.SignatureSize)
+	sigBytes, err := readerwire.DecodeBase64Exact(req.Signature, ed25519.SignatureSize)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
-	ctHash, err := DecodeHex32(req.CiphertextSHA256)
+	ctHash, err := readerwire.DecodeHex32(req.CiphertextSHA256)
 	if err != nil {
-		return nil, CodeInvalidRequest, ErrInvalidInput
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrInvalidInput
 	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.state != pooledStateChallenged || g.recipient == nil {
-		return nil, CodeInvalidState, ErrAuthFailed
+		return nil, readerwire.CodeInvalidState, readerwire.ErrAuthFailed
 	}
 	if req.Lease != g.binding.Lease || req.SessionID != g.binding.SessionID {
-		return nil, CodeUnauthorized, ErrAuthFailed
+		return nil, readerwire.CodeUnauthorized, readerwire.ErrAuthFailed
 	}
 
 	vaultEnvHash := sha256.Sum256(envBytes)
-	transcript := OpenTranscriptV2(OpenParamsV2{
+	transcript := readerwire.OpenTranscriptV2(readerwire.OpenParamsV2{
 		SessionBinding:        g.binding,
 		RecipientKeyHash:      g.recipientKeyHash,
 		AssignmentChallenge:   g.assignmentChallenge,
@@ -262,35 +263,35 @@ func (g *PooledGuest) handleOpen(ctx context.Context, raw []byte, bodyReader io.
 		HandshakeNonce:        g.handshakeNonce,
 	})
 	if !ed25519.Verify(g.issuer, transcript, sigBytes) {
-		return nil, CodeUnauthorized, ErrAuthFailed
+		return nil, readerwire.CodeUnauthorized, readerwire.ErrAuthFailed
 	}
 
 	if err := g.verifyScratch(g.tmpDir); err != nil {
-		return nil, CodeScratchError, err
+		return nil, readerwire.CodeScratchError, err
 	}
 
 	bodyLen, eof, err := readFrameLength(bodyReader)
 	if err != nil || eof {
-		return nil, "", ErrMalformedFrame
+		return nil, "", readerwire.ErrMalformedFrame
 	}
 	if uint64(bodyLen) != req.CiphertextLen {
-		return nil, CodeInvalidRequest, ErrMalformedFrame
+		return nil, readerwire.CodeInvalidRequest, readerwire.ErrMalformedFrame
 	}
 	ciphertext := make([]byte, bodyLen)
 	if _, err := io.ReadFull(bodyReader, ciphertext); err != nil {
-		return nil, "", ErrMalformedFrame
+		return nil, "", readerwire.ErrMalformedFrame
 	}
 
 	gotHash := sha256.Sum256(ciphertext)
 	if subtle.ConstantTimeCompare(gotHash[:], ctHash[:]) != 1 {
-		return nil, CodeSnapshotError, ErrAuthFailed
+		return nil, readerwire.CodeSnapshotError, readerwire.ErrAuthFailed
 	}
 
 	rawKey, err := g.recipient.Unwrap(ctx, envBytes)
 	if err != nil {
-		return nil, CodeRecipientError, err
+		return nil, readerwire.CodeRecipientError, err
 	}
-	defer ZeroBytes(rawKey[:])
+	defer readerwire.ZeroBytes(rawKey[:])
 
 	// Close the recipient helper once both envelopes are unwrapped so the
 	// ephemeral RSA private key does not remain resident during warm reads.
@@ -303,13 +304,13 @@ func (g *PooledGuest) handleOpen(ctx context.Context, raw []byte, bodyReader io.
 	openMS := float64(time.Since(start).Microseconds()) / 1000.0
 	ciphertext = nil
 	if err != nil {
-		return nil, CodeSnapshotError, err
+		return nil, readerwire.CodeSnapshotError, err
 	}
 
 	var sessionNonce [32]byte
 	if _, err := rand.Read(sessionNonce[:]); err != nil {
 		_ = reader.Close()
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
 	ackPlain, err := json.Marshal(pooledOpenAckPlaintext{
 		SessionNonce: base64.StdEncoding.EncodeToString(sessionNonce[:]),
@@ -318,16 +319,16 @@ func (g *PooledGuest) handleOpen(ctx context.Context, raw []byte, bodyReader io.
 	})
 	if err != nil {
 		_ = reader.Close()
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
-	defer ZeroBytes(ackPlain)
+	defer readerwire.ZeroBytes(ackPlain)
 
-	ackNonce := DeriveDirectionalNonceV2(g.keys.G2CIV, dirG2CReply, 0)
-	ackAAD := OpenAckAADV2(g.binding, ctHash, g.handshakeNonce)
-	sealed, err := SealAESGCM(g.keys.G2CKey, ackNonce, ackPlain, ackAAD)
+	ackNonce := readerwire.DeriveDirectionalNonceV2(g.keys.G2CIV, dirG2CReply, 0)
+	ackAAD := readerwire.OpenAckAADV2(g.binding, ctHash, g.handshakeNonce)
+	sealed, err := readerwire.SealAESGCM(g.keys.G2CKey, ackNonce, ackPlain, ackAAD)
 	if err != nil {
 		_ = reader.Close()
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
 
 	g.reader = reader
@@ -337,8 +338,8 @@ func (g *PooledGuest) handleOpen(ctx context.Context, raw []byte, bodyReader io.
 	g.state = pooledStateReady
 
 	resp, err := json.Marshal(pooledOpenResponse{
-		Version:    PooledProtocolVersion,
-		Op:         OpOpen,
+		Version:    readerwire.PooledProtocolVersion,
+		Op:         readerwire.OpOpen,
 		OK:         true,
 		Done:       true,
 		Ciphertext: base64.StdEncoding.EncodeToString(sealed),
@@ -346,7 +347,7 @@ func (g *PooledGuest) handleOpen(ctx context.Context, raw []byte, bodyReader io.
 	if err != nil {
 		_ = reader.Close()
 		g.reader = nil
-		return nil, CodeInternal, err
+		return nil, readerwire.CodeInternal, err
 	}
 	return resp, "", nil
 }

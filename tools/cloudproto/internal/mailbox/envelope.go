@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const (
@@ -19,8 +19,8 @@ const (
 	MaxMailBytes       = 8 << 20
 	MaxObjectBytes     = 128 << 20
 	MaxCiphertextBytes = 128 << 20
-	DefaultChunkBytes  = confidential.DefaultChunkBytes
-	MaxChunkBytes      = confidential.MaxChunkBytes
+	DefaultChunkBytes  = readerwire.DefaultChunkBytes
+	MaxChunkBytes      = readerwire.MaxChunkBytes
 	MaxRefsPerFrame    = 4
 	MaxJSONDepth       = 32
 )
@@ -109,7 +109,7 @@ func ValidateBucket(bucket string) error {
 }
 
 func ValidateVault(vault string) error {
-	if err := confidential.ValidateLabel(vault); err != nil {
+	if err := readerwire.ValidateLabel(vault); err != nil {
 		return fmt.Errorf("%w: vault id must be 1-64 safe label characters", ErrMailboxValidation)
 	}
 	return nil

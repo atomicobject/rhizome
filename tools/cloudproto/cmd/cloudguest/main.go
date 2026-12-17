@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const liveRecipientPath = "/recipient"
@@ -60,11 +61,11 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 			return fmt.Errorf("%w: --vault cannot be combined with --pooled", errUsage)
 		}
 	} else {
-		if err := confidential.ValidateLabel(vault); err != nil {
+		if err := readerwire.ValidateLabel(vault); err != nil {
 			return fmt.Errorf("%w: invalid --vault", errUsage)
 		}
 	}
-	issuerPub, err := confidential.ParseIssuerPublicKeyHex(issuerHex)
+	issuerPub, err := readerwire.ParseIssuerPublicKeyHex(issuerHex)
 	if err != nil {
 		return fmt.Errorf("%w: invalid --issuer", errUsage)
 	}

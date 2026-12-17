@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 type ExchangeFunc func(ctx context.Context, request []byte) ([]byte, error)
@@ -41,7 +41,7 @@ type SessionConfig struct {
 }
 
 type Session struct {
-	binding    confidential.SessionBinding
+	binding    readerwire.SessionBinding
 	signingKey ed25519.PrivateKey
 	issuerHex  string
 	grantTTL   time.Duration
@@ -52,7 +52,7 @@ type Session struct {
 	state            sessionState
 	recipientKeyHash [32]byte
 	hasRecipientHash bool
-	keys             confidential.SessionKeys
+	keys             readerwire.SessionKeys
 	guestChallenge   [32]byte
 	hasChallenge     bool
 	seq              uint64
@@ -64,13 +64,13 @@ type Session struct {
 }
 
 func NewSession(cfg SessionConfig) (*Session, error) {
-	if err := confidential.ValidateLabel(cfg.Vault); err != nil {
+	if err := readerwire.ValidateLabel(cfg.Vault); err != nil {
 		return nil, fmt.Errorf("%w: invalid vault", ErrInvalidInput)
 	}
-	if err := confidential.ValidateLabel(cfg.Revision); err != nil {
+	if err := readerwire.ValidateLabel(cfg.Revision); err != nil {
 		return nil, fmt.Errorf("%w: invalid revision", ErrInvalidInput)
 	}
-	if err := confidential.ValidateLabel(cfg.Run); err != nil {
+	if err := readerwire.ValidateLabel(cfg.Run); err != nil {
 		return nil, fmt.Errorf("%w: invalid run", ErrInvalidInput)
 	}
 	issuerHex, err := IssuerPublicKeyHex(cfg.SigningKey)
@@ -84,7 +84,7 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 		if err != nil {
 			return nil, fmt.Errorf("mailbox: generate lease: %w", err)
 		}
-	} else if err := confidential.ValidateLabel(lease); err != nil {
+	} else if err := readerwire.ValidateLabel(lease); err != nil {
 		return nil, fmt.Errorf("%w: invalid lease", ErrInvalidInput)
 	}
 	sessionID, err := randomHex(32)
@@ -92,8 +92,8 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 		return nil, fmt.Errorf("mailbox: generate session id: %w", err)
 	}
 
-	grantTTL := defaultDuration(cfg.GrantTTL, confidential.DefaultGrantTTL)
-	if grantTTL <= 0 || grantTTL > confidential.MaxGrantTTL {
+	grantTTL := defaultDuration(cfg.GrantTTL, readerwire.DefaultGrantTTL)
+	if grantTTL <= 0 || grantTTL > readerwire.MaxGrantTTL {
 		return nil, fmt.Errorf("%w: grant TTL out of bounds", ErrInvalidInput)
 	}
 	chunkSize := defaultInt(cfg.ChunkSize, DefaultChunkBytes)
@@ -110,7 +110,7 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 	copy(keyCopy, cfg.SigningKey)
 
 	return &Session{
-		binding: confidential.SessionBinding{
+		binding: readerwire.SessionBinding{
 			Run:        cfg.Run,
 			Vault:      cfg.Vault,
 			Revision:   cfg.Revision,
@@ -182,9 +182,9 @@ func (s *Session) Close() error {
 	defer s.mu.Unlock()
 	s.state = sessionClosed
 	s.keys.Zero()
-	confidential.ZeroBytes(s.guestChallenge[:])
+	readerwire.ZeroBytes(s.guestChallenge[:])
 	s.hasChallenge = false
-	confidential.ZeroBytes(s.signingKey)
+	readerwire.ZeroBytes(s.signingKey)
 	return nil
 }
 
@@ -215,7 +215,7 @@ func (s *Session) Start(
 	if err := s.startLocked(ctx, exchange, attest, wrap, ciphertext, authorize); err != nil {
 		s.state = sessionFailed
 		s.keys.Zero()
-		confidential.ZeroBytes(s.guestChallenge[:])
+		readerwire.ZeroBytes(s.guestChallenge[:])
 		s.hasChallenge = false
 		return err
 	}

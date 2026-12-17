@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -169,13 +170,13 @@ type testClient struct {
 	t            *testing.T
 	priv         ed25519.PrivateKey
 	pub          ed25519.PublicKey
-	binding      SessionBinding
+	binding      readerwire.SessionBinding
 	recipient    *fakeRecipient
 	attestNonce  [32]byte
 	pubHash      [32]byte
 	chalEnvHash  [32]byte
 	chalTransH   [32]byte
-	keys         SessionKeys
+	keys         readerwire.SessionKeys
 	nextChal     [32]byte
 	seq          uint64
 	ctrlSeq      uint64
@@ -194,7 +195,7 @@ func newTestClient(t *testing.T, priv ed25519.PrivateKey, rec *fakeRecipient, va
 		priv:      priv,
 		pub:       priv.Public().(ed25519.PublicKey),
 		recipient: rec,
-		binding: SessionBinding{
+		binding: readerwire.SessionBinding{
 			Run:        run,
 			Vault:      vault,
 			Revision:   rev,
@@ -226,8 +227,8 @@ func (c *testClient) attest(g *Guest) attestResponse {
 	var nonce [32]byte
 	_, _ = rand.Read(nonce[:])
 	raw := c.send(g, attestRequest{
-		Version: ProtocolVersion,
-		Op:      OpAttest,
+		Version: readerwire.ProtocolVersion,
+		Op:      readerwire.OpAttest,
 		Nonce:   base64.StdEncoding.EncodeToString(nonce[:]),
 	})
 	var resp attestResponse
@@ -251,22 +252,22 @@ func (c *testClient) challenge(g *Guest) challengeResponse {
 	_, _ = rand.Read(secret[:])
 	env := c.recipient.wrap(c.t, secret)
 	chalEnvHash := sha256.Sum256(env)
-	transcript := ChallengeTranscript(ChallengeParams{
+	transcript := readerwire.ChallengeTranscript(readerwire.ChallengeParams{
 		SessionBinding:        c.binding,
 		RecipientKeyHash:      c.pubHash,
 		ChallengeEnvelopeHash: chalEnvHash,
 		AttestNonce:           c.attestNonce,
 	})
 	chalTransH := sha256.Sum256(transcript)
-	keys, err := DeriveSessionKeys(secret, chalTransH)
+	keys, err := readerwire.DeriveSessionKeys(secret, chalTransH)
 	if err != nil {
 		c.t.Fatalf("derive keys: %v", err)
 	}
 	sig := ed25519.Sign(c.priv, transcript)
 
 	raw := c.send(g, challengeRequest{
-		Version:    ProtocolVersion,
-		Op:         OpChallenge,
+		Version:    readerwire.ProtocolVersion,
+		Op:         readerwire.OpChallenge,
 		Run:        c.binding.Run,
 		Vault:      c.binding.Vault,
 		Revision:   c.binding.Revision,
@@ -293,7 +294,7 @@ func (c *testClient) challenge(g *Guest) challengeResponse {
 		if err != nil {
 			c.t.Fatalf("bad proof b64: %v", err)
 		}
-		wantProof := ComputeProof(c.keys.ProofKey, c.chalTransH, c.nextChal)
+		wantProof := readerwire.ComputeProof(c.keys.ProofKey, c.chalTransH, c.nextChal)
 		if !hmac.Equal(gotProof, wantProof[:]) {
 			c.t.Fatalf("proof mismatch")
 		}
@@ -304,12 +305,12 @@ func (c *testClient) challenge(g *Guest) challengeResponse {
 func (c *testClient) open(g *Guest, vaultKey snapshot.Key, ciphertext []byte, chunkSize int) openResponse {
 	c.t.Helper()
 	if chunkSize <= 0 {
-		chunkSize = DefaultChunkBytes
+		chunkSize = readerwire.DefaultChunkBytes
 	}
 	vaultEnv := c.recipient.wrap(c.t, [32]byte(vaultKey))
 	vaultEnvHash := sha256.Sum256(vaultEnv)
 	ctHash := sha256.Sum256(ciphertext)
-	transcript := OpenTranscript(OpenParams{
+	transcript := readerwire.OpenTranscript(readerwire.OpenParams{
 		SessionBinding:        c.binding,
 		RecipientKeyHash:      c.pubHash,
 		ChallengeEnvelopeHash: c.chalEnvHash,
@@ -322,8 +323,8 @@ func (c *testClient) open(g *Guest, vaultKey snapshot.Key, ciphertext []byte, ch
 
 	firstLen := min(len(ciphertext), chunkSize)
 	raw := c.send(g, openRequest{
-		Version:          ProtocolVersion,
-		Op:               OpOpen,
+		Version:          readerwire.ProtocolVersion,
+		Op:               readerwire.OpOpen,
 		Lease:            c.binding.Lease,
 		SessionID:        c.binding.SessionID,
 		Envelope:         base64.StdEncoding.EncodeToString(vaultEnv),
@@ -343,8 +344,8 @@ func (c *testClient) open(g *Guest, vaultKey snapshot.Key, ciphertext []byte, ch
 	for !resp.Done {
 		end := min(offset+chunkSize, len(ciphertext))
 		raw = c.send(g, openChunkRequest{
-			Version:   ProtocolVersion,
-			Op:        OpOpenChunk,
+			Version:   readerwire.ProtocolVersion,
+			Op:        readerwire.OpOpenChunk,
 			Lease:     c.binding.Lease,
 			SessionID: c.binding.SessionID,
 			Offset:    uint64(offset),
@@ -360,17 +361,17 @@ func (c *testClient) open(g *Guest, vaultKey snapshot.Key, ciphertext []byte, ch
 		offset = end
 	}
 
-	nonceSlice, err := DecodeBase64Exact(resp.Nonce, 12)
+	nonceSlice, err := readerwire.DecodeBase64Exact(resp.Nonce, 12)
 	if err != nil {
 		c.t.Fatalf("bad open ack nonce: %v", err)
 	}
 	var nonce [12]byte
 	copy(nonce[:], nonceSlice)
-	sealed, err := DecodeBase64Strict(resp.Ciphertext, 64<<10)
+	sealed, err := readerwire.DecodeBase64Strict(resp.Ciphertext, 64<<10)
 	if err != nil {
 		c.t.Fatalf("bad open ack ct: %v", err)
 	}
-	plain, err := OpenAESGCM(c.keys.G2CKey, nonce, sealed, OpenAckAAD(c.binding, ctHash))
+	plain, err := readerwire.OpenAESGCM(c.keys.G2CKey, nonce, sealed, readerwire.OpenAckAAD(c.binding, ctHash))
 	if err != nil {
 		c.t.Fatalf("decrypt open ack: %v", err)
 	}
@@ -378,7 +379,7 @@ func (c *testClient) open(g *Guest, vaultKey snapshot.Key, ciphertext []byte, ch
 	if err := json.Unmarshal(plain, &ack); err != nil {
 		c.t.Fatalf("unmarshal open ack: %v", err)
 	}
-	nc, err := DecodeBase64Exact(ack.NextChallenge, 32)
+	nc, err := readerwire.DecodeBase64Exact(ack.NextChallenge, 32)
 	if err != nil {
 		c.t.Fatalf("bad next challenge: %v", err)
 	}
@@ -390,8 +391,8 @@ func (c *testClient) buildSignedRequest(subject, op, value string, seq uint64, c
 	c.t.Helper()
 	var reqNonce [16]byte
 	_, _ = rand.Read(reqNonce[:])
-	digest := RequestDigest(op, value)
-	transcript := GrantTranscript(GrantParams{
+	digest := readerwire.RequestDigest(op, value)
+	transcript := readerwire.GrantTranscript(readerwire.GrantParams{
 		SessionBinding:   c.binding,
 		RecipientKeyHash: c.pubHash,
 		Subject:          subject,
@@ -431,13 +432,13 @@ func (c *testClient) buildSignedRequest(subject, op, value string, seq uint64, c
 	}
 	var aeadNonce [12]byte
 	_, _ = rand.Read(aeadNonce[:])
-	sealed, err := SealAESGCM(c.keys.C2GKey, aeadNonce, innerBytes, RequestAAD(c.binding, seq))
+	sealed, err := readerwire.SealAESGCM(c.keys.C2GKey, aeadNonce, innerBytes, readerwire.RequestAAD(c.binding, seq))
 	if err != nil {
 		c.t.Fatalf("seal req: %v", err)
 	}
 	return encryptedRequest{
-		Version:    ProtocolVersion,
-		Op:         OpRequest,
+		Version:    readerwire.ProtocolVersion,
+		Op:         readerwire.OpRequest,
 		Lease:      c.binding.Lease,
 		SessionID:  c.binding.SessionID,
 		Seq:        seq,
@@ -450,7 +451,7 @@ func (c *testClient) doRequest(g *Guest, subject, op, value string) (encryptedRe
 	c.t.Helper()
 	c.seq++
 	now := c.nowFn()
-	wireReq, digest, reqNonce := c.buildSignedRequest(subject, op, value, c.seq, c.nextChal, now, now.Add(DefaultGrantTTL))
+	wireReq, digest, reqNonce := c.buildSignedRequest(subject, op, value, c.seq, c.nextChal, now, now.Add(readerwire.DefaultGrantTTL))
 	raw := c.send(g, wireReq)
 	var resp encryptedResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
@@ -459,17 +460,17 @@ func (c *testClient) doRequest(g *Guest, subject, op, value string) (encryptedRe
 	if !resp.OK {
 		return resp, innerReplyPlaintext{}
 	}
-	nonceSlice, err := DecodeBase64Exact(resp.Nonce, 12)
+	nonceSlice, err := readerwire.DecodeBase64Exact(resp.Nonce, 12)
 	if err != nil {
 		c.t.Fatalf("bad resp nonce: %v", err)
 	}
 	var nonce [12]byte
 	copy(nonce[:], nonceSlice)
-	sealed, err := DecodeBase64Strict(resp.Ciphertext, MaxLineBytes)
+	sealed, err := readerwire.DecodeBase64Strict(resp.Ciphertext, readerwire.MaxLineBytes)
 	if err != nil {
 		c.t.Fatalf("bad resp ct: %v", err)
 	}
-	plain, err := OpenAESGCM(c.keys.G2CKey, nonce, sealed, ResponseAAD(c.binding, c.seq, digest, reqNonce))
+	plain, err := readerwire.OpenAESGCM(c.keys.G2CKey, nonce, sealed, readerwire.ResponseAAD(c.binding, c.seq, digest, reqNonce))
 	if err != nil {
 		c.t.Fatalf("decrypt resp: %v", err)
 	}
@@ -477,7 +478,7 @@ func (c *testClient) doRequest(g *Guest, subject, op, value string) (encryptedRe
 	if err := json.Unmarshal(plain, &inner); err != nil {
 		c.t.Fatalf("unmarshal inner resp: %v", err)
 	}
-	nc, err := DecodeBase64Exact(inner.NextChallenge, 32)
+	nc, err := readerwire.DecodeBase64Exact(inner.NextChallenge, 32)
 	if err != nil {
 		c.t.Fatalf("bad next challenge: %v", err)
 	}
@@ -508,7 +509,7 @@ func TestGuestEndToEndSearchReadChunkedAndCanaryIsolation(t *testing.T) {
 	}
 	now := time.Unix(1700000000, 0)
 
-	for _, chunkSize := range []int{DefaultChunkBytes, 16384} {
+	for _, chunkSize := range []int{readerwire.DefaultChunkBytes, 16384} {
 		name := "single_chunk"
 		if chunkSize < len(ctA1) {
 			name = "multi_chunk"
@@ -547,11 +548,11 @@ func TestGuestEndToEndSearchReadChunkedAndCanaryIsolation(t *testing.T) {
 			q7, wantBody7 := snapshot.Fixture("alpha", "r1", 7)
 			betaQ0, _ := snapshot.Fixture("beta", "r1", 0)
 
-			_, searchResp := client.doRequest(g, "u1", ActionSearch, q0)
+			_, searchResp := client.doRequest(g, "u1", readerwire.ActionSearch, q0)
 			if !searchResp.OK || searchResp.Revision != "r1" || len(searchResp.IDs) != 1 {
 				t.Fatalf("unexpected search response: %+v", searchResp)
 			}
-			_, readResp := client.doRequest(g, "u1", ActionRead, searchResp.IDs[0])
+			_, readResp := client.doRequest(g, "u1", readerwire.ActionRead, searchResp.IDs[0])
 			if !readResp.OK || readResp.Revision != "r1" {
 				t.Fatalf("unexpected read response: %+v", readResp)
 			}
@@ -560,22 +561,22 @@ func TestGuestEndToEndSearchReadChunkedAndCanaryIsolation(t *testing.T) {
 				t.Fatalf("exact body mismatch for note 0")
 			}
 
-			_, search7 := client.doRequest(g, "u2", ActionSearch, q7)
+			_, search7 := client.doRequest(g, "u2", readerwire.ActionSearch, q7)
 			if !search7.OK || len(search7.IDs) != 1 {
 				t.Fatalf("search note 7 failed: %+v", search7)
 			}
-			_, read7 := client.doRequest(g, "u2", ActionRead, search7.IDs[0])
+			_, read7 := client.doRequest(g, "u2", readerwire.ActionRead, search7.IDs[0])
 			got7, err := base64.StdEncoding.DecodeString(read7.Body)
 			if err != nil || !bytes.Equal(got7, wantBody7) {
 				t.Fatalf("exact body mismatch for note 7")
 			}
 
-			_, multiResp := client.doRequest(g, "u1", ActionSearch, "Sentinel")
+			_, multiResp := client.doRequest(g, "u1", readerwire.ActionSearch, "Sentinel")
 			if !multiResp.OK || len(multiResp.IDs) != 16 {
 				t.Fatalf("expected 16 multi-hit results, got %+v", multiResp)
 			}
 
-			_, crossResp := client.doRequest(g, "u1", ActionSearch, betaQ0)
+			_, crossResp := client.doRequest(g, "u1", readerwire.ActionSearch, betaQ0)
 			if !crossResp.OK || len(crossResp.IDs) != 0 {
 				t.Fatalf("expected 0 hits for beta sentinel in alpha, got %+v", crossResp)
 			}
@@ -621,7 +622,7 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		if resp := client.attest(g); !resp.OK {
 			t.Fatalf("attest failed: %+v", resp)
 		}
-		if resp := client.challenge(g); resp.OK || resp.Code != CodeUnauthorized {
+		if resp := client.challenge(g); resp.OK || resp.Code != readerwire.CodeUnauthorized {
 			t.Fatalf("expected unauthorized challenge, got %+v", resp)
 		}
 		if rec.unwrapHits.Load() != 0 {
@@ -638,7 +639,7 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		if resp := client.attest(g); !resp.OK {
 			t.Fatalf("attest failed: %+v", resp)
 		}
-		if resp := client.challenge(g); resp.OK || resp.Code != CodeUnauthorized {
+		if resp := client.challenge(g); resp.OK || resp.Code != readerwire.CodeUnauthorized {
 			t.Fatalf("expected unauthorized for wrong vault, got %+v", resp)
 		}
 		if rec.unwrapHits.Load() != 0 {
@@ -660,7 +661,7 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		tamperedEnv := bytes.Clone(vaultEnv)
 		tamperedEnv[0] ^= 0xff
 		ctHash := sha256.Sum256(ctA1)
-		transcript := OpenTranscript(OpenParams{
+		transcript := readerwire.OpenTranscript(readerwire.OpenParams{
 			SessionBinding:        client.binding,
 			RecipientKeyHash:      client.pubHash,
 			ChallengeEnvelopeHash: client.chalEnvHash,
@@ -672,8 +673,8 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		sig := ed25519.Sign(priv, transcript)
 
 		raw := client.send(g, openRequest{
-			Version:          ProtocolVersion,
-			Op:               OpOpen,
+			Version:          readerwire.ProtocolVersion,
+			Op:               readerwire.OpOpen,
 			Lease:            client.binding.Lease,
 			SessionID:        client.binding.SessionID,
 			Envelope:         base64.StdEncoding.EncodeToString(tamperedEnv),
@@ -684,7 +685,7 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		})
 		var resp openResponse
 		_ = json.Unmarshal(raw, &resp)
-		if resp.OK || resp.Code != CodeUnauthorized {
+		if resp.OK || resp.Code != readerwire.CodeUnauthorized {
 			t.Fatalf("expected unauthorized on tampered open envelope, got %+v", resp)
 		}
 		if rec.unwrapHits.Load() != unwrapsBeforeOpen {
@@ -700,7 +701,7 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		client := newTestClient(t, priv, rec, "alpha", "r1", "run-1", 1, time.Now)
 		_ = client.attest(g)
 		_ = client.challenge(g)
-		if resp := client.open(g, keyA1, ctA2, DefaultChunkBytes); resp.OK || resp.Code != CodeSnapshotError {
+		if resp := client.open(g, keyA1, ctA2, readerwire.DefaultChunkBytes); resp.OK || resp.Code != readerwire.CodeSnapshotError {
 			t.Fatalf("expected snapshot_error for swapped revision ciphertext, got %+v", resp)
 		}
 	})
@@ -720,7 +721,7 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		_ = client.attest(g)
 		_ = client.challenge(g)
 		unwrapsBeforeOpen := rec.unwrapHits.Load()
-		if resp := client.open(g, keyA1, ctA1, DefaultChunkBytes); resp.OK || resp.Code != CodeScratchError {
+		if resp := client.open(g, keyA1, ctA1, readerwire.DefaultChunkBytes); resp.OK || resp.Code != readerwire.CodeScratchError {
 			t.Fatalf("expected scratch_error, got %+v", resp)
 		}
 		if rec.unwrapHits.Load() != unwrapsBeforeOpen {
@@ -750,37 +751,37 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		if resp := client.attest(g1); !resp.OK {
 			t.Fatalf("attest failed")
 		}
-		if dup := client.attest(g1); dup.OK || dup.Code != CodeInvalidState {
+		if dup := client.attest(g1); dup.OK || dup.Code != readerwire.CodeInvalidState {
 			t.Fatalf("duplicate attest not rejected: %+v", dup)
 		}
 		if resp := client.challenge(g1); !resp.OK {
 			t.Fatalf("challenge failed")
 		}
-		if dup := client.challenge(g1); dup.OK || dup.Code != CodeInvalidState {
+		if dup := client.challenge(g1); dup.OK || dup.Code != readerwire.CodeInvalidState {
 			t.Fatalf("duplicate challenge not rejected: %+v", dup)
 		}
-		if resp := client.open(g1, keyA1, ctA1, DefaultChunkBytes); !resp.OK {
+		if resp := client.open(g1, keyA1, ctA1, readerwire.DefaultChunkBytes); !resp.OK {
 			t.Fatalf("open failed: %+v", resp)
 		}
-		if dup := client.open(g1, keyA1, ctA1, DefaultChunkBytes); dup.OK || dup.Code != CodeInvalidState {
+		if dup := client.open(g1, keyA1, ctA1, readerwire.DefaultChunkBytes); dup.OK || dup.Code != readerwire.CodeInvalidState {
 			t.Fatalf("duplicate open not rejected: %+v", dup)
 		}
 
 		q0, _ := snapshot.Fixture("alpha", "r1", 0)
 		capturedChallenge := client.nextChal
 		client.seq++
-		firstReq, digest1, reqNonce1 := client.buildSignedRequest("u1", ActionSearch, q0, client.seq, capturedChallenge, getNow(), getNow().Add(DefaultGrantTTL))
+		firstReq, digest1, reqNonce1 := client.buildSignedRequest("u1", readerwire.ActionSearch, q0, client.seq, capturedChallenge, getNow(), getNow().Add(readerwire.DefaultGrantTTL))
 		raw1 := client.send(g1, firstReq)
 		var resp1 encryptedResponse
 		_ = json.Unmarshal(raw1, &resp1)
 		if !resp1.OK {
 			t.Fatalf("first request failed: %+v", resp1)
 		}
-		nonce1, _ := DecodeBase64Exact(resp1.Nonce, 12)
+		nonce1, _ := readerwire.DecodeBase64Exact(resp1.Nonce, 12)
 		var n1 [12]byte
 		copy(n1[:], nonce1)
-		ct1, _ := DecodeBase64Strict(resp1.Ciphertext, MaxLineBytes)
-		plain1, err := OpenAESGCM(client.keys.G2CKey, n1, ct1, ResponseAAD(client.binding, client.seq, digest1, reqNonce1))
+		ct1, _ := readerwire.DecodeBase64Strict(resp1.Ciphertext, readerwire.MaxLineBytes)
+		plain1, err := readerwire.OpenAESGCM(client.keys.G2CKey, n1, ct1, readerwire.ResponseAAD(client.binding, client.seq, digest1, reqNonce1))
 		if err != nil {
 			t.Fatalf("open resp1: %v", err)
 		}
@@ -790,39 +791,39 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 			t.Fatalf("unexpected inner1: %+v", inner1)
 		}
 		handleFromGuest1 := inner1.IDs[0]
-		nc1, _ := DecodeBase64Exact(inner1.NextChallenge, 32)
+		nc1, _ := readerwire.DecodeBase64Exact(inner1.NextChallenge, 32)
 		copy(client.nextChal[:], nc1)
 
 		setNow(clockNow.Add(-24 * time.Hour))
 		rawReplay := client.send(g1, firstReq)
 		var replayResp encryptedResponse
 		_ = json.Unmarshal(rawReplay, &replayResp)
-		if replayResp.OK || replayResp.Code != CodeReplay {
+		if replayResp.OK || replayResp.Code != readerwire.CodeReplay {
 			t.Fatalf("expected replay rejection after clock reset, got %+v", replayResp)
 		}
 
-		staleChalReq, _, _ := client.buildSignedRequest("u1", ActionSearch, q0, client.seq+1, capturedChallenge, getNow(), getNow().Add(DefaultGrantTTL))
+		staleChalReq, _, _ := client.buildSignedRequest("u1", readerwire.ActionSearch, q0, client.seq+1, capturedChallenge, getNow(), getNow().Add(readerwire.DefaultGrantTTL))
 		rawStaleChal := client.send(g1, staleChalReq)
 		var staleChalResp encryptedResponse
 		_ = json.Unmarshal(rawStaleChal, &staleChalResp)
-		if staleChalResp.OK || staleChalResp.Code != CodeReplay {
+		if staleChalResp.OK || staleChalResp.Code != readerwire.CodeReplay {
 			t.Fatalf("expected replay rejection for stale guest_challenge, got %+v", staleChalResp)
 		}
 
 		setNow(time.Unix(1700000100, 0))
-		expiredReq, _, _ := client.buildSignedRequest("u1", ActionSearch, q0, client.seq+1, client.nextChal, getNow().Add(-60*time.Second), getNow().Add(-1*time.Second))
+		expiredReq, _, _ := client.buildSignedRequest("u1", readerwire.ActionSearch, q0, client.seq+1, client.nextChal, getNow().Add(-60*time.Second), getNow().Add(-1*time.Second))
 		rawExp := client.send(g1, expiredReq)
 		var expResp encryptedResponse
 		_ = json.Unmarshal(rawExp, &expResp)
-		if expResp.OK || expResp.Code != CodeGrantExpired {
+		if expResp.OK || expResp.Code != readerwire.CodeGrantExpired {
 			t.Fatalf("expected grant_expired, got %+v", expResp)
 		}
 
-		overTTLReq, _, _ := client.buildSignedRequest("u1", ActionSearch, q0, client.seq+1, client.nextChal, getNow(), getNow().Add(MaxGrantTTL+time.Second))
+		overTTLReq, _, _ := client.buildSignedRequest("u1", readerwire.ActionSearch, q0, client.seq+1, client.nextChal, getNow(), getNow().Add(readerwire.MaxGrantTTL+time.Second))
 		rawOverTTL := client.send(g1, overTTLReq)
 		var overTTLResp encryptedResponse
 		_ = json.Unmarshal(rawOverTTL, &overTTLResp)
-		if overTTLResp.OK || overTTLResp.Code != CodeUnauthorized {
+		if overTTLResp.OK || overTTLResp.Code != readerwire.CodeUnauthorized {
 			t.Fatalf("expected unauthorized for over-TTL grant, got %+v", overTTLResp)
 		}
 
@@ -832,10 +833,10 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		nonceReqPlain, _ := json.Marshal(nonceReqPlaintext{ClientNonce: base64.StdEncoding.EncodeToString(clientNonce[:])})
 		var aeadN [12]byte
 		_, _ = rand.Read(aeadN[:])
-		sealedNonceReq, _ := SealAESGCM(client.keys.C2GKey, aeadN, nonceReqPlain, NonceReqAAD(client.binding, client.ctrlSeq))
+		sealedNonceReq, _ := readerwire.SealAESGCM(client.keys.C2GKey, aeadN, nonceReqPlain, readerwire.NonceReqAAD(client.binding, client.ctrlSeq))
 		nReq := nonceRequest{
-			Version:    ProtocolVersion,
-			Op:         OpNonce,
+			Version:    readerwire.ProtocolVersion,
+			Op:         readerwire.OpNonce,
 			Lease:      client.binding.Lease,
 			SessionID:  client.binding.SessionID,
 			CtrlSeq:    client.ctrlSeq,
@@ -848,27 +849,27 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		if !nResp.OK {
 			t.Fatalf("nonce refresh failed: %+v", nResp)
 		}
-		nRespNonceSlice, _ := DecodeBase64Exact(nResp.Nonce, 12)
+		nRespNonceSlice, _ := readerwire.DecodeBase64Exact(nResp.Nonce, 12)
 		var nRespNonce [12]byte
 		copy(nRespNonce[:], nRespNonceSlice)
-		nRespCT, _ := DecodeBase64Strict(nResp.Ciphertext, 4096)
-		nRespPlain, err := OpenAESGCM(client.keys.G2CKey, nRespNonce, nRespCT, NonceRespAAD(client.binding, client.ctrlSeq, clientNonce))
+		nRespCT, _ := readerwire.DecodeBase64Strict(nResp.Ciphertext, 4096)
+		nRespPlain, err := readerwire.OpenAESGCM(client.keys.G2CKey, nRespNonce, nRespCT, readerwire.NonceRespAAD(client.binding, client.ctrlSeq, clientNonce))
 		if err != nil {
 			t.Fatalf("decrypt nonce resp: %v", err)
 		}
 		var nInner nonceRespPlaintext
 		_ = json.Unmarshal(nRespPlain, &nInner)
-		freshChal, _ := DecodeBase64Exact(nInner.NextChallenge, 32)
+		freshChal, _ := readerwire.DecodeBase64Exact(nInner.NextChallenge, 32)
 		copy(client.nextChal[:], freshChal)
 
 		rawNReplay := client.send(g1, nReq)
 		var nReplayResp nonceResponse
 		_ = json.Unmarshal(rawNReplay, &nReplayResp)
-		if nReplayResp.OK || nReplayResp.Code != CodeReplay {
+		if nReplayResp.OK || nReplayResp.Code != readerwire.CodeReplay {
 			t.Fatalf("expected nonce ctrl_seq replay rejection, got %+v", nReplayResp)
 		}
 
-		_, okAfterRefresh := client.doRequest(g1, "u1", ActionSearch, q0)
+		_, okAfterRefresh := client.doRequest(g1, "u1", readerwire.ActionSearch, q0)
 		if !okAfterRefresh.OK || len(okAfterRefresh.IDs) != 1 {
 			t.Fatalf("request after nonce refresh failed: %+v", okAfterRefresh)
 		}
@@ -879,14 +880,14 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 		client2 := newTestClient(t, priv, rec2, "alpha", "r1", "run-1", 2, getNow)
 		_ = client2.attest(g2)
 		_ = client2.challenge(g2)
-		if resp := client2.open(g2, keyA1, ctA1, DefaultChunkBytes); !resp.OK {
+		if resp := client2.open(g2, keyA1, ctA1, readerwire.DefaultChunkBytes); !resp.OK {
 			t.Fatalf("open guest 2 failed: %+v", resp)
 		}
-		_, staleRead := client2.doRequest(g2, "u1", ActionRead, handleFromGuest1)
-		if staleRead.OK || staleRead.Code != CodeStaleHandle {
+		_, staleRead := client2.doRequest(g2, "u1", readerwire.ActionRead, handleFromGuest1)
+		if staleRead.OK || staleRead.Code != readerwire.CodeStaleHandle {
 			t.Fatalf("expected stale_handle on guest 2, got %+v", staleRead)
 		}
-		_, freshSearch := client2.doRequest(g2, "u1", ActionSearch, q0)
+		_, freshSearch := client2.doRequest(g2, "u1", readerwire.ActionSearch, q0)
 		if !freshSearch.OK || len(freshSearch.IDs) != 1 || freshSearch.IDs[0] == handleFromGuest1 {
 			t.Fatalf("expected new opaque handle on guest 2, got %+v", freshSearch)
 		}
@@ -914,7 +915,7 @@ func TestGuestConcurrentOpensSerializeCleanly(t *testing.T) {
 
 	vaultEnv := rec.wrap(t, [32]byte(keyA1))
 	ctHash := sha256.Sum256(ctA1)
-	transcript := OpenTranscript(OpenParams{
+	transcript := readerwire.OpenTranscript(readerwire.OpenParams{
 		SessionBinding:        client.binding,
 		RecipientKeyHash:      client.pubHash,
 		ChallengeEnvelopeHash: client.chalEnvHash,
@@ -924,8 +925,8 @@ func TestGuestConcurrentOpensSerializeCleanly(t *testing.T) {
 		GuestChallenge:        client.nextChal,
 	})
 	openLine, _ := json.Marshal(openRequest{
-		Version:          ProtocolVersion,
-		Op:               OpOpen,
+		Version:          readerwire.ProtocolVersion,
+		Op:               readerwire.OpOpen,
 		Lease:            client.binding.Lease,
 		SessionID:        client.binding.SessionID,
 		Envelope:         base64.StdEncoding.EncodeToString(vaultEnv),
@@ -954,7 +955,7 @@ func TestGuestConcurrentOpensSerializeCleanly(t *testing.T) {
 			_ = json.Unmarshal(raw, &resp)
 			if resp.OK && resp.Done {
 				succeeded.Add(1)
-			} else if resp.Code == CodeInvalidState {
+			} else if resp.Code == readerwire.CodeInvalidState {
 				invalidState.Add(1)
 			} else {
 				t.Errorf("unexpected concurrent open response: %+v", resp)
@@ -1035,10 +1036,10 @@ func TestServeStdioRejectsMalformedAndOversizedFrames(t *testing.T) {
 		t.Fatalf("expected nil on clean EOF, got %v", err)
 	}
 
-	oversized := io.LimitReader(strings.NewReader(strings.Repeat("a", MaxLineBytes+10)), int64(MaxLineBytes+10))
+	oversized := io.LimitReader(strings.NewReader(strings.Repeat("a", readerwire.MaxLineBytes+10)), int64(readerwire.MaxLineBytes+10))
 	rec2 := newFakeRecipient(t)
 	g2, _ := NewGuest(GuestConfig{Vault: "alpha", Issuer: pub, Recipient: rec2, TmpDir: t.TempDir(), VerifyScratch: allowScratch})
-	if err := g2.ServeStdio(context.Background(), oversized, &out); !errors.Is(err, ErrMessageTooLong) {
+	if err := g2.ServeStdio(context.Background(), oversized, &out); !errors.Is(err, readerwire.ErrMessageTooLong) {
 		t.Fatalf("expected ErrMessageTooLong, got %v", err)
 	}
 }

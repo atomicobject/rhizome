@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
@@ -51,8 +52,8 @@ type pooledFrameWriter struct {
 }
 
 func (w *pooledFrameWriter) writeFrame(payload []byte) error {
-	if len(payload) == 0 || len(payload) > MaxV2ReplyFrameBytes {
-		return ErrMessageTooLong
+	if len(payload) == 0 || len(payload) > readerwire.MaxV2ReplyFrameBytes {
+		return readerwire.ErrMessageTooLong
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -73,8 +74,8 @@ func (w *pooledFrameWriter) writeFinalAndClose(payload []byte) error {
 		return nil
 	}
 	w.closed = true
-	if len(payload) == 0 || len(payload) > MaxV2ReplyFrameBytes {
-		return ErrMessageTooLong
+	if len(payload) == 0 || len(payload) > readerwire.MaxV2ReplyFrameBytes {
+		return readerwire.ErrMessageTooLong
 	}
 	return writeFramed(w.out, payload)
 }
@@ -101,9 +102,9 @@ type PooledGuest struct {
 	recipientKeyHashHex string
 	assignmentChallenge [32]byte
 	attestNonce         [32]byte
-	binding             SessionBinding
+	binding             readerwire.SessionBinding
 	challengeEnvHash    [32]byte
-	keys                PooledSessionKeys
+	keys                readerwire.PooledSessionKeys
 	handshakeNonce      [32]byte
 	sessionNonce        [32]byte
 	replay              replayWindow
@@ -116,10 +117,10 @@ type PooledGuest struct {
 
 func NewPooledGuest(cfg PooledGuestConfig) (*PooledGuest, error) {
 	if len(cfg.Issuer) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("%w: issuer public key length", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: issuer public key length", readerwire.ErrInvalidInput)
 	}
 	if cfg.Recipient == nil {
-		return nil, fmt.Errorf("%w: pooled recipient required", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: pooled recipient required", readerwire.ErrInvalidInput)
 	}
 	verifyScratch := cfg.VerifyScratch
 	if verifyScratch == nil {
@@ -131,10 +132,10 @@ func NewPooledGuest(cfg PooledGuestConfig) (*PooledGuest, error) {
 	}
 	maxConc := cfg.MaxConcurrent
 	if maxConc == 0 {
-		maxConc = MaxConcurrentRequests
+		maxConc = readerwire.MaxConcurrentRequests
 	}
-	if maxConc < 1 || maxConc > MaxConcurrentRequests {
-		return nil, fmt.Errorf("%w: max concurrent out of range", ErrInvalidInput)
+	if maxConc < 1 || maxConc > readerwire.MaxConcurrentRequests {
+		return nil, fmt.Errorf("%w: max concurrent out of range", readerwire.ErrInvalidInput)
 	}
 
 	issuerCopy := make(ed25519.PublicKey, ed25519.PublicKeySize)
@@ -163,10 +164,10 @@ func (g *PooledGuest) Close() error {
 	g.reader = nil
 	g.recipient = nil
 	g.keys.Zero()
-	ZeroBytes(g.assignmentChallenge[:])
-	ZeroBytes(g.attestNonce[:])
-	ZeroBytes(g.handshakeNonce[:])
-	ZeroBytes(g.sessionNonce[:])
+	readerwire.ZeroBytes(g.assignmentChallenge[:])
+	readerwire.ZeroBytes(g.attestNonce[:])
+	readerwire.ZeroBytes(g.handshakeNonce[:])
+	readerwire.ZeroBytes(g.sessionNonce[:])
 	g.mu.Unlock()
 
 	var readerErr, recipientErr error
@@ -216,7 +217,7 @@ func (g *PooledGuest) cancelAllInFlight() {
 
 func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) error {
 	if !g.served.CompareAndSwap(false, true) {
-		return fmt.Errorf("%w: pooled guest may only serve one lifetime", ErrInvalidInput)
+		return fmt.Errorf("%w: pooled guest may only serve one lifetime", readerwire.ErrInvalidInput)
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -244,7 +245,7 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 			writer.close()
 			return err
 		}
-		frame, eof, err := readBoundedFrame(reader, MaxV2RequestFrameBytes)
+		frame, eof, err := readBoundedFrame(reader, readerwire.MaxV2RequestFrameBytes)
 		if err != nil {
 			writer.close()
 			return err
@@ -256,16 +257,16 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 		trimmed := bytes.TrimSpace(frame)
 		if len(trimmed) == 0 || trimmed[0] != '{' {
 			writer.close()
-			return ErrMalformedFrame
+			return readerwire.ErrMalformedFrame
 		}
 		var env wireEnvelope
 		if err := json.Unmarshal(trimmed, &env); err != nil {
 			writer.close()
-			return ErrMalformedFrame
+			return readerwire.ErrMalformedFrame
 		}
-		if env.Version != PooledProtocolVersion {
-			_ = sendFatalError(writer, env.Op, 0, CodeInvalidRequest)
-			return fmt.Errorf("%w: unexpected protocol version %d", ErrMalformedFrame, env.Version)
+		if env.Version != readerwire.PooledProtocolVersion {
+			_ = sendFatalError(writer, env.Op, 0, readerwire.CodeInvalidRequest)
+			return fmt.Errorf("%w: unexpected protocol version %d", readerwire.ErrMalformedFrame, env.Version)
 		}
 
 		g.mu.Lock()
@@ -274,13 +275,13 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 
 		switch state {
 		case pooledStateWaitingAssign:
-			if env.Op != OpAssign {
-				_ = sendFatalError(writer, env.Op, 0, CodeInvalidState)
-				return fmt.Errorf("%w: expected assign, got %q", ErrAuthFailed, env.Op)
+			if env.Op != readerwire.OpAssign {
+				_ = sendFatalError(writer, env.Op, 0, readerwire.CodeInvalidState)
+				return fmt.Errorf("%w: expected assign, got %q", readerwire.ErrAuthFailed, env.Op)
 			}
 			resp, code, err := g.handleAssign(sessionCtx, frame)
 			if err != nil {
-				_ = sendFatalError(writer, OpAssign, 0, code)
+				_ = sendFatalError(writer, readerwire.OpAssign, 0, code)
 				return err
 			}
 			if err := writer.writeFrame(resp); err != nil {
@@ -288,13 +289,13 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 			}
 
 		case pooledStateAttested:
-			if env.Op != OpChallenge {
-				_ = sendFatalError(writer, env.Op, 0, CodeInvalidState)
-				return fmt.Errorf("%w: expected challenge, got %q", ErrAuthFailed, env.Op)
+			if env.Op != readerwire.OpChallenge {
+				_ = sendFatalError(writer, env.Op, 0, readerwire.CodeInvalidState)
+				return fmt.Errorf("%w: expected challenge, got %q", readerwire.ErrAuthFailed, env.Op)
 			}
 			resp, code, err := g.handleChallenge(sessionCtx, frame)
 			if err != nil {
-				_ = sendFatalError(writer, OpChallenge, 0, code)
+				_ = sendFatalError(writer, readerwire.OpChallenge, 0, code)
 				return err
 			}
 			if err := writer.writeFrame(resp); err != nil {
@@ -302,14 +303,14 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 			}
 
 		case pooledStateChallenged:
-			if env.Op != OpOpen {
-				_ = sendFatalError(writer, env.Op, 0, CodeInvalidState)
-				return fmt.Errorf("%w: expected open, got %q", ErrAuthFailed, env.Op)
+			if env.Op != readerwire.OpOpen {
+				_ = sendFatalError(writer, env.Op, 0, readerwire.CodeInvalidState)
+				return fmt.Errorf("%w: expected open, got %q", readerwire.ErrAuthFailed, env.Op)
 			}
 			resp, code, err := g.handleOpen(sessionCtx, frame, reader)
 			if err != nil {
 				if code != "" {
-					_ = sendFatalError(writer, OpOpen, 0, code)
+					_ = sendFatalError(writer, readerwire.OpOpen, 0, code)
 				} else {
 					writer.close()
 				}
@@ -321,26 +322,26 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 
 		case pooledStateReady:
 			switch env.Op {
-			case OpRequest:
+			case readerwire.OpRequest:
 				if err := g.handleRequest(sessionCtx, sessionCancel, frame, writer, sem, &wg); err != nil {
 					return err
 				}
-			case OpCancel:
+			case readerwire.OpCancel:
 				if err := g.handleCancel(frame, writer); err != nil {
 					return err
 				}
 			default:
-				code := CodeInvalidState
-				if env.Op != OpAssign && env.Op != OpChallenge && env.Op != OpOpen && env.Op != OpHello {
-					code = CodeInvalidRequest
+				code := readerwire.CodeInvalidState
+				if env.Op != readerwire.OpAssign && env.Op != readerwire.OpChallenge && env.Op != readerwire.OpOpen && env.Op != readerwire.OpHello {
+					code = readerwire.CodeInvalidRequest
 				}
 				_ = sendFatalError(writer, env.Op, 0, code)
-				return fmt.Errorf("%w: unexpected op %q in ready state", ErrAuthFailed, env.Op)
+				return fmt.Errorf("%w: unexpected op %q in ready state", readerwire.ErrAuthFailed, env.Op)
 			}
 
 		default:
-			_ = sendFatalError(writer, env.Op, 0, CodeInvalidState)
-			return ErrAuthFailed
+			_ = sendFatalError(writer, env.Op, 0, readerwire.CodeInvalidState)
+			return readerwire.ErrAuthFailed
 		}
 	}
 }

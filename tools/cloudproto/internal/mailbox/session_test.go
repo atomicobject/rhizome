@@ -20,6 +20,7 @@ import (
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const testOAEPFixtureLabel = "rhizome-cloudproto-test-envelope-v1"
@@ -37,9 +38,9 @@ type fakeGuest struct {
 
 	state           string
 	attestNonce     [32]byte
-	binding         confidential.SessionBinding
+	binding         readerwire.SessionBinding
 	chalEnvHash     [32]byte
-	keys            confidential.SessionKeys
+	keys            readerwire.SessionKeys
 	activeChallenge [32]byte
 	lastSeq         uint64
 	lastCtrlSeq     uint64
@@ -88,7 +89,7 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 	}
 	op, _ := decodeFieldString(fields, "op")
 	switch op {
-	case confidential.OpAttest:
+	case readerwire.OpAttest:
 		if g.state != "init" {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "invalid_state"})
 		}
@@ -111,11 +112,11 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 			"public_key": base64.StdEncoding.EncodeToString(g.pubDER),
 		})
 
-	case confidential.OpChallenge:
+	case readerwire.OpChallenge:
 		if g.state != "attested" {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "invalid_state"})
 		}
-		env, _ := decodeStrictB64Field(fields, "envelope", confidential.MaxEnvelopeBytes)
+		env, _ := decodeStrictB64Field(fields, "envelope", readerwire.MaxEnvelopeBytes)
 		sig, _ := decodeExactB64Field(fields, "signature", ed25519.SignatureSize)
 		run, _ := decodeFieldString(fields, "run")
 		vault, _ := decodeFieldString(fields, "vault")
@@ -123,11 +124,11 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 		lease, _ := decodeFieldString(fields, "lease")
 		sid, _ := decodeFieldString(fields, "session_id")
 		gen, _ := decodeFieldExactUint64(fields, "generation")
-		g.binding = confidential.SessionBinding{
+		g.binding = readerwire.SessionBinding{
 			Run: run, Vault: vault, Revision: rev, Lease: lease, Generation: gen, SessionID: sid,
 		}
 		g.chalEnvHash = sha256.Sum256(env)
-		transcript := confidential.ChallengeTranscript(confidential.ChallengeParams{
+		transcript := readerwire.ChallengeTranscript(readerwire.ChallengeParams{
 			SessionBinding:        g.binding,
 			RecipientKeyHash:      g.pubHash,
 			ChallengeEnvelopeHash: g.chalEnvHash,
@@ -143,13 +144,13 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 		var secret [32]byte
 		copy(secret[:], secretSlice)
 		transHash := sha256.Sum256(transcript)
-		keys, err := confidential.DeriveSessionKeys(secret, transHash)
+		keys, err := readerwire.DeriveSessionKeys(secret, transHash)
 		if err != nil {
 			return nil, err
 		}
 		g.keys = keys
 		_, _ = rand.Read(g.activeChallenge[:])
-		proof := confidential.ComputeProof(keys.ProofKey, transHash, g.activeChallenge)
+		proof := readerwire.ComputeProof(keys.ProofKey, transHash, g.activeChallenge)
 		g.state = "challenged"
 		return marshalCompactJSON(map[string]any{
 			"v":               1,
@@ -159,13 +160,13 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 			"guest_challenge": base64.StdEncoding.EncodeToString(g.activeChallenge[:]),
 		})
 
-	case confidential.OpOpen:
+	case readerwire.OpOpen:
 		if g.state != "challenged" {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "invalid_state"})
 		}
 		g.expectedCTLen, _ = decodeFieldExactUint64(fields, "ciphertext_len")
 		ctHex, _ := decodeFieldString(fields, "ciphertext_sha256")
-		ctHash, _ := confidential.DecodeHex32(ctHex)
+		ctHash, _ := readerwire.DecodeHex32(ctHex)
 		g.expectedCTHash = ctHash
 		chunk, _ := decodeStrictB64Field(fields, "chunk", MaxChunkBytes)
 		g.pendingCT = append([]byte(nil), chunk...)
@@ -175,7 +176,7 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 		}
 		return g.finishOpen(op)
 
-	case confidential.OpOpenChunk:
+	case readerwire.OpOpenChunk:
 		if g.state != "loading" {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "invalid_state"})
 		}
@@ -190,7 +191,7 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 		}
 		return g.finishOpen(op)
 
-	case confidential.OpNonce:
+	case readerwire.OpNonce:
 		ctrlSeq, _ := decodeFieldExactUint64(fields, "ctrl_seq")
 		if ctrlSeq <= g.lastCtrlSeq {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "replay"})
@@ -199,7 +200,7 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 		ct, _ := decodeStrictB64Field(fields, "ciphertext", 4096)
 		var nonce [12]byte
 		copy(nonce[:], nonceSlice)
-		plain, err := confidential.OpenAESGCM(g.keys.C2GKey, nonce, ct, confidential.NonceReqAAD(g.binding, ctrlSeq))
+		plain, err := readerwire.OpenAESGCM(g.keys.C2GKey, nonce, ct, readerwire.NonceReqAAD(g.binding, ctrlSeq))
 		if err != nil {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "unauthorized"})
 		}
@@ -214,14 +215,14 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 		respPlain, _ := marshalCompactJSON(map[string]any{
 			"next_challenge": base64.StdEncoding.EncodeToString(g.activeChallenge[:]),
 		})
-		sealed, _ := confidential.SealAESGCM(g.keys.G2CKey, rn, respPlain, confidential.NonceRespAAD(g.binding, ctrlSeq, cn))
+		sealed, _ := readerwire.SealAESGCM(g.keys.G2CKey, rn, respPlain, readerwire.NonceRespAAD(g.binding, ctrlSeq, cn))
 		return marshalCompactJSON(map[string]any{
 			"v": 1, "op": op, "ok": true, "lease": g.binding.Lease,
 			"session_id": g.binding.SessionID, "ctrl_seq": ctrlSeq,
 			"nonce": base64.StdEncoding.EncodeToString(rn[:]), "ciphertext": base64.StdEncoding.EncodeToString(sealed),
 		})
 
-	case confidential.OpRequest:
+	case readerwire.OpRequest:
 		seq, _ := decodeFieldExactUint64(fields, "seq")
 		if seq <= g.lastSeq {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "replay"})
@@ -230,7 +231,7 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 		ct, _ := decodeStrictB64Field(fields, "ciphertext", 64<<10)
 		var nonce [12]byte
 		copy(nonce[:], nonceSlice)
-		plain, err := confidential.OpenAESGCM(g.keys.C2GKey, nonce, ct, confidential.RequestAAD(g.binding, seq))
+		plain, err := readerwire.OpenAESGCM(g.keys.C2GKey, nonce, ct, readerwire.RequestAAD(g.binding, seq))
 		if err != nil {
 			return marshalCompactJSON(map[string]any{"v": 1, "op": op, "ok": false, "code": "unauthorized"})
 		}
@@ -252,7 +253,7 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 			"query_ms":       0.25,
 		}
 		switch req.Grant.Operation {
-		case confidential.ActionSearch:
+		case readerwire.ActionSearch:
 			ids := g.queryToHandles[req.Value]
 			if ids == nil {
 				ids = []string{}
@@ -260,27 +261,27 @@ func (g *fakeGuest) exchange(_ context.Context, raw []byte) ([]byte, error) {
 			reply["ok"] = true
 			reply["revision"] = g.binding.Revision
 			reply["ids"] = ids
-		case confidential.ActionRead:
+		case readerwire.ActionRead:
 			if body, ok := g.handles[req.Value]; ok {
 				reply["ok"] = true
 				reply["revision"] = g.binding.Revision
 				reply["body"] = base64.StdEncoding.EncodeToString(body)
 			} else {
 				reply["ok"] = false
-				reply["code"] = confidential.CodeStaleHandle
+				reply["code"] = readerwire.CodeStaleHandle
 			}
 		default:
 			reply["ok"] = false
-			reply["code"] = confidential.CodeInvalidRequest
+			reply["code"] = readerwire.CodeInvalidRequest
 		}
 		var rn [12]byte
 		_, _ = rand.Read(rn[:])
-		reqDigest, _ := confidential.DecodeHex32(req.Grant.RequestDigest)
+		reqDigest, _ := readerwire.DecodeHex32(req.Grant.RequestDigest)
 		reqNonceSlice, _ := base64.StdEncoding.DecodeString(req.Grant.RequestNonce)
 		var reqNonce [16]byte
 		copy(reqNonce[:], reqNonceSlice)
 		replyPlain, _ := marshalCompactJSON(reply)
-		sealed, _ := confidential.SealAESGCM(g.keys.G2CKey, rn, replyPlain, confidential.ResponseAAD(g.binding, seq, reqDigest, reqNonce))
+		sealed, _ := readerwire.SealAESGCM(g.keys.G2CKey, rn, replyPlain, readerwire.ResponseAAD(g.binding, seq, reqDigest, reqNonce))
 		return marshalCompactJSON(map[string]any{
 			"v": 1, "op": op, "ok": true, "lease": g.binding.Lease,
 			"session_id": g.binding.SessionID, "seq": seq,
@@ -303,7 +304,7 @@ func (g *fakeGuest) finishOpen(op string) ([]byte, error) {
 		"open_ms":        3.5,
 		"peak_rss_kib":   24576,
 	})
-	sealed, _ := confidential.SealAESGCM(g.keys.G2CKey, rn, ackPlain, confidential.OpenAckAAD(g.binding, g.expectedCTHash))
+	sealed, _ := readerwire.SealAESGCM(g.keys.G2CKey, rn, ackPlain, readerwire.OpenAckAAD(g.binding, g.expectedCTHash))
 	g.state = "ready"
 	return marshalCompactJSON(map[string]any{
 		"v": 1, "op": op, "ok": true, "done": true,
@@ -325,7 +326,7 @@ func makeTestAttest(seen map[[32]byte]struct{}) AttestFunc {
 		if err != nil || !bytes.Equal(docNonce, nonce) {
 			return fmt.Errorf("%w: attestation nonce mismatch", ErrAuthentication)
 		}
-		docPub, err := decodeStrictB64Field(fields, "public_key", confidential.MaxPublicKeyBytes)
+		docPub, err := decodeStrictB64Field(fields, "public_key", readerwire.MaxPublicKeyBytes)
 		if err != nil || !bytes.Equal(docPub, publicKey) {
 			return fmt.Errorf("%w: attestation public_key mismatch", ErrAuthentication)
 		}
@@ -357,7 +358,7 @@ func makeTestWrap(vaultKey [32]byte, record *[][]byte) WrapFunc {
 		if !ok || !testOnly {
 			return nil, fmt.Errorf("%w: not a test_only document", ErrAuthentication)
 		}
-		pubDER, err := decodeStrictB64Field(fields, "public_key", confidential.MaxPublicKeyBytes)
+		pubDER, err := decodeStrictB64Field(fields, "public_key", readerwire.MaxPublicKeyBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -772,7 +773,7 @@ func TestSessionInProcessRealConfidentialGuestInterop(t *testing.T) {
 	var seen = make(map[[32]byte]struct{})
 	err = sess.Start(context.Background(), guest.HandleLine, makeTestAttest(seen), makeTestWrap(vaultKey, nil), ct, noopAuth)
 	var gErr *GuestError
-	if !errors.As(err, &gErr) || gErr.Code != confidential.CodeSnapshotError {
+	if !errors.As(err, &gErr) || gErr.Code != readerwire.CodeSnapshotError {
 		t.Fatalf("expected real confidential.Guest to verify handshake/chunks and reject fake ciphertext with snapshot_error, got %v", err)
 	}
 	if len(seen) != 1 || hex.EncodeToString(sha256Sum(recPubDER)) == "" {

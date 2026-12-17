@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const (
-	MaxControlFrameBytes = confidential.MaxV2RequestFrameBytes
-	MaxReplyFrameBytes   = confidential.MaxV2ReplyFrameBytes
+	MaxControlFrameBytes = readerwire.MaxV2RequestFrameBytes
+	MaxReplyFrameBytes   = readerwire.MaxV2ReplyFrameBytes
 	MaxRelayControlBytes = 10 << 20
 	MaxObjectBytes       = 128 << 20
 	MaxReadBodyBytes     = 4 << 20
@@ -60,7 +60,7 @@ func EncodeFrame(payload []byte, maxBytes int) ([]byte, error) {
 }
 
 func EncodeObjectRef(sha256Hex string, size uint32) ([]byte, error) {
-	digest, err := confidential.DecodeHex32(sha256Hex)
+	digest, err := readerwire.DecodeHex32(sha256Hex)
 	if err != nil {
 		return nil, fmt.Errorf("%w: sha256 must be 64 lowercase hex characters", ErrRelayValidation)
 	}

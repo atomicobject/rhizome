@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -64,6 +65,9 @@ func findRepoRoot(t *testing.T) string {
 }
 
 func buildTestRelayAndFakeGuest(t *testing.T) (string, string) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix relay executable and socket fixtures")
+	}
 	t.Helper()
 	relayBinOnce.Do(func() {
 		root := findRepoRoot(t)

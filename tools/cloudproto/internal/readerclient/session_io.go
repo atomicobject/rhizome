@@ -9,8 +9,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 func (c *Client) signTranscript(transcript []byte) ([]byte, error) {
@@ -22,7 +22,7 @@ func (c *Client) signTranscript(transcript []byte) ([]byte, error) {
 	}
 	copy(localSigner[:], c.signer)
 	c.mu.Unlock()
-	defer confidential.ZeroBytes(localSigner[:])
+	defer readerwire.ZeroBytes(localSigner[:])
 	return ed25519.Sign(ed25519.PrivateKey(localSigner[:]), transcript), nil
 }
 
@@ -68,7 +68,7 @@ func (c *Client) sendCancelBestEffort(targetSeq uint64) {
 		cancelSeq uint64
 		c2gKey    [32]byte
 		c2gIV     [12]byte
-		binding   confidential.SessionBinding
+		binding   readerwire.SessionBinding
 	)
 	c.mu.Lock()
 	if c.state != stateReady || c.cancelSeq >= maxValidSeq {
@@ -82,16 +82,16 @@ func (c *Client) sendCancelBestEffort(targetSeq uint64) {
 	binding = c.binding
 	c.mu.Unlock()
 
-	defer confidential.ZeroBytes(c2gKey[:])
-	defer confidential.ZeroBytes(c2gIV[:])
+	defer readerwire.ZeroBytes(c2gKey[:])
+	defer readerwire.ZeroBytes(c2gIV[:])
 
 	inner, err := marshalCompactJSON(map[string]any{"target_seq": targetSeq})
 	if err != nil {
 		return
 	}
-	nonce := confidential.DeriveDirectionalNonceV2(c2gIV, dirC2GCancel, cancelSeq)
-	aad := confidential.CancelAADV2(binding, cancelSeq)
-	sealed, err := confidential.SealAESGCM(c2gKey, nonce, inner, aad)
+	nonce := readerwire.DeriveDirectionalNonceV2(c2gIV, dirC2GCancel, cancelSeq)
+	aad := readerwire.CancelAADV2(binding, cancelSeq)
+	sealed, err := readerwire.SealAESGCM(c2gKey, nonce, inner, aad)
 	if err != nil {
 		return
 	}
@@ -104,8 +104,8 @@ func (c *Client) sendCancelBestEffort(targetSeq uint64) {
 	}
 
 	err = writeJSONFrame(c.stream, map[string]any{
-		"v":          confidential.PooledProtocolVersion,
-		"op":         confidential.OpCancel,
+		"v":          readerwire.PooledProtocolVersion,
+		"op":         readerwire.OpCancel,
 		"lease":      binding.Lease,
 		"session_id": binding.SessionID,
 		"cancel_seq": cancelSeq,
@@ -138,7 +138,7 @@ func (c *Client) readerLoop(done chan struct{}) {
 }
 
 func (c *Client) handleReplyFrame(resp jsonObject) error {
-	if err := checkOuterV2(resp, confidential.OpRequest); err != nil {
+	if err := checkOuterV2(resp, readerwire.OpRequest); err != nil {
 		return err
 	}
 	lease, err := resp.reqString("lease")
@@ -160,7 +160,7 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 		hasCancel bool
 		g2cKey    [32]byte
 		g2cIV     [12]byte
-		binding   confidential.SessionBinding
+		binding   readerwire.SessionBinding
 	)
 
 	c.mu.Lock()
@@ -190,8 +190,8 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 	binding = c.binding
 	c.mu.Unlock()
 
-	defer confidential.ZeroBytes(g2cKey[:])
-	defer confidential.ZeroBytes(g2cIV[:])
+	defer readerwire.ZeroBytes(g2cKey[:])
+	defer readerwire.ZeroBytes(g2cIV[:])
 
 	failAndFence := func(cause error) error {
 		c.fence(cause)
@@ -216,13 +216,13 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 	if err != nil {
 		return failAndFence(err)
 	}
-	respNonce := confidential.DeriveDirectionalNonceV2(g2cIV, dirG2CReply, seq)
-	respAAD := confidential.ResponseAADV2(binding, seq, reqDigest, reqNonce)
-	replyPlain, err := confidential.OpenAESGCM(g2cKey, respNonce, respCT, respAAD)
+	respNonce := readerwire.DeriveDirectionalNonceV2(g2cIV, dirG2CReply, seq)
+	respAAD := readerwire.ResponseAADV2(binding, seq, reqDigest, reqNonce)
+	replyPlain, err := readerwire.OpenAESGCM(g2cKey, respNonce, respCT, respAAD)
 	if err != nil {
 		return failAndFence(staleReplyErr("reply failed authentication"))
 	}
-	defer confidential.ZeroBytes(replyPlain)
+	defer readerwire.ZeroBytes(replyPlain)
 
 	inner, err := parseStrictJSONObject(replyPlain)
 	if err != nil {
@@ -262,7 +262,7 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 		c.mu.Unlock()
 	}
 
-	if pending.operation == confidential.ActionSearch {
+	if pending.operation == readerwire.ActionSearch {
 		ids, err := inner.reqNonEmptyStrings("ids")
 		if err != nil {
 			return failAndFence(err)
@@ -276,7 +276,7 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 		if bodyStr == "" {
 			pending.reply = hosted.Reply{Body: []byte{}}
 		} else {
-			body, err := confidential.DecodeBase64Strict(bodyStr, MaxReadBodyBytes)
+			body, err := readerwire.DecodeBase64Strict(bodyStr, MaxReadBodyBytes)
 			if err != nil {
 				return failAndFence(authErr("malformed base64 body field"))
 			}
@@ -347,8 +347,8 @@ func (c *Client) closeClosedChLocked() {
 
 func (c *Client) zeroSecretsLocked() {
 	c.keys.Zero()
-	confidential.ZeroBytes(c.sessionNonce[:])
-	confidential.ZeroBytes(c.signer)
+	readerwire.ZeroBytes(c.sessionNonce[:])
+	readerwire.ZeroBytes(c.signer)
 }
 
 func (c *Client) failPendingLocked(err error) {
