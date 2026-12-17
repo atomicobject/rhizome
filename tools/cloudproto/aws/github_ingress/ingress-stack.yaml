@@ -11,7 +11,7 @@ Parameters:
     MinLength: 3
     MaxLength: 63
     AllowedPattern: "^rzm-[0-9a-f]{12}([.-][a-z0-9.-]+)?$"
-    Description: Private same-run S3 bucket storing the packaged Python webhook ingress zip archive.
+    Description: Private same-run S3 bucket storing the compiled Go webhook ingress zip archive.
   IngressZipKey:
     Type: String
     MinLength: 1
@@ -62,7 +62,7 @@ Parameters:
     AllowedValues:
       - arm64
       - x86_64
-    Description: Target CPU architecture for the Python 3.12 Lambda runtime.
+    Description: Target CPU architecture for the provided.al2023 Go Lambda binary.
 
 Resources:
   WebhookDeadLetterQueue:
@@ -210,8 +210,8 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub "${RunId}-github-ingress"
-      Runtime: python3.12
-      Handler: lambda_handler.lambda_handler
+      Runtime: provided.al2023
+      Handler: bootstrap
       Architectures:
         - !Ref LambdaArchitecture
       MemorySize: 256
