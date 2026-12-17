@@ -1,0 +1,184 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private hosted answer broker. The secret starts empty and the authority table denies every request until populated.
+Parameters:
+  BrokerName:
+    Type: String
+    AllowedPattern: 'rzm-[a-z0-9-]{3,48}-model'
+  IssuerRoleName:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9+=,.@_-]{1,64}'
+    Description: Dedicated trusted issuer role, separate from the parent host, login function, and readers.
+  IssuerPublicKey:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9+/]{43}='
+    Description: Base64 Ed25519 public key.
+  SubjectLimitMicroUSD:
+    Type: String
+    AllowedPattern: '[1-9][0-9]{0,17}'
+  GlobalLimitMicroUSD:
+    Type: String
+    AllowedPattern: '[1-9][0-9]{0,17}'
+  ArtifactBucket:
+    Type: String
+    MinLength: 3
+  ArtifactKey:
+    Type: String
+    MinLength: 1
+  CodeSHA256:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9+/]{43}='
+  Release:
+    Type: String
+    Description: Unique identifier for each code or configuration change.
+    AllowedPattern: '[a-zA-Z0-9.-]{1,64}'
+Resources:
+  Authority:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]
+  Ledger:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]
+      TimeToLiveSpecification: {AttributeName: purgeAt, Enabled: true}
+  ProjectKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+  ProjectAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/${BrokerName}-openai'
+      TargetKeyId: !Ref ProjectKey
+  ProjectSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      KmsKeyId: !GetAtt ProjectKey.Arn
+      Description: Dedicated OpenAI project service key for the hosted broker.
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BrokerOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue']
+                Resource: !Ref ProjectSecret
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !GetAtt ProjectKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub 'secretsmanager.${AWS::Region}.${AWS::URLSuffix}'
+                    kms:EncryptionContext:SecretARN: !Ref ProjectSecret
+                  ForAnyValue:StringEquals:
+                    kms:ResourceAliases: [!Ref ProjectAlias]
+              - Effect: Allow
+                Action: dynamodb:ConditionCheckItem
+                Resource: !GetAtt Authority.Arn
+                Condition:
+                  ForAnyValue:StringEquals:
+                    dynamodb:EnclosingOperation: [TransactWriteItems]
+              - Effect: Allow
+                Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem']
+                Resource: !GetAtt Ledger.Arn
+                Condition:
+                  ForAnyValue:StringEquals:
+                    dynamodb:EnclosingOperation: [TransactWriteItems]
+  SecretAccess:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Properties:
+      BlockPublicPolicy: true
+      SecretId: !Ref ProjectSecret
+      ResourcePolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref ProjectSecret
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !GetAtt ExecutionRole.Arn
+  Broker:
+    Type: AWS::Lambda::Function
+    DependsOn: SecretAccess
+    Properties:
+      FunctionName: !Ref BrokerName
+      Architectures: [arm64]
+      Runtime: provided.al2023
+      Handler: bootstrap
+      Timeout: 60
+      MemorySize: 256
+      Role: !GetAtt ExecutionRole.Arn
+      Code:
+        S3Bucket: !Ref ArtifactBucket
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: 'true'
+          BROKER_ALIAS_ARN: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${BrokerName}:live'
+          ISSUER_PUBLIC_KEY: !Ref IssuerPublicKey
+          SUBJECT_LIMIT_MICRO_USD: !Ref SubjectLimitMicroUSD
+          GLOBAL_LIMIT_MICRO_USD: !Ref GlobalLimitMicroUSD
+          SECRET_ARN: !Ref ProjectSecret
+          KMS_ALIAS: !Ref ProjectAlias
+          KMS_KEY_ARN: !GetAtt ProjectKey.Arn
+          AUTHORITY_TABLE: !Ref Authority
+          LEDGER_TABLE: !Ref Ledger
+  Published:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName: !Ref Broker
+      CodeSha256: !Ref CodeSHA256
+      Description: !Ref Release
+  Live:
+    Type: AWS::Lambda::Alias
+    Properties:
+      FunctionName: !Ref Broker
+      FunctionVersion: !GetAtt Published.Version
+      Name: live
+  InvokeOnly:
+    Type: AWS::IAM::Policy
+    Properties:
+      Roles: [!Ref IssuerRoleName]
+      PolicyName: !Sub '${BrokerName}-invoke'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !Ref Live
+Outputs:
+  AliasArn:
+    Value: !Ref Live
+  AuthorityTable:
+    Value: !Ref Authority
+  ProjectSecretArn:
+    Value: !Ref ProjectSecret
