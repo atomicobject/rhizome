@@ -13,7 +13,17 @@ const me = { email: "reader@example.org", login: "reader", linked: true, chatAva
 
 const repo = { id: 42, path: "team/notes", private: true, defaultBranch: "main" };
 
-const note = { handle: "opaque", path: "docs/week.md" };
+const stableId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+const stable = "s_" + stableId;
+
+const note = { handle: "n_" + "1".repeat(32) + "_" + stableId, path: "docs/week.md" };
+
+const otherStableId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+const otherStable = "s_" + otherStableId;
+
+const otherNote = { handle: "n_" + "2".repeat(32) + "_" + otherStableId, path: "docs/plan.md" };
 
 const content = '<img src="https://external.invalid/" onerror="alert(1)"> [[week]]';
 
@@ -146,57 +156,138 @@ test("AO sign-in, GitHub linking, add a branch, remove it and sign out", async (
   await expect(page.getByRole("link")).toHaveAttribute("href", "/auth/google");
 });
 
-test("inert note and single-turn answer, consent, generation rollover and revoked access", async (t) => {
-  let generation = 1;
-  let revoked = false;
+test(
+  "inert note and single-turn answer, consent, authorized refresh preserves stable selection, 404 removed state and revoked access",
+  { timeout: 20000 },
+  async (t) => {
+    let generation = 1;
+    let revoked = false;
+    let searchCount = 0;
 
-  const page = await visit(t, (path, body) => {
-    if (path.endsWith("/status"))
-      return revoked
-        ? { status: 403 }
-        : { json: { generation, revision: "rev" + generation, stale: false } };
+    const bodies = {
+      1: content,
+      2: "# Renamed Week\n\nUpdated body",
+      3: "Plain updated note without heading",
+    };
 
-    if (path.endsWith("/search")) {
-      assert.deepEqual(body, { generation, query: "week" });
+    const page = await visit(t, (path, body) => {
+      if (path.endsWith("/status"))
+        return revoked
+          ? { status: 403 }
+          : { json: { generation, revision: "rev" + generation, stale: false } };
 
-      return { json: { generation, results: [note] } };
-    }
+      if (path.endsWith("/search")) {
+        searchCount++;
 
-    if (path.endsWith("/read")) {
-      assert.deepEqual(body, { generation, handle: note.handle });
+        if (body.query === "plan") {
+          assert.deepEqual(body, { generation, query: "plan" });
 
-      return { json: { generation, content } };
-    }
+          return { json: { generation, results: [otherNote] } };
+        }
 
-    if (path === "/api/vaults/a/consent") return { json: { ...vault, chat: body.enabled } };
+        assert.deepEqual(body, { generation, query: "week" });
 
-    if (path === "/api/vaults/a/chat") {
-      assert.deepEqual(body, { generation, handle: note.handle, question: "What changed?" });
+        return { json: { generation, results: [note] } };
+      }
 
-      return { json: { generation, answer } };
-    }
-  });
+      if (path.endsWith("/read")) {
+        if (body.handle === otherStable) {
+          assert.deepEqual(body, { generation, handle: otherStable });
 
-  await button(page, vault.name).click();
-  await read(page);
-  await expect(page.getByText(content)).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
-  await button(page, "Enable chat").click();
-  await page.getByRole("textbox").fill("What changed?");
-  await button(page, "Ask Sol").click();
-  await expect(page.getByText(answer)).toBeVisible();
-  await expect(page.locator("main img, main a")).toHaveCount(0);
-  await button(page, "Disable chat").click();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
-  generation++;
-  await expect(page.getByText("rev2")).toBeVisible({ timeout: 8000 });
-  await expect(page.getByText(content)).toHaveCount(0);
-  await read(page);
-  await expect(page.getByText(content)).toBeVisible();
-  revoked = true;
-  await expect(page.getByRole("alert")).toBeVisible({ timeout: 8000 });
-  await expect(page.getByText(content)).toHaveCount(0);
-});
+          return { json: { generation, content: "Plan content" } };
+        }
+
+        assert.deepEqual(body, { generation, handle: stable });
+
+        if (generation === 4) return { status: 404 };
+
+        return { json: { generation, content: bodies[generation] } };
+      }
+
+      if (path === "/api/vaults/a/consent") return { json: { ...vault, chat: body.enabled } };
+
+      if (path === "/api/vaults/a/chat") {
+        assert.equal(body.generation, generation);
+        assert.equal(body.handle, stable);
+
+        return {
+          json: {
+            generation,
+            answer: generation === 1 ? answer : "Gen 2 answer",
+          },
+        };
+      }
+    });
+
+    await button(page, vault.name).click();
+    await read(page);
+    await expect(page.getByRole("heading", { name: "docs/week.md" })).toBeVisible();
+    await expect(page.getByText(content)).toBeVisible();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await button(page, "Enable chat").click();
+    await page.getByRole("textbox").fill("What changed?");
+    await button(page, "Ask Sol").click();
+    await expect(page.getByText(answer)).toBeVisible();
+    await expect(page.locator("main img, main a")).toHaveCount(0);
+
+    // Authorized 5s status refresh advances generation: preserves s_ selection, re-fetches bytes, clears stale label/chat.
+    const searchesBeforeRefresh = searchCount;
+    generation = 2;
+    await expect(page.getByText("rev2")).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole("heading", { name: "Renamed Week" })).toBeVisible();
+    await expect(page.getByText("Updated body")).toBeVisible();
+    await expect(page.getByText("docs/week.md")).toHaveCount(0);
+    await expect(page.getByText(content)).toHaveCount(0);
+    await expect(page.getByText(answer)).toHaveCount(0);
+    assert.equal(searchCount, searchesBeforeRefresh);
+
+    // Follow-up chat on refreshed generation sends s_ handle for generation 2.
+    await page.getByRole("textbox").fill("Still current?");
+    await button(page, "Ask Sol").click();
+    await expect(page.getByText("Gen 2 answer")).toBeVisible();
+
+    // Revision without a Markdown H1 clears previous heading and shows missing label state.
+    generation = 3;
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByText("rev3")).toBeVisible();
+    await expect(page.getByText("Plain updated note without heading")).toBeVisible();
+    await expect(page.getByText("Note path unavailable for this revision.")).toBeVisible();
+    await expect(page.getByText("Renamed Week")).toHaveCount(0);
+    await expect(page.getByText("docs/week.md")).toHaveCount(0);
+    await expect(page.getByText("Gen 2 answer")).toHaveCount(0);
+
+    // Deleted note returns 404 -> removed state without blocking the vault.
+    generation = 4;
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByText("rev4")).toBeVisible();
+    await expect(
+      page.getByText("This note is no longer available in this revision."),
+    ).toBeVisible();
+    await expect(page.getByText("Plain updated note without heading")).toHaveCount(0);
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+
+    // Vault remains browsable after note 404.
+    await page.keyboard.press("Meta+k");
+    await page.getByRole("combobox", { name: "Search notes" }).fill("plan");
+    await page.getByRole("option", { name: /plan.md/ }).click();
+    await expect(page.getByRole("heading", { name: "docs/plan.md" })).toBeVisible();
+    await expect(page.getByText("Plan content")).toBeVisible();
+
+    // Disable chat still works.
+    await button(page, "Disable chat").click();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+
+    // Revoked access clears content, chat and selection even after Retry.
+    revoked = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByText("Plan content")).toHaveCount(0);
+    revoked = false;
+    await button(page, "Retry").click();
+    await expect(page.getByText("Search for a note to read it here.")).toBeVisible();
+    await expect(page.getByText("Plan content")).toHaveCount(0);
+  },
+);
 
 test(
   "switching vaults discards in-flight reads and a wrong generation never renders",
@@ -204,18 +295,25 @@ test(
   async (t) => {
     const pending = Promise.withResolvers();
     const started = Promise.withResolvers();
+    let bReads = 0;
 
-    const page = await visit(t, async (path) => {
+    const page = await visit(t, async (path, body) => {
       if (path.endsWith("/search")) return { json: { generation: 1, results: [note] } };
 
       if (path === "/api/vaults/a/read") {
+        assert.deepEqual(body, { generation: 1, handle: stable });
         started.resolve();
         await pending.promise;
 
         return { json: { generation: 1, content } };
       }
 
-      if (path === "/api/vaults/b/read") return { json: { generation: 2, content } };
+      if (path === "/api/vaults/b/read") {
+        assert.deepEqual(body, { generation: 1, handle: stable });
+        bReads++;
+
+        return { json: { generation: 2, content } };
+      }
     });
 
     await button(page, vault.name).click();
@@ -232,6 +330,7 @@ test(
     await reload;
     await expect(page.getByText("Search for a note to read it here.")).toBeVisible();
     await expect(page.getByText(content)).toHaveCount(0);
+    assert.equal(bReads, 1);
   },
 );
 
@@ -247,7 +346,11 @@ test(
       if (path.endsWith("/search"))
         return expired ? { status: 401 } : { json: { generation: 1, results: [note] } };
 
-      if (path.endsWith("/read")) return { json: { generation: 1, content } };
+      if (path.endsWith("/read")) {
+        assert.deepEqual(body, { generation: 1, handle: stable });
+
+        return { json: { generation: 1, content } };
+      }
 
       if (path === "/api/vaults/a/consent") {
         assert.deepEqual(body, { enabled: true });
@@ -256,6 +359,7 @@ test(
       }
 
       if (path === "/api/vaults/a/chat") {
+        assert.deepEqual(body, { generation: 1, handle: stable, question: "Which week?" });
         started.resolve();
         await waiting.promise;
 
@@ -285,22 +389,33 @@ test(
   },
 );
 
-test("a conflict clears the selected note until a fresh index is available", async (t) => {
+test("a 409 conflict hides stale content while updating and recovers selection on the new generation", async (t) => {
+  let generation = 1;
+  let revision = "one";
   let stale = false;
 
-  const page = await visit(t, (path) => {
+  const page = await visit(t, (path, body) => {
     if (path.endsWith("/status"))
       return {
-        json: { generation: 1, revision: "one", stale, reason: stale ? "Updating index" : "" },
+        json: { generation, revision, stale, reason: stale ? "Updating index" : "" },
       };
 
     if (path.endsWith("/search")) {
       if (stale) return { status: 409 };
 
-      return { json: { generation: 1, results: [note] } };
+      return { json: { generation, results: [note] } };
     }
 
-    if (path.endsWith("/read")) return { json: { generation: 1, content } };
+    if (path.endsWith("/read")) {
+      assert.deepEqual(body, { generation, handle: stable });
+
+      return {
+        json: {
+          generation,
+          content: generation === 1 ? content : "# Fresh Week\n\nRecovered bytes",
+        },
+      };
+    }
   });
 
   await button(page, vault.name).click();
@@ -313,4 +428,88 @@ test("a conflict clears the selected note until a fresh index is available", asy
   await expect(page.getByText(content)).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(button(page, "Enable chat")).toHaveCount(0);
+
+  // When the fresh generation arrives, selection recovers with s_ handle and no stale label.
+  generation = 2;
+  revision = "two";
+  stale = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByText("two")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Fresh Week" })).toBeVisible();
+  await expect(page.getByText("Recovered bytes")).toBeVisible();
+  await expect(page.getByText("docs/week.md")).toHaveCount(0);
+  await expect(page.getByText(content)).toHaveCount(0);
+});
+
+test("409 on chat refreshes status without leaking prior generation bytes and logout clears reader", async (t) => {
+  let generation = 1;
+  let loggedOut = false;
+  const gen2ReadPending = Promise.withResolvers();
+  const gen2ReadStarted = Promise.withResolvers();
+
+  const page = await visit(t, async (path, body) => {
+    if (path === "/api/me") return loggedOut ? { status: 401 } : { json: me };
+
+    if (path.endsWith("/status"))
+      return { json: { generation, revision: "rev" + generation, stale: false } };
+
+    if (path.endsWith("/search")) return { json: { generation, results: [note] } };
+
+    if (path.endsWith("/read")) {
+      assert.deepEqual(body, { generation, handle: stable });
+
+      if (generation === 2) {
+        gen2ReadStarted.resolve();
+        await gen2ReadPending.promise;
+
+        return { json: { generation: 2, content: "# Gen 2 Title\n\nGen 2 body" } };
+      }
+
+      return { json: { generation: 1, content } };
+    }
+
+    if (path === "/api/vaults/a/consent") return { json: { ...vault, chat: body.enabled } };
+
+    if (path === "/api/vaults/a/chat") {
+      if (body.generation === 1 && generation === 2) return { status: 409 };
+
+      return { json: { generation, answer } };
+    }
+
+    if (path === "/auth/logout") {
+      loggedOut = true;
+
+      return { status: 303, headers: { location: "/" } };
+    }
+  });
+
+  await button(page, vault.name).click();
+  await read(page);
+  await button(page, "Enable chat").click();
+  await page.getByRole("textbox").fill("Before update?");
+  await button(page, "Ask Sol").click();
+  await expect(page.getByText(answer)).toBeVisible();
+
+  // Server rolls over before status poll; chat returns 409 and refreshes to gen 2.
+  generation = 2;
+  await page.getByRole("textbox").fill("After update?");
+  await button(page, "Ask Sol").click();
+  await gen2ReadStarted.promise;
+
+  // While gen-2 read is pending, no gen-1 content, label, or chat answer leaks.
+  await expect(page.getByText("Opening note…")).toBeVisible();
+  await expect(page.getByText(content)).toHaveCount(0);
+  await expect(page.getByText(answer)).toHaveCount(0);
+  await expect(page.getByText("docs/week.md")).toHaveCount(0);
+
+  gen2ReadPending.resolve();
+  await expect(page.getByRole("heading", { name: "Gen 2 Title" })).toBeVisible();
+  await expect(page.getByText("Gen 2 body")).toBeVisible();
+
+  // Logout clears content, chat and selection.
+  await button(page, "Account").click();
+  await button(page, "Sign out").click();
+  await expect(page.getByRole("link")).toHaveAttribute("href", "/auth/google");
+  await expect(page.getByText("Gen 2 body")).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveCount(0);
 });

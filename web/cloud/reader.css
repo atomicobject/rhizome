@@ -35,6 +35,11 @@
   font: 600 19px/1.35 var(--font-sans);
   letter-spacing: -0.015em;
 }
+.vault-reader .note-label {
+  margin: 0;
+  color: var(--wh-muted);
+  font-size: var(--fs-sm);
+}
 .vault-reader p {
   margin: 10px 0 0;
   max-width: 64ch;

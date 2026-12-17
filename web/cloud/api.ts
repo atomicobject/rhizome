@@ -10,6 +10,14 @@ export type Status = { generation: number; revision: string; stale: boolean; rea
 
 export type Note = { handle: string; path: string };
 
+const NOTE_HANDLE = /^n_[0-9a-f]{32}_([0-9a-f]{32})$/;
+
+export function stableHandle(handle: string): string {
+  const match = NOTE_HANDLE.exec(handle);
+
+  return match ? "s_" + match[1] : handle;
+}
+
 export const client = new QueryClient({
   defaultOptions: {
     mutations: { gcTime: 0, networkMode: "always" },
@@ -58,9 +66,14 @@ export async function api<T>(
 
   signal?.throwIfAborted();
 
-  if (response.status === 401 && path !== "/me") {
-    void client.cancelQueries({ queryKey: ["me"] });
-    client.setQueryData(["me"], null);
+  if (response.status === 401) {
+    void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+    client.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+
+    if (path !== "/me") {
+      void client.cancelQueries({ queryKey: ["me"] });
+      client.setQueryData(["me"], null);
+    }
   }
 
   if (!response.ok) throw new Failure(response.status);

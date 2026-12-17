@@ -151,6 +151,8 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
   async function signOut() {
     setLogout("pending");
     open();
+    void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+    client.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
 
     try {
       const result = await fetch("/auth/logout", {
