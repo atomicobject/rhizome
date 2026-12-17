@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyStored } from "../lib/appearance";
-import { AppearanceMenu } from "./AppearanceMenu";
+import { SectionSwitcher } from "./SectionSwitcher";
 
 const root = document.documentElement;
 
@@ -14,9 +14,10 @@ afterEach(() => {
 
 describe("AppearanceMenu", () => {
   it("sets and remembers the appearance and theme on the document root", async () => {
-    render(<AppearanceMenu />);
+    render(<SectionSwitcher route="notes" onSelect={() => {}} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Appearance" }));
     fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     fireEvent.click(screen.getByRole("button", { name: "Spruce" }));
 
@@ -46,12 +47,16 @@ describe("AppearanceMenu", () => {
   });
 
   it("closes on Escape and returns focus to the trigger", () => {
-    render(<AppearanceMenu />);
+    render(<SectionSwitcher route="notes" onSelect={() => {}} />);
 
-    const trigger = screen.getByRole("button", { name: "Appearance" });
+    const trigger = screen.getByRole("button", { name: "More" });
 
     fireEvent.click(trigger);
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "Appearance" }), { key: "Escape" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Appearance" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    const system = screen.getByRole("button", { name: "Match system" });
+    expect(system).toHaveFocus();
+    fireEvent.keyDown(system, { key: "Escape" });
 
     expect(screen.queryByRole("dialog", { name: "Appearance" })).toBeNull();
     expect(trigger).toHaveFocus();

@@ -401,8 +401,8 @@ pub fn toggles_pane(pane: &mut Pane) -> bool {
     on_runtime(pane) && pane.right_pane_collapsed.is_some()
 }
 
-/// Whether the shown page is a runtime workspace that can switch sections.
-pub fn switches_section(pane: &mut Pane) -> bool {
+/// Section switching and Keyboard Shortcuts require a visible workspace report.
+pub fn workspace_ready(pane: &mut Pane) -> bool {
     on_runtime(pane) && pane.reported
 }
 
@@ -905,7 +905,7 @@ mod tests {
         loading(&mut pane, &page("/notes"));
         let initial = r#"rhizome-desktop:{"v":1,"section":"notes","search":""}"#;
         titled(&mut pane, initial);
-        assert!(switches_section(&mut pane));
+        assert!(workspace_ready(&mut pane));
         assert!(selects_note_tab(&mut pane));
         let _ = received.try_iter().last();
 
@@ -920,7 +920,7 @@ mod tests {
         assert!(full_title_script(&pane).is_some());
         assert!(titled(&mut pane, clipped).2.is_none());
         assert!(received.try_recv().is_err());
-        assert!(switches_section(&mut pane));
+        assert!(workspace_ready(&mut pane));
         assert!(selects_note_tab(&mut pane));
 
         let restored = titled(&mut pane, &full).2.unwrap();
@@ -938,11 +938,11 @@ mod tests {
 
         assert!(needs_full_title(""));
         assert!(full_title_script(&pane).is_some());
-        assert!(!switches_section(&mut pane));
+        assert!(!workspace_ready(&mut pane));
 
         let full = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","location":"/notes"}"#;
         assert!(titled(&mut pane, full).0);
-        assert!(switches_section(&mut pane));
+        assert!(workspace_ready(&mut pane));
         assert!(selects_note_tab(&mut pane));
     }
 
@@ -1029,22 +1029,22 @@ mod tests {
     }
 
     #[test]
-    fn section_and_tab_shortcuts_follow_visible_workspace_section_and_finder() {
+    fn workspace_and_tab_commands_follow_visible_workspace_section_and_finder() {
         let (mut pane, _received) = shown_pane();
         loading(&mut pane, &page("/notes"));
-        assert!(!switches_section(&mut pane));
+        assert!(!workspace_ready(&mut pane));
         assert!(!selects_note_tab(&mut pane));
 
         titled(
             &mut pane,
             r#"rhizome-desktop:{"v":1,"section":"notes","search":""}"#,
         );
-        assert!(switches_section(&mut pane));
+        assert!(workspace_ready(&mut pane));
         assert!(selects_note_tab(&mut pane));
 
         // While the finder overlay is open, ⌘1–⌘9 belongs to the finder.
         pane.finder_open = true;
-        assert!(switches_section(&mut pane));
+        assert!(workspace_ready(&mut pane));
         assert!(!selects_note_tab(&mut pane));
         pane.finder_open = false;
         assert!(selects_note_tab(&mut pane));
@@ -1054,12 +1054,12 @@ mod tests {
             &mut pane,
             r#"rhizome-desktop:{"v":1,"section":"agent","search":""}"#,
         );
-        assert!(switches_section(&mut pane));
+        assert!(workspace_ready(&mut pane));
         assert!(!selects_note_tab(&mut pane));
 
         // Covered windows disable both.
         pane.cover(true);
-        assert!(!switches_section(&mut pane));
+        assert!(!workspace_ready(&mut pane));
         assert!(!selects_note_tab(&mut pane));
     }
 
@@ -1226,6 +1226,7 @@ mod tests {
             serde_json::from_value(json!({"command": "sidebar", "collapsed": true})).unwrap();
         assert_eq!(sidebar, Command::Sidebar { collapsed: true });
         for (command, expected) in [
+            ("shortcuts", Command::Shortcuts),
             ("pane", Command::Pane {}),
             ("chat", Command::Chat {}),
             ("pick", Command::Pick {}),

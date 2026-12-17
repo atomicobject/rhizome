@@ -31,7 +31,7 @@ const SHORTCUTS: Array<[string, Array<[string, string]>]> = [
       ["⌘B", "Show or hide the sidebar"],
       ["]", "Show or hide the right pane"],
       ["⌥⌘B", "Show Chat, or hide it"],
-      ["← → on a divider", "Resize a pane"],
+      ["← →", "Resize a pane when its divider has focus"],
     ],
   ],
   [
@@ -102,9 +102,12 @@ function writeSingleKey(enabled: boolean) {
   }
 }
 
-/** A `?` key and header button open a modal list of the app's shortcuts.
- * Inside Rhizome Desktop the button lives in the native toolbar instead. */
-export function KeyboardShortcuts({ trigger = true }: { trigger?: boolean }) {
+/** Desktop opens the list from Help. The browser also offers it under More. */
+export function KeyboardShortcuts() {
+  return useKeyboardShortcuts().dialog;
+}
+
+export function useKeyboardShortcuts() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [singleKey, setSingleKey] = useState(readSingleKey);
 
@@ -134,64 +137,52 @@ export function KeyboardShortcuts({ trigger = true }: { trigger?: boolean }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [singleKey]);
 
-  return (
-    <>
-      {trigger && (
-        <button
-          type="button"
-          className="app-shell__shortcuts-button"
-          aria-label="Keyboard shortcuts"
-          aria-keyshortcuts={singleKey ? "Shift+?" : undefined}
-          title={singleKey ? "Keyboard shortcuts (?)" : "Keyboard shortcuts"}
-          onClick={() => dialogRef.current?.showModal()}
-        >
-          ?
+  const dialog = (
+    <dialog
+      ref={dialogRef}
+      className="keyboard-shortcuts"
+      aria-labelledby="keyboard-shortcuts-title"
+      // A click on the backdrop lands on the dialog itself.
+      onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+    >
+      <header>
+        <h2 id="keyboard-shortcuts-title">Keyboard shortcuts</h2>
+        <button type="button" onClick={() => dialogRef.current?.close()}>
+          Close
         </button>
-      )}
-      <dialog
-        ref={dialogRef}
-        className="keyboard-shortcuts"
-        aria-labelledby="keyboard-shortcuts-title"
-        // A click on the backdrop lands on the dialog itself.
-        onClick={(event) => {
-          if (event.target === event.currentTarget) event.currentTarget.close();
-        }}
-      >
-        <header>
-          <h2 id="keyboard-shortcuts-title">Keyboard shortcuts</h2>
-          <button type="button" onClick={() => dialogRef.current?.close()}>
-            Close
-          </button>
-        </header>
-        <label className="keyboard-shortcuts__setting">
-          <input
-            type="checkbox"
-            checked={singleKey}
-            onChange={(event) => {
-              setSingleKey(event.target.checked);
-              writeSingleKey(event.target.checked);
-            }}
-          />
-          Open this list with the ? key
-        </label>
-        <div className="keyboard-shortcuts__groups">
-          {SHORTCUTS.map(([group, rows]) => (
-            <section key={group}>
-              <h3>{group}</h3>
-              <dl>
-                {rows.map(([keys, action]) => (
-                  <div key={action}>
-                    <dt>
-                      <kbd>{keys}</kbd>
-                    </dt>
-                    <dd>{action}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      </dialog>
-    </>
+      </header>
+      <label className="keyboard-shortcuts__setting">
+        <input
+          type="checkbox"
+          checked={singleKey}
+          onChange={(event) => {
+            setSingleKey(event.target.checked);
+            writeSingleKey(event.target.checked);
+          }}
+        />
+        Open this list with the ? key
+      </label>
+      <div className="keyboard-shortcuts__groups">
+        {SHORTCUTS.map(([group, rows]) => (
+          <section key={group}>
+            <h3>{group}</h3>
+            <dl>
+              {rows.map(([keys, action]) => (
+                <div key={action}>
+                  <dt>
+                    <kbd>{keys}</kbd>
+                  </dt>
+                  <dd>{action}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </dialog>
   );
+
+  return { dialog, singleKey, show: () => dialogRef.current?.showModal() };
 }

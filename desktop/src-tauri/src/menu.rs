@@ -334,8 +334,6 @@ fn focus_search(window: &Window) {
         });
 }
 
-/// Opens the page's note and file finder (⌘P). The menu shortcut pre-empts
-/// whichever webview has focus, so the content view takes focus first.
 /// Closes the window's repository or worktree finder, if open, before an
 /// action on the window behind it; the shell hears that it closed.
 fn dismiss_finder(window: &Window) {
@@ -349,7 +347,9 @@ fn dismiss_finder(window: &Window) {
     }
 }
 
-fn find_in_page(window: &Window) {
+/// Give the page focus so the dialog receives keystrokes even when the
+/// menu was opened from the shell.
+fn open_page_dialog(window: &Window, command: page::Command) {
     dismiss_finder(window);
     if visible_page_url(window).is_none() {
         return;
@@ -357,7 +357,7 @@ fn find_in_page(window: &Window) {
     if let Some(content) = window.get_webview(&content_label(window.label())) {
         let _ = content.set_focus();
     }
-    page_command(window, &page::Command::Find);
+    page_command(window, &command);
 }
 
 fn copy_page_url(window: &Window) -> Result<(), String> {
@@ -384,7 +384,7 @@ fn sidebar_label(collapsed: bool) -> &'static str {
 
 struct SidebarItem(MenuItem<Wry>);
 struct ChatItem(MenuItem<Wry>);
-struct SectionItems(Vec<MenuItem<Wry>>);
+struct WorkspaceItems(Vec<MenuItem<Wry>>);
 struct TabItems(Vec<MenuItem<Wry>>);
 
 /// Refreshes the panel controls for the focused window's reported capabilities.
@@ -410,11 +410,11 @@ pub fn refresh_panels(app: &AppHandle) {
             .unwrap_or(false);
         let _ = item.0.set_enabled(enabled);
     }
-    if let Some(items) = app.try_state::<SectionItems>() {
+    if let Some(items) = app.try_state::<WorkspaceItems>() {
         let enabled = focused_window(app)
             .and_then(|window| {
                 app.state::<Panes>()
-                    .with(window.label(), page::switches_section)
+                    .with(window.label(), page::workspace_ready)
             })
             .unwrap_or(false);
         for item in &items.0 {
@@ -619,7 +619,6 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         .iter()
         .map(|(id, label, _, _)| item(id, label, false))
         .collect::<tauri::Result<_>>()?;
-    app.manage(SectionItems(section_items.clone()));
     let tab_items: Vec<MenuItem<Wry>> = TAB_SHORTCUTS
         .iter()
         .map(|(id, label, _, _)| item(id, label, false))
@@ -642,8 +641,18 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let window_menu = Submenu::with_items(app, "Window", true, &[&minimize, &maximize])?;
     let release_notes =
         MenuItem::with_id(app, "release-notes", "Release Notes", true, None::<&str>)?;
-    let help_menu =
-        Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&release_notes])?;
+    let keyboard_shortcuts =
+        MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", false, None::<&str>)?;
+    let help_menu = Submenu::with_id_and_items(
+        app,
+        HELP_SUBMENU_ID,
+        "Help",
+        true,
+        &[&keyboard_shortcuts, &release_notes],
+    )?;
+    let mut workspace_items = section_items;
+    workspace_items.push(keyboard_shortcuts);
+    app.manage(WorkspaceItems(workspace_items));
     app.set_menu(Menu::with_items(
         app,
         &[
@@ -705,7 +714,12 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
         "add-repository" | "repositories" | "worktrees" | "settings" => command(app, id, window),
         "find" => {
             if let Some(window) = window {
-                find_in_page(&window);
+                open_page_dialog(&window, page::Command::Find);
+            }
+        }
+        "shortcuts" => {
+            if let Some(window) = window {
+                open_page_dialog(&window, page::Command::Shortcuts);
             }
         }
         "check-updates" => crate::updater::check_from_menu(app),

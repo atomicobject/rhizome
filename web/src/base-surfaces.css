@@ -246,62 +246,12 @@
   border: 0;
 }
 
-.app-shell__shortcuts-button {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--chrome-muted);
-  font-size: var(--fs-base);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.app-shell__shortcuts-button:hover {
-  background: var(--chrome-raised);
-  color: var(--chrome-text);
-}
-
-/* Appearance: light, dark, or system, plus the chrome theme. The menu sits in
-   the header, so its selectors outrank `.app-shell__nav button`. */
-.appearance-menu {
-  position: relative;
-  display: inline-flex;
-}
-
-.appearance-menu .appearance-menu__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--chrome-muted);
-  cursor: pointer;
-}
-
-.appearance-menu .appearance-menu__trigger:hover,
-.appearance-menu .appearance-menu__trigger[aria-expanded="true"] {
-  background: var(--chrome-raised);
-  color: var(--chrome-text);
-}
-
-.appearance-menu .appearance-menu__trigger svg {
-  width: 16px;
-  height: 16px;
-}
-
 .appearance-menu__panel {
   position: absolute;
   z-index: 40;
   top: calc(100% + 8px);
-  right: 0;
-  width: 360px;
+  left: 0;
+  width: min(360px, calc(100vw - 56px));
   padding: var(--sp-5) var(--sp-5) var(--sp-6);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-lg);
@@ -335,6 +285,12 @@
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: var(--sp-3);
+}
+
+@media (max-width: 370px) {
+  .appearance-menu__themes {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 .appearance-menu .appearance-menu__swatch {

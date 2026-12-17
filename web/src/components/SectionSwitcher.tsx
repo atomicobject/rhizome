@@ -2,22 +2,23 @@ import {
   Braces,
   Check,
   ChevronDown,
+  Contrast,
   FolderOpen,
+  Keyboard,
   ListChecks,
   Network,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { AppearanceControls } from "./AppearanceMenu";
+import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import type { Section } from "./desktopHost";
 import { moveMenuFocus, usePopoverDismiss } from "./focusManagement";
 
-type SectionEntry = {
-  id: Section;
-  label: string;
-  index: number;
-  Icon: LucideIcon;
-};
+type SectionEntry = { id: Section; index: number; label: string; Icon: LucideIcon };
+
+type ActionEntry = { id: "appearance" | "shortcuts"; label: string; Icon: LucideIcon };
 
 const TOOL_SECTIONS: readonly SectionEntry[] = [
   { id: "ontology", label: "Ontology", index: 2, Icon: Network },
@@ -68,36 +69,54 @@ export type SectionSwitcherProps = {
 };
 
 export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwitcherProps) {
-  const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<"menu" | "appearance" | null>(null);
+  const shortcuts = useKeyboardShortcuts();
   const rootRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const menuId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
 
-  const close = useCallback(() => setOpen(false), []);
-  usePopoverDismiss(open, rootRef, close);
+  const close = useCallback(() => setPanel(null), []);
+  usePopoverDismiss(panel !== null, rootRef, close);
 
   useEffect(() => {
-    if (!open) return;
+    if (panel === "appearance") {
+      panelRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+
+      return;
+    }
+
+    if (panel !== "menu") return;
 
     const items = [
-      ...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []),
+      ...(panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []),
     ];
 
     (items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
-  }, [open]);
+  }, [panel]);
 
   const current = TOOL_SECTIONS.find((section) => section.id === route);
 
-  function choose(section: Section) {
-    setOpen(false);
-    onSelect(section);
+  function choose(entry: SectionEntry | ActionEntry) {
+    if (entry.id === "appearance") {
+      setPanel("appearance");
+
+      return;
+    }
+
+    close();
+    // The modal returns focus to the element active when it opened.
     triggerRef.current?.focus();
+
+    if (entry.id === "shortcuts") shortcuts.show();
+    else onSelect(entry.id);
   }
 
-  function renderItem(section: SectionEntry) {
-    const selected = route === section.id;
-    const shortcut = sectionShortcutLabel(section.index);
+  function renderItem(section: SectionEntry | ActionEntry) {
+    const isSection = "index" in section;
+    const selected = isSection && route === section.id;
+    const singleKey = section.id === "shortcuts" && shortcuts.singleKey;
+    const shortcut = isSection ? sectionShortcutLabel(section.index) : singleKey ? "?" : null;
     const Icon = section.Icon;
 
     return (
@@ -105,15 +124,18 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
         key={section.id}
         type="button"
         className="section-switcher__item"
-        role="menuitemradio"
-        aria-checked={selected}
-        aria-keyshortcuts={ariaShortcut(section.index)}
+        role={isSection ? "menuitemradio" : "menuitem"}
+        aria-checked={isSection ? selected : undefined}
+        aria-haspopup={isSection ? undefined : "dialog"}
+        aria-keyshortcuts={
+          isSection ? ariaShortcut(section.index) : singleKey ? "Shift+?" : undefined
+        }
         tabIndex={-1}
-        onClick={() => choose(section.id)}
+        onClick={() => choose(section)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            choose(section.id);
+            choose(section);
           }
         }}
       >
@@ -125,112 +147,129 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
         </span>
         <span className="section-switcher__label">{section.label}</span>
         <span className="section-switcher__meta" aria-hidden="true">
-          <kbd className="section-switcher__shortcut">{shortcut}</kbd>
+          {shortcut && <kbd className="section-switcher__shortcut">{shortcut}</kbd>}
         </span>
       </button>
     );
   }
 
   return (
-    <nav className="section-switcher" aria-label="Primary" ref={rootRef}>
-      <button
-        type="button"
-        className="section-switcher__trigger"
-        aria-current={route === "notes" ? "page" : undefined}
-        aria-keyshortcuts={ariaShortcut(1)}
-        onClick={() => {
-          close();
-          onSelect("notes");
-        }}
-      >
-        Notes
-      </button>
-      <button
-        type="button"
-        className="section-switcher__trigger"
-        aria-current={route === "agent" || route === "tasks" ? "page" : undefined}
-        aria-keyshortcuts={ariaShortcut(4)}
-        aria-label={
-          tasksNeeds > 0
-            ? `Agents, ${tasksNeeds} ${tasksNeeds === 1 ? "task needs" : "tasks need"} you`
-            : undefined
-        }
-        onClick={() => {
-          close();
-          onSelect("agent");
-        }}
-      >
-        Agents
-        {tasksNeeds > 0 && (
-          <span className="section-switcher__count" aria-hidden="true">
-            {tasksNeeds}
-          </span>
-        )}
-      </button>
-      <button
-        ref={triggerRef}
-        aria-current={current ? "page" : undefined}
-        type="button"
-        className="section-switcher__trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => {
-          // Enter and Space use the button's own click, which also closes.
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setOpen(true);
+    <>
+      {shortcuts.dialog}
+      <nav className="section-switcher" aria-label="Primary" ref={rootRef}>
+        <button
+          type="button"
+          className="section-switcher__trigger"
+          aria-current={route === "notes" ? "page" : undefined}
+          aria-keyshortcuts={ariaShortcut(1)}
+          onClick={() => {
+            close();
+            onSelect("notes");
+          }}
+        >
+          Notes
+        </button>
+        <button
+          type="button"
+          className="section-switcher__trigger"
+          aria-current={route === "agent" || route === "tasks" ? "page" : undefined}
+          aria-keyshortcuts={ariaShortcut(4)}
+          aria-label={
+            tasksNeeds > 0
+              ? `Agents, ${tasksNeeds} ${tasksNeeds === 1 ? "task needs" : "tasks need"} you`
+              : undefined
           }
-        }}
-      >
-        <span>{current?.label ?? "More"}</span>
-        <ChevronDown className="section-switcher__chevron" aria-hidden="true" strokeWidth={2} />
-      </button>
-      {open && (
-        <div
-          ref={menuRef}
-          id={menuId}
-          className="section-switcher__menu"
-          role="menu"
-          aria-label="More tools"
+          onClick={() => {
+            close();
+            onSelect("agent");
+          }}
+        >
+          Agents
+          {tasksNeeds > 0 && (
+            <span className="section-switcher__count" aria-hidden="true">
+              {tasksNeeds}
+            </span>
+          )}
+        </button>
+        <button
+          ref={triggerRef}
+          aria-current={current ? "page" : undefined}
+          type="button"
+          className="section-switcher__trigger"
+          aria-haspopup={panel === "appearance" ? "dialog" : "menu"}
+          aria-expanded={panel !== null}
+          aria-controls={panel ? panelId : undefined}
+          onClick={() => setPanel(panel ? null : "menu")}
           onKeyDown={(event) => {
-            // Tab leaves the menu, as in a native menu.
-            if (event.key === "Tab") {
-              triggerRef.current?.focus();
-              setOpen(false);
-
-              return;
-            }
-
-            if (moveMenuFocus(event.currentTarget, event.key)) {
+            // Enter and Space use the button's own click, which also closes.
+            if (event.key === "ArrowDown") {
               event.preventDefault();
-
-              return;
-            }
-
-            if (event.key === "Home" || event.key === "End") {
-              const items = [
-                ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
-              ];
-
-              if (items.length > 0) {
-                event.preventDefault();
-                items[event.key === "Home" ? 0 : items.length - 1]?.focus();
-              }
+              setPanel("menu");
             }
           }}
         >
-          {TOOL_SECTIONS.map(renderItem)}
-          <div className="section-switcher__separator" role="separator" />
-          {renderItem({
-            id: "tasks",
-            label: tasksNeeds > 0 ? `Tasks (${tasksNeeds})` : "Tasks",
-            index: 5,
-            Icon: ListChecks,
-          })}
-        </div>
-      )}
-    </nav>
+          <span>{current?.label ?? "More"}</span>
+          <ChevronDown className="section-switcher__chevron" aria-hidden="true" strokeWidth={2} />
+        </button>
+        {panel === "menu" && (
+          <div
+            ref={panelRef}
+            id={panelId}
+            className="section-switcher__menu"
+            role="menu"
+            aria-label="More tools"
+            onKeyDown={(event) => {
+              // Tab leaves the menu, as in a native menu.
+              if (event.key === "Tab") {
+                triggerRef.current?.focus();
+                setPanel(null);
+
+                return;
+              }
+
+              if (moveMenuFocus(event.currentTarget, event.key)) {
+                event.preventDefault();
+
+                return;
+              }
+
+              if (event.key === "Home" || event.key === "End") {
+                const items = [
+                  ...event.currentTarget.querySelectorAll<HTMLElement>("[role^=menuitem]"),
+                ];
+
+                if (items.length > 0) {
+                  event.preventDefault();
+                  items[event.key === "Home" ? 0 : items.length - 1]?.focus();
+                }
+              }
+            }}
+          >
+            {TOOL_SECTIONS.map(renderItem)}
+            <div className="section-switcher__separator" role="separator" />
+            {renderItem({
+              id: "tasks",
+              label: tasksNeeds > 0 ? `Tasks (${tasksNeeds})` : "Tasks",
+              index: 5,
+              Icon: ListChecks,
+            })}
+            <div className="section-switcher__separator" role="separator" />
+            {renderItem({ id: "appearance", label: "Appearance", Icon: Contrast })}
+            {renderItem({ id: "shortcuts", label: "Keyboard shortcuts", Icon: Keyboard })}
+          </div>
+        )}
+        {panel === "appearance" && (
+          <div
+            ref={panelRef}
+            id={panelId}
+            className="appearance-menu__panel"
+            role="dialog"
+            aria-label="Appearance"
+          >
+            <AppearanceControls />
+          </div>
+        )}
+      </nav>
+    </>
   );
 }

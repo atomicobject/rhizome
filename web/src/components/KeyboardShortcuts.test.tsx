@@ -2,6 +2,15 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
+import { SectionSwitcher } from "./SectionSwitcher";
+
+const browser = <SectionSwitcher route="notes" onSelect={() => {}} />;
+
+function shortcutsItem() {
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+
+  return screen.getByRole("menuitem", { name: "Keyboard shortcuts" });
+}
 
 describe("KeyboardShortcuts", () => {
   const proto = HTMLDialogElement.prototype;
@@ -34,11 +43,11 @@ describe("KeyboardShortcuts", () => {
     }
   });
 
-  it("opens on ? outside text fields and from its header button", () => {
+  it("opens on ? outside text fields and from More", () => {
     render(
       <>
         <input aria-label="Search" />
-        <KeyboardShortcuts />
+        {browser}
       </>,
     );
 
@@ -62,7 +71,7 @@ describe("KeyboardShortcuts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(dialog()).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(shortcutsItem());
     expect(dialog()).toBeVisible();
   });
   it("ignores ? inside rich editors and custom text boxes", () => {
@@ -83,9 +92,9 @@ describe("KeyboardShortcuts", () => {
   });
 
   it("lets the reader turn the ? shortcut off and remembers the choice", () => {
-    const first = render(<KeyboardShortcuts />);
+    const first = render(browser);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(shortcutsItem());
     const toggle = screen.getByRole("checkbox", { name: "Open this list with the ? key" });
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
@@ -93,19 +102,21 @@ describe("KeyboardShortcuts", () => {
 
     fireEvent.keyDown(document.body, { key: "?" });
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Keyboard shortcuts" })).not.toHaveAttribute(
-      "aria-keyshortcuts",
-    );
+    expect(shortcutsItem()).not.toHaveAttribute("aria-keyshortcuts");
 
     first.unmount();
-    render(<KeyboardShortcuts />);
+    render(browser);
     fireEvent.keyDown(document.body, { key: "?" });
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+    fireEvent.click(shortcutsItem());
+    expect(
+      screen.getByRole("checkbox", { name: "Open this list with the ? key" }),
+    ).not.toBeChecked();
     window.localStorage.clear();
   });
 
-  it("opens from the desktop toolbar when the page has no button", () => {
-    render(<KeyboardShortcuts trigger={false} />);
+  it("opens from the desktop Help menu when the page has no button", () => {
+    render(<KeyboardShortcuts />);
 
     expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
     act(() => {

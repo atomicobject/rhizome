@@ -647,8 +647,7 @@ describe("desktop shell", () => {
     expect(call).toHaveBeenCalledWith("page", { command: "section", section: "ontology" });
     fireEvent.click(screen.getByRole("button", { name: "Open 37 validation issues" }));
     expect(call).toHaveBeenCalledWith("page", { command: "issues" });
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
-    expect(call).toHaveBeenCalledWith("page", { command: "shortcuts" });
+    expect(screen.queryByRole("button", { name: /keyboard shortcuts/i })).toBeNull();
     fireEvent.change(search, { target: { value: "decisions" } });
     fireEvent.submit(search.closest("form")!);
     expect(call).toHaveBeenCalledWith("page", { command: "search", query: "decisions" });

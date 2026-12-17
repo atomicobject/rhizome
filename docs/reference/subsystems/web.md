@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-14
+last-verified: 2026-12-17
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -28,7 +28,7 @@ code-anchors:
 
 - An experience panel reads only its declared params from the active workspace URL, like an experience page. Non-identity params update its existing page and preserve local state.
 
-- Experience node navigation preserves the public GraphQL `structural` selector when normalizing host refs or forming node URLs. The shared global toolbar wraps its section navigation below 980px; narrow experience pages retain access to search and appearance.
+- Experience node navigation preserves the public GraphQL `structural` selector when normalizing host refs or forming node URLs. The shared global toolbar wraps its section navigation below 980px. Browser users can reach Appearance and Keyboard shortcuts through the section menu at every width. Desktop opens the same shortcuts dialog from Help.
 
 
 - Explorer's `/api/v1/graphs/folders` projects the same cached global graph into trimmed file nodes, first-seen undirected file pairs, and nested-type counts. It preserves maximum edge weight separately for note-code and other evidence. Folder placement and expansion stay client-owned; this projection does not introduce another identity resolver or graph cache.

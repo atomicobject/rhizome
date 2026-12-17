@@ -318,6 +318,9 @@ describe("AppShell", () => {
     expect(shell).not.toHaveClass("app-shell--notes");
     expect(screen.getByRole("searchbox", { name: "Search this project" })).toBeVisible();
 
+    expect(screen.queryByRole("button", { name: "Appearance" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
+
     switchSection("Ontology");
     expect(document.querySelector(".app-shell__nav")).toBe(navigation);
     expect(
