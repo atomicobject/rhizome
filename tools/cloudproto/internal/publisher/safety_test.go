@@ -288,26 +288,18 @@ func TestWR08GitattributesInterruptedMergeAndMissingBaseline(t *testing.T) {
 	p.saveBaselineHook = nil
 
 	notePath := filepath.Join(p.Tree(), "note.md")
-	past := time.Now().Add(-10 * time.Second)
-	if err := os.Chtimes(notePath, past, past); err != nil {
+	// With text eol=crlf, Git normalizes both versions to the same blob.
+	// This hides a real byte change without relying on filesystem timestamp precision.
+	localBytes := []byte("line1\nline2\nline3\n")
+	if original, err := os.ReadFile(notePath); err != nil || !bytes.Equal(original, []byte("line1\r\nline2\r\nline3\r\n")) {
+		t.Fatalf("expected CRLF checkout before editing, got %q (%v)", original, err)
+	}
+	if err := os.WriteFile(notePath, localBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(filepath.Join(p.Tree(), ".git", "index"), past, past); err != nil {
-		t.Fatal(err)
-	}
-	runGitRepo(t, p.Tree(), nil, true, "update-index", "--refresh")
-	info, err := os.Stat(notePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(notePath, []byte("LINE1\r\nline2\r\nline3\r\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(notePath, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
-	}
+	runGitRepo(t, p.Tree(), nil, true, "add", "--renormalize", "--", "note.md")
 	if rawStatus, _ := runGitRepo(t, p.Tree(), nil, true, "status", "--porcelain=v2", "-z"); len(rawStatus) != 0 {
-		t.Fatalf("expected git status blind to non-racy same-size CRLF edit, got %q", rawStatus)
+		t.Fatalf("expected Git to normalize the EOL edit, got %q", rawStatus)
 	}
 
 	obs, err := p.Observe(ctx)
@@ -340,7 +332,7 @@ func TestWR08GitattributesInterruptedMergeAndMissingBaseline(t *testing.T) {
 		t.Fatalf("Recover: %v", err)
 	}
 	assertTreeUnchanged(t, retained, before)
-	if got, err := os.ReadFile(filepath.Join(retained, "note.md")); err != nil || !bytes.Equal(got, []byte("LINE1\r\nline2\r\nline3\r\n")) {
+	if got, err := os.ReadFile(filepath.Join(retained, "note.md")); err != nil || !bytes.Equal(got, localBytes) {
 		t.Fatalf("retained note.md mismatch: %q", got)
 	}
 	if st, err := p.Status(ctx); err != nil || st != StatusClean {
