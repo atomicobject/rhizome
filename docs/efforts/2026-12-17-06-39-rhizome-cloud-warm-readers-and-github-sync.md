@@ -33,6 +33,19 @@ US1 covers batches 1, 2 and 5. US2 covers 1 and 5. US3 covers 3 through 5. US4 c
 
 ## Plan
 
+### Go migration amendment
+
+Drew wants to reduce supply chain exposure and runtime complexity. Use Go for all hosted processes, AWS functions, control and publication logic, host tools and the experiment driver. Retain the browser assets and Node-based browser automation. Treat native Git, CGO SQLite, Docker and OS tools as dependencies. Pin Go dependencies and limit them to the processes that need them. Never load Python from Go. Check the final artifacts and entry points for Python dependencies.
+
+1. Keep the existing protocol, Go guests and safety controls. Separate publisher, GitHub access, hosted HTTP, placement, journal and encrypted transport behind [controller contracts](../../tools/cloudproto/internal/hosted/contracts.go). One writer owns each journal. Test with synthetic identities and repositories.
+2. Exercise signed delivery, permission caching, identity and revision fences, checkout preservation, replacement, two Chromium sessions, and the real Docker guest. Retain the v1 mailbox comparison and verify exact results under concurrency.
+3. Port AWS identity, attestation, workload adapters, host preflight, cleanup, rehearsal, budget and recovery. Compare with the earlier offline conformance tests. Keep destructive paths disabled during verification. Test inventories and denials with fixtures. Require explicit scoped safety checks before any future live use.
+4. Retire earlier Python prototypes only after Go parity is demonstrated. Ensure commands, builds, deployment templates, code, tests and operator docs agree. Record exceptions and keep a fallback reference where parity is incomplete. Local and Docker only. No live account, rollout, push or PR.
+
+### One-hour GitHub permission amendment
+
+For US3, use an absolute one-hour cache of positive GitHub decisions on reads, searches and subscriptions to the same active publication. Keep checks at admission and delivery. Revalidate on expiry or a change of credential, subject epoch, binding, reader or revision. Deny if revalidation fails. Invalidate affected permissions as part of processing verified webhook signals. If a signal is lost, a user may retain access for the remaining lifetime. Keep fresh remote checks for reader activation, key release and publication. This supersedes the requirement below to contact GitHub on every warm check. Retain local and Docker testing only.
+
 ### Revision 2
 
 The [runtime watcher](../reference/subsystems/vault-runtime.md) owns local reconciliation. [Web subscriptions](../reference/subsystems/web.md) invalidate consumer state. The experimental reader opens a sealed SQLite index and Markdown bytes. It has neither Git nor a watcher. Keep the real watched checkout and its safe indexing projection in the trusted publisher, outside the untrusted EC2 parent. Keep the reader disposable. The first release allows no user writes. A later write service would need durable unpublished edits and a separate write authorization contract.
@@ -97,6 +110,10 @@ Neon workers own disjoint changes on isolated branches after contract review. In
 
 Drew approved revision 2 after council review on 2026-12-17 with “Approve with local and Docker tests only”. The current user is unconfigured, so the structured approver field is absent.
 
+Drew approved the one-hour amendment on 2026-12-17. He chose a one-hour fallback if notifications fail and confirmed the proposed webhook invalidation, absolute expiry and denial on revalidation failure.
+
+Drew approved the Go migration, including the one-hour cache, local and Docker tests only, and retirement of the earlier Python prototypes after parity is proven.
+
 ## Review Ledger
 
 - council, revision 1. Codex GPT-6.3 Astra 7.5/10. WR-01 through WR-04 require durable recipient selection, conditional revision replacement, per-subject fences and unconditional safe projection. Incorporated in revision 2.
@@ -124,7 +141,7 @@ The [local trial](../../tools/cloudproto/aws/LOCAL.md) joins the GitHub App conn
 
 The [Chromium trial](2026-12-17-06-39-rhizome-cloud-warm-readers-and-github-sync/materials/browser.json) reached generation four. From a signed local push to the expected visible result, an edit took 1.79 seconds, a rename 1.66 seconds and a deletion 1.30 seconds. These are single observations. The unpublished local edit survived byte for byte. A separate subscriber test verified revocation of one user while a peer kept access.
 
-A warm read at the current tip made 12 calls to the GitHub fixture. Two used app credentials and ten used the linked user's token. At [5,000 requests per hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) this gives an upper bound of 500 such reads per hour per user before searches, subscriptions, other clients, pagination or retries. This is a design constraint for any live service. The offline performance comparison omits these calls.
+Before the permission amendment, a warm read at the current tip made 12 calls to the GitHub fixture. Two used app credentials and ten used the linked user's token. At [5,000 requests per hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) this gives an upper bound of 500 such reads per hour per user before searches, subscriptions, other clients, pagination or retries. This is a design constraint for any live service. The offline performance comparison omits these calls.
 
 The local capacity tests simulate up to two four-slot hosts. They exercise the default one-host floor, two empty guests, replenishment at one usable slot, one reserved handoff slot at the cap, a zero floor, fragmented placement and relocation after sustained surplus. With both hosts full except the reserved slot, seven distinct vaults can be active. A guest belongs to one vault and may serve multiple authorized users. No EC2 launch or live fleet sizing was measured.
 

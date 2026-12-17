@@ -23,6 +23,8 @@ No production rollout, real customer content, edits to the team gateway, paid em
 
 ## Requirements
 
+The hosted runtime, Lambdas, host management and experiment harness must run without Python. Keep browser assets and browser automation separate. Preserve the earlier security and recovery behaviors in Go and prove local parity before removing the Python references.
+
 Keep one real watched Git checkout per tracked vault. Preserve local edits, including staged, ignored and untracked content, across restart, refresh and retirement. Only advance clean fast-forwardable checkouts. Never overwrite edits, stash, clean or reset. Independently maintain a service-owned working directory containing only approved regular Markdown blobs from the pinned commit. Rhizome watches and incrementally indexes this projection with trusted settings. Keep all intermediate files, local changes and repository-controlled configuration private. Report conflicts and rewrites explicitly.
 
 ## User Stories
@@ -58,7 +60,7 @@ Keep one real watched Git checkout per tracked vault. Preserve local edits, incl
 #### Acceptance Criteria
 
 - Verify every delivery, bind exact installation, owner, repository and branch, acknowledge only after durable intake, and tolerate redelivery, bursts, missed events, force pushes and out-of-order completions. Check current upstream state at wake and periodically. Update active vaults promptly, prepare recently used snapshots without starting readers, and defer dormant builds until access.
-- Require current read access through the linked person's GitHub App identity in addition to existing gates. Fail closed on unknown permissions, suspension, removal, branch deletion or transferred identity. Recheck before grants and results. Disconnect affected subscriptions without affecting authorized peers. No GitHub credentials in webhook payload logs, readers or indexing jobs.
+- Require current read access through the linked person's GitHub App identity in addition to existing gates. Fail closed on unknown permissions, suspension, removal, branch deletion or transferred identity. Recheck before grants and results. For an active published revision, reuse a successful GitHub user check for at most one hour from the start of validation. Never extend this deadline on use. Invalidate on credential, binding or generation changes and immediately on receipt of a verified removal event. A missed notification permits up to one hour of stale access. Require fresh validation after expiry and deny on failure. Independent identity, local revocation and ownership checks still apply at both boundaries. Reader assignment, key release and publication require fresh GitHub checks. Disconnect affected subscriptions without affecting authorized peers. No GitHub credentials in webhook payload logs, readers or indexing jobs.
 
 ### US4 - Publish coherent changes to open views
 
