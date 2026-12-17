@@ -8,6 +8,7 @@ status: complete
 summary: "Publish and restore encrypted synthetic vaults through AWS Emulator and measure authorized read-only queries."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-local-prototype|SPEC-0148]]"]
 closed-at: "2026-12-16T20:15:13Z"
+pull-requests: ["#265"]
 ---
 
 # Rhizome Cloud local prototype

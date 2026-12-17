@@ -8,6 +8,7 @@ status: complete
 summary: "Open one-use readers from spare capacity and publish verified branch revisions to authorized subscribers."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-warm-readers-and-github-sync|SPEC-0150]]"]
 closed-at: "2026-12-17T16:23:48Z"
+pull-requests: ["#265"]
 ---
 
 # Rhizome Cloud warm readers and GitHub sync

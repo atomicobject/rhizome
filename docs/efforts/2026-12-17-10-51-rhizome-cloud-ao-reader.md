@@ -8,6 +8,7 @@ status: complete
 summary: "Let AO members open authorized GitHub vaults and opt in to bounded model calls from an attested reader."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-ao-reader|SPEC-0151]]"]
 closed-at: "2026-12-17T16:24:14Z"
+pull-requests: ["#265"]
 ---
 
 # Rhizome Cloud AO reader and hosted chat
