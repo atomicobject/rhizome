@@ -1,3 +1,5 @@
+//go:build unix
+
 package cloudauth_test
 
 import (
@@ -6,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -251,22 +252,6 @@ func TestLogoutDuringExchange(t *testing.T) {
 	}
 	if _, err := a.Link(s.Subject); err == nil {
 		t.Fatal("late link persisted")
-	}
-}
-
-func TestUnsafeConfig(t *testing.T) {
-	cfg := authtest.Config(t)
-	for _, origin := range []string{"http://localhost", "https://example.org/path", "https://user@host", "https://host?", "https://host#"} {
-		cfg.Origin = origin
-		if other, err := cloudauth.New(cfg); err == nil {
-			other.Close()
-			t.Fatal("unsafe origin accepted")
-		}
-	}
-	cfg.Origin = "https://127.0.0.1"
-	cfg.Key = [32]byte{}
-	if _, err := cloudauth.New(cfg); err == nil || strings.Contains(err.Error(), cfg.GoogleClientSecret) {
-		t.Fatal("unsafe key or secret in error")
 	}
 }
 

@@ -201,6 +201,12 @@ jobs:
         with:
           node-version: "22"
 
+      # The mailbox tests build the separately pinned relay with GOPROXY=off.
+      - name: Cache dependencies for offline relay builds
+        if: matrix.shard == 'rest' && runner.os == 'Linux'
+        working-directory: tools/cloudproto/aws/relay
+        run: go mod download && go mod verify
+
       - name: Run unit tests
         shell: bash
         env:

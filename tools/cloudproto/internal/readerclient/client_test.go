@@ -60,7 +60,9 @@ func TestBootHelloStateGuardsAndMetrics(t *testing.T) {
 	})
 
 	bootCtx, cancelBoot := context.WithCancel(context.Background())
-	guest, err := New(bootCtx, conn, priv)
+	// Seed the preboot timestamp so a fast hello is measurable even on
+	// a system with coarse timer resolution.
+	guest, err := newClient(bootCtx, conn, priv, clientOptions{prebootStart: time.Now().Add(-time.Second)})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -91,7 +93,7 @@ func TestBootHelloStateGuardsAndMetrics(t *testing.T) {
 	}
 
 	m := guest.Metrics()
-	if m.Preboot <= 0 || m.Open != 1250*time.Microsecond || m.PeakRSSKiB != 4096 || m.ObjectBytes != 0 {
+	if m.Preboot < time.Second || m.Open != 1250*time.Microsecond || m.PeakRSSKiB != 4096 || m.ObjectBytes != 0 {
 		t.Fatalf("unexpected metrics: %+v", m)
 	}
 

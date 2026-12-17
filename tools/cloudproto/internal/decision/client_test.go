@@ -303,8 +303,9 @@ func TestWireMessagesContainOnlyOpaqueIdentifiers(t *testing.T) {
 		if allowed != tc.want {
 			t.Fatalf("decide %+v: got %v, want %v", tc, allowed, tc.want)
 		}
-		if rt <= 0 {
-			t.Fatalf("expected positive roundTrip duration, got %v", rt)
+		// Fast local replies can complete within one clock tick.
+		if rt < 0 {
+			t.Fatalf("negative roundTrip duration: %v", rt)
 		}
 	}
 
