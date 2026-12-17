@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import json
 import os
 import secrets
 import sqlite3
@@ -125,13 +126,15 @@ class Journal:
                 ).fetchone()
             )
 
-    def stage(self, revision, key, ciphertext):
+    def stage(self, revision, key, ciphertext, labels=None):
         digest = hashlib.sha256(ciphertext).hexdigest()
         path = self.root / digest
         if not path.exists():
             private_file(path, ciphertext)
         nonce = os.urandom(12)
-        wrapped = self._wrapper.encrypt(nonce, key, (revision + digest).encode())
+        wrapped = self._wrapper.encrypt(
+            nonce, key + json.dumps(labels or {}).encode(), (revision + digest).encode()
+        )
         return Artifact(revision, digest, nonce + wrapped)
 
     def current(self):
@@ -150,7 +153,7 @@ class Journal:
         key = self._wrapper.decrypt(
             blob[:12], blob[12:], (artifact.revision + artifact.digest).encode()
         )
-        return key, data
+        return key[:32], data, json.loads(key[32:])
 
     def enqueue(self, delivery_id, kind):
         with self.write() as db:

@@ -66,7 +66,9 @@ class Pool:
         self.boots += 1
         guest = Guest(self.boots)
         self.live.add(guest)
-        return SimpleNamespace(guest=guest, release=lambda: self.live.remove(guest))
+        return SimpleNamespace(
+            guest=guest, healthy=True, release=lambda: self.live.remove(guest)
+        )
 
     def maintain(self):
         return []
@@ -85,6 +87,12 @@ class Source:
     def authorize(self, subject, revision):
         if subject not in {"u1", "u2"} or not self.head:
             raise PermissionError()
+
+        if self.head != revision and not self.is_ancestor(revision, self.head):
+            raise PermissionError("wrong lineage")
+
+    def fetch(self, revision):
+        pass
 
     def is_ancestor(self, a, b):
         return a < b and b != REWRITE
@@ -255,7 +263,7 @@ def test_missing_branch_or_link_cannot_use_a_cached_guest(service):
 
 def test_broken_session_is_destroyed_before_next_read(service, monkeypatch):
     service.status("u1")
-    guest, = service.pool.live
+    (guest,) = service.pool.live
     monkeypatch.setattr(guest, "request", Mock(side_effect=EOFError()))
     with pytest.raises(RuntimeError):
         service.read("u1", 1, "id")
@@ -283,3 +291,68 @@ def test_rewrite_fences_queued_build(service, monkeypatch):
     service.refresh("u2")
     assert service.status("u1")["revision"] == REWRITE
     assert service.db.version().lineage == 1
+
+
+def test_real_pool_consolidates_then_replaces_lost_host(tmp_path):
+    from contextlib import ExitStack
+    from itertools import count
+
+    from warm_pool import Pool
+
+    guests = count()
+    clock = [0.0]
+    with ExitStack() as stack:
+        pool = Pool(
+            lambda h, i: Guest(next(guests)),
+            lambda g: None,
+            background=False,
+            clock=lambda: clock[0],
+        )
+        stack.callback(pool.close)
+        services = []
+        for i in range(5):
+            vault = f"vault{i}"
+            db = Journal(tmp_path / vault, vault)
+            stack.callback(db.close)
+            source = Source()
+            svc = HostedVault(
+                db,
+                vault,
+                source,
+                Mock(),
+                source,
+                pool,
+                idle=1800,
+                clock=lambda: clock[0],
+            )
+            stack.callback(svc.close)
+            services.append(svc)
+            pool.maintain()
+            svc.status("u1")
+        assert pool.stats().ready_hosts == 2
+        for svc in services[:3]:
+            svc.close()
+        keep = services[-1]
+        clock[0] = 901
+        for svc in services[3:]:
+            svc.maintain()
+        pool.maintain()
+        assert pool.stats().active_claims == 2
+        assert pool.stats().ready_hosts == 1
+        assert max(svc.db.version().generation for svc in services[3:]) == 2
+        gen = keep.status("u1")["generation"]
+        pool.mark_host_unhealthy(keep._active.host_id)
+        with pytest.raises(RuntimeError):
+            keep.read("u1", gen, "old")
+        assert keep.status("u1")["generation"] > gen
+
+
+def test_silent_subscriptions_do_not_burn_access_budget(service):
+    first = service.status("u1")
+    state = tuple(first[name] for name in ("generation", "revision", "stale", "reason"))
+    service.identity.reset_mock()
+    assert not service.subscription_changed("u1", state)
+    service.identity.authorize.assert_not_called()
+    service.revoke("u1")
+    with pytest.raises(PermissionError):
+        service.subscription_changed("u1", state)

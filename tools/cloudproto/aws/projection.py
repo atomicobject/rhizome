@@ -23,9 +23,10 @@ runtime: {autostart: false}
 
 
 class Projection:
-    def __init__(self, root: Path, checkout, binaries: Path, vault: str):
+    def __init__(self, root: Path, checkout, binaries: Path, vault: str, fetch):
         self.root = root
         self.checkout = checkout
+        self.fetch = fetch
         self.vault = vault
         self.bin = binaries.resolve()
         self.lock = Lock()
@@ -103,7 +104,12 @@ class Projection:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            return (out / "key.bin").read_bytes(), (out / "ciphertext.bin").read_bytes()
+            labels = {"s_" + e["id"]: e["path"].removeprefix("notes/") for e in entries}
+            return (
+                (out / "key.bin").read_bytes(),
+                (out / "ciphertext.bin").read_bytes(),
+                labels,
+            )
 
     def _stop(self):
         proc, self.watcher = self.watcher, None

@@ -41,6 +41,7 @@ class HostedVault:
         self._gate = threading.RLock()
         self._build = threading.Lock()
         self._active = None
+        self._labels = {}
         self._visits = {}
         self._last_sync = float("-inf")
         self._wake = threading.Event()
@@ -79,8 +80,6 @@ class HostedVault:
             raise PermissionError("subject fenced")
         self.identity.authorize(subject, self.vault, operation)
         self.github.authorize(subject, revision)
-        if not self._descends(revision, self.github.tip()):
-            raise PermissionError("revision no longer reachable")
         with self._gate:
             current = self.db.version()
             if self._stop.is_set() or epoch != self.db.subject_epoch(subject):
@@ -96,7 +95,7 @@ class HostedVault:
             self.db.register(
                 lease, guest.fingerprint, guest.challenge, artifact.revision
             )
-            key, data = self.db.load(artifact)
+            key, data, labels = self.db.load(artifact)
 
             def authorize():
                 self._check(subject, epoch, "read", artifact.revision, base)
@@ -111,7 +110,7 @@ class HostedVault:
                 data,
                 authorize,
             )
-            return lease, claim
+            return lease, claim, labels
         except BaseException:
             claim.release()
             raise
@@ -128,6 +127,8 @@ class HostedVault:
             if not re.fullmatch("[0-9a-f]{40}", tip):
                 raise PermissionError("unverified tip")
             self.github.authorize(subject, tip)
+            if self.db.version().revision != tip:
+                self.publisher.fetch(tip)
             self.db.desired(tip, ticket)
             base = self.db.version()
             if (
@@ -150,14 +151,15 @@ class HostedVault:
                     artifact = self.db.current()
                 else:
                     artifact = self.db.stage(tip, *self.publisher.build(tip))
-                lease = ""
+                lease, labels = "", {}
                 if resident or base.lease:
-                    lease, claim = self._prepare(subject, epoch, base, artifact)
+                    lease, claim, labels = self._prepare(subject, epoch, base, artifact)
                 self._check(subject, epoch, "read", tip, base)
                 with self._gate:
                     if self._stop.is_set():
                         raise RuntimeError("controller stopped")
                     self.db.commit(base, artifact, lease, subject, epoch)
+                    self._labels = labels
                     old, self._active = self._active, claim
                     claim = None
             except BaseException:
@@ -168,7 +170,18 @@ class HostedVault:
             if old:
                 old.release()
 
+    def subscription_changed(self, subject, previous):
+        """Local wake-up hint only. Never emit a frame without calling status again."""
+        if self.db.subject_epoch(subject):
+            raise PermissionError("revoked")
+        v = self.db.version()
+        return (
+            not v.lease
+            or (v.generation, v.revision, bool(v.reason), v.reason) != previous
+        )
+
     def status(self, subject):
+        self._detect_loss()
         if not self.db.version().lease:
             self.refresh(subject)
         base = self.db.version()
@@ -194,28 +207,51 @@ class HostedVault:
                 "reason": base.reason,
             }
 
+    def _detect_loss(self):
+        with self._gate:
+            claim = self._active
+        if claim and not claim.healthy:
+            self._retire("host_lost", expected=claim)
+
     def _request(self, subject, generation, operation, value):
+        self._detect_loss()
         with self._gate:
             base, claim = self.db.version(), self._active
             epoch = self.db.subject_epoch(subject)
             if not claim or base.generation != generation:
                 raise RuntimeError("stale generation")
 
-        def authorize():
-            self._check(subject, epoch, operation, base.revision, base)
+        checks = 0
 
-        authorize()
+        def authorize():
+            nonlocal checks
+            self._check(subject, epoch, operation, base.revision, base)
+            checks += 1
+
         try:
             result = claim.guest.request(subject, operation, value, authorize)
         except (EOFError, ConnectionError):
             self._retire("disconnected", expected=claim)
             raise RuntimeError("reader disconnected") from None
-        authorize()
+        # The trusted protocol invokes the two gates immediately before signing
+        # and immediately after opening the authenticated response.
+        if checks < 2:
+            raise PermissionError("missing authorization checkpoint")
         with self._gate:
-            if claim is not self._active or self.db.subject_epoch(subject) != epoch:
+            if (
+                not claim.healthy
+                or claim is not self._active
+                or self.db.subject_epoch(subject) != epoch
+            ):
                 raise RuntimeError("stale response")
             self._visits[subject] = self.clock()
         return result
+
+    def label(self, generation, stable):
+        with self._gate:
+            if generation != self.db.version().generation:
+                raise RuntimeError("stale generation")
+            return self._labels.get(stable, "")
 
     def search(self, subject, generation, query):
         return self._request(subject, generation, "search", query)
@@ -235,6 +271,7 @@ class HostedVault:
         if idle:
             self._retire("idle", expected=idle)
         moves = self.pool.maintain()
+        self._detect_loss()
         relocate = resident and self.vault in moves
         if not visitors or (
             not relocate

@@ -23,7 +23,7 @@
     noteViewer: document.querySelector('[data-testid="note-viewer"]'),
     noteMeta: document.querySelector('[data-testid="note-meta"]'),
     selectedHandle: document.querySelector('[data-testid="selected-handle"]'),
-    selectedStableHandle: document.querySelector('[data-testid="selected-stable-handle"]'),
+
     noteGeneration: document.querySelector('[data-testid="note-generation"]'),
     noteRemoved: document.querySelector('[data-testid="note-removed"]'),
     noteStale: document.querySelector('[data-testid="note-stale"]'),
@@ -157,14 +157,16 @@
 
       const handleLine = document.createElement("span");
       handleLine.className = "result-handle";
-      handleLine.textContent = item.handle;
+      const parts = (item.path || "").split("/");
+      const file = parts.pop();
+      handleLine.textContent = file ? file.replace(/\.md$/i, "").replaceAll("-", " ") : "Note " + (el.searchResults.childElementCount + 1);
 
       const stableLine = document.createElement("span");
       stableLine.className = "result-stable";
-      stableLine.textContent = item.stableHandle;
+      stableLine.textContent = parts.join(" / ");
 
       btn.appendChild(handleLine);
-      btn.appendChild(stableLine);
+      if (stableLine.textContent) btn.appendChild(stableLine);
       btn.addEventListener("click", () => {
         if (state.access !== "authorized" || state.generation === null) return;
         state.selectedHandle = item.handle;
@@ -198,8 +200,8 @@
     }
 
     if (state.selectedStableHandle && state.noteState !== "idle") {
-      el.selectedHandle.textContent = state.selectedHandle || state.selectedStableHandle;
-      el.selectedStableHandle.textContent = state.selectedStableHandle;
+      el.selectedHandle.textContent = state.path || "Published note";
+
       el.noteGeneration.textContent =
         state.noteGeneration === null ? "" : `gen ${state.noteGeneration}`;
       el.noteMeta.hidden = false;
@@ -468,6 +470,7 @@
     state.transientStaleMessage = "";
     state.activeQuery = "";
     state.results = [];
+    state.path = "";
     state.selectedHandle = "";
     state.selectedStableHandle = "";
     state.noteState = "forbidden";
@@ -478,7 +481,7 @@
     clearChildren(el.searchResults);
     clearChildren(el.noteContent);
     el.selectedHandle.textContent = "";
-    el.selectedStableHandle.textContent = "";
+
     el.noteGeneration.textContent = "";
 
     el.accessDenied.textContent =
@@ -666,7 +669,7 @@
     updateStatusChrome();
     renderResultsList();
     if (state.noteState === "loaded" && state.selectedHandle) {
-      el.selectedHandle.textContent = state.selectedHandle;
+
       el.noteViewer.dataset.handle = state.selectedHandle;
     }
   }
@@ -684,6 +687,7 @@
 
     state.selectedHandle = handle;
     state.selectedStableHandle = stable;
+    state.path = "";
     state.noteState = "loading";
     state.noteMessage = "";
     renderResultsList();
@@ -748,6 +752,7 @@
 
     state.noteGeneration =
       typeof res.data.generation === "number" ? res.data.generation : generation;
+    state.path = res.data.path || "";
     state.noteState = "loaded";
     state.noteMessage = "";
     state.transientStaleMessage = "";

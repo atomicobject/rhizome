@@ -977,7 +977,10 @@ class _HostedRequestHandler(BaseHTTPRequestHandler):
             if not isinstance(item, str) or not NOTE_HANDLE_RE.fullmatch(item):
                 raise _map_backend_error(ValueError("backend.search() returned invalid handle"))
             validated_handles.append(item)
-            results.append({"handle": item, "stableHandle": stable_handle_for(item)})
+            stable = stable_handle_for(item)
+            label = getattr(self.server.backend, "label", None)
+            results.append({"handle": item, "stableHandle": stable,
+                            "path": label(generation, stable) if label else ""})
         return {
             "generation": generation,
             "query": query,
@@ -1004,6 +1007,8 @@ class _HostedRequestHandler(BaseHTTPRequestHandler):
             "generation": generation,
             "handle": handle,
             "stableHandle": stable_handle,
+            "path": self.server.backend.label(generation, stable_handle)
+                    if hasattr(self.server.backend, "label") else "",
             "content": content,
             "contentType": "text/markdown; charset=utf-8",
         }
@@ -1160,7 +1165,13 @@ class _HostedRequestHandler(BaseHTTPRequestHandler):
                 if current_subject != subject:
                     return
                 try:
-                    current = _validate_status_dict(self.server.backend.status(subject))
+                    backend = self.server.backend
+                    changed = getattr(backend, "subscription_changed", None)
+                    if (changed is not None and
+                            time.monotonic() - last_write < self.server.heartbeat_interval and
+                            not changed(subject, last_state)):
+                        continue
+                    current = _validate_status_dict(backend.status(subject))
                 except Exception:
                     # Fail closed on PermissionError, LookupError, RuntimeError, or fault:
                     # emit no further metadata and disconnect this subscriber only.
