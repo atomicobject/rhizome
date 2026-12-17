@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -385,6 +386,14 @@ class Claim:
     @property
     def healthy(self) -> bool:
         return not self.released and not self.host_lost
+
+    @contextmanager
+    def activation(self):
+        """Block loss or release only for the controller's local commit."""
+        with self._pool._cond:
+            if not self.healthy or self._pool._claims.get(self.claim_id) is not self:
+                raise HostUnavailableError("replacement is no longer owned")
+            yield
 
     def touch(self) -> None:
         """Record recent reader activity for idle expiration tracking."""

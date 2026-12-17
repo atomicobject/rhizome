@@ -75,7 +75,7 @@ func (f *fakePooledRecipient) Bind(_ context.Context, run, vault string) error {
 	h := sha512.New384()
 	_, _ = h.Write(f.pcr16[:])
 	var data []byte
-	data = appendLPString(data, "rhizome-cloudproto-pcr16-v2")
+	data = appendLPString(data, "rhizome-cloudproto-pcr16-vault-binding-v2")
 	data = appendLPString(data, run)
 	data = appendLPString(data, vault)
 	_, _ = h.Write(data)

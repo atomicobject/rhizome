@@ -7,7 +7,11 @@ import sqlite3
 import subprocess
 import threading
 import time
+from contextlib import nullcontext
 
+from checkout_validate import CheckoutError
+from github_sync import USER_SIGNALS, is_fence_kind
+from protocol import ProtocolError
 from publication import Journal
 
 
@@ -25,8 +29,10 @@ class HostedVault:
         idle=900,
         recent=3600,
         interval=60,
+        linked_users=None,
     ):
         self.db = journal
+        self.linked_users = dict(linked_users or {})
         self.vault = vault
         self.github = github
         self.identity = identity
@@ -43,15 +49,34 @@ class HostedVault:
         self._active = None
         self._labels = {}
         self._visits = {}
+        self._changed_subjects = set()
         self._last_sync = float("-inf")
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._worker = None
         self.last_error = None
 
-    def enqueue(self, delivery_id, kind):
-        if self.db.enqueue(delivery_id, kind):
-            self._wake.set()
+    def enqueue(self, delivery_id, kind, user_id=None):
+        invalidate = is_fence_kind(kind) and kind not in USER_SIGNALS
+        subjects = ()
+        if kind in USER_SIGNALS:
+            subjects = tuple(
+                s
+                for s, uid in self.linked_users.items()
+                if user_id is None or uid == user_id
+            )
+        old = None
+        with self._gate:
+            if not self.db.enqueue(
+                delivery_id, kind, invalidate=invalidate, subjects=subjects
+            ):
+                return
+            self._changed_subjects.update(subjects)
+            if invalidate:
+                old, self._active = self._active, None
+        self._wake.set()
+        if old:
+            old.release()
 
     def fence(self):
         self._retire("access_changed")
@@ -76,7 +101,7 @@ class HostedVault:
         return not old or old == new or self.publisher.checkout.is_ancestor(old, new)
 
     def _check(self, subject, epoch, operation, revision, base):
-        if epoch:
+        if self.db.blocked(subject):
             raise PermissionError("subject fenced")
         self.identity.authorize(subject, self.vault, operation)
         self.github.authorize(subject, revision)
@@ -119,7 +144,7 @@ class HostedVault:
         """Coalesce concurrent opens and take a fresh tip even after a missed notification."""
         with self._build:
             epoch = self.db.subject_epoch(subject)
-            if epoch:
+            if self.db.blocked(subject):
                 raise PermissionError("subject fenced")
             self.identity.authorize(subject, self.vault, "read")
             ticket = self.db.scalar("SELECT dirty FROM binding")
@@ -127,8 +152,19 @@ class HostedVault:
             if not re.fullmatch("[0-9a-f]{40}", tip):
                 raise PermissionError("unverified tip")
             self.github.authorize(subject, tip)
-            if self.db.version().revision != tip:
-                self.publisher.fetch(tip)
+            prior = self.db.version()
+            if prior.revision != tip:
+                try:
+                    self.publisher.fetch(tip)
+                except (
+                    CheckoutError,
+                    OSError,
+                    RuntimeError,
+                    ValueError,
+                    subprocess.SubprocessError,
+                ):
+                    self.db.abort(prior, "fetch_failed")
+                    raise
             self.db.desired(tip, ticket)
             base = self.db.version()
             if (
@@ -150,12 +186,15 @@ class HostedVault:
                 if base.revision == tip:
                     artifact = self.db.current()
                 else:
-                    artifact = self.db.stage(tip, *self.publisher.build(tip))
+                    manifest = (
+                        [] if base.reason == "history_rewritten" else self.db.manifest()
+                    )
+                    artifact = self.db.stage(tip, *self.publisher.build(tip, manifest))
                 lease, labels = "", {}
                 if resident or base.lease:
                     lease, claim, labels = self._prepare(subject, epoch, base, artifact)
                 self._check(subject, epoch, "read", tip, base)
-                with self._gate:
+                with self._gate, claim.activation() if claim else nullcontext():
                     if self._stop.is_set():
                         raise RuntimeError("controller stopped")
                     self.db.commit(base, artifact, lease, subject, epoch)
@@ -163,7 +202,12 @@ class HostedVault:
                     old, self._active = self._active, claim
                     claim = None
             except BaseException:
-                self.db.abort(base, base.reason or "refresh_failed")
+                self.db.abort(
+                    base,
+                    "history_rewritten"
+                    if base.reason == "history_rewritten"
+                    else "refresh_failed",
+                )
                 if claim:
                     claim.release()
                 raise
@@ -172,8 +216,11 @@ class HostedVault:
 
     def subscription_changed(self, subject, previous):
         """Local wake-up hint only. Never emit a frame without calling status again."""
-        if self.db.subject_epoch(subject):
+        if self.db.blocked(subject):
             raise PermissionError("revoked")
+        with self._gate:
+            if subject in self._changed_subjects:
+                return True
         v = self.db.version()
         return (
             not v.lease
@@ -200,6 +247,7 @@ class HostedVault:
             ):
                 raise RuntimeError("missing publication")
             self._visits[subject] = self.clock()
+            self._changed_subjects.discard(subject)
             return {
                 "generation": base.generation,
                 "revision": base.revision,
@@ -295,6 +343,8 @@ class HostedVault:
                     self.last_error = None
                 except (
                     ValueError,
+                    CheckoutError,
+                    ProtocolError,
                     RuntimeError,
                     OSError,
                     sqlite3.Error,

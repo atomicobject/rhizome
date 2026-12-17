@@ -416,6 +416,21 @@ class HostedWebBrowserTests(unittest.TestCase):
         )["value"]
         self.assertEqual(probes, {"edit": 404, "forged": 403, "tool": 403})
 
+    def test_search_conflict_before_event_refetches_open_note(self) -> None:
+        assert self.bridge is not None
+        self.backend.subscription_changed = lambda *args: False
+        pid = self._new_page("tok-alice-browser")
+        self.bridge.call("goto", id=pid, url=f"{self.server.base_url}/")
+        self.bridge.call("wait_attr", id=pid, selector='[data-testid="hosted-app"]', attr="data-stream-state", expected="open")
+        self.bridge.call("fill_role", id=pid, role="searchbox", name="Search published notes", value="Alpha")
+        self.bridge.call("click_role", id=pid, role="button", name="Search")
+        self.bridge.call("click", id=pid, selector='[data-testid="search-result"]')
+        self.bridge.call("wait_text", id=pid, selector='[data-testid="note-content"]', needle="First published note.")
+        self.backend.put_note("stable-alpha", "alpha.md", b"# Alpha new edition")
+        self.backend.advance()
+        self.bridge.call("click_role", id=pid, role="button", name="Search")
+        self.bridge.call("wait_text", id=pid, selector='[data-testid="note-content"]', needle="new edition")
+
     def test_sse_refresh_preserves_selected_note_across_edit_rename_stale_and_removal(self) -> None:
         assert self.bridge is not None
         pid = self._new_page("tok-alice-browser")

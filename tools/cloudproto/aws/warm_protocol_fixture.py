@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 import protocol
 
 TEST_ENVELOPE_LABEL = b"rhizome-cloudproto-test-envelope-v1"
-_PCR16_DOMAIN = b"rhizome-cloudproto-pcr16-v2"
+_PCR16_DOMAIN = b"rhizome-cloudproto-pcr16-vault-binding-v2"
 _ZERO_PCR16 = bytes(48)
 
 __all__ = [

@@ -172,7 +172,7 @@
         state.selectedHandle = item.handle;
         state.selectedStableHandle = item.stableHandle;
         renderResultsList();
-        void openNote(item.handle, state.generation, 0);
+        void openNote(item.stableHandle, state.generation, 0);
       });
       li.appendChild(btn);
       el.searchResults.appendChild(li);
@@ -490,6 +490,12 @@
         ? "Authentication required. Provide a valid rzm_session cookie."
         : "Access forbidden. View cleared.");
     el.accessDenied.hidden = false;
+    if (httpStatus === 403) {
+      state.reconnectTimer = setTimeout(() => {
+        state.reconnectTimer = null;
+        if (state.access === "forbidden") void fullRefresh();
+      }, 30000);
+    }
 
     updateStatusChrome();
     renderResultsList();
@@ -571,6 +577,7 @@
     ) {
       return null;
     }
+    if (state.generation !== null && next.generation < state.generation) return null;
     const prevGen = state.generation;
     const prevRev = state.revision;
     const prevStale = state.stale;
@@ -632,7 +639,12 @@
 
     if (res.status === 409) {
       if (retryCount < MAX_STALE_RETRIES) {
+        const previous = state.generation;
         const refreshed = await fetchStatus();
+        if (refreshed && state.generation !== previous) {
+          await reconcileViewsForCurrentGeneration();
+          return;
+        }
         if (refreshed && state.access === "authorized" && state.generation !== null) {
           await runSearch(trimmed, state.generation, retryCount + 1);
           return;
@@ -726,7 +738,12 @@
 
     if (res.status === 409) {
       if (retryCount < MAX_STALE_RETRIES) {
+        const previous = state.generation;
         const refreshed = await fetchStatus();
+        if (refreshed && state.generation !== previous) {
+          await reconcileViewsForCurrentGeneration();
+          return;
+        }
         if (refreshed && state.access === "authorized" && state.generation !== null) {
           // After a generation advance, always re-resolve through s_<32hex-stable>.
           await openNote(stable, state.generation, retryCount + 1);

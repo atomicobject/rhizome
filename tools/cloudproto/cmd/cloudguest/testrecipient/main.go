@@ -25,7 +25,7 @@ const (
 	maxLineBytes  = 256 << 10
 	maxLabelBytes = 64
 	envelopeLabel = "rhizome-cloudproto-test-envelope-v1"
-	pcr16Domain   = "rhizome-cloudproto-pcr16-v2"
+	pcr16Domain   = "rhizome-cloudproto-pcr16-vault-binding-v2"
 )
 
 type v1HelperRequest struct {

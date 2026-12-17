@@ -1593,6 +1593,10 @@ def _extract_req_positive_int(obj: Any, key: str) -> int | None:
     return val
 
 
+USER_SIGNALS = frozenset({KIND_MEMBER_REMOVED, KIND_MEMBER_EDITED,
+                          KIND_MEMBERSHIP_REMOVED, KIND_ORG_MEMBER_REMOVED, KIND_APP_AUTH_REVOKED})
+
+
 class Webhook:
     """Strict GitHub webhook verifier and dispatcher for one Binding.
 
@@ -1606,8 +1610,8 @@ class Webhook:
         self,
         binding: Binding,
         secret: bytes,
-        enqueue: Callable[[str, str], Any],
-        fence: Callable[[], Any],
+        enqueue: Callable[..., Any],
+        fence: Callable[[], Any] | None,
         *,
         max_body_bytes: int = DEFAULT_MAX_WEBHOOK_BODY_BYTES,
         max_json_depth: int = DEFAULT_MAX_JSON_DEPTH,
@@ -1618,7 +1622,7 @@ class Webhook:
             raise ValueError("secret must be non-empty bytes")
         if not callable(enqueue):
             raise TypeError("enqueue must be callable")
-        if not callable(fence):
+        if fence is not None and not callable(fence):
             raise TypeError("fence must be callable")
         if type(max_body_bytes) is not int or max_body_bytes <= 0:
             raise ValueError("max_body_bytes must be a positive integer")
@@ -1689,9 +1693,19 @@ class Webhook:
 
         kind, should_fence = decision
         try:
-            if should_fence:
-                self._fence()
-            self._enqueue(delivery_id, kind)
+            if self._fence is None:
+                # A local journal can consume the delivery and fence in one transaction.
+                target = payload.get("member")
+                if kind == KIND_APP_AUTH_REVOKED:
+                    target = payload.get("sender")
+                if kind == KIND_ORG_MEMBER_REMOVED and isinstance(payload.get("membership"), dict):
+                    target = payload["membership"].get("user")
+                user_id = _extract_req_positive_int(target, "id") if kind in USER_SIGNALS else None
+                self._enqueue(delivery_id, kind, user_id)
+            else:
+                if should_fence:
+                    self._fence()
+                self._enqueue(delivery_id, kind)
         except Exception:
             return 503
         return 202
@@ -2130,7 +2144,7 @@ class SQSConsumerAdapter:
         queue_url: str,
         binding: Binding,
         on_event: Callable[[str, str], Any],
-        fence: Callable[[], Any],
+        fence: Callable[[], Any] | None,
         *,
         max_messages: int = 10,
         wait_time_seconds: int = 0,
@@ -2139,7 +2153,7 @@ class SQSConsumerAdapter:
             raise ValueError("queue_url must target an SQS FIFO queue (.fifo)")
         if not isinstance(binding, Binding):
             raise TypeError("binding must be a github_sync.Binding")
-        if not callable(on_event) or not callable(fence):
+        if not callable(on_event) or (fence is not None and not callable(fence)):
             raise TypeError("on_event and fence must be callable")
         if type(max_messages) is not int or not (1 <= max_messages <= 10):
             raise ValueError("max_messages must be between 1 and 10")
@@ -2160,7 +2174,7 @@ class SQSConsumerAdapter:
         if not isinstance(body, str) or not isinstance(receipt, str) or not receipt:
             raise ValueError("malformed SQS message")
         envelope = QueueEnvelope.from_json(body, expected_binding_key=self._binding_key)
-        if envelope.fence or is_fence_kind(envelope.kind):
+        if self._fence is not None and (envelope.fence or is_fence_kind(envelope.kind)):
             self._fence()
         self._on_event(envelope.delivery_id, envelope.kind)
         self._sqs.delete_message(QueueUrl=self._queue_url, ReceiptHandle=receipt)

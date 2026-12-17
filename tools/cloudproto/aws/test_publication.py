@@ -1,6 +1,7 @@
 """Failure injection against durable controller state. No cloud services."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -67,7 +68,10 @@ class Pool:
         guest = Guest(self.boots)
         self.live.add(guest)
         return SimpleNamespace(
-            guest=guest, healthy=True, release=lambda: self.live.remove(guest)
+            guest=guest,
+            activation=nullcontext,
+            healthy=True,
+            release=lambda: self.live.remove(guest),
         )
 
     def maintain(self):
@@ -97,7 +101,7 @@ class Source:
     def is_ancestor(self, a, b):
         return a < b and b != REWRITE
 
-    def build(self, revision):
+    def build(self, revision, manifest):
         self.built.append(revision)
         return b"k" * 32, revision.encode()
 
@@ -194,10 +198,10 @@ def test_burst_while_building_makes_progress(service, monkeypatch):
     service.github.head = B
     build = service.publisher.build
 
-    def advance(revision):
+    def advance(revision, manifest):
         service.github.head = C
         service.enqueue("c", "push")
-        return build(revision)
+        return build(revision, manifest)
 
     monkeypatch.setattr(service.publisher, "build", advance)
     service.refresh("u1")
@@ -278,9 +282,9 @@ def test_rewrite_fences_queued_build(service, monkeypatch):
     service.github.head = B
     build = service.publisher.build
 
-    def rewrite(revision):
+    def rewrite(revision, manifest):
         service.github.head = REWRITE
-        return build(revision)
+        return build(revision, manifest)
 
     monkeypatch.setattr(service.publisher, "build", rewrite)
     with pytest.raises(PermissionError):
@@ -356,3 +360,122 @@ def test_silent_subscriptions_do_not_burn_access_budget(service):
     service.revoke("u1")
     with pytest.raises(PermissionError):
         service.subscription_changed("u1", state)
+
+
+def test_member_event_is_deduplicated_without_retiring_a_peer(service):
+    import hashlib
+    import hmac
+    import json
+    import secrets
+
+    from github_sync import Binding, Webhook
+
+    service.linked_users = {"u1": 77, "u2": 78}
+    service.status("u1")
+    service.status("u2")
+    secret = secrets.token_bytes(32)
+    webhook = Webhook(Binding(11, 22, 33, "main"), secret, service.enqueue, None)
+    body = json.dumps(
+        {
+            "installation": {"id": 11},
+            "repository": {"id": 33, "owner": {"id": 22}},
+            "action": "removed",
+            "member": {"id": 77},
+        }
+    ).encode()
+    headers = {
+        "x-github-delivery": "same-id",
+        "x-github-event": "member",
+        "x-hub-signature-256": "sha256="
+        + hmac.digest(secret, body, hashlib.sha256).hex(),
+    }
+    (guest,) = service.pool.live
+    guest.after_request = lambda: webhook(headers, body)
+    with pytest.raises(PermissionError):
+        service.read("u1", 1, "id")
+    assert webhook(headers, body) == 202
+    assert service.db.subject_epoch("u1") == 1
+    assert service.db.subject_epoch("u2") == 0
+    assert service.read("u2", 1, "id") == A.encode()
+    assert service.pool.boots == 1
+
+
+def test_failed_fetch_is_visible_and_retryable(service, monkeypatch):
+    service.status("u1")
+    service.github.head = B
+    with monkeypatch.context() as patch:
+        patch.setattr(service.github, "fetch", Mock(side_effect=RuntimeError()))
+        with pytest.raises(RuntimeError):
+            service.refresh("u1")
+    assert service.status("u1")["reason"] == "fetch_failed"
+    service.maintain()
+    assert service.status("u1")["revision"] == B
+
+
+def test_checkout_error_does_not_stop_following_pushes(service, monkeypatch):
+    import threading
+
+    from checkout_validate import UnsafeTreeError
+
+    service.status("u1")
+    service.github.head = B
+    blocked, recovered = threading.Event(), threading.Event()
+    build = service.publisher.build
+
+    def project(tip, manifest):
+        if tip == B:
+            blocked.set()
+            raise UnsafeTreeError("untrusted content")
+        recovered.set()
+        return build(tip, manifest)
+
+    monkeypatch.setattr(service.publisher, "build", project)
+    service.enqueue("first", "push")
+    service.start()
+    assert blocked.wait(3)
+    service.github.head = C
+    service.enqueue("second", "push")
+    assert recovered.wait(5)
+    with service._build:
+        assert service.status("u1")["revision"] == C
+
+
+def test_replacement_lost_at_commit_does_not_displace_healthy_reader(
+    service, monkeypatch
+):
+    from contextlib import contextmanager
+
+    service.status("u1")
+    before = next(iter(service.pool.live))
+    service.github.head = B
+    acquire = service.pool.acquire
+
+    @contextmanager
+    def unavailable():
+        raise RuntimeError("host vanished during authorization")
+        yield
+
+    def lose(*args, **kwargs):
+        claim = acquire(*args, **kwargs)
+        claim.activation = unavailable
+        return claim
+
+    monkeypatch.setattr(service.pool, "acquire", lose)
+    with pytest.raises(RuntimeError):
+        service.refresh("u1")
+    assert service.pool.live == {before}
+    assert service.read("u1", 1, "id") == A.encode()
+
+
+def test_only_a_committed_manifest_becomes_the_next_baseline(tmp_path):
+    db = Journal(tmp_path, "bound")
+    try:
+        first = [{"path": "notes/chapter.md", "id": "0" * 32, "sha256": "f" * 64}]
+        initial = db.stage(A, b"k" * 32, A.encode(), first)
+        db.commit(db.version(), initial, "", "u1", 0)
+        db.stage(B, b"k" * 32, B.encode(), [])
+        db.abort(db.version(), "bad build")
+        assert db.manifest() == first
+        assert b"chapter.md" not in db.current().wrapped_key
+    finally:
+        db.close()

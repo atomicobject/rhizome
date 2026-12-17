@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS recipients(
     lease TEXT PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL,
     challenge TEXT UNIQUE NOT NULL, lineage INTEGER NOT NULL, revision TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS blocked(subject TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS subjects(subject TEXT PRIMARY KEY, epoch INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS outbox(generation INTEGER PRIMARY KEY, revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, kind TEXT NOT NULL);
@@ -126,14 +127,16 @@ class Journal:
                 ).fetchone()
             )
 
-    def stage(self, revision, key, ciphertext, labels=None):
+    def stage(self, revision, key, ciphertext, manifest=None):
         digest = hashlib.sha256(ciphertext).hexdigest()
         path = self.root / digest
         if not path.exists():
             private_file(path, ciphertext)
         nonce = os.urandom(12)
         wrapped = self._wrapper.encrypt(
-            nonce, key + json.dumps(labels or {}).encode(), (revision + digest).encode()
+            nonce,
+            key + json.dumps(manifest or []).encode(),
+            (revision + digest).encode(),
         )
         return Artifact(revision, digest, nonce + wrapped)
 
@@ -149,13 +152,24 @@ class Journal:
         data = (self.root / artifact.digest).read_bytes()
         if hashlib.sha256(data).hexdigest() != artifact.digest:
             raise ValueError("invalid sealed object")
+        wrapped = self._unwrap(artifact)
+        labels = {
+            "s_" + e["id"]: e["path"].removeprefix("notes/")
+            for e in json.loads(wrapped[32:])
+        }
+        return wrapped[:32], data, labels
+
+    def manifest(self):
+        artifact = self.current()
+        return json.loads(self._unwrap(artifact)[32:]) if artifact.digest else []
+
+    def _unwrap(self, artifact):
         blob = artifact.wrapped_key
-        key = self._wrapper.decrypt(
+        return self._wrapper.decrypt(
             blob[:12], blob[12:], (artifact.revision + artifact.digest).encode()
         )
-        return key[:32], data, json.loads(key[32:])
 
-    def enqueue(self, delivery_id, kind):
+    def enqueue(self, delivery_id, kind, *, invalidate=False, subjects=()):
         with self.write() as db:
             previous = self.scalar(
                 "SELECT kind FROM deliveries WHERE id=?", (delivery_id,)
@@ -165,6 +179,15 @@ class Journal:
                     raise ValueError("delivery collision")
                 return False
             db.execute("INSERT INTO deliveries VALUES(?,?)", (delivery_id, kind))
+            if invalidate:
+                db.execute(
+                    "UPDATE binding SET fence=fence+1,pending='',lease='',reason='access_changed'"
+                )
+            for subject in subjects:
+                db.execute(
+                    "INSERT INTO subjects VALUES(?,1) ON CONFLICT(subject) DO UPDATE SET epoch=epoch+1",
+                    (subject,),
+                )
             db.execute("UPDATE binding SET dirty=dirty+1")
             return True
 
@@ -188,8 +211,12 @@ class Journal:
             self.scalar("SELECT epoch FROM subjects WHERE subject=?", (subject,)) or 0
         )
 
+    def blocked(self, subject):
+        return bool(self.scalar("SELECT 1 FROM blocked WHERE subject=?", (subject,)))
+
     def revoke(self, subject):
         with self.write() as db:
+            db.execute("INSERT OR IGNORE INTO blocked VALUES(?)", (subject,))
             db.execute(
                 "INSERT INTO subjects VALUES(?,1) ON CONFLICT(subject) DO UPDATE SET epoch=epoch+1",
                 (subject,),

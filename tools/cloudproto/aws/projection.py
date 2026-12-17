@@ -44,6 +44,11 @@ class Projection:
             private_file(config, _CONFIG)
         if config.is_symlink() or config.read_bytes() != _CONFIG:
             raise PermissionError("unexpected projection settings")
+        ignore = root / ".rhizome/ignore"
+        if not ignore.exists():
+            private_file(ignore, b"/temp/\n")
+        if ignore.is_symlink() or ignore.read_bytes() != b"/temp/\n":
+            raise PermissionError("unexpected projection ignore rules")
         self.env = {
             "HOME": str(root / "temp"),
             "TMPDIR": str(root / "temp"),
@@ -75,9 +80,11 @@ class Projection:
             self._stop()
             raise
 
-    def build(self, revision: str):
+    def build(self, revision: str, published_manifest):
         with self.lock, tempfile.TemporaryDirectory(dir=self.root / "temp") as work:
-            entries = self.checkout.project(revision, self.root)
+            entries = self.checkout.project(
+                revision, self.root, published_manifest=published_manifest
+            )
             self._sync()
             manifest = Path(work) / "manifest.json"
             private_file(manifest, json.dumps(entries).encode())
@@ -104,11 +111,10 @@ class Projection:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            labels = {"s_" + e["id"]: e["path"].removeprefix("notes/") for e in entries}
             return (
                 (out / "key.bin").read_bytes(),
                 (out / "ciphertext.bin").read_bytes(),
-                labels,
+                entries,
             )
 
     def _stop(self):

@@ -217,7 +217,7 @@ func isASCIILetterOrDigit(r rune) bool {
 }
 
 func isFTSTokenRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r)
+	return unicode.IsLetter(r) || unicode.IsNumber(r)
 }
 
 func extractFTSProbeTokens(s string) (asciiTokens []string, unicodeTokens []string) {

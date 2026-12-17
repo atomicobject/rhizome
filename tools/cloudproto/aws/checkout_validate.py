@@ -86,6 +86,12 @@ class TreeLimits:
     max_tree_bytes: int = DEFAULT_MAX_TREE_BYTES
 
 
+# The runtime skips these directories even when .rhizome/ignore is present.
+# Keep in sync with pkg/vault/ignore.DefaultIgnoreDirnames.
+INFRASTRUCTURE = frozenset({"node_modules", "vendor", "dist", "build", "out", "tmp",
+                            "temp", "venv", "__pycache__", "coverage", "target", "bin"})
+
+
 @dataclass(frozen=True)
 class TreeEntry:
     """One validated regular blob entry from a pinned Git commit tree."""
@@ -98,9 +104,9 @@ class TreeEntry:
     @property
     def is_projected_note(self) -> bool:
         """True if this blob belongs in projection/notes/."""
-        if self.mode != "100644" or not self.path.endswith(".md"):
+        if self.mode != "100644" or not self.path.endswith(".md") or self.path.split("/")[-1] == "CONTEXT.md":
             return False
-        return not any(seg.startswith(".") for seg in self.path.split("/"))
+        return not any(seg.startswith(".") or seg in INFRASTRUCTURE for seg in self.path.split("/"))
 
     @property
     def projection_path(self) -> str:
