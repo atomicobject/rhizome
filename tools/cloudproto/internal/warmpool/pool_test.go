@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
@@ -1923,21 +1924,16 @@ type fixedTestProvider struct {
 func (p *fixedTestProvider) ListHosts(context.Context) ([]HostInfo, error) {
 	p.mu.Lock()
 	p.listCalls++
-	hook := p.listHook
-	p.mu.Unlock()
-	if hook != nil {
-		hook()
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.listErr != nil {
-		return nil, p.listErr
-	}
+	hook, err := p.listHook, p.listErr
 	out := make([]HostInfo, len(p.hosts))
 	for i, h := range p.hosts {
 		out[i] = cloneHostInfo(h)
 	}
-	return out, nil
+	p.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return out, err
 }
 
 func (p *fixedTestProvider) LaunchHost(context.Context, string) (HostInfo, error) {
@@ -1954,7 +1950,7 @@ func (p *fixedTestProvider) TerminateHost(context.Context, string) error {
 	return ErrHostLaunchRefused
 }
 
-func TestFixedHostsReconcileBeforeAdmissionHeadroomAndCoalescing(t *testing.T) {
+func TestFixedHostsReconcileBeforeAdmissionAndPreserveHeadroom(t *testing.T) {
 	clock := newFakeClock(0)
 	tracker := newGuestTracker(false)
 	cap2 := &HostCapacity{Slots: 2, MempoolMiB: 4096, VCPUs: 2}
@@ -2046,7 +2042,7 @@ func TestFixedHostsReconcileBeforeAdmissionHeadroomAndCoalescing(t *testing.T) {
 	prov.listErr = nil
 	prov.mu.Unlock()
 
-	// Concurrent Acquire calls coalesce into a single ListHosts call.
+	// The second admission starts during a list and needs a newer sample.
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var once sync.Once
@@ -2082,8 +2078,8 @@ func TestFixedHostsReconcileBeforeAdmissionHeadroomAndCoalescing(t *testing.T) {
 	prov.listHook = nil
 	deltaCalls := prov.listCalls - beforeCalls
 	prov.mu.Unlock()
-	if deltaCalls != 1 {
-		t.Fatalf("expected 1 coalesced ListHosts call for concurrent acquires, got %d", deltaCalls)
+	if deltaCalls != 2 {
+		t.Fatalf("expected a fresh inventory for the later admission, got %d calls", deltaCalls)
 	}
 	for i, c := range claims {
 		if errs[i] != nil {
@@ -2215,6 +2211,14 @@ func TestCanceledFixedBootKeepsSlotUntilRemoteStop(t *testing.T) {
 }
 
 func TestQueuedAdmissionRechecksSpareAfterHostLoss(t *testing.T) {
+	for _, overlap := range []bool{false, true} {
+		t.Run(fmt.Sprintf("overlap-%t", overlap), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { queuedHostLoss(t, overlap) })
+		})
+	}
+}
+
+func queuedHostLoss(t *testing.T, overlap bool) {
 	cap2 := &HostCapacity{Slots: 2, MempoolMiB: 4096, VCPUs: 2}
 	prov := &fixedTestProvider{hosts: []HostInfo{
 		{HostID: "a", State: "ready", Capacity: cap2},
@@ -2244,6 +2248,7 @@ func TestQueuedAdmissionRechecksSpareAfterHostLoss(t *testing.T) {
 		}
 		held = append(held, c)
 	}
+	time.Sleep(31 * time.Second) // Advance virtual time past the maintenance interval.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	got := make(chan string, 1)
@@ -2255,7 +2260,19 @@ func TestQueuedAdmissionRechecksSpareAfterHostLoss(t *testing.T) {
 		}
 		got <- c.HostID()
 	}()
-	waitUntil(t, time.Second, func() bool { return p.Stats().QueuedOpens == 1 })
+	synctest.Wait()
+	if p.Stats().QueuedOpens != 1 {
+		t.Fatal("expected queued admission")
+	}
+	// Hold back a maintenance response that still shows both hosts alive.
+	release := make(chan struct{})
+	if overlap {
+		sampled := make(chan struct{})
+		var once sync.Once
+		prov.listHook = func() { once.Do(func() { close(sampled); <-release }) }
+		go func() { _, _ = p.Maintain(ctx) }()
+		<-sampled
+	}
 	prov.mu.Lock()
 	prov.hosts[0].State = "terminated"
 	prov.mu.Unlock()
@@ -2264,7 +2281,47 @@ func TestQueuedAdmissionRechecksSpareAfterHostLoss(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	synctest.Wait()
+	close(release)
+	synctest.Wait()
 	if id := <-got; id != "b" || first.Healthy() {
 		t.Fatalf("queued assignment used stale inventory: %s", id)
 	}
+}
+
+func TestAdmissionsShareCheckStartedAfterBothArrive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		prov := &fixedTestProvider{hosts: []HostInfo{{HostID: "only", State: "ready"}}}
+		release := make(chan struct{})
+		var first sync.Once
+		prov.listHook = func() { first.Do(func() { <-release }) }
+		cfg := DefaultConfig()
+		cfg.TargetSpares = 0
+		cfg.FixedHosts, cfg.Background, cfg.Provider = true, false, prov
+		cfg.Boot = newGuestTracker(false).Boot
+		p, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		// Both admissions arrive during maintenance. They need one newer
+		// sample between them, regardless of which reaches the gate first.
+		go func() { _, _ = p.Maintain(t.Context()) }()
+		synctest.Wait()
+		results := make(chan error, 2)
+		for _, id := range []string{"first", "second"} {
+			go func() { _, err := p.Acquire(t.Context(), id, false); results <- err }()
+		}
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if prov.listCalls != 2 {
+			t.Fatalf("expected maintenance and one shared fresh check, got %d", prov.listCalls)
+		}
+	})
 }

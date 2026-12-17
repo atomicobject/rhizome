@@ -118,7 +118,10 @@ func (p *Pool) reconcileHosts(ctx context.Context) bool {
 }
 
 func (p *Pool) reconcileHostsForAcquire(ctx context.Context) error {
-	seen := p.reconcileGen.Load()
+	// An in-flight response may already have sampled a host that has
+	// since gone down. Share only a successful check started after this
+	// request became eligible, with no intervening failed check.
+	seen := p.inventoryStarted.Load()
 	select {
 	case p.reconcileGate <- struct{}{}:
 		defer func() { <-p.reconcileGate }()
@@ -129,7 +132,7 @@ func (p *Pool) reconcileHostsForAcquire(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if p.reconcileGen.Load() > seen {
+	if p.inventoryPassed > seen && p.inventoryPassed == p.inventoryStarted.Load() {
 		return nil
 	}
 	return p.reconcileHostsLocked(ctx)
@@ -140,6 +143,7 @@ func (p *Pool) reconcileHostsLocked(ctx context.Context) error {
 	seqBeforeList := p.hostSeq
 	p.mu.Unlock()
 
+	generation := p.inventoryStarted.Add(1)
 	rawList, err := p.lister.ListHosts(ctx)
 	if err != nil {
 		p.mu.Lock()
@@ -255,6 +259,6 @@ func (p *Pool) reconcileHostsLocked(ctx context.Context) error {
 	for _, dg := range sparesToDestroy {
 		p.discardGuest(dg.hostID, dg.slotIdx, dg.guest)
 	}
-	p.reconcileGen.Add(1)
+	p.inventoryPassed = generation
 	return nil
 }

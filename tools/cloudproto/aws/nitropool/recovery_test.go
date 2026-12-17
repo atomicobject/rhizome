@@ -577,7 +577,7 @@ func TestReconcileAvoidsExcessiveAPICalls(t *testing.T) {
 	}
 	defer func() { _ = rt.Pool.Close() }()
 
-	// Pause DescribeInstances so two concurrent warm-spare acquires coalesce into 1 EC2 API call.
+	// Start the second admission after the first request has reached EC2.
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var once sync.Once
@@ -620,8 +620,8 @@ func TestReconcileAvoidsExcessiveAPICalls(t *testing.T) {
 	cmds.mu.Lock()
 	startDelta := (cmds.startsByHost[hostA] + cmds.startsByHost[hostB]) - beforeStarts
 	cmds.mu.Unlock()
-	if descDelta != 1 || startDelta != 0 {
-		t.Fatalf("expected 1 coalesced DescribeInstances and 0 SSM starts across 2 concurrent warm-spare acquires, got desc=%d starts=%d", descDelta, startDelta)
+	if descDelta != 2 || startDelta != 0 {
+		t.Fatalf("expected a fresh DescribeInstances per staggered admission and 0 SSM starts, got desc=%d starts=%d", descDelta, startDelta)
 	}
 	for i, cl := range claims {
 		if errs[i] != nil {

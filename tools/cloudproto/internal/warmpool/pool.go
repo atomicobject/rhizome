@@ -25,7 +25,8 @@ type Pool struct {
 	reconcileGate     chan struct{}
 	nextInventory     time.Time
 	inventoryOK       bool
-	reconcileGen      atomic.Uint64
+	inventoryStarted  atomic.Uint64
+	inventoryPassed   uint64 // protected by reconcileGate
 	mu                sync.Mutex
 	notifyCh          chan struct{}
 	closed            bool
