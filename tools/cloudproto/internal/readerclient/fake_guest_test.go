@@ -595,12 +595,6 @@ func (p *maliciousRelayProxy) injectToGuest(payload []byte) error {
 	return writeFrame(p.guestStream, payload)
 }
 
-func (p *maliciousRelayProxy) injectToClient(payload []byte) error {
-	p.clientMu.Lock()
-	defer p.clientMu.Unlock()
-	return writeFrame(p.clientPeer, payload)
-}
-
 func (p *maliciousRelayProxy) dropClientSide() {
 	_ = p.clientPeer.Close()
 }

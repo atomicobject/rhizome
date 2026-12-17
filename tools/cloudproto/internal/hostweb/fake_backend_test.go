@@ -78,17 +78,6 @@ func (b *fakeBackend) stableID(name string) string {
 	return hex32("stable:" + name)
 }
 
-func (b *fakeBackend) handleFor(name string, gen int64) string {
-	b.mu.Lock()
-	if gen == 0 {
-		gen = b.generation
-	}
-	b.mu.Unlock()
-	sid := b.stableID(name)
-	oid := hex32(fmt.Sprintf("open:%d:%s", gen, sid))
-	return fmt.Sprintf("n_%s_%s", oid, sid)
-}
-
 func (b *fakeBackend) stableHandleFor(name string) string {
 	return "s_" + b.stableID(name)
 }
@@ -132,12 +121,6 @@ func (b *fakeBackend) setStale(stale bool, reason string) {
 func (b *fakeBackend) revoke(subject string) {
 	b.mu.Lock()
 	delete(b.allowedSubjects, subject)
-	b.mu.Unlock()
-}
-
-func (b *fakeBackend) allow(subject string) {
-	b.mu.Lock()
-	b.allowedSubjects[subject] = true
 	b.mu.Unlock()
 }
 

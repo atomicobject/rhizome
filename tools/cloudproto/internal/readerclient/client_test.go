@@ -702,7 +702,7 @@ func TestInProcessRealConfidentialPooledGuestAndMaliciousRelay(t *testing.T) {
 		t.Fatalf("Open real confidential.PooledGuest: %v", err)
 	}
 
-	c2g, g2c := proxy.snapshotCaptured()
+	c2g, _ := proxy.snapshotCaptured()
 	foundRaw := false
 	for _, f := range c2g {
 		if bytes.Equal(f, ctA1) {
@@ -738,7 +738,7 @@ func TestInProcessRealConfidentialPooledGuestAndMaliciousRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c2g, g2c = proxy.snapshotCaptured()
+	c2g, g2c := proxy.snapshotCaptured()
 	canaries := [][]byte{[]byte(probes[0].query), []byte(`"u0"`), []byte("Synthetic Note 00000")}
 	for _, frame := range append(c2g, g2c...) {
 		if bytes.Equal(frame, ctA1) {

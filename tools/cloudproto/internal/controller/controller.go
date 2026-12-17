@@ -55,7 +55,7 @@ type Controller struct {
 
 func New(cfg Config) (*Controller, error) {
 	b := cfg.Binding
-	if cfg.Source == nil || cfg.Publisher == nil || cfg.Policy == nil || cfg.Envelopes == nil || cfg.Pool == nil || cfg.Vault == "" || cfg.Run == "" || b.InstallationID <= 0 || b.OwnerID <= 0 || b.RepoID <= 0 || b.Branch == "" {
+	if cfg.Source == nil || cfg.Source.Binding() != b || cfg.Publisher == nil || cfg.Policy == nil || cfg.Envelopes == nil || cfg.Pool == nil || cfg.Vault == "" || cfg.Run == "" || b.InstallationID <= 0 || b.OwnerID <= 0 || b.RepoID <= 0 || b.Branch == "" {
 		return nil, hosted.ErrDenied
 	}
 	if cfg.Now == nil {

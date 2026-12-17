@@ -479,3 +479,14 @@ func assertReadCall(t *testing.T, backend *fakeBackend, subject string, gen int6
 	}
 	t.Fatalf("expected backend call %#v, got %#v", want, backend.snapshotCalls())
 }
+
+func (b *fakeBackend) handleFor(name string, gen int64) string {
+	b.mu.Lock()
+	if gen == 0 {
+		gen = b.generation
+	}
+	b.mu.Unlock()
+	sid := b.stableID(name)
+	oid := hex32(fmt.Sprintf("open:%d:%s", gen, sid))
+	return fmt.Sprintf("n_%s_%s", oid, sid)
+}

@@ -69,6 +69,8 @@ type Link struct {
 	Expires     time.Time
 }
 type Source interface {
+	Binding() Binding
+	InvalidateInstallationToken()
 	Link(subject string) (Link, error)
 	Authorize(ctx context.Context, subject, revision string, link Link) error
 	Tip(context.Context) (string, error)

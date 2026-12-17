@@ -31,6 +31,10 @@ type fake struct {
 	links                                                            map[string]hosted.Link
 }
 
+func (f *fake) Binding() hosted.Binding {
+	return hosted.Binding{InstallationID: 1, OwnerID: 2, RepoID: 3, Branch: "main"}
+}
+func (f *fake) InvalidateInstallationToken()        {}
 func (f *fake) Link(s string) (hosted.Link, error)  { return f.links[s], nil }
 func (f *fake) Tip(context.Context) (string, error) { return f.tip, nil }
 func (f *fake) Authorize(_ context.Context, subject, revision string, link hosted.Link) error {

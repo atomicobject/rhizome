@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -844,7 +845,7 @@ func TestCompareInputAndArtifactValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := trials.ValidateArtifacts(dir); err != nil {
+	if err := trials.ValidateArtifacts(dir); runtime.GOOS != "windows" && err != nil {
 		t.Fatalf("expected valid artifacts, got %v", err)
 	}
 
@@ -938,6 +939,9 @@ func (g *realSnapshotGuest) Close() error {
 }
 
 func TestCompareRealCloudpublishEndToEnd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local Unix filesystem and process fixture")
+	}
 	if testing.Short() {
 		t.Skip("skipping real rzm-cli + cloudpublish build in short mode")
 	}

@@ -4,6 +4,7 @@ package controller
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,4 +147,79 @@ func TestPushArrivingDuringBuildIsRetained(t *testing.T) {
 		t.Fatal(err)
 	}
 	read(t, c, "alice", 2, revB)
+}
+
+func TestRecipientRaceAndInterruptedRelease(t *testing.T) {
+	c, _, cfg := setup(t)
+	v := c.current
+	winners := make(chan int, 2)
+	for i := range 2 {
+		go func() {
+			finger := strings.Repeat(string(rune('a'+i)), 64)
+			err := c.j.register(t.Context(), v, "pending", finger, strings.Repeat(string(rune('c'+i)), 64), revA)
+			if err != nil {
+				winners <- -1
+				return
+			}
+			winners <- i
+		}()
+	}
+	a, b := <-winners, <-winners
+	if (a < 0) == (b < 0) {
+		t.Fatal("expected one durable registration", a, b)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wrong := cfg
+	wrong.Binding.RepoID++
+	if other, e := New(wrong); e == nil {
+		_ = other.Close()
+		t.Fatal("reassigned journal to another repository")
+	}
+	next, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	i := max(a, b)
+	fingerprint := strings.Repeat(string(rune('a'+i)), 64)
+	challenge := strings.Repeat(string(rune('c'+i)), 64)
+	for _, pair := range [][2]string{{fingerprint, strings.Repeat("0", 64)}, {strings.Repeat("1", 64), challenge}} {
+		if err = next.j.register(t.Context(), next.current, "replay", pair[0], pair[1], revA); err == nil {
+			t.Fatal("accepted spent boot material")
+		}
+	}
+	if _, err = next.j.commit(v, artifact{revision: revA}, "pending", 1); err == nil {
+		t.Fatal("old owner could publish after restart")
+	}
+	openA(t, next)
+}
+
+func TestHandoffBetweenGrantAndDelivery(t *testing.T) {
+	c, f, _ := setup(t)
+	openA(t, c)
+	f.afterRequest = func() {
+		f.afterRequest = nil
+		f.tip = revB
+		if err := c.Refresh(t.Context(), "bob"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(t, c, "alice", 1, "")
+	read(t, c, "alice", 2, revB)
+}
+
+func TestMissedInvalidationAndFailedValidation(t *testing.T) {
+	c, f, _ := setup(t)
+	openA(t, c)
+	f.denied = true
+	f.now = f.now.Add(time.Hour - time.Second)
+	read(t, c, "alice", 1, revA)
+	f.afterRequest = func() { f.now = f.now.Add(time.Second) }
+	read(t, c, "alice", 1, "")
+	f.afterRequest = nil
+	f.now = f.now.Add(-time.Minute)
+	read(t, c, "alice", 1, "")
+	read(t, c, "bob", 1, revA)
 }

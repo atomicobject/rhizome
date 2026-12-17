@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 )
@@ -147,12 +146,12 @@ func openRegularNoFollow(root *os.Root, name string) (*os.File, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: staged object path is not a regular file", ErrRelayIntegrity)
 	}
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY|noFollow, 0)
 	if err != nil {
 		return nil, fmt.Errorf("%w: staged object inaccessible: %v", ErrRelayIntegrity, err)
 	}
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
+	if err != nil || !st.Mode().IsRegular() || !os.SameFile(fi, st) {
 		_ = f.Close()
 		return nil, fmt.Errorf("%w: staged object path is not a regular file", ErrRelayIntegrity)
 	}
@@ -208,7 +207,7 @@ func stageImmutableObject(root *os.Root, data []byte, digest string) (bool, erro
 		return false, fmt.Errorf("%w: generate stage temp name: %v", ErrRelay, err)
 	}
 	tmpName := ".stage-" + hex.EncodeToString(rnd[:]) + ".tmp"
-	f, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	f, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, 0o600)
 	if err != nil {
 		return false, fmt.Errorf("%w: create stage temp file: %v", ErrRelay, err)
 	}

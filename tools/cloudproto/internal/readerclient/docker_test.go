@@ -796,3 +796,15 @@ func TestRealScratchDockerMaliciousRelayConcurrencyAndCanaryScan(t *testing.T) {
 		}
 	})
 }
+
+func (p *maliciousRelayProxy) injectToClient(payload []byte) error {
+	p.clientMu.Lock()
+	defer p.clientMu.Unlock()
+	return writeFrame(p.clientPeer, payload)
+}
+
+func registerTestMainCleanup(fn func()) {
+	testMainCleanupsMu.Lock()
+	testMainCleanups = append(testMainCleanups, fn)
+	testMainCleanupsMu.Unlock()
+}

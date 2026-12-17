@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -66,12 +67,6 @@ var (
 	testMainCleanups   []func()
 )
 
-func registerTestMainCleanup(fn func()) {
-	testMainCleanupsMu.Lock()
-	testMainCleanups = append(testMainCleanups, fn)
-	testMainCleanupsMu.Unlock()
-}
-
 func TestMain(m *testing.M) {
 	code := m.Run()
 	testMainCleanupsMu.Lock()
@@ -90,6 +85,9 @@ func TestMain(m *testing.M) {
 }
 
 func buildTestCLI(t *testing.T) string {
+	if runtime.GOOS == "windows" {
+		t.Skip("local Unix filesystem and process fixture")
+	}
 	t.Helper()
 	sharedCLIOne.Do(func() {
 		root := findRepoRoot(t)
@@ -264,6 +262,9 @@ func (c *countingWriteCloser) written() int64 {
 }
 
 func TestObjectWriterPublishAndSubstitutionPatterns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local Unix filesystem and process fixture")
+	}
 	objDir := filepath.Join(t.TempDir(), "objects")
 	buf := &bytes.Buffer{}
 	writer, err := NewObjectWriter(nopWriteCloser{buf}, objDir)
@@ -418,6 +419,9 @@ func TestObjectWriterLargeChunkedStreamingMatchAndDiverge(t *testing.T) {
 }
 
 func TestObjectWriterSecurityAndPoisoning(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local Unix filesystem and process fixture")
+	}
 	tmp := t.TempDir()
 	realDir := filepath.Join(tmp, "real")
 	if err := os.Mkdir(realDir, 0o700); err != nil {
@@ -539,6 +543,9 @@ func TestBuildRelayCommandValidation(t *testing.T) {
 }
 
 func TestGoRelayPooledWithObjectWriterAndRealGuestEndToEnd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local Unix filesystem and process fixture")
+	}
 	relayBin := buildTestRelay(t)
 	objDir := filepath.Join(t.TempDir(), "objects")
 	if err := os.Mkdir(objDir, 0o700); err != nil {
@@ -755,6 +762,9 @@ func TestGoRelayPooledWithObjectWriterAndRealGuestEndToEnd(t *testing.T) {
 }
 
 func TestGoRelayPooledTamperedSymlinkAndHostileGuestFailClosed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local Unix filesystem and process fixture")
+	}
 	relayBin := buildTestRelay(t)
 	snap := bytes.Repeat([]byte("RCSP\x01GENUINE_CIPHERTEXT_"), 512)
 

@@ -207,6 +207,9 @@ func (c *Controller) Enqueue(ctx context.Context, d hosted.Delivery) error {
 		old = c.detachLocked("access_changed", false)
 	}
 	c.mu.Unlock()
+	if d.Scope == hosted.InvalidateBinding {
+		c.source.InvalidateInstallationToken()
+	}
 	select {
 	case c.wake <- struct{}{}:
 	default:
