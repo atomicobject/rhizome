@@ -1182,6 +1182,26 @@ def test_close_failure_reports_residue_and_retries_cleanly(offline_env):
     assert f"{state.run}-direct" not in state.stacks
 
 
+def test_host_agent_reports_only_the_failed_start_stage(tmp_path, monkeypatch, capsys):
+    host = host_agent_mod
+    monkeypatch.setattr(host, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(host, "run_preflight", lambda cfg: {"ok": True, "mempool_free_bytes": 2**31})
+    monkeypatch.setattr(host.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(
+        [], 1, stderr="sensitive upstream error"
+    ))
+    config = tmp_path / "config.json"
+    config.write_text("{}")
+    assert host.main([
+        "start", "--host-config", str(config), "--handle", "handle", "--vault", "alpha",
+        "--issuer", "issuer", "--eif-s3-key", "private-object", "--eif-sha256", "a" * 64,
+        "--mem-mib", "1024", "--vcpu-count", "1", "--cpu-overcommit", "1",
+        "--bucket", "private-bucket", "--region", "us-east-1",
+    ]) == 1
+    output = capsys.readouterr()
+    assert json.loads(output.out) == {"ok": False, "error": "image_fetch"}
+    assert output.err == ""
+
+
 def test_host_agent_firecracker_config_and_preflight(tmp_path: Path):
     cfg = host_agent_mod.build_firecracker_config(
         eif_path="/var/lib/rhizome-direct/images/abc.eif",
@@ -1193,7 +1213,7 @@ def test_host_agent_firecracker_config_and_preflight(tmp_path: Path):
     assert cfg["boot-source"] == {"kernel_image_path": "/var/lib/rhizome-direct/images/abc.eif"}
     assert cfg["enclave"] == {"debug_mode": False, "direct_mode": False, "cpu_overcommit": False}
     assert cfg["vsock"]["dmb_size_mib"] == 16
-    assert "drives" not in cfg
+    assert cfg["drives"] == []
     assert "network-interfaces" not in cfg
     assert "entropy" not in cfg
 

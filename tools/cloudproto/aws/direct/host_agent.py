@@ -44,6 +44,10 @@ _KERNEL_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)-(\d+)\.(\d+)\.amzn2023")
 _HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,96}$")
 
 
+class SandboxStartError(RuntimeError):
+    """Only fixed stage identifiers may cross the SSM boundary."""
+
+
 def parse_al2023_kernel_version(release: str) -> tuple[int, int, int, int, int] | None:
     match = _KERNEL_RE.match(release.strip())
     if not match:
@@ -99,6 +103,7 @@ def build_firecracker_config(
         "boot-source": {
             "kernel_image_path": eif_path,
         },
+        "drives": [],
         "machine-config": {
             "vcpu_count": vcpu_count,
             "mem_size_mib": mem_size_mib,
@@ -484,11 +489,11 @@ def _download_eif(bucket: str, key: str, expected_sha256: str, region: str) -> P
     )
     if proc.returncode != 0:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"failed to fetch EIF from s3://{bucket}/{key}: {proc.stderr.strip()}")
+        raise SandboxStartError("image_fetch")
     actual = sha256_file(tmp)
     if actual != expected_sha256:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"EIF SHA-256 mismatch: expected {expected_sha256}, got {actual}")
+        raise SandboxStartError("image_digest")
     os.replace(tmp, target)
     return target
 
@@ -554,9 +559,7 @@ def start_sandbox(args: argparse.Namespace) -> dict:
             health_doc: dict | None = None
             while time.monotonic() < deadline:
                 if fc_proc.poll() is not None:
-                    raise RuntimeError(
-                        f"firecracker exited before guest became ready (rc={fc_proc.returncode})"
-                    )
+                    raise SandboxStartError("firecracker_exit")
                 if Path(vsock_uds).exists():
                     health_doc = probe_guest_health(vsock_uds, VSOCK_HEALTH_PORT, timeout=1.0)
                     if (
@@ -568,7 +571,7 @@ def start_sandbox(args: argparse.Namespace) -> dict:
                         break
                 time.sleep(0.1)
             else:
-                raise RuntimeError("timed out waiting for Nitro Sandbox guest NSM/cloudguest readiness")
+                raise SandboxStartError("guest_readiness_timeout")
 
             bridge_proc = subprocess.Popen(
                 [
@@ -598,7 +601,7 @@ def start_sandbox(args: argparse.Namespace) -> dict:
                     break
                 time.sleep(0.05)
             else:
-                raise RuntimeError("timed out waiting for host bridge socket")
+                raise SandboxStartError("bridge_timeout")
 
             relay_proc = subprocess.Popen(
                 [
@@ -623,7 +626,7 @@ def start_sandbox(args: argparse.Namespace) -> dict:
             started_pids.append(relay_proc.pid)
             time.sleep(0.2)
             if relay_proc.poll() is not None:
-                raise RuntimeError(f"/relay exited immediately (rc={relay_proc.returncode})")
+                raise SandboxStartError("relay_exit")
 
         state = {
             "handle": args.handle,
@@ -755,6 +758,9 @@ def main(argv: list[str] | None = None) -> int:
             bridge.bind()
             bridge.serve_forever()
             return 0
+    except SandboxStartError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return 1
     except Exception as exc:  # noqa: BLE001 - redact arbitrary host failures
         print(json.dumps({"ok": False, "error": type(exc).__name__}))
         return 1
