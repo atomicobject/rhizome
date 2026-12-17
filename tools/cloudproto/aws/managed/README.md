@@ -1,6 +1,25 @@
 # Amazon ECS Managed Instances confidential sandbox adapter
 
-`tools/cloudproto/aws/managed.py` implements the `CONFIDENTIAL_SANDBOX` launch, scaling, and teardown adapter for SPEC-0149 on Amazon ECS Managed Instances. All AWS resources carry the `<run>` prefix (`rzm-<12 lowercase hex>`) and the tag `RunId=<run>`.
+`github.com/atomicobject/rhizome/tools/cloudproto/aws/managed` (`package managed`) implements the `CONFIDENTIAL_SANDBOX` launch, scaling, retirement rehearsal, and teardown adapter for SPEC-0149 on Amazon ECS Managed Instances using pinned AWS Go SDK v2 clients. `tools/cloudproto/aws/managed.py` remains beside it as the earlier Python reference until parity retirement completes. All AWS resources carry the `<run>` prefix (`rzm-<12 lowercase hex>`) and the tag `RunId=<run>`.
+
+## Go module API and embedded assets
+
+The nested Go module in `tools/cloudproto/aws/managed/go.mod` embeds the untouched template and asset files (`stack.yaml`, `Dockerfile.reader`, `Dockerfile.pause`, `Dockerfile.genpolicy`, `pause.go`, and `nitro-sandboxes-runtime-v1.pub`) with `//go:embed`. It calls AWS services directly through pinned AWS Go SDK v2 interfaces (`STSAPI`, `IAMAPI`, `EC2API`, `CFNAPI`, `ECRAPI`, `ECSAPI`, `LambdaAPI`) without shelling out to the AWS CLI or Python.
+
+Primary adapter API:
+
+- `New(cfg aws.Config, run, account, bucket string, network map[string]string, artifactsDir string, opts ...Option) (*Managed, error)` validates inputs and builds the run-scoped adapter.
+- `(*Managed).Create(ctx)` validates static Linux ARM64 artifacts, checks STS account ownership and service-linked roles, verifies the R2 `/28` host subnet cap, selects an eligible Graviton Nitro instance type, creates or reconciles `<run>-managed`, verifies the capacity provider and stack role boundaries, and builds and pushes digest-pinned reader and pause images.
+- `(*Managed).Prepare(ctx, vault, issuerHex)` reconciles the vault-scoped IAM role and permissions boundary, runs the verified `ecs-nitro-sandbox-genpolicy` container, registers the `CONFIDENTIAL_SANDBOX` task definition, verifies AWS-returned invariants, and returns `{"pcr17", "pcr8_service_name"}`.
+- `(*Managed).Start(ctx, vault)`, `Stop(ctx, handle)`, `Healthy(ctx, handle)`, `Floor(ctx, n)`, `Hosts(ctx)`, and `Close(ctx)` manage task execution, host-floor reservation tasks, health checks, and dependency-ordered cleanup.
+- `CheckServiceLinkedRoles`, `PhysicalHostCount`, `VerifyGenpolicyBundle`, `ValidateArtifactsDir`, `RetireReservation`, and `(*Managed).RehearseRetirement` expose prerequisite checks and scoped reservation retirement rehearsal.
+
+Run the offline test suite from this directory:
+
+```sh
+cd tools/cloudproto/aws/managed
+go test -race -v ./...
+```
 
 ## Prerequisites
 
