@@ -815,3 +815,76 @@ func TestUncertainBootCannotSpendReplacementSlot(t *testing.T) {
 		})
 	}
 }
+
+type delayedStop struct {
+	*multiCommands
+	entered, release chan struct{}
+}
+
+func (s *delayedStop) SendCommand(ctx context.Context, in *ssm.SendCommandInput, opts ...func(*ssm.Options)) (*ssm.SendCommandOutput, error) {
+	if strings.Contains(in.Parameters["commands"][0], " stop ") {
+		close(s.entered)
+		<-s.release
+	}
+	return s.multiCommands.SendCommand(ctx, in, opts...)
+}
+
+func TestCancelDuringHelloDoesNotWaitForStop(t *testing.T) {
+	c, cfg := fixture(t)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cmds := &delayedStop{newMultiCommands(host), make(chan struct{}), make(chan struct{})}
+	d := offlineDirectWith(t, c, inventory{}, cmds)
+	if _, err := d.AttachPreparedHosts([]string{host}); err != nil {
+		t.Fatal(err)
+	}
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := warmpool.DefaultConfig()
+	p.FixedHosts, p.TargetSpares, p.MaxHosts = true, 0, 1
+	p.Provider = &fixedHosts{d: d, hosts: []warmpool.HostInfo{{HostID: host, State: "ready"}}}
+	p.Boot = boot(d, map[string]netip.AddrPort{host: mustAddrPort(t, ln.Addr().String())}, cfg, key)
+	pool, err := warmpool.New(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		close(cmds.release)
+		if err := pool.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := pool.Acquire(ctx, "cold", false); result <- err }()
+	context.AfterFunc(ctx, func() { _ = ln.Close() })
+	conn, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := hostagent.RecvLineBounded(conn, 98); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case <-cmds.entered:
+	case <-time.After(time.Second):
+		t.Fatal("stop was never attempted")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) || pool.Stats().DestroyingSlots != 1 {
+			t.Fatal("lost cleanup or cancellation", err, pool.Stats())
+		}
+	case <-time.After(time.Second):
+		t.Error("canceled hello waited for remote stop")
+	}
+}

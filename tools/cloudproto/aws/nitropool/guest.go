@@ -58,7 +58,10 @@ type guest struct {
 }
 
 func (g *guest) Close() error {
-	err := g.Client.Close()
+	var err error
+	if g.Client != nil {
+		err = g.Client.Close()
+	}
 	return errors.Join(err, stop(g.d, g.handle))
 }
 
@@ -66,13 +69,6 @@ func stop(d *direct.Direct, handle string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	return d.Stop(ctx, handle)
-}
-
-func stopAfterFailure(d *direct.Direct, handle string, cause error) error {
-	if err := stop(d, handle); err != nil {
-		return errors.Join(warmpool.ErrSlotReserved, err, cause)
-	}
-	return cause
 }
 
 func boot(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, signer ed25519.PrivateKey) func(context.Context, string, int) (hosted.Guest, error) {
@@ -89,19 +85,21 @@ func boot(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, si
 			}
 			return nil, err
 		}
+		g := &guest{d: d, handle: handle}
 		conn, err := stream.Dial(ctx, cfg, hosts[id], handle)
 		if err != nil {
-			return nil, stopAfterFailure(d, handle, err)
+			return g, err
 		}
 		client, err := readerclient.New(ctx, conn, signer)
 		if err != nil {
 			conn.Close()
-			return nil, stopAfterFailure(d, handle, err)
+			return g, err
 		}
 		reader, ok := client.(*readerclient.Client)
 		if !ok {
-			return nil, stopAfterFailure(d, handle, errors.Join(hosted.ErrDenied, client.Close()))
+			return g, errors.Join(hosted.ErrDenied, client.Close())
 		}
-		return &guest{Client: reader, d: d, handle: handle}, nil
+		g.Client = reader
+		return g, nil
 	}
 }

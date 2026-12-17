@@ -14,6 +14,7 @@ type admitKind uint8
 
 const (
 	admitWait admitKind = iota
+	admitRecheck
 	admitClaimed
 	admitBootClaim
 )
@@ -150,7 +151,7 @@ func fullerHost(aActive, aEff, aNonFree, aSeq, bActive, bEff, bNonFree, bSeq int
 	return aSeq < bSeq
 }
 
-func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]struct{}, now time.Time) admitOutcome {
+func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]struct{}, now time.Time, recheck bool) admitOutcome {
 	totalUncommitted := p.uncommittedEligibleSlotsLocked(nil)
 	eligibleUncommitted := p.uncommittedEligibleSlotsLocked(exclude)
 	queuedReplacements := 0
@@ -186,6 +187,9 @@ func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]s
 	}
 
 	if h, s := p.pickFullestReadyHostLocked(slotReadySpare, exclude); h != nil {
+		if recheck {
+			return admitOutcome{kind: admitRecheck}
+		}
 		claim := p.installClaimLocked(h, s, vault, s.guest, s.guestSeq, replacing, now, true)
 		return admitOutcome{kind: admitClaimed, claim: claim}
 	}
@@ -205,6 +209,9 @@ func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]s
 	}
 
 	if h, s := p.pickFullestReadyHostLocked(slotFree, exclude); h != nil {
+		if recheck {
+			return admitOutcome{kind: admitRecheck}
+		}
 		s.state = slotBootingClaim
 		s.vault = vault
 		s.replacing = replacing

@@ -39,31 +39,12 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 
 	fakeDeadline := p.now().Add(effectiveTimeout)
 	wallDeadline := time.Now().Add(effectiveTimeout)
-	if p.cfg.FixedHosts && p.lister != nil {
-		// Admission includes the wait for fresh inventory. Zero still
-		// permits an immediately available claim without queueing.
-		if effectiveTimeout > 0 {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithDeadline(ctx, wallDeadline)
-			defer cancel()
-		}
-		p.mu.Lock()
-		closed := p.closed
-		p.mu.Unlock()
-		if closed {
-			return nil, ErrClosed
-		}
-		if err := p.reconcileHostsForAcquire(ctx); err != nil {
-			if cerr := ctx.Err(); cerr != nil {
-				if errors.Is(cerr, context.DeadlineExceeded) {
-					p.mu.Lock()
-					p.acquireTimeouts++
-					p.mu.Unlock()
-				}
-				return nil, cerr
-			}
-			return nil, fmt.Errorf("%w: %w", ErrCapacity, err)
-		}
+	fixed := p.cfg.FixedHosts && p.lister != nil
+	// The deadline includes inventory. Zero permits an immediate claim only.
+	if fixed && effectiveTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, wallDeadline)
+		defer cancel()
 	}
 
 	var excluded map[string]struct{}
@@ -101,7 +82,29 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 		actSyncLaunch
 	)
 
+	checkInventory := fixed
 	for {
+		recheck := fixed && !checkInventory
+		if checkInventory {
+			p.mu.Lock()
+			closed := p.closed
+			p.mu.Unlock()
+			if closed {
+				return nil, ErrClosed
+			}
+			if err := p.reconcileHostsForAcquire(ctx); err != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					if errors.Is(cerr, context.DeadlineExceeded) {
+						p.mu.Lock()
+						p.acquireTimeouts++
+						p.mu.Unlock()
+					}
+					return nil, cerr
+				}
+				return nil, fmt.Errorf("%w: %w", ErrCapacity, err)
+			}
+			checkInventory = false
+		}
 		p.discardStaleSpares()
 
 		var (
@@ -136,9 +139,16 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			registeredWaiter = false
 			w.waitingOnBootingSpare = false
 		}
-		outcome := p.tryAdmitLocked(vault, opts.Replacing, excluded, now)
+		outcome := p.tryAdmitLocked(vault, opts.Replacing, excluded, now, recheck)
 
 		switch outcome.kind {
+		case admitRecheck:
+			// Keep the waiter counted while refreshing inventory. Only
+			// recheck when capacity opens, never on unrelated wakeups.
+			p.waiters = append(p.waiters, w)
+			registeredWaiter, checkInventory = true, true
+			p.mu.Unlock()
+			continue
 		case admitClaimed:
 			action = actClaimed
 			claimResult = outcome.claim
@@ -246,6 +256,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			if claim != nil {
 				return claim, nil
 			}
+			checkInventory = fixed
 			if cerr := ctx.Err(); cerr != nil {
 				if errors.Is(cerr, context.DeadlineExceeded) {
 					p.mu.Lock()

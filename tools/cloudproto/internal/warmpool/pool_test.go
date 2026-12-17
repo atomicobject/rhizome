@@ -2213,3 +2213,58 @@ func TestCanceledFixedBootKeepsSlotUntilRemoteStop(t *testing.T) {
 		t.Error("canceled admission waited for remote stop")
 	}
 }
+
+func TestQueuedAdmissionRechecksSpareAfterHostLoss(t *testing.T) {
+	cap2 := &HostCapacity{Slots: 2, MempoolMiB: 4096, VCPUs: 2}
+	prov := &fixedTestProvider{hosts: []HostInfo{
+		{HostID: "a", State: "ready", Capacity: cap2},
+		{HostID: "b", State: "ready", Capacity: cap2},
+	}}
+	cfg := DefaultConfig()
+	cfg.FixedHosts, cfg.Background, cfg.Provider = true, false, prov
+	cfg.Boot = newGuestTracker(false).Boot
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if _, err = p.Maintain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Leave only a warm spare on A, reserved for replacements.
+	first, err := p.Acquire(t.Context(), "one", false)
+	if err != nil || first.HostID() != "a" {
+		t.Fatal(first, err)
+	}
+	var held []*Claim
+	for _, vault := range []string{"two", "three"} {
+		c, err := p.AcquireWithOptions(t.Context(), vault, AcquireOptions{ExcludeHosts: []string{"a"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, c)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	got := make(chan string, 1)
+	go func() {
+		c, err := p.Acquire(ctx, "queued", false)
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		got <- c.HostID()
+	}()
+	waitUntil(t, time.Second, func() bool { return p.Stats().QueuedOpens == 1 })
+	prov.mu.Lock()
+	prov.hosts[0].State = "terminated"
+	prov.mu.Unlock()
+	for _, c := range held {
+		if err := c.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id := <-got; id != "b" || first.Healthy() {
+		t.Fatalf("queued assignment used stale inventory: %s", id)
+	}
+}

@@ -206,7 +206,7 @@ func (p *Pool) MarkHostUnhealthy(hostID string) {
 	p.mu.Unlock()
 
 	for _, dg := range sparesToDestroy {
-		_ = p.destroySlotGuest(dg.hostID, dg.slotIdx, dg.guest, true)
+		p.discardGuest(dg.hostID, dg.slotIdx, dg.guest)
 	}
 	if len(bgTasks) > 0 {
 		p.submitBG(bgTasks)

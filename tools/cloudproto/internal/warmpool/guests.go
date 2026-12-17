@@ -96,13 +96,36 @@ func (p *Pool) releaseClaim(c *Claim) error {
 	return err
 }
 
-// A lost boot reply can leave a live VM without a usable guest handle.
-// Only operator reconciliation and a clean restart release that slot.
-func failedBootState(err error) slotState {
-	if errors.Is(err, ErrSlotReserved) {
-		return slotReserved
+// A guest that failed after launch can still be stopped. If the boot
+// result itself was lost there is no safe handle, so reserve its slot.
+func (p *Pool) failBoot(hostID string, slotIdx int, expected slotState, guest hosted.Guest, err error) {
+	p.mu.Lock()
+	p.bootFailures++
+	p.lastError = err
+	if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
+		s := &h.slots[slotIdx]
+		if s.state == expected {
+			s.vault = ""
+			s.replacing = false
+			switch {
+			case guest != nil:
+				s.state = slotDestroying
+			case errors.Is(err, ErrSlotReserved):
+				s.state = slotReserved
+			default:
+				s.state = slotFree
+			}
+		}
 	}
-	return slotFree
+	p.refreshSurplusLocked(p.now())
+	p.notifyLocked()
+	p.mu.Unlock()
+	if guest != nil {
+		p.discardGuest(hostID, slotIdx, guest)
+	}
+	if errors.Is(err, ErrHostUnavailable) {
+		p.MarkHostUnhealthy(hostID)
+	}
 }
 
 func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing bool, hostID string, slotIdx int) (*Claim, error) {
@@ -111,25 +134,11 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing boo
 		err = fmt.Errorf("%w: boot returned nil guest", ErrHostUnavailable)
 	}
 	if err != nil {
-		p.mu.Lock()
-		p.bootFailures++
-		p.lastError = err
-		if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
-			s := &h.slots[slotIdx]
-			if s.state == slotBootingClaim {
-				s.state = failedBootState(err)
-				s.vault = ""
-				s.replacing = false
-			}
+		p.failBoot(hostID, slotIdx, slotBootingClaim, guest, err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		if !errors.Is(err, ErrHostUnavailable) {
-			p.refreshSurplusLocked(p.now())
-		}
-		p.notifyLocked()
-		p.mu.Unlock()
-
 		if errors.Is(err, ErrHostUnavailable) {
-			p.MarkHostUnhealthy(hostID)
 			return nil, nil
 		}
 		return nil, err
@@ -190,17 +199,7 @@ func (p *Pool) runBootSpare(ctx context.Context, hostID string, slotIdx int) boo
 		err = fmt.Errorf("%w: boot returned nil guest", ErrHostUnavailable)
 	}
 	if err != nil {
-		p.mu.Lock()
-		p.bootFailures++
-		p.lastError = err
-		if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) && h.slots[slotIdx].state == slotBootingSpare {
-			h.slots[slotIdx].state = failedBootState(err)
-		}
-		p.notifyLocked()
-		p.mu.Unlock()
-		if errors.Is(err, ErrHostUnavailable) {
-			p.MarkHostUnhealthy(hostID)
-		}
+		p.failBoot(hostID, slotIdx, slotBootingSpare, guest, err)
 		return false
 	}
 

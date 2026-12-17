@@ -10,6 +10,8 @@ import (
 )
 
 type Config struct {
+	// A guest returned alongside a boot error is owned only for Close.
+	// Its slot remains unavailable until remote teardown succeeds.
 	Boot              func(ctx context.Context, hostID string, slot int) (hosted.Guest, error)
 	Provider          HostProvider
 	Floor             int
