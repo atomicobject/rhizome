@@ -1187,3 +1187,347 @@ def test_multi_batch_cat_file_and_incremental_inode_preservation(tmp_path: Path)
         unchanged_checked += 1
     assert unchanged_checked == 547
 
+
+# ---------------------------------------------------------------------------
+# 7. WR-07: Authoritative published_manifest & failed candidate isolation
+# ---------------------------------------------------------------------------
+
+
+def test_published_manifest_failed_deletion_then_republish_and_restart(tmp_path: Path) -> None:
+    h = LocalOriginHarness(tmp_path)
+    long_body = "".join(f"Line {i}: architecture section {i * 19}\n" for i in range(30))
+    c1 = h.commit_files(
+        {
+            "keep.md": "# Keep\nunchanged\n",
+            "deleted_then_back.md": "# Ephemeral\noriginal body\n",
+            "exact_move.md": "# Exact\nidentical text\n",
+            "edited_move.md": long_body,
+        }
+    )
+
+    co = Checkout(h.root, h.origin, "main")
+    # Initial publication passes published_manifest=[] and must not persist note_ids.json.
+    m1 = co.project(c1, h.projection, published_manifest=[])
+    assert not (h.root / "state" / "note_ids.json").exists()
+    by_path_1 = {e["path"]: e for e in m1}
+    assert len({e["id"] for e in m1}) == 4
+
+    keep_stat_before = (h.projection / "notes" / "keep.md").stat()
+    time.sleep(0.02)
+
+    # Candidate c2 deletes three notes and adds a candidate-only note, then fails before seal/commit.
+    c2 = h.commit_files(
+        {
+            "deleted_then_back.md": None,
+            "exact_move.md": None,
+            "edited_move.md": None,
+            "candidate_only.md": "# Never Committed\n",
+        }
+    )
+    m2_failed = co.project(c2, h.projection, published_manifest=m1)
+    by_path_failed = {e["path"]: e for e in m2_failed}
+    assert not (h.projection / "notes" / "deleted_then_back.md").exists()
+    assert not (h.root / "state" / "note_ids.json").exists()
+
+    # Restart Checkout to verify restart-safe isolation from failed candidate c2.
+    co.close()
+    co = Checkout(h.root, h.origin, "main")
+
+    # Republishing c1 against last-committed m1 restores exact original IDs.
+    m1_repub = co.project(c1, h.projection, published_manifest=m1, sync_tree=False)
+    assert m1_repub == m1
+
+    # Re-run failed deletion c2 so projection/notes/ again lacks deleted files on disk.
+    co.project(c2, h.projection, published_manifest=m1, sync_tree=False)
+    assert not (h.projection / "notes" / "edited_move.md").exists()
+
+    # c3 restores deleted_then_back.md (edited), moves exact_move & edited_move, keeps candidate_only.
+    edited_v2 = long_body.replace("Line 4: architecture section 76", "Line 4: revised detail")
+    c3 = h.commit_files(
+        {
+            "deleted_then_back.md": "# Ephemeral\nrestored after failed delete\n",
+            "moved/exact_move.md": "# Exact\nidentical text\n",
+            "moved/edited_move.md": edited_v2,
+        }
+    )
+    co.close()
+    co = Checkout(h.root, h.origin, "main")
+    m3 = co.project(c3, h.projection, published_manifest=m1)
+    assert not (h.root / "state" / "note_ids.json").exists()
+    by_path_3 = {e["path"]: e for e in m3}
+
+    # Unchanged keep.md preserves stable ID and untouched inode/mtime.
+    keep_stat_after = (h.projection / "notes" / "keep.md").stat()
+    assert keep_stat_after.st_ino == keep_stat_before.st_ino
+    assert keep_stat_after.st_mtime_ns == keep_stat_before.st_mtime_ns
+    assert by_path_3["notes/keep.md"]["id"] == by_path_1["notes/keep.md"]["id"]
+
+    # Notes deleted only in failed candidate c2 keep their last-committed m1 IDs and renames.
+    assert by_path_3["notes/deleted_then_back.md"]["id"] == by_path_1["notes/deleted_then_back.md"]["id"]
+    assert by_path_3["notes/moved/exact_move.md"]["id"] == by_path_1["notes/exact_move.md"]["id"]
+    assert by_path_3["notes/moved/edited_move.md"]["id"] == by_path_1["notes/edited_move.md"]["id"]
+
+    # Uncommitted candidate_only.md ID from failed c2 is ignored; c3 assigns a fresh ID.
+    assert by_path_3["notes/candidate_only.md"]["id"] != by_path_failed["notes/candidate_only.md"]["id"]
+    assert len({e["id"] for e in m3}) == len(m3)
+
+    # Fresh Checkout + fresh projection with m1 also resolves identical IDs for all committed notes.
+    fresh_co = Checkout(tmp_path / "fresh-root", h.origin, "main")
+    fresh_proj = h.init_projection(tmp_path / "fresh-proj")
+    m3_fresh = {e["path"]: e["id"] for e in fresh_co.project(c3, fresh_proj, published_manifest=m1)}
+    assert m3_fresh["notes/keep.md"] == by_path_1["notes/keep.md"]["id"]
+    assert m3_fresh["notes/deleted_then_back.md"] == by_path_1["notes/deleted_then_back.md"]["id"]
+    assert m3_fresh["notes/moved/exact_move.md"] == by_path_1["notes/exact_move.md"]["id"]
+    assert m3_fresh["notes/moved/edited_move.md"] == by_path_1["notes/edited_move.md"]["id"]
+    fresh_co.close()
+
+    # Passing published_manifest=[] explicitly ignores any stale legacy note_ids.json on disk.
+    co.project(c3, h.projection)  # legacy write of note_ids.json
+    assert (h.root / "state" / "note_ids.json").exists()
+    m3_after_empty_commit = co.project(c3, h.projection, published_manifest=[])
+    assert {e["id"] for e in m3_after_empty_commit}.isdisjoint({e["id"] for e in m3})
+
+
+def test_published_manifest_ambiguity_and_validation(tmp_path: Path) -> None:
+    h = LocalOriginHarness(tmp_path)
+    base = "".join(f"Paragraph {i}: shared content block {i}\n" for i in range(25))
+    c1 = h.commit_files(
+        {
+            "exact_split.md": "identical\n",
+            "sim_src.md": base,
+            "near1.md": base + "tail one\n",
+            "near2.md": base + "tail two\n",
+        }
+    )
+    co = Checkout(h.root, h.origin, "main")
+    m1 = co.project(c1, h.projection, published_manifest=[])
+    by_path_1 = {e["path"]: e["id"] for e in m1}
+
+    c2 = h.commit_files(
+        {
+            "exact_split.md": None,
+            "split_a.md": "identical\n",
+            "split_b.md": "identical\n",
+            "sim_src.md": None,
+            "dst1.md": base + "variant A\n",
+            "dst2.md": base + "variant B\n",
+            "near1.md": None,
+            "near2.md": None,
+            "combined.md": base + "tail combined\n",
+        }
+    )
+    m2 = {e["path"]: e["id"] for e in co.project(c2, h.projection, published_manifest=m1)}
+    assert m2["notes/split_a.md"] != by_path_1["notes/exact_split.md"]
+    assert m2["notes/split_b.md"] != by_path_1["notes/exact_split.md"]
+    assert m2["notes/dst1.md"] != by_path_1["notes/sim_src.md"]
+    assert m2["notes/dst2.md"] != by_path_1["notes/sim_src.md"]
+    assert m2["notes/combined.md"] not in (by_path_1["notes/near1.md"], by_path_1["notes/near2.md"])
+    assert len(set(m2.values())) == len(m2)
+
+    # Malformed published_manifest fails fast before mutating projection.
+    for bad_type in ("not-a-list", [123]):
+        with pytest.raises(TypeError):
+            co.project(c2, h.projection, published_manifest=bad_type)  # type: ignore[arg-type]
+
+    bad_manifests: list[object] = [
+        [{"path": "wrong/prefix.md", "sha256": "a" * 64, "id": "1" * 32}],
+        [{"path": "notes/../escape.md", "sha256": "a" * 64, "id": "1" * 32}],
+        [{"path": "notes/ok.md", "sha256": "bad", "id": "1" * 32}],
+        [{"path": "notes/ok.md", "sha256": "a" * 64, "id": "bad"}],
+        [
+            {"path": "notes/ok.md", "sha256": "a" * 64, "id": "1" * 32},
+            {"path": "notes/ok.md", "sha256": "b" * 64, "id": "2" * 32},
+        ],
+        [
+            {"path": "notes/a.md", "sha256": "a" * 64, "id": "1" * 32},
+            {"path": "notes/b.md", "sha256": "b" * 64, "id": "1" * 32},
+        ],
+    ]
+    for bad in bad_manifests:
+        with pytest.raises(ValueError):
+            co.project(c2, h.projection, published_manifest=bad)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# 8. WR-08: CRLF baseline verification with .gitattributes & interrupted merge
+# ---------------------------------------------------------------------------
+
+
+def test_gitattributes_interrupted_merge_crlf_baseline_blocks_and_recovers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = LocalOriginHarness(tmp_path)
+    c1 = h.commit_files(
+        {
+            ".gitattributes": "*.md text eol=crlf\n",
+            "note.md": b"line1\nline2\n",
+        }
+    )
+    co = Checkout(h.root, h.origin, "main")
+    assert co.head == c1
+    assert co.status == "clean"
+    assert (co.tree / "note.md").read_bytes() == b"line1\r\nline2\r\n"
+
+    # Simulate an interrupted fast-forward merge: git merge advances HEAD to c2,
+    # then crashes before persisting the updated clean_baseline.json.
+    c2 = h.commit_files({"note.md": b"line1\nline2\nline3\n"})
+    with monkeypatch.context() as mp:
+        def _fail_save(_head: str | None, _files: dict[str, str]) -> None:
+            raise RuntimeError("simulated crash before baseline save")
+
+        mp.setattr(co, "_save_clean_baseline", _fail_save)
+        with pytest.raises(RuntimeError, match="simulated crash"):
+            co.sync(c2)
+
+    assert co.head == c2
+    assert (co.tree / "note.md").read_bytes() == b"line1\r\nline2\r\nline3\r\n"
+
+    # Hidden same-size/same-mtime CRLF edit on note.md (non-racy): git status reports clean!
+    note_file = co.tree / "note.md"
+    past = note_file.stat().st_mtime - 5
+    os.utime(note_file, (past, past))
+    os.utime(co.tree / ".git" / "index", (past, past))
+    _git(co.tree, "update-index", "--refresh")
+    st = note_file.stat()
+    note_file.write_bytes(b"LINE1\r\nline2\r\nline3\r\n")
+    os.utime(note_file, ns=(st.st_atime_ns, st.st_mtime_ns))
+    raw_status = _git(co.tree, "status", "--porcelain=v2", "-z").stdout
+    assert raw_status == b""
+
+    # Checkout must NOT skip byte verification: mismatched baseline + .gitattributes blocks advance.
+    obs = co.observe()
+    assert obs.status == "dirty"
+    assert "baseline_mismatch" in obs.reasons
+    before = snapshot_working_tree(co.tree)
+
+    c3 = h.commit_files({"note.md": b"upstream\nv3\n"})
+    res3 = co.sync(c3)
+    assert res3.updated is False
+    assert res3.status == "dirty"
+    assert res3.head == c2
+    assert res3.reason == "baseline_mismatch"
+    assert snapshot_working_tree(co.tree) == before
+    assert (co.tree / "note.md").read_bytes() == b"LINE1\r\nline2\r\nline3\r\n"
+
+    # Restarting Checkout still blocks advance and preserves dirty CRLF edit while projection follows c3.
+    co.close()
+    co = Checkout(h.root, h.origin, "main")
+    assert co.status == "dirty"
+    m3 = co.project(c3, h.projection, published_manifest=[])
+    assert snapshot_working_tree(co.tree) == before
+    assert [e["path"] for e in m3] == ["notes/note.md"]
+    assert (h.projection / "notes" / "note.md").read_bytes() == b"upstream\nv3\n"
+
+    # Deterministic recovery retains the dirty tree intact and restores a verified clean checkout.
+    retained = co.recover()
+    assert (retained / "note.md").read_bytes() == b"LINE1\r\nline2\r\nline3\r\n"
+    assert snapshot_working_tree(retained) == before
+    assert co.status == "clean"
+    assert co.head == c3
+    assert (co.tree / "note.md").read_bytes() == b"upstream\r\nv3\r\n"
+
+    # Dirty CRLF->LF flip refreshed via git add (normalizing to identical HEAD blob) is also
+    # invisible to git status, yet blocked when baseline is missing and preserved through recovery.
+    (co.tree / "note.md").write_bytes(b"upstream\nv3\n")
+    _git(co.tree, "add", "note.md")
+    assert _git(co.tree, "status", "--porcelain=v2", "-z").stdout == b""
+    (h.root / "state" / "clean_baseline.json").unlink()
+    obs_missing = co.observe()
+    assert obs_missing.status == "dirty"
+    assert "baseline_missing" in obs_missing.reasons
+    before_missing = snapshot_working_tree(co.tree)
+
+    c4 = h.commit_files({"note.md": b"after\nrecovery\n"})
+    res4_blocked = co.sync(c4)
+    assert res4_blocked.updated is False
+    assert res4_blocked.reason == "baseline_missing"
+    assert snapshot_working_tree(co.tree) == before_missing
+
+    retained2 = co.recover()
+    assert (retained2 / "note.md").read_bytes() == b"upstream\nv3\n"
+    assert co.status == "clean"
+    assert co.head == c4
+    assert (co.tree / "note.md").read_bytes() == b"after\r\nrecovery\r\n"
+
+    # Normal fast-forward resumes cleanly after recovery.
+    c5 = h.commit_files({"note.md": b"final\nclean\n"})
+    res5 = co.sync(c5)
+    assert res5.updated is True
+    assert res5.status == "clean"
+    assert co.head == c5
+    assert (co.tree / "note.md").read_bytes() == b"final\r\nclean\r\n"
+
+
+def test_gitattributes_missing_baseline_nested_attributes_and_ignored_collision(
+    tmp_path: Path,
+) -> None:
+    # Part A: Nested sub/.gitattributes advances cleanly normally, blocks on missing baseline,
+    # preserves ignored collisions, and recovers deterministically.
+    h = LocalOriginHarness(tmp_path / "nested")
+    c1 = h.commit_files(
+        {
+            ".gitignore": "draft.md\n",
+            "sub/.gitattributes": "*.md text eol=crlf\n",
+            "sub/note.md": b"alpha\nbeta\n",
+        }
+    )
+    co = Checkout(h.root, h.origin, "main")
+    assert co.head == c1
+    assert co.status == "clean"
+    assert (co.tree / "sub" / "note.md").read_bytes() == b"alpha\r\nbeta\r\n"
+
+    c2 = h.commit_files({"sub/note.md": b"alpha\nbeta\ngamma\n"})
+    assert co.sync(c2).updated is True
+    assert co.status == "clean"
+    assert (co.tree / "sub" / "note.md").read_bytes() == b"alpha\r\nbeta\r\ngamma\r\n"
+
+    # Delete clean_baseline.json -> must block advance even if working tree appears clean to git.
+    (h.root / "state" / "clean_baseline.json").unlink()
+    obs_missing = co.observe()
+    assert obs_missing.status == "dirty"
+    assert "baseline_missing" in obs_missing.reasons
+
+    # Add an ignored colliding file too: must remain untouched across competing force-added push.
+    (co.tree / "draft.md").write_text("LOCAL IGNORED WITH MISSING BASELINE\n", encoding="utf-8")
+    before = snapshot_working_tree(co.tree)
+    c3 = h.commit_files({"sub/note.md": b"upstream\n", "draft.md": "UPSTREAM DRAFT\n"}, force_add=True)
+    res3 = co.sync(c3)
+    assert res3.updated is False
+    assert res3.status == "dirty"
+    assert snapshot_working_tree(co.tree) == before
+    assert (co.tree / "draft.md").read_text(encoding="utf-8") == "LOCAL IGNORED WITH MISSING BASELINE\n"
+
+    retained = co.recover()
+    assert (retained / "draft.md").read_text(encoding="utf-8") == "LOCAL IGNORED WITH MISSING BASELINE\n"
+    assert co.status == "clean"
+    assert co.head == c3
+    assert (co.tree / "sub" / "note.md").read_bytes() == b"upstream\r\n"
+
+    # Part B: Without .gitattributes, missing baseline still verifies raw bytes against HEAD blobs:
+    # clean tree heals on sync, while hidden same-size/same-mtime edit is detected and blocked.
+    h2 = LocalOriginHarness(tmp_path / "plain")
+    h2.commit_files({"plain.md": b"AAAA\n"})
+    co2 = Checkout(h2.root, h2.origin, "main")
+    (h2.root / "state" / "clean_baseline.json").unlink()
+    assert co2.status == "clean"
+
+    target = co2.tree / "plain.md"
+    st = target.stat()
+    target.write_bytes(b"ZZZZ\n")
+    os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+    obs_hidden = co2.observe()
+    assert obs_hidden.status == "dirty"
+    assert "hidden_edit" in obs_hidden.reasons
+    before2 = snapshot_working_tree(co2.tree)
+
+    c_plain2 = h2.commit_files({"plain.md": b"BBBB\n"})
+    assert co2.sync(c_plain2).updated is False
+    assert snapshot_working_tree(co2.tree) == before2
+
+    # Restoring exact raw bytes makes missing baseline verifiable clean again; sync heals baseline.
+    target.write_bytes(b"AAAA\n")
+    assert co2.status == "clean"
+    assert co2.sync(c_plain2).updated is True
+    assert (h2.root / "state" / "clean_baseline.json").exists()
+    assert co2.status == "clean"
+

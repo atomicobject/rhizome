@@ -23,7 +23,7 @@ import stat
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -46,12 +46,15 @@ from checkout_validate import (
     UnsafeTreeError,
     atomic_write_bytes,
     ensure_safe_subdir,
+    is_valid_sha256_hex,
     paths_overlap,
+    read_file_nofollow,
     sha256_file_nofollow,
     validate_branch_name,
     validate_commit_oid,
     validate_local_dir_arg,
     validate_local_git_config,
+    validate_published_manifest,
     validate_tree_entries,
     walk_tree_entries,
 )
@@ -84,6 +87,8 @@ _SIMILARITY_RENAME_MIN_PCT = 70
 _SIMILARITY_AMBIGUOUS_FLOOR = 0.50
 _SIMILARITY_AMBIGUOUS_MARGIN = 0.15
 _SIMILARITY_MAX_UNMATCHED = 64
+_HISTORY_LOG_LIMIT = 128
+_HISTORY_CANDIDATES_PER_PATH = 16
 
 _GIT_STATE_FILES = (
     "MERGE_HEAD",
@@ -705,28 +710,57 @@ class Checkout:
             origin_tip = self._resolve_origin_branch_tip()
             staging, baseline = self._build_fresh_tree_in_staging(origin_tip)
             try:
+                self._save_clean_baseline(origin_tip, baseline)
                 os.rename(staging, self._tree)
             except BaseException:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
-            self._save_clean_baseline(origin_tip, baseline)
+
+    def _has_gitattributes(self, tracked_paths: Iterable[str]) -> bool:
+        """Return True if root/nested .gitattributes or non-empty .git/info/attributes exists."""
+        if any(p == ".gitattributes" or p.endswith("/.gitattributes") for p in tracked_paths):
+            return True
+        info_attr = self._tree / ".git" / "info" / "attributes"
+        try:
+            st = os.lstat(info_attr)
+        except FileNotFoundError:
+            return False
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            raise UnsafeConfigError(f"unsafe .git/info/attributes: {info_attr}")
+        return st.st_size > 0
 
     def _load_clean_baseline(self) -> tuple[str | None, dict[str, str]] | None:
-        if not self._baseline_path.exists():
-            return None
-        if self._baseline_path.is_symlink():
-            raise UnsafeConfigError(f"clean baseline path is a symlink: {self._baseline_path}")
         try:
-            payload = json.loads(self._baseline_path.read_bytes().decode("utf-8"))
-        except (OSError, ValueError) as exc:
+            raw = read_file_nofollow(self._baseline_path)
+        except FileNotFoundError:
+            return None
+        except UnsafeConfigError:
+            raise
+        except OSError as exc:
+            raise UnsafeConfigError(f"corrupt clean baseline state: {exc}") from exc
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except ValueError as exc:
             raise UnsafeConfigError(f"corrupt clean baseline state: {exc}") from exc
         if not isinstance(payload, dict) or payload.get("version") != 1:
             return None
         head = payload.get("head")
         files = payload.get("files")
-        if (head is not None and not isinstance(head, str)) or not isinstance(files, dict):
+        if head is not None:
+            if not isinstance(head, str):
+                return None
+            try:
+                head = validate_commit_oid(head)
+            except ValueError:
+                return None
+        if not isinstance(files, dict):
             return None
-        return head, {str(k): str(v) for k, v in files.items()}
+        parsed: dict[str, str] = {}
+        for k, v in files.items():
+            if not isinstance(k, str) or not is_valid_sha256_hex(v):
+                return None
+            parsed[k] = v
+        return head, parsed
 
     def _save_clean_baseline(self, head: str | None, files: dict[str, str]) -> None:
         payload = json.dumps(
@@ -1056,6 +1090,8 @@ class Checkout:
         baseline_files: dict[str, str] | None = None
         if baseline_info is not None and baseline_info[0] == head_sha:
             baseline_files = baseline_info[1]
+            if set(baseline_files) - set(head_files):
+                reasons.append("baseline_mismatch")
 
         present_tracked = sorted(set(head_files) & disk_files)
         if present_tracked:
@@ -1066,7 +1102,7 @@ class Checkout:
                     if expected_sha is None or actual_sha != expected_sha:
                         reasons.append("hidden_edit")
                         changed_paths.add(rel)
-            elif ".gitattributes" not in head_files:
+            elif not self._has_gitattributes(head_files):
                 oid_sizes = {head_files[rel][1]: head_files[rel][2] for rel in present_tracked}
                 blobs = self._read_blobs(oid_sizes, repo_dir=self._tree)
                 for rel in present_tracked:
@@ -1075,6 +1111,12 @@ class Checkout:
                     if actual_sha != expected_sha:
                         reasons.append("hidden_edit")
                         changed_paths.add(rel)
+            else:
+                # Without a matching clean baseline, .gitattributes EOL transforms prevent
+                # proving cleanliness from raw Git blobs alone; block advance until recovered.
+                reasons.append(
+                    "baseline_missing" if baseline_info is None else "baseline_mismatch"
+                )
 
         dedup_reasons = list(dict.fromkeys(reasons))
         return dedup_reasons, changed_paths, head_sha, head_files
@@ -1190,6 +1232,14 @@ class Checkout:
             if prev_baseline_info is not None and prev_baseline_info[0] == head_sha
             else {}
         )
+        if head_sha is not None and not prev_baseline and prev_head_files:
+            # Reachable only when no .gitattributes applies and all files matched HEAD blobs.
+            prev_oid_sizes = {oid: size for _, oid, size in prev_head_files.values()}
+            prev_blobs = self._read_blobs(prev_oid_sizes, repo_dir=self._tree)
+            prev_baseline = {
+                path: hashlib.sha256(prev_blobs[oid]).hexdigest()
+                for path, (_, oid, _) in prev_head_files.items()
+            }
 
         # Fetch only the exact verified commit with transfer/fetch fsck enabled.
         self._run_git(
@@ -1285,7 +1335,7 @@ class Checkout:
         prev_head_files: dict[str, tuple[str, str, int]],
         prev_baseline: dict[str, str],
     ) -> dict[str, str]:
-        has_gitattributes = any(e.path == ".gitattributes" for e in entries)
+        has_gitattributes = self._has_gitattributes(e.path for e in entries)
         new_baseline: dict[str, str] = {}
         need_blob_oids: dict[str, int] = {}
         need_disk_check: list[TreeEntry] = []
@@ -1322,31 +1372,32 @@ class Checkout:
                 read_only=True,
             )
             _, dirty_paths, _ = self._parse_porcelain_v2(st_proc.stdout)
-            blob_fallback_oids: dict[str, int] = {}
             for entry in need_disk_check:
                 if entry.path in dirty_paths:
-                    blob_fallback_oids[entry.oid] = entry.size
-                else:
+                    # Leave dirty path absent from baseline so observation stays dirty.
+                    continue
+                try:
                     sha, _ = sha256_file_nofollow(
                         self._tree / entry.path, max_bytes=self._limits.max_blob_bytes * 2
                     )
-                    new_baseline[entry.path] = sha
-            if blob_fallback_oids:
-                blobs = self._read_blobs(blob_fallback_oids, git_dir=self._origin)
-                for entry in need_disk_check:
-                    if entry.path in dirty_paths:
-                        new_baseline[entry.path] = hashlib.sha256(blobs[entry.oid]).hexdigest()
+                except (FileNotFoundError, UnsafeConfigError):
+                    continue
+                new_baseline[entry.path] = sha
 
         return new_baseline
 
     def _load_note_id_state(self) -> tuple[str | None, dict[str, dict[str, str]]]:
-        if not self._note_ids_path.exists():
-            return None, {}
-        if self._note_ids_path.is_symlink():
-            raise UnsafeConfigError(f"note ID state path is a symlink: {self._note_ids_path}")
         try:
-            payload = json.loads(self._note_ids_path.read_bytes().decode("utf-8"))
-        except (OSError, ValueError) as exc:
+            raw = read_file_nofollow(self._note_ids_path)
+        except FileNotFoundError:
+            return None, {}
+        except UnsafeConfigError:
+            raise
+        except OSError as exc:
+            raise UnsafeConfigError(f"corrupt note ID state: {exc}") from exc
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except ValueError as exc:
             raise UnsafeConfigError(f"corrupt note ID state: {exc}") from exc
         if not isinstance(payload, dict) or payload.get("version") != 1:
             raise UnsafeConfigError("unsupported note ID state schema")
@@ -1434,6 +1485,168 @@ class Checkout:
                 renames.append((f"notes/{old_path}", f"notes/{new_path}", score))
         return renames
 
+    def _collect_history_blob_candidates(
+        self,
+        curr_commit: str,
+        rel_paths: list[str],
+        *,
+        limit: int,
+        candidates_by_proj_path: dict[str, list[str]],
+        seen_by_proj_path: dict[str, set[str]],
+    ) -> None:
+        if not rel_paths:
+            return
+        proc = self._run_git(
+            [
+                "--literal-pathspecs",
+                "log",
+                "-m",
+                "-n",
+                str(limit),
+                "--raw",
+                "--no-renames",
+                "--no-abbrev",
+                "--format=",
+                "-z",
+                curr_commit,
+                "--",
+                *rel_paths,
+            ],
+            git_dir=self._origin,
+            read_only=True,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            return
+        tokens = proc.stdout.split(b"\x00")
+        if tokens and tokens[-1] == b"":
+            tokens.pop()
+        idx = 0
+        while idx + 1 < len(tokens):
+            meta = tokens[idx].decode("ascii", errors="replace").lstrip("\n")
+            path = tokens[idx + 1].decode("utf-8", errors="replace")
+            idx += 2
+            fields = meta.split()
+            if len(fields) != 5 or not fields[0].startswith(":"):
+                continue
+            status = fields[4]
+            if status and status[0] in ("R", "C") and idx < len(tokens):
+                idx += 1
+            old_mode = fields[0][1:]
+            new_mode = fields[1]
+            old_oid = fields[2]
+            new_oid = fields[3]
+            proj_path = f"notes/{path}"
+            seen = seen_by_proj_path.setdefault(proj_path, set())
+            bucket = candidates_by_proj_path.setdefault(proj_path, [])
+            for mode, oid in ((old_mode, old_oid), (new_mode, new_oid)):
+                if len(bucket) >= _HISTORY_CANDIDATES_PER_PATH:
+                    break
+                if mode != "100644" or not oid or set(oid) == {"0"} or oid in seen:
+                    continue
+                try:
+                    validate_commit_oid(oid)
+                except ValueError:
+                    continue
+                seen.add(oid)
+                bucket.append(oid)
+
+    def _resolve_removed_note_blobs(
+        self,
+        rem_left: list[str],
+        prev_entries: dict[str, dict[str, str]],
+        curr_commit: str,
+        notes_dir: Path | None,
+        existing_files: set[str] | None,
+    ) -> dict[str, bytes] | None:
+        """Resolve exact bytes for removed notes verified cryptographically against prev_entries sha256."""
+        resolved: dict[str, bytes] = {}
+        if notes_dir is not None and existing_files:
+            for r in rem_left:
+                rel = r.removeprefix("notes/")
+                if rel not in existing_files:
+                    continue
+                try:
+                    data = read_file_nofollow(
+                        notes_dir / rel, max_bytes=self._limits.max_note_bytes
+                    )
+                except (OSError, CheckoutError):
+                    continue
+                if hashlib.sha256(data).hexdigest() == prev_entries[r]["sha256"]:
+                    resolved[r] = data
+
+        missing = [r for r in rem_left if r not in resolved]
+        if not missing:
+            return resolved
+
+        candidates_by_proj_path: dict[str, list[str]] = {}
+        seen_by_proj_path: dict[str, set[str]] = {}
+        missing_rel = [r.removeprefix("notes/") for r in missing]
+        self._collect_history_blob_candidates(
+            curr_commit,
+            missing_rel,
+            limit=_HISTORY_LOG_LIMIT,
+            candidates_by_proj_path=candidates_by_proj_path,
+            seen_by_proj_path=seen_by_proj_path,
+        )
+        # If busy paths crowded out an older deletion in the shared batch log, query it directly.
+        for r in missing:
+            if not candidates_by_proj_path.get(r):
+                self._collect_history_blob_candidates(
+                    curr_commit,
+                    [r.removeprefix("notes/")],
+                    limit=_HISTORY_CANDIDATES_PER_PATH,
+                    candidates_by_proj_path=candidates_by_proj_path,
+                    seen_by_proj_path=seen_by_proj_path,
+                )
+
+        unique_oids: list[str] = []
+        seen_all: set[str] = set()
+        for r in missing:
+            for oid in candidates_by_proj_path.get(r, ()):
+                if oid not in seen_all:
+                    seen_all.add(oid)
+                    unique_oids.append(oid)
+        if not unique_oids:
+            return None
+
+        check_proc = self._run_git(
+            ["cat-file", "--batch-check"],
+            git_dir=self._origin,
+            read_only=True,
+            input_bytes=("\n".join(unique_oids) + "\n").encode("ascii"),
+            check=False,
+        )
+        if check_proc.returncode != 0:
+            return None
+
+        oid_sizes: dict[str, int] = {}
+        lines = check_proc.stdout.decode("ascii", errors="replace").splitlines()
+        if len(lines) != len(unique_oids):
+            return None
+        for expected_oid, line in zip(unique_oids, lines):
+            fields = line.split()
+            if len(fields) == 3 and fields[0] == expected_oid and fields[1] == "blob":
+                try:
+                    size = int(fields[2])
+                except ValueError:
+                    continue
+                if 0 <= size <= self._limits.max_note_bytes:
+                    oid_sizes[expected_oid] = size
+
+        fetched = self._read_blobs(oid_sizes, git_dir=self._origin) if oid_sizes else {}
+        for r in missing:
+            expected_sha = prev_entries[r]["sha256"]
+            for oid in candidates_by_proj_path.get(r, ()):
+                data = fetched.get(oid)
+                if data is not None and hashlib.sha256(data).hexdigest() == expected_sha:
+                    resolved[r] = data
+                    break
+
+        if len(resolved) != len(rem_left):
+            return None
+        return resolved
+
     def _assign_stable_ids(
         self,
         *,
@@ -1442,6 +1655,8 @@ class Checkout:
         curr_notes: dict[str, tuple[str, str, int]],
         curr_commit: str,
         curr_blobs_by_oid: dict[str, bytes],
+        notes_dir: Path | None = None,
+        existing_files: set[str] | None = None,
     ) -> dict[str, str]:
         """Assign stable random 16-byte IDs across updates and unambiguous renames.
 
@@ -1587,6 +1802,63 @@ class Checkout:
                                     if note_id not in used_ids:
                                         assigned[a] = note_id
                                         used_ids.add(note_id)
+            elif (
+                prev_commit is None
+                and rem_left
+                and add_left
+                and len(rem_left) <= _SIMILARITY_MAX_UNMATCHED
+                and len(add_left) <= _SIMILARITY_MAX_UNMATCHED
+            ):
+                # Authoritative published_manifest mode: resolve removed blobs cryptographically
+                # by SHA-256 without relying on uncommitted local state.
+                rem_bytes = self._resolve_removed_note_blobs(
+                    rem_left,
+                    prev_entries,
+                    curr_commit,
+                    notes_dir,
+                    existing_files,
+                )
+                if rem_bytes is not None:
+                    need_curr_oids = {
+                        curr_notes[a][0]: curr_notes[a][2]
+                        for a in add_left
+                        if curr_notes[a][0] not in curr_blobs_by_oid
+                    }
+                    if need_curr_oids:
+                        curr_blobs_by_oid.update(
+                            self._read_blobs(need_curr_oids, git_dir=self._origin)
+                        )
+                    min_sim = _SIMILARITY_RENAME_MIN_PCT / 100.0
+                    sims: dict[tuple[str, str], float] = {}
+                    candidates: list[tuple[float, str, str]] = []
+                    for r in rem_left:
+                        r_data = rem_bytes[r]
+                        for a in add_left:
+                            sim = _text_similarity(r_data, curr_blobs_by_oid[curr_notes[a][0]])
+                            sims[(r, a)] = sim
+                            if sim >= min_sim:
+                                candidates.append((sim, r, a))
+                    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+                    for pair_sim, r, a in candidates:
+                        if a in assigned:
+                            continue
+                        threshold = max(
+                            _SIMILARITY_AMBIGUOUS_FLOOR,
+                            pair_sim - _SIMILARITY_AMBIGUOUS_MARGIN,
+                        )
+                        competing_add = any(
+                            other_a != a and sims[(r, other_a)] >= threshold
+                            for other_a in add_left
+                        )
+                        competing_rem = any(
+                            other_r != r and sims[(other_r, a)] >= threshold
+                            for other_r in rem_left
+                        )
+                        if not competing_add and not competing_rem:
+                            note_id = prev_entries[r]["id"]
+                            if note_id not in used_ids:
+                                assigned[a] = note_id
+                                used_ids.add(note_id)
 
         # 4. Remaining newly added or ambiguously moved notes receive fresh random IDs.
         for path in added_paths:
@@ -1620,6 +1892,7 @@ class Checkout:
         projection: Path | str,
         *,
         sync_tree: bool = True,
+        published_manifest: list[dict[str, str]] | None = None,
     ) -> list[dict[str, str]]:
         """Project verified pinned regular `.md` blobs of `commit` into `projection/notes/`.
 
@@ -1628,9 +1901,20 @@ class Checkout:
         `checkout.tree`; dirty, diverged, or locked working trees remain untouched
         while the clean projection still follows `commit`.
 
+        If `published_manifest` is provided (including `[]`), note ID assignment and
+        rename recognition are derived exclusively from those last-committed rows
+        (`{'path': 'notes/<rel>.md', 'sha256': '<64lowerhex>', 'id': '<32lowerhex>'}`),
+        ignoring any local `state/note_ids.json` and without persisting candidate IDs
+        before the caller seals and commits publication. When `published_manifest` is
+        `None`, legacy local `state/note_ids.json` persistence is used.
+
         Returns a deterministically sorted list of manifest dicts:
         `[{'path': 'notes/<git-relative-path>', 'sha256': '<64lowerhex>', 'id': '<32lowerhex>'}, ...]`.
         """
+        prev_manifest_entries: dict[str, dict[str, str]] | None = None
+        if published_manifest is not None:
+            prev_manifest_entries = validate_published_manifest(published_manifest)
+
         entries = self.preflight(commit)
         _, notes_dir = self._validate_projection_root(projection)
 
@@ -1645,7 +1929,11 @@ class Checkout:
         with self._acquire_file_lock(
             self._projection_lock_path, blocking=True, timeout=30.0
         ):
-            prev_commit, prev_entries = self._load_note_id_state()
+            if prev_manifest_entries is not None:
+                prev_commit = None
+                prev_entries = prev_manifest_entries
+            else:
+                prev_commit, prev_entries = self._load_note_id_state()
 
             # Inspect existing projection/notes/ without following symlinks.
             existing_files, existing_specials, _ = walk_tree_entries(notes_dir)
@@ -1668,7 +1956,7 @@ class Checkout:
                 if (
                     entry.path in existing_files
                     and prev_meta is not None
-                    and prev_meta["blob_oid"] == entry.oid
+                    and prev_meta.get("blob_oid") == entry.oid
                 ):
                     disk_sha, disk_size = sha256_file_nofollow(
                         dst, max_bytes=self._limits.max_note_bytes
@@ -1709,6 +1997,8 @@ class Checkout:
                 curr_notes=curr_notes,
                 curr_commit=commit,
                 curr_blobs_by_oid=blobs_by_oid,
+                notes_dir=notes_dir,
+                existing_files=existing_files,
             )
 
             # 1. Remove deleted files first (handles file <-> dir path replacements cleanly).
@@ -1729,7 +2019,8 @@ class Checkout:
 
             _remove_empty_dirs_under(notes_dir)
 
-            # 3. Persist updated stable note-ID state outside projection.
+            # 3. Build returned manifest; persist legacy note-ID state only when caller
+            #    did not supply an authoritative last-committed manifest.
             new_state_entries: dict[str, dict[str, str]] = {}
             manifest: list[dict[str, str]] = []
             seen_manifest_ids: set[str] = set()
@@ -1754,7 +2045,8 @@ class Checkout:
                     }
                 )
 
-            self._save_note_id_state(commit, new_state_entries)
+            if prev_manifest_entries is None:
+                self._save_note_id_state(commit, new_state_entries)
             return manifest
 
     def recover(self, commit: str | None = None) -> Path:
@@ -1780,6 +2072,8 @@ class Checkout:
 
             moved_old = False
             try:
+                if self._tree.is_symlink():
+                    raise UnsafeConfigError(f"checkout.tree must not be a symlink: {self._tree}")
                 if self._tree.exists():
                     os.rename(self._tree, retained_path)
                     moved_old = True
@@ -1825,13 +2119,25 @@ class Checkout:
         _scan(self._tree, "", skip_dirs=frozenset({".git"}))
 
         git_dir = self._tree / ".git"
-        for rel_git in ("HEAD", "index", "packed-refs", *_GIT_STATE_FILES):
+        for rel_git in (
+            "HEAD",
+            "index",
+            "packed-refs",
+            "info/attributes",
+            "info/exclude",
+            *_GIT_STATE_FILES,
+        ):
             p = git_dir / rel_git
             try:
                 st = os.lstat(p)
                 items.append(("git", rel_git, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ino))
             except FileNotFoundError:
                 pass
+        try:
+            st = os.lstat(self._baseline_path)
+            items.append(("state", "clean_baseline", st.st_mode, st.st_size, st.st_mtime_ns, st.st_ino))
+        except FileNotFoundError:
+            pass
         refs_dir = git_dir / "refs"
         if refs_dir.is_dir() and not refs_dir.is_symlink():
             _scan(refs_dir, ".git/refs")

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
 import secrets
 import stat
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,8 @@ DEFAULT_MAX_NOTE_COUNT = 65_536
 DEFAULT_MAX_TREE_BYTES = 128 * 1024 * 1024
 
 _OID_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_NOTE_ID_HEX_RE = re.compile(r"^[0-9a-f]{32}$")
 _SAFE_TREE_MODES = frozenset({"100644", "100755"})
 
 # Codepoints ignored by HFS+ / APFS or NTFS path matching in Git's dotgit checks.
@@ -118,6 +121,55 @@ def validate_commit_oid(oid: str) -> str:
     if not isinstance(oid, str) or not _OID_RE.fullmatch(oid):
         raise ValueError(f"invalid Git object ID: {oid!r}")
     return oid
+
+
+def is_valid_sha256_hex(value: object) -> bool:
+    """Return True iff value is a 64-character lowercase hexadecimal SHA-256 digest."""
+    return isinstance(value, str) and bool(_SHA256_HEX_RE.fullmatch(value))
+
+
+def _validate_manifest_note_path(path: object) -> str:
+    if not isinstance(path, str) or not path.startswith("notes/") or not path.endswith(".md"):
+        raise ValueError(f"invalid published manifest note path: {path!r}")
+    rel = path[len("notes/") :]
+    if not rel or rel.startswith("/") or rel.endswith("/") or "//" in rel or "\\" in rel:
+        raise ValueError(f"invalid published manifest note path: {path!r}")
+    for ch in rel:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F:
+            raise ValueError(f"control character in published manifest path: {path!r}")
+    parts = rel.split("/")
+    for seg in parts:
+        if seg in ("", ".", "..") or seg.startswith(".") or _is_dotgit_component(seg):
+            raise ValueError(f"unsafe segment in published manifest path: {path!r}")
+    return path
+
+
+def validate_published_manifest(
+    manifest: Sequence[Mapping[str, str]],
+) -> dict[str, dict[str, str]]:
+    """Validate last-committed manifest rows `{path, sha256, id}` for Checkout.project."""
+    if isinstance(manifest, (str, bytes, bytearray, Mapping)) or not isinstance(manifest, Sequence):
+        raise TypeError("published_manifest must be a sequence of manifest dicts")
+    parsed: dict[str, dict[str, str]] = {}
+    seen_ids: set[str] = set()
+    for row in manifest:
+        if not isinstance(row, Mapping):
+            raise TypeError(f"published_manifest entry must be a mapping, got {type(row).__name__}")
+        path = _validate_manifest_note_path(row.get("path"))
+        sha256 = row.get("sha256")
+        if not is_valid_sha256_hex(sha256):
+            raise ValueError(f"invalid sha256 in published_manifest for {path!r}: {sha256!r}")
+        note_id = row.get("id")
+        if not isinstance(note_id, str) or not _NOTE_ID_HEX_RE.fullmatch(note_id):
+            raise ValueError(f"invalid note id in published_manifest for {path!r}: {note_id!r}")
+        if path in parsed:
+            raise ValueError(f"duplicate path in published_manifest: {path!r}")
+        if note_id in seen_ids:
+            raise ValueError(f"duplicate note id in published_manifest: {note_id!r}")
+        seen_ids.add(note_id)
+        parsed[path] = {"id": note_id, "sha256": sha256}
+    return parsed
 
 
 def validate_branch_name(branch: str) -> str:
@@ -393,10 +445,45 @@ def validate_local_git_config(
         )
 
 
+def read_file_nofollow(path: Path, *, max_bytes: int | None = None) -> bytes:
+    """Read a regular file without following symlinks on the leaf."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise UnsafeConfigError(f"refusing to follow symlink: {path}") from exc
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise UnsafeConfigError(f"expected regular file, got mode {oct(st.st_mode)}: {path}")
+        if max_bytes is not None and st.st_size > max_bytes:
+            raise UnsafeTreeError(f"file exceeds {max_bytes} bytes: {path}")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65_536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if max_bytes is not None and total > max_bytes:
+                raise UnsafeTreeError(f"file exceeded {max_bytes} bytes while reading: {path}")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def sha256_file_nofollow(path: Path, *, max_bytes: int | None = None) -> tuple[str, int]:
     """Hash a regular file without following symlinks on the leaf."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise UnsafeConfigError(f"refusing to follow symlink: {path}") from exc
+        raise
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
