@@ -252,6 +252,10 @@ func removeSandboxDirVerified(sbDir, statePath string) error {
 }
 
 func (r *Runtime) StopSandbox(handle string) (StopResult, error) {
+	return r.stopSandbox(handle, false)
+}
+
+func (r *Runtime) stopSandbox(handle string, requireState bool) (StopResult, error) {
 	if err := ValidateHandle(handle); err != nil {
 		return StopResult{}, &StopError{Stage: StopStageInvalidRequest}
 	}
@@ -259,6 +263,9 @@ func (r *Runtime) StopSandbox(handle string) (StopResult, error) {
 	fi, err := os.Lstat(sbDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if requireState {
+				return StopResult{}, &StopError{Stage: StopStageStateMissing}
+			}
 			return StopResult{OK: true, Handle: handle}, nil
 		}
 		return StopResult{}, &StopError{Stage: StopStageStateUnreadable}

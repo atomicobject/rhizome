@@ -189,12 +189,13 @@ func runStartPooledCLI(ctx context.Context, rt *Runtime, args []string, stdout i
 
 func runStopCLI(rt *Runtime, args []string, stdout io.Writer) int {
 	fs := flag.NewFlagSet("stop", flag.ContinueOnError)
+	requireState := fs.Bool("require-state", false, "require proof of completed startup")
 	fs.SetOutput(io.Discard)
 	handle := fs.String("handle", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *handle == "" {
 		return 2
 	}
-	res, err := rt.StopSandbox(*handle)
+	res, err := rt.stopSandbox(*handle, *requireState)
 	if err != nil {
 		return writeRedactedError(stdout, err)
 	}

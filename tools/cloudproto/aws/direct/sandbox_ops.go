@@ -216,7 +216,13 @@ func (d *Direct) Stop(ctx context.Context, handle string) error {
 	if !hostRunning {
 		return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
 	}
-	inv, err := d.runSSMCommand(ctx, sb.HostID, buildStopCommand(handle))
+	command := buildStopCommand(handle)
+	if sb.State == string(SandboxStateStarting) {
+		// A delayed SSM start can still create the guest. Both start modes
+		// write state.json atomically only after the final process starts.
+		command += " --require-state"
+	}
+	inv, err := d.runSSMCommand(ctx, sb.HostID, command)
 	if err != nil {
 		return err
 	}

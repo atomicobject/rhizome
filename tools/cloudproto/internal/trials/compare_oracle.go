@@ -50,15 +50,14 @@ func setupTrialOracle(
 		verifiedBodies[sReply.Handles[0]] = probe.Body
 	}
 
-	oracleBodies := make(map[string]int, len(fix.Probes))
-	lowerBodies := make([][]byte, len(fix.Probes))
-	for i, pr := range fix.Probes {
-		oracleBodies[string(pr.Body)]++
-		lowerBodies[i] = bytes.ToLower(pr.Body)
-	}
 	expectedBroad := make(map[string][]string, len(plan.BroadTerms))
 	for _, term := range plan.BroadTerms {
-		wantCount := expectedBroadHitCount(lowerBodies, term)
+		indices := fix.BroadMatches[term]
+		wantCount := min(len(indices), maxBroadSearchResults)
+		expectedBodies := make(map[string]int, len(indices))
+		for _, i := range indices {
+			expectedBodies[string(fix.Probes[i].Body)]++
+		}
 		if wantCount < 2 {
 			return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad term expects fewer than 2 matching notes", ErrVerification)
 		}
@@ -79,7 +78,6 @@ func setupTrialOracle(
 			}
 			seen[h] = struct{}{}
 		}
-		seenBodies := make(map[string]int, len(bReply.Handles))
 		for _, h := range bReply.Handles {
 			body, ok := verifiedBodies[h]
 			if !ok {
@@ -87,20 +85,13 @@ func setupTrialOracle(
 				if err != nil {
 					return nil, nil, "setup_broad", err
 				}
-				if oracleBodies[string(rReply.Body)] == 0 {
-					return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad read returned unknown note body", ErrVerification)
-				}
 				body = rReply.Body
 				verifiedBodies[h] = body
 			}
-			bodyKey := string(body)
-			seenBodies[bodyKey]++
-			if seenBodies[bodyKey] > oracleBodies[bodyKey] {
-				return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad search returned duplicate note body across distinct handles", ErrVerification)
+			if expectedBodies[string(body)] == 0 {
+				return nil, nil, "setup_broad", fmt.Errorf("%w: unexpected or repeated note in broad search", ErrVerification)
 			}
-			if !bodyMatchesBroadTerm(body, term) {
-				return nil, nil, "setup_broad", fmt.Errorf("%w: setup broad match does not contain query term", ErrVerification)
-			}
+			expectedBodies[string(body)]--
 		}
 		expectedBroad[term] = slices.Clone(bReply.Handles)
 		broadHitCounts[term] = len(bReply.Handles)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -41,14 +42,23 @@ func makeFakeFixture(noteCount int) trials.Fixture {
 	}
 	vSum := sha256.Sum256([]byte(vault))
 	ciphertext := append([]byte("RCSP\x01"), bytes.Repeat(vSum[:], 16)...)
+	indices := make([]int, noteCount)
+	for i := range indices {
+		indices[i] = i
+	}
+	matches := map[string][]int{}
+	for _, term := range trials.BroadTerms {
+		matches[term] = indices
+	}
 	return trials.Fixture{
-		Vault:      vault,
-		Revision:   revision,
-		NoteCount:  noteCount,
-		Key:        key,
-		Ciphertext: ciphertext,
-		Probes:     probes,
-		BuildMS:    1.25,
+		BroadMatches: matches,
+		Vault:        vault,
+		Revision:     revision,
+		NoteCount:    noteCount,
+		Key:          key,
+		Ciphertext:   ciphertext,
+		Probes:       probes,
+		BuildMS:      1.25,
 	}
 }
 
@@ -1180,13 +1190,14 @@ func TestCompareBroadSearchExpectedCountsAndIncompleteRegression(t *testing.T) {
 			probes[i] = trials.Probe{Query: token, Body: []byte(body)}
 		}
 		fix := trials.Fixture{
-			Vault:      vault,
-			Revision:   rev,
-			NoteCount:  12,
-			Key:        key,
-			Ciphertext: []byte("RCSP\x01partial"),
-			Probes:     probes,
-			BuildMS:    1.0,
+			BroadMatches: porterMatches(t, probes),
+			Vault:        vault,
+			Revision:     rev,
+			NoteCount:    12,
+			Key:          key,
+			Ciphertext:   []byte("RCSP\x01partial"),
+			Probes:       probes,
+			BuildMS:      1.0,
 		}
 		builder := func(_ context.Context, _ string, _ int) (trials.Fixture, error) { return fix, nil }
 
@@ -1270,4 +1281,66 @@ func (g *lexicalSearchGuest) Request(ctx context.Context, subject, operation, va
 		}
 	}
 	return hosted.Reply{Handles: hits}, nil
+}
+
+// Custom fixtures use the same SQLite tokenizer as intel_fts. Keep the
+// SQLite driver out of the standalone measurement process.
+func porterMatches(t *testing.T, probes []trials.Probe) map[string][]int {
+	t.Helper()
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("CREATE VIRTUAL TABLE notes USING fts5(body,tokenize='porter')"); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range probes {
+		if _, err = db.Exec("INSERT INTO notes(rowid,body) VALUES(?,?)", i+1, string(p.Body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := map[string][]int{}
+	for _, term := range trials.BroadTerms {
+		rows, err := db.Query("SELECT rowid FROM notes WHERE notes MATCH ?", term)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var row int
+			if err = rows.Scan(&row); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			out[term] = append(out[term], row-1)
+		}
+		if err = rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+func TestBroadComparisonAcceptsPorterStems(t *testing.T) {
+	fix := makeFakeFixture(3)
+	for i, word := range []string{"note", "note", "notes"} {
+		fix.Probes[i].Body = []byte(fix.Probes[i].Query + " " + word)
+	}
+	fix.BroadMatches = porterMatches(t, fix.Probes)
+	factory := func(context.Context, string, string, [32]byte, []byte) (hosted.Guest, error) {
+		return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes)}), nil
+	}
+	cfg := trials.DefaultCompareConfig("/unused", factory, factory)
+	cfg.Runs, cfg.Count, cfg.Warmup = 1, 4, 1
+	cfg.Clients, cfg.Sizes = []int{1}, []int{3}
+	cfg.Progress = &bytes.Buffer{}
+	cfg.FixtureBuilder = func(context.Context, string, int) (trials.Fixture, error) { return fix, nil }
+	report, err := trials.CompareWithConfig(t.Context(), cfg)
+	if err != nil || !report.OK {
+		t.Fatalf("correct stemmed results failed: %v", err)
+	}
+	if n := report.Results["3"].Arms["candidate"].Runs[0].BroadHitCounts["note"]; n != 3 {
+		t.Fatalf("got %d want 3", n)
+	}
 }

@@ -16,8 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 var errContextDeadline = context.DeadlineExceeded
@@ -34,13 +32,16 @@ type Probe struct {
 }
 
 type Fixture struct {
-	Vault      string
-	Revision   string
-	NoteCount  int
-	Key        [32]byte
-	Ciphertext []byte
-	Probes     []Probe
-	BuildMS    float64
+	// BroadMatches gives the probe indices matched by each query before
+	// ranking and limiting. Custom fixtures supply their index's truth set.
+	BroadMatches map[string][]int
+	Vault        string
+	Revision     string
+	NoteCount    int
+	Key          [32]byte
+	Ciphertext   []byte
+	Probes       []Probe
+	BuildMS      float64
 }
 
 type WorkloadKind string
@@ -208,19 +209,30 @@ func BuildFixture(ctx context.Context, artifacts string, noteCount int) (Fixture
 		return Fixture{}, fmt.Errorf("cloudpublish probe count mismatch: got %d, want %d", len(probes), noteCount)
 	}
 
+	// Every generated fixtureNote contains all four terms in its
+	// introductory paragraph or heading, independently of reader behavior.
+	all := make([]int, noteCount)
+	for i := range all {
+		all[i] = i
+	}
+	matches := make(map[string][]int, len(BroadTerms))
+	for _, term := range BroadTerms {
+		matches[term] = all
+	}
 	return Fixture{
-		Vault:      vault,
-		Revision:   revision,
-		NoteCount:  noteCount,
-		Key:        key,
-		Ciphertext: ciphertext,
-		Probes:     probes,
-		BuildMS:    elapsedMS(start, time.Now()),
+		BroadMatches: matches,
+		Vault:        vault,
+		Revision:     revision,
+		NoteCount:    noteCount,
+		Key:          key,
+		Ciphertext:   ciphertext,
+		Probes:       probes,
+		BuildMS:      elapsedMS(start, time.Now()),
 	}, nil
 }
 
-func BuildWorkloadPlan(probes []Probe, count, warmup int) (WorkloadPlan, error) {
-	total := len(probes)
+func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
+	total := len(fix.Probes)
 	if total == 0 {
 		return WorkloadPlan{}, fmt.Errorf("%w: fixture has no probes", ErrInvalidInput)
 	}
@@ -245,15 +257,20 @@ func BuildWorkloadPlan(probes []Probe, count, warmup int) (WorkloadPlan, error) 
 	}
 
 	var broadTerms []string
-	if total >= 2 {
-		lowerBodies := make([][]byte, total)
-		for i, p := range probes {
-			lowerBodies[i] = bytes.ToLower(p.Body)
-		}
-		for _, term := range BroadTerms {
-			if countBroadMatchesLower(lowerBodies, term) >= 2 {
-				broadTerms = append(broadTerms, term)
+	if total >= 2 && fix.BroadMatches == nil {
+		return WorkloadPlan{}, fmt.Errorf("%w: missing fixture search expectations", ErrInvalidInput)
+	}
+	for _, term := range BroadTerms {
+		indices := fix.BroadMatches[term]
+		seen := make(map[int]bool, len(indices))
+		for _, i := range indices {
+			if i < 0 || i >= total || seen[i] {
+				return WorkloadPlan{}, fmt.Errorf("%w: invalid fixture hit index", ErrInvalidInput)
 			}
+			seen[i] = true
+		}
+		if len(indices) >= 2 {
+			broadTerms = append(broadTerms, term)
 		}
 	}
 
@@ -347,60 +364,4 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 func (b *limitedBuffer) String() string {
 	return b.buf.String()
-}
-
-func isLexicalTokenRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r)
-}
-
-func lowerBodyMatchesBroadTerm(lower, needle []byte) bool {
-	if len(needle) == 0 {
-		return false
-	}
-	for offset := 0; offset < len(lower); {
-		idx := bytes.Index(lower[offset:], needle)
-		if idx < 0 {
-			return false
-		}
-		start := offset + idx
-		end := start + len(needle)
-		leftOK := start == 0
-		if !leftOK {
-			r, _ := utf8.DecodeLastRune(lower[:start])
-			leftOK = !isLexicalTokenRune(r)
-		}
-		rightOK := end == len(lower)
-		if !rightOK {
-			r, _ := utf8.DecodeRune(lower[end:])
-			rightOK = !isLexicalTokenRune(r)
-		}
-		if leftOK && rightOK {
-			return true
-		}
-		offset = start + 1
-	}
-	return false
-}
-
-func bodyMatchesBroadTerm(body []byte, term string) bool {
-	needle := bytes.ToLower([]byte(strings.TrimSpace(term)))
-	return lowerBodyMatchesBroadTerm(bytes.ToLower(body), needle)
-}
-
-func countBroadMatchesLower(lowerBodies [][]byte, term string) int {
-	needle := bytes.ToLower([]byte(strings.TrimSpace(term)))
-	if len(needle) == 0 {
-		return 0
-	}
-	hits := 0
-	for _, body := range lowerBodies {
-		if lowerBodyMatchesBroadTerm(body, needle) {
-			hits++
-		}
-	}
-	return hits
-}
-
-func expectedBroadHitCount(lowerBodies [][]byte, term string) int {
-	return min(countBroadMatchesLower(lowerBodies, term), maxBroadSearchResults)
 }

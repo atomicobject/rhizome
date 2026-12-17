@@ -189,7 +189,11 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 			if ok {
 				st = instanceStateName(inst)
 			}
-			// A missing tag match cannot prove a prepared VM stopped.
+			// A missing tag match cannot prove a VM stopped. A delayed
+			// command can still run after an instance restarts.
+			if sb.State == string(SandboxStateStarting) && (!ok || st != "terminated") {
+				continue
+			}
 			if d.fixedHosts[sb.HostID] && (!ok || (st != "terminated" && st != "stopped")) {
 				continue
 			}

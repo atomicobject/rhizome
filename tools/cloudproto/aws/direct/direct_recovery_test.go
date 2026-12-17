@@ -905,6 +905,24 @@ func TestLegacyStartAndNonFixedStartPooledReserveDurablyOnSSMTimeout(t *testing.
 				t.Fatalf("expected starting reservation in memory, got %+v %v", rec, err)
 			}
 
+			// The controller cannot tell a lost reply from a delayed start still
+			// downloading its image. No directory exists yet on this host.
+			rt := &hostagent.Runtime{RunDir: t.TempDir()}
+			var stopOut *ssm.GetCommandInvocationOutput
+			recovery := makeNonFixedDirectWithSSM(t, f, &scriptedSSM{
+				base: baseSSM,
+				sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
+					stopOut = runRealHostAgentCommand(ctx, rt, "", in.Parameters["commands"][0])
+					return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("delayed-stop")}}, nil
+				},
+				invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+					return stopOut, nil
+				},
+			})
+			if err := recovery.Stop(ctx, observedHandle); !errors.Is(err, ErrDirect) || !strings.Contains(err.Error(), hostagent.StopStageStateMissing) {
+				t.Fatalf("missing evidence released a delayed start: %v", err)
+			}
+
 			// Floor(0) must NOT terminate host1 while the ambiguous starting sandbox is reserved.
 			dClean := makeNonFixedDirectWithSSM(t, f, baseSSM)
 			if err := dClean.Floor(ctx, 0); err != nil {

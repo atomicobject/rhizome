@@ -93,7 +93,7 @@ func CompareWithConfig(ctx context.Context, cfg CompareConfig) (CompareReport, e
 		if err != nil {
 			return CompareReport{}, fmt.Errorf("build fixture notes=%d: %w", size, err)
 		}
-		plan, err := BuildWorkloadPlan(fix.Probes, cfg.Count, cfg.Warmup)
+		plan, err := BuildWorkloadPlan(fix, cfg.Count, cfg.Warmup)
 		if err != nil {
 			return CompareReport{}, fmt.Errorf("build workload plan notes=%d: %w", size, err)
 		}
