@@ -9,9 +9,9 @@ import (
 
 const (
 	intelBaselineVersion          = 56
-	currentSchemaVersion          = 83
+	currentSchemaVersion          = 84
 	intelVecTablePrefix           = "intel_embeddings_vec_d"
-	currentIntelSchemaFingerprint = "intel-schema-v83-2026-12-14-storage-indexes-vec-compaction"
+	currentIntelSchemaFingerprint = "intel-schema-v84-2026-12-17-vec-owner-partition-repair"
 )
 
 // forwardSchemaMigrations contains only migrations added after the consolidated
@@ -89,6 +89,7 @@ var forwardSchemaMigrations = []domains.TxStep{
 	createWriteGenerationSchema,                   // v80 -> v81
 	createCodeNoteRefsSchema,                      // v81 -> v82
 	migrateIntelStorageIndexesAndCompactVecSchema, // v82 -> v83
+	migrateIntelVecOwnerPartitions,                // v83 -> v84
 }
 
 func (s *Store) ensureSchemaVersion(ctx context.Context, target int) error {

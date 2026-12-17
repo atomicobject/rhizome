@@ -50,6 +50,7 @@ semantic readiness.
 ### Semantic Runtime
 
 - Live syncers use `pkg/embedindex` for provider ceilings, shared gates, and long-lived compatible embedding lanes. Complete derived plans use throughput request caps and flush on submission.
+- A typed schema drift error pauses that kind of derived work for the lifetime of the scheduler. Leave its tickets durable. After repair, restarting the runtime makes them eligible again. Other kinds keep running and transient failures retain their backoff.
 - The derived scheduler groups up to 64 path tickets of one kind with per-member consumed-input witnesses captured alongside planning. Publication, cleanup, and acknowledgement filter survivors; RECORD source sets wait together. Input-dependent rejections isolate the next attempt in memory. Global work remains single.
 - Watcher ontology primary-chunk follow-up reuses the note runtime lane; do not create burst-only or intent-only embedding nodes in bootstrap/scheduler code.
 - Ontology rebuild follow-up selects provider-current, ontology-eligible paths through `ontology.ProjectableMetadataPaths`, matching full indexing. Raw metadata inventory includes descriptor-only sources and must never be sent directly to Markdown ontology projection.

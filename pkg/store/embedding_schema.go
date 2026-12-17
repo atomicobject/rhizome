@@ -88,22 +88,26 @@ func (s *Store) ensureIntelVecMirror(ctx context.Context, dims int) error {
 	ctx = indexingperf.WithOp(ctx, "intel.ensure_vec_mirror")
 	table := intelVecTableName(dims)
 
-	// Probe table existence and schema_version in one read-only snapshot so the
-	// cached version is guaranteed to match the proven existence of the table.
+	// Probe table existence, owner partition readiness, and schema_version in one
+	// read-only snapshot so the cached version is guaranteed to match a valid table.
 	snapTx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}
 	snapVer, snapErr := sqliteSchemaVersionQuery(ctx, snapTx)
 	var exists bool
+	var hasOwnerPartition bool
 	if snapErr == nil {
-		exists, snapErr = tableExistsQuery(ctx, snapTx, table)
+		exists, hasOwnerPartition, snapErr = inspectIntelVecTableSchemaQuery(ctx, snapTx, table)
 	}
 	_ = snapTx.Rollback()
 	if snapErr != nil {
 		return snapErr
 	}
 	if exists {
+		if !hasOwnerPartition {
+			return intelSchemaDrift("vector table %s is missing owner_type partition", table)
+		}
 		s.markVecTableReady(snapVer, dims)
 		return nil
 	}
@@ -118,7 +122,15 @@ func (s *Store) ensureIntelVecMirror(ctx context.Context, dims int) error {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := createIntelVecTable(ctx, tx, dims); err != nil {
+		exists, hasOwnerPartition, err := inspectIntelVecTableSchemaQuery(ctx, tx, table)
+		if err != nil {
+			return err
+		}
+		if exists {
+			if !hasOwnerPartition {
+				return intelSchemaDrift("vector table %s is missing owner_type partition", table)
+			}
+		} else if err := createIntelVecTable(ctx, tx, dims); err != nil {
 			return err
 		}
 		createdVer, err = sqliteSchemaVersionQuery(ctx, tx)

@@ -124,11 +124,10 @@ func deleteIntelVecRowsQueryTx(ctx context.Context, tx *sql.Tx, query string, ar
 
 func enumerateIntelVecTablesQuery(ctx context.Context, q sqlQueryer) ([]int, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT name
+		SELECT name, COALESCE(sql, '')
 		FROM sqlite_master
 		WHERE type = 'table'
 		  AND name LIKE ?
-		  AND UPPER(COALESCE(sql, '')) LIKE 'CREATE VIRTUAL TABLE%'
 		ORDER BY name
 	`, intelVecTablePrefix+"%")
 	if err != nil {
@@ -139,8 +138,12 @@ func enumerateIntelVecTablesQuery(ctx context.Context, q sqlQueryer) ([]int, err
 	var dimsList []int
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err != nil {
+		var ddl string
+		if err := rows.Scan(&name, &ddl); err != nil {
 			return nil, err
+		}
+		if !isCanonicalIntelVecDDL(ddl) {
+			continue
 		}
 		suffix := strings.TrimPrefix(name, intelVecTablePrefix)
 		if suffix == "" || suffix == name {
