@@ -12,6 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/logging"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 )
 
 func derivedAttrs(ticket codeanchor.DerivedWork) []slog.Attr {
@@ -25,6 +26,18 @@ func derivedAttrs(ticket codeanchor.DerivedWork) []slog.Attr {
 		kind = string(ticket.Kind)
 	}
 	return []slog.Attr{slog.String("domain", kind), slog.String("scope", scope), slog.Int("attempt", ticket.Attempt)}
+}
+
+func isSchemaDriftError(err error) bool {
+	var drift *migration.ErrSchemaDrift
+	return errors.As(err, &drift)
+}
+
+func classifyDerivedError(err error) string {
+	if isSchemaDriftError(err) {
+		return "schema_drift"
+	}
+	return logging.ClassifyError(err)
 }
 
 func observeDerivedWork(ctx context.Context, ticket codeanchor.DerivedWork) (context.Context, func(error)) {
@@ -53,7 +66,7 @@ func observeDerivedWork(ctx context.Context, ticket codeanchor.DerivedWork) (con
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			status, reason = "canceled", logging.ClassifyError(err)
 		case err != nil:
-			status, reason = "error", logging.ClassifyError(err)
+			status, reason = "error", classifyDerivedError(err)
 		}
 		snapshot := collector.Snapshot()
 		metrics, _ := json.Marshal(snapshot)
@@ -61,7 +74,7 @@ func observeDerivedWork(ctx context.Context, ticket codeanchor.DerivedWork) (con
 		logging.CompleteEventQuiet(ctx, op, status, reason, fields)
 		if recorder := diagnostics.FromContext(ctx); recorder != nil {
 			finished := time.Now()
-			errorClass := logging.ClassifyError(err)
+			errorClass := classifyDerivedError(err)
 			if status == "skipped" {
 				errorClass = ""
 			}

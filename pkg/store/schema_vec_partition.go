@@ -5,8 +5,53 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
+
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
+
+type intelVecPartitionTarget struct {
+	dims             int
+	physicalVecTable bool
+}
+
+func collectIntelVecPartitionTargets(ctx context.Context, q sqlQueryer) ([]intelVecPartitionTarget, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT dimensions FROM intel_embeddings WHERE dimensions > 0 ORDER BY dimensions`)
+	if err != nil {
+		return nil, err
+	}
+	byDims := make(map[int]intelVecPartitionTarget)
+	for rows.Next() {
+		var dims int
+		if err := rows.Scan(&dims); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		byDims[dims] = intelVecPartitionTarget{dims: dims}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	physicalDims, err := enumerateIntelVecTablesQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for _, dims := range physicalDims {
+		byDims[dims] = intelVecPartitionTarget{dims: dims, physicalVecTable: true}
+	}
+
+	targets := make([]intelVecPartitionTarget, 0, len(byDims))
+	for _, target := range byDims {
+		targets = append(targets, target)
+	}
+	sort.Slice(targets, func(i, j int) bool { return targets[i].dims < targets[j].dims })
+	return targets, nil
+}
 
 func intelVecTableName(dims int) string {
 	return fmt.Sprintf("%s%d", intelVecTablePrefix, dims)
@@ -23,35 +68,18 @@ func createIntelVecTable(ctx context.Context, db execer, dims int) error {
 }
 
 func migrateIntelVecOwnerPartitions(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT dimensions FROM intel_embeddings WHERE dimensions > 0 ORDER BY dimensions`)
+	targets, err := collectIntelVecPartitionTargets(ctx, tx)
 	if err != nil {
 		return err
 	}
-	var dimensions []int
-	for rows.Next() {
-		var dims int
-		if err := rows.Scan(&dims); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		dimensions = append(dimensions, dims)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	_ = rows.Close()
 
-	for _, dims := range dimensions {
+	for _, target := range targets {
+		dims := target.dims
 		table := intelVecTableName(dims)
-		exists, err := tableExistsQuery(ctx, tx, table)
-		if err != nil {
-			return err
-		}
-		if !exists {
+		if !target.physicalVecTable {
 			return fmt.Errorf("missing vector table %s during owner partition migration", table)
 		}
-		hasOwnerPartition, err := vecOwnerPartitionReadyTx(ctx, tx, table)
+		hasOwnerPartition, err := vecOwnerPartitionReadyQuery(ctx, tx, table)
 		if err != nil {
 			return err
 		}

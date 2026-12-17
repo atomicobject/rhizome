@@ -111,7 +111,7 @@ func (s *derivedScheduler) providerUnavailable(kind codeanchor.DerivedKind) bool
 	}
 }
 
-func (s *derivedScheduler) availableKinds() []codeanchor.DerivedKind {
+func (s *derivedScheduler) availableKinds(paused map[codeanchor.DerivedKind]bool) []codeanchor.DerivedKind {
 	all := []codeanchor.DerivedKind{
 		codeanchor.DerivedNotes,
 		codeanchor.DerivedOntology,
@@ -120,7 +120,7 @@ func (s *derivedScheduler) availableKinds() []codeanchor.DerivedKind {
 	}
 	out := make([]codeanchor.DerivedKind, 0, len(all))
 	for _, kind := range all {
-		if !s.providerUnavailable(kind) {
+		if !paused[kind] && !s.providerUnavailable(kind) {
 			out = append(out, kind)
 		}
 	}
@@ -184,6 +184,9 @@ func (s *derivedScheduler) nextRetryDelay(kinds []codeanchor.DerivedKind) (time.
 
 func (s *derivedScheduler) run() {
 	defer close(s.done)
+	// Only this loop owns the pauses. A new runtime retries the durable tickets
+	// after the store has had a chance to migrate or repair its schema.
+	paused := make(map[codeanchor.DerivedKind]bool)
 	var errBackoff time.Duration
 	for {
 		select {
@@ -196,7 +199,7 @@ func (s *derivedScheduler) run() {
 				return
 			}
 			s.sweeps.Add(1)
-			kinds := s.availableKinds()
+			kinds := s.availableKinds(paused)
 			ranWork := false
 			readErr := false
 			for _, kind := range kinds {
@@ -243,6 +246,11 @@ func (s *derivedScheduler) run() {
 					s.mu.Lock()
 					s.running = ""
 					s.mu.Unlock()
+					if isSchemaDriftError(err) {
+						paused[kind] = true
+						watcherEvent(s.ctx, slog.LevelError, "derived.paused", slog.String("domain", string(kind)), slog.String("reason_code", "schema_drift"))
+						break
+					}
 					if err != nil && s.ctx.Err() == nil && len(s.members) > 0 {
 						group = s.members
 						failed := !errors.Is(err, errDerivedSuperseded) && !errors.Is(err, context.Canceled) && !errors.Is(err, lane.ErrPreempted)

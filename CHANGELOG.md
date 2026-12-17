@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Opening an older index for writing now repairs empty vector tables that could prevent embeddings from saving. Background indexing pauses the affected work after a schema failure and keeps it queued for restart.
+
 - Indexing limits how much embedding work queues up when providers are busy. Ontology indexing can now use more than eight concurrent requests when the provider allows it.
 
 ## [v0.59.0] - 2026-12-14
