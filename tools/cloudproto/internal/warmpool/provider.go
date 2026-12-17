@@ -114,8 +114,9 @@ func cloneHostInfo(info HostInfo) HostInfo {
 }
 
 type LaunchTokenStore struct {
-	path string
-	ioMu sync.Mutex
+	path         string
+	ioMu         sync.Mutex
+	savedVersion uint64
 }
 
 type persistedLaunchState struct {
@@ -162,13 +163,15 @@ func (s *LaunchTokenStore) Load() (int, map[string]LaunchTokenRecord, error) {
 	return raw.LaunchSeq, records, nil
 }
 
-func (s *LaunchTokenStore) Save(launchSeq int, records map[string]LaunchTokenRecord) error {
+// Snapshots are ordered under the pool lock. Disk writes can arrive out
+// of order, including confirmations for the very same launch sequence.
+func (s *LaunchTokenStore) save(snapshot launchSnapshot) error {
 	if s.path == "" {
 		return nil
 	}
 	payload, err := json.MarshalIndent(persistedLaunchState{
-		LaunchSeq: launchSeq,
-		Launches:  records,
+		LaunchSeq: snapshot.seq,
+		Launches:  snapshot.records,
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -178,6 +181,9 @@ func (s *LaunchTokenStore) Save(launchSeq int, records map[string]LaunchTokenRec
 	s.ioMu.Lock()
 	defer s.ioMu.Unlock()
 
+	if snapshot.version <= s.savedVersion {
+		return nil
+	}
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -213,6 +219,7 @@ func (s *LaunchTokenStore) Save(launchSeq int, records map[string]LaunchTokenRec
 		return err
 	}
 	cleanup = false
+	s.savedVersion = snapshot.version
 
 	if dirFile, err := os.Open(dir); err == nil {
 		_ = dirFile.Sync()

@@ -330,7 +330,8 @@ func (p *Pool) snapshotLaunchesLocked() launchSnapshot {
 	for k, v := range p.launches {
 		cp[k] = v
 	}
-	return launchSnapshot{seq: p.launchSeq, records: cp}
+	p.snapshotVersion++
+	return launchSnapshot{version: p.snapshotVersion, seq: p.launchSeq, records: cp}
 }
 
 func (p *Pool) planBackgroundWorkLocked(now time.Time) []bgTask {

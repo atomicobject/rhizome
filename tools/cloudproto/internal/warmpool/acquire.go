@@ -40,8 +40,9 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 	fakeDeadline := p.now().Add(effectiveTimeout)
 	wallDeadline := time.Now().Add(effectiveTimeout)
 	fixed := p.cfg.FixedHosts && p.lister != nil
-	// The deadline includes inventory. Zero permits an immediate claim only.
-	if fixed && effectiveTimeout > 0 {
+	// Include inventory, synchronous launches and boots in the same budget.
+	// Fixed inventory always needs fresh I/O, even for a ready spare.
+	if fixed || effectiveTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, wallDeadline)
 		defer cancel()
@@ -157,6 +158,13 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 				bgTasks = p.planBackgroundWorkLocked(now)
 			}
 		case admitBootClaim:
+			if effectiveTimeout == 0 {
+				s := &p.hosts[outcome.hostID].slots[outcome.slotIdx]
+				s.state, s.vault, s.replacing = slotFree, "", false
+				p.acquireTimeouts++
+				p.mu.Unlock()
+				return nil, context.DeadlineExceeded
+			}
 			action = actBootClaim
 			targetHostID = outcome.hostID
 			targetSlot = outcome.slotIdx
@@ -165,6 +173,11 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 				bgTasks = p.planBackgroundWorkLocked(now)
 			}
 		case admitWait:
+			if effectiveTimeout == 0 {
+				p.acquireTimeouts++
+				p.mu.Unlock()
+				return nil, context.DeadlineExceeded
+			}
 			action = actWait
 			if p.cfg.FixedHosts &&
 				len(p.readyHostsLocked()) == 0 &&

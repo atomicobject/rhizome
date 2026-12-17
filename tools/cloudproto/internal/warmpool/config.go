@@ -156,6 +156,7 @@ type bgTask struct {
 }
 
 type launchSnapshot struct {
+	version uint64
 	seq     int
 	records map[string]LaunchTokenRecord
 }

@@ -35,6 +35,7 @@ type Pool struct {
 	hostSeq           int
 	hosts             map[string]*host
 	launchSeq         int
+	snapshotVersion   uint64
 	launches          map[string]LaunchTokenRecord
 	inFlightLaunches  map[string]bool
 	claims            map[string]*Claim

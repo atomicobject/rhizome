@@ -250,7 +250,7 @@ func (p *Pool) reconcileHostsLocked(ctx context.Context) error {
 	p.mu.Unlock()
 
 	if postSnap != nil {
-		if saveErr := p.store.Save(postSnap.seq, postSnap.records); saveErr != nil {
+		if saveErr := p.store.save(*postSnap); saveErr != nil {
 			p.mu.Lock()
 			p.lastError = saveErr
 			p.mu.Unlock()

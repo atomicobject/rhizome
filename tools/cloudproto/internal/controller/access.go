@@ -52,7 +52,9 @@ func (c *Controller) ticket(subject string) (ticket, error) {
 	// A new linked credential must start with a fresh subject epoch, even
 	// when the previous authorization is still running.
 	if known && expected != link {
-		c.invalidateUser(subject)
+		// Keep the last successful visit at its original time. Removing it
+		// lets idle maintenance retire the reader during the fresh proof.
+		c.invalidatePermission(subject)
 	}
 	c.users[subject] = link
 	return ticket{subject, link, c.epoch[subject], c.current}, nil
@@ -146,9 +148,13 @@ func (c *Controller) Revoke(subject string) error {
 	return err
 }
 
-func (c *Controller) invalidateUser(subject string) {
+func (c *Controller) invalidatePermission(subject string) {
 	c.epoch[subject]++
 	delete(c.allowed, subject)
+}
+
+func (c *Controller) invalidateUser(subject string) {
+	c.invalidatePermission(subject)
 	delete(c.visits, subject)
 }
 

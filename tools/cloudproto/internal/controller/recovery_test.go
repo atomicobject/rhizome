@@ -115,3 +115,21 @@ func TestSnapshotRetention(t *testing.T) {
 		t.Fatal("removed unrelated path", err)
 	}
 }
+
+func TestRelinkSurvivesMaintenanceDuringNewProof(t *testing.T) {
+	c, f, _ := setup(t)
+	openA(t, c)
+	active := c.currentClaim()
+	f.links["alice"] = hosted.Link{UserID: 3, Fingerprint: [32]byte{9}}
+	f.calls.Store(0)
+	f.onCheck = func() {
+		f.onCheck = nil
+		if err := c.Maintain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	openA(t, c)
+	if c.currentClaim() != active || f.calls.Load() != 1 {
+		t.Fatal("expected one new permission proof on the original reader")
+	}
+}
