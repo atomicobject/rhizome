@@ -1043,3 +1043,29 @@ func TestWebhookInvalidationAndRefresh(t *testing.T) {
 		t.Fatalf("generation 2 read = %q, want %q", read2.Content, wantGamma)
 	}
 }
+
+func TestRelinkSameVaultDifferentGitHubAccount(t *testing.T) {
+	s := newTestStack(t, stackOptions{})
+	const sub = "ao-relink"
+	const email = "relink@atomicobject.com"
+	add := map[string]any{"repoId": s.binding.RepoID, "branch": s.binding.Branch, "name": "Project"}
+	s.fixture.AddUser(sub, 801)
+	a := s.signIn(sub, email, "first", 801)
+	var v vaultcatalog.Vault
+	s.doJSON(http.MethodPost, "/api/vaults", a, add, http.StatusOK, &v)
+	first := s.openStatus(a, v.ID)
+	path := "/api/vaults/" + v.ID
+	s.doJSON(http.MethodPost, path+"/consent", a, map[string]bool{"enabled": true}, http.StatusOK, nil)
+	s.fixture.AddUser(sub, 802)
+	b := s.signIn(sub, email, "second", 802)
+	s.doJSON(http.MethodGet, path+"/status", a, nil, http.StatusUnauthorized, nil)
+	s.doJSON(http.MethodGet, path+"/status", b, nil, http.StatusNotFound, nil)
+	var linked vaultcatalog.Vault
+	s.doJSON(http.MethodPost, "/api/vaults", b, add, http.StatusOK, &linked)
+	if linked.ID != v.ID || linked.Chat {
+		t.Fatal("catalog or consent crossed identities")
+	}
+	if now := s.openStatus(b, linked.ID); now.Generation != first.Generation {
+		t.Fatal("relink displaced shared reader")
+	}
+}

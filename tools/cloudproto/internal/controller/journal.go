@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -136,6 +137,10 @@ func openJournal(dir, identity string, external *[32]byte) (*journal, version, e
 	}
 	j.wrap, err = cipher.NewGCMWithRandomNonce(block)
 	if err != nil {
+		return nil, v, err
+	}
+	// Recover interrupted staging under the journal's exclusive lock.
+	if err := j.pruneSnapshots(); err != nil {
 		return nil, v, err
 	}
 	ok = true
@@ -295,4 +300,50 @@ func (j *journal) commit(base version, a artifact, lease string, ticket int64) (
 		return err
 	})
 	return next, err
+}
+
+// pruneSnapshots runs only with exclusive publication ownership. Ignore
+// unrelated files and links even if their names resemble a snapshot.
+func (j *journal) pruneSnapshots() error {
+	var keep string
+	if err := j.db.QueryRow("SELECT digest FROM binding WHERE singleton=1").Scan(&keep); err != nil {
+		return err
+	}
+	if keep != "" && !digestPattern.MatchString(keep) {
+		return hosted.ErrDenied
+	}
+	entries, err := fs.ReadDir(j.root.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name == keep || !digestPattern.MatchString(name) || !e.Type().IsRegular() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() <= 0 || info.Size() > maxObject {
+			continue
+		}
+		// Verify the content address without loading another full snapshot.
+		f, err := j.root.Open(name)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(f, maxObject+1))
+		if err = errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+		if n != info.Size() || hex.EncodeToString(h.Sum(nil)) != name {
+			continue
+		}
+		if err := j.root.Remove(name); err != nil {
+			return err
+		}
+	}
+	return nil
 }

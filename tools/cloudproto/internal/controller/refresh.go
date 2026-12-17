@@ -28,7 +28,7 @@ func (c *Controller) Refresh(ctx context.Context, subject string) error {
 	return c.refresh(ctx, subject, refresh)
 }
 
-func (c *Controller) refresh(ctx context.Context, subject string, mode intent) error {
+func (c *Controller) refresh(ctx context.Context, subject string, mode intent) (result error) {
 	select {
 	case c.build <- struct{}{}:
 		defer func() { <-c.build }()
@@ -99,6 +99,11 @@ func (c *Controller) refresh(ctx context.Context, subject string, mode intent) e
 	c.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	// Keep the build lock until both publication and object cleanup finish.
+	// Query the durable pointer even if the commit outcome was ambiguous.
+	if tip != t.base.Revision {
+		defer func() { result = errors.Join(result, c.j.pruneSnapshots()) }()
 	}
 	next, a, err := c.prepareSnapshot(ctx, t.base, tip)
 	if err != nil {

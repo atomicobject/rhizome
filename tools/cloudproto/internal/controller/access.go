@@ -40,17 +40,21 @@ func (c *Controller) ticket(subject string) (ticket, error) {
 		return ticket{}, hosted.ErrDenied
 	}
 	expected, known := c.users[subject]
+	// The fingerprint includes the numeric ID. A changed ID alone is inconsistent.
+	inconsistent := known && expected.UserID != link.UserID && expected.Fingerprint == link.Fingerprint
 	if err != nil || link.UserID <= 0 || link.Fingerprint == [32]byte{} ||
-		known && expected != link.UserID || !link.Expires.IsZero() && !c.now().Before(link.Expires) {
+		inconsistent || !link.Expires.IsZero() && !c.now().Before(link.Expires) {
 		if known {
 			c.invalidateUser(subject)
 		}
 		return ticket{}, hosted.ErrDenied
 	}
-	if cached, ok := c.allowed[subject]; ok && cached.ticket.link != link {
+	// A new linked credential must start with a fresh subject epoch, even
+	// when the previous authorization is still running.
+	if known && expected != link {
 		c.invalidateUser(subject)
 	}
-	c.users[subject] = link.UserID
+	c.users[subject] = link
 	return ticket{subject, link, c.epoch[subject], c.current}, nil
 }
 
@@ -160,8 +164,8 @@ func (c *Controller) Enqueue(ctx context.Context, d hosted.Delivery) error {
 	added := false
 	var affected []string
 	if d.Scope == hosted.InvalidateUsers {
-		for subject, id := range c.users {
-			if d.UserID == 0 || d.UserID == id {
+		for subject, link := range c.users {
+			if d.UserID == 0 || d.UserID == link.UserID {
 				affected = append(affected, subject)
 			}
 		}

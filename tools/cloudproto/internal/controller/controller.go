@@ -36,7 +36,7 @@ type Controller struct {
 	labels                 map[string]string
 	allowed                map[string]permission
 	checking               map[ticket]chan struct{}
-	users                  map[string]int64
+	users                  map[string]hosted.Link
 	epoch                  map[string]int64
 	blocked                map[string]bool
 	visits                 map[string]time.Time
@@ -86,7 +86,7 @@ func New(cfg Config) (*Controller, error) {
 	c := &Controller{j: j, current: v, source: cfg.Source, publisher: cfg.Publisher, pool: cfg.Pool,
 		policy: cfg.Policy, envelopes: cfg.Envelopes, now: cfg.Now, idle: cfg.Idle, recent: cfg.Recent, interval: cfg.Interval,
 		vault: cfg.Vault, run: cfg.Run, mirror: cfg.Mirror, build: make(chan struct{}, 1), wake: make(chan struct{}, 1),
-		users: make(map[string]int64), epoch: make(map[string]int64), blocked: make(map[string]bool),
+		users: make(map[string]hosted.Link), epoch: make(map[string]int64), blocked: make(map[string]bool),
 		allowed: make(map[string]permission), checking: make(map[ticket]chan struct{}), visits: make(map[string]time.Time)}
 	if err = c.loadSubjects(); err != nil {
 		_ = j.close()
