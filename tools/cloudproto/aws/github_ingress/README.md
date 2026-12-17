@@ -18,7 +18,6 @@ Deployable API Gateway HTTP API v2, AWS Lambda (`provided.al2023` Go `bootstrap`
 - `build.sh`: Builds a static Linux `arm64` (default) or `x86_64` `bootstrap` binary (`CGO_ENABLED=0`, `-mod=readonly`, `-trimpath`, `-tags lambda.norpc`, `-ldflags="-s -w"`) and packages it into a deterministic ZIP archive.
 - `ingress-stack.yaml`: Run-scoped CloudFormation template with API Gateway HTTP API v2 (`POST /webhook` only, throttled), `provided.al2023` Go Lambda (`Handler: bootstrap`), SQS FIFO queue and DLQ, TLS-only queue policy, and run-scoped permissions boundary.
 - `go.mod` and `go.sum`: Isolated nested Go module pinning `aws-lambda-go` and `aws-sdk-go-v2` without modifying the repository root module.
-- `lambda_handler.py`: Legacy Python handler kept intact as a fallback reference until the parent retires Python prototypes.
 
 ## Build the Lambda ZIP archive
 

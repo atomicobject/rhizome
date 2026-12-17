@@ -8,19 +8,19 @@ The [local-only GitHub and warm reader trial](LOCAL.md) exercises signed push ha
 
 ## Build and test without an AWS session
 
-Run these commands from the repository root with Go, Docker with Linux ARM64 support, OpenSSL, uv and Python 3.12. The build downloads public dependencies and builder images. The guest requires a Linux memory filesystem and disabled swap. On Linux set SSL_CERT_FILE to the system CA bundle if /etc/ssl/cert.pem is missing.
+Run these commands from the repository root with Go, Docker with Linux ARM64 support, OpenSSL, Git and a POSIX shell. The build downloads public dependencies and builder images. The guest requires a Linux memory filesystem and disabled swap. On Linux set SSL_CERT_FILE to the system CA bundle if /etc/ssl/cert.pem is missing.
 
 ```sh
 awsdir=tools/cloudproto/aws
 work=$(mktemp -d)
 "$awsdir/build.sh" "$work/artifacts"
-uv run --no-project --python 3.12 --with-requirements "$awsdir/requirements.txt" python -B -m pytest -p no:cacheprovider -q "$awsdir"
+"$awsdir/check-deps.sh"
 go test -mod=vendor -tags "fts5 cloudproto_docker" -race -count=1 ./tools/cloudproto/...
-for component in authorizer recipient relay direct/guestinit; do
+for component in authorizer recipient relay direct/guestinit direct identity managed guard_assets github_ingress attestation experiment; do
   (cd "$awsdir/$component" && go vet ./... && go test -race -count=1 ./...) || exit 1
 done
 (cd "$awsdir/authorizer" && go test -tags cloudproto_always_allow -race -count=1 ./...)
-python3 "$awsdir/experiment.py" preview
+(cd "$awsdir/experiment" && go run -mod=readonly ./cmd/cloudexperiment preview)
 ```
 
 The 4,000-note test connects the workstation driver, Go relay, ARM64 reader and SQLite. It uses a local S3 test server and a separate test recipient. The build script excludes the test recipient. Passing this test establishes framing, authorization flow and exact readback. It cannot establish AWS policy enforcement, isolation from a compromised host or cloud latency.
@@ -36,15 +36,17 @@ The 4,000-note test connects the workstation driver, Go relay, ARM64 reader and 
 
 ## Live prerequisites
 
+The Go port has only been checked locally with synthetic identities, mocked AWS responses and Docker. The following operator sequence is for a future separately authorized run. It has no live verification on this version.
+
 Use an independently verified account ID, the named Rhizome CLI profile and the experiment's US East (N. Virginia) region. Keep run IDs and inventory locally. The default preview makes no AWS calls. The forecast is a planning allowance, not a billing limit. It covers one run of each arm. Recalculate the remaining budget before any retry.
 
 Do not run a workload until the independent cleanup guard has passed its interruption rehearsal and implementation review. Stop if the trial needs unauthorized changes to shared IAM roles or other pre-existing resources. The optional ECS compute role exception below requires explicit authorization. KMS deletion is delayed. Record pending keys and scheduled deletion dates separately from deleted resources.
 
 ## Operator sequence
 
-The preview reports a conservative allowance for one run per runtime. Its inputs are in [safety.py](safety.py). Each arm has a two-hour deadline and reserves the last 15 minutes for teardown. The driver counts HTTP attempts including retries and payload bytes across its SDK clients. It admits up to 80,000 attempts, 8 GiB of payloads and 30 reader launches. Each Go relay has its own 12,000-request ceiling. Host bootstrap, Docker image transfers, AWS-internal operations and independent cleanup have separate cost allowances. A failed run still consumes budget.
+The preview reports a conservative allowance for one run per runtime. Its inputs are in [the trial limits](../internal/trials/safety.go). Each arm has a two-hour deadline and reserves the last 15 minutes for teardown. The driver counts HTTP attempts including retries and payload bytes across its SDK clients. It admits up to 80,000 attempts, 8 GiB of payloads and 30 reader launches. Each Go relay has its own 12,000-request ceiling. Host bootstrap, Docker image transfers, AWS-internal operations and independent cleanup have separate cost allowances. A failed run still consumes budget.
 
-Use an operator role in the designated test account. Confirm the account number from an independent record before setting RHIZOME_ACCOUNT_ID. Never copy login tokens into a shell command. If using AWS CLI login, the pinned Python environment includes the CRT support that boto3 needs to read that profile.
+Use an operator role in the designated test account. Confirm the account number from an independent record before setting RHIZOME_ACCOUNT_ID. Never copy login tokens into a shell command. Use a profile supported by the pinned Go SDK.
 
 After building the artifacts above, check local prerequisites and read-only account access.
 
@@ -52,8 +54,7 @@ After building the artifacts above, check local prerequisites and read-only acco
 export RZM_GENPOLICY_DIR="$work/genpolicy"
 "$awsdir/managed/verify_genpolicy.sh" --download --arch aarch64 --bundle-dir "$RZM_GENPOLICY_DIR"
 cloud_trial() {
-    uv run --no-project --python 3.12 --with-requirements "$awsdir/requirements.txt" \
-        python -B "$awsdir/experiment.py" "$@" --profile rhizome --account "${RHIZOME_ACCOUNT_ID:?}"
+    (cd "$awsdir/experiment" && go run -mod=readonly ./cmd/cloudexperiment "$@" --profile rhizome --account "${RHIZOME_ACCOUNT_ID:?}")
 }
 cloud_trial check --runtime managed --artifacts "$work/artifacts"
 cloud_trial check --runtime direct --artifacts "$work/artifacts"

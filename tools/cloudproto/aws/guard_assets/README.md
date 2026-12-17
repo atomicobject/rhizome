@@ -1,6 +1,6 @@
 # Temporary AWS safety guard reference
 
-This directory holds the Go `guard` module (`github.com/atomicobject/rhizome/tools/cloudproto/aws/guard_assets`), the CloudFormation templates it embeds, the Go cleanup Lambda bootstrap, and the Go recovery CLI for SPEC-0149 trials. The earlier Python files (`cleanup_lambda.py`, `cleanup.sh`, and `../guard.py`) remain in place until full Go parity is proven across all adjacent modules.
+This directory holds the Go `guard` module (`github.com/atomicobject/rhizome/tools/cloudproto/aws/guard_assets`), the CloudFormation templates it embeds, the Go cleanup Lambda bootstrap, and the Go recovery CLI for SPEC-0149 trials.
 
 ## Boundaries and invariants
 

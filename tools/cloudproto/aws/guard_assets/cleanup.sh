@@ -11,4 +11,5 @@ fi
 export AWS_REGION="us-east-1"
 export AWS_DEFAULT_REGION="us-east-1"
 
-exec python3 "${SCRIPT_DIR}/cleanup_lambda.py" "$@"
+cd "$SCRIPT_DIR"
+exec go run -mod=readonly ./cmd/guard-cleanup "$@"

@@ -1,6 +1,6 @@
 # AWS Nitro attestation and KMS key lifecycle (Go)
 
-Module `github.com/atomicobject/rhizome/tools/cloudproto/aws/attestation` (package `attestation`) ports `attest.py`, `pooled_attest.py`, and `issuer.py` to Go with stdlib, pinned `aws-sdk-go-v2`, and `github.com/fxamacker/cbor/v2`.
+Module `github.com/atomicobject/rhizome/tools/cloudproto/aws/attestation` (package `attestation`) implements attestation and issuer policies with stdlib, pinned `aws-sdk-go-v2`, and `github.com/fxamacker/cbor/v2`.
 
 ## Verification API
 

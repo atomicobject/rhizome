@@ -1,6 +1,6 @@
 # S3 mailbox transport for SPEC-0149
 
-This document specifies the S3 mailbox transport used by the SPEC-0149 AWS feasibility harness. It covers the wire protocol, the Python 3.12 `Mailbox` client in `tools/cloudproto/aws/mailbox_transport.py`, the static Linux arm64 Go `relay` binary in `tools/cloudproto/aws/relay/`, the IAM role boundaries, and the 1 GiB memory assessment at a 55 MiB snapshot.
+This document specifies the S3 mailbox transport used by the SPEC-0149 AWS feasibility harness. It covers the wire protocol, the [Go mailbox](../internal/mailbox/transport.go), the static Linux arm64 Go `relay` binary in `tools/cloudproto/aws/relay/`, the IAM role boundaries, and the 1 GiB memory assessment at a 55 MiB snapshot.
 
 ## Wire protocol and anti-replay handshake
 
@@ -12,24 +12,24 @@ All S3 object keys are scoped to one opaque `vault` identifier (`^[A-Za-z0-9._-]
 
 | Key pattern | Writer | Reader | Purpose | Size limit |
 | --- | --- | --- | --- | --- |
-| `objects/{vault}/{sha256}` | Driver (`Mailbox.publish`) | Relay (`OpenObject`) | Immutable sealed snapshot ciphertext | 128 MiB |
-| `mail/{vault}/in/boot` | Driver (`Mailbox.reset`) | Relay (boot poll) | Current launch challenge `C` | 4 KiB |
+| `objects/{vault}/{sha256}` | Driver (`Mailbox.Publish`) | Relay (`OpenObject`) | Immutable sealed snapshot ciphertext | 128 MiB |
+| `mail/{vault}/in/boot` | Driver (`Mailbox.Reset`) | Relay (boot poll) | Current launch challenge `C` | 4 KiB |
 | `mail/{vault}/out/{C}/hello` | Relay (bind announce) | Driver (first `exchange`) | Relay's fresh 256-bit `relay_nonce` `R` | 4 KiB |
-| `mail/{vault}/in/{C}/{R}/{seq}` | Driver (`Mailbox.exchange`) | Relay (frame poll) | Inbound request frame and optional `refs` | 8 MiB |
-| `mail/{vault}/out/{C}/{R}/{seq}` | Relay (after reply) | Driver (`Mailbox.exchange`) | Guest reply frame and relay metrics | 8 MiB |
+| `mail/{vault}/in/{C}/{R}/{seq}` | Driver (`Mailbox.Exchange`) | Relay (frame poll) | Inbound request frame and optional `refs` | 8 MiB |
+| `mail/{vault}/out/{C}/{R}/{seq}` | Relay (after reply) | Driver (`Mailbox.Exchange`) | Guest reply frame and relay metrics | 8 MiB |
 
 ### Launch binding and replay prevention
 
 The ECS admission policy pins the static command line `/relay --vault ID --issuer HEX --bucket NAME --region REGION`, so the relay receives no launch-specific flag. Anti-replay across restarts works as follows.
 
-1. `Mailbox.reset()` generates a fresh 256-bit random `challenge` (`C`) and writes `{"v":1,"vault":ID,"challenge":C}` to `mail/{vault}/in/boot`.
+1. `Mailbox.Reset()` generates a fresh 256-bit random `challenge` (`C`) and writes `{"v":1,"vault":ID,"challenge":C}` to `mail/{vault}/in/boot`.
 2. When `/relay` starts, it reads `mail/{vault}/in/boot`, generates its own fresh 256-bit random `relay_nonce` (`R`), writes `{"v":1,"vault":ID,"challenge":C,"relay_nonce":R}` to `mail/{vault}/out/{C}/hello`, and polls `mail/{vault}/in/{C}/{R}/1`.
-3. If `/relay` starts before `Mailbox.reset()` overwrites a stale `boot` challenge `C1`, `/relay` polls `mail/{vault}/in/{C1}/{R2}/1` under its new random `R2`. Launch 1's stale frames live under `R1`, so Launch 2 never reads or replays them. While waiting for sequence 1, `/relay` re-checks `mail/{vault}/in/boot` and rebinds immediately when `boot` changes to `C2`.
+3. If `/relay` starts before `Mailbox.Reset()` overwrites a stale `boot` challenge `C1`, `/relay` polls `mail/{vault}/in/{C1}/{R2}/1` under its new random `R2`. Launch 1's stale frames live under `R1`, so Launch 2 never reads or replays them. While waiting for sequence 1, `/relay` re-checks `mail/{vault}/in/boot` and rebinds immediately when `boot` changes to `C2`.
 4. After `/relay` receives sequence 1 on `(C, R)`, it locks permanently to `(C, R)` and processes strictly increasing sequence numbers `1, 2, 3, ...`.
 
 ### Constrained object references
 
-When `Mailbox.exchange(frame)` encounters a JSON string whose canonical standard base64 matches a snapshot previously uploaded via `Mailbox.publish(ciphertext)`, it replaces that string with `null` in a copy of `frame` and appends a reference entry to the inbound envelope's `refs` list.
+When `Mailbox.Exchange(frame)` encounters a JSON string whose canonical standard base64 matches a snapshot previously uploaded via `Mailbox.Publish(ciphertext)`, it replaces that string with `null` in a copy of `frame` and appends a reference entry to the inbound envelope's `refs` list.
 
 ```json
 {
@@ -64,45 +64,14 @@ The role grants no `s3:ListBucket` and no `s3:DeleteObject`. Because S3 returns 
 
 The relay also enforces this key and method policy inside its own HTTP `RoundTripper` before sending any request, disables HTTP redirects and ambient proxies, requires HTTPS in AWS mode, and caps total S3 calls with `--max-requests`.
 
-## Python API reference
+## Go API
 
-Module path: `tools/cloudproto/aws/mailbox_transport.py` (Python 3.12, requires `boto3`).
+Create a [Mailbox](../internal/mailbox/transport.go) with an object store, bucket and single vault. The [AWS adapter](experiment/target.go) sets the expected owner on each request. The local benchmark uses a [loopback S3 fixture](../internal/mailbox/mock_s3.go).
 
-### `Mailbox(session, bucket: str, vault: str, *, ...)`
-
-Creates a serial S3 mailbox client bound to `bucket` and `vault` using `session.client("s3", ...)`. Construction makes no S3 calls.
-
-Optional keyword arguments and defaults:
-
-- `endpoint_url: str | None = None` sets a local path-style S3 endpoint for testing.
-- `timeout_s: float = 60.0` sets the per-exchange reply timeout.
-- `bind_timeout_s: float = 120.0` sets the initial `hello` bind timeout.
-- `poll_interval_s: float = 0.025` sets the starting poll interval.
-- `max_poll_interval_s: float = 0.25` sets the capped poll backoff interval.
-- `max_requests: int = 20000` caps total S3 PUT and GET calls for the instance.
-- `max_polls_per_exchange: int = 1000` caps polls during one bind or reply wait.
-- `max_mail_bytes: int = 8388608` caps serialized mailbox envelopes.
-- `max_object_bytes: int = 134217728` caps published snapshot bytes.
-- `min_ref_bytes: int = 1` sets the minimum published object size eligible for reference substitution.
-
-### Methods and properties
-
-- `publish(ciphertext: bytes) -> str` validates `1 <= len(ciphertext) <= max_object_bytes`, computes SHA-256, uploads once to `objects/{vault}/{sha256}`, records the digest and base64 hash without retaining the raw bytes, and returns the S3 key. Repeated calls with identical bytes skip S3 and increment `metrics.publish_dedup_hits`.
-- `reset() -> str` generates a fresh 256-bit hex challenge, writes `mail/{vault}/in/boot`, clears any bound `relay_nonce`, resets sequence numbering to `0`, clears any fail-closed poisoned state, and returns the challenge string.
-- `exchange(frame: dict[str, Any]) -> dict[str, Any]` runs serially under a lock. It substitutes published snapshot base64 strings on a copy of `frame` (leaving the caller's dict unchanged), auto-calls `reset()` if none has been called yet, binds `relay_nonce` from `mail/{vault}/out/{C}/hello` on the first exchange after reset, writes `mail/{vault}/in/{C}/{R}/{seq}`, polls and validates `mail/{vault}/out/{C}/{R}/{seq}`, records metrics, and returns the exact guest reply dict. Any transport, timeout, budget, or protocol error poisons the instance so subsequent `exchange()` calls raise `MailboxStateError` until `reset()` is called. Validation errors before sending do not poison the instance.
-- `metrics -> MailboxMetrics` returns a frozen dataclass of cumulative S3 PUT and GET counts, publish bytes and dedup hits, bind/in/out timings, substituted reference totals, and relay-reported `relay_object_fetch_ms`, `relay_object_bytes`, `relay_guest_ms`, and `relay_total_ms`.
-- `last_exchange_metrics -> ExchangeMetrics | None` returns the frozen metrics snapshot for the latest completed exchange, including nested `RelayExchangeMetrics`.
-
-### Exceptions
-
-All errors derive from `MailboxError`.
-
-- `MailboxValidationError` (`ValueError`) for invalid constructor arguments, non-bytes ciphertext, non-dict or non-JSON frames, or oversized frames before send.
-- `MailboxStateError` when `exchange()` is called on a poisoned instance before `reset()`.
-- `MailboxTimeoutError` (`TimeoutError`) when `hello` or reply polling exceeds its deadline.
-- `MailboxBudgetError` when `max_requests` or `max_polls_per_exchange` is exhausted.
-- `MailboxProtocolError` when a `hello` or outbound envelope fails strict schema, vault, challenge, relay nonce, sequence, or size validation.
-- `MailboxTransportError` when S3 returns a non-retryable error code or transport failure. Error messages never include frame contents, snapshot bytes, or credentials.
+1. Call `PublishChunks` before timing an open. Call `Reset` before each launch.
+2. Construct the [client](../internal/mailbox/client.go) with the mailbox, signer and canaries. Pass an assignment, attestation verifier, key wrapper and authorization check to `Open`.
+3. Use `Request` for serialized encrypted searches and note reads. Compare `MailboxMetrics` before and after warm requests. A warm reader must fetch zero snapshot bytes.
+4. A broken transport requires a new launch and session. Close the client before releasing the owning resources.
 
 ## Go relay CLI reference
 
@@ -207,14 +176,9 @@ All non-relay numbers below are analytical estimates derived from `tools/cloudpr
 
 ## Local verification commands
 
-Run all tests offline against local mocks (no AWS account or credentials required).
+Run from the repository root with local Docker and no AWS credentials.
 
 ```sh
-cd tools/cloudproto/aws/relay
-GOPROXY=off go vet ./...
-GOPROXY=off go test -race -count=1 -v ./...
-```
-
-```sh
-uv run --offline --python 3.12 --with boto3 python -W error -m unittest discover -s tools/cloudproto/aws -p 'test_mailbox_transport.py' -v
+(cd tools/cloudproto/aws/relay && go vet ./... && go test -race -count=1 ./...)
+go test -mod=vendor -race -count=1 -tags 'fts5 cloudproto_docker' ./tools/cloudproto/internal/mailbox
 ```

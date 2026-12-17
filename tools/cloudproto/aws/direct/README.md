@@ -1,6 +1,6 @@
 # Direct Firecracker confidential Nitro Sandbox adapter
 
-Reference for the Go module `github.com/atomicobject/rhizome/tools/cloudproto/aws/direct` and the legacy Python reference files under `tools/cloudproto/aws/direct/` implementing the direct confidential Nitro Sandbox runtime for SPEC-0149.
+Reference for the Go module `github.com/atomicobject/rhizome/tools/cloudproto/aws/direct` implementing the direct confidential Nitro Sandbox runtime for SPEC-0149.
 
 ## Architecture and trust boundaries
 
@@ -54,4 +54,4 @@ Run all Go tests, static checks, and the Linux ARM64 `hostagent` build without A
 bash -n tools/cloudproto/aws/direct/host_userdata_go.sh
 ```
 
-Legacy Python files (`tools/cloudproto/aws/direct.py`, `eif.py`, `host_agent.py`, `host_userdata.sh`) remain in place until full migration parity is verified. Live AWS Nitro Sandbox hardware attestation and latency measurements require an authenticated live trial and are recorded separately.
+Generate the measured image and PCR0 together using the Go builder. Reusing a digest from an earlier builder can cause an attestation mismatch.

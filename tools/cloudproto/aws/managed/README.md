@@ -1,6 +1,6 @@
 # Amazon ECS Managed Instances confidential sandbox adapter
 
-`github.com/atomicobject/rhizome/tools/cloudproto/aws/managed` (`package managed`) implements the `CONFIDENTIAL_SANDBOX` launch, scaling, retirement rehearsal, and teardown adapter for SPEC-0149 on Amazon ECS Managed Instances using pinned AWS Go SDK v2 clients. `tools/cloudproto/aws/managed.py` remains beside it as the earlier Python reference until parity retirement completes. All AWS resources carry the `<run>` prefix (`rzm-<12 lowercase hex>`) and the tag `RunId=<run>`.
+`github.com/atomicobject/rhizome/tools/cloudproto/aws/managed` (`package managed`) implements the `CONFIDENTIAL_SANDBOX` launch, scaling, retirement rehearsal, and teardown adapter for SPEC-0149 on Amazon ECS Managed Instances using pinned AWS Go SDK v2 clients. All AWS resources carry the `<run>` prefix (`rzm-<12 lowercase hex>`) and the tag `RunId=<run>`.
 
 ## Go module API and embedded assets
 
@@ -60,7 +60,7 @@ tools/cloudproto/aws/managed/verify_genpolicy.sh \
 	--bundle-dir /path/to/genpolicy-bundle
 ```
 
-Pass `/path/to/genpolicy-bundle` via `genpolicy_bundle_dir` or `RZM_GENPOLICY_DIR`. Before executing `ecs-nitro-sandbox-genpolicy`, `managed.py` verifies:
+Pass `/path/to/genpolicy-bundle` via `WithGenpolicyBundleDir` or `RZM_GENPOLICY_DIR`. Before executing `ecs-nitro-sandbox-genpolicy`, `VerifyGenpolicyBundle` verifies:
 
 1. `SHA256SUM.sig` over `SHA256SUM` with OpenSSL SHA-384 against the pinned official AWS P-384 key in `tools/cloudproto/aws/managed/nitro-sandboxes-runtime-v1.pub` (requires `Verified OK`).
 2. `nitro-sandboxes-runtime.tar.gz` SHA-256 against `SHA256SUM`.
