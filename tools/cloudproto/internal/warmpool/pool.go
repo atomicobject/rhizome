@@ -23,6 +23,8 @@ type Pool struct {
 	submitBG            func([]bgTask)
 
 	reconcileMu       sync.Mutex
+	nextInventory     time.Time
+	inventoryOK       bool
 	reconcileGen      atomic.Uint64
 	mu                sync.Mutex
 	notifyCh          chan struct{}

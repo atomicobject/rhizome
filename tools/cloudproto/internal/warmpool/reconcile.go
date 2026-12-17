@@ -1,6 +1,9 @@
 package warmpool
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detachedGuest {
 	var sparesToDestroy []detachedGuest
@@ -97,7 +100,17 @@ func (p *Pool) detachLostHostLocked(h *host) []detachedGuest {
 func (p *Pool) reconcileHosts(ctx context.Context) bool {
 	p.reconcileMu.Lock()
 	defer p.reconcileMu.Unlock()
-	return p.reconcileHostsLocked(ctx) == nil
+	if !p.cfg.FixedHosts {
+		return p.reconcileHostsLocked(ctx) == nil
+	}
+	// All vault controllers tick the same prepared pool. Share periodic
+	// health checks, but never use this result to admit a new assignment.
+	if p.now().Before(p.nextInventory) {
+		return p.inventoryOK
+	}
+	p.inventoryOK = p.reconcileHostsLocked(ctx) == nil
+	p.nextInventory = p.now().Add(30 * time.Second)
+	return p.inventoryOK
 }
 
 func (p *Pool) reconcileHostsForAcquire(ctx context.Context) error {

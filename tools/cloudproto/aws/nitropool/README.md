@@ -18,6 +18,12 @@ controllerConfig.Envelopes = runtime.Envelopes
 
 Use one runtime and one writer per ledger. Share it across the controllers for the configured vaults. Continue controller maintenance and authorization checks. Close all controllers before calling `runtime.Pool.Close()` and report any cleanup error. Never use `Direct.Close` or `PooledVaultKey.Close` for service shutdown. They can delete provisioned resources.
 
+## Host recovery
+
+The pool checks the attached inventory before assigning a guest, including a ready spare. Concurrent admissions can share one inventory call. Controllers share a background inventory check every 30 seconds. The controller can use another prepared host on confirmed loss, provided a usable slot remains after reserving replacement capacity. It never provisions a replacement EC2 instance.
+
+A failed launch releases its reservation only when the agent explicitly confirms that Firecracker never started for that exact sandbox. A timeout, malformed response or post-launch error leaves the slot reserved. If EC2 still reports a host as running but its agent has stopped responding, reconcile that host and the ledger before reusing any uncertain slots. A running EC2 instance alone does not prove the guest has stopped.
+
 ## Provisioning prerequisites
 
 Startup checks the caller account, describes owned instances, and uses SSM to start and stop guests. It targets two warm readers and reserves the final slot for replacements. It never creates hosts, uploads images, or changes KMS policies. The following work requires separate authorization and is outside startup.

@@ -2110,3 +2110,36 @@ func TestFixedHostsReconcileBeforeAdmissionHeadroomAndCoalescing(t *testing.T) {
 		t.Fatalf("fixed hosts must never launch or terminate: launches=%d terms=%d", launches, terms)
 	}
 }
+
+func TestFixedPoolSharesMaintenanceAcrossVaults(t *testing.T) {
+	clock := newFakeClock(0)
+	provider := &fixedTestProvider{hosts: []HostInfo{{HostID: "primary", State: "ready"}}}
+	cfg := DefaultConfig()
+	cfg.Provider, cfg.FixedHosts, cfg.Clock = provider, true, clock.Now
+	cfg.Boot = newGuestTracker(false).Boot
+	cfg.Background = false
+	pool, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for range 128 {
+		if _, err := pool.Maintain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if provider.listCalls != 1 {
+		t.Fatalf("one tick across 128 controllers made %d requests", provider.listCalls)
+	}
+	provider.hosts[0].State = "terminated"
+	if _, err := pool.Acquire(t.Context(), "vault", false); !errors.Is(err, ErrCapacity) {
+		t.Fatal("stale host admitted", err)
+	}
+	if provider.listCalls != 2 {
+		t.Fatal("admission skipped fresh inventory")
+	}
+	clock.Advance(30 * time.Second)
+	if _, err := pool.Maintain(t.Context()); err != nil || provider.listCalls != 3 {
+		t.Fatal("maintenance didn't resume", err, provider.listCalls)
+	}
+}
