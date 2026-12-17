@@ -556,6 +556,7 @@ func (f *fakeEC2) createInstanceLocked(token string, lt *ec2types.LaunchTemplate
 		ClientToken:  aws.String(token),
 		ImageId:      aws.String(ltData.ImageID),
 		InstanceType: ec2types.InstanceType(ltData.InstanceType),
+		VpcId:        aws.String(f.s.VpcID),
 		SubnetId:     aws.String(ltData.SubnetID),
 		Placement:    &ec2types.Placement{AvailabilityZone: placement.AvailabilityZone},
 		State:        &ec2types.InstanceState{Name: ec2types.InstanceStateNameRunning},

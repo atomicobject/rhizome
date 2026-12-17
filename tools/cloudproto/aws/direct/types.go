@@ -27,12 +27,13 @@ var (
 	RequiredNetworkKeys           = []string{"HostSubnet", "TaskSubnet", "SecurityGroup", "VpcId"}
 	DefaultCandidateInstanceTypes = []string{"m6g.large", "c6g.large"}
 
-	ErrDirect    = errors.New("direct error")
-	ErrPreflight = errors.New("direct preflight error")
-	ErrCapacity  = errors.New("direct capacity error")
-	ErrCleanup   = errors.New("direct cleanup error")
-	ErrInvalid   = errors.New("direct invalid argument")
-	ErrNotFound  = errors.New("direct record not found")
+	ErrDirect          = errors.New("direct error")
+	ErrPreflight       = errors.New("direct preflight error")
+	ErrCapacity        = errors.New("direct capacity error")
+	ErrHostUnavailable = errors.New("direct host unavailable")
+	ErrCleanup         = errors.New("direct cleanup error")
+	ErrInvalid         = errors.New("direct invalid argument")
+	ErrNotFound        = errors.New("direct record not found")
 
 	runIDRe    = regexp.MustCompile(`^rzm-[0-9a-f]{12}$`)
 	accountRe  = regexp.MustCompile(`^[0-9]{12}$`)

@@ -2,6 +2,7 @@ package direct
 
 import (
 	"context"
+	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 )
@@ -87,17 +88,17 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error)
 			}
 		}
 		if !found {
-			return "", newErr(ErrCapacity, nil, "host %q is not an active owned host", hostID)
+			return "", newErr(ErrCapacity, ErrHostUnavailable, "host %q is not an active owned host", hostID)
 		}
 		if d.fixedHosts != nil {
 			inst := reconciled.ByID[hostID]
 			if instanceStateName(inst) != "running" || aws.ToString(inst.VpcId) != d.network.VpcID || aws.ToString(inst.SubnetId) != d.network.HostSubnet {
-				return "", newErr(ErrInvalid, nil, "prepared host must be running in the configured network")
+				return "", newErr(ErrInvalid, ErrHostUnavailable, "prepared host must be running in the configured network")
 			}
 		}
 		if _, ok := d.ledger.HostRuntime[hostID]; !ok {
 			if d.fixedHosts != nil {
-				return "", newErr(ErrCapacity, nil, "host %q lost prepared state", hostID)
+				return "", newErr(ErrCapacity, ErrHostUnavailable, "host %q lost prepared state", hostID)
 			}
 			if _, err := d.waitForHostReady(ctx, hostID); err != nil {
 				return "", err
@@ -119,21 +120,34 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error)
 		return "", newErr(ErrDirect, err, "generate pooled handle: %v", err)
 	}
 	handle := d.run + "-p-" + suffix
+	var pending *SandboxRecord
 	if d.fixedHosts != nil {
 		// An ambiguous SSM outcome needs operator reconciliation before reusing capacity.
-		d.ledger.Sandboxes[handle] = &SandboxRecord{Handle: handle, HostID: targetHost, Pooled: true,
+		pending = &SandboxRecord{Handle: handle, HostID: targetHost, Pooled: true,
 			MemSizeMiB: prep.MemSizeMiB, VCPUCount: prep.VCPUCount, State: string(SandboxStateStarting)}
+		d.ledger.Sandboxes[handle] = pending
 		if err := d.ledgerStore.Save(d.ledger); err != nil {
 			delete(d.ledger.Sandboxes, handle)
 			return "", newErr(ErrDirect, err, "record pending sandbox: %v", err)
 		}
 	}
-	res, err := d.runSSMJSON(ctx, targetHost, d.buildStartPooledCommand(handle, prep))
+	inv, err := d.runSSMCommand(ctx, targetHost, d.buildStartPooledCommand(handle, prep))
 	if err != nil {
 		return "", err
 	}
-	if okVal, _ := res["ok"].(bool); !okVal {
-		return "", newErr(ErrDirect, nil, "failed to start pooled Nitro Sandbox on %s: %v", targetHost, res["error"])
+	if inv.Status != "Success" {
+		startErr := ssmFailureError(targetHost, inv)
+		if pending != nil && confirmedPreBootStartFailure(inv, handle) {
+			delete(d.ledger.Sandboxes, handle)
+			if saveErr := d.ledgerStore.Save(d.ledger); saveErr != nil {
+				d.ledger.Sandboxes[handle] = pending
+				return "", newErr(ErrDirect, errors.Join(startErr, saveErr), "release pre-boot failed sandbox %s: %v", handle, saveErr)
+			}
+		}
+		return "", startErr
+	}
+	if okVal, _ := inv.Parsed["ok"].(bool); !okVal {
+		return "", newErr(ErrDirect, nil, "failed to start pooled Nitro Sandbox on %s: %v", targetHost, inv.Parsed["error"])
 	}
 
 	d.ledger.Sandboxes[handle] = &SandboxRecord{

@@ -34,9 +34,32 @@ const (
 
 var MinHostKernel = [5]int{6, 18, 51, 120, 162}
 
+const (
+	StageInvalidRequest   = "invalid_request"
+	StagePreflight        = "preflight"
+	StageImageFetch       = "image_fetch"
+	StageImageDigest      = "image_digest"
+	StageSandboxPrepare   = "sandbox_prepare"
+	StageFirecrackerSpawn = "firecracker_spawn"
+)
+
+// IsPreBootStartStage reports whether stage is a fixed pre-boot failure stage
+// emitted only before any Firecracker process has been started.
+func IsPreBootStartStage(stage string) bool {
+	switch stage {
+	case StageInvalidRequest, StagePreflight, StageImageFetch, StageImageDigest, StageSandboxPrepare, StageFirecrackerSpawn:
+		return true
+	default:
+		return false
+	}
+}
+
 // StartError carries only fixed stage identifiers safe to cross the SSM boundary.
+// PreBoot defaults to false (fail closed) and must only be set true when verified
+// before any Firecracker process was started.
 type StartError struct {
-	Stage string
+	Stage   string
+	PreBoot bool
 }
 
 func (e *StartError) Error() string {

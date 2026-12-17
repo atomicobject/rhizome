@@ -74,7 +74,7 @@ func (p *Pool) selectDrainCandidateLocked(ready []*host) *host {
 }
 
 func (p *Pool) isInSurplusLocked() bool {
-	if p.closed || p.activeLaunchingCountLocked() > 0 || len(p.waiters) > 0 {
+	if p.closed || p.cfg.FixedHosts || p.activeLaunchingCountLocked() > 0 || len(p.waiters) > 0 {
 		return false
 	}
 	for _, h := range p.hosts {
@@ -162,7 +162,7 @@ func (p *Pool) maybeCancelDrainForDemandLocked(incomingVault string, incomingRep
 }
 
 func (p *Pool) needsHostLaunchLocked() bool {
-	if p.closed {
+	if p.closed || p.cfg.FixedHosts {
 		return false
 	}
 	ready := p.readyHostsLocked()

@@ -37,6 +37,26 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 		return nil, err
 	}
 
+	if p.cfg.FixedHosts && p.lister != nil {
+		p.mu.Lock()
+		closed := p.closed
+		p.mu.Unlock()
+		if closed {
+			return nil, ErrClosed
+		}
+		if err := p.reconcileHostsForAcquire(ctx); err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				if errors.Is(cerr, context.DeadlineExceeded) {
+					p.mu.Lock()
+					p.acquireTimeouts++
+					p.mu.Unlock()
+				}
+				return nil, cerr
+			}
+			return nil, fmt.Errorf("%w: %w", ErrCapacity, err)
+		}
+	}
+
 	var excluded map[string]struct{}
 	if len(opts.ExcludeHosts) > 0 {
 		excluded = make(map[string]struct{}, len(opts.ExcludeHosts))
@@ -123,6 +143,12 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			}
 		case admitWait:
 			action = actWait
+			if p.cfg.FixedHosts &&
+				len(p.readyHostsLocked()) == 0 &&
+				len(p.launchingHostsLocked()) == 0 {
+				p.mu.Unlock()
+				return nil, fmt.Errorf("%w: no ready hosts available", ErrCapacity)
+			}
 			if p.lastLaunchRefusal != nil &&
 				len(p.readyHostsLocked()) == 0 &&
 				len(p.inFlightLaunches) == 0 &&

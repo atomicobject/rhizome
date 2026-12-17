@@ -32,6 +32,21 @@ func writeRedactedError(w io.Writer, err error) int {
 	return 1
 }
 
+func writeStartPooledError(w io.Writer, handle string, err error) int {
+	var startErr *StartError
+	if errors.As(err, &startErr) {
+		doc := map[string]any{"ok": false, "error": startErr.Stage}
+		if startErr.PreBoot && IsPreBootStartStage(startErr.Stage) && ValidateHandle(handle) == nil {
+			doc["handle"] = handle
+			doc["firecracker_started"] = false
+		}
+		writeJSONLine(w, doc)
+		return 1
+	}
+	writeJSONLine(w, map[string]any{"ok": false, "error": "hostagent_error"})
+	return 1
+}
+
 func RunCLI(ctx context.Context, rt *Runtime, args []string, stdout io.Writer) int {
 	if rt == nil {
 		rt = DefaultRuntime()
@@ -161,7 +176,7 @@ func runStartPooledCLI(ctx context.Context, rt *Runtime, args []string, stdout i
 		BootTimeout:    time.Duration(*bootTimeoutSec * float64(time.Second)),
 	})
 	if err != nil {
-		return writeRedactedError(stdout, err)
+		return writeStartPooledError(stdout, *handle, err)
 	}
 	writeJSONLine(stdout, res)
 	return 0

@@ -81,6 +81,9 @@ func (p *Pool) activeLaunchingCountLocked() int {
 }
 
 func (p *Pool) atHostCapLocked() bool {
+	if p.cfg.FixedHosts {
+		return true
+	}
 	return p.capHostCountLocked() >= p.cfg.MaxHosts && p.activeLaunchingCountLocked() == 0
 }
 

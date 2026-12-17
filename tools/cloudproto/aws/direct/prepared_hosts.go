@@ -1,6 +1,11 @@
 package direct
 
-import "github.com/atomicobject/rhizome/tools/cloudproto/aws/direct/eif"
+import (
+	"context"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/aws/direct/eif"
+	"github.com/aws/aws-sdk-go-v2/aws"
+)
 
 // AttachPreparedHosts restricts StartPooled and Stop to a provisioned pool.
 // The runtime must never launch a host, rerun destructive preflight, or drain the floor.
@@ -37,4 +42,51 @@ func (d *Direct) AttachPreparedHosts(ids []string) (map[string]HostRuntimeInfo, 
 		d.fixedHosts[id] = true
 	}
 	return hosts, nil
+}
+
+// PreparedHostStates reconciles owned EC2 inventory once and returns the present
+// state of each attached prepared host without launching or terminating instances.
+// Only hosts attached via AttachPreparedHosts are returned.
+func (d *Direct) PreparedHostStates(ctx context.Context) (map[string]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.requireCreated(); err != nil {
+		return nil, err
+	}
+	if d.fixedHosts == nil {
+		return nil, newErr(ErrInvalid, nil, "prepared hosts have not been attached")
+	}
+	reconciled, err := d.reconcileHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[string]string, len(d.fixedHosts))
+	for id := range d.fixedHosts {
+		states[id] = d.preparedHostStateLocked(reconciled, id)
+	}
+	return states, nil
+}
+
+func (d *Direct) preparedHostStateLocked(reconciled reconciledHosts, id string) string {
+	inst, ok := reconciled.ByID[id]
+	if !ok {
+		return "terminated"
+	}
+	ec2State := instanceStateName(inst)
+	switch ec2State {
+	case "terminated":
+		return "terminated"
+	case "stopping", "stopped", "shutting-down":
+		return ec2State
+	case "running":
+		if _, hasRT := d.ledger.HostRuntime[id]; !hasRT {
+			return "unhealthy"
+		}
+		if aws.ToString(inst.VpcId) != d.network.VpcID || aws.ToString(inst.SubnetId) != d.network.HostSubnet {
+			return "unhealthy"
+		}
+		return "ready"
+	default:
+		return "unhealthy"
+	}
 }

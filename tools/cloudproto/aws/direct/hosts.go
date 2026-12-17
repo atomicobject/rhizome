@@ -78,6 +78,7 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 	}
 	byID := make(map[string]ec2types.Instance, len(owned))
 	seenTokens := make(map[string]bool)
+	dirty := false
 	for _, inst := range owned {
 		iid := aws.ToString(inst.InstanceId)
 		byID[iid] = inst
@@ -87,14 +88,17 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 			seenTokens[token] = true
 		}
 		if rec, ok := d.ledger.Launches[token]; ok {
-			idCopy := iid
-			rec.InstanceID = &idCopy
+			newStatus := "confirmed"
 			if state == "terminated" {
-				rec.Status = "terminated"
-			} else {
-				rec.Status = "confirmed"
+				newStatus = "terminated"
 			}
-		} else if state != "terminated" {
+			if rec.InstanceID == nil || *rec.InstanceID != iid || rec.Status != newStatus {
+				idCopy := iid
+				rec.InstanceID = &idCopy
+				rec.Status = newStatus
+				dirty = true
+			}
+		} else if state != "terminated" && (d.fixedHosts == nil || d.fixedHosts[iid]) {
 			adoptedToken := token
 			if adoptedToken == "" {
 				adoptedToken = "adopted-" + iid
@@ -129,14 +133,16 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 					InstanceID:            &idCopy,
 					Status:                "confirmed",
 				}
+				dirty = true
 			}
 		}
 	}
 
 	for _, rec := range d.ledger.Launches {
 		if rec.InstanceID != nil {
-			if inst, ok := byID[*rec.InstanceID]; ok && instanceStateName(inst) == "terminated" {
+			if inst, ok := byID[*rec.InstanceID]; ok && instanceStateName(inst) == "terminated" && rec.Status != "terminated" {
 				rec.Status = "terminated"
+				dirty = true
 			}
 		}
 	}
@@ -185,6 +191,7 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 			}
 			if !activeEC2States[st] {
 				sb.State = string(SandboxStateLost)
+				dirty = true
 			}
 		}
 	}
@@ -193,10 +200,15 @@ func (d *Direct) reconcileHosts(ctx context.Context) (reconciledHosts, error) {
 		inst, ok := byID[iid]
 		if !ok || !activeEC2States[instanceStateName(inst)] {
 			delete(d.ledger.HostRuntime, iid)
+			dirty = true
 		}
 	}
 
-	if d.ledger.Created || len(d.ledger.Launches) > 0 || len(d.ledger.Sandboxes) > 0 {
+	shouldSave := dirty
+	if d.fixedHosts == nil {
+		shouldSave = d.ledger.Created || len(d.ledger.Launches) > 0 || len(d.ledger.Sandboxes) > 0
+	}
+	if shouldSave {
 		if err := d.ledgerStore.Save(d.ledger); err != nil {
 			return reconciledHosts{}, newErr(ErrDirect, err, "save ledger: %v", err)
 		}

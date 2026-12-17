@@ -174,16 +174,18 @@ func (p *Pool) reconcileDrains(ctx context.Context) {
 	}
 
 	var hostsToTerminate []string
-	p.mu.Lock()
-	for _, h := range p.hosts {
-		if (h.state == HostStateDraining || h.state == HostStateUnhealthy) && h.allFree() && !h.terminatingInFlight {
-			h.state = HostStateTerminating
-			h.terminatingInFlight = true
-			hostsToTerminate = append(hostsToTerminate, h.id)
+	if !p.cfg.FixedHosts {
+		p.mu.Lock()
+		for _, h := range p.hosts {
+			if (h.state == HostStateDraining || h.state == HostStateUnhealthy) && h.allFree() && !h.terminatingInFlight {
+				h.state = HostStateTerminating
+				h.terminatingInFlight = true
+				hostsToTerminate = append(hostsToTerminate, h.id)
+			}
 		}
+		p.notifyLocked()
+		p.mu.Unlock()
 	}
-	p.notifyLocked()
-	p.mu.Unlock()
 
 	for _, hid := range hostsToTerminate {
 		if ctx.Err() != nil {
@@ -194,6 +196,9 @@ func (p *Pool) reconcileDrains(ctx context.Context) {
 }
 
 func (p *Pool) retryTerminations(ctx context.Context) {
+	if p.cfg.FixedHosts {
+		return
+	}
 	var toRetry []string
 	p.mu.Lock()
 	for _, h := range p.hosts {

@@ -37,6 +37,19 @@ func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detach
 		return sparesToDestroy
 	}
 
+	if state == string(HostStateUnhealthy) {
+		if existing != nil {
+			if existing.state != HostStateUnhealthy && existing.state != HostStateTerminating {
+				sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(existing)...)
+				existing.state = HostStateUnhealthy
+			}
+		} else {
+			p.hostSeq++
+			p.hosts[info.HostID] = newHost(info.HostID, p.hostSeq, HostStateUnhealthy, capVal, effSlots, info.ClientToken, false)
+		}
+		return sparesToDestroy
+	}
+
 	targetState := HostStateReady
 	if isPendingProviderState(state) {
 		targetState = HostStateLaunching
@@ -84,7 +97,24 @@ func (p *Pool) detachLostHostLocked(h *host) []detachedGuest {
 func (p *Pool) reconcileHosts(ctx context.Context) bool {
 	p.reconcileMu.Lock()
 	defer p.reconcileMu.Unlock()
+	return p.reconcileHostsLocked(ctx) == nil
+}
 
+func (p *Pool) reconcileHostsForAcquire(ctx context.Context) error {
+	seen := p.reconcileGen.Load()
+	p.reconcileMu.Lock()
+	defer p.reconcileMu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if p.reconcileGen.Load() > seen {
+		return nil
+	}
+	return p.reconcileHostsLocked(ctx)
+}
+
+func (p *Pool) reconcileHostsLocked(ctx context.Context) error {
 	p.mu.Lock()
 	seqBeforeList := p.hostSeq
 	p.mu.Unlock()
@@ -94,7 +124,7 @@ func (p *Pool) reconcileHosts(ctx context.Context) bool {
 		p.mu.Lock()
 		p.lastError = err
 		p.mu.Unlock()
-		return false
+		return err
 	}
 
 	infos := make([]HostInfo, 0, len(rawList))
@@ -105,7 +135,7 @@ func (p *Pool) reconcileHosts(ctx context.Context) bool {
 			p.mu.Lock()
 			p.lastError = normErr
 			p.mu.Unlock()
-			return false
+			return normErr
 		}
 		infos = append(infos, info)
 		byID[info.HostID] = info
@@ -204,5 +234,6 @@ func (p *Pool) reconcileHosts(ctx context.Context) bool {
 	for _, dg := range sparesToDestroy {
 		_ = p.destroySlotGuest(dg.hostID, dg.slotIdx, dg.guest, true)
 	}
-	return true
+	p.reconcileGen.Add(1)
+	return nil
 }

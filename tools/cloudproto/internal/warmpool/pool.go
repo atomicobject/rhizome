@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
@@ -22,6 +23,7 @@ type Pool struct {
 	submitBG            func([]bgTask)
 
 	reconcileMu       sync.Mutex
+	reconcileGen      atomic.Uint64
 	mu                sync.Mutex
 	notifyCh          chan struct{}
 	closed            bool
@@ -274,7 +276,7 @@ func (p *Pool) CloseWithOptions(ctx context.Context, opts CloseOptions) error {
 		}
 	}
 
-	if opts.TerminateHosts {
+	if opts.TerminateHosts && !p.cfg.FixedHosts {
 		var hostIDs []string
 		p.mu.Lock()
 		for _, h := range p.hosts {

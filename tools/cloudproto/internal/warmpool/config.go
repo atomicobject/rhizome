@@ -28,7 +28,11 @@ type Config struct {
 	StatePath         string
 	Clock             func() time.Time
 	Background        bool
-	OnExpire          func(*Claim)
+	// FixedHosts disables host launch, drain, and termination, keeps the pool
+	// at host cap to preserve replacement headroom, and reconciles host state
+	// before admission.
+	FixedHosts bool
+	OnExpire   func(*Claim)
 }
 
 func DefaultConfig() Config {

@@ -117,7 +117,8 @@ func openPool(ctx context.Context, d *direct.Direct, clients attestation.AWSClie
 	p.GuestSpec.MemMiB = prep.MemSizeMiB
 	p.GuestSpec.VCPUs = prep.VCPUCount
 	p.Floor, p.MaxHosts = len(ids), len(ids)
-	var inventory fixedHosts
+	p.FixedHosts = true
+	var inventory []warmpool.HostInfo
 	slots := 0
 	for _, id := range ids {
 		h := hosts[id]
@@ -132,7 +133,7 @@ func openPool(ctx context.Context, d *direct.Direct, clients attestation.AWSClie
 	if slots < 2 {
 		return nil, errors.New("need spare capacity for reader replacement")
 	}
-	p.Provider = inventory
+	p.Provider = &fixedHosts{d: d, hosts: inventory}
 	p.Boot = boot(d, addrs, tlsConfig, signer)
 	pool, err := warmpool.New(p)
 	if err != nil {

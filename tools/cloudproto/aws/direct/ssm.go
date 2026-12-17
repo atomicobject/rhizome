@@ -3,10 +3,13 @@ package direct
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/atomicobject/rhizome/tools/cloudproto/aws/direct/hostagent"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 )
@@ -77,7 +80,15 @@ func buildHealthCommand(handle string) string {
 	return HostAgentRemotePath + " health --handle " + shellQuote(handle)
 }
 
-func (d *Direct) runSSMJSON(ctx context.Context, instanceID, command string) (map[string]any, error) {
+type ssmCommandResult struct {
+	Status       string
+	ResponseCode int32
+	Stdout       string
+	Stderr       string
+	Parsed       map[string]any
+}
+
+func (d *Direct) runSSMCommand(ctx context.Context, instanceID, command string) (ssmCommandResult, error) {
 	timeoutSec := int32(d.ssmTimeout / time.Second)
 	if timeoutSec < 30 {
 		timeoutSec = 30
@@ -89,7 +100,7 @@ func (d *Direct) runSSMJSON(ctx context.Context, instanceID, command string) (ma
 		TimeoutSeconds: aws.Int32(timeoutSec),
 	})
 	if err != nil {
-		return nil, newErr(ErrDirect, err, "SSM SendCommand failed on %s: %v", instanceID, err)
+		return ssmCommandResult{}, newErr(ErrDirect, err, "SSM SendCommand failed on %s: %v", instanceID, err)
 	}
 	cmdID := ""
 	if sendOut.Command != nil {
@@ -104,23 +115,23 @@ func (d *Direct) runSSMJSON(ctx context.Context, instanceID, command string) (ma
 		if err != nil {
 			if awsErrorCode(err) == "InvocationDoesNotExist" {
 				if time.Now().After(deadline) {
-					return nil, newErr(ErrDirect, err, "SSM command %s timed out waiting for invocation", cmdID)
+					return ssmCommandResult{}, newErr(ErrDirect, err, "SSM command %s timed out waiting for invocation", cmdID)
 				}
 				if sErr := sleepContext(ctx, d.pollInterval); sErr != nil {
-					return nil, sErr
+					return ssmCommandResult{}, sErr
 				}
 				continue
 			}
-			return nil, newErr(ErrDirect, err, "SSM GetCommandInvocation failed on %s: %v", instanceID, err)
+			return ssmCommandResult{}, newErr(ErrDirect, err, "SSM GetCommandInvocation failed on %s: %v", instanceID, err)
 		}
 
 		status := string(inv.Status)
 		if status == "Pending" || status == "InProgress" || status == "Delayed" {
 			if time.Now().After(deadline) {
-				return nil, newErr(ErrDirect, nil, "SSM command %s on %s timed out (%s)", cmdID, instanceID, status)
+				return ssmCommandResult{}, newErr(ErrDirect, nil, "SSM command %s on %s timed out (%s)", cmdID, instanceID, status)
 			}
 			if sErr := sleepContext(ctx, d.pollInterval); sErr != nil {
-				return nil, sErr
+				return ssmCommandResult{}, sErr
 			}
 			continue
 		}
@@ -135,19 +146,111 @@ func (d *Direct) runSSMJSON(ctx context.Context, instanceID, command string) (ma
 				_ = json.Unmarshal([]byte(lastLine), &parsed)
 			}
 		}
-		if status != "Success" {
-			errMsg := ""
-			if v, ok := parsed["error"].(string); ok && v != "" {
-				errMsg = v
-			} else if stderr != "" {
-				errMsg = stderr
-			} else if stdout != "" {
-				errMsg = stdout
-			} else {
-				errMsg = "SSM status " + status
-			}
-			return nil, newErr(ErrDirect, nil, "SSM command failed on %s: %s", instanceID, errMsg)
-		}
-		return parsed, nil
+		return ssmCommandResult{
+			Status:       status,
+			ResponseCode: inv.ResponseCode,
+			Stdout:       stdout,
+			Stderr:       stderr,
+			Parsed:       parsed,
+		}, nil
 	}
+}
+
+func ssmFailureError(instanceID string, res ssmCommandResult) error {
+	errMsg := ""
+	if v, ok := res.Parsed["error"].(string); ok && v != "" {
+		errMsg = v
+	} else if res.Stderr != "" {
+		errMsg = res.Stderr
+	} else if res.Stdout != "" {
+		errMsg = res.Stdout
+	} else {
+		errMsg = "SSM status " + res.Status
+	}
+	return newErr(ErrDirect, nil, "SSM command failed on %s: %s", instanceID, errMsg)
+}
+
+func (d *Direct) runSSMJSON(ctx context.Context, instanceID, command string) (map[string]any, error) {
+	res, err := d.runSSMCommand(ctx, instanceID, command)
+	if err != nil {
+		return nil, err
+	}
+	if res.Status != "Success" {
+		return nil, ssmFailureError(instanceID, res)
+	}
+	return res.Parsed, nil
+}
+
+// confirmedPreBootStartFailure returns true only on positive, unambiguous
+// hostagent -> SSM evidence that no Firecracker process started for handle.
+func confirmedPreBootStartFailure(res ssmCommandResult, expectedHandle string) bool {
+	if res.Status != "Failed" || res.ResponseCode != 1 || expectedHandle == "" || res.Stdout == "" {
+		return false
+	}
+	fields, ok := decodeStrictFlatJSONObject(res.Stdout)
+	if !ok || len(fields) != 4 {
+		return false
+	}
+	okVal, hasOK := fields["ok"].(bool)
+	handleVal, hasHandle := fields["handle"].(string)
+	errStage, hasErr := fields["error"].(string)
+	fcStarted, hasFC := fields["firecracker_started"].(bool)
+	if !hasOK || okVal {
+		return false
+	}
+	if !hasHandle || handleVal != expectedHandle {
+		return false
+	}
+	if !hasFC || fcStarted {
+		return false
+	}
+	if !hasErr || !hostagent.IsPreBootStartStage(errStage) {
+		return false
+	}
+	return true
+}
+
+func decodeStrictFlatJSONObject(raw string) (map[string]any, bool) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return nil, false
+	}
+	out := make(map[string]any, 4)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, false
+		}
+		if _, dup := out[key]; dup {
+			return nil, false
+		}
+		valTok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		if _, isDelim := valTok.(json.Delim); isDelim {
+			return nil, false
+		}
+		out[key] = valTok
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return nil, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, false
+	}
+	return out, true
 }

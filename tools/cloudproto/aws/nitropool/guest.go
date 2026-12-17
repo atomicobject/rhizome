@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net/netip"
 	"time"
 
@@ -15,13 +16,40 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/warmpool"
 )
 
-type fixedHosts []warmpool.HostInfo
+type fixedHosts struct {
+	d     *direct.Direct
+	hosts []warmpool.HostInfo
+}
 
-func (hosts fixedHosts) ListHosts(context.Context) ([]warmpool.HostInfo, error) { return hosts, nil }
-func (fixedHosts) LaunchHost(context.Context, string) (warmpool.HostInfo, error) {
+func (f *fixedHosts) ListHosts(ctx context.Context) ([]warmpool.HostInfo, error) {
+	states, err := f.d.PreparedHostStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]warmpool.HostInfo, 0, len(f.hosts))
+	for _, h := range f.hosts {
+		info := h
+		if h.Capacity != nil {
+			cp := *h.Capacity
+			info.Capacity = &cp
+		}
+		state := states[h.HostID]
+		if state == "" {
+			state = string(warmpool.HostStateUnhealthy)
+		}
+		info.State = state
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+func (*fixedHosts) LaunchHost(context.Context, string) (warmpool.HostInfo, error) {
 	return warmpool.HostInfo{}, warmpool.ErrHostLaunchRefused
 }
-func (fixedHosts) TerminateHost(context.Context, string) error { return warmpool.ErrHostLaunchRefused }
+
+func (*fixedHosts) TerminateHost(context.Context, string) error {
+	return warmpool.ErrHostLaunchRefused
+}
 
 type guest struct {
 	*readerclient.Client
@@ -46,6 +74,9 @@ func boot(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, si
 		defer cancel()
 		handle, err := d.StartPooled(ctx, id)
 		if err != nil {
+			if errors.Is(err, direct.ErrHostUnavailable) {
+				return nil, fmt.Errorf("%w: %w", warmpool.ErrHostUnavailable, err)
+			}
 			return nil, err
 		}
 		conn, err := stream.Dial(ctx, cfg, hosts[id], handle)

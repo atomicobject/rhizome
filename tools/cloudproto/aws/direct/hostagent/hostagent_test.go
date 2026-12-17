@@ -893,3 +893,149 @@ func TestFetchArtifactS3Verified(t *testing.T) {
 		t.Fatalf("expected bad destination not to exist")
 	}
 }
+
+func TestStartPooledPreBootVsPostSpawnEvidence(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := filepath.Join(tmp, "host-config.json")
+	if err := os.WriteFile(cfg, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eifBytes := []byte(".eif-pooled-test")
+	sum := sha256.Sum256(eifBytes)
+	eifSHA := hex.EncodeToString(sum[:])
+
+	t.Run("preflight_preboot", func(t *testing.T) {
+		msg := "secret preflight detail"
+		rt := &Runtime{
+			RunDir:   filepath.Join(tmp, "run-preflight"),
+			StateDir: filepath.Join(tmp, "state-preflight"),
+			PreflightFn: func(context.Context, HostConfig, bool) PreflightReport {
+				return PreflightReport{OK: false, Error: &msg}
+			},
+		}
+		var out bytes.Buffer
+		handle := "rzm-0123456789ab-p-pre1"
+		rc := RunCLI(context.Background(), rt, []string{
+			"start-pooled", "--host-config", cfg, "--handle", handle,
+			"--eif-s3-key", "direct/r/images/p.eif", "--eif-sha256", eifSHA,
+			"--mem-mib", "1024", "--vcpu-count", "1", "--bucket", "bkt", "--region", "us-east-1",
+		}, &out)
+		if rc != 1 {
+			t.Fatalf("expected rc=1, got %d (%q)", rc, out.String())
+		}
+		if strings.Contains(out.String(), "secret") {
+			t.Fatalf("redaction leaked: %q", out.String())
+		}
+		var got map[string]any
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["ok"] != false || got["handle"] != handle || got["error"] != StagePreflight || got["firecracker_started"] != false {
+			t.Fatalf("unexpected pre-boot response: %v", got)
+		}
+	})
+
+	t.Run("image_fetch_and_spawn_preboot", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			dl     S3Downloader
+			fcBin  string
+			stage  string
+			handle string
+		}{
+			{
+				name:   "s3_fetch_error",
+				dl:     &fakeS3Downloader{err: errors.New("sensitive s3 failure")},
+				fcBin:  filepath.Join(tmp, "missing-fc"),
+				stage:  StageImageFetch,
+				handle: "rzm-0123456789ab-p-pre2",
+			},
+			{
+				name:   "missing_firecracker_bin",
+				dl:     &fakeS3Downloader{objects: map[string][]byte{"bkt/direct/r/images/p.eif": eifBytes}},
+				fcBin:  filepath.Join(tmp, "missing-fc"),
+				stage:  StageFirecrackerSpawn,
+				handle: "rzm-0123456789ab-p-pre3",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rt := &Runtime{
+					RunDir:         filepath.Join(tmp, "run-"+tc.name),
+					StateDir:       filepath.Join(tmp, "state-"+tc.name),
+					FirecrackerBin: tc.fcBin,
+					S3Downloader:   tc.dl,
+					PreflightFn: func(context.Context, HostConfig, bool) PreflightReport {
+						return PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+					},
+				}
+				var out bytes.Buffer
+				rc := RunCLI(context.Background(), rt, []string{
+					"start-pooled", "--host-config", cfg, "--handle", tc.handle,
+					"--eif-s3-key", "direct/r/images/p.eif", "--eif-sha256", eifSHA,
+					"--mem-mib", "1024", "--vcpu-count", "1", "--bucket", "bkt", "--region", "us-east-1",
+				}, &out)
+				if rc != 1 {
+					t.Fatalf("expected rc=1, got %d (%q)", rc, out.String())
+				}
+				var got map[string]any
+				if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got["ok"] != false || got["handle"] != tc.handle || got["error"] != tc.stage || got["firecracker_started"] != false {
+					t.Fatalf("unexpected pre-boot response: %v", got)
+				}
+			})
+		}
+	})
+
+	t.Run("post_spawn_never_claims_not_started", func(t *testing.T) {
+		exitFC := filepath.Join(tmp, "exit-fc")
+		if err := os.WriteFile(exitFC, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		hangFC := filepath.Join(tmp, "hang-fc")
+		if err := os.WriteFile(hangFC, []byte("#!/bin/sh\ntrap 'exit 0' TERM INT\nsleep 10\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name  string
+			fcBin string
+			stage string
+		}{
+			{name: "firecracker_exit", fcBin: exitFC, stage: "firecracker_exit"},
+			{name: "guest_readiness_timeout", fcBin: hangFC, stage: "guest_readiness_timeout"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rt := &Runtime{
+					RunDir:         filepath.Join(tmp, "run-"+tc.name),
+					StateDir:       filepath.Join(tmp, "state-"+tc.name),
+					FirecrackerBin: tc.fcBin,
+					S3Downloader:   &fakeS3Downloader{objects: map[string][]byte{"bkt/direct/r/images/p.eif": eifBytes}},
+					PreflightFn: func(context.Context, HostConfig, bool) PreflightReport {
+						return PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+					},
+				}
+				var out bytes.Buffer
+				rc := RunCLI(context.Background(), rt, []string{
+					"start-pooled", "--host-config", cfg, "--handle", "rzm-0123456789ab-p-post",
+					"--eif-s3-key", "direct/r/images/p.eif", "--eif-sha256", eifSHA,
+					"--mem-mib", "1024", "--vcpu-count", "1", "--bucket", "bkt", "--region", "us-east-1",
+					"--boot-timeout", "0.25",
+				}, &out)
+				if rc != 1 {
+					t.Fatalf("expected rc=1, got %d (%q)", rc, out.String())
+				}
+				var got map[string]any
+				if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got["ok"] != false || got["error"] != tc.stage {
+					t.Fatalf("unexpected post-spawn response: %v", got)
+				}
+				if _, has := got["firecracker_started"]; has {
+					t.Fatalf("post-spawn failure must not emit firecracker_started: %v", got)
+				}
+			})
+		}
+	})
+}

@@ -1909,3 +1909,204 @@ func TestParameterValidation(t *testing.T) {
 		t.Fatalf("negative timeout expected ErrInvalidConfig, got %v", err)
 	}
 }
+
+type fixedTestProvider struct {
+	mu          sync.Mutex
+	hosts       []HostInfo
+	listErr     error
+	listCalls   int
+	launchCalls int
+	termCalls   int
+	listHook    func()
+}
+
+func (p *fixedTestProvider) ListHosts(context.Context) ([]HostInfo, error) {
+	p.mu.Lock()
+	p.listCalls++
+	hook := p.listHook
+	p.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.listErr != nil {
+		return nil, p.listErr
+	}
+	out := make([]HostInfo, len(p.hosts))
+	for i, h := range p.hosts {
+		out[i] = cloneHostInfo(h)
+	}
+	return out, nil
+}
+
+func (p *fixedTestProvider) LaunchHost(context.Context, string) (HostInfo, error) {
+	p.mu.Lock()
+	p.launchCalls++
+	p.mu.Unlock()
+	return HostInfo{}, ErrHostLaunchRefused
+}
+
+func (p *fixedTestProvider) TerminateHost(context.Context, string) error {
+	p.mu.Lock()
+	p.termCalls++
+	p.mu.Unlock()
+	return ErrHostLaunchRefused
+}
+
+func TestFixedHostsReconcileBeforeAdmissionHeadroomAndCoalescing(t *testing.T) {
+	clock := newFakeClock(0)
+	tracker := newGuestTracker(false)
+	cap2 := &HostCapacity{Slots: 2, MempoolMiB: 4096, VCPUs: 2}
+	prov := &fixedTestProvider{
+		hosts: []HostInfo{
+			{HostID: "h1", State: "ready", Capacity: cap2},
+			{HostID: "h2", State: "ready", Capacity: cap2},
+		},
+	}
+
+	cfg := DefaultConfig()
+	cfg.Boot = tracker.Boot
+	cfg.Provider = prov
+	cfg.Floor = 2
+	cfg.MaxHosts = 2
+	cfg.TargetSpares = 2
+	cfg.Clock = clock.Now
+	cfg.Background = false
+	cfg.FixedHosts = true
+
+	pool, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer func() {
+		_ = pool.CloseWithOptions(context.Background(), CloseOptions{DestroyActive: true, TerminateHosts: true})
+	}()
+
+	if _, err := pool.Maintain(context.Background()); err != nil {
+		t.Fatalf("Maintain: %v", err)
+	}
+	if st := pool.Stats(); st.ReadyHosts != 2 || st.ReadySpares != 2 {
+		t.Fatalf("expected 2 ready hosts and 2 warm spares, got %+v", st)
+	}
+
+	// Acquire one claim on preferred host h1 (leaves 1 warm spare on h1).
+	cOnH1, err := pool.Acquire(context.Background(), "v-on-h1", false)
+	if err != nil {
+		t.Fatalf("Acquire v-on-h1: %v", err)
+	}
+	if cOnH1.HostID() != "h1" {
+		t.Fatalf("expected preferred host h1, got %s", cOnH1.HostID())
+	}
+
+	// Kill h1 without calling Maintain; the warm spare on h1 must not be handed out.
+	prov.mu.Lock()
+	prov.hosts[0].State = "terminated"
+	prov.mu.Unlock()
+
+	cSurvivor, err := pool.Acquire(context.Background(), "v-survivor", false)
+	if err != nil {
+		t.Fatalf("Acquire on survivor failed: %v", err)
+	}
+	if cSurvivor.HostID() != "h2" {
+		t.Fatalf("expected survivor h2 after h1 termination, got %s", cSurvivor.HostID())
+	}
+	// Ownership of lost claim on h1 must be invalidated.
+	if cOnH1.Healthy() {
+		t.Fatal("claim on terminated h1 remained healthy")
+	}
+	committed := false
+	if err := cOnH1.Activate(func() error { committed = true; return nil }); !errors.Is(err, ErrHostUnavailable) || committed {
+		t.Fatalf("Activate on lost host claim must fail with ErrHostUnavailable without commit: err=%v committed=%v", err, committed)
+	}
+	_ = cOnH1.Release()
+
+	// Replacement headroom on surviving h2 (1 free slot left) must be preserved even though h1 was removed.
+	if _, err := pool.AcquireWithOptions(context.Background(), "v-blocked", AcquireOptions{Timeout: durPtr(25 * time.Millisecond)}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected last slot reserved for replacement headroom, got %v", err)
+	}
+	cRepl, err := pool.Acquire(context.Background(), "v-survivor", true)
+	if err != nil || cRepl.HostID() != "h2" {
+		t.Fatalf("expected replacement claim on h2 headroom slot, got claim=%v err=%v", cRepl, err)
+	}
+	_ = cSurvivor.Release()
+	_ = cRepl.Release()
+
+	// ListHosts error must fail closed without handing out spares.
+	if _, err := pool.Maintain(context.Background()); err != nil {
+		t.Fatalf("Maintain on survivor: %v", err)
+	}
+	prov.mu.Lock()
+	prov.listErr = errors.New("ec2 unreachable")
+	prov.mu.Unlock()
+	if _, err := pool.Acquire(context.Background(), "v-err", false); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("expected ErrCapacity when ListHosts fails, got %v", err)
+	}
+	prov.mu.Lock()
+	prov.listErr = nil
+	prov.mu.Unlock()
+
+	// Concurrent Acquire calls coalesce into a single ListHosts call.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	prov.mu.Lock()
+	beforeCalls := prov.listCalls
+	prov.listHook = func() {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	}
+	prov.mu.Unlock()
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	claims := make([]hosted.Claim, 2)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		claims[0], errs[0] = pool.Acquire(context.Background(), "v-c1", true)
+	}()
+	<-entered
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		claims[1], errs[1] = pool.Acquire(context.Background(), "v-c2", true)
+	}()
+	time.Sleep(25 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	prov.mu.Lock()
+	prov.listHook = nil
+	deltaCalls := prov.listCalls - beforeCalls
+	prov.mu.Unlock()
+	if deltaCalls != 1 {
+		t.Fatalf("expected 1 coalesced ListHosts call for concurrent acquires, got %d", deltaCalls)
+	}
+	for i, c := range claims {
+		if errs[i] != nil {
+			t.Fatalf("concurrent acquire %d failed: %v", i, errs[i])
+		}
+		_ = c.Release()
+	}
+
+	// All fixed hosts dead fails closed immediately with ErrCapacity.
+	prov.mu.Lock()
+	prov.hosts[1].State = "unhealthy"
+	prov.mu.Unlock()
+	if _, err := pool.Acquire(context.Background(), "v-none", false); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("expected immediate ErrCapacity when all fixed hosts dead, got %v", err)
+	}
+
+	if err := pool.CloseWithOptions(context.Background(), CloseOptions{DestroyActive: true, TerminateHosts: true}); err != nil {
+		t.Fatalf("CloseWithOptions: %v", err)
+	}
+	prov.mu.Lock()
+	launches, terms := prov.launchCalls, prov.termCalls
+	prov.mu.Unlock()
+	if launches != 0 || terms != 0 {
+		t.Fatalf("fixed hosts must never launch or terminate: launches=%d terms=%d", launches, terms)
+	}
+}
