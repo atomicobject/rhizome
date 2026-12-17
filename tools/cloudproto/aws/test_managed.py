@@ -1122,6 +1122,17 @@ class FakeRunner:
             return mod.CommandResult(0, "", "")
 
         if "--task-definition" in cmd:
+            assert "--env-file" not in cmd
+            assert "HOME=/work" in cmd
+            assert "--skip-image-fetch" not in cmd and "--allow-additional-env" not in cmd
+            assert "super-secret-ecr-password" not in " ".join(cmd)
+            (mount,) = [arg for arg in cmd if arg.endswith(":/work/.docker/config.json:ro")]
+            config = Path(mount.split(":")[0])
+            assert config.stat().st_mode & 0o777 == 0o600
+            registry = f"{ACCOUNT_ID}.dkr.ecr.{REGION}.amazonaws.com"
+            auth = json.loads(config.read_text())["auths"]
+            assert list(auth) == [registry]
+            assert base64.b64decode(auth[registry]["auth"]) == b"AWS:super-secret-ecr-password"
             if "--output" in cmd and "pcrs" in cmd:
                 return mod.CommandResult(0, self.pcr_output + "\n", "")
             return mod.CommandResult(0, self.envelope_output + "\n", "")

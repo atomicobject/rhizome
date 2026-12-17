@@ -6,7 +6,6 @@ import hashlib
 import ipaddress
 import json
 import os
-import platform
 import re
 import shutil
 import struct
@@ -1627,12 +1626,15 @@ class Managed:
                     f"expected {expected_boundary_arn!r}, got {actual_boundary!r}"
                 )
 
-    def _docker_login_ecr(self, account_id: str, repo_uri: str) -> None:
+    def _ecr_auth(self, account_id: str) -> str:
         resp = self._ecr.get_authorization_token(registryIds=[account_id])
         auth_data = resp.get("authorizationData") or []
         if not auth_data or not auth_data[0].get("authorizationToken"):
             raise ManagedError("ECR get_authorization_token returned no token")
-        decoded = base64.b64decode(auth_data[0]["authorizationToken"]).decode("utf-8")
+        return auth_data[0]["authorizationToken"]
+
+    def _docker_login_ecr(self, account_id: str, repo_uri: str) -> None:
+        decoded = base64.b64decode(self._ecr_auth(account_id)).decode("utf-8")
         username, sep, password = decoded.partition(":")
         if not sep or not username or not password:
             raise ManagedError("malformed ECR authorization token")
@@ -1905,64 +1907,31 @@ class Managed:
     def _generate_attestation(self, unsigned_task_def: Mapping[str, Any]) -> tuple[str, str]:
         bin_path, bin_sha = self._resolve_verified_genpolicy()
         e_machine, _ = inspect_elf_header(bin_path)
-        host_system = platform.system().lower()
-        host_arch = platform.machine().lower()
-        can_run_native = host_system == "linux" and (
-            (e_machine == EM_AARCH64 and host_arch in ("aarch64", "arm64"))
-            or (e_machine == EM_X86_64 and host_arch in ("x86_64", "amd64"))
-        )
-
-        aws_env = self._genpolicy_aws_env()
+        image_tag = self._ensure_genpolicy_docker_image(bin_path, bin_sha, e_machine)
+        registry = self._ensure_stack_outputs()["RepositoryUri"].split("/", 1)[0]
+        account = self._get_account_id()
+        if registry != f"{account}.dkr.ecr.{self.region}.amazonaws.com":
+            raise GenpolicyError("unexpected ECR registry")
         with tempfile.TemporaryDirectory(prefix=f"{self.run}-genpolicy-") as tmp_str:
-            tmp_dir = Path(tmp_str)
-            os.chmod(tmp_dir, 0o700)
-            td_path = tmp_dir / "task-def.json"
-            td_path.write_text(json.dumps(unsigned_task_def, indent=2, sort_keys=True), encoding="utf-8")
-
-            if can_run_native:
-                env_res = self._runner.run(
-                    [str(bin_path), "--task-definition", str(td_path)],
-                    env=aws_env,
-                )
-                pcr_res = self._runner.run(
-                    [str(bin_path), "--task-definition", str(td_path), "--output", "pcrs"],
-                    env=aws_env,
-                )
-            else:
-                image_tag = self._ensure_genpolicy_docker_image(bin_path, bin_sha, e_machine)
-                env_file = tmp_dir / "aws.env"
-                env_file.write_text(
-                    "".join(f"{k}={v}\n" for k, v in sorted(aws_env.items())),
-                    encoding="utf-8",
-                )
-                os.chmod(env_file, 0o600)
-                docker_platform = "linux/arm64" if e_machine == EM_AARCH64 else "linux/amd64"
-                base_cmd = [
-                    "docker",
-                    "run",
-                    "--rm",
-                    "--platform",
-                    docker_platform,
-                    "--read-only",
-                    "--cap-drop",
-                    "ALL",
-                    "--security-opt",
-                    "no-new-privileges",
-                    "--tmpfs",
-                    "/tmp:rw,noexec,nosuid,nodev,size=64m",
-                    "--env-file",
-                    str(env_file),
-                    "-v",
-                    f"{td_path}:/work/task-def.json:ro",
-                    image_tag,
-                ]
-                try:
-                    env_res = self._runner.run([*base_cmd, "--task-definition", "/work/task-def.json"])
-                    pcr_res = self._runner.run(
-                        [*base_cmd, "--task-definition", "/work/task-def.json", "--output", "pcrs"]
-                    )
-                finally:
-                    env_file.unlink(missing_ok=True)
+            root = Path(tmp_str)
+            td_path = root / "task-def.json"
+            td_path.write_text(json.dumps(unsigned_task_def, sort_keys=True), encoding="utf-8")
+            auth_path = root / "config.json"
+            auth_path.touch(mode=0o600)
+            auth_path.write_text(json.dumps({"auths": {registry: {"auth": self._ecr_auth(account)}}}))
+            base_cmd = [
+                "docker", "run", "--rm", "--pull=never",
+                "--platform", "linux/arm64" if e_machine == EM_AARCH64 else "linux/amd64",
+                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
+                "--user", f"{os.getuid()}:{os.getgid()}",
+                "--env", "HOME=/work",
+                "-v", f"{auth_path}:/work/.docker/config.json:ro",
+                "-v", f"{td_path}:/work/task-def.json:ro",
+                image_tag, "--task-definition", "/work/task-def.json",
+            ]
+            env_res = self._runner.run(base_cmd)
+            pcr_res = self._runner.run([*base_cmd, "--output", "pcrs"])
 
         if env_res.returncode != 0:
             raise GenpolicyError(f"ecs-nitro-sandbox-genpolicy failed: {env_res.stderr.strip()}")
@@ -1972,21 +1941,6 @@ class Managed:
         attestation_b64 = parse_genpolicy_envelope(env_res.stdout)
         pcr17 = parse_genpolicy_pcrs(pcr_res.stdout)
         return attestation_b64, pcr17
-
-    def _genpolicy_aws_env(self) -> dict[str, str]:
-        env: dict[str, str] = {"AWS_REGION": self.region, "AWS_DEFAULT_REGION": self.region}
-        get_creds = getattr(self.session, "get_credentials", None)
-        if callable(get_creds):
-            creds = get_creds()
-            if creds is not None:
-                frozen = creds.get_frozen_credentials()
-                if frozen.access_key:
-                    env["AWS_ACCESS_KEY_ID"] = frozen.access_key
-                if frozen.secret_key:
-                    env["AWS_SECRET_ACCESS_KEY"] = frozen.secret_key
-                if frozen.token:
-                    env["AWS_SESSION_TOKEN"] = frozen.token
-        return env
 
     def _ensure_genpolicy_docker_image(self, bin_path: Path, bin_sha: str, e_machine: int) -> str:
         docker_platform = "linux/arm64" if e_machine == EM_AARCH64 else "linux/amd64"

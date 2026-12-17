@@ -47,7 +47,7 @@ Pass `/path/to/genpolicy-bundle` via `genpolicy_bundle_dir` or `RZM_GENPOLICY_DI
 2. `nitro-sandboxes-runtime.tar.gz` SHA-256 against `SHA256SUM`.
 3. Extracted `ecs-nitro-sandbox-genpolicy` regular-file safety, SHA-256 against `SHA256SUM` (when listed), and ELF64 header.
 
-On Linux hosts matching the binary architecture, the adapter runs the verified binary directly. On macOS or mismatched hosts, it runs the verified binary inside an isolated read-only Docker container built from `tools/cloudproto/aws/managed/Dockerfile.genpolicy` (pinned Amazon Linux 2023 minimal image with `glibc 2.34`), passing temporary AWS credentials only through a `0600` env file deleted immediately after the run.
+The verified generator runs inside a read-only container built from the pinned Amazon Linux image in `Dockerfile.genpolicy`. It reads the task definition and a private, temporary Docker login for the run's ECR registry via read-only file mounts. No AWS session credentials are passed into the container. Keep the ECR login private. It inherits the caller's ECR permissions. Registry access is required for the generator to pin the image configuration.
 
 ## Confidentiality and scratch invariants
 
