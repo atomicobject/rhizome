@@ -41,8 +41,31 @@ func runWithTimeout(ctx context.Context, input io.Reader, output io.Writer, sync
 	}
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 32), 32)
+	var resume chan struct{}
 	for scanner.Scan() {
-		if scanner.Text() != "sync" {
+		switch scanner.Text() {
+		case "begin":
+			if resume != nil {
+				return errors.New("batch already started")
+			}
+			resume = make(chan struct{})
+			select {
+			case w.pause <- resume:
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(syncTimeout):
+				return context.DeadlineExceeded
+			}
+			if _, err := fmt.Fprintln(output, "paused"); err != nil {
+				return err
+			}
+			continue
+		case "sync":
+			if resume != nil {
+				close(resume)
+				resume = nil
+			}
+		default:
 			return errors.New("unknown command")
 		}
 		if err := syncIndex(ctx, w, syncTimeout); err != nil {

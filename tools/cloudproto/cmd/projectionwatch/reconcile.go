@@ -87,6 +87,15 @@ func (w *projectionWatcher) loop() {
 		select {
 		case <-w.ctx.Done():
 			return
+		case resume := <-w.pause:
+			// The unbuffered handoff acknowledges that the previous batch
+			// finished. WatchHub continues recording events until sync.
+			select {
+			case <-w.ctx.Done():
+				return
+			case <-resume:
+				continue
+			}
 		case <-ticker.C:
 			if !w.hasPendingWork() {
 				continue

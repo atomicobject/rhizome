@@ -104,17 +104,14 @@ func (p *Publisher) projectNotes(
 	ctx context.Context,
 	commit string,
 	prevEntries map[string]hosted.Entry,
-	syncTree bool,
-	syncBarrier func() error,
+	watchBin string,
 ) ([]hosted.Entry, error) {
 	entries, err := p.preflight(ctx, commit)
 	if err != nil {
 		return nil, err
 	}
-	if syncTree {
-		if _, err := p.Sync(ctx, commit); err != nil {
-			return nil, err
-		}
+	if _, err := p.Sync(ctx, commit); err != nil {
+		return nil, err
 	}
 
 	noteEntries := make([]TreeEntry, 0, len(entries))
@@ -194,6 +191,17 @@ func (p *Publisher) projectNotes(
 		}
 	}
 	sort.Strings(stalePaths)
+	// A full discovery hashes notes before loading their metadata. Never
+	// let it straddle a multi-file change and mix two revisions.
+	if err := p.beginProjection(ctx); err != nil {
+		return nil, err
+	}
+	synced := false
+	defer func() {
+		if !synced {
+			_ = p.stopWatcher()
+		}
+	}()
 	for _, staleRel := range stalePaths {
 		stalePath := filepath.Join(p.projNotes, filepath.FromSlash(staleRel))
 		info, statErr := os.Lstat(stalePath)
@@ -211,8 +219,11 @@ func (p *Publisher) projectNotes(
 
 	// Synchronize deletions before creating a directory at a formerly indexed file
 	// path so projectionwatch drops the old file row while the path is absent.
-	if syncBarrier != nil && hasFileToDirSwap(stalePaths, toWrite) {
-		if err := syncBarrier(); err != nil {
+	if hasFileToDirSwap(stalePaths, toWrite) {
+		if err := p.syncWatcher(ctx, watchBin); err != nil {
+			return nil, err
+		}
+		if err := p.beginProjection(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -245,6 +256,10 @@ func (p *Publisher) projectNotes(
 			ID:     noteID,
 		})
 	}
+	if err := p.syncWatcher(ctx, watchBin); err != nil {
+		return nil, err
+	}
+	synced = true
 	return manifest, nil
 }
 
@@ -278,13 +293,8 @@ func (p *Publisher) Build(ctx context.Context, revision string, published []host
 		return hosted.Snapshot{}, err
 	}
 
-	manifest, err := p.projectNotes(ctx, revision, prevEntries, true, func() error {
-		return p.syncWatcher(ctx, watchBin)
-	})
+	manifest, err := p.projectNotes(ctx, revision, prevEntries, watchBin)
 	if err != nil {
-		return hosted.Snapshot{}, err
-	}
-	if err := p.syncWatcher(ctx, watchBin); err != nil {
 		return hosted.Snapshot{}, err
 	}
 	key, ciphertext, err := p.runCloudSeal(ctx, sealBin, revision, manifest)

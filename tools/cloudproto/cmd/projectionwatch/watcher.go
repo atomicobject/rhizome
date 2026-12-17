@@ -67,6 +67,7 @@ type projectionWatcher struct {
 	pendingStartupReconcile bool
 	inputVersion            atomic.Uint64
 	ownershipWake           chan struct{}
+	pause                   chan chan struct{}
 
 	sourcesMu       sync.Mutex
 	verifiedSources map[string]sourceWitness
@@ -101,6 +102,7 @@ func openProjectionWatcher(parent context.Context, root string) (*projectionWatc
 		formats:       formats,
 		noteMetadata:  noteMetadata,
 		ownershipWake: make(chan struct{}, 1),
+		pause:         make(chan chan struct{}),
 	}
 
 	cleanup := true

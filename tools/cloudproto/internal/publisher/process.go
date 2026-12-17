@@ -141,6 +141,17 @@ func (p *Publisher) stopWatcher() error {
 	return err
 }
 
+func (p *Publisher) beginProjection(ctx context.Context) error {
+	p.watcherMu.Lock()
+	w := p.watcher
+	p.watcherMu.Unlock()
+	// The first build starts the watcher only after materializing its files.
+	if w == nil || w.isExited() {
+		return nil
+	}
+	return p.watcherCommand(ctx, w, "begin", "paused")
+}
+
 func (p *Publisher) syncWatcher(ctx context.Context, watchBin string) error {
 	p.watcherMu.Lock()
 	w := p.watcher
@@ -161,7 +172,11 @@ func (p *Publisher) syncWatcher(ctx context.Context, watchBin string) error {
 		p.watcherMu.Unlock()
 	}
 
-	if _, err := io.WriteString(w.stdin, "sync\n"); err != nil {
+	return p.watcherCommand(ctx, w, "sync", "ready")
+}
+
+func (p *Publisher) watcherCommand(ctx context.Context, w *projectionWatcher, command, response string) error {
+	if _, err := io.WriteString(w.stdin, command+"\n"); err != nil {
 		_ = p.stopWatcher()
 		return fmt.Errorf("publisher: projection failed to synchronize: %w", err)
 	}
@@ -171,7 +186,7 @@ func (p *Publisher) syncWatcher(ctx context.Context, watchBin string) error {
 
 	select {
 	case msg, ok := <-w.lines:
-		if !ok || msg.err != nil || msg.text != "ready\n" {
+		if !ok || msg.err != nil || msg.text != response+"\n" {
 			_ = p.stopWatcher()
 			return errors.New("publisher: projection failed to synchronize")
 		}
