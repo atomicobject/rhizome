@@ -108,7 +108,11 @@ func (s *Server) checkOrigin(r *http.Request, isAPI, isPost, allowWebhook bool) 
 	return nil
 }
 
-func (s *Server) authenticateCookie(r *http.Request) (string, string, *requestError) {
+func invalidSession() *requestError {
+	return reject(http.StatusUnauthorized, "unauthenticated", "UNAUTHENTICATED", "Valid rzm_session cookie required.")
+}
+
+func (s *Server) authenticateCookie(r *http.Request) (*session, *requestError) {
 	var token string
 	seen := false
 	for _, rawHeader := range r.Header.Values("Cookie") {
@@ -119,7 +123,7 @@ func (s *Server) authenticateCookie(r *http.Request) (string, string, *requestEr
 			}
 			name, value, ok := strings.Cut(crumb, "=")
 			if !ok {
-				return "", "", reject(http.StatusUnauthorized, "unauthenticated", "UNAUTHENTICATED", "Malformed session cookie.")
+				return nil, reject(http.StatusUnauthorized, "unauthenticated", "UNAUTHENTICATED", "Malformed session cookie.")
 			}
 			name = strings.TrimSpace(name)
 			value = strings.TrimSpace(value)
@@ -128,21 +132,18 @@ func (s *Server) authenticateCookie(r *http.Request) (string, string, *requestEr
 			}
 			if name == SessionCookieName {
 				if seen {
-					return "", "", reject(http.StatusUnauthorized, "unauthenticated", "UNAUTHENTICATED", "Duplicate session cookie.")
+					return nil, reject(http.StatusUnauthorized, "unauthenticated", "UNAUTHENTICATED", "Duplicate session cookie.")
 				}
 				seen = true
 				token = value
 			}
 		}
 	}
-	if !seen {
-		return "", "", reject(http.StatusUnauthorized, "unauthenticated", "UNAUTHENTICATED", "Valid rzm_session cookie required.")
+	sess := s.sessions.resolve(token)
+	if sess == nil {
+		return nil, invalidSession()
 	}
-	subject, ok := s.sessions.resolve(token)
-	if !ok {
-		return "", "", reject(http.StatusUnauthorized, "unauthenticated", "UNAUTHENTICATED", "Valid rzm_session cookie required.")
-	}
-	return token, subject, nil
+	return sess, nil
 }
 
 func readBoundedBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, *requestError) {

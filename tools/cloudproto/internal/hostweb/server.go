@@ -40,48 +40,51 @@ var staticAssetSpecs = map[string]struct {
 	"/assets/app.js":     {filename: "app.js", contentType: "application/javascript; charset=utf-8"},
 }
 
+type session struct {
+	subject string
+	revoked chan struct{}
+}
+
 type sessionStore struct {
 	mu       sync.RWMutex
-	sessions map[string]string
+	sessions map[string]*session
 }
 
 func newSessionStore(initial map[string]string) *sessionStore {
-	copied := make(map[string]string, len(initial))
+	copied := make(map[string]*session, len(initial))
 	for tok, subj := range initial {
 		if tok == "" || subj == "" {
 			continue
 		}
-		copied[tok] = subj
+		copied[tok] = &session{subject: subj, revoked: make(chan struct{})}
 	}
 	return &sessionStore{sessions: copied}
 }
 
-func (st *sessionStore) resolve(token string) (string, bool) {
+func (st *sessionStore) resolve(token string) *session {
 	if token == "" || len(token) > MaxTokenBytes {
-		return "", false
+		return nil
 	}
 	tokenBytes := []byte(token)
 	st.mu.RLock()
 	defer st.mu.RUnlock()
 
-	var matched string
-	found := false
+	var matched *session
 	// Constant-time scan across all configured sessions without short-circuiting.
-	for candTok, candSubj := range st.sessions {
-		if candTok == "" || candSubj == "" {
-			continue
-		}
+	for candTok, candidate := range st.sessions {
 		if subtle.ConstantTimeCompare(tokenBytes, []byte(candTok)) == 1 {
-			matched = candSubj
-			found = true
+			matched = candidate
 		}
 	}
-	return matched, found
+	return matched
 }
 
 func (st *sessionStore) revoke(token string) {
 	st.mu.Lock()
-	delete(st.sessions, token)
+	if sess := st.sessions[token]; sess != nil {
+		close(sess.revoked)
+		delete(st.sessions, token)
+	}
 	st.mu.Unlock()
 }
 
@@ -102,6 +105,49 @@ func (rt *responseTracker) Write(b []byte) (int, error) {
 
 func (rt *responseTracker) Unwrap() http.ResponseWriter {
 	return rt.ResponseWriter
+}
+
+// Each authenticated response stays bound to the session that admitted it,
+// even if the same cookie is later issued again. Check at each I/O boundary.
+// An already admitted write cannot be retracted, and revocation must never
+// wait for a blocked client or backend.
+type sessionWriter struct {
+	*responseTracker
+	server  *Server
+	session *session
+}
+
+func (w *sessionWriter) allowed() bool {
+	select {
+	case <-w.session.revoked:
+		if !w.wroteHeader {
+			w.Header().Del("X-Accel-Buffering")
+			w.server.writeError(w.responseTracker, invalidSession())
+		}
+		return false
+	default:
+		return true
+	}
+}
+
+func (w *sessionWriter) WriteHeader(code int) {
+	if w.allowed() {
+		w.responseTracker.WriteHeader(code)
+	}
+}
+
+func (w *sessionWriter) Write(body []byte) (int, error) {
+	if !w.allowed() {
+		return 0, context.Canceled
+	}
+	return w.responseTracker.Write(body)
+}
+
+func (w *sessionWriter) FlushError() error {
+	if !w.allowed() {
+		return context.Canceled
+	}
+	return http.NewResponseController(w.responseTracker).Flush()
 }
 
 type Server struct {
@@ -301,27 +347,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, subject, reqErr := s.authenticateCookie(r)
+	sess, reqErr := s.authenticateCookie(r)
 	if reqErr != nil {
 		s.writeError(rw, reqErr)
 		return
 	}
 
+	out := &sessionWriter{responseTracker: rw, server: s, session: sess}
+	subject := sess.subject
 	switch path {
 	case "/status":
-		s.handleStatus(rw, r, subject)
+		s.handleStatus(out, r, subject)
 	case "/capabilities":
-		s.handleCapabilities(rw, r, subject)
+		s.handleCapabilities(out, r, subject)
 	case "/events":
-		s.handleEvents(rw, r, token, subject)
+		s.handleEvents(out, r)
 	case "/search":
-		s.handleSearch(rw, r, subject)
+		s.handleSearch(out, r, subject)
 	case "/read":
-		s.handleRead(rw, r, subject)
+		s.handleRead(out, r, subject)
 	case "/assistant/tools":
-		s.handleAssistantTools(rw, r, subject)
+		s.handleAssistantTools(out, r, subject)
 	case "/assistant/call":
-		s.handleAssistantCall(rw, r, subject)
+		s.handleAssistantCall(out, r, subject)
 	default:
 		s.writeError(rw, reject(http.StatusNotFound, "not_found", "NOT_FOUND", "Operation not registered."))
 	}

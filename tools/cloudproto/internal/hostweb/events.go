@@ -12,7 +12,8 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, token, subject string) {
+func (s *Server) handleEvents(w *sessionWriter, r *http.Request) {
+	subject := w.session.subject
 	select {
 	case s.subscribers <- struct{}{}:
 	default:
@@ -60,11 +61,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, token, sub
 		select {
 		case <-r.Context().Done():
 			return
+		case <-w.session.revoked:
+			return
 		case <-ticker.C:
-			if r.Context().Err() != nil {
-				return
-			}
-			if curSubj, ok := s.sessions.resolve(token); !ok || curSubj != subject {
+			if r.Context().Err() != nil || !w.allowed() {
 				return
 			}
 			dueHeartbeat := time.Since(lastWrite) >= s.heartbeatInterval
@@ -75,10 +75,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, token, sub
 			if reqErr != nil {
 				return
 			}
-			if r.Context().Err() != nil {
-				return
-			}
-			if curSubj, ok := s.sessions.resolve(token); !ok || curSubj != subject {
+			if r.Context().Err() != nil || !w.allowed() {
 				return
 			}
 			now := time.Now()
