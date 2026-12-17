@@ -10,10 +10,9 @@ import (
 	"io"
 	"os"
 	"time"
-
-	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
-	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 )
+
+const defaultSyncTimeout = time.Minute
 
 func main() {
 	if err := run(context.Background(), os.Stdin, os.Stdout); err != nil {
@@ -22,18 +21,23 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, input io.Reader, output io.Writer) (err error) {
+func run(ctx context.Context, input io.Reader, output io.Writer) error {
+	return runWithTimeout(ctx, input, output, defaultSyncTimeout)
+}
+
+func runWithTimeout(ctx context.Context, input io.Reader, output io.Writer, syncTimeout time.Duration) (err error) {
 	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	rt, err := bootstrap.NewLiveRuntime(ctx, bootstrap.LiveOptions{VaultName: root, DisableSessionStore: true})
+	w, err := openProjectionWatcher(ctx, root)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, rt.Close()) }()
-	if !rt.ElectionWon() {
-		return bootstrap.ErrNotRuntimeOwner
+	defer func() { err = errors.Join(err, w.Close()) }()
+
+	if syncTimeout <= 0 {
+		syncTimeout = defaultSyncTimeout
 	}
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 32), 32)
@@ -41,7 +45,7 @@ func run(ctx context.Context, input io.Reader, output io.Writer) (err error) {
 		if scanner.Text() != "sync" {
 			return errors.New("unknown command")
 		}
-		if err := syncIndex(ctx, rt); err != nil {
+		if err := syncIndex(ctx, w, syncTimeout); err != nil {
 			return err
 		}
 		if _, err := fmt.Fprintln(output, "ready"); err != nil {
@@ -51,21 +55,8 @@ func run(ctx context.Context, input io.Reader, output io.Writer) (err error) {
 	return scanner.Err()
 }
 
-func syncIndex(parent context.Context, rt *bootstrap.LiveRuntime) error {
-	ctx, cancel := context.WithTimeout(parent, time.Minute)
+func syncIndex(parent context.Context, w *projectionWatcher, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	if err := rt.WaitForCodeIndex(ctx); err != nil {
-		return err
-	}
-	for {
-		err := rt.SyncWatcher(ctx)
-		if !errors.Is(err, bootstrap.ErrWatcherPending) && !errors.Is(err, lane.ErrPreempted) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(25 * time.Millisecond):
-		}
-	}
+	return w.Sync(ctx)
 }
