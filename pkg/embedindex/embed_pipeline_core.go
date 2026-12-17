@@ -155,6 +155,7 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 			bytes = pending[0].job.pipelineBytes()
 		}
 		out := append([]queuedEmbedJob[Owner, Job](nil), pending[:n]...)
+		clear(pending[:n])
 		pending = pending[n:]
 		pendingBytes -= bytes
 		if pendingBytes < 0 {
@@ -362,7 +363,8 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		}
 
 		preparedInput := (<-chan Prepared)(nil)
-		if preparedOpen && len(pending) < p.readyMaxTexts && pendingBytes < p.readyMaxBytes {
+		full := p.opts.readyFull(p.maxConcurrent, len(pending), pendingBytes)
+		if preparedOpen && !full {
 			preparedInput = p.preparedCh
 		}
 		if !preparedOpen && len(pending) == 0 && active == 0 {
@@ -372,7 +374,7 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		var waitMetric indexingperf.MetricName
 		waitStarted := time.Now()
 		switch {
-		case preparedOpen && (len(pending) >= p.readyMaxTexts || pendingBytes >= p.readyMaxBytes):
+		case preparedOpen && full:
 			waitMetric = indexingperf.NodeEmbedReadyCapWait
 		case len(pending) > 0 && active >= p.maxConcurrent:
 			waitMetric = indexingperf.NodeEmbedProviderSlotsWait

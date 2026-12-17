@@ -50,3 +50,11 @@ func normalizeEmbedPackerOptions(opts EmbedPackerOptions) EmbedPackerOptions {
 	}
 	return opts
 }
+
+// Leave one request per provider slot ready for the next wave. Keep the
+// existing backlog ceilings, allowing at least one complete request so a
+// flush-on-submit packer can always make progress.
+func (opts EmbedPackerOptions) readyFull(slots, texts, bytes int) bool {
+	return texts >= max(opts.MaxTexts, min(16384, slots*opts.MaxTexts)) ||
+		bytes >= max(opts.MaxBytes, min(32<<20, slots*opts.MaxBytes))
+}

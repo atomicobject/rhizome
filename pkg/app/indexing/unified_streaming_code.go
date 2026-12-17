@@ -15,8 +15,14 @@ func (c *unifiedStreamingCoordinator) runCode() {
 	if c.codeDone != nil {
 		defer close(c.codeDone)
 	}
+	// A completion fits even during shutdown, when the coordinator waits for
+	// all plans without reading the channel. Only runCode owns the counters.
+	completed := make(chan int, 2*c.codeSlots)
+	activePlans, activeWork := 0, 0
+	flushLimit := min(unifiedEarlyCodeTaskFlush, c.codeWave)
 	timer := time.NewTimer(unifiedStreamingBatchIdle)
 	defer timer.Stop()
+	pendingItems := 0
 	var pending []codeStreamingBatch
 	var prepared []embedindex.PreparedCodePaths
 	preparedPaths := make(map[string]struct{})
@@ -52,6 +58,23 @@ func (c *unifiedStreamingCoordinator) runCode() {
 		if c.embedCodePlan == nil {
 			return true
 		}
+		// Admit a whole plan at a time, including a single plan larger than
+		// the remaining budget. Small cached plans also need a count limit.
+		for activePlans >= cap(completed) || activeWork >= 2*c.codeWave {
+			select {
+			case <-c.ctx.Done():
+				return false
+			case finished := <-completed:
+				activePlans--
+				activeWork -= finished
+			}
+		}
+		if c.ctx.Err() != nil {
+			return false
+		}
+		work := max(plan.TotalWork, plan.TaskCount())
+		activePlans++
+		activeWork += work
 		didProcess = true
 		startEmbedSpan()
 		indexingperf.AddCount(embedPhaseCtx, indexingperf.SemanticStreamEmbedPlans, 1)
@@ -64,6 +87,7 @@ func (c *unifiedStreamingCoordinator) runCode() {
 		embedWG.Add(1)
 		go func() {
 			defer embedWG.Done()
+			defer func() { completed <- work }()
 			if err := c.embedCodePlan(embedPhaseCtx, plan); err != nil && c.ctx.Err() == nil {
 				setEmbedErr(err)
 			}
@@ -96,7 +120,7 @@ func (c *unifiedStreamingCoordinator) runCode() {
 		if len(earlyPrepared) == 0 {
 			return false
 		}
-		return shouldFlushEarlyPrepared(earlyTaskCount, earlyQueuedAt, force, time.Now())
+		return earlyTaskCount >= flushLimit || shouldFlushEarlyPrepared(earlyTaskCount, earlyQueuedAt, force, time.Now())
 	}
 	flushEarly := func(force bool) bool {
 		if !shouldFlushEarly(force) {
@@ -126,11 +150,18 @@ func (c *unifiedStreamingCoordinator) runCode() {
 		return scheduleEmbed(earlyPlan)
 	}
 	flush := func(final bool) bool {
+		defer func() {
+			if !final && len(earlyPrepared) > 0 {
+				timer.Reset(time.Until(earlyQueuedAt.Add(unifiedEarlyCodeMaxWait)))
+			}
+		}()
 		if len(pending) == 0 {
 			return flushEarly(final)
 		}
 		batch := mergeCodeStreamingBatches(pending)
+		clear(pending)
 		pending = pending[:0]
+		pendingItems = 0
 
 		if len(batch.prePersistWorks) > 0 && c.prepareCodeWorks != nil {
 			var preparedBatch embedindex.PreparedCodePaths
@@ -249,13 +280,16 @@ func (c *unifiedStreamingCoordinator) runCode() {
 				return
 			}
 			pending = append(pending, batch)
-			if len(pending) == 1 {
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
-					}
+			pendingItems += len(batch.indexedPaths)
+			for _, work := range batch.prePersistWorks {
+				pendingItems += max(1, len(work.IntelAnchors))
+			}
+			if pendingItems >= flushLimit {
+				timer.Stop()
+				if !flush(false) {
+					return
 				}
+			} else if len(pending) == 1 {
 				timer.Reset(unifiedStreamingBatchIdle)
 			}
 		case <-timer.C:

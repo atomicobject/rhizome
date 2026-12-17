@@ -20,10 +20,10 @@ type SharedEmbeddingNode struct {
 	gate          chan struct{}
 	opts          EmbedPackerOptions
 
-	submitMu sync.RWMutex
-	closed   bool
-	requests chan *sharedEmbeddingRequest
-	results  chan sharedEmbeddingBatchResult
+	closeOnce sync.Once
+	closing   chan struct{}
+	requests  chan *sharedEmbeddingRequest
+	results   chan sharedEmbeddingBatchResult
 	// cancelled wakes the dispatcher to drop queued requests whose context
 	// ended, so their texts are never sent.
 	cancelled chan struct{}
@@ -81,7 +81,8 @@ func NewSharedEmbeddingNode(ctx context.Context, provider embeddings.Provider, m
 		maxConcurrent: maxConcurrent,
 		gate:          gate,
 		opts:          opts,
-		requests:      make(chan *sharedEmbeddingRequest, maxConcurrent*opts.MaxTexts),
+		closing:       make(chan struct{}),
+		requests:      make(chan *sharedEmbeddingRequest),
 		results:       make(chan sharedEmbeddingBatchResult, maxConcurrent*2),
 		cancelled:     make(chan struct{}, 1),
 	}
@@ -95,18 +96,13 @@ func (n *SharedEmbeddingNode) Close() {
 	if n == nil {
 		return
 	}
-	started := time.Now()
-	n.submitMu.Lock()
-	if n.closed {
-		n.submitMu.Unlock()
-		return
-	}
-	n.closed = true
-	close(n.requests)
-	n.submitMu.Unlock()
-	n.wg.Wait()
-	indexingperf.ObserveLatency(n.ctx, indexingperf.EmbedNodeCloseDrain, time.Since(started))
-	n.cancel()
+	n.closeOnce.Do(func() {
+		started := time.Now()
+		close(n.closing)
+		n.wg.Wait()
+		indexingperf.ObserveLatency(n.ctx, indexingperf.EmbedNodeCloseDrain, time.Since(started))
+		n.cancel()
+	})
 }
 
 // Configure promotes lane capacity/packing when a compatible later caller asks
@@ -155,6 +151,11 @@ func (n *SharedEmbeddingNode) submit(ctx context.Context, phase string, texts []
 	if n == nil {
 		return nil, errors.New("shared embedding node is nil")
 	}
+	select {
+	case <-n.closing:
+		return nil, errors.New("shared embedding node is closed")
+	default:
+	}
 	req := &sharedEmbeddingRequest{
 		ctx:   ctx,
 		phase: phase,
@@ -164,20 +165,14 @@ func (n *SharedEmbeddingNode) submit(ctx context.Context, phase string, texts []
 		left:  len(texts),
 	}
 	submitStarted := time.Now()
-	n.submitMu.RLock()
-	if n.closed {
-		n.submitMu.RUnlock()
-		return nil, errors.New("shared embedding node is closed")
-	}
 	select {
+	case <-n.closing:
+		return nil, errors.New("shared embedding node is closed")
 	case <-ctx.Done():
-		n.submitMu.RUnlock()
 		return nil, ctx.Err()
 	case <-n.ctx.Done():
-		n.submitMu.RUnlock()
 		return nil, n.ctx.Err()
 	case n.requests <- req:
-		n.submitMu.RUnlock()
 	}
 	stopWake := context.AfterFunc(ctx, func() {
 		select {
