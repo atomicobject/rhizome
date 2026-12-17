@@ -28,11 +28,16 @@ func writeRedactedError(w io.Writer, err error) int {
 		writeJSONLine(w, map[string]any{"ok": false, "error": startErr.Stage})
 		return 1
 	}
+	var stopErr *StopError
+	if errors.As(err, &stopErr) {
+		writeJSONLine(w, map[string]any{"ok": false, "error": stopErr.Stage})
+		return 1
+	}
 	writeJSONLine(w, map[string]any{"ok": false, "error": "hostagent_error"})
 	return 1
 }
 
-func writeStartPooledError(w io.Writer, handle string, err error) int {
+func writeStartError(w io.Writer, handle string, err error) int {
 	var startErr *StartError
 	if errors.As(err, &startErr) {
 		doc := map[string]any{"ok": false, "error": startErr.Stage}
@@ -66,6 +71,8 @@ func RunCLI(ctx context.Context, rt *Runtime, args []string, stdout io.Writer) i
 		return runStartPooledCLI(ctx, rt, rest, stdout)
 	case "stop":
 		return runStopCLI(rt, rest, stdout)
+	case "cleanup":
+		return runCleanupCLI(rt, rest, stdout)
 	case "health":
 		return runHealthCLI(ctx, rt, rest, stdout)
 	case "bridge":
@@ -136,7 +143,7 @@ func runStartCLI(ctx context.Context, rt *Runtime, args []string, stdout io.Writ
 		BootTimeout:    time.Duration(*bootTimeoutSec * float64(time.Second)),
 	})
 	if err != nil {
-		return writeRedactedError(stdout, err)
+		return writeStartError(stdout, *handle, err)
 	}
 	writeJSONLine(stdout, res)
 	return 0
@@ -176,7 +183,7 @@ func runStartPooledCLI(ctx context.Context, rt *Runtime, args []string, stdout i
 		BootTimeout:    time.Duration(*bootTimeoutSec * float64(time.Second)),
 	})
 	if err != nil {
-		return writeStartPooledError(stdout, *handle, err)
+		return writeStartError(stdout, *handle, err)
 	}
 	writeJSONLine(stdout, res)
 	return 0
@@ -190,6 +197,21 @@ func runStopCLI(rt *Runtime, args []string, stdout io.Writer) int {
 		return 2
 	}
 	res, err := rt.StopSandbox(*handle)
+	if err != nil {
+		return writeRedactedError(stdout, err)
+	}
+	writeJSONLine(stdout, res)
+	return 0
+}
+
+func runCleanupCLI(rt *Runtime, args []string, stdout io.Writer) int {
+	fs := flag.NewFlagSet("cleanup", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	handle := fs.String("handle", "", "")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *handle == "" {
+		return 2
+	}
+	res, err := rt.CleanupSandbox(*handle)
 	if err != nil {
 		return writeRedactedError(stdout, err)
 	}

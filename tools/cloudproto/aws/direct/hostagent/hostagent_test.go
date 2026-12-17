@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -1036,6 +1037,589 @@ func TestStartPooledPreBootVsPostSpawnEvidence(t *testing.T) {
 					t.Fatalf("post-spawn failure must not emit firecracker_started: %v", got)
 				}
 			})
+		}
+	})
+}
+
+func TestStartLegacyPreBootVsPostSpawnEvidence(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := filepath.Join(tmp, "host-config.json")
+	if err := os.WriteFile(cfg, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eifBytes := []byte(".eif-legacy-evidence")
+	sum := sha256.Sum256(eifBytes)
+	eifSHA := hex.EncodeToString(sum[:])
+
+	t.Run("preboot_stages_emit_not_started", func(t *testing.T) {
+		msg := "secret preflight detail"
+		for _, tc := range []struct {
+			name      string
+			preflight func(context.Context, HostConfig, bool) PreflightReport
+			dl        S3Downloader
+			fcBin     string
+			stage     string
+			handle    string
+		}{
+			{
+				name: "preflight",
+				preflight: func(context.Context, HostConfig, bool) PreflightReport {
+					return PreflightReport{OK: false, Error: &msg}
+				},
+				stage:  StagePreflight,
+				handle: "rzm-0123456789ab-legpre1",
+			},
+			{
+				name: "image_fetch",
+				preflight: func(context.Context, HostConfig, bool) PreflightReport {
+					return PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+				},
+				dl:     &fakeS3Downloader{err: errors.New("secret upstream s3 error")},
+				stage:  StageImageFetch,
+				handle: "rzm-0123456789ab-legpre2",
+			},
+			{
+				name: "image_digest",
+				preflight: func(context.Context, HostConfig, bool) PreflightReport {
+					return PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+				},
+				dl:     &fakeS3Downloader{objects: map[string][]byte{"bkt/direct/r/images/v.eif": []byte("corrupt")}},
+				stage:  StageImageDigest,
+				handle: "rzm-0123456789ab-legpre3",
+			},
+			{
+				name: "firecracker_spawn",
+				preflight: func(context.Context, HostConfig, bool) PreflightReport {
+					return PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+				},
+				dl:     &fakeS3Downloader{objects: map[string][]byte{"bkt/direct/r/images/v.eif": eifBytes}},
+				fcBin:  filepath.Join(tmp, "missing-fc"),
+				stage:  StageFirecrackerSpawn,
+				handle: "rzm-0123456789ab-legpre4",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rt := &Runtime{
+					RunDir:         filepath.Join(tmp, "run-"+tc.name),
+					StateDir:       filepath.Join(tmp, "state-"+tc.name),
+					FirecrackerBin: tc.fcBin,
+					S3Downloader:   tc.dl,
+					PreflightFn:    tc.preflight,
+				}
+				var out bytes.Buffer
+				rc := RunCLI(context.Background(), rt, []string{
+					"start", "--host-config", cfg, "--handle", tc.handle,
+					"--vault", "vault-a", "--issuer", strings.Repeat("ab", 32),
+					"--eif-s3-key", "direct/r/images/v.eif", "--eif-sha256", eifSHA,
+					"--mem-mib", "1024", "--vcpu-count", "1", "--bucket", "bkt", "--region", "us-east-1",
+				}, &out)
+				if rc != 1 {
+					t.Fatalf("expected rc=1, got %d (%q)", rc, out.String())
+				}
+				if strings.Contains(out.String(), "secret") {
+					t.Fatalf("upstream detail leaked: %q", out.String())
+				}
+				var got map[string]any
+				if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got["ok"] != false || got["handle"] != tc.handle || got["error"] != tc.stage || got["firecracker_started"] != false {
+					t.Fatalf("unexpected pre-boot response: %v", got)
+				}
+			})
+		}
+	})
+
+	t.Run("post_spawn_never_claims_not_started", func(t *testing.T) {
+		exitFC := filepath.Join(tmp, "leg-exit-fc")
+		if err := os.WriteFile(exitFC, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		hangFC := filepath.Join(tmp, "leg-hang-fc")
+		if err := os.WriteFile(hangFC, []byte("#!/bin/sh\ntrap 'exit 0' TERM INT\nsleep 10\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name  string
+			fcBin string
+			stage string
+		}{
+			{name: "firecracker_exit", fcBin: exitFC, stage: "firecracker_exit"},
+			{name: "guest_readiness_timeout", fcBin: hangFC, stage: "guest_readiness_timeout"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rt := &Runtime{
+					RunDir:         filepath.Join(tmp, "run-post-"+tc.name),
+					StateDir:       filepath.Join(tmp, "state-post-"+tc.name),
+					FirecrackerBin: tc.fcBin,
+					S3Downloader:   &fakeS3Downloader{objects: map[string][]byte{"bkt/direct/r/images/v.eif": eifBytes}},
+					PreflightFn: func(context.Context, HostConfig, bool) PreflightReport {
+						return PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+					},
+				}
+				var out bytes.Buffer
+				rc := RunCLI(context.Background(), rt, []string{
+					"start", "--host-config", cfg, "--handle", "rzm-0123456789ab-legpost",
+					"--vault", "vault-a", "--issuer", strings.Repeat("ab", 32),
+					"--eif-s3-key", "direct/r/images/v.eif", "--eif-sha256", eifSHA,
+					"--mem-mib", "1024", "--vcpu-count", "1", "--bucket", "bkt", "--region", "us-east-1",
+					"--boot-timeout", "0.25",
+				}, &out)
+				if rc != 1 {
+					t.Fatalf("expected rc=1, got %d (%q)", rc, out.String())
+				}
+				var got map[string]any
+				if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got["ok"] != false || got["error"] != tc.stage {
+					t.Fatalf("unexpected post-spawn response: %v", got)
+				}
+				if _, has := got["firecracker_started"]; has {
+					t.Fatalf("post-spawn failure must not emit firecracker_started: %v", got)
+				}
+			})
+		}
+	})
+}
+
+func TestStopSandboxFailClosedOwnershipAndRecovery(t *testing.T) {
+	validSHA := strings.Repeat("a", 64)
+
+	runStopCLIJSON := func(t *testing.T, rt *Runtime, cmd, handle string) (int, map[string]any) {
+		t.Helper()
+		var out bytes.Buffer
+		rc := RunCLI(context.Background(), rt, []string{cmd, "--handle", handle}, &out)
+		var got map[string]any
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatalf("%s stdout not JSON (%q): %v", cmd, out.String(), err)
+		}
+		return rc, got
+	}
+
+	t.Run("corrupt_state_refused_and_preserved", func(t *testing.T) {
+		runDir := t.TempDir()
+		handle := "rzm-0123456789ab-corrupt1"
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		statePath := filepath.Join(sbDir, "state.json")
+		cfgPath := filepath.Join(sbDir, "sandbox.json")
+		if err := os.WriteFile(statePath, []byte(`{"handle": truncated`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfgPath, []byte(`{"evidence":true}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		rt := &Runtime{RunDir: runDir}
+		rc, got := runStopCLIJSON(t, rt, "stop", handle)
+		if rc != 1 || got["ok"] != false || got["error"] != StopStageStateCorrupt {
+			t.Fatalf("expected stop_state_corrupt rc=1, got rc=%d %v", rc, got)
+		}
+		if _, err := os.Stat(statePath); err != nil {
+			t.Fatalf("corrupt state.json must be preserved as recovery evidence: %v", err)
+		}
+		if _, err := os.Stat(cfgPath); err != nil {
+			t.Fatalf("sandbox.json must be preserved as recovery evidence: %v", err)
+		}
+	})
+
+	t.Run("unreadable_state_refused_and_preserved", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores 0000 file mode")
+		}
+		runDir := t.TempDir()
+		handle := "rzm-0123456789ab-unread1"
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		statePath := filepath.Join(sbDir, "state.json")
+		if err := os.WriteFile(statePath, []byte(`{}`), 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(statePath, 0o600) })
+
+		rt := &Runtime{RunDir: runDir}
+		rc, got := runStopCLIJSON(t, rt, "stop", handle)
+		if rc != 1 || got["ok"] != false || got["error"] != StopStageStateUnreadable {
+			t.Fatalf("expected stop_state_unreadable rc=1, got rc=%d %v", rc, got)
+		}
+		if _, err := os.Lstat(statePath); err != nil {
+			t.Fatalf("unreadable state.json must be preserved: %v", err)
+		}
+	})
+
+	t.Run("missing_state_in_existing_dir_refused_and_preserved", func(t *testing.T) {
+		runDir := t.TempDir()
+		handle := "rzm-0123456789ab-missing1"
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cfgPath := filepath.Join(sbDir, "sandbox.json")
+		if err := os.WriteFile(cfgPath, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		rt := &Runtime{RunDir: runDir}
+		rc, got := runStopCLIJSON(t, rt, "stop", handle)
+		if rc != 1 || got["ok"] != false || got["error"] != StopStageStateMissing {
+			t.Fatalf("expected stop_state_missing rc=1, got rc=%d %v", rc, got)
+		}
+		if _, err := os.Stat(cfgPath); err != nil {
+			t.Fatalf("sandbox.json must be preserved when state.json is missing: %v", err)
+		}
+	})
+
+	t.Run("state_ownership_and_symlink_mismatches_refused", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			setup func(t *testing.T, runDir, handle string)
+		}{
+			{
+				name: "mismatched_handle",
+				setup: func(t *testing.T, runDir, handle string) {
+					sbDir := filepath.Join(runDir, handle)
+					_ = os.MkdirAll(sbDir, 0o700)
+					_ = atomicWriteJSON(filepath.Join(sbDir, "state.json"), SandboxState{
+						Handle: "rzm-0123456789ab-other", Pooled: true, EIFSHA256: validSHA,
+						FirecrackerPID: 999999, VsockUDS: filepath.Join(sbDir, "v.sock"),
+					})
+				},
+			},
+			{
+				name: "vsock_outside_sbdir",
+				setup: func(t *testing.T, runDir, handle string) {
+					sbDir := filepath.Join(runDir, handle)
+					_ = os.MkdirAll(sbDir, 0o700)
+					_ = atomicWriteJSON(filepath.Join(sbDir, "state.json"), SandboxState{
+						Handle: handle, Pooled: true, EIFSHA256: validSHA,
+						FirecrackerPID: 999999, VsockUDS: filepath.Join(runDir, "other", "v.sock"),
+					})
+				},
+			},
+			{
+				name: "pid_is_init_or_self",
+				setup: func(t *testing.T, runDir, handle string) {
+					sbDir := filepath.Join(runDir, handle)
+					_ = os.MkdirAll(sbDir, 0o700)
+					_ = atomicWriteJSON(filepath.Join(sbDir, "state.json"), SandboxState{
+						Handle: handle, Pooled: true, EIFSHA256: validSHA,
+						FirecrackerPID: os.Getpid(), VsockUDS: filepath.Join(sbDir, "v.sock"),
+					})
+				},
+			},
+			{
+				name: "symlink_state_json",
+				setup: func(t *testing.T, runDir, handle string) {
+					sbDir := filepath.Join(runDir, handle)
+					_ = os.MkdirAll(sbDir, 0o700)
+					target := filepath.Join(runDir, "real-state.json")
+					_ = atomicWriteJSON(target, SandboxState{
+						Handle: handle, Pooled: true, EIFSHA256: validSHA,
+						FirecrackerPID: 999999, VsockUDS: filepath.Join(sbDir, "v.sock"),
+					})
+					if err := os.Symlink(target, filepath.Join(sbDir, "state.json")); err != nil {
+						t.Fatal(err)
+					}
+				},
+			},
+			{
+				name: "symlink_sbdir",
+				setup: func(t *testing.T, runDir, handle string) {
+					target := filepath.Join(runDir, "real-dir")
+					_ = os.MkdirAll(target, 0o700)
+					if err := os.Symlink(target, filepath.Join(runDir, handle)); err != nil {
+						t.Fatal(err)
+					}
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				runDir := t.TempDir()
+				handle := "rzm-0123456789ab-own1"
+				tc.setup(t, runDir, handle)
+				rt := &Runtime{RunDir: runDir}
+				rc, got := runStopCLIJSON(t, rt, "stop", handle)
+				if rc != 1 || got["ok"] != false || got["error"] != StopStageOwnershipMismatch {
+					t.Fatalf("expected stop_ownership_mismatch rc=1, got rc=%d %v", rc, got)
+				}
+				if _, err := os.Lstat(filepath.Join(runDir, handle)); err != nil {
+					t.Fatalf("sandbox dir must be preserved after ownership refusal: %v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("unrelated_live_pid_not_killed_and_preserved", func(t *testing.T) {
+		runDir := t.TempDir()
+		handle := "rzm-0123456789ab-recycled"
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		unrelatedScript := filepath.Join(runDir, "unrelated-daemon.sh")
+		if err := os.WriteFile(unrelatedScript, []byte("#!/bin/sh\ntrap 'exit 0' TERM INT\nwhile true; do sleep 1; done\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		unrelated, err := spawnDetached(unrelatedScript, "--not-a-sandbox")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = syscall.Kill(unrelated.pid, syscall.SIGKILL)
+			<-unrelated.done
+		})
+
+		statePath := filepath.Join(sbDir, "state.json")
+		if err := atomicWriteJSON(statePath, SandboxState{
+			Handle: handle, Pooled: true, EIFSHA256: validSHA,
+			FirecrackerPID: unrelated.pid, VsockUDS: filepath.Join(sbDir, "v.sock"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		rt := &Runtime{RunDir: runDir}
+		rc, got := runStopCLIJSON(t, rt, "stop", handle)
+		if rc != 1 || got["ok"] != false || got["error"] != StopStageOwnershipMismatch {
+			t.Fatalf("expected stop_ownership_mismatch rc=1, got rc=%d %v", rc, got)
+		}
+		if !pidAlive(unrelated.pid) {
+			t.Fatalf("StopSandbox must never kill an unrelated process")
+		}
+		if _, err := os.Stat(statePath); err != nil {
+			t.Fatalf("state.json must be preserved on PID ownership mismatch: %v", err)
+		}
+
+		// Operator cleanup safely removes stale state without touching the unrelated process.
+		rc, got = runStopCLIJSON(t, rt, "cleanup", handle)
+		if rc != 0 || got["ok"] != true || got["handle"] != handle {
+			t.Fatalf("expected operator cleanup to succeed for stale recycled PID, got rc=%d %v", rc, got)
+		}
+		if !pidAlive(unrelated.pid) {
+			t.Fatalf("CleanupSandbox must never kill an unrelated process")
+		}
+		if _, err := os.Stat(sbDir); !os.IsNotExist(err) {
+			t.Fatalf("expected sbDir removed by operator cleanup, got %v", err)
+		}
+	})
+
+	t.Run("process_surviving_kill_refuses_and_preserves_state", func(t *testing.T) {
+		runDir := t.TempDir()
+		handle := "rzm-0123456789ab-unkillable"
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		statePath := filepath.Join(sbDir, "state.json")
+		const fakePID = 424242
+		if err := atomicWriteJSON(statePath, SandboxState{
+			Handle: handle, Pooled: true, EIFSHA256: validSHA,
+			FirecrackerPID: fakePID, VsockUDS: filepath.Join(sbDir, "v.sock"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var sigs []syscall.Signal
+		rt := &Runtime{
+			RunDir:           runDir,
+			StopGraceTimeout: 60 * time.Millisecond,
+			StopKillTimeout:  60 * time.Millisecond,
+			signalPIDFn: func(pid int, sig syscall.Signal) error {
+				if pid != fakePID {
+					t.Fatalf("unexpected pid signaled: %d", pid)
+				}
+				sigs = append(sigs, sig)
+				return nil
+			},
+			inspectPIDFn: func(pid int) (procInfo, error) {
+				return procInfo{
+					PID:       pid,
+					Alive:     true,
+					UID:       uint32(os.Geteuid()),
+					UIDValid:  true,
+					Args:      []string{"/usr/local/bin/firecracker", "--no-api", "--config-file", filepath.Join(sbDir, "sandbox.json")},
+					StartTime: "12345",
+				}, nil
+			},
+		}
+
+		rc, got := runStopCLIJSON(t, rt, "stop", handle)
+		if rc != 1 || got["ok"] != false || got["error"] != StopStageProcessStillRunning {
+			t.Fatalf("expected stop_process_still_running rc=1, got rc=%d %v", rc, got)
+		}
+		if len(sigs) != 2 || sigs[0] != syscall.SIGTERM || sigs[1] != syscall.SIGKILL {
+			t.Fatalf("expected SIGTERM then SIGKILL, got %v", sigs)
+		}
+		if _, err := os.Stat(statePath); err != nil {
+			t.Fatalf("state.json must be preserved while process is still running: %v", err)
+		}
+	})
+
+	t.Run("sigterm_ignored_escalates_to_sigkill_and_confirms_exit", func(t *testing.T) {
+		runDir := t.TempDir()
+		handle := "rzm-0123456789ab-stubborn"
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cfgPath := filepath.Join(sbDir, "sandbox.json")
+		if err := os.WriteFile(cfgPath, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		readyFile := filepath.Join(runDir, "stubborn.ready")
+		stubbornBin := filepath.Join(runDir, "stubborn-fc")
+		if err := os.WriteFile(stubbornBin, []byte("#!/bin/sh\ntrap '' TERM\n: > '"+readyFile+"'\nwhile true; do sleep 1; done\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		proc, err := spawnDetached(stubbornBin, "--no-api", "--config-file", cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = syscall.Kill(proc.pid, syscall.SIGKILL)
+			<-proc.done
+		})
+		waitReady := time.Now().Add(2 * time.Second)
+		for time.Now().Before(waitReady) {
+			if _, err := os.Stat(readyFile); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if _, err := os.Stat(readyFile); err != nil {
+			t.Fatalf("stubborn process did not install SIGTERM trap in time: %v", err)
+		}
+
+		statePath := filepath.Join(sbDir, "state.json")
+		if err := atomicWriteJSON(statePath, SandboxState{
+			Handle: handle, Pooled: true, EIFSHA256: validSHA,
+			FirecrackerPID: proc.pid, VsockUDS: filepath.Join(sbDir, "v.sock"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		rt := &Runtime{
+			RunDir:           runDir,
+			StopGraceTimeout: 120 * time.Millisecond,
+			StopKillTimeout:  2 * time.Second,
+		}
+		startAt := time.Now()
+		rc, got := runStopCLIJSON(t, rt, "stop", handle)
+		elapsed := time.Since(startAt)
+		if rc != 0 || got["ok"] != true || got["handle"] != handle {
+			t.Fatalf("expected stop success after SIGKILL, got rc=%d %v", rc, got)
+		}
+		if elapsed < 100*time.Millisecond {
+			t.Fatalf("expected StopSandbox to wait for SIGTERM grace before SIGKILL escalation, elapsed=%v", elapsed)
+		}
+		if pidAlive(proc.pid) {
+			t.Fatalf("process must be stopped before confirming stop")
+		}
+		if _, err := os.Stat(sbDir); !os.IsNotExist(err) {
+			t.Fatalf("expected sbDir removed after confirmed stop, got %v", err)
+		}
+
+		// Safe idempotence: stopping again succeeds cleanly.
+		rc, got = runStopCLIJSON(t, rt, "stop", handle)
+		if rc != 0 || got["ok"] != true || got["handle"] != handle {
+			t.Fatalf("expected idempotent stop success, got rc=%d %v", rc, got)
+		}
+	})
+
+	t.Run("safe_idempotence_for_absent_dir_and_already_exited_pid", func(t *testing.T) {
+		runDir := t.TempDir()
+		rt := &Runtime{RunDir: runDir}
+
+		absentHandle := "rzm-0123456789ab-absent"
+		rc, got := runStopCLIJSON(t, rt, "stop", absentHandle)
+		if rc != 0 || got["ok"] != true || got["handle"] != absentHandle {
+			t.Fatalf("expected idempotent stop on absent dir, got rc=%d %v", rc, got)
+		}
+
+		exitedHandle := "rzm-0123456789ab-exited"
+		sbDir := filepath.Join(runDir, exitedHandle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		shortProc, err := spawnDetached("/bin/sh", "-c", "exit 0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-shortProc.done
+		if err := atomicWriteJSON(filepath.Join(sbDir, "state.json"), SandboxState{
+			Handle: exitedHandle, Pooled: true, EIFSHA256: validSHA,
+			FirecrackerPID: shortProc.pid, VsockUDS: filepath.Join(sbDir, "v.sock"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rc, got = runStopCLIJSON(t, rt, "stop", exitedHandle)
+		if rc != 0 || got["ok"] != true || got["handle"] != exitedHandle {
+			t.Fatalf("expected stop success for already exited pid, got rc=%d %v", rc, got)
+		}
+		if _, err := os.Stat(sbDir); !os.IsNotExist(err) {
+			t.Fatalf("expected sbDir removed after stopping exited sandbox, got %v", err)
+		}
+	})
+
+	t.Run("operator_cleanup_refuses_live_sandbox_process_then_cleans_corrupt_dir", func(t *testing.T) {
+		runDir := t.TempDir()
+		handle := "rzm-0123456789ab-opclean"
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cfgPath := filepath.Join(sbDir, "sandbox.json")
+		if err := os.WriteFile(cfgPath, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		statePath := filepath.Join(sbDir, "state.json")
+		if err := os.WriteFile(statePath, []byte(`corrupt-json`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		liveFC := filepath.Join(runDir, "live-fc")
+		if err := os.WriteFile(liveFC, []byte("#!/bin/sh\ntrap 'exit 0' TERM INT\nwhile true; do sleep 1; done\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		proc, err := spawnDetached(liveFC, "--no-api", "--config-file", cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = syscall.Kill(proc.pid, syscall.SIGKILL)
+			<-proc.done
+		})
+
+		rt := &Runtime{RunDir: runDir}
+		// Cleanup must refuse while a process referencing sbDir is still alive.
+		rc, got := runStopCLIJSON(t, rt, "cleanup", handle)
+		if rc != 1 || got["ok"] != false || got["error"] != StopStageProcessStillRunning {
+			t.Fatalf("expected cleanup refusal while sandbox process alive, got rc=%d %v", rc, got)
+		}
+		if _, err := os.Stat(statePath); err != nil {
+			t.Fatalf("evidence must remain while process alive: %v", err)
+		}
+
+		// Operator stops the process, then reruns cleanup.
+		_ = syscall.Kill(proc.pid, syscall.SIGTERM)
+		<-proc.done
+
+		rc, got = runStopCLIJSON(t, rt, "cleanup", handle)
+		if rc != 0 || got["ok"] != true || got["handle"] != handle {
+			t.Fatalf("expected cleanup success after process exited, got rc=%d %v", rc, got)
+		}
+		if _, err := os.Stat(sbDir); !os.IsNotExist(err) {
+			t.Fatalf("expected sbDir removed by operator cleanup, got %v", err)
+		}
+		// Idempotent second cleanup.
+		rc, got = runStopCLIJSON(t, rt, "cleanup", handle)
+		if rc != 0 || got["ok"] != true || got["handle"] != handle {
+			t.Fatalf("expected idempotent cleanup success, got rc=%d %v", rc, got)
 		}
 	})
 }

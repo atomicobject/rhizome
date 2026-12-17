@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"syscall"
 	"time"
 )
 
@@ -41,6 +42,14 @@ const (
 	StageImageDigest      = "image_digest"
 	StageSandboxPrepare   = "sandbox_prepare"
 	StageFirecrackerSpawn = "firecracker_spawn"
+
+	StopStageInvalidRequest      = "invalid_request"
+	StopStageStateMissing        = "stop_state_missing"
+	StopStageStateUnreadable     = "stop_state_unreadable"
+	StopStageStateCorrupt        = "stop_state_corrupt"
+	StopStageOwnershipMismatch   = "stop_ownership_mismatch"
+	StopStageProcessStillRunning = "stop_process_still_running"
+	StopStageCleanupFailed       = "stop_cleanup_failed"
 )
 
 // IsPreBootStartStage reports whether stage is a fixed pre-boot failure stage
@@ -64,6 +73,25 @@ type StartError struct {
 
 func (e *StartError) Error() string {
 	return e.Stage
+}
+
+// StopError carries only fixed stage identifiers safe to cross the SSM boundary.
+type StopError struct {
+	Stage string
+}
+
+func (e *StopError) Error() string {
+	return e.Stage
+}
+
+type procInfo struct {
+	PID       int
+	Alive     bool
+	UID       uint32
+	UIDValid  bool
+	Args      []string
+	Cmdline   string
+	StartTime string
 }
 
 type HostConfig struct {
@@ -230,6 +258,12 @@ type Runtime struct {
 	FlagsQuerier     func(devPath string) (uint32, error)
 	S3Downloader     S3Downloader
 	PreflightFn      func(ctx context.Context, cfg HostConfig, writeReady bool) PreflightReport
+	StopGraceTimeout time.Duration
+	StopKillTimeout  time.Duration
+
+	signalPIDFn  func(pid int, sig syscall.Signal) error
+	inspectPIDFn func(pid int) (procInfo, error)
+	listProcsFn  func() ([]procInfo, error)
 }
 
 func DefaultRuntime() *Runtime {

@@ -210,6 +210,27 @@ func confirmedPreBootStartFailure(res ssmCommandResult, expectedHandle string) b
 	return true
 }
 
+// confirmedStopSuccess returns true only on positive, unambiguous
+// hostagent -> SSM evidence that handle stopped cleanly.
+func confirmedStopSuccess(res ssmCommandResult, expectedHandle string) bool {
+	if res.Status != "Success" || res.ResponseCode != 0 || expectedHandle == "" || res.Stdout == "" {
+		return false
+	}
+	fields, ok := decodeStrictFlatJSONObject(res.Stdout)
+	if !ok || len(fields) != 2 {
+		return false
+	}
+	okVal, hasOK := fields["ok"].(bool)
+	handleVal, hasHandle := fields["handle"].(string)
+	if !hasOK || !okVal {
+		return false
+	}
+	if !hasHandle || handleVal != expectedHandle {
+		return false
+	}
+	return true
+}
+
 func decodeStrictFlatJSONObject(raw string) (map[string]any, bool) {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	tok, err := dec.Token()

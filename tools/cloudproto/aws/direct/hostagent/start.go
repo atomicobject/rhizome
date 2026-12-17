@@ -11,22 +11,22 @@ import (
 
 func (r *Runtime) StartSandbox(ctx context.Context, req StartRequest) (StartResult, error) {
 	if err := ValidateHandle(req.Handle); err != nil {
-		return StartResult{}, err
+		return StartResult{}, &StartError{Stage: StageInvalidRequest, PreBoot: true}
 	}
 	if err := ValidateSHA256(req.EIFSHA256); err != nil {
-		return StartResult{}, err
+		return StartResult{}, &StartError{Stage: StageInvalidRequest, PreBoot: true}
 	}
 	if err := r.preflightForStart(ctx, req.HostConfigPath, req.MemMiB, req.VCPUCount, req.CPUOvercommit); err != nil {
-		return StartResult{}, err
+		return StartResult{}, &StartError{Stage: StagePreflight, PreBoot: true}
 	}
 	eifPath, err := r.downloadEIF(ctx, req.Bucket, req.EIFS3Key, req.EIFSHA256, req.Region)
 	if err != nil {
-		return StartResult{}, err
+		return StartResult{}, preBootStartError(err, StageImageFetch)
 	}
 
 	sbDir := filepath.Join(r.runDir(), req.Handle)
 	if err := os.MkdirAll(sbDir, 0o700); err != nil {
-		return StartResult{}, err
+		return StartResult{}, &StartError{Stage: StageSandboxPrepare, PreBoot: true}
 	}
 	_ = os.Chmod(sbDir, 0o700)
 	vsockUDS := filepath.Join(sbDir, "v.sock")
@@ -36,12 +36,18 @@ func (r *Runtime) StartSandbox(ctx context.Context, req StartRequest) (StartResu
 	_ = os.Remove(vsockUDS)
 	_ = os.Remove(relaySock)
 
-	fcCfg, err := BuildFirecrackerConfig(eifPath, vsockUDS, req.MemMiB, req.VCPUCount, req.CPUOvercommit, 3, VsockDMBMiB)
-	if err != nil {
+	var startedPIDs []int
+	failCleanup := func(err error) (StartResult, error) {
+		r.cleanupStarted(startedPIDs, sbDir, relaySock, vsockUDS, fcCfgPath, statePath)
 		return StartResult{}, err
 	}
+
+	fcCfg, err := BuildFirecrackerConfig(eifPath, vsockUDS, req.MemMiB, req.VCPUCount, req.CPUOvercommit, 3, VsockDMBMiB)
+	if err != nil {
+		return failCleanup(&StartError{Stage: StageSandboxPrepare, PreBoot: true})
+	}
 	if err := atomicWriteJSON(fcCfgPath, fcCfg); err != nil {
-		return StartResult{}, err
+		return failCleanup(&StartError{Stage: StageSandboxPrepare, PreBoot: true})
 	}
 
 	fcBin := r.FirecrackerBin
@@ -57,15 +63,9 @@ func (r *Runtime) StartSandbox(ctx context.Context, req StartRequest) (StartResu
 		selfBin, _ = os.Executable()
 	}
 
-	var startedPIDs []int
-	failCleanup := func(err error) (StartResult, error) {
-		cleanupStarted(startedPIDs, sbDir, relaySock, vsockUDS, fcCfgPath, statePath)
-		return StartResult{}, err
-	}
-
 	fcProc, err := spawnDetached(fcBin, "--no-api", "--config-file", fcCfgPath)
 	if err != nil {
-		return failCleanup(err)
+		return failCleanup(&StartError{Stage: StageFirecrackerSpawn, PreBoot: true})
 	}
 	startedPIDs = append(startedPIDs, fcProc.pid)
 
@@ -185,7 +185,7 @@ func (r *Runtime) StartPooledSandbox(ctx context.Context, req StartPooledRequest
 
 	var startedPIDs []int
 	failCleanup := func(err error) (StartResult, error) {
-		cleanupStarted(startedPIDs, sbDir, vsockUDS, fcCfgPath, statePath)
+		r.cleanupStarted(startedPIDs, sbDir, vsockUDS, fcCfgPath, statePath)
 		return StartResult{}, err
 	}
 

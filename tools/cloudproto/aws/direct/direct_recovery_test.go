@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -766,4 +767,577 @@ func TestPreparedHostStatesReconcilesPresentStateWithoutUnapprovedHosts(t *testi
 	if _, err := d.StartPooled(ctx, h2); !errors.Is(err, ErrHostUnavailable) {
 		t.Fatalf("expected ErrHostUnavailable for h2 without prepared runtime, got %v", err)
 	}
+}
+
+func runRealHostAgentCommand(ctx context.Context, rt *hostagent.Runtime, hostCfgPath, command string) *ssm.GetCommandInvocationOutput {
+	fields := strings.Fields(command)
+	args := []string{fields[1]}
+	if fields[1] == "start" || fields[1] == "start-pooled" {
+		args = append(args, "--host-config", hostCfgPath, "--boot-timeout", "0.2")
+	}
+	for _, tok := range fields[2:] {
+		args = append(args, strings.Trim(tok, "'\""))
+	}
+	var out bytes.Buffer
+	rc := hostagent.RunCLI(ctx, rt, args, &out)
+	status := ssmtypes.CommandInvocationStatusSuccess
+	if rc != 0 {
+		status = ssmtypes.CommandInvocationStatusFailed
+	}
+	return &ssm.GetCommandInvocationOutput{
+		Status:                status,
+		ResponseCode:          int32(rc),
+		StandardOutputContent: aws.String(out.String()),
+	}
+}
+
+func makeNonFixedDirectWithSSM(t *testing.T, f *offlineFixture, ssmClient SSMClient) *Direct {
+	t.Helper()
+	return f.makeDirect(
+		t,
+		WithPollInterval(time.Millisecond),
+		WithTimeouts(2*time.Second, 2*time.Second, 2*time.Second, 80*time.Millisecond),
+		WithClients(&fakeSTS{s: f.State}, &fakeS3{s: f.State}, &fakeEC2{s: f.State}, ssmClient, &fakeCFN{s: f.State}),
+	)
+}
+
+func TestLegacyStartAndNonFixedStartPooledReserveDurablyOnSSMTimeout(t *testing.T) {
+	ctx := context.Background()
+
+	for _, pooled := range []bool{false, true} {
+		mode := "legacy_start"
+		if pooled {
+			mode = "non_fixed_start_pooled"
+		}
+		t.Run(mode, func(t *testing.T) {
+			f := newOfflineFixture(t)
+			f.State.HostReadyPayload["pcie_slots"] = 1
+			f.State.HostReadyPayload["cpu_pool_total"] = 1
+			f.State.HostReadyPayload["cpu_pool_free"] = 1
+
+			dSetup := f.makeDirect(t)
+			if err := dSetup.Create(ctx); err != nil {
+				t.Fatal(err)
+			}
+			issuer := strings.Repeat("ab", 32)
+			if pooled {
+				if _, err := dSetup.PreparePool(ctx, issuer); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, err := dSetup.Prepare(ctx, "vault-a", issuer); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := dSetup.Prepare(ctx, "vault-b", issuer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := dSetup.Floor(ctx, 1); err != nil {
+				t.Fatal(err)
+			}
+			hosts, err := dSetup.Hosts(ctx)
+			if err != nil || len(hosts) != 1 {
+				t.Fatalf("expected 1 host, got %v %v", hosts, err)
+			}
+			host1 := hosts[0]
+
+			var observedHandle string
+			var reservedBeforeIO bool
+			var baseSSM = &fakeSSM{s: f.State}
+			var ssmWrap *scriptedSSM
+			ssmWrap = &scriptedSSM{
+				base: baseSSM,
+				sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
+					cmd := in.Parameters["commands"][0]
+					if strings.Contains(cmd, " start ") || strings.Contains(cmd, " start-pooled ") {
+						handle := strings.Trim(reHandle.FindStringSubmatch(cmd)[1], "'\"")
+						observedHandle = handle
+						raw, err := os.ReadFile(dSetup.LedgerPath())
+						if err != nil {
+							t.Fatalf("ledger missing before SSM start I/O: %v", err)
+						}
+						var disk Ledger
+						if err := json.Unmarshal(raw, &disk); err != nil {
+							t.Fatal(err)
+						}
+						rec, ok := disk.Sandboxes[handle]
+						if ok && rec.State == string(SandboxStateStarting) && rec.HostID == host1 {
+							reservedBeforeIO = true
+						}
+						// Simulate remote start succeeding on the host before SSM polling times out.
+						out, err := baseSSM.SendCommand(ctx, in)
+						if err != nil {
+							return nil, err
+						}
+						return out, nil
+					}
+					return baseSSM.SendCommand(ctx, in)
+				},
+				invFn: func(ctx context.Context, in *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+					// Keep the timed-out start command InProgress until Direct's ssmTimeout expires.
+					return &ssm.GetCommandInvocationOutput{Status: ssmtypes.CommandInvocationStatusInProgress}, nil
+				},
+			}
+
+			d := makeNonFixedDirectWithSSM(t, f, ssmWrap)
+			var startErr error
+			if pooled {
+				_, startErr = d.StartPooled(ctx, "")
+			} else {
+				_, startErr = d.Start(ctx, "vault-a")
+			}
+			if !errors.Is(startErr, ErrDirect) || !errors.Is(startErr, ErrUnconfirmedBoot) {
+				t.Fatalf("expected ErrDirect+ErrUnconfirmedBoot on SSM timeout, got %v", startErr)
+			}
+			if !reservedBeforeIO || observedHandle == "" {
+				t.Fatalf("expected durable starting reservation persisted before SSM I/O (handle=%q)", observedHandle)
+			}
+
+			// Remote host actually started the sandbox; local ledger must retain starting reservation.
+			f.State.mu.Lock()
+			_, remoteStarted := f.State.HostSandboxes[host1][observedHandle]
+			f.State.mu.Unlock()
+			if !remoteStarted {
+				t.Fatalf("fixture did not record remote start before timeout")
+			}
+			rec, err := d.SandboxInfo(observedHandle)
+			if err != nil || rec.State != string(SandboxStateStarting) || rec.HostID != host1 {
+				t.Fatalf("expected starting reservation in memory, got %+v %v", rec, err)
+			}
+
+			// Floor(0) must NOT terminate host1 while the ambiguous starting sandbox is reserved.
+			dClean := makeNonFixedDirectWithSSM(t, f, baseSSM)
+			if err := dClean.Floor(ctx, 0); err != nil {
+				t.Fatalf("Floor(0) failed: %v", err)
+			}
+			hostsAfterFloor, err := dClean.Hosts(ctx)
+			if err != nil || len(hostsAfterFloor) != 1 || hostsAfterFloor[0] != host1 {
+				t.Fatalf("Floor(0) drained host with ambiguous starting sandbox: %v %v", hostsAfterFloor, err)
+			}
+
+			// Restart: reopening ledger must still count host1's slot as occupied and spill next start to host2.
+			dRestarted := makeNonFixedDirectWithSSM(t, f, baseSSM)
+			var h2 string
+			if pooled {
+				h2, err = dRestarted.StartPooled(ctx, "")
+			} else {
+				h2, err = dRestarted.Start(ctx, "vault-b")
+			}
+			if err != nil {
+				t.Fatalf("expected spill start to host2 to succeed, got %v", err)
+			}
+			rec2, err := dRestarted.SandboxInfo(h2)
+			if err != nil || rec2.HostID == host1 {
+				t.Fatalf("restarted Direct over-committed host1 despite ambiguous starting reservation: %+v %v", rec2, err)
+			}
+			// Both hosts (MaxHosts=2) now occupied -> 3rd start must fail with ErrCapacity.
+			if pooled {
+				_, err = dRestarted.StartPooled(ctx, "")
+			} else {
+				_, err = dRestarted.Start(ctx, "vault-a")
+			}
+			if !errors.Is(err, ErrCapacity) {
+				t.Fatalf("expected ErrCapacity with ambiguous host1 + running host2, got %v", err)
+			}
+
+			// Operator recovery: Stop on the ambiguous starting handle confirms stop and drains host1 at Floor(0).
+			if err := dRestarted.Stop(ctx, h2); err != nil {
+				t.Fatalf("Stop(h2) failed: %v", err)
+			}
+			if err := dRestarted.Stop(ctx, observedHandle); err != nil {
+				t.Fatalf("Stop(ambiguous handle) failed: %v", err)
+			}
+			recStopped, err := dRestarted.SandboxInfo(observedHandle)
+			if err != nil || recStopped.State != string(SandboxStateStopped) {
+				t.Fatalf("expected ambiguous sandbox marked stopped after confirmed Stop, got %+v %v", recStopped, err)
+			}
+			if hostsFinal, err := dRestarted.Hosts(ctx); err != nil || len(hostsFinal) != 0 {
+				t.Fatalf("expected idle hosts drained to Floor(0) after confirmed stops, got %v %v", hostsFinal, err)
+			}
+		})
+	}
+}
+
+func TestLegacyStartAndNonFixedStartPooledPreBootReleaseVsPostSpawnHold(t *testing.T) {
+	ctx := context.Background()
+
+	for _, pooled := range []bool{false, true} {
+		mode := "legacy_start"
+		if pooled {
+			mode = "non_fixed_start_pooled"
+		}
+		t.Run(mode, func(t *testing.T) {
+			f := newOfflineFixture(t)
+			f.State.HostReadyPayload["pcie_slots"] = 1
+			f.State.HostReadyPayload["cpu_pool_total"] = 1
+			f.State.HostReadyPayload["cpu_pool_free"] = 1
+
+			dSetup := f.makeDirect(t)
+			if err := dSetup.Create(ctx); err != nil {
+				t.Fatal(err)
+			}
+			issuer := strings.Repeat("ab", 32)
+			var eifKey string
+			if pooled {
+				if _, err := dSetup.PreparePool(ctx, issuer); err != nil {
+					t.Fatal(err)
+				}
+				info, _ := dSetup.PreparedPoolInfo()
+				eifKey = info.EIFS3Key
+			} else {
+				if _, err := dSetup.Prepare(ctx, "vault-a", issuer); err != nil {
+					t.Fatal(err)
+				}
+				info, _ := dSetup.PreparedInfo("vault-a")
+				eifKey = info.EIFS3Key
+			}
+			if err := dSetup.Floor(ctx, 1); err != nil {
+				t.Fatal(err)
+			}
+			hosts, _ := dSetup.Hosts(ctx)
+			host1 := hosts[0]
+
+			tmp := t.TempDir()
+			hostCfg := filepath.Join(tmp, "host-config.json")
+			if err := os.WriteFile(hostCfg, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			// 1. Confirmed pre-boot failure through real hostagent releases slot and does not wrap ErrUnconfirmedBoot.
+			preRT := &hostagent.Runtime{
+				RunDir:   filepath.Join(tmp, "run-pre"),
+				StateDir: filepath.Join(tmp, "state-pre"),
+				PreflightFn: func(context.Context, hostagent.HostConfig, bool) hostagent.PreflightReport {
+					return hostagent.PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+				},
+				S3Downloader: &staticS3Downloader{err: errors.New("upstream s3 error")},
+			}
+			var preOut *ssm.GetCommandInvocationOutput
+			ssmPre := &scriptedSSM{
+				base: &fakeSSM{s: f.State},
+				sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
+					preOut = runRealHostAgentCommand(ctx, preRT, hostCfg, in.Parameters["commands"][0])
+					return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("pre-1")}}, nil
+				},
+				invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+					return preOut, nil
+				},
+			}
+			dPre := makeNonFixedDirectWithSSM(t, f, ssmPre)
+			var err error
+			if pooled {
+				_, err = dPre.StartPooled(ctx, "")
+			} else {
+				_, err = dPre.Start(ctx, "vault-a")
+			}
+			if !errors.Is(err, ErrDirect) || !strings.Contains(err.Error(), hostagent.StageImageFetch) {
+				t.Fatalf("expected ErrDirect containing image_fetch, got %v", err)
+			}
+			if errors.Is(err, ErrUnconfirmedBoot) {
+				t.Fatalf("confirmed pre-boot failure must not return ErrUnconfirmedBoot: %v", err)
+			}
+			if active := dPre.activeSandboxesOnHost(host1); len(active) != 0 {
+				t.Fatalf("expected 0 active sandboxes after confirmed pre-boot release, got %+v", active)
+			}
+
+			// Reopening after restart must reuse host1 (no 2nd host launched).
+			dReused := makeNonFixedDirectWithSSM(t, f, &fakeSSM{s: f.State})
+			var okHandle string
+			if pooled {
+				okHandle, err = dReused.StartPooled(ctx, "")
+			} else {
+				okHandle, err = dReused.Start(ctx, "vault-a")
+			}
+			if err != nil {
+				t.Fatalf("expected reuse start on host1 to succeed: %v", err)
+			}
+			rec, _ := dReused.SandboxInfo(okHandle)
+			if rec.HostID != host1 {
+				t.Fatalf("expected reused sandbox on %s, got %s", host1, rec.HostID)
+			}
+			if err := dReused.Stop(ctx, okHandle); err != nil {
+				t.Fatalf("Stop failed: %v", err)
+			}
+
+			// 2. Post-spawn failure (firecracker exits) through real hostagent must retain reservation across restart.
+			exitFC := filepath.Join(tmp, "exit-fc")
+			if err := os.WriteFile(exitFC, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			eifBytes := f.State.Buckets[f.State.Bucket][eifKey]
+			postRT := &hostagent.Runtime{
+				RunDir:         filepath.Join(tmp, "run-post"),
+				StateDir:       filepath.Join(tmp, "state-post"),
+				FirecrackerBin: exitFC,
+				PreflightFn: func(context.Context, hostagent.HostConfig, bool) hostagent.PreflightReport {
+					return hostagent.PreflightReport{OK: true, MempoolFreeBytes: 4 << 30, CPUPoolFree: 2}
+				},
+				S3Downloader: &staticS3Downloader{objects: map[string][]byte{f.State.Bucket + "/" + eifKey: eifBytes}},
+			}
+			var postOut *ssm.GetCommandInvocationOutput
+			ssmPost := &scriptedSSM{
+				base: &fakeSSM{s: f.State},
+				sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
+					postOut = runRealHostAgentCommand(ctx, postRT, hostCfg, in.Parameters["commands"][0])
+					return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("post-1")}}, nil
+				},
+				invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+					return postOut, nil
+				},
+			}
+			dPost := makeNonFixedDirectWithSSM(t, f, ssmPost)
+			if pooled {
+				_, err = dPost.StartPooled(ctx, "")
+			} else {
+				_, err = dPost.Start(ctx, "vault-a")
+			}
+			if !errors.Is(err, ErrDirect) || !errors.Is(err, ErrUnconfirmedBoot) {
+				t.Fatalf("expected ErrDirect+ErrUnconfirmedBoot on post-spawn exit, got %v", err)
+			}
+			dCheck := makeNonFixedDirectWithSSM(t, f, &fakeSSM{s: f.State})
+			if active := dCheck.activeSandboxesOnHost(host1); len(active) != 1 || active[0].State != string(SandboxStateStarting) {
+				t.Fatalf("expected persisted starting reservation after post-spawn failure, got %+v", active)
+			}
+		})
+	}
+}
+
+func TestDirectStopRequiresExactConfirmationAndOperatorCleanupRecovery(t *testing.T) {
+	ctx := context.Background()
+
+	badResponses := []struct {
+		name string
+		make func(handle string) (*ssm.GetCommandInvocationOutput, error)
+	}{
+		{
+			name: "ssm_failed_corrupt_state",
+			make: func(string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusFailed,
+					ResponseCode:          1,
+					StandardOutputContent: aws.String(`{"ok":false,"error":"stop_state_corrupt"}`),
+				}, nil
+			},
+		},
+		{
+			name: "success_with_ok_false",
+			make: func(handle string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          0,
+					StandardOutputContent: aws.String(fmt.Sprintf(`{"ok":false,"handle":%q}`, handle)),
+				}, nil
+			},
+		},
+		{
+			name: "success_with_wrong_handle",
+			make: func(string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          0,
+					StandardOutputContent: aws.String(`{"ok":true,"handle":"rzm-0123456789ab-wrong"}`),
+				}, nil
+			},
+		},
+		{
+			name: "success_missing_handle",
+			make: func(string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          0,
+					StandardOutputContent: aws.String(`{"ok":true}`),
+				}, nil
+			},
+		},
+		{
+			name: "success_extra_field",
+			make: func(handle string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          0,
+					StandardOutputContent: aws.String(fmt.Sprintf(`{"ok":true,"handle":%q,"extra":1}`, handle)),
+				}, nil
+			},
+		},
+		{
+			name: "success_duplicate_key_smuggling",
+			make: func(handle string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          0,
+					StandardOutputContent: aws.String(fmt.Sprintf(`{"ok":false,"ok":true,"handle":%q}`, handle)),
+				}, nil
+			},
+		},
+		{
+			name: "success_prefix_noise",
+			make: func(handle string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          0,
+					StandardOutputContent: aws.String(fmt.Sprintf("shell warning\n{\"ok\":true,\"handle\":%q}", handle)),
+				}, nil
+			},
+		},
+		{
+			name: "success_trailing_garbage",
+			make: func(handle string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          0,
+					StandardOutputContent: aws.String(fmt.Sprintf(`{"ok":true,"handle":%q} trailing`, handle)),
+				}, nil
+			},
+		},
+		{
+			name: "success_nonzero_exit_code",
+			make: func(handle string) (*ssm.GetCommandInvocationOutput, error) {
+				return &ssm.GetCommandInvocationOutput{
+					Status:                ssmtypes.CommandInvocationStatusSuccess,
+					ResponseCode:          1,
+					StandardOutputContent: aws.String(fmt.Sprintf(`{"ok":true,"handle":%q}`, handle)),
+				}, nil
+			},
+		},
+		{
+			name: "ssm_invocation_error",
+			make: func(string) (*ssm.GetCommandInvocationOutput, error) {
+				return nil, errors.New("lost stop reply")
+			},
+		},
+	}
+
+	for _, fixed := range []bool{false, true} {
+		mode := "non_fixed"
+		if fixed {
+			mode = "fixed"
+		}
+		t.Run(mode+"_rejects_unconfirmed_stop_replies", func(t *testing.T) {
+			for _, tc := range badResponses {
+				t.Run(tc.name, func(t *testing.T) {
+					f, hostID := setupPreparedFixedHostFixture(t, 1)
+					var d *Direct
+					var handle string
+					var err error
+					if fixed {
+						d = openFixedDirectWithSSM(t, f, &fakeSSM{s: f.State}, []string{hostID})
+						handle, err = d.StartPooled(ctx, hostID)
+					} else {
+						d = makeNonFixedDirectWithSSM(t, f, &fakeSSM{s: f.State})
+						handle, err = d.StartPooled(ctx, "")
+					}
+					if err != nil {
+						t.Fatalf("StartPooled failed: %v", err)
+					}
+
+					badSSM := &scriptedSSM{
+						base: &fakeSSM{s: f.State},
+						invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+							return tc.make(handle)
+						},
+					}
+					// Inject badSSM onto Direct for Stop (or reopen for non-fixed).
+					d.ssmClient = badSSM
+					if err := d.Stop(ctx, handle); !errors.Is(err, ErrDirect) {
+						t.Fatalf("expected ErrDirect for unconfirmed stop (%s), got %v", tc.name, err)
+					}
+					// State must remain running in memory AND on disk across restart.
+					rec, err := d.SandboxInfo(handle)
+					if err != nil || rec.State != string(SandboxStateRunning) {
+						t.Fatalf("unconfirmed stop mutated sandbox state in memory: %+v %v", rec, err)
+					}
+					reopened := makeNonFixedDirectWithSSM(t, f, &fakeSSM{s: f.State})
+					recDisk, err := reopened.SandboxInfo(handle)
+					if err != nil || recDisk.State != string(SandboxStateRunning) {
+						t.Fatalf("unconfirmed stop mutated sandbox state on disk: %+v %v", recDisk, err)
+					}
+				})
+			}
+		})
+	}
+
+	t.Run("non_fixed_refuses_stop_when_host_is_pending", func(t *testing.T) {
+		f, hostID := setupPreparedFixedHostFixture(t, 1)
+		d := makeNonFixedDirectWithSSM(t, f, &fakeSSM{s: f.State})
+		handle, err := d.StartPooled(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.State.mu.Lock()
+		f.State.Instances[hostID].State = &ec2types.InstanceState{Name: ec2types.InstanceStateNamePending}
+		f.State.mu.Unlock()
+
+		if err := d.Stop(ctx, handle); !errors.Is(err, ErrDirect) {
+			t.Fatalf("expected ErrDirect when host is pending (not running), got %v", err)
+		}
+		rec, err := d.SandboxInfo(handle)
+		if err != nil || rec.State != string(SandboxStateRunning) {
+			t.Fatalf("expected sandbox state preserved while host pending, got %+v %v", rec, err)
+		}
+	})
+
+	t.Run("real_hostagent_corrupt_state_refusal_then_operator_cleanup_recovery", func(t *testing.T) {
+		f, hostID := setupPreparedFixedHostFixture(t, 1)
+		runDir := t.TempDir()
+		rt := &hostagent.Runtime{RunDir: runDir}
+
+		// Start sandbox normally via fakeSSM.
+		d := openFixedDirectWithSSM(t, f, &fakeSSM{s: f.State}, []string{hostID})
+		handle, err := d.StartPooled(ctx, hostID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Simulate corrupt state.json on the host for this handle.
+		sbDir := filepath.Join(runDir, handle)
+		if err := os.MkdirAll(sbDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		statePath := filepath.Join(sbDir, "state.json")
+		if err := os.WriteFile(statePath, []byte(`{"handle": corrupt`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		var stopOut *ssm.GetCommandInvocationOutput
+		d.ssmClient = &scriptedSSM{
+			base: &fakeSSM{s: f.State},
+			sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
+				stopOut = runRealHostAgentCommand(ctx, rt, "", in.Parameters["commands"][0])
+				return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("real-stop")}}, nil
+			},
+			invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+				return stopOut, nil
+			},
+		}
+
+		// Direct.Stop must fail closed and preserve both remote state.json and local running reservation.
+		if err := d.Stop(ctx, handle); !errors.Is(err, ErrDirect) || !strings.Contains(err.Error(), hostagent.StopStageStateCorrupt) {
+			t.Fatalf("expected stop_state_corrupt ErrDirect, got %v", err)
+		}
+		if _, err := os.Stat(statePath); err != nil {
+			t.Fatalf("corrupt state.json must remain on host for operator inspection: %v", err)
+		}
+		if rec, err := d.SandboxInfo(handle); err != nil || rec.State != string(SandboxStateRunning) {
+			t.Fatalf("ledger must keep running state after refused stop: %+v %v", rec, err)
+		}
+
+		// Operator verifies host and runs explicit hostagent cleanup.
+		var cleanOut bytes.Buffer
+		if rc := hostagent.RunCLI(ctx, rt, []string{"cleanup", "--handle", handle}, &cleanOut); rc != 0 {
+			t.Fatalf("operator cleanup failed rc=%d out=%q", rc, cleanOut.String())
+		}
+
+		// Retry Direct.Stop -> hostagent stop sees absent sbDir (safe idempotence) and emits exact confirmation.
+		if err := d.Stop(ctx, handle); err != nil {
+			t.Fatalf("expected Direct.Stop to succeed after operator cleanup, got %v", err)
+		}
+		if rec, err := d.SandboxInfo(handle); err != nil || rec.State != string(SandboxStateStopped) {
+			t.Fatalf("expected stopped state in ledger after recovery, got %+v %v", rec, err)
+		}
+		// Restarting and re-attaching prepared host now succeeds because slot was cleanly confirmed stopped.
+		reopened := openFixedDirectWithSSM(t, f, &fakeSSM{s: f.State}, []string{hostID})
+		if _, err := reopened.StartPooled(ctx, hostID); err != nil {
+			t.Fatalf("expected capacity reusable after verified stop recovery: %v", err)
+		}
+	})
 }

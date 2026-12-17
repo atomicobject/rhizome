@@ -7,8 +7,62 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 )
 
+func (d *Direct) startReservedSandbox(ctx context.Context, targetHost, handle, command string, pending *SandboxRecord) (_ string, resultErr error) {
+	// Durably reserve capacity before SSM I/O so an ambiguous outcome
+	// (timeout, lost reply, post-spawn failure) remains accounted for
+	// across retries and restarts until reconciled or explicitly stopped.
+	d.ledger.Sandboxes[handle] = pending
+	if err := d.ledgerStore.Save(d.ledger); err != nil {
+		delete(d.ledger.Sandboxes, handle)
+		return "", newErr(ErrDirect, err, "record pending sandbox: %v", err)
+	}
+	// Mirror any reservation retained by the ledger in the caller error, even
+	// when the launch succeeded but the final ledger write failed.
+	defer func() {
+		if resultErr != nil && d.ledger.Sandboxes[handle] != nil {
+			resultErr = errors.Join(ErrUnconfirmedBoot, resultErr)
+		}
+	}()
+
+	inv, err := d.runSSMCommand(ctx, targetHost, command)
+	if err != nil {
+		return "", err
+	}
+	if inv.Status != "Success" {
+		startErr := ssmFailureError(targetHost, inv)
+		if confirmedPreBootStartFailure(inv, handle) {
+			delete(d.ledger.Sandboxes, handle)
+			if saveErr := d.ledgerStore.Save(d.ledger); saveErr != nil {
+				d.ledger.Sandboxes[handle] = pending
+				return "", newErr(ErrDirect, errors.Join(startErr, saveErr), "release pre-boot failed sandbox %s: %v", handle, saveErr)
+			}
+		}
+		return "", startErr
+	}
+	if inv.ResponseCode != 0 {
+		return "", newErr(ErrDirect, nil, "unexpected non-zero response code %d starting sandbox on %s", inv.ResponseCode, targetHost)
+	}
+	if okVal, _ := inv.Parsed["ok"].(bool); !okVal {
+		kind := "Nitro Sandbox"
+		if pending.Pooled {
+			kind = "pooled Nitro Sandbox"
+		}
+		return "", newErr(ErrDirect, nil, "failed to start %s on %s: %v", kind, targetHost, inv.Parsed["error"])
+	}
+
+	running := *pending
+	running.State = string(SandboxStateRunning)
+	d.ledger.Sandboxes[handle] = &running
+	if err := d.ledgerStore.Save(d.ledger); err != nil {
+		return "", newErr(ErrDirect, err, "save ledger: %v", err)
+	}
+	return handle, nil
+}
+
 func (d *Direct) Start(ctx context.Context, vault string) (string, error) {
-	d.mu.Lock()
+	if err := d.mu.lockContext(ctx); err != nil {
+		return "", err
+	}
 	defer d.mu.Unlock()
 	if err := d.requireCreated(); err != nil {
 		return "", err
@@ -35,15 +89,7 @@ func (d *Direct) Start(ctx context.Context, vault string) (string, error) {
 		return "", newErr(ErrDirect, err, "generate handle: %v", err)
 	}
 	handle := d.run + "-" + suffix
-	res, err := d.runSSMJSON(ctx, targetHost, d.buildStartCommand(handle, prep))
-	if err != nil {
-		return "", err
-	}
-	if okVal, _ := res["ok"].(bool); !okVal {
-		return "", newErr(ErrDirect, nil, "failed to start Nitro Sandbox on %s: %v", targetHost, res["error"])
-	}
-
-	d.ledger.Sandboxes[handle] = &SandboxRecord{
+	pending := &SandboxRecord{
 		Handle:     handle,
 		Vault:      prep.Vault,
 		IssuerHex:  prep.IssuerHex,
@@ -52,15 +98,12 @@ func (d *Direct) Start(ctx context.Context, vault string) (string, error) {
 		PCR0:       prep.PCR0,
 		MemSizeMiB: prep.MemSizeMiB,
 		VCPUCount:  prep.VCPUCount,
-		State:      string(SandboxStateRunning),
+		State:      string(SandboxStateStarting),
 	}
-	if err := d.ledgerStore.Save(d.ledger); err != nil {
-		return "", newErr(ErrDirect, err, "save ledger: %v", err)
-	}
-	return handle, nil
+	return d.startReservedSandbox(ctx, targetHost, handle, d.buildStartCommand(handle, prep), pending)
 }
 
-func (d *Direct) StartPooled(ctx context.Context, hostID string) (_ string, resultErr error) {
+func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error) {
 	if err := d.mu.lockContext(ctx); err != nil {
 		return "", err
 	}
@@ -122,44 +165,7 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (_ string, resu
 		return "", newErr(ErrDirect, err, "generate pooled handle: %v", err)
 	}
 	handle := d.run + "-p-" + suffix
-	var pending *SandboxRecord
-	if d.fixedHosts != nil {
-		// An ambiguous SSM outcome needs operator reconciliation before reusing capacity.
-		pending = &SandboxRecord{Handle: handle, HostID: targetHost, Pooled: true,
-			MemSizeMiB: prep.MemSizeMiB, VCPUCount: prep.VCPUCount, State: string(SandboxStateStarting)}
-		d.ledger.Sandboxes[handle] = pending
-		if err := d.ledgerStore.Save(d.ledger); err != nil {
-			delete(d.ledger.Sandboxes, handle)
-			return "", newErr(ErrDirect, err, "record pending sandbox: %v", err)
-		}
-	}
-	// Mirror any reservation retained by the ledger in the scheduler, even
-	// when the launch succeeded but the final ledger write failed.
-	defer func() {
-		if resultErr != nil && pending != nil && d.ledger.Sandboxes[handle] != nil {
-			resultErr = errors.Join(ErrUnconfirmedBoot, resultErr)
-		}
-	}()
-	inv, err := d.runSSMCommand(ctx, targetHost, d.buildStartPooledCommand(handle, prep))
-	if err != nil {
-		return "", err
-	}
-	if inv.Status != "Success" {
-		startErr := ssmFailureError(targetHost, inv)
-		if pending != nil && confirmedPreBootStartFailure(inv, handle) {
-			delete(d.ledger.Sandboxes, handle)
-			if saveErr := d.ledgerStore.Save(d.ledger); saveErr != nil {
-				d.ledger.Sandboxes[handle] = pending
-				return "", newErr(ErrDirect, errors.Join(startErr, saveErr), "release pre-boot failed sandbox %s: %v", handle, saveErr)
-			}
-		}
-		return "", startErr
-	}
-	if okVal, _ := inv.Parsed["ok"].(bool); !okVal {
-		return "", newErr(ErrDirect, nil, "failed to start pooled Nitro Sandbox on %s: %v", targetHost, inv.Parsed["error"])
-	}
-
-	d.ledger.Sandboxes[handle] = &SandboxRecord{
+	pending := &SandboxRecord{
 		Handle:     handle,
 		Vault:      "",
 		IssuerHex:  prep.IssuerHex,
@@ -168,17 +174,16 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (_ string, resu
 		PCR0:       prep.PCR0,
 		MemSizeMiB: prep.MemSizeMiB,
 		VCPUCount:  prep.VCPUCount,
-		State:      string(SandboxStateRunning),
+		State:      string(SandboxStateStarting),
 		Pooled:     true,
 	}
-	if err := d.ledgerStore.Save(d.ledger); err != nil {
-		return "", newErr(ErrDirect, err, "save ledger: %v", err)
-	}
-	return handle, nil
+	return d.startReservedSandbox(ctx, targetHost, handle, d.buildStartPooledCommand(handle, prep), pending)
 }
 
 func (d *Direct) Stop(ctx context.Context, handle string) error {
-	d.mu.Lock()
+	if err := d.mu.lockContext(ctx); err != nil {
+		return err
+	}
 	defer d.mu.Unlock()
 	sb, ok := d.ledger.Sandboxes[handle]
 	if !ok || sb.State == string(SandboxStateStopped) || sb.State == string(SandboxStateLost) {
@@ -198,21 +203,33 @@ func (d *Direct) Stop(ctx context.Context, handle string) error {
 		if d.preparedHostStateLocked(reconciled, sb.HostID) != "ready" {
 			return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
 		}
+	} else if sb.State == string(SandboxStateLost) {
+		return d.drainIdleHostsToFloor(ctx)
 	}
+	hostRunning := false
 	for _, iid := range reconciled.RunningInstances {
 		if iid == sb.HostID {
-			res, err := d.runSSMJSON(ctx, sb.HostID, buildStopCommand(handle))
-			if err != nil {
-				return err
-			}
-			if d.fixedHosts != nil && (res["ok"] != true || res["handle"] != handle) {
-				return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
-			}
+			hostRunning = true
 			break
 		}
 	}
+	if !hostRunning {
+		return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
+	}
+	inv, err := d.runSSMCommand(ctx, sb.HostID, buildStopCommand(handle))
+	if err != nil {
+		return err
+	}
+	if inv.Status != "Success" {
+		return ssmFailureError(sb.HostID, inv)
+	}
+	if !confirmedStopSuccess(inv, handle) {
+		return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
+	}
+	prevState := sb.State
 	sb.State = string(SandboxStateStopped)
 	if err := d.ledgerStore.Save(d.ledger); err != nil {
+		sb.State = prevState
 		return newErr(ErrDirect, err, "save ledger: %v", err)
 	}
 	if d.fixedHosts != nil {
