@@ -394,6 +394,7 @@
                     "ecs:DescribeTaskDefinition",
                     "ecs:ListTagsForResource",
                     "ec2:DescribeInstances",
+                    "ec2:DescribeFleets",
                     "ec2:DescribeNetworkInterfaces",
                     "ec2:DescribeNatGateways",
                     "ec2:DescribeAddresses",

@@ -165,6 +165,7 @@ class FakeAWS:
         self.route_tables: dict[str, dict[str, Any]] = {}
         self.vpc_endpoints: dict[str, dict[str, Any]] = {}
         self.instances: dict[str, dict[str, Any]] = {}
+        self.fleets: dict[str, dict[str, Any]] = {}
         self.launch_templates: dict[str, dict[str, Any]] = {}
         self.key_pairs: dict[str, dict[str, Any]] = {}
 
@@ -1437,6 +1438,17 @@ class FakeAWS:
                     raise _client_error("DependencyViolation", "VPC has IGW", "DeleteVpc")
                 del aws.vpcs[VpcId]
                 return {}
+
+            def describe_tags(self, **kwargs: Any) -> dict[str, Any]:
+                assert kwargs["Filters"] == [
+                    {"Name": "resource-type", "Values": ["fleet"]},
+                    {"Name": "key", "Values": [RUN_TAG_KEY]},
+                    {"Name": "value", "Values": [TEST_RUN]},
+                ]
+                return {"Tags": [{"ResourceId": key} for key in aws.fleets]}
+
+            def describe_fleets(self, *, FleetIds: list[str]) -> dict[str, Any]:
+                return {"Fleets": [aws.fleets[key] for key in FleetIds]}
 
             def describe_instances(self, **kwargs: Any) -> dict[str, Any]:
                 if os.environ.get("EVENT_AUTH_SECRET"):
@@ -2932,6 +2944,26 @@ class GuardTests(unittest.TestCase):
         self.assertIn(stack, aws.stacks)
         self.assertIn(infra, aws.iam_roles)
         self.assertTrue(guard.close().is_clean)
+
+    def test_instant_fleet_outlives_terminated_hosts(self) -> None:
+        aws = FakeAWS()
+        guard = _new_guard(aws)
+        guard.install()
+        for fleet_id, owner in [("fleet-owned", TEST_RUN), ("fleet-foreign", "other")]:
+            aws.fleets[fleet_id] = {
+                "FleetId": fleet_id, "Type": "instant", "FleetState": "active",
+                "Tags": [{"Key": RUN_TAG_KEY, "Value": owner}],
+            }
+        for state in ("active", "deleted_terminating"):
+            aws.fleets["fleet-owned"]["FleetState"] = state
+            with self.assertRaises(ResidualResourcesError) as failure:
+                guard.close()
+            report = failure.exception.report
+            self.assertFalse(report.guard_removed)
+            self.assertEqual([(r.identifier, r.state) for r in report.residual], [("fleet-owned", state)])
+        aws.fleets["fleet-owned"]["FleetState"] = "deleted"
+        self.assertTrue(guard.close().is_clean)
+        self.assertEqual(aws.fleets["fleet-foreign"]["FleetState"], "active")
 
     def test_unclean_residue_fails_and_keeps_expiry_guard_armed(self) -> None:
         aws = FakeAWS()

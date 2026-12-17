@@ -68,6 +68,8 @@ After reconciliation, repeat with `--runtime direct` and a separate output file.
 
 ### Recovery
 
+An ECS instant fleet request can remain after every host and capacity provider has disappeared. Inventory uses EC2 DescribeTags followed by DescribeFleets with explicit IDs. A filtered fleet listing alone missed both requests in the live trial. The guard reports these requests without permission to delete fleets. [Deleting an instant fleet also terminates its instances](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/delete-fleet.html). Before operator removal, verify the exact run and stack tags, match each CreateFleet event to the trial hosts, and confirm every associated host has terminated. Wait for deletion and rerun the inventory. Retain the service-linked role while ECS reports internal resources still in use.
+
 The first mutation follows creation of a private journal under `~/.local/state/rhizome/cloudproto/<run-id>.jsonl`. It records the account, region, runtime, deadline, and final inventory including KMS deletion dates when available. Keep this file private. The CLI's `starting` event also contains the run ID.
 
 If the driver stops or cleanup fails, use the same verified account and the original run ID. Repeat cleanup to verify convergence.

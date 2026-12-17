@@ -893,6 +893,35 @@ class RunCleaner:
                 owned.append((arn, status))
         return owned
 
+    def _remaining_fleets(self) -> list[ResidualResource]:
+        # DescribeFleets with filters can omit instant fleets visible by ID.
+        ec2 = self.client("ec2")
+        tags = _paginate_next_token(
+            ec2.describe_tags, "Tags",
+            Filters=[
+                {"Name": "resource-type", "Values": ["fleet"]},
+                {"Name": "key", "Values": [RUN_TAG_KEY]},
+                {"Name": "value", "Values": [self.run]},
+            ],
+        )
+        remaining = []
+        for fleet_id in sorted({tag["ResourceId"] for tag in tags}):
+            try:
+                fleets = ec2.describe_fleets(FleetIds=[fleet_id])["Fleets"]
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] == "InvalidFleetID.NotFound":
+                    continue
+                raise
+            for fleet in fleets:
+                if fleet["FleetId"] != fleet_id or fleet["FleetState"] == "deleted":
+                    continue
+                if tags_to_dict(fleet.get("Tags", [])).get(RUN_TAG_KEY) == self.run:
+                    remaining.append(ResidualResource(
+                        service="ec2", kind="fleet", identifier=fleet_id,
+                        state=fleet["FleetState"], detail=fleet["Type"],
+                    ))
+        return remaining
+
     def _list_owned_ec2_instances(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         ec2 = self.client("ec2")
         by_id: dict[str, dict[str, Any]] = {}
@@ -1884,6 +1913,7 @@ class RunCleaner:
                 )
             )
 
+        residual.extend(self._remaining_fleets())
         direct_instances, ecs_managed_instances = self._list_owned_ec2_instances()
         for inst in direct_instances:
             residual.append(
