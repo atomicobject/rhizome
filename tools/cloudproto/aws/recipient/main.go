@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
@@ -25,10 +24,16 @@ type requestMessage struct {
 }
 
 type responseMessage struct {
+	Ok        bool   `json:"ok,omitempty"`
 	Document  string `json:"document,omitempty"`
 	PublicKey string `json:"public_key,omitempty"`
 	Secret    string `json:"secret,omitempty"`
 	Error     string `json:"error,omitempty"`
+}
+
+type lineHandler interface {
+	handleLine(line []byte) (responseMessage, error)
+	closeSecrets()
 }
 
 type recipientService struct {
@@ -60,44 +65,49 @@ func newRecipientService(att attester, priv *rsa.PrivateKey) (*recipientService,
 	}, nil
 }
 
-func (s *recipientService) handleLine(line []byte) responseMessage {
+func (s *recipientService) closeSecrets() {
+	clearPrivateKey(s.priv)
+	s.priv = nil
+}
+
+func (s *recipientService) handleLine(line []byte) (responseMessage, error) {
 	req, err := decodeRequestLine(line)
 	if err != nil {
-		return responseMessage{Error: err.Error()}
+		return responseMessage{Error: err.Error()}, nil
 	}
 
 	if req.Nonce != nil {
-		nonce, err := base64.StdEncoding.DecodeString(*req.Nonce)
+		nonce, err := decodeStrictBase64(*req.Nonce)
 		if err != nil {
-			return responseMessage{Error: "invalid nonce base64"}
+			return responseMessage{Error: "invalid nonce base64"}, nil
 		}
 		if len(nonce) == 0 || len(nonce) > maxNSMNonceBytes {
-			return responseMessage{Error: fmt.Sprintf("nonce must be 1..%d bytes", maxNSMNonceBytes)}
+			return responseMessage{Error: fmt.Sprintf("nonce must be 1..%d bytes", maxNSMNonceBytes)}, nil
 		}
 		doc, err := s.attester.Attest(nonce, s.pubSPKI)
 		if err != nil {
-			return responseMessage{Error: fmt.Sprintf("attestation failed: %v", err)}
+			return responseMessage{Error: fmt.Sprintf("attestation failed: %v", err)}, nil
 		}
 		return responseMessage{
 			Document:  base64.StdEncoding.EncodeToString(doc),
 			PublicKey: s.pubSPKIB64,
-		}
+		}, nil
 	}
 
-	envelope, err := base64.StdEncoding.DecodeString(*req.Envelope)
+	envelope, err := decodeStrictBase64(*req.Envelope)
 	if err != nil {
-		return responseMessage{Error: "invalid envelope base64"}
+		return responseMessage{Error: "invalid envelope base64"}, nil
 	}
 	if len(envelope) == 0 || len(envelope) > maxCMSEnvelopeBytes {
-		return responseMessage{Error: fmt.Sprintf("envelope must be 1..%d bytes", maxCMSEnvelopeBytes)}
+		return responseMessage{Error: fmt.Sprintf("envelope must be 1..%d bytes", maxCMSEnvelopeBytes)}, nil
 	}
 	secret, err := decryptCMSEnvelope(s.priv, envelope)
 	if err != nil {
-		return responseMessage{Error: fmt.Sprintf("decrypt failed: %v", err)}
+		return responseMessage{Error: fmt.Sprintf("decrypt failed: %v", err)}, nil
 	}
 	encodedSecret := base64.StdEncoding.EncodeToString(secret)
 	clear(secret)
-	return responseMessage{Secret: encodedSecret}
+	return responseMessage{Secret: encodedSecret}, nil
 }
 
 func decodeRequestLine(line []byte) (requestMessage, error) {
@@ -148,7 +158,9 @@ func readBoundedLine(r *bufio.Reader, limit int) ([]byte, bool, error) {
 	}
 }
 
-func serve(in io.Reader, out io.Writer, svc *recipientService) error {
+func serve(in io.Reader, out io.Writer, svc lineHandler) error {
+	defer svc.closeSecrets()
+
 	reader := bufio.NewReaderSize(in, 4096)
 	writer := bufio.NewWriterSize(out, 4096)
 
@@ -160,7 +172,7 @@ func serve(in io.Reader, out io.Writer, svc *recipientService) error {
 		if !ok {
 			return nil
 		}
-		resp := svc.handleLine(line)
+		resp, fatalErr := svc.handleLine(line)
 		encoded, err := json.Marshal(resp)
 		if err != nil {
 			return fmt.Errorf("encode response: %w", err)
@@ -172,12 +184,30 @@ func serve(in io.Reader, out io.Writer, svc *recipientService) error {
 		if err := writer.Flush(); err != nil {
 			return err
 		}
+		if fatalErr != nil {
+			return fatalErr
+		}
+	}
+}
+
+func parseCLIArgs(args []string) (bool, error) {
+	switch len(args) {
+	case 1:
+		return false, nil
+	case 2:
+		if args[1] == "--pooled" {
+			return true, nil
+		}
+		return false, fmt.Errorf("unsupported argument %q; expected no arguments or --pooled", args[1])
+	default:
+		return false, errors.New("recipient accepts no arguments or --pooled")
 	}
 }
 
 func main() {
-	if len(os.Args) > 1 {
-		fmt.Fprintln(os.Stderr, "recipient accepts no command-line arguments")
+	pooled, err := parseCLIArgs(os.Args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(2)
 	}
 
@@ -188,16 +218,25 @@ func main() {
 	}
 	defer att.Close()
 
-	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "recipient failed to generate key: %v\n", err)
-		os.Exit(1)
-	}
-
-	svc, err := newRecipientService(att, priv)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "recipient init failed: %v\n", err)
-		os.Exit(1)
+	var svc lineHandler
+	if pooled {
+		svc, err = newPooledRecipientService(att, defaultRSAKeyGenerator)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "recipient init failed: %v\n", err)
+			os.Exit(1)
+		}
+	} else {
+		priv, err := defaultRSAKeyGenerator()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "recipient failed to generate key: %v\n", err)
+			os.Exit(1)
+		}
+		svc, err = newRecipientService(att, priv)
+		if err != nil {
+			clearPrivateKey(priv)
+			fmt.Fprintf(os.Stderr, "recipient init failed: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	if err := serve(os.Stdin, os.Stdout, svc); err != nil {

@@ -33,7 +33,7 @@ type linuxNSMAttester struct {
 	file *os.File
 }
 
-func openNSM() (attester, error) {
+func openNSM() (nsmClient, error) {
 	f, err := os.OpenFile(nsmDevicePath, os.O_RDWR, 0)
 	if err != nil {
 		return nil, err
@@ -50,13 +50,12 @@ func (n *linuxNSMAttester) Close() error {
 	return err
 }
 
-func (n *linuxNSMAttester) Attest(nonce, publicKey []byte) ([]byte, error) {
+func (n *linuxNSMAttester) roundTrip(reqBuf []byte) ([]byte, error) {
 	if n.file == nil {
 		return nil, errors.New("nsm device is closed")
 	}
-	reqBuf, err := encodeAttestationRequest(nonce, publicKey)
-	if err != nil {
-		return nil, err
+	if len(reqBuf) == 0 || len(reqBuf) > nsmRequestMaxSize {
+		return nil, fmt.Errorf("nsm request length out of bounds: %d", len(reqBuf))
 	}
 	respBuf := make([]byte, nsmResponseMaxSize)
 
@@ -94,5 +93,55 @@ func (n *linuxNSMAttester) Attest(nonce, publicKey []byte) ([]byte, error) {
 	if msg.Response.Len == 0 || msg.Response.Len > uint64(len(respBuf)) {
 		return nil, fmt.Errorf("nsm response length out of bounds: %d", msg.Response.Len)
 	}
-	return decodeAttestationResponse(respBuf[:msg.Response.Len])
+	out := make([]byte, msg.Response.Len)
+	copy(out, respBuf[:msg.Response.Len])
+	return out, nil
+}
+
+func (n *linuxNSMAttester) Attest(nonce, publicKey []byte) ([]byte, error) {
+	reqBuf, err := encodeAttestationRequest(nonce, publicKey)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := n.roundTrip(reqBuf)
+	if err != nil {
+		return nil, err
+	}
+	return decodeAttestationResponse(raw)
+}
+
+func (n *linuxNSMAttester) DescribePCR(index uint16) (bool, []byte, error) {
+	reqBuf, err := encodeDescribePCRRequest(index)
+	if err != nil {
+		return false, nil, err
+	}
+	raw, err := n.roundTrip(reqBuf)
+	if err != nil {
+		return false, nil, err
+	}
+	return decodeDescribePCRResponse(raw)
+}
+
+func (n *linuxNSMAttester) ExtendPCR(index uint16, data []byte) ([]byte, error) {
+	reqBuf, err := encodeExtendPCRRequest(index, data)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := n.roundTrip(reqBuf)
+	if err != nil {
+		return nil, err
+	}
+	return decodeExtendPCRResponse(raw)
+}
+
+func (n *linuxNSMAttester) LockPCR(index uint16) error {
+	reqBuf, err := encodeLockPCRRequest(index)
+	if err != nil {
+		return err
+	}
+	raw, err := n.roundTrip(reqBuf)
+	if err != nil {
+		return err
+	}
+	return decodeLockPCRResponse(raw)
 }
