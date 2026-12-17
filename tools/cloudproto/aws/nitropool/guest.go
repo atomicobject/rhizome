@@ -24,13 +24,13 @@ func (fixedHosts) LaunchHost(context.Context, string) (warmpool.HostInfo, error)
 func (fixedHosts) TerminateHost(context.Context, string) error { return warmpool.ErrHostLaunchRefused }
 
 type guest struct {
-	hosted.Guest
+	*readerclient.Client
 	d      *direct.Direct
 	handle string
 }
 
 func (g *guest) Close() error {
-	err := g.Guest.Close()
+	err := g.Client.Close()
 	return errors.Join(err, stop(g.d, g.handle))
 }
 
@@ -57,6 +57,10 @@ func boot(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, si
 			conn.Close()
 			return nil, errors.Join(err, stop(d, handle))
 		}
-		return &guest{Guest: client, d: d, handle: handle}, nil
+		reader, ok := client.(*readerclient.Client)
+		if !ok {
+			return nil, errors.Join(hosted.ErrDenied, client.Close(), stop(d, handle))
+		}
+		return &guest{Client: reader, d: d, handle: handle}, nil
 	}
 }

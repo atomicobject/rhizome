@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS outbox(generation INTEGER PRIMARY KEY, revision TEXT 
 CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, kind TEXT NOT NULL,
  user_id INTEGER NOT NULL, scope INTEGER NOT NULL);`
 
-func openJournal(dir, identity string) (*journal, version, error) {
+func openJournal(dir, identity string, external *[32]byte) (*journal, version, error) {
 	var v version
 	if !filepath.IsAbs(dir) || identity == "" {
 		return nil, v, hosted.ErrDenied
@@ -115,7 +115,13 @@ func openJournal(dir, identity string) (*journal, version, error) {
 	v.Stale = v.Reason != ""
 	const keyName = "local-wrapping-key"
 	key, err := root.ReadFile(keyName)
-	if errors.Is(err, os.ErrNotExist) && v.digest == "" {
+	if external != nil {
+		if !errors.Is(err, os.ErrNotExist) || *external == [32]byte{} {
+			return nil, v, hosted.ErrDenied
+		}
+		key = append([]byte(nil), external[:]...)
+		err = nil
+	} else if errors.Is(err, os.ErrNotExist) && v.digest == "" {
 		key = make([]byte, 32)
 		rand.Read(key)
 		err = j.store(keyName, key)

@@ -209,6 +209,12 @@ func (h *Handler) Handle(ctx context.Context, headers map[string][]string, rawBo
 	}
 }
 
+// Authentic verifies deliveries even before a vault has an active subscription.
+func Authentic(secret []byte, headers http.Header, rawBody []byte) bool {
+	fields, ok := normalizeCriticalHeaders(headers)
+	return ok && len(secret) > 0 && (&Handler{secret: secret}).verifySignature(fields["x-hub-signature-256"], rawBody)
+}
+
 func (h *Handler) verifySignature(signature string, rawBody []byte) bool {
 	if !strings.HasPrefix(signature, "sha256=") || !isHexLen(signature[len("sha256="):], 64) {
 		return false

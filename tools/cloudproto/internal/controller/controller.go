@@ -15,6 +15,8 @@ type Policy func(ctx context.Context, subject, vault, operation string) error
 type Envelopes func(ctx context.Context, assignment *hosted.Assignment, key [32]byte) error
 
 type Config struct {
+	// WrappingKey is required for hosted use. Local fixtures use a generated key.
+	WrappingKey              *[32]byte
 	Root, Mirror, Vault, Run string
 	Binding                  hosted.Binding
 	Source                   hosted.Source
@@ -77,7 +79,7 @@ func New(cfg Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	j, v, err := openJournal(cfg.Root, string(id))
+	j, v, err := openJournal(cfg.Root, string(id), cfg.WrappingKey)
 	if err != nil {
 		return nil, err
 	}
