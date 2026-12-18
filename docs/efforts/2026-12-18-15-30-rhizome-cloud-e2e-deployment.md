@@ -9,6 +9,7 @@ plan-approved-by: "[[docs/people/Drew Colthorp]]"
 summary: "Wire PR #267 browser-to-VM E2E encryption and split AWS authorities into Rhizome Cloud behind CloudFront IaC maintained through the release process."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-e2e-deployment|SPEC-0153]]"]
 closed-at: "2026-12-18T21:53:43Z"
+pull-requests: ["#268"]
 ---
 
 # Rhizome Cloud E2E control-plane split and AWS deployment
