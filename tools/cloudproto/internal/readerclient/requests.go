@@ -33,6 +33,13 @@ func (c *Client) ModelPublicKey() ed25519.PublicKey {
 	return append(ed25519.PublicKey(nil), c.modelKey...)
 }
 
+// ModelTurnGrantSigner is an optional interface implemented by remote
+// TranscriptSigners to authorize ONLY ActionModelTurn grants (never plaintext
+// read/search/browse requests) when cloudrouter has no local Issuer private key.
+type ModelTurnGrantSigner interface {
+	SignModelTurnGrant(ctx context.Context, p readerwire.GrantParamsV2) ([]byte, error)
+}
+
 // SignModelTurn is for the trusted issuer only. It must compute digest from
 // the canonical signed grant, including the payload digest and this lease's key.
 func (c *Client) SignModelTurn(ctx context.Context, subject string, digest [32]byte, authorize func(context.Context) error) ([]byte, error) {
@@ -156,6 +163,16 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 	issuedAtMS = nowMS
 	expiresAtMS = nowMS + ttlMS
 
+	var remoteModelSigner ModelTurnGrantSigner
+	if len(c.signer) != ed25519.PrivateKeySize {
+		if operation == readerwire.ActionModelTurn {
+			remoteModelSigner, _ = c.remoteSigner.(ModelTurnGrantSigner)
+		}
+		if remoteModelSigner == nil {
+			c.mu.Unlock()
+			return hosted.Reply{}, authErr("legacy requests require local issuer signer; use E2E")
+		}
+	}
 	if c.seq >= maxValidSeq {
 		c.mu.Unlock()
 		return hosted.Reply{}, stateErr("sequence space exhausted")
@@ -166,7 +183,9 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 	c2gKey = c.keys.C2GKey
 	c2gIV = c.keys.C2GIV
 	sessionNonce = c.sessionNonce
-	copy(localSigner[:], c.signer)
+	if len(c.signer) == ed25519.PrivateKeySize {
+		copy(localSigner[:], c.signer)
+	}
 
 	pending = &pendingRequest{
 		seq:       seq,
@@ -178,7 +197,7 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 	c.pending[seq] = pending
 	c.mu.Unlock()
 
-	grantTranscript := readerwire.GrantTranscriptV2(readerwire.GrantParamsV2{
+	grantParams := readerwire.GrantParamsV2{
 		SessionBinding:   binding,
 		RecipientKeyHash: c.fingerprint,
 		Subject:          subject,
@@ -189,8 +208,24 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 		RequestNonce:     reqNonce,
 		IssuedAtMS:       issuedAtMS,
 		ExpiresAtMS:      expiresAtMS,
-	})
-	grantSig := ed25519.Sign(ed25519.PrivateKey(localSigner[:]), grantTranscript)
+	}
+	var grantSig []byte
+	if remoteModelSigner != nil {
+		var signErr error
+		grantSig, signErr = remoteModelSigner.SignModelTurnGrant(reqCtx, grantParams)
+		if signErr != nil || len(grantSig) != ed25519.SignatureSize {
+			c.mu.Lock()
+			delete(c.pending, seq)
+			c.mu.Unlock()
+			if signErr != nil {
+				return hosted.Reply{}, signErr
+			}
+			return hosted.Reply{}, authErr("remote model-turn grant signature invalid")
+		}
+	} else {
+		grantTranscript := readerwire.GrantTranscriptV2(grantParams)
+		grantSig = ed25519.Sign(ed25519.PrivateKey(localSigner[:]), grantTranscript)
+	}
 
 	innerReq := map[string]any{
 		"grant": map[string]any{

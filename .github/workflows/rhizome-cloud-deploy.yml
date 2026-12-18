@@ -1,0 +1,168 @@
+name: Deploy Rhizome Cloud
+run-name: ${{ inputs.image_tag != '' && format('Redeploy Rhizome Cloud {0}', inputs.image_tag) || format('Deploy Rhizome Cloud {0} {1}', inputs.request_id, inputs.source_commit) }}
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: 'Exact public release source SHA on main. Requires request_id; mutually exclusive with image_tag.'
+        required: false
+        type: string
+      request_id:
+        description: 'Unique 32-character lowercase hex correlation ID for a source deployment.'
+        required: false
+        type: string
+      image_tag:
+        description: 'Rollback/redeploy: previous full commit SHA already in ECR. Do not set source inputs.'
+        required: false
+        type: string
+      force_deploy:
+        description: 'Force image build, static UI sync, and stack rollout even when Rhizome Cloud inputs match the live revision.'
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: rhizome-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.repository == 'atomicobject/rhizome'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    environment: rhizome-cloud
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.RHIZOME_CLOUD_AWS_REGION }}
+      AWS_DEFAULT_REGION: ${{ vars.RHIZOME_CLOUD_AWS_REGION }}
+      AWS_PAGER: ''
+      STACK: ${{ vars.RHIZOME_CLOUD_STACK }}
+      SOURCE_COMMIT: ${{ inputs.source_commit }}
+      REQUEST_ID: ${{ inputs.request_id }}
+      ROLLBACK_TAG: ${{ inputs.image_tag }}
+    steps:
+      - name: Checkout trusted dispatcher
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate deployment inputs and trusted source
+        id: selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$AWS_REGION"
+          test -n "$STACK"
+          python3 trusted/services/rhizome-cloud/deploy/deployment_inputs.py \
+            --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" \
+            --repo-root "$GITHUB_WORKSPACE/trusted" \
+            --source-commit "$SOURCE_COMMIT" --request-id "$REQUEST_ID" \
+            --image-tag "$ROLLBACK_TAG" >> "$GITHUB_OUTPUT"
+      - name: Checkout selected source
+        if: steps.selection.outputs.mode == 'source'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.selection.outputs.source_commit }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        if: steps.selection.outputs.mode == 'source'
+        with:
+          go-version-file: source/tools/cloudproto/aws/cloudsplit/go.mod
+          cache: true
+          cache-dependency-path: source/tools/cloudproto/aws/cloudsplit/go.sum
+      - uses: actions/setup-node@v4
+        if: steps.selection.outputs.mode == 'source'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: source/web/package-lock.json
+      - name: Restore Go build cache
+        if: steps.selection.outputs.mode == 'source'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/rhizome-cloud-go-build
+          key: rhizome-cloud-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.selection.outputs.source_commit }}
+          restore-keys: rhizome-cloud-go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Check selected Rhizome Cloud source and trusted deployment helpers
+        if: steps.selection.outputs.mode == 'source'
+        shell: bash
+        env:
+          GOCACHE: ${{ runner.temp }}/rhizome-cloud-go-build
+          RHIZOME_VERIFIER_PUBKEY: ${{ vars.RHIZOME_CLOUD_VERIFIER_PUBKEY }}
+          RHIZOME_REQUIRE_VERIFIER_PUBKEY: '1'
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_COMMIT"
+          (cd source/tools/cloudproto/aws/cloudsplit && GOFLAGS=-mod=mod GOTOOLCHAIN=local go vet -tags fts5 ./... && GOFLAGS=-mod=mod GOTOOLCHAIN=local go test -tags fts5 -race -count=1 ./...)
+          (cd source/tools/cloudproto/aws/direct && GOFLAGS=-mod=mod GOTOOLCHAIN=local go test -race -count=1 ./eif/...)
+          source/tools/cloudproto/aws/check-deps.sh
+          python3 -m unittest discover -s trusted/services/rhizome-cloud/deploy -p '*_test.py'
+          npm --prefix source/web ci
+          (cd source/web && ./node_modules/.bin/tsc --noEmit -p cloud && node --test cloud/e2e.test.mjs && node cloud/build.mjs)
+          python3 -c 'import sys; sys.path.insert(0, "trusted/services/rhizome-cloud/deploy"); import deploy; deploy.load_and_verify_bundle_manifest("source/web/cloud/dist")'
+          for svc in policy router publisher; do
+            docker build --platform linux/arm64 -f "source/services/rhizome-cloud/Dockerfile.${svc}" --build-arg "VERSION=$SOURCE_COMMIT" -t "rhizome-cloud-${svc}:$SOURCE_COMMIT" source
+          done
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.RHIZOME_CLOUD_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.RHIZOME_CLOUD_AWS_REGION }}
+          role-session-name: rhizome-cloud-${{ github.run_id }}
+          role-duration-seconds: 7200
+      - name: Verify live stack when build inputs are unchanged
+        id: live_check
+        if: steps.selection.outputs.mode == 'source' && !inputs.force_deploy
+        shell: bash
+        env:
+          RHIZOME_VERIFIER_PUBKEY: ${{ vars.RHIZOME_CLOUD_VERIFIER_PUBKEY }}
+        run: |
+          set -euo pipefail
+          python3 trusted/services/rhizome-cloud/deploy/deploy.py --stack "$STACK" \
+            --check-unchanged --source-repo trusted --source-commit "$SOURCE_COMMIT" \
+            --verifier-pubkey "$RHIZOME_VERIFIER_PUBKEY" \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Build and push immutable ARM64 service images
+        if: steps.selection.outputs.mode == 'source' && steps.live_check.outputs.unchanged != 'true'
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ steps.selection.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          policy_repo="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs[?OutputKey==`PolicyRepositoryUri`].OutputValue | [0]' --output text)"
+          router_repo="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs[?OutputKey==`RouterRepositoryUri`].OutputValue | [0]' --output text)"
+          publisher_repo="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs[?OutputKey==`PublisherRepositoryUri`].OutputValue | [0]' --output text)"
+          registry="${policy_repo%%/*}"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          trap 'docker logout "$registry" >/dev/null' EXIT
+          for spec in "policy:$policy_repo" "router:$router_repo" "publisher:$publisher_repo"; do
+            svc="${spec%%:*}"
+            repo="${spec#*:}"
+            if ! aws ecr describe-images --repository-name "${repo#*/}" --image-ids "imageTag=$IMAGE_TAG" >/dev/null 2>&1; then
+              docker tag "rhizome-cloud-${svc}:$IMAGE_TAG" "$repo:$IMAGE_TAG"
+              docker push "$repo:$IMAGE_TAG"
+            fi
+          done
+      - name: Deploy safe change set, sync OAC verifier UI, and smoke test CloudFront HTTPS
+        if: steps.live_check.outputs.unchanged != 'true'
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ steps.selection.outputs.image_tag }}
+          MODE: ${{ steps.selection.outputs.mode }}
+          RHIZOME_VERIFIER_PUBKEY: ${{ vars.RHIZOME_CLOUD_VERIFIER_PUBKEY }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ "$MODE" == "source" ]]; then
+            extra=(--assets-dir source/web/cloud/dist --verifier-pubkey "$RHIZOME_VERIFIER_PUBKEY")
+          else
+            extra=(--restore-release-assets)
+          fi
+          python3 trusted/services/rhizome-cloud/deploy/deploy.py --stack "$STACK" \
+            --image-tag "$IMAGE_TAG" \
+            --deployment-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            "${extra[@]}"

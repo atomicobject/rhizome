@@ -47,15 +47,29 @@ func (c *Client) startHandshake(
 		Generation: uint64(assign.Generation),
 		SessionID:  sessionID,
 	}
-	assignTranscript := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
+	assignParams := readerwire.AssignParamsV2{
 		SessionBinding:      binding,
 		RecipientKeyHash:    c.fingerprint,
 		AssignmentChallenge: c.challenge,
 		AttestNonce:         issuerNonce,
-	})
-	assignSig, err := c.signTranscript(assignTranscript)
-	if err != nil {
-		return err
+	}
+	assignTranscript := readerwire.AssignTranscriptV2(assignParams)
+	var assignSig []byte
+	if c.remoteSigner != nil {
+		var err error
+		assignSig, err = c.remoteSigner.SignAssign(ctx, assignParams)
+		if err != nil {
+			return err
+		}
+		if len(assignSig) != ed25519.SignatureSize {
+			return authErr("remote issuer returned invalid assign signature")
+		}
+	} else {
+		var err error
+		assignSig, err = c.signTranscript(assignTranscript)
+		if err != nil {
+			return err
+		}
 	}
 
 	if err := c.writeJSONLocked(ctx, map[string]any{
@@ -105,6 +119,7 @@ func (c *Client) startHandshake(
 	var (
 		e2ePubKey    []byte
 		bundleDigest string
+		e2eAttestSig []byte
 	)
 	if _, hasE2E := assignResp["e2e_public_key"]; hasE2E {
 		e2ePubKey, err = assignResp.reqBase64Exact("e2e_public_key", readerwire.E2EP256PublicKeySize)
@@ -118,7 +133,7 @@ func (c *Client) startHandshake(
 		if err != nil || readerwire.ValidateToken(bundleDigest) != nil {
 			return authErr("invalid bundle_digest in assign response")
 		}
-		e2eAttestSig, err := assignResp.reqBase64Exact("e2e_attest_signature", ed25519.SignatureSize)
+		e2eAttestSig, err = assignResp.reqBase64Exact("e2e_attest_signature", ed25519.SignatureSize)
 		if err != nil {
 			return authErr("missing or invalid e2e_attest_signature in assign response")
 		}
@@ -128,7 +143,19 @@ func (c *Client) startHandshake(
 		}
 	}
 	attestNonce := readerwire.ModelAttestNonceV2(assignTranscript, modelKey)
-	if err := assign.Attest(ctx, attestNonce[:], document, publicKey); err != nil {
+	if c.remoteSigner != nil {
+		if err := c.remoteSigner.VerifyAndAttest(ctx, RemoteAttestParams{
+			SessionBinding:     binding,
+			Document:           document,
+			PublicKey:          publicKey,
+			ModelPublicKey:     append(ed25519.PublicKey(nil), modelKey...),
+			E2EPublicKey:       append([]byte(nil), e2ePubKey...),
+			BundleDigest:       bundleDigest,
+			E2EAttestSignature: append([]byte(nil), e2eAttestSig...),
+		}); err != nil {
+			return err
+		}
+	} else if err := assign.Attest(ctx, attestNonce[:], document, publicKey); err != nil {
 		return err
 	}
 	if err := check(ctx); err != nil {
@@ -152,17 +179,29 @@ func (c *Client) startHandshake(
 	}
 
 	challengeEnvHash := sha256.Sum256(challengeEnv)
-	challengeTranscript := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
+	challengeParams := readerwire.ChallengeParamsV2{
 		SessionBinding:        binding,
 		RecipientKeyHash:      c.fingerprint,
 		AssignmentChallenge:   c.challenge,
 		AttestNonce:           attestNonce,
 		ChallengeEnvelopeHash: challengeEnvHash,
-	})
+	}
+	challengeTranscript := readerwire.ChallengeTranscriptV2(challengeParams)
 	challengeTransHash := sha256.Sum256(challengeTranscript)
-	challengeSig, err := c.signTranscript(challengeTranscript)
-	if err != nil {
-		return err
+	var challengeSig []byte
+	if c.remoteSigner != nil {
+		challengeSig, err = c.remoteSigner.SignChallenge(ctx, challengeParams)
+		if err != nil {
+			return err
+		}
+		if len(challengeSig) != ed25519.SignatureSize {
+			return authErr("remote issuer returned invalid challenge signature")
+		}
+	} else {
+		challengeSig, err = c.signTranscript(challengeTranscript)
+		if err != nil {
+			return err
+		}
 	}
 
 	keys, err := readerwire.DerivePooledSessionKeys(sessionSecret, challengeTransHash)
@@ -246,7 +285,7 @@ func (c *Client) finishOpen(
 	ctHash := sha256.Sum256(ciphertext)
 	ctLen := uint64(len(ciphertext))
 
-	openTranscript := readerwire.OpenTranscriptV2(readerwire.OpenParamsV2{
+	openParams := readerwire.OpenParamsV2{
 		SessionBinding:        binding,
 		RecipientKeyHash:      c.fingerprint,
 		AssignmentChallenge:   c.challenge,
@@ -255,10 +294,28 @@ func (c *Client) finishOpen(
 		CiphertextHash:        ctHash,
 		CiphertextLen:         ctLen,
 		HandshakeNonce:        handshakeNonce,
-	})
-	openSig, err := c.signTranscript(openTranscript)
-	if err != nil {
-		return err
+	}
+	openTranscript := readerwire.OpenTranscriptV2(openParams)
+	var openSig []byte
+	if c.remoteSigner != nil {
+		var err error
+		openSig, err = c.remoteSigner.SignOpen(ctx, openParams, AttestedIdentity{
+			ModelPublicKey: append(ed25519.PublicKey(nil), modelKey...),
+			E2EPublicKey:   append([]byte(nil), e2ePubKey...),
+			BundleDigest:   bundleDigest,
+		})
+		if err != nil {
+			return err
+		}
+		if len(openSig) != ed25519.SignatureSize {
+			return authErr("remote issuer returned invalid open signature")
+		}
+	} else {
+		var err error
+		openSig, err = c.signTranscript(openTranscript)
+		if err != nil {
+			return err
+		}
 	}
 
 	var beforeStats ObjectWriterStats

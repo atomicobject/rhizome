@@ -37,6 +37,37 @@ type objectStager interface {
 	Stats() ObjectWriterStats
 }
 
+// AttestedIdentity carries the guest's verified per-lease signing keys and
+// measured bundle digest presented during OpAssign.
+type AttestedIdentity struct {
+	ModelPublicKey ed25519.PublicKey
+	E2EPublicKey   []byte
+	BundleDigest   string
+}
+
+// RemoteAttestParams carries the guest's OpAssign attestation document and E2E
+// identity commitment to the remote Key Issuer so the Issuer itself verifies
+// Nitro attestation, the E2E commitment signature, and the attested VM keys
+// before signing OpChallenge or OpOpen.
+type RemoteAttestParams struct {
+	SessionBinding     readerwire.SessionBinding
+	Document           []byte
+	PublicKey          []byte
+	ModelPublicKey     ed25519.PublicKey
+	E2EPublicKey       []byte
+	BundleDigest       string
+	E2EAttestSignature []byte
+}
+
+// TranscriptSigner signs pooled-guest handshake transcripts remotely on behalf
+// of the Key Issuer so an untrusted Router never holds the Issuer private key.
+type TranscriptSigner interface {
+	SignAssign(ctx context.Context, params readerwire.AssignParamsV2) ([]byte, error)
+	VerifyAndAttest(ctx context.Context, params RemoteAttestParams) error
+	SignChallenge(ctx context.Context, params readerwire.ChallengeParamsV2) ([]byte, error)
+	SignOpen(ctx context.Context, params readerwire.OpenParamsV2, identity AttestedIdentity) ([]byte, error)
+}
+
 type clientOptions struct {
 	grantTTL           time.Duration
 	cancelWriteTimeout time.Duration
@@ -45,6 +76,7 @@ type clientOptions struct {
 	prebootStart       time.Time
 	aliveProbe         func() bool
 	extraClose         func() error
+	remoteSigner       TranscriptSigner
 }
 
 type pendingRequest struct {
@@ -94,6 +126,7 @@ type Client struct {
 	fenceErr           error
 
 	signer       []byte
+	remoteSigner TranscriptSigner
 	modelKey     ed25519.PublicKey
 	e2ePubKey    []byte
 	bundleDigest string
@@ -123,6 +156,16 @@ func New(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.PrivateK
 	return newClient(ctx, stream, signer, clientOptions{})
 }
 
+// NewWithRemoteIssuer attaches to an already-booted pooled guest stream using a
+// remote Key Issuer to sign handshake transcripts. Legacy non-E2E Request calls
+// are disabled because no local Issuer private key is held.
+func NewWithRemoteIssuer(ctx context.Context, stream io.ReadWriteCloser, issuer TranscriptSigner) (hosted.Guest, error) {
+	if issuer == nil {
+		return nil, fmt.Errorf("%w: remote transcript signer is required", ErrInvalidInput)
+	}
+	return newClient(ctx, stream, nil, clientOptions{remoteSigner: issuer})
+}
+
 func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.PrivateKey, opts clientOptions) (*Client, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -130,8 +173,11 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 	if stream == nil {
 		return nil, fmt.Errorf("%w: stream is required", ErrInvalidInput)
 	}
-	if len(signer) != ed25519.PrivateKeySize {
+	if opts.remoteSigner == nil && len(signer) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("%w: signer must be a 64-byte Ed25519 private key", ErrInvalidInput)
+	}
+	if opts.remoteSigner != nil && len(signer) != 0 {
+		return nil, fmt.Errorf("%w: cannot combine local signer with remote transcript signer", ErrInvalidInput)
 	}
 	grantTTL := opts.grantTTL
 	if grantTTL == 0 {
@@ -166,8 +212,11 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 		return nil, err
 	}
 
-	signerCopy := make([]byte, ed25519.PrivateKeySize)
-	copy(signerCopy, signer)
+	var signerCopy []byte
+	if len(signer) == ed25519.PrivateKeySize {
+		signerCopy = make([]byte, ed25519.PrivateKeySize)
+		copy(signerCopy, signer)
+	}
 
 	stager, _ := stream.(objectStager)
 	c := &Client{
@@ -184,6 +233,7 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 		state:                  stateBooted,
 		closedCh:               make(chan struct{}),
 		signer:                 signerCopy,
+		remoteSigner:           opts.remoteSigner,
 		pending:                make(map[uint64]*pendingRequest),
 		cancelled:              make(map[uint64]cancelledMeta),
 		e2ePendingHandshakes:   make(map[string]*pendingE2EHandshake),

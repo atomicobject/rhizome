@@ -4,6 +4,8 @@
 
 - The separately built Rhizome Cloud alpha lets AO members link GitHub, add approved branches to My Vaults, switch with ⌘O, and search or read notes. Optional Sol Medium chat uses only the selected note. Deployment is separate.
 
+- Rhizome Cloud now ships split-authority AWS services (`cloudpolicy`, `cloudrouter`, `cloudpublisher`), measured EIF browser-to-VM P-256 E2E encryption with atomic DeliveryGate key unwrapping in `web/cloud`, repeatable CloudFormation IaC behind an AWS-default CloudFront (`*.cloudfront.net`) origin with manual child-org bootstrap, and an opt-in release deployment workflow.
+
 - Desktop opens Keyboard Shortcuts from Help. In the browser, find Appearance and Keyboard shortcuts under More.
 
 - Opening an older index for writing now repairs empty vector tables that could prevent embeddings from saving. Background indexing pauses the affected work after a schema failure and keeps it queued for restart.

@@ -1,12 +1,28 @@
 import { QueryClient } from "@tanstack/react-query";
+import type { ReleaseManifest } from "./e2e.mjs";
 
-export type Account = { email: string; login: string; linked: boolean; chatAvailable: boolean };
+export type Account = {
+  email: string;
+  login: string;
+  linked: boolean;
+  chatAvailable: boolean;
+  e2e?: boolean;
+  bundleDigest?: string;
+  releaseVerifierPubKey?: string;
+};
 
 export type Repository = { id: number; path: string; private: boolean; defaultBranch: string };
 
 export type Vault = { id: string; name: string; path: string; branch: string; chat: boolean };
 
-export type Status = { generation: number; revision: string; stale: boolean; reason: string };
+export type Status = {
+  generation: number;
+  revision: string;
+  stale?: boolean;
+  reason?: string;
+  ready?: boolean;
+  manifest?: ReleaseManifest;
+};
 
 export type Note = { handle: string; path: string };
 
@@ -74,6 +90,37 @@ export async function api<T>(
       void client.cancelQueries({ queryKey: ["me"] });
       client.setQueryData(["me"], null);
     }
+  }
+
+  if (!response.ok) throw new Failure(response.status);
+
+  return response.json();
+}
+
+export async function apiJSON<T, TBody = unknown>(
+  path: string,
+  body: TBody,
+  signal?: AbortSignal,
+  credentials: RequestCredentials = "same-origin",
+): Promise<T> {
+  const response = await fetch("/api" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+    cache: "no-store",
+    credentials,
+    mode: "same-origin",
+    redirect: "error",
+  });
+
+  signal?.throwIfAborted();
+
+  if (response.status === 401) {
+    void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+    client.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+    void client.cancelQueries({ queryKey: ["me"] });
+    client.setQueryData(["me"], null);
   }
 
   if (!response.ok) throw new Failure(response.status);

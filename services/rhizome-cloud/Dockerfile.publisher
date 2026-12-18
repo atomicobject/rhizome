@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1.7
+FROM --platform=linux/arm64 golang:1.27.5-bookworm AS build
+WORKDIR /src
+
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+
+COPY go.mod go.sum ./
+COPY pkg ./pkg
+COPY vendor ./vendor
+COPY tools/cloudproto ./tools/cloudproto
+
+ARG VERSION=dev
+RUN cd /src/tools/cloudproto/aws/cloudsplit \
+    && CGO_ENABLED=1 GOOS=linux GOARCH=arm64 go build -tags fts5 -trimpath -ldflags="-s -w" -o /out/cloudpublisher ./cmd/cloudpublisher
+RUN CGO_ENABLED=1 GOOS=linux GOARCH=arm64 go build -mod=vendor -tags fts5 -trimpath -ldflags="-s -w" -o /out/projectionwatch ./tools/cloudproto/cmd/projectionwatch
+RUN CGO_ENABLED=1 GOOS=linux GOARCH=arm64 go build -mod=vendor -tags fts5 -trimpath -ldflags="-s -w" -o /out/cloudseal ./tools/cloudproto/cmd/cloudseal
+
+FROM --platform=linux/arm64 debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0755 /usr/local/lib/rhizome-cloud \
+    && install -d -m 0700 -o 65532 -g 65532 /var/lib/rhizome-cloud
+COPY --from=build /out/cloudpublisher /usr/local/bin/cloudpublisher
+COPY --from=build /out/projectionwatch /usr/local/lib/rhizome-cloud/projectionwatch
+COPY --from=build /out/cloudseal /usr/local/lib/rhizome-cloud/cloudseal
+USER 65532:65532
+EXPOSE 8081
+ENTRYPOINT ["/usr/local/bin/cloudpublisher"]

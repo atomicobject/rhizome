@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 GORELEASER_CONFIG = ROOT / ".goreleaser.yml"
 DEPLOY_WORKFLOW = ROOT / ".github" / "workflows" / "team-api-deploy.yml"
+CLOUD_DEPLOY_WORKFLOW = ROOT / ".github" / "workflows" / "rhizome-cloud-deploy.yml"
 
 
 class ReleaseWorkflowContractTest(unittest.TestCase):
@@ -40,7 +41,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
     def test_every_worker_uses_the_validated_source_without_persisted_credentials(self) -> None:
         jobs = self.jobs()
         self.assertEqual(
-            {"select", "verify-helpers", "gateway", "common", "linux", "linux-arm64", "mac", "assemble", "publish"},
+            {"select", "verify-helpers", "gateway", "common", "linux", "linux-arm64", "mac", "assemble", "publish", "rhizome-cloud"},
             set(jobs),
         )
         for name, job in jobs.items():
@@ -91,8 +92,12 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
                     "contents: write", "id-token: write", "ci_release_publish.py",
                     "BREW_GITHUB_TOKEN", "goreleaser release", "git push",
                 ]
-                if name != "gateway":
-                    forbidden.extend(("actions: write", "release_gateway.py"))
+                if name not in {"gateway", "rhizome-cloud"}:
+                    forbidden.extend(("actions: write", "release_gateway.py", "release_cloud.py"))
+                elif name == "rhizome-cloud":
+                    forbidden.append("release_gateway.py")
+                else:
+                    forbidden.append("release_cloud.py")
                 for item in forbidden:
                     self.assertNotIn(item, job)
 
@@ -213,6 +218,34 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn('--build-arg "VERSION=$IMAGE_TAG" -t "$repository:$IMAGE_TAG" source', workflow)
         self.assertIn('--image-tag "$IMAGE_TAG"', workflow)
         self.assertNotIn('imageTag=$GITHUB_SHA', workflow)
+
+    def test_rhizome_cloud_deployment_workflow_and_opt_in_release_gate(self) -> None:
+        jobs = self.jobs()
+        cloud_job = jobs["rhizome-cloud"]
+        self.assertIn("needs: [select, publish]", cloud_job)
+        self.assertIn("needs.select.outputs.candidate_only != 'true'", cloud_job)
+        self.assertIn("vars.RHIZOME_CLOUD_STACK != ''", cloud_job)
+        self.assertIn("vars.RHIZOME_CLOUD_DEPLOY_ROLE_ARN != ''", cloud_job)
+        self.assertIn("release_cloud.py --release-commit", cloud_job)
+        self.assertNotIn("id-token: write", cloud_job)
+
+        workflow = CLOUD_DEPLOY_WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("\n  push:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("format('Deploy Rhizome Cloud {0} {1}', inputs.request_id, inputs.source_commit)", workflow)
+        self.assertIn("if: github.ref == 'refs/heads/main' && github.repository == 'atomicobject/rhizome'", workflow)
+        self.assertIn("environment: rhizome-cloud", workflow)
+        self.assertIn("group: rhizome-cloud-deploy\n  cancel-in-progress: false", workflow)
+        self.assertIn("ref: ${{ github.sha }}\n          path: trusted", workflow)
+        self.assertIn("ref: ${{ steps.selection.outputs.source_commit }}\n          path: source", workflow)
+        self.assertEqual(2, workflow.count("persist-credentials: false"))
+        self.assertLess(workflow.index("deployment_inputs.py"), workflow.index("Checkout selected source"))
+        self.assertLess(workflow.index("go test -tags fts5 -race"), workflow.index("aws-actions/configure-aws-credentials"))
+        self.assertIn("python3 trusted/services/rhizome-cloud/deploy/deploy.py", workflow)
+        self.assertIn("--check-unchanged --source-repo trusted --source-commit", workflow)
+        self.assertNotIn("python3 source/services/rhizome-cloud/deploy/deploy.py", workflow)
+        self.assertIn('--image-tag "$IMAGE_TAG"', workflow)
+        self.assertNotIn("imageTag=$GITHUB_SHA", workflow)
 
     def test_goreleaser_asks_github_to_create_tag_at_release_commit(self) -> None:
         config = GORELEASER_CONFIG.read_text(encoding="utf-8")

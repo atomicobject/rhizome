@@ -55,24 +55,95 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult) (string, string, string, error) {
+type bootstrapDigests struct {
+	fcSHA                 string
+	relaySHA              string
+	hostAgentSHA          string
+	nitrostreamSHA        string
+	nitrostreamCASHA256   string
+	nitrostreamCertSHA256 string
+	nitrostreamKeySHA256  string
+}
+
+func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult) (bootstrapDigests, error) {
 	hostAgentBytes, err := os.ReadFile(d.hostAgentBin)
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "read hostagent binary: %v", err)
+		return bootstrapDigests{}, newErr(ErrDirect, err, "read hostagent binary: %v", err)
 	}
 	hostAgentSHA := eif.SHA256Bytes(hostAgentBytes)
 
 	fcBytes, err := os.ReadFile(d.firecrackerTarball)
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "read Firecracker tarball: %v", err)
+		return bootstrapDigests{}, newErr(ErrDirect, err, "read Firecracker tarball: %v", err)
 	}
 	fcSHA := eif.SHA256Bytes(fcBytes)
 
 	relayBytes, err := os.ReadFile(d.artifacts.Relay)
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "read relay binary: %v", err)
+		return bootstrapDigests{}, newErr(ErrDirect, err, "read relay binary: %v", err)
 	}
 	relaySHA := d.artifacts.RelaySHA256
+
+	digests := bootstrapDigests{
+		fcSHA:        fcSHA,
+		relaySHA:     relaySHA,
+		hostAgentSHA: hostAgentSHA,
+	}
+
+	var nitrostreamBytes []byte
+	if d.nitrostreamBin != "" {
+		if err := eif.ValidateStaticARM64ELF(d.nitrostreamBin, "nitrostream"); err != nil {
+			return bootstrapDigests{}, newErr(ErrPreflight, err, "%s", err.Error())
+		}
+		nitrostreamBytes, err = os.ReadFile(d.nitrostreamBin)
+		if err != nil {
+			return bootstrapDigests{}, newErr(ErrDirect, err, "read nitrostream binary: %v", err)
+		}
+		digests.nitrostreamSHA = eif.SHA256Bytes(nitrostreamBytes)
+	}
+
+	var tlsUploads []struct {
+		key  string
+		body []byte
+	}
+	tlsConfigured := d.nitrostreamCAPath != "" || d.nitrostreamCertPath != "" || d.nitrostreamKeyPath != ""
+	if tlsConfigured {
+		if d.nitrostreamBin == "" {
+			return bootstrapDigests{}, newErr(ErrPreflight, nil, "WithNitrostreamTLS requires WithNitrostream")
+		}
+		if d.nitrostreamCAPath == "" || d.nitrostreamCertPath == "" || d.nitrostreamKeyPath == "" {
+			return bootstrapDigests{}, newErr(ErrPreflight, nil, "WithNitrostreamTLS requires all three CA, host cert, and host key paths")
+		}
+		caBytes, err := os.ReadFile(d.nitrostreamCAPath)
+		if err != nil {
+			return bootstrapDigests{}, newErr(ErrDirect, err, "read nitrostream CA PEM: %v", err)
+		}
+		certBytes, err := os.ReadFile(d.nitrostreamCertPath)
+		if err != nil {
+			return bootstrapDigests{}, newErr(ErrDirect, err, "read nitrostream host cert PEM: %v", err)
+		}
+		keyBytes, err := os.ReadFile(d.nitrostreamKeyPath)
+		if err != nil {
+			return bootstrapDigests{}, newErr(ErrDirect, err, "read nitrostream host key PEM: %v", err)
+		}
+		digests.nitrostreamCASHA256 = eif.SHA256Bytes(caBytes)
+		digests.nitrostreamCertSHA256 = eif.SHA256Bytes(certBytes)
+		digests.nitrostreamKeySHA256 = eif.SHA256Bytes(keyBytes)
+		tlsUploads = append(tlsUploads,
+			struct {
+				key  string
+				body []byte
+			}{d.bootstrapPrefix + "/tls/ca.pem", caBytes},
+			struct {
+				key  string
+				body []byte
+			}{d.bootstrapPrefix + "/tls/host.pem", certBytes},
+			struct {
+				key  string
+				body []byte
+			}{d.bootstrapPrefix + "/tls/host-key.pem", keyBytes},
+		)
+	}
 
 	manifest := map[string]any{
 		"run":                    d.run,
@@ -84,9 +155,12 @@ func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult)
 		"mempool_spec":           pf.MempoolSpec,
 		"require_cpu_overcommit": d.cpuOvercommit,
 	}
+	if digests.nitrostreamSHA != "" {
+		manifest["nitrostream_sha256"] = digests.nitrostreamSHA
+	}
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "marshal bootstrap manifest: %v", err)
+		return bootstrapDigests{}, newErr(ErrDirect, err, "marshal bootstrap manifest: %v", err)
 	}
 	manifestBytes = append(manifestBytes, '\n')
 
@@ -99,6 +173,13 @@ func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult)
 		{d.bootstrapPrefix + "/firecracker-" + eif.FirecrackerVersion + "-aarch64.tgz", fcBytes},
 		{d.bootstrapPrefix + "/manifest.json", manifestBytes},
 	}
+	if digests.nitrostreamSHA != "" {
+		uploads = append(uploads, struct {
+			key  string
+			body []byte
+		}{d.bootstrapPrefix + "/nitrostream", nitrostreamBytes})
+	}
+	uploads = append(uploads, tlsUploads...)
 	for _, u := range uploads {
 		_, err := d.s3Client.PutObject(ctx, &s3.PutObjectInput{
 			Bucket: aws.String(d.bucket),
@@ -106,25 +187,30 @@ func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult)
 			Body:   bytes.NewReader(u.body),
 		})
 		if err != nil {
-			return "", "", "", newErr(ErrDirect, err, "upload bootstrap object %s: %v", u.key, err)
+			return bootstrapDigests{}, newErr(ErrDirect, err, "upload bootstrap object %s: %v", u.key, err)
 		}
 	}
-	return fcSHA, relaySHA, hostAgentSHA, nil
+	return digests, nil
 }
 
-func (d *Direct) ensureStack(ctx context.Context, pf PreflightResult, fcSHA, relaySHA, hostAgentSHA string) (map[string]string, error) {
+func (d *Direct) ensureStack(ctx context.Context, pf PreflightResult, digests bootstrapDigests) (map[string]string, error) {
 	userdata := RenderUserdata(UserdataParams{
-		Run:                  d.run,
-		Bucket:               d.bucket,
-		Region:               d.region,
-		BootstrapPrefix:      d.bootstrapPrefix,
-		MempoolSpec:          pf.MempoolSpec,
-		MinMempoolMiB:        d.guestMemMiB + ControlPageMiB + VsockDMBMiB,
-		FirecrackerVersion:   pf.FirecrackerVersion,
-		FirecrackerTgzSHA256: fcSHA,
-		RelaySHA256:          relaySHA,
-		HostAgentSHA256:      hostAgentSHA,
-		RequireOvercommit:    d.cpuOvercommit,
+		Run:                   d.run,
+		Bucket:                d.bucket,
+		Region:                d.region,
+		BootstrapPrefix:       d.bootstrapPrefix,
+		MempoolSpec:           pf.MempoolSpec,
+		MinMempoolMiB:         d.guestMemMiB + ControlPageMiB + VsockDMBMiB,
+		FirecrackerVersion:    pf.FirecrackerVersion,
+		FirecrackerTgzSHA256:  digests.fcSHA,
+		RelaySHA256:           digests.relaySHA,
+		HostAgentSHA256:       digests.hostAgentSHA,
+		NitrostreamSHA256:     digests.nitrostreamSHA,
+		NitrostreamPort:       d.nitrostreamPort,
+		NitrostreamCASHA256:   digests.nitrostreamCASHA256,
+		NitrostreamCertSHA256: digests.nitrostreamCertSHA256,
+		NitrostreamKeySHA256:  digests.nitrostreamKeySHA256,
+		RequireOvercommit:     d.cpuOvercommit,
 	})
 	templateBody, err := RenderStackTemplate(userdata)
 	if err != nil {

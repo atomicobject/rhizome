@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -233,8 +234,19 @@ func (g *PooledGuest) handleE2ERequest(
 						QueryMS:  queryMS,
 					}
 				}
-			case readerwire.ActionRead:
-				body, err := reader.Note(val)
+			case readerwire.ActionRead, readerwire.ActionBrowse:
+				var body []byte
+				var err error
+				if op == readerwire.ActionBrowse {
+					offset, _ := strconv.Atoi(val)
+					var page readerwire.BrowsePage
+					page, err = reader.Browse(reqCtx, offset)
+					if err == nil {
+						body, err = json.Marshal(page)
+					}
+				} else {
+					body, err = reader.Note(val)
+				}
 				queryMS := float64(time.Since(start).Microseconds()) / 1000.0
 				if err != nil {
 					code := readerwire.CodeSnapshotError

@@ -179,19 +179,28 @@ type PreparedVaultRecord struct {
 	VCPUCount    int     `json:"vcpu_count"`
 }
 
+type PoolE2EOptions struct {
+	PolicySignerHex       string
+	DeliveryGatePubKeyHex string
+	BundleDigest          string
+}
+
 type PreparedPoolRecord struct {
-	IssuerHex    string  `json:"issuer_hex"`
-	EIFS3Key     string  `json:"eif_s3_key"`
-	EIFSHA256    string  `json:"eif_sha256"`
-	EIFSize      int     `json:"eif_size"`
-	PCR0         string  `json:"pcr0"`
-	PCR1         string  `json:"pcr1"`
-	PCR2         string  `json:"pcr2"`
-	PCR6         *string `json:"pcr6"`
-	MatchedFlags uint16  `json:"matched_flags"`
-	Cmdline      string  `json:"cmdline"`
-	MemSizeMiB   int     `json:"mem_size_mib"`
-	VCPUCount    int     `json:"vcpu_count"`
+	IssuerHex             string  `json:"issuer_hex"`
+	PolicySignerHex       string  `json:"policy_signer_hex,omitempty"`
+	DeliveryGatePubKeyHex string  `json:"delivery_gate_pubkey_hex,omitempty"`
+	BundleDigest          string  `json:"bundle_digest,omitempty"`
+	EIFS3Key              string  `json:"eif_s3_key"`
+	EIFSHA256             string  `json:"eif_sha256"`
+	EIFSize               int     `json:"eif_size"`
+	PCR0                  string  `json:"pcr0"`
+	PCR1                  string  `json:"pcr1"`
+	PCR2                  string  `json:"pcr2"`
+	PCR6                  *string `json:"pcr6"`
+	MatchedFlags          uint16  `json:"matched_flags"`
+	Cmdline               string  `json:"cmdline"`
+	MemSizeMiB            int     `json:"mem_size_mib"`
+	VCPUCount             int     `json:"vcpu_count"`
 }
 
 type SandboxRecord struct {

@@ -18,6 +18,7 @@ const (
 	DefaultPooledMaxInFrameBytes  = 128 * 1024 * 1024
 	DefaultPooledMaxOutFrameBytes = 10 * 1024 * 1024
 	pooledIssuerHexLen            = 64
+	p256UncompressedHexLen        = 130
 	frameCopyBufBytes             = 64 * 1024
 )
 
@@ -34,16 +35,34 @@ type streamListener interface {
 }
 
 type GuestConfig struct {
-	Pooled           bool     `json:"pooled,omitempty"`
-	Vault            string   `json:"vault,omitempty"`
-	IssuerHex        string   `json:"issuer_hex"`
-	VsockPort        uint32   `json:"vsock_port"`
-	HealthPort       uint32   `json:"health_port"`
-	TmpfsMiB         int      `json:"tmpfs_mib"`
-	MaxLineBytes     int      `json:"max_line_bytes,omitempty"`
-	MaxInFrameBytes  int      `json:"max_in_frame_bytes,omitempty"`
-	MaxOutFrameBytes int      `json:"max_out_frame_bytes,omitempty"`
-	Modules          []string `json:"modules"`
+	Pooled                bool     `json:"pooled,omitempty"`
+	Vault                 string   `json:"vault,omitempty"`
+	IssuerHex             string   `json:"issuer_hex"`
+	PolicySignerHex       string   `json:"policy_signer_hex,omitempty"`
+	DeliveryGatePubKeyHex string   `json:"delivery_gate_pubkey_hex,omitempty"`
+	BundleDigest          string   `json:"bundle_digest,omitempty"`
+	VsockPort             uint32   `json:"vsock_port"`
+	HealthPort            uint32   `json:"health_port"`
+	TmpfsMiB              int      `json:"tmpfs_mib"`
+	MaxLineBytes          int      `json:"max_line_bytes,omitempty"`
+	MaxInFrameBytes       int      `json:"max_in_frame_bytes,omitempty"`
+	MaxOutFrameBytes      int      `json:"max_out_frame_bytes,omitempty"`
+	Modules               []string `json:"modules"`
+}
+
+func isValidBundleDigest(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == ':'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func isLowerHexString(s string) bool {
@@ -100,7 +119,22 @@ func ParseConfig(raw []byte) (GuestConfig, error) {
 		if cfg.MaxOutFrameBytes < 1 || cfg.MaxOutFrameBytes > DefaultPooledMaxOutFrameBytes {
 			return GuestConfig{}, errors.New("guest config: max_out_frame_bytes out of bounds")
 		}
+		if cfg.PolicySignerHex != "" || cfg.DeliveryGatePubKeyHex != "" || cfg.BundleDigest != "" {
+			if len(cfg.PolicySignerHex) != pooledIssuerHexLen || !isLowerHexString(cfg.PolicySignerHex) {
+				return GuestConfig{}, errors.New("guest config: policy_signer_hex must be 64 lowercase hex characters")
+			}
+			if len(cfg.DeliveryGatePubKeyHex) != p256UncompressedHexLen || !strings.HasPrefix(cfg.DeliveryGatePubKeyHex, "04") || !isLowerHexString(cfg.DeliveryGatePubKeyHex) {
+				return GuestConfig{}, errors.New("guest config: delivery_gate_pubkey_hex must be 130 lowercase hex characters starting with 04")
+			}
+			if !isValidBundleDigest(cfg.BundleDigest) {
+				return GuestConfig{}, errors.New("guest config: invalid bundle_digest")
+			}
+		}
 		return cfg, nil
+	}
+
+	if cfg.PolicySignerHex != "" || cfg.DeliveryGatePubKeyHex != "" || cfg.BundleDigest != "" {
+		return GuestConfig{}, errors.New("guest config: e2e configuration requires pooled mode")
 	}
 
 	if cfg.Vault == "" || strings.ContainsAny(cfg.Vault, "/\x00 \t\r\n") {
@@ -288,6 +322,13 @@ func StartGuestSession(binary string, cfg GuestConfig, extraEnv []string) (*Gues
 	var args []string
 	if cfg.Pooled {
 		args = []string{"--pooled", "--issuer", cfg.IssuerHex}
+		if cfg.PolicySignerHex != "" {
+			args = append(args,
+				"--policy-signer", cfg.PolicySignerHex,
+				"--delivery-gate-pubkey", cfg.DeliveryGatePubKeyHex,
+				"--bundle-digest", cfg.BundleDigest,
+			)
+		}
 	} else {
 		args = []string{"--vault", cfg.Vault, "--issuer", cfg.IssuerHex}
 	}

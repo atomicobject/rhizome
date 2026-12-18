@@ -40,6 +40,8 @@ import { ActionLink, Glyph, ICON, Section } from "../src/components/WorkspaceHom
 import { ViewSelector } from "../src/views/ViewSelector";
 import { isString } from "../src/api/parse";
 import { api, Failure, stableHandle, vaultPath, type Note, type Status, type Vault } from "./api";
+import type { ReleaseManifest } from "./e2e.mjs";
+import { e2eBrowse, e2eRead, e2eSearch } from "./e2eClient";
 import {
   buildCloudFolderOverview,
   buildCloudSummary,
@@ -58,6 +60,7 @@ type Props = {
   vault: Vault;
   back: () => void;
   chatAvailable: boolean;
+  releaseVerifierPubKey?: string;
   save: (v: Vault) => void;
   onReadyChange?: (ready: boolean) => void;
 };
@@ -112,7 +115,14 @@ function headingFromContent(text: string): string | null {
   return null;
 }
 
-export function Reader({ vault, back, chatAvailable, save, onReadyChange }: Props) {
+export function Reader({
+  vault,
+  back,
+  chatAvailable,
+  releaseVerifierPubKey,
+  save,
+  onReadyChange,
+}: Props) {
   const visit = useId();
   const [epoch, refresh] = useState(0);
   const [blocked, block] = useState<Failure | null>(null);
@@ -391,11 +401,13 @@ export function Reader({ vault, back, chatAvailable, save, onReadyChange }: Prop
       )}
       {ready && (
         <Snapshot
-          key={snapshot.generation + ":" + revision}
+          key={snapshot.generation + ":" + revision + ":" + (snapshot.manifest?.lease ?? "")}
           vault={vault}
           back={back}
           generation={snapshot.generation}
           revision={revision}
+          manifest={snapshot.manifest}
+          releaseVerifierPubKey={releaseVerifierPubKey}
           note={activeSelection}
           collection={collection}
           graph={graph}
@@ -412,6 +424,7 @@ export function Reader({ vault, back, chatAvailable, save, onReadyChange }: Prop
 type SnapshotProps = Props & {
   generation: number;
   revision: string;
+  manifest?: ReleaseManifest;
   note: SelectedNote | null;
   collection: string;
   graph: boolean;
@@ -424,6 +437,8 @@ function Snapshot({
   back,
   generation,
   revision,
+  manifest,
+  releaseVerifierPubKey,
   note,
   collection,
   graph,
@@ -461,7 +476,10 @@ function Snapshot({
         const result = await api<T & { generation: number }>(
           vaultPath(vault.id) + "/" + action,
           scope,
-          { generation, ...body },
+          {
+            generation,
+            ...body,
+          },
         );
 
         scope.throwIfAborted();
@@ -478,6 +496,31 @@ function Snapshot({
     [vault.id, lifetime, generation, revision, invalidate],
   );
 
+  const runE2E = useCallback(
+    async <T extends { generation: number }>(
+      action: "search" | "read" | "browse",
+      fn: (scope: AbortSignal) => Promise<T>,
+      signal?: AbortSignal,
+    ) => {
+      const scope = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+
+      try {
+        const result = await fn(scope);
+
+        scope.throwIfAborted();
+
+        if (result.generation !== generation) throw new Failure(409);
+
+        return result;
+      } catch (error) {
+        if (!scope.aborted && error instanceof Failure)
+          invalidate(error, action, generation, revision);
+        throw error;
+      }
+    },
+    [lifetime, generation, revision, invalidate],
+  );
+
   const directory = useQuery({
     queryKey: ["browse", snapshotId],
     staleTime: Infinity,
@@ -487,7 +530,14 @@ function Snapshot({
       let offset = 0;
 
       do {
-        const page = await request<Page>("browse", { offset }, signal);
+        const page = manifest
+          ? await runE2E(
+              "browse",
+              (scope) => e2eBrowse(vault.id, manifest, releaseVerifierPubKey, offset, scope),
+              signal,
+            )
+          : await request<Page>("browse", { offset }, signal);
+
         entries.push(...page.results);
 
         if (page.next !== 0 && page.next <= offset) throw new Failure(503);
@@ -613,29 +663,48 @@ function Snapshot({
     async (query: string, signal: AbortSignal) => {
       if (!query.trim()) return [];
 
-      const { results } = await request<{ results: Note[] }>(
-        "search",
-        { query: query.trim() },
-        signal,
-      );
+      const trimmed = query.trim();
 
-      return (results ?? []).map((item) => ({
-        ...item,
-        id: item.handle,
-        title: item.path.split("/").pop() || item.path,
-        kind: "note" as const,
-        titleMatches: [],
-        pathMatches: [],
-      }));
+      const { results } = manifest
+        ? await runE2E(
+            "search",
+            (scope) => e2eSearch(vault.id, manifest, releaseVerifierPubKey, trimmed, scope),
+            signal,
+          )
+        : await request<{ results: Note[] }>("search", { query: trimmed }, signal);
+
+      return (results ?? []).map((item) => {
+        const known = byHandle.get(item.handle);
+        const pathValue = item.path || known?.path || item.handle;
+
+        return {
+          ...item,
+          path: pathValue,
+          id: item.handle,
+          title: known?.title || pathValue.split("/").pop() || pathValue,
+          kind: "note" as const,
+          titleMatches: [],
+          pathMatches: [],
+        };
+      });
     },
-    [request],
+    [request, runE2E, manifest, vault.id, releaseVerifierPubKey, byHandle],
   );
 
   const content = useQuery({
     queryKey: ["read", snapshotId, note?.handle],
     enabled: !!note,
-    queryFn: ({ signal }) =>
-      request<{ content: string; path?: string }>("read", { handle: note?.handle ?? "" }, signal),
+    queryFn: ({ signal }) => {
+      const handle = note?.handle ?? "";
+
+      return manifest
+        ? runE2E(
+            "read",
+            (scope) => e2eRead(vault.id, manifest, releaseVerifierPubKey, handle, scope),
+            signal,
+          )
+        : request<{ content: string; path?: string }>("read", { handle }, signal);
+    },
   });
 
   const consent = useMutation({

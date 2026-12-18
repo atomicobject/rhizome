@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -44,11 +47,14 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 	fs := flag.NewFlagSet("cloudguest", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
-	var vault, issuerHex string
+	var vault, issuerHex, policySignerHex, deliveryGatePubHex, bundleDigest string
 	var pooled bool
 	fs.StringVar(&vault, "vault", "", "measured vault ID")
 	fs.BoolVar(&pooled, "pooled", false, "pooled prebooted v2 guest mode")
 	fs.StringVar(&issuerHex, "issuer", "", "measured issuer Ed25519 public key hex")
+	fs.StringVar(&policySignerHex, "policy-signer", "", "measured E2E policy Ed25519 public key hex")
+	fs.StringVar(&deliveryGatePubHex, "delivery-gate-pubkey", "", "measured E2E delivery gate uncompressed P-256 public key hex")
+	fs.StringVar(&bundleDigest, "bundle-digest", "", "measured browser E2E bundle digest")
 
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %v", errUsage, err)
@@ -56,11 +62,37 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 	if fs.NArg() != 0 {
 		return fmt.Errorf("%w: unexpected positional arguments", errUsage)
 	}
+	hasE2E := policySignerHex != "" || deliveryGatePubHex != "" || bundleDigest != ""
+	var (
+		policySigner       ed25519.PublicKey
+		deliveryGatePubKey *ecdh.PublicKey
+	)
 	if pooled {
 		if vault != "" {
 			return fmt.Errorf("%w: --vault cannot be combined with --pooled", errUsage)
 		}
+		if hasE2E {
+			var err error
+			policySigner, err = readerwire.ParseIssuerPublicKeyHex(policySignerHex)
+			if err != nil {
+				return fmt.Errorf("%w: invalid --policy-signer", errUsage)
+			}
+			gateRaw, err := hex.DecodeString(deliveryGatePubHex)
+			if err != nil {
+				return fmt.Errorf("%w: invalid --delivery-gate-pubkey", errUsage)
+			}
+			deliveryGatePubKey, err = readerwire.ParseP256ECDHPublicKeyRaw(gateRaw)
+			if err != nil {
+				return fmt.Errorf("%w: invalid --delivery-gate-pubkey", errUsage)
+			}
+			if err := readerwire.ValidateToken(bundleDigest); err != nil {
+				return fmt.Errorf("%w: invalid --bundle-digest", errUsage)
+			}
+		}
 	} else {
+		if hasE2E {
+			return fmt.Errorf("%w: E2E flags require --pooled", errUsage)
+		}
 		if err := readerwire.ValidateLabel(vault); err != nil {
 			return fmt.Errorf("%w: invalid --vault", errUsage)
 		}
@@ -93,10 +125,13 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 			return fmt.Errorf("cloudguest: start pooled recipient helper: %w", err)
 		}
 		guest, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
-			Issuer:        issuerPub,
-			Recipient:     recipient,
-			TmpDir:        tmpDir,
-			VerifyScratch: verifyScratch,
+			Issuer:             issuerPub,
+			Recipient:          recipient,
+			TmpDir:             tmpDir,
+			VerifyScratch:      verifyScratch,
+			PolicySigner:       policySigner,
+			DeliveryGatePubKey: deliveryGatePubKey,
+			BundleDigest:       bundleDigest,
 		})
 		if err != nil {
 			_ = recipient.Close()

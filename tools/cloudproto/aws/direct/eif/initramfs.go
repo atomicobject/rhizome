@@ -187,8 +187,8 @@ func BuildGuestInitramfs(cfg LegacyInitramfsConfig) ([]byte, error) {
 	return BuildDeterministicCPIOGz(entries)
 }
 
-func isLowerHex64(s string) bool {
-	if len(s) != 64 {
+func isLowerHexLen(s string, want int) bool {
+	if len(s) != want {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
@@ -200,9 +200,40 @@ func isLowerHex64(s string) bool {
 	return true
 }
 
+func isLowerHex64(s string) bool {
+	return isLowerHexLen(s, 64)
+}
+
+func isValidBundleDigest(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == ':'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func BuildPooledGuestInitramfs(cfg PooledInitramfsConfig) ([]byte, error) {
 	if !isLowerHex64(cfg.IssuerHex) {
 		return nil, fmt.Errorf("%w: pooled issuer_hex must be 64 lowercase hexadecimal characters", ErrFormat)
+	}
+	hasE2E := cfg.PolicySignerHex != "" || cfg.DeliveryGatePubKeyHex != "" || cfg.BundleDigest != ""
+	if hasE2E {
+		if !isLowerHex64(cfg.PolicySignerHex) {
+			return nil, fmt.Errorf("%w: policy_signer_hex must be 64 lowercase hexadecimal characters", ErrFormat)
+		}
+		if !isLowerHexLen(cfg.DeliveryGatePubKeyHex, 130) || !strings.HasPrefix(cfg.DeliveryGatePubKeyHex, "04") {
+			return nil, fmt.Errorf("%w: delivery_gate_pubkey_hex must be 130 lowercase hex characters starting with 04", ErrFormat)
+		}
+		if !isValidBundleDigest(cfg.BundleDigest) {
+			return nil, fmt.Errorf("%w: invalid bundle_digest", ErrFormat)
+		}
 	}
 	vsockPort := cfg.VsockPort
 	if vsockPort == 0 {
@@ -237,7 +268,7 @@ func BuildPooledGuestInitramfs(cfg PooledInitramfsConfig) ([]byte, error) {
 		return nil, fmt.Errorf("%w: max_out_frame_bytes out of bounds", ErrFormat)
 	}
 
-	payload, err := json.Marshal(map[string]any{
+	guestCfg := map[string]any{
 		"pooled":              true,
 		"issuer_hex":          cfg.IssuerHex,
 		"vsock_port":          vsockPort,
@@ -246,7 +277,13 @@ func BuildPooledGuestInitramfs(cfg PooledInitramfsConfig) ([]byte, error) {
 		"max_in_frame_bytes":  maxIn,
 		"max_out_frame_bytes": maxOut,
 		"modules":             requiredModuleNames(),
-	})
+	}
+	if hasE2E {
+		guestCfg["policy_signer_hex"] = cfg.PolicySignerHex
+		guestCfg["delivery_gate_pubkey_hex"] = cfg.DeliveryGatePubKeyHex
+		guestCfg["bundle_digest"] = cfg.BundleDigest
+	}
+	payload, err := json.Marshal(guestCfg)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal pooled guest config: %v", ErrFormat, err)
 	}
