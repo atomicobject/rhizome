@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { decodeJson, isBoolean, isFiniteNumber, isJsonObject } from "../api/parse";
+import { inDesktop } from "./desktopViewState";
+import { overlayBack } from "./overlayBack";
 
 export type PanelRange = { min: number; max: number; initial: number };
 
@@ -10,6 +12,43 @@ export const PANE_RANGE: PanelRange = { min: 280, max: 720, initial: 380 };
 
 /** Below this width the right pane starts collapsed and opens over the content. */
 export const NARROW_QUERY = "(max-width: 1199px)";
+
+/**
+ * A phone, or a short touch window such as a phone on its side: one surface at
+ * a time, with the sidebar and the right pane as overlays (SPEC-0152).
+ */
+export const PHONE_QUERY = "(max-width: 760px), (pointer: coarse) and (max-height: 500px)";
+
+/** Rhizome Desktop keeps its layout however narrow its window is. */
+export function isPhone(): boolean {
+  return !inDesktop() && (globalThis.matchMedia?.(PHONE_QUERY).matches ?? false);
+}
+
+export function usePhone(): boolean {
+  return useMediaQuery(PHONE_QUERY) && !inDesktop();
+}
+
+const phoneListeners = new Set<() => void>();
+
+/** Runs `listener` when the window becomes or stops being a phone. */
+export function onPhoneChange(listener: () => void) {
+  phoneListeners.add(listener);
+}
+
+/**
+ * Styles select on the attribute, not the media query, so they follow isPhone.
+ * Runs when the query changes; tests call it after changing matchMedia.
+ */
+export function syncPhone() {
+  document.documentElement.toggleAttribute("data-phone", isPhone());
+
+  for (const listener of phoneListeners) listener();
+}
+
+if (typeof document !== "undefined") {
+  document.documentElement.toggleAttribute("data-phone", isPhone());
+  globalThis.matchMedia?.(PHONE_QUERY).addEventListener("change", syncPhone);
+}
 
 const STORAGE_KEY = "rhizome:notes:panes:v1";
 
@@ -107,8 +146,19 @@ function update(change: (value: PaneState) => Partial<PaneState>) {
     // Browser storage is optional; the layout lasts until reload.
   }
 
+  syncPaneBack(state.overlayOpen && isPhone());
+
   for (const listener of listeners) listener();
 }
+
+const closeOverlay = () => {
+  if (current().overlayOpen) update(() => ({ overlayOpen: false }));
+};
+
+const syncPaneBack = overlayBack(closeOverlay);
+
+// The overlay is a side sheet above the phone width and a full sheet below it.
+onPhoneChange(closeOverlay);
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -221,6 +271,7 @@ export function useShellPanes() {
 
 /** Forget the cached state; tests call this after changing storage. */
 export function resetPanesForTests() {
+  syncPaneBack(false);
   state = null;
   lastNarrow = null;
 }

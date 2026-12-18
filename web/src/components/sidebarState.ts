@@ -4,14 +4,20 @@
 // command, and once the page has it, the page reports its state through its
 // title, so a change made in the page (a shortcut) reaches the app, which
 // stores it for every window. The width persists per origin everywhere.
+//
+// On a phone the sidebar is a drawer over the content (SPEC-0152). It starts
+// closed, and opening or closing it lasts only while the page does, so it
+// never changes the stored choice a wider window uses.
 
 import { useSyncExternalStore } from "react";
 
 import { decodeJson, isBoolean, isFiniteNumber, isJsonObject } from "../api/parse";
 import { inDesktop } from "./desktopHost";
-import { clampWidth, SIDEBAR_RANGE } from "./shellPanes";
+import { overlayBack } from "./overlayBack";
+import { clampWidth, isPhone, onPhoneChange, SIDEBAR_RANGE } from "./shellPanes";
 
 export type SidebarState = {
+  /** On a phone, whether the drawer is closed. */
   collapsed: boolean;
   width: number;
   /** In Desktop, whether the app has sent its stored choice yet. */
@@ -59,12 +65,12 @@ function readStored(): Stored {
 }
 
 function read(): SidebarState {
-  const stored = readStored();
+  const saved = readStored();
 
   return {
     // Desktop shows the sidebar until the app sends its stored choice.
-    collapsed: inDesktop() ? false : (stored.collapsed ?? false),
-    width: clampWidth(stored.width ?? SIDEBAR_RANGE.initial, SIDEBAR_RANGE),
+    collapsed: inDesktop() ? false : (saved.collapsed ?? false),
+    width: clampWidth(saved.width ?? SIDEBAR_RANGE.initial, SIDEBAR_RANGE),
     synced: !inDesktop(),
     toggles: 0,
   };
@@ -72,9 +78,15 @@ function read(): SidebarState {
 
 let state: SidebarState | null = null;
 
+/** The phone drawer; never stored. */
+let drawerOpen = false;
+
+/** What subscribers see: the stored state, or the drawer's on a phone. */
+let shown: SidebarState | null = null;
+
 const listeners = new Set<() => void>();
 
-function current(): SidebarState {
+function stored(): SidebarState {
   if (state) return state;
   state = read();
 
@@ -88,6 +100,38 @@ function current(): SidebarState {
 
   return state;
 }
+
+function current(): SidebarState {
+  const value = stored();
+
+  if (!isPhone()) return value;
+
+  if (!shown || shown.collapsed === drawerOpen || shown.width !== value.width)
+    shown = { ...value, collapsed: !drawerOpen };
+
+  return shown;
+}
+
+function emit() {
+  for (const listener of listeners) listener();
+}
+
+const syncDrawerBack = overlayBack(() => setDrawer(false));
+
+function setDrawer(open: boolean) {
+  if (drawerOpen === open) return;
+  drawerOpen = open;
+  syncDrawerBack(open);
+  emit();
+}
+
+// A window that becomes a phone, or stops being one, starts from a closed
+// drawer and the stored choice.
+onPhoneChange(() => {
+  drawerOpen = false;
+  syncDrawerBack(false);
+  emit();
+});
 
 function write(next: SidebarState) {
   try {
@@ -103,7 +147,7 @@ function write(next: SidebarState) {
 }
 
 function update(next: SidebarState, persist = true) {
-  const previous = current();
+  const previous = stored();
 
   if (
     next.collapsed === previous.collapsed &&
@@ -116,7 +160,7 @@ function update(next: SidebarState, persist = true) {
 
   if (persist) write(next);
 
-  for (const listener of listeners) listener();
+  emit();
 }
 
 // Another tab or window of this origin changed the stored choice. In Desktop
@@ -124,13 +168,13 @@ function update(next: SidebarState, persist = true) {
 function onStorage(event: StorageEvent) {
   if (event.key !== SIDEBAR_KEY) return;
 
-  const stored = readStored();
-  const width = clampWidth(stored.width ?? SIDEBAR_RANGE.initial, SIDEBAR_RANGE);
+  const saved = readStored();
+  const width = clampWidth(saved.width ?? SIDEBAR_RANGE.initial, SIDEBAR_RANGE);
 
   update(
     inDesktop()
-      ? { ...current(), width }
-      : { ...current(), collapsed: stored.collapsed ?? false, width, synced: true },
+      ? { ...stored(), width }
+      : { ...stored(), collapsed: saved.collapsed ?? false, width, synced: true },
     false,
   );
 }
@@ -148,7 +192,13 @@ function subscribe(listener: () => void) {
 
 /** Show or hide the sidebar, as the user asked. */
 export function setSidebarCollapsed(collapsed: boolean) {
-  const state = current();
+  if (isPhone()) {
+    setDrawer(!collapsed);
+
+    return;
+  }
+
+  const state = stored();
 
   if (state.collapsed === collapsed) return;
   update({ ...state, collapsed, toggles: state.toggles + 1 });
@@ -159,12 +209,12 @@ export function toggleSidebar() {
 }
 
 export function setSidebarWidth(width: number) {
-  update({ ...current(), width: clampWidth(width, SIDEBAR_RANGE) });
+  update({ ...stored(), width: clampWidth(width, SIDEBAR_RANGE) });
 }
 
 /** The app's stored choice, sent as a page command. */
 export function applyDesktopSidebar(collapsed: boolean) {
-  update({ ...current(), collapsed, synced: true }, false);
+  update({ ...stored(), collapsed, synced: true }, false);
 }
 
 export function useWorkbenchSidebar(): SidebarState {
@@ -174,4 +224,7 @@ export function useWorkbenchSidebar(): SidebarState {
 /** Forget the cached state; tests call this after changing storage. */
 export function resetSidebarForTests() {
   state = null;
+  shown = null;
+  drawerOpen = false;
+  syncDrawerBack(false);
 }

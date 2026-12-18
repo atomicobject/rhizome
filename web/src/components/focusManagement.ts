@@ -34,6 +34,29 @@ function firstTabbable(region: Element): HTMLElement | null {
   );
 }
 
+/** Keeps Tab inside `region`, wrapping at its ends, as a modal surface does. */
+export function trapTab(
+  event: { key: string; shiftKey: boolean; preventDefault(): void },
+  region: Element,
+) {
+  if (event.key !== "Tab") return;
+
+  const stops = [...region.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (element) => element.tabIndex >= 0 && visible(element),
+  );
+
+  const edge = event.shiftKey ? stops[0] : stops.at(-1);
+
+  if (
+    stops.length > 0 &&
+    document.activeElement !== edge &&
+    region.contains(document.activeElement)
+  )
+    return;
+  event.preventDefault();
+  (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+}
+
 /**
  * F6 and Shift+F6 move focus between the regions `selectors` name, in order,
  * skipping hidden or inert ones. A region regains the element that last had

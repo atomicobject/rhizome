@@ -94,9 +94,26 @@ function useRecordLocationOpens() {
   }, [recordOpen, snapshot.pathname, snapshot.search]);
 }
 
+let showFinder: (() => void) | null = null;
+
+/** Opens the finder, as the phone top bar's search button does. */
+export function openFinder() {
+  showFinder?.();
+}
+
 /** ⌘P (Ctrl+P off macOS): find any note or code file. */
-export function FinderQuickOpen() {
+export function FinderQuickOpen({ onSearchAll }: { onSearchAll?: (query: string) => void }) {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const show = () => setOpen(true);
+
+    showFinder = show;
+
+    return () => {
+      if (showFinder === show) showFinder = null;
+    };
+  }, []);
 
   useRecordLocationOpens();
   useDesktopCommands((command) => {
@@ -125,12 +142,18 @@ export function FinderQuickOpen() {
   // Type labels load only while the palette is open.
   return open ? (
     <TypeLabelsProvider>
-      <QuickOpenPalette onClose={() => setOpen(false)} />
+      <QuickOpenPalette onClose={() => setOpen(false)} onSearchAll={onSearchAll} />
     </TypeLabelsProvider>
   ) : null;
 }
 
-function QuickOpenPalette({ onClose }: { onClose: () => void }) {
+function QuickOpenPalette({
+  onClose,
+  onSearchAll,
+}: {
+  onClose: () => void;
+  onSearchAll?: (query: string) => void;
+}) {
   const typeLabel = useTypeLabel();
 
   // Stable, so type labels loading later never re-runs the search and
@@ -199,6 +222,7 @@ function QuickOpenPalette({ onClose }: { onClose: () => void }) {
       search={search}
       onOpen={onOpen}
       onClose={onClose}
+      onSearchAll={onSearchAll}
       emptyText={(query) => `No notes or files match “${query}”`}
       describe={describe}
       hue={hue}
