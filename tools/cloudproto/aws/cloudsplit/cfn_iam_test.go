@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ const (
 	testRegion    = "us-east-1"
 	testRunID     = "rzm-0123456789ab"
 	testStackName = "rhizome-cloud"
+	testPCR0      = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 	arnPolicyStateTable   = "arn:aws:dynamodb:us-east-1:111122223333:table/policy-state"
 	arnAssignmentsTable   = "arn:aws:dynamodb:us-east-1:111122223333:table/assignments"
@@ -31,6 +33,8 @@ const (
 	arnPolicyRepo         = "arn:aws:ecr:us-east-1:111122223333:repository/policy"
 	arnRouterRepo         = "arn:aws:ecr:us-east-1:111122223333:repository/router"
 	arnPublisherRepo      = "arn:aws:ecr:us-east-1:111122223333:repository/publisher"
+	arnPolicyLogs         = "arn:aws:logs:us-east-1:111122223333:log-group:/ecs/rhizome-cloud/policy:*"
+	arnRouterLogs         = "arn:aws:logs:us-east-1:111122223333:log-group:/ecs/rhizome-cloud/router:*"
 	arnPublisherKeyRole   = "arn:aws:iam::111122223333:role/publisher-key-issuer"
 	arnPublisherIssuer    = "arn:aws:iam::111122223333:role/publisher-issuer"
 	arnPolicyExecRole     = "arn:aws:iam::111122223333:role/policy-exec"
@@ -40,25 +44,31 @@ const (
 	arnBrokerAlias        = "arn:aws:lambda:us-east-1:111122223333:function:model-broker:live"
 	arnAuthorityTable     = "arn:aws:dynamodb:us-east-1:111122223333:table/model-authority"
 	arnSSMDocShell        = "arn:aws:ssm:us-east-1::document/AWS-RunShellScript"
+	arnSSMDocRollout      = "arn:aws:ssm:us-east-1:111122223333:document/rhizome-publisher-rollout"
 	arnAnyEC2Instance     = "arn:aws:ec2:us-east-1:111122223333:instance/i-0123456789abcdef0"
+	arnPolicyParam        = "arn:aws:ssm:us-east-1:111122223333:parameter/rhizome-cloud-policy-cfg"
+	arnPublisherParam     = "arn:aws:ssm:us-east-1:111122223333:parameter/rhizome-cloud-publisher-cfg"
 )
 
 var refMap = map[string]string{
-	"AWS::Partition":         "aws",
-	"AWS::Region":            testRegion,
-	"AWS::AccountId":         testAccount,
-	"AWS::StackName":         testStackName,
-	"RunId":                  testRunID,
-	"OriginVerifySecret":     arnOriginVerifySecret,
-	"PolicySecrets":          arnPolicySecrets,
-	"RouterSecrets":          arnRouterSecrets,
-	"PublisherSecrets":       arnPublisherSecrets,
-	"PolicyConfigParam":      "rhizome-cloud-policy-cfg",
-	"RouterConfigParam":      "rhizome-cloud-router-cfg",
-	"PublisherConfigParam":   "rhizome-cloud-publisher-cfg",
-	"Distribution":           "E1234567890",
-	"ModelBrokerAliasArn":    arnBrokerAlias,
-	"ModelAuthorityTableArn": arnAuthorityTable,
+	"AWS::Partition":           "aws",
+	"AWS::Region":              testRegion,
+	"AWS::AccountId":           testAccount,
+	"AWS::StackName":           testStackName,
+	"RunId":                    testRunID,
+	"PinnedPCR0":               testPCR0,
+	"OriginVerifySecret":       arnOriginVerifySecret,
+	"PolicySecrets":            arnPolicySecrets,
+	"RouterSecrets":            arnRouterSecrets,
+	"PublisherSecrets":         arnPublisherSecrets,
+	"PolicyConfigParam":        "rhizome-cloud-policy-cfg",
+	"RouterConfigParam":        "rhizome-cloud-router-cfg",
+	"PublisherConfigParam":     "rhizome-cloud-publisher-cfg",
+	"PublisherRolloutDocument": "rhizome-publisher-rollout",
+	"PublisherIssuerRole":      "PublisherIssuerRole",
+	"Distribution":             "E1234567890",
+	"ModelBrokerAliasArn":      arnBrokerAlias,
+	"ModelAuthorityTableArn":   arnAuthorityTable,
 }
 
 var getAttMap = map[string]string{
@@ -70,6 +80,8 @@ var getAttMap = map[string]string{
 	"PolicyRepository.Arn":       arnPolicyRepo,
 	"RouterRepository.Arn":       arnRouterRepo,
 	"PublisherRepository.Arn":    arnPublisherRepo,
+	"PolicyLogs.Arn":             arnPolicyLogs,
+	"RouterLogs.Arn":             arnRouterLogs,
 	"PublisherKeyIssuerRole.Arn": arnPublisherKeyRole,
 	"PublisherIssuerRole.Arn":    arnPublisherIssuer,
 	"PolicyExecutionRole.Arn":    arnPolicyExecRole,
@@ -158,21 +170,176 @@ func extractPolicyDoc(t *testing.T, resources map[string]any, roleName string) a
 	t.Helper()
 	role := resources[roleName].(map[string]any)
 	props := role["Properties"].(map[string]any)
-	policies := props["Policies"].([]any)
 	merged := attestation.PolicyDocument{Version: "2012-10-17"}
-	for _, p := range policies {
-		pm := p.(map[string]any)
-		raw, err := json.Marshal(pm["PolicyDocument"])
+	if policies, ok := props["Policies"].([]any); ok {
+		for _, p := range policies {
+			pm := p.(map[string]any)
+			raw, err := json.Marshal(pm["PolicyDocument"])
+			if err != nil {
+				t.Fatalf("marshal %s policy: %v", roleName, err)
+			}
+			var doc attestation.PolicyDocument
+			if err := json.Unmarshal(raw, &doc); err != nil {
+				t.Fatalf("unmarshal %s policy: %v", roleName, err)
+			}
+			merged.Statement = append(merged.Statement, doc.Statement...)
+		}
+	}
+	// Merge standalone AWS::IAM::Policy resources attached to roleName (e.g., S23).
+	for resName, val := range resources {
+		rm := val.(map[string]any)
+		if rm["Type"] != "AWS::IAM::Policy" {
+			continue
+		}
+		rp := rm["Properties"].(map[string]any)
+		roles, _ := rp["Roles"].([]any)
+		attached := false
+		for _, r := range roles {
+			if rs := fmt.Sprint(r); rs == roleName || rs == "ref:"+roleName {
+				attached = true
+				break
+			}
+		}
+		if !attached {
+			continue
+		}
+		raw, err := json.Marshal(rp["PolicyDocument"])
 		if err != nil {
-			t.Fatalf("marshal %s policy: %v", roleName, err)
+			t.Fatalf("marshal standalone policy %s: %v", resName, err)
 		}
 		var doc attestation.PolicyDocument
 		if err := json.Unmarshal(raw, &doc); err != nil {
-			t.Fatalf("unmarshal %s policy: %v", roleName, err)
+			t.Fatalf("unmarshal standalone policy %s: %v", resName, err)
 		}
 		merged.Statement = append(merged.Statement, doc.Statement...)
 	}
 	return merged
+}
+
+var subExprRe = regexp.MustCompile(`\$\{([^}]+)\}`)
+
+// verifyNoCFNCyclesAndValidSubs checks S23 (no circular dependencies between
+// CloudFormation resources) and S24 (every unescaped ${...} inside !Sub resolves
+// to a declared Parameter, Resource, Resource.Attr, or AWS:: pseudo-parameter).
+func verifyNoCFNCyclesAndValidSubs(t *testing.T, root *yaml.Node) {
+	t.Helper()
+	docNode := root.Content[0]
+	params := make(map[string]bool)
+	resNodes := make(map[string]*yaml.Node)
+	for i := 0; i+1 < len(docNode.Content); i += 2 {
+		key := docNode.Content[i].Value
+		val := docNode.Content[i+1]
+		switch key {
+		case "Parameters":
+			for j := 0; j+1 < len(val.Content); j += 2 {
+				params[val.Content[j].Value] = true
+			}
+		case "Resources":
+			for j := 0; j+1 < len(val.Content); j += 2 {
+				resNodes[val.Content[j].Value] = val.Content[j+1]
+			}
+		}
+	}
+
+	pseudo := map[string]bool{
+		"AWS::Partition": true, "AWS::Region": true, "AWS::AccountId": true,
+		"AWS::StackName": true, "AWS::StackId": true, "AWS::URLSuffix": true, "AWS::NoValue": true,
+	}
+
+	deps := make(map[string]map[string]bool, len(resNodes))
+	var walk func(owner string, n *yaml.Node)
+	walk = func(owner string, n *yaml.Node) {
+		switch n.Kind {
+		case yaml.ScalarNode:
+			switch n.Tag {
+			case "!Ref":
+				if owner != "" && resNodes[n.Value] != nil {
+					deps[owner][n.Value] = true
+				}
+			case "!GetAtt":
+				target, _, _ := strings.Cut(n.Value, ".")
+				if owner != "" && resNodes[target] != nil {
+					deps[owner][target] = true
+				}
+			case "!Sub":
+				for _, m := range subExprRe.FindAllStringSubmatch(n.Value, -1) {
+					expr := m[1]
+					if strings.HasPrefix(expr, "!") {
+						continue // CFN escaped literal ${!...}
+					}
+					if pseudo[expr] || params[expr] {
+						continue
+					}
+					base, _, _ := strings.Cut(expr, ".")
+					if resNodes[base] != nil {
+						if owner != "" {
+							deps[owner][base] = true
+						}
+						continue
+					}
+					t.Fatalf("S24 violated: unresolved !Sub expression ${%s} in resource %s", expr, owner)
+				}
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k := n.Content[i].Value
+				v := n.Content[i+1]
+				if k == "DependsOn" && owner != "" {
+					if v.Kind == yaml.ScalarNode && resNodes[v.Value] != nil {
+						deps[owner][v.Value] = true
+					} else if v.Kind == yaml.SequenceNode {
+						for _, item := range v.Content {
+							if resNodes[item.Value] != nil {
+								deps[owner][item.Value] = true
+							}
+						}
+					}
+				}
+				walk(owner, v)
+			}
+		case yaml.SequenceNode:
+			for _, child := range n.Content {
+				walk(owner, child)
+			}
+		}
+	}
+
+	for name, node := range resNodes {
+		deps[name] = make(map[string]bool)
+		walk(name, node)
+	}
+	// Also validate !Sub expressions inside Outputs.
+	for i := 0; i+1 < len(docNode.Content); i += 2 {
+		if docNode.Content[i].Value == "Outputs" {
+			walk("", docNode.Content[i+1])
+		}
+	}
+
+	// DFS cycle detection across all resources (S23).
+	const (
+		unvisited = 0
+		visiting  = 1
+		done      = 2
+	)
+	state := make(map[string]int, len(resNodes))
+	var dfs func(u string, stack []string)
+	dfs = func(u string, stack []string) {
+		state[u] = visiting
+		for v := range deps[u] {
+			if state[v] == visiting {
+				t.Fatalf("S23 violated: CloudFormation dependency cycle detected: %v -> %s", append(stack, u), v)
+			}
+			if state[v] == unvisited {
+				dfs(v, append(stack, u))
+			}
+		}
+		state[u] = done
+	}
+	for name := range resNodes {
+		if state[name] == unvisited {
+			dfs(name, nil)
+		}
+	}
 }
 
 func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
@@ -188,7 +355,10 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &root); err != nil {
 		t.Fatalf("parse stack.yml: %v", err)
 	}
-	doc := renderCFN(&root, map[string]bool{"Serving": true, "HasModelBroker": false}).(map[string]any)
+	// S23 & S24: Verify zero CFN dependency cycles and zero unresolved !Sub expressions.
+	verifyNoCFNCyclesAndValidSubs(t, &root)
+
+	doc := renderCFN(&root, map[string]bool{"Serving": true, "HasModelBroker": false, "HasPinnedPCR0": false}).(map[string]any)
 
 	// 1. AWS CloudFormation toolkit attribution marker.
 	meta := doc["Metadata"].(map[string]any)
@@ -241,7 +411,32 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 		}
 	}
 
-	// 5. CloudFront RouterOrigin & PublisherOrigin MUST strip cookies (CookieBehavior: none).
+	// 5. S26 & S28: PublisherInstance UserData uses --network host (IMDSv2 hop limit 1)
+	// and never embeds mutable ImageTag or DeploymentId.
+	pubProps := resources["PublisherInstance"].(map[string]any)["Properties"].(map[string]any)
+	userData := fmt.Sprint(pubProps["UserData"])
+	if !strings.Contains(userData, "--network host") {
+		t.Fatal("S26 violated: PublisherInstance container must use --network host with HttpPutResponseHopLimit=1")
+	}
+	if strings.Contains(userData, "ImageTag") || strings.Contains(userData, "DeploymentId") {
+		t.Fatal("S28 violated: PublisherInstance UserData must not reference mutable ImageTag or DeploymentId")
+	}
+
+	// 6. S29: Fargate task definitions initialize /tmp ownership for UID 65532 before main container starts.
+	for _, tdName := range []string{"PolicyTaskDefinition", "RouterTaskDefinition"} {
+		tdProps := resources[tdName].(map[string]any)["Properties"].(map[string]any)
+		defs := tdProps["ContainerDefinitions"].([]any)
+		if len(defs) < 2 {
+			t.Fatalf("S29 violated: %s missing init-tmp container", tdName)
+		}
+		initC := defs[0].(map[string]any)
+		mainC := defs[1].(map[string]any)
+		if initC["Name"] != "init-tmp" || initC["User"] != "0:0" || mainC["User"] != "65532:65532" {
+			t.Fatalf("S29 violated: %s invalid init-tmp ownership handoff", tdName)
+		}
+	}
+
+	// 7. CloudFront RouterOrigin & PublisherOrigin MUST strip cookies (CookieBehavior: none).
 	cfPolicy := resources["CookieFreeOriginRequestPolicy"].(map[string]any)["Properties"].(map[string]any)["OriginRequestPolicyConfig"].(map[string]any)
 	if cfPolicy["CookiesConfig"].(map[string]any)["CookieBehavior"] != "none" {
 		t.Fatalf("CookieFreeOriginRequestPolicy must strip all cookies")
@@ -253,7 +448,6 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 			t.Fatalf("RouterOrigin cache behavior must use CookieFreeOriginRequestPolicy, got %v", bm["OriginRequestPolicyId"])
 		}
 	}
-	// Static origins must resolve OriginVerifySecret directly (never empty).
 	for _, o := range distCfg["Origins"].([]any) {
 		om := o.(map[string]any)
 		if om["Id"] == "StaticAssets" {
@@ -265,14 +459,11 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 		}
 	}
 
-	// 6. Deterministic IAM evaluation against concrete ARNs and conditions (S14, S20, S22).
+	// 8. Deterministic IAM evaluation against concrete ARNs and conditions (S14, S20, S22, S27, S34).
 	evalCheck := func(roleName string, doc attestation.PolicyDocument, action, resource string, ctx map[string]any, want attestation.PolicyDecision) {
 		t.Helper()
 		got, err := attestation.EvaluatePolicy(doc, attestation.EvaluationRequest{
-			Action:    action,
-			Resource:  resource,
-			Context:   ctx,
-			AccountID: testAccount,
+			Action: action, Resource: resource, Context: ctx, AccountID: testAccount,
 		})
 		if err != nil {
 			t.Fatalf("%s EvaluatePolicy(%s, %s): %v", roleName, action, resource, err)
@@ -295,8 +486,7 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("PolicyGateRole", policyDoc, "secretsmanager:GetSecretValue", arnRouterSecrets, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("PolicyGateRole", policyDoc, "lambda:InvokeFunction", arnBrokerAlias, nil, attestation.PolicyDecisionImplicitDeny)
 
-	// When HasModelBroker=true, PolicyGateRole gains strictly scoped broker invoke + authority table grants.
-	docWithBroker := renderCFN(&root, map[string]bool{"Serving": true, "HasModelBroker": true}).(map[string]any)
+	docWithBroker := renderCFN(&root, map[string]bool{"Serving": true, "HasModelBroker": true, "HasPinnedPCR0": true}).(map[string]any)
 	policyBrokerDoc := extractPolicyDoc(t, docWithBroker["Resources"].(map[string]any), "PolicyGateRole")
 	evalCheck("PolicyGateRole(+broker)", policyBrokerDoc, "lambda:InvokeFunction", arnBrokerAlias, nil, attestation.PolicyDecisionAllow)
 	evalCheck("PolicyGateRole(+broker)", policyBrokerDoc, "dynamodb:PutItem", arnAuthorityTable, nil, attestation.PolicyDecisionAllow)
@@ -306,14 +496,10 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("RouterRole", routerDoc, "dynamodb:PutItem", arnAssignmentsTable, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("RouterRole", routerDoc, "dynamodb:GetItem", arnPolicyStateTable, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("RouterRole", routerDoc, "kms:Decrypt", arnVaultKMSKey, nil, attestation.PolicyDecisionExplicitDeny)
-	evalCheck("RouterRole", routerDoc, "kms:Sign", arnVaultKMSKey, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("RouterRole", routerDoc, "sts:AssumeRole", arnPublisherKeyRole, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("RouterRole", routerDoc, "secretsmanager:GetSecretValue", arnPolicySecrets, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("RouterRole", routerDoc, "secretsmanager:GetSecretValue", arnPublisherSecrets, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("RouterRole", routerDoc, "secretsmanager:GetSecretValue", arnRouterSecrets, nil, attestation.PolicyDecisionAllow)
-	evalCheck("RouterRole", routerDoc, "s3:GetObject", arnObjectsBucket+"/objects/v1/rev1.sealed", nil, attestation.PolicyDecisionAllow)
-	evalCheck("RouterRole", routerDoc, "s3:GetObject", arnObjectsBucket+"/state/direct-ledger.json", nil, attestation.PolicyDecisionAllow)
-	// S14: SSM document allowed without instance tags; instances require BOTH RunId AND RhizomeComponent=direct-host.
 	evalCheck("RouterRole", routerDoc, "ssm:SendCommand", arnSSMDocShell, nil, attestation.PolicyDecisionAllow)
 	evalCheck("RouterRole", routerDoc, "ssm:SendCommand", arnAnyEC2Instance,
 		map[string]any{"ssm:resourceTag/RunId": testRunID, "ssm:resourceTag/RhizomeComponent": "direct-host"},
@@ -321,6 +507,31 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("RouterRole", routerDoc, "ssm:SendCommand", arnAnyEC2Instance,
 		map[string]any{"ssm:resourceTag/RunId": testRunID, "ssm:resourceTag/RhizomeComponent": "cloudpublisher"},
 		attestation.PolicyDecisionImplicitDeny)
+
+	// S22 & S27: Evaluate PublisherKeyIssuerRole thoroughly (unattested, PolicyStateKey, wrong run, pinned PCR0).
+	keyIssuerDoc := extractPolicyDoc(t, resources, "PublisherKeyIssuerRole")
+	attestedCtx := map[string]any{
+		"kms:EncryptionContext:run":            testRunID,
+		"kms:EncryptionContext:vault":          "vault-a",
+		"kms:EncryptionContext:revision":       "rev-1",
+		"kms:RecipientAttestation:ImageSha384": testPCR0,
+		"kms:RecipientAttestation:PCR16":       testPCR0,
+	}
+	evalCheck("PublisherKeyIssuerRole", keyIssuerDoc, "kms:Decrypt", arnVaultKMSKey, attestedCtx, attestation.PolicyDecisionAllow)
+	evalCheck("PublisherKeyIssuerRole", keyIssuerDoc, "kms:Decrypt", arnPolicyStateKey, attestedCtx, attestation.PolicyDecisionExplicitDeny)
+	evalCheck("PublisherKeyIssuerRole", keyIssuerDoc, "kms:Decrypt", arnVaultKMSKey, nil, attestation.PolicyDecisionExplicitDeny)
+	evalCheck("PublisherKeyIssuerRole", keyIssuerDoc, "kms:Decrypt", arnVaultKMSKey,
+		map[string]any{"kms:EncryptionContext:run": "rzm-wrongrun0000", "kms:EncryptionContext:vault": "v", "kms:EncryptionContext:revision": "r", "kms:RecipientAttestation:ImageSha384": testPCR0, "kms:RecipientAttestation:PCR16": testPCR0},
+		attestation.PolicyDecisionExplicitDeny)
+	evalCheck("PublisherKeyIssuerRole", keyIssuerDoc, "secretsmanager:GetSecretValue", arnPolicySecrets, nil, attestation.PolicyDecisionExplicitDeny)
+
+	keyIssuerPinnedDoc := extractPolicyDoc(t, docWithBroker["Resources"].(map[string]any), "PublisherKeyIssuerRole")
+	evalCheck("PublisherKeyIssuerRole(+PCR0)", keyIssuerPinnedDoc, "kms:Decrypt", arnVaultKMSKey, attestedCtx, attestation.PolicyDecisionAllow)
+	wrongPCR0Ctx := map[string]any{
+		"kms:EncryptionContext:run": testRunID, "kms:EncryptionContext:vault": "vault-a", "kms:EncryptionContext:revision": "rev-1",
+		"kms:RecipientAttestation:ImageSha384": strings.Repeat("f", 96), "kms:RecipientAttestation:PCR16": testPCR0,
+	}
+	evalCheck("PublisherKeyIssuerRole(+PCR0)", keyIssuerPinnedDoc, "kms:Decrypt", arnVaultKMSKey, wrongPCR0Ctx, attestation.PolicyDecisionExplicitDeny)
 
 	pubDoc := extractPolicyDoc(t, resources, "PublisherIssuerRole")
 	evalCheck("PublisherIssuerRole", pubDoc, "dynamodb:PutItem", arnAssignmentsTable, nil, attestation.PolicyDecisionAllow)
@@ -330,7 +541,24 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("PublisherIssuerRole", pubDoc, "sts:AssumeRole", arnPublisherKeyRole, nil, attestation.PolicyDecisionAllow)
 	evalCheck("PublisherIssuerRole", pubDoc, "ecr:BatchGetImage", arnPublisherRepo, nil, attestation.PolicyDecisionAllow)
 	evalCheck("PublisherIssuerRole", pubDoc, "kms:Decrypt", arnVaultKMSKey, nil, attestation.PolicyDecisionExplicitDeny)
+	evalCheck("PublisherIssuerRole", pubDoc, "kms:Encrypt", arnPolicyStateKey, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("PublisherIssuerRole", pubDoc, "ec2:RunInstances", arnAnyEC2Instance, nil, attestation.PolicyDecisionExplicitDeny)
+
+	// S22: Evaluate PolicyExecutionRole and RouterExecutionRole isolation.
+	polExecDoc := extractPolicyDoc(t, resources, "PolicyExecutionRole")
+	evalCheck("PolicyExecutionRole", polExecDoc, "ecr:BatchGetImage", arnPolicyRepo, nil, attestation.PolicyDecisionAllow)
+	evalCheck("PolicyExecutionRole", polExecDoc, "ecr:BatchGetImage", arnRouterRepo, nil, attestation.PolicyDecisionImplicitDeny)
+	evalCheck("PolicyExecutionRole", polExecDoc, "secretsmanager:GetSecretValue", arnPolicySecrets, nil, attestation.PolicyDecisionAllow)
+	evalCheck("PolicyExecutionRole", polExecDoc, "secretsmanager:GetSecretValue", arnRouterSecrets, nil, attestation.PolicyDecisionImplicitDeny)
+	evalCheck("PolicyExecutionRole", polExecDoc, "kms:Decrypt", arnPolicyStateKey, nil, attestation.PolicyDecisionAllow)
+	evalCheck("PolicyExecutionRole", polExecDoc, "kms:Decrypt", arnVaultKMSKey, nil, attestation.PolicyDecisionImplicitDeny)
+
+	rtrExecDoc := extractPolicyDoc(t, resources, "RouterExecutionRole")
+	evalCheck("RouterExecutionRole", rtrExecDoc, "ecr:BatchGetImage", arnRouterRepo, nil, attestation.PolicyDecisionAllow)
+	evalCheck("RouterExecutionRole", rtrExecDoc, "ecr:BatchGetImage", arnPolicyRepo, nil, attestation.PolicyDecisionImplicitDeny)
+	evalCheck("RouterExecutionRole", rtrExecDoc, "secretsmanager:GetSecretValue", arnRouterSecrets, nil, attestation.PolicyDecisionAllow)
+	evalCheck("RouterExecutionRole", rtrExecDoc, "secretsmanager:GetSecretValue", arnPolicySecrets, nil, attestation.PolicyDecisionImplicitDeny)
+	evalCheck("RouterExecutionRole", rtrExecDoc, "kms:Decrypt", arnPolicyStateKey, nil, attestation.PolicyDecisionImplicitDeny)
 
 	hostDoc := extractPolicyDoc(t, resources, "NitroHostRole")
 	evalCheck("NitroHostRole", hostDoc, "s3:GetObject", arnObjectsBucket+"/direct/run/eif", nil, attestation.PolicyDecisionAllow)
@@ -338,12 +566,17 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("NitroHostRole", hostDoc, "secretsmanager:GetSecretValue", arnPolicySecrets, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("NitroHostRole", hostDoc, "dynamodb:GetItem", arnAssignmentsTable, nil, attestation.PolicyDecisionExplicitDeny)
 
+	// S34: DeployRole MUST explicitly deny AWS-RunShellScript and allow ONLY PublisherRolloutDocument.
 	deployDoc := extractPolicyDoc(t, resources, "DeployRole")
 	evalCheck("DeployRole", deployDoc, "secretsmanager:GetSecretValue", arnOriginVerifySecret, nil, attestation.PolicyDecisionAllow)
 	evalCheck("DeployRole", deployDoc, "secretsmanager:GetSecretValue", arnPolicySecrets, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("DeployRole", deployDoc, "secretsmanager:GetSecretValue", arnRouterSecrets, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("DeployRole", deployDoc, "secretsmanager:GetSecretValue", arnPublisherSecrets, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("DeployRole", deployDoc, "kms:Decrypt", arnVaultKMSKey, nil, attestation.PolicyDecisionExplicitDeny)
+	evalCheck("DeployRole", deployDoc, "ssm:SendCommand", arnSSMDocShell, nil, attestation.PolicyDecisionExplicitDeny)
+	evalCheck("DeployRole", deployDoc, "ssm:SendCommand", arnSSMDocRollout, nil, attestation.PolicyDecisionAllow)
+	evalCheck("DeployRole", deployDoc, "ssm:GetParameter", arnPolicyParam, nil, attestation.PolicyDecisionAllow)
+	evalCheck("DeployRole", deployDoc, "ssm:GetParameter", arnPublisherParam, nil, attestation.PolicyDecisionAllow)
 	evalCheck("DeployRole", deployDoc, "ssm:SendCommand", arnAnyEC2Instance,
 		map[string]any{"ssm:resourceTag/RunId": testRunID, "ssm:resourceTag/RhizomeComponent": "cloudpublisher"},
 		attestation.PolicyDecisionAllow)

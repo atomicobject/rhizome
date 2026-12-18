@@ -19,12 +19,12 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/vaultcatalog"
 )
 
-func (s *Server) authorizeVault(ctx context.Context, subject, vaultID string) (vaultcatalog.Vault, error) {
+func (s *Server) authorizeVault(ctx context.Context, subject, vaultID, revision string) (vaultcatalog.Vault, error) {
 	v, err := s.cfg.Catalog.Get(ctx, subject, vaultID)
 	if err != nil {
 		return vaultcatalog.Vault{}, err
 	}
-	if err := s.cfg.Access.CheckAccess(ctx, subject, v); err != nil {
+	if err := s.cfg.Access.CheckAccess(ctx, subject, v, revision); err != nil {
 		return vaultcatalog.Vault{}, hosted.ErrDenied
 	}
 	return v, nil
@@ -32,7 +32,15 @@ func (s *Server) authorizeVault(ctx context.Context, subject, vaultID string) (v
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, session cloudauth.Session, vaultID string) {
 	ctx := r.Context()
-	if _, err := s.authorizeVault(ctx, session.Subject, vaultID); err != nil {
+	// Check catalog membership and latest published revision access before waking a VM.
+	preRev := ""
+	if rev, revErr := s.cfg.Assignments.GetRevision(ctx, vaultID); revErr == nil {
+		preRev = rev.Revision
+	} else if !errors.Is(revErr, store.ErrNotFound) {
+		fail(w, revErr)
+		return
+	}
+	if _, err := s.authorizeVault(ctx, session.Subject, vaultID, preRev); err != nil {
 		fail(w, err)
 		return
 	}
@@ -62,6 +70,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, session cl
 	}
 	if assign.Vault != vaultID || assign.BundleDigest != s.cfg.BundleDigest {
 		fail(w, hosted.ErrDenied)
+		return
+	}
+	// S4: Authorize the exact assignment revision being signed into the release manifest.
+	if _, err := s.authorizeVault(ctx, session.Subject, vaultID, assign.Revision); err != nil {
+		fail(w, err)
 		return
 	}
 	nowMS := s.now().UnixMilli()
@@ -101,10 +114,6 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 		fail(w, wire.ErrInvalid)
 		return
 	}
-	if _, err := s.authorizeVault(ctx, session.Subject, vaultID); err != nil {
-		fail(w, err)
-		return
-	}
 	assign, err := s.cfg.Assignments.GetAssignment(ctx, vaultID)
 	if err != nil {
 		fail(w, err)
@@ -112,6 +121,11 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 	}
 	if assign.Vault != vaultID || assign.Generation != req.Generation || assign.BundleDigest != s.cfg.BundleDigest {
 		fail(w, hosted.ErrStale)
+		return
+	}
+	// S4: Authorize the exact assignment revision that this permit binds to.
+	if _, err := s.authorizeVault(ctx, session.Subject, vaultID, assign.Revision); err != nil {
+		fail(w, err)
 		return
 	}
 
@@ -294,10 +308,6 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request, session c
 	// Consume single-use permit atomically before verifying upstream/unwrapping.
 	delete(s.issuedPermits, req.PermitID)
 
-	if _, err := s.authorizeVault(ctx, session.Subject, vaultID); err != nil {
-		fail(w, err)
-		return
-	}
 	assign, err := s.cfg.Assignments.GetAssignment(ctx, vaultID)
 	if err != nil {
 		fail(w, err)
@@ -309,6 +319,12 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request, session c
 		assign.Generation != issued.generation ||
 		assign.BundleDigest != s.cfg.BundleDigest {
 		fail(w, hosted.ErrStale)
+		return
+	}
+	// S4: Authorize the EXACT active assignment revision (assign.Revision == issued.revision)
+	// being unwrapped, NEVER an independently fetched latest published revision.
+	if _, err := s.authorizeVault(ctx, session.Subject, vaultID, assign.Revision); err != nil {
+		fail(w, err)
 		return
 	}
 
@@ -334,7 +350,7 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request, session c
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, session cloudauth.Session, vaultID string) {
-	if s.cfg.Model == nil || s.cfg.Chat == nil {
+	if !s.chatEnabled() {
 		fail(w, hosted.ErrDenied)
 		return
 	}
@@ -351,7 +367,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, session clou
 		fail(w, wire.ErrInvalid)
 		return
 	}
-	v, err := s.authorizeVault(r.Context(), session.Subject, vaultID)
+	assign, err := s.cfg.Assignments.GetAssignment(r.Context(), vaultID)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if assign.Vault != vaultID || assign.Generation != req.Generation || assign.BundleDigest != s.cfg.BundleDigest {
+		fail(w, hosted.ErrStale)
+		return
+	}
+	v, err := s.authorizeVault(r.Context(), session.Subject, vaultID, assign.Revision)
 	if err != nil {
 		fail(w, err)
 		return
@@ -360,16 +385,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, session clou
 		fail(w, hosted.ErrDenied)
 		return
 	}
-	assign, err := s.cfg.Assignments.GetAssignment(r.Context(), vaultID)
-	if err != nil {
-		fail(w, err)
-		return
+	var answer string
+	if s.cfg.Chat != nil {
+		answer, err = s.cfg.Chat.Ask(r.Context(), session, v, assign, req.Handle, req.Question)
+	} else {
+		answer, err = s.askModelBroker(r, session, v, assign, req.Handle, req.Question)
 	}
-	if assign.Generation != req.Generation {
-		fail(w, hosted.ErrStale)
-		return
-	}
-	answer, err := s.cfg.Chat.Ask(r.Context(), session.Subject, v, assign.Generation, req.Handle, req.Question)
 	if err != nil {
 		fail(w, err)
 		return

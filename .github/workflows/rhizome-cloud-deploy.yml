@@ -104,6 +104,9 @@ jobs:
           python3 -m unittest discover -s trusted/services/rhizome-cloud/deploy -p '*_test.py'
           npm --prefix source/web ci
           (cd source/web && ./node_modules/.bin/tsc --noEmit -p cloud && node --test cloud/e2e.test.mjs && node cloud/build.mjs)
+          for svc in policy router publisher; do
+            docker build --platform linux/arm64 -f "source/services/rhizome-cloud/Dockerfile.${svc}" --build-arg "VERSION=$SOURCE_COMMIT" -t "rhizome-cloud-${svc}:$SOURCE_COMMIT" source
+          done
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.RHIZOME_CLOUD_DEPLOY_ROLE_ARN }}
@@ -139,7 +142,7 @@ jobs:
             svc="${spec%%:*}"
             repo="${spec#*:}"
             if ! aws ecr describe-images --repository-name "${repo#*/}" --image-ids "imageTag=$IMAGE_TAG" >/dev/null 2>&1; then
-              docker build --platform linux/arm64 -f "source/services/rhizome-cloud/Dockerfile.${svc}" --build-arg "VERSION=$IMAGE_TAG" -t "$repo:$IMAGE_TAG" source
+              docker tag "rhizome-cloud-${svc}:$IMAGE_TAG" "$repo:$IMAGE_TAG"
               docker push "$repo:$IMAGE_TAG"
             fi
           done

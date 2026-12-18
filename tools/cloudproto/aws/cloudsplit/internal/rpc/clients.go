@@ -26,11 +26,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-// RouterClient calls cloudrouter's internal /internal/router/ensure endpoint.
+// RouterClient calls cloudrouter's internal VPC endpoints and E2E relay paths.
 type RouterClient struct {
-	BaseURL string
-	Secret  string
-	HTTP    *http.Client
+	BaseURL            string
+	Secret             string
+	Origin             string
+	OriginVerifySecret string
+	HTTP               *http.Client
 }
 
 func (c *RouterClient) EnsureVault(ctx context.Context, vault string) (wire.ActiveAssignment, error) {
@@ -39,6 +41,52 @@ func (c *RouterClient) EnsureVault(ctx context.Context, vault string) (wire.Acti
 		return wire.ActiveAssignment{}, err
 	}
 	return resp.Assignment, nil
+}
+
+func (c *RouterClient) SignModelTurn(ctx context.Context, req wire.SignModelTurnRequest) ([]byte, error) {
+	var resp wire.SignModelTurnResponse
+	if err := postJSON(ctx, c.httpClient(), c.BaseURL+"/internal/router/sign-model-turn", c.Secret, req, &resp); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(resp.Signature)
+}
+
+func (c *RouterClient) E2EPost(ctx context.Context, path string, body any, out any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	endpoint := strings.TrimRight(c.BaseURL, "/") + path
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.Origin != "" {
+		host := strings.TrimPrefix(c.Origin, "https://")
+		req.Host = host
+		req.Header.Set("Origin", c.Origin)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("CloudFront-Forwarded-Proto", "https")
+	}
+	if c.OriginVerifySecret != "" {
+		req.Header.Set(wire.HeaderOriginVerify, c.OriginVerifySecret)
+	}
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusForbidden {
+			return hosted.ErrDenied
+		}
+		if resp.StatusCode == http.StatusConflict {
+			return hosted.ErrStale
+		}
+		return fmt.Errorf("router E2E %s failed with status %d", path, resp.StatusCode)
+	}
+	return wire.DecodeStrictJSON(resp.Body, wire.MaxInternalBodyBytes, out)
 }
 
 func (c *RouterClient) httpClient() *http.Client {
@@ -136,6 +184,31 @@ func (c *IssuerClient) SignOpen(ctx context.Context, p readerwire.OpenParamsV2, 
 		CiphertextHash:        base64.StdEncoding.EncodeToString(p.CiphertextHash[:]),
 		CiphertextLen:         p.CiphertextLen,
 		HandshakeNonce:        base64.StdEncoding.EncodeToString(p.HandshakeNonce[:]),
+	}, &resp)
+	if err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(resp.Signature)
+}
+
+func (c *IssuerClient) SignModelTurnGrant(ctx context.Context, p readerwire.GrantParamsV2) ([]byte, error) {
+	var resp wire.SignatureResponse
+	err := postJSON(ctx, c.httpClient(), c.BaseURL+"/internal/issuer/sign-model-turn", c.Secret, wire.SignModelTurnGrantRequest{
+		Run:              p.Run,
+		Vault:            p.Vault,
+		Revision:         p.Revision,
+		Lease:            p.Lease,
+		Generation:       p.Generation,
+		SessionID:        p.SessionID,
+		RecipientKeyHash: base64.StdEncoding.EncodeToString(p.RecipientKeyHash[:]),
+		Subject:          p.Subject,
+		Operation:        p.Operation,
+		Seq:              p.Seq,
+		RequestDigest:    base64.StdEncoding.EncodeToString(p.RequestDigest[:]),
+		SessionNonce:     base64.StdEncoding.EncodeToString(p.SessionNonce[:]),
+		RequestNonce:     base64.StdEncoding.EncodeToString(p.RequestNonce[:]),
+		IssuedAtMS:       p.IssuedAtMS,
+		ExpiresAtMS:      p.ExpiresAtMS,
 	}, &resp)
 	if err != nil {
 		return nil, err

@@ -36,22 +36,35 @@ type wrappedProductionGuest struct {
 }
 
 type wrappedPool struct {
-	inner *singleGuestPool
+	inner        *singleGuestPool
+	replaceCalls []bool
+	activeCount  int
 }
 
 type wrappedClaim struct {
 	hosted.Claim
 	guest *wrappedProductionGuest
+	pool  *wrappedPool
 }
 
 func (c *wrappedClaim) Guest() hosted.Guest { return c.guest }
+func (c *wrappedClaim) Release() error {
+	c.pool.activeCount--
+	return c.Claim.Release()
+}
 
 func (p *wrappedPool) Acquire(ctx context.Context, vault string, replace bool) (hosted.Claim, error) {
+	p.replaceCalls = append(p.replaceCalls, replace)
+	// S6: Mimic fixed-capacity warmpool reserving the final spare slot for replace=true.
+	if p.activeCount > 0 && !replace {
+		return nil, hosted.ErrCapacity
+	}
 	cl, err := p.inner.Acquire(ctx, vault, replace)
 	if err != nil {
 		return nil, err
 	}
-	return &wrappedClaim{Claim: cl, guest: &wrappedProductionGuest{Client: cl.Guest().(*readerclient.Client)}}, nil
+	p.activeCount++
+	return &wrappedClaim{Claim: cl, guest: &wrappedProductionGuest{Client: cl.Guest().(*readerclient.Client)}, pool: p}, nil
 }
 
 func (p *wrappedPool) Maintain(ctx context.Context) ([]string, error) { return p.inner.Maintain(ctx) }
@@ -250,6 +263,9 @@ func TestSecurityRegressionsS1S3S4S5S6(t *testing.T) {
 	if status2.Generation != 2 || status2.Revision != "rev-2" {
 		t.Fatalf("S6 violated: /status stayed on old revision: %+v", status2)
 	}
+	if len(pool.replaceCalls) != 2 || pool.replaceCalls[0] != false || pool.replaceCalls[1] != true {
+		t.Fatalf("S6 violated: expected Acquire replace=[false, true], got %v", pool.replaceCalls)
+	}
 
 	// S6: Malicious router returning spoofed assignment must NOT be signed by cloudpolicy.
 	spoofPol, err := policy.New(policy.Config{
@@ -301,6 +317,59 @@ func TestSecurityRegressionsS1S3S4S5S6(t *testing.T) {
 	if forgedDeliver.StatusCode != http.StatusForbidden {
 		t.Fatalf("S3 violated: arbitrary caller-chosen permitId got %d, want 403", forgedDeliver.StatusCode)
 	}
+
+	// S4 (interval test): Publish rev-3 in DynamoDB while rev-2 remains the active assignment.
+	// Deny access specifically for rev-2 while allowing rev-3. /deliver MUST authorize the
+	// active assignment's revision (rev-2), NOT the newly published head (rev-3), and return 403!
+	permRev2Resp := callPol(http.MethodPost, "/api/vaults/"+vaultID+"/permit", map[string]any{
+		"generation":    status2.Manifest.Generation,
+		"e2eSessionId":  "e2e-sess-s4-interval",
+		"op":            readerwire.ActionSearch,
+		"seq":           1,
+		"requestDigest": base64.StdEncoding.EncodeToString(digest[:]),
+		"requestNonce":  base64.StdEncoding.EncodeToString(nonce[:]),
+	})
+	if permRev2Resp.StatusCode != http.StatusOK {
+		t.Fatalf("mint permit for S4 interval test: %d", permRev2Resp.StatusCode)
+	}
+	var permRev2Out struct {
+		OuterPermit wire.OuterPermit `json:"outerPermit"`
+	}
+	_ = json.NewDecoder(permRev2Resp.Body).Decode(&permRev2Out)
+	permRev2Resp.Body.Close()
+
+	// Publish rev-3 while leaving active assignment on rev-2.
+	if err := assignments.PutRevision(context.Background(), wire.PublishedRevision{
+		Vault: vaultID, Revision: "rev-3", Generation: 3, S3Key: "objects/vault-reg/rev-3.sealed",
+		CiphertextSHA256: "0000000000000000000000000000000000000000000000000000000000000000", CiphertextLen: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	access.mu.Lock()
+	access.deniedRev = "rev-2"
+	access.mu.Unlock()
+
+	rev2KeyAAD := readerwire.E2EResponseKeyAAD(vaultID, status2.Manifest.Revision, status2.Manifest.Lease, status2.Manifest.Generation, "e2e-sess-s4-interval", bundleDigest, 1, digest, nonce)
+	rev2SealedGate, err := readerwire.SealForDeliveryGate(gatePriv.PublicKey(), rev2KeyAAD, []byte("wrapped-browser-key-bytes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	intervalDeliver := callPol(http.MethodPost, "/api/vaults/"+vaultID+"/deliver", map[string]any{
+		"permitId":      permRev2Out.OuterPermit.PermitID,
+		"generation":    status2.Manifest.Generation,
+		"e2eSessionId":  "e2e-sess-s4-interval",
+		"seq":           1,
+		"requestDigest": base64.StdEncoding.EncodeToString(digest[:]),
+		"requestNonce":  base64.StdEncoding.EncodeToString(nonce[:]),
+		"wrappedKey":    base64.StdEncoding.EncodeToString(rev2SealedGate),
+	})
+	intervalDeliver.Body.Close()
+	if intervalDeliver.StatusCode != http.StatusForbidden {
+		t.Fatalf("S4 violated: /deliver authorized rev-3 instead of active rev-2: got %d, want 403", intervalDeliver.StatusCode)
+	}
+	access.mu.Lock()
+	access.deniedRev = ""
+	access.mu.Unlock()
 
 	// S4: Mint a real permit, then cut over the assignment to rev-3 BEFORE /deliver ->
 	// DeliveryGate MUST reject the obsolete assignment with 409 Conflict.

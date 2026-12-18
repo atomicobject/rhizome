@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { build } from "vite";
+import { validateVerifierPubKey } from "./verifierKey.mjs";
 
 const verifierPubKey = (process.env.RHIZOME_VERIFIER_PUBKEY ?? "").trim();
 
@@ -14,13 +15,8 @@ if (requirePinned && verifierPubKey === "") {
 let verifierPubKeySHA256 = "";
 
 if (verifierPubKey !== "") {
-  const raw = Buffer.from(verifierPubKey, "base64");
-
-  if (raw.length !== 65 || raw[0] !== 0x04) {
-    throw new Error("RHIZOME_VERIFIER_PUBKEY must be a base64 65-byte uncompressed P-256 key");
-  }
-
-  verifierPubKeySHA256 = createHash("sha256").update(raw).digest("hex");
+  const validated = await validateVerifierPubKey(verifierPubKey);
+  verifierPubKeySHA256 = validated.sha256;
 }
 
 await build({

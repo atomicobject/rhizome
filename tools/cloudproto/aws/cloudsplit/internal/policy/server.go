@@ -43,9 +43,10 @@ type Catalog interface {
 	Remove(context.Context, string, string) error
 }
 
-// AccessChecker verifies live upstream repository read permission for subject+vault.
+// AccessChecker verifies live upstream repository read permission for
+// subject+vault at an explicit revision (never an independently fetched head).
 type AccessChecker interface {
-	CheckAccess(ctx context.Context, subject string, vault vaultcatalog.Vault) error
+	CheckAccess(ctx context.Context, subject string, vault vaultcatalog.Vault, revision string) error
 }
 
 // AssignmentEnsurer asks cloudrouter (over internal VPC RPC) to wake or warm
@@ -54,10 +55,17 @@ type AssignmentEnsurer interface {
 	EnsureVault(ctx context.Context, vault string) (wire.ActiveAssignment, error)
 }
 
+// ModelRouterTransport relays opaque E2E read frames and 32-byte model-turn
+// signing digests to the attested Nitro VM through cloudrouter.
+type ModelRouterTransport interface {
+	E2EPost(ctx context.Context, path string, body any, out any) error
+	SignModelTurn(ctx context.Context, req wire.SignModelTurnRequest) ([]byte, error)
+}
+
 // ChatService executes single-turn note questions through the Model Broker when
 // chat is explicitly configured and consented for a vault.
 type ChatService interface {
-	Ask(ctx context.Context, subject string, vault vaultcatalog.Vault, generation uint64, handle, question string) (string, error)
+	Ask(ctx context.Context, session cloudauth.Session, vault vaultcatalog.Vault, assign wire.ActiveAssignment, handle, question string) (string, error)
 }
 
 // Config configures the cloudpolicy HTTP service.
@@ -71,6 +79,7 @@ type Config struct {
 	Assignments        store.AssignmentStore
 	Ensurer            AssignmentEnsurer
 	Model              modelcall.Client
+	ModelRouter        ModelRouterTransport
 	Chat               ChatService
 
 	PolicyPriv   ed25519.PrivateKey
@@ -252,7 +261,7 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, session clouda
 			"email":                 session.Email,
 			"login":                 session.Login,
 			"linked":                session.GitHubID > 0,
-			"chatAvailable":         s.cfg.Model != nil && s.cfg.Chat != nil,
+			"chatAvailable":         s.chatEnabled(),
 			"e2e":                   true,
 			"bundleDigest":          s.cfg.BundleDigest,
 			"releaseVerifierPubKey": base64.StdEncoding.EncodeToString(pubRaw),

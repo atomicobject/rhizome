@@ -42,6 +42,44 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		wire.WriteJSON(w, http.StatusOK, wire.EnsureVaultResponse{Assignment: assign})
 		return
 	}
+	if r.URL.Path == "/internal/router/sign-model-turn" && r.Method == http.MethodPost {
+		if !wire.CheckInternalAuth(r, s.cfg.InternalAuthSecret) {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		var req wire.SignModelTurnRequest
+		if err := wire.DecodeStrictJSON(r.Body, 4096, &req); err != nil ||
+			readerwire.ValidateLabel(req.Vault) != nil ||
+			req.Generation == 0 ||
+			readerwire.ValidateLabel(req.Lease) != nil ||
+			strings.TrimSpace(req.Subject) == "" {
+			fail(w, wire.ErrInvalid)
+			return
+		}
+		digestRaw, err := readerwire.DecodeBase64Exact(req.Digest, 32)
+		if err != nil {
+			fail(w, wire.ErrInvalid)
+			return
+		}
+		var digest [32]byte
+		copy(digest[:], digestRaw)
+		s.mu.Lock()
+		vc := s.active[req.Vault]
+		s.mu.Unlock()
+		if vc == nil || !vc.client.Alive() || vc.assignment.Generation != req.Generation || vc.assignment.Lease != req.Lease {
+			fail(w, hosted.ErrStale)
+			return
+		}
+		sig, err := vc.client.SignModelTurn(r.Context(), req.Subject, digest, func(context.Context) error { return nil })
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		wire.WriteJSON(w, http.StatusOK, wire.SignModelTurnResponse{
+			Signature: base64.StdEncoding.EncodeToString(sig),
+		})
+		return
+	}
 
 	if !s.edge.ValidateRequest(r) || !s.edge.ValidateSameOrigin(r) {
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)

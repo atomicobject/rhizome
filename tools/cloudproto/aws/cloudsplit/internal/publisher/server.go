@@ -175,6 +175,10 @@ func (d *DirectIssuerAdapter) SignOpen(ctx context.Context, p readerwire.OpenPar
 	return d.s.signOpen(ctx, p)
 }
 
+func (d *DirectIssuerAdapter) SignModelTurnGrant(ctx context.Context, p readerwire.GrantParamsV2) ([]byte, error) {
+	return d.s.signModelTurnGrant(ctx, p)
+}
+
 func (d *DirectIssuerAdapter) Attest(_ context.Context, _, _ string, _, _, _ []byte) error {
 	return hosted.ErrDenied
 }
@@ -360,4 +364,20 @@ func (s *Server) signOpen(ctx context.Context, p readerwire.OpenParamsV2) ([]byt
 		return nil, err
 	}
 	return ed25519.Sign(s.cfg.IssuerPriv, readerwire.OpenTranscriptV2(p)), nil
+}
+
+// signModelTurnGrant authorizes ONLY ActionModelTurn grants (never plaintext
+// read/search/browse) bound to the currently active attested assignment.
+func (s *Server) signModelTurnGrant(ctx context.Context, p readerwire.GrantParamsV2) ([]byte, error) {
+	if p.Run != s.cfg.Run || p.Operation != readerwire.ActionModelTurn || p.Seq == 0 ||
+		p.IssuedAtMS <= 0 || p.ExpiresAtMS <= p.IssuedAtMS ||
+		p.ExpiresAtMS-p.IssuedAtMS > readerwire.MaxGrantTTL.Milliseconds() {
+		return nil, hosted.ErrDenied
+	}
+	assign, err := s.cfg.Assignments.GetAssignment(ctx, p.Vault)
+	if err != nil || assign.Vault != p.Vault || assign.Revision != p.Revision ||
+		assign.Lease != p.Lease || assign.Generation != p.Generation {
+		return nil, hosted.ErrDenied
+	}
+	return ed25519.Sign(s.cfg.IssuerPriv, readerwire.GrantTranscriptV2(p)), nil
 }

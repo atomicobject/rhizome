@@ -240,14 +240,17 @@ func (f fakeCatalog) Consent(context.Context, string, string, bool) (vaultcatalo
 func (f fakeCatalog) Remove(context.Context, string, string) error { return nil }
 
 type toggleAccess struct {
-	mu      sync.Mutex
-	allowed bool
+	mu          sync.Mutex
+	allowed     bool
+	deniedRev   string
+	checkedRevs []string
 }
 
-func (a *toggleAccess) CheckAccess(context.Context, string, vaultcatalog.Vault) error {
+func (a *toggleAccess) CheckAccess(_ context.Context, _ string, _ vaultcatalog.Vault, revision string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.allowed {
+	a.checkedRevs = append(a.checkedRevs, revision)
+	if !a.allowed || (a.deniedRev != "" && revision == a.deniedRev) {
 		return hosted.ErrDenied
 	}
 	return nil

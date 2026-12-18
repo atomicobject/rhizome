@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { validateVerifierPubKey } from "./verifierKey.mjs";
 
 import {
   DIR_B2G,
@@ -745,4 +746,14 @@ test("encryptRequest rejects reusing a request sequence to prevent AES-GCM nonce
   // Fresh sequence numbers continue to work cleanly.
   const second = await encryptRequest(session, { seq: 2, permit, value: "query-b" });
   assert.equal(second.seq, 2);
+});
+
+test("S16: build-time verifier key validator rejects off-curve P-256 points (0x04 + zeros)", async () => {
+  const offCurve = Buffer.concat([Buffer.from([0x04]), Buffer.alloc(64, 0)]).toString("base64");
+  await assert.rejects(() => validateVerifierPubKey(offCurve), /valid P-256 curve point/);
+
+  const validKP = await generateSignKeyPair();
+  const res = await validateVerifierPubKey(bytesToBase64(validKP.rawPub));
+  assert.equal(res.raw.length, 65);
+  assert.match(res.sha256, /^[0-9a-f]{64}$/);
 });

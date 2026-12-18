@@ -2,9 +2,10 @@
 """Deploy an existing Rhizome Cloud stack safely via CloudFormation change sets.
 
 Preserves out-of-band account parameters/secrets, rejects unsafe replacements
-of stateful resources (including PublisherInstance), archives versioned release
-manifests & web/cloud/dist bundles for atomic rollback, updates cloudpublisher
-in place via SSM, invalidates CloudFront, and smoke-tests the CloudFront origin.
+of stateful resources (including PublisherInstance), verifies live EIF/runtime
+bundle_digest pins before deploying UI changes, publishes exact manifest-checked
+assets (entry points & release-meta.json last), rolls out cloudpublisher via its
+parameterized SSM document, invalidates CloudFront, and smoke-tests HTTPS.
 """
 
 import argparse
@@ -20,7 +21,8 @@ import urllib.request
 CLOUD_INPUT_PATHS = (
     "go.mod",
     "go.sum",
-    "pkg/fileio",
+    "pkg",
+    "vendor",
     "tools/cloudproto/aws/cloudsplit",
     "tools/cloudproto/aws/direct",
     "tools/cloudproto/aws/nitropool",
@@ -38,6 +40,7 @@ CLOUD_INPUT_PATHS = (
     "web/package-lock.json",
 )
 SHA_RE = re.compile(r"[a-f0-9]{40}")
+DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 
 ALLOWED_CHANGE_RESOURCES = {
     "PolicyTaskDefinition",
@@ -57,7 +60,6 @@ ALLOWED_CHANGE_RESOURCES = {
     "PublisherTargetGroup",
     "PublisherAlbListener",
     "PublisherVpcOrigin",
-    "PublisherInstance",
 }
 
 FORBIDDEN_REPLACE_RESOURCES = {
@@ -146,6 +148,65 @@ def fetch_live_release_meta(assets_bucket):
         return None
 
 
+def verify_bundle_digest_pin(outputs, bundle_digest):
+    """Fail closed if the stack's live EIF/runtime config pins a different bundle_digest (S15)."""
+    if not DIGEST_RE.fullmatch(bundle_digest or ""):
+        raise ValueError(f"invalid bundle_digest: {bundle_digest!r}")
+    for key in ("PolicyConfigParam", "PublisherConfigParam"):
+        param_name = outputs.get(key, "")
+        if not param_name:
+            continue
+        out = aws("ssm", "get-parameter", "--name", param_name)
+        raw_val = out.get("Parameter", {}).get("Value", "").strip()
+        if not raw_val or raw_val == "{}":
+            continue
+        cfg = json.loads(raw_val)
+        pinned = (cfg.get("bundle_digest") or "").strip()
+        if pinned and pinned != bundle_digest:
+            raise ValueError(
+                f"{key} pins bundle_digest={pinned}, which does not match release bundle_digest={bundle_digest}; "
+                "rebuild and pin the measured Nitro EIF (PCR0) and update runtime config + vault KMS policies before deploying UI changes"
+            )
+
+
+def load_and_verify_bundle_manifest(dist_path):
+    """Parse bundle-manifest.json and verify every listed file's SHA-256 on disk."""
+    manifest_path = dist_path / "bundle-manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError(f"missing compiled {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    bundle_digest = manifest.get("bundle_digest", "")
+    if not DIGEST_RE.fullmatch(bundle_digest):
+        raise ValueError(f"invalid bundle_digest in {manifest_path}")
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError(f"bundle-manifest.json has no file entries: {manifest_path}")
+
+    bundle_hash = hashlib.sha256()
+    verified_paths = []
+    for rec in sorted(files, key=lambda r: r["path"]):
+        rel = rec["path"]
+        want_sha = rec["sha256"]
+        target = dist_path / rel
+        if not target.is_file():
+            raise ValueError(f"bundle-manifest entry missing on disk: {rel}")
+        got_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+        if got_sha != want_sha:
+            raise ValueError(f"SHA-256 mismatch for {rel}: got {got_sha}, want {want_sha}")
+        bundle_hash.update(rel.encode("utf-8"))
+        bundle_hash.update(b"\x00")
+        bundle_hash.update(got_sha.encode("utf-8"))
+        bundle_hash.update(b"\n")
+        verified_paths.append(rel)
+
+    computed_digest = "sha256:" + bundle_hash.hexdigest()
+    if computed_digest != bundle_digest:
+        raise ValueError(f"bundle_digest mismatch: computed {computed_digest}, manifest {bundle_digest}")
+    if "index.html" not in verified_paths:
+        raise ValueError("bundle-manifest.json missing index.html entry")
+    return manifest, bundle_digest, verified_paths
+
+
 def check_unchanged(stack_name, repo_root, source_commit, verifier_pubkey="", github_output=None):
     stack = aws("cloudformation", "describe-stacks", "--stack-name", stack_name)["Stacks"][0]
     params = stack_params(stack)
@@ -156,14 +217,16 @@ def check_unchanged(stack_name, repo_root, source_commit, verifier_pubkey="", gi
         want_fp = tree_fingerprint(repo_root, source_commit, verifier_pubkey)
         live_fp = tree_fingerprint(repo_root, live_tag, verifier_pubkey)
         meta = fetch_live_release_meta(outputs.get("AssetsBucketName", "")) if outputs.get("AssetsBucketName") else None
+        meta_digest = meta.get("bundle_digest", "") if isinstance(meta, dict) else ""
         meta_matches = (
             isinstance(meta, dict)
             and meta.get("image_tag") == live_tag
             and meta.get("verifier_pubkey_sha256", "") == verifier_key_hash(verifier_pubkey)
+            and bool(DIGEST_RE.fullmatch(meta_digest))
         )
         if want_fp == live_fp and meta_matches and outputs.get("CloudFrontOrigin"):
             try:
-                smoke_test_https(outputs["CloudFrontOrigin"])
+                smoke_test_https(outputs["CloudFrontOrigin"], expected_bundle_digest=meta_digest)
                 unchanged = True
             except Exception as exc:
                 print(f"Live HTTPS smoke check failed during unchanged check: {exc}")
@@ -184,18 +247,41 @@ def wait_for_stack(stack_name, deadline, sleep=time.sleep, clock=time.monotonic)
     raise TimeoutError("CloudFormation stack did not settle")
 
 
+def s3_put_file(local_path, s3_uri, cache_control=None):
+    cmd = ["aws", "s3", "cp", str(local_path), s3_uri, "--no-cli-pager"]
+    if cache_control:
+        cmd.extend(["--cache-control", cache_control])
+    subprocess.run(cmd, check=True)
+
+
+def publish_verified_directory(dist_path, verified_paths, bucket, release_meta):
+    """Upload hashed assets FIRST, then manifest + index.html, then release-meta.json LAST (S31/S32)."""
+    non_entry = [p for p in verified_paths if p != "index.html"]
+    for rel in non_entry:
+        cc = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "no-cache"
+        s3_put_file(dist_path / rel, f"s3://{bucket}/{rel}", cache_control=cc)
+
+    # Switch entry points ONLY after all referenced assets exist in S3.
+    s3_put_file(dist_path / "bundle-manifest.json", f"s3://{bucket}/bundle-manifest.json", cache_control="no-cache")
+    s3_put_file(dist_path / "index.html", f"s3://{bucket}/index.html", cache_control="no-cache")
+
+    # Publish release-meta.json LAST so a partial upload never claims the new release is live.
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
+        json.dump(release_meta, tmp, indent=2, sort_keys=True)
+        tmp.write("\n")
+        tmp_path = Path(tmp.name)
+    try:
+        s3_put_file(tmp_path, f"s3://{bucket}/release-meta.json", cache_control="no-cache")
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def sync_assets_and_invalidate(outputs, dist_dir, image_tag, deployment_id, verifier_pubkey=""):
     bucket = outputs["AssetsBucketName"]
     objects_bucket = outputs.get("ObjectsBucketName", "")
     dist_id = outputs["DistributionId"]
     dist_path = Path(dist_dir)
-    bundle_manifest_path = dist_path / "bundle-manifest.json"
-    if not bundle_manifest_path.is_file():
-        raise ValueError(f"missing compiled {bundle_manifest_path}")
-    bundle_manifest = json.loads(bundle_manifest_path.read_text(encoding="utf-8"))
-    bundle_digest = bundle_manifest.get("bundle_digest", "")
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", bundle_digest):
-        raise ValueError(f"invalid bundle_digest in {bundle_manifest_path}")
+    _, bundle_digest, verified_paths = load_and_verify_bundle_manifest(dist_path)
 
     release_meta = {
         "image_tag": image_tag,
@@ -207,42 +293,21 @@ def sync_assets_and_invalidate(outputs, dist_dir, image_tag, deployment_id, veri
         "publisher_image": f"{outputs.get('PublisherRepositoryUri', '')}:{image_tag}",
     }
 
-    # Archive versioned web bundle + manifest in ObjectsBucket so rollback restores UI atomically.
+    # Archive exact versioned web bundle + manifest in ObjectsBucket before touching live bucket.
     if objects_bucket:
-        subprocess.run(
-            ["aws", "s3", "sync", str(dist_path), f"s3://{objects_bucket}/releases/{image_tag}/web/", "--delete", "--no-cli-pager"],
-            check=True,
-        )
+        for rel in verified_paths:
+            s3_put_file(dist_path / rel, f"s3://{objects_bucket}/releases/{image_tag}/web/{rel}")
+        s3_put_file(dist_path / "bundle-manifest.json", f"s3://{objects_bucket}/releases/{image_tag}/web/bundle-manifest.json")
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
             json.dump(release_meta, tmp, indent=2, sort_keys=True)
             tmp.write("\n")
             tmp_path = Path(tmp.name)
         try:
-            subprocess.run(
-                ["aws", "s3", "cp", str(tmp_path), f"s3://{objects_bucket}/releases/{image_tag}/release-manifest.json", "--no-cli-pager"],
-                check=True,
-            )
-            subprocess.run(
-                ["aws", "s3", "cp", str(tmp_path), f"s3://{bucket}/release-meta.json", "--no-cli-pager"],
-                check=True,
-            )
+            s3_put_file(tmp_path, f"s3://{objects_bucket}/releases/{image_tag}/release-manifest.json")
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    subprocess.run(
-        [
-            "aws",
-            "s3",
-            "sync",
-            str(dist_path),
-            f"s3://{bucket}/",
-            "--delete",
-            "--exclude",
-            "release-meta.json",
-            "--no-cli-pager",
-        ],
-        check=True,
-    )
+    publish_verified_directory(dist_path, verified_paths, bucket, release_meta)
     aws(
         "cloudfront",
         "create-invalidation",
@@ -253,47 +318,47 @@ def sync_assets_and_invalidate(outputs, dist_dir, image_tag, deployment_id, veri
         "/bundle-manifest.json",
         "/release-meta.json",
     )
+    return bundle_digest
 
 
 def restore_release_assets(outputs, image_tag):
-    """Restore archived versioned web/cloud/dist + release-meta.json during image rollback."""
+    """Restore exact archived objects, verify SHA-256 digests, and switch entry points last (S31)."""
     bucket = outputs["AssetsBucketName"]
     objects_bucket = outputs["ObjectsBucketName"]
     dist_id = outputs["DistributionId"]
-    manifest_raw = subprocess.run(
-        ["aws", "s3", "cp", f"s3://{objects_bucket}/releases/{image_tag}/release-manifest.json", "-", "--no-cli-pager"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    manifest = json.loads(manifest_raw)
-    if manifest.get("image_tag") != image_tag:
-        raise ValueError("archived release-manifest image_tag mismatch")
-    subprocess.run(
-        [
-            "aws",
-            "s3",
-            "sync",
-            f"s3://{objects_bucket}/releases/{image_tag}/web/",
-            f"s3://{bucket}/",
-            "--delete",
-            "--exclude",
-            "release-meta.json",
-            "--no-cli-pager",
-        ],
-        check=True,
-    )
-    subprocess.run(
-        [
-            "aws",
-            "s3",
-            "cp",
-            f"s3://{objects_bucket}/releases/{image_tag}/release-manifest.json",
-            f"s3://{bucket}/release-meta.json",
-            "--no-cli-pager",
-        ],
-        check=True,
-    )
+    with tempfile.TemporaryDirectory() as tmpdir:
+        stage = Path(tmpdir)
+        manifest_file = stage / "release-manifest.json"
+        subprocess.run(
+            ["aws", "s3", "cp", f"s3://{objects_bucket}/releases/{image_tag}/release-manifest.json", str(manifest_file), "--no-cli-pager"],
+            check=True,
+        )
+        release_meta = json.loads(manifest_file.read_text(encoding="utf-8"))
+        if release_meta.get("image_tag") != image_tag:
+            raise ValueError("archived release-manifest image_tag mismatch")
+
+        web_dir = stage / "web"
+        web_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["aws", "s3", "cp", f"s3://{objects_bucket}/releases/{image_tag}/web/bundle-manifest.json", str(web_dir / "bundle-manifest.json"), "--no-cli-pager"],
+            check=True,
+        )
+        bm = json.loads((web_dir / "bundle-manifest.json").read_text(encoding="utf-8"))
+        for rec in bm.get("files", []):
+            rel = rec["path"]
+            dst = web_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                ["aws", "s3", "cp", f"s3://{objects_bucket}/releases/{image_tag}/web/{rel}", str(dst), "--no-cli-pager"],
+                check=True,
+            )
+
+        _, bundle_digest, verified_paths = load_and_verify_bundle_manifest(web_dir)
+        if bundle_digest != release_meta.get("bundle_digest"):
+            raise ValueError("archived bundle_digest does not match release-manifest.json")
+        verify_bundle_digest_pin(outputs, bundle_digest)
+        publish_verified_directory(web_dir, verified_paths, bucket, release_meta)
+
     aws(
         "cloudfront",
         "create-invalidation",
@@ -304,6 +369,7 @@ def restore_release_assets(outputs, image_tag):
         "/bundle-manifest.json",
         "/release-meta.json",
     )
+    return bundle_digest
 
 
 def rollout_publisher_in_place(outputs, image_tag, deadline, sleep=time.sleep, clock=time.monotonic):
@@ -312,26 +378,29 @@ def rollout_publisher_in_place(outputs, image_tag, deadline, sleep=time.sleep, c
         return
     if not SHA_RE.fullmatch(image_tag):
         raise ValueError("image_tag must be a 40-char lowercase SHA")
+    doc_name = outputs.get("PublisherRolloutDocumentName", "")
+    if not doc_name:
+        raise ValueError("missing PublisherRolloutDocumentName stack output")
     cmd_out = aws(
         "ssm",
         "send-command",
         "--instance-ids",
         instance_id,
         "--document-name",
-        "AWS-RunShellScript",
+        doc_name,
         "--parameters",
-        json.dumps(
-            {
-                "commands": [
-                    f"echo '{image_tag}' > /etc/rhizome-publisher.tag",
-                    "systemctl restart rhizome-cloudpublisher.service",
-                ]
-            }
-        ),
+        json.dumps({"ImageTag": [image_tag]}),
     )
     command_id = cmd_out["Command"]["CommandId"]
     while clock() < deadline:
-        inv = aws("ssm", "get-command-invocation", "--command-id", command_id, "--instance-id", instance_id)
+        try:
+            inv = aws("ssm", "get-command-invocation", "--command-id", command_id, "--instance-id", instance_id)
+        except subprocess.CalledProcessError as exc:
+            err_text = (exc.stderr or "") + (exc.stdout or "")
+            if "InvocationDoesNotExist" in err_text:
+                sleep(5)
+                continue
+            raise
         status = inv.get("Status", "")
         if status == "Success":
             return
@@ -341,7 +410,7 @@ def rollout_publisher_in_place(outputs, image_tag, deadline, sleep=time.sleep, c
     raise TimeoutError("Timed out waiting for publisher in-place SSM rollout")
 
 
-def smoke_test_https(origin):
+def smoke_test_https(origin, expected_bundle_digest=""):
     req = urllib.request.Request(origin + "/", method="GET")
     with urllib.request.urlopen(req, timeout=20) as resp:
         if resp.status != 200:
@@ -349,7 +418,20 @@ def smoke_test_https(origin):
         body = resp.read(4096).decode("utf-8", errors="replace")
         if "<html" not in body.lower():
             raise ValueError("CloudFront origin did not serve index.html")
-    print(f"Smoke test passed: {origin}/ returned 200 OK")
+
+    mreq = urllib.request.Request(origin + "/bundle-manifest.json", method="GET")
+    with urllib.request.urlopen(mreq, timeout=20) as mresp:
+        if mresp.status != 200:
+            raise ValueError(f"CloudFront /bundle-manifest.json returned HTTP {mresp.status}")
+        manifest = json.loads(mresp.read(256 * 1024).decode("utf-8"))
+        got_digest = manifest.get("bundle_digest", "")
+        if not DIGEST_RE.fullmatch(got_digest):
+            raise ValueError(f"CloudFront /bundle-manifest.json invalid bundle_digest: {got_digest!r}")
+        if expected_bundle_digest and got_digest != expected_bundle_digest:
+            raise ValueError(
+                f"CloudFront /bundle-manifest.json digest mismatch: got {got_digest}, want {expected_bundle_digest}"
+            )
+    print(f"Smoke test passed: {origin}/ returned 200 OK (bundle_digest={got_digest})")
 
 
 def deploy_stack(
@@ -368,6 +450,14 @@ def deploy_stack(
         raise ValueError("image_tag must be a 40-char lowercase commit SHA")
     stack = aws("cloudformation", "describe-stacks", "--stack-name", stack_name)["Stacks"][0]
     params = stack_params(stack)
+    pre_outputs = stack_outputs(stack)
+
+    # S15: Fail closed BEFORE mutating stack or S3 if UI bundle_digest drifted from live EIF/runtime pin.
+    expected_digest = ""
+    if assets_dir:
+        _, expected_digest, _ = load_and_verify_bundle_manifest(Path(assets_dir))
+        verify_bundle_digest_pin(pre_outputs, expected_digest)
+
     overrides = []
     for key in sorted(params):
         if key == "ImageTag":
@@ -444,11 +534,11 @@ def deploy_stack(
     outputs = stack_outputs(final_stack)
     rollout_publisher_in_place(outputs, image_tag, deadline, sleep=sleep, clock=clock)
     if assets_dir:
-        sync_assets_and_invalidate(outputs, Path(assets_dir), image_tag, deployment_id, verifier_pubkey=verifier_pubkey)
+        expected_digest = sync_assets_and_invalidate(outputs, Path(assets_dir), image_tag, deployment_id, verifier_pubkey=verifier_pubkey)
     elif restore_assets:
-        restore_release_assets(outputs, image_tag)
+        expected_digest = restore_release_assets(outputs, image_tag)
     if outputs.get("CloudFrontOrigin"):
-        smoke_test_https(outputs["CloudFrontOrigin"])
+        smoke_test_https(outputs["CloudFrontOrigin"], expected_bundle_digest=expected_digest)
 
 
 def main():

@@ -57,6 +57,7 @@ type e2eGuestClient interface {
 	hosted.Guest
 	E2EHandshake(ctx context.Context, req readerclient.E2EHandshakeRequest, check hosted.Authorize) (readerclient.E2EHandshakeResponse, error)
 	E2ERelay(ctx context.Context, req readerclient.E2ERelayRequest, check hosted.Authorize) (readerclient.E2ERelayResponse, error)
+	SignModelTurn(ctx context.Context, subject string, digest [32]byte, authorize func(context.Context) error) ([]byte, error)
 }
 
 type vaultClaim struct {
@@ -211,7 +212,11 @@ func (s *Server) EnsureVault(ctx context.Context, vault string) (wire.ActiveAssi
 		return wire.ActiveAssignment{}, hosted.ErrDenied
 	}
 
-	claim, err := s.cfg.Pool.Acquire(ctx, vault, false)
+	// S6: When an existing claim is already held for vault (revision cutover or
+	// dead-claim replacement), pass replacing=true so fixed-capacity warmpool
+	// allows acquiring the spare slot reserved for replacements.
+	replacing := cur != nil
+	claim, err := s.cfg.Pool.Acquire(ctx, vault, replacing)
 	if err != nil {
 		return wire.ActiveAssignment{}, err
 	}

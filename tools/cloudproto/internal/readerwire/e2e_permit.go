@@ -97,7 +97,7 @@ func VerifyE2EPermit(policyPub ed25519.PublicKey, permit E2EPermit) (E2EPermitPa
 		ValidateToken(permit.E2ESessionID) != nil {
 		return E2EPermitParams{}, ErrInvalidInput
 	}
-	if permit.Operation != ActionSearch && permit.Operation != ActionRead {
+	if permit.Operation != ActionSearch && permit.Operation != ActionRead && permit.Operation != ActionBrowse {
 		return E2EPermitParams{}, ErrInvalidInput
 	}
 	if permit.Seq == 0 {

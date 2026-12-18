@@ -58,10 +58,36 @@ type config struct {
 	ClientKeyPEM          string            `json:"client_key_pem,omitempty"`
 }
 
+func directLedgerPath(stateDir, run string) string {
+	return filepath.Join(stateDir, run+"-direct-state.json")
+}
+
+func prepareWritableDir(dir string, uid, gid int) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if uid >= 0 && gid >= 0 {
+		if err := os.Chown(dir, uid, gid); err != nil {
+			return err
+		}
+	}
+	return os.Chmod(dir, 0o700)
+}
+
 func main() {
 	cfgPath := flag.String("config", "", "path to JSON config file (or use RHIZOME_CLOUD_ROUTER_CONFIG env)")
 	check := flag.Bool("check", false, "validate config and exit")
+	prepareDir := flag.String("prepare-dir", "", "create/chown writable runtime directory and exit (Fargate init container)")
+	prepareUID := flag.Int("prepare-uid", 65532, "owner UID for -prepare-dir")
+	prepareGID := flag.Int("prepare-gid", 65532, "owner GID for -prepare-dir")
 	flag.Parse()
+
+	if *prepareDir != "" {
+		if err := prepareWritableDir(*prepareDir, *prepareUID, *prepareGID); err != nil {
+			log.Fatalf("cloudrouter prepare-dir failed: %v", err)
+		}
+		return
+	}
 
 	cfg, err := loadConfig(*cfgPath)
 	if err != nil {
@@ -160,8 +186,9 @@ func run(ctx context.Context, c config) error {
 		}
 	}
 	// Hydrate the prepared Direct ledger from S3 if configured and not already on disk.
+	// Matches tools/cloudproto/aws/direct/direct.go (<run>-direct-state.json).
 	if c.DirectLedgerS3Key != "" {
-		ledgerPath := filepath.Join(c.StateDir, c.Run+".json")
+		ledgerPath := directLedgerPath(c.StateDir, c.Run)
 		if _, statErr := os.Stat(ledgerPath); errors.Is(statErr, os.ErrNotExist) {
 			rawLedger, err := objects.GetCiphertext(ctx, c.DirectLedgerS3Key)
 			if err != nil {

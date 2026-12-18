@@ -70,11 +70,10 @@ type config struct {
 }
 
 type githubAccessChecker struct {
-	catalog     *vaultcatalog.Catalog
-	assignments store.AssignmentStore
+	catalog *vaultcatalog.Catalog
 }
 
-func (g githubAccessChecker) CheckAccess(ctx context.Context, subject string, vault vaultcatalog.Vault) error {
+func (g githubAccessChecker) CheckAccess(ctx context.Context, subject string, vault vaultcatalog.Vault, revision string) error {
 	src, err := g.catalog.Source(vault.Binding)
 	if err != nil {
 		return err
@@ -83,17 +82,35 @@ func (g githubAccessChecker) CheckAccess(ctx context.Context, subject string, va
 	if err != nil {
 		return err
 	}
-	rev := ""
-	if r, err := g.assignments.GetRevision(ctx, vault.ID); err == nil {
-		rev = r.Revision
+	return src.Authorize(ctx, subject, revision, link)
+}
+
+func prepareWritableDir(dir string, uid, gid int) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
 	}
-	return src.Authorize(ctx, subject, rev, link)
+	if uid >= 0 && gid >= 0 {
+		if err := os.Chown(dir, uid, gid); err != nil {
+			return err
+		}
+	}
+	return os.Chmod(dir, 0o700)
 }
 
 func main() {
 	cfgPath := flag.String("config", "", "path to JSON config file (or use RHIZOME_CLOUD_POLICY_CONFIG env)")
 	check := flag.Bool("check", false, "validate config and exit")
+	prepareDir := flag.String("prepare-dir", "", "create/chown writable runtime directory and exit (Fargate init container)")
+	prepareUID := flag.Int("prepare-uid", 65532, "owner UID for -prepare-dir")
+	prepareGID := flag.Int("prepare-gid", 65532, "owner GID for -prepare-dir")
 	flag.Parse()
+
+	if *prepareDir != "" {
+		if err := prepareWritableDir(*prepareDir, *prepareUID, *prepareGID); err != nil {
+			log.Fatalf("cloudpolicy prepare-dir failed: %v", err)
+		}
+		return
+	}
 
 	cfg, err := loadConfig(*cfgPath)
 	if err != nil {
@@ -252,9 +269,14 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 
-	var ensurer policy.AssignmentEnsurer
+	var routerClient *rpc.RouterClient
 	if c.RouterInternalURL != "" {
-		ensurer = &rpc.RouterClient{BaseURL: c.RouterInternalURL, Secret: c.InternalAuthSecret}
+		routerClient = &rpc.RouterClient{
+			BaseURL:            c.RouterInternalURL,
+			Secret:             c.InternalAuthSecret,
+			Origin:             c.Origin,
+			OriginVerifySecret: c.OriginVerifySecret,
+		}
 	}
 
 	var broker modelcall.Client
@@ -275,10 +297,11 @@ func run(ctx context.Context, c config) error {
 		BundleDigest:       c.BundleDigest,
 		Accounts:           auth,
 		Catalog:            catalog,
-		Access:             githubAccessChecker{catalog: catalog, assignments: assignments},
+		Access:             githubAccessChecker{catalog: catalog},
 		Assignments:        assignments,
-		Ensurer:            ensurer,
+		Ensurer:            routerClient,
 		Model:              broker,
+		ModelRouter:        routerClient,
 		PolicyPriv:         ed25519.NewKeyFromSeed(policySeed),
 		ManifestPriv:       manifestPriv,
 		GatePriv:           gatePriv,
@@ -289,17 +312,7 @@ func run(ctx context.Context, c config) error {
 
 	var handler http.Handler = srv
 	if stateSync != nil {
-		var syncMu sync.Mutex
-		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			srv.ServeHTTP(w, r)
-			if r.Method == http.MethodPost || strings.HasPrefix(r.URL.Path, "/auth/") {
-				syncMu.Lock()
-				if err := stateSync.Sync(r.Context(), c.StateDir); err != nil {
-					log.Printf("cloudpolicy state sync warning: %v", err)
-				}
-				syncMu.Unlock()
-			}
-		})
+		handler = newSyncingHandler(srv, stateSync, c.StateDir)
 	}
 
 	httpSrv := &http.Server{
@@ -320,12 +333,68 @@ func run(ctx context.Context, c config) error {
 	case <-ctx.Done():
 		shutCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		err := httpSrv.Shutdown(shutCtx)
-		if stateSync != nil {
-			_ = stateSync.Sync(shutCtx, c.StateDir)
-		}
-		return err
+		return httpSrv.Shutdown(shutCtx)
 	}
+}
+
+func isStateMutatingRequest(r *http.Request) bool {
+	p := r.URL.Path
+	if strings.HasPrefix(p, "/auth/") {
+		return true
+	}
+	if r.Method != http.MethodPost {
+		return false
+	}
+	return p == "/api/vaults" || strings.HasSuffix(p, "/consent") || strings.HasSuffix(p, "/remove")
+}
+
+type bufferedResponse struct {
+	header http.Header
+	code   int
+	body   bytes.Buffer
+}
+
+func newBufferedResponse() *bufferedResponse {
+	return &bufferedResponse{header: make(http.Header)}
+}
+
+func (b *bufferedResponse) Header() http.Header         { return b.header }
+func (b *bufferedResponse) WriteHeader(code int)        { b.code = code }
+func (b *bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }
+
+// newSyncingHandler buffers state-mutating HTTP responses and commits changes
+// durably to PolicyStateTable using optimistic-concurrency checks BEFORE writing
+// the response to the client. Persistence failures fail closed with 503.
+func newSyncingHandler(next http.Handler, stateSync *store.PolicyStateStore, stateDir string) http.Handler {
+	var mu sync.Mutex
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isStateMutatingRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		rec := newBufferedResponse()
+		next.ServeHTTP(rec, r)
+		code := rec.code
+		if code == 0 {
+			code = http.StatusOK
+		}
+		if code < 500 {
+			if err := stateSync.Sync(r.Context(), stateDir); err != nil {
+				log.Printf("cloudpolicy state commit failed (failing closed): %v", err)
+				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+				return
+			}
+		}
+		for k, vals := range rec.header {
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+		w.WriteHeader(code)
+		_, _ = w.Write(rec.body.Bytes())
+	})
 }
 
 func override(dst *string, env string) {

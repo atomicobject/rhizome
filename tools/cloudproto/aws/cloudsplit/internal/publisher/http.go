@@ -175,6 +175,37 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		wire.WriteJSON(w, http.StatusOK, wire.SignatureResponse{Signature: base64.StdEncoding.EncodeToString(sig)})
 
+	case "/internal/issuer/sign-model-turn":
+		var req wire.SignModelTurnGrantRequest
+		if err := wire.DecodeStrictJSON(r.Body, 16<<10, &req); err != nil {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		fp, err1 := decode32(req.RecipientKeyHash)
+		reqDigest, err2 := decode32(req.RequestDigest)
+		sessNonce, err3 := decode32(req.SessionNonce)
+		reqNonceRaw, err4 := readerwire.DecodeBase64Exact(req.RequestNonce, 16)
+		if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		var reqNonce [16]byte
+		copy(reqNonce[:], reqNonceRaw)
+		sig, err := s.signModelTurnGrant(ctx, readerwire.GrantParamsV2{
+			SessionBinding: readerwire.SessionBinding{
+				Run: req.Run, Vault: req.Vault, Revision: req.Revision,
+				Lease: req.Lease, Generation: req.Generation, SessionID: req.SessionID,
+			},
+			RecipientKeyHash: fp, Subject: req.Subject, Operation: req.Operation,
+			Seq: req.Seq, RequestDigest: reqDigest, SessionNonce: sessNonce,
+			RequestNonce: reqNonce, IssuedAtMS: req.IssuedAtMS, ExpiresAtMS: req.ExpiresAtMS,
+		})
+		if err != nil {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		wire.WriteJSON(w, http.StatusOK, wire.SignatureResponse{Signature: base64.StdEncoding.EncodeToString(sig)})
+
 	default:
 		http.NotFound(w, r)
 	}

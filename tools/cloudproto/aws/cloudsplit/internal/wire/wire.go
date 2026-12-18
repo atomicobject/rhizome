@@ -289,6 +289,18 @@ type EnsureVaultResponse struct {
 	Assignment ActiveAssignment `json:"assignment"`
 }
 
+type SignModelTurnRequest struct {
+	Vault      string `json:"vault"`
+	Generation uint64 `json:"generation"`
+	Lease      string `json:"lease"`
+	Subject    string `json:"subject"`
+	Digest     string `json:"digest"` // base64 32B SHA-256 turn digest
+}
+
+type SignModelTurnResponse struct {
+	Signature string `json:"signature"` // base64 64B Ed25519
+}
+
 type SignAssignRequest struct {
 	Run                 string `json:"run"`
 	Vault               string `json:"vault"`
@@ -358,4 +370,22 @@ type WrapRequest struct {
 
 type WrapResponse struct {
 	Envelope string `json:"envelope"` // base64 KMS CiphertextForRecipient
+}
+
+type SignModelTurnGrantRequest struct {
+	Run              string `json:"run"`
+	Vault            string `json:"vault"`
+	Revision         string `json:"revision"`
+	Lease            string `json:"lease"`
+	Generation       uint64 `json:"generation"`
+	SessionID        string `json:"session_id"`
+	RecipientKeyHash string `json:"recipient_key_hash"` // base64 32B
+	Subject          string `json:"subject"`
+	Operation        string `json:"operation"`
+	Seq              uint64 `json:"seq"`
+	RequestDigest    string `json:"request_digest"` // base64 32B
+	SessionNonce     string `json:"session_nonce"`  // base64 32B
+	RequestNonce     string `json:"request_nonce"`  // base64 16B
+	IssuedAtMS       int64  `json:"issued_at_ms"`
+	ExpiresAtMS      int64  `json:"expires_at_ms"`
 }

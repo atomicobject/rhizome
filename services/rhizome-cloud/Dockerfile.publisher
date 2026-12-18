@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM --platform=linux/arm64 golang:1.25-bookworm AS build
+FROM --platform=linux/arm64 golang:1.27.5-bookworm AS build
 WORKDIR /src
 
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
