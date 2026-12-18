@@ -639,7 +639,7 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 	t.Run("expired_permit_rejected_at_router_and_guest", func(t *testing.T) {
 		relayReq, dExp, nExp := sessU2A.sealRequest(
 			t, policyPriv, "u2", 3,
-			readerwire.ActionSearch, probesA[1].query, false,
+			readerwire.ActionSearch, probesA[1].query, true,
 			clk.Now().Add(-2*time.Second), clk.Now().Add(5*time.Second),
 		)
 		outerPermit, err := policy.IssuePermit(ctx, controlplane.PermitRequest{
@@ -673,6 +673,22 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 		if err != nil {
 			t.Fatalf("direct E2ERelay for expired guest check: %v", err)
 		}
+		if guestResp.WrappedKey == "" {
+			t.Fatalf("expected gate-wrapped key on gated guest error reply: %+v", guestResp)
+		}
+		gateWK, err := readerwire.DecodeBase64Strict(guestResp.WrappedKey, 1024)
+		if err != nil {
+			t.Fatalf("decode expired gate wrapped_key: %v", err)
+		}
+		expKeyAAD := readerwire.E2EResponseKeyAAD(
+			sessU2A.binding.Vault, sessU2A.binding.Revision, sessU2A.binding.Lease,
+			sessU2A.binding.Generation, sessU2A.sessionID, sessU2A.bundleDigest, 3, dExp, nExp,
+		)
+		browserWK, err := readerwire.OpenForDeliveryGate(gatePriv, expKeyAAD, gateWK)
+		if err != nil {
+			t.Fatalf("OpenForDeliveryGate expired reply: %v", err)
+		}
+		guestResp.WrappedKey = base64.StdEncoding.EncodeToString(browserWK)
 		plainExp, err := sessU2A.openResponse(3, dExp, nExp, guestResp)
 		if err != nil {
 			t.Fatalf("decrypt guest grant_expired reply: %v", err)
@@ -697,9 +713,18 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 		t.Fatalf("in-flight reply after AdvanceAssignment: got %v, want ErrStaleAssignment", err)
 	}
 
-	// 8. A PooledGuest booted without DeliveryGatePubKey refuses seal_response=true
-	//    (refusing to emit a browser-only wrapped_key across an untrusted relay).
-	t.Run("guest_without_delivery_gate_key_refuses_sealed_response", func(t *testing.T) {
+	// 8. A viewer CANNOT opt out of delivery-gate sealing by sending seal_response=false
+	//    to a guest configured with DeliveryGatePubKey, and an ungated guest refuses seal_response=true.
+	t.Run("delivery_gate_mode_cannot_be_bypassed_by_viewer", func(t *testing.T) {
+		optOutReq, _, _ := sessU2A.sealRequest(
+			t, policyPriv, "u2", 5,
+			readerwire.ActionSearch, probesA[0].query, false,
+			clk.Now().Add(-time.Second), clk.Now().Add(20*time.Second),
+		)
+		if resp, err := guestA.E2ERelay(ctx, optOutReq, noopAuthorize); !errors.Is(err, readerclient.ErrAuthentication) || resp.Ciphertext != "" || resp.WrappedKey != "" {
+			t.Fatalf("gated guest accepted seal_response=false: resp=%+v err=%v, want ErrAuthentication", resp, err)
+		}
+
 		ungatedGuest, _ := startRealPooledGuest(t, routerPriv, policyPub, bundleA, clk.Now)
 		if err := ungatedGuest.Open(ctx, makeHostedAssignment("run-ungated", "alpha", "r1", "lease-ungated-1", 1, keyA, ctA), noopAuthorize); err != nil {
 			t.Fatalf("ungatedGuest.Open: %v", err)

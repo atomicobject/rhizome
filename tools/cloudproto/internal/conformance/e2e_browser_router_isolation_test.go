@@ -508,14 +508,15 @@ const p1 = await postJSON("/permit", {
   request_nonce: bytesToBase64(nonce1),
 });
 if (!p1.ok) throw new Error("permit 1 failed: " + p1.text);
-const enc1 = await encryptRequest(session, { seq: 1, permit: p1.json.inner_permit, value: searchQuery });
-const relay1 = await postJSON("/relay", { outer_permit: p1.json.outer_permit, relay: enc1, sealed: false });
-if (!relay1.ok || relay1.json.revoked) throw new Error("relay 1 failed: " + relay1.text);
+const enc1 = await encryptRequest(session, { seq: 1, permit: p1.json.inner_permit, value: searchQuery, sealResponse: true });
+const relay1 = await postJSON("/relay", { outer_permit: p1.json.outer_permit, relay: enc1, sealed: true });
+if (!relay1.ok || relay1.json.revoked || !relay1.json.reply.wrapped_key) throw new Error("relay 1 failed: " + relay1.text);
 const searchReply = await decryptResponse(session, {
   seq: 1,
   reqDigest: digest1,
   reqNonce: nonce1,
   ciphertext: relay1.json.reply.ciphertext,
+  wrapped_key: relay1.json.reply.wrapped_key,
 });
 if (!searchReply.ok || !Array.isArray(searchReply.ids) || searchReply.ids.length !== 1) {
   throw new Error("unexpected search reply: " + JSON.stringify(searchReply));

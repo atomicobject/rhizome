@@ -190,6 +190,32 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 		t.Fatalf("duplicate e2e handshake: got %+v, want replay", dupResp)
 	}
 
+	openGatedReply := func(k readerwire.E2ESessionKeys, sessID string, seq uint64, digest [32]byte, reqNonce [16]byte, resp pooledE2EResponse) []byte {
+		t.Helper()
+		if !resp.OK || resp.WrappedKey == "" {
+			t.Fatalf("%s seq=%d gated reply missing wrapped_key or not ok: %+v", sessID, seq, resp)
+		}
+		ctBytes, err := readerwire.DecodeBase64Strict(resp.Ciphertext, readerwire.MaxV2ReplyFrameBytes)
+		if err != nil {
+			t.Fatalf("%s seq=%d decode ct: %v", sessID, seq, err)
+		}
+		gateWK, err := readerwire.DecodeBase64Strict(resp.WrappedKey, 1024)
+		if err != nil {
+			t.Fatalf("%s seq=%d decode wrapped_key: %v", sessID, seq, err)
+		}
+		respAAD := readerwire.E2EResponseAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, sessID, bundleDigest, seq, digest, reqNonce)
+		keyAAD := readerwire.E2EResponseKeyAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, sessID, bundleDigest, seq, digest, reqNonce)
+		browserWK, err := readerwire.OpenForDeliveryGate(gatePriv, keyAAD, gateWK)
+		if err != nil {
+			t.Fatalf("%s seq=%d OpenForDeliveryGate: %v", sessID, seq, err)
+		}
+		plain, err := readerwire.OpenE2EResponse(k.G2BKey, k.G2BIV, seq, respAAD, keyAAD, ctBytes, browserWK)
+		if err != nil {
+			t.Fatalf("%s seq=%d OpenE2EResponse: %v", sessID, seq, err)
+		}
+		return plain
+	}
+
 	// 1. Permit signed by ROUTER (Issuer) instead of PolicySigner MUST be rejected!
 	query, wantBody := snapshot.Fixture("alpha", "r1", 0)
 	var reqNonce1 [16]byte
@@ -208,12 +234,13 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 		IssuedAtMS:    now.UnixMilli(),
 		ExpiresAtMS:   now.UnixMilli() + 30_000,
 	})
-	badResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, badPermit, query, false)
+	badResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, badPermit, query, true)
 	if badResp.OK || badResp.Code != readerwire.CodeUnauthorized {
 		t.Fatalf("router-signed permit accepted: %+v", badResp)
 	}
 
-	// 2. Permit signed by PolicySigner succeeds for search (seq=1 is still free because unauthorized failed before mark).
+	// 1b. A viewer attempting seal_response=false on a gated guest MUST be refused with unauthorized
+	//     (cannot opt out of delivery gate; seq=1 stays free because rejection occurs before replay mark).
 	searchDigest := readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonce1)
 	searchPermit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
 		Vault:         h.binding.Vault,
@@ -229,19 +256,14 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 		IssuedAtMS:    now.UnixMilli(),
 		ExpiresAtMS:   now.UnixMilli() + 30_000,
 	})
-	searchResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, searchPermit, query, false)
-	if !searchResp.OK || searchResp.WrappedKey != "" {
-		t.Fatalf("search e2e failed: %+v", searchResp)
+	optOutResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, searchPermit, query, false)
+	if optOutResp.OK || optOutResp.Code != readerwire.CodeUnauthorized {
+		t.Fatalf("gated guest allowed viewer seal_response=false opt-out: %+v", optOutResp)
 	}
-	searchCT, err := readerwire.DecodeBase64Strict(searchResp.Ciphertext, readerwire.MaxV2ReplyFrameBytes)
-	if err != nil {
-		t.Fatalf("decode search ct: %v", err)
-	}
-	searchAAD := readerwire.E2EResponseAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, "browser-sess-1", bundleDigest, 1, searchDigest, reqNonce1)
-	searchPlain, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 1, searchAAD, nil, searchCT, nil)
-	if err != nil {
-		t.Fatalf("decrypt search reply: %v", err)
-	}
+
+	// 2. Permit signed by PolicySigner succeeds for gated search (seq=1 is still free).
+	searchResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, searchPermit, query, true)
+	searchPlain := openGatedReply(keys, "browser-sess-1", 1, searchDigest, reqNonce1, searchResp)
 	var searchReply pooledInnerSearchReply
 	if err := json.Unmarshal(searchPlain, &searchReply); err != nil || !searchReply.OK || len(searchReply.IDs) != 1 {
 		t.Fatalf("unexpected search reply: %+v err=%v", searchReply, err)
@@ -249,7 +271,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	handle := searchReply.IDs[0]
 
 	// 3. Replay of seq=1 must be rejected.
-	replayResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, searchPermit, query, false)
+	replayResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, searchPermit, query, true)
 	if replayResp.OK || replayResp.Code != readerwire.CodeReplay {
 		t.Fatalf("replayed seq=1: got %+v want replay", replayResp)
 	}
@@ -340,16 +362,8 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 		IssuedAtMS:    now.UnixMilli() - 60_000,
 		ExpiresAtMS:   now.UnixMilli() - 1_000,
 	})
-	expResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 3, expPermit, query, false)
-	if !expResp.OK {
-		t.Fatalf("expired permit should return encrypted inner error, got %+v", expResp)
-	}
-	expCT, _ := readerwire.DecodeBase64Strict(expResp.Ciphertext, readerwire.MaxV2ReplyFrameBytes)
-	expAAD := readerwire.E2EResponseAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, "browser-sess-1", bundleDigest, 3, expDigest, reqNonce3)
-	expPlain, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 3, expAAD, nil, expCT, nil)
-	if err != nil {
-		t.Fatalf("decrypt expired reply: %v", err)
-	}
+	expResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 3, expPermit, query, true)
+	expPlain := openGatedReply(keys, "browser-sess-1", 3, expDigest, reqNonce3, expResp)
 	var errReply pooledInnerErrorReply
 	if err := json.Unmarshal(expPlain, &errReply); err != nil || errReply.OK || errReply.Code != readerwire.CodeGrantExpired {
 		t.Fatalf("expected grant_expired inner reply, got %+v err=%v", errReply, err)
@@ -388,7 +402,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 		IssuedAtMS:    now.UnixMilli(),
 		ExpiresAtMS:   now.UnixMilli() + 30_000,
 	})
-	evictedResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 4, evictedPermit, query, false)
+	evictedResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 4, evictedPermit, query, true)
 	if evictedResp.OK || evictedResp.Code != readerwire.CodeUnauthorized {
 		t.Fatalf("evicted session 1 accepted request: got %+v want unauthorized", evictedResp)
 	}
@@ -418,19 +432,8 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 			IssuedAtMS:    now.UnixMilli(),
 			ExpiresAtMS:   now.UnixMilli() + 30_000,
 		})
-		resp := sendE2ERequest(t, h, tc.k, bundleDigest, tc.sessID, 1, p, query, false)
-		if !resp.OK {
-			t.Fatalf("%s request failed after eviction: %+v", tc.sessID, resp)
-		}
-		ct, err := readerwire.DecodeBase64Strict(resp.Ciphertext, readerwire.MaxV2ReplyFrameBytes)
-		if err != nil {
-			t.Fatalf("%s decode ct: %v", tc.sessID, err)
-		}
-		aad := readerwire.E2EResponseAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, tc.sessID, bundleDigest, 1, d, n)
-		plain, err := readerwire.OpenE2EResponse(tc.k.G2BKey, tc.k.G2BIV, 1, aad, nil, ct, nil)
-		if err != nil {
-			t.Fatalf("%s open response: %v", tc.sessID, err)
-		}
+		resp := sendE2ERequest(t, h, tc.k, bundleDigest, tc.sessID, 1, p, query, true)
+		plain := openGatedReply(tc.k, tc.sessID, 1, d, n, resp)
 		var out pooledInnerSearchReply
 		if err := json.Unmarshal(plain, &out); err != nil || !out.OK || len(out.IDs) != 1 {
 			t.Fatalf("%s unexpected search reply: %+v err=%v", tc.sessID, out, err)
@@ -509,6 +512,24 @@ func TestPooledGuestPolicySignerValidationAndModeIsolation(t *testing.T) {
 		resp := sendE2ERequest(t, h, keys, bundleDigest, "browser-no-gate", 1, permit, query, true)
 		if resp.OK || resp.Code != readerwire.CodeUnauthorized || resp.WrappedKey != "" {
 			t.Fatalf("seal_response=true without DeliveryGatePubKey: got %+v, want unauthorized", resp)
+		}
+		// Direct mode (seal_response=false) works cleanly on an ungated guest.
+		directResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-no-gate", 1, permit, query, false)
+		if !directResp.OK || directResp.WrappedKey != "" {
+			t.Fatalf("direct mode without DeliveryGatePubKey: got %+v, want ok without wrapped_key", directResp)
+		}
+		directCT, err := readerwire.DecodeBase64Strict(directResp.Ciphertext, readerwire.MaxV2ReplyFrameBytes)
+		if err != nil {
+			t.Fatalf("decode direct ct: %v", err)
+		}
+		directAAD := readerwire.E2EResponseAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, "browser-no-gate", bundleDigest, 1, digest, reqNonce)
+		directPlain, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 1, directAAD, nil, directCT, nil)
+		if err != nil {
+			t.Fatalf("open direct response: %v", err)
+		}
+		var directOut pooledInnerSearchReply
+		if err := json.Unmarshal(directPlain, &directOut); err != nil || !directOut.OK || len(directOut.IDs) != 1 {
+			t.Fatalf("unexpected direct reply: %+v err=%v", directOut, err)
 		}
 	})
 

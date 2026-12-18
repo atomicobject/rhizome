@@ -297,10 +297,8 @@ func (p *Pool) CloseWithOptions(ctx context.Context, opts CloseOptions) error {
 	if opts.TerminateHosts && !p.cfg.FixedHosts {
 		var hostIDs []string
 		p.mu.Lock()
-		termNow := p.now()
 		for _, h := range p.hosts {
 			if h.allFree() && !h.terminatingInFlight {
-				p.stopHostCapacityLocked(h, termNow)
 				h.state = HostStateTerminating
 				h.terminatingInFlight = true
 				hostIDs = append(hostIDs, h.id)

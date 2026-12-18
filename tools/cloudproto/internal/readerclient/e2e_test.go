@@ -380,6 +380,13 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 			t.Fatalf("unexpected sealed reply: %s err=%v", string(sealedPlain), err)
 		}
 
+		// Attempting seal_response=false against a gated guest MUST be refused with ErrAuthentication
+		// so a viewer cannot opt out of delivery-gate revocation enforcement.
+		optOutReq, _, _ := makeSealedReq(99, readerwire.ActionSearch, probes[0].query, false)
+		if _, err := c.E2ERelay(context.Background(), optOutReq, noopAuthorize); !errors.Is(err, ErrAuthentication) {
+			t.Fatalf("gated guest allowed seal_response=false opt-out: got %v, want ErrAuthentication", err)
+		}
+
 		// Concurrent OpE2EHandshake and multiple OpE2ERequest frames demux cleanly on readerLoop.
 		var wg sync.WaitGroup
 		errCh := make(chan error, 5)
@@ -407,17 +414,24 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 			go func(idx int) {
 				defer wg.Done()
 				seq := uint64(idx + 2)
-				e2eReq, d, n := makeSealedReq(seq, readerwire.ActionSearch, probes[idx].query, false)
-				e2eResp, err := c.E2ERelay(context.Background(), e2eReq, noopAuthorize)
+				e2eReq, d, n := makeSealedReq(seq, readerwire.ActionSearch, probes[idx].query, true)
+				rawResp, err := c.E2ERelay(context.Background(), e2eReq, noopAuthorize)
 				if err != nil {
 					errCh <- fmt.Errorf("E2ERelay %d failed: %v", idx, err)
 					return
 				}
+				keyAAD := readerwire.E2EResponseKeyAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, e2eSessID, bundleDigest, seq, d, n)
+				e2eResp, err := DeliveryGateUnwrap(gatePriv, keyAAD, func(_ context.Context, releaseFn func() error) error { return releaseFn() }).Release(context.Background(), rawResp)
+				if err != nil {
+					errCh <- fmt.Errorf("DeliveryGateUnwrap %d failed: %v", idx, err)
+					return
+				}
 				rawCT, _ := readerwire.DecodeBase64Strict(e2eResp.Ciphertext, MaxReplyFrameBytes)
+				rawWK, _ := readerwire.DecodeBase64Strict(e2eResp.WrappedKey, 1024)
 				plain, err := readerwire.OpenE2EResponse(
 					keys.G2BKey, keys.G2BIV, seq,
 					readerwire.E2EResponseAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, e2eSessID, bundleDigest, seq, d, n),
-					nil, rawCT, nil,
+					keyAAD, rawCT, rawWK,
 				)
 				if err != nil {
 					errCh <- fmt.Errorf("decrypt E2ERelay %d failed: %v", idx, err)
@@ -469,7 +483,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		releaseReply := make(chan struct{})
 		var captureOnce sync.Once
 
-		c, _ := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
+		c, _ := startRealE2EGuest(t, routerPriv, policyPub, nil, bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
 			var m map[string]any
 			if json.Unmarshal(frame, &m) == nil &&
 				m["op"] == readerwire.OpE2EHandshake &&
@@ -615,7 +629,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		releaseReply := make(chan struct{})
 		var captureOnce sync.Once
 
-		c, _ := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
+		c, _ := startRealE2EGuest(t, routerPriv, policyPub, nil, bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
 			var m map[string]any
 			if json.Unmarshal(frame, &m) == nil &&
 				m["op"] == readerwire.OpE2ERequest &&
@@ -974,7 +988,7 @@ const session = await verifyHandshakeAndEstablishSession({
   nowMS: Date.now(),
 });
 
-// 1. Search (direct mode)
+// 1. Search (gated sealed-envelope mode required by DeliveryGatePubKey)
 const nonce1 = globalThis.crypto.getRandomValues(new Uint8Array(16));
 const digest1 = await computeRequestDigest("search", searchQuery, nonce1);
 const permit1 = await postJSON("/permit", {
@@ -985,13 +999,27 @@ const permit1 = await postJSON("/permit", {
   seq: 1,
   request_nonce: bytesToBase64(nonce1),
 });
-const enc1 = await encryptRequest(session, { seq: 1, permit: permit1, value: searchQuery });
+// Attempting to bypass the delivery gate by requesting sealResponse: false MUST be rejected!
+const encOptOut = await encryptRequest(session, { seq: 1, permit: permit1, value: searchQuery, sealResponse: false });
+const optOutRes = await fetch(baseURL + "/relay", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(encOptOut),
+});
+if (optOutRes.status !== 403) {
+  throw new Error("expected gated guest to refuse sealResponse=false with 403, got " + optOutRes.status);
+}
+const enc1 = await encryptRequest(session, { seq: 1, permit: permit1, value: searchQuery, sealResponse: true });
 const relayResp1 = await postJSON("/relay", enc1);
+if (!relayResp1.wrapped_key) {
+  throw new Error("expected wrapped_key in gated search response");
+}
 const searchReply = await decryptResponse(session, {
   seq: 1,
   reqDigest: digest1,
   reqNonce: nonce1,
   ciphertext: relayResp1.ciphertext,
+  wrapped_key: relayResp1.wrapped_key,
 });
 if (!searchReply.ok || !Array.isArray(searchReply.ids) || searchReply.ids.length !== 1) {
   throw new Error("unexpected search reply: " + JSON.stringify(searchReply));

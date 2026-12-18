@@ -946,3 +946,103 @@ func TestCostAccountingTeamsAndIdleCapacity(t *testing.T) {
 		t.Fatalf("expected team-b claims settled on close, got %+v", finalReport.ByTeam["team-b"])
 	}
 }
+
+func TestCostReportKeepsAccruingWhenHostTerminationFails(t *testing.T) {
+	clk := newFakeClock(0)
+	guests := newGuestTracker(false)
+	provider := newFakeHostProvider(&HostCapacity{Slots: 2, MempoolMiB: 4096, VCPUs: 4}, false, "ready")
+
+	cfg := DefaultConfig()
+	cfg.Boot = guests.Boot
+	cfg.Provider = provider
+	cfg.Clock = clk.Now
+	cfg.Background = false
+	cfg.Floor = 1
+	cfg.MaxHosts = 2
+	cfg.SlotsPerHost = 2
+	cfg.TargetSpares = 0
+	cfg.SurplusWindow = 10 * time.Second
+	cfg.GuestSpec = GuestSpec{MemMiB: 1024, OverheadMiB: 18, VCPUs: 2}
+
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer func() {
+		_ = p.Close()
+		guests.assertClean(t)
+	}()
+
+	ctx := context.Background()
+	// Boot initial floor host at t=0.
+	if _, err := p.Maintain(ctx); err != nil {
+		t.Fatalf("Maintain initial: %v", err)
+	}
+	// Scale out to 2 hosts at t=0 by claiming 3 slots (2 on host-1, 1 on host-2).
+	c1, err := p.Acquire(ctx, "team-a/p1", false)
+	if err != nil {
+		t.Fatalf("Acquire c1: %v", err)
+	}
+	c2, err := p.Acquire(ctx, "team-a/p2", false)
+	if err != nil {
+		t.Fatalf("Acquire c2: %v", err)
+	}
+	c3, err := p.Acquire(ctx, "team-a/p3", false)
+	if err != nil {
+		t.Fatalf("Acquire c3: %v", err)
+	}
+	// Release all claims at t=10s so the surplus host becomes eligible to drain.
+	clk.Advance(10 * time.Second)
+	_ = c1.Release()
+	_ = c2.Release()
+	_ = c3.Release()
+	if _, err := p.Maintain(ctx); err != nil {
+		t.Fatalf("Maintain after release: %v", err)
+	}
+
+	// Advance past SurplusWindow (t=20s) and fail TerminateHost once so host-2
+	// remains running in HostStateTerminating awaiting retry.
+	provider.mu.Lock()
+	provider.failNextTerm = true
+	provider.mu.Unlock()
+	clk.Advance(10 * time.Second)
+	if _, err := p.Maintain(ctx); err != nil {
+		t.Fatalf("Maintain drain with failed terminate: %v", err)
+	}
+
+	const memPerSlot = 1042.0
+	const vcpusPerSlot = 2.0
+
+	// Advance 30s (t=50s) while host-2 is STILL running because termination failed:
+	// BOTH hosts (4 total slots) MUST accrue compute cost across the failure window!
+	clk.Advance(30 * time.Second)
+	midReport := p.CostReport(clk.Now())
+	wantBothHostsMem := 4.0 * memPerSlot * 50.0
+	wantBothHostsVCPU := 4.0 * vcpusPerSlot * 50.0
+	assertApproxEqual(t, "mid TotalHostMemMiBSeconds (failed terminate still running)", midReport.TotalHostMemMiBSeconds, wantBothHostsMem)
+	assertApproxEqual(t, "mid TotalHostVCPUSeconds (failed terminate still running)", midReport.TotalHostVCPUSeconds, wantBothHostsVCPU)
+
+	// Retry succeeds at t=50s; host-2 is now confirmed terminated.
+	if _, err := p.Maintain(ctx); err != nil {
+		t.Fatalf("Maintain retry terminate: %v", err)
+	}
+	// Advance another 20s (t=70s): only host-1 (2 slots) should accrue now!
+	clk.Advance(20 * time.Second)
+	afterRetry := p.CostReport(clk.Now())
+	wantAfterRetryMem := wantBothHostsMem + 2.0*memPerSlot*20.0
+	wantAfterRetryVCPU := wantBothHostsVCPU + 2.0*vcpusPerSlot*20.0
+	assertApproxEqual(t, "after-retry TotalHostMemMiBSeconds", afterRetry.TotalHostMemMiBSeconds, wantAfterRetryMem)
+	assertApproxEqual(t, "after-retry TotalHostVCPUSeconds", afterRetry.TotalHostVCPUSeconds, wantAfterRetryVCPU)
+
+	// Also verify CloseWithOptions keeps accruing when TerminateHost fails.
+	provider.mu.Lock()
+	provider.failNextTerm = true
+	provider.mu.Unlock()
+	if err := p.CloseWithOptions(ctx, CloseOptions{DestroyActive: true, TerminateHosts: true}); err == nil {
+		t.Fatal("expected CloseWithOptions error when TerminateHost fails")
+	}
+	clk.Advance(10 * time.Second)
+	afterFailedClose := p.CostReport(clk.Now())
+	wantAfterFailedCloseMem := wantAfterRetryMem + 2.0*memPerSlot*10.0
+	assertApproxEqual(t, "after-failed-close TotalHostMemMiBSeconds", afterFailedClose.TotalHostMemMiBSeconds, wantAfterFailedCloseMem)
+}

@@ -177,10 +177,8 @@ func (p *Pool) reconcileDrains(ctx context.Context) {
 	var hostsToTerminate []string
 	if !p.cfg.FixedHosts {
 		p.mu.Lock()
-		termNow := p.now()
 		for _, h := range p.hosts {
 			if (h.state == HostStateDraining || h.state == HostStateUnhealthy) && h.allFree() && !h.terminatingInFlight {
-				p.stopHostCapacityLocked(h, termNow)
 				h.state = HostStateTerminating
 				h.terminatingInFlight = true
 				hostsToTerminate = append(hostsToTerminate, h.id)

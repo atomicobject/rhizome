@@ -121,6 +121,10 @@ func (g *PooledGuest) handleE2ERequest(
 		g.mu.Unlock()
 		return writeE2ERequestError(writer, binding, req.E2ESessionID, req.Seq, readerwire.CodeUnauthorized)
 	}
+	if !inner.SealResponse && g.deliveryGatePubKey != nil {
+		g.mu.Unlock()
+		return writeE2ERequestError(writer, binding, req.E2ESessionID, req.Seq, readerwire.CodeUnauthorized)
+	}
 	if !sess.replay.mark(req.Seq) {
 		g.mu.Unlock()
 		return writeE2ERequestError(writer, binding, req.E2ESessionID, req.Seq, readerwire.CodeReplay)
@@ -305,7 +309,7 @@ func writeEncryptedE2EReply(
 		sealed     []byte
 		wrappedKey []byte
 	)
-	if sealResponse {
+	if sealResponse || deliveryGatePub != nil {
 		if deliveryGatePub == nil {
 			return fmt.Errorf("%w: delivery gate public key required for sealed response", readerwire.ErrAuthFailed)
 		}
