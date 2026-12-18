@@ -20,7 +20,7 @@ Use a private artifact directory for service execution. The build paths above ar
 
 | Component | Responsibility |
 | --- | --- |
-| `web/cloud` | Shares Rhizome UI components and styles. The browser receives selected plaintext, an HttpOnly session cookie and opaque note handles. It gets no OAuth or provider credential. |
+| `web/cloud` | Shares Rhizome UI components and styles. The browser receives the authorized note directory (paths, titles, collections, link targets and opaque handles), selected note text and an HttpOnly session cookie. It gets no OAuth or provider credential. |
 | `cloudserver` | Terminates TLS, authenticates AO members, links GitHub App identities, maintains an encrypted catalog, verifies webhooks, checks read permissions and signs bounded model turns. It is trusted with plaintext and signing material. |
 | Git, `projectionwatch`, `cloudseal` | Keep the real writable checkout private. Index the safe Markdown projection of committed blobs. Preserve local edits. Verify and encrypt a consistent SQLite snapshot. |
 | `nitrostream`, Firecracker, `guestinit`, `cloudguest`, `recipient` | The host forwards a private stream to a Nitro Sandbox. The recipient binds one vault in PCR16. The issuer verifies PCR0, PCR16 and the recipient before wrapping the revision key. Firecracker runs the confidential VM. |

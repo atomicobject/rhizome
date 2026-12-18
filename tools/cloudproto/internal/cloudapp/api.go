@@ -19,6 +19,7 @@ import (
 
 type Reader interface {
 	hosted.Backend
+	Browse(context.Context, string, int64, int) (readerwire.BrowsePage, error)
 	Turn(context.Context, string, int64, func(context.Context) error) (controller.TurnLease, error)
 }
 type Readers interface {
@@ -115,7 +116,7 @@ func (c *call) route(r *http.Request) (any, error) {
 			return nil, hosted.ErrDenied
 		}
 		return c.Catalog.Consent(ctx, subject, id, enabled)
-	case get && op == "status", !get && (op == "search" || op == "read" || op == "chat"):
+	case get && op == "status", !get && (op == readerwire.ActionBrowse || op == "search" || op == "read" || op == "chat"):
 		return c.vault(r, id, op)
 	default:
 		return nil, hosted.ErrRemoved
@@ -123,6 +124,7 @@ func (c *call) route(r *http.Request) (any, error) {
 }
 
 type query struct {
+	offset                   int
 	generation               int64
 	handle, search, question string
 }
@@ -133,7 +135,9 @@ func parseQuery(r *http.Request, op string) (query, error) {
 		return q, nil
 	}
 	fields := map[string]any{"generation": &q.generation}
-	if op == "search" {
+	if op == readerwire.ActionBrowse {
+		fields["offset"] = &q.offset
+	} else if op == "search" {
 		fields["query"] = &q.search
 	} else {
 		fields["handle"] = &q.handle
@@ -144,7 +148,11 @@ func parseQuery(r *http.Request, op string) (query, error) {
 	if decode(r, fields) != nil || q.generation < 1 {
 		return q, errInput
 	}
-	if op == "search" {
+	if op == readerwire.ActionBrowse {
+		if q.offset < 0 || q.offset > 1<<31-1 {
+			return q, errInput
+		}
+	} else if op == "search" {
 		if strings.TrimSpace(q.search) == "" || readerwire.ValidateOperationValue("search", q.search) != nil {
 			return q, errInput
 		}
@@ -204,6 +212,15 @@ func (c *call) vault(r *http.Request, id, op string) (any, error) {
 		return nil, hosted.ErrStale
 	}
 	result := map[string]any{"generation": q.generation}
+	if op == readerwire.ActionBrowse {
+		page, err := reader.Browse(ctx, subject, q.generation, q.offset)
+		if err != nil {
+			return nil, err
+		}
+		result["results"] = page.Results
+		result["next"] = page.Next
+		return result, nil
+	}
 	if op == "search" {
 		handles, err := reader.Search(ctx, subject, q.generation, q.search)
 		if err != nil {

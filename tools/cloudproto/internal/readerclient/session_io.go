@@ -170,7 +170,7 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 			return failAndFence(err)
 		}
 		pending.reply = hosted.Reply{Handles: ids}
-	case readerwire.ActionRead:
+	case readerwire.ActionRead, readerwire.ActionBrowse:
 		bodyStr, err := inner.reqString("body")
 		if err != nil {
 			return failAndFence(authErr("malformed read body in reply"))

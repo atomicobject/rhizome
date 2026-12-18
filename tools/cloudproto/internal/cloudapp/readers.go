@@ -141,7 +141,7 @@ func (r *Registry) initialize(ctx context.Context, slot *instance, subject strin
 		return hosted.ErrDenied
 	}
 	policy := func(ctx context.Context, user, id, op string) error {
-		if id != v.ID || (op != "read" && op != "search") {
+		if id != v.ID || (op != "read" && op != "search" && op != readerwire.ActionBrowse) {
 			return hosted.ErrDenied
 		}
 		saved, err := r.cfg.Directory.Get(ctx, user, id)

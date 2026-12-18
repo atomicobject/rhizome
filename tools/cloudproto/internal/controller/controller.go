@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 type Policy func(ctx context.Context, subject, vault, operation string) error
@@ -239,6 +241,18 @@ func (c *Controller) request(ctx context.Context, subject string, generation int
 	}
 	c.visits[subject] = c.now()
 	return reply, nil
+}
+
+func (c *Controller) Browse(ctx context.Context, subject string, generation int64, offset int) (readerwire.BrowsePage, error) {
+	var page readerwire.BrowsePage
+	reply, err := c.request(ctx, subject, generation, readerwire.ActionBrowse, strconv.Itoa(offset))
+	if err != nil {
+		return page, err
+	}
+	if err = json.Unmarshal(reply.Body, &page); err != nil {
+		return page, hosted.ErrDenied
+	}
+	return page, nil
 }
 
 func (c *Controller) Search(ctx context.Context, subject string, generation int64, query string) ([]string, error) {

@@ -152,6 +152,11 @@ func TestEndToEndAuthCatalogReaderAndModelTurn(t *testing.T) {
 		t.Fatalf("search alphaquartz = %+v", searchResp)
 	}
 	alphaHandle := searchResp.Results[0].Handle
+	var page readerwire.BrowsePage
+	s.doJSON(http.MethodPost, "/api/vaults/"+added.ID+"/browse", aliceCookie, map[string]any{"generation": st.Generation, "offset": 0}, http.StatusOK, &page)
+	if len(page.Results) != 2 || page.Results[0].Path != "alpha.md" || page.Results[1].Path != "sub/beta.md" || page.Results[0].Handle != "s_"+alphaHandle[35:] || page.Next != 0 {
+		t.Fatalf("browse: %+v", page)
+	}
 
 	for _, excluded := range []string{"contextcanary", "vendorcanary"} {
 		var emptySearch struct {
@@ -344,6 +349,7 @@ func TestWrongUserAndPeerIsolation(t *testing.T) {
 		body         any
 	}{
 		{http.MethodGet, "/api/vaults/" + v.ID + "/status", nil},
+		{http.MethodPost, "/api/vaults/" + v.ID + "/browse", map[string]any{"generation": st.Generation, "offset": 0}},
 		{http.MethodPost, "/api/vaults/" + v.ID + "/search", map[string]any{"generation": st.Generation, "query": "alphaquartz"}},
 		{http.MethodPost, "/api/vaults/" + v.ID + "/read", map[string]any{"generation": st.Generation, "handle": handle}},
 		{http.MethodPost, "/api/vaults/" + v.ID + "/chat", map[string]any{"generation": st.Generation, "handle": handle, "question": "leak?"}},

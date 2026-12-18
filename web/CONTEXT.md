@@ -4,6 +4,12 @@ Atlas geometry is cached independently of live counts and descriptions. `ontolog
 
 React/Vite browser for Notes, Ontology, Explorer, Agent, and GraphQL. Server state uses TanStack Query. The app-level edit provider owns route-independent draft/session state; focused controls own selection, focus, and composition.
 
+## Cloud browsing
+
+The [phone and Cloud browsing contract](../docs/specs/experience/mobile-web.md) shares navigation behavior across the served workspace and Cloud. The Cloud bundle uses its own data source. Inside a selected vault, POST to `/api/vaults/{id}/browse` with the current generation and a zero-based offset. Follow the returned `next` offset until it is zero. Each page contains up to 100 projected Markdown notes. Links identify other notes by stable handle. Collections use the indexed note type when available, otherwise the first path segment or Notes for root files.
+
+Keep pages within one vault and generation. Clear old results before refreshing on a conflict or losing access. Read bodies on selection. Never mount local tools or execute repository content in Cloud.
+
 ## Ownership
 
 Reconciled on 2026-11-04 with [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]]. GraphQL now uses `WorkbenchSidebar` for Docs, History, and its utility controls, with GraphiQL's own rail hidden; Desktop still disables its toolbar and View-menu toggle for GraphQL, a recorded follow-up.
