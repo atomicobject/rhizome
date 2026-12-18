@@ -81,7 +81,7 @@ test("phone filters and selects records without hover", async ({ page }) => {
 });
 
 test("phone agent keeps Send beside a focused draft in a short viewport", async ({ page }) => {
-  await open(page, "/agent");
+  await open(page, "/agent?session=");
   const composer = page.locator(".agent-composer textarea");
   await composer.tap();
   await composer.fill("Unsent phone draft");

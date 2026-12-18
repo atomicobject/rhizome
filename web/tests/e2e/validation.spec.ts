@@ -366,7 +366,7 @@ test("narrow Problems panels fold the kind column into a select", async ({ page 
   expect(await color(".problems-row__summary")).not.toBe(await color(".problems-row__kind"));
 
   // Narrow: one column; the list gives way to the chosen issue's detail.
-  await page.setViewportSize({ width: 700, height: 768 });
+  await page.setViewportSize({ width: 520, height: 768 });
   await kindSelect.selectOption({ label: " Postcard, 2026-11-02 (2)" });
   await expect(page.locator("[data-issue-key]")).toHaveCount(2);
   await expect(page.locator(".problems-row__detail").first()).toHaveText(

@@ -81,7 +81,7 @@ test("reads owned YAML records as first-class records in both appearances and wi
       if (!controls || !copy) throw new Error("Record controls are missing");
 
       expect(copy.y + copy.height).toBeLessThanOrEqual(controls.y + controls.height);
-      await page.getByRole("button", { name: "Hide sidebar", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Show sidebar", exact: true })).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Show right pane", exact: true }),
       ).toBeVisible();
