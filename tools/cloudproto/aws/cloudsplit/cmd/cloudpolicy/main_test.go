@@ -170,8 +170,9 @@ func (a *s42Accounts) ServeHTTP(w http.ResponseWriter, _ *http.Request) { w.Writ
 func (a *s42Accounts) Session(*http.Request) (cloudauth.Session, error) { return a.sess, nil }
 
 type s42Catalog struct {
-	mu    sync.Mutex
-	vault vaultcatalog.Vault
+	mu      sync.Mutex
+	vault   vaultcatalog.Vault
+	removed bool
 }
 
 func (c *s42Catalog) Repositories(context.Context, string) ([]vaultcatalog.Repository, error) {
@@ -179,6 +180,11 @@ func (c *s42Catalog) Repositories(context.Context, string) ([]vaultcatalog.Repos
 }
 func (c *s42Catalog) Branches(context.Context, string, int64) ([]string, error) { return nil, nil }
 func (c *s42Catalog) List(context.Context, string) ([]vaultcatalog.Vault, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.removed {
+		return nil, nil
+	}
 	return []vaultcatalog.Vault{c.vault}, nil
 }
 func (c *s42Catalog) Add(context.Context, string, int64, string, string) (vaultcatalog.Vault, error) {
@@ -187,16 +193,27 @@ func (c *s42Catalog) Add(context.Context, string, int64, string, string) (vaultc
 func (c *s42Catalog) Get(context.Context, string, string) (vaultcatalog.Vault, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.removed {
+		return vaultcatalog.Vault{}, hosted.ErrRemoved
+	}
 	return c.vault, nil
 }
 func (c *s42Catalog) Consent(_ context.Context, _, _ string, enabled bool) (vaultcatalog.Vault, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.removed {
+		return vaultcatalog.Vault{}, hosted.ErrRemoved
+	}
 	c.vault.Chat = enabled
 	c.vault.Epoch++
 	return c.vault, nil
 }
-func (c *s42Catalog) Remove(context.Context, string, string) error { return nil }
+func (c *s42Catalog) Remove(context.Context, string, string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.removed = true
+	return nil
+}
 
 type s42Access struct{}
 
@@ -395,6 +412,116 @@ func TestSyncingMiddlewareAllowsConsentWithdrawalDuringInFlightChat(t *testing.T
 	}
 	if spyBroker.calls.Load() != 0 {
 		t.Fatalf("S42 violated: broker invoked %d times despite consent withdrawal", spyBroker.calls.Load())
+	}
+}
+
+type pausedAccess struct {
+	pausedCh  chan struct{}
+	releaseCh chan struct{}
+}
+
+func (p *pausedAccess) CheckAccess(context.Context, string, vaultcatalog.Vault, string) error {
+	close(p.pausedCh)
+	<-p.releaseCh
+	return nil
+}
+
+// TestPermitIssuanceDeniedWhenVaultRemovedDuringGitHubAuth verifies S46.
+func TestPermitIssuanceDeniedWhenVaultRemovedDuringGitHubAuth(t *testing.T) {
+	const (
+		origin       = "https://d1.cloudfront.net"
+		originSecret = "origin-verify-secret-32chars!!!!!"
+		bundleDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		vaultID      = "v-s46"
+	)
+	_, policyPriv, _ := ed25519.GenerateKey(rand.Reader)
+	manifestPriv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	gatePriv, _ := ecdh.P256().GenerateKey(rand.Reader)
+
+	assigns := store.NewMemoryAssignmentStore()
+	_ = assigns.PutAssignment(context.Background(), wire.ActiveAssignment{
+		Vault: vaultID, Revision: "rev-1", Lease: "lease-1", Generation: 1, BundleDigest: bundleDigest,
+	})
+	cat := &s42Catalog{vault: vaultcatalog.Vault{
+		ID: vaultID, Name: "S46", Path: "ao/s46", Branch: "main", Epoch: 5, Binding: hosted.Binding{RepoID: 2},
+	}}
+	sess := cloudauth.Session{
+		ID: "sess-46", Subject: "sub-46", Email: "u@atomicobject.com", GitHubID: 9,
+		Expires: time.Now().Add(time.Hour), Done: make(chan struct{}),
+	}
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+	}{
+		{
+			name: "handshake",
+			body: map[string]any{"generation": 1, "e2eSessionId": "s46-hs", "op": wire.OuterOpHandshake, "seq": 0},
+		},
+		{
+			name: "request",
+			body: map[string]any{
+				"generation": 1, "e2eSessionId": "s46-req", "op": readerwire.ActionSearch, "seq": 1,
+				"requestDigest": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+				"requestNonce":  base64.StdEncoding.EncodeToString(make([]byte, 16)),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cat.mu.Lock()
+			cat.removed = false
+			cat.mu.Unlock()
+			acc := &pausedAccess{pausedCh: make(chan struct{}), releaseCh: make(chan struct{})}
+			st, _ := store.NewPolicyStateStore(&okDynamo{}, "policy-state")
+			guard := newStateSyncGuard(st, t.TempDir(), nil)
+			polSrv, err := policy.New(policy.Config{
+				Origin: origin, OriginVerifySecret: originSecret, BundleDigest: bundleDigest,
+				Accounts: &s42Accounts{sess: sess}, Catalog: cat, Access: acc, Assignments: assigns,
+				BeforeGate: guard.BeforeGate, IsQuarantined: guard.IsQuarantined,
+				PolicyPriv: policyPriv, ManifestPriv: manifestPriv, GatePriv: gatePriv,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ts := httptest.NewServer(guard.Wrap(polSrv))
+			defer ts.Close()
+
+			post := func(path string, body any) *http.Response {
+				b, _ := json.Marshal(body)
+				req, _ := http.NewRequest(http.MethodPost, ts.URL+path, bytes.NewReader(b))
+				req.Host = "d1.cloudfront.net"
+				req.Header.Set("CloudFront-Forwarded-Proto", "https")
+				req.Header.Set(wire.HeaderOriginVerify, originSecret)
+				req.Header.Set("Origin", origin)
+				req.Header.Set("Sec-Fetch-Site", "same-origin")
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := ts.Client().Do(req)
+				if err != nil {
+					t.Fatalf("POST %s: %v", path, err)
+				}
+				return resp
+			}
+
+			permCode := make(chan int, 1)
+			go func() {
+				resp := post("/api/vaults/"+vaultID+"/permit", tc.body)
+				resp.Body.Close()
+				permCode <- resp.StatusCode
+			}()
+
+			<-acc.pausedCh
+			remResp := post("/api/vaults/"+vaultID+"/remove", map[string]any{})
+			remResp.Body.Close()
+			if remResp.StatusCode != http.StatusOK {
+				close(acc.releaseCh)
+				t.Fatalf("remove returned %d, want 200", remResp.StatusCode)
+			}
+			close(acc.releaseCh)
+
+			if code := <-permCode; code != http.StatusNotFound && code != http.StatusForbidden {
+				t.Fatalf("S46 violated: %s permit issued (%d) after completed vault removal", tc.name, code)
+			}
+		})
 	}
 }
 

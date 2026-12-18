@@ -123,8 +123,9 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 		fail(w, hosted.ErrStale)
 		return
 	}
-	// S4: Authorize the exact assignment revision that this permit binds to.
-	if _, err := s.authorizeVault(ctx, session.Subject, vaultID, assign.Revision); err != nil {
+	// S4/S46: Authorize the exact assignment revision and retain catalog epoch.
+	authorizedVault, err := s.authorizeVault(ctx, session.Subject, vaultID, assign.Revision)
+	if err != nil {
 		fail(w, err)
 		return
 	}
@@ -169,6 +170,10 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 	resp := map[string]any{
 		"outerPermit": outer,
 	}
+	var (
+		hasIssued bool
+		pending   issuedPermit
+	)
 	if outerOp == wire.OuterOpRequest {
 		digestRaw, err := readerwire.DecodeBase64Exact(req.RequestDigest, 32)
 		if err != nil {
@@ -199,18 +204,8 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 			ExpiresAtMS:   expMS,
 		})
 		resp["innerPermit"] = inner
-
-		// Register the issued permit under gateMu so /deliver only accepts
-		// permits genuinely minted for this viewer, request, and assignment.
-		s.gateMu.Lock()
-		s.pruneIssuedLocked(now)
-		live, liveErr := s.cfg.Accounts.Session(r)
-		if liveErr != nil || live != session {
-			s.gateMu.Unlock()
-			http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
-			return
-		}
-		s.issuedPermits[permitID] = issuedPermit{
+		hasIssued = true
+		pending = issuedPermit{
 			subject:       session.Subject,
 			vault:         assign.Vault,
 			revision:      assign.Revision,
@@ -222,11 +217,51 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 			requestNonce:  nonce,
 			expiresAt:     exp,
 		}
+	}
+
+	// S46: Cross the persistence barrier BEFORE acquiring gateMu, then atomically
+	// recheck quarantine, live session, catalog membership, and catalog epoch
+	// before issuing either permit type (handshake or request).
+	if s.cfg.BeforeGate != nil {
+		if err := s.cfg.BeforeGate(); err != nil {
+			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+			return
+		}
+	}
+	s.gateMu.Lock()
+	if s.cfg.IsQuarantined != nil && s.cfg.IsQuarantined() {
 		s.gateMu.Unlock()
-	} else if live, err := s.cfg.Accounts.Session(r); err != nil || live != session {
+		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
+	live, liveErr := s.cfg.Accounts.Session(r)
+	if liveErr != nil || live != session || !now.Before(live.Expires) {
+		s.gateMu.Unlock()
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}
+	select {
+	case <-session.Done:
+		s.gateMu.Unlock()
+		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		return
+	default:
+	}
+	curVault, curErr := s.cfg.Catalog.Get(ctx, session.Subject, vaultID)
+	if curErr != nil || curVault.Epoch != authorizedVault.Epoch {
+		s.gateMu.Unlock()
+		if curErr != nil {
+			fail(w, curErr)
+		} else {
+			fail(w, hosted.ErrDenied)
+		}
+		return
+	}
+	if hasIssued {
+		s.pruneIssuedLocked(now)
+		s.issuedPermits[permitID] = pending
+	}
+	s.gateMu.Unlock()
 
 	wire.WriteJSON(w, http.StatusOK, resp)
 }
