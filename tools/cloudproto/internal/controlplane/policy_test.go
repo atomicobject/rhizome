@@ -693,4 +693,75 @@ func TestBrowserOriginNormalizationRejectsEquivalentAndInvalidOrigins(t *testing
 			t.Fatalf("RegisterParticle(%q): got %v, want ErrDuplicateOrigin", equiv, err)
 		}
 	}
+
+	// Registering a Particle and signing releases with a non-canonical equivalent origin
+	// (e.g. default port :443, uppercase host) MUST normalize consistently across signing,
+	// registration, PublisherService.SubmitProposal, and ActivateDeployment so approved
+	// redeploys succeed.
+	pub, err := NewPublisherService(policy, WithPublisherClock(clk.Now))
+	if err != nil {
+		t.Fatalf("NewPublisherService: %v", err)
+	}
+	bundleV1, err := pub.PrepareBundle([]byte("particle-c-v1"))
+	if err != nil {
+		t.Fatalf("PrepareBundle v1: %v", err)
+	}
+	snapV1, err := pub.PrepareEncryptedSnapshot("particle-c", []byte("enc-snap-c-v1"))
+	if err != nil {
+		t.Fatalf("PrepareEncryptedSnapshot v1: %v", err)
+	}
+	rawOrigin := "HTTPS://C.PARTICLES.EXAMPLE:443"
+	bindingC := ParticleBinding{
+		ParticleID:    "particle-c",
+		KeyARN:        "arn:aws:kms:us-east-1:111122223333:key/particle-c",
+		DBBinding:     "s3://bucket/particle-c.sqlite",
+		BrowserOrigin: rawOrigin,
+	}
+	relV1 := ReleaseTuple{
+		ParticleID:    bindingC.ParticleID,
+		BundleDigest:  bundleV1.Digest,
+		Capabilities:  []Capability{CapReadDB},
+		KeyARN:        bindingC.KeyARN,
+		DBBinding:     bindingC.DBBinding,
+		BrowserOrigin: rawOrigin,
+	}
+	approvalV1, err := releaseAuth.SignRelease(relV1, clk.Now())
+	if err != nil {
+		t.Fatalf("SignRelease v1: %v", err)
+	}
+	if err := policy.RegisterParticle(bindingC, approvalV1, []Capability{CapReadDB}, []ViewerID{"u1"}, "assign-c-1"); err != nil {
+		t.Fatalf("RegisterParticle particle-c: %v", err)
+	}
+	// Redeploying the same approved bundle via PublisherService (which reads the normalized
+	// binding origin "https://c.particles.example") MUST activate without ErrReleaseNotApproved.
+	if _, err := pub.SubmitProposal(bindingC.ParticleID, bundleV1, snapV1, []Capability{CapReadDB}); err != nil {
+		t.Fatalf("SubmitProposal redeploy v1: %v", err)
+	}
+	actV1, err := policy.ActivateDeployment(bindingC.ParticleID)
+	if err != nil {
+		t.Fatalf("ActivateDeployment redeploy v1: %v", err)
+	}
+	if actV1.Release.BrowserOrigin != "https://c.particles.example" {
+		t.Fatalf("activated BrowserOrigin = %q, want %q", actV1.Release.BrowserOrigin, "https://c.particles.example")
+	}
+	// A new release signed with rawOrigin also approves and activates via PublisherService.
+	bundleV2, err := pub.PrepareBundle([]byte("particle-c-v2"))
+	if err != nil {
+		t.Fatalf("PrepareBundle v2: %v", err)
+	}
+	relV2 := relV1
+	relV2.BundleDigest = bundleV2.Digest
+	approvalV2, err := releaseAuth.SignRelease(relV2, clk.Now())
+	if err != nil {
+		t.Fatalf("SignRelease v2: %v", err)
+	}
+	if err := policy.ApproveRelease(approvalV2); err != nil {
+		t.Fatalf("ApproveRelease v2: %v", err)
+	}
+	if _, err := pub.SubmitProposal(bindingC.ParticleID, bundleV2, snapV1, []Capability{CapReadDB}); err != nil {
+		t.Fatalf("SubmitProposal v2: %v", err)
+	}
+	if _, err := policy.ActivateDeployment(bindingC.ParticleID); err != nil {
+		t.Fatalf("ActivateDeployment v2: %v", err)
+	}
 }

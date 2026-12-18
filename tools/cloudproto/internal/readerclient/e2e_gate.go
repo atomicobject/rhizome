@@ -78,36 +78,39 @@ func (g authorizeDeliveryGate) Release(ctx context.Context, resp E2ERelayRespons
 	return resp, nil
 }
 
+// AtomicGateAuthorize executes releaseFn while holding the authoritative
+// authorization/revocation lock (for example, controlplane.DeliveryGate.Deliver).
+// If live authorization fails (viewer revoked, permit expired/replayed, or
+// assignment moved), releaseFn must NOT be invoked and an error must be
+// returned so revocation cannot interleave between checking access and
+// unwrapping the response decryption key.
+type AtomicGateAuthorize func(ctx context.Context, releaseFn func() error) error
+
 type unwrappingDeliveryGate struct {
-	check      hosted.Authorize
+	gate       AtomicGateAuthorize
 	gatePriv   *ecdh.PrivateKey
 	respKeyAAD []byte
 }
 
 // DeliveryGateUnwrap constructs a DeliveryGate that checks live authorization
-// and, only if authorized, strips the outer DeliveryGate ECDH+AES-256-GCM layer
-// from resp.WrappedKey using gatePriv and respKeyAAD to recover the
-// browser-wrapped DEK. On any denial or unwrap error, WrappedKey is cleared and
-// an empty E2ERelayResponse is returned.
-func DeliveryGateUnwrap(gatePriv *ecdh.PrivateKey, respKeyAAD []byte, check hosted.Authorize) DeliveryGate {
+// and strips the outer DeliveryGate ECDH+AES-256-GCM layer from resp.WrappedKey
+// atomically inside gate's critical section, recovering the browser-wrapped DEK
+// only while authorization holds. On any denial or unwrap error, WrappedKey and
+// Ciphertext are cleared and an empty E2ERelayResponse is returned.
+func DeliveryGateUnwrap(gatePriv *ecdh.PrivateKey, respKeyAAD []byte, gate AtomicGateAuthorize) DeliveryGate {
 	return unwrappingDeliveryGate{
-		check:      check,
+		gate:       gate,
 		gatePriv:   gatePriv,
 		respKeyAAD: append([]byte(nil), respKeyAAD...),
 	}
 }
 
 func (g unwrappingDeliveryGate) Release(ctx context.Context, resp E2ERelayResponse) (E2ERelayResponse, error) {
-	if g.check == nil {
-		return E2ERelayResponse{}, fmt.Errorf("%w: authorize callback is required", ErrInvalidInput)
+	if g.gate == nil {
+		return E2ERelayResponse{}, fmt.Errorf("%w: atomic gate authorize callback is required", ErrInvalidInput)
 	}
 	if g.gatePriv == nil || g.gatePriv.Curve() != ecdh.P256() {
 		return E2ERelayResponse{}, fmt.Errorf("%w: P-256 delivery gate private key is required", ErrInvalidInput)
-	}
-	if err := g.check(ctx); err != nil {
-		resp.WrappedKey = ""
-		resp.Ciphertext = ""
-		return E2ERelayResponse{}, err
 	}
 	if resp.WrappedKey == "" {
 		return E2ERelayResponse{}, fmt.Errorf("%w: sealed response missing wrapped_key", ErrInvalidInput)
@@ -115,15 +118,29 @@ func (g unwrappingDeliveryGate) Release(ctx context.Context, resp E2ERelayRespon
 	gateWrapped, err := readerwire.DecodeBase64Strict(resp.WrappedKey, 1024)
 	if err != nil {
 		resp.WrappedKey = ""
+		resp.Ciphertext = ""
 		return E2ERelayResponse{}, authErr("malformed base64 gate wrapped_key")
 	}
-	browserWrapped, err := readerwire.OpenForDeliveryGate(g.gatePriv, g.respKeyAAD, gateWrapped)
-	if err != nil {
+	var unwrapped string
+	if err := g.gate(ctx, func() error {
+		browserWrapped, unwrapErr := readerwire.OpenForDeliveryGate(g.gatePriv, g.respKeyAAD, gateWrapped)
+		if unwrapErr != nil {
+			return authErr("delivery gate unwrap failed")
+		}
+		defer readerwire.ZeroBytes(browserWrapped)
+		unwrapped = base64.StdEncoding.EncodeToString(browserWrapped)
+		return nil
+	}); err != nil {
 		resp.WrappedKey = ""
-		return E2ERelayResponse{}, authErr("delivery gate unwrap failed")
+		resp.Ciphertext = ""
+		return E2ERelayResponse{}, err
 	}
-	defer readerwire.ZeroBytes(browserWrapped)
-	resp.WrappedKey = base64.StdEncoding.EncodeToString(browserWrapped)
+	if unwrapped == "" {
+		resp.WrappedKey = ""
+		resp.Ciphertext = ""
+		return E2ERelayResponse{}, authErr("delivery gate did not release wrapped key")
+	}
+	resp.WrappedKey = unwrapped
 	return resp, nil
 }
 

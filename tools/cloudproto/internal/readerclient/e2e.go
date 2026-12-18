@@ -266,6 +266,10 @@ func (c *Client) E2ERelay(ctx context.Context, req E2ERelayRequest, check hosted
 		c.mu.Unlock()
 		return E2ERelayResponse{}, fmt.Errorf("%w: duplicate in-flight e2e request", ErrInvalidInput)
 	}
+	if _, cancelled := c.e2eCancelled[key]; cancelled {
+		c.mu.Unlock()
+		return E2ERelayResponse{}, fmt.Errorf("%w: duplicate in-flight e2e request", ErrInvalidInput)
+	}
 	binding := c.binding
 	pending := &pendingE2ERequest{done: make(chan struct{})}
 	c.e2ePendingRequests[key] = pending

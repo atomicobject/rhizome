@@ -288,19 +288,81 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		if _, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 5, sealedRespAAD, sealedKeyAAD, rawCTBytes, rawGateWKBytes); err == nil {
 			t.Fatal("revoked browser decrypted raw gate-wrapped response bypassing DeliveryGate")
 		}
-		// DeliveryGateUnwrap denies revoked viewer and clears WrappedKey.
-		if deniedResp, err := DeliveryGateUnwrap(gatePriv, sealedKeyAAD, func(context.Context) error { return revoked }).Release(context.Background(), rawCapturedResp); !errors.Is(err, revoked) || deniedResp.WrappedKey != "" || deniedResp.Ciphertext != "" {
-			t.Fatalf("DeliveryGateUnwrap denied: resp=%+v err=%v, want %v with cleared fields", deniedResp, err, revoked)
+		// DeliveryGateUnwrap serializes authorization and unwrap under one lock:
+		// a revoked viewer is denied before OpenForDeliveryGate executes, and a
+		// concurrent revocation cannot interleave between the check and unwrap.
+		var gateMu sync.Mutex
+		viewerAllowed := true
+		atomicGate := func(_ context.Context, releaseFn func() error) error {
+			gateMu.Lock()
+			defer gateMu.Unlock()
+			if !viewerAllowed {
+				return revoked
+			}
+			return releaseFn()
 		}
-		// Wrong gate private key fails closed.
+		// Wrong gate private key fails closed while holding lock.
 		wrongGatePriv, _ := ecdh.P256().GenerateKey(rand.Reader)
-		if _, err := DeliveryGateUnwrap(wrongGatePriv, sealedKeyAAD, noopAuthorize).Release(context.Background(), rawCapturedResp); !errors.Is(err, ErrAuthentication) {
+		if _, err := DeliveryGateUnwrap(wrongGatePriv, sealedKeyAAD, atomicGate).Release(context.Background(), rawCapturedResp); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("DeliveryGateUnwrap wrong gate key: got %v, want ErrAuthentication", err)
 		}
-		// Authorized DeliveryGateUnwrap strips outer gate layer and browser decrypts exact reply.
-		releasedResp, err := DeliveryGateUnwrap(gatePriv, sealedKeyAAD, noopAuthorize).Release(context.Background(), rawCapturedResp)
+		// Authorized DeliveryGateUnwrap strips outer gate layer inside atomicGate lock
+		// and browser decrypts exact reply.
+		releasedResp, err := DeliveryGateUnwrap(gatePriv, sealedKeyAAD, atomicGate).Release(context.Background(), rawCapturedResp)
 		if err != nil || releasedResp.WrappedKey == "" {
 			t.Fatalf("DeliveryGateUnwrap authorized: resp=%+v err=%v", releasedResp, err)
+		}
+		// Once viewer is revoked under the same lock, DeliveryGateUnwrap denies without unwrapping.
+		gateMu.Lock()
+		viewerAllowed = false
+		gateMu.Unlock()
+		if deniedResp, err := DeliveryGateUnwrap(gatePriv, sealedKeyAAD, atomicGate).Release(context.Background(), rawCapturedResp); !errors.Is(err, revoked) || deniedResp.WrappedKey != "" || deniedResp.Ciphertext != "" {
+			t.Fatalf("DeliveryGateUnwrap denied: resp=%+v err=%v, want %v with cleared fields", deniedResp, err, revoked)
+		}
+		// Verify that a concurrent revocation cannot complete while DeliveryGateUnwrap is
+		// between checking access and unwrapping (both happen inside gateMu).
+		gateMu.Lock()
+		viewerAllowed = true
+		gateMu.Unlock()
+		enteredCritical := make(chan struct{})
+		allowFinish := make(chan struct{})
+		revokeDone := make(chan struct{})
+		var serializedResp E2ERelayResponse
+		var serializedErr error
+		releaseDone := make(chan struct{})
+		go func() {
+			defer close(releaseDone)
+			serializedResp, serializedErr = DeliveryGateUnwrap(gatePriv, sealedKeyAAD, func(_ context.Context, releaseFn func() error) error {
+				gateMu.Lock()
+				defer gateMu.Unlock()
+				if !viewerAllowed {
+					return revoked
+				}
+				close(enteredCritical)
+				<-allowFinish
+				return releaseFn()
+			}).Release(context.Background(), rawCapturedResp)
+		}()
+		<-enteredCritical
+		go func() {
+			defer close(revokeDone)
+			gateMu.Lock()
+			viewerAllowed = false
+			gateMu.Unlock()
+		}()
+		select {
+		case <-revokeDone:
+			t.Fatal("revocation completed while DeliveryGateUnwrap held the atomic gate lock")
+		case <-time.After(15 * time.Millisecond):
+		}
+		close(allowFinish)
+		<-releaseDone
+		<-revokeDone
+		if serializedErr != nil || serializedResp.WrappedKey == "" {
+			t.Fatalf("in-progress atomic release failed: resp=%+v err=%v", serializedResp, serializedErr)
+		}
+		if afterRevoke, err := DeliveryGateUnwrap(gatePriv, sealedKeyAAD, atomicGate).Release(context.Background(), rawCapturedResp); !errors.Is(err, revoked) || afterRevoke.WrappedKey != "" {
+			t.Fatalf("post-revocation release succeeded: resp=%+v err=%v", afterRevoke, err)
 		}
 		unwrappedWKBytes, err := readerwire.DecodeBase64Strict(releasedResp.WrappedKey, 1024)
 		if err != nil {
@@ -547,6 +609,141 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 			t.Fatalf("unexpected survivor reply: %s err=%v", string(plain), err)
 		}
 	})
+
+	t.Run("retrying cancelled E2ERelay while late reply pending is rejected without fencing session", func(t *testing.T) {
+		replyCaptured := make(chan struct{})
+		releaseReply := make(chan struct{})
+		var captureOnce sync.Once
+
+		c, _ := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
+			var m map[string]any
+			if json.Unmarshal(frame, &m) == nil &&
+				m["op"] == readerwire.OpE2ERequest &&
+				m["e2e_session_id"] == "cancel-retry-sess" &&
+				m["seq"] == float64(1) {
+				captureOnce.Do(func() { close(replyCaptured) })
+				<-releaseReply
+			}
+			return [][]byte{frame}, true
+		})
+		if err := c.Open(context.Background(), makeAssignment("e2e-cancel-retry", "alpha", "r1", "lease-cancel-retry", 3, vaultKey, ct), noopAuthorize); err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+
+		hsECDH, err := ecdh.P256().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hsNonce [32]byte
+		_, _ = rand.Read(hsNonce[:])
+		hsResp, err := c.E2EHandshake(context.Background(), E2EHandshakeRequest{
+			E2ESessionID:   "cancel-retry-sess",
+			BrowserNonce:   base64.StdEncoding.EncodeToString(hsNonce[:]),
+			BrowserECDHPub: base64.StdEncoding.EncodeToString(hsECDH.PublicKey().Bytes()),
+		}, noopAuthorize)
+		if err != nil {
+			t.Fatalf("E2EHandshake: %v", err)
+		}
+		binding := c.Binding()
+		vmNonceSlice, _ := readerwire.DecodeBase64Exact(hsResp.VMNonce, 32)
+		vmECDHBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMECDHPub, 65)
+		vmSignBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMSignPub, 65)
+		var vmNonce [32]byte
+		copy(vmNonce[:], vmNonceSlice)
+		transcript := readerwire.E2EHandshakeTranscript(readerwire.E2EHandshakeParams{
+			Vault:          binding.Vault,
+			Revision:       binding.Revision,
+			Lease:          binding.Lease,
+			Generation:     binding.Generation,
+			BundleDigest:   bundleDigest,
+			E2ESessionID:   "cancel-retry-sess",
+			BrowserNonce:   hsNonce,
+			VMNonce:        vmNonce,
+			BrowserECDHPub: hsECDH.PublicKey().Bytes(),
+			VMECDHPub:      vmECDHBytes,
+			VMSignPub:      vmSignBytes,
+		})
+		vmECDHPub, _ := readerwire.ParseP256ECDHPublicKeyRaw(vmECDHBytes)
+		shared, _ := hsECDH.ECDH(vmECDHPub)
+		keys, err := readerwire.DeriveE2ESessionKeys(shared, transcript)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		makeSeqReq := func(seq uint64) (E2ERelayRequest, [32]byte, [16]byte) {
+			var reqNonce [16]byte
+			_, _ = rand.Read(reqNonce[:])
+			digest := readerwire.E2ERequestDigest(readerwire.ActionSearch, probes[0].query, reqNonce)
+			nowMS := time.Now().UnixMilli()
+			permit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
+				Vault:         binding.Vault,
+				Revision:      binding.Revision,
+				Lease:         binding.Lease,
+				Generation:    binding.Generation,
+				Viewer:        "alice",
+				E2ESessionID:  "cancel-retry-sess",
+				Operation:     readerwire.ActionSearch,
+				RequestDigest: digest,
+				Seq:           seq,
+				RequestNonce:  reqNonce,
+				IssuedAtMS:    nowMS - 1000,
+				ExpiresAtMS:   nowMS + 30_000,
+			})
+			inner, _ := json.Marshal(map[string]any{"permit": permit, "value": probes[0].query})
+			ctBytes, err := readerwire.SealAESGCM(
+				keys.B2GKey,
+				readerwire.DeriveE2ENonce(keys.B2GIV, readerwire.DirE2EB2G, seq),
+				inner,
+				readerwire.E2ERequestAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, "cancel-retry-sess", bundleDigest, seq),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return E2ERelayRequest{
+				E2ESessionID: "cancel-retry-sess",
+				Seq:          seq,
+				Ciphertext:   base64.StdEncoding.EncodeToString(ctBytes),
+			}, digest, reqNonce
+		}
+
+		req1, _, _ := makeSeqReq(1)
+		cancelCtx, cancel := context.WithCancel(context.Background())
+		req1Done := make(chan error, 1)
+		go func() {
+			_, err := c.E2ERelay(cancelCtx, req1, noopAuthorize)
+			req1Done <- err
+		}()
+		<-replyCaptured
+		cancel()
+		if err := <-req1Done; !errors.Is(err, ErrCancelled) {
+			t.Fatalf("cancelled E2ERelay: got %v, want ErrCancelled", err)
+		}
+
+		// Retrying the same (session, seq) while the cancelled reply is still in flight MUST fail
+		// with ErrInvalidInput rather than overwriting the cancellation tombstone.
+		if _, err := c.E2ERelay(context.Background(), req1, noopAuthorize); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("retry while cancelled reply pending: got %v, want ErrInvalidInput", err)
+		}
+
+		// Deliver the late reply and confirm the pooled session stays healthy for subsequent requests.
+		close(releaseReply)
+		req2, d2, n2 := makeSeqReq(2)
+		resp2, err := c.E2ERelay(context.Background(), req2, noopAuthorize)
+		if err != nil {
+			t.Fatalf("subsequent E2ERelay after cancelled peer failed: %v", err)
+		}
+		if !c.Alive() {
+			t.Fatal("pooled client unexpectedly fenced after late cancelled E2E reply")
+		}
+		rawCT, _ := readerwire.DecodeBase64Strict(resp2.Ciphertext, MaxReplyFrameBytes)
+		if _, err := readerwire.OpenE2EResponse(
+			keys.G2BKey, keys.G2BIV, 2,
+			readerwire.E2EResponseAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, "cancel-retry-sess", bundleDigest, 2, d2, n2),
+			nil, rawCT, nil,
+		); err != nil {
+			t.Fatalf("decrypt seq 2 reply: %v", err)
+		}
+	})
 }
 
 func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
@@ -708,7 +905,8 @@ func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
 			// FULL CAPTURED RESPONSE directly to a revoked browser (bypassing DeliveryGate).
 			if r.URL.Query().Get("bypass_gate") == "1" {
 				revokedErr := errors.New("viewer revoked")
-				if denied, gateErr := DeliveryGateUnwrap(gatePriv, keyAAD, func(context.Context) error { return revokedErr }).Release(r.Context(), rawResp); !errors.Is(gateErr, revokedErr) || denied.WrappedKey != "" {
+				denyGate := func(_ context.Context, _ func() error) error { return revokedErr }
+				if denied, gateErr := DeliveryGateUnwrap(gatePriv, keyAAD, denyGate).Release(r.Context(), rawResp); !errors.Is(gateErr, revokedErr) || denied.WrappedKey != "" {
 					http.Error(w, "delivery gate failed to deny revoked viewer", http.StatusInternalServerError)
 					return
 				}
@@ -717,7 +915,8 @@ func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
 				return
 			}
 
-			resp, err := DeliveryGateUnwrap(gatePriv, keyAAD, noopAuthorize).Release(r.Context(), rawResp)
+			allowGate := func(_ context.Context, releaseFn func() error) error { return releaseFn() }
+			resp, err := DeliveryGateUnwrap(gatePriv, keyAAD, allowGate).Release(r.Context(), rawResp)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusForbidden)
 				return

@@ -173,9 +173,13 @@ type ReleaseTuple struct {
 	BrowserOrigin string
 }
 
-// Normalized returns a copy of r with Capabilities sorted and deduplicated.
+// Normalized returns a copy of r with Capabilities sorted and deduplicated and
+// BrowserOrigin normalized to canonical scheme://host[:port] form when valid.
 func (r ReleaseTuple) Normalized() ReleaseTuple {
 	r.Capabilities = canonicalCapabilities(r.Capabilities)
+	if norm, err := NormalizeBrowserOrigin(r.BrowserOrigin); err == nil {
+		r.BrowserOrigin = norm
+	}
 	return r
 }
 
@@ -432,14 +436,14 @@ type DeploymentProposal struct {
 // ReleaseTuple constructs the normalized ReleaseTuple corresponding to this
 // deployment proposal.
 func (d DeploymentProposal) ReleaseTuple() ReleaseTuple {
-	return ReleaseTuple{
+	return (ReleaseTuple{
 		ParticleID:    d.ParticleID,
 		BundleDigest:  d.BundleDigest,
-		Capabilities:  canonicalCapabilities(d.Capabilities),
+		Capabilities:  d.Capabilities,
 		KeyARN:        d.KeyARN,
 		DBBinding:     d.DBBinding,
 		BrowserOrigin: d.BrowserOrigin,
-	}
+	}).Normalized()
 }
 
 // ActiveDeployment records the live activated deployment for a Particle.
