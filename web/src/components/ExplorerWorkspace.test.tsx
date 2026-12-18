@@ -179,20 +179,38 @@ describe("ExplorerWorkspace", () => {
       expect(renderer.getGraph().nodes().sort()).toEqual(["folder:", "folder:docs", "folder:pkg"]),
     );
 
-    act(() => {
-      renderer.emit("clickNode", {
-        node: "folder:pkg",
-        event: {
-          x: 0,
-          y: 0,
-          sigmaDefaultPrevented: false,
-          preventSigmaDefault: () => undefined,
-          original: new MouseEvent("click"),
-        },
-        preventSigmaDefault: () => undefined,
-      });
-    });
+    const surface = screen.getByRole("img", { name: /Graph of/ });
+    const finger = { clientX: 10, clientY: 10 };
 
+    const endOnFolder = () => {
+      act(() => {
+        renderer.emit("clickNode", {
+          node: "folder:pkg",
+          event: {
+            x: 0,
+            y: 0,
+            sigmaDefaultPrevented: false,
+            preventSigmaDefault: () => undefined,
+            original: new TouchEvent("touchend"),
+          },
+          preventSigmaDefault: () => undefined,
+        });
+      });
+    };
+
+    fireEvent.touchStart(surface, { touches: [finger] });
+    fireEvent.touchMove(surface, { touches: [{ clientX: 90, clientY: 10 }] });
+    fireEvent.touchMove(surface, { touches: [finger] });
+    endOnFolder();
+    expect(renderer.getGraph().hasNode("b")).toBe(false);
+
+    fireEvent.touchStart(surface, { touches: [finger, { clientX: 50, clientY: 10 }] });
+    fireEvent.touchEnd(surface, { touches: [finger] });
+    endOnFolder();
+    expect(renderer.getGraph().hasNode("b")).toBe(false);
+
+    fireEvent.touchStart(surface, { touches: [finger] });
+    endOnFolder();
     await waitFor(() => expect(renderer.getGraph().hasNode("b")).toBe(true));
     expect(http.count("GET", "/api/v1/graphs/expand")).toBe(0);
     expect(http.count("GET", "/api/v1/graphs/global")).toBe(0);

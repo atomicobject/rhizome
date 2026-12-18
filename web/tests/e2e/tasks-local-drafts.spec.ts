@@ -182,3 +182,23 @@ test("wraps a long schedule inside the Frequency column", async ({ page }) => {
   await expect(cell).toContainText("weekends at 05:00");
   expect(await cell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test.describe("phone task inspection", () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+  test("opens a local task and reads its check log", async ({ page }) => {
+    await serveTasks(page);
+    await page.goto("/tasks");
+    const sidebar = page.getByRole("button", { name: "Hide sidebar" });
+
+    if (await sidebar.isVisible()) await sidebar.tap();
+    await page
+      .getByRole("row", { name: /Session mining/ })
+      .getByRole("button", { name: /Session mining/ })
+      .tap();
+    await page.getByRole("button", { name: "Test once" }).tap();
+    await page.getByText("Check stderr").tap();
+    await expect(page.getByText("no sessions to mine")).toBeInViewport();
+    await page.getByRole("button", { name: "History" }).tap();
+    await expect(page.getByRole("region", { name: "Run history" })).toBeVisible();
+  });
+});
