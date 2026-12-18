@@ -115,7 +115,11 @@
   }
 
   .chat-drawer.is-overlay {
-    inset: 0;
+    top: var(--phone-viewport-top, 0);
+    right: 0;
+    bottom: auto;
+    left: 0;
+    height: var(--phone-viewport-height, 100dvh);
     width: auto;
     max-width: none;
   }

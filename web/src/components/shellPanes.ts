@@ -35,19 +35,38 @@ export function onPhoneChange(listener: () => void) {
   phoneListeners.add(listener);
 }
 
+function syncVisualViewport() {
+  const root = document.documentElement;
+  const viewport = window.visualViewport;
+
+  if (!isPhone() || !viewport || viewport.scale > 1.05) {
+    root.style.removeProperty("--phone-viewport-height");
+    root.style.removeProperty("--phone-viewport-top");
+
+    return;
+  }
+
+  root.style.setProperty("--phone-viewport-height", `${Math.round(viewport.height)}px`);
+  root.style.setProperty("--phone-viewport-top", `${Math.round(viewport.offsetTop)}px`);
+}
+
 /**
  * Styles select on the attribute, not the media query, so they follow isPhone.
  * Runs when the query changes; tests call it after changing matchMedia.
  */
 export function syncPhone() {
   document.documentElement.toggleAttribute("data-phone", isPhone());
+  syncVisualViewport();
 
   for (const listener of phoneListeners) listener();
 }
 
 if (typeof document !== "undefined") {
   document.documentElement.toggleAttribute("data-phone", isPhone());
+  syncVisualViewport();
   globalThis.matchMedia?.(PHONE_QUERY).addEventListener("change", syncPhone);
+  window.visualViewport?.addEventListener("resize", syncVisualViewport);
+  window.visualViewport?.addEventListener("scroll", syncVisualViewport);
 }
 
 const STORAGE_KEY = "rhizome:notes:panes:v1";

@@ -239,6 +239,9 @@
 /* ---- Phone (SPEC-0152): the finder fills the screen, with a close button,
    a 16px field, and 56px rows. ---- */
 :root[data-phone] .finder {
+  top: var(--phone-viewport-top, 0);
+  bottom: auto;
+  height: var(--phone-viewport-height, 100dvh);
   padding: 0;
 }
 

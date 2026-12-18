@@ -10,7 +10,7 @@
   max-width: none;
   min-height: 0;
   height: calc(100vh - 50px);
-  height: calc(100dvh - 50px);
+  height: calc(var(--phone-viewport-height, 100dvh) - 50px);
   overflow: hidden;
   container-type: normal;
 }

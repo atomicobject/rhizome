@@ -299,4 +299,44 @@ describe("the finder on a phone", () => {
     close.focus();
     expect(fireEvent.keyDown(close, { key: "Tab" })).toBe(true);
   });
+
+  it("tracks visualViewport height for phone keyboards without breaking pinch zoom", () => {
+    const previous = Object.getOwnPropertyDescriptor(window, "visualViewport");
+
+    const setViewport = (height: number, offsetTop: number, scale: number) => {
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: {
+          height,
+          offsetTop,
+          scale,
+          addEventListener() {},
+          removeEventListener() {},
+        },
+      });
+      act(() => syncPhone());
+    };
+
+    try {
+      setViewport(412, 18, 1);
+      expect(document.documentElement.style.getPropertyValue("--phone-viewport-height")).toBe(
+        "412px",
+      );
+      expect(document.documentElement.style.getPropertyValue("--phone-viewport-top")).toBe("18px");
+
+      // Pinch-zooming should not shrink the app shell to the zoomed slice.
+      setViewport(320, 40, 2);
+      expect(document.documentElement.style.getPropertyValue("--phone-viewport-height")).toBe("");
+      expect(document.documentElement.style.getPropertyValue("--phone-viewport-top")).toBe("");
+
+      // Leaving phone mode clears the keyboard height variables.
+      setViewport(412, 0, 1);
+      setPhone(false);
+      expect(document.documentElement.style.getPropertyValue("--phone-viewport-height")).toBe("");
+    } finally {
+      if (previous) Object.defineProperty(window, "visualViewport", previous);
+      else Reflect.deleteProperty(window, "visualViewport");
+      act(() => syncPhone());
+    }
+  });
 });

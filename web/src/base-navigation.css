@@ -344,7 +344,7 @@
    for the sections, then search, chat, and the right pane. Every control is a
    44px target. */
 :root[data-phone] .app-shell {
-  height: 100dvh;
+  height: var(--phone-viewport-height, 100dvh);
   min-height: 0;
 }
 
@@ -431,7 +431,7 @@
   top: calc(env(safe-area-inset-top) + 52px);
   left: 8px;
   width: calc(100vw - 16px);
-  max-height: calc(100dvh - env(safe-area-inset-top) - 60px);
+  max-height: calc(var(--phone-viewport-height, 100dvh) - env(safe-area-inset-top) - 60px);
   overflow: auto;
 }
 
