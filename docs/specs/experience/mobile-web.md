@@ -2,7 +2,7 @@
 type: ExperienceSpec
 summary: "Let phone users navigate and work in the served workspace and read authorized Cloud vaults by touch."
 id: SPEC-0152
-spec-status: proposed
+spec-status: active
 last-updated: 2026-12-18
 aliases: [SPEC-0152]
 ---
@@ -27,7 +27,7 @@ Native app changes, offline access, server capabilities beyond authorized browsi
 
 - id:: ^SPEC-0152-US1
 - summary:: A phone user can navigate the workspace without a hardware keyboard or mouse.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -38,7 +38,7 @@ Native app changes, offline access, server capabilities beyond authorized browsi
 
 - id:: ^SPEC-0152-US2
 - summary:: A user can read rich content and finish permitted edits or chat turns with the on-screen keyboard.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -49,7 +49,7 @@ Native app changes, offline access, server capabilities beyond authorized browsi
 
 - id:: ^SPEC-0152-US3
 - summary:: A user can operate the served workspace's data views and tools by touch.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -60,7 +60,7 @@ Native app changes, offline access, server capabilities beyond authorized browsi
 
 - id:: ^SPEC-0152-US4
 - summary:: A Cloud reader can choose a repository, read a note and use authorized chat on a phone.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
