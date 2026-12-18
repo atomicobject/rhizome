@@ -49,6 +49,7 @@ export function trapTab(
 
   if (
     stops.length > 0 &&
+    document.activeElement !== region &&
     document.activeElement !== edge &&
     region.contains(document.activeElement)
   )

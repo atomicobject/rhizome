@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import type { Components } from "react-markdown";
-import type { PluggableList } from "unified";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified, type PluggableList } from "unified";
 import { visit } from "unist-util-visit";
-import type { Root, PhrasingContent } from "mdast";
+import type { Nodes, PhrasingContent, Root } from "mdast";
 import { Markdown } from "../src/components/markdown/Markdown";
 import { type Entry, type Open, type OutlineHeading } from "./Browse";
 
@@ -15,36 +17,32 @@ function stripFrontmatter(text: string): string {
   return close > 0 ? clean.slice(close).replace(/^\r?\n---(?:\r?\n|$)/, "") : clean;
 }
 
-/** Extract ATX headings from Markdown (skipping frontmatter and fenced code) for the Outline tab. */
+function headingText(node: Nodes): string {
+  if ("value" in node) return node.value;
+
+  if ("children" in node) return node.children.map(headingText).join("");
+
+  return "";
+}
+
+const OUTLINE_PARSER = unified().use(remarkParse).use(remarkGfm);
+
+/**
+ * Extract headings using the exact same mdast traversal as `headingIds`, so
+ * Setext, indented, quoted, and list-nested headings keep 1:1 matching IDs.
+ */
 export function extractHeadings(text: string): OutlineHeading[] {
-  const body = stripFrontmatter(text);
+  const tree = OUTLINE_PARSER.parse(stripFrontmatter(text));
   const headings: OutlineHeading[] = [];
-  let fence: string | null = null;
+  let index = 0;
 
-  for (const line of body.split(/\r?\n/)) {
-    const fenceMatch = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+  visit(tree, "heading", (node) => {
+    const id = `cloud-heading-${index++}`;
+    const title = headingText(node).trim();
 
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-
-      if (!fence) fence = marker;
-      else if (fence === marker) fence = null;
-      continue;
-    }
-
-    if (fence) continue;
-    const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
-
-    if (!match) continue;
-    const title = match[2].trim();
-
-    if (!title) continue;
-    headings.push({
-      id: `cloud-heading-${headings.length}`,
-      level: match[1].length,
-      title,
-    });
-  }
+    if (!title) return;
+    headings.push({ id, level: node.depth, title });
+  });
 
   return headings;
 }
@@ -132,21 +130,26 @@ export function Document({
         path = decodeURIComponent(
           new URL(href, "https://vault.invalid/" + source.path).pathname.slice(1),
         );
-        name = decodeURIComponent(href.split("#")[0]);
+        name = decodeURIComponent(href.split("#")[0]).trim();
       } catch {
         return;
       }
 
+      if (!name) return;
+
       const exact = targets.find((n) => n.path === path || n.path === path + ".md");
 
       if (exact) return exact;
+
+      const lower = name.toLowerCase();
 
       const matches = targets.filter(
         (n) =>
           n.title === name ||
           n.path === name ||
           n.path === name + ".md" ||
-          n.path.endsWith("/" + name + ".md"),
+          n.path.endsWith("/" + name + ".md") ||
+          Boolean(n.aliases?.some((alias) => alias.toLowerCase() === lower)),
       );
 
       return matches.length === 1 ? matches[0] : undefined;

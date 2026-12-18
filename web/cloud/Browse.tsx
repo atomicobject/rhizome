@@ -3,7 +3,9 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
@@ -19,7 +21,7 @@ import type {
   WorkspaceEdge,
 } from "../src/api/types";
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
-import { tabKeyTarget } from "../src/components/focusManagement";
+import { tabKeyTarget, trapTab } from "../src/components/focusManagement";
 import { buildTypeColors, type GraphScope } from "../src/components/graphViewShared";
 import { PSEUDO_TYPE_ALL } from "../src/components/notesRoute";
 import { RelationArrow } from "../src/components/body/RelationArrow";
@@ -37,7 +39,12 @@ const OntologyLocalGraph = lazy(() =>
   })),
 );
 
-export type Entry = Note & { title: string; collection: string; links: string[] };
+export type Entry = Note & {
+  title: string;
+  collection: string;
+  links: string[];
+  aliases?: string[];
+};
 
 export type Page = { results: Entry[]; next: number };
 
@@ -222,9 +229,17 @@ export function CloudVaultGraph({
 }
 
 /** Note listing rendered with desktop WorkspaceHomeParts rows. */
-export function CloudNoteList({ notes, open }: { notes: Entry[]; open: Open }) {
-  const [limit, setLimit] = useState(50);
-
+export function CloudNoteList({
+  notes,
+  open,
+  limit,
+  onShowMore,
+}: {
+  notes: Entry[];
+  open: Open;
+  limit: number;
+  onShowMore: () => void;
+}) {
   return (
     <>
       <ul className="workspace-home__list cloud-note-list">
@@ -252,11 +267,7 @@ export function CloudNoteList({ notes, open }: { notes: Entry[]; open: Open }) {
         })}
       </ul>
       {notes.length > limit && (
-        <button
-          type="button"
-          className="button cloud-note-list__more"
-          onClick={() => setLimit((n) => n + 50)}
-        >
+        <button type="button" className="button cloud-note-list__more" onClick={onShowMore}>
           Show more ({notes.length - limit} remaining)
         </button>
       )}
@@ -478,6 +489,7 @@ export function CloudRightPane({
   resizeHandle?: ReactNode;
 }) {
   const [activeTab, setActiveTab] = useState<RightTab>("info");
+  const paneRef = useRef<HTMLElement>(null);
   const source = useMemo(() => notes.find((n) => n.handle === handle) ?? null, [notes, handle]);
   const byPath = useMemo(() => new Map(notes.map((n) => [n.path, n])), [notes]);
   const connections = useMemo(() => noteConnections(notes, handle), [notes, handle]);
@@ -486,6 +498,29 @@ export function CloudRightPane({
     () => (source ? buildLocalGraphWorkspace(source, connections) : null),
     [source, connections],
   );
+
+  // Move focus into the overlay sheet on open and restore focus to the toggle when dismissed.
+  useEffect(() => {
+    const element = paneRef.current;
+
+    if (!open || !element) return;
+    const active = document.activeElement;
+
+    const opener =
+      active instanceof HTMLElement && active !== document.body && !element.contains(active)
+        ? active
+        : document.querySelector<HTMLElement>("[data-cloud-pane-toggle]");
+
+    if (overlay) element.focus();
+
+    return () => {
+      const now = document.activeElement;
+
+      if ((!now || now === document.body || element.contains(now)) && opener?.isConnected) {
+        opener.focus();
+      }
+    };
+  }, [open, overlay]);
 
   const openByPath = useCallback(
     (path: string, target?: "current" | "stack" | "beside") => {
@@ -511,11 +546,17 @@ export function CloudRightPane({
 
   return (
     <aside
+      ref={paneRef}
       id="notes-right-pane"
       data-right-pane
       className={`notes-right-rail${overlay ? " is-overlay" : ""}`}
+      role={overlay ? "dialog" : undefined}
+      aria-modal={overlay ? true : undefined}
       aria-label="Note context"
+      tabIndex={overlay ? -1 : undefined}
       onKeyDown={(event) => {
+        if (overlay) trapTab(event, event.currentTarget);
+
         if (overlay && event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           onClose();

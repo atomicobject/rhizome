@@ -125,6 +125,7 @@ function Cloud() {
 
 function Session({ me }: { me: UseQueryResult<Account | null> }) {
   const [activeId, select] = useState<string | null>(null);
+  const [readerReady, setReaderReady] = useState(false);
   const [overlay, show] = useState<Overlay>(null);
   const [logout, setLogout] = useState<"pending" | "failed" | null>(null);
 
@@ -219,7 +220,7 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
     <>
       <header className="chrome">
         <div className="bar">
-          {active && ready && <SidebarToggle />}
+          {active && ready && readerReady && <SidebarToggle />}
           <button className="brand" aria-label="Rhizome Cloud home" onClick={() => open()}>
             <img src={logo} alt="Rhizome" />
             <span>Cloud</span>
@@ -290,6 +291,7 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
             back={() => open()}
             save={save}
             chatAvailable={account.chatAvailable}
+            onReadyChange={setReaderReady}
           />
         ) : (
           <Library

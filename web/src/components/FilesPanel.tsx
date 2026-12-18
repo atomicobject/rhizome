@@ -115,6 +115,7 @@ export function FilesPanel({
   graph: providedGraph,
   loading = false,
   error = false,
+  persistState = true,
 }: {
   /** The active note, selected and revealed; null when no note is active. */
   notePath: string | null;
@@ -125,6 +126,8 @@ export function FilesPanel({
   graph?: FolderOverview | null;
   loading?: boolean;
   error?: boolean;
+  /** Remember folder expansion in localStorage; false keeps expansion in memory only. */
+  persistState?: boolean;
 }) {
   const open = usePanelOpen();
   const useProvided = providedGraph !== undefined;
@@ -140,7 +143,7 @@ export function FilesPanel({
   const isError = useProvided ? error : graph.isError;
 
   const tree = useMemo(() => (overview ? buildFolderTree(overview) : null), [overview]);
-  const { isExpanded, toggle, railProps } = useRail(EXPANDED_KEY, [], null);
+  const { isExpanded, toggle, railProps } = useRail(persistState ? EXPANDED_KEY : null, [], null);
 
   // Opening a note opens the folders above it, as an editor's explorer does.
   useEffect(() => {

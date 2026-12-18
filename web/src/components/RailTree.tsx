@@ -184,13 +184,13 @@ export type RailExpansion = {
  * type's ancestors) and its roving focus. Spread `railProps` on the rail.
  */
 export function useRail(
-  storageKey: string,
+  storageKey: string | null,
   groups: RailGroup[],
   selectedType: string | null,
   extraActiveAncestors: readonly string[] = [],
   activeSelectionKey: string | null = null,
 ) {
-  const [expanded, setExpanded] = useState(() => readExpanded(storageKey));
+  const [expanded, setExpanded] = useState(() => (storageKey ? readExpanded(storageKey) : {}));
   const railRef = useRef<HTMLElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
 
@@ -217,6 +217,8 @@ export function useRail(
     });
   }, [activeAncestorKey, selectedType, activeSelectionKey]);
   useEffect(() => {
+    if (!storageKey) return;
+
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(expanded));
     } catch {

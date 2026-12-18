@@ -60,11 +60,16 @@ function readPins(key: string): string[] | null {
   }
 }
 
-// Pins live in this browser's storage; move them to user state if they should follow a person across machines.
-function usePins(vaultKey: string | null) {
+// Pins live in this browser's storage when `persist` is true, or in memory only for Cloud snapshots.
+function usePins(vaultKey: string | null, persist = true) {
   const key = pinnedKey(vaultKey);
-  const [state, setState] = useState(() => ({ key, pins: readPins(key) ?? [] }));
-  const pins = state.key === key ? state.pins : (readPins(key) ?? []);
+
+  const [state, setState] = useState(() => ({
+    key,
+    pins: persist ? (readPins(key) ?? []) : [],
+  }));
+
+  const pins = state.key === key ? state.pins : persist ? (readPins(key) ?? []) : [];
 
   if (state.key !== key) setState({ key, pins });
 
@@ -73,6 +78,8 @@ function usePins(vaultKey: string | null) {
 
   // Another tab's pin changes show here too.
   useEffect(() => {
+    if (!persist) return;
+
     const sync = (event: StorageEvent) => {
       if (event.key === key) setState({ key, pins: readPins(key) ?? [] });
     };
@@ -80,20 +87,22 @@ function usePins(vaultKey: string | null) {
     window.addEventListener("storage", sync);
 
     return () => window.removeEventListener("storage", sync);
-  }, [key]);
+  }, [key, persist]);
 
   // A change starts from the saved pins, so it keeps pins another tab added,
   // unless this tab's pins could not be saved.
   const toggle = (pin: string) => {
-    const current = unsaved.current === key ? pins : (readPins(key) ?? pins);
+    const current = !persist || unsaved.current === key ? pins : (readPins(key) ?? pins);
     const next = current.includes(pin) ? current.filter((item) => item !== pin) : [...current, pin];
 
-    try {
-      window.localStorage.setItem(key, JSON.stringify(next));
-      unsaved.current = null;
-    } catch {
-      // Browser storage is optional; pins last until reload.
-      unsaved.current = key;
+    if (persist) {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next));
+        unsaved.current = null;
+      } catch {
+        // Browser storage is optional; pins last until reload.
+        unsaved.current = key;
+      }
     }
 
     setState({ key, pins: next });
@@ -166,8 +175,10 @@ export type NotesLeftRailProps = {
   panelServices?: PanelServices;
   /** Query local view catalog and validation endpoints; false in read-only Cloud vaults. */
   localQueries?: boolean;
-  /** Persist sidebar panel height/minimised state in localStorage instead of local server preferences. */
+  /** Persist sidebar panel height/minimised state client-side instead of local server preferences. */
   localPersistence?: boolean;
+  /** Persist expansion, pins, and local panel state in localStorage; false keeps them in memory only. */
+  persistState?: boolean;
   /** Start display groups expanded when no saved expansion exists yet. */
   defaultExpandGroups?: boolean;
   /** Pre-loaded folder overview for FilesPanel (skips local API when provided). */
@@ -200,6 +211,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   panelServices,
   localQueries = true,
   localPersistence = false,
+  persistState = true,
   defaultExpandGroups = false,
   folderOverview,
   filesLoading,
@@ -275,7 +287,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   }, [standaloneGroups, activeViewID]);
 
   const { railProps, ...expansion } = useRail(
-    EXPANDED_KEY,
+    persistState ? EXPANDED_KEY : null,
     railGroups,
     selectedType,
     activeViewAncestors,
@@ -326,7 +338,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
       );
   }, [railGroups, standaloneGroups, groupLabels]);
 
-  const { pins, toggle: togglePin } = usePins(vaultKey);
+  const { pins, toggle: togglePin } = usePins(vaultKey, persistState);
 
   const pinButton = (pin: string, name: string) => (
     <PinButton name={name} pinned={pins.includes(pin)} onToggle={() => togglePin(pin)} />
@@ -525,6 +537,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           panel={slotPanel ?? FILES_PANEL}
           navigation={navigation}
           localPersistence={localPersistence}
+          persistState={persistState}
         >
           {hostsView && panel?.kind === "view" && context ? (
             <SidebarPanelView
@@ -542,6 +555,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
               graph={folderOverview}
               loading={filesLoading}
               error={filesError}
+              persistState={persistState}
               onOpenNote={
                 panelServices ? (path) => panelServices.onOpenNote(path, "activate") : onOpenNote
               }

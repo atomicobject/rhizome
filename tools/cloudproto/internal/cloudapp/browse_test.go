@@ -12,7 +12,7 @@ import (
 func TestBrowseSnapshotPagesAndLinks(t *testing.T) {
 	notes := map[string][]byte{
 		"a.md":     []byte("# Getting started\n\n[Last](sub/z.md) and [[missing]].\n"),
-		"sub/z.md": []byte("# Last note\n"),
+		"sub/z.md": []byte("---\nid: SPEC-9999\naliases: [LastAlias]\n---\n\n# Last note\n"),
 	}
 	for i := 1; i < readerwire.BrowsePageSize; i++ {
 		notes[fmt.Sprintf("b%03d.md", i)] = []byte(fmt.Sprintf("# Page %d\n", i))
@@ -37,6 +37,13 @@ func TestBrowseSnapshotPagesAndLinks(t *testing.T) {
 	last := browse(first.Next)
 	if len(last.Results) != 1 || last.Next != 0 || last.Results[0].Path != "sub/z.md" {
 		t.Fatalf("last page %+v", last)
+	}
+	if len(last.Results[0].Aliases) != 2 || last.Results[0].Aliases[0] != "LastAlias" || last.Results[0].Aliases[1] != "SPEC-9999" {
+		t.Fatalf("expected sorted aliases [LastAlias SPEC-9999], got %+v", last.Results[0].Aliases)
+	}
+	pastEnd := browse(readerwire.BrowsePageSize + 50)
+	if len(pastEnd.Results) != 0 || pastEnd.Next != 0 {
+		t.Fatalf("out-of-range nonnegative offset should return empty terminal page, got %+v", pastEnd)
 	}
 	a := first.Results[0]
 	if a.Title != "Getting started" || len(a.Links) != 1 || a.Links[0] != last.Results[0].Handle {

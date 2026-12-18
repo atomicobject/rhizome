@@ -528,7 +528,7 @@ test("409 on chat refreshes status without leaking prior generation bytes and lo
 for (const engine of [chromium, webkit]) {
   test(
     engine.name() + " browses projected files, follows safe links and returns through history",
-    { timeout: 25000 },
+    { timeout: 30000 },
     async (t) => {
       const notes = [
         {
@@ -544,8 +544,27 @@ for (const engine of [chromium, webkit]) {
           title: "Launch Plan",
           collection: "Projects",
           links: [],
+          aliases: ["SPEC-0001"],
         },
       ];
+
+      const longBody = [
+        "Setext Intro",
+        "============",
+        "",
+        "## Status",
+        "",
+        ...Array.from(
+          { length: 45 },
+          (_, i) => `Paragraph ${i + 1} with enough content to scroll.`,
+        ),
+        "",
+        "**Ready** for [planning](plan.md). [[SPEC-0001|Open spec]] [jump](#status)",
+        "",
+        "![external](https://external.invalid/i.png) [outside](https://external.invalid/)",
+        "",
+        "<script>alert(1)</script>",
+      ].join("\n");
 
       const page = await visit(
         t,
@@ -566,10 +585,7 @@ for (const engine of [chromium, webkit]) {
             return {
               json: {
                 generation: 1,
-                content:
-                  body.handle === stable
-                    ? "# Week\n\n## Status\n\n**Ready** for [planning](plan.md). [[Launch Plan|Open plan]]\n\n![external](https://external.invalid/i.png) [outside](https://external.invalid/)\n\n<script>alert(1)</script>"
-                    : "# Launch Plan\n\nShip on Monday.",
+                content: body.handle === stable ? longBody : "# Launch Plan\n\nShip on Monday.",
               },
             };
         },
@@ -579,6 +595,7 @@ for (const engine of [chromium, webkit]) {
       await page.setViewportSize({ width: 320, height: 568 });
       await button(page, vault.name).tap();
       await expect(page.getByRole("heading", { name: vault.name })).toBeVisible();
+      await expect(page.getByText("Read-only")).toBeVisible();
 
       // Switch to the real desktop Sigma Graph view from the header view selector, then Back.
       await button(page, "Graph").tap();
@@ -586,11 +603,16 @@ for (const engine of [chromium, webkit]) {
       await page.goBack();
       await expect(page.getByRole("button", { name: /Week/ }).first()).toBeVisible();
 
-      // Open the shared NotesLeftRail drawer, filter by collection, and open a file from FilesPanel.
+      // Open the shared NotesLeftRail drawer, pin a collection, and open a file from FilesPanel.
       await button(page, "Show sidebar").tap();
       const drawer = page.getByRole("dialog", { name: "Navigation" });
       await expect(drawer.getByRole("region", { name: "Collections" })).toBeVisible();
       await expect(drawer.getByRole("navigation", { name: "Files" })).toBeVisible();
+
+      // Shift+Tab from the newly focused drawer wraps inside it instead of escaping.
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await drawer.evaluate((el) => el.contains(document.activeElement)), true);
+
       await drawer.getByRole("button", { name: "Pin Updates" }).tap();
       await expect(drawer.getByRole("navigation", { name: "Pinned" })).toBeVisible();
       await drawer
@@ -603,10 +625,20 @@ for (const engine of [chromium, webkit]) {
         .tap();
       await expect(drawer).toBeHidden();
 
-      // Rendered Markdown via desktop Markdown component stays strictly inert.
+      // No vault folder names or pinned collections leak into localStorage.
+      const leaked = await page.evaluate(() =>
+        Object.values(window.localStorage).some(
+          (value) => value.includes("docs") || value.includes("Updates"),
+        ),
+      );
+
+      assert.equal(leaked, false);
+
+      // Rendered Markdown via desktop Markdown component stays strictly inert and resolves aliases.
       await expect(page.locator("article strong")).toHaveText("Ready");
       await expect(page.locator("article img, article a, article script")).toHaveCount(0);
-      await expect(button(page, "Open plan")).toBeVisible();
+      await expect(button(page, "Open spec")).toBeVisible();
+      await expect(button(page, "jump")).toHaveCount(0);
 
       // NoteTabStrip shows the open note tab alongside pinned Home.
       const tablist = page.getByRole("tablist", { name: "Open notes" });
@@ -615,32 +647,53 @@ for (const engine of [chromium, webkit]) {
         "true",
       );
 
-      // Search opens FinderPalette; Back closes it without leaving the note.
+      // Scroll down in the note, search & cancel via Back, then follow a link.
+      const scroller = page.locator(".cloud-note-scroll");
+      await scroller.evaluate((el) => {
+        el.scrollTop = 600;
+      });
       await page.getByRole("button", { name: /Search notes/ }).tap();
       await expect(page.getByRole("combobox", { name: "Search notes" })).toBeVisible();
       await page.goBack();
       await expect(page.getByRole("dialog")).toBeHidden();
       await expect(page.locator("article strong")).toHaveText("Ready");
 
-      // Follow internal link to Plan and inspect Info (Backlinks), Outline, and Local Graph in the right pane.
-      await button(page, "planning").tap();
+      // Follow internal alias/link to Launch Plan and inspect Info, Outline, and Local Graph.
+      await button(page, "Open spec").tap();
       await expect(page.getByText("Ship on Monday.")).toBeVisible();
       await expect(page.getByRole("heading", { name: /Backlinks/ })).toBeVisible();
       await button(page, "Show right pane").tap();
-      const rightPane = page.getByRole("complementary", { name: "Note context" });
+      const rightPane = page.getByRole("dialog", { name: "Note context" });
       await expect(rightPane).toBeVisible();
-      await expect(rightPane.getByRole("button", { name: "Week" })).toBeVisible();
+
+      // Focus moved into the overlay, so Escape closes it and restores focus.
+      assert.equal(await rightPane.evaluate((el) => el.contains(document.activeElement)), true);
+      await page.keyboard.press("Escape");
+      await expect(rightPane).toBeHidden();
+
+      // Reopen right pane, verify Outline + Local Graph, then navigate via Backlink inside overlay.
+      await button(page, "Show right pane").tap();
+      await expect(rightPane).toBeVisible();
       await rightPane.getByRole("tab", { name: "Outline" }).tap();
       await expect(rightPane.getByRole("button", { name: "Launch Plan" })).toBeVisible();
       await rightPane.getByRole("tab", { name: "Graph" }).tap();
       await expect(rightPane.locator(".ontology-local-graph .graph-surface")).toBeVisible();
+      await rightPane.getByRole("tab", { name: "Info" }).tap();
+      await rightPane.getByRole("button", { name: "Week" }).tap();
+
+      // Navigating from inside the phone right pane closes it and restores Week's scroll position.
+      await expect(rightPane).toBeHidden();
+      await expect(page.locator("article strong")).toHaveText("Ready");
+      const restoredScroll = await scroller.evaluate((el) => el.scrollTop);
+      assert.ok(restoredScroll > 100, `expected restored scrollTop > 100, got ${restoredScroll}`);
+
+      // Setext + ATX headings match Outline IDs.
+      await button(page, "Show right pane").tap();
+      await rightPane.getByRole("tab", { name: "Outline" }).tap();
+      await expect(rightPane.getByRole("button", { name: "Setext Intro" })).toBeVisible();
+      await expect(rightPane.getByRole("button", { name: "Status" })).toBeVisible();
       await page.goBack();
       await expect(rightPane).toBeHidden();
-      await expect(page.getByText("Ship on Monday.")).toBeVisible();
-
-      // Browser Back returns from Plan to Week.
-      await page.goBack();
-      await expect(page.locator("article strong")).toHaveText("Ready");
 
       // Resizing to desktop shows the real NotesLeftRail and NotesRightRail side-by-side.
       await page.setViewportSize({ width: 1280, height: 800 });
@@ -648,7 +701,7 @@ for (const engine of [chromium, webkit]) {
       await expect(page.getByRole("navigation", { name: "Files" })).toBeVisible();
       await expect(page.getByRole("complementary", { name: "Note context" })).toBeVisible();
 
-      // Back at phone width: zero page overflow, Back returns to Home and then Vault list.
+      // Back at phone width: zero page overflow; Back returns through Plan -> Week -> Home -> Vault list.
       await page.setViewportSize({ width: 320, height: 568 });
 
       const overflow = await page.evaluate(
@@ -657,9 +710,63 @@ for (const engine of [chromium, webkit]) {
 
       assert.equal(overflow, false);
       await page.goBack();
+      await expect(page.getByText("Ship on Monday.")).toBeVisible();
+      await page.goBack();
+      await expect(page.locator("article strong")).toHaveText("Ready");
+      await page.goBack();
       await expect(page.getByRole("heading", { name: vault.name })).toBeVisible();
       await page.goBack();
       await expect(button(page, vault.name)).toBeVisible();
     },
   );
 }
+
+test("browse 409 with unchanged status does not loop and read 404 immediately revalidates revoked vault", async (t) => {
+  let browseCalls = 0;
+  let browseConflict = true;
+  let revokedOnRead = false;
+
+  const page = await visit(t, (path) => {
+    if (path.endsWith("/status")) {
+      if (revokedOnRead) return { status: 403 };
+
+      return { json: { generation: 1, revision: "rev1", stale: false } };
+    }
+
+    if (path.endsWith("/browse")) {
+      browseCalls++;
+
+      if (browseConflict) return { status: 409 };
+
+      return {
+        json: {
+          generation: 1,
+          results: [
+            { handle: stable, path: note.path, title: "Week", collection: "Updates", links: [] },
+          ],
+          next: 0,
+        },
+      };
+    }
+
+    if (path.endsWith("/read")) {
+      revokedOnRead = true;
+
+      return { status: 404 };
+    }
+  });
+
+  await button(page, vault.name).click();
+  await expect(page.getByText("Waiting for the latest index…")).toBeVisible();
+  await page.waitForTimeout(300);
+  assert.equal(browseCalls, 1);
+
+  browseConflict = false;
+  await button(page, "Retry").click();
+  await expect(page.getByRole("button", { name: /Week/ }).first()).toBeVisible();
+
+  // Opening a note whose read returns 404 immediately revalidates status and clears tabs on 403.
+  await page.getByRole("button", { name: /Week/ }).first().click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Open notes" })).toHaveCount(0);
+});

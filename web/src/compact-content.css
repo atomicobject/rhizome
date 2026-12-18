@@ -57,7 +57,14 @@
     flex: 1 1 auto;
   }
 
-  .ontology-pane__toolbar-path.middle-truncate,
+  .ontology-pane__toolbar-path.middle-truncate {
+    display: block;
+    max-height: 3.2em;
+    overflow-y: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .search-workspace__result-source > .middle-truncate,
   .middle-truncate.ontology-pane__toolbar-path > span,
   .search-workspace__result-source .middle-truncate > span {

@@ -266,6 +266,11 @@
   min-width: 44px;
 }
 
+:root[data-phone] .cloud-view-header .cloud-source-fact {
+  display: inline-flex;
+  font-size: 11px;
+}
+
 :root[data-phone] .cloud-toolbar-meta {
   font-size: 11px;
 }

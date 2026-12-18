@@ -14,4 +14,5 @@ type BrowseNote struct {
 	Title      string   `json:"title"`
 	Collection string   `json:"collection"`
 	Links      []string `json:"links"`
+	Aliases    []string `json:"aliases,omitempty"`
 }

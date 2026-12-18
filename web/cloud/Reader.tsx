@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,7 @@ import { PSEUDO_TYPE_ALL } from "../src/components/notesRoute";
 import { NoteTabStrip } from "../src/components/NoteTabStrip";
 import { PanelResizeHandle } from "../src/components/PanelResizeHandle";
 import {
+  closePaneOverlay,
   isPhone,
   PANE_RANGE,
   setPaneChat,
@@ -52,7 +54,13 @@ import {
 import { Document, extractHeadings } from "./Markdown";
 import { ErrorNotice, useShortcut } from "./parts";
 
-type Props = { vault: Vault; back: () => void; chatAvailable: boolean; save: (v: Vault) => void };
+type Props = {
+  vault: Vault;
+  back: () => void;
+  chatAvailable: boolean;
+  save: (v: Vault) => void;
+  onReadyChange?: (ready: boolean) => void;
+};
 
 type Action = "browse" | "search" | "read" | "chat" | "consent";
 
@@ -104,7 +112,7 @@ function headingFromContent(text: string): string | null {
   return null;
 }
 
-export function Reader({ vault, back, chatAvailable, save }: Props) {
+export function Reader({ vault, back, chatAvailable, save, onReadyChange }: Props) {
   const visit = useId();
   const [epoch, refresh] = useState(0);
   const [blocked, block] = useState<Failure | null>(null);
@@ -129,7 +137,12 @@ export function Reader({ vault, back, chatAvailable, save }: Props) {
     () => window.history.state?.vault === vault.id && Boolean(window.history.state?.graph),
   );
 
-  const [conflict, setConflict] = useState<{ generation: number; revision: string } | null>(null);
+  const [conflict, setConflict] = useState<{
+    generation: number;
+    revision: string;
+    action: Action;
+  } | null>(null);
+
   const path = vaultPath(vault.id);
 
   const status = useQuery({
@@ -140,11 +153,22 @@ export function Reader({ vault, back, chatAvailable, save }: Props) {
     refetchOnWindowFocus: "always",
   });
 
+  const refetchStatusRef = useRef(status.refetch);
+  refetchStatusRef.current = status.refetch;
+
   const invalidate = useCallback(
     (error: Failure, action: Action, failedGeneration: number, failedRevision: string) => {
       if (error.status === 409) {
-        setConflict({ generation: failedGeneration, revision: failedRevision });
+        setConflict({ generation: failedGeneration, revision: failedRevision, action });
         refresh((n) => n + 1);
+
+        return;
+      }
+
+      // A 404 on read or chat may mean the vault itself was revoked or removed;
+      // revalidate status in place (without unmounting Snapshot on a deleted note).
+      if (error.status === 404 && (action === "read" || action === "chat")) {
+        void refetchStatusRef.current();
 
         return;
       }
@@ -186,24 +210,36 @@ export function Reader({ vault, back, chatAvailable, save }: Props) {
 
   const navigateState = useCallback(
     (next: { note: Selection | null; collection: string; graph: boolean }) => {
-      const state = window.history.state;
-      window.history.pushState(
-        {
-          visit: state?.visit,
-          vault: vault.id,
-          handle: next.note?.handle ?? null,
-          collection: next.collection,
-          graph: next.graph,
-        },
-        "",
-        location.href,
-      );
-      setCollection(next.collection);
-      setGraph(next.graph);
-      setSelected(next.note);
-      setConflict(null);
+      const nextHandle = next.note?.handle ?? null;
+
+      const unchanged =
+        (selected?.handle ?? null) === nextHandle &&
+        collection === next.collection &&
+        graph === next.graph;
+
+      if (!unchanged) {
+        const state = window.history.state;
+        window.history.pushState(
+          {
+            visit: state?.visit,
+            vault: vault.id,
+            handle: nextHandle,
+            collection: next.collection,
+            graph: next.graph,
+          },
+          "",
+          location.href,
+        );
+        setCollection(next.collection);
+        setGraph(next.graph);
+        setSelected(next.note);
+        setConflict(null);
+      }
+
+      if (isPhone()) setSidebarCollapsed(true);
+      closePaneOverlay();
     },
-    [vault.id],
+    [vault.id, selected?.handle, collection, graph],
   );
 
   const snapshot = status.data;
@@ -215,14 +251,32 @@ export function Reader({ vault, back, chatAvailable, save }: Props) {
       status.error instanceof Failure &&
       (status.error.status === 401 || status.error.status === 403 || status.error.status === 404));
 
-  const ready =
-    !blocked && !status.isError && !!snapshot && !snapshot.stale && !!snapshot.generation;
-
   const sameConflicted =
-    ready &&
+    !blocked &&
+    !status.isError &&
+    !!snapshot &&
+    !snapshot.stale &&
+    !!snapshot.generation &&
     conflict !== null &&
     conflict.generation === snapshot.generation &&
     conflict.revision === revision;
+
+  // Stop automatic browse retry loops when status returns the same conflicted generation.
+  const browseStalled = sameConflicted && conflict?.action === "browse";
+
+  const ready =
+    !blocked &&
+    !status.isError &&
+    !!snapshot &&
+    !snapshot.stale &&
+    !!snapshot.generation &&
+    !browseStalled;
+
+  useEffect(() => {
+    onReadyChange?.(ready);
+
+    return () => onReadyChange?.(false);
+  }, [ready, onReadyChange]);
 
   const activeSelection: SelectedNote | null =
     ready && selected && !sameConflicted
@@ -242,6 +296,8 @@ export function Reader({ vault, back, chatAvailable, save }: Props) {
 
       return;
     }
+
+    if (browseStalled) return;
 
     if (!ready) return;
 
@@ -266,7 +322,16 @@ export function Reader({ vault, back, chatAvailable, save }: Props) {
         revision,
       });
     }
-  }, [authLost, ready, sameConflicted, conflict, selected, snapshot?.generation, revision]);
+  }, [
+    authLost,
+    browseStalled,
+    ready,
+    sameConflicted,
+    conflict,
+    selected,
+    snapshot?.generation,
+    revision,
+  ]);
 
   return (
     <>
@@ -299,6 +364,18 @@ export function Reader({ vault, back, chatAvailable, save }: Props) {
               <ActionLink
                 onClick={() => {
                   block(null);
+                  refresh((n) => n + 1);
+                }}
+              >
+                Retry
+              </ActionLink>
+            </>
+          ) : browseStalled ? (
+            <>
+              <p role="status">Waiting for the latest index…</p>
+              <ActionLink
+                onClick={() => {
+                  setConflict(null);
                   refresh((n) => n + 1);
                 }}
               >
@@ -358,6 +435,10 @@ function Snapshot({
   const snapshotId = useId();
   const shellRef = useRef<HTMLElement>(null);
   const noteScrollRef = useRef<HTMLDivElement>(null);
+  const homeScrollRef = useRef<HTMLDivElement>(null);
+  // Kept strictly in snapshot memory so scroll positions clear on vault switch or revocation.
+  const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const [listLimit, setListLimit] = useState(50);
   const [finder, show] = useState(false);
   const [lifetime] = useState(() => new AbortController());
   useEffect(() => () => lifetime.abort(), [lifetime]);
@@ -399,6 +480,7 @@ function Snapshot({
   const directory = useQuery({
     queryKey: ["browse", snapshotId],
     staleTime: Infinity,
+    retry: false,
     queryFn: async ({ signal }) => {
       const entries: Entry[] = [];
       let offset = 0;
@@ -468,8 +550,6 @@ function Snapshot({
           collection,
           graph: false,
         });
-
-        if (isPhone()) setSidebarCollapsed(true);
       }
     },
     [byHandle, onNavigate, generation, revision, collection],
@@ -486,11 +566,10 @@ function Snapshot({
 
   const selectCollection = useCallback(
     (nextCollection: string, showGraph = false) => {
+      if (nextCollection !== collection) setListLimit(50);
       onNavigate({ note: null, collection: nextCollection, graph: showGraph });
-
-      if (isPhone()) setSidebarCollapsed(true);
     },
-    [onNavigate],
+    [onNavigate, collection],
   );
 
   const activateTab = useCallback(
@@ -605,6 +684,21 @@ function Snapshot({
 
   const paneOpen = hasNoteContext && !panes.paneCollapsed;
 
+  // Restore saved scroll positions within the authorized snapshot once content renders.
+  useLayoutEffect(() => {
+    if (!note || !content.isSuccess || !noteScrollRef.current) return;
+    const saved = scrollPositionsRef.current.get(`note:${note.handle}`);
+
+    if (saved !== undefined) noteScrollRef.current.scrollTop = saved;
+  }, [note?.handle, content.isSuccess]);
+
+  useLayoutEffect(() => {
+    if (note || graph || directory.isPending || !homeScrollRef.current) return;
+    const saved = scrollPositionsRef.current.get(`home:${collection}`);
+
+    if (saved !== undefined) homeScrollRef.current.scrollTop = saved;
+  }, [note, graph, collection, directory.isPending]);
+
   const headings = useMemo(
     () => (content.isSuccess ? extractHeadings(content.data.content) : []),
     [content.isSuccess, content.data?.content],
@@ -684,6 +778,7 @@ function Snapshot({
           active={!sidebarCollapsed}
           localQueries={false}
           localPersistence
+          persistState={false}
           defaultExpandGroups
           vaultKey={`cloud:${vault.id}`}
           summary={summary}
@@ -767,7 +862,16 @@ function Snapshot({
                     />
                   </div>
                   <div
+                    ref={homeScrollRef}
                     className={`home-workspace__body cloud-home-body${graph ? " is-graph" : ""}`}
+                    onScroll={(event) => {
+                      if (!graph) {
+                        scrollPositionsRef.current.set(
+                          `home:${collection}`,
+                          event.currentTarget.scrollTop,
+                        );
+                      }
+                    }}
                   >
                     {directory.isError && (
                       <div className="cloud-home-content">
@@ -792,7 +896,12 @@ function Snapshot({
                           {directory.isPending ? (
                             <p role="status">Loading notes…</p>
                           ) : filteredNotes.length > 0 ? (
-                            <CloudNoteList notes={filteredNotes} open={openNote} />
+                            <CloudNoteList
+                              notes={filteredNotes}
+                              open={openNote}
+                              limit={listLimit}
+                              onShowMore={() => setListLimit((n) => n + 50)}
+                            />
                           ) : (
                             <p className="cloud-empty-hint">Search for a note to read it here.</p>
                           )}
@@ -828,6 +937,10 @@ function Snapshot({
                       {vault.branch}
                       {revision ? ` · ${revision.slice(0, 8)}` : ""}
                     </span>
+                    <span className="cloud-toolbar-meta cloud-readonly-badge">
+                      <Eye {...ICON} size={13} />
+                      Read-only
+                    </span>
                     <button
                       type="button"
                       className="button cloud-toolbar-search"
@@ -841,6 +954,7 @@ function Snapshot({
                     <button
                       type="button"
                       className="notes-shell__pane-toggle"
+                      data-cloud-pane-toggle
                       aria-label={paneOpen ? "Hide right pane" : "Show right pane"}
                       aria-expanded={paneOpen}
                       aria-keyshortcuts="]"
@@ -855,7 +969,18 @@ function Snapshot({
                     </button>
                   </header>
                   <div className="ontology-pane__body">
-                    <div ref={noteScrollRef} className="ontology-pane__main cloud-note-scroll">
+                    <div
+                      ref={noteScrollRef}
+                      className="ontology-pane__main cloud-note-scroll"
+                      onScroll={(event) => {
+                        if (content.isSuccess) {
+                          scrollPositionsRef.current.set(
+                            `note:${note.handle}`,
+                            event.currentTarget.scrollTop,
+                          );
+                        }
+                      }}
+                    >
                       {content.isPending ? (
                         <p role="status">Opening note…</p>
                       ) : removed ? (

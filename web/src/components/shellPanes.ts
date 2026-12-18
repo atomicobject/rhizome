@@ -155,6 +155,9 @@ const closeOverlay = () => {
   if (current().overlayOpen) update(() => ({ overlayOpen: false }));
 };
 
+/** Closes the narrow/phone right-pane overlay without changing desktop's stored preference. */
+export const closePaneOverlay = closeOverlay;
+
 const syncPaneBack = overlayBack(closeOverlay);
 
 // The overlay is a side sheet above the phone width and a full sheet below it.

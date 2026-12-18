@@ -178,24 +178,30 @@ function readLocalPanelPref<T>(storageKey: string, definition: PreferenceDefinit
 
 function useLocalPanelPreference<T>(
   enabled: boolean,
+  persist: boolean,
   storageKey: string,
   definition: PreferenceDefinition<T>,
 ) {
   const [state, setState] = useState<{ key: string; value: T }>(() => ({
     key: storageKey,
-    value: enabled ? readLocalPanelPref(storageKey, definition) : definition.defaultValue,
+    value:
+      enabled && persist ? readLocalPanelPref(storageKey, definition) : definition.defaultValue,
   }));
 
   const value = !enabled
     ? definition.defaultValue
     : state.key === storageKey
       ? state.value
-      : readLocalPanelPref(storageKey, definition);
+      : persist
+        ? readLocalPanelPref(storageKey, definition)
+        : definition.defaultValue;
 
   if (enabled && state.key !== storageKey) setState({ key: storageKey, value });
 
   const set = async (next: T) => {
     setState({ key: storageKey, value: next });
+
+    if (!persist) return;
 
     try {
       if (next === definition.defaultValue) window.localStorage.removeItem(storageKey);
@@ -216,6 +222,7 @@ export function SidebarPanelSlot({
   navigation,
   children,
   localPersistence = false,
+  persistState = true,
 }: {
   vaultKey: string | null;
   panel: SidebarPanel | null;
@@ -223,8 +230,10 @@ export function SidebarPanelSlot({
   navigation: ReactNode;
   /** The panel's content. */
   children?: ReactNode;
-  /** Store split height and minimised state in localStorage instead of the local server API. */
+  /** Keep split height and minimised state client-side instead of calling the local server API. */
   localPersistence?: boolean;
+  /** Persist local height/minimised state in localStorage; false keeps it in memory only. */
+  persistState?: boolean;
 }) {
   const [cover, setCover] = useState(false);
   const scope = useMemo(() => panelPreferenceScope(panel?.identity ?? "none"), [panel?.identity]);
@@ -233,10 +242,17 @@ export function SidebarPanelSlot({
   const remoteMinimised = useScopedViewPreference(scope, key, "minimised", MINIMISED);
 
   const localPrefix = `rhizome:sidebar-panel:${encodeURIComponent(vaultKey ?? "local")}:${encodeURIComponent(panel?.identity ?? "none")}`;
-  const localHeight = useLocalPanelPreference(localPersistence, `${localPrefix}:height`, HEIGHT);
+
+  const localHeight = useLocalPanelPreference(
+    localPersistence,
+    persistState,
+    `${localPrefix}:height`,
+    HEIGHT,
+  );
 
   const localMinimised = useLocalPanelPreference(
     localPersistence,
+    persistState,
     `${localPrefix}:minimised`,
     MINIMISED,
   );

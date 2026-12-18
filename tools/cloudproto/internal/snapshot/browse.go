@@ -24,8 +24,11 @@ func (r *Reader) Browse(ctx context.Context, offset int) (readerwire.BrowsePage,
 	if r.closed {
 		return page, ErrReaderClosed
 	}
-	if offset < 0 || offset > len(r.pathToID) {
+	if offset < 0 {
 		return page, ErrInvalidQuery
+	}
+	if offset >= len(r.pathToID) {
+		return page, nil
 	}
 	// Leave room for paths and titles in the 4 MiB reply. A single note
 	// can point at every note in the projection, so break pages between notes.
@@ -37,6 +40,15 @@ func (r *Reader) Browse(ctx context.Context, offset int) (readerwire.BrowsePage,
                     SELECT DISTINCT dst_path FROM graph_doc_edges
                     WHERE src_path=n.path AND (kind IN ('wikilink','mdlink') OR kind GLOB 'note_link:*')
                     ORDER BY dst_path LIMIT ?
+               )),
+               (SELECT json_group_array(val) FROM (
+                    SELECT DISTINCT substr(v.value_text, 1, 128) AS val
+                    FROM note_property_values v
+                    JOIN property_keys k ON k.property_id = v.property_id
+                    WHERE v.note_id = n.id AND v.source = 1
+                      AND lower(k.property_name) IN ('id', 'alias', 'aliases')
+                      AND v.value_text != ''
+                    ORDER BY val LIMIT 16
                ))
         FROM notes n LEFT JOIN ontology_note_types t ON t.note_path=n.path
         ORDER BY n.path LIMIT ? OFFSET ?`, linkBudget, readerwire.BrowsePageSize+1, offset)
@@ -50,8 +62,8 @@ func (r *Reader) Browse(ctx context.Context, offset int) (readerwire.BrowsePage,
 			break
 		}
 		note := readerwire.BrowseNote{Links: []string{}}
-		var targets []byte
-		if err := rows.Scan(&note.Path, &note.Title, &note.Collection, &targets); err != nil {
+		var targets, aliases []byte
+		if err := rows.Scan(&note.Path, &note.Title, &note.Collection, &targets, &aliases); err != nil {
 			return page, err
 		}
 		note.Handle = r.stableHandle(note.Path)
@@ -61,6 +73,11 @@ func (r *Reader) Browse(ctx context.Context, offset int) (readerwire.BrowsePage,
 		var paths []string
 		if err := json.Unmarshal(targets, &paths); err != nil {
 			return page, err
+		}
+		if len(aliases) > 0 {
+			if err := json.Unmarshal(aliases, &note.Aliases); err != nil {
+				return page, err
+			}
 		}
 		for _, dst := range paths {
 			if handle := r.stableHandle(dst); handle != "" {
