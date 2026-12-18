@@ -25,7 +25,7 @@ func (failingDynamo) DeleteItem(context.Context, *dynamodb.DeleteItemInput, ...f
 	return &dynamodb.DeleteItemOutput{}, nil
 }
 
-func TestSyncingHandlerFailsClosedWhenPersistenceFails(t *testing.T) {
+func TestSyncingHandlerQuarantinesTaskOnPersistenceFailure(t *testing.T) {
 	dir := t.TempDir()
 	catPath := filepath.Join(dir, "vaults", "catalog.sqlite")
 	if err := os.MkdirAll(filepath.Dir(catPath), 0o700); err != nil {
@@ -40,21 +40,43 @@ func TestSyncingHandlerFailsClosedWhenPersistenceFails(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
-	h := newSyncingHandler(inner, st, dir)
+	fatalCalled := false
+	h := newSyncingHandler(inner, st, dir, func(error) { fatalCalled = true })
+
+	// Before any failure, reads succeed.
+	readReq := httptest.NewRequest(http.MethodGet, "https://d1.cloudfront.net/api/me", nil)
+	readRec := httptest.NewRecorder()
+	h.ServeHTTP(readRec, readReq)
+	if readRec.Code != http.StatusOK {
+		t.Fatalf("read route before failure returned %d, want 200", readRec.Code)
+	}
 
 	// Mutating route MUST NOT acknowledge 200 when DynamoDB commit fails.
 	req := httptest.NewRequest(http.MethodPost, "https://d1.cloudfront.net/api/vaults", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("S9 violated: mutating request returned %d instead of 503 on persistence failure", rec.Code)
+	if rec.Code != http.StatusServiceUnavailable || !fatalCalled {
+		t.Fatalf("S9 violated: mutating request returned %d (fatal=%v), want 503 + fatal quarantine", rec.Code, fatalCalled)
 	}
 
-	// Non-mutating read route bypasses state commit and succeeds.
-	readReq := httptest.NewRequest(http.MethodGet, "https://d1.cloudfront.net/api/me", nil)
-	readRec := httptest.NewRecorder()
-	h.ServeHTTP(readRec, readReq)
-	if readRec.Code != http.StatusOK {
-		t.Fatalf("read route returned %d, want 200", readRec.Code)
+	// S9: After failed commit, ALL subsequent reads, health checks, and mutations MUST fail closed (503).
+	for _, path := range []string{"/healthz", "/api/me", "/api/vaults"} {
+		method := http.MethodGet
+		if path == "/api/vaults" {
+			method = http.MethodPost
+		}
+		qReq := httptest.NewRequest(method, "https://d1.cloudfront.net"+path, nil)
+		qRec := httptest.NewRecorder()
+		h.ServeHTTP(qRec, qReq)
+		if qRec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("S9 violated: quarantined handler served %d on %s %s, want 503", qRec.Code, method, path)
+		}
+	}
+}
+
+func TestLoadConfigRejectsInlineSecretsInDeployedSSMConfig(t *testing.T) {
+	t.Setenv("RHIZOME_CLOUD_POLICY_CONFIG", `{"origin":"https://d1.cloudfront.net","assignments_table":"a","bundle_digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","broker_seed_b64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}`)
+	if _, err := loadConfig(""); err == nil {
+		t.Fatal("S38 violated: loadConfig accepted inline broker_seed_b64 in RHIZOME_CLOUD_POLICY_CONFIG")
 	}
 }

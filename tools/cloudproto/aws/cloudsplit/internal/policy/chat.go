@@ -27,8 +27,9 @@ func (s *Server) chatEnabled() bool {
 
 // askModelBroker fetches authoritative note evidence directly from the attested
 // Nitro VM over an ephemeral P-256 E2E channel (keeping cloudrouter blind to
-// plaintext), then invokes the Model Broker with VM-signed turn attestation and
-// continuous revocation checks.
+// plaintext), unwraps the response key inside the atomic DeliveryGate critical
+// section (gateMu) with live session/assignment/access/consent/epoch checks,
+// and invokes the Model Broker with VM-signed turn attestation.
 func (s *Server) askModelBroker(
 	r *http.Request,
 	session cloudauth.Session,
@@ -49,21 +50,9 @@ func (s *Server) askModelBroker(
 	}
 	modelPub := ed25519.PublicKey(modelPubRaw)
 
-	evidence, err := s.readAuthorizedNoteE2E(ctx, session.Subject, assign, handle)
-	if err != nil {
-		return "", err
-	}
-	if len(evidence) > maxBrokerNoteContextBytes {
-		evidence = evidence[:maxBrokerNoteContextBytes]
-		for len(evidence) > 0 && !utf8.Valid(evidence) {
-			evidence = evidence[:len(evidence)-1]
-		}
-	}
-	if strings.TrimSpace(string(evidence)) == "" {
-		return "", hosted.ErrRemoved
-	}
-
-	recheck := func(checkCtx context.Context) error {
+	// Recheck live session, assignment, GitHub access on assign.Revision,
+	// chat consent, and catalog epoch (S37).
+	recheckLocked := func(checkCtx context.Context) error {
 		now := s.now()
 		live, err := s.cfg.Accounts.Session(r)
 		if err != nil || live != session || !now.Before(live.Expires) {
@@ -83,10 +72,29 @@ func (s *Server) askModelBroker(
 			return hosted.ErrStale
 		}
 		curVault, err := s.authorizeVault(checkCtx, session.Subject, assign.Vault, assign.Revision)
-		if err != nil || !curVault.Chat {
+		if err != nil || !curVault.Chat || curVault.Epoch != v.Epoch {
 			return hosted.ErrDenied
 		}
 		return nil
+	}
+	recheck := func(checkCtx context.Context) error {
+		s.gateMu.Lock()
+		defer s.gateMu.Unlock()
+		return recheckLocked(checkCtx)
+	}
+
+	evidence, err := s.readAuthorizedNoteE2E(ctx, session.Subject, assign, handle, recheckLocked)
+	if err != nil {
+		return "", err
+	}
+	if len(evidence) > maxBrokerNoteContextBytes {
+		evidence = evidence[:maxBrokerNoteContextBytes]
+		for len(evidence) > 0 && !utf8.Valid(evidence) {
+			evidence = evidence[:len(evidence)-1]
+		}
+	}
+	if strings.TrimSpace(string(evidence)) == "" {
+		return "", hosted.ErrRemoved
 	}
 
 	turn := modelcall.Turn{
@@ -99,7 +107,7 @@ func (s *Server) askModelBroker(
 		Context:    string(evidence),
 		RepoID:     v.Binding.RepoID,
 		Generation: int64(assign.Generation),
-		Epoch:      0,
+		Epoch:      v.Epoch,
 		GuestKey:   modelPub,
 	}
 	signGuest := func(signCtx context.Context, digest [32]byte) ([]byte, error) {
@@ -122,6 +130,7 @@ func (s *Server) readAuthorizedNoteE2E(
 	subject string,
 	assign wire.ActiveAssignment,
 	handle string,
+	recheckLocked func(context.Context) error,
 ) ([]byte, error) {
 	ephECDH, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
@@ -299,10 +308,21 @@ func (s *Server) readAuthorizedNoteE2E(
 	}
 	respAAD := readerwire.E2EResponseAAD(assign.Vault, assign.Revision, assign.Lease, assign.Generation, e2eSessID, assign.BundleDigest, seq, reqDigest, reqNonce)
 	keyAAD := readerwire.E2EResponseKeyAAD(assign.Vault, assign.Revision, assign.Lease, assign.Generation, e2eSessID, assign.BundleDigest, seq, reqDigest, reqNonce)
+
+	// S37: Atomic DeliveryGate critical section — recheck live session, assignment,
+	// GitHub access, chat consent, and catalog epoch under gateMu immediately
+	// BEFORE unwrapping the VM's sealed response key.
+	s.gateMu.Lock()
+	if err := recheckLocked(ctx); err != nil {
+		s.gateMu.Unlock()
+		return nil, err
+	}
 	browserWK, err := readerwire.OpenForDeliveryGate(s.cfg.GatePriv, keyAAD, rawGateWK)
+	s.gateMu.Unlock()
 	if err != nil {
 		return nil, hosted.ErrDenied
 	}
+
 	plain, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, seq, respAAD, keyAAD, rawCT, browserWK)
 	if err != nil {
 		return nil, hosted.ErrDenied

@@ -47,6 +47,7 @@ const (
 	arnSSMDocRollout      = "arn:aws:ssm:us-east-1:111122223333:document/rhizome-publisher-rollout"
 	arnAnyEC2Instance     = "arn:aws:ec2:us-east-1:111122223333:instance/i-0123456789abcdef0"
 	arnPolicyParam        = "arn:aws:ssm:us-east-1:111122223333:parameter/rhizome-cloud-policy-cfg"
+	arnRouterParam        = "arn:aws:ssm:us-east-1:111122223333:parameter/rhizome-cloud-router-cfg"
 	arnPublisherParam     = "arn:aws:ssm:us-east-1:111122223333:parameter/rhizome-cloud-publisher-cfg"
 )
 
@@ -282,7 +283,13 @@ func verifyNoCFNCyclesAndValidSubs(t *testing.T, root *yaml.Node) {
 			}
 		case yaml.MappingNode:
 			for i := 0; i+1 < len(n.Content); i += 2 {
-				k := n.Content[i].Value
+				kNode := n.Content[i]
+				// S27: YAML 1.1 parsers (including CloudFormation) interpret unquoted
+				// Null/null/~/Yes/No/On/Off/True/False mapping keys as non-string scalars.
+				if kNode.Tag == "!!null" || (kNode.Style == 0 && (kNode.Value == "Null" || kNode.Value == "null" || kNode.Value == "~" || kNode.Value == "Yes" || kNode.Value == "No" || kNode.Value == "On" || kNode.Value == "Off")) {
+					t.Fatalf("S27 violated: unquoted YAML 1.1 keyword mapping key %q (tag=%s) in resource %s; quote it", kNode.Value, kNode.Tag, owner)
+				}
+				k := kNode.Value
 				v := n.Content[i+1]
 				if k == "DependsOn" && owner != "" {
 					if v.Kind == yaml.ScalarNode && resNodes[v.Value] != nil {
@@ -491,6 +498,20 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("PolicyGateRole(+broker)", policyBrokerDoc, "lambda:InvokeFunction", arnBrokerAlias, nil, attestation.PolicyDecisionAllow)
 	evalCheck("PolicyGateRole(+broker)", policyBrokerDoc, "dynamodb:PutItem", arnAuthorityTable, nil, attestation.PolicyDecisionAllow)
 
+	// S38: Verify BROKER_SEED_B64 is injected from PolicySecrets when HasModelBroker=true.
+	polTDWithBroker := docWithBroker["Resources"].(map[string]any)["PolicyTaskDefinition"].(map[string]any)["Properties"].(map[string]any)
+	polMain := polTDWithBroker["ContainerDefinitions"].([]any)[1].(map[string]any)
+	foundBrokerSeed := false
+	for _, s := range polMain["Secrets"].([]any) {
+		sm := s.(map[string]any)
+		if sm["Name"] == "BROKER_SEED_B64" && strings.Contains(fmt.Sprint(sm["ValueFrom"]), arnPolicySecrets) {
+			foundBrokerSeed = true
+		}
+	}
+	if !foundBrokerSeed {
+		t.Fatal("S38 violated: PolicyTaskDefinition missing BROKER_SEED_B64 from PolicySecrets when HasModelBroker=true")
+	}
+
 	routerDoc := extractPolicyDoc(t, resources, "RouterRole")
 	evalCheck("RouterRole", routerDoc, "dynamodb:GetItem", arnAssignmentsTable, nil, attestation.PolicyDecisionAllow)
 	evalCheck("RouterRole", routerDoc, "dynamodb:PutItem", arnAssignmentsTable, nil, attestation.PolicyDecisionExplicitDeny)
@@ -576,6 +597,7 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("DeployRole", deployDoc, "ssm:SendCommand", arnSSMDocShell, nil, attestation.PolicyDecisionExplicitDeny)
 	evalCheck("DeployRole", deployDoc, "ssm:SendCommand", arnSSMDocRollout, nil, attestation.PolicyDecisionAllow)
 	evalCheck("DeployRole", deployDoc, "ssm:GetParameter", arnPolicyParam, nil, attestation.PolicyDecisionAllow)
+	evalCheck("DeployRole", deployDoc, "ssm:GetParameter", arnRouterParam, nil, attestation.PolicyDecisionAllow)
 	evalCheck("DeployRole", deployDoc, "ssm:GetParameter", arnPublisherParam, nil, attestation.PolicyDecisionAllow)
 	evalCheck("DeployRole", deployDoc, "ssm:SendCommand", arnAnyEC2Instance,
 		map[string]any{"ssm:resourceTag/RunId": testRunID, "ssm:resourceTag/RhizomeComponent": "cloudpublisher"},

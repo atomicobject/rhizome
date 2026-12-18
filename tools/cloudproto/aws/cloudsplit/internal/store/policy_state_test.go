@@ -178,3 +178,101 @@ func TestPolicyStateStoreChunkingAndOptimisticConcurrency(t *testing.T) {
 		t.Fatalf("task A v2 was clobbered: got %q, want %q", gotC, v2Data)
 	}
 }
+
+type ambiguousRetryDynamo struct {
+	*fakeDynamoDB
+	simulateLostResponse bool
+}
+
+func (a *ambiguousRetryDynamo) PutItem(ctx context.Context, in *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
+	out, err := a.fakeDynamoDB.PutItem(ctx, in, optFns...)
+	if err == nil && a.simulateLostResponse && in.ConditionExpression != nil {
+		// Simulate server committing metadata, response dropped, and SDK retry
+		// observing ConditionalCheckFailedException.
+		a.simulateLostResponse = false
+		return nil, &types.ConditionalCheckFailedException{}
+	}
+	return out, err
+}
+
+// TestPolicyStateStoreReconcilesAmbiguousRetryAndConcurrentRestore verifies S36 & S39.
+func TestPolicyStateStoreReconcilesAmbiguousRetryAndConcurrentRestore(t *testing.T) {
+	base := newFakeDynamoDB()
+	db := &ambiguousRetryDynamo{fakeDynamoDB: base, simulateLostResponse: true}
+	st, err := NewPolicyStateStore(db, "policy-state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	catPath := filepath.Join(dir, "vaults", "catalog.sqlite")
+	if err := os.MkdirAll(filepath.Dir(catPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("committed-despite-lost-response")
+	if err := os.WriteFile(catPath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// S36: Ambiguous retry sees ConditionalCheckFailedException after commit;
+	// Sync MUST reconcile write_id, succeed, and NOT delete committed chunks!
+	if err := st.Sync(context.Background(), dir); err != nil {
+		t.Fatalf("S36 violated: ambiguous retry failed instead of reconciling: %v", err)
+	}
+	dirCheck := t.TempDir()
+	reader, _ := NewPolicyStateStore(base, "policy-state")
+	if err := reader.Restore(context.Background(), dirCheck); err != nil {
+		t.Fatalf("S36 violated: committed chunks were deleted on ambiguous retry: %v", err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dirCheck, "vaults", "catalog.sqlite"))
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("restored mismatch: got %q, want %q", got, payload)
+	}
+
+	// S39: Simulate concurrent generation advance deleting v1 chunks while a
+	// reader had just read v1 metadata -> Restore retries on v2 and succeeds!
+	v1Meta := base.items["state/vaults/catalog.sqlite"]
+	v1WID := v1Meta["write_id"].(*types.AttributeValueMemberS).Value
+	// Advance to v2 & v3 so v1's chunk gets pruned.
+	_ = os.WriteFile(catPath, []byte("gen-2"), 0o600)
+	if err := st.Sync(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(catPath, []byte("gen-3-final"), 0o600)
+	if err := st.Sync(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	// Feed stale v1 metadata on the first GetItem, then real v3 metadata on retry.
+	firstRead := true
+	racy := &racyGetDynamo{
+		DynamoAPI: base,
+		onGetMeta: func(pk string) map[string]types.AttributeValue {
+			if pk == "state/vaults/catalog.sqlite" && firstRead {
+				firstRead = false
+				return v1Meta
+			}
+			return nil
+		},
+	}
+	_ = v1WID
+	rStore, _ := NewPolicyStateStore(racy, "policy-state")
+	dirRacy := t.TempDir()
+	if err := rStore.Restore(context.Background(), dirRacy); err != nil {
+		t.Fatalf("S39 violated: Restore failed on concurrent generation advance: %v", err)
+	}
+	gotRacy, _ := os.ReadFile(filepath.Join(dirRacy, "vaults", "catalog.sqlite"))
+	if !bytes.Equal(gotRacy, []byte("gen-3-final")) {
+		t.Fatalf("S39 restore got %q, want gen-3-final", gotRacy)
+	}
+}
+
+type racyGetDynamo struct {
+	DynamoAPI
+	onGetMeta func(pk string) map[string]types.AttributeValue
+}
+
+func (r *racyGetDynamo) GetItem(ctx context.Context, in *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error) {
+	pk := in.Key["pk"].(*types.AttributeValueMemberS).Value
+	if override := r.onGetMeta(pk); override != nil {
+		return &dynamodb.GetItemOutput{Item: override}, nil
+	}
+	return r.DynamoAPI.GetItem(ctx, in, optFns...)
+}

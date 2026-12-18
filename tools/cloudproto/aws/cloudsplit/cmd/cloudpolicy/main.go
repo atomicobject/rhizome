@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -129,8 +130,10 @@ func main() {
 func loadConfig(path string) (config, error) {
 	var raw []byte
 	var err error
+	fromEnvConfig := false
 	if env := os.Getenv("RHIZOME_CLOUD_POLICY_CONFIG"); env != "" {
 		raw = []byte(env)
+		fromEnvConfig = true
 	} else if path != "" {
 		raw, err = os.ReadFile(path)
 		if err != nil {
@@ -144,6 +147,13 @@ func loadConfig(path string) (config, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
 		return config{}, err
+	}
+	// S38: Deployed SSM config (RHIZOME_CLOUD_POLICY_CONFIG) is readable by DeployRole
+	// for bundle_digest pin verification, so reject inline signing seeds/private keys there.
+	if fromEnvConfig && (c.BrokerSeedB64 != "" || c.PolicySeedB64 != "" || c.MasterKeyB64 != "" ||
+		c.ManifestKeyPEM != "" || c.DeliveryGateKeyPEM != "" || c.GitHubAppKeyPEM != "" ||
+		c.GoogleClientSecret != "" || c.GitHubClientSecret != "") {
+		return config{}, errors.New("signing seeds and secrets must be injected from Secrets Manager env vars, not RHIZOME_CLOUD_POLICY_CONFIG")
 	}
 	// Allow env overrides for sensitive values injected from Secrets Manager in ECS.
 	override(&c.GoogleClientSecret, "GOOGLE_CLIENT_SECRET")
@@ -310,9 +320,15 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+
 	var handler http.Handler = srv
 	if stateSync != nil {
-		handler = newSyncingHandler(srv, stateSync, c.StateDir)
+		handler = newSyncingHandler(srv, stateSync, c.StateDir, func(err error) {
+			log.Printf("cloudpolicy quarantining task after state commit failure: %v", err)
+			cancelRun()
+		})
 	}
 
 	httpSrv := &http.Server{
@@ -323,14 +339,14 @@ func run(ctx context.Context, c config) error {
 		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    32 << 10,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
+		BaseContext:       func(net.Listener) context.Context { return runCtx },
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpSrv.ListenAndServe() }()
 	select {
 	case err := <-errCh:
 		return err
-	case <-ctx.Done():
+	case <-runCtx.Done():
 		shutCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		return httpSrv.Shutdown(shutCtx)
@@ -362,18 +378,36 @@ func (b *bufferedResponse) Header() http.Header         { return b.header }
 func (b *bufferedResponse) WriteHeader(code int)        { b.code = code }
 func (b *bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }
 
-// newSyncingHandler buffers state-mutating HTTP responses and commits changes
-// durably to PolicyStateTable using optimistic-concurrency checks BEFORE writing
-// the response to the client. Persistence failures fail closed with 503.
-func newSyncingHandler(next http.Handler, stateSync *store.PolicyStateStore, stateDir string) http.Handler {
-	var mu sync.Mutex
+// newSyncingHandler serializes reads and mutations with an RWMutex, buffers
+// state-mutating HTTP responses, and commits changes durably to PolicyStateTable
+// BEFORE acknowledging the client. If persistence fails, the task is immediately
+// quarantined (rejecting ALL further reads, mutations, and /healthz with 503)
+// and onFatal is invoked so ECS replaces it from clean DynamoDB state (S9).
+func newSyncingHandler(next http.Handler, stateSync *store.PolicyStateStore, stateDir string, onFatal func(error)) http.Handler {
+	var rwMu sync.RWMutex
+	var quarantined atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isStateMutatingRequest(r) {
-			next.ServeHTTP(w, r)
+		if quarantined.Load() {
+			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 			return
 		}
-		mu.Lock()
-		defer mu.Unlock()
+		if !isStateMutatingRequest(r) {
+			rwMu.RLock()
+			if quarantined.Load() {
+				rwMu.RUnlock()
+				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+				return
+			}
+			next.ServeHTTP(w, r)
+			rwMu.RUnlock()
+			return
+		}
+		rwMu.Lock()
+		defer rwMu.Unlock()
+		if quarantined.Load() {
+			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+			return
+		}
 		rec := newBufferedResponse()
 		next.ServeHTTP(rec, r)
 		code := rec.code
@@ -382,7 +416,10 @@ func newSyncingHandler(next http.Handler, stateSync *store.PolicyStateStore, sta
 		}
 		if code < 500 {
 			if err := stateSync.Sync(r.Context(), stateDir); err != nil {
-				log.Printf("cloudpolicy state commit failed (failing closed): %v", err)
+				quarantined.Store(true)
+				if onFatal != nil {
+					onFatal(err)
+				}
 				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 				return
 			}

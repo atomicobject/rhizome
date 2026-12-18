@@ -365,11 +365,15 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, session clouda
 			fail(w, wire.ErrInvalid)
 			return
 		}
-		if req.Enabled && (s.cfg.Model == nil || s.cfg.Chat == nil) {
+		if req.Enabled && !s.chatEnabled() {
 			fail(w, hosted.ErrDenied)
 			return
 		}
+		// Serialize consent changes with DeliveryGate/chat unwrap so disabling
+		// chat cannot race an in-flight evidence unwrap.
+		s.gateMu.Lock()
 		v, err := s.cfg.Catalog.Consent(ctx, session.Subject, id, req.Enabled)
+		s.gateMu.Unlock()
 		if err != nil {
 			fail(w, err)
 			return

@@ -104,6 +104,7 @@ jobs:
           python3 -m unittest discover -s trusted/services/rhizome-cloud/deploy -p '*_test.py'
           npm --prefix source/web ci
           (cd source/web && ./node_modules/.bin/tsc --noEmit -p cloud && node --test cloud/e2e.test.mjs && node cloud/build.mjs)
+          python3 -c 'import sys; sys.path.insert(0, "trusted/services/rhizome-cloud/deploy"); import deploy; deploy.load_and_verify_bundle_manifest("source/web/cloud/dist")'
           for svc in policy router publisher; do
             docker build --platform linux/arm64 -f "source/services/rhizome-cloud/Dockerfile.${svc}" --build-arg "VERSION=$SOURCE_COMMIT" -t "rhizome-cloud-${svc}:$SOURCE_COMMIT" source
           done

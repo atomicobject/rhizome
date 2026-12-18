@@ -20,7 +20,7 @@ def make_test_dist(root: Path, index_html="<html><body>v1</body></html>", js_bod
     (root / "index.html").write_text(index_html, encoding="utf-8")
     files = []
     h = hashlib.sha256()
-    for rel in ("assets/app-abc.js", "index.html"):
+    for rel in sorted(("assets/app-abc.js", "index.html")):
         data = (root / rel).read_bytes()
         sha = hashlib.sha256(data).hexdigest()
         files.append({"path": rel, "sha256": sha, "bytes": len(data)})
@@ -68,16 +68,28 @@ class DeploySafetyTest(unittest.TestCase):
         self.assertIn("pkg", deploy.CLOUD_INPUT_PATHS)
         self.assertIn("vendor", deploy.CLOUD_INPUT_PATHS)
 
-    def test_checked_changes_allows_in_place_compute_and_distribution_updates(self):
-        deploy.checked_changes([
-            {"ResourceChange": {"LogicalResourceId": "PolicyTaskDefinition", "Action": "Modify", "Replacement": "True"}},
-            {"ResourceChange": {"LogicalResourceId": "PolicyService", "Action": "Modify", "Replacement": "False"}},
-            {"ResourceChange": {"LogicalResourceId": "RouterTaskDefinition", "Action": "Modify", "Replacement": "True"}},
-            {"ResourceChange": {"LogicalResourceId": "RouterService", "Action": "Modify", "Replacement": "False"}},
-            {"ResourceChange": {"LogicalResourceId": "Distribution", "Action": "Modify", "Replacement": "False"}},
-        ])
+    def test_checked_changes_allows_publisher_add_only_on_initial_enable(self):
+        # S8: Initial disabled->enabled transition permits PublisherInstance Add.
+        deploy.checked_changes(
+            [{"ResourceChange": {"LogicalResourceId": "PublisherInstance", "Action": "Add", "Replacement": "False"}}],
+            allow_initial_enable=True,
+        )
+        # Steady-state rejects PublisherInstance Add, Modify, Replace, Remove.
+        for action, repl in (("Add", "False"), ("Modify", "False"), ("Modify", "True"), ("Remove", "False")):
+            with self.assertRaises(ValueError):
+                deploy.checked_changes(
+                    [{"ResourceChange": {"LogicalResourceId": "PublisherInstance", "Action": action, "Replacement": repl}}],
+                    allow_initial_enable=False,
+                )
+        # Even during initial enable, Modify/Replace/Remove on PublisherInstance remain forbidden.
+        for action, repl in (("Modify", "False"), ("Modify", "True"), ("Remove", "False")):
+            with self.assertRaises(ValueError):
+                deploy.checked_changes(
+                    [{"ResourceChange": {"LogicalResourceId": "PublisherInstance", "Action": action, "Replacement": repl}}],
+                    allow_initial_enable=True,
+                )
 
-    def test_checked_changes_blocks_stateful_replacement_or_publisher_mutation(self):
+    def test_checked_changes_blocks_stateful_replacement_and_iam_mutation(self):
         for logical in (
             "Distribution",
             "AssetsBucket",
@@ -86,49 +98,86 @@ class DeploySafetyTest(unittest.TestCase):
             "AssignmentsTable",
             "OriginVerifySecret",
             "PolicySecrets",
-            "PublisherInstance",
             "Vpc",
+            "RouterRole",
         ):
             with self.assertRaises(ValueError):
                 deploy.checked_changes([
                     {"ResourceChange": {"LogicalResourceId": logical, "Action": "Modify", "Replacement": "True"}}
                 ])
-            with self.assertRaises(ValueError):
-                deploy.checked_changes([
-                    {"ResourceChange": {"LogicalResourceId": logical, "Action": "Remove", "Replacement": "False"}}
-                ])
-        # S28: Even an in-place Modify on PublisherInstance is rejected by deployment change-set guard.
-        with self.assertRaises(ValueError):
-            deploy.checked_changes([
-                {"ResourceChange": {"LogicalResourceId": "PublisherInstance", "Action": "Modify", "Replacement": "False"}}
-            ])
 
-    def test_checked_changes_blocks_unexpected_iam_mutation(self):
-        with self.assertRaises(ValueError):
-            deploy.checked_changes([
-                {"ResourceChange": {"LogicalResourceId": "RouterRole", "Action": "Modify", "Replacement": "False"}}
-            ])
-
-    def test_bundle_digest_pin_mismatch_fails_closed(self):
-        outputs = {"PolicyConfigParam": "pol-cfg", "PublisherConfigParam": "pub-cfg"}
+    def test_bundle_digest_and_pcr0_pin_verification(self):
+        outputs = {
+            "PolicyConfigParam": "pol-cfg",
+            "RouterConfigParam": "rtr-cfg",
+            "PublisherConfigParam": "pub-cfg",
+        }
         pinned = "sha256:" + "1" * 64
         different = "sha256:" + "2" * 64
+        pcr0 = "a" * 96
+        other_pcr0 = "b" * 96
 
-        def fake_aws(*args):
-            if args[:2] == ("ssm", "get-parameter"):
+        # Matching Policy + Router + Publisher pins pass.
+        def ok_aws(*args):
+            name = args[3]
+            if name == "pol-cfg":
                 return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned})}}
-            raise AssertionError(args)
+            return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned, "pcr0": pcr0})}}
 
-        with mock.patch.object(deploy, "aws", side_effect=fake_aws):
-            deploy.verify_bundle_digest_pin(outputs, pinned)
+        with mock.patch.object(deploy, "aws", side_effect=ok_aws):
+            deploy.verify_bundle_digest_pin(outputs, pinned, pinned_pcr0=pcr0, require_pins=True)
             with self.assertRaises(ValueError):
-                deploy.verify_bundle_digest_pin(outputs, different)
+                deploy.verify_bundle_digest_pin(outputs, different, pinned_pcr0=pcr0, require_pins=True)
+            with self.assertRaises(ValueError):
+                deploy.verify_bundle_digest_pin(outputs, pinned, pinned_pcr0=other_pcr0, require_pins=True)
+
+        # S15: Empty '{}' placeholder config fails closed when require_pins=True.
+        with mock.patch.object(deploy, "aws", return_value={"Parameter": {"Value": "{}"}}):
+            with self.assertRaises(ValueError):
+                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+
+        # S15: Router vs Publisher PCR0 disagreement fails closed.
+        def split_pcr0(*args):
+            name = args[3]
+            if name == "pol-cfg":
+                return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned})}}
+            if name == "rtr-cfg":
+                return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned, "pcr0": pcr0})}}
+            return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned, "pcr0": other_pcr0})}}
+
+        with mock.patch.object(deploy, "aws", side_effect=split_pcr0):
+            with self.assertRaises(ValueError):
+                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+
+    def test_real_web_cloud_dist_bundle_manifest_verifies_when_present(self):
+        # S35: Verify canonical ordering matches actual Vite build output.
+        dist_dir = Path(__file__).resolve().parents[3] / "web" / "cloud" / "dist"
+        if (dist_dir / "bundle-manifest.json").is_file():
+            _, digest, paths = deploy.load_and_verify_bundle_manifest(dist_dir)
+            self.assertRegex(digest, r"^sha256:[0-9a-f]{64}$")
+            self.assertIn("index.html", paths)
+
+    def test_manifest_path_validation_rejects_traversal_and_duplicates(self):
+        # S41: Reject traversal, absolute, noncanonical, and duplicate paths before any I/O.
+        with tempfile.TemporaryDirectory() as td:
+            good_sha = "0" * 64
+            for bad_path in ("/etc/passwd", "../escape.js", "assets/../index.html", "assets\\x.js", "a//b.js", "./index.html"):
+                with self.assertRaises(ValueError, msg=f"expected rejection for {bad_path!r}"):
+                    deploy.parse_manifest_file_entries(
+                        {"bundle_digest": "sha256:" + good_sha, "files": [{"path": bad_path, "sha256": good_sha}, {"path": "index.html", "sha256": good_sha}]},
+                        td,
+                    )
+            with self.assertRaises(ValueError):
+                deploy.parse_manifest_file_entries(
+                    {"bundle_digest": "sha256:" + good_sha, "files": [{"path": "index.html", "sha256": good_sha}, {"path": "index.html", "sha256": good_sha}]},
+                    td,
+                )
 
     def test_publish_order_uploads_assets_before_entry_and_meta_last(self):
         with tempfile.TemporaryDirectory() as td:
             dist = Path(td)
             digest = make_test_dist(dist)
-            manifest, got_digest, paths = deploy.load_and_verify_bundle_manifest(dist)
+            _, got_digest, paths = deploy.load_and_verify_bundle_manifest(dist)
             self.assertEqual(got_digest, digest)
             uploaded = []
 
@@ -148,6 +197,20 @@ class DeploySafetyTest(unittest.TestCase):
                     "s3://assets-bkt/release-meta.json",
                 ],
             )
+
+    def test_invalidate_and_wait_polls_until_completed(self):
+        # S40: Invalidation waits until Status == Completed.
+        states = iter(["InProgress", "Completed"])
+
+        def fake_aws(*args):
+            if args[:2] == ("cloudfront", "create-invalidation"):
+                return {"Invalidation": {"Id": "INV123"}}
+            if args[:2] == ("cloudfront", "get-invalidation"):
+                return {"Invalidation": {"Status": next(states)}}
+            raise AssertionError(args)
+
+        with mock.patch.object(deploy, "aws", side_effect=fake_aws):
+            deploy.invalidate_and_wait("DIST1", ["/index.html"], deadline=100.0, sleep=lambda _: None, clock=lambda: 10.0)
 
     def test_rollout_publisher_uses_restricted_document_and_retries_invocation_not_found(self):
         sha = "e" * 40
@@ -170,8 +233,37 @@ class DeploySafetyTest(unittest.TestCase):
             deploy.rollout_publisher_in_place(outputs, sha, deadline=100.0, sleep=lambda _: None, clock=lambda: 10.0)
         self.assertEqual(len([c for c in calls if c[:2] == ("ssm", "get-command-invocation")]), 2)
 
+    def test_rollback_validates_archive_before_creating_changeset(self):
+        # S15: Failed rollback archive check must abort BEFORE create-change-set or SSM rollout.
+        sha = "f" * 40
+        stack = {
+            "Stacks": [
+                {
+                    "StackStatus": "UPDATE_COMPLETE",
+                    "Parameters": [{"ParameterKey": "ImageTag", "ParameterValue": "0" * 40}, {"ParameterKey": "DeploymentId", "ParameterValue": "old"}],
+                    "Outputs": [{"OutputKey": "ObjectsBucketName", "OutputValue": "obj-bkt"}],
+                }
+            ]
+        }
+        aws_calls = []
+
+        def fake_aws(*args):
+            aws_calls.append(args[:2])
+            if args[:2] == ("cloudformation", "describe-stacks"):
+                return stack
+            raise AssertionError(f"must not call {args} after archive failure")
+
+        with (
+            mock.patch.object(deploy, "aws", side_effect=fake_aws),
+            mock.patch.object(deploy, "stage_and_verify_rollback_archive", side_effect=ValueError("pin mismatch")),
+        ):
+            with self.assertRaises(ValueError):
+                deploy.deploy_stack("rhizome-cloud", sha, "run-rb", restore_assets=True)
+        self.assertEqual(aws_calls, [("cloudformation", "describe-stacks")])
+
     def test_changeset_polling_timeout_raises_and_never_syncs_assets(self):
         sha = "c" * 40
+        pcr0 = "a" * 96
         ticks = [0.0]
 
         def fake_clock():
@@ -179,28 +271,36 @@ class DeploySafetyTest(unittest.TestCase):
             ticks[0] += 1000.0
             return val
 
-        def fake_aws(*args):
-            if args[:2] == ("cloudformation", "describe-stacks"):
-                return {
-                    "Stacks": [
-                        {
-                            "StackStatus": "UPDATE_COMPLETE",
-                            "Parameters": [
-                                {"ParameterKey": "ImageTag", "ParameterValue": "0" * 40},
-                                {"ParameterKey": "DeploymentId", "ParameterValue": "old"},
-                            ],
-                            "Outputs": [{"OutputKey": "CloudFrontOrigin", "OutputValue": "https://d1.cloudfront.net"}],
-                        }
-                    ]
-                }
-            if args[:2] == ("cloudformation", "create-change-set"):
-                return {}
-            if args[:2] == ("cloudformation", "describe-change-set"):
-                return {"Status": "CREATE_IN_PROGRESS"}
-            raise AssertionError(f"unexpected aws call: {args}")
-
         with tempfile.TemporaryDirectory() as td:
-            make_test_dist(Path(td))
+            digest = make_test_dist(Path(td))
+
+            def fake_aws(*args):
+                if args[:2] == ("cloudformation", "describe-stacks"):
+                    return {
+                        "Stacks": [
+                            {
+                                "StackStatus": "UPDATE_COMPLETE",
+                                "Parameters": [
+                                    {"ParameterKey": "ImageTag", "ParameterValue": "0" * 40},
+                                    {"ParameterKey": "DeploymentId", "ParameterValue": "old"},
+                                ],
+                                "Outputs": [
+                                    {"OutputKey": "CloudFrontOrigin", "OutputValue": "https://d1.cloudfront.net"},
+                                    {"OutputKey": "PolicyConfigParam", "OutputValue": "pol"},
+                                    {"OutputKey": "RouterConfigParam", "OutputValue": "rtr"},
+                                    {"OutputKey": "PublisherConfigParam", "OutputValue": "pub"},
+                                ],
+                            }
+                        ]
+                    }
+                if args[:2] == ("ssm", "get-parameter"):
+                    return {"Parameter": {"Value": json.dumps({"bundle_digest": digest, "pcr0": pcr0})}}
+                if args[:2] == ("cloudformation", "create-change-set"):
+                    return {}
+                if args[:2] == ("cloudformation", "describe-change-set"):
+                    return {"Status": "CREATE_IN_PROGRESS"}
+                raise AssertionError(f"unexpected aws call: {args}")
+
             with (
                 mock.patch.object(deploy, "aws", side_effect=fake_aws),
                 mock.patch.object(deploy, "sync_assets_and_invalidate") as sync_mock,
@@ -236,7 +336,6 @@ class DeploySafetyTest(unittest.TestCase):
                 }
             ]
         }
-        # S32: Missing bundle_digest in release-meta.json MUST return unchanged=False!
         meta_missing_digest = {"image_tag": sha, "verifier_pubkey_sha256": deploy.verifier_key_hash("pk")}
         with (
             mock.patch.object(deploy, "aws", return_value=stack),

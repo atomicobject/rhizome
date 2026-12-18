@@ -51,11 +51,38 @@ func (b *verifyingModelBroker) Ask(ctx context.Context, turn modelcall.Turn, sig
 	return "Verified broker answer for " + turn.Vault, nil
 }
 
-// TestModelBrokerChatEndToEnd verifies S20: configuring Model + ModelRouter
-// advertises chatAvailable=true, reads authoritative note evidence from the
-// attested Nitro VM over P-256 E2E (zero plaintext in router frames), verifies
-// the VM's SignModelTurn signature against the issuer-attested ModelPublicKey,
-// and returns the broker's answer.
+type statefulCatalog struct {
+	vault vaultcatalog.Vault
+}
+
+func (f *statefulCatalog) Repositories(context.Context, string) ([]vaultcatalog.Repository, error) {
+	return nil, nil
+}
+func (f *statefulCatalog) Branches(context.Context, string, int64) ([]string, error) {
+	return nil, nil
+}
+func (f *statefulCatalog) List(context.Context, string) ([]vaultcatalog.Vault, error) {
+	return []vaultcatalog.Vault{f.vault}, nil
+}
+func (f *statefulCatalog) Add(context.Context, string, int64, string, string) (vaultcatalog.Vault, error) {
+	return f.vault, nil
+}
+func (f *statefulCatalog) Get(context.Context, string, string) (vaultcatalog.Vault, error) {
+	return f.vault, nil
+}
+func (f *statefulCatalog) Consent(_ context.Context, _, _ string, enabled bool) (vaultcatalog.Vault, error) {
+	f.vault.Chat = enabled
+	f.vault.Epoch++
+	return f.vault, nil
+}
+func (f *statefulCatalog) Remove(context.Context, string, string) error { return nil }
+
+// TestModelBrokerChatEndToEnd verifies S20 & S37: configuring Model + ModelRouter
+// advertises chatAvailable=true, enables consent through HTTP /consent, reads
+// authoritative note evidence from the attested Nitro VM over P-256 E2E (zero
+// plaintext in router frames), verifies atomic DeliveryGate unwrap + epoch binding,
+// verifies the VM's SignModelTurn signature against the issuer-attested ModelPublicKey,
+// and denies chat once consent is disabled.
 func TestModelBrokerChatEndToEnd(t *testing.T) {
 	const (
 		origin         = "https://d123456.cloudfront.net"
@@ -123,8 +150,9 @@ func TestModelBrokerChatEndToEnd(t *testing.T) {
 	}
 	broker := &verifyingModelBroker{}
 	auth := newFakeAccounts("drew-sub", "drew@atomicobject.com", "dcolthorp")
-	cat := fakeCatalog{vault: vaultcatalog.Vault{
-		ID: vaultID, Name: "Chat Vault", Path: "ao/chat", Branch: "main", Chat: true,
+	// Start with Chat=false and Epoch=7 to exercise HTTP /consent (S20) and epoch binding (S37).
+	cat := &statefulCatalog{vault: vaultcatalog.Vault{
+		ID: vaultID, Name: "Chat Vault", Path: "ao/chat", Branch: "main", Chat: false, Epoch: 7,
 		Binding: hosted.Binding{RepoID: 42},
 	}}
 	polSrv, err := policy.New(policy.Config{
@@ -173,6 +201,14 @@ func TestModelBrokerChatEndToEnd(t *testing.T) {
 	if !meOut.ChatAvailable {
 		t.Fatal("S20 violated: chatAvailable=false despite configured Model + ModelRouter")
 	}
+
+	// S20: Enable chat consent through HTTP /api/vaults/{id}/consent (with Model+ModelRouter only, no cfg.Chat).
+	consentResp := doReq(http.MethodPost, "/api/vaults/"+vaultID+"/consent", map[string]any{"enabled": true})
+	consentResp.Body.Close()
+	if consentResp.StatusCode != http.StatusOK {
+		t.Fatalf("S20 violated: /consent returned %d, want 200", consentResp.StatusCode)
+	}
+	wantEpoch := cat.vault.Epoch
 
 	// Wake vault via /status, then discover a valid handle from the snapshot.
 	stResp := doReq(http.MethodGet, "/api/vaults/"+vaultID+"/status", nil)
@@ -293,8 +329,21 @@ func TestModelBrokerChatEndToEnd(t *testing.T) {
 	if chatOut.Generation != 1 || chatOut.Answer != "Verified broker answer for "+vaultID {
 		t.Fatalf("unexpected /chat response: %+v", chatOut)
 	}
-	if broker.gotTurn.Context == "" || broker.gotTurn.Question != question || len(broker.gotSig) != ed25519.SignatureSize {
-		t.Fatalf("broker did not receive VM-sourced evidence and valid guest signature: %+v", broker.gotTurn)
+	if broker.gotTurn.Context == "" || broker.gotTurn.Question != question || len(broker.gotSig) != ed25519.SignatureSize || broker.gotTurn.Epoch != wantEpoch {
+		t.Fatalf("broker did not receive VM-sourced evidence, epoch=%d, and valid guest signature: %+v", wantEpoch, broker.gotTurn)
+	}
+	// Disable chat consent via HTTP and verify subsequent /chat fails closed with 403.
+	disableResp := doReq(http.MethodPost, "/api/vaults/"+vaultID+"/consent", map[string]any{"enabled": false})
+	disableResp.Body.Close()
+	if disableResp.StatusCode != http.StatusOK {
+		t.Fatalf("disable /consent returned %d", disableResp.StatusCode)
+	}
+	deniedChat := doReq(http.MethodPost, "/api/vaults/"+vaultID+"/chat", map[string]any{
+		"generation": 1, "handle": browseHandle, "question": question,
+	})
+	deniedChat.Body.Close()
+	if deniedChat.StatusCode != http.StatusForbidden {
+		t.Fatalf("S37 violated: /chat after disabling consent returned %d, want 403", deniedChat.StatusCode)
 	}
 	// Router must never observe plaintext question or note content.
 	snippet := strings.TrimSpace(broker.gotTurn.Context)

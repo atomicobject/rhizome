@@ -37,8 +37,6 @@ async function walk(dir) {
   const out = [];
   const entries = await readdir(dir, { withFileTypes: true });
 
-  entries.sort((a, b) => a.name.localeCompare(b.name));
-
   for (const entry of entries) {
     const full = join(dir, entry.name);
 
@@ -52,14 +50,16 @@ async function walk(dir) {
   return out;
 }
 
-const files = await walk(distDir);
+// Canonical ASCII/UTF-16 codepoint sort on POSIX relative paths (matches Python sorted()).
+const relFiles = (await walk(distDir))
+  .map((file) => ({ file, rel: relative(distDir, file).split("\\").join("/") }))
+  .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 
 const records = [];
 
 const bundleHash = createHash("sha256");
 
-for (const file of files) {
-  const rel = relative(distDir, file).split("\\").join("/");
+for (const { file, rel } of relFiles) {
   const bytes = await readFile(file);
   const sha = createHash("sha256").update(bytes).digest("hex");
 

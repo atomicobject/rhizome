@@ -22,6 +22,8 @@ import (
 // version to PolicyStateTable, preventing a silent last-writer-wins overwrite.
 var ErrStateConflict = errors.New("policy state version conflict")
 
+var errChunkMissing = errors.New("state chunk missing")
+
 // PolicyStateChunkBytes bounds each raw chunk to 180 KiB (~240 KiB base64),
 // leaving generous headroom below DynamoDB's 400 KiB item size limit.
 const PolicyStateChunkBytes = 180 << 10
@@ -34,16 +36,19 @@ var PolicyStateFiles = []string{
 }
 
 type fileStateVersion struct {
-	version uint64
-	writeID string
-	chunks  int
-	sha256  string
+	version     uint64
+	writeID     string
+	chunks      int
+	sha256      string
+	prevWriteID string
+	prevChunks  int
 }
 
 // PolicyStateStore durably mirrors cloudpolicy's AEAD-encrypted local state
-// files into KMS-encrypted PolicyStateTable using versioned, chunked items and
-// conditional metadata commits so items stay below DynamoDB's 400 KiB limit and
-// overlapping tasks cannot silently overwrite newer commits.
+// files into KMS-encrypted PolicyStateTable using write_id-isolated chunked
+// items and conditional metadata commits. It reconciles ambiguous DynamoDB
+// retries via write_id (S36), retains the previous generation during rolling
+// reads, and retries Restore when metadata advances concurrently (S39).
 type PolicyStateStore struct {
 	client DynamoAPI
 	table  string
@@ -79,6 +84,21 @@ func newWriteID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
+func (p *PolicyStateStore) getMeta(ctx context.Context, rel string) (map[string]types.AttributeValue, error) {
+	pk := stateMetaPK(rel)
+	out, err := p.client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName:      aws.String(p.table),
+		ConsistentRead: aws.Bool(true),
+		Key: map[string]types.AttributeValue{
+			"pk": &types.AttributeValueMemberS{Value: pk},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read metadata %s from %s: %w", pk, p.table, err)
+	}
+	return out.Item, nil
+}
+
 // Restore hydrates encrypted state files from PolicyStateTable into stateDir
 // (creating subdirectories with mode 0700 and files with mode 0600) and records
 // the observed versions for subsequent optimistic-concurrency commits.
@@ -86,24 +106,42 @@ func (p *PolicyStateStore) Restore(ctx context.Context, stateDir string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, rel := range PolicyStateFiles {
-		pk := stateMetaPK(rel)
-		out, err := p.client.GetItem(ctx, &dynamodb.GetItemInput{
-			TableName:      aws.String(p.table),
-			ConsistentRead: aws.Bool(true),
-			Key: map[string]types.AttributeValue{
-				"pk": &types.AttributeValueMemberS{Value: pk},
-			},
-		})
-		if err != nil {
-			return fmt.Errorf("restore %s from %s: %w", pk, p.table, err)
+		var (
+			raw  []byte
+			meta fileStateVersion
+		)
+		// S39: If a concurrent writer rotates generations mid-restore and a
+		// chunk disappears, reread metadata and retry up to 3 times when the
+		// live generation advanced.
+		const maxAttempts = 3
+		for attempt := range maxAttempts {
+			item, err := p.getMeta(ctx, rel)
+			if err != nil {
+				return err
+			}
+			if len(item) == 0 {
+				delete(p.versions, rel)
+				raw = nil
+				break
+			}
+			var readErr error
+			raw, meta, readErr = p.readItemLocked(ctx, rel, item)
+			if readErr == nil {
+				break
+			}
+			if errors.Is(readErr, errChunkMissing) && attempt+1 < maxAttempts {
+				latest, lerr := p.getMeta(ctx, rel)
+				if lerr == nil && len(latest) > 0 {
+					latestWID, _ := latest["write_id"].(*types.AttributeValueMemberS)
+					if latestWID != nil && latestWID.Value != meta.writeID {
+						continue
+					}
+				}
+			}
+			return readErr
 		}
-		if len(out.Item) == 0 {
-			delete(p.versions, rel)
+		if raw == nil && meta.version == 0 {
 			continue
-		}
-		raw, meta, err := p.readItemLocked(ctx, rel, out.Item)
-		if err != nil {
-			return err
 		}
 		dst := filepath.Join(stateDir, rel)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
@@ -123,56 +161,57 @@ func (p *PolicyStateStore) Restore(ctx context.Context, stateDir string) error {
 }
 
 func (p *PolicyStateStore) readItemLocked(ctx context.Context, rel string, item map[string]types.AttributeValue) ([]byte, fileStateVersion, error) {
-	// Support chunked versioned format with unique write_id isolation.
 	verAttr, hasVer := item["version"].(*types.AttributeValueMemberN)
 	writeIDAttr, hasWriteID := item["write_id"].(*types.AttributeValueMemberS)
 	chunksAttr, hasChunks := item["chunks"].(*types.AttributeValueMemberN)
 	shaAttr, hasSha := item["sha256"].(*types.AttributeValueMemberS)
-	if hasVer && hasWriteID && hasChunks && hasSha {
-		ver, err := strconv.ParseUint(verAttr.Value, 10, 64)
-		if err != nil || ver == 0 || writeIDAttr.Value == "" {
-			return nil, fileStateVersion{}, fmt.Errorf("invalid version for %s", rel)
-		}
-		nChunks, err := strconv.Atoi(chunksAttr.Value)
-		if err != nil || nChunks < 0 || nChunks > 4096 {
-			return nil, fileStateVersion{}, fmt.Errorf("invalid chunk count for %s", rel)
-		}
-		var assembled []byte
-		for i := range nChunks {
-			cpk := stateChunkPK(rel, writeIDAttr.Value, i)
-			cout, err := p.client.GetItem(ctx, &dynamodb.GetItemInput{
-				TableName:      aws.String(p.table),
-				ConsistentRead: aws.Bool(true),
-				Key: map[string]types.AttributeValue{
-					"pk": &types.AttributeValueMemberS{Value: cpk},
-				},
-			})
-			if err != nil {
-				return nil, fileStateVersion{}, fmt.Errorf("restore chunk %s: %w", cpk, err)
-			}
-			dataAttr, ok := cout.Item["data"].(*types.AttributeValueMemberS)
-			if !ok {
-				return nil, fileStateVersion{}, fmt.Errorf("missing chunk %s", cpk)
-			}
-			part, err := base64.StdEncoding.DecodeString(dataAttr.Value)
-			if err != nil {
-				return nil, fileStateVersion{}, fmt.Errorf("decode chunk %s: %w", cpk, err)
-			}
-			assembled = append(assembled, part...)
-		}
-		sum := sha256.Sum256(assembled)
-		gotSha := hex.EncodeToString(sum[:])
-		if gotSha != shaAttr.Value {
-			return nil, fileStateVersion{}, fmt.Errorf("checksum mismatch restoring %s", rel)
-		}
-		return assembled, fileStateVersion{version: ver, writeID: writeIDAttr.Value, chunks: nChunks, sha256: gotSha}, nil
+	if !hasVer || !hasWriteID || !hasChunks || !hasSha {
+		return nil, fileStateVersion{}, fmt.Errorf("malformed state metadata item for %s in %s", rel, p.table)
 	}
-	return nil, fileStateVersion{}, fmt.Errorf("malformed state metadata item for %s in %s", rel, p.table)
+	ver, err := strconv.ParseUint(verAttr.Value, 10, 64)
+	if err != nil || ver == 0 || writeIDAttr.Value == "" {
+		return nil, fileStateVersion{}, fmt.Errorf("invalid version for %s", rel)
+	}
+	nChunks, err := strconv.Atoi(chunksAttr.Value)
+	if err != nil || nChunks < 0 || nChunks > 4096 {
+		return nil, fileStateVersion{}, fmt.Errorf("invalid chunk count for %s", rel)
+	}
+	meta := fileStateVersion{version: ver, writeID: writeIDAttr.Value, chunks: nChunks, sha256: shaAttr.Value}
+	var assembled []byte
+	for i := range nChunks {
+		cpk := stateChunkPK(rel, writeIDAttr.Value, i)
+		cout, err := p.client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName:      aws.String(p.table),
+			ConsistentRead: aws.Bool(true),
+			Key: map[string]types.AttributeValue{
+				"pk": &types.AttributeValueMemberS{Value: cpk},
+			},
+		})
+		if err != nil {
+			return nil, meta, fmt.Errorf("restore chunk %s: %w", cpk, err)
+		}
+		dataAttr, ok := cout.Item["data"].(*types.AttributeValueMemberS)
+		if !ok {
+			return nil, meta, fmt.Errorf("%w: %s", errChunkMissing, cpk)
+		}
+		part, err := base64.StdEncoding.DecodeString(dataAttr.Value)
+		if err != nil {
+			return nil, meta, fmt.Errorf("decode chunk %s: %w", cpk, err)
+		}
+		assembled = append(assembled, part...)
+	}
+	sum := sha256.Sum256(assembled)
+	gotSha := hex.EncodeToString(sum[:])
+	if gotSha != shaAttr.Value {
+		return nil, meta, fmt.Errorf("checksum mismatch restoring %s", rel)
+	}
+	return assembled, meta, nil
 }
 
 // Sync atomically commits changed encrypted state files from stateDir into
-// PolicyStateTable using versioned chunks and conditional metadata PutItem.
-// Returns ErrStateConflict if another writer advanced the item version.
+// PolicyStateTable using write_id-isolated chunks and conditional metadata PutItem.
+// Reconciles ambiguous SDK retries via strongly consistent metadata reread (S36)
+// and defers chunk deletion by one generation (S39).
 func (p *PolicyStateStore) Sync(ctx context.Context, stateDir string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -239,21 +278,44 @@ func (p *PolicyStateStore) Sync(ctx context.Context, stateDir string) error {
 		if _, err := p.client.PutItem(ctx, metaInput); err != nil {
 			var condErr *types.ConditionalCheckFailedException
 			if errors.As(err, &condErr) {
-				// Clean up ONLY our own writeID's orphan chunks; never touch another writer's chunks.
-				p.cleanupChunksBestEffort(ctx, rel, writeID, nChunks)
+				// S36: Reconcile ambiguous retries by strongly rereading live metadata
+				// BEFORE deleting any chunks. If live metadata already references our
+				// writeID, our earlier attempt committed — never delete committed chunks!
+				live, lerr := p.getMeta(ctx, rel)
+				if lerr == nil && len(live) > 0 {
+					liveWID, _ := live["write_id"].(*types.AttributeValueMemberS)
+					if liveWID != nil && liveWID.Value == writeID {
+						p.advanceVersionLocked(ctx, rel, prev, nextVer, writeID, nChunks, digest)
+						continue
+					}
+					// Confirmed another writer owns metadata -> safe to delete our orphan chunks.
+					p.cleanupChunksBestEffort(ctx, rel, writeID, nChunks)
+				}
 				return fmt.Errorf("%w: %s (expected version %d)", ErrStateConflict, rel, prev.version)
 			}
 			return fmt.Errorf("commit metadata for %s: %w", rel, err)
 		}
 
-		// Commit succeeded: update local version tracking and prune previous write's chunks.
-		oldWriteID, oldChunks := prev.writeID, prev.chunks
-		p.versions[rel] = fileStateVersion{version: nextVer, writeID: writeID, chunks: nChunks, sha256: digest}
-		if oldWriteID != "" && oldChunks > 0 {
-			p.cleanupChunksBestEffort(ctx, rel, oldWriteID, oldChunks)
-		}
+		p.advanceVersionLocked(ctx, rel, prev, nextVer, writeID, nChunks, digest)
 	}
 	return nil
+}
+
+// advanceVersionLocked retains the immediate prior generation (N-1) so concurrent
+// rolling Restores are never broken, and prunes only N-2 chunks (S39).
+func (p *PolicyStateStore) advanceVersionLocked(ctx context.Context, rel string, prev fileStateVersion, nextVer uint64, writeID string, nChunks int, digest string) {
+	pruneWID, pruneChunks := prev.prevWriteID, prev.prevChunks
+	p.versions[rel] = fileStateVersion{
+		version:     nextVer,
+		writeID:     writeID,
+		chunks:      nChunks,
+		sha256:      digest,
+		prevWriteID: prev.writeID,
+		prevChunks:  prev.chunks,
+	}
+	if pruneWID != "" && pruneChunks > 0 {
+		p.cleanupChunksBestEffort(ctx, rel, pruneWID, pruneChunks)
+	}
 }
 
 func (p *PolicyStateStore) cleanupChunksBestEffort(ctx context.Context, rel, writeID string, chunks int) {
