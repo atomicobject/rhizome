@@ -82,6 +82,8 @@ export function BoardMoveMenu({
               type="button"
               role="menuitem"
               key={target.key}
+              // WebKit otherwise focuses the card and blur unmounts the menu before click.
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 onOpenChange(false);
                 void onChoose(target.key).finally(restoreFocus);

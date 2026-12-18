@@ -1,0 +1,339 @@
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .view-header__title-row {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding: 6px 14px;
+  }
+
+  .view-header h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .view-header__tabs {
+    padding-inline: 14px;
+    gap: 8px;
+    height: 44px;
+  }
+
+  .view-header__tools,
+  .workspace-home__tools,
+  .configured-view__toolbar,
+  .configured-view__filters-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .workspace-home__tools {
+    gap: 8px;
+  }
+
+  .workspace-home__find kbd,
+  .agent-composer__bar kbd,
+  .agent-thread--empty .agent-thread__main::after {
+    display: none;
+  }
+
+  .workspace-home__floor,
+  .workspace-home__pairs,
+  .workspace-home__compact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notes-shell .ontology-pane__controls {
+    flex-wrap: wrap;
+    padding-inline: 12px;
+    gap: 4px 8px;
+  }
+
+  .notes-shell .ontology-pane__controls > .ontology-pane__toolbar-path {
+    flex: 1 1 65%;
+  }
+
+  .notes-shell .ontology-pane__controls > .view-selector {
+    flex: 1 1 auto;
+  }
+
+  .ontology-pane__toolbar-path.middle-truncate,
+  .search-workspace__result-source > .middle-truncate,
+  .middle-truncate.ontology-pane__toolbar-path > span,
+  .search-workspace__result-source .middle-truncate > span {
+    display: inline;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown,
+  .body-narrative,
+  .ontology-pane__title,
+  .search-workspace__result,
+  .chat-message,
+  .agent-message,
+  .task-head,
+  .task-run__head,
+  .problem-detail {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown table,
+  .body-narrative table {
+    display: block;
+    overflow-wrap: normal;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .body-narrative pre,
+  .mermaid-block,
+  .rhizome-diagram,
+  .task-output {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .mermaid-block {
+    justify-content: flex-start;
+  }
+
+  /* Pele sets max-width inline. Keep the diagram at its authored scale. */
+  .mermaid-block svg,
+  .rhizome-diagram svg {
+    flex: none;
+    width: revert;
+    max-width: none !important;
+  }
+
+  .chat-drawer.is-overlay {
+    inset: 0;
+    width: auto;
+    max-width: none;
+  }
+
+  .agent-thread {
+    --agent-inline: 12px;
+  }
+  .chat-drawer__log,
+  .agent-thread__body {
+    padding: 12px;
+  }
+  .agent-composer {
+    flex: none;
+    padding: 6px 10px 10px;
+  }
+
+  .draft-field > :is(textarea, .draft-field__layer),
+  .markdown-editor .cm-content,
+  .configured-view__search,
+  .configured-view__filter-row :is(input, select),
+  .search-workspace__filters input {
+    font-size: 16px;
+  }
+
+  .agent-composer textarea {
+    min-height: 44px;
+    max-height: min(180px, 25dvh);
+  }
+
+  .chat-model-picker__columns {
+    grid-template-columns: minmax(0, 1fr) 34%;
+  }
+
+  .workspace-home__pin,
+  .agent-session__delete,
+  .body-section__open,
+  .body-disclosure__chevron,
+  .mermaid-block--editor::after,
+  .configured-card__move,
+  .configured-view__relation-edit,
+  .configured-view__check-cell input {
+    opacity: 1;
+  }
+
+  .configured-view__bulk-bar {
+    max-height: 34dvh;
+    overflow-y: auto;
+    padding-inline: 10px;
+    gap: 6px;
+  }
+
+  .configured-view__bulk-hint,
+  .configured-view__bulk-bar kbd,
+  .configured-view__find kbd {
+    display: none;
+  }
+
+  .configured-view__scalar-cell,
+  .configured-view__relation-edit {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .configured-card__move {
+    min-width: 44px;
+    color: var(--link);
+  }
+
+  .configured-card__move-menu {
+    max-height: 45dvh;
+    overflow-y: auto;
+  }
+
+  .configured-view__check-cell input {
+    width: 22px;
+    height: 22px;
+  }
+
+  .configured-view__table :is(th, td).configured-view__check-cell {
+    width: 44px;
+    padding-inline: 10px;
+  }
+
+  .configured-view__filters {
+    max-height: 48dvh;
+    overflow-y: auto;
+    padding: 10px 12px;
+  }
+
+  .view-header .configured-view__find-wrap:has(input:focus) .configured-view__find {
+    position: fixed;
+    inset: 8px 8px auto;
+    width: auto;
+    height: 44px;
+    z-index: 30;
+    box-shadow: var(--shadow);
+  }
+
+  .configured-view__filter-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .configured-view__filter-row > :is(label, fieldset, button) {
+    min-width: 0;
+  }
+
+  .configured-view__filter-row > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+
+  .configured-view__options-panel {
+    position: fixed;
+    inset: auto 8px 8px;
+    width: auto;
+    max-height: 65dvh;
+    overscroll-behavior: contain;
+  }
+
+  .graph-surface {
+    touch-action: none;
+  }
+  .graph-container .graph-type-legend {
+    max-height: 22dvh;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    overflow: auto;
+    padding: 8px 12px;
+  }
+
+  .graph-container .zoom-btn,
+  .chat-pane-actions button,
+  .chat-tabs__close,
+  .workspace-home__pin {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .workspace-home__find,
+  .workspace-home__button,
+  .chat-starters button,
+  .agent-composer__bar button,
+  .chat-agent-trigger,
+  .chat-tabs button,
+  .configured-view__tool-button,
+  .configured-view__menu-toggle,
+  .configured-view__filter-row :is(select, input, button),
+  .configured-card__move,
+  .configured-card__move-menu button,
+  .search-workspace__filters :is(input, select),
+  .task-back,
+  .task-table__open,
+  .problems-toolbar button,
+  .problems-row {
+    min-height: 44px;
+  }
+
+  .validation-checks__list {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .validation-checks__list li > * {
+    padding-right: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .task-table {
+    min-width: 640px;
+  }
+
+  .task-table :is(th, td):first-child {
+    width: 180px;
+  }
+  .task-table :is(th, td):nth-child(2) {
+    width: 138px;
+  }
+
+  .task-local__path {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .task-button,
+  .task-ghost-button,
+  .task-icon-button,
+  .problems-toolbar :is(select, input),
+  .problem-detail__back,
+  .body-section__open,
+  .ontology-pane__controls button,
+  .configured-view__enum-trigger,
+  .configured-view__bulk-bar select {
+    min-height: 36px;
+  }
+
+  .graphql-explorer button.graphiql-execute-button::after {
+    content: "Run";
+  }
+
+  .graphql-explorer .graphiql-container .graphiql-editor-tools {
+    padding-inline: 4px;
+  }
+
+  .graphql-explorer .graphiql-container #graphiql-session {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .graphql-explorer #graphiql-session > :is(.graphiql-editors, .graphiql-response) {
+    flex: 1 0 235px !important;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .graphql-explorer #graphiql-session > .graphiql-horizontal-drag-bar,
+  .graphql-explorer .graphiql-toolbar-label {
+    display: none;
+  }
+
+  .graphql-explorer .graphiql-container .graphiql-toolbar {
+    height: 44px;
+    padding-inline: 10px;
+  }
+
+  .graphql-explorer .graphiql-toolbar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
