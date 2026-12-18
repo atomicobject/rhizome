@@ -276,8 +276,17 @@
   font-size: 11px;
 }
 
-:root[data-phone] .cloud-toolbar-meta {
+:root[data-phone] .notes-shell .ontology-pane__controls > .cloud-toolbar-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 11px;
+}
+
+:root[data-phone] .notes-shell .ontology-pane__controls > .cloud-toolbar-meta svg {
+  flex: none;
 }
 
 :root[data-phone] .cloud-toolbar-search span {
