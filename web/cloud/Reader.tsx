@@ -438,7 +438,8 @@ function Snapshot({
   const homeScrollRef = useRef<HTMLDivElement>(null);
   // Kept strictly in snapshot memory so scroll positions clear on vault switch or revocation.
   const scrollPositionsRef = useRef<Map<string, number>>(new Map());
-  const [listLimit, setListLimit] = useState(50);
+  const [listLimits, setListLimits] = useState<Record<string, number>>({});
+  const listLimit = listLimits[collection] ?? 50;
   const [finder, show] = useState(false);
   const [lifetime] = useState(() => new AbortController());
   useEffect(() => () => lifetime.abort(), [lifetime]);
@@ -566,10 +567,9 @@ function Snapshot({
 
   const selectCollection = useCallback(
     (nextCollection: string, showGraph = false) => {
-      if (nextCollection !== collection) setListLimit(50);
       onNavigate({ note: null, collection: nextCollection, graph: showGraph });
     },
-    [onNavigate, collection],
+    [onNavigate],
   );
 
   const activateTab = useCallback(
@@ -694,9 +694,7 @@ function Snapshot({
 
   useLayoutEffect(() => {
     if (note || graph || directory.isPending || !homeScrollRef.current) return;
-    const saved = scrollPositionsRef.current.get(`home:${collection}`);
-
-    if (saved !== undefined) homeScrollRef.current.scrollTop = saved;
+    homeScrollRef.current.scrollTop = scrollPositionsRef.current.get(`home:${collection}`) ?? 0;
   }, [note, graph, collection, directory.isPending]);
 
   const headings = useMemo(
@@ -900,7 +898,12 @@ function Snapshot({
                               notes={filteredNotes}
                               open={openNote}
                               limit={listLimit}
-                              onShowMore={() => setListLimit((n) => n + 50)}
+                              onShowMore={() =>
+                                setListLimits((prev) => ({
+                                  ...prev,
+                                  [collection]: (prev[collection] ?? 50) + 50,
+                                }))
+                              }
                             />
                           ) : (
                             <p className="cloud-empty-hint">Search for a note to read it here.</p>
