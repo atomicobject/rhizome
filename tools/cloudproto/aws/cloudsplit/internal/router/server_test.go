@@ -101,9 +101,9 @@ type fakeClaim struct {
 	released atomic.Bool
 }
 
-func (c *fakeClaim) Guest() hosted.Guest          { return c.guest }
-func (c *fakeClaim) HostID() string               { return "host-1" }
-func (c *fakeClaim) Healthy() bool                { return c.guest.Alive() }
+func (c *fakeClaim) Guest() hosted.Guest                { return c.guest }
+func (c *fakeClaim) HostID() string                     { return "host-1" }
+func (c *fakeClaim) Healthy() bool                      { return c.guest.Alive() }
 func (c *fakeClaim) Activate(commit func() error) error { return commit() }
 func (c *fakeClaim) Release() error {
 	if c.released.CompareAndSwap(false, true) {
