@@ -33,6 +33,20 @@ func (c *Client) readerLoop(done chan struct{}) {
 }
 
 func (c *Client) handleReplyFrame(resp jsonObject) error {
+	v, err := resp.reqUint64("v")
+	if err != nil || v != readerwire.PooledProtocolVersion {
+		return staleReplyErr("unexpected protocol version in response")
+	}
+	op, err := resp.reqString("op")
+	if err != nil {
+		return staleReplyErr("unexpected op in response")
+	}
+	switch op {
+	case readerwire.OpE2EHandshake:
+		return c.handleE2EHandshakeReply(resp)
+	case readerwire.OpE2ERequest:
+		return c.handleE2ERequestReply(resp)
+	}
 	if err := checkOuterV2(resp, readerwire.OpRequest); err != nil {
 		return err
 	}
@@ -254,6 +268,9 @@ func (c *Client) zeroSecretsLocked() {
 	c.keys.Zero()
 	readerwire.ZeroBytes(c.sessionNonce[:])
 	readerwire.ZeroBytes(c.signer)
+	readerwire.ZeroBytes(c.e2ePubKey)
+	c.e2ePubKey = nil
+	c.bundleDigest = ""
 }
 
 func (c *Client) failPendingLocked(err error) {
@@ -263,6 +280,18 @@ func (c *Client) failPendingLocked(err error) {
 		delete(c.pending, seq)
 	}
 	clear(c.cancelled)
+	for id, h := range c.e2ePendingHandshakes {
+		h.err = err
+		close(h.done)
+		delete(c.e2ePendingHandshakes, id)
+	}
+	clear(c.e2eCancelledHandshakes)
+	for k, r := range c.e2ePendingRequests {
+		r.err = err
+		close(r.done)
+		delete(c.e2ePendingRequests, k)
+	}
+	clear(c.e2eCancelled)
 }
 
 func (c *Client) notReadyErrLocked(msg string) error {

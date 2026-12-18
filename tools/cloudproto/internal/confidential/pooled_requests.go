@@ -158,6 +158,14 @@ func (g *PooledGuest) handleRequest(
 		_ = sendFatalError(writer, readerwire.OpRequest, req.Seq, readerwire.CodeUnauthorized)
 		return readerwire.ErrAuthFailed
 	}
+	// When a separate PolicySigner is configured for browser-to-VM E2E mode,
+	// refuse issuer-signed plaintext vault reads/searches while still permitting
+	// attested ActionModelTurn digest signing (which exposes no vault content).
+	if len(g.policySigner) > 0 && grant.Operation != readerwire.ActionModelTurn {
+		g.mu.Unlock()
+		_ = sendFatalError(writer, readerwire.OpRequest, req.Seq, readerwire.CodeUnauthorized)
+		return readerwire.ErrAuthFailed
+	}
 
 	if !g.replay.mark(grant.Seq) {
 		g.mu.Unlock()

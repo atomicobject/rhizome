@@ -94,6 +94,7 @@ func (p *Pool) expireIdleClaims() {
 			continue
 		}
 		if now.Sub(c.lastUsedAt) >= p.cfg.IdleTimeout {
+			p.settleClaimCostLocked(c, now)
 			c.released.Store(true)
 			c.expired.Store(true)
 			delete(p.claims, id)

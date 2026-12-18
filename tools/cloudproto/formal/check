@@ -1,0 +1,956 @@
+#!/usr/bin/env python3
+"""Bounded formal verification runner for the Particles/Rhizome Cloud proposal.
+
+Runs TLC (tla2tools.jar 1.7.4) across all five TLA+ specifications in
+tools/cloudproto/formal/, checking:
+  - baseline safety invariants (must HOLD across the full finite state space),
+  - nonvacuity cover properties (must BREAK, proving reachable positive & attack traces),
+  - defense-in-depth checks (must HOLD when one redundant layer is removed),
+  - negative controls (must BREAK the exact invariant guarded by the disabled defense),
+  - assumption-boundary checks (must BREAK when a TCB assumption is violated).
+
+Usage:
+  tools/cloudproto/formal/check                   # run full verification suite
+  tools/cloudproto/formal/check --spec KeyIsolation
+  tools/cloudproto/formal/check --only ki-baseline api-neg-nonatomic-particle-budget
+  tools/cloudproto/formal/check --list
+  tools/cloudproto/formal/check --out DIR         # retain generated configs & TLC logs
+  tools/cloudproto/formal/check --write-evidence  # regenerate EVIDENCE.md after passing run
+
+Exit codes:
+  0  every run matched its expected outcome
+  1  one or more runs gave an unexpected outcome
+  2  TLC or Java could not be located/verified
+"""
+
+import argparse
+import hashlib
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+TLA_VERSION = "1.7.4"
+TLA_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+TLA_URL = f"https://github.com/tlaplus/tlaplus/releases/download/v{TLA_VERSION}/tla2tools.jar"
+MISE_JAVA = "java@temurin-25"
+
+ROOT = Path(__file__).resolve().parent
+
+KI_SAFETY = [
+    "NoCrossAppKeyLeak",
+    "OnlyMeasuredCleanVMHoldsBKey",
+    "NoReleaseToUnauthorizedRecipient",
+    "AtMostOneRecipientForB",
+    "NoStaleRelease",
+    "CompromisedACannotForgePCR16",
+]
+KI_SAFETY_NO_KEY_PIN = [
+    "NoCrossAppKeyLeak",
+    "OnlyMeasuredCleanVMHoldsBKey",
+    "AtMostOneRecipientForB",
+    "NoStaleRelease",
+    "CompromisedACannotForgePCR16",
+]
+REV_SAFETY = [
+    "NoDeliveryToRevokedViewer",
+    "ForgedLambdaCannotAuthorize",
+    "NoDeliveryFromStaleAssignment",
+    "NoMismatchedOrForgedReply",
+    "NoExpiredDelivery",
+]
+SW_SAFETY = [
+    "SingleActiveOwnerEpoch",
+    "NoFencedZombieCommit",
+    "NoForkOrSplitBrain",
+    "AckedWritesDurable",
+    "NoAckedWriteLostOnCrash",
+    "NoRollbackManifest",
+    "NoRollbackOnActivation",
+    "NoStaleSnapshotLoaded",
+    "ManifestPointsToDurableBlob",
+]
+API_SAFETY = [
+    "OneUsePerRequest",
+    "ParticleBudgetBound",
+    "GlobalBudgetBound",
+    "RateLimitBound",
+    "NoCrossParticleBilling",
+    "NoTamperedProviderCall",
+    "NoCallWithoutFreshAuthApproval",
+    "NoCallOnExpiredApproval",
+    "NoCallOnExpiredGrant",
+    "NoAnswerDeliveredToRevokedViewer",
+]
+DEP_SAFETY = [
+    "NoSilentViewerExpansion",
+    "EffectiveViewersMatchPolicy",
+    "ExactReleaseApprovalRequired",
+    "NoSilentCapabilityExpansion",
+    "CapabilityUseRequiresLiveApproval",
+    "ImmutableParticleBindings",
+    "DistinctOriginsAcrossParticles",
+    "RunningBundleMatchesActiveDeploy",
+]
+
+
+@dataclass
+class Check:
+    name: str
+    spec: str
+    kind: str  # baseline | defense | negative | assumption
+    why: str
+    holds: list
+    breaks: list = field(default_factory=list)
+    overrides: dict = field(default_factory=dict)
+
+
+CHECKS = [
+    # -------------------------------------------------------------------------
+    # 1. Cross-app key isolation including hostile host (KeyIsolation.tla)
+    # -------------------------------------------------------------------------
+    Check(
+        "ki-baseline", "KeyIsolation", "baseline",
+        "All key-isolation defenses enabled under hostile host + compromised Particle A",
+        holds=KI_SAFETY,
+        breaks=[
+            "CoverLegitBCompletes",
+            "CoverHostileAttacksExercised",
+            "CoverLinearizedPendingKmsAfterRetire",
+        ],
+    ),
+    Check(
+        "ki-defense-kms-pcr0", "KeyIsolation", "defense",
+        "Defense-in-depth: if Issuer skips PCR0, KMS PCR0 policy alone rejects trojan vmB (witnessed)",
+        holds=KI_SAFETY,
+        breaks=["CoverKmsOnlyRejectedPCR0"],
+        overrides={"IssuerChecksPCR0": "FALSE"},
+    ),
+    Check(
+        "ki-defense-kms-pcr16", "KeyIsolation", "defense",
+        "Defense-in-depth: if Issuer skips PCR16 and key-pin, KMS PCR16 policy alone rejects vmA (witnessed)",
+        holds=KI_SAFETY_NO_KEY_PIN,
+        breaks=["CoverKmsOnlyRejectedPCR16"],
+        overrides={"IssuerChecksPCR16": "FALSE", "PinEnrolledRecipientKey": "FALSE"},
+    ),
+    Check(
+        "ki-defense-issuer-pcr16", "KeyIsolation", "defense",
+        "Defense-in-depth: if KMS skips PCR16 and Issuer skips key-pin, Issuer PCR16 check still stops vmA",
+        holds=KI_SAFETY_NO_KEY_PIN,
+        overrides={"KmsChecksPCR16": "FALSE", "PinEnrolledRecipientKey": "FALSE"},
+    ),
+    Check(
+        "ki-neg-no-key-pin", "KeyIsolation", "negative",
+        "Issuer skips enrolled recipient key pin: duplicate approved vmRogue wins B's live challenge",
+        holds=[], breaks=["NoReleaseToUnauthorizedRecipient"],
+        overrides={"PinEnrolledRecipientKey": "FALSE"},
+    ),
+    Check(
+        "ki-neg-reissue-after-spend", "KeyIsolation", "negative",
+        "Allow challenge reissue after spend: already-spent assignment releases a second stale key",
+        holds=[], breaks=["NoStaleRelease"],
+        overrides={"PreventReissueAfterSpend": "FALSE"},
+    ),
+    Check(
+        "ki-neg-reissue-two-recipients", "KeyIsolation", "negative",
+        "Allow challenge reissue after spend without key-pin: both vmB and vmRogue receive dekB",
+        holds=[], breaks=["AtMostOneRecipientForB"],
+        overrides={"PreventReissueAfterSpend": "FALSE", "PinEnrolledRecipientKey": "FALSE"},
+    ),
+    Check(
+        "ki-neg-no-pcr0-both", "KeyIsolation", "negative",
+        "Both Issuer and KMS skip PCR0: trojanized image (RoguePCR0) in enrolled vmB slot steals dekB",
+        holds=[], breaks=["NoCrossAppKeyLeak", "OnlyMeasuredCleanVMHoldsBKey"],
+        overrides={"IssuerChecksPCR0": "FALSE", "KmsChecksPCR0": "FALSE"},
+    ),
+    Check(
+        "ki-neg-no-pcr16-both", "KeyIsolation", "negative",
+        "Both Issuer and KMS skip PCR16 (with key-pin off): host redirects B's challenge to compromised vmA",
+        holds=[], breaks=["NoCrossAppKeyLeak", "OnlyMeasuredCleanVMHoldsBKey"],
+        overrides={"IssuerChecksPCR16": "FALSE", "KmsChecksPCR16": "FALSE", "PinEnrolledRecipientKey": "FALSE"},
+    ),
+    Check(
+        "ki-neg-no-assignment-gate", "KeyIsolation", "negative",
+        "Issuer skips active/unspent assignment gate: retired or already-spent assignment releases key",
+        holds=[], breaks=["NoStaleRelease"],
+        overrides={"IssuerChecksAssignment": "FALSE"},
+    ),
+    Check(
+        "ki-neg-no-challenge-fresh", "KeyIsolation", "negative",
+        "Issuer skips challenge nonce binding: host replays stale nB1 attestation after rotation to nB2",
+        holds=[], breaks=["NoStaleRelease"],
+        overrides={"CheckChallengeFresh": "FALSE"},
+    ),
+    Check(
+        "ki-neg-no-recipient-wrap", "KeyIsolation", "negative",
+        "KMS returns plaintext DEK instead of CiphertextForRecipient: host reads DEK on vsock",
+        holds=[], breaks=["NoCrossAppKeyLeak"],
+        overrides={"KmsWrapsToRecipient": "FALSE"},
+    ),
+    Check(
+        "ki-assump-host-kms-role", "KeyIsolation", "assumption",
+        "EC2 host IAM role has kms:Decrypt: host decrypts B's DEK directly",
+        holds=[], breaks=["NoCrossAppKeyLeak"],
+        overrides={"KmsBlocksHostRole": "FALSE"},
+    ),
+    Check(
+        "ki-neg-shared-kms-key", "KeyIsolation", "negative",
+        "Shared KMS key across A and B: host feeds B's S3 snapshot to compromised vmA",
+        holds=[], breaks=["NoCrossAppKeyLeak"],
+        overrides={"PerParticleKMSKey": "FALSE"},
+    ),
+    Check(
+        "ki-neg-unlocked-pcr16", "KeyIsolation", "negative",
+        "Launcher runs untrusted app before locking PCR16: compromised vmA forges PCR16=B attestation",
+        holds=[], breaks=["CompromisedACannotForgePCR16"],
+        overrides={"LockPCR16BeforeApp": "FALSE"},
+    ),
+    Check(
+        "ki-neg-unlocked-pcr16-leak", "KeyIsolation", "negative",
+        "Unlocked PCR16 without key-pin: compromised vmA forges PCR16=B, bypasses both PCR16 checks, steals dekB",
+        holds=[], breaks=["NoCrossAppKeyLeak"],
+        overrides={"LockPCR16BeforeApp": "FALSE", "PinEnrolledRecipientKey": "FALSE"},
+    ),
+    Check(
+        "ki-neg-no-bundle-verify", "KeyIsolation", "negative",
+        "Launcher skips authorized bundle digest check: host injects BundleEvil into attested vmB",
+        holds=[], breaks=["NoCrossAppKeyLeak"],
+        overrides={"LauncherVerifiesBundle": "FALSE"},
+    ),
+    Check(
+        "ki-assump-no-nitro-mem", "KeyIsolation", "assumption",
+        "TCB assumption break: Nitro confidential memory isolation fails -> root host dumps vmB RAM",
+        holds=[], breaks=["NoCrossAppKeyLeak"],
+        overrides={"NitroMemIsolation": "FALSE"},
+    ),
+
+    # -------------------------------------------------------------------------
+    # 2. Revocation at delivery & assignment binding (RevocationAndDelivery.tla)
+    # -------------------------------------------------------------------------
+    Check(
+        "rev-baseline", "RevocationAndDelivery", "baseline",
+        "Dual authorization, revocation at delivery, assignment/field/MAC/expiry binding enabled",
+        holds=REV_SAFETY,
+        breaks=[
+            "CoverRevocationAndPeerSurvival",
+            "CoverMoveBlocksOldServesNew",
+            "CoverSpliceAndForgeryBlocked",
+            "CoverCrossParticleSpliceAndExpiry",
+        ],
+    ),
+    Check(
+        "rev-neg-split-send", "RevocationAndDelivery", "negative",
+        "Queue a checked reply, then release it without revalidation",
+        holds=[], breaks=["NoDeliveryToRevokedViewer", "NoDeliveryFromStaleAssignment", "NoExpiredDelivery"],
+        overrides={"AtomicGateAndSend": "FALSE"},
+    ),
+    Check(
+        "rev-neg-no-delivery-recheck", "RevocationAndDelivery", "negative",
+        "Skip revocation check at delivery: in-flight reply delivered after viewer revocation",
+        holds=[], breaks=["NoDeliveryToRevokedViewer"],
+        overrides={"RecheckRevocationAtDelivery": "FALSE"},
+    ),
+    Check(
+        "rev-neg-lambda-only", "RevocationAndDelivery", "negative",
+        "Trust authorizer Lambda without independent AVP check: forged Lambda admits unauthorized u1 to B",
+        holds=[], breaks=["ForgedLambdaCannotAuthorize"],
+        overrides={"CheckIndependentAVP": "FALSE"},
+    ),
+    Check(
+        "rev-neg-no-assign-check", "RevocationAndDelivery", "negative",
+        "Skip active assignment check at delivery: evicted assignment delivers stale reply after move",
+        holds=[], breaks=["NoDeliveryFromStaleAssignment"],
+        overrides={"CheckAssignAtDelivery": "FALSE"},
+    ),
+    Check(
+        "rev-neg-no-reply-binding", "RevocationAndDelivery", "negative",
+        "Skip reply field/digest binding (with MAC check still on): host splices authentic r2 reply onto r1",
+        holds=[], breaks=["NoMismatchedOrForgedReply"],
+        overrides={"CheckReplyBinding": "FALSE"},
+    ),
+    Check(
+        "rev-neg-no-reply-auth", "RevocationAndDelivery", "negative",
+        "Skip reply symbolic MAC check (with field binding still on): host forges matching-fields reply",
+        holds=[], breaks=["NoMismatchedOrForgedReply"],
+        overrides={"CheckReplyAuth": "FALSE"},
+    ),
+    Check(
+        "rev-neg-no-expiry-check", "RevocationAndDelivery", "negative",
+        "Skip request expiry check at delivery: expired request still delivers reply",
+        holds=[], breaks=["NoExpiredDelivery"],
+        overrides={"CheckExpiryAtDelivery": "FALSE"},
+    ),
+
+    # -------------------------------------------------------------------------
+    # 3. Single writer with fencing + rollback prevention (SingleWriterRollback.tla)
+    # -------------------------------------------------------------------------
+    Check(
+        "sw-baseline", "SingleWriterRollback", "baseline",
+        "Fenced manifest CAS, durable-before-ack, load pinning, and cutover head-match enabled",
+        holds=SW_SAFETY,
+        breaks=[
+            "CoverHandoffAndZombieFenced",
+            "CoverCrashRestoreAndRollbackBlocked",
+            "CoverFailedHandoffKeepsOriginal",
+        ],
+    ),
+    Check(
+        "sw-defense-no-parent", "SingleWriterRollback", "defense",
+        "Fencing and cutover head check still protect the modeled single writer",
+        holds=SW_SAFETY, breaks=[], overrides={"CheckParentSeqOnCommit": "FALSE"},
+    ),
+    Check(
+        "sw-defense-no-load", "SingleWriterRollback", "defense",
+        "Cutover check still prevents activation of a stale staged copy",
+        holds=[i for i in SW_SAFETY if i != "NoStaleSnapshotLoaded"], breaks=[],
+        overrides={"VerifySnapshotAtLoad": "FALSE"},
+    ),
+    Check(
+        "sw-neg-no-fence-commit", "SingleWriterRollback", "negative",
+        "Manifest CAS skips epoch/owner fencing: partitioned zombie writer commits after handoff",
+        holds=[], breaks=["NoFencedZombieCommit", "NoRollbackOnActivation"],
+        overrides={"CheckFenceOnCommit": "FALSE"},
+    ),
+    Check(
+        "sw-neg-ack-before-commit", "SingleWriterRollback", "negative",
+        "Acknowledge local SQLite write before durable commit (shutdown-only upload): crash permanently loses acked write",
+        holds=[], breaks=["AckedWritesDurable", "NoAckedWriteLostOnCrash"],
+        overrides={"AckBeforeCommit": "TRUE"},
+    ),
+    Check(
+        "sw-neg-no-load-pin", "SingleWriterRollback", "negative",
+        "Restore/staging skips manifest seq/digest pin: hostile host feeds stale valid S3 snapshot",
+        holds=[], breaks=["NoStaleSnapshotLoaded"],
+        overrides={"VerifySnapshotAtLoad": "FALSE"},
+    ),
+    Check(
+        "sw-neg-no-cutover-head", "SingleWriterRollback", "negative",
+        "Warm handoff cutover skips head-match check: old writer commits between stage and cutover -> rollback",
+        holds=[], breaks=["NoRollbackOnActivation"],
+        overrides={"RequireHeadMatchAtCutover": "FALSE"},
+    ),
+    Check(
+        "sw-neg-no-rollback-checks", "SingleWriterRollback", "negative",
+        "Both load pin and cutover head check disabled: hostile S3 replay activates rolled-back state on restore",
+        holds=[], breaks=["NoRollbackOnActivation", "NoStaleSnapshotLoaded"],
+        overrides={"VerifySnapshotAtLoad": "FALSE", "RequireHeadMatchAtCutover": "FALSE"},
+    ),
+    Check(
+        "sw-neg-no-parent-seq", "SingleWriterRollback", "negative",
+        "Skip parent-seq CAS and cutover head check: stale active writer forks/overwrites committed seq",
+        holds=[], breaks=["NoForkOrSplitBrain", "AckedWritesDurable"],
+        overrides={"CheckParentSeqOnCommit": "FALSE", "RequireHeadMatchAtCutover": "FALSE"},
+    ),
+    Check(
+        "sw-neg-manifest-rollback", "SingleWriterRollback", "negative",
+        "Skip load pin, cutover head check, and parent-seq CAS: hostile replay rolls manifest.seq backwards",
+        holds=[], breaks=["NoRollbackManifest"],
+        overrides={
+            "VerifySnapshotAtLoad": "FALSE",
+            "RequireHeadMatchAtCutover": "FALSE",
+            "CheckParentSeqOnCommit": "FALSE",
+        },
+    ),
+    Check(
+        "sw-neg-no-blob-durable", "SingleWriterRollback", "negative",
+        "Manifest CAS skips S3 blob existence check: manifest points to absent blob",
+        holds=[], breaks=["ManifestPointsToDurableBlob"],
+        overrides={"CheckBlobDurable": "FALSE"},
+    ),
+
+    # -------------------------------------------------------------------------
+    # 4. One-use API authorization & budgets (ApiBrokerBudget.tla)
+    # -------------------------------------------------------------------------
+    Check(
+        "api-baseline", "ApiBrokerBudget", "baseline",
+        "One-use nonce, live challenge, IAM separation, atomic per-Particle budget ($1 vs two 70c, global headroom), separate approval/grant expiry",
+        holds=API_SAFETY,
+        breaks=[
+            "CoverParticleBudgetRaceAndDelivery",
+            "CoverRevocationPathsBlocked",
+            "CoverTamperAndCrossParticleBlocked",
+            "CoverApprovalAndGrantExpiryBlocked",
+        ],
+    ),
+    Check(
+        "api-global-budget-baseline", "ApiBrokerBudget", "baseline",
+        "Global platform budget ceiling (12) enforced across distinct Particles when per-Particle budget (20) and rate limit (2) have headroom",
+        holds=API_SAFETY,
+        breaks=["CoverGlobalBudgetRaceAndDelivery"],
+        overrides={
+            "ParticleBudget": "20",
+            "GlobalBudget": "12",
+            "RateLimit": "2",
+            "BaseCost": "7",
+        },
+    ),
+    Check(
+        "api-ratelimit-baseline", "ApiBrokerBudget", "baseline",
+        "Per-particle rate limit (1 call) enforced on distinct concurrently approved requests when spend budgets (20/30) have headroom",
+        holds=API_SAFETY,
+        breaks=["CoverRateLimitEnforced"],
+        overrides={
+            "ParticleBudget": "20",
+            "GlobalBudget": "30",
+            "RateLimit": "1",
+            "BaseCost": "4",
+        },
+    ),
+    Check(
+        "api-retry-baseline", "ApiBrokerBudget", "baseline",
+        "One-use nonce blocks same-ID post-timeout retry independently when both spend budgets (20/30) and rate limit (2) have headroom",
+        holds=API_SAFETY,
+        breaks=["CoverTimeoutRetryBlocked"],
+        overrides={
+            "ParticleBudget": "20",
+            "GlobalBudget": "30",
+            "RateLimit": "2",
+            "BaseCost": "4",
+        },
+    ),
+    Check(
+        "api-neg-nonatomic-particle-budget", "ApiBrokerBudget", "negative",
+        "Non-atomic check-then-charge under isolated per-Particle ceiling (10 vs global 20): two concurrent 70c A calls exceed ParticleBudget only",
+        holds=["GlobalBudgetBound", "RateLimitBound"],
+        breaks=["ParticleBudgetBound"],
+        overrides={
+            "AtomicReserve": "FALSE",
+            "ParticleBudget": "10",
+            "GlobalBudget": "20",
+            "RateLimit": "2",
+            "BaseCost": "7",
+        },
+    ),
+    Check(
+        "api-neg-nonatomic-global-budget", "ApiBrokerBudget", "negative",
+        "Non-atomic check-then-charge under isolated global ceiling (12 vs per-Particle 20): two concurrent 70c calls exceed GlobalBudget only",
+        holds=["ParticleBudgetBound", "RateLimitBound"],
+        breaks=["GlobalBudgetBound"],
+        overrides={
+            "AtomicReserve": "FALSE",
+            "ParticleBudget": "20",
+            "GlobalBudget": "12",
+            "RateLimit": "2",
+            "BaseCost": "7",
+        },
+    ),
+    Check(
+        "api-neg-nonatomic-ratelimit", "ApiBrokerBudget", "negative",
+        "Non-atomic check-then-charge under rate limit 1 (with budget headroom 20/30): two concurrent calls exceed RateLimit only",
+        holds=["ParticleBudgetBound", "GlobalBudgetBound"],
+        breaks=["RateLimitBound"],
+        overrides={
+            "AtomicReserve": "FALSE",
+            "ParticleBudget": "20",
+            "GlobalBudget": "30",
+            "RateLimit": "1",
+            "BaseCost": "4",
+        },
+    ),
+    Check(
+        "api-neg-no-one-use-nonce", "ApiBrokerBudget", "negative",
+        "Without nonce deduplication, two workers can reserve the same request ID before either calls the provider",
+        holds=[], breaks=["OneUsePerRequest"],
+        overrides={
+            "EnforceOneUseNonce": "FALSE",
+            "ParticleBudget": "20",
+            "GlobalBudget": "30",
+            "RateLimit": "2",
+            "BaseCost": "4",
+        },
+    ),
+    Check(
+        "api-neg-no-live-challenge", "ApiBrokerBudget", "negative",
+        "Skip live Authority challenge: revoked viewer's pre-signed grant still triggers paid provider call",
+        holds=[], breaks=["NoCallWithoutFreshAuthApproval"],
+        overrides={"RequireLiveChallenge": "FALSE"},
+    ),
+    Check(
+        "api-neg-no-approval-expiry", "ApiBrokerBudget", "negative",
+        "Skip approval expiry window check (clock <= approvedUntil): stale approval executes paid call while grant still valid",
+        holds=[], breaks=["NoCallOnExpiredApproval"],
+        overrides={"EnforceApprovalExpiry": "FALSE"},
+    ),
+    Check(
+        "api-neg-no-grant-expiry", "ApiBrokerBudget", "negative",
+        "Skip signed grant deadline check at atomic reservation (clock <= grants[r].expiry): expired grant executes paid call while approval still valid",
+        holds=[], breaks=["NoCallOnExpiredGrant"],
+        overrides={"EnforceGrantExpiry": "FALSE"},
+    ),
+    Check(
+        "api-neg-no-iam-separation", "ApiBrokerBudget", "negative",
+        "Remove IAM separation on Authority: forged self-approval bypasses Auth Server revocation recheck",
+        holds=[], breaks=["NoCallWithoutFreshAuthApproval"],
+        overrides={"EnforceIamSeparation": "FALSE"},
+    ),
+    Check(
+        "api-neg-no-digest-verify", "ApiBrokerBudget", "negative",
+        "Skip independent signed-field comparison at Broker/Auth: compromised vmA tampers payload/cost or claims Particle B at broker",
+        holds=[], breaks=["NoTamperedProviderCall", "NoCrossParticleBilling"],
+        overrides={"VerifyGrantDigest": "FALSE"},
+    ),
+    Check(
+        "api-neg-trust-vm-particle", "ApiBrokerBudget", "negative",
+        "Trust VM-reported particle ID instead of active assignment: compromised vmA bills Particle B",
+        holds=[], breaks=["NoCrossParticleBilling"],
+        overrides={"BindParticleFromAssignment": "FALSE"},
+    ),
+    Check(
+        "api-neg-split-send", "ApiBrokerBudget", "negative",
+        "Queue a checked answer, then send it after revocation",
+        holds=[], breaks=["NoAnswerDeliveredToRevokedViewer"],
+        overrides={"AtomicGateAndSend": "FALSE"},
+    ),
+    Check(
+        "api-neg-no-answer-recheck", "ApiBrokerBudget", "negative",
+        "Skip delivery revocation recheck: answer returned after mid-call revocation delivered to revoked viewer",
+        holds=[], breaks=["NoAnswerDeliveredToRevokedViewer"],
+        overrides={"RecheckRevocationAtDelivery": "FALSE"},
+    ),
+
+    # -------------------------------------------------------------------------
+    # 5. Deployment cannot silently expand access (DeploymentAccess.tla)
+    # -------------------------------------------------------------------------
+    Check(
+        "dep-baseline", "DeploymentAccess", "baseline",
+        "Exact release approval, live capability approval/use, sharing separation, immutable bindings, bundle verification, app confinement",
+        holds=DEP_SAFETY,
+        breaks=[
+            "CoverCleanDeployAndViewerSurvival",
+            "CoverSilentExpansionsBlocked",
+            "CoverHostileBundlesBlocked",
+            "CoverOwnerRevokeBlocksUseAndRedeploy",
+        ],
+    ),
+    Check(
+        "dep-defense-release-pins-binding", "DeploymentAccess", "defense",
+        "Defense-in-depth: even if EnforceBindingImmutable is skipped, exact owner release approval still pins A's key/DB/origin",
+        holds=DEP_SAFETY,
+        overrides={"EnforceBindingImmutable": "FALSE"},
+    ),
+    Check(
+        "dep-neg-no-release-approval", "DeploymentAccess", "negative",
+        "Skip exact owner release approval: unapproved build bA2 activates using standing read_db entitlement alone",
+        holds=[], breaks=["ExactReleaseApprovalRequired"],
+        overrides={"CheckReleaseApproval": "FALSE"},
+    ),
+    Check(
+        "dep-neg-no-cap-approval", "DeploymentAccess", "negative",
+        "Skip live standing capability check at activation: previously approved release reactivates after owner revokes summarize_api",
+        holds=[], breaks=["NoSilentCapabilityExpansion"],
+        overrides={"CheckCapApproval": "FALSE"},
+    ),
+    Check(
+        "dep-neg-no-live-cap-use", "DeploymentAccess", "negative",
+        "Skip live owner approval check on runtime capability use: running VM still uses summarize_api after owner revokes it",
+        holds=[], breaks=["CapabilityUseRequiresLiveApproval"],
+        overrides={"CheckLiveCapUse": "FALSE"},
+    ),
+    Check(
+        "dep-neg-deploy-mutates-sharing", "DeploymentAccess", "negative",
+        "Allow code deploy to set viewer list: deployment silently adds unauthorized viewer u2 or clobbers owner viewer changes",
+        holds=[], breaks=["NoSilentViewerExpansion", "EffectiveViewersMatchPolicy"],
+        overrides={"SeparateDeployFromSharing": "FALSE"},
+    ),
+    Check(
+        "dep-neg-mutable-bindings", "DeploymentAccess", "negative",
+        "Disable both immutable binding guard and exact release approval: A's deploy hijacks B's key, DB, and origin",
+        holds=[], breaks=["ImmutableParticleBindings", "DistinctOriginsAcrossParticles"],
+        overrides={"EnforceBindingImmutable": "FALSE", "CheckReleaseApproval": "FALSE"},
+    ),
+    Check(
+        "dep-neg-no-bundle-verify", "DeploymentAccess", "negative",
+        "Launcher skips active deployment bundle digest check: hostile host injects mismatched bundle (tampered/other-app/stale) at launch",
+        holds=[], breaks=["RunningBundleMatchesActiveDeploy"],
+        overrides={"LauncherVerifiesBundle": "FALSE"},
+    ),
+    Check(
+        "dep-neg-app-mutates-auth", "DeploymentAccess", "negative",
+        "Running app can mutate sharing policy: compromised Particle A grants access to u2",
+        holds=[], breaks=["NoSilentViewerExpansion", "EffectiveViewersMatchPolicy"],
+        overrides={"AppCannotChangeAuthPolicy": "FALSE"},
+    ),
+]
+
+
+def die(message: str):
+    print(f"cloudproto/formal/check: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def find_tla_jar() -> Path:
+    candidates = []
+    if os.environ.get("RZM_TLA2TOOLS_JAR"):
+        candidates.append(Path(os.environ["RZM_TLA2TOOLS_JAR"]))
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    cached = cache / "rhizome" / "tla2tools" / TLA_VERSION / "tla2tools.jar"
+    candidates.append(cached)
+    candidates.append(
+        Path.home() / ".local" / "share" / "mise" / "installs" / "http-tla2tools" / TLA_VERSION / "tla2tools.jar"
+    )
+    for cand in candidates:
+        if cand.exists() and cand.is_file():
+            if sha256(cand) != TLA_SHA256:
+                die(f"{cand} failed SHA-256 verification (expected {TLA_SHA256})")
+            return cand.resolve()
+
+    # Fallback: download into user cache and verify SHA-256.
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Downloading TLA+ tools {TLA_VERSION} to {cached}...", file=sys.stderr)
+    fd, partial = tempfile.mkstemp(dir=cached.parent, suffix=".partial")
+    os.close(fd)
+    try:
+        urllib.request.urlretrieve(TLA_URL, partial)
+    except OSError as err:
+        os.unlink(partial)
+        die(f"cannot download {TLA_URL}: {err}")
+    if sha256(Path(partial)) != TLA_SHA256:
+        os.unlink(partial)
+        die(f"downloaded {TLA_URL} failed SHA-256 check")
+    os.replace(partial, cached)
+    return cached.resolve()
+
+
+def find_java() -> tuple[list[str], str]:
+    candidates = []
+    if os.environ.get("RZM_TLC_JAVA"):
+        candidates.append([os.environ["RZM_TLC_JAVA"]])
+    if shutil.which("java"):
+        candidates.append(["java"])
+    if shutil.which("mise"):
+        candidates.append(["mise", "exec", MISE_JAVA, "--", "java"])
+    for cmd in candidates:
+        try:
+            probe = subprocess.run(cmd + ["-version"], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        out = probe.stdout + probe.stderr
+        m = re.search(r'version "(\d+)', out)
+        if probe.returncode == 0 and m and int(m.group(1)) >= 11:
+            first_line = next((ln.strip() for ln in out.splitlines() if ln.strip()), "java")
+            return cmd, first_line
+    die(f"Java 11+ is required (set RZM_TLC_JAVA, install java, or mise {MISE_JAVA})")
+
+
+def build_cfg(check: Check, rules: list[str]) -> str:
+    base_cfg = ROOT / f"{check.spec}.cfg"
+    lines = []
+    seen = set()
+    in_inv = False
+    for raw in base_cfg.read_text().splitlines():
+        stripped = raw.strip()
+        if re.match(r"^(SPECIFICATION|INVARIANT|PROPERTY)\b", stripped):
+            in_inv = stripped.startswith("INVARIANT")
+            continue
+        if in_inv:
+            if stripped == "" or re.match(r"^(CONSTANTS?|CONSTANT)\b", stripped):
+                in_inv = False
+            else:
+                continue
+        m = re.match(r"^(\s+)(\w+)\s*=", raw)
+        if m and m.group(2) in check.overrides:
+            raw = f"{m.group(1)}{m.group(2)} = {check.overrides[m.group(2)]}"
+            seen.add(m.group(2))
+        lines.append(raw)
+    missing = set(check.overrides) - seen
+    if missing:
+        die(f"{check.name}: {base_cfg.name} missing constants: {', '.join(sorted(missing))}")
+    lines.append("SPECIFICATION Spec")
+    lines.append("INVARIANT")
+    for r in rules:
+        lines.append(f"  {r}")
+    return "\n".join(lines) + "\n"
+
+
+@dataclass
+class Run:
+    check: Check
+    rules: list[str]
+    expect: str  # "hold" | "break"
+    label: str
+    result: str = ""
+    seconds: float = 0.0
+    generated: int = 0
+    distinct: int = 0
+    depth: int = 0
+    trace_len: int = 0
+    cfg: Path = None
+    log: Path = None
+
+
+def parse_tlc(log: str, expect_rule: str | None) -> tuple[str, int, int, int, int]:
+    gen = distinct = depth = trace_len = 0
+    m = re.search(r"(\d+)\s+states generated,\s+(\d+)\s+distinct states found", log)
+    if m:
+        gen, distinct = int(m.group(1)), int(m.group(2))
+    md = re.search(r"depth of the complete state graph search is\s+(\d+)", log)
+    if md:
+        depth = int(md.group(1))
+    states_in_trace = re.findall(r"^State (\d+):", log, flags=re.M)
+    if states_in_trace:
+        trace_len = int(states_in_trace[-1])
+    elif "is violated by the initial state" in log:
+        trace_len = 1
+        if gen == 0:
+            gen, distinct = 1, 1
+
+    if "Model checking completed. No error has been found." in log:
+        return "hold", gen, distinct, depth, trace_len
+    violated = re.findall(r"Invariant (\w+) is violated", log)
+    if violated:
+        if expect_rule and expect_rule in violated:
+            return "break", gen, distinct, depth, trace_len
+        return f"broke {violated[0]}", gen, distinct, depth, trace_len
+    if "Deadlock reached" in log:
+        return "deadlock", gen, distinct, depth, trace_len
+    return "TLC error", gen, distinct, depth, trace_len
+
+
+def execute(run: Run, java_cmd: list[str], jar: Path, out: Path) -> Run:
+    work = out / run.check.spec / run.check.name / run.label
+    tmp = work / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    spec_file = ROOT / f"{run.check.spec}.tla"
+    shutil.copy(spec_file, work / spec_file.name)
+    run.cfg = work / "run.cfg"
+    run.log = work / "tlc.out"
+    run.cfg.write_text(build_cfg(run.check, run.rules))
+
+    # One worker for expected breaks guarantees BFS finds the shortest trace.
+    workers = "auto" if run.expect == "hold" else "1"
+    started = time.monotonic()
+    proc = subprocess.run(
+        java_cmd
+        + [
+            f"-Djava.io.tmpdir={tmp}",
+            "-XX:+UseParallelGC",
+            "-cp",
+            str(jar),
+            "tlc2.TLC",
+            "-deadlock",
+            "-workers",
+            workers,
+            "-fp",
+            "1",
+            "-cleanup",
+            "-metadir",
+            str(tmp / "states"),
+            "-config",
+            run.cfg.name,
+            spec_file.name,
+        ],
+        capture_output=True,
+        text=True,
+        cwd=work,
+    )
+    run.seconds = time.monotonic() - started
+    full_out = proc.stdout + proc.stderr
+    run.log.write_text(full_out)
+    run.result, run.generated, run.distinct, run.depth, run.trace_len = parse_tlc(
+        full_out, run.rules[0] if run.expect == "break" else None
+    )
+    # TLC 2.19 EC.ExitStatus distinguishes an invariant violation from a crash.
+    expected_exit = 0 if run.expect == "hold" else 12
+    if proc.returncode != expected_exit:
+        run.result = f"TLC exit {proc.returncode}"
+    elif run.result == "break" and not run.trace_len:
+        run.result = "missing trace"
+    elif run.result == "hold" and not run.distinct:
+        run.result = "no states"
+    shutil.rmtree(tmp, ignore_errors=True)
+    return run
+
+
+def write_evidence(runs: list[Run], java_ver: str, jar: Path, total_s: float):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+    banner = next(line for line in runs[0].log.read_text().splitlines() if line.startswith("TLC2 Version"))
+    tlc_ver = f"{banner} (tla2tools.jar {TLA_VERSION})"
+    lines = [
+        "# Bounded Formal Verification Evidence",
+        "",
+        "Generated directly by running `./tools/cloudproto/formal/check --write-evidence`.",
+        "",
+        "## Environment & Tooling",
+        "",
+        f"- **Generated (UTC):** `{now}`",
+        f"- **Model checker:** `{tlc_ver}`",
+        f"- **Jar SHA-256:** `{TLA_SHA256}`",
+        f"- **Java runtime:** `{java_ver}`",
+        f"- **Host platform:** `{platform.system()} {platform.machine()}`",
+        f"- **Total runs:** `{len(runs)}` (all matched expected outcome in `{total_s:.1f}s`)",
+        "",
+        "## Summary by Specification",
+        "",
+        "| Spec | Baseline distinct states | States generated | Graph depth | Safety invariants | Baseline cover runs | Other runs |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    specs_order = [
+        "KeyIsolation",
+        "RevocationAndDelivery",
+        "SingleWriterRollback",
+        "ApiBrokerBudget",
+        "DeploymentAccess",
+    ]
+    for sp in specs_order:
+        sp_runs = [r for r in runs if r.check.spec == sp]
+        base_holds = [r for r in sp_runs if r.check.kind == "baseline" and r.expect == "hold"]
+        covers = [r for r in sp_runs if r.check.kind == "baseline" and r.expect == "break"]
+        others = [r for r in sp_runs if r.check.kind != "baseline"]
+        if base_holds:
+            b0 = base_holds[0]
+            dist = ", ".join(f"{r.distinct:,}" for r in base_holds)
+            gen = ", ".join(f"{r.generated:,}" for r in base_holds)
+            dep = ", ".join(str(r.depth) for r in base_holds)
+            n_inv = len(b0.rules)
+        else:
+            dist = gen = dep = "-"
+            n_inv = 0
+        lines.append(
+            f"| `{sp}.tla` | {dist} | {gen} | {dep} | {n_inv} | {len(covers)} | {len(others)} |"
+        )
+
+    lines += [
+        "",
+        "## Detailed Run Table",
+        "",
+        "Every `hold` run exhaustively explored its bounded state graph with zero invariant violations.",
+        "Each expected violation ran single-worker BFS (`-workers 1`) to find a shortest counterexample trace.",
+        "",
+        "| Spec | Check | Kind | Target rule(s) | Expect | Got | Distinct states | States generated | Depth / trace | Time |",
+        "| --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for r in runs:
+        target = r.label if r.expect == "break" else ", ".join(r.rules)
+        depth_or_trace = f"depth {r.depth}" if r.expect == "hold" else f"trace {r.trace_len} states"
+        lines.append(
+            f"| `{r.check.spec}` | `{r.check.name}` | {r.check.kind} | `{target}` | {r.expect} | **{r.result}** | {r.distinct:,} | {r.generated:,} | {depth_or_trace} | {r.seconds:.2f}s |"
+        )
+
+    lines += [
+        "",
+        "## Reproducing This Report",
+        "",
+        "```sh",
+        "tools/cloudproto/formal/check",
+        "# Keep raw TLC output and shortest counterexample traces:",
+        "tools/cloudproto/formal/check --out /tmp/cloudproto-formal-traces",
+        "```",
+        "",
+    ]
+    (ROOT / "EVIDENCE.md").write_text("\n".join(lines))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--spec", nargs="+", metavar="SPEC", help="run only checks for these spec names")
+    parser.add_argument("--only", nargs="+", metavar="NAME", help="run only named checks")
+    parser.add_argument("--list", action="store_true", help="list all checks and exit")
+    parser.add_argument("--out", type=Path, help="keep generated configs and raw TLC logs in DIR")
+    parser.add_argument(
+        "--write-evidence",
+        action="store_true",
+        help="write tools/cloudproto/formal/EVIDENCE.md after a full passing run",
+    )
+    args = parser.parse_args()
+
+    if args.list:
+        for c in CHECKS:
+            print(f"{c.spec:22} {c.name:30} {c.kind:10} {c.why}")
+        return 0
+
+    checks = list(CHECKS)
+    if args.spec:
+        valid_specs = {c.spec for c in CHECKS}
+        unknown = set(args.spec) - valid_specs
+        if unknown:
+            die(f"unknown spec(s): {', '.join(sorted(unknown))}; valid: {', '.join(sorted(valid_specs))}")
+        checks = [c for c in checks if c.spec in args.spec]
+    if args.only:
+        valid_names = {c.name for c in CHECKS}
+        unknown = set(args.only) - valid_names
+        if unknown:
+            die(f"unknown check(s): {', '.join(sorted(unknown))}; use --list")
+        checks = [c for c in checks if c.name in args.only]
+    if args.write_evidence and (args.spec or args.only):
+        die("--write-evidence requires a full run (omit --spec and --only)")
+
+    if not checks:
+        die("no checks match the selected filters")
+    jar = find_tla_jar()
+    java_cmd, java_ver = find_java()
+    out = args.out or Path(tempfile.mkdtemp(prefix="cloudproto-formal-"))
+    out.mkdir(parents=True, exist_ok=True)
+
+    runs: list[Run] = []
+    for c in checks:
+        if c.holds:
+            runs.append(Run(c, c.holds, "hold", "holds"))
+        for rule in c.breaks:
+            runs.append(Run(c, [rule], "break", rule))
+
+    print(f"TLC {TLA_VERSION} ({jar}) via {java_ver}; workdir {out}")
+    started = time.monotonic()
+
+    # Hold runs use all cores sequentially; break runs use 1 worker in parallel.
+    for run in [r for r in runs if r.expect == "hold"]:
+        execute(run, java_cmd, jar, out)
+    break_runs = [r for r in runs if r.expect == "break"]
+    if break_runs:
+        max_workers = max(1, (os.cpu_count() or 2) // 2)
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            list(pool.map(lambda r: execute(r, java_cmd, jar, out), break_runs))
+
+    unexpected = 0
+    print(
+        f"\n{'spec':22} {'check':29} {'target':36} {'exp':5} {'got':16} {'distinct':>10} {'detail':>14} {'time':>6}"
+    )
+    print("-" * 145)
+    for r in runs:
+        ok = r.result == r.expect
+        if not ok:
+            unexpected += 1
+        target = r.label if r.expect == "break" else ", ".join(r.rules)
+        detail = f"depth {r.depth}" if r.expect == "hold" else f"trace {r.trace_len}"
+        mark = "" if ok else "  <-- UNEXPECTED"
+        print(
+            f"{r.check.spec:22} {r.check.name:29} {target:36} {r.expect:5} {r.result:16} {r.distinct:10,} {detail:>14} {r.seconds:5.1f}s{mark}"
+        )
+        if not ok:
+            print(f"    cfg: {r.cfg}\n    log: {r.log}")
+
+    total = time.monotonic() - started
+    if unexpected:
+        print(f"\nFAILED: {unexpected} of {len(runs)} runs did not match expected outcome ({total:.1f}s).")
+        print(f"Inspect raw TLC logs under: {out}")
+        return 1
+
+    print(f"\nPASS: All {len(runs)} runs matched expected outcomes in {total:.1f}s.")
+    if args.write_evidence:
+        write_evidence(runs, java_ver, jar, total)
+        print(f"Wrote {ROOT / 'EVIDENCE.md'}")
+    if not args.out:
+        shutil.rmtree(out, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -26,6 +26,8 @@ type settings struct {
 	alias, secret, key, authority, ledger string
 	issuer                                ed25519.PublicKey
 	subjectLimit, globalLimit             int64
+	particleLimit, particleRateLimit      int64
+	rateWindowSeconds                     int64
 }
 
 type Broker struct {
@@ -77,6 +79,27 @@ func parseSettings(env func(string) string) (settings, error) {
 	}
 	s.globalLimit, err = strconv.ParseInt(env("GLOBAL_LIMIT_MICRO_USD"), 10, 64)
 	if err != nil || s.globalLimit < s.subjectLimit {
+		return s, denied
+	}
+	if raw := env("PARTICLE_LIMIT_MICRO_USD"); raw != "" {
+		s.particleLimit, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || s.particleLimit <= 0 || s.particleLimit > s.globalLimit {
+			return s, denied
+		}
+	}
+	if raw := env("PARTICLE_RATE_LIMIT"); raw != "" {
+		s.particleRateLimit, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || s.particleRateLimit <= 0 {
+			return s, denied
+		}
+	}
+	if raw := env("RATE_WINDOW_SECONDS"); raw != "" {
+		s.rateWindowSeconds, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || s.rateWindowSeconds <= 0 {
+			return s, denied
+		}
+	}
+	if s.particleRateLimit > 0 && s.rateWindowSeconds <= 0 {
 		return s, denied
 	}
 	return s, nil
@@ -154,7 +177,7 @@ func (b *Broker) Handle(ctx context.Context, raw json.RawMessage) (string, error
 		return "", denied
 	}
 	cost := reserveCost(len(body))
-	if cost > b.subjectLimit || cost > b.globalLimit {
+	if cost > b.subjectLimit || cost > b.globalLimit || (b.particleLimit > 0 && cost > b.particleLimit) {
 		return "", denied
 	}
 	challengeHex, err := b.issueChallenge(ctx, g, digest)

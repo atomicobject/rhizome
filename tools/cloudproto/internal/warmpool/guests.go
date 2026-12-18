@@ -52,6 +52,8 @@ func (p *Pool) releaseClaim(c *Claim) error {
 		p.mu.Unlock()
 		return nil
 	}
+	now := p.now()
+	p.settleClaimCostLocked(c, now)
 	delete(p.claims, c.id)
 	p.releasesTotal++
 	if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
@@ -70,7 +72,7 @@ func (p *Pool) releaseClaim(c *Claim) error {
 		guestToDestroy = c.guest
 		shouldDestroy = true
 	}
-	p.refreshSurplusLocked(p.now())
+	p.refreshSurplusLocked(now)
 	p.notifyLocked()
 	p.mu.Unlock()
 
@@ -82,7 +84,7 @@ func (p *Pool) releaseClaim(c *Claim) error {
 
 	var bgTasks []bgTask
 	p.mu.Lock()
-	now := p.now()
+	now = p.now()
 	p.refreshSurplusLocked(now)
 	if p.cfg.Background && !p.closed {
 		bgTasks = p.planBackgroundWorkLocked(now)
@@ -105,14 +107,17 @@ func (p *Pool) failBoot(hostID string, slotIdx int, expected slotState, guest ho
 	if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
 		s := &h.slots[slotIdx]
 		if s.state == expected {
-			s.vault = ""
 			s.replacing = false
 			switch {
 			case guest != nil:
+				s.vault = ""
 				s.state = slotDestroying
 			case errors.Is(err, ErrSlotReserved):
+				// Preserve s.vault so uncertain reserved slots continue to count
+				// against the responsible team's compute quota.
 				s.state = slotReserved
 			default:
+				s.vault = ""
 				s.state = slotFree
 			}
 		}
@@ -128,13 +133,18 @@ func (p *Pool) failBoot(hostID string, slotIdx int, expected slotState, guest ho
 	}
 }
 
-func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing bool, hostID string, slotIdx int) (*Claim, error) {
+func (p *Pool) executeBootClaim(ctx context.Context, vault, releaseID string, replacing bool, hostID string, slotIdx int) (*Claim, error) {
 	guest, err := p.cfg.Boot(ctx, hostID, slotIdx)
 	if err == nil && guest == nil {
 		err = fmt.Errorf("%w: boot returned nil guest", ErrHostUnavailable)
 	}
 	if err != nil {
 		p.failBoot(hostID, slotIdx, slotBootingClaim, guest, err)
+		if ctx.Err() == nil && !errors.Is(err, ErrHostUnavailable) {
+			p.mu.Lock()
+			p.recordCrashLocked(vault, releaseID, p.now())
+			p.mu.Unlock()
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -171,7 +181,7 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault string, replacing boo
 		}
 	} else {
 		s := &h.slots[slotIdx]
-		claim = p.installClaimLocked(h, s, vault, guest, p.nextGuestSeqLocked(), replacing, now, false)
+		claim = p.installClaimLocked(h, s, vault, releaseID, guest, p.nextGuestSeqLocked(), replacing, now, false)
 		p.refreshSurplusLocked(now)
 		if p.cfg.Background {
 			bgTasks = p.planBackgroundWorkLocked(now)

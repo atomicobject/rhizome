@@ -149,6 +149,7 @@ func (p *Pool) maybeCancelDrainForDemandLocked(incomingVault string, incomingRep
 		}
 		if needCancel {
 			h.state = HostStateReady
+			p.startHostCapacityLocked(h, p.now())
 			p.drainsCancelled++
 			p.hasSurplus = false
 			p.surplusSince = time.Time{}

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hosting server-side Particles on AWS · Architecture &amp; security</title>
+<style>
+*{box-sizing:border-box}
+html{overflow-wrap:anywhere;background:#faf9f5;color:#162e32;font:17px/1.6 system-ui,sans-serif}
+body{max-width:1020px;margin:auto;padding:0 5% 70px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{padding:22px 0;border-bottom:1px solid #bdc8c5}
+small,header,footer,.label,figcaption{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+header span,small,a,strong{color:#006c61}
+h1,h2{font:normal clamp(42px,6.5vw,74px)/1.05 Georgia,serif;letter-spacing:-.045em;margin:48px 0 18px}
+h2{font-size:clamp(32px,4vw,44px);margin:8px 0 22px}
+p{max-width:72ch;margin:0 0 18px}
+.lead{font-size:clamp(19px,2.3vw,23px);line-height:1.48;max-width:65ch}
+figure{margin:32px 0 20px;background:#123437;color:white;padding:clamp(18px,3vw,34px);border-radius:12px}
+figcaption{color:#9de6ce;margin-bottom:24px}
+.row{gap:0}
+.node{flex:1;border:1px solid #72928f;border-radius:6px;padding:15px 8px;text-align:center;background:#21474a;font-size:16px}
+.node span,.arrow{display:block;font:13px/1.45 ui-monospace,monospace;color:#c5dcd7}
+.node:last-child{background:#a3ebce;color:#103736}
+.node:last-child span{color:#20564a}
+.arrow{width:16%;text-align:center}
+.arrow b{display:block;font:24px/1 system-ui;color:#a3ebce}
+figure p{font-size:15px;max-width:none;margin:22px 0 0;color:#e0eeeb}
+section{border-top:1px solid #bdc8c5;margin-top:40px;padding-top:30px}
+h3{font-size:19px;margin:24px 0 5px}
+dl{margin:0}
+dl div{display:grid;grid-template-columns:26% 1fr;gap:20px;padding:17px 0;border-top:1px solid #d9dfdb}
+dt{font-weight:650}dd{margin:0}
+aside{border-left:4px solid #bc6235;padding:16px 22px;background:#f6ece1;margin:22px 0}
+aside b{color:#8f451e}
+footer{margin-top:40px;border-top:1px solid #bdc8c5;border-bottom:none;flex-wrap:wrap}
+@media(max-width:680px){.row{flex-direction:column}.node{width:100%}.arrow{width:auto;padding:7px}.arrow b{display:inline-block;transform:rotate(90deg);margin-right:9px}dl div{display:block}dt{margin-bottom:6px}header{font-size:10px}h1{margin-top:30px}}
+@media print{figure,aside,dl div,h3{break-inside:avoid}h2,h3,small{break-after:avoid}body{padding:0}html{font-size:11pt}*{print-color-adjust:exact}}
+nav{display:flex;flex-wrap:wrap;gap:8px 20px;font:14px/1.6 ui-monospace,monospace}
+a{text-underline-offset:3px}
+pre,code{font: .85em/1.65 ui-monospace,monospace;background:#e7eeeb;overflow-wrap:anywhere}
+pre{padding:18px;overflow:auto;border-left:3px solid #007563;font-size:clamp(12px,1.5vw,15px)}
+li{margin:12px 0;max-width:69ch}
+.layer,.bridge{text-align:center;padding:12px;border-radius:5px}
+.layer{border:1px solid #769490}.bridge{font:14px/1.6 ui-monospace,monospace}
+.refs a{display:block}.refs{line-height:2}
+@media(max-width:520px){pre{white-space:pre-wrap}}
+@media print{pre{white-space:pre-wrap}nav{display:none}}
+body{max-width:940px;padding-inline:clamp(20px,6vw,90px)}
+p{line-height:1.7;margin-bottom:21px}h1{font-size:clamp(39px,6vw,68px)}
+details{border-top:1px solid #bdc8c5;padding:17px 0}
+summary{cursor:pointer;font-weight:650;color:#006c61}
+details[open] summary{margin-bottom:20px}
+details p,details li,details dd{font-size:16px}
+@media print{details::details-content{display:block}}
+
+.fleet{display:flex;gap:14px}.host{flex:1;padding:14px;border:1px solid #769490;border-radius:8px;text-align:center}
+.host span,.host b{display:block;margin:10px 0 0;padding:9px;border-radius:4px;background:#a3ebce;color:#103736}
+.host span{background:#e7eeeb;font-size:15px}
+@media(max-width:570px){.fleet{display:block}.host+.host{margin-top:12px}}
+section{scroll-margin-top:1rem}
+nav{margin:28px 0}
+figure .layer .fleet{margin-top:14px}
+@media print{details::details-content{content-visibility:visible}summary{break-after:avoid}a{color:inherit}}
+</style>
+<body id="top">
+<header><b>Particles / AWS</b><span>Architecture &amp; security</span></header>
+<main>
+<h1>Hosting server-side Particles on AWS</h1>
+<p class="lead">Client A and Client B each have a dashboard that gets a few visits a day. Can they share an EC2 host even if an attacker takes over A’s dashboard?</p>
+<p>A Particle is a web app with its own server code and SQLite database. We share the cost of the machine by running each active Particle in a separate confidential virtual machine (VM). An idle Particle can give up its VM while its encrypted database stays in S3.</p>
+<aside><b>The isolation test</b><br>Give an attacker complete control of A’s Particle on the host running B. They still cannot read B’s database, inspect B’s memory, steal provider API keys, roll back B’s data or grant themselves access to B.</aside>
+<nav aria-label="Contents"><a href="#entry">Access</a><a href="#isolation">Isolation</a><a href="#authority-separation">Roles</a><a href="#browser-e2e">Encryption</a><a href="#resource-isolation">Fleet</a><a href="#data-integrity">Saves &amp; recovery</a><a href="#api-keys">API keys</a><a href="#threats">Trust</a><a href="#evidence">Verification</a></nav>
+<figure>
+<figcaption>Two Particles sharing one server</figcaption>
+<div class="layer"><b>Policy service</b><br>Checks the viewer’s access to the requested Particle</div>
+<div class="bridge">↓ &nbsp; Authorized requests &nbsp; ↓</div>
+<div class="layer"><b>One EC2 instance</b>
+<div class="fleet">
+<div class="host"><b>VM A · Client A</b>Dashboard A’s code<br>and local SQLite database</div>
+<div class="host"><b>VM B · Client B</b>Dashboard B’s code<br>and local SQLite database</div>
+</div></div>
+<div class="bridge">↑ &nbsp; Load on startup · Persist on save &nbsp; ↑</div>
+<div class="fleet"><div class="host">S3 · Encrypted database A<span>KMS key A</span></div><div class="host">S3 · Encrypted database B<span>KMS key B</span></div></div>
+<p>The databases outlive the VMs. Either Particle can stop, start again or move to a different EC2 instance without moving the other one.</p>
+</figure>
+<section id="entry">
+<h2>Opening Client B’s dashboard</h2>
+<p>A viewer follows a link to B. The platform resolves the hostname to a stable Particle ID. A dedicated sign-in service uses Amazon Cognito to identify the viewer. Each Particle has its own browser origin. The sign-in service keeps its session cookie host-only, Secure and HttpOnly. Neither the router nor Particle code receives the viewer’s bearer token.</p>
+<p>The policy service requires two approvals for the viewer, action and Particle. A Lambda authorizer evaluates the access rules, and the service independently calls Amazon Verified Permissions with the Cognito token. A forged Lambda response alone cannot open B. Both decisions still depend on correct policy.</p>
+<p>The scheduler locates B’s active VM or starts one with Firecracker on a host with spare capacity. It records which VM serves B and gives that assignment a generation number. Every request needs fresh authorization, even when B is warm. Twenty SQLite queries inside one request can run locally without twenty trips to S3.</p>
+<details><summary>What stops A from borrowing a viewer’s session?</summary>
+<p>The gateway rejects app-supplied platform cookies and strips platform credentials from forwarded traffic. The trusted client checks the calling origin and binds the operation to the intended Particle. A page from A cannot ask the client to act as B. Shared links also require a matching Particle, a valid expiration and a live revocation check.</p>
+</details>
+</section>
+<section id="isolation">
+<h2>How B’s database reaches the right VM</h2>
+<p>Assume the attacker also gains root on the EC2 host. The host can copy every byte it relays between S3 and B. The design keeps both the plaintext and the keys needed to recover it inside trusted endpoints.</p>
+<h3>In storage</h3>
+<p>Before uploading B’s SQLite database to S3, a publisher encrypts the file with a fresh data key. AWS Key Management Service (KMS) protects that data key with a key dedicated to B. A host can download the encrypted file and relay it to a VM. Even if it fetches the wrong file, A’s key can’t open B’s database.</p>
+<h3>In memory</h3>
+<p>SQLite needs readable data to execute a query. Firecracker starts each VM in an AWS Nitro Sandbox in confidential mode. Nitro removes the VM’s memory from the parent EC2 instance’s address space. That keeps the decrypted database and its keys out of reach of the host administrator while the app runs.</p>
+<p>The VM has no external network interface, persistent disk or AWS credentials. A host agent sends the encrypted snapshot over a virtual socket. The launcher checks the current database version, authenticates the snapshot and opens it on memory-backed storage with swap disabled.</p>
+<details><summary>How KMS knows which VM should get B’s key</summary>
+<p>A host could simply label a VM “B.” Instead, the platform requires cryptographic evidence from Nitro, a process called attestation. An approved launcher starts inside the VM, generates a temporary key pair and records its assigned Particle in a hardware-protected measurement register. The launcher locks that register before it starts untrusted code.</p>
+<p>Nitro signs the boot image measurement (PCR0), the assignment measurement (PCR16), the recipient public key and a fresh challenge. The key issuer verifies the signature chain, challenge, expected measurements and active assignment. KMS independently checks the measurements required by B’s key policy. The host role has no KMS decrypt permission.</p>
+<p>The issuer calls <code>Decrypt</code> using an AWS Security Token Service session restricted to the release. The encryption context binds the deployment, Particle and database version. With the signed document supplied as <code>Recipient</code>, KMS returns <code>CiphertextForRecipient</code>. Only the VM holding the matching private key can open that response.</p>
+<p><b>The assignment alone is insufficient.</b> Another VM could boot the same launcher and record the same Particle ID. At enrollment, a trusted service must independently verify and pin the recipient public key for that assignment. The issuer compares the key in each attestation with that record. If enrollment just accepts whichever VM answers first, the host can substitute a second copy of B. A fresh challenge alone cannot distinguish the two. The launcher hashes the downloaded app bundle and refuses to run it unless the digest matches the signed release. Retiring a VM stops new approvals. A key request already submitted to KMS may still complete. A boot measurement does not identify code downloaded later, or guarantee the code is safe.</p>
+</details>
+</section>
+<section id="authority-separation">
+<h2>Who can authorize a change?</h2>
+<p>The router can propose where B runs. It cannot approve the build, grant access to a viewer, decrypt a database or retrieve a provider secret. Each service runs under a separate AWS IAM role. Each signing authority holds its own key, and verifiers accept only the key for the decision they need.</p>
+<dl>
+<div><dt>Sign-in</dt><dd>Handles the viewer’s Cognito session on a dedicated origin. Keeps bearer credentials away from the router and the app.</dd></div>
+<div><dt>Policy service</dt><dd>Checks access with Verified Permissions and signs short-lived approvals. A different administrative role changes the rules.</dd></div>
+<div><dt>Router and scheduler</dt><dd>Choose a host and forward messages. They can propose a placement, but cannot sign an approved deployment, decrypt a database or read provider secrets.</dd></div>
+<div><dt>Key issuer</dt><dd>Checks the active assignment against an independently approved release and Nitro evidence. KMS policy requires recipient encryption. The issuer cannot change that policy or publish code.</dd></div>
+<div><dt>Publisher</dt><dd>Seals the initial database and records the app bundle’s digest. It sees the source data.</dd></div>
+<div><dt>Release approval</dt><dd>Independently signs the binding between a Particle, build, data and allowed capabilities. Publishing a build cannot change the viewer list.</dd></div>
+<div><dt>API broker</dt><dd>Retrieves one provider’s secret and reserves spend. It cannot approve its own calls.</dd></div>
+<div><dt>Compute host</dt><dd>Starts VMs, fetches encrypted objects and relays bytes. It has no permission to decrypt snapshots or approve placements.</dd></div>
+</dl>
+<p>These boundaries depend on the roles’ trust policies. A router that can assume the issuer’s role or replace the policy signer defeats the separation.</p>
+</section>
+<section id="browser-e2e">
+<h2>Reading a report through an untrusted router</h2>
+<p>The viewer asks B for a report. HTTPS protects the connection to the router. A second layer of encryption runs all the way from the browser to B’s VM, so the router can forward the query without reading it.</p>
+<figure>
+<figcaption>Who sees the report?</figcaption>
+<div class="row"><div class="node"><b>Browser</b><span>Reads the report</span></div><div class="arrow"><b>↔</b></div><div class="node"><b>Router</b><span>Relays ciphertext</span></div><div class="arrow"><b>↔</b></div><div class="node"><b>VM B</b><span>Runs the query</span></div></div>
+<p>The router sees the destination, timing and message sizes. It can drop frames or delay replies. Only the endpoints decrypt the payload.</p>
+</figure>
+<p>A verifier on a trusted origin, isolated from Particle scripts and the router, holds the release authority’s public key. If the router can replace this JavaScript, it can remove every check and copy the report.</p>
+<h3>Revocation while the query runs</h3>
+<p>Suppose the viewer loses access while B builds the report. The VM encrypts the reply with a fresh key and wraps that key for the browser. The ciphertext can travel through the router immediately. The wrapped key must reach a trusted delivery gate before the router can see it.</p>
+<p>The gate checks the viewer, permit and current assignment and releases the wrapped key in one atomic operation with respect to revocation and reassignment. If revocation wins or the check fails, the browser gets no usable key. If release wins, the platform cannot recall the report.</p>
+<details><summary>How the browser authenticates B and B authenticates a request</summary>
+<p><b>Identify the VM.</b> The browser verifies an independently signed release manifest, its validity interval, the expected Particle, revision, assignment generation and approved bundle digest. The manifest pins the VM’s signing key. The browser uses it to verify the ECDSA P-256 signature over the handshake transcript, including the fresh challenge and ephemeral keys.</p>
+<p><b>Derive traffic keys.</b> WebCrypto performs ECDH on P-256. HKDF-SHA256 binds the shared secret to the transcript and derives separate keys and initialization vectors for each direction. AES-256-GCM authenticates the session, assignment, bundle digest and sequence number. Replies also bind the request digest and nonce. A move requires a new handshake.</p>
+<p><b>Authorize the operation.</b> The router checks an outer access permit. Inside the encrypted request, the VM independently verifies a single-use Ed25519 permit from the policy service. It checks the viewer, Particle, revision, assignment, session, operation, request digest, sequence, nonce and expiry. The router cannot substitute a different query or sign its own permit.</p>
+<p class="refs"><a href="https://docs.aws.amazon.com/enclaves/latest/user/verify-root.html">Nitro attestation verification</a><a href="https://www.w3.org/TR/WebCryptoAPI/">Browser cryptographic primitives</a></p>
+</details>
+</section>
+<section id="resource-isolation">
+<h2>When moving one VM saves a whole host</h2>
+<p>The scheduler packs new VMs onto the fullest host with enough free memory and CPU. It starts another instance only within the fleet cap. Idle VMs shut down, but the EC2 bill continues until an entire host can stop.</p>
+<figure>
+<figcaption>Example · Four VM slots per host</figcaption>
+<div class="fleet"><div class="host">After a burst<span>Host 1 &nbsp; A · B · C · D</span><span>Host 2 &nbsp; E · F · — · —</span></div>
+<div class="host">B, C and F go idle<span>Host 1 &nbsp; A · — · — · D</span><span>Host 2 &nbsp; E · — · — · —</span></div>
+<div class="host">Move E to host 1<b>Host 1 &nbsp; A · D · E · —</b><span>Host 2 terminated</span></div></div>
+<p>Three active Particles fit on one instance. Moving E lets us stop paying for the second instance.</p>
+</figure>
+<p>To move E, start a fresh VM on the first host, verify it and load E’s encrypted database from S3. The replacement catches up with any new saves. A <a href="#data-integrity" style="color:#a3ebce">conditional handoff</a> transfers write ownership before traffic switches and the old VM retires. If startup fails, keep the original serving requests. Nothing needs to copy live memory between hosts.</p>
+<p>There’s a tradeoff. Keeping a spare VM or host ready reduces startup time. Scaling all the way to zero compute hosts makes the first visitor wait for EC2. Sign-in, storage and key management still cost money either way.</p>
+<h3>When A crashes every ten seconds</h3>
+<p>Failed starts and crashes count against A’s release. The scheduler backs off exponentially and automatically pauses a repeatedly failing release. A retry loop cannot demand an unlimited number of hosts.</p>
+<p>The fleet has a hard host cap and reserves headroom for replacements. Team quotas cover active slots, memory, vCPUs and pending starts. A launch with an uncertain outcome still occupies capacity until the scheduler confirms shutdown.</p>
+<details><summary>Where to enforce the limits</summary>
+<dl>
+<div><dt>Before launch</dt><dd>Reserve memory, CPU and startup slots against team and fleet quotas. Include pending launches and keep uncertain slots occupied until shutdown is confirmed. Leave room for the host OS and at least one replacement when moving workloads.</dd></div>
+<div><dt>On the host</dt><dd>Give each VM fixed memory and bound CPU time through the host scheduler. Cap temporary storage and bytes forwarded over the virtual socket. Sharing CPU still allows latency spikes. A hostile host can still deny service.</dd></div>
+<div><dt>Outside the VM</dt><dd>Limit concurrent requests, ciphertext sizes, request rates and bytes per second at the router. Enforce database size and upload limits at the storage service. Meter external calls at the <a href="#api-keys">API broker</a>. An app cannot raise its own limits.</dd></div>
+<div><dt>Cost accounting</dt><dd>Charge reserved MiB-seconds and vCPU-seconds to each team. Allocate shared host costs from those records and account for idle capacity separately. A host’s AWS bill alone can’t tell us which app used it.</dd></div>
+</dl>
+</details>
+</section>
+<section id="data-integrity">
+<h2>Which copy of the database is current?</h2>
+<p>Suppose B deletes a confidential report in revision 42. A compromised host returns revision 41 on the next startup. The old file is genuine, so its encryption checks pass. The deleted report would reappear.</p>
+<p>The launcher reads B’s authoritative manifest from DynamoDB with a strongly consistent read. It accepts only the named revision, exact S3 object version and encrypted file digest. If revision 42 is missing, startup fails. S3 Versioning preserves distinct versions, and Object Lock protects retained versions against deletion for a defined period.</p>
+<h3>When is it safe to say “Saved”?</h3>
+<p>The writer takes a consistent SQLite snapshot, encrypts it with a fresh data key and uploads an immutable object. The commit service then advances the manifest with a conditional compare-and-swap. The active writer, fencing epoch and parent revision must all match. The same transaction records the operation ID and outcome. Only then does the viewer see “Saved.” Each save costs a full snapshot upload.</p>
+<figure>
+<figcaption>Warm handoff · B moves while a save completes</figcaption>
+<div class="row"><div class="node">Replacement loads<span>Revision 41</span></div><div class="arrow"><b>→</b></div><div class="node">Writer commits<span>Revision 42</span></div><div class="arrow"><b>→</b></div><div class="node">Cutover blocked<span>41 ≠ 42</span></div></div>
+<p>The replacement loads 42 and retries. At cutover the service checks the prepared head again, switches owners and increments the writer epoch in one transaction. A late save from the old VM fails even if its upload succeeds.</p>
+</figure>
+<details><summary>Crash recovery, lost acknowledgments and deliberate restore</summary>
+<p><b>A VM crashes.</b> The service fences the failed writer and recovers from the committed head. Before upload, uncommitted changes disappear. After upload but before the conditional update, an unreferenced object remains and the previous version is current. After the update but before the reply, the save may have succeeded. A retry with the same operation ID retrieves the recorded outcome.</p>
+<p><b>An operator restores an older copy.</b> Require separate recovery authority. Verify the historical version, fence the previous writer and seal the recovered contents under a new revision and key. The new head records <code>source_revision</code> for provenance. This lets us distinguish a deliberate recovery from the host quietly serving stale data.</p>
+<p><b>Someone deletes the originals.</b> Restrict deletion, retention changes and KMS administration to separate roles. Use S3 Versioning and Object Lock for a defined retention period. Keep independently encrypted backups in a separate account and test restoring the database and its metadata together. Retaining old versions also means deleted data persists until retention expires.</p>
+<p>These controls protect the choice of version. A malicious app that legitimately owns B’s writes can still save bad data. The commit service and its current-version record must remain trustworthy.</p>
+<p class="refs"><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html">S3 Object Lock and retention modes</a><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html">DynamoDB read consistency</a></p>
+</details>
+</section>
+<section id="api-keys">
+<h2>How can a Particle call an API without getting the key?</h2>
+<p>Suppose Client A’s dashboard has a “Summarize this report” button. If we put an AI provider’s API key in the VM, anyone who takes over the dashboard can copy it and keep spending money after we shut the VM down.</p>
+<p>Instead, a private AWS Lambda function makes the call on the Particle’s behalf. AWS Secrets Manager stores the key. Only the function’s execution role can retrieve it. The Particle gets the summary. The VM, EC2 host and sign-in service never need the provider key.</p>
+<h3>What makes a request valid?</h3>
+<p>The policy service resolves A from the active assignment, checks the viewer and confirms the release still has the requested capability. The VM and platform sign a grant covering the Particle, viewer, report digest, model, output limit, expiry and one-use nonce. Lambda checks the signatures and compares the submitted bytes with the approved digest.</p>
+<p>Lambda writes a random challenge to the DynamoDB <code>Authority</code> table. A separate approver rechecks access and binds approval to that challenge and grant digest for at most 2.5 seconds. IAM lets the broker create and consume challenges. Only the approver can mark one approved.</p>
+<p>Lambda builds the outbound request itself. It chooses the provider’s endpoint and adds the API key. The Particle can’t supply a different destination or ask Lambda to forward arbitrary headers.</p>
+<h3>What if two requests spend the last dollar?</h3>
+<p>Say A has $1 left in its budget. Two requests arrive together, each costing at most 70¢. If both copies of the function check the balance before either updates it, both might approve the call.</p>
+<p>One DynamoDB <code>TransactWriteItems</code> call consumes the live approval, records the unused nonce, reserves the maximum cost against the Particle, user and global budgets, and increments the Particle’s fixed-window request counter. Every condition must pass. The first reservation leaves 30¢. The second fails before the provider receives a call.</p>
+<details><summary>What happens after a timeout or revocation?</summary>
+<p>A timeout leaves the reservation in place. Retrying the nonce cannot trigger a second charge. Revocation just after approval can still leave time for a reservation before approval expires. Withholding the answer cannot undo a provider call. Both the broker and provider see the submitted content.</p>
+</details>
+</section>
+<section id="threats">
+<h2>What a compromised Particle can do</h2>
+<p><strong>Assume the attacker can read everything in A’s database.</strong> The app needs that access to run. It can also see requests sent to A, falsify responses and leak data through pages it serves. If two audiences must never see each other’s records, putting both datasets in one untrusted Particle leaves that separation up to the app.</p>
+<p>A has no credentials for B, no route to change sharing rules and no unrestricted outbound network access. An attacker can corrupt A’s writes, exhaust its compute quota and spend its API budget through approved operations.</p>
+<p>AWS enforces the VM memory boundary, validates signed measurements and applies the IAM and KMS policies we configure. Particles decides which user, app bundle, database and key belong together. A mistake in that mapping, a compromised publisher or a compromised policy signer could expose multiple clients. Those components need separate protection from the hosts running untrusted apps.</p>
+
+</section>
+<section id="evidence">
+<h2>Verification status</h2>
+<p class="lead">Local tests exercise the protocols together. AWS tests cover placement, recovery and selected security checks. The complete system still needs a live deployment test.</p>
+<h3>Local implementation</h3>
+<p>Cross-package Go tests exercise duplicate VM rejection, release approval, dual authorization, revocation, writer fencing, crash recovery, restore and resource limits. A Node WebCrypto client exchanges encrypted requests with a Go guest through a test relay. The tests check for exposed plaintext, reject substituted identities and bundles, and confirm that a withheld key leaves the reply unreadable.</p>
+<p>A deterministic IAM evaluator checks seven role policies, including denials for the router and host. Broker tests race concurrent reservations and retry timed-out calls. The storage tests use a SQLite manifest service and a local immutable store with retention checks.</p>
+<h3>Formal models</h3>
+<p>All 100 bounded TLC runs across five TLA+ specifications match their expected outcomes. The models cover key isolation, revocation and delivery, single-writer rollback protection, API budgets and deployment access.</p>
+<details><summary>How to interpret the 100 runs</summary>
+<p>Seventeen runs check safety. The other 83 exercise reachable scenarios or expose expected failures when protections are removed. For example, omitting the head check at cutover lets a replacement serve revision 41 after the writer commits 42.</p>
+<p>The models assume correct cryptography, hardware isolation, trusted enrollment and atomic state transitions. They check separate protocols within finite bounds. They cannot establish that the deployed services compose safely or remain available under attack.</p>
+</details>
+<h3>AWS evidence</h3>
+<p>Four 1 GiB confidential VMs with shared CPU fit on one m6g.large instance under synthetic load. A fifth workload triggered a second host. The fleet drained to one and recovered after host termination. Separate tests revoked one viewer while another retained access and confirmed that KMS rejected a valid attestation for the wrong workspace.</p>
+<h3>Remaining live checks</h3>
+<p>Deploy the authorities as independent AWS workloads and test their effective IAM permissions, Cognito and Verified Permissions together. Exercise PCR0 and PCR16 enforcement under the pooled KMS policy, recipient enrollment during replacement and untrusted application code inside Nitro Sandboxes.</p>
+<p>Test S3 Object Lock, DynamoDB manifest transactions and broker reservations against live resources. The local delivery gate uses a shared lock. The distributed deployment must preserve that ordering and prove that a hostile relay cannot capture the wrapped key before authorization.</p>
+<p class="refs"><a href="https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nitro-sandboxes.html">AWS Nitro Sandbox isolation</a><a href="https://docs.aws.amazon.com/kms/latest/APIReference/API_Decrypt.html">KMS recipient encryption</a><a href="https://docs.aws.amazon.com/verifiedpermissions/latest/apireference/API_IsAuthorizedWithToken.html">Verified Permissions and Cognito tokens</a><a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS shared responsibility model</a></p>
+</section>
+</main>
+<footer>Particles / AWS <a href="#top">Back to top ↑</a></footer>
+</body>
+</html>

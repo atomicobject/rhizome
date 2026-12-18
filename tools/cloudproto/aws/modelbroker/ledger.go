@@ -211,7 +211,10 @@ func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, cha
 }
 
 func (b *Broker) reserve(ctx context.Context, g grant, digest [32]byte, challengeHex string, cost int64) error {
-	if cost > b.subjectLimit || cost > b.globalLimit {
+	if cost > b.subjectLimit || cost > b.globalLimit || (b.particleLimit > 0 && cost > b.particleLimit) {
+		return denied
+	}
+	if b.particleRateLimit > 0 && b.rateWindowSeconds <= 0 {
 		return denied
 	}
 	now := b.clock()
@@ -258,6 +261,31 @@ func (b *Broker) reserve(ctx context.Context, g grant, digest [32]byte, challeng
 			ConditionExpression:       aws.String("attribute_not_exists(pk) OR (spentMicros >= :zero AND spentMicros <= :remaining)"),
 			ExpressionAttributeValues: attributes{":cost": number(cost), ":remaining": number(b.subjectLimit - cost), ":zero": number(0)},
 		}},
+	}
+	if b.particleLimit > 0 {
+		items = append(items, types.TransactWriteItem{Update: &types.Update{
+			TableName:                 table,
+			Key:                       attributes{"pk": str("particle/" + fingerprint(g.Turn.Vault))},
+			UpdateExpression:          aws.String("ADD spentMicros :cost"),
+			ConditionExpression:       aws.String("attribute_not_exists(pk) OR (spentMicros >= :zero AND spentMicros <= :remaining)"),
+			ExpressionAttributeValues: attributes{":cost": number(cost), ":remaining": number(b.particleLimit - cost), ":zero": number(0)},
+		}})
+	}
+	if b.particleRateLimit > 0 {
+		windowBucket := now.Unix() / b.rateWindowSeconds
+		windowPurgeAt := (windowBucket + 2) * b.rateWindowSeconds
+		items = append(items, types.TransactWriteItem{Update: &types.Update{
+			TableName:           table,
+			Key:                 attributes{"pk": str("rate/" + fingerprint(g.Turn.Vault) + "/" + strconv.FormatInt(windowBucket, 10))},
+			UpdateExpression:    aws.String("ADD callCount :one SET purgeAt = :purgeAt"),
+			ConditionExpression: aws.String("attribute_not_exists(pk) OR (callCount >= :zero AND callCount <= :maxBefore)"),
+			ExpressionAttributeValues: attributes{
+				":one":       number(1),
+				":maxBefore": number(b.particleRateLimit - 1),
+				":zero":      number(0),
+				":purgeAt":   number(windowPurgeAt),
+			},
+		}})
 	}
 	result, err := b.db.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: items})
 	if err != nil || result == nil {

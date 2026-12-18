@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,8 @@ const (
 
 type PooledGuestConfig struct {
 	Issuer        ed25519.PublicKey
+	PolicySigner  ed25519.PublicKey
+	BundleDigest  string
 	Recipient     PooledRecipient
 	TmpDir        string
 	VerifyScratch func(string) error
@@ -91,6 +94,8 @@ type PooledGuest struct {
 	served        atomic.Bool
 	state         pooledGuestState
 	issuer        ed25519.PublicKey
+	policySigner  ed25519.PublicKey
+	bundleDigest  string
 	recipient     PooledRecipient
 	tmpDir        string
 	verifyScratch func(string) error
@@ -103,6 +108,10 @@ type PooledGuest struct {
 	assignmentChallenge [32]byte
 	attestNonce         [32]byte
 	modelSigner         ed25519.PrivateKey
+	e2eSigner           *ecdsa.PrivateKey
+	e2ePubRaw           []byte
+	e2eSessions         map[string]*e2eSession
+	e2eSessionOrder     []string
 	binding             readerwire.SessionBinding
 	challengeEnvHash    [32]byte
 	keys                readerwire.PooledSessionKeys
@@ -142,15 +151,37 @@ func NewPooledGuest(cfg PooledGuestConfig) (*PooledGuest, error) {
 	issuerCopy := make(ed25519.PublicKey, ed25519.PublicKeySize)
 	copy(issuerCopy, cfg.Issuer)
 
+	var policyCopy ed25519.PublicKey
+	if len(cfg.PolicySigner) > 0 {
+		if len(cfg.PolicySigner) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("%w: policy signer public key length", readerwire.ErrInvalidInput)
+		}
+		if bytes.Equal(cfg.PolicySigner, cfg.Issuer) {
+			return nil, fmt.Errorf("%w: policy signer must be distinct from issuer", readerwire.ErrInvalidInput)
+		}
+		policyCopy = make(ed25519.PublicKey, ed25519.PublicKeySize)
+		copy(policyCopy, cfg.PolicySigner)
+	}
+
+	bundleDigest := cfg.BundleDigest
+	if bundleDigest == "" {
+		bundleDigest = readerwire.DefaultBundleDigest
+	} else if readerwire.ValidateToken(bundleDigest) != nil {
+		return nil, fmt.Errorf("%w: invalid bundle digest", readerwire.ErrInvalidInput)
+	}
+
 	return &PooledGuest{
 		state:         pooledStateInit,
 		issuer:        issuerCopy,
+		policySigner:  policyCopy,
+		bundleDigest:  bundleDigest,
 		recipient:     cfg.Recipient,
 		tmpDir:        cfg.TmpDir,
 		verifyScratch: verifyScratch,
 		now:           nowFn,
 		maxConcurrent: maxConc,
 		onBeforeExec:  cfg.OnBeforeExec,
+		e2eSessions:   make(map[string]*e2eSession),
 		cancels:       make(map[uint64]*inFlightRequest),
 	}, nil
 }
@@ -167,6 +198,14 @@ func (g *PooledGuest) Close() error {
 	g.keys.Zero()
 	readerwire.ZeroBytes(g.modelSigner)
 	g.modelSigner = nil
+	g.e2eSigner = nil
+	readerwire.ZeroBytes(g.e2ePubRaw)
+	g.e2ePubRaw = nil
+	for id, sess := range g.e2eSessions {
+		sess.keys.Zero()
+		delete(g.e2eSessions, id)
+	}
+	g.e2eSessionOrder = nil
 	readerwire.ZeroBytes(g.assignmentChallenge[:])
 	readerwire.ZeroBytes(g.attestNonce[:])
 	readerwire.ZeroBytes(g.handshakeNonce[:])
@@ -331,6 +370,14 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 				}
 			case readerwire.OpCancel:
 				if err := g.handleCancel(frame, writer); err != nil {
+					return err
+				}
+			case readerwire.OpE2EHandshake:
+				if err := g.handleE2EHandshake(frame, writer); err != nil {
+					return err
+				}
+			case readerwire.OpE2ERequest:
+				if err := g.handleE2ERequest(sessionCtx, sessionCancel, frame, writer, sem, &wg); err != nil {
 					return err
 				}
 			default:

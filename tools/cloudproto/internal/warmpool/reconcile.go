@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detachedGuest {
+func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool, now time.Time) []detachedGuest {
 	var sparesToDestroy []detachedGuest
 	capVal := p.defaultHostCapacity
 	if info.Capacity != nil {
@@ -17,7 +17,8 @@ func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detach
 
 	if isTerminatedProviderState(state) {
 		if existing != nil && !existing.terminatingInFlight {
-			sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(existing)...)
+			p.stopHostCapacityLocked(existing, now)
+			sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(existing, now)...)
 			if existing.state == HostStateTerminating {
 				p.hostTerminations++
 			}
@@ -29,7 +30,8 @@ func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detach
 	if isTerminatingProviderState(state) {
 		if existing != nil {
 			if existing.state != HostStateTerminating {
-				sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(existing)...)
+				p.stopHostCapacityLocked(existing, now)
+				sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(existing, now)...)
 				existing.state = HostStateTerminating
 			}
 			existing.terminateRequested = true
@@ -43,7 +45,8 @@ func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detach
 	if state == string(HostStateUnhealthy) {
 		if existing != nil {
 			if existing.state != HostStateUnhealthy && existing.state != HostStateTerminating {
-				sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(existing)...)
+				p.stopHostCapacityLocked(existing, now)
+				sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(existing, now)...)
 				existing.state = HostStateUnhealthy
 			}
 		} else {
@@ -60,7 +63,11 @@ func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detach
 
 	if existing == nil {
 		p.hostSeq++
-		p.hosts[info.HostID] = newHost(info.HostID, p.hostSeq, targetState, capVal, effSlots, info.ClientToken, false)
+		h := newHost(info.HostID, p.hostSeq, targetState, capVal, effSlots, info.ClientToken, false)
+		p.hosts[info.HostID] = h
+		if targetState == HostStateReady {
+			p.startHostCapacityLocked(h, now)
+		}
 		if reconciled {
 			p.hostLaunchesReconciled++
 		}
@@ -76,11 +83,12 @@ func (p *Pool) upsertHostFromInfoLocked(info HostInfo, reconciled bool) []detach
 		existing.capacity = capVal
 		existing.effectiveSlots = max(0, effSlots)
 		existing.slots = makeSlots(existing.effectiveSlots)
+		p.startHostCapacityLocked(existing, now)
 	}
 	return sparesToDestroy
 }
 
-func (p *Pool) detachLostHostLocked(h *host) []detachedGuest {
+func (p *Pool) detachLostHostLocked(h *host, now time.Time) []detachedGuest {
 	var detached []detachedGuest
 	for i := range h.slots {
 		s := &h.slots[i]
@@ -91,6 +99,7 @@ func (p *Pool) detachLostHostLocked(h *host) []detachedGuest {
 			s.state = slotDestroying
 			detached = append(detached, detachedGuest{hostID: h.id, slotIdx: s.index, guest: guest})
 		} else if s.state == slotClaimed && s.claim != nil {
+			p.settleClaimCostLocked(s.claim, now)
 			s.claim.hostLost.Store(true)
 		}
 	}
@@ -211,7 +220,7 @@ func (p *Pool) reconcileHostsLocked(ctx context.Context) error {
 			}
 		}
 
-		sparesToDestroy = append(sparesToDestroy, p.upsertHostFromInfoLocked(info, reconciledUnresolved)...)
+		sparesToDestroy = append(sparesToDestroy, p.upsertHostFromInfoLocked(info, reconciledUnresolved, now)...)
 	}
 
 	for hid, h := range p.hosts {
@@ -228,7 +237,8 @@ func (p *Pool) reconcileHostsLocked(ctx context.Context) error {
 		if h.terminatingInFlight {
 			continue
 		}
-		sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(h)...)
+		p.stopHostCapacityLocked(h, now)
+		sparesToDestroy = append(sparesToDestroy, p.detachLostHostLocked(h, now)...)
 		if h.state == HostStateTerminating && h.terminateRequested {
 			p.hostTerminations++
 		}

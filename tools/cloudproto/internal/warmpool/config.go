@@ -35,6 +35,8 @@ type Config struct {
 	// before admission.
 	FixedHosts bool
 	OnExpire   func(*Claim)
+	Quota      QuotaConfig
+	Crash      CrashPolicy
 }
 
 func DefaultConfig() Config {
@@ -75,6 +77,8 @@ type host struct {
 	slots               []slot
 	terminatingInFlight bool
 	terminateRequested  bool
+	capacityActive      bool
+	capacitySince       time.Time
 }
 
 func newHost(id string, seq int, state HostState, cap HostCapacity, effSlots int, token string, termReq bool) *host {
@@ -211,6 +215,14 @@ func validateAndNormalizeConfig(cfg Config) (Config, HostCapacity, error) {
 		cfg.GuestSpec = DefaultGuestSpec()
 	}
 	if err := cfg.GuestSpec.validate(); err != nil {
+		return cfg, HostCapacity{}, err
+	}
+	quotaCfg, err := validateAndCloneQuotaConfig(cfg.Quota)
+	if err != nil {
+		return cfg, HostCapacity{}, err
+	}
+	cfg.Quota = quotaCfg
+	if err := cfg.Crash.validate(); err != nil {
 		return cfg, HostCapacity{}, err
 	}
 

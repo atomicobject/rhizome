@@ -18,6 +18,21 @@ Parameters:
   GlobalLimitMicroUSD:
     Type: String
     AllowedPattern: '[1-9][0-9]{0,17}'
+  ParticleLimitMicroUSD:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([1-9][0-9]{0,17})?$'
+    Description: Optional per-Particle spend ceiling in microdollars (empty disables; must not exceed GlobalLimitMicroUSD).
+  ParticleRateLimit:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([1-9][0-9]{0,17})?$'
+    Description: Optional per-Particle maximum calls per rate window (empty disables).
+  RateWindowSeconds:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([1-9][0-9]{0,17})?$'
+    Description: Rate-limit window length in seconds (required when ParticleRateLimit is set).
   ArtifactBucket:
     Type: String
     MinLength: 3
@@ -159,6 +174,9 @@ Resources:
           ISSUER_PUBLIC_KEY: !Ref IssuerPublicKey
           SUBJECT_LIMIT_MICRO_USD: !Ref SubjectLimitMicroUSD
           GLOBAL_LIMIT_MICRO_USD: !Ref GlobalLimitMicroUSD
+          PARTICLE_LIMIT_MICRO_USD: !Ref ParticleLimitMicroUSD
+          PARTICLE_RATE_LIMIT: !Ref ParticleRateLimit
+          RATE_WINDOW_SECONDS: !Ref RateWindowSeconds
           SECRET_ARN: !Ref ProjectSecret
           KMS_ALIAS: !Ref ProjectAlias
           KMS_KEY_ARN: !GetAtt ProjectKey.Arn

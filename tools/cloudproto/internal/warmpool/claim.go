@@ -11,15 +11,18 @@ import (
 var _ hosted.Claim = (*Claim)(nil)
 
 type Claim struct {
-	pool       *Pool
-	id         string
-	vault      string
-	hostID     string
-	slot       int
-	guest      hosted.Guest
-	replacing  bool
-	acquiredAt time.Time
-	lastUsedAt time.Time
+	pool        *Pool
+	id          string
+	vault       string
+	team        string
+	releaseID   string
+	hostID      string
+	slot        int
+	guest       hosted.Guest
+	replacing   bool
+	acquiredAt  time.Time
+	lastUsedAt  time.Time
+	costSettled bool
 
 	released atomic.Bool
 	expired  atomic.Bool
@@ -28,6 +31,8 @@ type Claim struct {
 
 func (c *Claim) ID() string            { return c.id }
 func (c *Claim) Vault() string         { return c.vault }
+func (c *Claim) Team() string          { return c.team }
+func (c *Claim) ReleaseID() string     { return c.releaseID }
 func (c *Claim) HostID() string        { return c.hostID }
 func (c *Claim) Slot() int             { return c.slot }
 func (c *Claim) Guest() hosted.Guest   { return c.guest }

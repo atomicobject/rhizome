@@ -151,6 +151,7 @@ type AcquireOptions struct {
 	Replacing    bool
 	Timeout      *time.Duration
 	ExcludeHosts []string
+	ReleaseID    string
 }
 
 type CloseOptions struct {
@@ -192,22 +193,25 @@ type PoolStats struct {
 	ReadyHostIDs       []string
 	PendingRelocations []string
 
-	AcquiresTotal          int
-	SpareHits              int
-	ColdBoots              int
-	ReplacementsTotal      int
-	ReleasesTotal          int
-	IdleExpirations        int
-	BootFailures           int
-	DestroyFailures        int
-	HostLaunchesStarted    int
-	HostLaunchesConfirmed  int
-	HostLaunchesReconciled int
-	HostLaunchesFailed     int
-	HostTerminations       int
-	DrainsStarted          int
-	DrainsCancelled        int
-	BackpressureRejections int
-	AcquireTimeouts        int
-	Closed                 bool
+	AcquiresTotal           int
+	SpareHits               int
+	ColdBoots               int
+	ReplacementsTotal       int
+	ReleasesTotal           int
+	IdleExpirations         int
+	BootFailures            int
+	DestroyFailures         int
+	HostLaunchesStarted     int
+	HostLaunchesConfirmed   int
+	HostLaunchesReconciled  int
+	HostLaunchesFailed      int
+	HostTerminations        int
+	DrainsStarted           int
+	DrainsCancelled         int
+	BackpressureRejections  int
+	QuotaRejections         int
+	CrashBackoffRejections  int
+	PausedReleaseRejections int
+	AcquireTimeouts         int
+	Closed                  bool
 }
