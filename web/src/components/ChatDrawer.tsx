@@ -62,7 +62,7 @@ import { tabKeyTarget } from "./focusManagement";
 import { readSingleKey, typingIn } from "./KeyboardShortcuts";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { PanelResizeHandle } from "./PanelResizeHandle";
-import { PANE_RANGE, toggleChat, togglePaneOpen, useShellPanes } from "./shellPanes";
+import { isPhone, PANE_RANGE, toggleChat, togglePaneOpen, useShellPanes } from "./shellPanes";
 import { PanelIcon } from "./WorkbenchSidebar";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -208,7 +208,10 @@ export function PaneToggle({ disabled = false }: { disabled?: boolean }) {
         disabled ? "The Agent page is the full chat" : `${label} (]) · Chat (${CHAT_SHORTCUT})`
       }
       disabled={disabled}
-      onClick={() => togglePaneOpen()}
+      onClick={(event) => {
+        if (isPhone()) event.currentTarget.focus();
+        togglePaneOpen();
+      }}
     >
       <PanelIcon side="right" />
     </button>

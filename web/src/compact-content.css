@@ -1,4 +1,4 @@
-@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+:where(:root[data-phone]) {
   .view-header__title-row {
     height: auto;
     min-height: 48px;

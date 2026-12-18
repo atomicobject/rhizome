@@ -1,4 +1,5 @@
 import {
+  Bot,
   Braces,
   Check,
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   Keyboard,
   ListChecks,
   Network,
+  NotebookText,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -24,6 +26,12 @@ const TOOL_SECTIONS: readonly SectionEntry[] = [
   { id: "ontology", label: "Ontology", index: 2, Icon: Network },
   { id: "explorer", label: "Explorer", index: 3, Icon: FolderOpen },
   { id: "graphql", label: "GraphQL", index: 6, Icon: Braces },
+];
+
+/** The sections the wide bar shows as buttons; a compact one lists them in its menu. */
+const MAIN_SECTIONS: readonly SectionEntry[] = [
+  { id: "notes", label: "Notes", index: 1, Icon: NotebookText },
+  { id: "agent", label: "Agents", index: 4, Icon: Bot },
 ];
 
 const SHORTCUTS: readonly Section[] = [
@@ -62,13 +70,22 @@ export function sectionFromShortcut(event: KeyboardEvent, mac = isMacPlatform())
   return SHORTCUTS[Number(match[1]) - 1] ?? null;
 }
 
+const TASKS_SECTION: SectionEntry = { id: "tasks", label: "Tasks", index: 5, Icon: ListChecks };
+
 export type SectionSwitcherProps = {
   route: Section;
   tasksNeeds?: number;
   onSelect: (section: Section) => void;
+  /** One menu button named for the current section, for a phone's top bar. */
+  compact?: boolean;
 };
 
-export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwitcherProps) {
+export function SectionSwitcher({
+  route,
+  onSelect,
+  tasksNeeds = 0,
+  compact = false,
+}: SectionSwitcherProps) {
   const [panel, setPanel] = useState<"menu" | "appearance" | null>(null);
   const shortcuts = useKeyboardShortcuts();
   const rootRef = useRef<HTMLElement>(null);
@@ -95,7 +112,11 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
     (items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
   }, [panel]);
 
-  const current = TOOL_SECTIONS.find((section) => section.id === route);
+  const tools = TOOL_SECTIONS.find((section) => section.id === route);
+
+  const current = compact
+    ? (tools ?? MAIN_SECTIONS.find((section) => section.id === route) ?? TASKS_SECTION)
+    : tools;
 
   function choose(entry: SectionEntry | ActionEntry) {
     if (entry.id === "appearance") {
@@ -157,40 +178,44 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
     <>
       {shortcuts.dialog}
       <nav className="section-switcher" aria-label="Primary" ref={rootRef}>
-        <button
-          type="button"
-          className="section-switcher__trigger"
-          aria-current={route === "notes" ? "page" : undefined}
-          aria-keyshortcuts={ariaShortcut(1)}
-          onClick={() => {
-            close();
-            onSelect("notes");
-          }}
-        >
-          Notes
-        </button>
-        <button
-          type="button"
-          className="section-switcher__trigger"
-          aria-current={route === "agent" || route === "tasks" ? "page" : undefined}
-          aria-keyshortcuts={ariaShortcut(4)}
-          aria-label={
-            tasksNeeds > 0
-              ? `Agents, ${tasksNeeds} ${tasksNeeds === 1 ? "task needs" : "tasks need"} you`
-              : undefined
-          }
-          onClick={() => {
-            close();
-            onSelect("agent");
-          }}
-        >
-          Agents
-          {tasksNeeds > 0 && (
-            <span className="section-switcher__count" aria-hidden="true">
-              {tasksNeeds}
-            </span>
-          )}
-        </button>
+        {compact ? null : (
+          <>
+            <button
+              type="button"
+              className="section-switcher__trigger"
+              aria-current={route === "notes" ? "page" : undefined}
+              aria-keyshortcuts={ariaShortcut(1)}
+              onClick={() => {
+                close();
+                onSelect("notes");
+              }}
+            >
+              Notes
+            </button>
+            <button
+              type="button"
+              className="section-switcher__trigger"
+              aria-current={route === "agent" || route === "tasks" ? "page" : undefined}
+              aria-keyshortcuts={ariaShortcut(4)}
+              aria-label={
+                tasksNeeds > 0
+                  ? `Agents, ${tasksNeeds} ${tasksNeeds === 1 ? "task needs" : "tasks need"} you`
+                  : undefined
+              }
+              onClick={() => {
+                close();
+                onSelect("agent");
+              }}
+            >
+              Agents
+              {tasksNeeds > 0 && (
+                <span className="section-switcher__count" aria-hidden="true">
+                  {tasksNeeds}
+                </span>
+              )}
+            </button>
+          </>
+        )}
         <button
           ref={triggerRef}
           aria-current={current ? "page" : undefined}
@@ -209,6 +234,11 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
           }}
         >
           <span>{current?.label ?? "More"}</span>
+          {compact && tasksNeeds > 0 && (
+            <span className="section-switcher__count" aria-hidden="true">
+              {tasksNeeds}
+            </span>
+          )}
           <ChevronDown className="section-switcher__chevron" aria-hidden="true" strokeWidth={2} />
         </button>
         {panel === "menu" && (
@@ -217,7 +247,7 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
             id={panelId}
             className="section-switcher__menu"
             role="menu"
-            aria-label="More tools"
+            aria-label={compact ? "Sections" : "More tools"}
             onKeyDown={(event) => {
               // Tab leaves the menu, as in a native menu.
               if (event.key === "Tab") {
@@ -245,17 +275,18 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
               }
             }}
           >
+            {compact ? MAIN_SECTIONS.map(renderItem) : null}
             {TOOL_SECTIONS.map(renderItem)}
             <div className="section-switcher__separator" role="separator" />
             {renderItem({
-              id: "tasks",
+              ...TASKS_SECTION,
               label: tasksNeeds > 0 ? `Tasks (${tasksNeeds})` : "Tasks",
-              index: 5,
-              Icon: ListChecks,
             })}
             <div className="section-switcher__separator" role="separator" />
             {renderItem({ id: "appearance", label: "Appearance", Icon: Contrast })}
-            {renderItem({ id: "shortcuts", label: "Keyboard shortcuts", Icon: Keyboard })}
+            {compact
+              ? null
+              : renderItem({ id: "shortcuts", label: "Keyboard shortcuts", Icon: Keyboard })}
           </div>
         )}
         {panel === "appearance" && (

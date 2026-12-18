@@ -729,7 +729,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
     recordRail.showing && recordRail.selected && tabs.activeTab.kind !== "note";
 
   const settledRecord = useSettledTrue(recordSelected, RECORD_PANE_DELAY_MS);
-  const record = settledRecord || (recordSelected && !panes.paneCollapsed);
+  const record = settledRecord || (recordSelected && (panes.paneOverlay || !panes.paneCollapsed));
 
   // Choose Record on selection. The delay only opens the pane; it must
   // not switch tabs after a subsequent Add to chat.

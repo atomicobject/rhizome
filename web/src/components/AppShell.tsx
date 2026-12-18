@@ -1,4 +1,5 @@
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MessageSquare, Search } from "lucide-react";
 import { type CSSProperties, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import type { TasksLiveState } from "../api/tasks";
@@ -35,7 +36,7 @@ import {
 } from "./WorkbenchSidebar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ExplorerWorkspace } from "./ExplorerWorkspace";
-import { FinderQuickOpen } from "./FinderQuickOpen";
+import { FinderQuickOpen, openFinder } from "./FinderQuickOpen";
 import { StarterReadiness } from "./StarterReadiness";
 import { IndexReadyBanner } from "./IndexReadyBanner";
 import { KeyboardShortcuts, typingIn } from "./KeyboardShortcuts";
@@ -67,7 +68,7 @@ import {
 } from "../views/fullWindow";
 import { setChatAvailable, setChatReturnTo } from "./chat/chatSession";
 import { CitationSourceStatus } from "./chat/CitationParts";
-import { setPaneOwnContent, useShellPanes } from "./shellPanes";
+import { setPaneOwnContent, usePhone, useShellPanes } from "./shellPanes";
 import { OntologyEditSessionProvider } from "./useOntologyEditSession";
 import { isTasksPath, navigateTasks, TASKS_ROOT_PATH } from "./tasks/tasksRoute";
 import { TasksWorkspace } from "./tasks/TasksWorkspace";
@@ -472,7 +473,7 @@ function PaneShortcuts() {
   return null;
 }
 
-function BrowserSections({ route }: { route: Route }) {
+function BrowserSections({ route, compact }: { route: Route; compact: boolean }) {
   // Observe the Tasks workspace's cache without starting a poll in the browser.
   const { data, dataUpdatedAt } = useQuery<TasksLiveState>({
     queryKey: queryKeys.tasks.state(),
@@ -484,7 +485,9 @@ function BrowserSections({ route }: { route: Route }) {
     [data, dataUpdatedAt],
   );
 
-  return <SectionSwitcher route={route} onSelect={navigateTo} tasksNeeds={needs} />;
+  return (
+    <SectionSwitcher route={route} onSelect={navigateTo} tasksNeeds={needs} compact={compact} />
+  );
 }
 
 export function AppShell() {
@@ -502,9 +505,11 @@ export function AppShell() {
 
   // The Chat-only pane leaves the section about 640px beside the sidebar.
   const workbenchSidebar = useWorkbenchSidebar();
+  // One surface at a time: the sidebar is a drawer, and the bar keeps to one row.
+  const phone = usePhone();
 
   const bodyStyle: BodyStyle = {
-    "--sidebar-space": workbenchSidebar.collapsed ? "0px" : `${workbenchSidebar.width}px`,
+    "--sidebar-space": phone || workbenchSidebar.collapsed ? "0px" : `${workbenchSidebar.width}px`,
   };
 
   const notesSearch =
@@ -667,16 +672,43 @@ export function AppShell() {
             {statusQuery.isError ? <small>Status unavailable</small> : null}
           </div>
           <SidebarToggle />
-          <BrowserSections route={route} />
-          <GlobalSearch route={route} />
+          <BrowserSections route={route} compact={phone} />
+          {phone ? null : <GlobalSearch route={route} />}
           <div className="app-shell__header-tools">
+            {phone ? (
+              <button
+                type="button"
+                className="app-shell__sidebar-toggle"
+                aria-label="Search"
+                onClick={(event) => {
+                  // Safari does not focus a tapped button; the finder returns focus here.
+                  event.currentTarget.focus();
+                  openFinder();
+                }}
+              >
+                <Search aria-hidden="true" strokeWidth={1.6} />
+              </button>
+            ) : null}
             {route === "notes" && pageTools.fullWindow ? (
               <FullWindowToggle className="app-shell__full-window" />
             ) : null}
             {chatHere ? <CitePickToggle disabled={pageTools.pickDisabled} /> : null}
             <ActivityIndicator />
-            <VaultTools />
-            {route === "tasks" ? (
+            {phone ? null : <VaultTools />}
+            {phone && chatHere ? (
+              <button
+                type="button"
+                className="app-shell__sidebar-toggle"
+                aria-label="Chat"
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  toggleChatPane();
+                }}
+              >
+                <MessageSquare aria-hidden="true" strokeWidth={1.6} />
+              </button>
+            ) : null}
+            {phone && hasOwnChat(route) ? null : route === "tasks" ? (
               <button
                 type="button"
                 className="app-shell__sidebar-toggle chat-toggle"
@@ -763,7 +795,7 @@ export function AppShell() {
             note surfaces that pane sits in. */}
         {!chatHere || (route === "notes" && !notesSearch) ? null : <ChatDrawer />}
       </div>
-      <FinderQuickOpen />
+      <FinderQuickOpen onSearchAll={runProjectSearch} />
       <CitationCapture />
       <CitationSourceStatus />
     </div>
