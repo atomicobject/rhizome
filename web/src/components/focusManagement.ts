@@ -26,12 +26,17 @@ const TABBABLE =
 const visible = (element: Element) =>
   !element.closest("[hidden], [inert]") && (element.checkVisibility?.() ?? true);
 
+const documentOrder = (a: Element, b: Element) =>
+  a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+
+function tabbableElements(region: Element): HTMLElement[] {
+  return [...region.querySelectorAll<HTMLElement>(TABBABLE)]
+    .filter((element) => element.tabIndex >= 0 && visible(element))
+    .sort(documentOrder);
+}
+
 function firstTabbable(region: Element): HTMLElement | null {
-  return (
-    [...region.querySelectorAll<HTMLElement>(TABBABLE)].find(
-      (element) => element.tabIndex >= 0 && visible(element),
-    ) ?? null
-  );
+  return tabbableElements(region)[0] ?? null;
 }
 
 /** Keeps Tab inside `region`, wrapping at its ends, as a modal surface does. */
@@ -41,9 +46,7 @@ export function trapTab(
 ) {
   if (event.key !== "Tab") return;
 
-  const stops = [...region.querySelectorAll<HTMLElement>(TABBABLE)].filter(
-    (element) => element.tabIndex >= 0 && visible(element),
-  );
+  const stops = tabbableElements(region);
 
   const edge = event.shiftKey ? stops[0] : stops.at(-1);
 

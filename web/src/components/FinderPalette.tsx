@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 
+import { trapTab } from "./focusManagement";
 import { overlayBack } from "./overlayBack";
 import { usePhone } from "./shellPanes";
 
@@ -189,9 +190,6 @@ export function FinderPalette<T extends FinderPaletteItem>({
     } else if (event.key === "Escape") {
       event.preventDefault();
       onClose();
-    } else if (event.key === "Tab") {
-      // The input is the only stop; options are reached with the arrows.
-      event.preventDefault();
     }
   };
 
@@ -215,6 +213,16 @@ export function FinderPalette<T extends FinderPaletteItem>({
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onClose();
+        } else if (dialogRef.current) {
+          trapTab(event, dialogRef.current);
+        }
       }}
     >
       <div className="finder__panel">

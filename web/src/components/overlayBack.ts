@@ -18,7 +18,22 @@ let holders = 0;
 
 let patched = false;
 
-function patchPushState() {
+let pendingBack = false;
+
+function dropStaleEntry() {
+  if (pendingBack) return;
+  pendingBack = true;
+
+  // After the caller's own navigation, and after an overlay that opens as
+  // this one closes has taken the entry over.
+  window.setTimeout(() => {
+    pendingBack = false;
+
+    if (holders === 0 && marked()) window.history.back();
+  });
+}
+
+function patchHistory() {
   if (patched) return;
   patched = true;
 
@@ -29,21 +44,23 @@ function patchPushState() {
     if (marked() && url != null) window.history.replaceState(data, unused, url);
     else push(data, unused, url);
   };
+
+  // Forward can revisit a dismissed overlay's marked entry. Step back off it
+  // instead of leaving an invisible stop where the next Back does nothing.
+  window.addEventListener("popstate", () => {
+    if (holders === 0 && marked()) dropStaleEntry();
+  });
 }
 
 function hold(): () => void {
-  patchPushState();
+  patchHistory();
   holders += 1;
 
   if (!marked()) window.history.pushState({ ...window.history.state, [MARK]: true }, "");
 
   return () => {
     holders -= 1;
-    // After the caller's own navigation, and after an overlay that opens as
-    // this one closes has taken the entry over.
-    window.setTimeout(() => {
-      if (holders === 0 && marked()) window.history.back();
-    });
+    dropStaleEntry();
   };
 }
 

@@ -175,6 +175,30 @@ describe("overlayBack", () => {
     expect(marked()).toBe(false);
     expect(window.location.pathname).toBe("/notes");
   });
+
+  it("steps back off a dismissed overlay entry when Forward revisits it", async () => {
+    let open = false;
+
+    const sync = overlayBack(() => {
+      open = false;
+      sync(false);
+    });
+
+    open = true;
+    sync(true);
+    expect(marked()).toBe(true);
+
+    window.history.back();
+    await settle();
+    expect(open).toBe(false);
+    expect(marked()).toBe(false);
+
+    window.history.forward();
+    await settle();
+    expect(open).toBe(false);
+    expect(marked()).toBe(false);
+    expect(window.location.pathname).toBe("/notes");
+  });
 });
 
 describe("the phone top bar's section menu", () => {
@@ -227,5 +251,52 @@ describe("the finder on a phone", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets Tab reach its buttons and wraps focus inside the dialog", async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+    };
+
+    render(
+      <FinderPalette
+        open
+        label="Find a note or file"
+        placeholder="Find…"
+        search={() => Promise.resolve([])}
+        onOpen={() => {}}
+        onClose={() => {}}
+        onSearchAll={() => {}}
+        emptyText={(query) => `Nothing matches ${query}`}
+      />,
+    );
+    await settle();
+
+    const input = screen.getByRole("combobox");
+    const close = screen.getByRole("button", { name: "Close" });
+
+    fireEvent.change(input, { target: { value: "sync" } });
+    await settle();
+
+    const searchAll = screen.getByRole("button", { name: "Search all notes for “sync”" });
+
+    // Tab from the input is not suppressed so the browser advances to the Close button.
+    input.focus();
+    expect(input).toHaveFocus();
+    expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
+
+    // Shift+Tab from the input wraps to the last button, and Tab from the last button wraps back.
+    fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+    expect(searchAll).toHaveFocus();
+    fireEvent.keyDown(searchAll, { key: "Tab" });
+    expect(input).toHaveFocus();
+
+    // Tab from Close is also left to the browser to reach Search all notes.
+    close.focus();
+    expect(fireEvent.keyDown(close, { key: "Tab" })).toBe(true);
   });
 });
