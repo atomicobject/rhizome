@@ -69,6 +69,7 @@ type Props = {
   facts?: ReactNode;
   info?: string;
   infoLink?: { href: string; label: string };
+  tools?: ReactNode;
   toolsRef?: (element: HTMLElement | null) => void;
   /** The presentations row: text tabs and their trailing controls. */
   tabs?: ReactNode;
@@ -92,6 +93,7 @@ export function ViewHeader({
   facts,
   info,
   infoLink,
+  tools,
   toolsRef,
   tabs,
   tabToolsRef,
@@ -111,7 +113,9 @@ export function ViewHeader({
           <HeaderDescription description={description ?? ""} info={info} infoLink={infoLink} />
         )}
         {facts}
-        <div className="view-header__tools" ref={toolsRef} />
+        <div className="view-header__tools" ref={toolsRef}>
+          {tools}
+        </div>
       </div>
       {tabs && (
         <div className="view-header__tabs">

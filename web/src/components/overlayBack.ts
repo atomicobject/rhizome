@@ -35,7 +35,7 @@ function hold(): () => void {
   patchPushState();
   holders += 1;
 
-  if (!marked()) window.history.pushState({ [MARK]: true }, "");
+  if (!marked()) window.history.pushState({ ...window.history.state, [MARK]: true }, "");
 
   return () => {
     holders -= 1;

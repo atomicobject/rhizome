@@ -1,6 +1,6 @@
 import { QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { ArrowRight, ChevronDown, Contrast, LibraryBig, LogOut } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import logo from "../../docs/brand/rhizome-wordmark-reversed.svg";
 import { AppearanceControls } from "../src/components/AppearanceMenu";
@@ -12,11 +12,19 @@ import { ErrorNotice, Menu, Sheet, useShortcut } from "./parts";
 import { Library, AddVault, RemoveVault } from "./Vaults";
 import { Reader } from "./Reader";
 import "../src/base.css";
+import "../src/ontology.css";
 import "../src/configured-view.css";
+import "../src/workbench.css";
+import "../src/notes-shell.css";
 import "../src/workspace-home.css";
+import "../src/note-reader.css";
+import "../src/explorer-graph.css";
 import "../src/finder.css";
+import "../src/compact-content.css";
+import { SidebarToggle } from "../src/components/WorkbenchSidebar";
 import "./cloud.css";
 import "./reader.css";
+import "./browse.css";
 
 function Switcher({
   vaults,
@@ -132,7 +140,22 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
   const vaults = list.data?.vaults ?? [];
   const active = vaults.find((v) => v.id === activeId);
 
+  const [visit] = useState(() => crypto.randomUUID());
+  useEffect(() => {
+    function pop(event: PopStateEvent) {
+      if (event.state?.rhizomeOverlay) return;
+      select(event.state?.visit === visit ? event.state.vault : null);
+      show(null);
+    }
+
+    window.addEventListener("popstate", pop);
+
+    return () => window.removeEventListener("popstate", pop);
+  }, [visit]);
+
   function open(vault?: Vault) {
+    if (vault?.id !== activeId)
+      window.history.pushState({ visit, vault: vault?.id ?? null }, "", location.href);
     select(vault?.id ?? null);
     show(null);
   }
@@ -196,6 +219,7 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
     <>
       <header className="chrome">
         <div className="bar">
+          {active && ready && <SidebarToggle />}
           <button className="brand" aria-label="Rhizome Cloud home" onClick={() => open()}>
             <img src={logo} alt="Rhizome" />
             <span>Cloud</span>
@@ -238,7 +262,7 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
           )}
         </div>
       </header>
-      <div className="workspace-home cloud">
+      <div className={"workspace-home cloud" + (active ? " reading" : "")}>
         {error ? (
           <main className="login">
             {me.error instanceof Failure && me.error.status === 403 ? (

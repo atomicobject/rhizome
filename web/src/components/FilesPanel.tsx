@@ -8,6 +8,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useMemo } from "react";
 
 import { getFolderGraph } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
+import type { FolderOverview } from "../api/types";
 import { DisclosureChevron } from "./DisclosureChevron";
 import { buildFolderTree, filePath, type Folder, type FolderTree } from "./folderTree";
 import { notifyLocationChange } from "./locationStore";
@@ -111,22 +112,34 @@ export function FilesPanel({
   notePath,
   active = true,
   onOpenNote = openNote,
+  graph: providedGraph,
+  loading = false,
+  error = false,
 }: {
   /** The active note, selected and revealed; null when no note is active. */
   notePath: string | null;
   active?: boolean;
   /** Opens a note in the workspace; without it, the URL names the note. */
   onOpenNote?: (path: string) => void;
+  /** Pre-loaded folder graph (e.g. Cloud snapshot); when passed, skips the local API query. */
+  graph?: FolderOverview | null;
+  loading?: boolean;
+  error?: boolean;
 }) {
   const open = usePanelOpen();
+  const useProvided = providedGraph !== undefined;
 
   const graph = useQuery({
     queryKey: queryKeys.graph.folders(),
     queryFn: ({ signal }) => getFolderGraph({ signal }),
-    enabled: active && open,
+    enabled: active && open && !useProvided,
   });
 
-  const tree = useMemo(() => (graph.data ? buildFolderTree(graph.data) : null), [graph.data]);
+  const overview = useProvided ? providedGraph : graph.data;
+  const isPending = useProvided ? loading : graph.isPending;
+  const isError = useProvided ? error : graph.isError;
+
+  const tree = useMemo(() => (overview ? buildFolderTree(overview) : null), [overview]);
   const { isExpanded, toggle, railProps } = useRail(EXPANDED_KEY, [], null);
 
   // Opening a note opens the folders above it, as an editor's explorer does.
@@ -149,11 +162,7 @@ export function FilesPanel({
   if (!rows || rows.length === 0) {
     return (
       <p className="files-panel__state">
-        {graph.isPending
-          ? "Loading files…"
-          : graph.isError
-            ? "The files could not be read."
-            : "No notes yet."}
+        {isPending ? "Loading files…" : isError ? "The files could not be read." : "No notes yet."}
       </p>
     );
   }

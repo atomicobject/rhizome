@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import type {
+  FolderOverview,
   OntologyEditSessionResponse,
   OntologySummaryResponse,
   ViewCatalogEntry,
@@ -154,7 +155,7 @@ export type NotesLeftRailProps = {
   onSelectGroup?: (group: string) => void;
   onSelectCollection: (typeName: string) => void;
   onOpenRecent?: () => void;
-  onOpenConfiguredView: (view: ViewCatalogEntry) => void;
+  onOpenConfiguredView?: (view: ViewCatalogEntry) => void;
   /** Scopes the panel's remembered size and state; from the shell. */
   vaultKey?: string | null;
   /** The active tab's sidebar panel and the context it is invoked with (SPEC-0136 R6); null while unknown. */
@@ -163,6 +164,20 @@ export type NotesLeftRailProps = {
   frames?: ExperienceFrames;
   /** What a custom panel's page may ask the workspace to do. */
   panelServices?: PanelServices;
+  /** Query local view catalog and validation endpoints; false in read-only Cloud vaults. */
+  localQueries?: boolean;
+  /** Persist sidebar panel height/minimised state in localStorage instead of local server preferences. */
+  localPersistence?: boolean;
+  /** Start display groups expanded when no saved expansion exists yet. */
+  defaultExpandGroups?: boolean;
+  /** Pre-loaded folder overview for FilesPanel (skips local API when provided). */
+  folderOverview?: FolderOverview | null;
+  filesLoading?: boolean;
+  filesError?: boolean;
+  /** Active note path for FilesPanel highlighting when activePanel is not used. */
+  currentNotePath?: string | null;
+  /** Handler for opening a note from FilesPanel when panelServices is not used. */
+  onOpenNote?: (path: string) => void;
 };
 
 export const NotesLeftRail = memo(function NotesLeftRail({
@@ -183,9 +198,17 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   activePanel,
   frames,
   panelServices,
+  localQueries = true,
+  localPersistence = false,
+  defaultExpandGroups = false,
+  folderOverview,
+  filesLoading,
+  filesError,
+  currentNotePath = null,
+  onOpenNote,
 }: NotesLeftRailProps) {
-  const catalogQuery = useViewCatalogQuery(active);
-  const validationQuery = useValidationQuery(active);
+  const catalogQuery = useViewCatalogQuery(active && localQueries);
+  const validationQuery = useValidationQuery(active && localQueries);
   const catalog = catalogQuery.data?.views ?? [];
 
   // While the next subject's panel is unknown (a note still loading), the
@@ -197,7 +220,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   const panel = shown?.panel;
   const context = shown?.context;
 
-  const currentNote = context?.kind === "node" ? (context.ref.notePath ?? null) : null;
+  const currentNote = context?.kind === "node" ? (context.ref.notePath ?? null) : currentNotePath;
 
   const panelView =
     panel?.kind === "view" ? catalog.find((view) => view.id === panel.viewId) : undefined;
@@ -316,7 +339,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
         data-rail-row
         className={`ontology-view-row${activeViewID === view.id ? " is-selected" : ""}`}
         aria-current={activeViewID === view.id ? "page" : undefined}
-        onClick={() => onOpenConfiguredView(view)}
+        onClick={() => onOpenConfiguredView?.(view)}
       >
         <RailIcon name="view" />
         <span className="ontology-view-row__label">{view.name}</span>
@@ -418,19 +441,20 @@ export const NotesLeftRail = memo(function NotesLeftRail({
         )}
         {onOpenRecent &&
           quickRow(recentActive, "clock", "Recently changed", "Recently changed", onOpenRecent)}
-        {quickRow(
-          activeCollection === PSEUDO_TYPE_ISSUES,
-          "alert",
-          "Problems",
-          issueCount ? `Problems ${issueCount}` : "Problems",
-          () => onSelectCollection(PSEUDO_TYPE_ISSUES),
-          issueCount == null ? (
-            <ValidationIssueBadge count={issueCount} health={health} label="Validation status" />
-          ) : issueCount > 0 ? (
-            <span className="ontology-type-row__count is-risk">{issueCount}</span>
-          ) : null,
-          " ontology-type-row--issues",
-        )}
+        {localQueries &&
+          quickRow(
+            activeCollection === PSEUDO_TYPE_ISSUES,
+            "alert",
+            "Problems",
+            issueCount ? `Problems ${issueCount}` : "Problems",
+            () => onSelectCollection(PSEUDO_TYPE_ISSUES),
+            issueCount == null ? (
+              <ValidationIssueBadge count={issueCount} health={health} label="Validation status" />
+            ) : issueCount > 0 ? (
+              <span className="ontology-type-row__count is-risk">{issueCount}</span>
+            ) : null,
+            " ontology-type-row--issues",
+          )}
         {editSession?.hasUncommittedChanges &&
           quickRow(
             activeCollection === PSEUDO_TYPE_MODIFIED,
@@ -456,10 +480,12 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           groups={treeGroups}
           expansion={expansion}
           active={active}
+          validation={localQueries}
+          defaultExpandGroups={defaultExpandGroups}
           selected={activeCollection}
           showCounts={totalNotes !== null}
           onSelect={onSelectCollection}
-          onSelectGroup={(group) => onSelectGroup?.(group)}
+          onSelectGroup={localQueries ? (group) => onSelectGroup?.(group) : onSelectGroup}
           activeGroup={activeGroup}
           rowAction={(name, typeLabel) => pinButton(`type:${name}`, typeLabel)}
           groupContent={(group, groupName) =>
@@ -498,6 +524,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           vaultKey={vaultKey}
           panel={slotPanel ?? FILES_PANEL}
           navigation={navigation}
+          localPersistence={localPersistence}
         >
           {hostsView && panel?.kind === "view" && context ? (
             <SidebarPanelView
@@ -512,7 +539,12 @@ export const NotesLeftRail = memo(function NotesLeftRail({
             <FilesPanel
               notePath={currentNote}
               active={active}
-              onOpenNote={panelServices && ((path) => panelServices.onOpenNote(path, "activate"))}
+              graph={folderOverview}
+              loading={filesLoading}
+              error={filesError}
+              onOpenNote={
+                panelServices ? (path) => panelServices.onOpenNote(path, "activate") : onOpenNote
+              }
             />
           )}
         </SidebarPanelSlot>

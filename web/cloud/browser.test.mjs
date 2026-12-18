@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, expect } from "@playwright/test";
+import { chromium, webkit, expect } from "@playwright/test";
 
 const origin = "https://cloud.invalid";
 
@@ -29,10 +29,16 @@ const content = '<img src="https://external.invalid/" onerror="alert(1)"> [[week
 
 const answer = "[open](javascript:alert(1))";
 
-async function visit(t, handle) {
-  const browser = await chromium.launch();
+async function visit(t, handle, engine = chromium) {
+  const browser = await engine.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 360, height: 780 } });
+
+  const page = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 360, height: 780 },
+  });
+
   page.setDefaultTimeout(4000);
   const failures = [];
   page.on("pageerror", (e) => failures.push(e.message));
@@ -52,7 +58,7 @@ async function visit(t, handle) {
           path: join(import.meta.dirname, "dist", path === "/" ? "index.html" : path),
           headers: {
             "Content-Security-Policy":
-              "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'",
+              "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; form-action 'self'",
           },
         });
 
@@ -64,6 +70,11 @@ async function visit(t, handle) {
       const reply = await handle(path, request.postDataJSON());
 
       if (reply !== undefined) return await route.fulfill(reply);
+
+      if (path.endsWith("/browse"))
+        return await route.fulfill({
+          json: { generation: request.postDataJSON().generation, results: [], next: 0 },
+        });
 
       if (path === "/api/me") return await route.fulfill({ json: me });
 
@@ -513,3 +524,142 @@ test("409 on chat refreshes status without leaking prior generation bytes and lo
   await expect(page.getByText("Gen 2 body")).toHaveCount(0);
   await expect(page.getByRole("textbox")).toHaveCount(0);
 });
+
+for (const engine of [chromium, webkit]) {
+  test(
+    engine.name() + " browses projected files, follows safe links and returns through history",
+    { timeout: 25000 },
+    async (t) => {
+      const notes = [
+        {
+          handle: stable,
+          path: note.path,
+          title: "Week",
+          collection: "Updates",
+          links: [otherStable],
+        },
+        {
+          handle: otherStable,
+          path: otherNote.path,
+          title: "Launch Plan",
+          collection: "Projects",
+          links: [],
+        },
+      ];
+
+      const page = await visit(
+        t,
+        (path, body) => {
+          if (path.endsWith("/browse")) {
+            assert.equal(body.generation, 1);
+
+            return {
+              json: {
+                generation: 1,
+                results: [notes[body.offset]],
+                next: body.offset === 0 ? 1 : 0,
+              },
+            };
+          }
+
+          if (path.endsWith("/read"))
+            return {
+              json: {
+                generation: 1,
+                content:
+                  body.handle === stable
+                    ? "# Week\n\n## Status\n\n**Ready** for [planning](plan.md). [[Launch Plan|Open plan]]\n\n![external](https://external.invalid/i.png) [outside](https://external.invalid/)\n\n<script>alert(1)</script>"
+                    : "# Launch Plan\n\nShip on Monday.",
+              },
+            };
+        },
+        engine,
+      );
+
+      await page.setViewportSize({ width: 320, height: 568 });
+      await button(page, vault.name).tap();
+      await expect(page.getByRole("heading", { name: vault.name })).toBeVisible();
+
+      // Switch to the real desktop Sigma Graph view from the header view selector, then Back.
+      await button(page, "Graph").tap();
+      await expect(page.locator(".graph-surface")).toBeVisible();
+      await page.goBack();
+      await expect(page.getByRole("button", { name: /Week/ }).first()).toBeVisible();
+
+      // Open the shared NotesLeftRail drawer, filter by collection, and open a file from FilesPanel.
+      await button(page, "Show sidebar").tap();
+      const drawer = page.getByRole("dialog", { name: "Navigation" });
+      await expect(drawer.getByRole("region", { name: "Collections" })).toBeVisible();
+      await expect(drawer.getByRole("navigation", { name: "Files" })).toBeVisible();
+      await drawer.getByRole("button", { name: "Pin Updates" }).tap();
+      await expect(drawer.getByRole("navigation", { name: "Pinned" })).toBeVisible();
+      await drawer
+        .getByRole("navigation", { name: "Files" })
+        .getByRole("button", { name: "docs" })
+        .tap();
+      await drawer
+        .getByRole("navigation", { name: "Files" })
+        .getByRole("button", { name: "week.md" })
+        .tap();
+      await expect(drawer).toBeHidden();
+
+      // Rendered Markdown via desktop Markdown component stays strictly inert.
+      await expect(page.locator("article strong")).toHaveText("Ready");
+      await expect(page.locator("article img, article a, article script")).toHaveCount(0);
+      await expect(button(page, "Open plan")).toBeVisible();
+
+      // NoteTabStrip shows the open note tab alongside pinned Home.
+      const tablist = page.getByRole("tablist", { name: "Open notes" });
+      await expect(tablist.getByRole("tab", { name: "Week" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+
+      // Search opens FinderPalette; Back closes it without leaving the note.
+      await page.getByRole("button", { name: /Search notes/ }).tap();
+      await expect(page.getByRole("combobox", { name: "Search notes" })).toBeVisible();
+      await page.goBack();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(page.locator("article strong")).toHaveText("Ready");
+
+      // Follow internal link to Plan and inspect Info (Backlinks), Outline, and Local Graph in the right pane.
+      await button(page, "planning").tap();
+      await expect(page.getByText("Ship on Monday.")).toBeVisible();
+      await expect(page.getByRole("heading", { name: /Backlinks/ })).toBeVisible();
+      await button(page, "Show right pane").tap();
+      const rightPane = page.getByRole("complementary", { name: "Note context" });
+      await expect(rightPane).toBeVisible();
+      await expect(rightPane.getByRole("button", { name: "Week" })).toBeVisible();
+      await rightPane.getByRole("tab", { name: "Outline" }).tap();
+      await expect(rightPane.getByRole("button", { name: "Launch Plan" })).toBeVisible();
+      await rightPane.getByRole("tab", { name: "Graph" }).tap();
+      await expect(rightPane.locator(".ontology-local-graph .graph-surface")).toBeVisible();
+      await page.goBack();
+      await expect(rightPane).toBeHidden();
+      await expect(page.getByText("Ship on Monday.")).toBeVisible();
+
+      // Browser Back returns from Plan to Week.
+      await page.goBack();
+      await expect(page.locator("article strong")).toHaveText("Ready");
+
+      // Resizing to desktop shows the real NotesLeftRail and NotesRightRail side-by-side.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(page.getByRole("region", { name: "Collections" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Files" })).toBeVisible();
+      await expect(page.getByRole("complementary", { name: "Note context" })).toBeVisible();
+
+      // Back at phone width: zero page overflow, Back returns to Home and then Vault list.
+      await page.setViewportSize({ width: 320, height: 568 });
+
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+
+      assert.equal(overflow, false);
+      await page.goBack();
+      await expect(page.getByRole("heading", { name: vault.name })).toBeVisible();
+      await page.goBack();
+      await expect(button(page, vault.name)).toBeVisible();
+    },
+  );
+}
