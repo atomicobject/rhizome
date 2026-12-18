@@ -29,6 +29,8 @@ type UserdataParams struct {
 	FirecrackerTgzSHA256 string
 	RelaySHA256          string
 	HostAgentSHA256      string
+	NitrostreamSHA256    string
+	NitrostreamPort      int
 	RequireOvercommit    bool
 }
 
@@ -36,6 +38,10 @@ func RenderUserdata(p UserdataParams) string {
 	overcommit := "false"
 	if p.RequireOvercommit {
 		overcommit = "true"
+	}
+	nsPort := p.NitrostreamPort
+	if nsPort <= 0 {
+		nsPort = 9443
 	}
 	replacer := strings.NewReplacer(
 		"__RUN_ID__", p.Run,
@@ -48,6 +54,8 @@ func RenderUserdata(p UserdataParams) string {
 		"__FIRECRACKER_TGZ_SHA256__", p.FirecrackerTgzSHA256,
 		"__RELAY_SHA256__", p.RelaySHA256,
 		"__HOST_AGENT_SHA256__", p.HostAgentSHA256,
+		"__NITROSTREAM_SHA256__", p.NitrostreamSHA256,
+		"__NITROSTREAM_PORT__", strconv.Itoa(nsPort),
 		"__REQUIRE_OVERCOMMIT__", overcommit,
 	)
 	return replacer.Replace(hostUserdataGoTemplate)

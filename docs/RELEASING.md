@@ -75,6 +75,12 @@ The trusted gateway workflow runs on public main, preserving production environm
 
 The gate records the pinned source, fingerprint, request ID and exact workflow identity in a receipt. Failure, cancellation, timeout, ambiguous identity or API errors prevent uploads. Uncertain dispatches reconcile the saved request. Canonical refs are checked again after the wait. Only a live publisher and its descendants reuse a verified receipt during an uninterrupted invocation; recovery performs fresh deployment verification when publication remains necessary.
 
+## Opt-in Rhizome Cloud deployment
+
+After `publish` finishes, `.github/workflows/release.yml` runs an opt-in `rhizome-cloud` job only when `candidate_only != 'true'` and the repository variables `RHIZOME_CLOUD_STACK` and `RHIZOME_CLOUD_DEPLOY_ROLE_ARN` are set. Until an operator bootstraps a stack and enables those variables (see [services/rhizome-cloud/RUNBOOK.md](../services/rhizome-cloud/RUNBOOK.md)), the job is skipped and public CLI/Desktop/team-API releases are unaffected.
+
+When enabled, `scripts/release/release_cloud.py` dispatches `.github/workflows/rhizome-cloud-deploy.yml` on `main` for the exact released commit SHA and correlates its run by request ID. The deployment workflow runs in the `rhizome-cloud` GitHub Environment, tests the selected source before assuming `DeployRole` via GitHub OIDC, skips unchanged Rhizome Cloud inputs, builds/pushes immutable ARM64 images (`cloudpolicy`, `cloudrouter`, `cloudpublisher`), uploads the compiled `web/cloud/dist` verifier bundle to the private OAC S3 bucket, executes a safe CloudFormation change set, and smoke-tests the CloudFront HTTPS origin.
+
 ## Desktop app
 
 Every public release includes the macOS desktop app from the same accepted source and version ([SPEC-0122](specs/technical/desktop-distribution-and-updates.md)). GoReleaser builds the native CLI binaries; its arm64 Darwin hook, `build_desktop.py`, wraps that exact `rzm` in the Tauri app using `desktop/src-tauri/tauri.release.conf.json`.

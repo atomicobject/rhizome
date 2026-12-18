@@ -614,3 +614,29 @@ jobs:
           overwrite: true
           retention-days: 30
           if-no-files-found: ignore
+
+  rhizome-cloud:
+    name: Deploy or verify Rhizome Cloud (opt-in)
+    needs: [select, publish]
+    if: >-
+      needs.select.outputs.source != '' &&
+      needs.select.outputs.candidate_only != 'true' &&
+      vars.RHIZOME_CLOUD_STACK != '' &&
+      vars.RHIZOME_CLOUD_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      actions: write
+    env:
+      SOURCE: ${{ needs.select.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.select.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Dispatch and verify Rhizome Cloud deployment for released source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/release_cloud.py --release-commit "$SOURCE"

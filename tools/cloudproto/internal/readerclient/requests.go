@@ -156,6 +156,10 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 	issuedAtMS = nowMS
 	expiresAtMS = nowMS + ttlMS
 
+	if len(c.signer) != ed25519.PrivateKeySize {
+		c.mu.Unlock()
+		return hosted.Reply{}, authErr("legacy requests require local issuer signer; use E2E")
+	}
 	if c.seq >= maxValidSeq {
 		c.mu.Unlock()
 		return hosted.Reply{}, stateErr("sequence space exhausted")

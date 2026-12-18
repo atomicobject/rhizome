@@ -1,0 +1,336 @@
+// Command cloudpolicy runs the separated Auth, Policy, and atomic DeliveryGate
+// authority for Rhizome Cloud behind CloudFront VPC Origin.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/policy"
+	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/rpc"
+	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/store"
+	"github.com/atomicobject/rhizome/tools/cloudproto/aws/modelbroker"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/cloudauth"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ghsource"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/modelcall"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/vaultcatalog"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+)
+
+type config struct {
+	Origin             string           `json:"origin"`
+	Listen             string           `json:"listen"`
+	Region             string           `json:"region"`
+	OriginVerifySecret string           `json:"origin_verify_secret"`
+	InternalAuthSecret string           `json:"internal_auth_secret"`
+	RouterInternalURL  string           `json:"router_internal_url"`
+	AssignmentsTable   string           `json:"assignments_table"`
+	StateDir           string           `json:"state_dir"`
+	BundleDigest       string           `json:"bundle_digest"`
+	GoogleClientID     string           `json:"google_client_id"`
+	GoogleClientSecret string           `json:"google_client_secret"`
+	GitHubClientID     string           `json:"github_client_id"`
+	GitHubClientSecret string           `json:"github_client_secret"`
+	GitHubAppID        int64            `json:"github_app_id"`
+	GitHubAppKeyPEM    string           `json:"github_app_key_pem"`
+	MasterKeyB64       string           `json:"master_key_b64"`
+	PolicySeedB64      string           `json:"policy_seed_b64"`
+	ManifestKeyPEM     string           `json:"manifest_key_pem"`
+	DeliveryGateKeyPEM string           `json:"delivery_gate_key_pem"`
+	Vaults             []hosted.Binding `json:"vaults"`
+	BrokerAliasARN     string           `json:"broker_alias_arn,omitempty"`
+	AuthorityTable     string           `json:"authority_table,omitempty"`
+	BrokerSeedB64      string           `json:"broker_seed_b64,omitempty"`
+}
+
+type githubAccessChecker struct {
+	catalog     *vaultcatalog.Catalog
+	assignments store.AssignmentStore
+}
+
+func (g githubAccessChecker) CheckAccess(ctx context.Context, subject string, vault vaultcatalog.Vault) error {
+	src, err := g.catalog.Source(vault.Binding)
+	if err != nil {
+		return err
+	}
+	link, err := src.Link(subject)
+	if err != nil {
+		return err
+	}
+	rev := ""
+	if r, err := g.assignments.GetRevision(ctx, vault.ID); err == nil {
+		rev = r.Revision
+	}
+	return src.Authorize(ctx, subject, rev, link)
+}
+
+func main() {
+	cfgPath := flag.String("config", "", "path to JSON config file (or use RHIZOME_CLOUD_POLICY_CONFIG env)")
+	check := flag.Bool("check", false, "validate config and exit")
+	flag.Parse()
+
+	cfg, err := loadConfig(*cfgPath)
+	if err != nil {
+		log.Fatalf("cloudpolicy config error: %v", err)
+	}
+	if *check {
+		return
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, cfg); err != nil {
+		log.Fatalf("cloudpolicy failed: %v", err)
+	}
+}
+
+func loadConfig(path string) (config, error) {
+	var raw []byte
+	var err error
+	if env := os.Getenv("RHIZOME_CLOUD_POLICY_CONFIG"); env != "" {
+		raw = []byte(env)
+	} else if path != "" {
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return config{}, err
+		}
+	} else {
+		return config{}, errors.New("missing -config or RHIZOME_CLOUD_POLICY_CONFIG")
+	}
+	var c config
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return config{}, err
+	}
+	// Allow env overrides for sensitive values injected from Secrets Manager in ECS.
+	override(&c.GoogleClientSecret, "GOOGLE_CLIENT_SECRET")
+	override(&c.GitHubClientSecret, "GITHUB_CLIENT_SECRET")
+	override(&c.GitHubAppKeyPEM, "GITHUB_APP_KEY_PEM")
+	override(&c.OriginVerifySecret, "ORIGIN_VERIFY_SECRET")
+	override(&c.InternalAuthSecret, "INTERNAL_AUTH_SECRET")
+	override(&c.MasterKeyB64, "MASTER_KEY_B64")
+	override(&c.PolicySeedB64, "POLICY_SEED_B64")
+	override(&c.ManifestKeyPEM, "MANIFEST_KEY_PEM")
+	override(&c.DeliveryGateKeyPEM, "DELIVERY_GATE_KEY_PEM")
+	override(&c.BrokerSeedB64, "BROKER_SEED_B64")
+	if c.Region == "" {
+		c.Region = "us-east-1"
+	}
+	if c.Listen == "" {
+		c.Listen = ":8080"
+	}
+	if c.StateDir == "" {
+		c.StateDir = "/tmp/cloudpolicy"
+	}
+	if err := validateConfig(c); err != nil {
+		return config{}, err
+	}
+	return c, nil
+}
+
+func validateConfig(c config) error {
+	if c.Origin == "" || c.AssignmentsTable == "" || c.BundleDigest == "" {
+		return errors.New("origin, assignments_table, and bundle_digest are required")
+	}
+	if _, err := parseSeed32(c.MasterKeyB64); err != nil {
+		return fmt.Errorf("master_key_b64: %w", err)
+	}
+	if _, err := parseSeed32(c.PolicySeedB64); err != nil {
+		return fmt.Errorf("policy_seed_b64: %w", err)
+	}
+	if _, err := parseECDSAP256(c.ManifestKeyPEM); err != nil {
+		return fmt.Errorf("manifest_key_pem: %w", err)
+	}
+	if _, err := parseECDHP256(c.DeliveryGateKeyPEM); err != nil {
+		return fmt.Errorf("delivery_gate_key_pem: %w", err)
+	}
+	return nil
+}
+
+func run(ctx context.Context, c config) error {
+	master, err := parseSeed32(c.MasterKeyB64)
+	if err != nil {
+		return err
+	}
+	policySeed, err := parseSeed32(c.PolicySeedB64)
+	if err != nil {
+		return err
+	}
+	manifestPriv, err := parseECDSAP256(c.ManifestKeyPEM)
+	if err != nil {
+		return err
+	}
+	gatePriv, err := parseECDHP256(c.DeliveryGateKeyPEM)
+	if err != nil {
+		return err
+	}
+	var authKey, catalogKey [32]byte
+	for label, dst := range map[string]*[32]byte{"login": &authKey, "catalog": &catalogKey} {
+		k, err := hkdf.Key(sha256.New, master, nil, "rhizome-ao-v2/"+c.Origin+"/"+label, 32)
+		if err != nil {
+			return err
+		}
+		copy(dst[:], k)
+	}
+	if err := os.MkdirAll(c.StateDir, 0o700); err != nil {
+		return err
+	}
+	auth, err := cloudauth.New(cloudauth.Config{
+		Origin: c.Origin, Dir: filepath.Join(c.StateDir, "identity"), Key: authKey,
+		GoogleClientID: c.GoogleClientID, GoogleClientSecret: c.GoogleClientSecret,
+		GitHubClientID: c.GitHubClientID, GitHubClientSecret: c.GitHubClientSecret,
+	})
+	if err != nil {
+		return err
+	}
+	defer auth.Close()
+
+	appCreds, err := ghsource.NewAppCredentials(c.GitHubAppID, []byte(c.GitHubAppKeyPEM), 0)
+	if err != nil {
+		return err
+	}
+	catalog, err := vaultcatalog.New(vaultcatalog.Config{
+		Dir: filepath.Join(c.StateDir, "vaults"), Key: catalogKey, Prepared: c.Vaults,
+		GitHub: ghsource.Config{
+			AppCredentials: appCreds,
+			UserLinks: func(subject string) (ghsource.UserLink, bool, error) {
+				link, err := auth.Link(subject)
+				return link, err == nil, err
+			},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	defer catalog.Close()
+
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(c.Region))
+	if err != nil {
+		return err
+	}
+	ddb := dynamodb.NewFromConfig(awsCfg)
+	assignments, err := store.NewDynamoAssignmentStore(ddb, c.AssignmentsTable)
+	if err != nil {
+		return err
+	}
+
+	var ensurer policy.AssignmentEnsurer
+	if c.RouterInternalURL != "" {
+		ensurer = &rpc.RouterClient{BaseURL: c.RouterInternalURL, Secret: c.InternalAuthSecret}
+	}
+
+	var broker modelcall.Client
+	if c.BrokerAliasARN != "" && c.AuthorityTable != "" && c.BrokerSeedB64 != "" {
+		seed, err := parseSeed32(c.BrokerSeedB64)
+		if err != nil {
+			return err
+		}
+		broker, err = modelbroker.NewClient(c.BrokerAliasARN, ed25519.NewKeyFromSeed(seed), lambda.NewFromConfig(awsCfg), c.AuthorityTable, ddb)
+		if err != nil {
+			return err
+		}
+	}
+
+	srv, err := policy.New(policy.Config{
+		Origin:             c.Origin,
+		OriginVerifySecret: c.OriginVerifySecret,
+		BundleDigest:       c.BundleDigest,
+		Accounts:           auth,
+		Catalog:            catalog,
+		Access:             githubAccessChecker{catalog: catalog, assignments: assignments},
+		Assignments:        assignments,
+		Ensurer:            ensurer,
+		Model:              broker,
+		PolicyPriv:         ed25519.NewKeyFromSeed(policySeed),
+		ManifestPriv:       manifestPriv,
+		GatePriv:           gatePriv,
+	})
+	if err != nil {
+		return err
+	}
+
+	httpSrv := &http.Server{
+		Addr:              c.Listen,
+		Handler:           srv,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    32 << 10,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- httpSrv.ListenAndServe() }()
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutCtx)
+	}
+}
+
+func override(dst *string, env string) {
+	if v := os.Getenv(env); v != "" {
+		*dst = v
+	}
+}
+
+func parseSeed32(b64 string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil || len(b) != 32 {
+		return nil, errors.New("expected base64 32-byte seed")
+	}
+	return b, nil
+}
+
+func parseECDSAP256(pemText string) (*ecdsa.PrivateKey, error) {
+	block, _ := pem.Decode([]byte(pemText))
+	if block == nil {
+		return nil, errors.New("invalid PEM")
+	}
+	if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	anyKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	ecKey, ok := anyKey.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("not an ECDSA key")
+	}
+	return ecKey, nil
+}
+
+func parseECDHP256(pemText string) (*ecdh.PrivateKey, error) {
+	ecKey, err := parseECDSAP256(pemText)
+	if err != nil {
+		return nil, err
+	}
+	return ecKey.ECDH()
+}

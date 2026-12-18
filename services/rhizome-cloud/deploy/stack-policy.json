@@ -1,0 +1,29 @@
+{
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "Update:*",
+      "Principal": "*",
+      "Resource": "*"
+    },
+    {
+      "Effect": "Deny",
+      "Action": ["Update:Replace", "Update:Delete"],
+      "Principal": "*",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "ResourceType": [
+            "AWS::CloudFront::Distribution",
+            "AWS::DynamoDB::Table",
+            "AWS::S3::Bucket",
+            "AWS::KMS::Key",
+            "AWS::ECR::Repository",
+            "AWS::SecretsManager::Secret",
+            "AWS::EC2::VPC"
+          ]
+        }
+      }
+    }
+  ]
+}

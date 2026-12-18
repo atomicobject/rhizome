@@ -1,0 +1,18 @@
+# Build from repository root: docker build --platform linux/arm64 -f services/rhizome-cloud/Dockerfile.policy .
+FROM golang:1.27.5-alpine AS build
+RUN apk add --no-cache build-base ca-certificates
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY pkg/fileio ./pkg/fileio
+COPY tools/cloudproto ./tools/cloudproto
+WORKDIR /src/tools/cloudproto/aws/cloudsplit
+RUN go mod download
+RUN CGO_ENABLED=1 go build -tags fts5 -trimpath -ldflags="-s -w -linkmode external -extldflags '-static'" -o /out/cloudpolicy ./cmd/cloudpolicy \
+ && mkdir -p /out/tmp
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /out/cloudpolicy /cloudpolicy
+COPY --from=build --chown=65532:65532 /out/tmp /tmp
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/cloudpolicy"]

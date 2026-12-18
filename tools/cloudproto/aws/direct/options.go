@@ -24,6 +24,8 @@ type options struct {
 	firecrackerSHA256      string
 	guestInitBin           string
 	hostAgentBin           string
+	nitrostreamBin         string
+	nitrostreamPort        int
 	stsClient              STSClient
 	s3Client               S3Client
 	ec2Client              EC2Client
@@ -121,6 +123,13 @@ func WithGuestInitBin(path string) Option {
 
 func WithHostAgentBin(path string) Option {
 	return func(o *options) { o.hostAgentBin = path }
+}
+
+func WithNitrostream(binPath string, port int) Option {
+	return func(o *options) {
+		o.nitrostreamBin = binPath
+		o.nitrostreamPort = port
+	}
 }
 
 func WithClients(stsClient STSClient, s3Client S3Client, ec2Client EC2Client, ssmClient SSMClient, cfnClient CFNClient) Option {

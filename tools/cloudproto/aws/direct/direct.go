@@ -71,6 +71,8 @@ type Direct struct {
 	expectedFirecrackerSHA256  string
 	injectedGuestInitBin       string
 	injectedHostAgentBin       string
+	nitrostreamBin             string
+	nitrostreamPort            int
 
 	artifacts          *ArtifactPaths
 	kernelAssets       *eif.GuestKernelAssets
@@ -199,6 +201,8 @@ func New(cfg aws.Config, run, account, bucket string, network map[string]string,
 		expectedFirecrackerSHA256:  o.firecrackerSHA256,
 		injectedGuestInitBin:       o.guestInitBin,
 		injectedHostAgentBin:       o.hostAgentBin,
+		nitrostreamBin:             strings.TrimSpace(o.nitrostreamBin),
+		nitrostreamPort:            o.nitrostreamPort,
 		stsClient:                  stsClient,
 		s3Client:                   s3Client,
 		ec2Client:                  ec2Client,
@@ -277,11 +281,11 @@ func (d *Direct) Create(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fcSHA, relaySHA, hostAgentSHA, err := d.uploadBootstrapObjects(ctx, pf)
+	fcSHA, relaySHA, hostAgentSHA, nitrostreamSHA, err := d.uploadBootstrapObjects(ctx, pf)
 	if err != nil {
 		return err
 	}
-	outputs, err := d.ensureStack(ctx, pf, fcSHA, relaySHA, hostAgentSHA)
+	outputs, err := d.ensureStack(ctx, pf, fcSHA, relaySHA, hostAgentSHA, nitrostreamSHA)
 	if err != nil {
 		return err
 	}

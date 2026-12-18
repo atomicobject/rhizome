@@ -128,6 +128,10 @@ func (d *Direct) Prepare(ctx context.Context, vault, issuerHex string) (map[stri
 }
 
 func (d *Direct) PreparePool(ctx context.Context, issuerHex string) (map[string]string, error) {
+	return d.PreparePoolE2E(ctx, issuerHex, PoolE2EOptions{})
+}
+
+func (d *Direct) PreparePoolE2E(ctx context.Context, issuerHex string, e2eOpts PoolE2EOptions) (map[string]string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -144,12 +148,15 @@ func (d *Direct) PreparePool(ctx context.Context, issuerHex string) (map[string]
 	}
 
 	initramfs, err := eif.BuildPooledGuestInitramfs(eif.PooledInitramfsConfig{
-		IssuerHex:       issuerHex,
-		GuestInitBytes:  guestInit,
-		CloudguestBytes: cloudguest,
-		RecipientBytes:  recipient,
-		CACertsBytes:    caCerts,
-		KernelModules:   mods,
+		IssuerHex:             issuerHex,
+		PolicySignerHex:       e2eOpts.PolicySignerHex,
+		DeliveryGatePubKeyHex: e2eOpts.DeliveryGatePubKeyHex,
+		BundleDigest:          e2eOpts.BundleDigest,
+		GuestInitBytes:        guestInit,
+		CloudguestBytes:       cloudguest,
+		RecipientBytes:        recipient,
+		CACertsBytes:          caCerts,
+		KernelModules:         mods,
 	})
 	if err != nil {
 		return nil, newErr(ErrDirect, err, "build pooled initramfs: %v", err)
@@ -183,18 +190,21 @@ func (d *Direct) PreparePool(ctx context.Context, issuerHex string) (map[string]
 		pcr6 = &v
 	}
 	d.ledger.PreparedPool = &PreparedPoolRecord{
-		IssuerHex:    issuerHex,
-		EIFS3Key:     s3Key,
-		EIFSHA256:    built.SHA256,
-		EIFSize:      len(built.Data),
-		PCR0:         pcr0,
-		PCR1:         strings.ToLower(built.Measurements.PCR1),
-		PCR2:         strings.ToLower(built.Measurements.PCR2),
-		PCR6:         pcr6,
-		MatchedFlags: matchedFlags,
-		Cmdline:      eif.DefaultGuestCmdline,
-		MemSizeMiB:   d.guestMemMiB,
-		VCPUCount:    d.guestVCPUCount,
+		IssuerHex:             issuerHex,
+		PolicySignerHex:       e2eOpts.PolicySignerHex,
+		DeliveryGatePubKeyHex: e2eOpts.DeliveryGatePubKeyHex,
+		BundleDigest:          e2eOpts.BundleDigest,
+		EIFS3Key:              s3Key,
+		EIFSHA256:             built.SHA256,
+		EIFSize:               len(built.Data),
+		PCR0:                  pcr0,
+		PCR1:                  strings.ToLower(built.Measurements.PCR1),
+		PCR2:                  strings.ToLower(built.Measurements.PCR2),
+		PCR6:                  pcr6,
+		MatchedFlags:          matchedFlags,
+		Cmdline:               eif.DefaultGuestCmdline,
+		MemSizeMiB:            d.guestMemMiB,
+		VCPUCount:             d.guestVCPUCount,
 	}
 	if err := d.ledgerStore.Save(d.ledger); err != nil {
 		return nil, newErr(ErrDirect, err, "save ledger: %v", err)

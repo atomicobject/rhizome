@@ -292,6 +292,7 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
             back={() => open()}
             save={save}
             chatAvailable={account.chatAvailable}
+            releaseVerifierPubKey={account.releaseVerifierPubKey}
             onReadyChange={setReaderReady}
           />
         ) : (

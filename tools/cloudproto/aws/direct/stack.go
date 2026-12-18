@@ -55,24 +55,37 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult) (string, string, string, error) {
+func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult) (string, string, string, string, error) {
 	hostAgentBytes, err := os.ReadFile(d.hostAgentBin)
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "read hostagent binary: %v", err)
+		return "", "", "", "", newErr(ErrDirect, err, "read hostagent binary: %v", err)
 	}
 	hostAgentSHA := eif.SHA256Bytes(hostAgentBytes)
 
 	fcBytes, err := os.ReadFile(d.firecrackerTarball)
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "read Firecracker tarball: %v", err)
+		return "", "", "", "", newErr(ErrDirect, err, "read Firecracker tarball: %v", err)
 	}
 	fcSHA := eif.SHA256Bytes(fcBytes)
 
 	relayBytes, err := os.ReadFile(d.artifacts.Relay)
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "read relay binary: %v", err)
+		return "", "", "", "", newErr(ErrDirect, err, "read relay binary: %v", err)
 	}
 	relaySHA := d.artifacts.RelaySHA256
+
+	var nitrostreamBytes []byte
+	var nitrostreamSHA string
+	if d.nitrostreamBin != "" {
+		if err := eif.ValidateStaticARM64ELF(d.nitrostreamBin, "nitrostream"); err != nil {
+			return "", "", "", "", newErr(ErrPreflight, err, "%s", err.Error())
+		}
+		nitrostreamBytes, err = os.ReadFile(d.nitrostreamBin)
+		if err != nil {
+			return "", "", "", "", newErr(ErrDirect, err, "read nitrostream binary: %v", err)
+		}
+		nitrostreamSHA = eif.SHA256Bytes(nitrostreamBytes)
+	}
 
 	manifest := map[string]any{
 		"run":                    d.run,
@@ -84,9 +97,12 @@ func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult)
 		"mempool_spec":           pf.MempoolSpec,
 		"require_cpu_overcommit": d.cpuOvercommit,
 	}
+	if nitrostreamSHA != "" {
+		manifest["nitrostream_sha256"] = nitrostreamSHA
+	}
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return "", "", "", newErr(ErrDirect, err, "marshal bootstrap manifest: %v", err)
+		return "", "", "", "", newErr(ErrDirect, err, "marshal bootstrap manifest: %v", err)
 	}
 	manifestBytes = append(manifestBytes, '\n')
 
@@ -99,6 +115,12 @@ func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult)
 		{d.bootstrapPrefix + "/firecracker-" + eif.FirecrackerVersion + "-aarch64.tgz", fcBytes},
 		{d.bootstrapPrefix + "/manifest.json", manifestBytes},
 	}
+	if nitrostreamSHA != "" {
+		uploads = append(uploads, struct {
+			key  string
+			body []byte
+		}{d.bootstrapPrefix + "/nitrostream", nitrostreamBytes})
+	}
 	for _, u := range uploads {
 		_, err := d.s3Client.PutObject(ctx, &s3.PutObjectInput{
 			Bucket: aws.String(d.bucket),
@@ -106,13 +128,13 @@ func (d *Direct) uploadBootstrapObjects(ctx context.Context, pf PreflightResult)
 			Body:   bytes.NewReader(u.body),
 		})
 		if err != nil {
-			return "", "", "", newErr(ErrDirect, err, "upload bootstrap object %s: %v", u.key, err)
+			return "", "", "", "", newErr(ErrDirect, err, "upload bootstrap object %s: %v", u.key, err)
 		}
 	}
-	return fcSHA, relaySHA, hostAgentSHA, nil
+	return fcSHA, relaySHA, hostAgentSHA, nitrostreamSHA, nil
 }
 
-func (d *Direct) ensureStack(ctx context.Context, pf PreflightResult, fcSHA, relaySHA, hostAgentSHA string) (map[string]string, error) {
+func (d *Direct) ensureStack(ctx context.Context, pf PreflightResult, fcSHA, relaySHA, hostAgentSHA, nitrostreamSHA string) (map[string]string, error) {
 	userdata := RenderUserdata(UserdataParams{
 		Run:                  d.run,
 		Bucket:               d.bucket,
@@ -124,6 +146,8 @@ func (d *Direct) ensureStack(ctx context.Context, pf PreflightResult, fcSHA, rel
 		FirecrackerTgzSHA256: fcSHA,
 		RelaySHA256:          relaySHA,
 		HostAgentSHA256:      hostAgentSHA,
+		NitrostreamSHA256:    nitrostreamSHA,
+		NitrostreamPort:      d.nitrostreamPort,
 		RequireOvercommit:    d.cpuOvercommit,
 	})
 	templateBody, err := RenderStackTemplate(userdata)

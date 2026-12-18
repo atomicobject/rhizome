@@ -1,6 +1,6 @@
 # Rhizome Cloud AO reader
 
-This is the single-controller alpha entry point for [SPEC-0151](../../../../docs/specs/technical/rhizome-cloud-ao-reader.md). The [local trial](../LOCAL.md) uses disposable identities and simulated recipients. The hosted executable has no switch for either. Merging the source does not deploy it.
+This is the single-controller alpha entry point for [SPEC-0151](../../../../docs/specs/technical/rhizome-cloud-ao-reader.md). For the split-authority, browser-to-VM end-to-end encrypted AWS deployment (`cloudpolicy`, `cloudrouter`, `cloudpublisher`, CloudFront OAC + VPC Origins, CloudFormation IaC, and release automation under [SPEC-0153](../../../../docs/specs/technical/rhizome-cloud-e2e-deployment.md)), see [services/rhizome-cloud/README.md](../../../../services/rhizome-cloud/README.md) and [services/rhizome-cloud/RUNBOOK.md](../../../../services/rhizome-cloud/RUNBOOK.md). The [local trial](../LOCAL.md) uses disposable identities and simulated recipients. The hosted executable has no switch for either. Merging the source does not deploy it.
 
 ## Build and check locally
 

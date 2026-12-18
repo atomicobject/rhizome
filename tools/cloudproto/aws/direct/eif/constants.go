@@ -140,15 +140,18 @@ type LegacyInitramfsConfig struct {
 }
 
 type PooledInitramfsConfig struct {
-	IssuerHex        string
-	GuestInitBytes   []byte
-	CloudguestBytes  []byte
-	RecipientBytes   []byte
-	CACertsBytes     []byte
-	KernelModules    map[string][]byte
-	VsockPort        int
-	HealthPort       int
-	TmpfsMiB         int
-	MaxInFrameBytes  int
-	MaxOutFrameBytes int
+	IssuerHex             string
+	PolicySignerHex       string
+	DeliveryGatePubKeyHex string
+	BundleDigest          string
+	GuestInitBytes        []byte
+	CloudguestBytes       []byte
+	RecipientBytes        []byte
+	CACertsBytes          []byte
+	KernelModules         map[string][]byte
+	VsockPort             int
+	HealthPort            int
+	TmpfsMiB              int
+	MaxInFrameBytes       int
+	MaxOutFrameBytes      int
 }
