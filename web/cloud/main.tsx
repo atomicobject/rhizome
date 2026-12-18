@@ -155,9 +155,10 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
   }, [visit]);
 
   function open(vault?: Vault) {
-    if (vault?.id !== activeId)
-      window.history.pushState({ visit, vault: vault?.id ?? null }, "", location.href);
-    select(vault?.id ?? null);
+    const nextId = vault?.id ?? null;
+
+    if (nextId !== activeId) window.history.pushState({ visit, vault: nextId }, "", location.href);
+    select(nextId);
     show(null);
   }
 

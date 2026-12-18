@@ -210,7 +210,7 @@ function useFullWindowKeys(full: boolean, desktop: boolean) {
   }, [full, desktop]);
 }
 
-function GlobalSearch({ route }: { route: Route }) {
+function GlobalSearch({ route, phone }: { route: Route; phone: boolean }) {
   const snapshot = useLocationSnapshot();
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
@@ -229,15 +229,22 @@ function GlobalSearch({ route }: { route: Route }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
+
+        if (phone) {
+          openFinder();
+        } else {
+          inputRef.current?.focus();
+          inputRef.current?.select();
+        }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [phone]);
+
+  if (phone) return null;
 
   return (
     <form
@@ -673,7 +680,7 @@ export function AppShell() {
           </div>
           <SidebarToggle />
           <BrowserSections route={route} compact={phone} />
-          {phone ? null : <GlobalSearch route={route} />}
+          <GlobalSearch route={route} phone={phone} />
           <div className="app-shell__header-tools">
             {phone ? (
               <button
