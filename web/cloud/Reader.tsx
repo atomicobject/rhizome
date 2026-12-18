@@ -438,8 +438,8 @@ function Snapshot({
   const homeScrollRef = useRef<HTMLDivElement>(null);
   // Kept strictly in snapshot memory so scroll positions clear on vault switch or revocation.
   const scrollPositionsRef = useRef<Map<string, number>>(new Map());
-  const [listLimits, setListLimits] = useState<Record<string, number>>({});
-  const listLimit = listLimits[collection] ?? 50;
+  const [listLimits, setListLimits] = useState<Map<string, number>>(() => new Map());
+  const listLimit = listLimits.get(collection) ?? 50;
   const [finder, show] = useState(false);
   const [lifetime] = useState(() => new AbortController());
   useEffect(() => () => lifetime.abort(), [lifetime]);
@@ -899,10 +899,12 @@ function Snapshot({
                               open={openNote}
                               limit={listLimit}
                               onShowMore={() =>
-                                setListLimits((prev) => ({
-                                  ...prev,
-                                  [collection]: (prev[collection] ?? 50) + 50,
-                                }))
+                                setListLimits((prev) => {
+                                  const next = new Map(prev);
+                                  next.set(collection, (prev.get(collection) ?? 50) + 50);
+
+                                  return next;
+                                })
                               }
                             />
                           ) : (
