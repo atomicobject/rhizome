@@ -270,11 +270,24 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request, session c
 	copy(digest[:], digestRaw)
 	copy(nonce[:], nonceRaw)
 
+	// S42: Run persistence-barrier / quarantine check BEFORE acquiring gateMu
+	// (strictly preserving rwMu -> gateMu lock ordering).
+	if s.cfg.BeforeGate != nil {
+		if err := s.cfg.BeforeGate(); err != nil {
+			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+			return
+		}
+	}
+
 	// Atomic DeliveryGate critical section: coordinate session check, issued
 	// single-use permit verification & consumption, fresh catalog/GitHub
 	// authorization, strongly consistent assignment check, and P-256 unwrap.
 	s.gateMu.Lock()
 	defer s.gateMu.Unlock()
+	if s.cfg.IsQuarantined != nil && s.cfg.IsQuarantined() {
+		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
 
 	now := s.now()
 	live, err := s.cfg.Accounts.Session(r)

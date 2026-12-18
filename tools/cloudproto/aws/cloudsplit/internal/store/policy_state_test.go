@@ -262,6 +262,43 @@ func TestPolicyStateStoreReconcilesAmbiguousRetryAndConcurrentRestore(t *testing
 	if !bytes.Equal(gotRacy, []byte("gen-3-final")) {
 		t.Fatalf("S39 restore got %q, want gen-3-final", gotRacy)
 	}
+
+	// S44: Previous-generation cleanup state survives task replacement.
+	// Store A commits gen 1 & gen 2; fresh Store B restores gen 2 and commits gen 3 ->
+	// gen 1 chunk MUST be pruned from DynamoDB while gen 2 chunk stays retained.
+	freshDB := newFakeDynamoDB()
+	storeA, _ := NewPolicyStateStore(freshDB, "policy-state")
+	dirA := t.TempDir()
+	catA := filepath.Join(dirA, "vaults", "catalog.sqlite")
+	_ = os.MkdirAll(filepath.Dir(catA), 0o700)
+	_ = os.WriteFile(catA, []byte("gen-1"), 0o600)
+	if err := storeA.Sync(context.Background(), dirA); err != nil {
+		t.Fatal(err)
+	}
+	gen1WID := freshDB.items["state/vaults/catalog.sqlite"]["write_id"].(*types.AttributeValueMemberS).Value
+	_ = os.WriteFile(catA, []byte("gen-2"), 0o600)
+	if err := storeA.Sync(context.Background(), dirA); err != nil {
+		t.Fatal(err)
+	}
+	gen2WID := freshDB.items["state/vaults/catalog.sqlite"]["write_id"].(*types.AttributeValueMemberS).Value
+
+	storeB, _ := NewPolicyStateStore(freshDB, "policy-state")
+	dirB := t.TempDir()
+	if err := storeB.Restore(context.Background(), dirB); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dirB, "vaults", "catalog.sqlite"), []byte("gen-3"), 0o600)
+	if err := storeB.Sync(context.Background(), dirB); err != nil {
+		t.Fatal(err)
+	}
+	gen1ChunkKey := stateChunkPK(filepath.Join("vaults", "catalog.sqlite"), gen1WID, 0)
+	gen2ChunkKey := stateChunkPK(filepath.Join("vaults", "catalog.sqlite"), gen2WID, 0)
+	if _, exists := freshDB.items[gen1ChunkKey]; exists {
+		t.Fatalf("S44 violated: gen-1 chunk %s was stranded after task replacement", gen1ChunkKey)
+	}
+	if _, exists := freshDB.items[gen2ChunkKey]; !exists {
+		t.Fatalf("S39 violated: gen-2 chunk %s should still be retained after gen-3 commit", gen2ChunkKey)
+	}
 }
 
 type racyGetDynamo struct {

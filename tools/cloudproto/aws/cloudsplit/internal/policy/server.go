@@ -81,6 +81,8 @@ type Config struct {
 	Model              modelcall.Client
 	ModelRouter        ModelRouterTransport
 	Chat               ChatService
+	BeforeGate         func() error // optional persistence-barrier / quarantine check (never called while holding gateMu)
+	IsQuarantined      func() bool  // optional lock-free quarantine check called inside gateMu
 
 	PolicyPriv   ed25519.PrivateKey
 	ManifestPriv *ecdsa.PrivateKey

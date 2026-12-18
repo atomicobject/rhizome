@@ -149,6 +149,36 @@ class DeploySafetyTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
 
+        # S15: Whitespace-padded bundle_digest or pcr0 MUST fail closed (Go uses exact unstripped strings).
+        def padded_digest(*args):
+            name = args[3]
+            if name == "pol-cfg":
+                return {"Parameter": {"Value": json.dumps({"bundle_digest": " " + pinned + " "})}}
+            return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned, "pcr0": pcr0})}}
+
+        with mock.patch.object(deploy, "aws", side_effect=padded_digest):
+            with self.assertRaises(ValueError):
+                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+
+        def padded_pcr0(*args):
+            name = args[3]
+            if name == "pol-cfg":
+                return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned})}}
+            return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned, "pcr0": pcr0 + "\n"})}}
+
+        with mock.patch.object(deploy, "aws", side_effect=padded_pcr0):
+            with self.assertRaises(ValueError):
+                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+
+    def test_deploy_stack_requires_exactly_one_asset_mode(self):
+        # S15: Reject deployment when neither or both asset modes are supplied (before any AWS call).
+        sha = "a" * 40
+        with mock.patch.object(deploy, "aws", side_effect=AssertionError("must not call AWS")):
+            with self.assertRaises(ValueError):
+                deploy.deploy_stack("rhizome-cloud", sha, "run-none")
+            with self.assertRaises(ValueError):
+                deploy.deploy_stack("rhizome-cloud", sha, "run-both", assets_dir="/tmp/d", restore_assets=True)
+
     def test_real_web_cloud_dist_bundle_manifest_verifies_when_present(self):
         # S35: Verify canonical ordering matches actual Vite build output.
         dist_dir = Path(__file__).resolve().parents[3] / "web" / "cloud" / "dist"

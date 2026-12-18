@@ -76,8 +76,10 @@ func main() {
 func loadConfig(path string) (config, error) {
 	var raw []byte
 	var err error
+	fromEnvConfig := false
 	if env := os.Getenv("RHIZOME_CLOUD_PUBLISHER_CONFIG"); env != "" {
 		raw = []byte(env)
+		fromEnvConfig = true
 	} else if path != "" {
 		raw, err = os.ReadFile(path)
 		if err != nil {
@@ -91,6 +93,12 @@ func loadConfig(path string) (config, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
 		return config{}, err
+	}
+	// S45: Deployed SSM config (RHIZOME_CLOUD_PUBLISHER_CONFIG) is readable by DeployRole
+	// for pin verification, so reject inline signing/auth secrets there.
+	if fromEnvConfig && (c.OriginVerifySecret != "" || c.InternalAuthSecret != "" ||
+		c.IssuerSeedB64 != "" || c.WebhookSecret != "" || c.GitHubAppKeyPEM != "") {
+		return config{}, errors.New("signing seeds and secrets must be injected from Secrets Manager env vars, not RHIZOME_CLOUD_PUBLISHER_CONFIG")
 	}
 	override(&c.OriginVerifySecret, "ORIGIN_VERIFY_SECRET")
 	override(&c.InternalAuthSecret, "INTERNAL_AUTH_SECRET")

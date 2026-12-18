@@ -194,18 +194,18 @@ def verify_bundle_digest_pin(outputs, bundle_digest, pinned_pcr0="", require_pin
         if not raw_val or raw_val == "{}":
             raise ValueError(f"{key} is unconfigured; populate measured runtime config before deploying")
         cfg = json.loads(raw_val)
-        pinned = (cfg.get("bundle_digest") or "").strip()
-        if not DIGEST_RE.fullmatch(pinned):
-            raise ValueError(f"{key} missing valid pinned bundle_digest")
+        pinned = cfg.get("bundle_digest")
+        if not isinstance(pinned, str) or not DIGEST_RE.fullmatch(pinned):
+            raise ValueError(f"{key} missing valid exact pinned bundle_digest")
         if pinned != bundle_digest:
             raise ValueError(
                 f"{key} pins bundle_digest={pinned}, which does not match release bundle_digest={bundle_digest}; "
                 "rebuild and pin the measured Nitro EIF (PCR0) and update runtime config + vault KMS policies before deploying UI changes"
             )
         if key in ("RouterConfigParam", "PublisherConfigParam"):
-            pcr0 = (cfg.get("pcr0") or "").strip()
-            if not PCR0_RE.fullmatch(pcr0):
-                raise ValueError(f"{key} missing valid 96-hex measured EIF pcr0")
+            pcr0 = cfg.get("pcr0")
+            if not isinstance(pcr0, str) or not PCR0_RE.fullmatch(pcr0):
+                raise ValueError(f"{key} missing valid exact 96-hex measured EIF pcr0")
             pcr0s[key] = pcr0.lower()
 
     if require_pins and not checked_any:
@@ -535,6 +535,9 @@ def deploy_stack(
 ):
     if not SHA_RE.fullmatch(image_tag):
         raise ValueError("image_tag must be a 40-char lowercase commit SHA")
+    # S15: Require strictly one asset mode so every deployment verifies its bundle & runtime pins.
+    if bool(assets_dir) == bool(restore_assets):
+        raise ValueError("exactly one of --assets-dir or --restore-release-assets is required")
     stack = aws("cloudformation", "describe-stacks", "--stack-name", stack_name)["Stacks"][0]
     params = stack_params(stack)
     pre_outputs = stack_outputs(stack)

@@ -51,8 +51,11 @@ func (s *Server) askModelBroker(
 	modelPub := ed25519.PublicKey(modelPubRaw)
 
 	// Recheck live session, assignment, GitHub access on assign.Revision,
-	// chat consent, and catalog epoch (S37).
+	// chat consent, quarantine state, and catalog epoch (S37/S42).
 	recheckLocked := func(checkCtx context.Context) error {
+		if s.cfg.IsQuarantined != nil && s.cfg.IsQuarantined() {
+			return hosted.ErrDisconnected
+		}
 		now := s.now()
 		live, err := s.cfg.Accounts.Session(r)
 		if err != nil || live != session || !now.Before(live.Expires) {
@@ -78,6 +81,11 @@ func (s *Server) askModelBroker(
 		return nil
 	}
 	recheck := func(checkCtx context.Context) error {
+		if s.cfg.BeforeGate != nil {
+			if err := s.cfg.BeforeGate(); err != nil {
+				return err
+			}
+		}
 		s.gateMu.Lock()
 		defer s.gateMu.Unlock()
 		return recheckLocked(checkCtx)
@@ -309,9 +317,15 @@ func (s *Server) readAuthorizedNoteE2E(
 	respAAD := readerwire.E2EResponseAAD(assign.Vault, assign.Revision, assign.Lease, assign.Generation, e2eSessID, assign.BundleDigest, seq, reqDigest, reqNonce)
 	keyAAD := readerwire.E2EResponseKeyAAD(assign.Vault, assign.Revision, assign.Lease, assign.Generation, e2eSessID, assign.BundleDigest, seq, reqDigest, reqNonce)
 
-	// S37: Atomic DeliveryGate critical section — recheck live session, assignment,
-	// GitHub access, chat consent, and catalog epoch under gateMu immediately
-	// BEFORE unwrapping the VM's sealed response key.
+	// S37/S42: Wait for any in-flight state persistence commit outside gateMu,
+	// then enter the atomic DeliveryGate critical section (rechecking session,
+	// assignment, GitHub access, chat consent, and catalog epoch immediately
+	// BEFORE unwrapping the VM's sealed response key).
+	if s.cfg.BeforeGate != nil {
+		if err := s.cfg.BeforeGate(); err != nil {
+			return nil, err
+		}
+	}
 	s.gateMu.Lock()
 	if err := recheckLocked(ctx); err != nil {
 		s.gateMu.Unlock()

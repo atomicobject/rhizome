@@ -177,6 +177,16 @@ func (p *PolicyStateStore) readItemLocked(ctx context.Context, rel string, item 
 		return nil, fileStateVersion{}, fmt.Errorf("invalid chunk count for %s", rel)
 	}
 	meta := fileStateVersion{version: ver, writeID: writeIDAttr.Value, chunks: nChunks, sha256: shaAttr.Value}
+	// S44: Restore persisted previous-generation metadata so a replacement task
+	// can prune N-2 chunks on its next commit without stranding generations.
+	if prevWIDAttr, ok := item["prev_write_id"].(*types.AttributeValueMemberS); ok && prevWIDAttr.Value != "" {
+		if prevChunksAttr, ok := item["prev_chunks"].(*types.AttributeValueMemberN); ok {
+			if pc, err := strconv.Atoi(prevChunksAttr.Value); err == nil && pc >= 0 && pc <= 4096 {
+				meta.prevWriteID = prevWIDAttr.Value
+				meta.prevChunks = pc
+			}
+		}
+	}
 	var assembled []byte
 	for i := range nChunks {
 		cpk := stateChunkPK(rel, writeIDAttr.Value, i)
@@ -256,16 +266,21 @@ func (p *PolicyStateStore) Sync(ctx context.Context, stateDir string) error {
 			}
 		}
 
+		metaItem := map[string]types.AttributeValue{
+			"pk":       &types.AttributeValueMemberS{Value: stateMetaPK(rel)},
+			"version":  &types.AttributeValueMemberN{Value: strconv.FormatUint(nextVer, 10)},
+			"write_id": &types.AttributeValueMemberS{Value: writeID},
+			"chunks":   &types.AttributeValueMemberN{Value: strconv.Itoa(nChunks)},
+			"sha256":   &types.AttributeValueMemberS{Value: digest},
+			"size":     &types.AttributeValueMemberN{Value: strconv.Itoa(len(raw))},
+		}
+		if prev.writeID != "" {
+			metaItem["prev_write_id"] = &types.AttributeValueMemberS{Value: prev.writeID}
+			metaItem["prev_chunks"] = &types.AttributeValueMemberN{Value: strconv.Itoa(prev.chunks)}
+		}
 		metaInput := &dynamodb.PutItemInput{
 			TableName: aws.String(p.table),
-			Item: map[string]types.AttributeValue{
-				"pk":       &types.AttributeValueMemberS{Value: stateMetaPK(rel)},
-				"version":  &types.AttributeValueMemberN{Value: strconv.FormatUint(nextVer, 10)},
-				"write_id": &types.AttributeValueMemberS{Value: writeID},
-				"chunks":   &types.AttributeValueMemberN{Value: strconv.Itoa(nChunks)},
-				"sha256":   &types.AttributeValueMemberS{Value: digest},
-				"size":     &types.AttributeValueMemberN{Value: strconv.Itoa(len(raw))},
-			},
+			Item:      metaItem,
 		}
 		if prev.version == 0 {
 			metaInput.ConditionExpression = aws.String("attribute_not_exists(pk)")

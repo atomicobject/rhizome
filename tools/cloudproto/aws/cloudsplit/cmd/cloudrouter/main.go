@@ -106,8 +106,10 @@ func main() {
 func loadConfig(path string) (config, error) {
 	var raw []byte
 	var err error
+	fromEnvConfig := false
 	if env := os.Getenv("RHIZOME_CLOUD_ROUTER_CONFIG"); env != "" {
 		raw = []byte(env)
+		fromEnvConfig = true
 	} else if path != "" {
 		raw, err = os.ReadFile(path)
 		if err != nil {
@@ -121,6 +123,12 @@ func loadConfig(path string) (config, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
 		return config{}, err
+	}
+	// S45: Deployed SSM config (RHIZOME_CLOUD_ROUTER_CONFIG) is readable by DeployRole
+	// for pin verification, so reject inline shared auth secrets and mTLS private keys there.
+	if fromEnvConfig && (c.OriginVerifySecret != "" || c.InternalAuthSecret != "" ||
+		c.CAPEM != "" || c.ClientCertPEM != "" || c.ClientKeyPEM != "") {
+		return config{}, errors.New("transport secrets and mTLS PEMs must be injected from Secrets Manager env vars, not RHIZOME_CLOUD_ROUTER_CONFIG")
 	}
 	if v := os.Getenv("ORIGIN_VERIFY_SECRET"); v != "" {
 		c.OriginVerifySecret = v

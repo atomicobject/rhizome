@@ -23,9 +23,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
-	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -148,11 +145,12 @@ func loadConfig(path string) (config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return config{}, err
 	}
-	// S38: Deployed SSM config (RHIZOME_CLOUD_POLICY_CONFIG) is readable by DeployRole
-	// for bundle_digest pin verification, so reject inline signing seeds/private keys there.
+	// S38/S45: Deployed SSM config (RHIZOME_CLOUD_POLICY_CONFIG) is readable by DeployRole
+	// for bundle_digest pin verification, so reject ALL inline signing/auth secrets there.
 	if fromEnvConfig && (c.BrokerSeedB64 != "" || c.PolicySeedB64 != "" || c.MasterKeyB64 != "" ||
 		c.ManifestKeyPEM != "" || c.DeliveryGateKeyPEM != "" || c.GitHubAppKeyPEM != "" ||
-		c.GoogleClientSecret != "" || c.GitHubClientSecret != "") {
+		c.GoogleClientSecret != "" || c.GitHubClientSecret != "" ||
+		c.InternalAuthSecret != "" || c.OriginVerifySecret != "") {
 		return config{}, errors.New("signing seeds and secrets must be injected from Secrets Manager env vars, not RHIZOME_CLOUD_POLICY_CONFIG")
 	}
 	// Allow env overrides for sensitive values injected from Secrets Manager in ECS.
@@ -301,7 +299,18 @@ func run(ctx context.Context, c config) error {
 		}
 	}
 
-	srv, err := policy.New(policy.Config{
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+
+	var syncGuard *stateSyncGuard
+	if stateSync != nil {
+		syncGuard = newStateSyncGuard(stateSync, c.StateDir, func(err error) {
+			log.Printf("cloudpolicy quarantining task after state commit failure: %v", err)
+			cancelRun()
+		})
+	}
+
+	polCfg := policy.Config{
 		Origin:             c.Origin,
 		OriginVerifySecret: c.OriginVerifySecret,
 		BundleDigest:       c.BundleDigest,
@@ -315,20 +324,19 @@ func run(ctx context.Context, c config) error {
 		PolicyPriv:         ed25519.NewKeyFromSeed(policySeed),
 		ManifestPriv:       manifestPriv,
 		GatePriv:           gatePriv,
-	})
+	}
+	if syncGuard != nil {
+		polCfg.BeforeGate = syncGuard.BeforeGate
+		polCfg.IsQuarantined = syncGuard.IsQuarantined
+	}
+	srv, err := policy.New(polCfg)
 	if err != nil {
 		return err
 	}
 
-	runCtx, cancelRun := context.WithCancel(ctx)
-	defer cancelRun()
-
 	var handler http.Handler = srv
-	if stateSync != nil {
-		handler = newSyncingHandler(srv, stateSync, c.StateDir, func(err error) {
-			log.Printf("cloudpolicy quarantining task after state commit failure: %v", err)
-			cancelRun()
-		})
+	if syncGuard != nil {
+		handler = syncGuard.Wrap(srv)
 	}
 
 	httpSrv := &http.Server{
@@ -351,87 +359,6 @@ func run(ctx context.Context, c config) error {
 		defer cancel()
 		return httpSrv.Shutdown(shutCtx)
 	}
-}
-
-func isStateMutatingRequest(r *http.Request) bool {
-	p := r.URL.Path
-	if strings.HasPrefix(p, "/auth/") {
-		return true
-	}
-	if r.Method != http.MethodPost {
-		return false
-	}
-	return p == "/api/vaults" || strings.HasSuffix(p, "/consent") || strings.HasSuffix(p, "/remove")
-}
-
-type bufferedResponse struct {
-	header http.Header
-	code   int
-	body   bytes.Buffer
-}
-
-func newBufferedResponse() *bufferedResponse {
-	return &bufferedResponse{header: make(http.Header)}
-}
-
-func (b *bufferedResponse) Header() http.Header         { return b.header }
-func (b *bufferedResponse) WriteHeader(code int)        { b.code = code }
-func (b *bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }
-
-// newSyncingHandler serializes reads and mutations with an RWMutex, buffers
-// state-mutating HTTP responses, and commits changes durably to PolicyStateTable
-// BEFORE acknowledging the client. If persistence fails, the task is immediately
-// quarantined (rejecting ALL further reads, mutations, and /healthz with 503)
-// and onFatal is invoked so ECS replaces it from clean DynamoDB state (S9).
-func newSyncingHandler(next http.Handler, stateSync *store.PolicyStateStore, stateDir string, onFatal func(error)) http.Handler {
-	var rwMu sync.RWMutex
-	var quarantined atomic.Bool
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if quarantined.Load() {
-			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
-			return
-		}
-		if !isStateMutatingRequest(r) {
-			rwMu.RLock()
-			if quarantined.Load() {
-				rwMu.RUnlock()
-				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
-				return
-			}
-			next.ServeHTTP(w, r)
-			rwMu.RUnlock()
-			return
-		}
-		rwMu.Lock()
-		defer rwMu.Unlock()
-		if quarantined.Load() {
-			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
-			return
-		}
-		rec := newBufferedResponse()
-		next.ServeHTTP(rec, r)
-		code := rec.code
-		if code == 0 {
-			code = http.StatusOK
-		}
-		if code < 500 {
-			if err := stateSync.Sync(r.Context(), stateDir); err != nil {
-				quarantined.Store(true)
-				if onFatal != nil {
-					onFatal(err)
-				}
-				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
-				return
-			}
-		}
-		for k, vals := range rec.header {
-			for _, v := range vals {
-				w.Header().Add(k, v)
-			}
-		}
-		w.WriteHeader(code)
-		_, _ = w.Write(rec.body.Bytes())
-	})
 }
 
 func override(dst *string, env string) {
