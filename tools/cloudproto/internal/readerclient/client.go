@@ -95,14 +95,20 @@ type Client struct {
 
 	signer       []byte
 	modelKey     ed25519.PublicKey
+	e2ePubKey    []byte
+	bundleDigest string
 	binding      readerwire.SessionBinding
 	keys         readerwire.PooledSessionKeys
 	sessionNonce [32]byte
 
-	seq       uint64
-	cancelSeq uint64
-	pending   map[uint64]*pendingRequest
-	cancelled map[uint64]cancelledMeta
+	seq                    uint64
+	cancelSeq              uint64
+	pending                map[uint64]*pendingRequest
+	cancelled              map[uint64]cancelledMeta
+	e2ePendingHandshakes   map[string]*pendingE2EHandshake
+	e2eCancelledHandshakes map[string]struct{}
+	e2ePendingRequests     map[e2eReqKey]*pendingE2ERequest
+	e2eCancelled           map[e2eReqKey]struct{}
 
 	readerDone chan struct{}
 	metrics    hosted.Metrics
@@ -165,21 +171,25 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 
 	stager, _ := stream.(objectStager)
 	c := &Client{
-		stream:             stream,
-		stager:             stager,
-		grantTTL:           grantTTL,
-		cancelWriteTimeout: cancelWriteTimeout,
-		clock:              clockFn,
-		maxConc:            maxConc,
-		slots:              make(chan struct{}, maxConc),
-		writeSem:           make(chan struct{}, 1),
-		aliveProbe:         opts.aliveProbe,
-		extraClose:         opts.extraClose,
-		state:              stateBooted,
-		closedCh:           make(chan struct{}),
-		signer:             signerCopy,
-		pending:            make(map[uint64]*pendingRequest),
-		cancelled:          make(map[uint64]cancelledMeta),
+		stream:                 stream,
+		stager:                 stager,
+		grantTTL:               grantTTL,
+		cancelWriteTimeout:     cancelWriteTimeout,
+		clock:                  clockFn,
+		maxConc:                maxConc,
+		slots:                  make(chan struct{}, maxConc),
+		writeSem:               make(chan struct{}, 1),
+		aliveProbe:             opts.aliveProbe,
+		extraClose:             opts.extraClose,
+		state:                  stateBooted,
+		closedCh:               make(chan struct{}),
+		signer:                 signerCopy,
+		pending:                make(map[uint64]*pendingRequest),
+		cancelled:              make(map[uint64]cancelledMeta),
+		e2ePendingHandshakes:   make(map[string]*pendingE2EHandshake),
+		e2eCancelledHandshakes: make(map[string]struct{}),
+		e2ePendingRequests:     make(map[e2eReqKey]*pendingE2ERequest),
+		e2eCancelled:           make(map[e2eReqKey]struct{}),
 	}
 
 	stopWatch := watchContext(ctx, func() {

@@ -102,6 +102,31 @@ func (c *Client) startHandshake(
 	if err != nil {
 		return err
 	}
+	var (
+		e2ePubKey    []byte
+		bundleDigest string
+	)
+	if _, hasE2E := assignResp["e2e_public_key"]; hasE2E {
+		e2ePubKey, err = assignResp.reqBase64Exact("e2e_public_key", readerwire.E2EP256PublicKeySize)
+		if err != nil {
+			return err
+		}
+		if _, err := readerwire.ParseP256PublicKeyRaw(e2ePubKey); err != nil {
+			return authErr("invalid e2e public key in assign response")
+		}
+		bundleDigest, err = assignResp.reqString("bundle_digest")
+		if err != nil || readerwire.ValidateToken(bundleDigest) != nil {
+			return authErr("invalid bundle_digest in assign response")
+		}
+		e2eAttestSig, err := assignResp.reqBase64Exact("e2e_attest_signature", ed25519.SignatureSize)
+		if err != nil {
+			return authErr("missing or invalid e2e_attest_signature in assign response")
+		}
+		commit := readerwire.E2EAttestCommitment(assignTranscript, e2ePubKey, bundleDigest)
+		if !ed25519.Verify(modelKey, commit[:], e2eAttestSig) {
+			return authErr("e2e identity commitment failed verification")
+		}
+	}
 	attestNonce := readerwire.ModelAttestNonceV2(assignTranscript, modelKey)
 	if err := assign.Attest(ctx, attestNonce[:], document, publicKey); err != nil {
 		return err
@@ -199,13 +224,15 @@ func (c *Client) startHandshake(
 		return err
 	}
 
-	return c.finishOpen(ctx, binding, modelKey, keys, challengeEnvHash, vaultEnv, handshakeNonce, assign.Ciphertext, check, stopWatch, &committed)
+	return c.finishOpen(ctx, binding, modelKey, e2ePubKey, bundleDigest, keys, challengeEnvHash, vaultEnv, handshakeNonce, assign.Ciphertext, check, stopWatch, &committed)
 }
 
 func (c *Client) finishOpen(
 	ctx context.Context,
 	binding readerwire.SessionBinding,
 	modelKey ed25519.PublicKey,
+	e2ePubKey []byte,
+	bundleDigest string,
 	keys readerwire.PooledSessionKeys,
 	challengeEnvHash [32]byte,
 	vaultEnv []byte,
@@ -346,6 +373,8 @@ func (c *Client) finishOpen(
 	}
 	c.binding = binding
 	c.modelKey = modelKey
+	c.e2ePubKey = e2ePubKey
+	c.bundleDigest = bundleDigest
 	c.keys = keys
 	readerwire.ZeroBytes(c.keys.ProofKey[:])
 	c.sessionNonce = sessionNonce

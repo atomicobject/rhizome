@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdh"
+	"crypto/ecdsa"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -29,12 +31,15 @@ const (
 )
 
 type PooledGuestConfig struct {
-	Issuer        ed25519.PublicKey
-	Recipient     PooledRecipient
-	TmpDir        string
-	VerifyScratch func(string) error
-	Now           func() time.Time
-	MaxConcurrent int
+	Issuer             ed25519.PublicKey
+	PolicySigner       ed25519.PublicKey
+	DeliveryGatePubKey *ecdh.PublicKey
+	BundleDigest       string
+	Recipient          PooledRecipient
+	TmpDir             string
+	VerifyScratch      func(string) error
+	Now                func() time.Time
+	MaxConcurrent      int
 	// OnBeforeExec is an optional test hook invoked inside a request worker
 	// immediately before executing an authenticated operation. Leave nil in production.
 	OnBeforeExec func(ctx context.Context, seq uint64, operation, value string)
@@ -87,22 +92,29 @@ func (w *pooledFrameWriter) close() {
 }
 
 type PooledGuest struct {
-	mu            sync.Mutex
-	served        atomic.Bool
-	state         pooledGuestState
-	issuer        ed25519.PublicKey
-	recipient     PooledRecipient
-	tmpDir        string
-	verifyScratch func(string) error
-	now           func() time.Time
-	maxConcurrent int
-	onBeforeExec  func(ctx context.Context, seq uint64, operation, value string)
+	mu                 sync.Mutex
+	served             atomic.Bool
+	state              pooledGuestState
+	issuer             ed25519.PublicKey
+	policySigner       ed25519.PublicKey
+	deliveryGatePubKey *ecdh.PublicKey
+	bundleDigest       string
+	recipient          PooledRecipient
+	tmpDir             string
+	verifyScratch      func(string) error
+	now                func() time.Time
+	maxConcurrent      int
+	onBeforeExec       func(ctx context.Context, seq uint64, operation, value string)
 
 	recipientKeyHash    [32]byte
 	recipientKeyHashHex string
 	assignmentChallenge [32]byte
 	attestNonce         [32]byte
 	modelSigner         ed25519.PrivateKey
+	e2eSigner           *ecdsa.PrivateKey
+	e2ePubRaw           []byte
+	e2eSessions         map[string]*e2eSession
+	e2eSessionOrder     []string
 	binding             readerwire.SessionBinding
 	challengeEnvHash    [32]byte
 	keys                readerwire.PooledSessionKeys
@@ -142,16 +154,51 @@ func NewPooledGuest(cfg PooledGuestConfig) (*PooledGuest, error) {
 	issuerCopy := make(ed25519.PublicKey, ed25519.PublicKeySize)
 	copy(issuerCopy, cfg.Issuer)
 
+	var policyCopy ed25519.PublicKey
+	if len(cfg.PolicySigner) > 0 {
+		if len(cfg.PolicySigner) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("%w: policy signer public key length", readerwire.ErrInvalidInput)
+		}
+		if bytes.Equal(cfg.PolicySigner, cfg.Issuer) {
+			return nil, fmt.Errorf("%w: policy signer must be distinct from issuer", readerwire.ErrInvalidInput)
+		}
+		policyCopy = make(ed25519.PublicKey, ed25519.PublicKeySize)
+		copy(policyCopy, cfg.PolicySigner)
+	}
+
+	var deliveryGatePub *ecdh.PublicKey
+	if cfg.DeliveryGatePubKey != nil {
+		if cfg.DeliveryGatePubKey.Curve() != ecdh.P256() {
+			return nil, fmt.Errorf("%w: delivery gate public key must be P-256", readerwire.ErrInvalidInput)
+		}
+		parsed, err := readerwire.ParseP256ECDHPublicKeyRaw(cfg.DeliveryGatePubKey.Bytes())
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid delivery gate public key: %v", readerwire.ErrInvalidInput, err)
+		}
+		deliveryGatePub = parsed
+	}
+
+	bundleDigest := cfg.BundleDigest
+	if bundleDigest == "" {
+		bundleDigest = readerwire.DefaultBundleDigest
+	} else if readerwire.ValidateToken(bundleDigest) != nil {
+		return nil, fmt.Errorf("%w: invalid bundle digest", readerwire.ErrInvalidInput)
+	}
+
 	return &PooledGuest{
-		state:         pooledStateInit,
-		issuer:        issuerCopy,
-		recipient:     cfg.Recipient,
-		tmpDir:        cfg.TmpDir,
-		verifyScratch: verifyScratch,
-		now:           nowFn,
-		maxConcurrent: maxConc,
-		onBeforeExec:  cfg.OnBeforeExec,
-		cancels:       make(map[uint64]*inFlightRequest),
+		state:              pooledStateInit,
+		issuer:             issuerCopy,
+		policySigner:       policyCopy,
+		deliveryGatePubKey: deliveryGatePub,
+		bundleDigest:       bundleDigest,
+		recipient:          cfg.Recipient,
+		tmpDir:             cfg.TmpDir,
+		verifyScratch:      verifyScratch,
+		now:                nowFn,
+		maxConcurrent:      maxConc,
+		onBeforeExec:       cfg.OnBeforeExec,
+		e2eSessions:        make(map[string]*e2eSession),
+		cancels:            make(map[uint64]*inFlightRequest),
 	}, nil
 }
 
@@ -167,6 +214,15 @@ func (g *PooledGuest) Close() error {
 	g.keys.Zero()
 	readerwire.ZeroBytes(g.modelSigner)
 	g.modelSigner = nil
+	g.e2eSigner = nil
+	g.deliveryGatePubKey = nil
+	readerwire.ZeroBytes(g.e2ePubRaw)
+	g.e2ePubRaw = nil
+	for id, sess := range g.e2eSessions {
+		sess.keys.Zero()
+		delete(g.e2eSessions, id)
+	}
+	g.e2eSessionOrder = nil
 	readerwire.ZeroBytes(g.assignmentChallenge[:])
 	readerwire.ZeroBytes(g.attestNonce[:])
 	readerwire.ZeroBytes(g.handshakeNonce[:])
@@ -331,6 +387,14 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 				}
 			case readerwire.OpCancel:
 				if err := g.handleCancel(frame, writer); err != nil {
+					return err
+				}
+			case readerwire.OpE2EHandshake:
+				if err := g.handleE2EHandshake(frame, writer); err != nil {
+					return err
+				}
+			case readerwire.OpE2ERequest:
+				if err := g.handleE2ERequest(sessionCtx, sessionCancel, frame, writer, sem, &wg); err != nil {
 					return err
 				}
 			default:

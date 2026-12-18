@@ -17,6 +17,7 @@ const (
 	admitRecheck
 	admitClaimed
 	admitBootClaim
+	admitRejected
 )
 
 type admitOutcome struct {
@@ -25,6 +26,7 @@ type admitOutcome struct {
 	hostID                string
 	slotIdx               int
 	waitingOnBootingSpare bool
+	err                   error
 }
 
 func (p *Pool) readyHostsLocked() []*host {
@@ -151,7 +153,7 @@ func fullerHost(aActive, aEff, aNonFree, aSeq, bActive, bEff, bNonFree, bSeq int
 	return aSeq < bSeq
 }
 
-func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]struct{}, now time.Time, recheck bool) admitOutcome {
+func (p *Pool) tryAdmitLocked(vault, releaseID string, replacing bool, exclude map[string]struct{}, now time.Time, recheck bool) admitOutcome {
 	totalUncommitted := p.uncommittedEligibleSlotsLocked(nil)
 	eligibleUncommitted := p.uncommittedEligibleSlotsLocked(exclude)
 	queuedReplacements := 0
@@ -190,7 +192,7 @@ func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]s
 		if recheck {
 			return admitOutcome{kind: admitRecheck}
 		}
-		claim := p.installClaimLocked(h, s, vault, s.guest, s.guestSeq, replacing, now, true)
+		claim := p.installClaimLocked(h, s, vault, releaseID, s.guest, s.guestSeq, replacing, now, true)
 		return admitOutcome{kind: admitClaimed, claim: claim}
 	}
 
@@ -209,6 +211,9 @@ func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]s
 	}
 
 	if h, s := p.pickFullestReadyHostLocked(slotFree, exclude); h != nil {
+		if err := p.checkTeamPendingStartQuotaLocked(vault); err != nil {
+			return admitOutcome{kind: admitRejected, err: err}
+		}
 		if recheck {
 			return admitOutcome{kind: admitRecheck}
 		}
@@ -220,12 +225,14 @@ func (p *Pool) tryAdmitLocked(vault string, replacing bool, exclude map[string]s
 	return admitOutcome{kind: admitWait}
 }
 
-func (p *Pool) installClaimLocked(h *host, s *slot, vault string, guest hosted.Guest, guestSeq uint64, replacing bool, now time.Time, spareHit bool) *Claim {
+func (p *Pool) installClaimLocked(h *host, s *slot, vault, releaseID string, guest hosted.Guest, guestSeq uint64, replacing bool, now time.Time, spareHit bool) *Claim {
 	claimID := "claim-" + randomHex(8)
 	claim := &Claim{
 		pool:       p,
 		id:         claimID,
 		vault:      vault,
+		team:       p.teamForVault(vault),
+		releaseID:  normalizeReleaseID(releaseID),
 		hostID:     h.id,
 		slot:       s.index,
 		guest:      guest,
@@ -240,6 +247,7 @@ func (p *Pool) installClaimLocked(h *host, s *slot, vault string, guest hosted.G
 	s.vault = vault
 	s.replacing = replacing
 	p.claims[claimID] = claim
+	p.recordClaimStartedLocked(vault, releaseID, now)
 	p.acquiresTotal++
 	if spareHit {
 		p.spareHits++

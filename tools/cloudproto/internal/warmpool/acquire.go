@@ -21,6 +21,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 	if strings.TrimSpace(vault) == "" {
 		return nil, fmt.Errorf("%w: vault must be a non-empty string", ErrInvalidConfig)
 	}
+	releaseID := normalizeReleaseID(opts.ReleaseID)
 	effectiveTimeout := p.cfg.AcquireTimeout
 	if opts.Timeout != nil {
 		if *opts.Timeout < 0 {
@@ -84,6 +85,23 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 	)
 
 	checkInventory := fixed
+	// Fast-reject paused/backed-off releases or quota-exhausted teams before
+	// performing host inventory I/O or touching pool waiters/scale-out.
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, ErrClosed
+	}
+	if err := p.checkCrashPolicyLocked(vault, releaseID, p.now()); err != nil {
+		p.mu.Unlock()
+		return nil, err
+	}
+	if err := p.checkTeamQuotaLocked(vault, opts.Replacing, false); err != nil {
+		p.mu.Unlock()
+		return nil, err
+	}
+	p.mu.Unlock()
+
 	for {
 		recheck := fixed && !checkInventory
 		if checkInventory {
@@ -133,6 +151,28 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			return nil, err
 		}
 		now := p.now()
+		if err := p.checkCrashPolicyLocked(vault, releaseID, now); err != nil {
+			if registeredWaiter {
+				p.removeWaiterLocked(w)
+				registeredWaiter = false
+				w.waitingOnBootingSpare = false
+			}
+			p.refreshSurplusLocked(now)
+			p.notifyLocked()
+			p.mu.Unlock()
+			return nil, err
+		}
+		if err := p.checkTeamQuotaLocked(vault, opts.Replacing, false); err != nil {
+			if registeredWaiter {
+				p.removeWaiterLocked(w)
+				registeredWaiter = false
+				w.waitingOnBootingSpare = false
+			}
+			p.refreshSurplusLocked(now)
+			p.notifyLocked()
+			p.mu.Unlock()
+			return nil, err
+		}
 		p.maybeCancelDrainForDemandLocked(vault, opts.Replacing, excluded)
 
 		if registeredWaiter {
@@ -140,9 +180,14 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			registeredWaiter = false
 			w.waitingOnBootingSpare = false
 		}
-		outcome := p.tryAdmitLocked(vault, opts.Replacing, excluded, now, recheck)
+		outcome := p.tryAdmitLocked(vault, releaseID, opts.Replacing, excluded, now, recheck)
 
 		switch outcome.kind {
+		case admitRejected:
+			p.refreshSurplusLocked(now)
+			p.notifyLocked()
+			p.mu.Unlock()
+			return nil, outcome.err
 		case admitRecheck:
 			// Keep the waiter counted while refreshing inventory. Only
 			// recheck when capacity opens, never on unrelated wakeups.
@@ -173,6 +218,14 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 				bgTasks = p.planBackgroundWorkLocked(now)
 			}
 		case admitWait:
+			if !outcome.waitingOnBootingSpare {
+				if err := p.checkTeamPendingStartQuotaLocked(vault); err != nil {
+					p.refreshSurplusLocked(now)
+					p.notifyLocked()
+					p.mu.Unlock()
+					return nil, err
+				}
+			}
 			if effectiveTimeout == 0 {
 				p.acquireTimeouts++
 				p.mu.Unlock()
@@ -262,7 +315,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			}
 			continue
 		case actBootClaim:
-			claim, err := p.executeBootClaim(ctx, vault, opts.Replacing, targetHostID, targetSlot)
+			claim, err := p.executeBootClaim(ctx, vault, releaseID, opts.Replacing, targetHostID, targetSlot)
 			if err != nil {
 				return nil, err
 			}

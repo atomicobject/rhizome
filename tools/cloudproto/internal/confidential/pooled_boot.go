@@ -2,7 +2,9 @@ package confidential
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -122,8 +124,20 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 	if err != nil {
 		return nil, readerwire.CodeInternal, err
 	}
+	e2eSigner, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, readerwire.CodeInternal, err
+	}
+	e2ePubRaw, err := readerwire.MarshalP256PublicKeyRaw(&e2eSigner.PublicKey)
+	if err != nil {
+		return nil, readerwire.CodeInternal, err
+	}
 	g.modelSigner = signer
+	g.e2eSigner = e2eSigner
+	g.e2ePubRaw = e2ePubRaw
 	attestNonce := readerwire.ModelAttestNonceV2(transcript, modelKey)
+	e2eCommit := readerwire.E2EAttestCommitment(transcript, e2ePubRaw, g.bundleDigest)
+	e2eAttestSig := ed25519.Sign(signer, e2eCommit[:])
 	doc, pubKey, err := g.recipient.Attest(ctx, attestNonce)
 	if err != nil {
 		return nil, readerwire.CodeRecipientError, err
@@ -141,12 +155,15 @@ func (g *PooledGuest) handleAssign(ctx context.Context, raw []byte) ([]byte, str
 	g.state = pooledStateAttested
 
 	resp, err := json.Marshal(pooledAssignResponse{
-		Version:        readerwire.PooledProtocolVersion,
-		Op:             readerwire.OpAssign,
-		OK:             true,
-		Document:       base64.StdEncoding.EncodeToString(doc),
-		PublicKey:      base64.StdEncoding.EncodeToString(pubKey),
-		ModelPublicKey: base64.StdEncoding.EncodeToString(modelKey),
+		Version:            readerwire.PooledProtocolVersion,
+		Op:                 readerwire.OpAssign,
+		OK:                 true,
+		Document:           base64.StdEncoding.EncodeToString(doc),
+		PublicKey:          base64.StdEncoding.EncodeToString(pubKey),
+		ModelPublicKey:     base64.StdEncoding.EncodeToString(modelKey),
+		E2EPublicKey:       base64.StdEncoding.EncodeToString(e2ePubRaw),
+		BundleDigest:       g.bundleDigest,
+		E2EAttestSignature: base64.StdEncoding.EncodeToString(e2eAttestSig),
 	})
 	if err != nil {
 		return nil, readerwire.CodeInternal, err

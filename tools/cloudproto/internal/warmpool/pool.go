@@ -45,23 +45,31 @@ type Pool struct {
 	lastLaunchRefusal error
 	lastError         error
 
-	acquiresTotal          int
-	spareHits              int
-	coldBoots              int
-	replacementsTotal      int
-	releasesTotal          int
-	idleExpirations        int
-	bootFailures           int
-	destroyFailures        int
-	hostLaunchesStarted    int
-	hostLaunchesConfirmed  int
-	hostLaunchesReconciled int
-	hostLaunchesFailed     int
-	hostTerminations       int
-	drainsStarted          int
-	drainsCancelled        int
-	backpressureRejections int
-	acquireTimeouts        int
+	crashStates                map[releaseKey]*ReleaseCrashState
+	teamCosts                  map[string]TeamCostRecord
+	completedHostMemMiBSeconds float64
+	completedHostVCPUSeconds   float64
+
+	acquiresTotal           int
+	spareHits               int
+	coldBoots               int
+	replacementsTotal       int
+	releasesTotal           int
+	idleExpirations         int
+	bootFailures            int
+	destroyFailures         int
+	hostLaunchesStarted     int
+	hostLaunchesConfirmed   int
+	hostLaunchesReconciled  int
+	hostLaunchesFailed      int
+	hostTerminations        int
+	drainsStarted           int
+	drainsCancelled         int
+	backpressureRejections  int
+	quotaRejections         int
+	crashBackoffRejections  int
+	pausedReleaseRejections int
+	acquireTimeouts         int
 }
 
 func New(config Config) (*Pool, error) {
@@ -106,6 +114,8 @@ func New(config Config) (*Pool, error) {
 		launches:            loadedLaunches,
 		inFlightLaunches:    make(map[string]bool),
 		claims:              make(map[string]*Claim),
+		crashStates:         make(map[releaseKey]*ReleaseCrashState),
+		teamCosts:           make(map[string]TeamCostRecord),
 	}
 	p.submitBG = p.submitBGTasks
 	return p, nil
@@ -196,9 +206,10 @@ func (p *Pool) MarkHostUnhealthy(hostID string) {
 		p.mu.Unlock()
 		return
 	}
-	h.state = HostStateUnhealthy
-	sparesToDestroy = p.detachLostHostLocked(h)
 	now := p.now()
+	p.stopHostCapacityLocked(h, now)
+	h.state = HostStateUnhealthy
+	sparesToDestroy = p.detachLostHostLocked(h, now)
 	p.maybeCancelDrainForDemandLocked("", false, nil)
 	p.refreshSurplusLocked(now)
 	if p.cfg.Background && !p.closed {
@@ -237,6 +248,7 @@ func (p *Pool) CloseWithOptions(ctx context.Context, opts CloseOptions) error {
 
 	var toDestroy []detachedGuest
 	p.mu.Lock()
+	closeNow := p.now()
 	for _, h := range p.hosts {
 		for i := range h.slots {
 			s := &h.slots[i]
@@ -253,10 +265,10 @@ func (p *Pool) CloseWithOptions(ctx context.Context, opts CloseOptions) error {
 				s.claim = nil
 				s.guest = nil
 				s.guestSeq = 0
-				s.vault = ""
 				s.replacing = false
 				s.state = slotDestroying
 				if c != nil {
+					p.settleClaimCostLocked(c, closeNow)
 					c.released.Store(true)
 					delete(p.claims, c.id)
 				}
@@ -266,6 +278,7 @@ func (p *Pool) CloseWithOptions(ctx context.Context, opts CloseOptions) error {
 	}
 	if opts.DestroyActive && len(p.claims) > 0 {
 		for id, c := range p.claims {
+			p.settleClaimCostLocked(c, closeNow)
 			c.released.Store(true)
 			delete(p.claims, id)
 			toDestroy = append(toDestroy, detachedGuest{hostID: c.hostID, slotIdx: c.slot, guest: c.guest})

@@ -118,8 +118,9 @@ func (p *Pool) executeHostLaunch(ctx context.Context, token string, snap launchS
 	if !alreadyConfirmed {
 		p.hostLaunchesConfirmed++
 	}
-	sparesToDestroy := p.upsertHostFromInfoLocked(info, false)
-	p.refreshSurplusLocked(p.now())
+	now := p.now()
+	sparesToDestroy := p.upsertHostFromInfoLocked(info, false, now)
+	p.refreshSurplusLocked(now)
 	postSnap := p.snapshotLaunchesLocked()
 	p.notifyLocked()
 	p.mu.Unlock()
@@ -243,7 +244,9 @@ func (p *Pool) executeTerminateHost(ctx context.Context, hostID string) error {
 
 	var postSnap *launchSnapshot
 	p.mu.Lock()
+	now := p.now()
 	if h, ok := p.hosts[hostID]; ok {
+		p.stopHostCapacityLocked(h, now)
 		delete(p.hosts, hostID)
 		p.hostTerminations++
 		if rec, exists := p.launches[h.clientToken]; h.clientToken != "" && exists {
@@ -253,7 +256,7 @@ func (p *Pool) executeTerminateHost(ctx context.Context, hostID string) error {
 			postSnap = &snap
 		}
 	}
-	p.refreshSurplusLocked(p.now())
+	p.refreshSurplusLocked(now)
 	p.notifyLocked()
 	p.mu.Unlock()
 
