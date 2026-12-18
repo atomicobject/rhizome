@@ -401,6 +401,19 @@ export function ScalarEditableCell({
           capability,
         )}
       </button>
+      {onOpenRow ? (
+        <button
+          type="button"
+          className="configured-view__edit-title"
+          aria-label={`Edit ${capabilityLabel(capability)} for ${displayValue || row.title || "Untitled"}`}
+          onClick={() => {
+            previewTrigger.close();
+            setEditing(true);
+          }}
+        >
+          <Pencil size={16} aria-hidden="true" />
+        </button>
+      ) : null}
       {onOpenRow ? previewTrigger.preview : null}
     </>
   );

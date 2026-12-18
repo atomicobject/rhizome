@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import type {
+  FolderOverview,
   OntologyEditSessionResponse,
   OntologySummaryResponse,
   ViewCatalogEntry,
@@ -59,11 +60,16 @@ function readPins(key: string): string[] | null {
   }
 }
 
-// Pins live in this browser's storage; move them to user state if they should follow a person across machines.
-function usePins(vaultKey: string | null) {
+// Pins live in this browser's storage when `persist` is true, or in memory only for Cloud snapshots.
+function usePins(vaultKey: string | null, persist = true) {
   const key = pinnedKey(vaultKey);
-  const [state, setState] = useState(() => ({ key, pins: readPins(key) ?? [] }));
-  const pins = state.key === key ? state.pins : (readPins(key) ?? []);
+
+  const [state, setState] = useState(() => ({
+    key,
+    pins: persist ? (readPins(key) ?? []) : [],
+  }));
+
+  const pins = state.key === key ? state.pins : persist ? (readPins(key) ?? []) : [];
 
   if (state.key !== key) setState({ key, pins });
 
@@ -72,6 +78,8 @@ function usePins(vaultKey: string | null) {
 
   // Another tab's pin changes show here too.
   useEffect(() => {
+    if (!persist) return;
+
     const sync = (event: StorageEvent) => {
       if (event.key === key) setState({ key, pins: readPins(key) ?? [] });
     };
@@ -79,20 +87,22 @@ function usePins(vaultKey: string | null) {
     window.addEventListener("storage", sync);
 
     return () => window.removeEventListener("storage", sync);
-  }, [key]);
+  }, [key, persist]);
 
   // A change starts from the saved pins, so it keeps pins another tab added,
   // unless this tab's pins could not be saved.
   const toggle = (pin: string) => {
-    const current = unsaved.current === key ? pins : (readPins(key) ?? pins);
+    const current = !persist || unsaved.current === key ? pins : (readPins(key) ?? pins);
     const next = current.includes(pin) ? current.filter((item) => item !== pin) : [...current, pin];
 
-    try {
-      window.localStorage.setItem(key, JSON.stringify(next));
-      unsaved.current = null;
-    } catch {
-      // Browser storage is optional; pins last until reload.
-      unsaved.current = key;
+    if (persist) {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next));
+        unsaved.current = null;
+      } catch {
+        // Browser storage is optional; pins last until reload.
+        unsaved.current = key;
+      }
     }
 
     setState({ key, pins: next });
@@ -154,7 +164,7 @@ export type NotesLeftRailProps = {
   onSelectGroup?: (group: string) => void;
   onSelectCollection: (typeName: string) => void;
   onOpenRecent?: () => void;
-  onOpenConfiguredView: (view: ViewCatalogEntry) => void;
+  onOpenConfiguredView?: (view: ViewCatalogEntry) => void;
   /** Scopes the panel's remembered size and state; from the shell. */
   vaultKey?: string | null;
   /** The active tab's sidebar panel and the context it is invoked with (SPEC-0136 R6); null while unknown. */
@@ -163,6 +173,22 @@ export type NotesLeftRailProps = {
   frames?: ExperienceFrames;
   /** What a custom panel's page may ask the workspace to do. */
   panelServices?: PanelServices;
+  /** Query local view catalog and validation endpoints; false in read-only Cloud vaults. */
+  localQueries?: boolean;
+  /** Persist sidebar panel height/minimised state client-side instead of local server preferences. */
+  localPersistence?: boolean;
+  /** Persist expansion, pins, and local panel state in localStorage; false keeps them in memory only. */
+  persistState?: boolean;
+  /** Start display groups expanded when no saved expansion exists yet. */
+  defaultExpandGroups?: boolean;
+  /** Pre-loaded folder overview for FilesPanel (skips local API when provided). */
+  folderOverview?: FolderOverview | null;
+  filesLoading?: boolean;
+  filesError?: boolean;
+  /** Active note path for FilesPanel highlighting when activePanel is not used. */
+  currentNotePath?: string | null;
+  /** Handler for opening a note from FilesPanel when panelServices is not used. */
+  onOpenNote?: (path: string) => void;
 };
 
 export const NotesLeftRail = memo(function NotesLeftRail({
@@ -183,9 +209,18 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   activePanel,
   frames,
   panelServices,
+  localQueries = true,
+  localPersistence = false,
+  persistState = true,
+  defaultExpandGroups = false,
+  folderOverview,
+  filesLoading,
+  filesError,
+  currentNotePath = null,
+  onOpenNote,
 }: NotesLeftRailProps) {
-  const catalogQuery = useViewCatalogQuery(active);
-  const validationQuery = useValidationQuery(active);
+  const catalogQuery = useViewCatalogQuery(active && localQueries);
+  const validationQuery = useValidationQuery(active && localQueries);
   const catalog = catalogQuery.data?.views ?? [];
 
   // While the next subject's panel is unknown (a note still loading), the
@@ -197,7 +232,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   const panel = shown?.panel;
   const context = shown?.context;
 
-  const currentNote = context?.kind === "node" ? (context.ref.notePath ?? null) : null;
+  const currentNote = context?.kind === "node" ? (context.ref.notePath ?? null) : currentNotePath;
 
   const panelView =
     panel?.kind === "view" ? catalog.find((view) => view.id === panel.viewId) : undefined;
@@ -252,7 +287,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   }, [standaloneGroups, activeViewID]);
 
   const { railProps, ...expansion } = useRail(
-    EXPANDED_KEY,
+    persistState ? EXPANDED_KEY : null,
     railGroups,
     selectedType,
     activeViewAncestors,
@@ -303,7 +338,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
       );
   }, [railGroups, standaloneGroups, groupLabels]);
 
-  const { pins, toggle: togglePin } = usePins(vaultKey);
+  const { pins, toggle: togglePin } = usePins(vaultKey, persistState);
 
   const pinButton = (pin: string, name: string) => (
     <PinButton name={name} pinned={pins.includes(pin)} onToggle={() => togglePin(pin)} />
@@ -316,7 +351,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
         data-rail-row
         className={`ontology-view-row${activeViewID === view.id ? " is-selected" : ""}`}
         aria-current={activeViewID === view.id ? "page" : undefined}
-        onClick={() => onOpenConfiguredView(view)}
+        onClick={() => onOpenConfiguredView?.(view)}
       >
         <RailIcon name="view" />
         <span className="ontology-view-row__label">{view.name}</span>
@@ -418,19 +453,20 @@ export const NotesLeftRail = memo(function NotesLeftRail({
         )}
         {onOpenRecent &&
           quickRow(recentActive, "clock", "Recently changed", "Recently changed", onOpenRecent)}
-        {quickRow(
-          activeCollection === PSEUDO_TYPE_ISSUES,
-          "alert",
-          "Problems",
-          issueCount ? `Problems ${issueCount}` : "Problems",
-          () => onSelectCollection(PSEUDO_TYPE_ISSUES),
-          issueCount == null ? (
-            <ValidationIssueBadge count={issueCount} health={health} label="Validation status" />
-          ) : issueCount > 0 ? (
-            <span className="ontology-type-row__count is-risk">{issueCount}</span>
-          ) : null,
-          " ontology-type-row--issues",
-        )}
+        {localQueries &&
+          quickRow(
+            activeCollection === PSEUDO_TYPE_ISSUES,
+            "alert",
+            "Problems",
+            issueCount ? `Problems ${issueCount}` : "Problems",
+            () => onSelectCollection(PSEUDO_TYPE_ISSUES),
+            issueCount == null ? (
+              <ValidationIssueBadge count={issueCount} health={health} label="Validation status" />
+            ) : issueCount > 0 ? (
+              <span className="ontology-type-row__count is-risk">{issueCount}</span>
+            ) : null,
+            " ontology-type-row--issues",
+          )}
         {editSession?.hasUncommittedChanges &&
           quickRow(
             activeCollection === PSEUDO_TYPE_MODIFIED,
@@ -456,10 +492,12 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           groups={treeGroups}
           expansion={expansion}
           active={active}
+          validation={localQueries}
+          defaultExpandGroups={defaultExpandGroups}
           selected={activeCollection}
           showCounts={totalNotes !== null}
           onSelect={onSelectCollection}
-          onSelectGroup={(group) => onSelectGroup?.(group)}
+          onSelectGroup={localQueries ? (group) => onSelectGroup?.(group) : onSelectGroup}
           activeGroup={activeGroup}
           rowAction={(name, typeLabel) => pinButton(`type:${name}`, typeLabel)}
           groupContent={(group, groupName) =>
@@ -498,6 +536,8 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           vaultKey={vaultKey}
           panel={slotPanel ?? FILES_PANEL}
           navigation={navigation}
+          localPersistence={localPersistence}
+          persistState={persistState}
         >
           {hostsView && panel?.kind === "view" && context ? (
             <SidebarPanelView
@@ -512,7 +552,13 @@ export const NotesLeftRail = memo(function NotesLeftRail({
             <FilesPanel
               notePath={currentNote}
               active={active}
-              onOpenNote={panelServices && ((path) => panelServices.onOpenNote(path, "activate"))}
+              graph={folderOverview}
+              loading={filesLoading}
+              error={filesError}
+              persistState={persistState}
+              onOpenNote={
+                panelServices ? (path) => panelServices.onOpenNote(path, "activate") : onOpenNote
+              }
             />
           )}
         </SidebarPanelSlot>

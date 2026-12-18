@@ -19,6 +19,49 @@ export function useReturnFocusOnClose<T extends HTMLElement>(editing: boolean) {
   return triggerRef;
 }
 
+/**
+ * Moves focus into a full-screen phone modal surface when it opens and returns
+ * focus to the element that triggered it when it closes, unless focus already
+ * moved somewhere else intentionally.
+ */
+export function useModalOverlayFocus(active: boolean, ref: RefObject<HTMLElement | null>) {
+  const opener = useRef<HTMLElement | null>(null);
+  const wasActive = useRef(false);
+
+  useEffect(() => {
+    const surface = ref.current;
+
+    if (active && !wasActive.current && surface) {
+      opener.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+      if (!surface.contains(document.activeElement)) surface.focus({ preventScroll: true });
+    } else if (!active && wasActive.current) {
+      const target = opener.current;
+
+      opener.current = null;
+      const lost = !document.activeElement || document.activeElement === document.body;
+
+      if (lost && target?.isConnected) target.focus();
+    }
+
+    wasActive.current = active;
+  }, [active, ref]);
+
+  useEffect(
+    () => () => {
+      if (!wasActive.current) return;
+      const target = opener.current;
+
+      opener.current = null;
+      const lost = !document.activeElement || document.activeElement === document.body;
+
+      if (lost && target?.isConnected) target.focus();
+    },
+    [],
+  );
+}
+
 const TABBABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
 
@@ -26,12 +69,39 @@ const TABBABLE =
 const visible = (element: Element) =>
   !element.closest("[hidden], [inert]") && (element.checkVisibility?.() ?? true);
 
+const documentOrder = (a: Element, b: Element) =>
+  a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+
+function tabbableElements(region: Element): HTMLElement[] {
+  return [...region.querySelectorAll<HTMLElement>(TABBABLE)]
+    .filter((element) => element.tabIndex >= 0 && visible(element))
+    .sort(documentOrder);
+}
+
 function firstTabbable(region: Element): HTMLElement | null {
-  return (
-    [...region.querySelectorAll<HTMLElement>(TABBABLE)].find(
-      (element) => element.tabIndex >= 0 && visible(element),
-    ) ?? null
-  );
+  return tabbableElements(region)[0] ?? null;
+}
+
+/** Keeps Tab inside `region`, wrapping at its ends, as a modal surface does. */
+export function trapTab(
+  event: { key: string; shiftKey: boolean; preventDefault(): void },
+  region: Element,
+) {
+  if (event.key !== "Tab") return;
+
+  const stops = tabbableElements(region);
+
+  const edge = event.shiftKey ? stops[0] : stops.at(-1);
+
+  if (
+    stops.length > 0 &&
+    document.activeElement !== region &&
+    document.activeElement !== edge &&
+    region.contains(document.activeElement)
+  )
+    return;
+  event.preventDefault();
+  (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
 }
 
 /**

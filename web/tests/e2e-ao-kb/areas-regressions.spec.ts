@@ -175,7 +175,7 @@ test.describe("booking only", () => {
   });
 
   test("a long model-record title wraps instead of truncating", async ({ page }) => {
-    await page.setViewportSize({ width: 728, height: 900 });
+    await page.setViewportSize({ width: 420, height: 900 });
     await page.goto("/notes/aokb-model-requirement-single");
     const title = "The patient shall see the cancellation policy.";
     await content(page).getByRole("link", { name: title, exact: true }).click();

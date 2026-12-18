@@ -235,3 +235,74 @@
   align-items: center;
   gap: var(--sp-1);
 }
+
+/* ---- Phone (SPEC-0152): the finder fills the screen, with a close button,
+   a 16px field, and 56px rows. ---- */
+:root[data-phone] .finder {
+  top: var(--phone-viewport-top, 0);
+  bottom: auto;
+  height: var(--phone-viewport-height, 100dvh);
+  padding: 0;
+}
+
+:root[data-phone] .finder__panel {
+  width: 100%;
+  height: 100%;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-phone] .finder__input {
+  gap: var(--sp-4);
+  padding: 0 6px 0 var(--sp-5);
+}
+
+.finder__close,
+.finder__search-all {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.finder__close {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+}
+
+.finder__search-all {
+  gap: 12px;
+  min-height: 48px;
+  padding: var(--sp-2) var(--sp-5) var(--sp-2) calc(var(--sp-2) + var(--sp-4));
+  border-top: 1px solid var(--border);
+  color: var(--link);
+  font-weight: 500;
+  text-align: left;
+}
+
+.finder__search-all span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-phone] .finder__list {
+  max-height: none;
+}
+
+:root[data-phone] .finder__row {
+  height: 56px;
+  font-size: 16px;
+}
+
+:root[data-phone] .finder__foot {
+  display: none;
+}

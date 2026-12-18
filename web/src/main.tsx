@@ -26,6 +26,7 @@ import "./search.css";
 import "./validation.css";
 import "./finder.css";
 import "./components/notePreview/notePreview.css";
+import "./compact-content.css";
 
 const rootElement = document.getElementById("root");
 

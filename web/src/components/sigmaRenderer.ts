@@ -481,7 +481,28 @@ export function mountSigmaRenderer({
 
   camera.on("updated", onCameraUpdated);
 
+  // Sigma restarts its tap calculation when a pinch drops to one finger.
+  // Keep the original contact until the next gesture, even on a pan back to its start.
+  let tapStart: Touch | undefined;
+
+  const startTouch = (event: TouchEvent) => {
+    tapStart = event.touches.length === 1 ? event.touches[0] : undefined;
+  };
+
+  const moveTouch = (event: TouchEvent) => {
+    const touch = event.touches[0];
+
+    if (!tapStart || !touch) return;
+
+    if (Math.hypot(touch.clientX - tapStart.clientX, touch.clientY - tapStart.clientY) > 8)
+      tapStart = undefined;
+  };
+
+  container.addEventListener("touchstart", startTouch, true);
+  container.addEventListener("touchmove", moveTouch, true);
+
   const clickNode = (node: string, original: MouseEvent | TouchEvent) => {
+    if ("touches" in original && !tapStart) return;
     const attrs = sigma.getGraph().getNodeAttributes(node);
 
     const beside =
@@ -503,6 +524,8 @@ export function mountSigmaRenderer({
   sigma.on("clickEdge", ({ event }) => clickNearbyNode(event));
 
   return () => {
+    container.removeEventListener("touchstart", startTouch, true);
+    container.removeEventListener("touchmove", moveTouch, true);
     camera.off("updated", onCameraUpdated);
     mouseCanvas?.removeEventListener("wheel", onWheel, true);
 

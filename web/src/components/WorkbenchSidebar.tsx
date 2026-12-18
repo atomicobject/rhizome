@@ -1,10 +1,17 @@
+import { Menu, X } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 
 import { inDesktop } from "./desktopHost";
+import { trapTab } from "./focusManagement";
 import { typingIn } from "./KeyboardShortcuts";
 import { PanelResizeHandle } from "./PanelResizeHandle";
-import { SIDEBAR_RANGE } from "./shellPanes";
-import { setSidebarWidth, toggleSidebar, useWorkbenchSidebar } from "./sidebarState";
+import { SIDEBAR_RANGE, usePhone } from "./shellPanes";
+import {
+  setSidebarCollapsed,
+  setSidebarWidth,
+  toggleSidebar,
+  useWorkbenchSidebar,
+} from "./sidebarState";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -95,12 +102,14 @@ export function bridgeSidebarShortcut(frame: HTMLIFrameElement) {
 /** The top bar's sidebar toggle. Disabled where a section has no sidebar. */
 export function SidebarToggle({ disabled = false }: { disabled?: boolean }) {
   const { collapsed } = useWorkbenchSidebar();
+  const phone = usePhone();
   const label = collapsed ? "Show sidebar" : "Hide sidebar";
 
   return (
     <button
       type="button"
       className="app-shell__sidebar-toggle"
+      data-sidebar-toggle
       aria-label={label}
       aria-expanded={disabled ? undefined : !collapsed}
       aria-keyshortcuts={
@@ -112,7 +121,7 @@ export function SidebarToggle({ disabled = false }: { disabled?: boolean }) {
       disabled={disabled}
       onClick={toggleSidebar}
     >
-      <PanelIcon side="left" />
+      {phone ? <Menu strokeWidth={1.6} /> : <PanelIcon side="left" />}
     </button>
   );
 }
@@ -124,6 +133,10 @@ type SidebarStyle = CSSProperties & { "--sidebar-width": string };
  * its header, and its resize handle. Each section passes its own contents.
  * While collapsed it stays mounted, hidden and inert, so section state such
  * as expanded groups survives.
+ *
+ * On a phone it is a modal drawer over the content (SPEC-0152): a scrim, its
+ * close button, or Escape closes it and focus returns to where it was.
+ * Choosing a destination closes it; expanding a group does not.
  */
 export function WorkbenchSidebar({
   title,
@@ -136,32 +149,90 @@ export function WorkbenchSidebar({
   children: ReactNode;
 }) {
   const { collapsed, width } = useWorkbenchSidebar();
+  const phone = usePhone();
+  const drawer = phone && !collapsed;
   const ref = useRef<HTMLDivElement>(null);
   const style: SidebarStyle = { "--sidebar-width": `${width}px` };
 
+  useEffect(() => {
+    const element = ref.current;
+
+    // A section kept mounted behind the shown one has a drawer of its own.
+    if (!drawer || !element || element.closest("[inert]")) return;
+    const active = document.activeElement;
+
+    // Safari leaves focus on the page when a button is tapped, so the toggle
+    // stands in for it.
+    const opener =
+      active instanceof HTMLElement && active !== document.body
+        ? active
+        : document.querySelector<HTMLElement>("[data-sidebar-toggle]");
+
+    element.focus();
+
+    return () => {
+      const now = document.activeElement;
+
+      if ((!now || now === document.body || element.contains(now)) && opener?.isConnected)
+        opener.focus();
+    };
+  }, [drawer]);
+
   return (
-    <div
-      ref={ref}
-      className="workbench-sidebar"
-      style={style}
-      hidden={collapsed}
-      inert={collapsed ? true : undefined}
-    >
-      {title ? (
-        <div className="workbench-sidebar__header" title={titleHint ?? undefined}>
-          {title}
-        </div>
+    <>
+      {drawer ? (
+        <div className="workbench-sidebar__scrim" onClick={() => setSidebarCollapsed(true)} />
       ) : null}
-      <div className="workbench-sidebar__body">{children}</div>
-      <PanelResizeHandle
-        label="Resize sidebar"
-        range={SIDEBAR_RANGE}
-        value={width}
-        edge="end"
-        cssVar="--sidebar-width"
-        target={ref}
-        onResize={setSidebarWidth}
-      />
-    </div>
+      <div
+        ref={ref}
+        className="workbench-sidebar"
+        style={style}
+        hidden={collapsed}
+        inert={collapsed ? true : undefined}
+        role={drawer ? "dialog" : undefined}
+        aria-modal={drawer ? true : undefined}
+        aria-label={drawer ? "Navigation" : undefined}
+        tabIndex={drawer ? -1 : undefined}
+        onKeyDown={
+          drawer
+            ? (event) => {
+                trapTab(event, event.currentTarget);
+
+                if (event.key !== "Escape" || event.defaultPrevented) return;
+                event.preventDefault();
+                setSidebarCollapsed(true);
+              }
+            : undefined
+        }
+      >
+        {title || phone ? (
+          <div className="workbench-sidebar__header" title={titleHint ?? undefined}>
+            <span className="workbench-sidebar__title">{title}</span>
+            {phone ? (
+              <button
+                type="button"
+                className="workbench-sidebar__close"
+                aria-label="Close navigation"
+                onClick={() => setSidebarCollapsed(true)}
+              >
+                <X aria-hidden="true" strokeWidth={1.6} />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="workbench-sidebar__body">{children}</div>
+        {phone ? null : (
+          <PanelResizeHandle
+            label="Resize sidebar"
+            range={SIDEBAR_RANGE}
+            value={width}
+            edge="end"
+            cssVar="--sidebar-width"
+            target={ref}
+            onResize={setSidebarWidth}
+          />
+        )}
+      </div>
+    </>
   );
 }

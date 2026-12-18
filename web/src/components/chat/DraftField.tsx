@@ -313,6 +313,14 @@ export function DraftField({
           }}
           onKeyDown={(event) => {
             if (skills?.handleKeyDown(event)) return;
+
+            if (
+              event.key === "Enter" &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              window.matchMedia?.("(pointer: coarse)").matches
+            )
+              return;
             onKeyDown?.(event);
           }}
         />

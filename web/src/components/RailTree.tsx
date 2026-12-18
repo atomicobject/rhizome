@@ -184,13 +184,13 @@ export type RailExpansion = {
  * type's ancestors) and its roving focus. Spread `railProps` on the rail.
  */
 export function useRail(
-  storageKey: string,
+  storageKey: string | null,
   groups: RailGroup[],
   selectedType: string | null,
   extraActiveAncestors: readonly string[] = [],
   activeSelectionKey: string | null = null,
 ) {
-  const [expanded, setExpanded] = useState(() => readExpanded(storageKey));
+  const [expanded, setExpanded] = useState(() => (storageKey ? readExpanded(storageKey) : {}));
   const railRef = useRef<HTMLElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
 
@@ -217,6 +217,8 @@ export function useRail(
     });
   }, [activeAncestorKey, selectedType, activeSelectionKey]);
   useEffect(() => {
+    if (!storageKey) return;
+
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(expanded));
     } catch {
@@ -381,6 +383,10 @@ export type TypeTreeProps = {
   groupContent?: (group: string, label: string) => ReactNode;
   /** A control at the end of each selectable type or interface row, such as Pin. */
   rowAction?: (name: string, label: string) => ReactNode;
+  /** Fetch local validation status and badges; false in read-only Cloud vaults. */
+  validation?: boolean;
+  /** Start display groups expanded when no saved expansion exists yet. */
+  defaultExpandGroups?: boolean;
 };
 
 /** The display groups with their types and interfaces. */
@@ -396,8 +402,10 @@ export function TypeTree({
   activeGroup,
   groupContent,
   rowAction,
+  validation = true,
+  defaultExpandGroups = false,
 }: TypeTreeProps) {
-  const validationQuery = useValidationQuery(active);
+  const validationQuery = useValidationQuery(active && validation);
 
   const validationScopes = useMemo(
     () =>
@@ -489,7 +497,7 @@ export function TypeTree({
     const key = `group:${group.name}`;
     const displayName = groupLabel(group);
     const content = groupContent?.(group.name, displayName);
-    const expandedGroup = isExpanded(key, Boolean(content));
+    const expandedGroup = isExpanded(key, defaultExpandGroups || Boolean(content));
     const typesKey = `types:${group.name}`;
     const typesOpen = isExpanded(typesKey);
 

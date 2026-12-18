@@ -293,3 +293,152 @@
 .workbench .notes-right-rail .rail-legend {
   font: var(--label-structure);
 }
+
+/* ---- Phone drawer (SPEC-0152) ----
+   On a phone the content has the whole width and the sidebar is a modal
+   drawer over it, behind a scrim (WorkbenchSidebar.tsx). */
+:root[data-phone] .workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-phone] .workbench__panel,
+:root[data-phone] .workbench-sidebar[hidden] + .workbench__panel {
+  grid-column: 1 / -1;
+  margin: 0;
+  border-radius: 0;
+  outline: 0;
+}
+
+.workbench-sidebar__scrim {
+  position: fixed;
+  z-index: 69;
+  inset: 0;
+  background: var(--scrim);
+  animation: workbench-scrim-in 180ms var(--ease);
+}
+
+:root[data-phone] .workbench-sidebar {
+  position: fixed;
+  z-index: 70;
+  inset: 0 auto 0 0;
+  /* The strip of scrim beside it is a 44px target for closing. */
+  width: min(336px, calc(100vw - 48px));
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  outline: 0;
+  background: var(--chrome-bg);
+  box-shadow: var(--shadow-lg);
+  font-size: 16px;
+  animation: workbench-drawer-in 180ms var(--ease);
+}
+
+@keyframes workbench-drawer-in {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+
+@keyframes workbench-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-sidebar__scrim,
+  :root[data-phone] .workbench-sidebar {
+    animation: none;
+  }
+}
+
+:root[data-phone] .workbench-sidebar__header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 48px;
+  padding: 2px 2px 2px 18px;
+}
+
+:root[data-phone] .workbench-sidebar__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Three classes, so a section's own sidebar button rules never restyle it. */
+.workbench-sidebar .workbench-sidebar__header .workbench-sidebar__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--chrome-text);
+  cursor: pointer;
+}
+
+.workbench-sidebar__close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.workbench-sidebar__close:focus-visible {
+  outline: 2px solid var(--chrome-text);
+  outline-offset: -2px;
+}
+
+:root[data-phone] .sidebar-nav__row {
+  height: 44px;
+}
+
+/* Drawer rows are 44px targets; a group's caret keeps its place in a 44px box. */
+:root[data-phone] .notes-left-rail .ontology-type-row-wrap {
+  height: 44px;
+}
+
+:root[data-phone]
+  .workbench-sidebar
+  .notes-left-rail
+  .ontology-type-row-wrap
+  > .ontology-type-row__collapse {
+  right: 22px;
+  width: 44px;
+  height: 44px;
+}
+
+:root[data-phone]
+  .workbench-sidebar
+  .notes-left-rail
+  .notes-left-rail__section
+  > .ontology-type-row__collapse {
+  right: auto;
+  left: -6px;
+}
+
+:root[data-phone] .sidebar-panel__bar {
+  height: 44px;
+}
+
+:root[data-phone] :is(.sidebar-panel__title, .sidebar-panel__control) {
+  height: 44px;
+  min-width: 44px;
+}
+
+:root[data-phone] .files-panel__row {
+  height: 44px;
+  font-size: var(--fs-base);
+}
+
+:root[data-phone] .workbench-sidebar :is(.tree-row, .explorer-rail__root, .agent-session__open) {
+  height: auto;
+  min-height: 44px;
+}
+
+:root[data-phone] .workbench-sidebar :is(.agents-switch button, .button) {
+  min-height: 44px;
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -53,6 +54,12 @@ func ValidateOperationValue(operation, value string) error {
 		return ErrInvalidInput
 	}
 	switch operation {
+	case ActionBrowse:
+		offset, err := strconv.ParseUint(value, 10, 31)
+		if err != nil || strconv.FormatUint(offset, 10) != value {
+			return ErrInvalidInput
+		}
+		return nil
 	case ActionSearch:
 		trimmed := strings.TrimSpace(value)
 		if trimmed == "" || len(trimmed) > MaxQueryBytes {

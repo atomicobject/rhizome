@@ -23,8 +23,9 @@ import type { ViewTarget } from "../api/types";
 
 type ViewPanel = ViewTarget["panel"];
 
-import { useScopedViewPreference } from "../viewPreferences/hooks";
+import { type PreferenceDefinition, useScopedViewPreference } from "../viewPreferences/hooks";
 import type { ViewPreferenceScope } from "../viewPreferences/types";
+import { decodeJson } from "../api/parse";
 import { DisclosureChevron } from "./DisclosureChevron";
 import { PanelResizeHandle } from "./PanelResizeHandle";
 import { clampWidth, type PanelRange } from "./shellPanes";
@@ -162,11 +163,66 @@ const errorIgnored = () => {
   // A failed save keeps the state on screen; the preference store reports it.
 };
 
+function readLocalPanelPref<T>(storageKey: string, definition: PreferenceDefinition<T>): T {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+
+    if (raw === null) return definition.defaultValue;
+    const parsed = decodeJson(raw, definition.validate);
+
+    return parsed === null ? definition.defaultValue : parsed;
+  } catch {
+    return definition.defaultValue;
+  }
+}
+
+function useLocalPanelPreference<T>(
+  enabled: boolean,
+  persist: boolean,
+  storageKey: string,
+  definition: PreferenceDefinition<T>,
+) {
+  const [state, setState] = useState<{ key: string; value: T }>(() => ({
+    key: storageKey,
+    value:
+      enabled && persist ? readLocalPanelPref(storageKey, definition) : definition.defaultValue,
+  }));
+
+  const value = !enabled
+    ? definition.defaultValue
+    : state.key === storageKey
+      ? state.value
+      : persist
+        ? readLocalPanelPref(storageKey, definition)
+        : definition.defaultValue;
+
+  if (enabled && state.key !== storageKey) setState({ key: storageKey, value });
+
+  const set = async (next: T) => {
+    setState({ key: storageKey, value: next });
+
+    if (!persist) return;
+
+    try {
+      if (next === definition.defaultValue) window.localStorage.removeItem(storageKey);
+      else window.localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // Browser storage is optional.
+    }
+  };
+
+  const reset = () => set(definition.defaultValue);
+
+  return { value, set, reset };
+}
+
 export function SidebarPanelSlot({
   vaultKey,
   panel,
   navigation,
   children,
+  localPersistence = false,
+  persistState = true,
 }: {
   vaultKey: string | null;
   panel: SidebarPanel | null;
@@ -174,13 +230,35 @@ export function SidebarPanelSlot({
   navigation: ReactNode;
   /** The panel's content. */
   children?: ReactNode;
+  /** Keep split height and minimised state client-side instead of calling the local server API. */
+  localPersistence?: boolean;
+  /** Persist local height/minimised state in localStorage; false keeps it in memory only. */
+  persistState?: boolean;
 }) {
   const [cover, setCover] = useState(false);
   const scope = useMemo(() => panelPreferenceScope(panel?.identity ?? "none"), [panel?.identity]);
-  const key = panel ? vaultKey : null;
-  const height = useScopedViewPreference(scope, key, "height", HEIGHT);
+  const key = panel && !localPersistence ? vaultKey : null;
+  const remoteHeight = useScopedViewPreference(scope, key, "height", HEIGHT);
+  const remoteMinimised = useScopedViewPreference(scope, key, "minimised", MINIMISED);
 
-  const minimised = useScopedViewPreference(scope, key, "minimised", MINIMISED);
+  const localPrefix = `rhizome:sidebar-panel:${encodeURIComponent(vaultKey ?? "local")}:${encodeURIComponent(panel?.identity ?? "none")}`;
+
+  const localHeight = useLocalPanelPreference(
+    localPersistence,
+    persistState,
+    `${localPrefix}:height`,
+    HEIGHT,
+  );
+
+  const localMinimised = useLocalPanelPreference(
+    localPersistence,
+    persistState,
+    `${localPrefix}:minimised`,
+    MINIMISED,
+  );
+
+  const height = localPersistence ? localHeight : remoteHeight;
+  const minimised = localPersistence ? localMinimised : remoteMinimised;
 
   const slotRef = useRef<HTMLDivElement>(null);
   const slotHeight = useHeight(slotRef);

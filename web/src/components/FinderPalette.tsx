@@ -1,5 +1,17 @@
-import { FileCode2, FileText, Search } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { FileCode2, FileText, Search, X } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
+
+import { trapTab } from "./focusManagement";
+import { overlayBack } from "./overlayBack";
+import { usePhone } from "./shellPanes";
 
 /** One row. Match ranges are [start, end) offsets into `title` and `path`. */
 export type FinderPaletteItem = {
@@ -31,6 +43,11 @@ export type FinderPaletteProps<T extends FinderPaletteItem> = {
   describe?: (item: T) => string | undefined;
   /** A note row's type hue (a CSS color); the row shows it as a dot in place of the file icon. */
   hue?: (item: T) => string | undefined;
+  /**
+   * Runs a full-text search for the query. A phone has no project search
+   * field in its top bar, so the palette offers it under the rows there.
+   */
+  onSearchAll?: (query: string) => void;
 };
 
 type Results<T> = { query: string; items: T[] } | null;
@@ -57,7 +74,19 @@ export function FinderPalette<T extends FinderPaletteItem>({
   recentHeading,
   describe,
   hue,
+  onSearchAll,
 }: FinderPaletteProps<T>) {
+  const phone = usePhone();
+  const closeOnBack = useEffectEvent(onClose);
+  const [syncBack] = useState(() => overlayBack(() => closeOnBack()));
+
+  // On a phone the palette fills the screen, so Back closes it first.
+  useEffect(() => {
+    syncBack(open && phone);
+
+    return () => syncBack(false);
+  }, [open, phone, syncBack]);
+
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<Element | null>(null);
@@ -161,9 +190,6 @@ export function FinderPalette<T extends FinderPaletteItem>({
     } else if (event.key === "Escape") {
       event.preventDefault();
       onClose();
-    } else if (event.key === "Tab") {
-      // The input is the only stop; options are reached with the arrows.
-      event.preventDefault();
     }
   };
 
@@ -188,6 +214,16 @@ export function FinderPalette<T extends FinderPaletteItem>({
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onClose();
+        } else if (dialogRef.current) {
+          trapTab(event, dialogRef.current);
+        }
+      }}
     >
       <div className="finder__panel">
         <div className="finder__input">
@@ -210,6 +246,11 @@ export function FinderPalette<T extends FinderPaletteItem>({
             }}
             onKeyDown={onKeyDown}
           />
+          {phone ? (
+            <button type="button" className="finder__close" aria-label="Close" onClick={onClose}>
+              <X aria-hidden="true" size={20} strokeWidth={1.6} />
+            </button>
+          ) : null}
         </div>
         {!query.trim() && recentHeading && items.length > 0 && (
           <div className="finder__heading" aria-hidden="true">
@@ -276,6 +317,19 @@ export function FinderPalette<T extends FinderPaletteItem>({
             {status}
           </p>
         )}
+        {phone && onSearchAll && query.trim() ? (
+          <button
+            type="button"
+            className="finder__search-all"
+            onClick={() => {
+              onSearchAll(query);
+              onClose();
+            }}
+          >
+            <Search aria-hidden="true" size={16} strokeWidth={1.5} absoluteStrokeWidth />
+            <span>Search all notes for “{query.trim()}”</span>
+          </button>
+        ) : null}
         <div className="finder__foot" aria-hidden="true">
           <span>
             <kbd>↑</kbd>

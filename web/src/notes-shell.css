@@ -1525,3 +1525,102 @@
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--focus-ring);
 }
+
+/* ---- Phone (SPEC-0152) ----
+   Tabs are 44px targets with their close button always shown, and the right
+   pane is a full sheet with its own 44px close button. */
+:root[data-phone] .notes-shell__tabs-row {
+  /* 44px tabs above the row's hairline. */
+  height: 45px;
+  padding: 0;
+}
+
+:root[data-phone] .notes-tab {
+  min-width: 0;
+  max-width: 62vw;
+  padding: 0 0 0 14px;
+  font-size: var(--fs-base);
+}
+
+:root[data-phone] .notes-tab--pinned-home {
+  width: 48px;
+  padding: 0;
+}
+
+:root[data-phone] .notes-tab__home-icon {
+  width: 20px;
+  height: 20px;
+}
+
+:root[data-phone] .notes-tab__close {
+  width: 40px;
+  height: 44px;
+  font-size: 20px;
+  opacity: 1;
+}
+
+:root[data-phone] #notes-right-pane.notes-right-rail.is-overlay,
+:root[data-phone] .chat-drawer.is-overlay {
+  position: fixed;
+  z-index: 60;
+  top: var(--phone-viewport-top, 0);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: var(--phone-viewport-height, 100dvh);
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-phone] .notes-right-rail__header {
+  height: 48px;
+  padding: 0 2px 0 var(--sp-5);
+}
+
+:root[data-phone] .notes-right-rail__tabs {
+  gap: 0;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+:root[data-phone] .notes-right-rail__tab {
+  flex: none;
+  min-width: 44px;
+  padding: 0 10px;
+  font-size: var(--fs-base);
+}
+
+:root[data-phone] .notes-right-rail__close {
+  width: 44px;
+  height: 44px;
+}
+
+:root[data-phone] .notes-right-rail__close svg {
+  width: 20px;
+  height: 20px;
+}
+
+:root[data-phone] .notes-shell__tabs-row :is(.ontology-edit-toggle, .ontology-edit-bar button) {
+  min-height: 44px;
+}
+
+:root[data-phone] .notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin {
+  width: 44px;
+  height: 44px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+:root[data-phone]
+  .notes-left-rail
+  .ontology-type-row-wrap:has(> .notes-left-rail__pin)
+  > [data-rail-row] {
+  padding-right: 48px;
+}
