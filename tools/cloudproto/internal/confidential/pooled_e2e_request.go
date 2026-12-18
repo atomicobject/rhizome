@@ -2,10 +2,12 @@ package confidential
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -115,6 +117,10 @@ func (g *PooledGuest) handleE2ERequest(
 		g.mu.Unlock()
 		return writeE2ERequestError(writer, binding, req.E2ESessionID, req.Seq, readerwire.CodeUnauthorized)
 	}
+	if inner.SealResponse && g.deliveryGatePubKey == nil {
+		g.mu.Unlock()
+		return writeE2ERequestError(writer, binding, req.E2ESessionID, req.Seq, readerwire.CodeUnauthorized)
+	}
 	if !sess.replay.mark(req.Seq) {
 		g.mu.Unlock()
 		return writeE2ERequestError(writer, binding, req.E2ESessionID, req.Seq, readerwire.CodeReplay)
@@ -123,6 +129,7 @@ func (g *PooledGuest) handleE2ERequest(
 	nowMS := g.now().UnixMilli()
 	g2bKey := sess.keys.G2BKey
 	g2bIV := sess.keys.G2BIV
+	deliveryGatePub := g.deliveryGatePubKey
 	reader := g.reader
 	onBeforeExec := g.onBeforeExec
 	g.mu.Unlock()
@@ -132,7 +139,7 @@ func (g *PooledGuest) handleE2ERequest(
 		defer readerwire.ZeroBytes(g2bIV[:])
 		return writeEncryptedE2EReply(
 			writer, binding, bundleDigest, req.E2ESessionID, g2bKey, g2bIV,
-			req.Seq, wantDigest, permitParams.RequestNonce, inner.SealResponse,
+			deliveryGatePub, req.Seq, wantDigest, permitParams.RequestNonce, inner.SealResponse,
 			pooledInnerErrorReply{OK: false, Code: readerwire.CodeGrantExpired},
 		)
 	}
@@ -144,7 +151,7 @@ func (g *PooledGuest) handleE2ERequest(
 		defer readerwire.ZeroBytes(g2bIV[:])
 		return writeEncryptedE2EReply(
 			writer, binding, bundleDigest, req.E2ESessionID, g2bKey, g2bIV,
-			req.Seq, wantDigest, permitParams.RequestNonce, inner.SealResponse,
+			deliveryGatePub, req.Seq, wantDigest, permitParams.RequestNonce, inner.SealResponse,
 			pooledInnerErrorReply{OK: false, Code: readerwire.CodeBusy},
 		)
 	}
@@ -253,7 +260,7 @@ func (g *PooledGuest) handleE2ERequest(
 
 		if err := writeEncryptedE2EReply(
 			writer, binding, bundleDigest, e2eSessID, g2bKey, g2bIV,
-			seq, wantDigest, reqNoncePermit, sealResp, replyPayload,
+			deliveryGatePub, seq, wantDigest, reqNoncePermit, sealResp, replyPayload,
 		); err != nil {
 			sessionCancel()
 		}
@@ -269,6 +276,7 @@ func writeEncryptedE2EReply(
 	e2eSessionID string,
 	g2bKey [32]byte,
 	g2bIV [12]byte,
+	deliveryGatePub *ecdh.PublicKey,
 	seq uint64,
 	reqDigest [32]byte,
 	reqNonce [readerwire.E2ERequestNonceSize]byte,
@@ -298,6 +306,9 @@ func writeEncryptedE2EReply(
 		wrappedKey []byte
 	)
 	if sealResponse {
+		if deliveryGatePub == nil {
+			return fmt.Errorf("%w: delivery gate public key required for sealed response", readerwire.ErrAuthFailed)
+		}
 		keyAAD := readerwire.E2EResponseKeyAAD(
 			binding.Vault,
 			binding.Revision,
@@ -309,7 +320,13 @@ func writeEncryptedE2EReply(
 			reqDigest,
 			reqNonce,
 		)
-		sealed, wrappedKey, err = readerwire.SealE2EResponseWithWrappedKey(g2bKey, g2bIV, seq, respAAD, keyAAD, replyPlain)
+		var browserWrappedKey []byte
+		sealed, browserWrappedKey, err = readerwire.SealE2EResponseWithWrappedKey(g2bKey, g2bIV, seq, respAAD, keyAAD, replyPlain)
+		if err != nil {
+			return err
+		}
+		defer readerwire.ZeroBytes(browserWrappedKey)
+		wrappedKey, err = readerwire.SealForDeliveryGate(deliveryGatePub, keyAAD, browserWrappedKey)
 	} else {
 		sealed, err = readerwire.SealE2EResponse(g2bKey, g2bIV, seq, respAAD, replyPlain)
 	}

@@ -12,7 +12,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -86,6 +89,46 @@ type ParticleBinding struct {
 	BrowserOrigin string
 }
 
+// NormalizeBrowserOrigin validates and canonicalizes a browser origin
+// (`scheme://host[:non-default-port]`), rejecting paths, queries, fragments,
+// userinfo, and non-HTTP(S) schemes so equivalent origins like
+// `https://a.example` and `https://a.example:443` map to one canonical string.
+func NormalizeBrowserOrigin(raw string) (string, error) {
+	if raw == "" || strings.TrimSpace(raw) != raw {
+		return "", fmt.Errorf("%w: invalid browser_origin", ErrInvalidArgument)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" || u.User != nil ||
+		u.Path != "" || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", fmt.Errorf("%w: browser_origin must be scheme://host[:port] with no path or query", ErrInvalidArgument)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return "", fmt.Errorf("%w: browser_origin scheme must be http or https", ErrInvalidArgument)
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", fmt.Errorf("%w: browser_origin missing host", ErrInvalidArgument)
+	}
+	port := u.Port()
+	if port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+			return "", fmt.Errorf("%w: browser_origin has invalid port", ErrInvalidArgument)
+		}
+		if (scheme == "https" && n == 443) || (scheme == "http" && n == 80) {
+			port = ""
+		}
+	}
+	if port != "" {
+		return scheme + "://" + net.JoinHostPort(host, port), nil
+	}
+	if strings.Contains(host, ":") {
+		return scheme + "://[" + host + "]", nil
+	}
+	return scheme + "://" + host, nil
+}
+
 // Validate checks that every required field in the binding is non-empty and
 // normalized.
 func (b ParticleBinding) Validate() error {
@@ -98,18 +141,25 @@ func (b ParticleBinding) Validate() error {
 	if strings.TrimSpace(b.DBBinding) == "" {
 		return fmt.Errorf("%w: empty db_binding", ErrInvalidArgument)
 	}
-	if strings.TrimSpace(b.BrowserOrigin) == "" {
-		return fmt.Errorf("%w: empty browser_origin", ErrInvalidArgument)
+	if _, err := NormalizeBrowserOrigin(b.BrowserOrigin); err != nil {
+		return err
 	}
 	return nil
 }
 
-// Equal reports exact equality of all immutable binding fields.
+// Equal reports exact equality of all immutable binding fields, comparing
+// browser origins in canonical normalized form.
 func (b ParticleBinding) Equal(other ParticleBinding) bool {
+	normA, errA := NormalizeBrowserOrigin(b.BrowserOrigin)
+	normB, errB := NormalizeBrowserOrigin(other.BrowserOrigin)
+	originEq := b.BrowserOrigin == other.BrowserOrigin
+	if errA == nil && errB == nil {
+		originEq = normA == normB
+	}
 	return b.ParticleID == other.ParticleID &&
 		b.KeyARN == other.KeyARN &&
 		b.DBBinding == other.DBBinding &&
-		b.BrowserOrigin == other.BrowserOrigin
+		originEq
 }
 
 // ReleaseTuple binds an exact build digest, capability set, and immutable

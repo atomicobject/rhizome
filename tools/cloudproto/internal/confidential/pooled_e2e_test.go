@@ -161,16 +161,21 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 
 	routerPub, routerPriv, _ := ed25519.GenerateKey(rand.Reader)
 	policyPub, policyPriv, _ := ed25519.GenerateKey(rand.Reader)
+	gatePriv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate gate key: %v", err)
+	}
 	now := time.Unix(1700000000, 0)
 	bundleDigest := "sha256:bundle-alpha-v1"
 
 	rec := newFakePooledRecipient(t)
 	h := startPooledHarness(t, routerPub, routerPriv, rec, PooledGuestConfig{
-		Issuer:       routerPub,
-		PolicySigner: policyPub,
-		BundleDigest: bundleDigest,
-		TmpDir:       tmp,
-		Now:          func() time.Time { return now },
+		Issuer:             routerPub,
+		PolicySigner:       policyPub,
+		DeliveryGatePubKey: gatePriv.PublicKey(),
+		BundleDigest:       bundleDigest,
+		TmpDir:             tmp,
+		Now:                func() time.Time { return now },
 	})
 	h.handshake("run-e2e", "alpha", "r1", 3, keyA1, ctA1)
 
@@ -272,7 +277,10 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 		t.Fatalf("sealed read e2e failed: %+v", readResp)
 	}
 	readCT, _ := readerwire.DecodeBase64Strict(readResp.Ciphertext, readerwire.MaxV2ReplyFrameBytes)
-	wrappedKey, _ := readerwire.DecodeBase64Strict(readResp.WrappedKey, 1024)
+	gateWrappedKey, err := readerwire.DecodeBase64Strict(readResp.WrappedKey, 1024)
+	if err != nil {
+		t.Fatalf("decode gate wrapped_key: %v", err)
+	}
 	readAAD := readerwire.E2EResponseAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, "browser-sess-1", bundleDigest, 2, readDigest, reqNonce2)
 	readKeyAAD := readerwire.E2EResponseKeyAAD(h.binding.Vault, h.binding.Revision, h.binding.Lease, h.binding.Generation, "browser-sess-1", bundleDigest, 2, readDigest, reqNonce2)
 
@@ -280,7 +288,16 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	if _, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 2, readAAD, readKeyAAD, readCT, nil); err == nil {
 		t.Fatal("sealed response decrypted without wrapped_key")
 	}
-	readPlain, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 2, readAAD, readKeyAAD, readCT, wrappedKey)
+	// Bypassing DeliveryGate: handing raw gate_wrapped_key directly to browser MUST fail!
+	if _, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 2, readAAD, readKeyAAD, readCT, gateWrappedKey); err == nil {
+		t.Fatal("sealed response decrypted directly from gate-wrapped key without DeliveryGate private key")
+	}
+	// DeliveryGate strips outer gate layer with its private key to recover browserWrappedKey.
+	browserWrappedKey, err := readerwire.OpenForDeliveryGate(gatePriv, readKeyAAD, gateWrappedKey)
+	if err != nil {
+		t.Fatalf("OpenForDeliveryGate: %v", err)
+	}
+	readPlain, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 2, readAAD, readKeyAAD, readCT, browserWrappedKey)
 	if err != nil {
 		t.Fatalf("decrypt sealed read reply: %v", err)
 	}
@@ -434,8 +451,66 @@ func TestPooledGuestPolicySignerValidationAndModeIsolation(t *testing.T) {
 	query, _ := snapshot.Fixture("alpha", "r1", 0)
 
 	routerPub, routerPriv, _ := ed25519.GenerateKey(rand.Reader)
-	policyPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	policyPub, policyPriv, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Unix(1700000000, 0)
+
+	t.Run("NewPooledGuest rejects non-P256 DeliveryGatePubKey", func(t *testing.T) {
+		rec := newFakePooledRecipient(t)
+		xPriv, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = NewPooledGuest(PooledGuestConfig{
+			Issuer:             routerPub,
+			PolicySigner:       policyPub,
+			DeliveryGatePubKey: xPriv.PublicKey(),
+			Recipient:          rec,
+			TmpDir:             tmp,
+		})
+		if !errors.Is(err, readerwire.ErrInvalidInput) {
+			t.Fatalf("non-P256 DeliveryGatePubKey: got %v, want ErrInvalidInput", err)
+		}
+	})
+
+	t.Run("E2E guest without DeliveryGatePubKey refuses seal_response=true with unauthorized", func(t *testing.T) {
+		rec := newFakePooledRecipient(t)
+		bundleDigest := "sha256:bundle-no-gate-key"
+		h := startPooledHarness(t, routerPub, routerPriv, rec, PooledGuestConfig{
+			Issuer:       routerPub,
+			PolicySigner: policyPub,
+			BundleDigest: bundleDigest,
+			Recipient:    rec,
+			TmpDir:       tmp,
+			Now:          func() time.Time { return now },
+		})
+		h.handshake("run-no-gate", "alpha", "r1", 1, keyA1, ctA1)
+
+		keys, _, hsResp := doE2EHandshake(t, h, "browser-no-gate", bundleDigest)
+		if !hsResp.OK {
+			t.Fatalf("e2e handshake failed: %+v", hsResp)
+		}
+		var reqNonce [16]byte
+		_, _ = rand.Read(reqNonce[:])
+		digest := readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonce)
+		permit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
+			Vault:         h.binding.Vault,
+			Revision:      h.binding.Revision,
+			Lease:         h.binding.Lease,
+			Generation:    h.binding.Generation,
+			Viewer:        "alice",
+			E2ESessionID:  "browser-no-gate",
+			Operation:     readerwire.ActionSearch,
+			RequestDigest: digest,
+			Seq:           1,
+			RequestNonce:  reqNonce,
+			IssuedAtMS:    now.UnixMilli(),
+			ExpiresAtMS:   now.UnixMilli() + 30_000,
+		})
+		resp := sendE2ERequest(t, h, keys, bundleDigest, "browser-no-gate", 1, permit, query, true)
+		if resp.OK || resp.Code != readerwire.CodeUnauthorized || resp.WrappedKey != "" {
+			t.Fatalf("seal_response=true without DeliveryGatePubKey: got %+v, want unauthorized", resp)
+		}
+	})
 
 	t.Run("NewPooledGuest rejects PolicySigner equal to Issuer", func(t *testing.T) {
 		rec := newFakePooledRecipient(t)

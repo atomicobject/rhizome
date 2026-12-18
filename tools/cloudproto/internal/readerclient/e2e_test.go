@@ -32,6 +32,7 @@ func startRealE2EGuest(
 	t *testing.T,
 	issuerPriv ed25519.PrivateKey,
 	policyPub ed25519.PublicKey,
+	deliveryGatePub *ecdh.PublicKey,
 	bundleDigest string,
 	onC2G func([]byte, bool) ([][]byte, bool),
 	onG2C func([]byte) ([][]byte, bool),
@@ -39,12 +40,13 @@ func startRealE2EGuest(
 	t.Helper()
 	rec := newInProcessTestRecipient(t)
 	pg, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
-		Issuer:        issuerPriv.Public().(ed25519.PublicKey),
-		PolicySigner:  policyPub,
-		BundleDigest:  bundleDigest,
-		Recipient:     rec,
-		TmpDir:        t.TempDir(),
-		VerifyScratch: func(string) error { return nil },
+		Issuer:             issuerPriv.Public().(ed25519.PublicKey),
+		PolicySigner:       policyPub,
+		DeliveryGatePubKey: deliveryGatePub,
+		BundleDigest:       bundleDigest,
+		Recipient:          rec,
+		TmpDir:             t.TempDir(),
+		VerifyScratch:      func(string) error { return nil },
 	})
 	if err != nil {
 		t.Fatalf("NewPooledGuest: %v", err)
@@ -79,6 +81,10 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	gatePriv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cli := buildTestCLI(t)
 	vaultKey, ct, probes := buildTestSnapshot(t, cli, "alpha", "r1", 4)
 	bundleDigest := "sha256:bundle-alpha-test"
@@ -87,7 +93,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		impostorECDSA, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		impostorRaw, _ := readerwire.MarshalP256PublicKeyRaw(&impostorECDSA.PublicKey)
 
-		c, _ := startRealE2EGuest(t, routerPriv, policyPub, bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
+		c, _ := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
 			var m map[string]any
 			if json.Unmarshal(frame, &m) == nil && m["op"] == readerwire.OpAssign {
 				m["e2e_public_key"] = base64.StdEncoding.EncodeToString(impostorRaw)
@@ -106,7 +112,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 	})
 
 	t.Run("accessors, concurrent e2e demux, handshake auth, and revocation before delivery", func(t *testing.T) {
-		c, _ := startRealE2EGuest(t, routerPriv, policyPub, bundleDigest, nil, nil)
+		c, _ := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, nil)
 		if c.E2EPublicKey() != nil || c.BundleDigest() != "" || c.Binding().Lease != "" {
 			t.Fatal("E2E metadata must be unavailable before Open")
 		}
@@ -260,6 +266,58 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 			t.Fatalf("revocation before delivery leaked response: resp=%+v err=%v", resp1, err)
 		}
 
+		// Gate-protected sealed response: hostile relay captures raw {ciphertext, wrapped_key}
+		// BEFORE DeliveryGate runs and forwards it directly to a revoked browser -> MUST FAIL!
+		// Authorized DeliveryGateUnwrap strips outer gate layer -> browser decrypts exact plaintext!
+		reqSealed, dSealed, nSealed := makeSealedReq(5, readerwire.ActionSearch, probes[0].query, true)
+		rawCapturedResp, err := c.E2ERelay(context.Background(), reqSealed, noopAuthorize)
+		if err != nil || rawCapturedResp.Ciphertext == "" || rawCapturedResp.WrappedKey == "" {
+			t.Fatalf("sealed E2ERelay failed: resp=%+v err=%v", rawCapturedResp, err)
+		}
+		sealedRespAAD := readerwire.E2EResponseAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, e2eSessID, bundleDigest, 5, dSealed, nSealed)
+		sealedKeyAAD := readerwire.E2EResponseKeyAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, e2eSessID, bundleDigest, 5, dSealed, nSealed)
+		rawCTBytes, err := readerwire.DecodeBase64Strict(rawCapturedResp.Ciphertext, MaxReplyFrameBytes)
+		if err != nil {
+			t.Fatalf("decode captured ciphertext: %v", err)
+		}
+		rawGateWKBytes, err := readerwire.DecodeBase64Strict(rawCapturedResp.WrappedKey, 1024)
+		if err != nil {
+			t.Fatalf("decode captured gate wrapped_key: %v", err)
+		}
+		// Hostile relay bypass: browser trying to decrypt raw captured {ciphertext, gate_wrapped_key} MUST fail!
+		if _, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 5, sealedRespAAD, sealedKeyAAD, rawCTBytes, rawGateWKBytes); err == nil {
+			t.Fatal("revoked browser decrypted raw gate-wrapped response bypassing DeliveryGate")
+		}
+		// DeliveryGateUnwrap denies revoked viewer and clears WrappedKey.
+		if deniedResp, err := DeliveryGateUnwrap(gatePriv, sealedKeyAAD, func(context.Context) error { return revoked }).Release(context.Background(), rawCapturedResp); !errors.Is(err, revoked) || deniedResp.WrappedKey != "" || deniedResp.Ciphertext != "" {
+			t.Fatalf("DeliveryGateUnwrap denied: resp=%+v err=%v, want %v with cleared fields", deniedResp, err, revoked)
+		}
+		// Wrong gate private key fails closed.
+		wrongGatePriv, _ := ecdh.P256().GenerateKey(rand.Reader)
+		if _, err := DeliveryGateUnwrap(wrongGatePriv, sealedKeyAAD, noopAuthorize).Release(context.Background(), rawCapturedResp); !errors.Is(err, ErrAuthentication) {
+			t.Fatalf("DeliveryGateUnwrap wrong gate key: got %v, want ErrAuthentication", err)
+		}
+		// Authorized DeliveryGateUnwrap strips outer gate layer and browser decrypts exact reply.
+		releasedResp, err := DeliveryGateUnwrap(gatePriv, sealedKeyAAD, noopAuthorize).Release(context.Background(), rawCapturedResp)
+		if err != nil || releasedResp.WrappedKey == "" {
+			t.Fatalf("DeliveryGateUnwrap authorized: resp=%+v err=%v", releasedResp, err)
+		}
+		unwrappedWKBytes, err := readerwire.DecodeBase64Strict(releasedResp.WrappedKey, 1024)
+		if err != nil {
+			t.Fatalf("decode browser wrapped_key: %v", err)
+		}
+		sealedPlain, err := readerwire.OpenE2EResponse(keys.G2BKey, keys.G2BIV, 5, sealedRespAAD, sealedKeyAAD, rawCTBytes, unwrappedWKBytes)
+		if err != nil {
+			t.Fatalf("browser decrypt after DeliveryGateUnwrap: %v", err)
+		}
+		var sealedDecoded struct {
+			OK  bool     `json:"ok"`
+			IDs []string `json:"ids"`
+		}
+		if err := json.Unmarshal(sealedPlain, &sealedDecoded); err != nil || !sealedDecoded.OK || len(sealedDecoded.IDs) != 1 {
+			t.Fatalf("unexpected sealed reply: %s err=%v", string(sealedPlain), err)
+		}
+
 		// Concurrent OpE2EHandshake and multiple OpE2ERequest frames demux cleanly on readerLoop.
 		var wg sync.WaitGroup
 		errCh := make(chan error, 5)
@@ -330,7 +388,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 	})
 
 	t.Run("E2E guest allows model-turn signing but rejects plaintext OpRequest with unauthorized", func(t *testing.T) {
-		c, _ := startRealE2EGuest(t, routerPriv, policyPub, bundleDigest, nil, nil)
+		c, _ := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, nil)
 		if err := c.Open(context.Background(), makeAssignment("e2e-no-plain", "alpha", "r1", "lease-no-plain", 1, vaultKey, ct), noopAuthorize); err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -349,7 +407,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		releaseReply := make(chan struct{})
 		var captureOnce sync.Once
 
-		c, _ := startRealE2EGuest(t, routerPriv, policyPub, bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
+		c, _ := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, func(frame []byte) ([][]byte, bool) {
 			var m map[string]any
 			if json.Unmarshal(frame, &m) == nil &&
 				m["op"] == readerwire.OpE2EHandshake &&
@@ -509,6 +567,11 @@ func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// DeliveryGate's P-256 private key is held ONLY by DeliveryGate — NEVER by Client, proxy, or browser!
+	gatePriv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	manifestAuthorityPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -523,7 +586,7 @@ func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
 	target := probes[1]
 	bundleDigest := "sha256:particle-alpha-release-2026"
 
-	client, proxy := startRealE2EGuest(t, routerPriv, policyPub, bundleDigest, nil, nil)
+	client, proxy := startRealE2EGuest(t, routerPriv, policyPub, gatePriv.PublicKey(), bundleDigest, nil, nil)
 	if err := client.Open(context.Background(), makeAssignment("interop-run", "alpha", "r1", "lease-interop", 9, vaultKey, ct), noopAuthorize); err != nil {
 		t.Fatalf("Open real confidential.PooledGuest: %v", err)
 	}
@@ -547,6 +610,10 @@ func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
 	// HTTP loopback server acting as:
 	//  - /handshake & /relay: the UNTRUSTED router calling client.E2EHandshake / client.E2ERelay
 	//  - /permit: the INDEPENDENT PolicyService signing E2EPermits with policyPriv (never seeing VM keys or plaintext replies!)
+	//  - DeliveryGate (inside /relay): holds gatePriv and strips outer gate layer ONLY when live authorization succeeds
+	var permitAADMu sync.Mutex
+	permitKeyAADs := make(map[e2eReqKey][]byte)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/handshake", func(w http.ResponseWriter, r *http.Request) {
 		var req E2EHandshakeRequest
@@ -602,6 +669,21 @@ func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
 			IssuedAtMS:    now - 1000,
 			ExpiresAtMS:   now + 30_000,
 		})
+		keyAAD := readerwire.E2EResponseKeyAAD(
+			binding.Vault,
+			binding.Revision,
+			binding.Lease,
+			binding.Generation,
+			req.E2ESessionID,
+			bundleDigest,
+			req.Seq,
+			digest,
+			nonce,
+		)
+		permitAADMu.Lock()
+		permitKeyAADs[e2eReqKey{sessionID: req.E2ESessionID, seq: req.Seq}] = keyAAD
+		permitAADMu.Unlock()
+
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(permit)
 	})
@@ -611,13 +693,41 @@ func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		resp, err := client.E2ERelay(r.Context(), req, noopAuthorize)
+		rawResp, err := client.E2ERelay(r.Context(), req, noopAuthorize)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
+		if rawResp.WrappedKey != "" {
+			permitAADMu.Lock()
+			keyAAD := permitKeyAADs[e2eReqKey{sessionID: req.E2ESessionID, seq: req.Seq}]
+			permitAADMu.Unlock()
+
+			// Simulate a HOSTILE RELAY capturing the raw wire {ciphertext, wrapped_key}
+			// (containing gate_wrapped_key) BEFORE DeliveryGate runs and forwarding THAT
+			// FULL CAPTURED RESPONSE directly to a revoked browser (bypassing DeliveryGate).
+			if r.URL.Query().Get("bypass_gate") == "1" {
+				revokedErr := errors.New("viewer revoked")
+				if denied, gateErr := DeliveryGateUnwrap(gatePriv, keyAAD, func(context.Context) error { return revokedErr }).Release(r.Context(), rawResp); !errors.Is(gateErr, revokedErr) || denied.WrappedKey != "" {
+					http.Error(w, "delivery gate failed to deny revoked viewer", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(rawResp)
+				return
+			}
+
+			resp, err := DeliveryGateUnwrap(gatePriv, keyAAD, noopAuthorize).Release(r.Context(), rawResp)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(rawResp)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -719,6 +829,46 @@ const readReply = await decryptResponse(session, {
 });
 if (!readReply.ok || typeof readReply.body !== "string") {
   throw new Error("unexpected read reply: " + JSON.stringify(readReply));
+}
+
+// 3. HOSTILE RELAY REGRESSION TEST: relay captures raw wire {ciphertext, wrapped_key}
+//    (containing gate_wrapped_key) BEFORE DeliveryGate runs and forwards THAT FULL
+//    CAPTURED RESPONSE directly to a revoked browser (bypassing DeliveryGate).
+//    The browser MUST fail cryptographically because it lacks DeliveryGate's private key!
+const nonce3 = globalThis.crypto.getRandomValues(new Uint8Array(16));
+const digest3 = await computeRequestDigest("read", handle, nonce3);
+const permit3 = await postJSON("/permit", {
+  viewer: "alice@example.com",
+  e2e_session_id: session.e2eSessionID,
+  operation: "read",
+  request_digest: bytesToHex(digest3),
+  seq: 3,
+  request_nonce: bytesToBase64(nonce3),
+});
+const enc3 = await encryptRequest(session, {
+  seq: 3,
+  permit: permit3,
+  value: handle,
+  sealResponse: true,
+});
+const hostileCapturedResp = await postJSON("/relay?bypass_gate=1", enc3);
+if (!hostileCapturedResp.ciphertext || !hostileCapturedResp.wrapped_key) {
+  throw new Error("expected hostile relay to forward full captured {ciphertext, wrapped_key}");
+}
+let bypassDecryptFailed = false;
+try {
+  await decryptResponse(session, {
+    seq: 3,
+    reqDigest: digest3,
+    reqNonce: nonce3,
+    ciphertext: hostileCapturedResp.ciphertext,
+    wrapped_key: hostileCapturedResp.wrapped_key,
+  });
+} catch (e) {
+  bypassDecryptFailed = true;
+}
+if (!bypassDecryptFailed) {
+  throw new Error("revoked browser decrypted hostile-relay captured {ciphertext, gate_wrapped_key} bypassing DeliveryGate!");
 }
 
 process.stdout.write(JSON.stringify({ handle, body_b64: readReply.body }));

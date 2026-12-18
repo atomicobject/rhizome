@@ -108,7 +108,6 @@ func (p *Pool) expireIdleClaims() {
 					s.claim = nil
 					s.guest = nil
 					s.guestSeq = 0
-					s.vault = ""
 					s.replacing = false
 					s.state = slotDestroying
 				}

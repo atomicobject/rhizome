@@ -63,7 +63,8 @@ func (p *Pool) releaseClaim(c *Claim) error {
 			s.claim = nil
 			s.guest = nil
 			s.guestSeq = 0
-			s.vault = ""
+			// Preserve s.vault until teardown completes so destroying and
+			// destroy-failed guests continue counting against team quotas.
 			s.replacing = false
 			s.state = slotDestroying
 			shouldDestroy = true
@@ -110,7 +111,8 @@ func (p *Pool) failBoot(hostID string, slotIdx int, expected slotState, guest ho
 			s.replacing = false
 			switch {
 			case guest != nil:
-				s.vault = ""
+				// Preserve s.vault while tearing down a partially-booted claim guest
+				// so it continues counting against team quotas until Close succeeds.
 				s.state = slotDestroying
 			case errors.Is(err, ErrSlotReserved):
 				// Preserve s.vault so uncertain reserved slots continue to count
@@ -168,7 +170,6 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault, releaseID string, re
 		if h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
 			s := &h.slots[slotIdx]
 			s.state = slotDestroying
-			s.vault = ""
 			s.replacing = false
 		}
 	} else if h == nil || h.state == HostStateUnhealthy || h.state == HostStateTerminating {
@@ -176,7 +177,6 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault, releaseID string, re
 		if h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
 			s := &h.slots[slotIdx]
 			s.state = slotDestroying
-			s.vault = ""
 			s.replacing = false
 		}
 	} else {
@@ -272,9 +272,12 @@ func (p *Pool) destroySlotGuest(hostID string, slotIdx int, guest hosted.Guest, 
 
 			p.mu.Lock()
 			if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) && h.slots[slotIdx].state == slotDestroying {
-				h.slots[slotIdx].state = slotFree
-				h.slots[slotIdx].guest = nil
-				h.slots[slotIdx].guestSeq = 0
+				s := &h.slots[slotIdx]
+				s.state = slotFree
+				s.guest = nil
+				s.guestSeq = 0
+				s.vault = ""
+				s.replacing = false
 			}
 			p.notifyLocked()
 			p.mu.Unlock()
@@ -298,9 +301,12 @@ func (p *Pool) destroySlotGuest(hostID string, slotIdx int, guest hosted.Guest, 
 
 	p.mu.Lock()
 	if h := p.hosts[hostID]; h != nil && slotIdx >= 0 && slotIdx < len(h.slots) && h.slots[slotIdx].state == slotDestroying {
-		h.slots[slotIdx].state = slotFree
-		h.slots[slotIdx].guest = nil
-		h.slots[slotIdx].guestSeq = 0
+		s := &h.slots[slotIdx]
+		s.state = slotFree
+		s.guest = nil
+		s.guestSeq = 0
+		s.vault = ""
+		s.replacing = false
 	}
 	p.notifyLocked()
 	p.mu.Unlock()

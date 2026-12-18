@@ -66,15 +66,17 @@ func validateAndCloneQuotaConfig(qc QuotaConfig) (QuotaConfig, error) {
 }
 
 // TeamUsage reports the compute resources currently attributed to a team,
-// including active claims, in-flight cold boots, and uncertain reserved slots.
+// including active claims, in-flight cold boots, uncertain reserved slots,
+// and slots whose guest teardown is in progress or failed.
 type TeamUsage struct {
-	Team          string
-	ActiveSlots   int
-	ClaimedSlots  int
-	PendingStarts int
-	ReservedSlots int
-	MemoryMiB     int
-	VCPUs         int
+	Team            string
+	ActiveSlots     int
+	ClaimedSlots    int
+	PendingStarts   int
+	ReservedSlots   int
+	DestroyingSlots int
+	MemoryMiB       int
+	VCPUs           int
 }
 
 func (p *Pool) teamForVault(vault string) string {
@@ -111,10 +113,12 @@ func (p *Pool) teamUsageLocked(team string) TeamUsage {
 				usage.PendingStarts++
 			case slotReserved:
 				usage.ReservedSlots++
+			case slotDestroying, slotDestroyFailed:
+				usage.DestroyingSlots++
 			}
 		}
 	}
-	usage.ActiveSlots = usage.ClaimedSlots + usage.PendingStarts + usage.ReservedSlots
+	usage.ActiveSlots = usage.ClaimedSlots + usage.PendingStarts + usage.ReservedSlots + usage.DestroyingSlots
 	memPerSlot := p.cfg.GuestSpec.MemMiB + p.cfg.GuestSpec.OverheadMiB
 	usage.MemoryMiB = usage.ActiveSlots * memPerSlot
 	usage.VCPUs = usage.ActiveSlots * p.cfg.GuestSpec.VCPUs

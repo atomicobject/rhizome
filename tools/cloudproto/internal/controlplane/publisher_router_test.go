@@ -111,7 +111,7 @@ func TestRouterBoundaryOpaqueCiphertextPermitChecksAndLimits(t *testing.T) {
 		RouterLimits{
 			MaxConcurrentPerParticle:        1,
 			MaxCiphertextBytes:              256,
-			MaxBytesPerSecPerParticle:       200,
+			MaxBytesPerSecPerParticle:       260,
 			MaxRequestsPerWindowPerParticle: 2,
 			RateWindow:                      time.Second,
 		},
@@ -215,11 +215,11 @@ func TestRouterBoundaryOpaqueCiphertextPermitChecksAndLimits(t *testing.T) {
 
 	// Advance past RateWindow: Particle A recovers, then verify MaxBytesPerSecPerParticle!
 	clk.Advance(2 * time.Second)
-	bigAllowed := bytes.Repeat([]byte("b"), 150) // <= 200 bytes/sec
+	bigAllowed := bytes.Repeat([]byte("b"), 150) // 150B req + 58B reply = 208B <= 260B/s
 	if _, err := router.Route(context.Background(), EncryptedEnvelope{Permit: permitA, Ciphertext: bigAllowed}); err != nil {
 		t.Fatalf("first 150B request after window reset: %v", err)
 	}
-	// Another 100B in same window -> 250 > 200 -> ErrRateLimitExceeded!
+	// Another 100B in same window -> 208 + 100 = 308 > 260 -> ErrRateLimitExceeded!
 	if _, err := router.Route(context.Background(), EncryptedEnvelope{Permit: permitA, Ciphertext: bytes.Repeat([]byte("c"), 100)}); !errors.Is(err, ErrRateLimitExceeded) {
 		t.Fatalf("bytes/sec quota exceeded: want ErrRateLimitExceeded, got %v", err)
 	}
@@ -360,5 +360,68 @@ func TestRouterDefaultDoesNotRetainObservedPayloads(t *testing.T) {
 	}
 	if got := router.InspectObservedPayloads(); len(got) != 0 {
 		t.Fatalf("default Router retained %d observed payloads, want 0", len(got))
+	}
+}
+
+func TestRouterByteLimitCountsReplyBytes(t *testing.T) {
+	clk := newTestClock(time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	_, policy, bindingA, _ := setupTwoParticles(t, clk)
+
+	largeReply := bytes.Repeat([]byte("R"), 400)
+	forwarder := funcForwarder{
+		fn: func(_ context.Context, assign Assignment, _ EncryptedEnvelope) (EncryptedReply, error) {
+			return EncryptedReply{
+				ParticleID:   assign.ParticleID,
+				AssignmentID: assign.AssignmentID,
+				Generation:   assign.Generation,
+				Ciphertext:   largeReply,
+			}, nil
+		},
+	}
+
+	router, err := NewRouter(
+		policy.PublicKey(),
+		policy,
+		forwarder,
+		RouterLimits{
+			MaxConcurrentPerParticle:        4,
+			MaxCiphertextBytes:              1024,
+			MaxBytesPerSecPerParticle:       500,
+			MaxRequestsPerWindowPerParticle: 64,
+			RateWindow:                      time.Second,
+		},
+		WithRouterClock(clk.Now),
+	)
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+
+	permit, err := policy.IssuePermit(context.Background(), PermitRequest{
+		Viewer:        "u1",
+		ParticleID:    bindingA.ParticleID,
+		SessionID:     "sess-reply-cap",
+		Operation:     "read",
+		RequestDigest: "sha256:rc1",
+		Seq:           1,
+		TTL:           10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("IssuePermit: %v", err)
+	}
+
+	// First tiny request (10B) + large reply (400B) = 410B <= 500B succeeds.
+	if _, err := router.Route(context.Background(), EncryptedEnvelope{
+		Permit:     permit,
+		Ciphertext: bytes.Repeat([]byte("q"), 10),
+	}); err != nil {
+		t.Fatalf("first Route: %v", err)
+	}
+
+	// Second tiny request (10B -> 420B admitted) + large reply (400B -> 820B > 500B) MUST fail with ErrRateLimitExceeded!
+	if _, err := router.Route(context.Background(), EncryptedEnvelope{
+		Permit:     permit,
+		Ciphertext: bytes.Repeat([]byte("q"), 10),
+	}); !errors.Is(err, ErrRateLimitExceeded) {
+		t.Fatalf("second Route exceeding reply byte budget: got %v, want ErrRateLimitExceeded", err)
 	}
 }

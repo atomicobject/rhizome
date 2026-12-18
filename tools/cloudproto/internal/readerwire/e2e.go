@@ -39,6 +39,8 @@ const (
 	domainE2EReqAAD      = "rhizome-e2e-req-aad-v1"
 	domainE2ERespAAD     = "rhizome-e2e-resp-aad-v1"
 	domainE2ERespWrapAAD = "rhizome-e2e-resp-key-aad-v1"
+	domainE2EGateWrap    = "rhizome-e2e-gate-wrap-v1"
+	domainE2EGateIV      = "rhizome-e2e-gate-iv-v1"
 	domainE2EPermit      = "rhizome-e2e-permit-v1"
 	domainE2EReqDigest   = "rhizome-e2e-req-digest-v1"
 	domainE2EManifest    = "rhizome-e2e-manifest-v1"

@@ -323,6 +323,213 @@ func TestTeamQuotaMemoryVCPUAndValidation(t *testing.T) {
 	_ = v1.Release()
 }
 
+func TestTeamQuotaCountsDestroyingSlotUntilCloseCompletes(t *testing.T) {
+	clk := newFakeClock(300)
+	guests := newGuestTracker(false)
+	provider := newFakeHostProvider(&HostCapacity{Slots: 4, MempoolMiB: 8192, VCPUs: 4}, false, "ready")
+
+	cfg := DefaultConfig()
+	cfg.Boot = guests.Boot
+	cfg.Provider = provider
+	cfg.Clock = clk.Now
+	cfg.Background = false
+	cfg.Floor = 1
+	cfg.MaxHosts = 1
+	cfg.SlotsPerHost = 4
+	cfg.TargetSpares = 0
+	cfg.Quota = QuotaConfig{
+		TeamForVault: teamFromPrefix,
+		TeamQuotas: map[string]TeamQuota{
+			"team-a": {MaxActiveSlots: 1},
+		},
+	}
+
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer func() {
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		guests.assertClean(t)
+	}()
+
+	ctx := context.Background()
+	if _, err := p.Maintain(ctx); err != nil {
+		t.Fatalf("Maintain: %v", err)
+	}
+
+	cA1, err := p.AcquireWithOptions(ctx, "team-a/v1", AcquireOptions{})
+	if err != nil {
+		t.Fatalf("Acquire team-a/v1: %v", err)
+	}
+	targetGuestID, _ := cA1.Guest().Recipient()
+
+	closeStarted := make(chan struct{})
+	unblockClose := make(chan struct{})
+	var closeOnce sync.Once
+	guests.setDestroyHook(func(guestID string) error {
+		if guestID == targetGuestID {
+			closeOnce.Do(func() {
+				close(closeStarted)
+				<-unblockClose
+			})
+		}
+		return nil
+	})
+
+	var (
+		releaseErr error
+		wg         sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		releaseErr = cA1.Release()
+	}()
+
+	<-closeStarted
+
+	memPerSlot := cfg.GuestSpec.MemMiB + cfg.GuestSpec.OverheadMiB
+	u := p.TeamUsage("team-a")
+	if u.DestroyingSlots != 1 || u.ClaimedSlots != 0 || u.ActiveSlots != 1 || u.MemoryMiB != memPerSlot || u.VCPUs != cfg.GuestSpec.VCPUs {
+		t.Fatalf("expected destroying slot counted in TeamUsage(team-a), got %+v", u)
+	}
+
+	if _, err := p.AcquireWithOptions(ctx, "team-a/v2", AcquireOptions{}); !errors.Is(err, ErrTeamQuotaExceeded) {
+		t.Fatalf("expected ErrTeamQuotaExceeded while team-a slot is destroying, got %v", err)
+	}
+	if _, err := p.AcquireWithOptions(ctx, "team-a/v1", AcquireOptions{Replacing: true}); !errors.Is(err, ErrTeamQuotaExceeded) {
+		t.Fatalf("expected destroying slot not to grant replacement headroom, got %v", err)
+	}
+
+	cB1, err := p.AcquireWithOptions(ctx, "team-b/v1", AcquireOptions{})
+	if err != nil {
+		t.Fatalf("Team B acquire while Team A is destroying: %v", err)
+	}
+
+	close(unblockClose)
+	wg.Wait()
+	if releaseErr != nil {
+		t.Fatalf("Release cA1: %v", releaseErr)
+	}
+
+	u = p.TeamUsage("team-a")
+	if u.DestroyingSlots != 0 || u.ActiveSlots != 0 || u.MemoryMiB != 0 || u.VCPUs != 0 {
+		t.Fatalf("expected zero usage for team-a after Close completes, got %+v", u)
+	}
+
+	cA2, err := p.AcquireWithOptions(ctx, "team-a/v2", AcquireOptions{})
+	if err != nil {
+		t.Fatalf("Acquire team-a/v2 after Close completed: %v", err)
+	}
+	if err := cA2.Release(); err != nil {
+		t.Fatalf("Release cA2: %v", err)
+	}
+	if err := cB1.Release(); err != nil {
+		t.Fatalf("Release cB1: %v", err)
+	}
+}
+
+func TestTeamQuotaCountsDestroyFailedSlotUntilReclaimed(t *testing.T) {
+	clk := newFakeClock(400)
+	guests := newGuestTracker(false)
+	provider := newFakeHostProvider(&HostCapacity{Slots: 4, MempoolMiB: 8192, VCPUs: 4}, false, "ready")
+
+	cfg := DefaultConfig()
+	cfg.Boot = guests.Boot
+	cfg.Provider = provider
+	cfg.Clock = clk.Now
+	cfg.Background = false
+	cfg.Floor = 1
+	cfg.MaxHosts = 1
+	cfg.SlotsPerHost = 4
+	cfg.TargetSpares = 0
+	cfg.Quota = QuotaConfig{
+		TeamForVault: teamFromPrefix,
+		TeamQuotas: map[string]TeamQuota{
+			"team-a": {MaxActiveSlots: 1},
+		},
+	}
+
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer func() {
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		guests.assertClean(t)
+	}()
+
+	ctx := context.Background()
+	if _, err := p.Maintain(ctx); err != nil {
+		t.Fatalf("Maintain: %v", err)
+	}
+
+	cA1, err := p.AcquireWithOptions(ctx, "team-a/v1", AcquireOptions{})
+	if err != nil {
+		t.Fatalf("Acquire team-a/v1: %v", err)
+	}
+
+	destroyErr := errors.New("guest stop timeout")
+	guests.setDestroyHook(func(_ string) error {
+		return destroyErr
+	})
+
+	if err := cA1.Release(); !errors.Is(err, destroyErr) {
+		t.Fatalf("expected destroyErr from Release, got %v", err)
+	}
+	if st := p.Stats(); st.DestroyFailedSlots != 1 {
+		t.Fatalf("DestroyFailedSlots = %d, want 1", st.DestroyFailedSlots)
+	}
+
+	memPerSlot := cfg.GuestSpec.MemMiB + cfg.GuestSpec.OverheadMiB
+	u := p.TeamUsage("team-a")
+	if u.DestroyingSlots != 1 || u.ClaimedSlots != 0 || u.ActiveSlots != 1 || u.MemoryMiB != memPerSlot || u.VCPUs != cfg.GuestSpec.VCPUs {
+		t.Fatalf("expected destroy-failed slot counted in TeamUsage(team-a), got %+v", u)
+	}
+
+	if _, err := p.AcquireWithOptions(ctx, "team-a/v2", AcquireOptions{}); !errors.Is(err, ErrTeamQuotaExceeded) {
+		t.Fatalf("expected ErrTeamQuotaExceeded while team-a slot is destroy-failed, got %v", err)
+	}
+	if _, err := p.AcquireWithOptions(ctx, "team-a/v1", AcquireOptions{Replacing: true}); !errors.Is(err, ErrTeamQuotaExceeded) {
+		t.Fatalf("expected destroy-failed slot not to grant replacement headroom, got %v", err)
+	}
+
+	cB1, err := p.AcquireWithOptions(ctx, "team-b/v1", AcquireOptions{})
+	if err != nil {
+		t.Fatalf("Team B acquire while Team A has destroy-failed slot: %v", err)
+	}
+
+	// Allow guest Close to succeed and reclaim via Maintain.
+	guests.setDestroyHook(nil)
+	if _, err := p.Maintain(ctx); err != nil {
+		t.Fatalf("Maintain retryFailedDestroys: %v", err)
+	}
+	if st := p.Stats(); st.DestroyFailedSlots != 0 {
+		t.Fatalf("DestroyFailedSlots after Maintain = %d, want 0", st.DestroyFailedSlots)
+	}
+
+	u = p.TeamUsage("team-a")
+	if u.DestroyingSlots != 0 || u.ActiveSlots != 0 || u.MemoryMiB != 0 || u.VCPUs != 0 {
+		t.Fatalf("expected zero usage for team-a after reclaim, got %+v", u)
+	}
+
+	cA2, err := p.AcquireWithOptions(ctx, "team-a/v2", AcquireOptions{})
+	if err != nil {
+		t.Fatalf("Acquire team-a/v2 after reclaim: %v", err)
+	}
+	if err := cA2.Release(); err != nil {
+		t.Fatalf("Release cA2: %v", err)
+	}
+	if err := cB1.Release(); err != nil {
+		t.Fatalf("Release cB1: %v", err)
+	}
+}
+
 func TestCrashLoopBackoffAndAutoPauseIsolation(t *testing.T) {
 	clk := newFakeClock(1000)
 	guests := newGuestTracker(false)

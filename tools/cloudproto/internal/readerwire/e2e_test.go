@@ -282,3 +282,114 @@ func TestE2EReleaseManifestAndAttestCommitment(t *testing.T) {
 		t.Fatal("attest commitment did not bind bundle digest")
 	}
 }
+
+func TestSealAndOpenForDeliveryGate(t *testing.T) {
+	gatePriv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongGatePriv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x25519Priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var g2bKey [32]byte
+	var g2bIV [12]byte
+	var reqNonce [16]byte
+	_, _ = rand.Read(g2bKey[:])
+	_, _ = rand.Read(g2bIV[:])
+	_, _ = rand.Read(reqNonce[:])
+	reqDigest := E2ERequestDigest(ActionRead, "n_0007", reqNonce)
+
+	respAAD := E2EResponseAAD("alpha", "r1", "lease-1", 2, "e2e-gate-1", DefaultBundleDigest, 9, reqDigest, reqNonce)
+	keyAAD := E2EResponseKeyAAD("alpha", "r1", "lease-1", 2, "e2e-gate-1", DefaultBundleDigest, 9, reqDigest, reqNonce)
+	plain := []byte(`{"ok":true,"revision":"r1","body":"c2VjcmV0LW5vdGU="}`)
+
+	sealedCT, browserWrapped, err := SealE2EResponseWithWrappedKey(g2bKey, g2bIV, 9, respAAD, keyAAD, plain)
+	if err != nil {
+		t.Fatalf("SealE2EResponseWithWrappedKey: %v", err)
+	}
+
+	gateWrapped, err := SealForDeliveryGate(gatePriv.PublicKey(), keyAAD, browserWrapped)
+	if err != nil {
+		t.Fatalf("SealForDeliveryGate: %v", err)
+	}
+	// 65B ephemeral P-256 pubkey + (32B DEK + 16B inner GCM tag) + 16B outer GCM tag = 129 bytes.
+	if wantLen := E2EP256PublicKeySize + len(browserWrapped) + 16; len(gateWrapped) != wantLen {
+		t.Fatalf("gateWrapped length = %d, want %d", len(gateWrapped), wantLen)
+	}
+
+	// Fresh ephemeral keypair per seal produces distinct ciphertexts.
+	gateWrapped2, err := SealForDeliveryGate(gatePriv.PublicKey(), keyAAD, browserWrapped)
+	if err != nil {
+		t.Fatalf("second SealForDeliveryGate: %v", err)
+	}
+	if bytes.Equal(gateWrapped, gateWrapped2) {
+		t.Fatal("two SealForDeliveryGate calls produced identical output")
+	}
+
+	// Direct browser unwrap WITHOUT DeliveryGate private key MUST fail!
+	if _, err := OpenE2EResponse(g2bKey, g2bIV, 9, respAAD, keyAAD, sealedCT, gateWrapped); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("browser decrypted gate-wrapped key directly without DeliveryGate: %v", err)
+	}
+
+	// Wrong DeliveryGate private key MUST fail.
+	if _, err := OpenForDeliveryGate(wrongGatePriv, keyAAD, gateWrapped); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("wrong gate key accepted: %v", err)
+	}
+
+	// Mismatched AAD MUST fail.
+	wrongKeyAAD := E2EResponseKeyAAD("alpha", "r1", "lease-1", 2, "e2e-gate-1", DefaultBundleDigest, 10, reqDigest, reqNonce)
+	if _, err := OpenForDeliveryGate(gatePriv, wrongKeyAAD, gateWrapped); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("wrong AAD accepted: %v", err)
+	}
+
+	// Tampered ephemeral pubkey, tampered ciphertext, or truncated input MUST fail.
+	tamperedPub := append([]byte(nil), gateWrapped...)
+	tamperedPub[10] ^= 0x01
+	if _, err := OpenForDeliveryGate(gatePriv, keyAAD, tamperedPub); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("tampered ephPub accepted: %v", err)
+	}
+	tamperedCT := append([]byte(nil), gateWrapped...)
+	tamperedCT[len(tamperedCT)-1] ^= 0x80
+	if _, err := OpenForDeliveryGate(gatePriv, keyAAD, tamperedCT); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("tampered ct accepted: %v", err)
+	}
+	if _, err := OpenForDeliveryGate(gatePriv, keyAAD, gateWrapped[:E2EP256PublicKeySize+16]); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("truncated gateWrapped accepted: %v", err)
+	}
+
+	// Invalid key / empty input rejected with ErrInvalidInput.
+	if _, err := SealForDeliveryGate(nil, keyAAD, browserWrapped); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("nil gate pub: got %v want ErrInvalidInput", err)
+	}
+	if _, err := SealForDeliveryGate(x25519Priv.PublicKey(), keyAAD, browserWrapped); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("x25519 gate pub: got %v want ErrInvalidInput", err)
+	}
+	if _, err := SealForDeliveryGate(gatePriv.PublicKey(), keyAAD, nil); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("empty browserWrapped: got %v want ErrInvalidInput", err)
+	}
+	if _, err := OpenForDeliveryGate(nil, keyAAD, gateWrapped); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("nil gate priv: got %v want ErrInvalidInput", err)
+	}
+	if _, err := OpenForDeliveryGate(x25519Priv, keyAAD, gateWrapped); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("x25519 gate priv: got %v want ErrInvalidInput", err)
+	}
+
+	// Authorized DeliveryGate unwraps browserWrappedKey; browser then decrypts exact plaintext.
+	unwrapped, err := OpenForDeliveryGate(gatePriv, keyAAD, gateWrapped)
+	if err != nil {
+		t.Fatalf("OpenForDeliveryGate valid: %v", err)
+	}
+	if !bytes.Equal(unwrapped, browserWrapped) {
+		t.Fatal("unwrapped browserWrappedKey does not match original")
+	}
+	gotPlain, err := OpenE2EResponse(g2bKey, g2bIV, 9, respAAD, keyAAD, sealedCT, unwrapped)
+	if err != nil || !bytes.Equal(gotPlain, plain) {
+		t.Fatalf("browser decrypt after gate unwrap: got %q err=%v", gotPlain, err)
+	}
+}

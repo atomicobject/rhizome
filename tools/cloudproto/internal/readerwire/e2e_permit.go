@@ -1,11 +1,15 @@
 package readerwire
 
 import (
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 )
 
 // E2EPermitParams are the decoded, verified fields of a policy-signed E2E permit.
@@ -255,4 +259,112 @@ func OpenE2EResponse(g2bKey [32]byte, g2bIV [12]byte, seq uint64, respAAD, respK
 	}
 	bodyNonce := DeriveE2ENonce(g2bIV, DirE2EG2B, seq)
 	return OpenAESGCM(key, bodyNonce, ciphertext, respAAD)
+}
+
+func deriveGateWrapMaterial(sharedSecret, ephPubBytes, gatePubBytes, aad []byte) ([32]byte, [12]byte, error) {
+	var (
+		wrapAES [32]byte
+		wrapIV  [12]byte
+	)
+	if len(sharedSecret) != 32 || len(ephPubBytes) != E2EP256PublicKeySize || len(gatePubBytes) != E2EP256PublicKeySize {
+		return wrapAES, wrapIV, fmt.Errorf("%w: invalid delivery gate wrap inputs", ErrInvalidInput)
+	}
+	h := sha256.New()
+	_, _ = h.Write(ephPubBytes)
+	_, _ = h.Write(gatePubBytes)
+	_, _ = h.Write(aad)
+	salt := h.Sum(nil)
+	defer ZeroBytes(salt)
+
+	aesBytes, err := hkdf.Key(sha256.New, sharedSecret, salt, domainE2EGateWrap, 32)
+	if err != nil {
+		return wrapAES, wrapIV, err
+	}
+	ivBytes, err := hkdf.Key(sha256.New, sharedSecret, salt, domainE2EGateIV, 12)
+	if err != nil {
+		ZeroBytes(aesBytes)
+		return wrapAES, wrapIV, err
+	}
+	copy(wrapAES[:], aesBytes)
+	copy(wrapIV[:], ivBytes)
+	ZeroBytes(aesBytes)
+	ZeroBytes(ivBytes)
+	return wrapAES, wrapIV, nil
+}
+
+// SealForDeliveryGate double-wraps browserWrappedKey to the trusted
+// DeliveryGate's P-256 ECDH public key using ephemeral ECDH + HKDF-SHA256 +
+// AES-256-GCM bound to aad. Returns ephPub(65B uncompressed P-256) || ct.
+// An untrusted relay capturing the wire response cannot bypass DeliveryGate,
+// while DeliveryGate itself still cannot decrypt the reply plaintext because
+// browserWrappedKey remains encrypted under G2BKey.
+func SealForDeliveryGate(gatePub *ecdh.PublicKey, aad, browserWrappedKey []byte) ([]byte, error) {
+	if gatePub == nil || gatePub.Curve() != ecdh.P256() || len(browserWrappedKey) == 0 {
+		return nil, fmt.Errorf("%w: P-256 delivery gate public key and wrapped key required", ErrInvalidInput)
+	}
+	eph, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := eph.ECDH(gatePub)
+	if err != nil {
+		return nil, fmt.Errorf("%w: delivery gate ecdh: %v", ErrInvalidInput, err)
+	}
+	defer ZeroBytes(shared)
+
+	ephPubBytes := eph.PublicKey().Bytes()
+	gatePubBytes := gatePub.Bytes()
+	wrapAES, wrapIV, err := deriveGateWrapMaterial(shared, ephPubBytes, gatePubBytes, aad)
+	if err != nil {
+		return nil, err
+	}
+	defer ZeroBytes(wrapAES[:])
+	defer ZeroBytes(wrapIV[:])
+
+	ct, err := SealAESGCM(wrapAES, wrapIV, browserWrappedKey, aad)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, len(ephPubBytes)+len(ct))
+	copy(out, ephPubBytes)
+	copy(out[len(ephPubBytes):], ct)
+	return out, nil
+}
+
+// OpenForDeliveryGate strips the outer DeliveryGate ECDH + AES-256-GCM layer
+// using DeliveryGate's P-256 private key, returning browserWrappedKey for
+// release to an authorized viewer. Fails closed on wrong gate key, tampered
+// bytes, or mismatched aad.
+func OpenForDeliveryGate(gatePriv *ecdh.PrivateKey, aad, gateWrappedKey []byte) ([]byte, error) {
+	if gatePriv == nil || gatePriv.Curve() != ecdh.P256() {
+		return nil, fmt.Errorf("%w: P-256 delivery gate private key required", ErrInvalidInput)
+	}
+	if len(gateWrappedKey) <= E2EP256PublicKeySize+16 {
+		return nil, ErrAuthFailed
+	}
+	ephPubBytes := gateWrappedKey[:E2EP256PublicKeySize]
+	ct := gateWrappedKey[E2EP256PublicKeySize:]
+	ephPub, err := ParseP256ECDHPublicKeyRaw(ephPubBytes)
+	if err != nil {
+		return nil, ErrAuthFailed
+	}
+	shared, err := gatePriv.ECDH(ephPub)
+	if err != nil {
+		return nil, ErrAuthFailed
+	}
+	defer ZeroBytes(shared)
+
+	gatePubBytes := gatePriv.PublicKey().Bytes()
+	wrapAES, wrapIV, err := deriveGateWrapMaterial(shared, ephPubBytes, gatePubBytes, aad)
+	if err != nil {
+		return nil, ErrAuthFailed
+	}
+	defer ZeroBytes(wrapAES[:])
+	defer ZeroBytes(wrapIV[:])
+
+	plain, err := OpenAESGCM(wrapAES, wrapIV, ct, aad)
+	if err != nil || len(plain) == 0 {
+		return nil, ErrAuthFailed
+	}
+	return plain, nil
 }

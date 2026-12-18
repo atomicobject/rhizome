@@ -2,6 +2,8 @@ package readerclient
 
 import (
 	"context"
+	"crypto/ecdh"
+	"encoding/base64"
 	"fmt"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
@@ -39,7 +41,9 @@ type E2ERelayRequest struct {
 
 // E2ERelayResponse is an opaque VM-to-browser ciphertext frame returned through
 // the router. In sealed-envelope mode, WrappedKey carries the per-response DEK
-// encrypted to the browser so a DeliveryGate can withhold it on revocation.
+// wrapped first to the browser (under G2BKey) and then to DeliveryGate's P-256
+// ECDH public key so only DeliveryGate can strip the outer gate layer after
+// live authorization succeeds.
 type E2ERelayResponse struct {
 	Lease        string `json:"lease"`
 	SessionID    string `json:"session_id"`
@@ -71,6 +75,55 @@ func (g authorizeDeliveryGate) Release(ctx context.Context, resp E2ERelayRespons
 	if err := g.check(ctx); err != nil {
 		return E2ERelayResponse{}, err
 	}
+	return resp, nil
+}
+
+type unwrappingDeliveryGate struct {
+	check      hosted.Authorize
+	gatePriv   *ecdh.PrivateKey
+	respKeyAAD []byte
+}
+
+// DeliveryGateUnwrap constructs a DeliveryGate that checks live authorization
+// and, only if authorized, strips the outer DeliveryGate ECDH+AES-256-GCM layer
+// from resp.WrappedKey using gatePriv and respKeyAAD to recover the
+// browser-wrapped DEK. On any denial or unwrap error, WrappedKey is cleared and
+// an empty E2ERelayResponse is returned.
+func DeliveryGateUnwrap(gatePriv *ecdh.PrivateKey, respKeyAAD []byte, check hosted.Authorize) DeliveryGate {
+	return unwrappingDeliveryGate{
+		check:      check,
+		gatePriv:   gatePriv,
+		respKeyAAD: append([]byte(nil), respKeyAAD...),
+	}
+}
+
+func (g unwrappingDeliveryGate) Release(ctx context.Context, resp E2ERelayResponse) (E2ERelayResponse, error) {
+	if g.check == nil {
+		return E2ERelayResponse{}, fmt.Errorf("%w: authorize callback is required", ErrInvalidInput)
+	}
+	if g.gatePriv == nil || g.gatePriv.Curve() != ecdh.P256() {
+		return E2ERelayResponse{}, fmt.Errorf("%w: P-256 delivery gate private key is required", ErrInvalidInput)
+	}
+	if err := g.check(ctx); err != nil {
+		resp.WrappedKey = ""
+		resp.Ciphertext = ""
+		return E2ERelayResponse{}, err
+	}
+	if resp.WrappedKey == "" {
+		return E2ERelayResponse{}, fmt.Errorf("%w: sealed response missing wrapped_key", ErrInvalidInput)
+	}
+	gateWrapped, err := readerwire.DecodeBase64Strict(resp.WrappedKey, 1024)
+	if err != nil {
+		resp.WrappedKey = ""
+		return E2ERelayResponse{}, authErr("malformed base64 gate wrapped_key")
+	}
+	browserWrapped, err := readerwire.OpenForDeliveryGate(g.gatePriv, g.respKeyAAD, gateWrapped)
+	if err != nil {
+		resp.WrappedKey = ""
+		return E2ERelayResponse{}, authErr("delivery gate unwrap failed")
+	}
+	defer readerwire.ZeroBytes(browserWrapped)
+	resp.WrappedKey = base64.StdEncoding.EncodeToString(browserWrapped)
 	return resp, nil
 }
 

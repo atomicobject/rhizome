@@ -265,7 +265,6 @@ func (p *Pool) CloseWithOptions(ctx context.Context, opts CloseOptions) error {
 				s.claim = nil
 				s.guest = nil
 				s.guestSeq = 0
-				s.vault = ""
 				s.replacing = false
 				s.state = slotDestroying
 				if c != nil {

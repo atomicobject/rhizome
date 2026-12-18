@@ -1386,3 +1386,151 @@ func TestImmutableStoreDefaultRetentionFloor(t *testing.T) {
 		t.Fatalf("long RetentionUntil = %v, want %v", longRec.RetentionUntil, longerUntil)
 	}
 }
+
+// TestLostReplyPreservesPendingAcrossBlockedExecAndRecovers verifies that when
+// Save loses its commit reply after the manifest durably committed, subsequent
+// Exec calls and Save calls under a different opID fail with
+// ErrPendingCommitUncertain without mutating SQLite or clearing the pending
+// commit, allowing the caller to retry the original opID and resume saving.
+func TestLostReplyPreservesPendingAcrossBlockedExecAndRecovers(t *testing.T) {
+	ctx := t.Context()
+	h := newTestHarness(t, "particle-lost-reply-guard", 24*time.Hour)
+
+	errReplyLost := errors.New("simulated network error: reply lost")
+	var dropOp2Once atomic.Bool
+	dropOp2Once.Store(true)
+	var serverOp2Receipt CommitReceipt
+
+	flakyCommit := func(ctx context.Context, req CommitRequest) (CommitReceipt, error) {
+		receipt, err := h.manifest.CommitWrite(ctx, req)
+		if err != nil {
+			return CommitReceipt{}, err
+		}
+		if req.OpID == "op-2" && dropOp2Once.CompareAndSwap(true, false) {
+			serverOp2Receipt = receipt
+			return CommitReceipt{}, errReplyLost
+		}
+		return receipt, nil
+	}
+
+	vm := h.openVM("vm-1", 1, h.genesisBlob, flakyCommit)
+
+	// 1. Commit rev 1 (op-1) cleanly.
+	if _, err := vm.Exec(ctx, `INSERT INTO reports(id, title) VALUES ('r1', 'rev-1')`); err != nil {
+		t.Fatalf("exec rev 1: %v", err)
+	}
+	r1, err := vm.Save(ctx, "op-1")
+	if err != nil {
+		t.Fatalf("save op-1: %v", err)
+	}
+	if r1.Seq != 1 || r1.AlreadyCommitted {
+		t.Fatalf("unexpected r1 receipt: %+v", r1)
+	}
+
+	// 2. Mutate via Exec, then Save("op-2") where CommitWrite commits on the
+	// manifest but the reply is lost.
+	if _, err := vm.Exec(ctx, `INSERT INTO reports(id, title) VALUES ('r2', 'rev-2')`); err != nil {
+		t.Fatalf("exec rev 2: %v", err)
+	}
+	if _, err := vm.Save(ctx, "op-2"); !errors.Is(err, errReplyLost) {
+		t.Fatalf("save op-2: got %v, want %v", err, errReplyLost)
+	}
+	if _, baseSeq, _, _ := vm.Head(); baseSeq != 1 {
+		t.Fatalf("expected VM local head to remain at seq=1 after lost reply, got %d", baseSeq)
+	}
+
+	// 3. Exec while pending commit is uncertain MUST fail with ErrPendingCommitUncertain
+	// without mutating local SQLite or clearing the pending commit.
+	if _, err := vm.Exec(ctx, `INSERT INTO reports(id, title) VALUES ('r_blocked', 'must-not-insert')`); !errors.Is(err, ErrPendingCommitUncertain) {
+		t.Fatalf("exec during uncertain pending commit: got %v, want ErrPendingCommitUncertain", err)
+	}
+	if got := h.reportTitles(vm); !reflect.DeepEqual(got, []string{"genesis-report", "rev-1", "rev-2"}) {
+		t.Fatalf("blocked exec mutated local SQLite: got %v, want [genesis-report rev-1 rev-2]", got)
+	}
+
+	// 4. Save under a different opID MUST fail with ErrPendingCommitUncertain
+	// without clearing the pending commit.
+	if _, err := vm.Save(ctx, "op-3"); !errors.Is(err, ErrPendingCommitUncertain) {
+		t.Fatalf("save op-3 during uncertain pending commit: got %v, want ErrPendingCommitUncertain", err)
+	}
+
+	// 5. Retry Save("op-2") -> MUST succeed with AlreadyCommitted=true, Seq=2,
+	// advancing VM head.
+	r2, err := vm.Save(ctx, "op-2")
+	if err != nil {
+		t.Fatalf("retry save op-2: %v", err)
+	}
+	if !r2.AlreadyCommitted || r2.Seq != 2 {
+		t.Fatalf("unexpected retry receipt r2: %+v", r2)
+	}
+	wantR2 := serverOp2Receipt
+	wantR2.AlreadyCommitted = true
+	if r2 != wantR2 {
+		t.Fatalf("retry receipt mismatch:\n got: %+v\nwant: %+v", r2, wantR2)
+	}
+	if _, baseSeq, baseDigest, baseVer := vm.Head(); baseSeq != 2 || baseDigest != r2.Digest || baseVer != r2.VersionID {
+		t.Fatalf("VM head did not advance after op-2 recovery: seq=%d digest=%s ver=%s", baseSeq, baseDigest, baseVer)
+	}
+
+	// 6. Now Exec (new row) and Save("op-3") -> MUST succeed cleanly with Seq=3.
+	if _, err := vm.Exec(ctx, `INSERT INTO reports(id, title) VALUES ('r3', 'rev-3')`); err != nil {
+		t.Fatalf("exec rev 3 after recovery: %v", err)
+	}
+	r3, err := vm.Save(ctx, "op-3")
+	if err != nil {
+		t.Fatalf("save op-3 after recovery: %v", err)
+	}
+	if r3.Seq != 3 || r3.AlreadyCommitted || r3.ParentDigest != r2.Digest {
+		t.Fatalf("unexpected r3 receipt: %+v", r3)
+	}
+	if err := vm.VerifyIntegrity(ctx); err != nil {
+		t.Fatalf("vm integrity check after op-3: %v", err)
+	}
+
+	// Verify durable blob for seq=3 decrypts cleanly and contains exact committed rows.
+	blob3, err := h.store.GetObject(h.particleID, r3.VersionID)
+	if err != nil {
+		t.Fatalf("get seq=3 blob: %v", err)
+	}
+	reader := h.openVM("vm-reader", 0, blob3, nil)
+	if got := h.reportTitles(reader); !reflect.DeepEqual(got, []string{"genesis-report", "rev-1", "rev-2", "rev-3"}) {
+		t.Fatalf("final durable rows = %v, want [genesis-report rev-1 rev-2 rev-3]", got)
+	}
+}
+
+// TestOpenAndReloadRejectStaleSnapshotsAgainstManifestHead verifies that both
+// OpenEncryptedSQLiteVM and ReloadFromBlob enforce manifest head matching at
+// the load boundary, preventing stale reads or backward reloads.
+func TestOpenAndReloadRejectStaleSnapshotsAgainstManifestHead(t *testing.T) {
+	ctx := context.Background()
+	h := newTestHarness(t, "particle-stale-open", 0)
+
+	vm1 := h.openVM("vm-1", 1, h.genesisBlob, nil)
+	if _, err := vm1.Exec(ctx, `INSERT INTO reports(id, title) VALUES ('r1', 'rev-1')`); err != nil {
+		t.Fatalf("exec rev 1: %v", err)
+	}
+	r1, err := vm1.Save(ctx, "op-stale-check-1")
+	if err != nil {
+		t.Fatalf("save rev 1: %v", err)
+	}
+	if r1.Seq != 1 {
+		t.Fatalf("seq = %d, want 1", r1.Seq)
+	}
+
+	// Attempting to open a VM directly on the retained genesis blob after rev 1 committed MUST fail.
+	if _, err := OpenEncryptedSQLiteVM(ctx, VMConfig{
+		ParticleID: h.particleID,
+		VMID:       "v-stale",
+		Epoch:      1,
+		Store:      h.store,
+		Manifest:   h.manifest,
+		Keys:       h.keys,
+	}, h.genesisBlob, h.genesisDEK); !errors.Is(err, ErrRollbackDetected) {
+		t.Fatalf("OpenEncryptedSQLiteVM on stale genesis blob: got %v, want ErrRollbackDetected", err)
+	}
+
+	// Attempting to reload an active VM backward onto genesis blob MUST also fail.
+	if err := vm1.ReloadFromBlob(ctx, h.genesisBlob, h.genesisDEK); !errors.Is(err, ErrRollbackDetected) {
+		t.Fatalf("ReloadFromBlob backward to genesis blob: got %v, want ErrRollbackDetected", err)
+	}
+}

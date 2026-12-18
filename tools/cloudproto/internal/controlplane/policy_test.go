@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -641,5 +642,55 @@ func TestDeliveryGateReleaseDecryptionKeyE2E(t *testing.T) {
 	}
 	if unwrapCalls != prevCalls {
 		t.Fatal("unwrapFn must not be invoked for revoked viewer")
+	}
+}
+
+func TestBrowserOriginNormalizationRejectsEquivalentAndInvalidOrigins(t *testing.T) {
+	clk := newTestClock(time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	releaseAuth, policy, _, _ := setupTwoParticles(t, clk)
+
+	// Invalid origins (paths, queries, fragments, userinfo, non-http(s) schemes) MUST be rejected.
+	for _, bad := range []string{
+		"https://c.particles.example/app",
+		"https://c.particles.example/?x=1",
+		"https://c.particles.example#frag",
+		"https://user@c.particles.example",
+		"javascript:alert(1)",
+		"https://c.particles.example:99999",
+		" https://c.particles.example",
+	} {
+		if _, err := NormalizeBrowserOrigin(bad); !errors.Is(err, ErrInvalidArgument) {
+			t.Fatalf("NormalizeBrowserOrigin(%q): got %v, want ErrInvalidArgument", bad, err)
+		}
+	}
+
+	// Equivalent origins (default port :443, uppercase host/scheme) MUST collide with particle-a.
+	for i, equiv := range []string{
+		"https://a.particles.example:443",
+		"HTTPS://A.PARTICLES.EXAMPLE",
+		"HTTPS://A.PARTICLES.EXAMPLE:443",
+	} {
+		pid := ParticleID(fmt.Sprintf("particle-equiv-%d", i))
+		b := ParticleBinding{
+			ParticleID:    pid,
+			KeyARN:        fmt.Sprintf("arn:aws:kms:us-east-1:111122223333:key/equiv-%d", i),
+			DBBinding:     fmt.Sprintf("s3://bucket/equiv-%d.sqlite", i),
+			BrowserOrigin: equiv,
+		}
+		rel := ReleaseTuple{
+			ParticleID:    pid,
+			BundleDigest:  "sha256:bundle-equiv",
+			Capabilities:  []Capability{CapReadDB},
+			KeyARN:        b.KeyARN,
+			DBBinding:     b.DBBinding,
+			BrowserOrigin: b.BrowserOrigin,
+		}
+		approval, err := releaseAuth.SignRelease(rel, clk.Now())
+		if err != nil {
+			t.Fatalf("SignRelease(%q): %v", equiv, err)
+		}
+		if err := policy.RegisterParticle(b, approval, []Capability{CapReadDB}, []ViewerID{"u1"}, AssignmentID(fmt.Sprintf("assign-equiv-%d", i))); !errors.Is(err, ErrDuplicateOrigin) {
+			t.Fatalf("RegisterParticle(%q): got %v, want ErrDuplicateOrigin", equiv, err)
+		}
 	}
 }

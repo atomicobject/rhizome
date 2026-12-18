@@ -14,8 +14,14 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-// ErrVMCrashed indicates an operation was attempted on a crashed or closed VM.
-var ErrVMCrashed = errors.New("writestore: vm is crashed or closed")
+var (
+	// ErrVMCrashed indicates an operation was attempted on a crashed or closed VM.
+	ErrVMCrashed = errors.New("writestore: vm is crashed or closed")
+	// ErrPendingCommitUncertain indicates a prior Save had an unresolved outcome
+	// (such as a lost acknowledgment) and must be retried with the same opID or
+	// cleared via ReloadFromBlob before further mutations or new saves.
+	ErrPendingCommitUncertain = errors.New("writestore: pending save outcome unresolved; retry pending opID or reload before further mutations")
+)
 
 // VMConfig configures an EncryptedSQLiteVM instance.
 type VMConfig struct {
@@ -80,6 +86,9 @@ func OpenEncryptedSQLiteVM(ctx context.Context, cfg VMConfig, blob BlobRecord, d
 	if len(blob.Ciphertext) == 0 || sha256Hex(blob.Ciphertext) != blob.Digest {
 		return nil, fmt.Errorf("%w: blob ciphertext sha256 mismatch", ErrBlobCorrupted)
 	}
+	if err := verifyBlobMatchesManifestHead(ctx, cfg.Manifest, cfg.ParticleID, blob); err != nil {
+		return nil, err
+	}
 
 	plainDB, err := OpenSQLiteBytes(blob.ParticleID, blob.Seq, blob.ParentDigest, dek, blob.Ciphertext)
 	if err != nil {
@@ -130,6 +139,18 @@ func OpenEncryptedSQLiteVM(ctx context.Context, cfg VMConfig, blob BlobRecord, d
 	}, nil
 }
 
+func verifyBlobMatchesManifestHead(ctx context.Context, manifest *ManifestService, particleID string, blob BlobRecord) error {
+	head, err := manifest.ReadManifest(ctx, particleID)
+	if err != nil {
+		return err
+	}
+	if blob.Seq != head.Seq || blob.Digest != head.Digest || blob.VersionID != head.VersionID {
+		return fmt.Errorf("%w: offered snapshot (seq=%d version=%s digest=%s) does not match manifest head (seq=%d version=%s digest=%s)",
+			ErrRollbackDetected, blob.Seq, blob.VersionID, blob.Digest, head.Seq, head.VersionID, head.Digest)
+	}
+	return nil
+}
+
 func openVMSQLite(ctx context.Context, dbPath string) (*sql.DB, error) {
 	dsn := buildSQLiteFileDSN(dbPath, "_busy_timeout=5000&_journal_mode=DELETE&_synchronous=FULL&_foreign_keys=on")
 	db, err := sql.Open("sqlite3", dsn)
@@ -158,6 +179,9 @@ func (v *EncryptedSQLiteVM) ReloadFromBlob(ctx context.Context, blob BlobRecord,
 	}
 	if len(blob.Ciphertext) == 0 || sha256Hex(blob.Ciphertext) != blob.Digest {
 		return fmt.Errorf("%w: blob ciphertext sha256 mismatch", ErrBlobCorrupted)
+	}
+	if err := verifyBlobMatchesManifestHead(ctx, v.manifest, v.particleID, blob); err != nil {
+		return err
 	}
 	plainDB, err := OpenSQLiteBytes(blob.ParticleID, blob.Seq, blob.ParentDigest, dek, blob.Ciphertext)
 	if err != nil {
@@ -215,12 +239,17 @@ func (v *EncryptedSQLiteVM) Head() (epoch, baseSeq int64, baseDigest, baseVersio
 }
 
 // Exec executes a SQL statement against the VM's local ephemeral SQLite DB.
-// Mutations are local/uncommitted until Save succeeds.
+// Mutations are local/uncommitted until Save succeeds. If a prior Save outcome
+// is unresolved, Exec fails with ErrPendingCommitUncertain so local state
+// cannot diverge from the pending commit.
 func (v *EncryptedSQLiteVM) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.crashed || v.closed {
 		return nil, ErrVMCrashed
+	}
+	if v.pending != nil {
+		return nil, fmt.Errorf("%w: pending op %q", ErrPendingCommitUncertain, v.pending.req.OpID)
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -230,7 +259,6 @@ func (v *EncryptedSQLiteVM) Exec(ctx context.Context, query string, args ...any)
 		return nil, err
 	}
 	v.dirty = true
-	v.pending = nil
 	return res, nil
 }
 
@@ -309,7 +337,10 @@ func (v *EncryptedSQLiteVM) Save(ctx context.Context, opID string) (CommitReceip
 	}
 
 	var req CommitRequest
-	if v.pending != nil && v.pending.opID == opID {
+	if v.pending != nil {
+		if v.pending.req.OpID != opID {
+			return CommitReceipt{}, fmt.Errorf("%w: pending op %q must be resolved before saving %q", ErrPendingCommitUncertain, v.pending.req.OpID, opID)
+		}
 		// Retry an in-flight commit with the exact same uploaded blob and OpID.
 		req = v.pending.req
 	} else {

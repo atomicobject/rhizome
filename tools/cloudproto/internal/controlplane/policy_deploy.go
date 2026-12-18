@@ -78,6 +78,11 @@ func (p *PolicyService) RegisterParticle(
 	if err := binding.Validate(); err != nil {
 		return err
 	}
+	normOrigin, err := NormalizeBrowserOrigin(binding.BrowserOrigin)
+	if err != nil {
+		return err
+	}
+	binding.BrowserOrigin = normOrigin
 	if strings.TrimSpace(string(initialAssignment)) == "" {
 		return fmt.Errorf("%w: empty initial assignment_id", ErrInvalidArgument)
 	}
@@ -107,8 +112,8 @@ func (p *PolicyService) RegisterParticle(
 	if _, exists := p.bindings[binding.ParticleID]; exists {
 		return ErrParticleAlreadyRegistered
 	}
-	if owner, used := p.origins[binding.BrowserOrigin]; used && owner != binding.ParticleID {
-		return fmt.Errorf("%w: %q already bound to %q", ErrDuplicateOrigin, binding.BrowserOrigin, owner)
+	if owner, used := p.origins[normOrigin]; used && owner != binding.ParticleID {
+		return fmt.Errorf("%w: %q already bound to %q", ErrDuplicateOrigin, normOrigin, owner)
 	}
 	if owner, used := p.keyARNs[binding.KeyARN]; used && owner != binding.ParticleID {
 		return fmt.Errorf("%w: key %q already bound to %q", ErrDuplicateBindingResource, binding.KeyARN, owner)
@@ -130,7 +135,7 @@ func (p *PolicyService) RegisterParticle(
 	relDigest := nr.Digest()
 
 	p.bindings[binding.ParticleID] = binding
-	p.origins[binding.BrowserOrigin] = binding.ParticleID
+	p.origins[normOrigin] = binding.ParticleID
 	p.keyARNs[binding.KeyARN] = binding.ParticleID
 	p.dbBindings[binding.DBBinding] = binding.ParticleID
 	p.authorized[binding.ParticleID] = viewers
