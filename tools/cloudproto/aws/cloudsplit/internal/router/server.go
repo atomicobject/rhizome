@@ -48,6 +48,7 @@ type Config struct {
 	Objects     CiphertextStore
 	Issuer      KeyIssuerRPC
 	Limits      controlplane.RouterLimits
+	IdleTimeout time.Duration
 	Clock       func() time.Time
 }
 
@@ -64,6 +65,10 @@ type vaultClaim struct {
 	claim      hosted.Claim
 	client     e2eGuestClient
 	assignment wire.ActiveAssignment
+	lastUsed   time.Time
+	inFlight   int
+	retired    bool
+	released   bool
 }
 
 type windowSample struct {
@@ -80,12 +85,15 @@ type vaultTraffic struct {
 // Server serves /healthz, /internal/router/ensure, /api/vaults/{id}/e2e/handshake,
 // and /api/vaults/{id}/e2e/request.
 type Server struct {
-	cfg    Config
-	edge   wire.EdgeGuard
-	limits controlplane.RouterLimits
-	now    func() time.Time
+	cfg         Config
+	edge        wire.EdgeGuard
+	limits      controlplane.RouterLimits
+	idleTimeout time.Duration
+	now         func() time.Time
 
 	mu          sync.Mutex
+	closed      bool
+	ensuring    map[string]chan struct{}
 	active      map[string]*vaultClaim
 	usedPermits map[string]time.Time
 	traffic     map[string]*vaultTraffic
@@ -131,6 +139,10 @@ func New(cfg Config) (*Server, error) {
 	if limits.RateWindow <= 0 {
 		limits.RateWindow = time.Second
 	}
+	idleTimeout := cfg.IdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = 15 * time.Minute
+	}
 	clockFn := cfg.Clock
 	if clockFn == nil {
 		clockFn = time.Now
@@ -139,7 +151,9 @@ func New(cfg Config) (*Server, error) {
 		cfg:         cfg,
 		edge:        edge,
 		limits:      limits,
+		idleTimeout: idleTimeout,
 		now:         clockFn,
+		ensuring:    make(map[string]chan struct{}),
 		active:      make(map[string]*vaultClaim),
 		usedPermits: make(map[string]time.Time),
 		traffic:     make(map[string]*vaultTraffic),
@@ -160,45 +174,208 @@ func (s *Server) Observed() []ObservedFrame {
 	return append([]ObservedFrame(nil), s.observed...)
 }
 
-// Close releases all active Nitro VM claims.
+// Close retires all active Nitro VM claims and releases any with no in-flight requests.
+// Claims still serving an active request are released when their final request completes.
 func (s *Server) Close() error {
 	s.mu.Lock()
-	claims := make([]*vaultClaim, 0, len(s.active))
+	s.closed = true
+	var claims []hosted.Claim
 	for k, vc := range s.active {
-		claims = append(claims, vc)
+		vc.retired = true
 		delete(s.active, k)
+		if vc.inFlight == 0 && !vc.released && vc.claim != nil {
+			vc.released = true
+			claims = append(claims, vc.claim)
+		}
 	}
 	s.mu.Unlock()
 	var err error
-	for _, vc := range claims {
-		if vc.claim != nil {
-			err = errors.Join(err, vc.claim.Release())
-		}
+	for _, cl := range claims {
+		err = errors.Join(err, cl.Release())
 	}
 	return err
 }
 
+// ReapIdle releases active vault claims whose guest is dead or has been idle
+// for at least IdleTimeout with zero in-flight requests and no EnsureVault in progress.
+func (s *Server) ReapIdle(ctx context.Context) int {
+	now := s.now()
+	var toRelease []hosted.Claim
+	s.mu.Lock()
+	for vault, vc := range s.active {
+		if s.ensuring[vault] != nil || vc.inFlight > 0 {
+			continue
+		}
+		if !vc.client.Alive() || (s.idleTimeout > 0 && now.Sub(vc.lastUsed) >= s.idleTimeout) {
+			vc.retired = true
+			delete(s.active, vault)
+			if !vc.released && vc.claim != nil {
+				vc.released = true
+				toRelease = append(toRelease, vc.claim)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, cl := range toRelease {
+		_ = cl.Release()
+	}
+	if len(toRelease) > 0 && ctx.Err() == nil {
+		_, _ = s.cfg.Pool.Maintain(ctx)
+	}
+	return len(toRelease)
+}
+
+// RunReaper periodically reaps idle vault claims and maintains warm pool spares until ctx ends.
+func (s *Server) RunReaper(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = s.idleTimeout / 4
+	}
+	if interval < time.Second {
+		interval = time.Second
+	}
+	if interval > 30*time.Second {
+		interval = 30 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			reaped := s.ReapIdle(ctx)
+			if reaped == 0 && ctx.Err() == nil {
+				_, _ = s.cfg.Pool.Maintain(ctx)
+			}
+		}
+	}
+}
+
+func (s *Server) evictLRUIdle(ctx context.Context, excludeVault string) bool {
+	var (
+		victimVault string
+		victim      *vaultClaim
+	)
+	s.mu.Lock()
+	for vault, vc := range s.active {
+		if vault == excludeVault || s.ensuring[vault] != nil || vc.inFlight > 0 {
+			continue
+		}
+		if victim == nil || vc.lastUsed.Before(victim.lastUsed) {
+			victimVault = vault
+			victim = vc
+		}
+	}
+	var toRelease hosted.Claim
+	if victim != nil {
+		victim.retired = true
+		delete(s.active, victimVault)
+		if !victim.released && victim.claim != nil {
+			victim.released = true
+			toRelease = victim.claim
+		}
+	}
+	s.mu.Unlock()
+	if toRelease == nil {
+		return false
+	}
+	_ = toRelease.Release()
+	if ctx.Err() == nil {
+		_, _ = s.cfg.Pool.Maintain(ctx)
+	}
+	return true
+}
+
+func (s *Server) lockVaultEnsure(ctx context.Context, vault string) (func(), error) {
+	for {
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return nil, hosted.ErrDisconnected
+		}
+		wait := s.ensuring[vault]
+		if wait == nil {
+			ch := make(chan struct{})
+			s.ensuring[vault] = ch
+			s.mu.Unlock()
+			return func() {
+				s.mu.Lock()
+				delete(s.ensuring, vault)
+				close(ch)
+				s.mu.Unlock()
+			}, nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (s *Server) releaseClaim(vc *vaultClaim) {
+	if vc == nil {
+		return
+	}
+	var toRelease hosted.Claim
+	s.mu.Lock()
+	if vc.inFlight > 0 {
+		vc.inFlight--
+	}
+	vc.lastUsed = s.now()
+	if vc.inFlight == 0 && vc.retired && !vc.released && vc.claim != nil {
+		vc.released = true
+		toRelease = vc.claim
+	}
+	s.mu.Unlock()
+	if toRelease != nil {
+		_ = toRelease.Release()
+	}
+}
+
 // EnsureVault ensures an attested Nitro VM is running for vault's latest
 // published revision, calling cloudpublisher's Key Issuer RPC without ever
-// holding KMS permissions or Issuer private keys.
+// holding KMS permissions or Issuer private keys. Open-and-activate work is
+// serialized per vault so concurrent requests cannot activate mismatched guests.
 func (s *Server) EnsureVault(ctx context.Context, vault string) (wire.ActiveAssignment, error) {
 	if readerwire.ValidateLabel(vault) != nil {
 		return wire.ActiveAssignment{}, wire.ErrInvalid
 	}
+	unlock, err := s.lockVaultEnsure(ctx, vault)
+	if err != nil {
+		return wire.ActiveAssignment{}, err
+	}
+	defer unlock()
+
 	rev, err := s.cfg.Assignments.GetRevision(ctx, vault)
 	if err != nil {
 		return wire.ActiveAssignment{}, err
 	}
 
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return wire.ActiveAssignment{}, hosted.ErrDisconnected
+	}
 	cur := s.active[vault]
+	var curAssign wire.ActiveAssignment
+	curUsable := cur != nil && !cur.retired && cur.client.Alive() &&
+		cur.assignment.Revision == rev.Revision && cur.assignment.Generation == rev.Generation
+	if curUsable {
+		curAssign = cur.assignment
+	}
 	s.mu.Unlock()
-	if cur != nil && cur.client.Alive() &&
-		cur.assignment.Revision == rev.Revision && cur.assignment.Generation == rev.Generation {
+	if curUsable {
 		if liveAssign, err := s.cfg.Assignments.GetAssignment(ctx, vault); err == nil &&
-			liveAssign.Lease == cur.assignment.Lease &&
+			liveAssign.Lease == curAssign.Lease &&
 			liveAssign.Revision == rev.Revision &&
 			liveAssign.Generation == rev.Generation {
+			s.mu.Lock()
+			if s.active[vault] == cur && !cur.retired {
+				cur.lastUsed = s.now()
+			}
+			s.mu.Unlock()
 			return liveAssign, nil
 		}
 	}
@@ -212,11 +389,17 @@ func (s *Server) EnsureVault(ctx context.Context, vault string) (wire.ActiveAssi
 		return wire.ActiveAssignment{}, hosted.ErrDenied
 	}
 
+	// Reap idle/dead claims on other vaults before acquiring capacity.
+	s.ReapIdle(ctx)
+
 	// S6: When an existing claim is already held for vault (revision cutover or
 	// dead-claim replacement), pass replacing=true so fixed-capacity warmpool
 	// allows acquiring the spare slot reserved for replacements.
 	replacing := cur != nil
 	claim, err := s.cfg.Pool.Acquire(ctx, vault, replacing)
+	if errors.Is(err, hosted.ErrCapacity) && s.evictLRUIdle(ctx, vault) {
+		claim, err = s.cfg.Pool.Acquire(ctx, vault, replacing)
+	}
 	if err != nil {
 		return wire.ActiveAssignment{}, err
 	}
@@ -256,23 +439,34 @@ func (s *Server) EnsureVault(ctx context.Context, vault string) (wire.ActiveAssi
 		return wire.ActiveAssignment{}, hosted.ErrStale
 	}
 
-	var old *vaultClaim
+	var releaseOld hosted.Claim
 	if err := claim.Activate(func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		old = s.active[vault]
+		if s.closed {
+			return hosted.ErrDisconnected
+		}
+		old := s.active[vault]
 		s.active[vault] = &vaultClaim{
 			claim:      claim,
 			client:     guest,
 			assignment: published,
+			lastUsed:   s.now(),
+		}
+		if old != nil {
+			old.retired = true
+			if old.inFlight == 0 && !old.released && old.claim != nil {
+				old.released = true
+				releaseOld = old.claim
+			}
 		}
 		return nil
 	}); err != nil {
 		_ = claim.Release()
 		return wire.ActiveAssignment{}, err
 	}
-	if old != nil && old.claim != nil {
-		_ = old.claim.Release()
+	if releaseOld != nil {
+		_ = releaseOld.Release()
 	}
 	return published, nil
 }

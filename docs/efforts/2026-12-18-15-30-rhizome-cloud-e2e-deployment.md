@@ -164,6 +164,10 @@ Split-authority, browser-to-VM end-to-end encrypted Rhizome Cloud services (`clo
   - `S46` fixed: `policy/delivery.go` (`handlePermit`) retains `authorizedVault.Epoch` and, after GitHub authorization, crosses `BeforeGate` and atomically rechecks quarantine, live session, `session.Done`, catalog membership, and catalog epoch under `gateMu` before issuing either `handshake` or `request` permits (tested with paused-GitHub-auth-vs-removal middleware test in `cmd/cloudpolicy/main_test.go`).
   - `S45` publisher coverage added: `cmd/cloudpublisher/main_test.go` tests all 5 prohibited inline secret fields against a valid baseline config fixture.
 - `astra-loop` Round 6 (`codex` / `gpt-6.3-astra`, `reasoningEffort: high`, delta `8af8103a9..b908f3d3f`): `VERDICT: APPROVE` — `S46` and `S45` publisher fixture coverage verified resolved; all 46 findings (`S1`–`S46`) closed with zero open blockers or shoulds.
+- `greploop` Round 1 (PR #268, commit `4c6a3e48a`): `Confidence Score: 2/5` — 3 P1 findings, all fixed and regression-tested:
+  - Concurrent `EnsureVault` guest mismatch (`router/server.go`): serialized open-and-activate per vault via `lockVaultEnsure` (respecting `ctx.Done()`) and rejected post-`Close` activation (`TestEnsureVaultSerializesConcurrentOpens`).
+  - Unused vaults filling guest slots (`router/server.go`, `router/handlers.go`, `cmd/cloudrouter/main.go`): added coordinated `ReapIdle`, background `RunReaper`, and capacity-pressure `evictLRUIdle` with per-claim `inFlight` tracking across handshake, relay, and `sign-model-turn` so idle claims release safely without disrupting active requests (`TestIdleEvictionCoordinatesWithInFlightRequests`, `TestCapacityPressureEvictsLRUIdleVault`, `TestSignModelTurnDefersReleaseDuringReplacement`).
+  - Overlapping ECS tasks rejecting sessions/permits (`services/rhizome-cloud/deploy/stack.yml`): set `DeploymentConfiguration: {MinimumHealthyPercent: 0, MaximumPercent: 100}` on both `PolicyService` and `RouterService` (51,038 bytes `<= 51,200`; asserted in `deploy_test.py`).
 
 ## Owed Checks
 

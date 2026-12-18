@@ -56,6 +56,7 @@ type config struct {
 	CAPEM                 string            `json:"ca_pem,omitempty"`
 	ClientCertPEM         string            `json:"client_cert_pem,omitempty"`
 	ClientKeyPEM          string            `json:"client_key_pem,omitempty"`
+	IdleTimeoutSeconds    int               `json:"idle_timeout_seconds,omitempty"`
 }
 
 func directLedgerPath(stateDir, run string) string {
@@ -158,6 +159,9 @@ func loadConfig(path string) (config, error) {
 	if err != nil || len(policyPub) != ed25519.PublicKeySize {
 		return config{}, errors.New("policy_signer_hex must be 64 lowercase hex characters")
 	}
+	if c.IdleTimeoutSeconds < 0 {
+		return config{}, errors.New("idle_timeout_seconds must be >= 0")
+	}
 	if c.Origin == "" || c.PublisherInternalURL == "" || c.AssignmentsTable == "" || c.Run == "" || c.Bucket == "" {
 		return config{}, errors.New("origin, publisher_internal_url, assignments_table, run, and bucket are required")
 	}
@@ -245,11 +249,23 @@ func run(ctx context.Context, c config) error {
 		Assignments:        assignments,
 		Objects:            objects,
 		Issuer:             issuerRPC,
+		IdleTimeout:        time.Duration(c.IdleTimeoutSeconds) * time.Second,
 	})
 	if err != nil {
 		return err
 	}
 	defer srv.Close()
+
+	reaperCtx, stopReaper := context.WithCancel(ctx)
+	reaperDone := make(chan struct{})
+	go func() {
+		defer close(reaperDone)
+		srv.RunReaper(reaperCtx, 0)
+	}()
+	defer func() {
+		stopReaper()
+		<-reaperDone
+	}()
 
 	httpSrv := &http.Server{
 		Addr:              c.Listen,

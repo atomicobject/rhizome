@@ -64,6 +64,14 @@ class DeploySafetyTest(unittest.TestCase):
         size = bootstrap.check_inline_template_limit(stack_path)
         self.assertLessEqual(size, bootstrap.CFN_INLINE_TEMPLATE_MAX_BYTES)
 
+    def test_ecs_services_enforce_single_owner_deployment_config(self):
+        stack_text = (Path(__file__).resolve().parent / "stack.yml").read_text(encoding="utf-8")
+        for svc in ("PolicyService:", "RouterService:"):
+            lines = [line for line in stack_text.splitlines() if line.strip().startswith(svc)]
+            self.assertEqual(len(lines), 1, f"expected single {svc} resource line")
+            self.assertIn("DesiredCount: 1", lines[0])
+            self.assertIn("DeploymentConfiguration: {MinimumHealthyPercent: 0, MaximumPercent: 100}", lines[0])
+
     def test_cloud_input_paths_include_pkg_and_vendor(self):
         self.assertIn("pkg", deploy.CLOUD_INPUT_PATHS)
         self.assertIn("vendor", deploy.CLOUD_INPUT_PATHS)

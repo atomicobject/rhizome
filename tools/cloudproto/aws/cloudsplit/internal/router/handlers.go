@@ -65,11 +65,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		copy(digest[:], digestRaw)
 		s.mu.Lock()
 		vc := s.active[req.Vault]
-		s.mu.Unlock()
-		if vc == nil || !vc.client.Alive() || vc.assignment.Generation != req.Generation || vc.assignment.Lease != req.Lease {
+		if vc == nil || vc.retired || !vc.client.Alive() || vc.assignment.Generation != req.Generation || vc.assignment.Lease != req.Lease {
+			s.mu.Unlock()
 			fail(w, hosted.ErrStale)
 			return
 		}
+		vc.inFlight++
+		vc.lastUsed = s.now()
+		s.mu.Unlock()
+		defer s.releaseClaim(vc)
 		sig, err := vc.client.SignModelTurn(r.Context(), req.Subject, digest, func(context.Context) error { return nil })
 		if err != nil {
 			fail(w, err)
@@ -227,7 +231,7 @@ func (s *Server) admit(vaultID string, permit wire.OuterPermit, reqBytes int64) 
 	}
 
 	vc := s.active[vaultID]
-	if vc == nil || !vc.client.Alive() ||
+	if vc == nil || vc.retired || !vc.client.Alive() ||
 		vc.assignment.Lease != permit.Lease ||
 		vc.assignment.Revision != permit.Revision ||
 		vc.assignment.Generation != permit.Generation {
@@ -262,16 +266,30 @@ func (s *Server) admit(vaultID string, permit wire.OuterPermit, reqBytes int64) 
 	s.usedPermits[permit.PermitID] = time.UnixMilli(permit.ExpiresAtMS).Add(time.Minute)
 	tr.inFlight++
 	tr.samples = append(tr.samples, windowSample{at: now, bytes: reqBytes, isRequest: true})
+	vc.inFlight++
+	vc.lastUsed = now
 
 	released := false
 	release := func() {
+		var toRelease hosted.Claim
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		if !released {
 			released = true
 			if t := s.traffic[vaultID]; t != nil && t.inFlight > 0 {
 				t.inFlight--
 			}
+			if vc.inFlight > 0 {
+				vc.inFlight--
+			}
+			vc.lastUsed = s.now()
+			if vc.inFlight == 0 && vc.retired && !vc.released && vc.claim != nil {
+				vc.released = true
+				toRelease = vc.claim
+			}
+		}
+		s.mu.Unlock()
+		if toRelease != nil {
+			_ = toRelease.Release()
 		}
 	}
 	return vc, release, nil
