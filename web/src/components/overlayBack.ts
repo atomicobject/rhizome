@@ -33,16 +33,44 @@ function dropStaleEntry() {
   });
 }
 
+type HistoryData = Parameters<History["replaceState"]>[0];
+
+function stripMark(data: HistoryData): HistoryData {
+  if (!isJsonObject(data) || !(MARK in data)) return data;
+  const { [MARK]: _removed, ...rest } = data;
+
+  return rest;
+}
+
+function sameDestination(url: string | URL | null | undefined): boolean {
+  if (url == null) return true;
+
+  try {
+    return new URL(String(url), window.location.href).href === window.location.href;
+  } catch {
+    return true;
+  }
+}
+
 function patchHistory() {
   if (patched) return;
   patched = true;
 
   const push = window.history.pushState.bind(window.history);
+  const replace = window.history.replaceState.bind(window.history);
 
   // Every section pushes its own URLs, so the entry is swapped here, once.
   window.history.pushState = (data, unused, url) => {
-    if (marked() && url != null) window.history.replaceState(data, unused, url);
+    if (marked() && url != null) replace(stripMark(data), unused, url);
     else push(data, unused, url);
+  };
+
+  // Replacing the URL while an overlay is open changes the destination underneath
+  // it (for example, choosing another chat in AgentWorkspace), so drop the overlay
+  // marker rather than letting closing the overlay run history.back() over it.
+  window.history.replaceState = (data, unused, url) => {
+    if (marked() && !sameDestination(url)) replace(stripMark(data), unused, url);
+    else replace(data, unused, url);
   };
 
   // Forward can revisit a dismissed overlay's marked entry. Step back off it

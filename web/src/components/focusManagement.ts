@@ -19,6 +19,49 @@ export function useReturnFocusOnClose<T extends HTMLElement>(editing: boolean) {
   return triggerRef;
 }
 
+/**
+ * Moves focus into a full-screen phone modal surface when it opens and returns
+ * focus to the element that triggered it when it closes, unless focus already
+ * moved somewhere else intentionally.
+ */
+export function useModalOverlayFocus(active: boolean, ref: RefObject<HTMLElement | null>) {
+  const opener = useRef<HTMLElement | null>(null);
+  const wasActive = useRef(false);
+
+  useEffect(() => {
+    const surface = ref.current;
+
+    if (active && !wasActive.current && surface) {
+      opener.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+      if (!surface.contains(document.activeElement)) surface.focus({ preventScroll: true });
+    } else if (!active && wasActive.current) {
+      const target = opener.current;
+
+      opener.current = null;
+      const lost = !document.activeElement || document.activeElement === document.body;
+
+      if (lost && target?.isConnected) target.focus();
+    }
+
+    wasActive.current = active;
+  }, [active, ref]);
+
+  useEffect(
+    () => () => {
+      if (!wasActive.current) return;
+      const target = opener.current;
+
+      opener.current = null;
+      const lost = !document.activeElement || document.activeElement === document.body;
+
+      if (lost && target?.isConnected) target.focus();
+    },
+    [],
+  );
+}
+
 const TABBABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
 

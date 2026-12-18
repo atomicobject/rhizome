@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FinderPalette } from "./FinderPalette";
+import { useModalOverlayFocus } from "./focusManagement";
 import { overlayBack } from "./overlayBack";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { PHONE_QUERY, resetPanesForTests, syncPhone } from "./shellPanes";
@@ -199,6 +201,28 @@ describe("overlayBack", () => {
     expect(marked()).toBe(false);
     expect(window.location.pathname).toBe("/notes");
   });
+
+  it("drops its marker when replaceState changes destination so closing keeps the new chat", async () => {
+    window.history.replaceState({}, "", "/agent?session=a");
+    let open = true;
+
+    const sync = overlayBack(() => {
+      open = false;
+      sync(false);
+    });
+
+    sync(true);
+    expect(marked()).toBe(true);
+
+    // AgentWorkspace updates the URL by copying window.history.state via replaceState.
+    window.history.replaceState(window.history.state, "", "/agent?session=b");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+
+    expect(open).toBe(false);
+    expect(marked()).toBe(false);
+    expect(window.location.pathname + window.location.search).toBe("/agent?session=b");
+  });
 });
 
 describe("the phone top bar's section menu", () => {
@@ -338,5 +362,36 @@ describe("the finder on a phone", () => {
       else Reflect.deleteProperty(window, "visualViewport");
       act(() => syncPhone());
     }
+  });
+
+  it("moves focus into a phone modal pane on open and returns it to the trigger on close", () => {
+    function PaneHarness({ open }: { open: boolean }) {
+      const ref = useRef<HTMLElement>(null);
+
+      useModalOverlayFocus(open, ref);
+
+      return (
+        <>
+          <button type="button">Show right pane</button>
+          {open ? (
+            <aside ref={ref} tabIndex={-1} aria-label="Note context">
+              <button type="button">Close</button>
+            </aside>
+          ) : null}
+        </>
+      );
+    }
+
+    const { rerender } = render(<PaneHarness open={false} />);
+    const trigger = screen.getByRole("button", { name: "Show right pane" });
+
+    trigger.focus();
+    rerender(<PaneHarness open />);
+    const pane = screen.getByLabelText("Note context");
+
+    expect(pane).toHaveFocus();
+
+    rerender(<PaneHarness open={false} />);
+    expect(trigger).toHaveFocus();
   });
 });

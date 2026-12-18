@@ -137,21 +137,30 @@ export function Document({
 
       if (!name) return;
 
-      const exact = targets.find((n) => n.path === path || n.path === path + ".md");
+      const lowerPath = path.toLowerCase();
+
+      const exact = targets.find((n) => {
+        const targetPath = n.path.toLowerCase();
+
+        return targetPath === lowerPath || targetPath === lowerPath + ".md";
+      });
 
       if (exact) return exact;
 
       const lower = name.toLowerCase();
 
-      const matches = targets.filter(
-        (n) =>
-          n.title === name ||
-          n.path === name ||
-          n.path === name + ".md" ||
-          n.path.endsWith("/" + name) ||
-          n.path.endsWith("/" + name + ".md") ||
-          Boolean(n.aliases?.some((alias) => alias.toLowerCase() === lower)),
-      );
+      const matches = targets.filter((n) => {
+        const targetPath = n.path.toLowerCase();
+
+        return (
+          n.title.toLowerCase() === lower ||
+          targetPath === lower ||
+          targetPath === lower + ".md" ||
+          targetPath.endsWith("/" + lower) ||
+          targetPath.endsWith("/" + lower + ".md") ||
+          Boolean(n.aliases?.some((alias) => alias.toLowerCase() === lower))
+        );
+      });
 
       return matches.length === 1 ? matches[0] : undefined;
     }

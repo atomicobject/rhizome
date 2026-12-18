@@ -58,11 +58,18 @@ import {
 import { ChatTimeline, ContextChip, Icon } from "./chat/ChatTimeline";
 import { DraftField } from "./chat/DraftField";
 import { boundedContext, CONTEXT_KIND_LABELS, useViewContext } from "./chat/viewContext";
-import { tabKeyTarget } from "./focusManagement";
+import { tabKeyTarget, trapTab, useModalOverlayFocus } from "./focusManagement";
 import { readSingleKey, typingIn } from "./KeyboardShortcuts";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { PanelResizeHandle } from "./PanelResizeHandle";
-import { isPhone, PANE_RANGE, toggleChat, togglePaneOpen, useShellPanes } from "./shellPanes";
+import {
+  isPhone,
+  PANE_RANGE,
+  toggleChat,
+  togglePaneOpen,
+  usePhone,
+  useShellPanes,
+} from "./shellPanes";
 import { PanelIcon } from "./WorkbenchSidebar";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -778,6 +785,10 @@ type DrawerStyle = CSSProperties & { "--pane-width": string };
 export function ChatDrawer() {
   const ref = useRef<HTMLElement>(null);
   const panes = useShellPanes();
+  const phone = usePhone();
+  const modal = phone && panes.paneOverlay;
+
+  useModalOverlayFocus(panes.chatOpen && modal, ref);
 
   if (!panes.chatOpen) return null;
 
@@ -786,6 +797,8 @@ export function ChatDrawer() {
   return (
     <aside
       ref={ref}
+      tabIndex={modal ? -1 : undefined}
+      aria-modal={modal || undefined}
       className={`chat-drawer${panes.paneOverlay ? " is-overlay" : ""}`}
       style={style}
       aria-label="Chat"
@@ -795,6 +808,8 @@ export function ChatDrawer() {
         if (panes.paneOverlay && event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           togglePane();
+        } else if (modal && ref.current) {
+          trapTab(event, ref.current);
         }
       }}
     >

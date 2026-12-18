@@ -1,6 +1,6 @@
 import { GraphPanel } from "./body/NoteRailGraph";
 import { ChatHeaderActions, ChatPanel } from "./ChatDrawer";
-import { setPaneChat } from "./shellPanes";
+import { setPaneChat, usePhone } from "./shellPanes";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -16,7 +16,7 @@ import type {
   StructuralNode,
   ValidationHealth,
 } from "../api/types";
-import { tabKeyTarget } from "./focusManagement";
+import { tabKeyTarget, trapTab, useModalOverlayFocus } from "./focusManagement";
 import type { NoteTabContext } from "./noteTabContext";
 import { NotesSidebarInfo } from "./NotesSidebarInfo";
 import { useFocusedWorkspaceGraphQuery } from "./useNotesQueries";
@@ -313,6 +313,11 @@ export function NotesRightRail({
   chat = false,
 }: NotesRightRailProps) {
   const [activeTab, setActiveTab] = useState<RailTab>(readTab);
+  const phone = usePhone();
+  const modal = phone && overlay;
+  const paneRef = useRef<HTMLElement>(null);
+
+  useModalOverlayFocus(open && modal, paneRef);
 
   const graphQuery = useFocusedWorkspaceGraphQuery(
     context?.workspace.node.ref ?? null,
@@ -361,8 +366,11 @@ export function NotesRightRail({
 
   return (
     <aside
+      ref={paneRef}
       id="notes-right-pane"
       data-right-pane
+      tabIndex={modal ? -1 : undefined}
+      aria-modal={modal || undefined}
       className={`notes-right-rail${overlay ? " is-overlay" : ""}`}
       aria-label={chatShowing ? "Chat" : context ? "Note context" : "Record"}
       onKeyDown={(event) => {
@@ -370,6 +378,8 @@ export function NotesRightRail({
         if (overlay && event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           onClose();
+        } else if (modal && paneRef.current) {
+          trapTab(event, paneRef.current);
         }
       }}
     >
