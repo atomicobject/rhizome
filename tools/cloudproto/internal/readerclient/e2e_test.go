@@ -988,19 +988,18 @@ const session = await verifyHandshakeAndEstablishSession({
   nowMS: Date.now(),
 });
 
-// 1. Search (gated sealed-envelope mode required by DeliveryGatePubKey)
-const nonce1 = globalThis.crypto.getRandomValues(new Uint8Array(16));
-const digest1 = await computeRequestDigest("search", searchQuery, nonce1);
-const permit1 = await postJSON("/permit", {
+// 1. Attempting to bypass the delivery gate by requesting sealResponse: false MUST be rejected!
+const nonce0 = globalThis.crypto.getRandomValues(new Uint8Array(16));
+const digest0 = await computeRequestDigest("search", searchQuery, nonce0);
+const permit0 = await postJSON("/permit", {
   viewer: "alice@example.com",
   e2e_session_id: session.e2eSessionID,
   operation: "search",
-  request_digest: bytesToHex(digest1),
+  request_digest: bytesToHex(digest0),
   seq: 1,
-  request_nonce: bytesToBase64(nonce1),
+  request_nonce: bytesToBase64(nonce0),
 });
-// Attempting to bypass the delivery gate by requesting sealResponse: false MUST be rejected!
-const encOptOut = await encryptRequest(session, { seq: 1, permit: permit1, value: searchQuery, sealResponse: false });
+const encOptOut = await encryptRequest(session, { seq: 1, permit: permit0, value: searchQuery, sealResponse: false });
 const optOutRes = await fetch(baseURL + "/relay", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
@@ -1009,13 +1008,25 @@ const optOutRes = await fetch(baseURL + "/relay", {
 if (optOutRes.status !== 403) {
   throw new Error("expected gated guest to refuse sealResponse=false with 403, got " + optOutRes.status);
 }
-const enc1 = await encryptRequest(session, { seq: 1, permit: permit1, value: searchQuery, sealResponse: true });
+
+// 2. Search (gated sealed-envelope mode required by DeliveryGatePubKey, using fresh seq=2)
+const nonce1 = globalThis.crypto.getRandomValues(new Uint8Array(16));
+const digest1 = await computeRequestDigest("search", searchQuery, nonce1);
+const permit1 = await postJSON("/permit", {
+  viewer: "alice@example.com",
+  e2e_session_id: session.e2eSessionID,
+  operation: "search",
+  request_digest: bytesToHex(digest1),
+  seq: 2,
+  request_nonce: bytesToBase64(nonce1),
+});
+const enc1 = await encryptRequest(session, { seq: 2, permit: permit1, value: searchQuery, sealResponse: true });
 const relayResp1 = await postJSON("/relay", enc1);
 if (!relayResp1.wrapped_key) {
   throw new Error("expected wrapped_key in gated search response");
 }
 const searchReply = await decryptResponse(session, {
-  seq: 1,
+  seq: 2,
   reqDigest: digest1,
   reqNonce: nonce1,
   ciphertext: relayResp1.ciphertext,
@@ -1026,7 +1037,7 @@ if (!searchReply.ok || !Array.isArray(searchReply.ids) || searchReply.ids.length
 }
 const handle = searchReply.ids[0];
 
-// 2. Read (sealed-envelope mode with wrapped_key)
+// 3. Read (sealed-envelope mode with wrapped_key, seq=3)
 const nonce2 = globalThis.crypto.getRandomValues(new Uint8Array(16));
 const digest2 = await computeRequestDigest("read", handle, nonce2);
 const permit2 = await postJSON("/permit", {
@@ -1034,11 +1045,11 @@ const permit2 = await postJSON("/permit", {
   e2e_session_id: session.e2eSessionID,
   operation: "read",
   request_digest: bytesToHex(digest2),
-  seq: 2,
+  seq: 3,
   request_nonce: bytesToBase64(nonce2),
 });
 const enc2 = await encryptRequest(session, {
-  seq: 2,
+  seq: 3,
   permit: permit2,
   value: handle,
   sealResponse: true,
@@ -1048,7 +1059,7 @@ if (!relayResp2.wrapped_key) {
   throw new Error("expected wrapped_key in sealed-envelope response");
 }
 const readReply = await decryptResponse(session, {
-  seq: 2,
+  seq: 3,
   reqDigest: digest2,
   reqNonce: nonce2,
   ciphertext: relayResp2.ciphertext,
@@ -1058,7 +1069,7 @@ if (!readReply.ok || typeof readReply.body !== "string") {
   throw new Error("unexpected read reply: " + JSON.stringify(readReply));
 }
 
-// 3. HOSTILE RELAY REGRESSION TEST: relay captures raw wire {ciphertext, wrapped_key}
+// 4. HOSTILE RELAY REGRESSION TEST: relay captures raw wire {ciphertext, wrapped_key}
 //    (containing gate_wrapped_key) BEFORE DeliveryGate runs and forwards THAT FULL
 //    CAPTURED RESPONSE directly to a revoked browser (bypassing DeliveryGate).
 //    The browser MUST fail cryptographically because it lacks DeliveryGate's private key!
@@ -1069,11 +1080,11 @@ const permit3 = await postJSON("/permit", {
   e2e_session_id: session.e2eSessionID,
   operation: "read",
   request_digest: bytesToHex(digest3),
-  seq: 3,
+  seq: 4,
   request_nonce: bytesToBase64(nonce3),
 });
 const enc3 = await encryptRequest(session, {
-  seq: 3,
+  seq: 4,
   permit: permit3,
   value: handle,
   sealResponse: true,
@@ -1085,7 +1096,7 @@ if (!hostileCapturedResp.ciphertext || !hostileCapturedResp.wrapped_key) {
 let bypassDecryptFailed = false;
 try {
   await decryptResponse(session, {
-    seq: 3,
+    seq: 4,
     reqDigest: digest3,
     reqNonce: nonce3,
     ciphertext: hostileCapturedResp.ciphertext,

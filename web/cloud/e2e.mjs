@@ -725,9 +725,17 @@ export async function verifyHandshakeAndEstablishSession({
   };
 }
 
+// Tracks consumed request sequence numbers per derived B2G CryptoKey so
+// encryptRequest can never reuse an AES-256-GCM (key, nonce) pair across
+// retries or shallow-cloned session objects.
+const b2gKeyUsedSeqs = new WeakMap();
+
 /**
  * Encrypts a browser-to-VM request payload (`{ permit, value }`) using AES-256-GCM
  * with directional B2G nonce and canonical E2ERequestAAD.
+ *
+ * Each `seq` is single-use per session key: retries must resend the original
+ * ciphertext or allocate a fresh sequence number.
  */
 export async function encryptRequest(session, { seq, permit, value, sealResponse = false }) {
   if (!session?.b2gKey || !session?.b2gIV) {
@@ -747,6 +755,19 @@ export async function encryptRequest(session, { seq, permit, value, sealResponse
   if (!isString(value)) {
     throw new TypeError("value must be a string");
   }
+
+  let usedSeqs = b2gKeyUsedSeqs.get(session.b2gKey);
+
+  if (!usedSeqs) {
+    usedSeqs = new Set();
+    b2gKeyUsedSeqs.set(session.b2gKey, usedSeqs);
+  }
+
+  if (usedSeqs.has(seqBig)) {
+    throw new RangeError("request sequence already used for this E2E session");
+  }
+
+  usedSeqs.add(seqBig);
 
   const inner = sealResponse ? { permit, value, seal_response: true } : { permit, value };
   const plaintext = utf8Bytes(JSON.stringify(inner));

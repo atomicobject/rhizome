@@ -685,3 +685,64 @@ test("computeRequestDigest salts queries with reqNonce so identical queries are 
     computeRequestDigest("search", "board-meeting-notes", new Uint8Array(8)),
   );
 });
+
+test("encryptRequest rejects reusing a request sequence to prevent AES-GCM nonce reuse", async () => {
+  const vmSignKP = await generateSignKeyPair();
+  const authorityKP = await generateSignKeyPair();
+  const now = Date.now();
+
+  const manifest = await signManifest(authorityKP.privateKey, {
+    vault: "client-nonce",
+    revision: "rev-1",
+    lease: "lease-nonce-1",
+    generation: 1,
+    bundle_digest: "sha256:bundle-nonce",
+    vm_sign_pub: bytesToBase64(vmSignKP.rawPub),
+    issued_at_ms: now - 1000,
+    expires_at_ms: now + 60_000,
+  });
+
+  const init = await createHandshakeInit();
+
+  const { response } = await simulateVMHandshake({
+    vmSignKP,
+    vault: manifest.vault,
+    revision: manifest.revision,
+    lease: manifest.lease,
+    generation: manifest.generation,
+    bundleDigest: manifest.bundle_digest,
+    initReq: init.request,
+  });
+
+  const session = await verifyHandshakeAndEstablishSession({
+    expectedManifest: manifest,
+    manifestSignerPub: authorityKP.rawPub,
+    browserNonce: init.browserNonce,
+    browserECDHKeyPair: init.browserECDHKeyPair,
+    e2eSessionID: init.e2eSessionID,
+    handshakeResponse: response,
+    nowMS: now,
+  });
+
+  const permit = { sig: "test-permit" };
+  const first = await encryptRequest(session, { seq: 1, permit, value: "query-a" });
+  assert.equal(first.seq, 1);
+
+  // Re-encrypting the same seq (number, bigint, or shallow-cloned session) MUST throw!
+  await assert.rejects(
+    () => encryptRequest(session, { seq: 1, permit, value: "query-b" }),
+    /request sequence already used/,
+  );
+  await assert.rejects(
+    () => encryptRequest(session, { seq: 1n, permit, value: "query-c" }),
+    /request sequence already used/,
+  );
+  await assert.rejects(
+    () => encryptRequest({ ...session }, { seq: 1, permit, value: "query-d" }),
+    /request sequence already used/,
+  );
+
+  // Fresh sequence numbers continue to work cleanly.
+  const second = await encryptRequest(session, { seq: 2, permit, value: "query-b" });
+  assert.equal(second.seq, 2);
+});
