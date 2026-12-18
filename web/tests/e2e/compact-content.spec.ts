@@ -69,6 +69,11 @@ test("phone filters and selects records without hover", async ({ page }) => {
   const toggle = page.getByRole("button", { name: /^Filter, / });
 
   if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.tap();
+  const first = rows.first();
+  await first.locator(".configured-view__edit-title").tap();
+  const title = first.getByRole("textbox");
+  await expect(title).toBeVisible();
+  await title.blur();
   const check = rows.first().getByRole("checkbox").first();
   await expect(check).toHaveCSS("opacity", "1");
   await check.tap();
@@ -135,9 +140,11 @@ test("phone drawer retains the draft when the keyboard reduces height", async ({
   const drawer = page.locator(".chat-drawer");
   const input = drawer.getByRole("textbox", { name: "Message" });
   await input.fill("Keep this draft");
+  await input.press("Enter");
+  await page.keyboard.insertText("Second line");
   await page.setViewportSize({ width: 360, height: 380 });
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue("Keep this draft");
+  await expect(input).toHaveValue("Keep this draft\nSecond line");
   await expect(input).toBeInViewport({ ratio: 0.99 });
   await expect(drawer.getByRole("button", { name: "Send", exact: true })).toBeInViewport({
     ratio: 0.99,

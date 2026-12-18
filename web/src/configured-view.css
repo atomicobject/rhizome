@@ -2807,11 +2807,15 @@ tr:focus-within .configured-view__boolean-editor .configured-view__cell-clear {
 /* A selected row shows only its edge and tint: the record pane already
    describes it, so hover chrome (checkbox, edit pencil, drag handle) stays
    hidden unless a check is in progress or the control has keyboard focus. */
-.configured-view__table-wrap:not(.has-checked)
-  .configured-view__row.is-selected:hover
-  .configured-view__check-cell
-  input:not(:focus-visible),
-.configured-view__row.is-selected:hover .configured-view__relation-edit:not(:focus-visible),
+@media (hover: hover) and (pointer: fine) {
+  .configured-view__table-wrap:not(.has-checked)
+    .configured-view__row.is-selected:hover
+    .configured-view__check-cell
+    input:not(:focus-visible),
+  .configured-view__row.is-selected:hover .configured-view__relation-edit:not(:focus-visible) {
+    opacity: 0;
+  }
+}
 .configured-view__row.is-selected .configured-view__drag-handle:not(:focus-visible) {
   opacity: 0;
 }

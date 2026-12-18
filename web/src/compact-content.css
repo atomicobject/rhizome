@@ -337,3 +337,26 @@
     min-height: 44px;
   }
 }
+
+.configured-view__edit-title {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .configured-view__table td:has(.configured-view__edit-title) {
+    position: relative;
+    padding-right: 44px;
+  }
+
+  .configured-view__edit-title {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 44px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+  }
+}
