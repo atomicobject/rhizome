@@ -148,6 +148,7 @@ export function Document({
           n.title === name ||
           n.path === name ||
           n.path === name + ".md" ||
+          n.path.endsWith("/" + name) ||
           n.path.endsWith("/" + name + ".md") ||
           Boolean(n.aliases?.some((alias) => alias.toLowerCase() === lower)),
       );
