@@ -3,10 +3,12 @@ package policy
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/store"
@@ -34,15 +36,31 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, session cl
 		fail(w, err)
 		return
 	}
-	assign, err := s.cfg.Assignments.GetAssignment(ctx, vaultID)
-	if errors.Is(err, store.ErrNotFound) && s.cfg.Ensurer != nil {
-		assign, err = s.cfg.Ensurer.EnsureVault(ctx, vaultID)
+	// Ask the router to ensure a live claim for the latest published revision
+	// (handling cold starts, router restarts, and newer published revisions),
+	// but NEVER trust or sign the router's returned assignment directly.
+	if s.cfg.Ensurer != nil {
+		if _, err := s.cfg.Ensurer.EnsureVault(ctx, vaultID); err != nil {
+			fail(w, err)
+			return
+		}
 	}
+	// Always reread the issuer-owned assignment directly from strongly consistent storage.
+	assign, err := s.cfg.Assignments.GetAssignment(ctx, vaultID)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	if assign.BundleDigest != s.cfg.BundleDigest {
+	if rev, revErr := s.cfg.Assignments.GetRevision(ctx, vaultID); revErr == nil {
+		if assign.Revision != rev.Revision || assign.Generation != rev.Generation {
+			fail(w, hosted.ErrStale)
+			return
+		}
+	} else if !errors.Is(revErr, store.ErrNotFound) {
+		fail(w, revErr)
+		return
+	}
+	if assign.Vault != vaultID || assign.BundleDigest != s.cfg.BundleDigest {
 		fail(w, hosted.ErrDenied)
 		return
 	}
@@ -92,14 +110,15 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 		fail(w, err)
 		return
 	}
-	if assign.Generation != req.Generation || assign.BundleDigest != s.cfg.BundleDigest {
+	if assign.Vault != vaultID || assign.Generation != req.Generation || assign.BundleDigest != s.cfg.BundleDigest {
 		fail(w, hosted.ErrStale)
 		return
 	}
 
 	now := s.now()
 	nowMS := now.UnixMilli()
-	expMS := now.Add(s.cfg.PermitTTL).UnixMilli()
+	exp := now.Add(s.cfg.PermitTTL)
+	expMS := exp.UnixMilli()
 	permitID := randomHex(16)
 
 	outerOp := wire.OuterOpRequest
@@ -166,13 +185,35 @@ func (s *Server) handlePermit(w http.ResponseWriter, r *http.Request, session cl
 			ExpiresAtMS:   expMS,
 		})
 		resp["innerPermit"] = inner
-	}
 
-	// Re-verify live session before returning permit.
-	if live, err := s.cfg.Accounts.Session(r); err != nil || live != session {
+		// Register the issued permit under gateMu so /deliver only accepts
+		// permits genuinely minted for this viewer, request, and assignment.
+		s.gateMu.Lock()
+		s.pruneIssuedLocked(now)
+		live, liveErr := s.cfg.Accounts.Session(r)
+		if liveErr != nil || live != session {
+			s.gateMu.Unlock()
+			http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+			return
+		}
+		s.issuedPermits[permitID] = issuedPermit{
+			subject:       session.Subject,
+			vault:         assign.Vault,
+			revision:      assign.Revision,
+			lease:         assign.Lease,
+			generation:    assign.Generation,
+			e2eSessionID:  req.E2ESessionID,
+			seq:           req.Seq,
+			requestDigest: digest,
+			requestNonce:  nonce,
+			expiresAt:     exp,
+		}
+		s.gateMu.Unlock()
+	} else if live, err := s.cfg.Accounts.Session(r); err != nil || live != session {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}
+
 	wire.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -210,24 +251,14 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request, session c
 		return
 	}
 
-	// Fresh upstream GitHub permission check before acquiring delivery lock.
-	if _, err := s.authorizeVault(ctx, session.Subject, vaultID); err != nil {
-		fail(w, err)
-		return
-	}
-	assign, err := s.cfg.Assignments.GetAssignment(ctx, vaultID)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-
 	var digest [32]byte
 	var nonce [16]byte
 	copy(digest[:], digestRaw)
 	copy(nonce[:], nonceRaw)
 
-	// Atomic DeliveryGate critical section: serialize live session check,
-	// single-use permit replay check, active assignment check, and P-256 unwrap.
+	// Atomic DeliveryGate critical section: coordinate session check, issued
+	// single-use permit verification & consumption, fresh catalog/GitHub
+	// authorization, strongly consistent assignment check, and P-256 unwrap.
 	s.gateMu.Lock()
 	defer s.gateMu.Unlock()
 
@@ -243,13 +274,41 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request, session c
 		return
 	default:
 	}
-	if assign.Generation != req.Generation || assign.BundleDigest != s.cfg.BundleDigest {
-		fail(w, hosted.ErrStale)
+
+	s.pruneIssuedLocked(now)
+	issued, ok := s.issuedPermits[req.PermitID]
+	if !ok || now.After(issued.expiresAt) {
+		fail(w, hosted.ErrDenied)
 		return
 	}
-	s.pruneConsumedLocked(now)
-	if _, replayed := s.consumedPermits[req.PermitID]; replayed {
+	if issued.subject != session.Subject ||
+		issued.vault != vaultID ||
+		issued.generation != req.Generation ||
+		issued.e2eSessionID != req.E2ESessionID ||
+		issued.seq != req.Seq ||
+		subtle.ConstantTimeCompare(issued.requestDigest[:], digest[:]) != 1 ||
+		subtle.ConstantTimeCompare(issued.requestNonce[:], nonce[:]) != 1 {
 		fail(w, hosted.ErrDenied)
+		return
+	}
+	// Consume single-use permit atomically before verifying upstream/unwrapping.
+	delete(s.issuedPermits, req.PermitID)
+
+	if _, err := s.authorizeVault(ctx, session.Subject, vaultID); err != nil {
+		fail(w, err)
+		return
+	}
+	assign, err := s.cfg.Assignments.GetAssignment(ctx, vaultID)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if assign.Vault != vaultID ||
+		assign.Revision != issued.revision ||
+		assign.Lease != issued.lease ||
+		assign.Generation != issued.generation ||
+		assign.BundleDigest != s.cfg.BundleDigest {
+		fail(w, hosted.ErrStale)
 		return
 	}
 
@@ -269,16 +328,70 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request, session c
 		fail(w, hosted.ErrDenied)
 		return
 	}
-	s.consumedPermits[req.PermitID] = now.Add(2 * wire.MaxOuterPermitTTL)
 	wire.WriteJSON(w, http.StatusOK, map[string]string{
 		"wrappedKey": base64.StdEncoding.EncodeToString(unwrapped),
 	})
 }
 
-func (s *Server) pruneConsumedLocked(now time.Time) {
-	for id, exp := range s.consumedPermits {
-		if now.After(exp) {
-			delete(s.consumedPermits, id)
+func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, session cloudauth.Session, vaultID string) {
+	if s.cfg.Model == nil || s.cfg.Chat == nil {
+		fail(w, hosted.ErrDenied)
+		return
+	}
+	var req struct {
+		Generation uint64 `json:"generation"`
+		Handle     string `json:"handle"`
+		Question   string `json:"question"`
+	}
+	if err := wire.DecodeStrictJSON(r.Body, 16<<10, &req); err != nil ||
+		req.Generation == 0 ||
+		strings.TrimSpace(req.Handle) == "" ||
+		strings.TrimSpace(req.Question) == "" ||
+		len(req.Question) > 4096 {
+		fail(w, wire.ErrInvalid)
+		return
+	}
+	v, err := s.authorizeVault(r.Context(), session.Subject, vaultID)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if !v.Chat {
+		fail(w, hosted.ErrDenied)
+		return
+	}
+	assign, err := s.cfg.Assignments.GetAssignment(r.Context(), vaultID)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if assign.Generation != req.Generation {
+		fail(w, hosted.ErrStale)
+		return
+	}
+	answer, err := s.cfg.Chat.Ask(r.Context(), session.Subject, v, assign.Generation, req.Handle, req.Question)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	wire.WriteJSON(w, http.StatusOK, map[string]any{
+		"generation": assign.Generation,
+		"answer":     answer,
+	})
+}
+
+func (s *Server) revokeSubjectVaultLocked(subject, vaultID string) {
+	for id, p := range s.issuedPermits {
+		if p.subject == subject && (vaultID == "" || p.vault == vaultID) {
+			delete(s.issuedPermits, id)
+		}
+	}
+}
+
+func (s *Server) pruneIssuedLocked(now time.Time) {
+	for id, p := range s.issuedPermits {
+		if now.After(p.expiresAt) {
+			delete(s.issuedPermits, id)
 		}
 	}
 }

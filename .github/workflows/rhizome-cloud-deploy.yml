@@ -94,10 +94,12 @@ jobs:
         env:
           GOCACHE: ${{ runner.temp }}/rhizome-cloud-go-build
           RHIZOME_VERIFIER_PUBKEY: ${{ vars.RHIZOME_CLOUD_VERIFIER_PUBKEY }}
+          RHIZOME_REQUIRE_VERIFIER_PUBKEY: '1'
         run: |
           set -euo pipefail
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_COMMIT"
           (cd source/tools/cloudproto/aws/cloudsplit && GOFLAGS=-mod=mod GOTOOLCHAIN=local go vet -tags fts5 ./... && GOFLAGS=-mod=mod GOTOOLCHAIN=local go test -tags fts5 -race -count=1 ./...)
+          (cd source/tools/cloudproto/aws/direct && GOFLAGS=-mod=mod GOTOOLCHAIN=local go test -race -count=1 ./eif/...)
           source/tools/cloudproto/aws/check-deps.sh
           python3 -m unittest discover -s trusted/services/rhizome-cloud/deploy -p '*_test.py'
           npm --prefix source/web ci
@@ -112,10 +114,13 @@ jobs:
         id: live_check
         if: steps.selection.outputs.mode == 'source' && !inputs.force_deploy
         shell: bash
+        env:
+          RHIZOME_VERIFIER_PUBKEY: ${{ vars.RHIZOME_CLOUD_VERIFIER_PUBKEY }}
         run: |
           set -euo pipefail
           python3 trusted/services/rhizome-cloud/deploy/deploy.py --stack "$STACK" \
             --check-unchanged --source-repo trusted --source-commit "$SOURCE_COMMIT" \
+            --verifier-pubkey "$RHIZOME_VERIFIER_PUBKEY" \
             --github-output "$GITHUB_OUTPUT"
       - name: Build and push immutable ARM64 service images
         if: steps.selection.outputs.mode == 'source' && steps.live_check.outputs.unchanged != 'true'
@@ -144,11 +149,14 @@ jobs:
         env:
           IMAGE_TAG: ${{ steps.selection.outputs.image_tag }}
           MODE: ${{ steps.selection.outputs.mode }}
+          RHIZOME_VERIFIER_PUBKEY: ${{ vars.RHIZOME_CLOUD_VERIFIER_PUBKEY }}
         run: |
           set -euo pipefail
           extra=()
           if [[ "$MODE" == "source" ]]; then
-            extra=(--assets-dir source/web/cloud/dist)
+            extra=(--assets-dir source/web/cloud/dist --verifier-pubkey "$RHIZOME_VERIFIER_PUBKEY")
+          else
+            extra=(--restore-release-assets)
           fi
           python3 trusted/services/rhizome-cloud/deploy/deploy.py --stack "$STACK" \
             --image-tag "$IMAGE_TAG" \

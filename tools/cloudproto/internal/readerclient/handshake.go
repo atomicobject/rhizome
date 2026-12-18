@@ -119,6 +119,7 @@ func (c *Client) startHandshake(
 	var (
 		e2ePubKey    []byte
 		bundleDigest string
+		e2eAttestSig []byte
 	)
 	if _, hasE2E := assignResp["e2e_public_key"]; hasE2E {
 		e2ePubKey, err = assignResp.reqBase64Exact("e2e_public_key", readerwire.E2EP256PublicKeySize)
@@ -132,7 +133,7 @@ func (c *Client) startHandshake(
 		if err != nil || readerwire.ValidateToken(bundleDigest) != nil {
 			return authErr("invalid bundle_digest in assign response")
 		}
-		e2eAttestSig, err := assignResp.reqBase64Exact("e2e_attest_signature", ed25519.SignatureSize)
+		e2eAttestSig, err = assignResp.reqBase64Exact("e2e_attest_signature", ed25519.SignatureSize)
 		if err != nil {
 			return authErr("missing or invalid e2e_attest_signature in assign response")
 		}
@@ -142,7 +143,19 @@ func (c *Client) startHandshake(
 		}
 	}
 	attestNonce := readerwire.ModelAttestNonceV2(assignTranscript, modelKey)
-	if err := assign.Attest(ctx, attestNonce[:], document, publicKey); err != nil {
+	if c.remoteSigner != nil {
+		if err := c.remoteSigner.VerifyAndAttest(ctx, RemoteAttestParams{
+			SessionBinding:     binding,
+			Document:           document,
+			PublicKey:          publicKey,
+			ModelPublicKey:     append(ed25519.PublicKey(nil), modelKey...),
+			E2EPublicKey:       append([]byte(nil), e2ePubKey...),
+			BundleDigest:       bundleDigest,
+			E2EAttestSignature: append([]byte(nil), e2eAttestSig...),
+		}); err != nil {
+			return err
+		}
+	} else if err := assign.Attest(ctx, attestNonce[:], document, publicKey); err != nil {
 		return err
 	}
 	if err := check(ctx); err != nil {

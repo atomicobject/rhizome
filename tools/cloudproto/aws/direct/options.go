@@ -26,6 +26,9 @@ type options struct {
 	hostAgentBin           string
 	nitrostreamBin         string
 	nitrostreamPort        int
+	nitrostreamCAPath      string
+	nitrostreamCertPath    string
+	nitrostreamKeyPath     string
 	stsClient              STSClient
 	s3Client               S3Client
 	ec2Client              EC2Client
@@ -129,6 +132,17 @@ func WithNitrostream(binPath string, port int) Option {
 	return func(o *options) {
 		o.nitrostreamBin = binPath
 		o.nitrostreamPort = port
+	}
+}
+
+// WithNitrostreamTLS provisions the mTLS CA bundle and host server certificate
+// + key (distinct from the Router client cert) into the per-run bootstrap prefix
+// so host_userdata_go.sh installs them with mode 0600 and starts nitrostream.
+func WithNitrostreamTLS(caPath, hostCertPath, hostKeyPath string) Option {
+	return func(o *options) {
+		o.nitrostreamCAPath = caPath
+		o.nitrostreamCertPath = hostCertPath
+		o.nitrostreamKeyPath = hostKeyPath
 	}
 }
 

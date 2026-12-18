@@ -1,5 +1,5 @@
 import { isFiniteNumber, isPlainObject, isString } from "../src/api/parse";
-import { apiJSON, Failure, vaultPath, type Note } from "./api";
+import { apiJSON, Failure, stableHandle, vaultPath, type Note } from "./api";
 import type { Entry, Page } from "./Browse";
 import {
   base64ToBytes,
@@ -19,6 +19,8 @@ import {
 
 declare const __RHIZOME_VERIFIER_PUBKEY__: string;
 
+declare const __RHIZOME_REQUIRE_VERIFIER_PUBKEY__: boolean;
+
 type CachedSession = {
   key: string;
   session: E2ESession;
@@ -31,14 +33,53 @@ const pendingHandshakes = new Map<string, Promise<CachedSession>>();
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
+let staticBundleDigestPromise: Promise<string> | null = null;
+
 function pinnedVerifierPubKey(fallback?: string): string {
   const compiled = __RHIZOME_VERIFIER_PUBKEY__.trim();
 
   if (compiled) return compiled;
 
+  if (__RHIZOME_REQUIRE_VERIFIER_PUBKEY__) throw new Failure(403);
+
   if (fallback && fallback.trim()) return fallback.trim();
 
   throw new Failure(403);
+}
+
+async function loadStaticBundleDigest(signal?: AbortSignal): Promise<string> {
+  if (!staticBundleDigestPromise) {
+    staticBundleDigestPromise = (async () => {
+      const resp = await fetch("/bundle-manifest.json", {
+        method: "GET",
+        cache: "no-store",
+        credentials: "omit",
+        mode: "same-origin",
+        redirect: "error",
+        signal,
+      });
+
+      if (!resp.ok) throw new Failure(403);
+
+      const parsed: unknown = await resp.json();
+
+      if (
+        !isPlainObject(parsed) ||
+        !isString(parsed.bundle_digest) ||
+        !/^sha256:[0-9a-f]{64}$/.test(parsed.bundle_digest)
+      ) {
+        throw new Failure(403);
+      }
+
+      return parsed.bundle_digest;
+    })().catch((err) => {
+      staticBundleDigestPromise = null;
+
+      throw err;
+    });
+  }
+
+  return staticBundleDigestPromise;
 }
 
 export function clearE2ESession(vaultId?: string): void {
@@ -72,6 +113,10 @@ async function ensureSession(
 
   const establish = (async (): Promise<CachedSession> => {
     const manifestSignerPub = pinnedVerifierPubKey(verifierFallback);
+    const deployedDigest = await loadStaticBundleDigest(signal);
+
+    if (manifest.bundle_digest !== deployedDigest) throw new Failure(403);
+
     const init = await createHandshakeInit();
 
     const permitResp = await apiJSON<{ outerPermit: OuterPermit }>(
@@ -94,6 +139,7 @@ async function ensureSession(
         browserEcdhPub: init.request.browser_ecdh_pub,
       },
       signal,
+      "omit",
     );
 
     const session = await verifyHandshakeAndEstablishSession({
@@ -184,6 +230,7 @@ async function runE2EOp(
         ciphertext: sealedReq.ciphertext,
       },
       signal,
+      "omit",
     );
 
     const delivered = await apiJSON<{ wrappedKey: string }>(
@@ -300,7 +347,7 @@ export async function e2eSearch(
 
   return {
     generation: manifest.generation,
-    results: ids.map((handle) => ({ handle, path: "" })),
+    results: ids.map((raw) => ({ handle: stableHandle(raw), path: "" })),
   };
 }
 

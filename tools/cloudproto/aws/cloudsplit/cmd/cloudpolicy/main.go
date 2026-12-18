@@ -23,6 +23,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -47,6 +49,7 @@ type config struct {
 	OriginVerifySecret string           `json:"origin_verify_secret"`
 	InternalAuthSecret string           `json:"internal_auth_secret"`
 	RouterInternalURL  string           `json:"router_internal_url"`
+	PolicyStateTable   string           `json:"policy_state_table"`
 	AssignmentsTable   string           `json:"assignments_table"`
 	StateDir           string           `json:"state_dir"`
 	BundleDigest       string           `json:"bundle_digest"`
@@ -136,6 +139,8 @@ func loadConfig(path string) (config, error) {
 	override(&c.ManifestKeyPEM, "MANIFEST_KEY_PEM")
 	override(&c.DeliveryGateKeyPEM, "DELIVERY_GATE_KEY_PEM")
 	override(&c.BrokerSeedB64, "BROKER_SEED_B64")
+	override(&c.PolicyStateTable, "POLICY_STATE_TABLE")
+	override(&c.AssignmentsTable, "ASSIGNMENTS_TABLE")
 	if c.Region == "" {
 		c.Region = "us-east-1"
 	}
@@ -198,6 +203,21 @@ func run(ctx context.Context, c config) error {
 	if err := os.MkdirAll(c.StateDir, 0o700); err != nil {
 		return err
 	}
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(c.Region))
+	if err != nil {
+		return err
+	}
+	ddb := dynamodb.NewFromConfig(awsCfg)
+	var stateSync *store.PolicyStateStore
+	if c.PolicyStateTable != "" {
+		stateSync, err = store.NewPolicyStateStore(ddb, c.PolicyStateTable)
+		if err != nil {
+			return err
+		}
+		if err := stateSync.Restore(ctx, c.StateDir); err != nil {
+			return err
+		}
+	}
 	auth, err := cloudauth.New(cloudauth.Config{
 		Origin: c.Origin, Dir: filepath.Join(c.StateDir, "identity"), Key: authKey,
 		GoogleClientID: c.GoogleClientID, GoogleClientSecret: c.GoogleClientSecret,
@@ -227,11 +247,6 @@ func run(ctx context.Context, c config) error {
 	}
 	defer catalog.Close()
 
-	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(c.Region))
-	if err != nil {
-		return err
-	}
-	ddb := dynamodb.NewFromConfig(awsCfg)
 	assignments, err := store.NewDynamoAssignmentStore(ddb, c.AssignmentsTable)
 	if err != nil {
 		return err
@@ -272,9 +287,24 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 
+	var handler http.Handler = srv
+	if stateSync != nil {
+		var syncMu sync.Mutex
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv.ServeHTTP(w, r)
+			if r.Method == http.MethodPost || strings.HasPrefix(r.URL.Path, "/auth/") {
+				syncMu.Lock()
+				if err := stateSync.Sync(r.Context(), c.StateDir); err != nil {
+					log.Printf("cloudpolicy state sync warning: %v", err)
+				}
+				syncMu.Unlock()
+			}
+		})
+	}
+
 	httpSrv := &http.Server{
 		Addr:              c.Listen,
-		Handler:           srv,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      2 * time.Minute,
@@ -290,7 +320,11 @@ func run(ctx context.Context, c config) error {
 	case <-ctx.Done():
 		shutCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		return httpSrv.Shutdown(shutCtx)
+		err := httpSrv.Shutdown(shutCtx)
+		if stateSync != nil {
+			_ = stateSync.Sync(shutCtx, c.StateDir)
+		}
+		return err
 	}
 }
 

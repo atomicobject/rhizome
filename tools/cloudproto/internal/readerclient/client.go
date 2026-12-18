@@ -45,10 +45,25 @@ type AttestedIdentity struct {
 	BundleDigest   string
 }
 
+// RemoteAttestParams carries the guest's OpAssign attestation document and E2E
+// identity commitment to the remote Key Issuer so the Issuer itself verifies
+// Nitro attestation, the E2E commitment signature, and the attested VM keys
+// before signing OpChallenge or OpOpen.
+type RemoteAttestParams struct {
+	SessionBinding     readerwire.SessionBinding
+	Document           []byte
+	PublicKey          []byte
+	ModelPublicKey     ed25519.PublicKey
+	E2EPublicKey       []byte
+	BundleDigest       string
+	E2EAttestSignature []byte
+}
+
 // TranscriptSigner signs pooled-guest handshake transcripts remotely on behalf
 // of the Key Issuer so an untrusted Router never holds the Issuer private key.
 type TranscriptSigner interface {
 	SignAssign(ctx context.Context, params readerwire.AssignParamsV2) ([]byte, error)
+	VerifyAndAttest(ctx context.Context, params RemoteAttestParams) error
 	SignChallenge(ctx context.Context, params readerwire.ChallengeParamsV2) ([]byte, error)
 	SignOpen(ctx context.Context, params readerwire.OpenParamsV2, identity AttestedIdentity) ([]byte, error)
 }

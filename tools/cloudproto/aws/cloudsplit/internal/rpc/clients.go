@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -100,7 +102,25 @@ func (c *IssuerClient) SignChallenge(ctx context.Context, p readerwire.Challenge
 	return base64.StdEncoding.DecodeString(resp.Signature)
 }
 
-func (c *IssuerClient) SignOpen(ctx context.Context, p readerwire.OpenParamsV2, id readerclient.AttestedIdentity) ([]byte, error) {
+func (c *IssuerClient) VerifyAndAttest(ctx context.Context, p readerclient.RemoteAttestParams) error {
+	var resp map[string]bool
+	return postJSON(ctx, c.httpClient(), c.BaseURL+"/internal/issuer/attest", c.Secret, wire.AttestRequest{
+		Run:                p.SessionBinding.Run,
+		Vault:              p.SessionBinding.Vault,
+		Revision:           p.SessionBinding.Revision,
+		Lease:              p.SessionBinding.Lease,
+		Generation:         p.SessionBinding.Generation,
+		SessionID:          p.SessionBinding.SessionID,
+		Document:           base64.StdEncoding.EncodeToString(p.Document),
+		PublicKey:          base64.StdEncoding.EncodeToString(p.PublicKey),
+		ModelPublicKey:     base64.StdEncoding.EncodeToString(p.ModelPublicKey),
+		E2EPublicKey:       base64.StdEncoding.EncodeToString(p.E2EPublicKey),
+		BundleDigest:       p.BundleDigest,
+		E2EAttestSignature: base64.StdEncoding.EncodeToString(p.E2EAttestSignature),
+	}, &resp)
+}
+
+func (c *IssuerClient) SignOpen(ctx context.Context, p readerwire.OpenParamsV2, _ readerclient.AttestedIdentity) ([]byte, error) {
 	var resp wire.SignatureResponse
 	err := postJSON(ctx, c.httpClient(), c.BaseURL+"/internal/issuer/sign-open", c.Secret, wire.SignOpenRequest{
 		Run:                   p.Run,
@@ -116,9 +136,6 @@ func (c *IssuerClient) SignOpen(ctx context.Context, p readerwire.OpenParamsV2, 
 		CiphertextHash:        base64.StdEncoding.EncodeToString(p.CiphertextHash[:]),
 		CiphertextLen:         p.CiphertextLen,
 		HandshakeNonce:        base64.StdEncoding.EncodeToString(p.HandshakeNonce[:]),
-		ModelPublicKey:        base64.StdEncoding.EncodeToString(id.ModelPublicKey),
-		E2EPublicKey:          base64.StdEncoding.EncodeToString(id.E2EPublicKey),
-		BundleDigest:          id.BundleDigest,
 	}, &resp)
 	if err != nil {
 		return nil, err
@@ -126,15 +143,10 @@ func (c *IssuerClient) SignOpen(ctx context.Context, p readerwire.OpenParamsV2, 
 	return base64.StdEncoding.DecodeString(resp.Signature)
 }
 
-func (c *IssuerClient) Attest(ctx context.Context, vault, revision string, attestNonce, document, publicKey []byte) error {
-	var resp map[string]bool
-	return postJSON(ctx, c.httpClient(), c.BaseURL+"/internal/issuer/attest", c.Secret, wire.AttestRequest{
-		Vault:       vault,
-		Revision:    revision,
-		AttestNonce: base64.StdEncoding.EncodeToString(attestNonce),
-		Document:    base64.StdEncoding.EncodeToString(document),
-		PublicKey:   base64.StdEncoding.EncodeToString(publicKey),
-	}, &resp)
+func (c *IssuerClient) Attest(_ context.Context, _, _ string, _, _, _ []byte) error {
+	// Attestation is verified by cloudpublisher during VerifyAndAttest with
+	// issuer-computed transcripts and E2E identity commitments.
+	return hosted.ErrDenied
 }
 
 func (c *IssuerClient) Wrap(ctx context.Context, vault, revision string, document, secret []byte) ([]byte, error) {
@@ -207,16 +219,20 @@ func (s *S3ObjectStore) GetCiphertext(ctx context.Context, s3Key string) ([]byte
 	return io.ReadAll(io.LimitReader(out.Body, 256<<20))
 }
 
-// KMSEnvelopeAuthority wraps per-vault AWS KMS PooledVaultKeys for cloudpublisher.
+// KMSEnvelopeAuthority wraps per-vault AWS KMS PooledVaultKeys for cloudpublisher
+// and persists KMS-wrapped revision DEK ciphertexts (never plaintext DEKs) to
+// stateFile so restarts restore active revision issuers automatically.
 type KMSEnvelopeAuthority struct {
-	keys     map[string]*attestation.PooledVaultKey
-	registry *attestation.RecipientRegistry
+	keys      map[string]*attestation.PooledVaultKey
+	registry  *attestation.RecipientRegistry
+	stateFile string
 
 	mu      sync.Mutex
 	issuers map[string]*attestation.PooledRevisionIssuer // vault+"|"+revision
+	wrapped map[string]attestation.WrappedRevisionDEK    // vault+"|"+revision -> KMS ciphertext blob
 }
 
-func NewKMSEnvelopeAuthority(clients attestation.AWSClients, run, pcr0, issuerRoleARN string, vaultKeys map[string]string) (*KMSEnvelopeAuthority, error) {
+func NewKMSEnvelopeAuthority(clients attestation.AWSClients, run, pcr0, issuerRoleARN string, vaultKeys map[string]string, stateFile string) (*KMSEnvelopeAuthority, error) {
 	keys := make(map[string]*attestation.PooledVaultKey, len(vaultKeys))
 	for vault, arn := range vaultKeys {
 		k, err := attestation.NewPooledVaultKey(attestation.PooledVaultKeyConfig{
@@ -232,11 +248,69 @@ func NewKMSEnvelopeAuthority(clients attestation.AWSClients, run, pcr0, issuerRo
 		}
 		keys[vault] = k
 	}
-	return &KMSEnvelopeAuthority{
-		keys:     keys,
-		registry: attestation.NewRecipientRegistry(),
-		issuers:  make(map[string]*attestation.PooledRevisionIssuer),
-	}, nil
+	auth := &KMSEnvelopeAuthority{
+		keys:      keys,
+		registry:  attestation.NewRecipientRegistry(),
+		stateFile: stateFile,
+		issuers:   make(map[string]*attestation.PooledRevisionIssuer),
+		wrapped:   make(map[string]attestation.WrappedRevisionDEK),
+	}
+	if err := auth.restoreState(); err != nil {
+		return nil, err
+	}
+	return auth, nil
+}
+
+func (k *KMSEnvelopeAuthority) restoreState() error {
+	if k.stateFile == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(k.stateFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read wrapped revision state: %w", err)
+	}
+	var saved map[string]attestation.WrappedRevisionDEK
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return fmt.Errorf("parse wrapped revision state: %w", err)
+	}
+	for key, blob := range saved {
+		vault, revision, ok := strings.Cut(key, "|")
+		if !ok {
+			continue
+		}
+		vk := k.keys[vault]
+		if vk == nil {
+			continue
+		}
+		iss, err := attestation.NewPooledRevisionIssuer(vk, revision, blob, &attestation.IssuerOptions{Registry: k.registry})
+		if err != nil {
+			return fmt.Errorf("restore revision issuer %s: %w", key, err)
+		}
+		k.issuers[key] = iss
+		k.wrapped[key] = blob
+	}
+	return nil
+}
+
+func (k *KMSEnvelopeAuthority) persistLocked() error {
+	if k.stateFile == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(k.stateFile), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(k.wrapped, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := k.stateFile + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, k.stateFile)
 }
 
 func (k *KMSEnvelopeAuthority) RegisterRevision(ctx context.Context, vault, revision string, dek [32]byte) error {
@@ -253,10 +327,13 @@ func (k *KMSEnvelopeAuthority) RegisterRevision(ctx context.Context, vault, revi
 	if err != nil {
 		return err
 	}
+	key := vault + "|" + revision
 	k.mu.Lock()
-	k.issuers[vault+"|"+revision] = iss
+	k.issuers[key] = iss
+	k.wrapped[key] = wrapped
+	err = k.persistLocked()
 	k.mu.Unlock()
-	return nil
+	return err
 }
 
 func (k *KMSEnvelopeAuthority) issuerFor(vault, revision string) (*attestation.PooledRevisionIssuer, error) {

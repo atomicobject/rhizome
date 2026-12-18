@@ -327,10 +327,7 @@ type SignOpenRequest struct {
 	VaultKeyEnvelopeHash  string `json:"vault_key_envelope_hash"` // base64 32B
 	CiphertextHash        string `json:"ciphertext_hash"`         // base64 32B
 	CiphertextLen         uint64 `json:"ciphertext_len"`
-	HandshakeNonce        string `json:"handshake_nonce"`  // base64 32B
-	ModelPublicKey        string `json:"model_public_key"` // base64 32B
-	E2EPublicKey          string `json:"e2e_public_key"`   // base64 65B
-	BundleDigest          string `json:"bundle_digest"`
+	HandshakeNonce        string `json:"handshake_nonce"` // base64 32B
 }
 
 type SignatureResponse struct {
@@ -338,11 +335,18 @@ type SignatureResponse struct {
 }
 
 type AttestRequest struct {
-	Vault       string `json:"vault"`
-	Revision    string `json:"revision"`
-	AttestNonce string `json:"attest_nonce"` // base64 32B
-	Document    string `json:"document"`     // base64 COSE attestation
-	PublicKey   string `json:"public_key"`   // base64 RSA SPKI
+	Run                string `json:"run"`
+	Vault              string `json:"vault"`
+	Revision           string `json:"revision"`
+	Lease              string `json:"lease"`
+	Generation         uint64 `json:"generation"`
+	SessionID          string `json:"session_id"`
+	Document           string `json:"document"`             // base64 COSE attestation
+	PublicKey          string `json:"public_key"`           // base64 RSA SPKI
+	ModelPublicKey     string `json:"model_public_key"`     // base64 32B Ed25519
+	E2EPublicKey       string `json:"e2e_public_key"`       // base64 65B P-256
+	BundleDigest       string `json:"bundle_digest"`        // sha256:...
+	E2EAttestSignature string `json:"e2e_attest_signature"` // base64 64B Ed25519
 }
 
 type WrapRequest struct {

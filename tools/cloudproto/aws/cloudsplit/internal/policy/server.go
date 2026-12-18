@@ -54,6 +54,12 @@ type AssignmentEnsurer interface {
 	EnsureVault(ctx context.Context, vault string) (wire.ActiveAssignment, error)
 }
 
+// ChatService executes single-turn note questions through the Model Broker when
+// chat is explicitly configured and consented for a vault.
+type ChatService interface {
+	Ask(ctx context.Context, subject string, vault vaultcatalog.Vault, generation uint64, handle, question string) (string, error)
+}
+
 // Config configures the cloudpolicy HTTP service.
 type Config struct {
 	Origin             string
@@ -65,6 +71,7 @@ type Config struct {
 	Assignments        store.AssignmentStore
 	Ensurer            AssignmentEnsurer
 	Model              modelcall.Client
+	Chat               ChatService
 
 	PolicyPriv   ed25519.PrivateKey
 	ManifestPriv *ecdsa.PrivateKey
@@ -75,18 +82,32 @@ type Config struct {
 	Clock       func() time.Time
 }
 
+type issuedPermit struct {
+	subject       string
+	vault         string
+	revision      string
+	lease         string
+	generation    uint64
+	e2eSessionID  string
+	seq           uint64
+	requestDigest [32]byte
+	requestNonce  [16]byte
+	expiresAt     time.Time
+}
+
 // Server serves /healthz, /auth/*, /api/me, /api/repositories*, /api/vaults*,
-// /api/vaults/{id}/status, /api/vaults/{id}/permit, and /api/vaults/{id}/deliver.
+// /api/vaults/{id}/status, /api/vaults/{id}/permit, /api/vaults/{id}/deliver,
+// and optional /api/vaults/{id}/chat.
 type Server struct {
 	cfg   Config
 	edge  wire.EdgeGuard
 	now   func() time.Time
 	slots chan struct{}
 
-	// gateMu serializes logout/revocation and DeliveryGate key unwrapping
-	// atomically so revocation cannot race between auth check and key unwrap.
-	gateMu          sync.Mutex
-	consumedPermits map[string]time.Time
+	// gateMu serializes logout, catalog removal, permit issuance/consumption,
+	// assignment checks, and DeliveryGate key unwrapping atomically.
+	gateMu        sync.Mutex
+	issuedPermits map[string]issuedPermit
 }
 
 func New(cfg Config) (*Server, error) {
@@ -123,11 +144,11 @@ func New(cfg Config) (*Server, error) {
 		clockFn = time.Now
 	}
 	return &Server{
-		cfg:             cfg,
-		edge:            edge,
-		now:             clockFn,
-		slots:           make(chan struct{}, 64),
-		consumedPermits: make(map[string]time.Time),
+		cfg:           cfg,
+		edge:          edge,
+		now:           clockFn,
+		slots:         make(chan struct{}, 64),
+		issuedPermits: make(map[string]issuedPermit),
 	}, nil
 }
 
@@ -175,6 +196,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p == "/auth/logout" && r.Method == http.MethodPost {
 			// Serialize logout with DeliveryGate unwrap to prevent split-send races.
 			s.gateMu.Lock()
+			if sess, err := s.cfg.Accounts.Session(r); err == nil && sess.Subject != "" {
+				s.revokeSubjectVaultLocked(sess.Subject, "")
+			}
 			s.cfg.Accounts.ServeHTTP(w, r)
 			s.gateMu.Unlock()
 			return
@@ -228,7 +252,7 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, session clouda
 			"email":                 session.Email,
 			"login":                 session.Login,
 			"linked":                session.GitHubID > 0,
-			"chatAvailable":         s.cfg.Model != nil,
+			"chatAvailable":         s.cfg.Model != nil && s.cfg.Chat != nil,
 			"e2e":                   true,
 			"bundleDigest":          s.cfg.BundleDigest,
 			"releaseVerifierPubKey": base64.StdEncoding.EncodeToString(pubRaw),
@@ -313,7 +337,13 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, session clouda
 			fail(w, wire.ErrInvalid)
 			return
 		}
-		if err := s.cfg.Catalog.Remove(ctx, session.Subject, id); err != nil {
+		// Serialize catalog removal with DeliveryGate so an in-flight delivery
+		// cannot unwrap a response key after removal starts.
+		s.gateMu.Lock()
+		s.revokeSubjectVaultLocked(session.Subject, id)
+		err := s.cfg.Catalog.Remove(ctx, session.Subject, id)
+		s.gateMu.Unlock()
+		if err != nil {
 			fail(w, err)
 			return
 		}
@@ -326,7 +356,7 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, session clouda
 			fail(w, wire.ErrInvalid)
 			return
 		}
-		if req.Enabled && s.cfg.Model == nil {
+		if req.Enabled && (s.cfg.Model == nil || s.cfg.Chat == nil) {
 			fail(w, hosted.ErrDenied)
 			return
 		}
@@ -336,6 +366,8 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, session clouda
 			return
 		}
 		wire.WriteJSON(w, http.StatusOK, v)
+	case !get && op == "chat":
+		s.handleChat(w, r, session, id)
 	case get && op == "status":
 		s.handleStatus(w, r, session, id)
 	case !get && op == "permit":

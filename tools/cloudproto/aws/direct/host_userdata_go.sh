@@ -13,6 +13,9 @@ RELAY_SHA256="__RELAY_SHA256__"
 HOST_AGENT_SHA256="__HOST_AGENT_SHA256__"
 NITROSTREAM_SHA256="__NITROSTREAM_SHA256__"
 NITROSTREAM_PORT="__NITROSTREAM_PORT__"
+NITROSTREAM_CA_SHA256="__NITROSTREAM_CA_SHA256__"
+NITROSTREAM_CERT_SHA256="__NITROSTREAM_CERT_SHA256__"
+NITROSTREAM_KEY_SHA256="__NITROSTREAM_KEY_SHA256__"
 REQUIRE_OVERCOMMIT="__REQUIRE_OVERCOMMIT__"
 
 install -d -m 0755 /etc/rhizome-direct /usr/local/lib/rhizome-direct /var/lib/rhizome-direct /run/rhizome-direct
@@ -180,6 +183,24 @@ if [[ -n "$NITROSTREAM_SHA256" ]]; then
     --sha256 "$NITROSTREAM_SHA256" \
     --mode 0755 >/dev/null
 
+  if [[ -n "$NITROSTREAM_CA_SHA256" && -n "$NITROSTREAM_CERT_SHA256" && -n "$NITROSTREAM_KEY_SHA256" ]]; then
+    "$HOST_AGENT_BIN" fetch \
+      --region "$REGION" --bucket "$BUCKET" \
+      --key "${BOOTSTRAP_PREFIX}/tls/ca.pem" \
+      --dest "/etc/rhizome-direct/tls/ca.pem" \
+      --sha256 "$NITROSTREAM_CA_SHA256" --mode 0600 >/dev/null
+    "$HOST_AGENT_BIN" fetch \
+      --region "$REGION" --bucket "$BUCKET" \
+      --key "${BOOTSTRAP_PREFIX}/tls/host.pem" \
+      --dest "/etc/rhizome-direct/tls/host.pem" \
+      --sha256 "$NITROSTREAM_CERT_SHA256" --mode 0600 >/dev/null
+    "$HOST_AGENT_BIN" fetch \
+      --region "$REGION" --bucket "$BUCKET" \
+      --key "${BOOTSTRAP_PREFIX}/tls/host-key.pem" \
+      --dest "/etc/rhizome-direct/tls/host-key.pem" \
+      --sha256 "$NITROSTREAM_KEY_SHA256" --mode 0600 >/dev/null
+  fi
+
   cat > /usr/local/lib/rhizome-direct/start-nitrostream.sh <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -227,3 +248,6 @@ if ! grep -q "nitro_enclaves.mempool=" /proc/cmdline; then
 fi
 
 systemctl start rhizome-direct-ready.service || true
+if [[ -n "$NITROSTREAM_SHA256" && -f /etc/rhizome-direct/tls/ca.pem && -f /etc/rhizome-direct/tls/host.pem && -f /etc/rhizome-direct/tls/host-key.pem ]]; then
+  systemctl start rhizome-nitrostream.service || true
+fi

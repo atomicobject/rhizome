@@ -107,6 +107,30 @@ Split-authority, browser-to-VM end-to-end encrypted Rhizome Cloud services (`clo
 
 ## Review Ledger
 
+- `astra-loop` Round 1 (`codex` / `gpt-6.3-astra`, `reasoningEffort: high`, base `a9c7e5c3e`..`63eca794d`): `VERDICT: CHANGES` — 16 blockers (`S1`–`S16`) + 6 shoulds (`S17`–`S22`). All 22 fixed and regression-tested:
+  - `S1` fixed: issuer-side `VerifyAndAttest` + `pendingHandshake` verification in `publisher/server.go` and `readerclient/handshake.go` (forged VM key rejected in `security_regression_test.go`).
+  - `S2` fixed: `CookieFreeOriginRequestPolicy` (`CookieBehavior: none`) for `RouterOrigin`/`PublisherOrigin` + `credentials: "omit"` on `/e2e/*` in `e2eClient.ts` (asserted in `cfn_iam_test.go` & `e2e-browser.test.mjs`).
+  - `S3` fixed: `cloudpolicy` records issued permits under `gateMu` and verifies & atomically consumes only genuinely minted viewer+request-bound permits in `delivery.go` (tested in `security_regression_test.go`).
+  - `S4` fixed: serialized catalog removal, logout, fresh GitHub authorization, and strongly consistent assignment verification inside `gateMu` (tested in `security_regression_test.go`).
+  - `S5` fixed: narrow `e2eGuestClient` interface in `router/server.go` accepting `*nitropool.guest` wrappers (tested with `wrappedProductionGuest` in `security_regression_test.go`).
+  - `S6` fixed: `handleStatus` ensures live router claim on latest revision and always rereads issuer-owned DynamoDB assignment, ignoring router return values (tested in `security_regression_test.go`).
+  - `S7` fixed: wired durable KMS-wrapped revision restore in `rpc.KMSEnvelopeAuthority` + Git mirror/`projectionwatch`/`cloudseal`/signed GitHub `/webhook` pipeline in `cmd/cloudpublisher` & `Dockerfile.publisher`.
+  - `S8` fixed: provisioned `PublisherInstance` Docker/systemd bootstrap (`UserData`), `PublisherKeyIssuerRole` + `sts:AssumeRole` + ECR pull + SSM in-place rollout.
+  - `S9` fixed: wired `PolicyStateStore` (`PolicyStateTable`) hydration/sync in `cmd/cloudpolicy` + writable `/tmp` Fargate empty-dir mount.
+  - `S10` fixed: added `WithNitrostreamTLS` in `direct` + `host_userdata_go.sh` and mTLS/ledger materialization into writable `/tmp/cloudrouter` in `cmd/cloudrouter`.
+  - `S11` fixed: added 9 `NitroHostReserve1..9` ENIs in `/28` `NitroHostSubnet` leaving exactly 2 free IPs matching `direct/preflight.go:81`.
+  - `S12` fixed: compacted `stack.yml` to 51,037 bytes (`<= 51,200`) + added `--template-bucket` support and unit test enforcement in `bootstrap.py`/`deploy_test.py`.
+  - `S13` fixed: added auto-generated `OriginVerifySecret` referenced directly via `!Join` dynamic reference in CloudFront origins and service task definitions.
+  - `S14` fixed: split `RouterRole` SSM grants for `AWS-RunShellScript` document vs `RunId`+`RhizomeComponent=direct-host` instances.
+  - `S15` fixed: added versioned `releases/<sha>/` S3 archival, `eif` tests in CI, and atomic `--restore-release-assets` UI rollback in `deploy.py`/`rhizome-cloud-deploy.yml`.
+  - `S16` fixed: added `RHIZOME_REQUIRE_VERIFIER_PUBKEY=1` validation in `build.mjs` + static `/bundle-manifest.json` digest verification in `e2eClient.ts`.
+  - `S17` fixed: change-set polling timeout raises `TimeoutError` and verifies final stack parameters before syncing assets (tested in `deploy_test.py`).
+  - `S18` fixed: expanded `CLOUD_INPUT_PATHS` (`web/src`, `web/public`, `verifier_pubkey`) and verified live `release-meta.json` + HTTPS smoke check before declaring unchanged (tested in `deploy_test.py`).
+  - `S19` fixed: pinned concrete `PublisherAmiId` in `bootstrap.py` and added `PublisherInstance` to `FORBIDDEN_REPLACE_RESOURCES` in `deploy.py` (tested in `deploy_test.py`).
+  - `S20` fixed: wired `/api/vaults/{id}/chat`, gated `chatAvailable` on real handler, and added conditional `HasModelBroker` IAM grants on `PolicyGateRole`.
+  - `S21` fixed: normalized E2E search handles via `stableHandle()` in `e2eClient.ts` (tested with `n_<32hex>_<32hex>` in `e2e-browser.test.mjs`).
+  - `S22` fixed: exported `attestation.EvaluatePolicy` and rewrote `cfn_iam_test.go` to evaluate rendered role statements against concrete ARNs and tag conditions; fixed `PolicyGateRole` `ec2:RunInstances`/`ssm:SendCommand` Deny to `Resource: '*'`.
+
 ## Owed Checks
 
 - [ ] **Live run**: Run `services/rhizome-cloud/deploy/bootstrap.py` in Drew's AWS child org (`EnableService=false`) to obtain the `https://<dist>.cloudfront.net` URL and register the internal Google Workspace OAuth client (with Josh/IT) and GitHub App callbacks, then populate Secrets Manager and run initial `deploy.py --enable-service`. #action-item assignee:: [[docs/people/Drew Colthorp]]

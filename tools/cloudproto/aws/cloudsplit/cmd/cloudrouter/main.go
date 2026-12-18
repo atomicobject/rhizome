@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -40,6 +41,7 @@ type config struct {
 	Account               string            `json:"account"`
 	Bucket                string            `json:"bucket"`
 	StateDir              string            `json:"state_dir"`
+	DirectLedgerS3Key     string            `json:"direct_ledger_s3_key,omitempty"`
 	Network               map[string]string `json:"network"`
 	CPUOvercommit         bool              `json:"cpu_overcommit"`
 	PCR0                  string            `json:"pcr0"`
@@ -51,6 +53,9 @@ type config struct {
 	CAFile                string            `json:"ca_file"`
 	CertFile              string            `json:"cert_file"`
 	KeyFile               string            `json:"key_file"`
+	CAPEM                 string            `json:"ca_pem,omitempty"`
+	ClientCertPEM         string            `json:"client_cert_pem,omitempty"`
+	ClientKeyPEM          string            `json:"client_key_pem,omitempty"`
 }
 
 func main() {
@@ -97,6 +102,18 @@ func loadConfig(path string) (config, error) {
 	if v := os.Getenv("INTERNAL_AUTH_SECRET"); v != "" {
 		c.InternalAuthSecret = v
 	}
+	if v := os.Getenv("NITRO_CA_PEM"); v != "" {
+		c.CAPEM = v
+	}
+	if v := os.Getenv("NITRO_CLIENT_CERT_PEM"); v != "" {
+		c.ClientCertPEM = v
+	}
+	if v := os.Getenv("NITRO_CLIENT_KEY_PEM"); v != "" {
+		c.ClientKeyPEM = v
+	}
+	if c.StateDir == "" {
+		c.StateDir = "/tmp/cloudrouter"
+	}
 	if c.Region == "" {
 		c.Region = "us-east-1"
 	}
@@ -121,6 +138,39 @@ func run(ctx context.Context, c config) error {
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(c.Region))
 	if err != nil {
 		return err
+	}
+	if err := os.MkdirAll(c.StateDir, 0o700); err != nil {
+		return err
+	}
+	objects := &rpc.S3ObjectStore{Client: s3.NewFromConfig(awsCfg), Bucket: c.Bucket}
+	// Materialize Nitro mTLS credentials from Secrets Manager env vars into the
+	// private writable runtime directory so read-only Fargate containers need no baked keys.
+	if c.CAPEM != "" && c.ClientCertPEM != "" && c.ClientKeyPEM != "" {
+		tlsDir := filepath.Join(c.StateDir, "tls")
+		if err := os.MkdirAll(tlsDir, 0o700); err != nil {
+			return err
+		}
+		c.CAFile = filepath.Join(tlsDir, "ca.pem")
+		c.CertFile = filepath.Join(tlsDir, "client.pem")
+		c.KeyFile = filepath.Join(tlsDir, "client-key.pem")
+		for p, pemBytes := range map[string]string{c.CAFile: c.CAPEM, c.CertFile: c.ClientCertPEM, c.KeyFile: c.ClientKeyPEM} {
+			if err := os.WriteFile(p, []byte(pemBytes), 0o600); err != nil {
+				return err
+			}
+		}
+	}
+	// Hydrate the prepared Direct ledger from S3 if configured and not already on disk.
+	if c.DirectLedgerS3Key != "" {
+		ledgerPath := filepath.Join(c.StateDir, c.Run+".json")
+		if _, statErr := os.Stat(ledgerPath); errors.Is(statErr, os.ErrNotExist) {
+			rawLedger, err := objects.GetCiphertext(ctx, c.DirectLedgerS3Key)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(ledgerPath, rawLedger, 0o600); err != nil {
+				return err
+			}
+		}
 	}
 	assignments, err := store.NewDynamoAssignmentStore(dynamodb.NewFromConfig(awsCfg), c.AssignmentsTable)
 	if err != nil {
@@ -158,7 +208,7 @@ func run(ctx context.Context, c config) error {
 		PolicyPub:          ed25519.PublicKey(policyPub),
 		Pool:               pool,
 		Assignments:        assignments,
-		Objects:            &rpc.S3ObjectStore{Client: s3.NewFromConfig(awsCfg), Bucket: c.Bucket},
+		Objects:            objects,
 		Issuer:             issuerRPC,
 	})
 	if err != nil {

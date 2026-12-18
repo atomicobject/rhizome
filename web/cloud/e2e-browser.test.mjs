@@ -100,7 +100,20 @@ test("Chromium loads dist bundle and reads note end-to-end encrypted through unt
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+
+  await context.addCookies([
+    {
+      name: "__Host-rzm-cloud",
+      value: "secret-policy-session-cookie",
+      url: origin,
+      httpOnly: true,
+      secure: true,
+      sameSite: "Lax",
+    },
+  ]);
+
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
 
   const pageErrors = [];
@@ -111,7 +124,7 @@ test("Chromium loads dist bundle and reads note end-to-end encrypted through unt
     const url = new URL(req.url());
     const path = url.pathname;
 
-    if (path === "/" || path.startsWith("/assets/")) {
+    if (path === "/" || path === "/bundle-manifest.json" || path.startsWith("/assets/")) {
       return route.fulfill({
         path: join(import.meta.dirname, "dist", path === "/" ? "index.html" : path),
       });
@@ -168,6 +181,12 @@ test("Chromium loads dist bundle and reads note end-to-end encrypted through unt
     }
 
     if (path === `/api/vaults/${vault.id}/e2e/handshake`) {
+      assert.equal(
+        req.headers()["cookie"],
+        undefined,
+        "untrusted router handshake must never receive policy session cookie",
+      );
+
       const body = req.postDataJSON();
 
       const vmECDH = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
@@ -243,6 +262,12 @@ test("Chromium loads dist bundle and reads note end-to-end encrypted through unt
     }
 
     if (path === `/api/vaults/${vault.id}/e2e/request`) {
+      assert.equal(
+        req.headers()["cookie"],
+        undefined,
+        "untrusted router relay must never receive policy session cookie",
+      );
+
       const body = req.postDataJSON();
       routerObserved.push(body.ciphertext);
 
@@ -307,7 +332,10 @@ test("Chromium loads dist bundle and reads note end-to-end encrypted through unt
           query_ms: 0.2,
         };
       } else {
-        replyPayload = { ok: true, revision, ids: [noteHandle], query_ms: 0.2 };
+        // Return a real per-open n_<32hex>_<32hex> handle matching snapshot.Reader.Search.
+        const perOpenHandle = "n_" + "b".repeat(32) + "_" + "a".repeat(32);
+
+        replyPayload = { ok: true, revision, ids: [perOpenHandle], query_ms: 0.2 };
       }
 
       const respDEKRaw = webcrypto.getRandomValues(new Uint8Array(32));
@@ -388,10 +416,17 @@ test("Chromium loads dist bundle and reads note end-to-end encrypted through unt
   await page.getByText("Top Secret Architecture").first().click();
   await expect(page.getByText("Sentinel-E2E-Browser-Proof-987654.")).toBeVisible();
 
+  // Exercise E2E search returning per-open n_<32hex>_<32hex> and verify stable handle normalization.
+  await page.keyboard.press("Meta+k");
+  await page.getByRole("combobox", { name: "Search notes" }).fill("Sentinel");
+  await expect(
+    page.getByRole("option", { name: /Top Secret Architecture/i }).first(),
+  ).toBeVisible();
+
   assert.equal(pageErrors.length, 0, `unexpected page errors: ${pageErrors.join("; ")}`);
   assert.ok(
-    deliverCalls >= 2,
-    `expected at least 2 DeliveryGate unwrap calls, got ${deliverCalls}`,
+    deliverCalls >= 3,
+    `expected at least 3 DeliveryGate unwrap calls (browse, read, search), got ${deliverCalls}`,
   );
 
   // Confirm ZERO plaintext leaked into any ciphertext relayed by the untrusted router.

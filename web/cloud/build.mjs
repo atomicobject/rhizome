@@ -5,12 +5,31 @@ import { build } from "vite";
 
 const verifierPubKey = (process.env.RHIZOME_VERIFIER_PUBKEY ?? "").trim();
 
+const requirePinned = process.env.RHIZOME_REQUIRE_VERIFIER_PUBKEY === "1";
+
+if (requirePinned && verifierPubKey === "") {
+  throw new Error("RHIZOME_VERIFIER_PUBKEY is required when RHIZOME_REQUIRE_VERIFIER_PUBKEY=1");
+}
+
+let verifierPubKeySHA256 = "";
+
+if (verifierPubKey !== "") {
+  const raw = Buffer.from(verifierPubKey, "base64");
+
+  if (raw.length !== 65 || raw[0] !== 0x04) {
+    throw new Error("RHIZOME_VERIFIER_PUBKEY must be a base64 65-byte uncompressed P-256 key");
+  }
+
+  verifierPubKeySHA256 = createHash("sha256").update(raw).digest("hex");
+}
+
 await build({
   root: import.meta.dirname,
   configFile: false,
   publicDir: false,
   define: {
     __RHIZOME_VERIFIER_PUBKEY__: JSON.stringify(verifierPubKey),
+    __RHIZOME_REQUIRE_VERIFIER_PUBKEY__: JSON.stringify(requirePinned),
   },
   resolve: { alias: { "/fonts": resolve(import.meta.dirname, "../public/fonts") } },
   build: { assetsInlineLimit: 0 },
@@ -58,6 +77,7 @@ for (const file of files) {
 const manifest = {
   bundle_digest: "sha256:" + bundleHash.digest("hex"),
   verifier_pubkey_pinned: verifierPubKey !== "",
+  verifier_pubkey_sha256: verifierPubKeySHA256,
   files: records,
 };
 

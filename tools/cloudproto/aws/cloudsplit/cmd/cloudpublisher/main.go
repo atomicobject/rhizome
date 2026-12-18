@@ -1,7 +1,8 @@
 // Command cloudpublisher runs the separated Publisher and Key Issuer authority
-// on a private EC2 instance with encrypted EBS. It verifies Nitro attestations,
-// performs KMS Decrypt(Recipient) for per-vault keys, publishes attested
-// assignments to DynamoDB, and seals snapshots to S3.
+// on a private EC2 instance with encrypted EBS. It mirrors enrolled Git vaults,
+// builds and seals snapshots with projectionwatch/cloudseal, verifies signed
+// GitHub webhooks, verifies Nitro attestations, performs KMS Decrypt(Recipient)
+// for per-vault keys, and publishes issuer-verified assignments to DynamoDB.
 package main
 
 import (
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -24,12 +26,15 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/publisher"
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/rpc"
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/store"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 type config struct {
+	Origin             string            `json:"origin,omitempty"`
+	OriginVerifySecret string            `json:"origin_verify_secret,omitempty"`
 	Listen             string            `json:"listen"`
 	Region             string            `json:"region"`
 	Run                string            `json:"run"`
@@ -38,9 +43,15 @@ type config struct {
 	BundleDigest       string            `json:"bundle_digest"`
 	IssuerRoleARN      string            `json:"issuer_role_arn"`
 	AssignmentsTable   string            `json:"assignments_table"`
+	StateDir           string            `json:"state_dir"`
+	ArtifactsDir       string            `json:"artifacts_dir"`
 	InternalAuthSecret string            `json:"internal_auth_secret"`
 	IssuerSeedB64      string            `json:"issuer_seed_b64"`
+	WebhookSecret      string            `json:"webhook_secret,omitempty"`
+	GitHubAppID        int64             `json:"github_app_id,omitempty"`
+	GitHubAppKeyPEM    string            `json:"github_app_key_pem,omitempty"`
 	VaultKeys          map[string]string `json:"vault_keys"`
+	Vaults             []hosted.Binding  `json:"vaults,omitempty"`
 }
 
 func main() {
@@ -81,17 +92,22 @@ func loadConfig(path string) (config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return config{}, err
 	}
-	if v := os.Getenv("INTERNAL_AUTH_SECRET"); v != "" {
-		c.InternalAuthSecret = v
-	}
-	if v := os.Getenv("ISSUER_SEED_B64"); v != "" {
-		c.IssuerSeedB64 = v
-	}
+	override(&c.OriginVerifySecret, "ORIGIN_VERIFY_SECRET")
+	override(&c.InternalAuthSecret, "INTERNAL_AUTH_SECRET")
+	override(&c.IssuerSeedB64, "ISSUER_SEED_B64")
+	override(&c.WebhookSecret, "WEBHOOK_SECRET")
+	override(&c.GitHubAppKeyPEM, "GITHUB_APP_KEY_PEM")
 	if c.Region == "" {
 		c.Region = "us-east-1"
 	}
 	if c.Listen == "" {
 		c.Listen = ":8081"
+	}
+	if c.StateDir == "" {
+		c.StateDir = "/var/lib/rhizome-cloud"
+	}
+	if c.ArtifactsDir == "" {
+		c.ArtifactsDir = "/usr/local/lib/rhizome-cloud"
 	}
 	seed, err := base64.StdEncoding.DecodeString(c.IssuerSeedB64)
 	if err != nil || len(seed) != 32 {
@@ -103,9 +119,18 @@ func loadConfig(path string) (config, error) {
 	return c, nil
 }
 
+func override(dst *string, env string) {
+	if v := os.Getenv(env); v != "" {
+		*dst = v
+	}
+}
+
 func run(ctx context.Context, c config) error {
 	seed, err := base64.StdEncoding.DecodeString(c.IssuerSeedB64)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(c.StateDir, 0o700); err != nil {
 		return err
 	}
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(c.Region))
@@ -116,7 +141,8 @@ func run(ctx context.Context, c config) error {
 	if err != nil {
 		return err
 	}
-	envAuth, err := rpc.NewKMSEnvelopeAuthority(clients, c.Run, c.PCR0, c.IssuerRoleARN, c.VaultKeys)
+	stateFile := filepath.Join(c.StateDir, "wrapped-revisions.json")
+	envAuth, err := rpc.NewKMSEnvelopeAuthority(clients, c.Run, c.PCR0, c.IssuerRoleARN, c.VaultKeys, stateFile)
 	if err != nil {
 		return err
 	}
@@ -124,10 +150,23 @@ func run(ctx context.Context, c config) error {
 	if err != nil {
 		return err
 	}
+
+	var pipe *gitPipeline
+	var webhookHandler http.Handler
+	if len(c.Vaults) > 0 && c.GitHubAppID > 0 && c.GitHubAppKeyPEM != "" {
+		pipe, err = newGitPipeline(c, assignments)
+		if err != nil {
+			return err
+		}
+		defer pipe.Close()
+		webhookHandler = pipe.WebhookHandler()
+	}
+
 	srv, err := publisher.New(publisher.Config{
 		Run:                c.Run,
 		BundleDigest:       c.BundleDigest,
 		InternalAuthSecret: c.InternalAuthSecret,
+		WebhookHandler:     webhookHandler,
 		IssuerPriv:         ed25519.NewKeyFromSeed(seed),
 		Assignments:        assignments,
 		Envelopes:          envAuth,
@@ -135,6 +174,11 @@ func run(ctx context.Context, c config) error {
 	})
 	if err != nil {
 		return err
+	}
+
+	if pipe != nil {
+		pipe.Attach(srv)
+		go pipe.RunSyncLoop(ctx)
 	}
 
 	httpSrv := &http.Server{

@@ -101,6 +101,7 @@ export async function apiJSON<T, TBody = unknown>(
   path: string,
   body: TBody,
   signal?: AbortSignal,
+  credentials: RequestCredentials = "same-origin",
 ): Promise<T> {
   const response = await fetch("/api" + path, {
     method: "POST",
@@ -108,6 +109,7 @@ export async function apiJSON<T, TBody = unknown>(
     body: JSON.stringify(body),
     signal,
     cache: "no-store",
+    credentials,
     mode: "same-origin",
     redirect: "error",
   });

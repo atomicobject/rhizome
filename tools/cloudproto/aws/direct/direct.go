@@ -73,6 +73,9 @@ type Direct struct {
 	injectedHostAgentBin       string
 	nitrostreamBin             string
 	nitrostreamPort            int
+	nitrostreamCAPath          string
+	nitrostreamCertPath        string
+	nitrostreamKeyPath         string
 
 	artifacts          *ArtifactPaths
 	kernelAssets       *eif.GuestKernelAssets
@@ -203,6 +206,9 @@ func New(cfg aws.Config, run, account, bucket string, network map[string]string,
 		injectedHostAgentBin:       o.hostAgentBin,
 		nitrostreamBin:             strings.TrimSpace(o.nitrostreamBin),
 		nitrostreamPort:            o.nitrostreamPort,
+		nitrostreamCAPath:          strings.TrimSpace(o.nitrostreamCAPath),
+		nitrostreamCertPath:        strings.TrimSpace(o.nitrostreamCertPath),
+		nitrostreamKeyPath:         strings.TrimSpace(o.nitrostreamKeyPath),
 		stsClient:                  stsClient,
 		s3Client:                   s3Client,
 		ec2Client:                  ec2Client,
@@ -281,11 +287,11 @@ func (d *Direct) Create(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fcSHA, relaySHA, hostAgentSHA, nitrostreamSHA, err := d.uploadBootstrapObjects(ctx, pf)
+	digests, err := d.uploadBootstrapObjects(ctx, pf)
 	if err != nil {
 		return err
 	}
-	outputs, err := d.ensureStack(ctx, pf, fcSHA, relaySHA, hostAgentSHA, nitrostreamSHA)
+	outputs, err := d.ensureStack(ctx, pf, digests)
 	if err != nil {
 		return err
 	}

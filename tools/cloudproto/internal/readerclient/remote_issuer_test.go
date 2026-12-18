@@ -18,16 +18,33 @@ import (
 )
 
 type fakeRemoteIssuer struct {
-	issuerPriv ed25519.PrivateKey
-	assigns    int
-	challenges int
-	opens      int
-	lastID     AttestedIdentity
+	issuerPriv           ed25519.PrivateKey
+	attest               func(ctx context.Context, nonce, doc, pub []byte) error
+	lastAssignTranscript []byte
+	assigns              int
+	attests              int
+	challenges           int
+	opens                int
+	lastID               AttestedIdentity
 }
 
 func (f *fakeRemoteIssuer) SignAssign(_ context.Context, p readerwire.AssignParamsV2) ([]byte, error) {
 	f.assigns++
-	return ed25519.Sign(f.issuerPriv, readerwire.AssignTranscriptV2(p)), nil
+	tr := readerwire.AssignTranscriptV2(p)
+	f.lastAssignTranscript = append([]byte(nil), tr...)
+	return ed25519.Sign(f.issuerPriv, tr), nil
+}
+
+func (f *fakeRemoteIssuer) VerifyAndAttest(ctx context.Context, p RemoteAttestParams) error {
+	f.attests++
+	if len(p.E2EPublicKey) != readerwire.E2EP256PublicKeySize || len(p.E2EAttestSignature) != ed25519.SignatureSize {
+		return ErrAuthentication
+	}
+	if f.attest != nil {
+		nonce := readerwire.ModelAttestNonceV2(f.lastAssignTranscript, p.ModelPublicKey)
+		return f.attest(ctx, nonce[:], p.Document, p.PublicKey)
+	}
+	return nil
 }
 
 func (f *fakeRemoteIssuer) SignChallenge(_ context.Context, p readerwire.ChallengeParamsV2) ([]byte, error) {
@@ -98,6 +115,7 @@ func TestNewWithRemoteIssuerBlocksLegacyAndSupportsE2E(t *testing.T) {
 	cli := buildTestCLI(t)
 	vaultKey, ct, probes := buildTestSnapshot(t, cli, "alpha", "r1", 4)
 	assign := makeAssignment("remote-run", "alpha", "r1", "lease-remote-1", 1, vaultKey, ct)
+	remote.attest = assign.Attest
 	if err := c.Open(context.Background(), assign, noopAuthorize); err != nil {
 		t.Fatalf("Open via remote issuer: %v", err)
 	}

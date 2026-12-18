@@ -51,9 +51,17 @@ type Config struct {
 	Clock       func() time.Time
 }
 
+// e2eGuestClient is the narrow interface satisfied by both *readerclient.Client
+// and production wrappers such as *nitropool.guest that embed *readerclient.Client.
+type e2eGuestClient interface {
+	hosted.Guest
+	E2EHandshake(ctx context.Context, req readerclient.E2EHandshakeRequest, check hosted.Authorize) (readerclient.E2EHandshakeResponse, error)
+	E2ERelay(ctx context.Context, req readerclient.E2ERelayRequest, check hosted.Authorize) (readerclient.E2ERelayResponse, error)
+}
+
 type vaultClaim struct {
 	claim      hosted.Claim
-	client     *readerclient.Client
+	client     e2eGuestClient
 	assignment wire.ActiveAssignment
 }
 
@@ -182,13 +190,17 @@ func (s *Server) EnsureVault(ctx context.Context, vault string) (wire.ActiveAssi
 	}
 
 	s.mu.Lock()
-	if cur := s.active[vault]; cur != nil && cur.client.Alive() &&
-		cur.assignment.Revision == rev.Revision && cur.assignment.Generation == rev.Generation {
-		a := cur.assignment
-		s.mu.Unlock()
-		return a, nil
-	}
+	cur := s.active[vault]
 	s.mu.Unlock()
+	if cur != nil && cur.client.Alive() &&
+		cur.assignment.Revision == rev.Revision && cur.assignment.Generation == rev.Generation {
+		if liveAssign, err := s.cfg.Assignments.GetAssignment(ctx, vault); err == nil &&
+			liveAssign.Lease == cur.assignment.Lease &&
+			liveAssign.Revision == rev.Revision &&
+			liveAssign.Generation == rev.Generation {
+			return liveAssign, nil
+		}
+	}
 
 	ct, err := s.cfg.Objects.GetCiphertext(ctx, rev.S3Key)
 	if err != nil {
@@ -203,7 +215,7 @@ func (s *Server) EnsureVault(ctx context.Context, vault string) (wire.ActiveAssi
 	if err != nil {
 		return wire.ActiveAssignment{}, err
 	}
-	guest, ok := claim.Guest().(*readerclient.Client)
+	guest, ok := claim.Guest().(e2eGuestClient)
 	if !ok {
 		_ = claim.Release()
 		return wire.ActiveAssignment{}, hosted.ErrDenied

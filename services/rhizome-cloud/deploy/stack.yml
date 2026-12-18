@@ -1,346 +1,131 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: >-
-  Rhizome Cloud split-authority E2E deployment behind an AWS-default CloudFront
-  HTTPS origin with S3 OAC verifier UI, CloudFront VPC Origins, separated IAM
-  roles, and GitHub OIDC release deployment. Bootstrap disabled, configure
-  secrets and OAuth out of band using the generated CloudFront URL, then enable.
+Description: Rhizome Cloud split-authority E2E encrypted AWS deployment behind CloudFront (*.cloudfront.net) with S3 OAC and VPC Origins.
+
 Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
+
 Parameters:
-  RunId:
-    Type: String
-    AllowedPattern: '^rzm-[0-9a-f]{12}$'
-    Description: Stable run identifier shared with the Direct Nitro Sandbox host pool.
-  ImageTag:
-    Type: String
-    Default: bootstrap
-    AllowedPattern: '^bootstrap|[a-f0-9]{40}$'
-    Description: Immutable Git commit SHA for policy, router, and publisher ECR images.
-  DeploymentId:
-    Type: String
-    Default: bootstrap
-    Description: Unique deployment identifier forcing task secret/config reload on update.
-  EnableService:
-    Type: String
-    Default: 'false'
-    AllowedValues: ['true', 'false']
-    Description: Keep false during initial bootstrap; set true after secrets and OAuth are populated.
-  CreateGitHubOidcProvider:
-    Type: String
-    Default: 'false'
-    AllowedValues: ['true', 'false']
-    Description: Set true only if token.actions.githubusercontent.com does not already exist in this account.
-  GitHubOidcSubject:
-    Type: String
-    Default: 'repo:atomicobject/rhizome:environment:rhizome-cloud'
-    AllowedPattern: '^repo:atomicobject(@[0-9]+)?/rhizome(@[0-9]+)?:environment:[A-Za-z0-9_.-]+$'
-    Description: Exact GitHub Actions OIDC subject authorized to deploy this stack.
-  AvailabilityZoneA:
-    Type: AWS::EC2::AvailabilityZone::Name
-    Default: us-east-1a
-  AvailabilityZoneB:
-    Type: AWS::EC2::AvailabilityZone::Name
-    Default: us-east-1b
-  PublisherAmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
-    Description: Amazon Linux 2023 ARM64 AMI for the private cloudpublisher host.
-  NitroHostRoleArn:
-    Type: String
-    Default: ''
-    Description: Optional Nitro host role ARN created by Direct for explicit separation references.
-  OriginVerifyHeaderSecretName:
-    Type: String
-    Default: ''
-    Description: Secrets Manager secret name holding the CloudFront X-Rhizome-Origin-Verify token (required when EnableService=true).
+  RunId: {Type: String, AllowedPattern: '^rzm-[0-9a-f]{12}$'}
+  EnableService: {Type: String, Default: 'false', AllowedValues: ['false', 'true']}
+  ImageTag: {Type: String, Default: bootstrap}
+  DeploymentId: {Type: String, Default: bootstrap}
+  CreateGitHubOidcProvider: {Type: String, Default: 'false', AllowedValues: ['false', 'true']}
+  GitHubOidcSubject: {Type: String, Default: 'repo:atomicobject/rhizome:environment:rhizome-cloud'}
+  PublisherAmiId: {Type: String, Default: ''}
+  ModelBrokerAliasArn: {Type: String, Default: ''}
+  ModelAuthorityTableArn: {Type: String, Default: ''}
 
 Conditions:
   Serving: !Equals [!Ref EnableService, 'true']
   CreateOidc: !Equals [!Ref CreateGitHubOidcProvider, 'true']
-  HasOriginVerifySecret: !And
-    - !Condition Serving
-    - !Not [!Equals [!Ref OriginVerifyHeaderSecretName, '']]
+  HasModelBroker: !And
+    - !Not [!Equals [!Ref ModelBrokerAliasArn, '']]
+    - !Not [!Equals [!Ref ModelAuthorityTableArn, '']]
 
 Resources:
-  # ---------------------------------------------------------------------------
-  # Private VPC & Subnets (zero public IPs on any backend or Nitro compute host)
-  # ---------------------------------------------------------------------------
+  # --- Private VPC, /28 Nitro Host Subnet (9 ENIs reserved -> 2 free IPs), Private Service Subnets ---
   Vpc:
     Type: AWS::EC2::VPC
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Dedicated isolated VPC separating public NAT egress from private control-plane services and Nitro compute hosts.
-        must: Enable DNS hostnames and support for VPC endpoints and internal ALBs.
-        mutability: immutable
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       CidrBlock: 10.42.0.0/16
       EnableDnsSupport: true
       EnableDnsHostnames: true
-      Tags:
-        - {Key: Name, Value: !Sub '${AWS::StackName}-vpc'}
-        - {Key: RunId, Value: !Ref RunId}
+      Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-vpc'}, {Key: RunId, Value: !Ref RunId}]
 
   InternetGateway:
     Type: AWS::EC2::InternetGateway
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Provides outbound internet egress exclusively through the NAT Gateway for GitHub/Google/AWS API calls.
-        must: Never attach directly to private service or Nitro host route tables.
-    Properties:
-      Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-igw'}]
-
-  VpcGatewayAttachment:
-    Type: AWS::EC2::VPCGatewayAttachment
-    Properties:
-      VpcId: !Ref Vpc
-      InternetGatewayId: !Ref InternetGateway
-
-  PublicNatSubnet:
-    Type: AWS::EC2::Subnet
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Hosts only the NAT Gateway; no Rhizome Cloud workloads run in this subnet.
-        must: Keep MapPublicIpOnLaunch false.
-    Properties:
-      VpcId: !Ref Vpc
-      AvailabilityZone: !Ref AvailabilityZoneA
-      CidrBlock: 10.42.0.0/24
-      MapPublicIpOnLaunch: false
-      Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-public-nat'}]
-
-  NatEip:
-    Type: AWS::EC2::EIP
-    DependsOn: VpcGatewayAttachment
-    Properties:
-      Domain: vpc
-
-  NatGateway:
-    Type: AWS::EC2::NatGateway
-    Properties:
-      AllocationId: !GetAtt NatEip.AllocationId
-      SubnetId: !Ref PublicNatSubnet
-      Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-nat'}]
-
-  PublicRouteTable:
-    Type: AWS::EC2::RouteTable
-    Properties:
-      VpcId: !Ref Vpc
-
-  PublicDefaultRoute:
-    Type: AWS::EC2::Route
-    DependsOn: VpcGatewayAttachment
-    Properties:
-      RouteTableId: !Ref PublicRouteTable
-      DestinationCidrBlock: 0.0.0.0/0
-      GatewayId: !Ref InternetGateway
-
-  PublicNatSubnetRouteAssoc:
-    Type: AWS::EC2::SubnetRouteTableAssociation
-    Properties:
-      SubnetId: !Ref PublicNatSubnet
-      RouteTableId: !Ref PublicRouteTable
-
-  ServiceSubnetA:
-    Type: AWS::EC2::Subnet
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Primary private subnet for ECS Fargate control-plane tasks, internal ALBs, and cloudpublisher EC2.
-        must: Remain strictly private with NAT-only outbound egress.
-    Properties:
-      VpcId: !Ref Vpc
-      AvailabilityZone: !Ref AvailabilityZoneA
-      CidrBlock: 10.42.16.0/24
-      MapPublicIpOnLaunch: false
-      Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-service-a'}]
-
-  ServiceSubnetB:
-    Type: AWS::EC2::Subnet
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Secondary private subnet required for multi-AZ internal ALBs and Fargate HA.
-        must: Remain strictly private with NAT-only outbound egress.
-    Properties:
-      VpcId: !Ref Vpc
-      AvailabilityZone: !Ref AvailabilityZoneB
-      CidrBlock: 10.42.17.0/24
-      MapPublicIpOnLaunch: false
-      Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-service-b'}]
-
+  VpcGatewayAttachment: {Type: AWS::EC2::VPCGatewayAttachment, Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway}}
+  PublicNatSubnet: {Type: AWS::EC2::Subnet, Properties: {VpcId: !Ref Vpc, AvailabilityZone: !Select [0, !GetAZs ''], CidrBlock: 10.42.250.0/24, MapPublicIpOnLaunch: false, Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-nat'}]}}
+  NatEip: {Type: AWS::EC2::EIP, DependsOn: VpcGatewayAttachment, Properties: {Domain: vpc}}
+  NatGateway: {Type: AWS::EC2::NatGateway, Properties: {AllocationId: !GetAtt NatEip.AllocationId, SubnetId: !Ref PublicNatSubnet}}
+  PublicRouteTable: {Type: AWS::EC2::RouteTable, Properties: {VpcId: !Ref Vpc}}
+  PublicDefaultRoute: {Type: AWS::EC2::Route, DependsOn: VpcGatewayAttachment, Properties: {RouteTableId: !Ref PublicRouteTable, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref InternetGateway}}
+  PublicNatSubnetRouteAssoc: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref PublicNatSubnet, RouteTableId: !Ref PublicRouteTable}}
+  PrivateRouteTable: {Type: AWS::EC2::RouteTable, Properties: {VpcId: !Ref Vpc}}
+  PrivateDefaultRoute: {Type: AWS::EC2::Route, Properties: {RouteTableId: !Ref PrivateRouteTable, DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NatGateway}}
   NitroHostSubnet:
     Type: AWS::EC2::Subnet
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Dedicated IPv4 /28 subnet for Direct Firecracker Nitro Sandbox parent hosts (matches direct preflight).
-        must: Remain a private /28 subnet in AvailabilityZoneA with an active NAT route.
-    Properties:
-      VpcId: !Ref Vpc
-      AvailabilityZone: !Ref AvailabilityZoneA
-      CidrBlock: 10.42.32.0/28
-      MapPublicIpOnLaunch: false
-      Tags:
-        - {Key: Name, Value: !Sub '${AWS::StackName}-nitro-hosts'}
-        - {Key: RunId, Value: !Ref RunId}
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata: {com.aws.cloudformation.Context: {why: 'IPv4-only /28 Nitro host subnet (9 ENIs reserved -> 2 free IPs).', must: 'MapPublicIpOnLaunch=false'}}
+    Properties: {VpcId: !Ref Vpc, AvailabilityZone: !Select [0, !GetAZs ''], CidrBlock: 10.42.0.0/28, MapPublicIpOnLaunch: false, Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-nitro-host'}, {Key: RunId, Value: !Ref RunId}]}
+  NitroHostSubnetRouteAssoc: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref NitroHostSubnet, RouteTableId: !Ref PrivateRouteTable}}
+  ServiceSubnetA: {Type: AWS::EC2::Subnet, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {VpcId: !Ref Vpc, AvailabilityZone: !Select [0, !GetAZs ''], CidrBlock: 10.42.16.0/24, MapPublicIpOnLaunch: false, Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-svc-a'}]}}
+  ServiceSubnetARouteAssoc: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref ServiceSubnetA, RouteTableId: !Ref PrivateRouteTable}}
+  ServiceSubnetB: {Type: AWS::EC2::Subnet, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {VpcId: !Ref Vpc, AvailabilityZone: !Select [1, !GetAZs ''], CidrBlock: 10.42.17.0/24, MapPublicIpOnLaunch: false, Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-svc-b'}]}}
+  ServiceSubnetBRouteAssoc: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref ServiceSubnetB, RouteTableId: !Ref PrivateRouteTable}}
+  S3VpcEndpoint: {Type: AWS::EC2::VPCEndpoint, Properties: {VpcId: !Ref Vpc, ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3', VpcEndpointType: Gateway, RouteTableIds: [!Ref PrivateRouteTable]}}
+  DynamoVpcEndpoint: {Type: AWS::EC2::VPCEndpoint, Properties: {VpcId: !Ref Vpc, ServiceName: !Sub 'com.amazonaws.${AWS::Region}.dynamodb', VpcEndpointType: Gateway, RouteTableIds: [!Ref PrivateRouteTable]}}
 
-  PrivateRouteTable:
-    Type: AWS::EC2::RouteTable
-    Properties:
-      VpcId: !Ref Vpc
-
-  PrivateDefaultRoute:
-    Type: AWS::EC2::Route
-    Properties:
-      RouteTableId: !Ref PrivateRouteTable
-      DestinationCidrBlock: 0.0.0.0/0
-      NatGatewayId: !Ref NatGateway
-
-  ServiceSubnetARouteAssoc:
-    Type: AWS::EC2::SubnetRouteTableAssociation
-    Properties: {SubnetId: !Ref ServiceSubnetA, RouteTableId: !Ref PrivateRouteTable}
-
-  ServiceSubnetBRouteAssoc:
-    Type: AWS::EC2::SubnetRouteTableAssociation
-    Properties: {SubnetId: !Ref ServiceSubnetB, RouteTableId: !Ref PrivateRouteTable}
-
-  NitroHostSubnetRouteAssoc:
-    Type: AWS::EC2::SubnetRouteTableAssociation
-    Properties: {SubnetId: !Ref NitroHostSubnet, RouteTableId: !Ref PrivateRouteTable}
-
-  S3GatewayEndpoint:
-    Type: AWS::EC2::VPCEndpoint
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Keeps S3 snapshot ciphertext and EIF downloads inside AWS private network without NAT data charges.
-        must: Attach to PrivateRouteTable.
-    Properties:
-      VpcId: !Ref Vpc
-      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
-      VpcEndpointType: Gateway
-      RouteTableIds: [!Ref PrivateRouteTable]
-
-  DynamoGatewayEndpoint:
-    Type: AWS::EC2::VPCEndpoint
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Keeps DynamoDB assignment and policy state traffic private inside the VPC.
-        must: Attach to PrivateRouteTable.
-    Properties:
-      VpcId: !Ref Vpc
-      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.dynamodb'
-      VpcEndpointType: Gateway
-      RouteTableIds: [!Ref PrivateRouteTable]
-
-  # ---------------------------------------------------------------------------
-  # Least-Privilege Security Groups (no 0.0.0.0/0 inbound on any workload)
-  # ---------------------------------------------------------------------------
+  # --- Security Groups (zero 0.0.0.0/0 ingress) ---
   EdgeAlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Restricts internal ALB ingress to private VPC / CloudFront VPC Origin traffic only.
-        must: Never allow 0.0.0.0/0 inbound.
-    Properties:
-      GroupDescription: Internal ALBs behind CloudFront VPC Origins
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.42.0.0/16}
-
+    Properties: {GroupDescription: Internal ALBs behind CloudFront VPC Origins, VpcId: !Ref Vpc, SecurityGroupIngress: [{IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.42.0.0/16}], SecurityGroupEgress: [{IpProtocol: tcp, FromPort: 8080, ToPort: 8081, CidrIp: 10.42.0.0/16}]}
   PolicyServiceSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Isolates cloudpolicy Fargate tasks to receive traffic solely from the internal edge ALB.
-        must: Allow inbound port 8080 only from EdgeAlbSecurityGroup.
-    Properties:
-      GroupDescription: cloudpolicy ECS Fargate service
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref EdgeAlbSecurityGroup}
-
+    Properties: {GroupDescription: cloudpolicy ECS tasks, VpcId: !Ref Vpc, SecurityGroupIngress: [{IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref EdgeAlbSecurityGroup}], SecurityGroupEgress: [{IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}, {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.42.0.0/16}]}
   RouterServiceSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Isolates cloudrouter Fargate tasks to receive public E2E frames from EdgeAlb and ensure RPCs from cloudpolicy.
-        must: Allow inbound port 8080 only from EdgeAlbSecurityGroup and PolicyServiceSecurityGroup.
-    Properties:
-      GroupDescription: cloudrouter ECS Fargate service
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref EdgeAlbSecurityGroup}
-        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref PolicyServiceSecurityGroup}
-
+    Properties: {GroupDescription: cloudrouter ECS tasks, VpcId: !Ref Vpc, SecurityGroupIngress: [{IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref EdgeAlbSecurityGroup}], SecurityGroupEgress: [{IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}, {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.42.0.0/16}, {IpProtocol: tcp, FromPort: 9443, ToPort: 9443, CidrIp: 10.42.0.0/28}]}
   PublisherHostSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Restricts cloudpublisher EC2 host to /webhook from EdgeAlb and Key Issuer RPCs from RouterServiceSecurityGroup.
-        must: Never allow SSH or public ingress.
-    Properties:
-      GroupDescription: cloudpublisher private EC2 host
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 8081, ToPort: 8081, SourceSecurityGroupId: !Ref EdgeAlbSecurityGroup}
-        - {IpProtocol: tcp, FromPort: 8081, ToPort: 8081, SourceSecurityGroupId: !Ref RouterServiceSecurityGroup}
-
+    Properties: {GroupDescription: cloudpublisher private EC2 host, VpcId: !Ref Vpc, SecurityGroupIngress: [{IpProtocol: tcp, FromPort: 8081, ToPort: 8081, SourceSecurityGroupId: !Ref EdgeAlbSecurityGroup}, {IpProtocol: tcp, FromPort: 8081, ToPort: 8081, SourceSecurityGroupId: !Ref RouterServiceSecurityGroup}], SecurityGroupEgress: [{IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}]}
   NitroHostSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Restricts Nitro compute hosts to mTLS nitrostream traffic from cloudrouter only; zero public ingress.
-        must: Allow inbound TCP 9443 solely from RouterServiceSecurityGroup.
-    Properties:
-      GroupDescription: Direct Nitro Sandbox parent hosts (mTLS nitrostream only)
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 9443, ToPort: 9443, SourceSecurityGroupId: !Ref RouterServiceSecurityGroup}
+    Properties: {GroupDescription: Nitro hosts (nitrostream mTLS from cloudrouter only), VpcId: !Ref Vpc, SecurityGroupIngress: [{IpProtocol: tcp, FromPort: 9443, ToPort: 9443, SourceSecurityGroupId: !Ref RouterServiceSecurityGroup}], SecurityGroupEgress: [{IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}]}
 
-  # ---------------------------------------------------------------------------
-  # Stateful Storage, KMS Keys, ECR Repositories, & Secrets Placeholders
-  # ---------------------------------------------------------------------------
+  # Reserve 9 of 11 usable /28 IPs so NitroHostSubnet starts with exactly 2 free IPs (Direct preflight cap).
+  NitroHostReserve1: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve2: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve3: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve4: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve5: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve6: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve7: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve8: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+  NitroHostReserve9: {Type: AWS::EC2::NetworkInterface, Properties: {SubnetId: !Ref NitroHostSubnet, GroupSet: [!Ref NitroHostSecurityGroup]}}
+
+  # --- Stateful Storage, KMS, DynamoDB, ECR, Secrets ---
+  PolicyStateKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: CMK for Rhizome Cloud PolicyStateTable and PolicySecrets
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowAccountRoot
+            Effect: Allow
+            Principal: {AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'}
+            Action: 'kms:*'
+            Resource: '*'
+
   AssetsBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Hosts the immutable web/cloud E2E verifier UI isolated from the untrusted Router via CloudFront OAC.
-        must: Keep all public access blocked, encryption and versioning enabled, and retain on stack deletion.
-        mutability: retain
+        why: Hosts compiled web/cloud/dist E2E verifier UI strictly via CloudFront OAC.
+        must: Block all public access, enforce TLS, and never grant Router write access.
     Properties:
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}
       VersioningConfiguration: {Status: Enabled}
-      OwnershipControls:
-        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
 
   ObjectsBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Stores encrypted SQLite snapshots (objects/*) and Direct Nitro bootstrap/EIF artifacts (direct/*).
-        must: Enforce TLS-only transport, versioning, encryption, and block all public access.
-        mutability: retain
     Properties:
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}
       VersioningConfiguration: {Status: Enabled}
-      OwnershipControls:
-        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
 
   ObjectsBucketPolicy:
     Type: AWS::S3::BucketPolicy
@@ -353,223 +138,84 @@ Resources:
             Effect: Deny
             Principal: '*'
             Action: 's3:*'
-            Resource:
-              - !GetAtt ObjectsBucket.Arn
-              - !Sub '${ObjectsBucket.Arn}/*'
-            Condition:
-              Bool: {'aws:SecureTransport': 'false'}
+            Resource: [!GetAtt ObjectsBucket.Arn, !Sub '${ObjectsBucket.Arn}/*']
+            Condition: {Bool: {'aws:SecureTransport': false}}
 
-  PolicyStateKey:
-    Type: AWS::KMS::Key
+  PolicyStateTable: {Type: AWS::DynamoDB::Table, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {BillingMode: PAY_PER_REQUEST, AttributeDefinitions: [{AttributeName: pk, AttributeType: S}], KeySchema: [{AttributeName: pk, KeyType: HASH}], PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}, SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PolicyStateKey}}}
+  AssignmentsTable: {Type: AWS::DynamoDB::Table, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {BillingMode: PAY_PER_REQUEST, AttributeDefinitions: [{AttributeName: pk, AttributeType: S}], KeySchema: [{AttributeName: pk, KeyType: HASH}], PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}, SSESpecification: {SSEEnabled: true}}}
+  PolicyRepository: {Type: AWS::ECR::Repository, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {ImageTagMutability: IMMUTABLE, ImageScanningConfiguration: {ScanOnPush: true}}}
+  RouterRepository: {Type: AWS::ECR::Repository, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {ImageTagMutability: IMMUTABLE, ImageScanningConfiguration: {ScanOnPush: true}}}
+  PublisherRepository: {Type: AWS::ECR::Repository, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {ImageTagMutability: IMMUTABLE, ImageScanningConfiguration: {ScanOnPush: true}}}
+
+  OriginVerifySecret:
+    Type: AWS::SecretsManager::Secret
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Dedicated KMS key encrypting PolicyStateTable and cloudpolicy secrets; separate from vault snapshot KMS keys.
-        must: Enable automatic rotation and retain on stack deletion.
-        mutability: retain
+        why: Auto-generated CloudFront X-Rhizome-Origin-Verify transport header secret shared only between CloudFront and private VPC origins.
     Properties:
-      EnableKeyRotation: true
-      KeyPolicy:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'}
-            Action: 'kms:*'
-            Resource: '*'
-
-  PolicyStateTable:
-    Type: AWS::DynamoDB::Table
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Stores encrypted browser account links and personal vault catalogs owned solely by cloudpolicy.
-        must: Enable PITR, deletion protection, and KMS encryption; never grant Router or Publisher access.
-        mutability: retain
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
-      KeySchema: [{AttributeName: pk, KeyType: HASH}]
-      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
-      DeletionProtectionEnabled: true
-      SSESpecification:
-        SSEEnabled: true
-        SSEType: KMS
-        KMSMasterKeyId: !Ref PolicyStateKey
-
-  AssignmentsTable:
-    Type: AWS::DynamoDB::Table
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Authoritative registry of published vault revisions and attested Nitro VM assignments (e2e_public_key, lease, generation).
-        must: Writable solely by PublisherIssuerRole; strictly read-only for PolicyGateRole and RouterRole.
-        mutability: retain
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
-      KeySchema: [{AttributeName: pk, KeyType: HASH}]
-      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
-      DeletionProtectionEnabled: true
-
-  PolicyRepository:
-    Type: AWS::ECR::Repository
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      ImageTagMutability: IMMUTABLE
-      ImageScanningConfiguration: {ScanOnPush: true}
-      EncryptionConfiguration: {EncryptionType: AES256}
-
-  RouterRepository:
-    Type: AWS::ECR::Repository
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      ImageTagMutability: IMMUTABLE
-      ImageScanningConfiguration: {ScanOnPush: true}
-      EncryptionConfiguration: {EncryptionType: AES256}
-
-  PublisherRepository:
-    Type: AWS::ECR::Repository
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      ImageTagMutability: IMMUTABLE
-      ImageScanningConfiguration: {ScanOnPush: true}
-      EncryptionConfiguration: {EncryptionType: AES256}
+      Description: CloudFront origin-verification header secret (auto-generated)
+      GenerateSecretString:
+        SecretStringTemplate: '{}'
+        GenerateStringKey: origin_verify_secret
+        PasswordLength: 48
+        ExcludePunctuation: true
 
   PolicySecrets:
     Type: AWS::SecretsManager::Secret
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Holds Google OAuth, GitHub App OAuth, Policy Ed25519 seed, Manifest P-256 key, and DeliveryGate P-256 private key.
-        must: Readable exclusively by PolicyGateRole / PolicyExecutionRole; explicitly denied to RouterRole and PublisherIssuerRole.
-        mutability: retain
-    Properties:
-      KmsKeyId: !Ref PolicyStateKey
-      Description: Out-of-band cloudpolicy secrets (OAuth, Policy/Manifest/DeliveryGate keys).
-      SecretString: '{"configured":false}'
-
+    Properties: {Description: 'cloudpolicy secrets (OAuth, PolicySeed, ManifestKey, DeliveryGateKey, InternalAuth) - populate out of band', KmsKeyId: !Ref PolicyStateKey}
   RouterSecrets:
     Type: AWS::SecretsManager::Secret
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Holds only CloudFront origin-verify token, internal RPC token, and nitrostream mTLS client cert/key.
-        must: Never store OAuth, KMS, Policy, Issuer, or DeliveryGate secrets here.
-        mutability: retain
-    Properties:
-      Description: Out-of-band cloudrouter transport secrets (origin verify, internal auth, nitrostream mTLS).
-      SecretString: '{"configured":false}'
-
+    Properties: {Description: 'cloudrouter transport secrets (InternalAuth, Nitro client mTLS PEMs) - populate out of band'}
   PublisherSecrets:
     Type: AWS::SecretsManager::Secret
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Holds GitHub App private key, webhook secret, internal RPC token, and Issuer Ed25519 seed.
-        must: Readable exclusively by PublisherIssuerRole; explicitly denied to RouterRole and PolicyGateRole.
-        mutability: retain
-    Properties:
-      Description: Out-of-band cloudpublisher secrets (GitHub App key, webhook secret, Issuer Ed25519 seed).
-      SecretString: '{"configured":false}'
+    Properties: {Description: 'cloudpublisher secrets (IssuerSeed, WebhookSecret, GitHubAppKey, InternalAuth) - populate out of band'}
 
   PolicyConfigParam:
     Type: AWS::SSM::Parameter
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      Type: String
-      Tier: Advanced
-      Value: '{}'
-      Description: Non-secret cloudpolicy JSON config populated out of band.
-
+    Properties: {Type: String, Value: '{}', Description: Non-secret cloudpolicy JSON config}
   RouterConfigParam:
     Type: AWS::SSM::Parameter
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      Type: String
-      Tier: Advanced
-      Value: '{}'
-      Description: Non-secret cloudrouter JSON config populated out of band.
-
+    Properties: {Type: String, Value: '{}', Description: Non-secret cloudrouter JSON config}
   PublisherConfigParam:
     Type: AWS::SSM::Parameter
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      Type: String
-      Tier: Advanced
-      Value: '{}'
-      Description: Non-secret cloudpublisher JSON config populated out of band.
+    Properties: {Type: String, Value: '{}', Description: Non-secret cloudpublisher JSON config}
 
-  # ---------------------------------------------------------------------------
-  # Separated Authority IAM Roles (Explicit Deny boundaries per architecture.html)
-  # ---------------------------------------------------------------------------
+  # --- Separated Least-Privilege Authority IAM Roles ---
   PolicyGateRole:
     Type: AWS::IAM::Role
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Runtime IAM role for cloudpolicy (Auth + Policy + DeliveryGate).
-        must: Never allow vault KMS Decrypt, Nitro EC2/SSM actions, PublisherSecrets, or RouterSecrets.
+        why: Runtime IAM role for cloudpolicy (Auth, Policy, atomic DeliveryGate).
+        must: Explicitly deny compute provisioning, SSM, KMS PutKeyPolicy/Sign, AssignmentsTable writes, and Router/Publisher secrets.
     Properties:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Effect: Allow
-            Principal: {Service: ecs-tasks.amazonaws.com}
-            Action: sts:AssumeRole
+          - {Effect: Allow, Principal: {Service: ecs-tasks.amazonaws.com}, Action: sts:AssumeRole}
       Policies:
         - PolicyName: PolicyGateLeastPrivilege
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Sid: AllowPolicyStateCRUD
-                Effect: Allow
-                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
-                Resource: !GetAtt PolicyStateTable.Arn
-              - Sid: AllowAssignmentsReadOnly
-                Effect: Allow
-                Action: [dynamodb:GetItem]
-                Resource: !GetAtt AssignmentsTable.Arn
-              - Sid: AllowPolicyStateKMS
-                Effect: Allow
-                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey]
-                Resource: !GetAtt PolicyStateKey.Arn
-              - Sid: AllowPolicySecretsRead
-                Effect: Allow
-                Action: [secretsmanager:GetSecretValue]
-                Resource: !Ref PolicySecrets
-              - Sid: DenyCrossAuthoritySecretsKMSAndCompute
-                Effect: Deny
-                Action:
-                  - kms:PutKeyPolicy
-                  - ec2:RunInstances
-                  - ec2:TerminateInstances
-                  - ssm:SendCommand
-                  - dynamodb:PutItem
-                  - dynamodb:UpdateItem
-                  - dynamodb:DeleteItem
-                Resource:
-                  - !GetAtt AssignmentsTable.Arn
-                  - !Ref PublisherSecrets
-                  - !Ref RouterSecrets
-              - Sid: DenyNonPolicySecretsRead
-                Effect: Deny
-                Action: [secretsmanager:GetSecretValue]
-                Resource:
-                  - !Ref PublisherSecrets
-                  - !Ref RouterSecrets
+              - {Sid: AllowPolicyStateRW, Effect: Allow, Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem], Resource: !GetAtt PolicyStateTable.Arn}
+              - {Sid: AllowAssignmentsReadOnly, Effect: Allow, Action: [dynamodb:GetItem], Resource: !GetAtt AssignmentsTable.Arn}
+              - {Sid: AllowPolicyStateKMS, Effect: Allow, Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey], Resource: !GetAtt PolicyStateKey.Arn}
+              - {Sid: AllowPolicySecretsRead, Effect: Allow, Action: [secretsmanager:GetSecretValue], Resource: [!Ref PolicySecrets, !Ref OriginVerifySecret]}
+              - !If [HasModelBroker, {Sid: AllowModelBrokerInvoke, Effect: Allow, Action: [lambda:InvokeFunction], Resource: !Ref ModelBrokerAliasArn}, !Ref AWS::NoValue]
+              - !If [HasModelBroker, {Sid: AllowModelAuthorityTable, Effect: Allow, Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem], Resource: !Ref ModelAuthorityTableArn}, !Ref AWS::NoValue]
+              - {Sid: DenyComputeSSMAndKMSAdmin, Effect: Deny, Action: [kms:PutKeyPolicy, kms:Sign, ec2:RunInstances, ec2:TerminateInstances, ssm:SendCommand, sts:AssumeRole], Resource: '*'}
+              - {Sid: DenyAssignmentsMutation, Effect: Deny, Action: [dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem], Resource: !GetAtt AssignmentsTable.Arn}
+              - {Sid: DenyNonPolicySecretsRead, Effect: Deny, Action: [secretsmanager:GetSecretValue], Resource: [!Ref PublisherSecrets, !Ref RouterSecrets]}
 
   RouterRole:
     Type: AWS::IAM::Role
@@ -578,71 +224,56 @@ Resources:
     Metadata:
       com.aws.cloudformation.Context:
         why: Runtime IAM role for untrusted cloudrouter.
-        must: Explicitly deny kms:Decrypt, kms:Sign, kms:PutKeyPolicy, PolicySecrets, PublisherSecrets, PolicyStateTable, and AssignmentsTable writes.
+        must: Explicitly deny all KMS crypto, sts:AssumeRole, Policy/Publisher secrets, PolicyStateTable, AssignmentsTable writes, and scope SSM strictly to direct-host instances.
     Properties:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Effect: Allow
-            Principal: {Service: ecs-tasks.amazonaws.com}
-            Action: sts:AssumeRole
+          - {Effect: Allow, Principal: {Service: ecs-tasks.amazonaws.com}, Action: sts:AssumeRole}
       Policies:
         - PolicyName: RouterUntrustedLeastPrivilege
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Sid: AllowAssignmentsReadOnly
+              - {Sid: AllowAssignmentsReadOnly, Effect: Allow, Action: [dynamodb:GetItem], Resource: !GetAtt AssignmentsTable.Arn}
+              - {Sid: AllowCiphertextAndLedgerReadOnly, Effect: Allow, Action: [s3:GetObject], Resource: [!Sub '${ObjectsBucket.Arn}/objects/*', !Sub '${ObjectsBucket.Arn}/state/*']}
+              - {Sid: AllowRouterTransportSecretsOnly, Effect: Allow, Action: [secretsmanager:GetSecretValue], Resource: [!Ref RouterSecrets, !Ref OriginVerifySecret]}
+              - {Sid: AllowNitroHostDescribeAndSSMStatus, Effect: Allow, Action: [ec2:DescribeInstances, ssm:GetCommandInvocation], Resource: '*'}
+              - {Sid: AllowSSMRunShellScriptDocument, Effect: Allow, Action: [ssm:SendCommand], Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript'}
+              - {Sid: AllowSSMDirectHostsOnly, Effect: Allow, Action: [ssm:SendCommand], Resource: !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*', Condition: {StringEquals: {'ssm:resourceTag/RunId': !Ref RunId, 'ssm:resourceTag/RhizomeComponent': direct-host}}}
+              - {Sid: DenyAllKMSAndPrivilegeEscalation, Effect: Deny, Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:Sign, kms:PutKeyPolicy, sts:AssumeRole, ec2:RunInstances, ec2:TerminateInstances], Resource: '*'}
+              - {Sid: DenyOtherAuthoritySecretsAndTables, Effect: Deny, Action: [secretsmanager:GetSecretValue, dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem], Resource: [!Ref PolicySecrets, !Ref PublisherSecrets, !GetAtt PolicyStateTable.Arn]}
+              - {Sid: DenyAssignmentsMutation, Effect: Deny, Action: [dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem], Resource: !GetAtt AssignmentsTable.Arn}
+
+  PublisherKeyIssuerRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated KMS-recipient Key Issuer role assumed by PublisherIssuerRole per pooled_wrap.go.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'}
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals: {'aws:PrincipalArn': !GetAtt PublisherIssuerRole.Arn}
+      Policies:
+        - PolicyName: PublisherKeyIssuerKMSRecipient
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowAttestedKMSDecrypt
                 Effect: Allow
-                Action: [dynamodb:GetItem]
-                Resource: !GetAtt AssignmentsTable.Arn
-              - Sid: AllowCiphertextReadOnly
-                Effect: Allow
-                Action: [s3:GetObject]
-                Resource: !Sub '${ObjectsBucket.Arn}/objects/*'
-              - Sid: AllowRouterTransportSecretsOnly
-                Effect: Allow
-                Action: [secretsmanager:GetSecretValue]
-                Resource: !Ref RouterSecrets
-              - Sid: AllowNitroHostDescribeAndSSM
-                Effect: Allow
-                Action: [ec2:DescribeInstances, ssm:GetCommandInvocation]
+                Action: [kms:Decrypt]
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+              - Sid: DenyPolicyStateAndSecrets
+                Effect: Deny
+                Action: [kms:PutKeyPolicy, secretsmanager:GetSecretValue, dynamodb:GetItem, dynamodb:PutItem]
                 Resource: '*'
-              - Sid: AllowScopedSSMSendCommand
-                Effect: Allow
-                Action: [ssm:SendCommand]
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript'
-                  - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
-                Condition:
-                  StringEquals: {'ssm:resourceTag/RunId': !Ref RunId}
-              - Sid: DenyAllKMSAndPrivilegeEscalation
-                Effect: Deny
-                Action:
-                  - kms:Decrypt
-                  - kms:Encrypt
-                  - kms:GenerateDataKey
-                  - kms:Sign
-                  - kms:PutKeyPolicy
-                  - sts:AssumeRole
-                  - ec2:RunInstances
-                  - ec2:TerminateInstances
-                Resource: '*'
-              - Sid: DenyOtherAuthoritySecretsAndTables
-                Effect: Deny
-                Action:
-                  - secretsmanager:GetSecretValue
-                  - dynamodb:GetItem
-                  - dynamodb:PutItem
-                  - dynamodb:UpdateItem
-                  - dynamodb:DeleteItem
-                Resource:
-                  - !Ref PolicySecrets
-                  - !Ref PublisherSecrets
-                  - !GetAtt PolicyStateTable.Arn
-              - Sid: DenyAssignmentsMutation
-                Effect: Deny
-                Action: [dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
-                Resource: !GetAtt AssignmentsTable.Arn
 
   PublisherIssuerRole:
     Type: AWS::IAM::Role
@@ -650,65 +281,80 @@ Resources:
     UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Runtime IAM role for cloudpublisher (Git Publisher + Nitro Key Issuer).
-        must: Own AssignmentsTable writes and ObjectsBucket writes; explicitly deny PolicySecrets, PolicyStateTable, and RouterSecrets.
+        why: Runtime IAM role for cloudpublisher (Git mirrors, cloudseal, Key Issuer).
+        must: Explicitly deny Policy/Router secrets, PolicyStateTable, and EC2/SSM provisioning; allow ECR pull and PublisherKeyIssuerRole assumption.
     Properties:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Effect: Allow
-            Principal: {Service: ec2.amazonaws.com}
-            Action: sts:AssumeRole
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}
       ManagedPolicyArns:
-        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
       Policies:
-        - PolicyName: PublisherIssuerLeastPrivilege
+        - PolicyName: PublisherAndKeyIssuerLeastPrivilege
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Sid: AllowAssignmentsWrite
-                Effect: Allow
-                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
-                Resource: !GetAtt AssignmentsTable.Arn
-              - Sid: AllowObjectsWrite
-                Effect: Allow
-                Action: [s3:PutObject, s3:GetObject]
-                Resource: !Sub '${ObjectsBucket.Arn}/objects/*'
-              - Sid: AllowPublisherSecretsRead
-                Effect: Allow
-                Action: [secretsmanager:GetSecretValue]
-                Resource: !Ref PublisherSecrets
-              - Sid: AllowPublisherConfigRead
-                Effect: Allow
-                Action: [ssm:GetParameter]
-                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${PublisherConfigParam}'
-              - Sid: DenyCrossAuthoritySecretsAndState
-                Effect: Deny
-                Action:
-                  - secretsmanager:GetSecretValue
-                  - dynamodb:GetItem
-                  - dynamodb:PutItem
-                  - dynamodb:UpdateItem
-                  - dynamodb:DeleteItem
-                Resource:
-                  - !Ref PolicySecrets
-                  - !Ref RouterSecrets
-                  - !GetAtt PolicyStateTable.Arn
+              - {Sid: AllowAssignmentsPublish, Effect: Allow, Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem], Resource: !GetAtt AssignmentsTable.Arn}
+              - {Sid: AllowEncryptedSnapshotUpload, Effect: Allow, Action: [s3:PutObject, s3:GetObject], Resource: !Sub '${ObjectsBucket.Arn}/objects/*'}
+              - {Sid: AllowPublisherSecretsAndConfig, Effect: Allow, Action: [secretsmanager:GetSecretValue], Resource: [!Ref PublisherSecrets, !Ref OriginVerifySecret]}
+              - {Sid: AllowPublisherConfigRead, Effect: Allow, Action: [ssm:GetParameter], Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${PublisherConfigParam}'}
+              - {Sid: AllowPublisherECRAuth, Effect: Allow, Action: [ecr:GetAuthorizationToken], Resource: '*'}
+              - {Sid: AllowPublisherECRPull, Effect: Allow, Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage], Resource: !GetAtt PublisherRepository.Arn}
+              - {Sid: AllowAssumeKeyIssuerRole, Effect: Allow, Action: [sts:AssumeRole], Resource: !GetAtt PublisherKeyIssuerRole.Arn}
+              - {Sid: AllowVaultKMSEncrypt, Effect: Allow, Action: [kms:Encrypt, kms:DescribeKey], Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'}
+              - {Sid: DenyPolicySecretsAndTables, Effect: Deny, Action: [secretsmanager:GetSecretValue, dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem], Resource: [!Ref PolicySecrets, !Ref RouterSecrets, !GetAtt PolicyStateTable.Arn]}
+              - {Sid: DenyComputeAndPolicyKeyAdmin, Effect: Deny, Action: [ec2:RunInstances, ec2:TerminateInstances, kms:PutKeyPolicy, kms:Decrypt], Resource: '*'}
 
   PublisherInstanceProfile:
     Type: AWS::IAM::InstanceProfile
-    Properties:
-      Roles: [!Ref PublisherIssuerRole]
+    Properties: {Roles: [!Ref PublisherIssuerRole]}
 
-  # ---------------------------------------------------------------------------
-  # CloudFront Edge Distribution (*.cloudfront.net) + WAF + OAC + VPC Origins
-  # ---------------------------------------------------------------------------
-  AssetsOAC:
-    Type: AWS::CloudFront::OriginAccessControl
+  NitroHostRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Grants CloudFront exclusive SigV4 read access to the private AssetsBucket containing web/cloud/dist.
-        must: Pair with AssetsBucketPolicy aws:SourceArn condition.
+        why: Runtime IAM role for Nitro compute hosts (hostagent + nitrostream).
+        must: Explicitly deny all KMS, Secrets Manager, DynamoDB, and EC2 mutation APIs.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: NitroHostZeroTrustLeastPrivilege
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowBootstrapAndEIFReadOnly
+                Effect: Allow
+                Action: [s3:GetObject]
+                Resource: !Sub '${ObjectsBucket.Arn}/direct/*'
+              - Sid: DenyAllKMSAndSecretsAndDynamo
+                Effect: Deny
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:Sign, kms:PutKeyPolicy, secretsmanager:GetSecretValue, dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, ec2:RunInstances, ec2:TerminateInstances]
+                Resource: '*'
+
+  # --- CloudFront (*.cloudfront.net) + WAF + OAC S3 + Cookie-Isolated VPC Origins ---
+  EdgeWebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Scope: CLOUDFRONT
+      DefaultAction: {Allow: {}}
+      VisibilityConfig: {SampledRequestsEnabled: true, CloudWatchMetricsEnabled: true, MetricName: !Sub '${AWS::StackName}-waf'}
+      Rules:
+        - Name: RateLimitPerIP
+          Priority: 1
+          Action: {Block: {}}
+          Statement: {RateBasedStatement: {Limit: 2000, AggregateKeyType: IP}}
+          VisibilityConfig: {SampledRequestsEnabled: true, CloudWatchMetricsEnabled: true, MetricName: !Sub '${AWS::StackName}-rate-limit'}
+
+  AssetsOAC:
+    Type: AWS::CloudFront::OriginAccessControl
     Properties:
       OriginAccessControlConfig:
         Name: !Sub '${AWS::StackName}-assets-oac'
@@ -718,189 +364,51 @@ Resources:
 
   SecurityHeadersPolicy:
     Type: AWS::CloudFront::ResponseHeadersPolicy
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Enforces strict browser security headers (CSP, HSTS, XFO, nosniff) on static S3 assets at the edge.
-        must: Prevent script injection or framing of the E2E verifier UI.
     Properties:
       ResponseHeadersPolicyConfig:
         Name: !Sub '${AWS::StackName}-security-headers'
         SecurityHeadersConfig:
-          ContentSecurityPolicy:
-            ContentSecurityPolicy: "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; form-action 'self'"
-            Override: true
+          StrictTransportSecurity: {AccessControlMaxAgeSec: 31536000, IncludeSubdomains: true, Override: true}
           ContentTypeOptions: {Override: true}
           FrameOptions: {FrameOption: DENY, Override: true}
           ReferrerPolicy: {ReferrerPolicy: no-referrer, Override: true}
-          StrictTransportSecurity:
-            AccessControlMaxAgeSec: 31536000
-            IncludeSubdomains: true
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
             Override: true
 
-  EdgeWebAcl:
-    Type: AWS::WAFv2::WebACL
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Protects the public CloudFront distribution with rate limiting and AWS Managed Common Rules.
-        must: Stay in us-east-1 with CLOUDFRONT scope.
-    Properties:
-      Name: !Sub '${AWS::StackName}-waf'
-      Scope: CLOUDFRONT
-      DefaultAction: {Allow: {}}
-      VisibilityConfig:
-        CloudWatchMetricsEnabled: true
-        MetricName: !Sub '${AWS::StackName}-waf'
-        SampledRequestsEnabled: true
-      Rules:
-        - Name: RateLimitPerIP
-          Priority: 1
-          Action: {Block: {}}
-          Statement:
-            RateBasedStatement:
-              Limit: 1000
-              AggregateKeyType: IP
-          VisibilityConfig:
-            CloudWatchMetricsEnabled: true
-            MetricName: !Sub '${AWS::StackName}-rate-limit'
-            SampledRequestsEnabled: true
-        - Name: AWSManagedRulesCommonRuleSet
-          Priority: 2
-          OverrideAction: {None: {}}
-          Statement:
-            ManagedRuleGroupStatement:
-              VendorName: AWS
-              Name: AWSManagedRulesCommonRuleSet
-          VisibilityConfig:
-            CloudWatchMetricsEnabled: true
-            MetricName: !Sub '${AWS::StackName}-common-rules'
-            SampledRequestsEnabled: true
-
-  PolicyInternalAlb:
-    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
-    Condition: Serving
-    Properties:
-      Scheme: internal
-      Type: application
-      Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB]
-      SecurityGroups: [!Ref EdgeAlbSecurityGroup]
-
-  PolicyTargetGroup:
-    Type: AWS::ElasticLoadBalancingV2::TargetGroup
-    Condition: Serving
-    Properties:
-      VpcId: !Ref Vpc
-      Port: 8080
-      Protocol: HTTP
-      TargetType: ip
-      HealthCheckPath: /healthz
-
-  PolicyAlbListener:
-    Type: AWS::ElasticLoadBalancingV2::Listener
-    Condition: Serving
-    Properties:
-      LoadBalancerArn: !Ref PolicyInternalAlb
-      Port: 80
-      Protocol: HTTP
-      DefaultActions: [{Type: forward, TargetGroupArn: !Ref PolicyTargetGroup}]
-
-  RouterInternalAlb:
-    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
-    Condition: Serving
-    Properties:
-      Scheme: internal
-      Type: application
-      Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB]
-      SecurityGroups: [!Ref EdgeAlbSecurityGroup]
-
-  RouterTargetGroup:
-    Type: AWS::ElasticLoadBalancingV2::TargetGroup
-    Condition: Serving
-    Properties:
-      VpcId: !Ref Vpc
-      Port: 8080
-      Protocol: HTTP
-      TargetType: ip
-      HealthCheckPath: /healthz
-
-  RouterAlbListener:
-    Type: AWS::ElasticLoadBalancingV2::Listener
-    Condition: Serving
-    Properties:
-      LoadBalancerArn: !Ref RouterInternalAlb
-      Port: 80
-      Protocol: HTTP
-      DefaultActions: [{Type: forward, TargetGroupArn: !Ref RouterTargetGroup}]
-
-  PolicyVpcOrigin:
-    Type: AWS::CloudFront::VpcOrigin
-    Condition: Serving
-    Properties:
-      VpcOriginEndpointConfig:
-        Name: !Sub '${AWS::StackName}-policy-origin'
-        Arn: !Ref PolicyInternalAlb
-        HTTPPort: 80
-        OriginProtocolPolicy: http-only
-
-  RouterVpcOrigin:
-    Type: AWS::CloudFront::VpcOrigin
-    Condition: Serving
-    Properties:
-      VpcOriginEndpointConfig:
-        Name: !Sub '${AWS::StackName}-router-origin'
-        Arn: !Ref RouterInternalAlb
-        HTTPPort: 80
-        OriginProtocolPolicy: http-only
-
-  PublisherInternalAlb:
-    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
-    Condition: Serving
-    Properties:
-      Scheme: internal
-      Type: application
-      Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB]
-      SecurityGroups: [!Ref EdgeAlbSecurityGroup]
-
-  PublisherTargetGroup:
-    Type: AWS::ElasticLoadBalancingV2::TargetGroup
-    Condition: Serving
-    Properties:
-      VpcId: !Ref Vpc
-      Port: 8081
-      Protocol: HTTP
-      TargetType: instance
-      Targets: [{Id: !Ref PublisherInstance, Port: 8081}]
-      HealthCheckPath: /healthz
-
-  PublisherAlbListener:
-    Type: AWS::ElasticLoadBalancingV2::Listener
-    Condition: Serving
-    Properties:
-      LoadBalancerArn: !Ref PublisherInternalAlb
-      Port: 80
-      Protocol: HTTP
-      DefaultActions: [{Type: forward, TargetGroupArn: !Ref PublisherTargetGroup}]
-
-  PublisherVpcOrigin:
-    Type: AWS::CloudFront::VpcOrigin
-    Condition: Serving
-    Properties:
-      VpcOriginEndpointConfig:
-        Name: !Sub '${AWS::StackName}-publisher-origin'
-        Arn: !Ref PublisherInternalAlb
-        HTTPPort: 80
-        OriginProtocolPolicy: http-only
-
-  VpcOriginRequestPolicy:
+  PolicyOriginRequestPolicy:
     Type: AWS::CloudFront::OriginRequestPolicy
     Properties:
       OriginRequestPolicyConfig:
-        Name: !Sub '${AWS::StackName}-vpc-origin-request-policy'
-        Comment: Forward all viewer headers (including Host, Origin, Sec-Fetch-Site, GitHub webhooks), cookies, query strings, and CloudFront-Forwarded-Proto.
+        Name: !Sub '${AWS::StackName}-policy-origin-req'
         CookiesConfig: {CookieBehavior: all}
         QueryStringsConfig: {QueryStringBehavior: all}
-        HeadersConfig:
-          HeaderBehavior: allViewerAndWhitelistCloudFront
-          Headers: [CloudFront-Forwarded-Proto]
+        HeadersConfig: {HeaderBehavior: allViewerAndWhitelistCloudFront, Headers: [CloudFront-Forwarded-Proto]}
+
+  CookieFreeOriginRequestPolicy:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Strips all browser cookies (including __Host-rzm-cloud) before forwarding to untrusted cloudrouter or webhook ingress.
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: !Sub '${AWS::StackName}-cookiefree-origin-req'
+        CookiesConfig: {CookieBehavior: none}
+        QueryStringsConfig: {QueryStringBehavior: all}
+        HeadersConfig: {HeaderBehavior: allViewerAndWhitelistCloudFront, Headers: [CloudFront-Forwarded-Proto]}
+
+  PolicyInternalAlb: {Type: AWS::ElasticLoadBalancingV2::LoadBalancer, Condition: Serving, Properties: {Scheme: internal, Type: application, Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB], SecurityGroups: [!Ref EdgeAlbSecurityGroup]}}
+  PolicyTargetGroup: {Type: AWS::ElasticLoadBalancingV2::TargetGroup, Condition: Serving, Properties: {VpcId: !Ref Vpc, Port: 8080, Protocol: HTTP, TargetType: ip, HealthCheckPath: /healthz}}
+  PolicyAlbListener: {Type: AWS::ElasticLoadBalancingV2::Listener, Condition: Serving, Properties: {LoadBalancerArn: !Ref PolicyInternalAlb, Port: 80, Protocol: HTTP, DefaultActions: [{Type: forward, TargetGroupArn: !Ref PolicyTargetGroup}]}}
+  PolicyVpcOrigin: {Type: AWS::CloudFront::VpcOrigin, Condition: Serving, Properties: {VpcOriginEndpointConfig: {Name: !Sub '${AWS::StackName}-policy-origin', Arn: !Ref PolicyInternalAlb, HTTPPort: 80, OriginProtocolPolicy: http-only}}}
+  RouterInternalAlb: {Type: AWS::ElasticLoadBalancingV2::LoadBalancer, Condition: Serving, Properties: {Scheme: internal, Type: application, Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB], SecurityGroups: [!Ref EdgeAlbSecurityGroup]}}
+  RouterTargetGroup: {Type: AWS::ElasticLoadBalancingV2::TargetGroup, Condition: Serving, Properties: {VpcId: !Ref Vpc, Port: 8080, Protocol: HTTP, TargetType: ip, HealthCheckPath: /healthz}}
+  RouterAlbListener: {Type: AWS::ElasticLoadBalancingV2::Listener, Condition: Serving, Properties: {LoadBalancerArn: !Ref RouterInternalAlb, Port: 80, Protocol: HTTP, DefaultActions: [{Type: forward, TargetGroupArn: !Ref RouterTargetGroup}]}}
+  RouterVpcOrigin: {Type: AWS::CloudFront::VpcOrigin, Condition: Serving, Properties: {VpcOriginEndpointConfig: {Name: !Sub '${AWS::StackName}-router-origin', Arn: !Ref RouterInternalAlb, HTTPPort: 80, OriginProtocolPolicy: http-only}}}
+  PublisherInternalAlb: {Type: AWS::ElasticLoadBalancingV2::LoadBalancer, Condition: Serving, Properties: {Scheme: internal, Type: application, Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB], SecurityGroups: [!Ref EdgeAlbSecurityGroup]}}
+  PublisherTargetGroup: {Type: AWS::ElasticLoadBalancingV2::TargetGroup, Condition: Serving, Properties: {VpcId: !Ref Vpc, Port: 8081, Protocol: HTTP, TargetType: instance, Targets: [{Id: !Ref PublisherInstance, Port: 8081}], HealthCheckPath: /healthz}}
+  PublisherAlbListener: {Type: AWS::ElasticLoadBalancingV2::Listener, Condition: Serving, Properties: {LoadBalancerArn: !Ref PublisherInternalAlb, Port: 80, Protocol: HTTP, DefaultActions: [{Type: forward, TargetGroupArn: !Ref PublisherTargetGroup}]}}
+  PublisherVpcOrigin: {Type: AWS::CloudFront::VpcOrigin, Condition: Serving, Properties: {VpcOriginEndpointConfig: {Name: !Sub '${AWS::StackName}-publisher-origin', Arn: !Ref PublisherInternalAlb, HTTPPort: 80, OriginProtocolPolicy: http-only}}}
 
   Distribution:
     Type: AWS::CloudFront::Distribution
@@ -908,52 +416,22 @@ Resources:
     UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Provides a stable AWS-default HTTPS URL (*.cloudfront.net) from initial bootstrap so Google OAuth and GitHub App callbacks can be registered before enabling backend compute.
-        must: Serve web/cloud/dist strictly from S3 OAC; never route static JS through the untrusted Router.
-        mutability: retain
+        why: Stable AWS-default *.cloudfront.net origin serving static E2E verifier JS via S3 OAC and routing APIs via VPC Origins.
+        must: Never route static JS or browser session cookies to RouterOrigin.
     Properties:
       DistributionConfig:
         Enabled: true
         HttpVersion: http2and3
         DefaultRootObject: index.html
         WebACLId: !GetAtt EdgeWebAcl.Arn
-        ViewerCertificate:
-          # CloudFront API disallows MinimumProtocolVersion when using CloudFrontDefaultCertificate.
-          CloudFrontDefaultCertificate: true
+        ViewerCertificate: {CloudFrontDefaultCertificate: true}
         Origins: !If
           - Serving
-          - - Id: StaticAssets
-              DomainName: !GetAtt AssetsBucket.RegionalDomainName
-              OriginAccessControlId: !GetAtt AssetsOAC.Id
-              S3OriginConfig: {OriginAccessIdentity: ''}
-            - Id: PolicyOrigin
-              DomainName: !GetAtt PolicyInternalAlb.DNSName
-              VpcOriginConfig: {VpcOriginId: !Ref PolicyVpcOrigin}
-              OriginCustomHeaders: !If
-                - HasOriginVerifySecret
-                - - HeaderName: X-Rhizome-Origin-Verify
-                    HeaderValue: !Sub '{{resolve:secretsmanager:${OriginVerifyHeaderSecretName}:SecretString:origin_verify_secret}}'
-                - !Ref AWS::NoValue
-            - Id: RouterOrigin
-              DomainName: !GetAtt RouterInternalAlb.DNSName
-              VpcOriginConfig: {VpcOriginId: !Ref RouterVpcOrigin}
-              OriginCustomHeaders: !If
-                - HasOriginVerifySecret
-                - - HeaderName: X-Rhizome-Origin-Verify
-                    HeaderValue: !Sub '{{resolve:secretsmanager:${OriginVerifyHeaderSecretName}:SecretString:origin_verify_secret}}'
-                - !Ref AWS::NoValue
-            - Id: PublisherOrigin
-              DomainName: !GetAtt PublisherInternalAlb.DNSName
-              VpcOriginConfig: {VpcOriginId: !Ref PublisherVpcOrigin}
-              OriginCustomHeaders: !If
-                - HasOriginVerifySecret
-                - - HeaderName: X-Rhizome-Origin-Verify
-                    HeaderValue: !Sub '{{resolve:secretsmanager:${OriginVerifyHeaderSecretName}:SecretString:origin_verify_secret}}'
-                - !Ref AWS::NoValue
-          - - Id: StaticAssets
-              DomainName: !GetAtt AssetsBucket.RegionalDomainName
-              OriginAccessControlId: !GetAtt AssetsOAC.Id
-              S3OriginConfig: {OriginAccessIdentity: ''}
+          - - {Id: StaticAssets, DomainName: !GetAtt AssetsBucket.RegionalDomainName, OriginAccessControlId: !GetAtt AssetsOAC.Id, S3OriginConfig: {OriginAccessIdentity: ''}}
+            - {Id: PolicyOrigin, DomainName: !GetAtt PolicyInternalAlb.DNSName, VpcOriginConfig: {VpcOriginId: !Ref PolicyVpcOrigin}, OriginCustomHeaders: [{HeaderName: X-Rhizome-Origin-Verify, HeaderValue: !Join ['', ['{{resolve:secretsmanager:', !Ref OriginVerifySecret, ':SecretString:origin_verify_secret}}']]}]}
+            - {Id: RouterOrigin, DomainName: !GetAtt RouterInternalAlb.DNSName, VpcOriginConfig: {VpcOriginId: !Ref RouterVpcOrigin}, OriginCustomHeaders: [{HeaderName: X-Rhizome-Origin-Verify, HeaderValue: !Join ['', ['{{resolve:secretsmanager:', !Ref OriginVerifySecret, ':SecretString:origin_verify_secret}}']]}]}
+            - {Id: PublisherOrigin, DomainName: !GetAtt PublisherInternalAlb.DNSName, VpcOriginConfig: {VpcOriginId: !Ref PublisherVpcOrigin}, OriginCustomHeaders: [{HeaderName: X-Rhizome-Origin-Verify, HeaderValue: !Join ['', ['{{resolve:secretsmanager:', !Ref OriginVerifySecret, ':SecretString:origin_verify_secret}}']]}]}
+          - - {Id: StaticAssets, DomainName: !GetAtt AssetsBucket.RegionalDomainName, OriginAccessControlId: !GetAtt AssetsOAC.Id, S3OriginConfig: {OriginAccessIdentity: ''}}
         DefaultCacheBehavior:
           TargetOriginId: StaticAssets
           ViewerProtocolPolicy: redirect-to-https
@@ -964,30 +442,10 @@ Resources:
           ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
         CacheBehaviors: !If
           - Serving
-          - - PathPattern: /api/vaults/*/e2e/*
-              TargetOriginId: RouterOrigin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
-              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: !Ref VpcOriginRequestPolicy
-            - PathPattern: /auth/*
-              TargetOriginId: PolicyOrigin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
-              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: !Ref VpcOriginRequestPolicy
-            - PathPattern: /api/*
-              TargetOriginId: PolicyOrigin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
-              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: !Ref VpcOriginRequestPolicy
-            - PathPattern: /webhook
-              TargetOriginId: PublisherOrigin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
-              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: !Ref VpcOriginRequestPolicy
+          - - {PathPattern: /api/vaults/*/e2e/*, TargetOriginId: RouterOrigin, ViewerProtocolPolicy: redirect-to-https, AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE], CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad, OriginRequestPolicyId: !Ref CookieFreeOriginRequestPolicy}
+            - {PathPattern: /auth/*, TargetOriginId: PolicyOrigin, ViewerProtocolPolicy: redirect-to-https, AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE], CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad, OriginRequestPolicyId: !Ref PolicyOriginRequestPolicy}
+            - {PathPattern: /api/*, TargetOriginId: PolicyOrigin, ViewerProtocolPolicy: redirect-to-https, AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE], CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad, OriginRequestPolicyId: !Ref PolicyOriginRequestPolicy}
+            - {PathPattern: /webhook, TargetOriginId: PublisherOrigin, ViewerProtocolPolicy: redirect-to-https, AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE], CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad, OriginRequestPolicyId: !Ref CookieFreeOriginRequestPolicy}
           - !Ref AWS::NoValue
 
   AssetsBucketPolicy:
@@ -997,106 +455,54 @@ Resources:
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Sid: DenyInsecureTransport
-            Effect: Deny
-            Principal: '*'
-            Action: 's3:*'
-            Resource:
-              - !GetAtt AssetsBucket.Arn
-              - !Sub '${AssetsBucket.Arn}/*'
-            Condition:
-              Bool: {'aws:SecureTransport': 'false'}
-          - Sid: AllowCloudFrontOACOnly
-            Effect: Allow
-            Principal: {Service: cloudfront.amazonaws.com}
-            Action: s3:GetObject
-            Resource: !Sub '${AssetsBucket.Arn}/*'
-            Condition:
-              StringEquals:
-                'AWS:SourceArn': !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+          - {Sid: DenyInsecureTransport, Effect: Deny, Principal: '*', Action: 's3:*', Resource: [!GetAtt AssetsBucket.Arn, !Sub '${AssetsBucket.Arn}/*'], Condition: {Bool: {'aws:SecureTransport': false}}}
+          - {Sid: AllowCloudFrontOACOnly, Effect: Allow, Principal: {Service: cloudfront.amazonaws.com}, Action: s3:GetObject, Resource: !Sub '${AssetsBucket.Arn}/*', Condition: {StringEquals: {'AWS:SourceArn': !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}'}}}
 
-  # ---------------------------------------------------------------------------
-  # ECS Cluster, Log Groups, & Services (Policy + Router) + Private Publisher EC2
-  # ---------------------------------------------------------------------------
+  # --- ECS Fargate (cloudpolicy, cloudrouter) + Private ARM64 EC2 (cloudpublisher) ---
   Cluster:
     Type: AWS::ECS::Cluster
-    Properties:
-      ClusterName: !Sub '${AWS::StackName}-cluster'
-
+    Properties: {ClusterName: !Sub '${AWS::StackName}-cluster'}
   PolicyLogs:
     Type: AWS::Logs::LogGroup
-    Properties: {RetentionInDays: 30}
-
+    Properties: {LogGroupName: !Sub '/ecs/${AWS::StackName}/policy', RetentionInDays: 30}
   RouterLogs:
     Type: AWS::Logs::LogGroup
-    Properties: {RetentionInDays: 30}
+    Properties: {LogGroupName: !Sub '/ecs/${AWS::StackName}/router', RetentionInDays: 30}
 
   PolicyExecutionRole:
     Type: AWS::IAM::Role
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: ecs-tasks.amazonaws.com}
-            Action: sts:AssumeRole
+      AssumeRolePolicyDocument: {Version: '2012-10-17', Statement: [{Effect: Allow, Principal: {Service: ecs-tasks.amazonaws.com}, Action: sts:AssumeRole}]}
       Policies:
         - PolicyName: PullPolicyImageAndConfig
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Effect: Allow
-                Action: ecr:GetAuthorizationToken
-                Resource: '*'
-              - Effect: Allow
-                Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage]
-                Resource: !GetAtt PolicyRepository.Arn
-              - Effect: Allow
-                Action: [logs:CreateLogStream, logs:PutLogEvents]
-                Resource: !GetAtt PolicyLogs.Arn
-              - Effect: Allow
-                Action: [ssm:GetParameters]
-                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${PolicyConfigParam}'
-              - Effect: Allow
-                Action: [secretsmanager:GetSecretValue]
-                Resource: !Ref PolicySecrets
-              - Effect: Allow
-                Action: [kms:Decrypt]
-                Resource: !GetAtt PolicyStateKey.Arn
+              - {Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: '*'}
+              - {Effect: Allow, Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage], Resource: !GetAtt PolicyRepository.Arn}
+              - {Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt PolicyLogs.Arn}
+              - {Effect: Allow, Action: [ssm:GetParameters], Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${PolicyConfigParam}'}
+              - {Effect: Allow, Action: [secretsmanager:GetSecretValue], Resource: [!Ref PolicySecrets, !Ref OriginVerifySecret]}
+              - {Effect: Allow, Action: [kms:Decrypt], Resource: !GetAtt PolicyStateKey.Arn}
 
   RouterExecutionRole:
     Type: AWS::IAM::Role
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: ecs-tasks.amazonaws.com}
-            Action: sts:AssumeRole
+      AssumeRolePolicyDocument: {Version: '2012-10-17', Statement: [{Effect: Allow, Principal: {Service: ecs-tasks.amazonaws.com}, Action: sts:AssumeRole}]}
       Policies:
         - PolicyName: PullRouterImageAndConfig
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Effect: Allow
-                Action: ecr:GetAuthorizationToken
-                Resource: '*'
-              - Effect: Allow
-                Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage]
-                Resource: !GetAtt RouterRepository.Arn
-              - Effect: Allow
-                Action: [logs:CreateLogStream, logs:PutLogEvents]
-                Resource: !GetAtt RouterLogs.Arn
-              - Effect: Allow
-                Action: [ssm:GetParameters]
-                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${RouterConfigParam}'
-              - Effect: Allow
-                Action: [secretsmanager:GetSecretValue]
-                Resource: !Ref RouterSecrets
+              - {Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: '*'}
+              - {Effect: Allow, Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage], Resource: !GetAtt RouterRepository.Arn}
+              - {Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt RouterLogs.Arn}
+              - {Effect: Allow, Action: [ssm:GetParameters], Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${RouterConfigParam}'}
+              - {Effect: Allow, Action: [secretsmanager:GetSecretValue], Resource: [!Ref RouterSecrets, !Ref OriginVerifySecret]}
 
   PolicyTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -1112,31 +518,31 @@ Resources:
       RuntimePlatform: {CpuArchitecture: ARM64, OperatingSystemFamily: LINUX}
       ExecutionRoleArn: !GetAtt PolicyExecutionRole.Arn
       TaskRoleArn: !GetAtt PolicyGateRole.Arn
+      Volumes: [{Name: tmp}]
       ContainerDefinitions:
         - Name: cloudpolicy
           Image: !Sub '${PolicyRepository.RepositoryUri}:${ImageTag}'
           Essential: true
           User: '65532:65532'
           ReadonlyRootFilesystem: true
+          MountPoints: [{SourceVolume: tmp, ContainerPath: /tmp, ReadOnly: false}]
           PortMappings: [{ContainerPort: 8080, Protocol: tcp}]
-          Environment: [{Name: DEPLOYMENT_ID, Value: !Ref DeploymentId}]
+          Environment:
+            - {Name: DEPLOYMENT_ID, Value: !Ref DeploymentId}
+            - {Name: POLICY_STATE_TABLE, Value: !Ref PolicyStateTable}
+            - {Name: ASSIGNMENTS_TABLE, Value: !Ref AssignmentsTable}
           Secrets:
             - {Name: RHIZOME_CLOUD_POLICY_CONFIG, ValueFrom: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${PolicyConfigParam}'}
+            - {Name: ORIGIN_VERIFY_SECRET, ValueFrom: !Sub '${OriginVerifySecret}:origin_verify_secret::'}
             - {Name: GOOGLE_CLIENT_SECRET, ValueFrom: !Sub '${PolicySecrets}:google_client_secret::'}
             - {Name: GITHUB_CLIENT_SECRET, ValueFrom: !Sub '${PolicySecrets}:github_client_secret::'}
             - {Name: GITHUB_APP_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:github_app_key_pem::'}
-            - {Name: ORIGIN_VERIFY_SECRET, ValueFrom: !Sub '${PolicySecrets}:origin_verify_secret::'}
             - {Name: INTERNAL_AUTH_SECRET, ValueFrom: !Sub '${PolicySecrets}:internal_auth_secret::'}
             - {Name: MASTER_KEY_B64, ValueFrom: !Sub '${PolicySecrets}:master_key_b64::'}
             - {Name: POLICY_SEED_B64, ValueFrom: !Sub '${PolicySecrets}:policy_seed_b64::'}
             - {Name: MANIFEST_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:manifest_key_pem::'}
             - {Name: DELIVERY_GATE_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:delivery_gate_key_pem::'}
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref PolicyLogs
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: cloudpolicy
+          LogConfiguration: {LogDriver: awslogs, Options: {awslogs-group: !Ref PolicyLogs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: cloudpolicy}}
 
   PolicyService:
     Type: AWS::ECS::Service
@@ -1148,13 +554,8 @@ Resources:
       LaunchType: FARGATE
       DesiredCount: 1
       TaskDefinition: !Ref PolicyTaskDefinition
-      NetworkConfiguration:
-        AwsvpcConfiguration:
-          AssignPublicIp: DISABLED
-          Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB]
-          SecurityGroups: [!Ref PolicyServiceSecurityGroup]
-      LoadBalancers:
-        - {ContainerName: cloudpolicy, ContainerPort: 8080, TargetGroupArn: !Ref PolicyTargetGroup}
+      NetworkConfiguration: {AwsvpcConfiguration: {AssignPublicIp: DISABLED, Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB], SecurityGroups: [!Ref PolicyServiceSecurityGroup]}}
+      LoadBalancers: [{ContainerName: cloudpolicy, ContainerPort: 8080, TargetGroupArn: !Ref PolicyTargetGroup}]
 
   RouterTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -1170,24 +571,24 @@ Resources:
       RuntimePlatform: {CpuArchitecture: ARM64, OperatingSystemFamily: LINUX}
       ExecutionRoleArn: !GetAtt RouterExecutionRole.Arn
       TaskRoleArn: !GetAtt RouterRole.Arn
+      Volumes: [{Name: tmp}]
       ContainerDefinitions:
         - Name: cloudrouter
           Image: !Sub '${RouterRepository.RepositoryUri}:${ImageTag}'
           Essential: true
           User: '65532:65532'
           ReadonlyRootFilesystem: true
+          MountPoints: [{SourceVolume: tmp, ContainerPath: /tmp, ReadOnly: false}]
           PortMappings: [{ContainerPort: 8080, Protocol: tcp}]
           Environment: [{Name: DEPLOYMENT_ID, Value: !Ref DeploymentId}]
           Secrets:
             - {Name: RHIZOME_CLOUD_ROUTER_CONFIG, ValueFrom: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${RouterConfigParam}'}
-            - {Name: ORIGIN_VERIFY_SECRET, ValueFrom: !Sub '${RouterSecrets}:origin_verify_secret::'}
+            - {Name: ORIGIN_VERIFY_SECRET, ValueFrom: !Sub '${OriginVerifySecret}:origin_verify_secret::'}
             - {Name: INTERNAL_AUTH_SECRET, ValueFrom: !Sub '${RouterSecrets}:internal_auth_secret::'}
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref RouterLogs
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: cloudrouter
+            - {Name: NITRO_CA_PEM, ValueFrom: !Sub '${RouterSecrets}:nitro_ca_pem::'}
+            - {Name: NITRO_CLIENT_CERT_PEM, ValueFrom: !Sub '${RouterSecrets}:nitro_client_cert_pem::'}
+            - {Name: NITRO_CLIENT_KEY_PEM, ValueFrom: !Sub '${RouterSecrets}:nitro_client_key_pem::'}
+          LogConfiguration: {LogDriver: awslogs, Options: {awslogs-group: !Ref RouterLogs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: cloudrouter}}
 
   RouterService:
     Type: AWS::ECS::Service
@@ -1199,127 +600,136 @@ Resources:
       LaunchType: FARGATE
       DesiredCount: 1
       TaskDefinition: !Ref RouterTaskDefinition
-      NetworkConfiguration:
-        AwsvpcConfiguration:
-          AssignPublicIp: DISABLED
-          Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB]
-          SecurityGroups: [!Ref RouterServiceSecurityGroup]
-      LoadBalancers:
-        - {ContainerName: cloudrouter, ContainerPort: 8080, TargetGroupArn: !Ref RouterTargetGroup}
+      NetworkConfiguration: {AwsvpcConfiguration: {AssignPublicIp: DISABLED, Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB], SecurityGroups: [!Ref RouterServiceSecurityGroup]}}
+      LoadBalancers: [{ContainerName: cloudrouter, ContainerPort: 8080, TargetGroupArn: !Ref RouterTargetGroup}]
 
   PublisherInstance:
     Type: AWS::EC2::Instance
     Condition: Serving
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Runs cloudpublisher (Git mirrors, cloudseal/projectionwatch, Key Issuer RPC) on an encrypted gp3 EBS volume inside ServiceSubnetA.
-        must: Enforce IMDSv2, encrypted root EBS, and zero public IP.
+        why: Runs cloudpublisher container (Git mirrors, cloudseal/projectionwatch, Key Issuer) on encrypted gp3 EBS inside ServiceSubnetA.
+        must: Use pinned PublisherAmiId (never moving SSM), IMDSv2, encrypted EBS, and zero public IP.
     Properties:
       InstanceType: t4g.small
       ImageId: !Ref PublisherAmiId
       SubnetId: !Ref ServiceSubnetA
       SecurityGroupIds: [!Ref PublisherHostSecurityGroup]
       IamInstanceProfile: !Ref PublisherInstanceProfile
-      MetadataOptions:
-        HttpTokens: required
-        HttpEndpoint: enabled
-        HttpPutResponseHopLimit: 1
+      MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled, HttpPutResponseHopLimit: 1}
       BlockDeviceMappings:
         - DeviceName: /dev/xvda
-          Ebs:
-            VolumeSize: 30
-            VolumeType: gp3
-            Encrypted: true
-            DeleteOnTermination: false
+          Ebs: {VolumeSize: 30, VolumeType: gp3, Encrypted: true, DeleteOnTermination: false}
+      UserData:
+        Fn::Base64: !Sub |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          dnf install -y docker jq
+          systemctl enable --now docker
+          install -d -m 0700 -o 65532 -g 65532 /var/lib/rhizome-cloud
+          cat > /etc/rhizome-publisher.env <<'ENVEOF'
+          AWS_REGION=${AWS::Region}
+          PUBLISHER_REPO=${PublisherRepository.RepositoryUri}
+          PUBLISHER_CONFIG_PARAM=${PublisherConfigParam}
+          PUBLISHER_SECRETS_ARN=${PublisherSecrets}
+          ORIGIN_VERIFY_SECRET_ARN=${OriginVerifySecret}
+          ENVEOF
+          chmod 0600 /etc/rhizome-publisher.env
+          echo "${ImageTag}" > /etc/rhizome-publisher.tag
+          cat > /usr/local/bin/rhizome-publisher-run.sh <<'RUNEOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          source /etc/rhizome-publisher.env
+          TAG="$(cat /etc/rhizome-publisher.tag)"
+          REG="${PUBLISHER_REPO%%/*}"
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REG"
+          docker pull "${PUBLISHER_REPO}:${TAG}"
+          CFG="$(aws ssm get-parameter --region "$AWS_REGION" --name "$PUBLISHER_CONFIG_PARAM" --query Parameter.Value --output text)"
+          SEC="$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$PUBLISHER_SECRETS_ARN" --query SecretString --output text)"
+          OV="$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$ORIGIN_VERIFY_SECRET_ARN" --query SecretString --output text | jq -r .origin_verify_secret)"
+          docker rm -f cloudpublisher >/dev/null 2>&1 || true
+          exec docker run --name cloudpublisher --rm --read-only --tmpfs /tmp -p 8081:8081 \
+            -v /var/lib/rhizome-cloud:/var/lib/rhizome-cloud \
+            -e "RHIZOME_CLOUD_PUBLISHER_CONFIG=${CFG}" \
+            -e "ORIGIN_VERIFY_SECRET=${OV}" \
+            -e "INTERNAL_AUTH_SECRET=$(echo "$SEC" | jq -r .internal_auth_secret)" \
+            -e "ISSUER_SEED_B64=$(echo "$SEC" | jq -r .issuer_seed_b64)" \
+            -e "WEBHOOK_SECRET=$(echo "$SEC" | jq -r '.webhook_secret // empty')" \
+            -e "GITHUB_APP_KEY_PEM=$(echo "$SEC" | jq -r '.github_app_key_pem // empty')" \
+            "${PUBLISHER_REPO}:${TAG}"
+          RUNEOF
+          chmod 0755 /usr/local/bin/rhizome-publisher-run.sh
+          cat > /etc/systemd/system/rhizome-cloudpublisher.service <<'SVCEOF'
+          [Unit]
+          Description=Rhizome Cloud Publisher and Key Issuer
+          After=network-online.target docker.service
+          Requires=docker.service
+          [Service]
+          ExecStart=/usr/local/bin/rhizome-publisher-run.sh
+          Restart=always
+          RestartSec=5
+          [Install]
+          WantedBy=multi-user.target
+          SVCEOF
+          systemctl daemon-reload
+          systemctl enable --now rhizome-cloudpublisher.service
       Tags:
         - {Key: Name, Value: !Sub '${AWS::StackName}-publisher'}
         - {Key: RunId, Value: !Ref RunId}
+        - {Key: RhizomeComponent, Value: cloudpublisher}
 
-  # ---------------------------------------------------------------------------
-  # GitHub OIDC Release Deploy Role
-  # ---------------------------------------------------------------------------
+  # --- GitHub OIDC Release Deploy Role ---
   GitHubOidc:
     Type: AWS::IAM::OIDCProvider
     Condition: CreateOidc
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Properties:
-      Url: https://token.actions.githubusercontent.com
-      ClientIdList: [sts.amazonaws.com]
+    Properties: {Url: 'https://token.actions.githubusercontent.com', ClientIdList: [sts.amazonaws.com]}
 
   DeployRole:
     Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
-        why: Assumed exclusively by GitHub Actions on atomicobject/rhizome via OIDC to roll out immutable SHA-tagged images, S3 verifier assets, and safe CloudFormation change sets.
-        must: Never read OAuth/Policy/Publisher/OpenAI secrets or decrypt vault KMS keys.
+        why: Assumed exclusively by GitHub Actions on atomicobject/rhizome via OIDC for immutable SHA rollouts.
+        must: Never read PolicySecrets, RouterSecrets, or PublisherSecrets or decrypt vault KMS keys.
     Properties:
       MaxSessionDuration: 7200
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
           - Effect: Allow
-            Principal:
-              Federated: !If [CreateOidc, !Ref GitHubOidc, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com']
+            Principal: {Federated: !If [CreateOidc, !Ref GitHubOidc, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com']}
             Action: sts:AssumeRoleWithWebIdentity
             Condition:
-              StringEquals:
-                token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Ref GitHubOidcSubject
+              StringEquals: {'token.actions.githubusercontent.com:aud': sts.amazonaws.com, 'token.actions.githubusercontent.com:sub': !Ref GitHubOidcSubject}
       Policies:
         - PolicyName: DeployRhizomeCloudOnly
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Effect: Allow
-                Action: ecr:GetAuthorizationToken
-                Resource: '*'
-              - Effect: Allow
-                Action: [ecr:BatchCheckLayerAvailability, ecr:InitiateLayerUpload, ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages, ecr:DescribeRepositories]
-                Resource:
-                  - !GetAtt PolicyRepository.Arn
-                  - !GetAtt RouterRepository.Arn
-                  - !GetAtt PublisherRepository.Arn
-              - Effect: Allow
-                Action: [s3:PutObject, s3:DeleteObject, s3:ListBucket]
-                Resource:
-                  - !GetAtt AssetsBucket.Arn
-                  - !Sub '${AssetsBucket.Arn}/*'
-              - Effect: Allow
-                Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation, cloudfront:GetDistribution]
-                Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
-              - Effect: Allow
-                Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet, cloudformation:DescribeStacks, cloudformation:DescribeStackResource, cloudformation:GetTemplate]
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*'
-                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/rhizome-cloud-*/*'
-              - Effect: Allow
-                Action: [ecs:DescribeServices, ecs:UpdateService, ecs:RegisterTaskDefinition, ecs:DescribeTaskDefinition]
-                Resource: '*'
-              - Effect: Allow
-                Action: iam:PassRole
-                Resource:
-                  - !GetAtt PolicyExecutionRole.Arn
-                  - !GetAtt PolicyGateRole.Arn
-                  - !GetAtt RouterExecutionRole.Arn
-                  - !GetAtt RouterRole.Arn
-                Condition:
-                  StringEquals: {'iam:PassedToService': ecs-tasks.amazonaws.com}
-              - Sid: DenySecretsAndKMSData
-                Effect: Deny
-                Action: [secretsmanager:GetSecretValue, kms:Decrypt, kms:PutKeyPolicy]
-                Resource: '*'
+              - {Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: '*'}
+              - {Effect: Allow, Action: [ecr:BatchCheckLayerAvailability, ecr:InitiateLayerUpload, ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages, ecr:DescribeRepositories], Resource: [!GetAtt PolicyRepository.Arn, !GetAtt RouterRepository.Arn, !GetAtt PublisherRepository.Arn]}
+              - {Effect: Allow, Action: [s3:PutObject, s3:DeleteObject, s3:GetObject, s3:ListBucket], Resource: [!GetAtt AssetsBucket.Arn, !Sub '${AssetsBucket.Arn}/*', !GetAtt ObjectsBucket.Arn, !Sub '${ObjectsBucket.Arn}/releases/*']}
+              - {Effect: Allow, Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation, cloudfront:GetDistribution], Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}'}
+              - {Effect: Allow, Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet, cloudformation:DescribeStacks, cloudformation:DescribeStackResource, cloudformation:GetTemplate], Resource: [!Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*', !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/rhizome-cloud-*/*']}
+              - {Effect: Allow, Action: [ecs:DescribeServices, ecs:UpdateService, ecs:RegisterTaskDefinition, ecs:DescribeTaskDefinition], Resource: '*'}
+              - {Effect: Allow, Action: [ssm:SendCommand], Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript'}
+              - {Sid: AllowPublisherInPlaceRollout, Effect: Allow, Action: [ssm:SendCommand], Resource: !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*', Condition: {StringEquals: {'ssm:resourceTag/RunId': !Ref RunId, 'ssm:resourceTag/RhizomeComponent': cloudpublisher}}}
+              - {Effect: Allow, Action: [ssm:GetCommandInvocation, ec2:DescribeInstances], Resource: '*'}
+              - {Effect: Allow, Action: [secretsmanager:GetSecretValue], Resource: !Ref OriginVerifySecret}
+              - {Effect: Allow, Action: iam:PassRole, Resource: [!GetAtt PolicyExecutionRole.Arn, !GetAtt PolicyGateRole.Arn, !GetAtt RouterExecutionRole.Arn, !GetAtt RouterRole.Arn], Condition: {StringEquals: {'iam:PassedToService': ecs-tasks.amazonaws.com}}}
+              - {Sid: DenyAuthoritySecrets, Effect: Deny, Action: [secretsmanager:GetSecretValue], Resource: [!Ref PolicySecrets, !Ref RouterSecrets, !Ref PublisherSecrets]}
+              - {Sid: DenyKMSData, Effect: Deny, Action: [kms:Decrypt, kms:PutKeyPolicy], Resource: '*'}
 
 Outputs:
-  CloudFrontOrigin:
-    Description: AWS-default HTTPS origin for Google OAuth, GitHub App callbacks, and browser access.
-    Value: !Sub 'https://${Distribution.DomainName}'
-  GoogleOAuthRedirectUri:
-    Value: !Sub 'https://${Distribution.DomainName}/auth/google/callback'
-  GitHubAppCallbackUrl:
-    Value: !Sub 'https://${Distribution.DomainName}/auth/github/callback'
-  GitHubWebhookUrl:
-    Value: !Sub 'https://${Distribution.DomainName}/webhook'
+  CloudFrontOrigin: {Value: !Sub 'https://${Distribution.DomainName}'}
+  GoogleOAuthRedirectUri: {Value: !Sub 'https://${Distribution.DomainName}/auth/google/callback'}
+  GitHubAppCallbackUrl: {Value: !Sub 'https://${Distribution.DomainName}/auth/github/callback'}
+  GitHubWebhookUrl: {Value: !Sub 'https://${Distribution.DomainName}/webhook'}
   DistributionId: {Value: !Ref Distribution}
   AssetsBucketName: {Value: !Ref AssetsBucket}
   ObjectsBucketName: {Value: !Ref ObjectsBucket}
@@ -1328,9 +738,11 @@ Outputs:
   PublisherRepositoryUri: {Value: !GetAtt PublisherRepository.RepositoryUri}
   PolicyStateTableName: {Value: !Ref PolicyStateTable}
   AssignmentsTableName: {Value: !Ref AssignmentsTable}
+  OriginVerifySecretArn: {Value: !Ref OriginVerifySecret}
   PolicySecretsArn: {Value: !Ref PolicySecrets}
   RouterSecretsArn: {Value: !Ref RouterSecrets}
   PublisherSecretsArn: {Value: !Ref PublisherSecrets}
+  PublisherKeyIssuerRoleArn: {Value: !GetAtt PublisherKeyIssuerRole.Arn}
   PolicyConfigParam: {Value: !Ref PolicyConfigParam}
   RouterConfigParam: {Value: !Ref RouterConfigParam}
   PublisherConfigParam: {Value: !Ref PublisherConfigParam}
@@ -1339,6 +751,9 @@ Outputs:
   ServiceSubnetAId: {Value: !Ref ServiceSubnetA}
   NitroHostSecurityGroupId: {Value: !Ref NitroHostSecurityGroup}
   DeployRoleArn: {Value: !GetAtt DeployRole.Arn}
+  PublisherInstanceId:
+    Condition: Serving
+    Value: !Ref PublisherInstance
   PublisherPrivateIp:
     Condition: Serving
     Value: !GetAtt PublisherInstance.PrivateIp
