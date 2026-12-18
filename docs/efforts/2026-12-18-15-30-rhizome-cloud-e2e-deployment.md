@@ -162,6 +162,7 @@ Split-authority, browser-to-VM end-to-end encrypted Rhizome Cloud services (`clo
 - `astra-loop` Round 5 (`codex` / `gpt-6.3-astra`, `reasoningEffort: high`, delta `08761fdc2..8af8103a9`): `VERDICT: CHANGES` — all 5 Round 4 findings resolved (`S15, S42, S43, S44, S45`, zero blockers remaining), 1 new should (`S46`) plus `cloudpublisher` S45 fixture test requested. Both fixed and regression-tested:
   - `S46` fixed: `policy/delivery.go` (`handlePermit`) retains `authorizedVault.Epoch` and, after GitHub authorization, crosses `BeforeGate` and atomically rechecks quarantine, live session, `session.Done`, catalog membership, and catalog epoch under `gateMu` before issuing either `handshake` or `request` permits (tested with paused-GitHub-auth-vs-removal middleware test in `cmd/cloudpolicy/main_test.go`).
   - `S45` publisher coverage added: `cmd/cloudpublisher/main_test.go` tests all 5 prohibited inline secret fields against a valid baseline config fixture.
+- `astra-loop` Round 6 (`codex` / `gpt-6.3-astra`, `reasoningEffort: high`, delta `8af8103a9..b908f3d3f`): `VERDICT: APPROVE` — `S46` and `S45` publisher fixture coverage verified resolved; all 46 findings (`S1`–`S46`) closed with zero open blockers or shoulds.
 
 ## Owed Checks
 
