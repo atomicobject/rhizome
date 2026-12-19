@@ -44,6 +44,8 @@ Read the active palette on Linux and follow it across Desktop windows and their 
 
 2026-12-19, revision 2. The user added “Icon too.” with a screenshot of the Rhizome Dev dock icon.
 
+2026-12-19. The user approved delivery with “Get it merged $full-send. Neon for review”.
+
 ## Original Intended Delivery
 
 Linux Desktop follows Omarchy immediately when available, respects saved choices and keeps up with theme switches.
@@ -73,6 +75,7 @@ Papercraft and Arcade use the Rhizome mark in the active palette. The Dev build 
 - 2026-12-19T18:46:22Z. The first `make web-e2e` run was terminated after 88 tests. Stopped its orphaned fixture server and ran the complete target again. The workspace suite passed 261 tests, Knowledge Base passed 150 and Agentic Engineering passed 32. There were 30 skips and no failures across the suites.
 - 2026-12-19T18:47:59Z. `./scripts/rzm validate` and `./scripts/rzm agent validate frozen-scope-drift` reported zero issues. The first graph call timed out. `./scripts/rzm agentic-engineering drift --effort EFF-2026-12-19-12-49` then confirmed the frozen story, recorded approval and no owed checks.
 - 2026-12-19T18:55:07Z. `make check-full` passed on the feature branch, including the race tests, all 312 web unit files and both integration suites. Go reused cached results where available.
+- 2026-12-19T19:06:00Z. Reproduced low graph contrast in Chromium and WebKit with Rosé Pine forced dark and Tokyo Night forced light. The regression test passed in both browsers after the colour changes. Across 24 installed Omarchy themes in both appearances, the lowest contrast on the three tested surfaces was 3.16:1 for marks and 4.70:1 for labels. Web lint, both type checks, 58 focused unit tests and 14 browser tests passed.
 
 ## Review Ledger
 
@@ -81,6 +84,7 @@ Papercraft and Arcade use the Rhizome mark in the active palette. The Dev build 
 - sol-loop, round 3. GPT-6.3 Astra confirmed the palette and launcher changes. Fixed P1 by checking the palette before calling the global renderer. Fixed P2 by checking for a missing icon on registration, including after an interrupted first render. Retries require a matching Rhizome template in the active icon set.
 - sol-loop, round 4. GPT-6.3 Astra approved both fixes with no outstanding findings. The icon recovery fix and regression test added 48 lines to the icon module. No findings were declined. Usage was unavailable.
 - Final review. The user requested Gemini Neon before merge. Neon approved the full change, including all five new files, without further findings.
+- Greptile on `416b51d` and `6398ff4` scored 4/5. Fixed low contrast on graph nodes and labels. Neutral and code nodes now use the followed palette. Type colours retain their hues with separate light and dark values for Omarchy.
 
 ## Deviations
 

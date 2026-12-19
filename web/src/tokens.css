@@ -366,6 +366,37 @@
   --syntax-tag: var(--accent);
   --syntax-meta: var(--text-muted);
 
+  /* Keep the type hues on Omarchy's wider range of surfaces, including
+     Tokyo Night forced light and Rosé Pine forced dark. The two neutral
+     graph marks follow the actual foreground and background. */
+  --graph-code: color-mix(in srgb, var(--text) 75%, var(--surface));
+  --type-8: var(--text-muted);
+  --type-8-ink: var(--text);
+  --type-1: light-dark(#0e4ba7, #92c1ff);
+  --type-1-ink: light-dark(#0d3678, #d8e9ff);
+  --type-2: light-dark(#92217b, #f7a7e2);
+  --type-2-ink: light-dark(#6a1259, #fcdaf3);
+  --type-3: light-dark(#6e4b00, #f5bd27);
+  --type-3-ink: light-dark(#4b3300, #fbe5a9);
+  --type-4: light-dark(#3238ae, #b8b8ff);
+  --type-4-ink: light-dark(#282d8b, #e3e2ff);
+  --type-5: light-dark(#195a10, #70d54b);
+  --type-5-ink: light-dark(#14410d, #cdf0c0);
+  --type-6: light-dark(#873500, #ffad6d);
+  --type-6-ink: light-dark(#5e2400, #ffe0c8);
+  --type-7: light-dark(#6a31b3, #d1acff);
+  --type-7-ink: light-dark(#491f7c, #eee1ff);
+  --type-9: light-dark(#00587a, #52cbff);
+  --type-9-ink: light-dark(#003b51, #bfecff);
+  --type-10: light-dark(#941587, #f1a7e7);
+  --type-10-ink: light-dark(#660f5c, #f9ddf6);
+  --type-11: light-dark(#4a5500, #c4da36);
+  --type-11-ink: light-dark(#343c00, #e2ec9a);
+  --type-12: light-dark(#00602c, #74d0a0);
+  --type-12-ink: light-dark(#00421e, #cdeedd);
+  --type-13: light-dark(#893b09, #eab187);
+  --type-13-ink: light-dark(#5b2806, #f7e1d1);
+
   --chrome-top: var(--surface);
   --chrome-bg: var(--surface-alt);
   --chrome-text: var(--text);
