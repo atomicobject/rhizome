@@ -52,7 +52,11 @@ func openStore(cfg Config) (*store, error) {
 		dir.Close()
 		return nil, err
 	}
-	binding, _ := json.Marshal([]string{"cloud-auth-v1", cfg.Origin, cfg.GoogleClientID, cfg.GitHubClientID})
+	scope := []string{"cloud-auth-v1", cfg.Origin, cfg.GoogleClientID, cfg.GitHubClientID}
+	if cfg.SAML != nil {
+		scope = []string{"cloud-auth-saml-v1", cfg.Origin, cfg.SAML.Issuer(), cfg.GitHubClientID}
+	}
+	binding, _ := json.Marshal(scope)
 	s := &store{dir: dir, path: filepath.Join(cfg.Dir, "links.enc"), cipher: aead, binding: binding, accounts: make(map[string]account)}
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {

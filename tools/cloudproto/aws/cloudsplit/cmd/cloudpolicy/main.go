@@ -65,6 +65,7 @@ type config struct {
 	BrokerAliasARN     string           `json:"broker_alias_arn,omitempty"`
 	AuthorityTable     string           `json:"authority_table,omitempty"`
 	BrokerSeedB64      string           `json:"broker_seed_b64,omitempty"`
+	saml               cloudauth.SAML
 }
 
 type githubAccessChecker struct {
@@ -178,6 +179,23 @@ func loadConfig(path string) (config, error) {
 	if err := validateConfig(c); err != nil {
 		return config{}, err
 	}
+	metadata, supplied := os.LookupEnv("RHIZOME_CLOUD_SAML_METADATA_XML")
+	switch os.Getenv("WORKSPACE_AUTH") {
+	case "saml":
+		if c.GoogleClientID != "" || c.GoogleClientSecret != "" {
+			return config{}, errors.New("SAML cannot be combined with Google OAuth credentials")
+		}
+		c.saml, err = newGoogleSAML(c.Origin, metadata)
+		if err != nil {
+			return config{}, err
+		}
+	case "", "oidc":
+		if supplied || c.GoogleClientID == "" || c.GoogleClientSecret == "" {
+			return config{}, errors.New("OIDC requires Google OAuth credentials and no SAML metadata")
+		}
+	default:
+		return config{}, errors.New("unknown WORKSPACE_AUTH")
+	}
 	return c, nil
 }
 
@@ -245,7 +263,7 @@ func run(ctx context.Context, c config) error {
 	}
 	auth, err := cloudauth.New(cloudauth.Config{
 		Origin: c.Origin, Dir: filepath.Join(c.StateDir, "identity"), Key: authKey,
-		GoogleClientID: c.GoogleClientID, GoogleClientSecret: c.GoogleClientSecret,
+		SAML: c.saml, GoogleClientID: c.GoogleClientID, GoogleClientSecret: c.GoogleClientSecret,
 		GitHubClientID: c.GitHubClientID, GitHubClientSecret: c.GitHubClientSecret,
 	})
 	if err != nil {

@@ -4,7 +4,7 @@ id: SPEC-0153
 aliases: [SPEC-0153]
 summary: "Wire PR #267 browser-to-VM E2E encryption and split AWS authorities into Rhizome Cloud behind CloudFront IaC maintained through the release process."
 spec-status: active
-last-updated: 2026-12-18
+last-updated: 2026-12-19
 ---
 
 # Rhizome Cloud E2E control-plane split and AWS deployment
@@ -70,6 +70,18 @@ A single AWS-managed CloudFront origin (`https://<dist>.cloudfront.net`) serves 
 - `.github/workflows/rhizome-cloud-deploy.yml` supports trusted `main` `workflow_dispatch` deployments via GitHub OIDC (`DeployRole`) using immutable commit-SHA ARM64 container images, deterministic S3 UI asset bundles, deterministic EIF/PCR0 verification, unchanged-input skip checks, HTTPS smoke verification, and rollback by commit SHA.
 - `.github/workflows/release.yml` includes an opt-in Rhizome Cloud deployment job that skips cleanly when `RHIZOME_CLOUD_STACK` or `RHIZOME_CLOUD_DEPLOY_ROLE_ARN` are unset so existing public releases remain unaffected until the child-org stack is bootstrapped and enabled.
 - A maintainer runbook (`services/rhizome-cloud/RUNBOOK.md`) documents the exact manual child-org bootstrap, Google Workspace OAuth redirect URI, GitHub App setup, vault KMS enrollment, and release-automation cutover.
+
+### US4 - Sign in through Google Workspace SAML
+
+- id:: ^SPEC-0153-US4
+- summary:: An assigned AO user starts sign-in from Rhizome Cloud and returns through the same CloudFront origin before linking GitHub.
+- status:: satisfied
+
+#### Acceptance Criteria
+
+- The service provider uses the HTTPS origin as its entity ID and receives signed Google responses by POST at `/auth/saml/acs`. Only a fresh response bound to the initiating browser, request, issuer, audience and recipient can establish a session. Reject replay, expired assertions and identities outside the AO domain. Bind durable GitHub links to the issuer and a signed, non-reassigned UUIDv4 attribute (`rhizomeSubject`) so email reuse cannot transfer access.
+- Configure the IdP through trusted metadata in PolicySecrets. SAML deployments fail closed without valid metadata and cannot fall back to Google OAuth. GitHub authorization remains independent.
+- The stack exposes the SAML values for IT before serving. Operators can stage images while the service is disabled and verify that sign-in remains inaccessible. Existing OIDC deployments remain supported.
 
 ## Requirements
 

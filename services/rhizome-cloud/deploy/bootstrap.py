@@ -4,7 +4,7 @@
 Creates the VPC, CloudFront distribution (*.cloudfront.net), S3 OAC buckets,
 DynamoDB tables, KMS keys, separated IAM roles, ECR repos, auto-generated
 OriginVerifySecret, and Secrets Manager placeholders, applies stack-policy.json,
-and prints the exact Google OAuth redirect URI and GitHub App callback/webhook
+and prints the exact Workspace sign-in and GitHub App callback/webhook
 URLs for out-of-band setup.
 """
 
@@ -43,12 +43,15 @@ def resolve_al2023_arm64_ami(region):
     return ami_id
 
 
-def build_create_params(run_id, create_oidc, github_subject, publisher_ami_id=""):
+def build_create_params(run_id, create_oidc, github_subject, publisher_ami_id="", workspace_auth="oidc"):
+    if workspace_auth not in ("oidc", "saml"):
+        raise ValueError("workspace_auth must be oidc or saml")
     if not RUN_ID_RE.fullmatch(run_id):
         raise ValueError("run_id must match ^rzm-[0-9a-f]{12}$")
     if publisher_ami_id and not AMI_RE.fullmatch(publisher_ami_id):
         raise ValueError("publisher_ami_id must match ^ami-[0-9a-f]{8,17}$")
     params = [
+        {"ParameterKey": "WorkspaceAuth", "ParameterValue": workspace_auth},
         {"ParameterKey": "RunId", "ParameterValue": run_id},
         {"ParameterKey": "EnableService", "ParameterValue": "false"},
         {"ParameterKey": "CreateGitHubOidcProvider", "ParameterValue": "true" if create_oidc else "false"},
@@ -72,6 +75,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stack", default="rhizome-cloud", help="CloudFormation stack name")
     parser.add_argument("--region", default="us-east-1", help="AWS region (must be us-east-1 for CloudFront WAF)")
+    parser.add_argument("--workspace-auth", choices=("oidc", "saml"), default="oidc")
     parser.add_argument("--run-id", default="", help="Optional RunId (rzm-<12 hex>); generated if omitted")
     parser.add_argument("--publisher-ami-id", default="", help="Pinned ARM64 AL2023 AMI ID (resolved via SSM if omitted)")
     parser.add_argument("--template-bucket", default="", help="Optional private S3 bucket for --template-url upload")
@@ -98,7 +102,7 @@ def main():
         template_bytes = template.stat().st_size
 
     if args.dry_run:
-        params = build_create_params(run_id, args.create_oidc, args.github_subject, args.publisher_ami_id)
+        params = build_create_params(run_id, args.create_oidc, args.github_subject, args.publisher_ami_id, args.workspace_auth)
         print(
             json.dumps(
                 {
@@ -114,7 +118,7 @@ def main():
         return
 
     ami_id = args.publisher_ami_id or resolve_al2023_arm64_ami(args.region)
-    params = build_create_params(run_id, args.create_oidc, args.github_subject, ami_id)
+    params = build_create_params(run_id, args.create_oidc, args.github_subject, ami_id, args.workspace_auth)
 
     ident = aws("sts", "get-caller-identity")
     print(f"Bootstrapping stack {args.stack!r} in account {ident['Account']} ({args.region}) with RunId={run_id}, PublisherAmiId={ami_id}...")
@@ -149,7 +153,11 @@ def main():
 
     print("\nBootstrap complete! Hand these exact URLs to IT / GitHub App setup:")
     print(f"  CloudFront Origin:          {outputs['CloudFrontOrigin']}")
-    print(f"  Google OAuth Redirect URI:  {outputs['GoogleOAuthRedirectUri']}")
+    if args.workspace_auth == "saml":
+        print(f"  SAML Entity ID:             {outputs['CloudFrontOrigin']}")
+        print(f"  SAML ACS URL:               {outputs['SamlAcsUrl']}")
+    else:
+        print(f"  Google OAuth Redirect URI:  {outputs['GoogleOAuthRedirectUri']}")
     print(f"  GitHub App Callback URL:    {outputs['GitHubAppCallbackUrl']}")
     print(f"  GitHub Webhook URL:         {outputs['GitHubWebhookUrl']}")
     print(f"  PublisherKeyIssuerRoleArn:  {outputs['PublisherKeyIssuerRoleArn']}")

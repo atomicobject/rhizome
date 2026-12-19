@@ -1,6 +1,6 @@
 # Rhizome Cloud Operations & Bootstrap Runbook
 
-This runbook covers the one-time manual bootstrap in your AWS child org (`us-east-1`), IT / OAuth / GitHub App setup using the AWS-default `https://<dist>.cloudfront.net` URL, initial enablement, and opting into automated release maintenance.
+This runbook covers the one-time manual bootstrap in your AWS child org (`us-east-1`), Workspace sign-in and GitHub App setup using the AWS-default `https://<dist>.cloudfront.net` URL, initial enablement, and opting into automated release maintenance.
 
 ## 1. Initial manual bootstrap (creates the CloudFront URL first)
 
@@ -10,6 +10,7 @@ Run against your AWS child org profile with `EnableService=false` (no backend co
 AWS_PROFILE=<your-child-org-profile> python3 services/rhizome-cloud/deploy/bootstrap.py \
   --stack rhizome-cloud \
   --region us-east-1 \
+  --workspace-auth saml \
   --create-oidc   # omit if token.actions.githubusercontent.com already exists in this account
 ```
 
@@ -17,7 +18,8 @@ This creates the private VPC, `/28` Nitro `HostSubnet`, CloudFront distribution 
 
 `bootstrap.py` prints the exact URLs and role ARNs to use in Steps 2–5:
 - `CloudFrontOrigin`: `https://<dist>.cloudfront.net`
-- `GoogleOAuthRedirectUri`: `https://<dist>.cloudfront.net/auth/google/callback`
+- `SamlAcsUrl`: `https://<dist>.cloudfront.net/auth/saml/acs` (SAML)
+- `GoogleOAuthRedirectUri` (OIDC only): `https://<dist>.cloudfront.net/auth/google/callback`
 - `GitHubAppCallbackUrl`: `https://<dist>.cloudfront.net/auth/github/callback`
 - `GitHubWebhookUrl`: `https://<dist>.cloudfront.net/webhook`
 - `PublisherKeyIssuerRoleArn`: set as `issuer_role_arn` in `PublisherConfigParam`
@@ -25,15 +27,35 @@ This creates the private VPC, `/28` Nitro `HostSubnet`, CloudFront distribution 
 
 ## 2. IT & GitHub App setup
 
-1. **Google Workspace OAuth 2.0 Web Client** (request from IT):
-   - Consent screen: **Internal** (Atomic Object Google Workspace only).
-   - Client type: **Web application** (obtain `Client ID` and `Client Secret`).
-   - Scopes: `openid`, `email`.
-   - Authorized Redirect URI: exact `GoogleOAuthRedirectUri` from Step 1.
-2. **GitHub App**:
-   - Create a GitHub App (not a classic OAuth App) with repository `Contents: Read-only` and `Metadata: Read-only`.
-   - Set User authorization callback URL to `GitHubAppCallbackUrl` and Webhook URL to `GitHubWebhookUrl` with a random >=32-character webhook secret (subscribing to `push`, `repository`, `installation`, `installation_repositories`, `member`, `organization`, `team`).
-   - Generate and download the App RSA private key PEM; install the App on the specific repositories you want to enroll.
+### Google Workspace
+
+For SAML, ask the administrator to create a [custom SAML app](https://knowledge.workspace.google.com/admin/apps/set-up-your-own-custom-saml-app) called Rhizome Cloud.
+
+| Google field | Value |
+| --- | --- |
+| ACS URL | Copy `SamlAcsUrl` exactly |
+| Entity ID | Copy `CloudFrontOrigin` without a trailing slash |
+| Start URL | Leave blank |
+| Signed response | Enabled |
+| Name ID format | EMAIL |
+| Name ID | Basic Information → Primary email |
+| App attribute | Map a single admin-managed text field to `rhizomeSubject` |
+
+Assign each user a unique UUIDv4 in that field. Keep it across email changes. Never reuse it or let users edit it. The signed identifier and Workspace issuer bind GitHub links to a person even if an email address changes hands.
+
+Restrict assignment to the approved pilot users in Workspace. Ask the administrator for Google's IdP metadata XML over a trusted channel. Verify the issuer and signing certificate with the administrator before trusting it. Store the complete XML as a string in the `saml_metadata_xml` field of the `PolicySecrets` JSON alongside the other policy secrets. Omit Google OAuth credentials in this mode. Keep metadata out of SSM and CI. Only the policy task receives `RHIZOME_CLOUD_SAML_METADATA_XML`.
+
+For an empty, previously bootstrapped stack that has never served users, apply the updated `deploy/stack.yml` through a CloudFormation update change set. Set `WorkspaceAuth=saml`, preserve the other parameters and check for replacements before execution. Keep `EnableService=false` until steps 3 and 4 are ready. The image deployment script reuses the deployed template. Changing the image alone cannot select SAML. Keep populated OIDC stacks on OIDC. Encrypted GitHub links are bound to the original provider and require a separate migration before switching.
+
+After enablement, start sign-in from Rhizome Cloud. The Workspace launcher cannot initiate a session. Verify that Google returns to the ACS and the signed-in user can link GitHub. Test an unassigned account separately. Before certificate expiry, coordinate rotation with IT, refresh the XML in the existing secret, roll the policy task and repeat sign-in. Updating Secrets Manager alone leaves a running task on its previous configuration.
+
+Existing stacks default to `WorkspaceAuth=oidc`. For that mode, use an internal Workspace OAuth web client with `openid` and `email` and register `GoogleOAuthRedirectUri`.
+
+### GitHub App
+
+- Create a GitHub App (not a classic OAuth App) with repository `Contents: Read-only` and `Metadata: Read-only`.
+- Set User authorization callback URL to `GitHubAppCallbackUrl` and Webhook URL to `GitHubWebhookUrl` with a random >=32-character webhook secret (subscribing to `push`, `repository`, `installation`, `installation_repositories`, `member`, `organization`, `team`).
+- Generate and download the App RSA private key PEM; install the App on the specific repositories you want to enroll.
 
 ## 3. Generate authority keys & populate Secrets Manager out of band
 
