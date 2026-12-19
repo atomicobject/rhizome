@@ -45,9 +45,23 @@ export function useOntologyTypeQuery(
   enabled = true,
 ) {
   return useStagedQuery({
-    subject: queryKeys.ontology.type(typeName ?? ""),
+    subject: queryKeys.ontology.typeFull(typeName ?? ""),
     session,
     queryFn: ({ signal, editSession }) => getOntologyType(typeName ?? "", { editSession, signal }),
+    enabled: enabled && Boolean(typeName && typeName !== "__modified__"),
+  });
+}
+
+export function useOntologyTypeMetadataQuery(
+  typeName: string | null | undefined,
+  session: StagedSession,
+  enabled = true,
+) {
+  return useStagedQuery({
+    subject: queryKeys.ontology.typeMetadata(typeName ?? ""),
+    session,
+    queryFn: ({ signal, editSession }) =>
+      getOntologyType(typeName ?? "", { editSession, signal, notes: "none" }),
     enabled: enabled && Boolean(typeName && typeName !== "__modified__"),
   });
 }

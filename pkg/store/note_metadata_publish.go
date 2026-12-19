@@ -103,13 +103,23 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 		if err != nil {
 			return err
 		}
-		if delta.State.LoadedAt == 0 {
-			delta.State.LoadedAt = state.LoadedAt
+		if isPureSourceTouchDelta(delta, state) {
+			handled, err := applyPureSourceTouchDeltaTx(ctx, tx, delta, state)
+			if err != nil {
+				return err
+			}
+			if handled {
+				return nil
+			}
 		}
-		if delta.State.LoadedAt == 0 {
+		targetState := delta.State
+		if targetState.LoadedAt == 0 {
+			targetState.LoadedAt = state.LoadedAt
+		}
+		if targetState.LoadedAt == 0 {
 			return nil
 		}
-		delta.State.Ready = delta.State.Ready || state.Ready
+		targetState.Ready = targetState.Ready || state.Ready
 
 		changedPaths := make([]string, 0, len(delta.Notes))
 		for _, note := range delta.Notes {
@@ -136,11 +146,11 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 			if err := deleteMetadataRowsForPaths(ctx, tx, changedPaths, false); err != nil {
 				return err
 			}
-			noteIDs, err = upsertMetadataNotes(ctx, tx, delta.Notes, delta.State.LoadedAt)
+			noteIDs, err = upsertMetadataNotes(ctx, tx, delta.Notes, targetState.LoadedAt)
 			if err != nil {
 				return err
 			}
-			if err := upsertNoteProjectionStates(ctx, tx, noteIDs, delta.Notes, delta.State.LoadedAt); err != nil {
+			if err := upsertNoteProjectionStates(ctx, tx, noteIDs, delta.Notes, targetState.LoadedAt); err != nil {
 				return err
 			}
 		}
@@ -150,7 +160,7 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 			}
 		}
 		if len(changedPaths) > 0 {
-			propertyIDs, err := ensurePropertyKeys(ctx, tx, propertyNames(delta.PropertyValues), delta.State.LoadedAt)
+			propertyIDs, err := ensurePropertyKeys(ctx, tx, propertyNames(delta.PropertyValues), targetState.LoadedAt)
 			if err != nil {
 				return err
 			}
@@ -187,7 +197,7 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 				return err
 			}
 		}
-		if err := applyNoteSourceTouches(ctx, tx, delta.SourceTouches, changedPaths, deletedPaths); err != nil {
+		if _, err := applyNoteSourceTouches(ctx, tx, delta.SourceTouches, changedPaths, deletedPaths); err != nil {
 			return err
 		}
 		if err := queueCodeLinkRescansForDeltaTx(ctx, tx, delta); err != nil {
@@ -204,7 +214,7 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO note_metadata_state(notes_hash, raw_notes_hash, loaded_at, ready)
 			VALUES (?, ?, ?, ?)
-		`, delta.State.NotesHash, delta.State.RawNotesHash, delta.State.LoadedAt, boolToInt(delta.State.Ready)); err != nil {
+		`, targetState.NotesHash, targetState.RawNotesHash, targetState.LoadedAt, boolToInt(targetState.Ready)); err != nil {
 			return err
 		}
 		return nil

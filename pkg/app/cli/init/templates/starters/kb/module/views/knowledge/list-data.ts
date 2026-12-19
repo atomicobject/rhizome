@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { graphql, readNodes, typedRootCoverage } from "@rhizome/kit";
+import { graphql, responseGeneration, readNodes, typedRootCoverage } from "@rhizome/kit";
 import { noteRef } from "./lib/queries.ts";
 import { readOriginCoverage } from "./lib/origin-coverage.ts";
+import { canonicalEvidencePaths } from "./lib/assertion-window.ts";
 import type { Replacement } from "./lib/replacements.ts";
 import { declaredConnections, objectKey, origin } from "./lib/knowledge.ts";
-import type { Assertion, Knowledge, RecordLink, Source } from "./lib/knowledge.ts";
+import type { Assertion, Coverage, Knowledge, RecordLink, Source } from "./lib/knowledge.ts";
 import { canonicalEdges, makeResolver } from "./lib/relations.ts";
 
 export type ListData = Pick<Knowledge, "assertion" | "source" | "concept">;
@@ -34,7 +35,11 @@ async function details<T extends Assertion | Source>(
   );
   const found = new Map(result.nodes.map((node) => [node.path, node]));
   if (!result.complete || rows.some((row) => !found.has(row.path)))
-    throw new Error(result.errors[0]?.message ?? "Some record details could not be read.");
+    throw new Error(
+      result.errors[0]?.message ??
+        result.unresolved[0]?.message ??
+        "Some record details could not be read.",
+    );
   for (const row of rows) Object.assign(row, found.get(row.path));
 }
 
@@ -77,7 +82,7 @@ async function readList(concepts: boolean, searchBody: boolean, signal: AbortSig
     "... on Assertion { path connectionsSection { workspace { fields { name values } } } }",
     signal,
   );
-  const data = { assertion, source, concept };
+  const data = { assertion, source, concept, generation: responseGeneration(indexed) };
   if (concepts) return { data, edges: [], incomplete };
 
   // Keep every kind in the resolver so a shared id or slug stays ambiguous.
@@ -100,37 +105,93 @@ export function useList(concepts: boolean, searchBody: boolean) {
   });
 }
 
+type RowEvidence = { count: number; coverage: Coverage };
+// Per-ListData table-mode citation cache: expanding a bounded window fetches only newly
+// visible rows without leaking across generations or colliding with comparison pair reads.
+const tableEvidenceCache = new WeakMap<ListData, Map<string, RowEvidence>>();
+
 export function useListEvidence(
   data: ListData,
   rows: Indexed[],
   pair?: Replacement,
   enabled = true,
+  keepPrevious = false,
 ) {
   const selected: Indexed[] = pair ? [pair.current, pair.replaced] : rows;
+  const dataKey = objectKey(data);
+  const keyPaths = pair
+    ? selected.map((a) => a.path)
+    : canonicalEvidencePaths(selected.map((a) => a.path));
   return useQuery({
     enabled,
-    queryKey: ["kb", "list-evidence", objectKey(data), !!pair, selected.map((a) => a.path)],
-    queryFn: async ({ signal }) => {
-      const claims = selected.map((a) => ({ ...a }));
-      await details(
-        pair ? claims : claims.filter((a) => a.hasSources),
-        `... on Assertion { path ${pair ? "content" : ""}
-          sourcesSection { citations { recordedLink sources { path } } }
-        }`,
-        signal,
-      );
-      const source = data.source.map((s) => ({ ...s }));
-      const located = new Set<Source>();
-      for (const a of claims) {
-        if (!a.provenanceLocator) continue;
-        const cited = origin(a, source)?.source;
-        if (cited) located.add(cited);
+    queryKey: ["kb", "list-evidence", dataKey, !!pair, keyPaths],
+    placeholderData:
+      !pair && keepPrevious
+        ? (previous, previousQuery) =>
+            previousQuery?.queryKey[2] === dataKey && previousQuery?.queryKey[3] === false
+              ? previous
+              : undefined
+        : undefined,
+    queryFn: async ({ signal, client, queryKey }) => {
+      if (pair) {
+        const claims = selected.map((a) => ({ ...a }));
+        await details(
+          claims,
+          `... on Assertion { path content
+            sourcesSection { citations { recordedLink sources { path } } }
+          }`,
+          signal,
+        );
+        const source = data.source.map((s) => ({ ...s }));
+        const located = new Set<Source>();
+        for (const a of claims) {
+          if (!a.provenanceLocator) continue;
+          const cited = origin(a, source)?.source;
+          if (cited) located.add(cited);
+        }
+        await details([...located], "... on Source { path content }", signal);
+        return { pair: { current: claims[0], replaced: claims[1] }, source };
       }
-      await details([...located], "... on Source { path content }", signal);
-      if (pair) return { pair: { current: claims[0], replaced: claims[1] }, source };
+
+      const state = client.getQueryState(queryKey);
+      let cache = tableEvidenceCache.get(data);
+      // Expansion has a new query key. A refetch of an existing window must
+      // recheck citations even when the list fields are unchanged.
+      if (!cache || state?.isInvalidated || state?.data !== undefined) {
+        cache = new Map();
+        tableEvidenceCache.set(data, cache);
+      }
+      const uniqueRows = [...new Map(selected.map((a) => [a.path, a])).values()];
+      const missing = uniqueRows.filter((a) => !cache.has(a.path));
+      if (missing.length) {
+        const claims = missing.map((a) => ({ ...a }));
+        await details(
+          claims.filter((a) => a.hasSources),
+          `... on Assertion { path
+            sourcesSection { citations { recordedLink sources { path } } }
+          }`,
+          signal,
+        );
+        const source = data.source.map((s) => ({ ...s }));
+        const located = new Set<Source>();
+        for (const a of claims) {
+          if (!a.provenanceLocator) continue;
+          const cited = origin(a, source)?.source;
+          if (cited) located.add(cited);
+        }
+        await details([...located], "... on Source { path content }", signal);
+        const computed = await readOriginCoverage(claims, source, undefined, signal);
+        signal.throwIfAborted();
+        for (const a of claims) {
+          cache.set(a.path, {
+            count: a.sourcesSection?.citations.length ?? 0,
+            coverage: computed.get(a.path)!,
+          });
+        }
+      }
       return {
-        counts: new Map(claims.map((a) => [a.path, a.sourcesSection?.citations.length ?? 0])),
-        coverage: await readOriginCoverage(claims, source, undefined, signal),
+        counts: new Map(uniqueRows.map((a) => [a.path, cache.get(a.path)!.count])),
+        coverage: new Map(uniqueRows.map((a) => [a.path, cache.get(a.path)!.coverage])),
       };
     },
   });

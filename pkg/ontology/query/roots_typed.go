@@ -225,12 +225,9 @@ func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, a
 		})
 		return rootPage[*noteRecord]{records: records, candidateBound: candidateBound}, err
 	}
-	rows, err := e.deps.Store.OntologyNodesByTypePlan(ctx, plan)
+	rows, candidateBound, err := e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
 	if err != nil {
 		return rootPage[*noteRecord]{}, err
-	}
-	if (residualFilters != nil || residualSort != nil) && len(rows) >= publicRootFirstMax {
-		candidateBound = true
 	}
 	records, err := e.noteRecordsFromCatalogRows(ctx, rows, needs)
 	if err != nil {

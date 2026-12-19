@@ -34,6 +34,9 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if service == nil || store == nil || writer == nil {
 		return result, fmt.Errorf("structural service, store, and writer are required")
 	}
+	if err := d.captureBaseline(ctx, request, store); err != nil {
+		return result, err
+	}
 	var (
 		reparseCode           = anchors.IsForceReindex(ctx)
 		stamps                fullDiscoveryStamps
@@ -171,9 +174,6 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	for first := true; ; first = false {
 		indexingperf.AddCount(ctx, indexingperf.OwnershipTransitionPasses, 1)
-		if err := mark(); err != nil {
-			return result, err
-		}
 		plan, err = noteownership.BuildTransitionPlan(ctx, noteownership.TransitionInput{VaultPaths: vp, Snapshot: d.Snapshot, Runtime: runtime, ObservedAt: time.Now().Unix(), AffectedPaths: d.observationPaths(forceFullScope)})
 		if err != nil {
 			return result, fmt.Errorf("build structural ownership transitions: %w", err)
@@ -189,18 +189,28 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			}
 		}
 		transitions = upgrades.observations(transitions)
-		if path := d.inPlaceCandidate(request, plan); path != "" {
-			if err := prepareMetadata(); err != nil {
-				return result, err
+		preparedThisPass := false
+		if first {
+			if path := d.inPlaceCandidate(request, plan); path != "" {
+				if err := prepareMetadata(); err != nil {
+					return result, err
+				}
+				preparedThisPass = true
+				delta, transition, err := prepareInPlaceNoteRefresh(ctx, request, store, d.baseline, preparation, path)
+				if err != nil {
+					return result, err
+				}
+				if delta != nil {
+					transitions = []sqlite.OwnershipTransition{transition}
+					metadata, inPlacePath = delta, path
+				}
 			}
-			delta, transition, err := prepareInPlaceNoteRefresh(ctx, request, store, d.baseline, preparation, path)
-			if err != nil {
-				return result, err
-			}
-			if delta != nil {
-				transitions = []sqlite.OwnershipTransition{transition}
-				metadata, inPlacePath = delta, path
-			}
+		}
+		if err := d.captureTransitionEdges(ctx, store, transitions, forceFullScope); err != nil {
+			return result, err
+		}
+		if err := mark(); err != nil {
+			return result, err
 		}
 		committed, err := writer.SubmitOwnershipTransitions(ctx, transitions)
 		if err != nil {
@@ -218,14 +228,20 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			continue
 		}
 		if inPlacePath == "" {
-			if err := prepareMetadata(); err != nil {
-				return result, err
+			if !preparedThisPass {
+				if err := prepareMetadata(); err != nil {
+					return result, err
+				}
 			}
-			transitions, err := preparation.OwnershipTransitions(time.Now().Unix())
+			preparedTransitions, err := preparation.OwnershipTransitions(time.Now().Unix())
 			if err != nil {
 				return result, err
 			}
-			committed, err = writer.SubmitOwnershipTransitions(ctx, upgrades.prepared(transitions))
+			preparedTransitions = upgrades.prepared(preparedTransitions)
+			if err := d.captureTransitionEdges(ctx, store, preparedTransitions, forceFullScope); err != nil {
+				return result, err
+			}
+			committed, err = writer.SubmitOwnershipTransitions(ctx, preparedTransitions)
 			if err != nil {
 				return result, err
 			}

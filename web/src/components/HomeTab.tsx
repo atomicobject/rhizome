@@ -38,6 +38,7 @@ import { TypeWorkspaceHeader } from "./TypeWorkspaceHeader";
 import {
   summaryCountsKnown,
   useOntologySummaryQuery,
+  useOntologyTypeMetadataQuery,
   useOntologyTypeQuery,
   useValidationQuery,
   useViewCatalogQuery,
@@ -142,10 +143,16 @@ export const HomeTab = memo(function HomeTab({
 
   const shownTarget = target ?? fallback;
 
+  // A type URL has a slug before the summary can resolve its name. Mounting
+  // Home in that interval would fetch unrelated note bodies.
+  const resolvingType = selection.kind === "type" && !summary && !summaryQuery.isError;
+
   const selectionState = useViewSelection({
     // Until the summary loads, an interface still looks like a type, so wait to
     // fall back (and migrate legacy preferences) until the kind is known.
-    target: target ?? (catalogQuery.data && (summary || !realType) ? fallback : null),
+    target: resolvingType
+      ? null
+      : (target ?? (catalogQuery.data && (summary || !realType) ? fallback : null)),
     views: catalogQuery.data?.views,
     explicit: location.presentation,
     vaultKey: editSession.vaultKey ?? null,
@@ -159,13 +166,19 @@ export const HomeTab = memo(function HomeTab({
   const collectionView = Boolean(realType) && choice.renderer !== "overview";
   const definition = catalogQuery.data?.views.find((view) => view.id === choice.viewId) ?? null;
 
-  // Overview fetches this same query key itself. Disabled here, the header still
-  // reads Overview's cached result without a second mount-time refetch.
-  const typeQuery = useOntologyTypeQuery(
+  // Overview fetches the full type query itself. Disabled here, the header still
+  // reads Overview's cached full result (including notes for meanRelations) without
+  // a second mount-time refetch. Non-overview collection views hide stats and fetch
+  // only type metadata and counts (`?notes=none`) under a distinct staged key.
+  const fullTypeQuery = useOntologyTypeQuery(realType, editSession.session, false);
+
+  const metadataTypeQuery = useOntologyTypeMetadataQuery(
     realType,
     editSession.session,
     active && Boolean(realType) && choice.renderer !== "overview",
   );
+
+  const typeQuery = choice.renderer === "overview" ? fullTypeQuery : metadataTypeQuery;
 
   const validationQuery = useValidationQuery(active);
   const validation = validationQuery.data ?? null;
@@ -220,7 +233,7 @@ export const HomeTab = memo(function HomeTab({
         onReplaceOps={(ops) => void editSession.replaceOps(ops).catch(() => undefined)}
       />
     );
-  const notes = typeQuery.data?.notes ?? [];
+  const notes = collectionView ? [] : (fullTypeQuery.data?.notes ?? []);
 
   const mean = notes.length
     ? Math.round(
@@ -242,7 +255,8 @@ export const HomeTab = memo(function HomeTab({
 
   const loadingViews =
     (!catalogQuery.data && !catalogQuery.isError) ||
-    Boolean((realType || group) && !summary && !summaryQuery.isError) ||
+    resolvingType ||
+    Boolean(group && !summary && !summaryQuery.isError) ||
     (selectionState.loading && !location.presentation);
 
   if (!loadingViews)
@@ -313,7 +327,7 @@ export const HomeTab = memo(function HomeTab({
                     ? (summary?.totalNotes ?? null)
                     : null
               }
-              meanRelations={group || !typeQuery.data ? null : mean}
+              meanRelations={group || collectionView || !fullTypeQuery.data ? null : mean}
               issueCount={
                 realType
                   ? summaries.summaries.get(validationScopeKey({ kind, key: realType }))?.issueCount

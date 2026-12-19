@@ -189,19 +189,27 @@ func (s *Server) handleRenderedFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOntologySummary(w http.ResponseWriter, r *http.Request) {
-	resp, err := s.ontologySummary(r.Context())
+	body, generation, err := s.cachedOntologySummaryBody(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	w.Header().Set("Content-Type", "application/json")
+	setGenerationHeader(w, generation)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
 }
 
 func (s *Server) handleOntologyTypes(w http.ResponseWriter, r *http.Request) {
-	resp, err := s.ontologySummary(r.Context())
+	resp, generation, err := s.cachedOntologySummary(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
+	}
+	setGenerationHeader(w, generation)
+	// The summary omits an empty types slice, but this endpoint returns an array for a schema.
+	if resp.SchemaPresent && resp.Types == nil {
+		resp.Types = []OntologyTypeSummary{}
 	}
 	writeJSON(w, http.StatusOK, resp.Types)
 }

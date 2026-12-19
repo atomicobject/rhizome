@@ -42,7 +42,7 @@ type DisplayGroupMember struct {
 }
 
 func (s *Server) handleDisplayGroups(w http.ResponseWriter, r *http.Request) {
-	summary, err := s.ontologySummary(r.Context())
+	summary, _, err := s.cachedOntologySummary(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

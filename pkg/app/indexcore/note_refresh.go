@@ -3,7 +3,6 @@ package indexcore
 import (
 	"context"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
@@ -53,7 +52,7 @@ func prepareInPlaceNoteRefresh(ctx context.Context, request Request, store *sqli
 		prior.Projection.ProjectionVersion != transition.Note.ProjectionVersion {
 		return nil, transition, nil
 	}
-	delta, full, err := request.NoteMetadata.BuildPublishedPathMetadataDeltaFromPreparation(ctx, request.VaultDefinition, store, baseline, preparation, nil)
+	delta, full, err := request.NoteMetadata.BuildPublishedInPlaceMetadataDeltaFromPreparation(ctx, request.VaultDefinition, store, baseline, preparation)
 	if err != nil || full || delta == nil || len(delta.Notes) != 1 || delta.Notes[0].Path != path {
 		return nil, transition, err
 	}
@@ -61,11 +60,6 @@ func prepareInPlaceNoteRefresh(ctx context.Context, request Request, store *sqli
 	if err != nil || !stable {
 		return nil, transition, err
 	}
-	// Captured incoming edges are for the retire-and-restore path. This
-	// refresh only replaces the edited note's own metadata link rows.
-	delta.WikilinkEdges = slices.DeleteFunc(delta.WikilinkEdges, func(row sqlite.GraphDocEdgeRow) bool {
-		return row.SrcPath != path
-	})
 	transition.RefreshInPlace = true
 	return delta, transition, nil
 }

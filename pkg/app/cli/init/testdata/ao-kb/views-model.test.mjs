@@ -5,7 +5,11 @@ import { sourceType } from "../../templates/starters/ao-kb/module/bindings/rende
 import {
   BINDING_MANIFESTS,
   codePath,
+  extractOwnRecord,
+  isKeyedRecordRef,
+  isMissingRecordError,
   kindOf,
+  ownRecordQuery,
   productsOf,
   modelProducts,
   declaredEvidence,
@@ -224,4 +228,100 @@ test("contained rows inherit the model container's product tags", () => {
   assert.deepEqual(membership.get(`${notePath}#c1`), ["alpha"]);
   const missing = modelProducts([{ ref: event, aoProductTags: ["beta"], workspace: { parentRef: collection } }]);
   assert.equal(missing.get(`${notePath}#e1`), undefined);
+});
+
+test("single model record reads use direct node(ref:) for keyed refs and typed root for positional or non-keyed refs", () => {
+  const keyed = `${FEATURES}#record:v1:0123456789abcdef`;
+  const positional = `${FEATURES}#record-pos:v1:hash123:0123456789abcdef`;
+  const hashInPath = "artifacts/v#1/features.yaml#record:v1:0123456789abcdef";
+
+  assert.equal(isKeyedRecordRef(keyed), true);
+  assert.equal(isKeyedRecordRef("features.yaml#record:v1:abc123"), true);
+  assert.equal(isKeyedRecordRef(positional), false);
+  assert.equal(isKeyedRecordRef(hashInPath), false);
+  assert.equal(isKeyedRecordRef(FEATURES), false);
+  assert.equal(isKeyedRecordRef(`${FEATURES}#record:v1:`), false);
+  assert.equal(isKeyedRecordRef(`${FEATURES}#record:v1:a:b`), false);
+  assert.equal(isKeyedRecordRef("#record:v1:abc123"), false);
+
+  const direct = ownRecordQuery("AOKBModel_feature_single", keyed, "title");
+  assert.equal(direct.mode, "direct");
+  assert.match(direct.query, /r: node\(ref: \$ref\) \{ __typename \.\.\. on AOKBModel_feature_single \{ title \} \}/);
+  assert.doesNotMatch(direct.query, /aOKBModel_feature_single/);
+
+  const typed = ownRecordQuery("AOKBModel_position_account", positional, "title");
+  assert.equal(typed.mode, "typed");
+  assert.match(typed.query, /r: aOKBModel_position_account\(first: 1, filters: \[\{field: "ref", op: eq, value: \$ref\}\]\)/);
+  assert.doesNotMatch(typed.query, /node\(ref:/);
+
+  assert.equal(ownRecordQuery("AOKBModel_feature_single", hashInPath, "title").mode, "typed");
+});
+
+test("single model record extraction verifies concrete type and canonical ref identity", () => {
+  const typeName = "AOKBModel_feature_single";
+  const keyed = `${FEATURES}#record:v1:abc123`;
+  const record = {
+    __typename: typeName,
+    ref: { notePath: FEATURES, kind: "EMBEDDED", fragment: "record:v1:abc123", typeName },
+    title: "Book an appointment",
+  };
+
+  assert.equal(extractOwnRecord("direct", { r: record }, typeName, keyed), record);
+  assert.equal(extractOwnRecord("typed", { r: [record] }, typeName, keyed), record);
+  assert.equal(extractOwnRecord("direct", { r: null }, typeName, keyed), null);
+  assert.equal(extractOwnRecord("typed", { r: [] }, typeName, keyed), null);
+
+  // Wrong concrete type: inline fragment omitted ref, __typename differs.
+  assert.equal(
+    extractOwnRecord("direct", { r: { __typename: "AOKBModel_screen_single" } }, typeName, keyed),
+    null,
+  );
+  // Mismatched ref.typeName or canonical ref key is rejected.
+  assert.equal(
+    extractOwnRecord(
+      "direct",
+      { r: { ...record, ref: { ...record.ref, typeName: "AOKBModel_screen_single" } } },
+      typeName,
+      keyed,
+    ),
+    null,
+  );
+  assert.equal(
+    extractOwnRecord(
+      "direct",
+      { r: { ...record, ref: { ...record.ref, fragment: "record:v1:other" } } },
+      typeName,
+      keyed,
+    ),
+    null,
+  );
+  assert.equal(
+    extractOwnRecord(
+      "direct",
+      { r: { ...record, ref: { ...record.ref, notePath: "other.yaml" } } },
+      typeName,
+      keyed,
+    ),
+    null,
+  );
+  // Missing-record GraphQL errors are distinguished from transport and schema failures.
+  for (const code of [
+    "record_locator_unresolved",
+    "record_locator_invalid",
+    "record_locator_stale",
+    "record_key_ambiguous",
+    "record_identity_mismatch",
+    "record_identity_changed",
+    "record_type_mismatch",
+  ]) {
+    assert.equal(isMissingRecordError(new Error(code)), true, code);
+  }
+  assert.equal(isMissingRecordError(new Error("Failed to fetch")), false);
+  assert.equal(isMissingRecordError(new Error('Unknown type "AOKBModel_missing"')), false);
+  assert.equal(
+    isMissingRecordError(new Error("record_locator_unresolved\ninternal database failure")),
+    false,
+  );
+  assert.equal(isMissingRecordError(new Error("")), false);
+  assert.equal(isMissingRecordError("record_locator_unresolved"), false);
 });

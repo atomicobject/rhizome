@@ -15,8 +15,10 @@ import (
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 )
 
-// Discover captures pre-transition metadata and current ownership under the
-// caller's lease. Publish must use the same request, store, and held lease.
+// Discover validates the metadata indexer and discovers current ownership under
+// the caller's lease. Full discovery captures pre-transition metadata inventory
+// here; scoped discovery defers that capture until Publish so unowned/validation-only
+// batches skip metadata reads. Publish must use the same request, store, and held lease.
 func Discover(ctx context.Context, request Request, store *sqlite.Store) (result Discovery, resultErr error) {
 	ctx = indexingperf.WithPhase(ctx, "ownership_discovery")
 	done := indexingperf.StartSpan(ctx, "ownership_discovery")
@@ -146,8 +148,41 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 			}
 		}
 	}
-	d.baseline, err = request.NoteMetadata.CapturePublishedBaseline(ctx, request.VaultDefinition, store)
+	if d.FullDiscovery {
+		err = d.captureBaseline(ctx, request, store)
+	}
 	return d, err
+}
+
+func (d *Discovery) captureBaseline(ctx context.Context, request Request, store *sqlite.Store) error {
+	if d.baselineCaptured {
+		return nil
+	}
+	baseline, err := request.NoteMetadata.CapturePublishedBaselineInventory(ctx, request.VaultDefinition, store)
+	if err != nil {
+		return err
+	}
+	d.baseline = baseline
+	d.baselineCaptured = true
+	return nil
+}
+
+// Only transitions that retire an existing target can remove incoming links.
+// Capture those links before each write, including paths added on rediscovery.
+func (d *Discovery) captureTransitionEdges(ctx context.Context, store *sqlite.Store, transitions []sqlite.OwnershipTransition, fullScope bool) error {
+	if fullScope || !d.baseline.Eligible() || len(transitions) == 0 {
+		return nil
+	}
+	targets := make([]string, 0, len(transitions))
+	for _, transition := range transitions {
+		if !transition.RefreshInPlace && !transition.UpgradeProjectionInPlace {
+			targets = append(targets, transition.Path)
+		}
+	}
+	if err := d.baseline.CaptureIncidentEdgesForPaths(ctx, store, targets); err != nil {
+		return fmt.Errorf("capture pre-transition note links: %w", err)
+	}
+	return nil
 }
 
 func (d Discovery) rediscover(ctx context.Context) (noteownership.Snapshot, error) {

@@ -89,10 +89,7 @@ func publishOntologyReadinessTx(ctx context.Context, tx *sql.Tx, publication *On
 	if state.SchemaState != publication.SchemaState || state.MetadataState != publication.MetadataState {
 		return errors.New("ontology readiness publication does not match its schema and metadata witnesses")
 	}
-	if !state.SchemaState.Ready || !state.MetadataState.Ready || state.MetadataState.LoadedAt <= 0 ||
-		state.SchemaState.LoadedAt <= 0 || state.SchemaState.MaterializationVersion <= 0 ||
-		strings.TrimSpace(state.SchemaState.SchemaHash) == "" || strings.TrimSpace(state.MetadataState.NotesHash) == "" ||
-		state.SchemaState.NotesHash != state.MetadataState.NotesHash {
+	if !validPublicationState(state) {
 		return errors.New("ontology readiness publication requires current schema and metadata states")
 	}
 	snapshot, err := ontologyReadinessSnapshotTx(ctx, tx, state)
@@ -106,12 +103,45 @@ func publishOntologyReadinessTx(ctx context.Context, tx *sql.Tx, publication *On
 	if !valid {
 		return errors.New("ontology readiness completeness validation failed")
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO ontology_readiness (
+	return writeOntologyReadinessTx(ctx, tx, state, publication.ProviderHash, true)
+}
+
+func validPublicationState(state OntologyReadinessState) bool {
+	o, m := state.SchemaState, state.MetadataState
+	return o.Ready && m.Ready && m.LoadedAt > 0 && o.LoadedAt > 0 && o.MaterializationVersion > 0 &&
+		strings.TrimSpace(o.SchemaHash) != "" && strings.TrimSpace(m.NotesHash) != "" && o.NotesHash == m.NotesHash
+}
+
+// A touch can carry forward only a proof that already matches both singleton
+// witnesses. Use the same comparison as GetOntologyReadiness, in the write transaction.
+func currentTouchReadiness(ctx context.Context, tx *sql.Tx) (OntologyReadinessState, string, error) {
+	var provider string
+	err := tx.QueryRowContext(ctx, `SELECT provider_hash FROM ontology_readiness
+		WHERE id = 1 AND (SELECT count(*) FROM ontology_schema_state) = 1
+			AND (SELECT count(*) FROM note_metadata_state) = 1`).Scan(&provider)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OntologyReadinessState{}, "", nil
+	}
+	if err != nil || strings.TrimSpace(provider) == "" {
+		return OntologyReadinessState{}, "", err
+	}
+	state, err := ontologyReadinessState(ctx, tx, provider)
+	state.Ready = state.Ready && validPublicationState(state)
+	return state, provider, err
+}
+
+func writeOntologyReadinessTx(ctx context.Context, tx *sql.Tx, state OntologyReadinessState, provider string, replace bool) error {
+	// A touch must fail if the notes UPDATE trigger did not clear the old proof.
+	insert := "INSERT"
+	if replace {
+		insert = "INSERT OR REPLACE"
+	}
+	_, err := tx.ExecContext(ctx, insert+` INTO ontology_readiness (
 		id, schema_hash, notes_hash, raw_notes_hash, metadata_loaded_at,
 		materialization_version, ontology_loaded_at, provider_hash, error_json
 	) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`, state.SchemaState.SchemaHash,
 		state.MetadataState.NotesHash, state.MetadataState.RawNotesHash, state.MetadataState.LoadedAt,
 		state.SchemaState.MaterializationVersion, state.SchemaState.LoadedAt,
-		publication.ProviderHash, state.SchemaState.ErrorJSON)
+		provider, state.SchemaState.ErrorJSON)
 	return err
 }

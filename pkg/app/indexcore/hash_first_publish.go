@@ -39,18 +39,33 @@ func publishHashFirstNoop(
 		}); err != nil {
 			return result, err
 		}
-		// Updating notes.mtime/size fires the SQLite trigger that clears
-		// ontology_readiness; re-certify the proof without re-projecting notes.
+		// Pure freshness touches preserve a valid ontology_readiness proof
+		// inside ApplyNoteMetadataDelta while retaining the notes UPDATE
+		// invalidation trigger. Re-verify readiness against the committed store
+		// and fall back to SyncPublishedPaths whenever the proof was absent,
+		// invalidated, or mismatched.
 		if currentOntologyResult != nil && currentOntologyResult.Schema != nil {
-			if err := indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
-				var err error
-				currentOntologyResult, err = ontology.SyncPublishedPaths(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, nil, nil)
-				if err != nil {
-					return err
-				}
-				return writer.FlushAndWait(ctx)
-			}); err != nil {
+			runtime, err := request.NoteMetadata.FormatRuntime()
+			if err != nil {
 				return result, fmt.Errorf("certify structural ontology readiness: %w", err)
+			}
+			current, _, checked, err := checkOntologyCurrent(ctx, request.VaultDefinition, store, runtime, d.baseline.State())
+			if err != nil {
+				return result, fmt.Errorf("certify structural ontology readiness: %w", err)
+			}
+			if current && checked != nil && checked.Schema != nil {
+				currentOntologyResult = checked
+			} else {
+				if err := indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
+					var err error
+					currentOntologyResult, err = ontology.SyncPublishedPaths(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, nil, nil)
+					if err != nil {
+						return err
+					}
+					return writer.FlushAndWait(ctx)
+				}); err != nil {
+					return result, fmt.Errorf("certify structural ontology readiness: %w", err)
+				}
 			}
 		}
 	}

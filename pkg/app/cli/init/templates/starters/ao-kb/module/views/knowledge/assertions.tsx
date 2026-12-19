@@ -1,4 +1,6 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   Count,
   Section,
@@ -10,12 +12,19 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import { COVERAGE, claimText, name } from "./lib/knowledge.ts";
-import type { Assertion, Knowledge } from "./lib/knowledge.ts";
+import type { Assertion, Coverage, Knowledge } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
 import { GAPS, assertionFilter, gap } from "./lib/site.ts";
 import type { OAssertion, Site } from "./lib/site.ts";
 import { NO_KIND, STORED_LABEL, breakdown } from "./lib/kinds.ts";
 import { inProduct, knowledgeProducts } from "./lib/decisions.ts";
+import {
+  ASSERTIONS_PAGE_SIZE,
+  assertionScopeKey,
+  assertionWindowState,
+  evidenceRowsForTable,
+  windowDisclosure,
+} from "./lib/assertion-window.ts";
 import { useCoverage } from "./data.tsx";
 import { DateValue, Empty, Filters, Page, Record, StatusBadges, useFilters } from "./parts.tsx";
 import { contextOf, useKbFacts, useSite } from "./site/data.tsx";
@@ -133,11 +142,51 @@ const NOTHING = new Set(["Not recorded", "unset"]);
 /** Newest first unless the list's link names a sort. */
 const DEFAULT_SORT = "updatedAt-desc";
 
+function sortValue(a: Assertion, key: string, coverage?: Map<string, Coverage>) {
+  switch (key) {
+    case "kind":
+      return a.kind || "";
+    case "confidence":
+      return a.confidence || "";
+    case "status":
+      return a.status || "";
+    case "sources":
+      return coverage?.get(a.path) || "";
+    case "updatedAt":
+      return a.updatedAt || "";
+    case "priority":
+      return a.priority || "";
+    case "horizon":
+      return a.horizon || "";
+    default:
+      return name(a);
+  }
+}
+
+function sortAssertions(
+  list: readonly Assertion[],
+  key: string,
+  direction: string,
+  coverage?: Map<string, Coverage>,
+) {
+  const factor = direction === "desc" ? -1 : 1;
+  return [...list].sort(
+    (a, b) =>
+      String(sortValue(a, key, coverage)).localeCompare(String(sortValue(b, key, coverage))) *
+        factor || a.path.localeCompare(b.path),
+  );
+}
+
+type PendingFocus = { kind: "row"; path: string } | { kind: "pager" } | null;
+
 function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Site }) {
   const filters = useFilters(),
-    citations = useCoverage(data),
     { setViewParams } = usePageNavigation(),
     params = useViewParams();
+  const conceptNames = useMemo(
+    () => new Map(data.concept.map((c) => [c.path, conceptTitle(c)])),
+    [data.concept],
+  );
   const facts = useKbFacts();
   const registry = facts.data?.products;
   const product = filters.product;
@@ -146,32 +195,12 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
   const [key, direction] = (
     typeof params.sort === "string" && params.sort ? params.sort : DEFAULT_SORT
   ).split("-");
-  const value = (a: Assertion) => {
-    switch (key) {
-      case "kind":
-        return a.kind || "";
-      case "confidence":
-        return a.confidence || "";
-      case "status":
-        return a.status || "";
-      case "sources":
-        return citations.data?.get(a.path) || "";
-      case "updatedAt":
-        return a.updatedAt || "";
-      case "priority":
-        return a.priority || "";
-      case "horizon":
-        return a.horizon || "";
-      default:
-        return name(a);
-    }
-  };
-  // The site library's filter, so a matrix cell, a breakdown count, and a gap agree with this list.
-  const match = assertionFilter(site, filters),
-    text = filters.find.toLocaleLowerCase().trim();
-  const of = (a: Assertion) => site.byPath.get(a.path) as OAssertion | undefined;
-  const rows = data.assertion
-    .filter((a) => {
+  const text = filters.find.toLocaleLowerCase().trim();
+  const kept = useMemo(() => {
+    // The site library's filter, so a matrix cell, a breakdown count, and a gap agree with this list.
+    const match = assertionFilter(site, filters);
+    const of = (a: Assertion) => site.byPath.get(a.path) as OAssertion | undefined;
+    return data.assertion.filter((a) => {
       const o = of(a);
       return (
         !!o &&
@@ -179,23 +208,122 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
         inProduct(knowledgeProducts(a.products, a.path, facts.data?.knowledgeOwners), product) &&
         (!text || `${name(a)} ${a.aoId ?? ""} ${claimText(a)}`.toLocaleLowerCase().includes(text))
       );
-    })
-    .sort(
-      (a, b) =>
-        String(value(a)).localeCompare(String(value(b))) * (direction === "desc" ? -1 : 1) ||
-        a.path.localeCompare(b.path),
-    );
-  // A column every row shown reads the same says nothing per row: name its value once instead.
-  const same = Object.entries(SAME).flatMap(([field, cell]) => {
-    const values = new Set(rows.map(cell));
-    const [only] = values;
-    return values.size === 1 && (rows.length > 1 || NOTHING.has(only))
-      ? [[field, only] as const]
-      : [];
+    });
+  }, [
+    data.assertion,
+    site,
+    filters.concept,
+    filters.assertionKind,
+    filters.confidence,
+    filters.gap,
+    facts.data?.knowledgeOwners,
+    product,
+    text,
+  ]);
+  const scopeKey = assertionScopeKey({
+    find: filters.find,
+    concept: filters.concept,
+    assertionKind: filters.assertionKind,
+    confidence: filters.confidence,
+    gap: filters.gap,
+    product,
+    sortKey: key,
+    sortDirection: direction,
   });
+  const [windowState, setWindowState] = useState({ scope: scopeKey, limit: ASSERTIONS_PAGE_SIZE });
+  // Forget the previous expansion even if clearing a filter later restores that scope.
+  if (windowState.scope !== scopeKey) {
+    setWindowState({ scope: scopeKey, limit: ASSERTIONS_PAGE_SIZE });
+  }
+  const limit = windowState.scope === scopeKey ? windowState.limit : ASSERTIONS_PAGE_SIZE;
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncPrint = (next: boolean) => {
+      try {
+        flushSync(() => setPrinting(next));
+      } catch {
+        setPrinting(next);
+      }
+    };
+    const onBeforePrint = () => syncPrint(true);
+    const onAfterPrint = () => syncPrint(false);
+    window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    const media = typeof window.matchMedia === "function" ? window.matchMedia("print") : undefined;
+    const onMedia = (event: MediaQueryListEvent) => syncPrint(event.matches);
+    media?.addEventListener?.("change", onMedia);
+    return () => {
+      window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+      media?.removeEventListener?.("change", onMedia);
+    };
+  }, []);
+  const preSorted = useMemo(
+    () => (key === "sources" ? kept : sortAssertions(kept, key, direction)),
+    [kept, key, direction],
+  );
+  const evidenceRows = useMemo(
+    () => evidenceRowsForTable(preSorted, limit, key, false),
+    [preSorted, limit, key],
+  );
+  const citations = useCoverage(data, evidenceRows, key !== "sources");
+  const rows = useMemo(
+    () => (key === "sources" ? sortAssertions(kept, key, direction, citations.data) : preSorted),
+    [kept, key, direction, citations.data, preSorted],
+  );
+  const breakdownRows = useMemo(
+    () => rows.map((a) => site.byPath.get(a.path) as OAssertion | undefined).filter((o): o is OAssertion => !!o),
+    [rows, site],
+  );
+  // A column every row shown reads the same says nothing per row: name its value once instead.
+  const same = useMemo(
+    () =>
+      Object.entries(SAME).flatMap(([field, cell]) => {
+        const values = new Set(rows.map(cell));
+        const [only] = values;
+        return values.size === 1 && (rows.length > 1 || NOTHING.has(only))
+          ? [[field, only] as const]
+          : [];
+      }),
+    [rows],
+  );
   const hidden = new Set(same.map(([field]) => field));
   const shown = columns.filter(([field]) => !hidden.has(field));
   const show = (field: string) => !hidden.has(field);
+  const paging = assertionWindowState(rows.length, limit, printing);
+  const visibleRows = paging.limited ? rows.slice(0, paging.effectiveLimit) : rows;
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+  const pagerRef = useRef<HTMLDivElement>(null);
+  const pendingFocusRef = useRef<PendingFocus>(null);
+  useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    if (target.kind === "row") {
+      const tbody = tbodyRef.current;
+      const row = tbody
+        ? Array.from(tbody.rows).find((tr) => tr.dataset.rowPath === target.path)
+        : undefined;
+      row?.querySelector<HTMLElement>("a.link-title, a, button")?.focus();
+    } else {
+      pagerRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    }
+  }, [visibleRows.length, paging.limited, paging.showPager]);
+  const expandByStep = () => {
+    const nextRow = rows[visibleRows.length];
+    if (nextRow) pendingFocusRef.current = { kind: "row", path: nextRow.path };
+    setWindowState({ scope: scopeKey, limit: paging.nextLimit });
+  };
+  const expandAll = () => {
+    const nextRow = rows[visibleRows.length];
+    if (nextRow) pendingFocusRef.current = { kind: "row", path: nextRow.path };
+    setWindowState({ scope: scopeKey, limit: rows.length });
+  };
+  const collapseToFirstPage = () => {
+    pendingFocusRef.current = { kind: "pager" };
+    setWindowState({ scope: scopeKey, limit: ASSERTIONS_PAGE_SIZE });
+  };
   return (
     <>
       <Filters data={data} products={options} />
@@ -205,20 +333,20 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
         </p>
       )}
       <ParamNote site={site} />
-      <Breakdown rows={rows.map(of).filter((o): o is OAssertion => !!o)} />
+      <Breakdown rows={breakdownRows} />
       <Section
         title="Assertions"
         count={rows.length}
         caption="Stored AO facts. Locator coverage describes the origin citation, not truth or strength."
-        status={sectionStatus(citations)}
+        status={key === "sources" || citations.error ? sectionStatus(citations) : undefined}
         what="citation states"
       >
         {() =>
           rows.length ? (
             <div className="ak-table-wrap">
-              <table className="ak-table" role="table">
+              <table className="ak-table" role="table" aria-rowcount={rows.length + 1}>
                 <thead role="rowgroup">
-                  <tr role="row">
+                  <tr role="row" aria-rowindex={1}>
                     {shown.map(([field, label]) => (
                       <th
                         key={field}
@@ -246,23 +374,15 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                     ))}
                   </tr>
                 </thead>
-                <tbody role="rowgroup">
-                  {rows.map((a) => (
-                    <tr key={a.path} role="row">
+                <tbody ref={tbodyRef} role="rowgroup">
+                  {visibleRows.map((a, index) => (
+                    <tr key={a.path} data-row-path={a.path} role="row" aria-rowindex={index + 2}>
                       <td role="cell">
                         <Record record={a} />
                         <StatusBadges a={a} edges={edges} />
                         <span className="ak-meta">
                           {(site.conceptsOf.get(a.path) ?? [])
-                            .map((c) =>
-                              conceptTitle(
-                                data.concept.find((v) => v.path === c) ?? {
-                                  path: c,
-                                  title: c,
-                                  ref: { notePath: c, kind: "NOTE" },
-                                },
-                              ),
-                            )
+                            .map((c) => conceptNames.get(c) ?? c)
                             .join(" · ") || "In no concept"}
                         </span>
                         <Recorded a={a} />
@@ -281,7 +401,10 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                         <Count>{a.sourcesSection?.citations.length || 0}</Count>{" "}
                         {a.sourcesSection?.citations.length === 1 ? "source link" : "source links"}
                         <span className="ak-meta">
-                          {citations.data?.get(a.path) || "Not recorded"}
+                          {citations.data?.get(a.path) ??
+                            (printing
+                              ? "Not loaded (use Show all before printing)"
+                              : "Checking citation…")}
                         </span>
                       </td>
                       <td role="cell" data-label="Updated">
@@ -291,6 +414,39 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                   ))}
                 </tbody>
               </table>
+              {paging.showPager && (
+                <div
+                  ref={pagerRef}
+                  className="ak-list-pager"
+                  role="region"
+                  aria-label="Assertion list pagination"
+                >
+                  <p className="ak-list-pager-status" role="status" aria-live="polite">
+                    {windowDisclosure(rows.length, paging.visibleCount, paging.limited)}
+                  </p>
+                  <div className="ak-list-pager-actions">
+                    {paging.canStepMore && (
+                      <button type="button" className="ak-list-pager-btn" onClick={expandByStep}>
+                        Show {paging.nextStepCount.toLocaleString("en-US")} more
+                      </button>
+                    )}
+                    {paging.limited && (
+                      <button type="button" className="ak-list-pager-btn" onClick={expandAll}>
+                        Show all {rows.length.toLocaleString("en-US")} assertions
+                      </button>
+                    )}
+                    {paging.expanded && (
+                      <button
+                        type="button"
+                        className="ak-list-pager-btn"
+                        onClick={collapseToFirstPage}
+                      >
+                        Show first {ASSERTIONS_PAGE_SIZE.toLocaleString("en-US")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               {same.length > 0 && (
                 <p className="ak-footnote">
                   Same on every row shown:{" "}
