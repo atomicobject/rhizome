@@ -3,11 +3,18 @@ package notemeta
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
+
+type baselineEdgeKey struct {
+	srcPath string
+	dstPath string
+	kind    string
+}
 
 // PublishedBaseline retains pre-transition metadata. Ownership controls can
 // remove rows and invalidate the published state, so a scoped publication must
@@ -16,12 +23,15 @@ import (
 // Complete row coverage lets fixed-point dependency expansion reuse the same
 // baseline even when a transition identifies another incident source.
 type PublishedBaseline struct {
-	state    semdb.NoteMetadataState
-	paths    []string
-	rows     map[string]semdb.NoteMetadataRow
-	aliases  map[string][]string
-	edges    []semdb.GraphDocEdgeRow
-	eligible bool
+	state            semdb.NoteMetadataState
+	paths            []string
+	rows             map[string]semdb.NoteMetadataRow
+	aliases          map[string][]string
+	edges            []semdb.GraphDocEdgeRow
+	edgeKeys         map[baselineEdgeKey]struct{}
+	edgeCoveredPaths map[string]struct{}
+	edgesLoadedAll   bool
+	eligible         bool
 }
 
 // Eligible reports whether the captured baseline satisfies all readiness,
@@ -87,7 +97,26 @@ func (b PublishedBaseline) LinkTopologyChanges(currentPaths []string, currentAli
 	return topologyLookupKeys(changedPaths, b.aliases, currentAliases), false
 }
 
+// CapturePublishedBaseline captures complete pre-transition metadata inventory
+// and all incident note-link rows for every persisted note path. Direct callers
+// receive a complete baseline ready for retire-and-restore link restoration.
 func (i Indexer) CapturePublishedBaseline(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store) (PublishedBaseline, error) {
+	baseline, err := i.CapturePublishedBaselineInventory(ctx, vaultDef, store)
+	if err != nil {
+		return PublishedBaseline{}, err
+	}
+	if err := baseline.captureAllIncidentEdges(ctx, store); err != nil {
+		return PublishedBaseline{}, err
+	}
+	return baseline, nil
+}
+
+// CapturePublishedBaselineInventory captures pre-transition metadata state,
+// paths, rows, aliases, and eligibility without reading graph_doc_edges.
+// Callers that may perform a non-in-place ownership transition must call
+// CaptureIncidentEdgesForPaths before submitting destructive transitions so
+// incoming links can be restored without rereading untouched authored sources.
+func (i Indexer) CapturePublishedBaselineInventory(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store) (PublishedBaseline, error) {
 	if store == nil {
 		return PublishedBaseline{}, fmt.Errorf("note metadata store is required")
 	}
@@ -121,20 +150,121 @@ func (i Indexer) CapturePublishedBaseline(ctx context.Context, vaultDef obsidian
 			eligible = false
 		}
 	}
+	return PublishedBaseline{state: state, paths: paths, rows: rows, aliases: aliases, eligible: eligible}, nil
+}
+
+// CaptureIncidentEdgesForPaths loads and retains pre-transition note-link rows
+// incident to any durable baseline path in targetPaths not already captured.
+// It is a no-op when the baseline is ineligible, already complete, or already
+// covers every durable target path. Read failures leave the baseline unchanged.
+func (b *PublishedBaseline) CaptureIncidentEdgesForPaths(ctx context.Context, store Store, targetPaths []string) error {
+	if b == nil {
+		return fmt.Errorf("published baseline is required")
+	}
+	if store == nil {
+		return fmt.Errorf("note metadata store is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !b.eligible || b.edgesLoadedAll || len(targetPaths) == 0 {
+		return nil
+	}
+	var missing []string
+	seen := make(map[string]struct{}, len(targetPaths))
+	for _, path := range targetPaths {
+		if _, durable := b.rows[path]; !durable {
+			continue
+		}
+		if _, covered := b.edgeCoveredPaths[path]; covered {
+			continue
+		}
+		if _, dup := seen[path]; dup {
+			continue
+		}
+		seen[path] = struct{}{}
+		missing = append(missing, path)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	sort.Strings(missing)
+	incident, err := store.GraphDocEdgesWithConfidenceForPaths(ctx, missing)
+	if err != nil {
+		return err
+	}
+	b.mergeIncidentEdges(incident)
+	if b.edgeCoveredPaths == nil {
+		b.edgeCoveredPaths = make(map[string]struct{}, len(missing))
+	}
+	for _, path := range missing {
+		b.edgeCoveredPaths[path] = struct{}{}
+	}
+	return nil
+}
+
+func (b *PublishedBaseline) captureAllIncidentEdges(ctx context.Context, store Store) error {
+	if store == nil {
+		return fmt.Errorf("note metadata store is required")
+	}
 	// Retain incident note-link facts because ownership removes incoming edges
 	// when it clears the edited target. Stable topology permits restoring these
 	// facts without projecting or reading unchanged authored sources.
-	var edges []semdb.GraphDocEdgeRow
-	incident, err := store.GraphDocEdgesWithConfidenceForPaths(ctx, paths)
+	incident, err := store.GraphDocEdgesWithConfidenceForPaths(ctx, b.paths)
 	if err != nil {
-		return PublishedBaseline{}, err
+		return err
 	}
+	b.mergeIncidentEdges(incident)
+	b.edgesLoadedAll = true
+	return nil
+}
+
+func (b *PublishedBaseline) mergeIncidentEdges(incident []semdb.GraphDocEdge) {
+	if len(incident) == 0 {
+		return
+	}
+	if b.edgeKeys == nil {
+		b.edgeKeys = make(map[baselineEdgeKey]struct{}, len(incident))
+	}
+	added := false
 	for _, edge := range incident {
-		if edge.Kind == semdb.GraphDocEdgeKindWikilink || edge.Kind == semdb.GraphDocEdgeKindMarkdownLink || strings.HasPrefix(edge.Kind, "note_link:") {
-			edges = append(edges, semdb.GraphDocEdgeRow{SrcPath: edge.SrcPath, DstPath: edge.DstPath, Kind: edge.Kind, Confidence: edge.Confidence, ConfidenceScore: edge.ConfidenceScore, LinkText: edge.LinkText})
+		if !isNoteLinkGraphEdgeKind(edge.Kind) {
+			continue
+		}
+		key := baselineEdgeKey{srcPath: edge.SrcPath, dstPath: edge.DstPath, kind: edge.Kind}
+		if _, exists := b.edgeKeys[key]; exists {
+			continue
+		}
+		b.edgeKeys[key] = struct{}{}
+		b.edges = append(b.edges, semdb.GraphDocEdgeRow{
+			SrcPath:         edge.SrcPath,
+			DstPath:         edge.DstPath,
+			Kind:            edge.Kind,
+			Confidence:      edge.Confidence,
+			ConfidenceScore: edge.ConfidenceScore,
+			LinkText:        edge.LinkText,
+		})
+		added = true
+	}
+	if added {
+		sortGraphEdges(b.edges)
+	}
+}
+
+func isNoteLinkGraphEdgeKind(kind string) bool {
+	return kind == semdb.GraphDocEdgeKindWikilink || kind == semdb.GraphDocEdgeKindMarkdownLink || strings.HasPrefix(kind, "note_link:")
+}
+
+func (b PublishedBaseline) hasIncidentEdgesFor(durable map[string]semdb.NoteMetadataRow) bool {
+	if b.edgesLoadedAll {
+		return true
+	}
+	for path := range durable {
+		if _, covered := b.edgeCoveredPaths[path]; !covered {
+			return false
 		}
 	}
-	return PublishedBaseline{state: state, paths: paths, rows: rows, aliases: aliases, edges: edges, eligible: eligible}, nil
+	return true
 }
 
 // BuildPublishedPathMetadataDeltaFromPreparation publishes only sealed changed
@@ -142,6 +272,18 @@ func (i Indexer) CapturePublishedBaseline(ctx context.Context, vaultDef obsidian
 // caller explicitly falls back to complete publication when needsFull is true.
 // No untouched authored source is read or projected in this operation.
 func (i Indexer) BuildPublishedPathMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation, deletedPaths []string) (delta *MetadataDelta, needsFull bool, err error) {
+	return i.buildPublishedPathMetadataDeltaFromPreparation(ctx, vaultDef, store, baseline, preparation, deletedPaths, true)
+}
+
+// BuildPublishedInPlaceMetadataDeltaFromPreparation builds a scoped metadata
+// delta for an in-place note refresh whose ownership transition preserves
+// incoming graph_doc_edges in SQLite. It omits incoming-link restoration and
+// requires no pre-transition incident edge capture.
+func (i Indexer) BuildPublishedInPlaceMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation) (delta *MetadataDelta, needsFull bool, err error) {
+	return i.buildPublishedPathMetadataDeltaFromPreparation(ctx, vaultDef, store, baseline, preparation, nil, false)
+}
+
+func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation, deletedPaths []string, restoreIncomingEdges bool) (delta *MetadataDelta, needsFull bool, err error) {
 	if store == nil {
 		return nil, false, fmt.Errorf("note metadata store is required")
 	}
@@ -181,6 +323,9 @@ func (i Indexer) BuildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 		}
 		return &MetadataDelta{State: baseline.state, SourceTouches: touches}, false, nil
 	}
+	if restoreIncomingEdges && !baseline.hasIncidentEdgesFor(durable) {
+		return nil, false, fmt.Errorf("published baseline incident edges are required for scoped metadata restoration")
+	}
 	// The transition intentionally closes the global metadata read barrier,
 	// including SQL link lookup. Resolve against the captured path/alias
 	// inventory instead of treating that pending state as an empty target set.
@@ -193,16 +338,18 @@ func (i Indexer) BuildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 	delta, err = i.buildDelta(vaultDef, cache, changed, deletedPaths, nextLoadedAt(baseline.state.LoadedAt), rawHash, selectedPathsAfterDelta(baseline.paths, changed, deletedPaths))
 	if delta != nil {
 		delta.SourceTouches = touches
-		// Only unchanged source facts are retained, and only when the target's
-		// path and aliases have survived the topology check above. Changed
-		// sources publish their newly resolved links instead.
-		changedSources := make(map[string]bool, len(changed))
-		for _, entry := range changed {
-			changedSources[entry.Source.Path().String()] = true
-		}
-		for _, edge := range baseline.edges {
-			if _, touched := durable[edge.DstPath]; touched && !changedSources[edge.SrcPath] {
-				delta.WikilinkEdges = append(delta.WikilinkEdges, edge)
+		if restoreIncomingEdges {
+			// Only unchanged source facts are retained, and only when the target's
+			// path and aliases have survived the topology check above. Changed
+			// sources publish their newly resolved links instead.
+			changedSources := make(map[string]bool, len(changed))
+			for _, entry := range changed {
+				changedSources[entry.Source.Path().String()] = true
+			}
+			for _, edge := range baseline.edges {
+				if _, touched := durable[edge.DstPath]; touched && !changedSources[edge.SrcPath] {
+					delta.WikilinkEdges = append(delta.WikilinkEdges, edge)
+				}
 			}
 		}
 	}

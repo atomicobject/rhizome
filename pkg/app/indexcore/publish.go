@@ -34,6 +34,14 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if service == nil || store == nil || writer == nil {
 		return result, fmt.Errorf("structural service, store, and writer are required")
 	}
+	if !d.baselineCaptured {
+		var err error
+		d.baseline, err = request.NoteMetadata.CapturePublishedBaselineInventory(ctx, request.VaultDefinition, store)
+		if err != nil {
+			return result, err
+		}
+		d.baselineCaptured = true
+	}
 	var (
 		reparseCode           = anchors.IsForceReindex(ctx)
 		stamps                fullDiscoveryStamps
@@ -171,9 +179,6 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	for first := true; ; first = false {
 		indexingperf.AddCount(ctx, indexingperf.OwnershipTransitionPasses, 1)
-		if err := mark(); err != nil {
-			return result, err
-		}
 		plan, err = noteownership.BuildTransitionPlan(ctx, noteownership.TransitionInput{VaultPaths: vp, Snapshot: d.Snapshot, Runtime: runtime, ObservedAt: time.Now().Unix(), AffectedPaths: d.observationPaths(forceFullScope)})
 		if err != nil {
 			return result, fmt.Errorf("build structural ownership transitions: %w", err)
@@ -189,18 +194,30 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			}
 		}
 		transitions = upgrades.observations(transitions)
-		if path := d.inPlaceCandidate(request, plan); path != "" {
-			if err := prepareMetadata(); err != nil {
-				return result, err
+		preparedThisPass := false
+		if first {
+			if path := d.inPlaceCandidate(request, plan); path != "" {
+				if err := prepareMetadata(); err != nil {
+					return result, err
+				}
+				preparedThisPass = true
+				delta, transition, err := prepareInPlaceNoteRefresh(ctx, request, store, d.baseline, preparation, path)
+				if err != nil {
+					return result, err
+				}
+				if delta != nil {
+					transitions = []sqlite.OwnershipTransition{transition}
+					metadata, inPlacePath = delta, path
+				}
 			}
-			delta, transition, err := prepareInPlaceNoteRefresh(ctx, request, store, d.baseline, preparation, path)
-			if err != nil {
-				return result, err
+		}
+		if !forceFullScope && !request.ForceMetadata && inPlacePath == "" && d.baseline.Eligible() {
+			if err := d.baseline.CaptureIncidentEdgesForPaths(ctx, store, baselineIncidentEdgePaths(transitions)); err != nil {
+				return result, fmt.Errorf("capture pre-transition note links: %w", err)
 			}
-			if delta != nil {
-				transitions = []sqlite.OwnershipTransition{transition}
-				metadata, inPlacePath = delta, path
-			}
+		}
+		if err := mark(); err != nil {
+			return result, err
 		}
 		committed, err := writer.SubmitOwnershipTransitions(ctx, transitions)
 		if err != nil {
@@ -218,14 +235,22 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			continue
 		}
 		if inPlacePath == "" {
-			if err := prepareMetadata(); err != nil {
-				return result, err
+			if !preparedThisPass {
+				if err := prepareMetadata(); err != nil {
+					return result, err
+				}
 			}
-			transitions, err := preparation.OwnershipTransitions(time.Now().Unix())
+			preparedTransitions, err := preparation.OwnershipTransitions(time.Now().Unix())
 			if err != nil {
 				return result, err
 			}
-			committed, err = writer.SubmitOwnershipTransitions(ctx, upgrades.prepared(transitions))
+			preparedTransitions = upgrades.prepared(preparedTransitions)
+			if !forceFullScope && !request.ForceMetadata && d.baseline.Eligible() {
+				if err := d.baseline.CaptureIncidentEdgesForPaths(ctx, store, baselineIncidentEdgePaths(preparedTransitions)); err != nil {
+					return result, fmt.Errorf("capture pre-transition note links: %w", err)
+				}
+			}
+			committed, err = writer.SubmitOwnershipTransitions(ctx, preparedTransitions)
 			if err != nil {
 				return result, err
 			}
@@ -475,4 +500,18 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		}
 	}
 	return result, nil
+}
+
+func baselineIncidentEdgePaths(transitions []sqlite.OwnershipTransition) []string {
+	if len(transitions) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(transitions))
+	for _, t := range transitions {
+		if t.RefreshInPlace || t.UpgradeProjectionInPlace {
+			continue
+		}
+		out = append(out, t.Path)
+	}
+	return out
 }

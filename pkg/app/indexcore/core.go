@@ -72,6 +72,7 @@ type Discovery struct {
 	OntologyRecovery  bool
 	input             noteownership.DiscoveryInput
 	baseline          notemeta.PublishedBaseline
+	baselineCaptured  bool
 	affected          map[string]struct{}
 	codeDocLinkRescan map[string]struct{}
 	retiredRoots      map[string]sqlite.OntologyPublishedRoot

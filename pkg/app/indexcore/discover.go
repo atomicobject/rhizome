@@ -15,8 +15,10 @@ import (
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 )
 
-// Discover captures pre-transition metadata and current ownership under the
-// caller's lease. Publish must use the same request, store, and held lease.
+// Discover validates the metadata indexer and discovers current ownership under
+// the caller's lease. Full discovery captures pre-transition metadata inventory
+// here; scoped discovery defers that capture until Publish so unowned/validation-only
+// batches skip metadata reads. Publish must use the same request, store, and held lease.
 func Discover(ctx context.Context, request Request, store *sqlite.Store) (result Discovery, resultErr error) {
 	ctx = indexingperf.WithPhase(ctx, "ownership_discovery")
 	done := indexingperf.StartSpan(ctx, "ownership_discovery")
@@ -146,8 +148,14 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 			}
 		}
 	}
-	d.baseline, err = request.NoteMetadata.CapturePublishedBaseline(ctx, request.VaultDefinition, store)
-	return d, err
+	if d.FullDiscovery {
+		d.baseline, err = request.NoteMetadata.CapturePublishedBaselineInventory(ctx, request.VaultDefinition, store)
+		if err != nil {
+			return d, err
+		}
+		d.baselineCaptured = true
+	}
+	return d, nil
 }
 
 func (d Discovery) rediscover(ctx context.Context) (noteownership.Snapshot, error) {
