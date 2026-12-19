@@ -8,6 +8,7 @@ status: complete
 summary: "Linux Desktop follows the active Omarchy palette by default and respects saved theme and appearance choices."
 governing-specs: ["[[docs/specs/experience/workbench-redesign|SPEC-0126]]"]
 closed-at: "2026-12-19T18:55:17Z"
+pull-requests: ["#270"]
 ---
 
 # Follow Omarchy in Rhizome Desktop
