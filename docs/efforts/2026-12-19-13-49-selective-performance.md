@@ -56,6 +56,9 @@ Integration pending.
 ## Execution Notes
 
 - 2026-12-19T18:52:21Z — Split implementation across five isolated worktrees. Prepared a baseline with 3,958 assertions, including 3,563 linked to a source.
+- 2026-12-19T18:56:31Z — Verified the original build with test-only fixtures. At 1,500 records the typed HTTP query took 62.4 ms and direct access took 3.1 ms. The 4,000-note header returned 989,984 bytes with notes and 1,034 bytes without. The folder query loaded 3,000 field rows for four hits. Saved complete responses for comparisons at and beyond the 5,000-candidate boundary.
+- 2026-12-19T18:56:32Z — On a disposable installed KB, Chromium verified 3,958 distinct assertion destinations and 3,563 cited rows. The warm filter reset made zero GraphQL requests. Repeat against the integrated build before closure.
+- 2026-12-19T19:20:34Z — Integrated timestamp-only publication and reused the store's checks for pending reconciliation, derived work and readiness. On 300 generated notes with 20 stories each, manual indexing fell from 319 to 75 ms (seven samples per revision). Verified equal persisted graph and ontology results and detection of a same-size edit with restored mtime. The worker separately measured boot catch-up at 265 to 19 ms. Build, make check and focused race tests passed. Repeat with the other changes integrated.
 
 ## Deviations
 

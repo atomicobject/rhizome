@@ -225,7 +225,7 @@ type ownershipMetadataReader interface {
 // ownershipReconciliationMetadataSnapshot reads both values in one SQLite
 // statement. A single statement has one read snapshot, so a committed
 // transition cannot appear between the generation and acknowledgement values.
-func ownershipReconciliationMetadataSnapshot(ctx context.Context, db *sql.DB) (int64, int64, error) {
+func ownershipReconciliationMetadataSnapshot(ctx context.Context, db ownershipMetadataReader) (int64, int64, error) {
 	var generationRaw, acknowledgedRaw sql.NullString
 	err := db.QueryRowContext(ctx, `
 		SELECT

@@ -207,8 +207,12 @@ func (s *Store) RetryDerivedWorkBatch(ctx context.Context, work []anchors.Derive
 // HasUnreadyDerivedWork requires structural recovery even when a crash happened
 // after write-ahead debt and before the ownership reconciliation marker.
 func (s *Store) HasUnreadyDerivedWork(ctx context.Context) (bool, error) {
+	return hasUnreadyDerivedWork(ctx, s.db)
+}
+
+func hasUnreadyDerivedWork(ctx context.Context, db queryRower) (bool, error) {
 	var pending bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM derived_work WHERE ready=0)`).Scan(&pending)
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM derived_work WHERE ready=0)`).Scan(&pending)
 	return pending, err
 }
 

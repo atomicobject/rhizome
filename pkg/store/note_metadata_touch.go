@@ -101,25 +101,25 @@ func isPureSourceTouchDelta(delta NoteMetadataDelta, state NoteMetadataState) bo
 // Returns handled=false to fall back to the full delta path (which clears
 // ontology_readiness via triggers) whenever any precondition is not met.
 func applyPureSourceTouchDeltaTx(ctx context.Context, tx *sql.Tx, delta NoteMetadataDelta, state NoteMetadataState) (bool, error) {
-	pendingReconciliation, err := ownershipReconciliationPendingTx(ctx, tx)
+	generation, acknowledged, err := ownershipReconciliationMetadataSnapshot(ctx, tx)
 	if err != nil {
 		return false, err
 	}
-	if pendingReconciliation {
+	if generation > acknowledged {
 		return false, nil
 	}
-	unreadyDerived, err := hasUnreadyDerivedWorkTx(ctx, tx)
+	unreadyDerived, err := hasUnreadyDerivedWork(ctx, tx)
 	if err != nil {
 		return false, err
 	}
 	if unreadyDerived {
 		return false, nil
 	}
-	proof, hasValidProof, err := loadValidOntologyReadinessProofTx(ctx, tx, state)
+	proof, provider, err := currentTouchReadiness(ctx, tx)
 	if err != nil {
 		return false, err
 	}
-	if !hasValidProof {
+	if !proof.Ready || proof.MetadataState != state {
 		return false, nil
 	}
 	updated, err := applyNoteSourceTouches(ctx, tx, delta.SourceTouches, nil, nil)
@@ -127,36 +127,9 @@ func applyPureSourceTouchDeltaTx(ctx context.Context, tx *sql.Tx, delta NoteMeta
 		return false, err
 	}
 	if updated > 0 {
-		if err := restoreOntologyReadinessProofTx(ctx, tx, proof); err != nil {
+		if err := writeOntologyReadinessTx(ctx, tx, proof, provider, false); err != nil {
 			return false, err
 		}
 	}
 	return true, nil
-}
-
-func ownershipReconciliationPendingTx(ctx context.Context, tx *sql.Tx) (bool, error) {
-	var generationRaw, acknowledgedRaw sql.NullString
-	err := tx.QueryRowContext(ctx, `
-		SELECT
-			(SELECT value FROM index_metadata WHERE key = ?),
-			(SELECT value FROM index_metadata WHERE key = ?)
-	`, ownershipReconciliationGenerationMetadataKey, ownershipReconciliationAcknowledgedMetadataKey).Scan(&generationRaw, &acknowledgedRaw)
-	if err != nil {
-		return false, err
-	}
-	generation, err := parseOwnershipReconciliationGeneration(generationRaw)
-	if err != nil {
-		return false, err
-	}
-	acknowledged, err := parseOwnershipReconciliationGeneration(acknowledgedRaw)
-	if err != nil {
-		return false, err
-	}
-	return generation > acknowledged, nil
-}
-
-func hasUnreadyDerivedWorkTx(ctx context.Context, tx *sql.Tx) (bool, error) {
-	var pending bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM derived_work WHERE ready = 0)`).Scan(&pending)
-	return pending, err
 }

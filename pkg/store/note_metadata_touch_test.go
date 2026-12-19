@@ -272,196 +272,46 @@ func TestApplyNoteMetadataDeltaImpureDeltasClearOntologyReadinessProof(t *testin
 	ctx := context.Background()
 	cases := []struct {
 		name   string
-		mutate func(state NoteMetadataState) NoteMetadataDelta
+		mutate func(*NoteMetadataDelta)
 	}{
-		{
-			name: "notes_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State: state,
-					Notes: []NoteMetadataRow{{
-						Path: "other.md", Title: "Other", ContentHash: "other-v1", FormatID: "markdown",
-						Projection: NoteProjectionState{Status: NoteProjectionStatusStale, UpdatedAt: state.LoadedAt},
-					}},
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "deleted_paths_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:         state,
-					DeletedPaths:  []string{"other.md"},
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "property_values_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:          state,
-					PropertyValues: []NotePropertyValueRow{{NotePath: "note.md", PropertyName: "k", ValueText: "v"}},
-					SourceTouches:  []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "tags_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:         state,
-					Tags:          []NoteTagRow{{NotePath: "note.md", TagNorm: "tag"}},
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "fragment_targets_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:           state,
-					FragmentTargets: []NoteFragmentTargetRow{{NotePath: "note.md", Kind: NoteFragmentTargetHeading, Target: "H", TargetNorm: "h"}},
-					SourceTouches:   []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "projection_diagnostics_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:                 state,
-					ProjectionDiagnostics: []NoteProjectionDiagnosticRow{{NotePath: "note.md", Code: "c", Category: "cat", Message: "m", AffectedOperation: "op"}},
-					SourceTouches:         []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "search_regions_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:         state,
-					SearchRegions: []NoteSearchRegionRow{{NotePath: "note.md", Origin: "body", Kind: "text", Text: "x"}},
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "link_inputs_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:         state,
-					LinkInputs:    []NoteLinkInputRow{{NotePath: "note.md", LookupKey: "other"}},
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "projection_payloads_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:              state,
-					ProjectionPayloads: []NoteProjectionPayloadRow{{NotePath: "note.md", JSON: "{}"}},
-					SourceTouches:      []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "wikilink_edges_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:         state,
-					WikilinkEdges: []GraphDocEdgeRow{{SrcPath: "note.md", DstPath: "other.md", Kind: "wikilink"}},
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "affected_link_keys_non_empty",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:            state,
-					AffectedLinkKeys: []string{"other"},
-					SourceTouches:    []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "full_link_rebuild_true",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:           state,
-					FullLinkRebuild: true,
-					SourceTouches:   []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "state_notes_hash_changed",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				state.NotesHash = "notes-v2"
-				return NoteMetadataDelta{
-					State:         state,
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "state_raw_notes_hash_changed",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				state.RawNotesHash = "raw-v2"
-				return NoteMetadataDelta{
-					State:         state,
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "state_loaded_at_changed",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				state.LoadedAt++
-				return NoteMetadataDelta{
-					State:         state,
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "state_loaded_at_zero",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				state.LoadedAt = 0
-				return NoteMetadataDelta{
-					State:         state,
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "state_ready_false",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				state.Ready = false
-				return NoteMetadataDelta{
-					State:         state,
-					SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
-				}
-			},
-		},
-		{
-			name: "empty_source_touches",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{State: state}
-			},
-		},
-		{
-			name: "whitespace_only_source_touches",
-			mutate: func(state NoteMetadataState) NoteMetadataDelta {
-				return NoteMetadataDelta{
-					State:         state,
-					SourceTouches: []NoteSourceTouch{{Path: "   ", Mtime: 900, Size: 10}},
-				}
-			},
-		},
+		{"notes_non_empty", func(d *NoteMetadataDelta) {
+			d.Notes = []NoteMetadataRow{{
+				Path: "other.md", Title: "Other", ContentHash: "other-v1", FormatID: "markdown",
+				Projection: NoteProjectionState{Status: NoteProjectionStatusStale, UpdatedAt: d.State.LoadedAt},
+			}}
+		}},
+		{"deleted_paths_non_empty", func(d *NoteMetadataDelta) { d.DeletedPaths = []string{"other.md"} }},
+		{"property_values_non_empty", func(d *NoteMetadataDelta) {
+			d.PropertyValues = []NotePropertyValueRow{{NotePath: "note.md", PropertyName: "k", ValueText: "v"}}
+		}},
+		{"tags_non_empty", func(d *NoteMetadataDelta) { d.Tags = []NoteTagRow{{NotePath: "note.md", TagNorm: "tag"}} }},
+		{"fragment_targets_non_empty", func(d *NoteMetadataDelta) {
+			d.FragmentTargets = []NoteFragmentTargetRow{{NotePath: "note.md", Kind: NoteFragmentTargetHeading, Target: "H", TargetNorm: "h"}}
+		}},
+		{"projection_diagnostics_non_empty", func(d *NoteMetadataDelta) {
+			d.ProjectionDiagnostics = []NoteProjectionDiagnosticRow{{NotePath: "note.md", Code: "c", Category: "cat", Message: "m", AffectedOperation: "op"}}
+		}},
+		{"search_regions_non_empty", func(d *NoteMetadataDelta) {
+			d.SearchRegions = []NoteSearchRegionRow{{NotePath: "note.md", Origin: "body", Kind: "text", Text: "x"}}
+		}},
+		{"link_inputs_non_empty", func(d *NoteMetadataDelta) {
+			d.LinkInputs = []NoteLinkInputRow{{NotePath: "note.md", LookupKey: "other"}}
+		}},
+		{"projection_payloads_non_empty", func(d *NoteMetadataDelta) {
+			d.ProjectionPayloads = []NoteProjectionPayloadRow{{NotePath: "note.md", JSON: "{}"}}
+		}},
+		{"wikilink_edges_non_empty", func(d *NoteMetadataDelta) {
+			d.WikilinkEdges = []GraphDocEdgeRow{{SrcPath: "note.md", DstPath: "other.md", Kind: "wikilink"}}
+		}},
+		{"affected_link_keys_non_empty", func(d *NoteMetadataDelta) { d.AffectedLinkKeys = []string{"other"} }},
+		{"full_link_rebuild_true", func(d *NoteMetadataDelta) { d.FullLinkRebuild = true }},
+		{"state_notes_hash_changed", func(d *NoteMetadataDelta) { d.State.NotesHash = "notes-v2" }},
+		{"state_raw_notes_hash_changed", func(d *NoteMetadataDelta) { d.State.RawNotesHash = "raw-v2" }},
+		{"state_loaded_at_changed", func(d *NoteMetadataDelta) { d.State.LoadedAt++ }},
+		{"state_loaded_at_zero", func(d *NoteMetadataDelta) { d.State.LoadedAt = 0 }},
+		{"state_ready_false", func(d *NoteMetadataDelta) { d.State.Ready = false }},
+		{"empty_source_touches", func(d *NoteMetadataDelta) { d.SourceTouches = nil }},
+		{"whitespace_only_source_touches", func(d *NoteMetadataDelta) { d.SourceTouches[0].Path = "   " }},
 	}
 
 	for _, tc := range cases {
@@ -472,7 +322,12 @@ func TestApplyNoteMetadataDeltaImpureDeltasClearOntologyReadinessProof(t *testin
 
 			state, err := store.GetNoteMetadataState(ctx)
 			require.NoError(t, err)
-			require.NoError(t, store.ApplyNoteMetadataDelta(ctx, tc.mutate(state)))
+			delta := NoteMetadataDelta{
+				State:         state,
+				SourceTouches: []NoteSourceTouch{{Path: "note.md", Mtime: 900, Size: 10}},
+			}
+			tc.mutate(&delta)
+			require.NoError(t, store.ApplyNoteMetadataDelta(ctx, delta))
 			requireReadiness(t, store, false)
 		})
 	}
@@ -623,16 +478,17 @@ func TestApplyNoteMetadataDeltaPureSourceTouchConcurrentReadersAndInvalidation(t
 	// 1. Concurrent readers must never observe a torn missing proof during pure freshness writes.
 	var stop atomic.Bool
 	var torn atomic.Bool
-	var readerErr atomic.Value
+	var readerErr [4]error
 	var wg sync.WaitGroup
-	for r := 0; r < 4; r++ {
+	t.Cleanup(func() { stop.Store(true); wg.Wait() })
+	for r := range readerErr {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for !stop.Load() {
 				st, err := store.GetOntologyReadiness(ctx, "provider-witness-v1")
 				if err != nil {
-					readerErr.Store(err)
+					readerErr[r] = err
 					return
 				}
 				if !st.Ready {
@@ -651,14 +507,13 @@ func TestApplyNoteMetadataDeltaPureSourceTouchConcurrentReadersAndInvalidation(t
 	}
 	stop.Store(true)
 	wg.Wait()
-	if errVal := readerErr.Load(); errVal != nil {
-		require.NoError(t, errVal.(error))
+	for _, err := range readerErr {
+		require.NoError(t, err)
 	}
 	require.False(t, torn.Load(), "readers must never observe ontology_readiness cleared mid-transaction")
 	requireReadiness(t, store, true)
 
 	// 2. Interleaved invalidation under the store writer lock must never be undone by later pure touches.
-	var invalidated atomic.Bool
 	var writeWg sync.WaitGroup
 	writeErrCh := make(chan error, 2)
 	writeWg.Add(2)
@@ -682,13 +537,11 @@ func TestApplyNoteMetadataDeltaPureSourceTouchConcurrentReadersAndInvalidation(t
 			writeErrCh <- err
 			return
 		}
-		invalidated.Store(true)
 	}()
 	writeWg.Wait()
 	close(writeErrCh)
 	for err := range writeErrCh {
 		require.NoError(t, err)
 	}
-	require.True(t, invalidated.Load())
 	requireReadiness(t, store, false)
 }
