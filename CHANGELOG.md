@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
+
 - Rhizome Cloud operators can choose Google Workspace SAML for sign-in. Existing deployments keep OpenID Connect by default.
 
 - The separately built Rhizome Cloud alpha lets AO members link GitHub, add approved branches to My Vaults, switch with ⌘O, and search or read notes. Optional Sol Medium chat uses only the selected note. Deployment is separate.

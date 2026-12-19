@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { isJsonObject, isPlainObject, isString } from "../api/parse";
+import type { OmarchyPalette } from "../lib/desktopTheme";
 
 declare global {
   interface Window {
@@ -11,6 +12,7 @@ declare global {
     __RHIZOME_DESKTOP_VIEW_STATE_HOST__?: boolean;
     /** The chrome theme current when Rhizome Desktop opened the window. */
     __RHIZOME_DESKTOP_THEME__?: string;
+    __RHIZOME_DESKTOP_OMARCHY__?: OmarchyPalette;
     __RHIZOME_DESKTOP_VIEW_STATE__?: { worktree: string; entries: Record<string, string> };
   }
 }

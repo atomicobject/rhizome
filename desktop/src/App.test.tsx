@@ -1637,6 +1637,30 @@ describe("desktop shell", () => {
     act(() => emit({ type: "settings", settings: { theme: "oxblood", appearance: "dark" } }));
     expect(document.documentElement.dataset.theme).toBe("oxblood");
   });
+
+  it("keeps an open finder and the shell on the same live Omarchy palette", async () => {
+    start();
+    await showFinder(/^Repository /);
+    const root = document.documentElement;
+    for (const accent of ["#faa968", "#7aa2f7"]) {
+      const omarchy = {
+        mode: "dark" as const,
+        background: "#05182e",
+        foreground: "#f6dcac",
+        accent,
+        emphasis: accent,
+      };
+      act(() =>
+        emit({ type: "settings", settings: { theme: "omarchy", omarchy, appearance: "auto" } }),
+      );
+      expect(root.style.getPropertyValue("--omarchy-accent")).toBe(accent);
+      expect(finderModel()?.settings.omarchy).toEqual(omarchy);
+    }
+    act(() => emit({ type: "settings", settings: { theme: "graphite", appearance: "auto" } }));
+    expect(root.dataset.theme).toBe("graphite");
+    expect(root.dataset.appearance).toBeUndefined();
+    expect(root.style.getPropertyValue("--omarchy-accent")).toBe("");
+  });
 });
 
 it("shows runtime provider reports in Settings and restarts that worktree through the app", async () => {

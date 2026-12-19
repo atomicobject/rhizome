@@ -97,9 +97,11 @@ fn main() {
             app.manage(team::Team::default());
             app.manage(inbox::Inbox::default());
             inbox::listen(app.handle());
+            #[cfg(target_os = "linux")]
+            appearance::watch_omarchy(app.handle());
             menu::install_menu(app.handle())?;
-            let settings = appearance::current(&app.state::<commands::Desktop>().directory);
-            app.handle().set_theme(settings.appearance.native());
+            let settings = appearance::current(&app.state::<commands::Desktop>());
+            app.handle().set_theme(settings.native());
             let args = std::env::args().collect::<Vec<_>>();
             let restarted = updater::take_restart_marker();
             startup_stage("restoring windows");

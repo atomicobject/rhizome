@@ -4,7 +4,7 @@ id: SPEC-0126
 aliases: [SPEC-0126, Workbench redesign]
 summary: "Redesigns the Rhizome workbench in the browser and in Rhizome Desktop: selectable chrome themes with light and dark appearance, an Inter type scale and neutral surfaces, a calmer view header with progressive disclosure, a table column policy that keeps titles readable, resizable side panels with one right pane, and fuzzy finders for notes and files (⌘P), repositories (⌘O), and worktrees (⇧⌘O)."
 spec-status: active
-last-updated: 2026-11-09
+last-updated: 2026-12-19
 last-verified: 2026-11-05 # Parallel hill climb
 ---
 
@@ -36,7 +36,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 ## Non-Goals
 
 - Phone or touch layouts.
-- User-defined theme colours. Themes are presets.
+- Editing individual theme colours in Rhizome.
 - A multi-scope command palette (commands, branches, commits). The finders are separate and scoped.
 - Restructuring Board and Cards, Ontology, Explorer, Agent, or GraphQL beyond the new tokens, type scale, and shared header pattern.
 - Changes to the GraphQL body-block projection (`workspace.bodies.blocks.markdown`) or the edit-session op contract.
@@ -53,7 +53,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 #### Acceptance Criteria
 
-- An Appearance control offers Match system, Light, and Dark, plus the preset themes Graphite (default), Slate, Spruce, Oxblood, and Indigo, each shown as a swatch.
+- An Appearance control offers Match system, Light, and Dark, plus the preset themes Graphite, Slate, Spruce, Oxblood, and Indigo, each shown as a swatch. Graphite is the default outside Omarchy (US12).
 - Choosing a theme recolours the top bar and sidebar immediately, without reloading the page.
 - Choosing an appearance switches the content panel, chrome, custom-view frames, GraphiQL, and canvas renderers (graphs, diagrams) between light and dark immediately. Match system follows the operating system and tracks later OS changes.
 - In Rhizome Desktop the choice applies to every window and every repository, and survives restarts. In the browser (`rzm serve` without Desktop) it is remembered per browser origin.
@@ -191,12 +191,29 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 - In edit mode, each section body shows its prose without the leading blank line that follows its heading, and without trailing blank lines from CRLF files. It uses the same typography as read mode. An editable region shows a border or tint only on hover and focus, and toggling Edit does not move the text.
 - Saving an edited section writes the file with its original surrounding blank lines and line endings.
 
+### US12 - Follow the active Omarchy theme
+
+- id:: ^SPEC-0126-US12
+- summary:: On Omarchy, open Rhizome Desktop in the current desktop colours and see changes without restarting.
+- status:: satisfied
+
+#### Acceptance Criteria
+
+- Linux Desktop offers **Follow Omarchy** when it detects a usable palette. It selects this by default unless a preset was saved, including Graphite.
+- The toolbar, sidebar, finders and note views use the palette's background, text and accent. Switching Omarchy themes updates open windows, including when both themes have the same light or dark mode.
+- With Follow Omarchy selected, Match System takes the palette's mode. Explicit Light and Dark choices still win.
+- Selecting a preset restores Rhizome's colours and stops following Omarchy. The choice survives a restart. Selecting Follow Omarchy again takes the current palette.
+- Missing or invalid colours never prevent startup. With no usable palette the default is Graphite. An interrupted theme change does not apply a partial palette.
+- Omarchy’s themed dock icons include Rhizome and Rhizome Dev. The Dev badge remains visible. Keep custom icons and the original artwork for users of the Original set.
+- Standalone browser sessions and desktops without Omarchy keep their existing options and defaults.
+
 ## Requirements
 
 ### Themes, appearance, and tokens
 
 - MUST keep `web/src/tokens.css` as the single token source for the host, the kit, bundled views, and the desktop shell.
-- MUST express a theme as chrome tokens only (chrome background, top-bar background, chrome text, muted chrome text, active pill and its text, selection tint). Content tokens are shared by all themes and vary only by appearance.
+- MUST express preset themes as chrome tokens only (chrome background, top-bar background, chrome text, muted chrome text, active pill and its text, selection tint). Presets share content tokens that vary only by appearance.
+- For Follow Omarchy, Desktop MUST read the active palette without changing Omarchy settings. It MUST send validated colours to the shell and workspace through the existing theme channel. The workspace MUST apply them through semantic tokens and refresh cached colours on a palette change.
 - MUST apply appearance through one attribute on `<html>` with `prefers-color-scheme` as the Match system default, and keep the public kit token names locked by SPEC-0125 working.
 - MUST apply the theme and appearance before first paint in the host and in every custom-view frame.
 - MUST invalidate canvas colour caches (`web/src/lib/themeColors.ts`) and switch GraphiQL's theme on an appearance change, not only on the OS media query.

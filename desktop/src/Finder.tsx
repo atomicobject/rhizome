@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { applyDesktopTheme } from "../../web/src/lib/desktopTheme";
 import { attachFinder, request, type FinderChoice, type FinderModel, type FinderRow } from "./api";
 import { primaryModifier, shortcut } from "./keyboard";
 
@@ -90,8 +99,8 @@ export function FinderApp() {
   useEffect(() => {
     void attachFinder(setModel);
   }, []);
-  useEffect(() => {
-    if (model) document.documentElement.dataset.theme = model.theme;
+  useLayoutEffect(() => {
+    if (model) applyDesktopTheme(document.documentElement, model.settings);
   }, [model]);
   if (!model) return null;
   return (

@@ -26,9 +26,21 @@ function computed(token: string): string {
     document.body.append(probe);
   }
 
-  probe.style.color = `var(${token})`;
+  probe.style.color = raw;
 
-  return getComputedStyle(probe).color;
+  const color = getComputedStyle(probe).color;
+  // Browsers serialize opaque color-mix(in srgb, …) this way. Sigma and
+  // graphStyle's edge interpolation both understand six-digit hex.
+  const srgb = /^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(color);
+
+  if (!srgb) return color;
+
+  const hex = (c: string) =>
+    Math.round(Number(c) * 255)
+      .toString(16)
+      .padStart(2, "0");
+
+  return "#" + srgb.slice(1).map(hex).join("");
 }
 
 /**

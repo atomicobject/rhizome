@@ -12,4 +12,12 @@ describe("resolveCssColor", () => {
     expect(resolveCssColor("#abcdef")).toBe("#abcdef");
     expect(resolveCssColor("var(--missing-token)", "#000000")).toBe("#000000");
   });
+
+  it("resolves mixed Omarchy borders to a color Sigma can draw and interpolate", () => {
+    const root = document.documentElement;
+
+    root.style.setProperty("--test-border", "color-mix(in srgb, #ffffff 16%, #000000)");
+    expect(resolveCssColor("var(--test-border)")).toBe("#292929");
+    root.style.removeProperty("--test-border");
+  });
 });

@@ -19,7 +19,7 @@ const rows = [
 const model = (extra: Partial<FinderModel> = {}): FinderModel => ({
   mode: "repositories",
   opened: 1,
-  theme: "graphite",
+  settings: { theme: "graphite", appearance: "auto" },
   rows,
   ...extra,
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   request,
+  type AppSettings,
   type Discovery,
   type Failure,
   type FinderMode,
@@ -11,7 +12,6 @@ import {
   type Runtime,
   type Worktree,
 } from "./api";
-import type { ThemeName } from "../../web/src/lib/themes";
 import { shortcut } from "./keyboard";
 
 // The shell's side of the finders: the toolbar's repository and worktree
@@ -93,7 +93,7 @@ export function worktreeRows(
 /** The finder this window shows. Its rows stay live while it is open, and it
  * returns focus to whatever had it when it opened. */
 export function useFinder(
-  theme: ThemeName,
+  settings: AppSettings,
   list: (mode: FinderMode) => Pick<FinderModel, "rows" | "error">,
   onError: (cause: unknown) => void,
 ) {
@@ -104,7 +104,7 @@ export function useFinder(
   const stamp = useRef(0);
   // Numbers each model sent, so the app drops one that arrives after a newer one.
   const revision = useRef(0);
-  const model: FinderModel | null = finder && { ...finder, theme, ...list(finder.mode) };
+  const model: FinderModel | null = finder && { ...finder, settings, ...list(finder.mode) };
   const key = JSON.stringify(model);
   useEffect(() => {
     if (!model) return;

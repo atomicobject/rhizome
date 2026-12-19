@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { applyDesktopTheme } from "../../web/src/lib/desktopTheme";
 import {
   attach,
   failure,
@@ -271,8 +272,8 @@ export function App() {
 
   // Before paint, so a new window never shows another theme first.
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = appSettings.theme;
-  }, [appSettings.theme]);
+    applyDesktopTheme(document.documentElement, appSettings);
+  }, [appSettings]);
 
   useEffect(() => {
     if (!notice) return;
@@ -393,7 +394,7 @@ export function App() {
   ]);
 
   const finder = useFinder(
-    appSettings.theme,
+    appSettings,
     (mode) => {
       if (!library) return { rows: [] };
       if (mode === "repositories")

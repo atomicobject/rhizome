@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-17
+last-verified: 2026-12-19
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -34,6 +34,7 @@ code-anchors:
 - Explorer's `/api/v1/graphs/folders` projects the same cached global graph into trimmed file nodes, first-seen undirected file pairs, and nested-type counts. It preserves maximum edge weight separately for note-code and other evidence. Folder placement and expansion stay client-owned; this projection does not introduce another identity resolver or graph cache.
 
 - `pkg/app/graphpresentation` owns graph DTOs and shared pure projection/collapse mechanisms. CLI and HTTP retain their own module, language, ordering and enrichment policy. Browser note-target parsing is shared in `web/src/lib/noteTarget.ts`; synchronous first-paint appearance is generated from the shared theme/settings definitions.
+- Linux Desktop reads the active Omarchy palette. `web/src/lib/desktopTheme.ts` applies it at first paint and on theme commands. Kit frames mirror the host’s palette along with its theme and appearance. Standalone browser sessions keep their own preset choices.
 
 - Browser navigation retains note tabs beside one replaceable collection, view, Problems, Changes, or search page; the tab strip appears only while a note is open. Tab data, navigation and reading state outlive rendered bodies: the five most recent native bodies stay resident, with protection for an open editing session and loaded isolated HTML viewers. GraphQL uses the shared workbench sidebar and inset panel. Its browser toggle works; Desktop's remaining GraphQL toggle exclusion is tracked in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]]. These 2026-11-04 presentation changes preserve the HTTP, query, and mutation ownership below.
 

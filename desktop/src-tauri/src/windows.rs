@@ -193,7 +193,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
             builder = builder.position(x, y);
         }
     }
-    let settings = appearance::current(&app.state::<Desktop>().directory);
+    let settings = appearance::current(&app.state::<Desktop>());
     let window = builder.build()?;
     crate::startup_stage("native window created");
     // Keep GTK accelerators registered, but expose the menu through the shell.
@@ -201,7 +201,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     window.hide_menu()?;
     // Before any webview paints: the theme's chrome behind the title bar, and
     // the content panel's colour under the page, in the window's appearance.
-    let (chrome, surface) = appearance::colors(settings.theme, appearance::dark(&window));
+    let (chrome, surface) = settings.colors(appearance::dark(&window));
     window.set_background_color(Some(chrome))?;
     app.state::<Sessions>()
         .update(app, &label, |saved| *saved = session);
@@ -245,13 +245,13 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     // The page's first paint takes the theme current when the window opened,
     // stamped so a newer theme the page remembers wins on a reload
     // (web/index.html); later changes arrive as page commands.
-    .initialization_script(format!(
-        "window.__RHIZOME_DESKTOP_THEME__ = {}; window.__RHIZOME_DESKTOP_THEME_AT__ = {};",
-        serde_json::json!(settings.theme),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis())
-    ))
+    .initialization_script(
+        settings.page_init(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_millis()),
+        ),
+    )
     .background_color(surface);
     #[cfg(windows)]
     {
@@ -379,10 +379,9 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
         }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => record(&app, &events),
         // Match System follows the OS; repaint in the new appearance.
-        WindowEvent::ThemeChanged(_) => appearance::paint(
-            &events,
-            appearance::current(&app.state::<Desktop>().directory).theme,
-        ),
+        WindowEvent::ThemeChanged(_) => {
+            appearance::paint(&events, appearance::current(&app.state::<Desktop>()))
+        }
         WindowEvent::CloseRequested { .. } => {
             crate::inbox::closing(&app, events.label());
             app.state::<Sessions>()
@@ -580,9 +579,10 @@ fn receive_title(webview: &tauri::Webview, title: &str) {
     // Each runtime document takes the current theme and sidebar
     // state once it reports.
     if first {
-        let saved = Preferences::load(&app.state::<Desktop>().directory);
+        let desktop = app.state::<Desktop>();
+        let saved = Preferences::load(&desktop.directory);
         for command in [
-            page::Command::Theme { theme: saved.theme },
+            appearance::settings(&desktop, &saved).page_command(),
             page::Command::Sidebar {
                 collapsed: saved.sidebar_collapsed,
             },

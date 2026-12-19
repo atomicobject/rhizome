@@ -2,7 +2,12 @@
 //! view has no native permissions, so the page reports its state through its
 //! document title, and the app sends it commands as `rhizome:desktop` events.
 use crate::{
-    appearance::Theme, commands::Desktop, pane::Pane, security, state::Preferences, updater,
+    appearance::{Palette, Theme},
+    commands::Desktop,
+    pane::Pane,
+    security,
+    state::Preferences,
+    updater,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -484,7 +489,7 @@ pub fn on_runtime(pane: &Pane) -> bool {
 
 /// Whether the content view's document is on the verified runtime origin,
 /// even while it loads or the shell covers it. Only the theme command, which
-/// carries nothing but a preset name, is sent on this looser gate.
+/// carries only a theme name and validated colours, is sent on this looser gate.
 pub fn on_runtime_document(pane: &Pane) -> bool {
     let runtime = pane.expected.read().unwrap();
     matches!((runtime.as_ref(), pane.document.as_ref()),
@@ -523,6 +528,8 @@ pub enum Command {
     #[serde(skip_deserializing)]
     Theme {
         theme: Theme,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        omarchy: Option<Palette>,
     },
     /// Shows or hides the workbench sidebar. From the shell it asks the app to
     /// store the state and send it to every window's page.
@@ -1204,7 +1211,8 @@ mod tests {
         assert!(long.script().is_none());
         assert_eq!(
             Command::Theme {
-                theme: Theme::Indigo
+                theme: Theme::Indigo,
+                omarchy: None
             }
             .script()
             .unwrap(),

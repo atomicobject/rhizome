@@ -14,6 +14,7 @@ import {
   failure,
   request,
   type AppearanceChoice,
+  type SettingsChange,
   type AppSettings,
   type GlobalInfo,
   type LinkInfo,
@@ -236,8 +237,14 @@ function Appearance({
   onChange,
 }: {
   settings: AppSettings;
-  onChange: (change: Partial<AppSettings>) => void;
+  onChange: (change: SettingsChange) => void;
 }) {
+  const themes = settings.omarchy
+    ? [
+        { id: "omarchy" as const, label: "Follow Omarchy", swatch: settings.omarchy.accent },
+        ...THEMES,
+      ]
+    : THEMES;
   return (
     <div className="setting-group">
       <h2>Appearance</h2>
@@ -256,7 +263,7 @@ function Appearance({
         ))}
       </div>
       <div className="theme-swatches" role="radiogroup" aria-label="Theme">
-        {THEMES.map((theme) => (
+        {themes.map((theme) => (
           <label key={theme.id} style={{ "--swatch": theme.swatch } as CSSProperties}>
             <input
               type="radio"
@@ -264,7 +271,13 @@ function Appearance({
               checked={settings.theme === theme.id}
               onChange={() => onChange({ theme: theme.id })}
             />
-            <span className="swatch" aria-hidden="true" />
+            <span
+              className="swatch"
+              aria-hidden="true"
+              style={
+                theme.id === "omarchy" ? { background: settings.omarchy?.background } : undefined
+              }
+            />
             {theme.label}
           </label>
         ))}
@@ -319,7 +332,7 @@ export function Settings({
   onPick: () => void;
   onClose: () => void;
   appearance: AppSettings;
-  onAppearance: (change: Partial<AppSettings>) => void;
+  onAppearance: (change: SettingsChange) => void;
   developmentBuilds?: { repository: string; worktree: string; executable: string }[];
   providerRuntimes?: ProviderRuntime[];
   onProviderRestart?: (repository: string, worktree: string) => Promise<void>;

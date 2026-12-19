@@ -103,7 +103,7 @@ components:
 
 Rhizome is a precise professional workbench for structured markdown, code context, ontology, and agent collaboration. It is not a consumer notes app and not an AI chat wrapper. Developers and technical leads use it mid-task, so its surfaces stay dense while exposing provenance, relations, status, and next actions.
 
-The shipped workbench follows a Slack-like model. One soft, tinted chrome colour carries the top bar and the sidebar; the work sits on a white content panel inset from the window with a rounded corner; headers stay quiet and keep rarely used controls one click away; and fuzzy finders (⌘P, and in Rhizome Desktop ⌘O and ⇧⌘O) replace long navigation lists. Five chrome themes, each with light and dark appearance, change the chrome only. Content tokens are shared by every theme and vary only by appearance.
+The shipped workbench follows a Slack-like model. One soft, tinted chrome colour carries the top bar and the sidebar; the work sits on a white content panel inset from the window with a rounded corner; headers stay quiet and keep rarely used controls one click away; and fuzzy finders (⌘P, and in Rhizome Desktop ⌘O and ⇧⌘O) replace long navigation lists. Five presets share the same light and dark content colours. Linux Desktop can also follow the active Omarchy palette across the whole workbench.
 
 The identity stays Atomic Object's: warm near-black ink, AO red for focus and risk, teal for connection, Merriweather for document titles, and JetBrains Mono for identifiers, paths, and code. Inter carries the working UI. The compact red diamond in the top bar remains a temporary app-shell marker; the runner-r mark in `docs/brand/` is the reviewed identity.
 
@@ -180,7 +180,7 @@ In dark mode the content panel has a 1px inset outline at 8% white; cards and bo
 
 ### Chrome themes
 
-A theme sets only the chrome tokens on `html[data-theme]`: `--chrome-bg` (sidebar and inset frame), `--chrome-top` (top bar, one step darker), `--chrome-text`, `--chrome-muted`, `--chrome-pill` with `--chrome-pill-text` (the active sidebar row), and the derived `--chrome-raised` (hover, 9% text mix) and `--chrome-active` (current top-bar tab, 16% mix). Selection (`--selection`, `--selection-edge`) is tinted from the chrome, so it changes with the theme.
+Each preset sets the chrome tokens on `html[data-theme]`, including `--chrome-bg` (sidebar and inset frame), `--chrome-top` (top bar, one step darker), `--chrome-text`, `--chrome-muted`, `--chrome-pill` with `--chrome-pill-text` (the active sidebar row), and the derived `--chrome-raised` (hover, 9% text mix) and `--chrome-active` (current top-bar tab, 16% mix). Selection (`--selection`, `--selection-edge`) is tinted from the chrome, so it changes with the theme.
 
 - **Graphite** (`graphite-chrome`, `graphite-top`, default): warm charcoal. Dark appearance deepens it (`graphite-chrome-dark`, `graphite-top-dark`) and turns the pill into a raised charcoal with light text.
 - **Slate** (`slate-chrome`): cool blue-gray.
@@ -188,9 +188,11 @@ A theme sets only the chrome tokens on `html[data-theme]`: `--chrome-bg` (sideba
 - **Oxblood** (`oxblood-chrome`): muted dark red. It is the chrome, not a risk signal; risk in the chrome stays `--chrome-risk`.
 - **Indigo** (`indigo-chrome`): muted blue-violet, never a purple-on-white gradient.
 
-Every theme clears 4.5:1 for chrome text and muted chrome text in both appearances; `web/src/lib/themes.test.ts` checks every pair.
+Every preset clears 4.5:1 for chrome text and muted chrome text in both appearances. `web/src/lib/themes.test.ts` checks every pair.
 
-`--chrome-link` (`#75b9b5` in both appearances) is the one accent for drawing on the chrome, such as the Notes sidebar panel's relationship lines and highlighted marks ([[experiences|SPEC-0136]] R6). It is for lines and marks only, never text: it clears 4.25:1 on every chrome background, which `themes.test.ts` checks, below the 4.5:1 text needs. Panel text stays `--chrome-text` and `--chrome-muted`, and `--link` fails 3:1 on the chrome, so it never draws there.
+For presets, `--chrome-link` (`#75b9b5` in both appearances) is the one accent for drawing on the chrome, such as the Notes sidebar panel's relationship lines and highlighted marks ([[experiences|SPEC-0136]] R6). It is for lines and marks only, never text: it clears 4.25:1 on every chrome background, which `themes.test.ts` checks, below the 4.5:1 text needs. Panel text stays `--chrome-text` and `--chrome-muted`, and `--link` fails 3:1 on the chrome, so it never draws there.
+
+**Follow Omarchy** is the Linux Desktop default when `~/.local/state/omarchy/current/theme/colors.toml` supplies a valid palette and no theme was saved. The background, foreground and accent drive both chrome and content. Match System follows the palette’s mode. Choosing the opposite appearance swaps the background and foreground. To stop following, choose any preset in Settings → Appearance. If the palette becomes unavailable, Desktop uses Graphite until it returns.
 
 ### Named Rules
 
@@ -200,7 +202,7 @@ Every theme clears 4.5:1 for chrome text and muted chrome text in both appearanc
 
 **The One Validation State Rule.** Clean validation uses the shared `ValidationCheck` green check-circle. A clean validation result reads "✓ No validation issues" in Briefings and "✓ No issues" on Problems (the Problems status line, Briefing, strips), once per screen, with the ✓ in `--success` and the words in `--success-ink` or ink. A result with problems reads as a count, "3 issues". Never "No issues found", "0 issues", "Valid", or a second clean badge on the same screen.
 
-**The Chrome Owns the Theme Rule.** Themes recolour the top bar, sidebar, and selection only. Content surfaces never take a theme colour, so every theme reads the same inside the panel.
+**The Chrome Owns the Theme Rule.** Presets recolour only the top bar, sidebar, and selection. Follow Omarchy also colours the content panel.
 
 **The One Tint Rule.** The content area uses white, one tinted neutral, and hairlines. Do not introduce a third near-white; adjacent surfaces must differ by a visible step.
 
@@ -449,7 +451,7 @@ Agent-written views use the kit's page primitives (`Section`, `Facts`, `Count`, 
 
 - **Don't** set tabular figures globally or on titles and prose.
 - **Don't** use red for selection, active tabs, chosen enum values, or theme chrome.
-- **Don't** add a third near-white surface, beige tints, or theme colours inside the content panel.
+- **Don't** add a third near-white surface, beige tints, or preset chrome colours inside the content panel.
 - **Don't** stack equal-weight bands (stats, presets, toolbars) above a table; put rarely used controls behind View or Filter.
 - **Don't** use 700 weights in the sidebar, labels, or pane fields; 700 is for view titles only.
 - **Don't** use AI-slop aesthetics: purple-on-white gradients, glassmorphism, oversized hero layouts, decorative blobs or orbs, or soft marketing polish that reduces density.
