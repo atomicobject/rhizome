@@ -23,6 +23,7 @@ type googleSAML struct {
 var (
 	errMetadata    = errors.New("missing or invalid Google Workspace RHIZOME_CLOUD_SAML_METADATA_XML")
 	errResponse    = errors.New("invalid Google Workspace SAML response")
+	workspaceID    = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	workspaceEmail = regexp.MustCompile(`^[a-zA-Z0-9_'+%-]+(\.[a-zA-Z0-9_'+%-]+)*@(?i:atomicobject\.com)$`)
 	googleIssuer   = regexp.MustCompile(`^https://accounts\.google\.com/o/saml2\?idpid=([a-zA-Z0-9_-]+)$`)
 )
@@ -124,7 +125,22 @@ func (g *googleSAML) Verify(requestID, response string) (cloudauth.Session, erro
 		return cloudauth.Session{}, errResponse
 	}
 	email := strings.ToLower(a.Subject.NameID.Value)
-	subject := sha256.Sum256([]byte(g.Issuer() + "\x00" + email))
+	id := ""
+	for _, statement := range a.AttributeStatements {
+		for _, attr := range statement.Attributes {
+			if attr.Name != "rhizomeSubject" {
+				continue
+			}
+			if id != "" || len(attr.Values) != 1 || attr.Values[0].Nil || !workspaceID.MatchString(attr.Values[0].Value) {
+				return cloudauth.Session{}, errResponse
+			}
+			id = strings.ToLower(attr.Values[0].Value)
+		}
+	}
+	if id == "" {
+		return cloudauth.Session{}, errResponse
+	}
+	subject := sha256.Sum256([]byte(g.Issuer() + "\x00" + id))
 	expires := now.Add(time.Hour)
 	for _, statement := range a.AuthnStatements {
 		if limit := statement.SessionNotOnOrAfter; limit != nil && limit.Before(expires) {

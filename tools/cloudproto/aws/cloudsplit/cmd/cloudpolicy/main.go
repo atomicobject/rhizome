@@ -51,6 +51,8 @@ type config struct {
 	AssignmentsTable   string           `json:"assignments_table"`
 	StateDir           string           `json:"state_dir"`
 	BundleDigest       string           `json:"bundle_digest"`
+	GoogleClientID     string           `json:"google_client_id"`
+	GoogleClientSecret string           `json:"google_client_secret"`
 	GitHubClientID     string           `json:"github_client_id"`
 	GitHubClientSecret string           `json:"github_client_secret"`
 	GitHubAppID        int64            `json:"github_app_id"`
@@ -148,11 +150,12 @@ func loadConfig(path string) (config, error) {
 	// for bundle_digest pin verification, so reject ALL inline signing/auth secrets there.
 	if fromEnvConfig && (c.BrokerSeedB64 != "" || c.PolicySeedB64 != "" || c.MasterKeyB64 != "" ||
 		c.ManifestKeyPEM != "" || c.DeliveryGateKeyPEM != "" || c.GitHubAppKeyPEM != "" ||
-		c.GitHubClientSecret != "" ||
+		c.GoogleClientSecret != "" || c.GitHubClientSecret != "" ||
 		c.InternalAuthSecret != "" || c.OriginVerifySecret != "") {
 		return config{}, errors.New("signing seeds and secrets must be injected from Secrets Manager env vars, not RHIZOME_CLOUD_POLICY_CONFIG")
 	}
 	// Allow env overrides for sensitive values injected from Secrets Manager in ECS.
+	override(&c.GoogleClientSecret, "GOOGLE_CLIENT_SECRET")
 	override(&c.GitHubClientSecret, "GITHUB_CLIENT_SECRET")
 	override(&c.GitHubAppKeyPEM, "GITHUB_APP_KEY_PEM")
 	override(&c.OriginVerifySecret, "ORIGIN_VERIFY_SECRET")
@@ -176,9 +179,22 @@ func loadConfig(path string) (config, error) {
 	if err := validateConfig(c); err != nil {
 		return config{}, err
 	}
-	c.saml, err = newGoogleSAML(c.Origin, os.Getenv("RHIZOME_CLOUD_SAML_METADATA_XML"))
-	if err != nil {
-		return config{}, err
+	metadata, supplied := os.LookupEnv("RHIZOME_CLOUD_SAML_METADATA_XML")
+	switch os.Getenv("WORKSPACE_AUTH") {
+	case "saml":
+		if c.GoogleClientID != "" || c.GoogleClientSecret != "" {
+			return config{}, errors.New("SAML cannot be combined with Google OAuth credentials")
+		}
+		c.saml, err = newGoogleSAML(c.Origin, metadata)
+		if err != nil {
+			return config{}, err
+		}
+	case "", "oidc":
+		if supplied || c.GoogleClientID == "" || c.GoogleClientSecret == "" {
+			return config{}, errors.New("OIDC requires Google OAuth credentials and no SAML metadata")
+		}
+	default:
+		return config{}, errors.New("unknown WORKSPACE_AUTH")
 	}
 	return c, nil
 }
@@ -247,7 +263,7 @@ func run(ctx context.Context, c config) error {
 	}
 	auth, err := cloudauth.New(cloudauth.Config{
 		Origin: c.Origin, Dir: filepath.Join(c.StateDir, "identity"), Key: authKey,
-		SAML:           c.saml,
+		SAML: c.saml, GoogleClientID: c.GoogleClientID, GoogleClientSecret: c.GoogleClientSecret,
 		GitHubClientID: c.GitHubClientID, GitHubClientSecret: c.GitHubClientSecret,
 	})
 	if err != nil {

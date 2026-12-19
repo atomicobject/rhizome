@@ -59,6 +59,15 @@ class DeploymentInputsTest(unittest.TestCase):
 
 
 class DeploySafetyTest(unittest.TestCase):
+    def test_workspace_auth_is_explicit_and_independent_of_serving(self):
+        for mode in ("saml", "oidc"):
+            params = bootstrap.build_create_params(bootstrap.generate_run_id(), False, "repo", workspace_auth=mode)
+            values = {p["ParameterKey"]: p["ParameterValue"] for p in params}
+            self.assertEqual(values["WorkspaceAuth"], mode)
+            self.assertEqual(values["EnableService"], "false")
+        with self.assertRaises(ValueError):
+            bootstrap.build_create_params(bootstrap.generate_run_id(), False, "repo", workspace_auth="other")
+
     def test_stack_template_fits_inline_cloudformation_limit(self):
         stack_path = Path(__file__).resolve().parent / "stack.yml"
         size = bootstrap.check_inline_template_limit(stack_path)

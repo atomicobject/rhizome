@@ -364,6 +364,7 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	}
 	// S23 & S24: Verify zero CFN dependency cycles and zero unresolved !Sub expressions.
 	verifyNoCFNCyclesAndValidSubs(t, &root)
+	t.Run("WorkspaceAuth", func(t *testing.T) { checkWorkspaceAuth(t, &root) })
 
 	doc := renderCFN(&root, map[string]bool{"Serving": true, "HasModelBroker": false, "HasPinnedPCR0": false}).(map[string]any)
 
@@ -605,4 +606,30 @@ func TestCloudFormationStackIAMAndSecurityInvariants(t *testing.T) {
 	evalCheck("DeployRole", deployDoc, "ssm:SendCommand", arnAnyEC2Instance,
 		map[string]any{"ssm:resourceTag/RunId": testRunID, "ssm:resourceTag/RhizomeComponent": "direct-host"},
 		attestation.PolicyDecisionImplicitDeny)
+}
+
+func checkWorkspaceAuth(t *testing.T, root *yaml.Node) {
+	for _, saml := range []bool{true, false} {
+		doc := renderCFN(root, map[string]bool{"Serving": true, "Saml": saml}).(map[string]any)
+		outputs := doc["Outputs"].(map[string]any)
+		origin := outputs["CloudFrontOrigin"].(map[string]any)["Value"].(string)
+		if outputs["SamlAcsUrl"].(map[string]any)["Value"] != origin+"/auth/saml/acs" {
+			t.Fatal("Workspace ACS must be on the application origin")
+		}
+		resources := doc["Resources"].(map[string]any)
+		task := resources["PolicyTaskDefinition"].(map[string]any)["Properties"].(map[string]any)
+		main := task["ContainerDefinitions"].([]any)[1].(map[string]any)
+		secrets := map[string]any{}
+		for _, item := range main["Secrets"].([]any) {
+			entry := item.(map[string]any)
+			secrets[entry["Name"].(string)] = entry["ValueFrom"]
+		}
+		want, absent, key := "GOOGLE_CLIENT_SECRET", "RHIZOME_CLOUD_SAML_METADATA_XML", "google_client_secret"
+		if saml {
+			want, absent, key = absent, want, "saml_metadata_xml"
+		}
+		if secrets[want] != arnPolicySecrets+":"+key+"::" || secrets[absent] != nil {
+			t.Errorf("Saml=%v: expected only %s as Workspace credential", saml, want)
+		}
+	}
 }

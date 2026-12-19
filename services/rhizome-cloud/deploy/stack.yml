@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Rhizome Cloud split-authority E2E encrypted AWS deployment behind CloudFront (*.cloudfront.net) with S3 OAC and VPC Origins.
+Description: Rhizome Cloud with split authorities, S3 OAC and CloudFront VPC origins.
 
 Metadata:
   AWSToolsMetrics:
@@ -8,6 +8,7 @@ Metadata:
 Parameters:
   RunId: {Type: String, AllowedPattern: '^rzm-[0-9a-f]{12}$'}
   EnableService: {Type: String, Default: 'false', AllowedValues: ['false', 'true']}
+  WorkspaceAuth: {Type: String, Default: oidc, AllowedValues: [oidc, saml]}
   ImageTag: {Type: String, Default: bootstrap}
   DeploymentId: {Type: String, Default: bootstrap}
   CreateGitHubOidcProvider: {Type: String, Default: 'false', AllowedValues: ['false', 'true']}
@@ -18,6 +19,7 @@ Parameters:
   ModelAuthorityTableArn: {Type: String, Default: ''}
 
 Conditions:
+  Saml: !Equals [!Ref WorkspaceAuth, saml]
   Serving: !Equals [!Ref EnableService, 'true']
   CreateOidc: !Equals [!Ref CreateGitHubOidcProvider, 'true']
   HasPinnedPCR0: !Not [!Equals [!Ref PinnedPCR0, '']]
@@ -38,7 +40,7 @@ Resources:
   PublicNatSubnetRouteAssoc: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref PublicNatSubnet, RouteTableId: !Ref PublicRouteTable}}
   PrivateRouteTable: {Type: AWS::EC2::RouteTable, Properties: {VpcId: !Ref Vpc}}
   PrivateDefaultRoute: {Type: AWS::EC2::Route, Properties: {RouteTableId: !Ref PrivateRouteTable, DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NatGateway}}
-  NitroHostSubnet: {Type: AWS::EC2::Subnet, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Metadata: {com.aws.cloudformation.Context: {why: 'IPv4-only /28 Nitro host subnet (9 ENIs reserved -> 2 free IPs).', must: 'MapPublicIpOnLaunch=false'}}, Properties: {VpcId: !Ref Vpc, AvailabilityZone: !Select [0, !GetAZs ''], CidrBlock: 10.42.0.0/28, MapPublicIpOnLaunch: false, Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-nitro-host'}, {Key: RunId, Value: !Ref RunId}]}}
+  NitroHostSubnet: {Type: AWS::EC2::Subnet, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Metadata: {com.aws.cloudformation.Context: {why: 'Nitro /28 reserves 9 ENIs for a 2-host limit.', must: 'MapPublicIpOnLaunch=false'}}, Properties: {VpcId: !Ref Vpc, AvailabilityZone: !Select [0, !GetAZs ''], CidrBlock: 10.42.0.0/28, MapPublicIpOnLaunch: false, Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-nitro-host'}, {Key: RunId, Value: !Ref RunId}]}}
   NitroHostSubnetRouteAssoc: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref NitroHostSubnet, RouteTableId: !Ref PrivateRouteTable}}
   ServiceSubnetA: {Type: AWS::EC2::Subnet, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {VpcId: !Ref Vpc, AvailabilityZone: !Select [0, !GetAZs ''], CidrBlock: 10.42.16.0/24, MapPublicIpOnLaunch: false, Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-svc-a'}]}}
   ServiceSubnetARouteAssoc: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref ServiceSubnetA, RouteTableId: !Ref PrivateRouteTable}}
@@ -65,7 +67,7 @@ Resources:
 
   # Storage, KMS, DynamoDB, ECR, Secrets
   PolicyStateKey: {Type: AWS::KMS::Key, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {Description: CMK for PolicyStateTable and PolicySecrets, EnableKeyRotation: true, KeyPolicy: {Version: '2012-10-17', Statement: [{Sid: AllowAccountRoot, Effect: Allow, Principal: {AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'}, Action: 'kms:*', Resource: '*'}]}}}
-  AssetsBucket: {Type: AWS::S3::Bucket, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Metadata: {com.aws.cloudformation.Context: {why: 'Hosts compiled web/cloud/dist E2E verifier UI via CloudFront OAC.', must: 'Block public access, enforce TLS, no Router writes.'}}, Properties: {BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}, VersioningConfiguration: {Status: Enabled}, PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}}}
+  AssetsBucket: {Type: AWS::S3::Bucket, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Metadata: {com.aws.cloudformation.Context: {why: 'Verifier UI via CloudFront OAC.', must: 'Block public access, enforce TLS, no Router writes.'}}, Properties: {BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}, VersioningConfiguration: {Status: Enabled}, PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}}}
   ObjectsBucket: {Type: AWS::S3::Bucket, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}, VersioningConfiguration: {Status: Enabled}, PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}}}
   ObjectsBucketPolicy: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref ObjectsBucket, PolicyDocument: {Version: '2012-10-17', Statement: [{Sid: DenyInsecureTransport, Effect: Deny, Principal: '*', Action: 's3:*', Resource: [!GetAtt ObjectsBucket.Arn, !Sub '${ObjectsBucket.Arn}/*'], Condition: {Bool: {'aws:SecureTransport': false}}}]}}}
   PolicyStateTable: {Type: AWS::DynamoDB::Table, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {BillingMode: PAY_PER_REQUEST, AttributeDefinitions: [{AttributeName: pk, AttributeType: S}], KeySchema: [{AttributeName: pk, KeyType: HASH}], PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}, SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PolicyStateKey}}}
@@ -73,7 +75,7 @@ Resources:
   PolicyRepository: {Type: AWS::ECR::Repository, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {ImageTagMutability: IMMUTABLE, ImageScanningConfiguration: {ScanOnPush: true}}}
   RouterRepository: {Type: AWS::ECR::Repository, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {ImageTagMutability: IMMUTABLE, ImageScanningConfiguration: {ScanOnPush: true}}}
   PublisherRepository: {Type: AWS::ECR::Repository, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {ImageTagMutability: IMMUTABLE, ImageScanningConfiguration: {ScanOnPush: true}}}
-  OriginVerifySecret: {Type: AWS::SecretsManager::Secret, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Metadata: {com.aws.cloudformation.Context: {why: 'Auto-generated CloudFront X-Rhizome-Origin-Verify transport header secret.'}}, Properties: {Description: CloudFront origin-verify header secret, GenerateSecretString: {SecretStringTemplate: '{}', GenerateStringKey: origin_verify_secret, PasswordLength: 48, ExcludePunctuation: true}}}
+  OriginVerifySecret: {Type: AWS::SecretsManager::Secret, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Metadata: {com.aws.cloudformation.Context: {why: 'Generated CloudFront origin secret.'}}, Properties: {Description: CloudFront origin-verify header secret, GenerateSecretString: {SecretStringTemplate: '{}', GenerateStringKey: origin_verify_secret, PasswordLength: 48, ExcludePunctuation: true}}}
   PolicySecrets: {Type: AWS::SecretsManager::Secret, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {Description: cloudpolicy secrets (populate out of band), KmsKeyId: !Ref PolicyStateKey}}
   RouterSecrets: {Type: AWS::SecretsManager::Secret, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {Description: cloudrouter secrets (populate out of band)}}
   PublisherSecrets: {Type: AWS::SecretsManager::Secret, DeletionPolicy: Retain, UpdateReplacePolicy: Retain, Properties: {Description: cloudpublisher secrets (populate out of band)}}
@@ -187,7 +189,7 @@ Resources:
   AssetsOAC: {Type: AWS::CloudFront::OriginAccessControl, Properties: {OriginAccessControlConfig: {Name: !Sub '${AWS::StackName}-assets-oac', OriginAccessControlOriginType: s3, SigningBehavior: always, SigningProtocol: sigv4}}}
   SecurityHeadersPolicy: {Type: AWS::CloudFront::ResponseHeadersPolicy, Properties: {ResponseHeadersPolicyConfig: {Name: !Sub '${AWS::StackName}-security-headers', SecurityHeadersConfig: {StrictTransportSecurity: {AccessControlMaxAgeSec: 31536000, IncludeSubdomains: true, Override: true}, ContentTypeOptions: {Override: true}, FrameOptions: {FrameOption: DENY, Override: true}, ReferrerPolicy: {ReferrerPolicy: no-referrer, Override: true}, ContentSecurityPolicy: {ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'", Override: true}}}}}
   PolicyOriginRequestPolicy: {Type: AWS::CloudFront::OriginRequestPolicy, Properties: {OriginRequestPolicyConfig: {Name: !Sub '${AWS::StackName}-policy-origin-req', CookiesConfig: {CookieBehavior: all}, QueryStringsConfig: {QueryStringBehavior: all}, HeadersConfig: {HeaderBehavior: allViewerAndWhitelistCloudFront, Headers: [CloudFront-Forwarded-Proto]}}}}
-  CookieFreeOriginRequestPolicy: {Type: AWS::CloudFront::OriginRequestPolicy, Metadata: {com.aws.cloudformation.Context: {why: 'Strips all browser cookies before forwarding to untrusted cloudrouter or webhook ingress.'}}, Properties: {OriginRequestPolicyConfig: {Name: !Sub '${AWS::StackName}-cookiefree-origin-req', CookiesConfig: {CookieBehavior: none}, QueryStringsConfig: {QueryStringBehavior: all}, HeadersConfig: {HeaderBehavior: allViewerAndWhitelistCloudFront, Headers: [CloudFront-Forwarded-Proto]}}}}
+  CookieFreeOriginRequestPolicy: {Type: AWS::CloudFront::OriginRequestPolicy, Metadata: {com.aws.cloudformation.Context: {why: 'Strip cookies for router and webhook.'}}, Properties: {OriginRequestPolicyConfig: {Name: !Sub '${AWS::StackName}-cookiefree-origin-req', CookiesConfig: {CookieBehavior: none}, QueryStringsConfig: {QueryStringBehavior: all}, HeadersConfig: {HeaderBehavior: allViewerAndWhitelistCloudFront, Headers: [CloudFront-Forwarded-Proto]}}}}
 
   PolicyInternalAlb: {Type: AWS::ElasticLoadBalancingV2::LoadBalancer, Condition: Serving, Properties: {Scheme: internal, Type: application, Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB], SecurityGroups: [!Ref EdgeAlbSecurityGroup]}}
   PolicyTargetGroup: {Type: AWS::ElasticLoadBalancingV2::TargetGroup, Condition: Serving, Properties: {VpcId: !Ref Vpc, Port: 8080, Protocol: HTTP, TargetType: ip, HealthCheckPath: /healthz}}
@@ -206,7 +208,7 @@ Resources:
     Type: AWS::CloudFront::Distribution
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata: {com.aws.cloudformation.Context: {why: 'AWS-default *.cloudfront.net origin for OAC static verifier UI + VPC Origins.', must: 'Never route static JS or browser cookies to RouterOrigin.'}}
+    Metadata: {com.aws.cloudformation.Context: {why: 'Serve verifier and private APIs on one origin.', must: 'Never route static JS or browser cookies to RouterOrigin.'}}
     Properties:
       DistributionConfig:
         Enabled: true
@@ -269,7 +271,7 @@ Resources:
       Volumes: [{Name: tmp}]
       ContainerDefinitions:
         - {Name: init-tmp, Image: !Sub '${PolicyRepository.RepositoryUri}:${ImageTag}', Essential: false, User: '0:0', ReadonlyRootFilesystem: true, Command: ['-prepare-dir', '/tmp', '-prepare-uid', '65532', '-prepare-gid', '65532'], MountPoints: [{SourceVolume: tmp, ContainerPath: /tmp, ReadOnly: false}], LogConfiguration: {LogDriver: awslogs, Options: {awslogs-group: !Ref PolicyLogs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: cloudpolicy-init}}}
-        - {Name: cloudpolicy, Image: !Sub '${PolicyRepository.RepositoryUri}:${ImageTag}', Essential: true, User: '65532:65532', ReadonlyRootFilesystem: true, DependsOn: [{ContainerName: init-tmp, Condition: SUCCESS}], MountPoints: [{SourceVolume: tmp, ContainerPath: /tmp, ReadOnly: false}], PortMappings: [{ContainerPort: 8080, Protocol: tcp}], Environment: [{Name: DEPLOYMENT_ID, Value: !Ref DeploymentId}, {Name: POLICY_STATE_TABLE, Value: !Ref PolicyStateTable}, {Name: ASSIGNMENTS_TABLE, Value: !Ref AssignmentsTable}], Secrets: [{Name: RHIZOME_CLOUD_POLICY_CONFIG, ValueFrom: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${PolicyConfigParam}'}, {Name: ORIGIN_VERIFY_SECRET, ValueFrom: !Sub '${OriginVerifySecret}:origin_verify_secret::'}, {Name: GOOGLE_CLIENT_SECRET, ValueFrom: !Sub '${PolicySecrets}:google_client_secret::'}, {Name: GITHUB_CLIENT_SECRET, ValueFrom: !Sub '${PolicySecrets}:github_client_secret::'}, {Name: GITHUB_APP_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:github_app_key_pem::'}, {Name: INTERNAL_AUTH_SECRET, ValueFrom: !Sub '${PolicySecrets}:internal_auth_secret::'}, {Name: MASTER_KEY_B64, ValueFrom: !Sub '${PolicySecrets}:master_key_b64::'}, {Name: POLICY_SEED_B64, ValueFrom: !Sub '${PolicySecrets}:policy_seed_b64::'}, {Name: MANIFEST_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:manifest_key_pem::'}, {Name: DELIVERY_GATE_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:delivery_gate_key_pem::'}, !If [HasModelBroker, {Name: BROKER_SEED_B64, ValueFrom: !Sub '${PolicySecrets}:broker_seed_b64::'}, !Ref AWS::NoValue]], LogConfiguration: {LogDriver: awslogs, Options: {awslogs-group: !Ref PolicyLogs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: cloudpolicy}}}
+        - {Name: cloudpolicy, Image: !Sub '${PolicyRepository.RepositoryUri}:${ImageTag}', Essential: true, User: '65532:65532', ReadonlyRootFilesystem: true, DependsOn: [{ContainerName: init-tmp, Condition: SUCCESS}], MountPoints: [{SourceVolume: tmp, ContainerPath: /tmp, ReadOnly: false}], PortMappings: [{ContainerPort: 8080, Protocol: tcp}], Environment: [{Name: WORKSPACE_AUTH, Value: !Ref WorkspaceAuth}, {Name: DEPLOYMENT_ID, Value: !Ref DeploymentId}, {Name: POLICY_STATE_TABLE, Value: !Ref PolicyStateTable}, {Name: ASSIGNMENTS_TABLE, Value: !Ref AssignmentsTable}], Secrets: [{Name: RHIZOME_CLOUD_POLICY_CONFIG, ValueFrom: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${PolicyConfigParam}'}, {Name: ORIGIN_VERIFY_SECRET, ValueFrom: !Sub '${OriginVerifySecret}:origin_verify_secret::'}, !If [Saml, {Name: RHIZOME_CLOUD_SAML_METADATA_XML, ValueFrom: !Sub '${PolicySecrets}:saml_metadata_xml::'}, {Name: GOOGLE_CLIENT_SECRET, ValueFrom: !Sub '${PolicySecrets}:google_client_secret::'}], {Name: GITHUB_CLIENT_SECRET, ValueFrom: !Sub '${PolicySecrets}:github_client_secret::'}, {Name: GITHUB_APP_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:github_app_key_pem::'}, {Name: INTERNAL_AUTH_SECRET, ValueFrom: !Sub '${PolicySecrets}:internal_auth_secret::'}, {Name: MASTER_KEY_B64, ValueFrom: !Sub '${PolicySecrets}:master_key_b64::'}, {Name: POLICY_SEED_B64, ValueFrom: !Sub '${PolicySecrets}:policy_seed_b64::'}, {Name: MANIFEST_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:manifest_key_pem::'}, {Name: DELIVERY_GATE_KEY_PEM, ValueFrom: !Sub '${PolicySecrets}:delivery_gate_key_pem::'}, !If [HasModelBroker, {Name: BROKER_SEED_B64, ValueFrom: !Sub '${PolicySecrets}:broker_seed_b64::'}, !Ref AWS::NoValue]], LogConfiguration: {LogDriver: awslogs, Options: {awslogs-group: !Ref PolicyLogs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: cloudpolicy}}}
   PolicyService: {Type: AWS::ECS::Service, Condition: Serving, DependsOn: PolicyAlbListener, Properties: {Cluster: !Ref Cluster, ServiceName: !Sub '${AWS::StackName}-policy', LaunchType: FARGATE, DesiredCount: 1, DeploymentConfiguration: {MinimumHealthyPercent: 0, MaximumPercent: 100}, TaskDefinition: !Ref PolicyTaskDefinition, NetworkConfiguration: {AwsvpcConfiguration: {AssignPublicIp: DISABLED, Subnets: [!Ref ServiceSubnetA, !Ref ServiceSubnetB], SecurityGroups: [!Ref PolicyServiceSecurityGroup]}}, LoadBalancers: [{ContainerName: cloudpolicy, ContainerPort: 8080, TargetGroupArn: !Ref PolicyTargetGroup}]}}
   RouterTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -295,7 +297,7 @@ Resources:
     Condition: Serving
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata: {com.aws.cloudformation.Context: {why: 'Runs cloudpublisher container on encrypted gp3 EBS in ServiceSubnetA.', must: 'Pinned PublisherAmiId, IMDSv2 hop limit 1, encrypted EBS, zero public IP.'}}
+    Metadata: {com.aws.cloudformation.Context: {why: 'Private publisher on encrypted gp3.', must: 'Pinned PublisherAmiId, IMDSv2 hop limit 1, encrypted EBS, zero public IP.'}}
     Properties:
       InstanceType: t4g.small
       ImageId: !Ref PublisherAmiId
@@ -388,6 +390,7 @@ Resources:
 
 Outputs:
   CloudFrontOrigin: {Value: !Sub 'https://${Distribution.DomainName}'}
+  SamlAcsUrl: {Value: !Sub 'https://${Distribution.DomainName}/auth/saml/acs'}
   GoogleOAuthRedirectUri: {Value: !Sub 'https://${Distribution.DomainName}/auth/google/callback'}
   GitHubAppCallbackUrl: {Value: !Sub 'https://${Distribution.DomainName}/auth/github/callback'}
   GitHubWebhookUrl: {Value: !Sub 'https://${Distribution.DomainName}/webhook'}

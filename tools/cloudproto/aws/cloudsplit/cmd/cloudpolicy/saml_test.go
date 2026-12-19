@@ -190,6 +190,7 @@ func (r loginRequest) responseXML() string {
 <saml:AudienceRestriction><saml:Audience>%[7]s</saml:Audience></saml:AudienceRestriction>
 </saml:Conditions>
 <saml:AuthnStatement AuthnInstant="%[3]s"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
+<saml:AttributeStatement><saml:Attribute Name="rhizomeSubject"><saml:AttributeValue>4780549b-1bfc-4bd3-8d8c-b5ecaa8ff826</saml:AttributeValue></saml:Attribute></saml:AttributeStatement>
 </saml:Assertion></samlp:Response>`, r.id, testACS, now.Format(time.RFC3339), testIssuer, now.Add(5*time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339), testOrigin)
 }
 
@@ -286,6 +287,9 @@ func TestSAMLRejectsInvalidResponses(t *testing.T) {
 		{"recipient", "Recipient=\"", "Recipient=\"wrong-"},
 		{"destination", "Destination=\"", "Destination=\"wrong-"},
 		{"audience", ">" + testOrigin + "<", ">" + testOrigin + "/<"},
+		{"missing stable id", "rhizomeSubject", "other"},
+		{"email as stable id", "4780549b-1bfc-4bd3-8d8c-b5ecaa8ff826", "user@atomicobject.com"},
+		{"ambiguous id", "</saml:Attribute>", "<saml:AttributeValue>4780549b-1bfc-4bd3-8d8c-b5ecaa8ff826</saml:AttributeValue></saml:Attribute>"},
 		{"domain", "User@AtomicObject.com", "user@atomicobject.com.example"},
 		{"malformed email", "User@AtomicObject.com", "user@other@atomicobject.com"},
 		{"format", "emailAddress", "persistent"},
@@ -352,4 +356,27 @@ func TestSAMLConcurrentReplay(t *testing.T) {
 	next := startLogin(t, h)
 	reused := strings.Replace(next.responseXML(), `ID="a`+next.id+`"`, `ID="a`+r.id+`"`, 1)
 	serve(t, h, edgeRequest("/auth/saml/acs", next.cookie, next.form(idp.sign(t, reused, false))), 403)
+}
+
+func TestSAMLSubjectSurvivesRenameButNotEmailReassignment(t *testing.T) {
+	idp := newTestIDP(t)
+	g, err := newGoogleSAML(testOrigin, idp.metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := func(request, old, replacement string) string {
+		raw := loginRequest{id: request}.responseXML()
+		xml := strings.Replace(raw, old, replacement, 1)
+		session, err := g.Verify(request, base64.StdEncoding.EncodeToString([]byte(idp.sign(t, xml, false))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session.Subject
+	}
+	original := login("req1", "User@", "User@")
+	renamed := login("req2", "User@", "Renamed@")
+	reassigned := login("req3", "4780549b", "ca75aa81")
+	if original != renamed || original == reassigned {
+		t.Fatal("GitHub link identity must follow the signed Workspace identifier")
+	}
 }

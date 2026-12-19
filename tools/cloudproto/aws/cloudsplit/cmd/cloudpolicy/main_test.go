@@ -558,7 +558,26 @@ func TestLoadConfigRejectsAllInlineSecretsInDeployedSSMConfig(t *testing.T) {
 	t.Setenv("INTERNAL_AUTH_SECRET", "env-internal")
 
 	idp := newTestIDP(t)
+	t.Setenv("GOOGLE_CLIENT_SECRET", "")
+	t.Setenv("WORKSPACE_AUTH", "saml")
 	t.Setenv("RHIZOME_CLOUD_SAML_METADATA_XML", idp.metadata)
+	t.Run("legacy OIDC and no fallback", func(t *testing.T) {
+		if err := os.Unsetenv("RHIZOME_CLOUD_SAML_METADATA_XML"); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Setenv("RHIZOME_CLOUD_SAML_METADATA_XML", idp.metadata)
+		t.Setenv("GOOGLE_CLIENT_SECRET", "fixture")
+		t.Setenv("RHIZOME_CLOUD_POLICY_CONFIG", `{"origin":"https://d1.cloudfront.net","assignments_table":"assignments","bundle_digest":"digest","google_client_id":"legacy"}`)
+		if _, err := loadConfig(""); err == nil {
+			t.Fatal("SAML fell back to OIDC")
+		}
+		for _, mode := range []string{"", "oidc"} {
+			t.Setenv("WORKSPACE_AUTH", mode)
+			if cfg, err := loadConfig(""); err != nil || cfg.saml != nil {
+				t.Fatalf("legacy OIDC mode %q failed: %v", mode, err)
+			}
+		}
+	})
 	baseRaw, _ := json.Marshal(baseCfg)
 	t.Setenv("RHIZOME_CLOUD_POLICY_CONFIG", string(baseRaw))
 	if _, err := loadConfig(""); err != nil {
