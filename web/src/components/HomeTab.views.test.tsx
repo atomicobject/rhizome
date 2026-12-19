@@ -171,6 +171,34 @@ describe("mounted collection defaults", () => {
     );
   });
 
+  it("does not mount workspace Home for a type URL while its slug is unresolved", async () => {
+    const pending = deferredReply<OntologySummaryResponse>();
+    http.on("GET", "/api/v1/ontology/summary", () => pending.promise);
+    http.json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 });
+    http.json("GET", "/api/v1/views", { views: [], targets: [] });
+    const location = parseNotesLocation("/notes/concept", "?presentation=kb.concepts", "");
+
+    const { queryClient } = renderWithQueryClient(
+      <HomeTab
+        summary={null}
+        selection={location.selection}
+        selectedType={null}
+        location={location}
+        editSession={{ session: null, replaceOps: async () => undefined, vaultKey: "vault" }}
+        onOpenNote={vi.fn()}
+        onSelectCollection={vi.fn()}
+        onStageOps={async () => undefined}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.views.catalog())?.status).toBe("success"),
+    );
+    expect(screen.getByText("Loading views…")).toBeInTheDocument();
+    expect(http.count("GET", "/api/v1/ontology/types/__all__")).toBe(0);
+    expect(http.count("POST", "/api/v1/graphql")).toBe(0);
+  });
+
   it("waits for the summary before migrating an interface's legacy preference", async () => {
     const preferences = preferenceServer(http);
     const pending = deferredReply<OntologySummaryResponse>();

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { graphql, typedRootCoverage, useGraphQL } from "@rhizome/kit";
+import { graphql, responseGeneration, typedRootCoverage, useGraphQL } from "@rhizome/kit";
 import {
   citations,
   coverage,
@@ -76,7 +76,7 @@ export function useKnowledge() {
 export function useSavedAnalysis() {
   return useQuery({ queryKey: ["ao-kb", "saved-analysis"], queryFn: () => readSavedAnalysis() });
 }
-const coverageCache = new WeakMap<Knowledge, Map<string, Coverage>>();
+const coverageCache = new WeakMap<Knowledge, { generation?: string; rows: Map<string, Coverage> }>();
 
 /** Origin-citation coverage for `rows` (every loaded claim by default). */
 export function useCoverage(
@@ -85,7 +85,8 @@ export function useCoverage(
   keepPrevious = false,
 ) {
   const selected = rows ?? [];
-  const dataKey = data ? objectKey(data) : undefined;
+  const generation = responseGeneration(data);
+  const dataKey = data ? `${objectKey(data)}:${generation ?? ""}` : undefined;
   const keyPaths = canonicalEvidencePaths(selected.map((a) => a.path));
   return useQuery({
     queryKey: ["ao-kb", "origin-coverage", dataKey, keyPaths],
@@ -94,12 +95,23 @@ export function useCoverage(
       ? (previous, previousQuery) =>
           previousQuery?.queryKey[2] === dataKey ? previous : undefined
       : undefined,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client, queryKey }) => {
       if (!data) return new Map<string, Coverage>();
-      let cache = coverageCache.get(data);
-      if (!cache) coverageCache.set(data, (cache = new Map()));
-      const seen = new Set<string>();
-      const uniqueRows = selected.filter((a) => !seen.has(a.path) && !!seen.add(a.path));
+      // Only new windows in this generation may reuse coverage. Refetches
+      // must reread passages even if the claim and source rows are equal.
+      const state = client.getQueryState(queryKey);
+      let entry = coverageCache.get(data);
+      if (
+        !entry ||
+        entry.generation !== generation ||
+        state?.isInvalidated ||
+        state?.data !== undefined
+      ) {
+        entry = { generation, rows: new Map() };
+        coverageCache.set(data, entry);
+      }
+      const cache = entry.rows;
+      const uniqueRows = [...new Map(selected.map((a) => [a.path, a])).values()];
       const missing = uniqueRows.filter((a) => !cache.has(a.path));
       if (missing.length) {
         // Many claims cite the same source file, so each file is fetched once per pass.

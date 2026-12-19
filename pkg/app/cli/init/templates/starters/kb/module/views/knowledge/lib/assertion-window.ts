@@ -102,5 +102,5 @@ export function windowDisclosure(total: number, visibleCount: number, limited: b
   const totalText = total.toLocaleString("en-US");
   if (!limited) return `Showing all ${totalText} assertions.`;
   const shownText = visibleCount.toLocaleString("en-US");
-  return `Showing ${shownText} of ${totalText} assertions. Search and filters cover all ${totalText}; expand for browser Find or printing with all citations.`;
+  return `Showing ${shownText} of ${totalText} assertions. Search and filters cover all ${totalText}. Choose Show all to use browser Find or print every citation.`;
 }

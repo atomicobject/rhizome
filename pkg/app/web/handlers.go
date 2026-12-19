@@ -207,6 +207,10 @@ func (s *Server) handleOntologyTypes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setGenerationHeader(w, generation)
+	// The summary omits an empty types slice, but this endpoint returns an array for a schema.
+	if resp.SchemaPresent && resp.Types == nil {
+		resp.Types = []OntologyTypeSummary{}
+	}
 	writeJSON(w, http.StatusOK, resp.Types)
 }
 

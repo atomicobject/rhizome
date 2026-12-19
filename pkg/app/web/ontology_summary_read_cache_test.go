@@ -271,3 +271,21 @@ func TestOntologySummaryReadCache_InvalidatesAndBypassesOnSchemaChangeAndUnstabl
 		require.EqualValues(t, 2, srv.reads.Metrics().Queries[hash].Executions, "the write moved the generation")
 	})
 }
+
+func TestOntologyTypesPreservesEmptyArrayAfterSummaryRead(t *testing.T) {
+	fixture := prepareOntologyFixtureVault(t)
+	schemaPath := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	require.NoError(t, os.WriteFile(schemaPath, []byte("enum ReviewState { OPEN CLOSED }\n"), 0o644))
+	_, err := ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
+	require.NoError(t, err)
+	srv := newFixtureServer(t, fixture, &Runtime{IntelStore: fixture.intelStore})
+	summary, err := srv.ontologySummary(t.Context())
+	require.NoError(t, err)
+	require.True(t, summary.SchemaPresent)
+	require.Equal(t, []OntologyTypeSummary{}, summary.Types)
+	getSummaryHTTP(t, srv)
+	rec := httptest.NewRecorder()
+	srv.handleOntologyTypes(rec, newApplicationRequest(http.MethodGet, "/api/v1/ontology/types", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, "[]", rec.Body.String())
+}

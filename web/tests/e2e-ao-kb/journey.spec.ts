@@ -547,6 +547,13 @@ test("large AO KB Assertions list bounds initial DOM, expands with keyboard focu
   await expect(rows).toHaveCount(67);
   await expect(rows.nth(40).getByRole("link").first()).toBeFocused();
 
+  await f.getByLabel("Concept", { exact: true }).selectOption("concepts/self-service.md");
+  await expect(pager).toHaveCount(0);
+  await f.getByRole("button", { name: "Clear filters" }).first().click();
+  await expect(rows).toHaveCount(40);
+  await showAll.click();
+  await expect(rows).toHaveCount(67);
+
   const collapse = pager.getByRole("button", { name: "Show first 40" });
   await collapse.focus();
   await page.keyboard.press("Enter");

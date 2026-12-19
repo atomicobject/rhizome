@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { graphql, readNodes, typedRootCoverage } from "@rhizome/kit";
+import { graphql, responseGeneration, readNodes, typedRootCoverage } from "@rhizome/kit";
 import { noteRef } from "./lib/queries.ts";
 import { readOriginCoverage } from "./lib/origin-coverage.ts";
 import { canonicalEvidencePaths } from "./lib/assertion-window.ts";
@@ -82,7 +82,7 @@ async function readList(concepts: boolean, searchBody: boolean, signal: AbortSig
     "... on Assertion { path connectionsSection { workspace { fields { name values } } } }",
     signal,
   );
-  const data = { assertion, source, concept };
+  const data = { assertion, source, concept, generation: responseGeneration(indexed) };
   if (concepts) return { data, edges: [], incomplete };
 
   // Keep every kind in the resolver so a shared id or slug stays ambiguous.
@@ -132,7 +132,7 @@ export function useListEvidence(
               ? previous
               : undefined
         : undefined,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client, queryKey }) => {
       if (pair) {
         const claims = selected.map((a) => ({ ...a }));
         await details(
@@ -153,10 +153,15 @@ export function useListEvidence(
         return { pair: { current: claims[0], replaced: claims[1] }, source };
       }
 
+      const state = client.getQueryState(queryKey);
       let cache = tableEvidenceCache.get(data);
-      if (!cache) tableEvidenceCache.set(data, (cache = new Map()));
-      const seen = new Set<string>();
-      const uniqueRows = selected.filter((a) => !seen.has(a.path) && !!seen.add(a.path));
+      // Expansion has a new query key. A refetch of an existing window must
+      // recheck citations even when the list fields are unchanged.
+      if (!cache || state?.isInvalidated || state?.data !== undefined) {
+        cache = new Map();
+        tableEvidenceCache.set(data, cache);
+      }
+      const uniqueRows = [...new Map(selected.map((a) => [a.path, a])).values()];
       const missing = uniqueRows.filter((a) => !cache.has(a.path));
       if (missing.length) {
         const claims = missing.map((a) => ({ ...a }));
@@ -176,6 +181,7 @@ export function useListEvidence(
         }
         await details([...located], "... on Source { path content }", signal);
         const computed = await readOriginCoverage(claims, source, undefined, signal);
+        signal.throwIfAborted();
         for (const a of claims) {
           cache.set(a.path, {
             count: a.sourcesSection?.citations.length ?? 0,

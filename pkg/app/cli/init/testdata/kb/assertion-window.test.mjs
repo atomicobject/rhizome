@@ -101,7 +101,7 @@ test("canonicalEvidencePaths and assertionScopeKey prevent cache collisions and 
 
   assert.match(
     windowDisclosure(3958, 40, true),
-    /Showing 40 of 3,958 assertions\. Search and filters cover all 3,958; expand for browser Find or printing with all citations\./,
+    /Showing 40 of 3,958 assertions\. Search and filters cover all 3,958\. Choose Show all to use browser Find or print every citation\./,
   );
   assert.equal(windowDisclosure(3958, 3958, false), "Showing all 3,958 assertions.");
 });

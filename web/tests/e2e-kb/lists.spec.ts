@@ -5,6 +5,7 @@ type BulkOptions = {
   count: number;
   withReplacement?: boolean;
   shouldFailReadNodes?: () => boolean;
+  omitCitations?: () => boolean;
 };
 
 function makeBulkAssertions(count: number, withReplacement = false) {
@@ -117,16 +118,17 @@ async function routeBulkAssertions(page: Page, options: BulkOptions) {
               node: {
                 path: row.path,
                 content: row.content,
-                sourcesSection: row.hasSources
-                  ? {
-                      citations: [
-                        {
-                          recordedLink: "[[sources/audit-notes.md]]",
-                          sources: [{ path: "sources/audit-notes.md" }],
-                        },
-                      ],
-                    }
-                  : null,
+                sourcesSection:
+                  row.hasSources && !options.omitCitations?.()
+                    ? {
+                        citations: [
+                          {
+                            recordedLink: "[[sources/audit-notes.md]]",
+                            sources: [{ path: "sources/audit-notes.md" }],
+                          },
+                        ],
+                      }
+                    : null,
               },
               error: null,
             };
@@ -286,6 +288,13 @@ test("large Assertions list bounds initial DOM and citation reads while preservi
   await expect(rows).toHaveCount(40);
   await expect(pager).toBeVisible();
 
+  await pager.getByRole("button", { name: "Show all 95 assertions" }).click();
+  await expect(rows).toHaveCount(95);
+  await view.getByRole("combobox", { name: "Topic" }).selectOption("concepts/order-intake.md");
+  await expect(rows).toHaveCount(1);
+  await view.getByRole("button", { name: "Clear filters" }).first().click();
+  await expect(rows).toHaveCount(40);
+
   // Changing sort resets an expanded list to 40, and coverage sorting reads all matching assertions globally.
   await pager.getByRole("button", { name: "Show all 95 assertions" }).click();
   await expect(rows).toHaveCount(95);
@@ -296,6 +305,48 @@ test("large Assertions list bounds initial DOM and citation reads while preservi
 
   expect(errors).toEqual([]);
 });
+
+for (const failedExpansion of [false, true]) {
+  test(`refresh rechecks citations after ${failedExpansion ? "a failed expansion" : "the initial page"} with unchanged list fields`, async ({
+    page,
+  }) => {
+    let omitCitations = false;
+    let fail = false;
+    await routeBulkAssertions(page, {
+      count: 94,
+      omitCitations: () => omitCitations,
+      shouldFailReadNodes: () => fail,
+    });
+    await page.goto(list("assertion"));
+    const view = content(page);
+    const row = view.locator(".ak-table tbody tr").filter({ hasText: "Bulk claim 084" });
+    await expect(row).toContainText("Document only");
+
+    if (failedExpansion) {
+      fail = true;
+      await view.getByRole("button", { name: "Show all 95 assertions" }).click();
+      await expect(view.getByRole("alert")).toContainText("Simulated citation read outage", {
+        timeout: 15000,
+      });
+      fail = false;
+    }
+
+    omitCitations = true;
+    await page
+      .locator("main iframe:not(.panel-frame)")
+      .first()
+      .evaluate((element) => {
+        if (!(element instanceof HTMLIFrameElement) || !element.contentWindow)
+          throw new Error("Missing KB frame");
+
+        element.contentWindow.postMessage(
+          { type: "rhizome:event", event: "stream.reconnected" },
+          location.origin,
+        );
+      });
+    await expect(row).toContainText("No source");
+  });
+}
 
 test("large Assertions list surfaces citation errors with Retry and keeps comparison panels scoped to their pair", async ({
   page,

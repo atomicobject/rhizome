@@ -277,6 +277,10 @@ function Table({
     sortDirection: direction,
   });
   const [windowState, setWindowState] = useState({ scope: scopeKey, limit: ASSERTIONS_PAGE_SIZE });
+  // Forget the previous expansion even if clearing a filter later restores that scope.
+  if (windowState.scope !== scopeKey) {
+    setWindowState({ scope: scopeKey, limit: ASSERTIONS_PAGE_SIZE });
+  }
   const limit = windowState.scope === scopeKey ? windowState.limit : ASSERTIONS_PAGE_SIZE;
   const [printing, setPrinting] = useState(false);
   useEffect(() => {

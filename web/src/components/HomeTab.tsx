@@ -143,10 +143,16 @@ export const HomeTab = memo(function HomeTab({
 
   const shownTarget = target ?? fallback;
 
+  // A type URL has a slug before the summary can resolve its name. Mounting
+  // Home in that interval would fetch unrelated note bodies.
+  const resolvingType = selection.kind === "type" && !summary && !summaryQuery.isError;
+
   const selectionState = useViewSelection({
     // Until the summary loads, an interface still looks like a type, so wait to
     // fall back (and migrate legacy preferences) until the kind is known.
-    target: target ?? (catalogQuery.data && (summary || !realType) ? fallback : null),
+    target: resolvingType
+      ? null
+      : (target ?? (catalogQuery.data && (summary || !realType) ? fallback : null)),
     views: catalogQuery.data?.views,
     explicit: location.presentation,
     vaultKey: editSession.vaultKey ?? null,
@@ -249,7 +255,8 @@ export const HomeTab = memo(function HomeTab({
 
   const loadingViews =
     (!catalogQuery.data && !catalogQuery.isError) ||
-    Boolean((realType || group) && !summary && !summaryQuery.isError) ||
+    resolvingType ||
+    Boolean(group && !summary && !summaryQuery.isError) ||
     (selectionState.loading && !location.presentation);
 
   if (!loadingViews)
