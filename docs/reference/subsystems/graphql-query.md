@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for the typed GraphQL query layer: SDL-driven execution, SQLite pushdown, and saved query recipes."
 reference-kind: guide
-last-verified: 2026-12-06
+last-verified: 2026-12-19
 code-paths:
   - pkg/ontology/query
   - pkg/ontology/pushdown

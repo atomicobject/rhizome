@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints, invariants, and review checklist for pkg/notemeta — the provider-aware raw-note metadata index and NoteSourceSnapshot contract."
 reference-kind: guide
-last-verified: 2026-10-21
+last-verified: 2026-12-19
 code-paths:
   - pkg/notemeta
 tags: [subsystem/notemeta]

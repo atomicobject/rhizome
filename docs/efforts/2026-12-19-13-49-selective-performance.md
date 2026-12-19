@@ -99,7 +99,9 @@ The header response went from 989,984 bytes to 1,034 bytes. Repeated summary rea
 | Round | Reviewer | Verdict | Findings | Head under review |
 | --- | --- | --- | --- | --- |
 | 1 | sol-loop with Codex GPT-6.3 Astra Max | Changes | S1 and S2 should fix. S3 minor. | 0bcc1d75f plus working tree 36634ffc5 |
-| 2 | sol-loop with Codex GPT-6.3 Astra Max | Approved | S1, S2 and S3 resolved. No new findings. | 81ba8db06 behavior diff |
+| 2 | sol-loop with Codex GPT-6.3 Astra Max | Approved | S1, S2 and S3 resolved. No new findings. | 81ba8db06 behavior diff, rebased as cc931b99e |
+| 1 | Greptile | 5/5 | No findings. | 8607468b7 |
+| 2 | Greptile | 4/5 | Updated verification dates for the query, indexing and note metadata guides. | 9c59b1adb |
 
 S1 invalidates cached evidence after failed expansion. S2 resets the 40-row limit through a filter round trip. S3 preserves the empty types array for a schema with no navigable types. Both reviews were read-only. Usage was unavailable. The PR records the final Greptile and CI results.
 
