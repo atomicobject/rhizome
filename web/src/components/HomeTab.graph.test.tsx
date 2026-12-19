@@ -252,6 +252,9 @@ describe("Home graph reads", () => {
     expect(await screen.findByText("No graph data yet")).toBeVisible();
     expect(http.count("GET", "/api/v1/graphs/global")).toBe(2);
     expect(http.count("GET", `/api/v1/ontology/types/${selectedType}`)).toBe(1);
+    expect(
+      http.requests("GET", `/api/v1/ontology/types/${selectedType}`)[0]?.query.get("notes"),
+    ).toBeNull();
   });
 
   it("surfaces a validation transport failure on the Problems home", async () => {

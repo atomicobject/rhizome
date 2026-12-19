@@ -25,6 +25,7 @@ type ReadStore interface {
 	GetOntologySchemaState(context.Context) (semdb.OntologySchemaState, error)
 	OntologyTypesByPaths(context.Context, []string) (map[string]semdb.OntologyNoteTypeRow, error)
 	OntologyPathsByType(context.Context, string, int) ([]string, error)
+	OntologyNoteTypeCounts(context.Context, string, string, int) (int, int, bool, error)
 	OntologyNeighborhood(context.Context, readmodel.NeighborhoodQuery) ([]semdb.OntologyEdgeRow, error)
 	AllOntologyNodes(context.Context) ([]readmodel.NodeRow, error)
 	OntologyNodesByIDs(context.Context, []string) (map[string]readmodel.NodeRow, error)

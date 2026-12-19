@@ -37,7 +37,7 @@ import { StatusMark, statusWordTone } from "./StatusMark";
 import { useTypeLabel } from "./typeLabels";
 import {
   useOntologySummaryQuery,
-  useOntologyTypeQuery,
+  useOntologyTypeMetadataQuery,
   useViewExecutionQuery,
 } from "./useNotesQueries";
 import { queryKeys } from "../api/queryKeys";
@@ -327,7 +327,7 @@ function ReverseRecords({
   const typeLabel = useTypeLabel();
   const session = editSession ?? null;
   const sourceName = source.type || source.interface;
-  const typeQuery = useOntologyTypeQuery(sourceName, session);
+  const typeQuery = useOntologyTypeMetadataQuery(sourceName, session);
   const summary = useOntologySummaryQuery().data;
   const doc = typeQuery.data?.type?.fields?.find((item) => item.name === field);
   const target = doc?.typeName;

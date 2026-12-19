@@ -873,9 +873,15 @@ export function getOntologySummary(options: RequestOptions = {}) {
   return fetchJSON<OntologySummaryResponse>("/api/v1/ontology/summary", requestInit(options));
 }
 
-export function getOntologyType(name: string, options: PublicReadOptions = {}) {
+type OntologyTypeReadOptions = PublicReadOptions & {
+  notes?: "none";
+};
+
+export function getOntologyType(name: string, options: OntologyTypeReadOptions = {}) {
+  const query = options.notes === "none" ? "?notes=none" : "";
+
   return stagedRead<OntologyTypeResponse>(
-    `/api/v1/ontology/types/${encodeURIComponent(name)}`,
+    `/api/v1/ontology/types/${encodeURIComponent(name)}${query}`,
     options,
   );
 }

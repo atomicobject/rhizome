@@ -610,9 +610,25 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 // ontologyTypeDoc answers `?notes=none`: the type documentation and indexed
 // counts without per-note enrichment or the rendered authoring guide.
 func (s *Server) ontologyTypeDoc(ctx context.Context, typeName string, overlay *noderead.ReadOverlay) (OntologyTypeResponse, error) {
-	_, _, result, err := s.ontologyTypeInstances(ctx, typeName, overlay)
+	_, defs, err := s.ontologyContext()
 	if err != nil {
 		return OntologyTypeResponse{}, err
+	}
+	store := s.runtime.Intel()
+	if store == nil {
+		return OntologyTypeResponse{}, nil
+	}
+	var schema *ontoschema.Schema
+	if defs != nil {
+		schema = defs.schema
+	}
+	nodeScope := noderead.NewService(s.vaultDef(), s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{ReadOverlay: overlay})
+	result, err := nodeScope.TypeDoc(ctx, typeName)
+	if err != nil {
+		return OntologyTypeResponse{}, err
+	}
+	if result.TypeDoc == nil && typeName != pseudoTypeAll && typeName != pseudoTypeIssues && typeName != pseudoTypeUntyped {
+		return OntologyTypeResponse{}, fmt.Errorf("unknown ontology type %q", typeName)
 	}
 	return OntologyTypeResponse{Type: result.TypeDoc, Count: result.Count, IssueCount: result.IssueCount}, nil
 }

@@ -648,6 +648,7 @@ describe("api client", () => {
     await searchNotes("spec", { type: "Spec", limit: 11 });
     await getOntologySummary();
     await getOntologyType("Spec");
+    await getOntologyType("Spec", { notes: "none" });
     await getOntologyAtlas();
     await getGlobalGraph({ notesOnly: true });
     await getLocalGraph("docs/spec.md", 25, { diagnostics: true });
@@ -661,10 +662,42 @@ describe("api client", () => {
       ["/api/v1/search/notes?q=spec&limit=11&offset=0&type=Spec", undefined],
       ["/api/v1/ontology/summary", undefined],
       ["/api/v1/ontology/types/Spec", undefined],
+      ["/api/v1/ontology/types/Spec?notes=none", undefined],
       ["/api/v1/ontology/atlas", undefined],
       ["/api/v1/graphs/global?notesOnly=true", undefined],
       ["/api/v1/graphs/local?limit=25&path=docs%2Fspec.md&diagnostics=true", undefined],
     ]);
+  });
+
+  it("posts staged edit session snapshot on metadata-only ontology type reads", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: vi.fn().mockResolvedValue({ count: 2 }),
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getOntologyType("Spec", {
+      notes: "none",
+      editSession: {
+        sessionId: "sess-1",
+        revision: 3,
+        status: "dirty",
+        hasUncommittedChanges: true,
+        ops: [],
+        baseFingerprints: {},
+        baseDocuments: [],
+      },
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/ontology/types/Spec?notes=none",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining('"sessionId":"sess-1"'),
+      }),
+    );
   });
 
   it("routes configured view helpers through public v1 endpoints", async () => {

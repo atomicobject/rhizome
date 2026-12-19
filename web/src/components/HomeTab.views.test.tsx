@@ -1,6 +1,12 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { OntologySummaryResponse, ViewCatalog, ViewCatalogEntry } from "../api/types";
+import { queryKeys } from "../api/queryKeys";
+import type {
+  OntologyEditSessionResponse,
+  OntologySummaryResponse,
+  ViewCatalog,
+  ViewCatalogEntry,
+} from "../api/types";
 import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { HomeTab } from "./HomeTab";
@@ -257,8 +263,179 @@ describe("mounted collection defaults", () => {
     await waitFor(() =>
       expect(http.count("GET", "/api/v1/ontology/types/Story")).toBeGreaterThan(0),
     );
+    expect(
+      http
+        .requests("GET", "/api/v1/ontology/types/Story")
+        .every((req) => req.query.get("notes") === "none"),
+    ).toBe(true);
     expect(screen.queryByText("avg links")).toBeNull();
     expect(screen.queryByText("notes")).toBeNull();
+  });
+
+  it("uses ?notes=none for non-overview headers with distinct staged keys and full Overview reads", async () => {
+    window.localStorage.clear();
+    registerReads();
+    http.json("GET", "/api/v1/graphs/global", { nodes: [], edges: [], truncated: false });
+
+    const briefing: ViewCatalogEntry = {
+      ...custom,
+      id: "type.briefing",
+      name: "Briefing",
+      mount: { kind: "type", type: "Story" },
+      definition: {
+        ...custom.definition,
+        id: "type.briefing",
+        mount: { kind: "type", type: "Story" },
+      },
+    };
+
+    http.json("GET", "/api/v1/views", {
+      views: [briefing],
+      targets: [
+        {
+          kind: "type",
+          name: "Story",
+          defaultChoiceId: "briefing",
+          choices: [
+            { id: "briefing", name: "Briefing", renderer: "custom", viewId: briefing.id },
+            { id: "builtin:overview", name: "Overview", renderer: "overview" },
+          ],
+        },
+      ],
+    });
+
+    let metadataVersion = 1;
+    http
+      .on(
+        "GET",
+        "/api/v1/ontology/types/Story",
+        () =>
+          jsonReply({
+            type: {
+              name: "Story",
+              label: "Story",
+              pluralLabel: metadataVersion === 1 ? "Stories" : "Stories Updated",
+              description: "User stories",
+            },
+            count: metadataVersion === 1 ? 2 : 3,
+          }),
+        { when: (req) => req.query.get("notes") === "none" },
+      )
+      .on(
+        "POST",
+        "/api/v1/ontology/types/Story",
+        () =>
+          jsonReply({
+            type: {
+              name: "Story",
+              label: "Story",
+              pluralLabel: "Stories Staged",
+              description: "User stories",
+            },
+            count: 4,
+          }),
+        { when: (req) => req.query.get("notes") === "none" },
+      )
+      .on(
+        "GET",
+        "/api/v1/ontology/types/Story",
+        () =>
+          jsonReply({
+            type: {
+              name: "Story",
+              label: "Story",
+              pluralLabel: "Stories",
+              description: "User stories",
+            },
+            count: 2,
+            notes: [
+              { path: "stories/a.md", title: "Story Alpha", relationCount: 4, hasIssues: false },
+              { path: "stories/b.md", title: "Story Beta", relationCount: 2, hasIssues: false },
+            ],
+          }),
+        { when: (req) => !req.query.has("notes") },
+      );
+
+    const location = parseNotesLocation("/notes/story", "", "");
+
+    const renderTab = (session: OntologyEditSessionResponse | null) => (
+      <HomeTab
+        summary={{ ...summary, types: [{ name: "Story", count: 2 }] }}
+        selection={location.selection}
+        selectedType="Story"
+        location={location}
+        editSession={{ session, replaceOps: async () => undefined, vaultKey: "vault" }}
+        onOpenNote={vi.fn()}
+        onSelectCollection={vi.fn()}
+        onStageOps={async () => undefined}
+      />
+    );
+
+    const { rerender, queryClient } = renderWithQueryClient(renderTab(null));
+    await screen.findByRole("heading", { name: "Stories" });
+
+    // Non-overview collection view sends only ?notes=none, never full notes.
+    expect(
+      http.requests("GET", "/api/v1/ontology/types/Story").map((req) => req.query.get("notes")),
+    ).toEqual(["none"]);
+
+    // Staged edit session posts to ?notes=none under a distinct staged key.
+    const stagedSession: OntologyEditSessionResponse = {
+      sessionId: "story-session",
+      revision: 1,
+      status: "dirty",
+      hasUncommittedChanges: true,
+      createdAt: "2026-12-19T00:00:00Z",
+      updatedAt: "2026-12-19T00:00:00Z",
+      ops: [],
+    };
+
+    rerender(renderTab(stagedSession));
+    await screen.findByRole("heading", { name: "Stories Staged" });
+    expect(
+      http.requests("POST", "/api/v1/ontology/types/Story").map((req) => req.query.get("notes")),
+    ).toEqual(["none"]);
+
+    // Return to committed state and switch to Overview: full read is fetched without cache collision.
+    rerender(renderTab(null));
+    await screen.findByRole("heading", { name: "Stories" });
+    fireEvent.click(viewSegment("Overview"));
+    expect(await screen.findByText("Story Alpha")).toBeVisible();
+    expect(screen.getByText("avg links").closest(".view-header__fact")).toHaveTextContent(
+      "3 avg links",
+    );
+    expect(
+      http.requests("GET", "/api/v1/ontology/types/Story").filter((req) => !req.query.has("notes"))
+        .length,
+    ).toBe(1);
+
+    // Prefix invalidation on queryKeys.ontology.type("Story") invalidates both metadata and full keys.
+    const fullBefore = http
+      .requests("GET", "/api/v1/ontology/types/Story")
+      .filter((req) => !req.query.has("notes")).length;
+
+    const metaBefore = http
+      .requests("GET", "/api/v1/ontology/types/Story")
+      .filter((req) => req.query.get("notes") === "none").length;
+
+    metadataVersion = 2;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.ontology.type("Story") });
+    });
+    await waitFor(() =>
+      expect(
+        http
+          .requests("GET", "/api/v1/ontology/types/Story")
+          .filter((req) => !req.query.has("notes")).length,
+      ).toBe(fullBefore + 1),
+    );
+    fireEvent.click(viewSegment("Briefing"));
+    await screen.findByRole("heading", { name: "Stories Updated" });
+    expect(
+      http
+        .requests("GET", "/api/v1/ontology/types/Story")
+        .filter((req) => req.query.get("notes") === "none").length,
+    ).toBe(metaBefore + 1);
   });
 
   it("explains a summary failure on a group overview and retries", async () => {

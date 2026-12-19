@@ -319,6 +319,11 @@ describe("ConfiguredView type collections", () => {
     expect(await within(reverse).findByRole("button", { name: "Effort one" })).toBeVisible();
     expect(reverse).toHaveTextContent("In flight");
     expect(reverse).toHaveTextContent("2 more");
+    expect(
+      http
+        .requests("GET", "/api/v1/ontology/types/ProductSpec")
+        .every((request) => request.query.get("notes") === "none"),
+    ).toBe(true);
   });
 
   it("lists the records linking through an inbound neighbor field from the row's card execution", async () => {
