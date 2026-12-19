@@ -8,6 +8,7 @@ status: complete
 summary: "Accept signed Google Workspace SAML responses and stage the manual deployment."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-e2e-deployment|SPEC-0153]]"]
 closed-at: "2026-12-19T12:37:07Z"
+pull-requests: ["#269"]
 ---
 
 # Rhizome Cloud Workspace SAML
