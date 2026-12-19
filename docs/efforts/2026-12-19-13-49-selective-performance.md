@@ -8,6 +8,7 @@ status: complete
 summary: "Defer unnecessary graph and metadata reads, filter before hydration, and bound work before visible results."
 governing-specs: ["[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]","[[docs/specs/experience/ao-kb-knowledge-site|SPEC-0135]]","[[docs/specs/technical/experiences|SPEC-0136]]","[[docs/specs/technical/format-neutral-embedded-nodes-and-ao-kb-adoption|SPEC-0133]]"]
 closed-at: "2026-12-19T20:12:36Z"
+pull-requests: ["#271"]
 ---
 
 # Reduce indexing, query, and view latency
