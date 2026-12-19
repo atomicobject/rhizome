@@ -203,7 +203,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	p := r.URL.Path
 	if strings.HasPrefix(p, "/auth/") {
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		limit := int64(4096)
+		if p == cloudauth.SAMLACS && r.Method == http.MethodPost {
+			limit = 128 << 10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if p == "/auth/logout" && r.Method == http.MethodPost {
 			// Serialize logout with DeliveryGate unwrap to prevent split-send races.
 			s.gateMu.Lock()

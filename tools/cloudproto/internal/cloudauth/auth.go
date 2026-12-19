@@ -16,7 +16,15 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ghsource"
 )
 
+// SAML is supplied by the split policy service. Legacy servers use Google OIDC.
+type SAML interface {
+	Issuer() string
+	Start(relayState string) (location, requestID string, err error)
+	Verify(requestID, response string) (Session, error)
+}
+
 type Config struct {
+	SAML                               SAML
 	Origin, Dir                        string
 	GoogleClientID, GoogleClientSecret string
 	GitHubClientID, GitHubClientSecret string
@@ -36,6 +44,7 @@ type Session struct {
 }
 
 const (
+	SAMLACS     = "/auth/saml/acs"
 	cookieName  = "__Host-rzm-cloud"
 	google      = "/auth/google"
 	github      = "/auth/github"
@@ -47,8 +56,8 @@ const (
 var errDenied = errors.New("authentication required")
 
 type flow struct {
-	provider, state, verifier, nonce string
-	expires                          time.Time
+	provider, state, verifier, nonce, requestID string
+	expires                                     time.Time
 }
 
 type browser struct {
@@ -71,8 +80,9 @@ func (a *Auth) GoString() string { return a.String() }
 
 func New(cfg Config) (*Auth, error) {
 	u, err := url.Parse(cfg.Origin)
+	oidc := strings.TrimSpace(cfg.GoogleClientID) != "" && strings.TrimSpace(cfg.GoogleClientSecret) != ""
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || cfg.Origin != "https://"+u.Host || cfg.Key == [32]byte{} ||
-		strings.TrimSpace(cfg.GoogleClientID) == "" || strings.TrimSpace(cfg.GoogleClientSecret) == "" ||
+		(cfg.SAML == nil && !oidc) || (cfg.SAML != nil && (cfg.GoogleClientID != "" || cfg.GoogleClientSecret != "")) ||
 		strings.TrimSpace(cfg.GitHubClientID) == "" || strings.TrimSpace(cfg.GitHubClientSecret) == "" {
 		return nil, errors.New("invalid cloud authentication configuration")
 	}
@@ -158,8 +168,8 @@ func random() string {
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
-func setCookie(w http.ResponseWriter, key string, expires time.Time) {
-	c := &http.Cookie{Name: cookieName, Value: key, Expires: expires, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+func setCookie(w http.ResponseWriter, key string, expires time.Time, sameSite http.SameSite) {
+	c := &http.Cookie{Name: cookieName, Value: key, Expires: expires, Path: "/", Secure: true, HttpOnly: true, SameSite: sameSite}
 	if key == "" {
 		c.MaxAge = -1
 	}
@@ -178,7 +188,12 @@ func (a *Auth) issue(w http.ResponseWriter, s Session) *browser {
 		defer a.mu.Unlock()
 		delete(a.sessions, key)
 	})
-	setCookie(w, key, s.Expires)
+	sameSite := http.SameSiteLaxMode
+	// Only an unauthenticated, short-lived SAML request crosses sites by POST.
+	if s.Subject == "" && a.cfg.SAML != nil {
+		sameSite = http.SameSiteNoneMode
+	}
+	setCookie(w, key, s.Expires, sameSite)
 	return b
 }
 
@@ -186,12 +201,20 @@ func (a *Auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	path := r.URL.EscapedPath()
+	if path == SAMLACS && a.cfg.SAML != nil && r.Method == http.MethodPost {
+		if a.finishSAML(w, r) {
+			redirect(w, "/")
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	if !a.validOrigin(r) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	path := r.URL.EscapedPath()
-	if r.Method == http.MethodGet && (path == google+callback || path == github+callback) {
+	if r.Method == http.MethodGet && (path == google+callback && a.cfg.SAML == nil || path == github+callback) {
 		if a.finish(w, r, strings.TrimSuffix(path, callback)) {
 			redirect(w, "/")
 			return
@@ -213,7 +236,7 @@ func (a *Auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPost && path == "/auth/logout":
 		a.revoke(key)
-		setCookie(w, "", time.Time{})
+		setCookie(w, "", time.Time{}, http.SameSiteLaxMode)
 		redirect(w, "/")
 	case r.Method == http.MethodGet && (path == google || path == github):
 		b := a.sessions[key]
@@ -223,6 +246,19 @@ func (a *Auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			a.revoke(key)
+			if a.cfg.SAML != nil {
+				state := random()
+				location, id, err := a.cfg.SAML.Start(state)
+				if err != nil {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				expires := time.Now().Add(flowTTL)
+				b = a.issue(w, Session{Expires: expires})
+				b.pending = &flow{provider: SAMLACS, state: state, requestID: id, expires: expires}
+				redirect(w, location)
+				return
+			}
 			b = a.issue(w, Session{Expires: time.Now().Add(flowTTL)})
 		} else if b == nil || b.Subject == "" || !time.Now().Before(b.Expires) {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -257,22 +293,45 @@ func (a *Auth) authorizeURL(f *flow) string {
 	return "https://github.com/login/oauth/authorize?" + q.Encode()
 }
 
-func (a *Auth) finish(w http.ResponseWriter, r *http.Request, provider string) bool {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(q["state"]) != 1 || q.Get("state") == "" {
+func (a *Auth) finishSAML(w http.ResponseWriter, r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if "https://"+r.Host != a.cfg.Origin || r.URL.RawQuery != "" || len(origins) > 1 ||
+		(len(origins) == 1 && origins[0] != "https://accounts.google.com" && origins[0] != "null") ||
+		r.ParseForm() != nil || len(r.PostForm) != 2 || len(r.PostForm["RelayState"]) != 1 || len(r.PostForm["SAMLResponse"]) != 1 {
 		return false
 	}
 	key := bearer(r)
-	a.mu.Lock()
-	b := a.sessions[key]
-	if b == nil || b.pending == nil || b.pending.provider != provider || b.pending.state != q.Get("state") {
-		a.mu.Unlock()
+	b, f := a.claim(key, SAMLACS, r.PostForm.Get("RelayState"))
+	if f == nil {
 		return false
 	}
-	f := b.pending
-	f.state = ""
-	a.mu.Unlock()
-	if q.Has("error") || len(q["code"]) != 1 || q.Get("code") == "" || !time.Now().Before(f.expires) {
+	s, err := a.cfg.SAML.Verify(f.requestID, r.PostForm.Get("SAMLResponse"))
+	return err == nil && a.complete(r.Context(), w, key, b, f, s, account{})
+}
+
+func (a *Auth) claim(key, provider, state string) (*browser, *flow) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	b := a.sessions[key]
+	if state == "" || b == nil || b.pending == nil || b.pending.provider != provider ||
+		b.pending.state != state || !time.Now().Before(b.pending.expires) {
+		return nil, nil
+	}
+	b.pending.state = ""
+	return b, b.pending
+}
+
+func (a *Auth) finish(w http.ResponseWriter, r *http.Request, provider string) bool {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q["state"]) != 1 {
+		return false
+	}
+	key := bearer(r)
+	b, f := a.claim(key, provider, q.Get("state"))
+	if f == nil {
+		return false
+	}
+	if q.Has("error") || len(q["code"]) != 1 || q.Get("code") == "" {
 		return false
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), f.expires)
@@ -286,16 +345,16 @@ func (a *Auth) finish(w http.ResponseWriter, r *http.Request, provider string) b
 	} else {
 		link, err = a.githubAccount(ctx, f, q.Get("code"), s.Subject)
 	}
-	if err != nil {
-		return false
-	}
+	return err == nil && a.complete(ctx, w, key, b, f, s, link)
+}
 
+func (a *Auth) complete(ctx context.Context, w http.ResponseWriter, key string, b *browser, f *flow, s Session, link account) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.sessions[key] != b || b.pending != f || ctx.Err() != nil || !time.Now().Before(b.Expires) || !time.Now().Before(s.Expires) {
 		return false
 	}
-	if provider == github {
+	if f.provider == github {
 		if !time.Now().Before(link.ExpiresAt) || a.store.save(link) != nil {
 			return false
 		}

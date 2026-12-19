@@ -51,8 +51,6 @@ type config struct {
 	AssignmentsTable   string           `json:"assignments_table"`
 	StateDir           string           `json:"state_dir"`
 	BundleDigest       string           `json:"bundle_digest"`
-	GoogleClientID     string           `json:"google_client_id"`
-	GoogleClientSecret string           `json:"google_client_secret"`
 	GitHubClientID     string           `json:"github_client_id"`
 	GitHubClientSecret string           `json:"github_client_secret"`
 	GitHubAppID        int64            `json:"github_app_id"`
@@ -65,6 +63,7 @@ type config struct {
 	BrokerAliasARN     string           `json:"broker_alias_arn,omitempty"`
 	AuthorityTable     string           `json:"authority_table,omitempty"`
 	BrokerSeedB64      string           `json:"broker_seed_b64,omitempty"`
+	saml               cloudauth.SAML
 }
 
 type githubAccessChecker struct {
@@ -149,12 +148,11 @@ func loadConfig(path string) (config, error) {
 	// for bundle_digest pin verification, so reject ALL inline signing/auth secrets there.
 	if fromEnvConfig && (c.BrokerSeedB64 != "" || c.PolicySeedB64 != "" || c.MasterKeyB64 != "" ||
 		c.ManifestKeyPEM != "" || c.DeliveryGateKeyPEM != "" || c.GitHubAppKeyPEM != "" ||
-		c.GoogleClientSecret != "" || c.GitHubClientSecret != "" ||
+		c.GitHubClientSecret != "" ||
 		c.InternalAuthSecret != "" || c.OriginVerifySecret != "") {
 		return config{}, errors.New("signing seeds and secrets must be injected from Secrets Manager env vars, not RHIZOME_CLOUD_POLICY_CONFIG")
 	}
 	// Allow env overrides for sensitive values injected from Secrets Manager in ECS.
-	override(&c.GoogleClientSecret, "GOOGLE_CLIENT_SECRET")
 	override(&c.GitHubClientSecret, "GITHUB_CLIENT_SECRET")
 	override(&c.GitHubAppKeyPEM, "GITHUB_APP_KEY_PEM")
 	override(&c.OriginVerifySecret, "ORIGIN_VERIFY_SECRET")
@@ -176,6 +174,10 @@ func loadConfig(path string) (config, error) {
 		c.StateDir = "/tmp/cloudpolicy"
 	}
 	if err := validateConfig(c); err != nil {
+		return config{}, err
+	}
+	c.saml, err = newGoogleSAML(c.Origin, os.Getenv("RHIZOME_CLOUD_SAML_METADATA_XML"))
+	if err != nil {
 		return config{}, err
 	}
 	return c, nil
@@ -245,7 +247,7 @@ func run(ctx context.Context, c config) error {
 	}
 	auth, err := cloudauth.New(cloudauth.Config{
 		Origin: c.Origin, Dir: filepath.Join(c.StateDir, "identity"), Key: authKey,
-		GoogleClientID: c.GoogleClientID, GoogleClientSecret: c.GoogleClientSecret,
+		SAML:           c.saml,
 		GitHubClientID: c.GitHubClientID, GitHubClientSecret: c.GitHubClientSecret,
 	})
 	if err != nil {

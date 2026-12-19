@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -556,13 +557,29 @@ func TestLoadConfigRejectsAllInlineSecretsInDeployedSSMConfig(t *testing.T) {
 	t.Setenv("ORIGIN_VERIFY_SECRET", "env-ov")
 	t.Setenv("INTERNAL_AUTH_SECRET", "env-internal")
 
+	idp := newTestIDP(t)
+	t.Setenv("RHIZOME_CLOUD_SAML_METADATA_XML", idp.metadata)
 	baseRaw, _ := json.Marshal(baseCfg)
 	t.Setenv("RHIZOME_CLOUD_POLICY_CONFIG", string(baseRaw))
 	if _, err := loadConfig(""); err != nil {
 		t.Fatalf("baseline valid env config failed: %v", err)
 	}
 
+	for _, metadata := range []string{"", "not XML", "<EntityDescriptor/>",
+		strings.ReplaceAll(idp.metadata, "accounts.google.com", "other.example"),
+		strings.ReplaceAll(idp.metadata, "HTTP-Redirect", "HTTP-POST"),
+		strings.ReplaceAll(idp.metadata, "signing", "encryption"),
+	} {
+		t.Setenv("RHIZOME_CLOUD_SAML_METADATA_XML", metadata)
+		if _, err := loadConfig(""); !errors.Is(err, errMetadata) {
+			t.Fatalf("expected closed SAML configuration, got %v", err)
+		}
+	}
+	t.Setenv("RHIZOME_CLOUD_SAML_METADATA_XML", idp.metadata)
+
 	prohibited := map[string]string{
+		"saml_metadata_xml":     idp.metadata,
+		"google_client_id":      "old-oidc-client",
 		"broker_seed_b64":       seed,
 		"policy_seed_b64":       seed,
 		"master_key_b64":        seed,
