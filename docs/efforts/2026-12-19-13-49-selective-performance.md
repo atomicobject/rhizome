@@ -4,9 +4,10 @@ id: "EFF-2026-12-19-13-49"
 aliases: ["EFF-2026-12-19-13-49"]
 name: "Reduce indexing, query, and view latency"
 created-at: "2026-12-19T18:49:50Z"
-status: active
+status: complete
 summary: "Defer unnecessary graph and metadata reads, filter before hydration, and bound work before visible results."
 governing-specs: ["[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]","[[docs/specs/experience/ao-kb-knowledge-site|SPEC-0135]]","[[docs/specs/technical/experiences|SPEC-0136]]","[[docs/specs/technical/format-neutral-embedded-nodes-and-ao-kb-adoption|SPEC-0133]]"]
+closed-at: "2026-12-19T20:12:36Z"
 ---
 
 # Reduce indexing, query, and view latency
@@ -51,7 +52,9 @@ Ship the eight opportunities measured against e05547830 in one reviewed change. 
 
 ## Actual Delivered
 
-Integration pending.
+Implemented all eight opportunities. Full discovery skips unused link reads and scoped discovery delays metadata until publication. Timestamp-only changes retain verified readiness within one transaction. Indexed roots narrow keyed references and paths within their original candidate window, and sort only matching IDs. Collection headers request counts and documentation, summaries reuse stable generations and AO KB reads keyed records directly. Both starters show 40 assertions initially with incremental expansion, full-result filters, global citation sorting, keyboard navigation and print support.
+
+The two frozen stories describe existing behavior that this change preserves. The drift report traced their open acceptance statuses to earlier efforts. This performance work leaves those broader acceptance decisions unchanged.
 
 ## Execution Notes
 
@@ -61,6 +64,10 @@ Integration pending.
 - 2026-12-19T19:20:34Z — Integrated timestamp-only publication and reused the store's checks for pending reconciliation, derived work and readiness. On 300 generated notes with 20 stories each, manual indexing fell from 319 to 75 ms (seven samples per revision). Verified equal persisted graph and ontology results and detection of a same-size edit with restored mtime. The worker separately measured boot catch-up at 265 to 19 ms. Build, make check and focused race tests passed. Repeat with the other changes integrated.
 - 2026-12-19T19:25:57Z — Combined discovery, query and web changes with timestamp-only publication. Shared the instance and metadata paths, moved edge capture to Discovery and separated bounded queries from the general SQL compiler to meet the 500-line limit. Eight focused Go package suites passed under the race detector. Four web suites passed 72 tests. The original and revised builds returned byte-identical saved GraphQL results after fixing fixture timestamps, including the 5,001-record and 15,000-item boundary cases.
 - 2026-12-19T19:32:58Z — The combined make check passed, including 312 web test files. Graph digests agreed for attachment, in-place watch and both boot fixtures. Next, integrate the installed starter changes and verify the entire build.
+- 2026-12-19T19:40:04Z — Installed both revised starters in test builds. Fixed a cold type link briefly mounting Home and fetching unrelated bodies. Reproduced a stale citation after reconnect and verified the corrected list changes from one link to zero even with unchanged list fields. The original list test passed against 3,958 assertions. Show all preserved every ordered cell and destination. Setup and generated-file checks passed.
+- 2026-12-19T19:48:42Z — The initial full run completed race tests and stopped on web lint. Fixed spacing and used a checked iframe instead of a type assertion.
+- 2026-12-19T19:54:15Z — Reproduced all three review findings, then added regression coverage. The new KB and AO KB tests passed. An existing Atlas test missed the selected marker once. The unchanged full KB rerun passed all 31 tests.
+- 2026-12-19T20:11:35Z — Passed make verify, including Go race tests, both integration suites, benchmark contracts, 312 web test files and the browser suites. Including the separate native KB run, 473 browser tests passed and 30 were skipped. Web unit tests reported 2,770 passes and four expected failures. Documentation validation and frozen scope drift both reported zero issues. No credentials, live vaults, releases or deployments were involved.
 
 ### Measurements
 
@@ -77,24 +84,39 @@ Local medians in milliseconds from disposable vaults against e05547830. These wo
 | Five open efforts sorted among 5,000 | 9 | 8.25 | 0.35 |
 | Collection header HTTP request for 4,000 notes, full to metadata only | 9 | 184 | 2.2 |
 | Repeated summary HTTP request for 4,001 notes on a warm test server | 11 | 133 | 0.23 |
+| Chromium, Sources to Assertions, first visible row | 7 | 453 | 119 |
+| Same click, header and first citation ready | 7 | 877 | 146 |
+| Cached revisit with header and citations | 7 | 374 | 47 |
+| Clear a cached topic filter | 7 | 380 | 28 |
+
+The installed KB loaded 36 citation references on first display and another 3,527 on expansion. A canceled folder graph request during the preceding Sources navigation was recorded separately. Timed interactions had no errors. Browser Find and complete print citations require Show all.
 
 The header response went from 989,984 bytes to 1,034 bytes. Repeated summary reads reuse the same generation. In a separate Chromium run, the worker measured a directly linked note's visible body at 340 ms before and 272 ms after. The warm HTTP result applies to the summary alone.
 
+## Review Ledger
+
+| Round | Reviewer | Verdict | Findings | Head under review |
+| --- | --- | --- | --- | --- |
+| 1 | sol-loop with Codex GPT-6.3 Astra Max | Changes | S1 and S2 should fix. S3 minor. | 0bcc1d75f plus working tree 36634ffc5 |
+| 2 | sol-loop with Codex GPT-6.3 Astra Max | Approved | S1, S2 and S3 resolved. No new findings. | 81ba8db06 behavior diff |
+
+S1 invalidates cached evidence after failed expansion. S2 resets the 40-row limit through a filter round trip. S3 preserves the empty types array for a schema with no navigable types. Both reviews were read-only. Usage was unavailable. The PR records the final Greptile and CI results.
+
 ## Deviations
 
-None.
+The user requested Astra in the final review role. Both KB starters share the bounded table behavior. A cold type route also waits for the type summary to avoid a transient Home query for unrelated note bodies.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-Check whether the focused regression tests cover the expensive work as well as returned results.
+The regression suites now check avoided graph reads, bounded field hydration, cache invalidation, visible row counts and request batches alongside output parity. No manual checks remain.
 
 ## Status
 
-Implementation in progress. Next, integrate and verify each change.
+Complete on the implementation branch. Publication follows the repository PR and merge gates.
