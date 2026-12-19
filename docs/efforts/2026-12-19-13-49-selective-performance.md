@@ -59,6 +59,26 @@ Integration pending.
 - 2026-12-19T18:56:31Z — Verified the original build with test-only fixtures. At 1,500 records the typed HTTP query took 62.4 ms and direct access took 3.1 ms. The 4,000-note header returned 989,984 bytes with notes and 1,034 bytes without. The folder query loaded 3,000 field rows for four hits. Saved complete responses for comparisons at and beyond the 5,000-candidate boundary.
 - 2026-12-19T18:56:32Z — On a disposable installed KB, Chromium verified 3,958 distinct assertion destinations and 3,563 cited rows. The warm filter reset made zero GraphQL requests. Repeat against the integrated build before closure.
 - 2026-12-19T19:20:34Z — Integrated timestamp-only publication and reused the store's checks for pending reconciliation, derived work and readiness. On 300 generated notes with 20 stories each, manual indexing fell from 319 to 75 ms (seven samples per revision). Verified equal persisted graph and ontology results and detection of a same-size edit with restored mtime. The worker separately measured boot catch-up at 265 to 19 ms. Build, make check and focused race tests passed. Repeat with the other changes integrated.
+- 2026-12-19T19:25:57Z — Combined discovery, query and web changes with timestamp-only publication. Shared the instance and metadata paths, moved edge capture to Discovery and separated bounded queries from the general SQL compiler to meet the 500-line limit. Eight focused Go package suites passed under the race detector. Four web suites passed 72 tests. The original and revised builds returned byte-identical saved GraphQL results after fixing fixture timestamps, including the 5,001-record and 15,000-item boundary cases.
+- 2026-12-19T19:32:58Z — The combined make check passed, including 312 web test files. Graph digests agreed for attachment, in-place watch and both boot fixtures. Next, integrate the installed starter changes and verify the entire build.
+
+### Measurements
+
+Local medians in milliseconds from disposable vaults against e05547830. These workloads overlap. Handler timing excludes browser rendering.
+
+| Workload | Samples per build | Before | After |
+| --- | ---: | ---: | ---: |
+| Watch one attachment among 4,096 linked notes | 5 | 149.6 | 3.7 |
+| Unchanged boot, 2,048 notes with 64 links each | 5 | 1,098 | 116 |
+| Ordinary in-place edit among 4,096 notes | 5 | 516 | 399 |
+| Touch one of 300 notes with 20 embedded stories each | 7 | 319 | 65 |
+| Typed GraphQL lookup among 1,500 records | 9 | 63.8 | 2.3 |
+| Folder query, four hits among 1,000 open items | 9 | 22.3 | 1.8 |
+| Five open efforts sorted among 5,000 | 9 | 8.25 | 0.35 |
+| Collection header HTTP request for 4,000 notes, full to metadata only | 9 | 184 | 2.2 |
+| Repeated summary HTTP request for 4,001 notes on a warm test server | 11 | 133 | 0.23 |
+
+The header response went from 989,984 bytes to 1,034 bytes. Repeated summary reads reuse the same generation. In a separate Chromium run, the worker measured a directly linked note's visible body at 340 ms before and 272 ms after. The warm HTTP result applies to the summary alone.
 
 ## Deviations
 

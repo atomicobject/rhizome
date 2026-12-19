@@ -159,9 +159,7 @@ func (e *executor) indexedRootEmbeddedNodes(ctx context.Context, typeName string
 		}
 		return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, nil
 	}
-	var rows []readmodel.NodeRow
-	var err error
-	rows, candidateBound, err = e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
+	rows, candidateBound, err := e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
 	if err != nil {
 		return rootPage[*sectionRecord]{}, err
 	}

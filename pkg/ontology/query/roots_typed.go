@@ -225,9 +225,7 @@ func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, a
 		})
 		return rootPage[*noteRecord]{records: records, candidateBound: candidateBound}, err
 	}
-	var rows []readmodel.NodeRow
-	var err error
-	rows, candidateBound, err = e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
+	rows, candidateBound, err := e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
 	if err != nil {
 		return rootPage[*noteRecord]{}, err
 	}

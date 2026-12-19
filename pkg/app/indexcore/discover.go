@@ -149,13 +149,40 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 		}
 	}
 	if d.FullDiscovery {
-		d.baseline, err = request.NoteMetadata.CapturePublishedBaselineInventory(ctx, request.VaultDefinition, store)
-		if err != nil {
-			return d, err
-		}
-		d.baselineCaptured = true
+		err = d.captureBaseline(ctx, request, store)
 	}
-	return d, nil
+	return d, err
+}
+
+func (d *Discovery) captureBaseline(ctx context.Context, request Request, store *sqlite.Store) error {
+	if d.baselineCaptured {
+		return nil
+	}
+	baseline, err := request.NoteMetadata.CapturePublishedBaselineInventory(ctx, request.VaultDefinition, store)
+	if err != nil {
+		return err
+	}
+	d.baseline = baseline
+	d.baselineCaptured = true
+	return nil
+}
+
+// Only transitions that retire an existing target can remove incoming links.
+// Capture those links before each write, including paths added on rediscovery.
+func (d *Discovery) captureTransitionEdges(ctx context.Context, store *sqlite.Store, transitions []sqlite.OwnershipTransition, fullScope bool) error {
+	if fullScope || !d.baseline.Eligible() || len(transitions) == 0 {
+		return nil
+	}
+	targets := make([]string, 0, len(transitions))
+	for _, transition := range transitions {
+		if !transition.RefreshInPlace && !transition.UpgradeProjectionInPlace {
+			targets = append(targets, transition.Path)
+		}
+	}
+	if err := d.baseline.CaptureIncidentEdgesForPaths(ctx, store, targets); err != nil {
+		return fmt.Errorf("capture pre-transition note links: %w", err)
+	}
+	return nil
 }
 
 func (d Discovery) rediscover(ctx context.Context) (noteownership.Snapshot, error) {

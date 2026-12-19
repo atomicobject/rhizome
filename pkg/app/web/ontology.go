@@ -483,7 +483,7 @@ const (
 
 // ontologyType lists a type's instances; a non-nil overlay reflects an edit session.
 func (s *Server) ontologyType(ctx context.Context, typeName string, overlay *noderead.ReadOverlay) (OntologyTypeResponse, error) {
-	schema, nodeScope, result, err := s.ontologyTypeInstances(ctx, typeName, overlay)
+	schema, nodeScope, result, err := s.readOntologyType(ctx, typeName, overlay, false)
 	if err != nil || nodeScope == nil {
 		return OntologyTypeResponse{}, err
 	}
@@ -610,32 +610,16 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 // ontologyTypeDoc answers `?notes=none`: the type documentation and indexed
 // counts without per-note enrichment or the rendered authoring guide.
 func (s *Server) ontologyTypeDoc(ctx context.Context, typeName string, overlay *noderead.ReadOverlay) (OntologyTypeResponse, error) {
-	_, defs, err := s.ontologyContext()
+	_, _, result, err := s.readOntologyType(ctx, typeName, overlay, true)
 	if err != nil {
 		return OntologyTypeResponse{}, err
-	}
-	store := s.runtime.Intel()
-	if store == nil {
-		return OntologyTypeResponse{}, nil
-	}
-	var schema *ontoschema.Schema
-	if defs != nil {
-		schema = defs.schema
-	}
-	nodeScope := noderead.NewService(s.vaultDef(), s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{ReadOverlay: overlay})
-	result, err := nodeScope.TypeDoc(ctx, typeName)
-	if err != nil {
-		return OntologyTypeResponse{}, err
-	}
-	if result.TypeDoc == nil && typeName != pseudoTypeAll && typeName != pseudoTypeIssues && typeName != pseudoTypeUntyped {
-		return OntologyTypeResponse{}, fmt.Errorf("unknown ontology type %q", typeName)
 	}
 	return OntologyTypeResponse{Type: result.TypeDoc, Count: result.Count, IssueCount: result.IssueCount}, nil
 }
 
 // ontologyTypeInstances reads a type's documentation and instances from the
 // indexed read model. A nil scope means the index store is unavailable.
-func (s *Server) ontologyTypeInstances(ctx context.Context, typeName string, overlay *noderead.ReadOverlay) (*ontoschema.Schema, *noderead.Scope, ontology.TypeListResult, error) {
+func (s *Server) readOntologyType(ctx context.Context, typeName string, overlay *noderead.ReadOverlay, docOnly bool) (*ontoschema.Schema, *noderead.Scope, ontology.TypeListResult, error) {
 	_, defs, err := s.ontologyContext()
 	if err != nil {
 		return nil, nil, ontology.TypeListResult{}, err
@@ -649,7 +633,12 @@ func (s *Server) ontologyTypeInstances(ctx context.Context, typeName string, ove
 		schema = defs.schema
 	}
 	nodeScope := noderead.NewService(s.vaultDef(), s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{ReadOverlay: overlay})
-	result, err := nodeScope.TypeInstances(ctx, noderead.TypeInstancesRequest{TypeName: typeName})
+	var result ontology.TypeListResult
+	if docOnly {
+		result, err = nodeScope.TypeDoc(ctx, typeName)
+	} else {
+		result, err = nodeScope.TypeInstances(ctx, noderead.TypeInstancesRequest{TypeName: typeName})
+	}
 	if err != nil {
 		return nil, nil, ontology.TypeListResult{}, err
 	}

@@ -13,82 +13,15 @@ import (
 
 const overlayTypeInstancesPlanLimit = 10000
 
-// TypeDoc returns a type's schema documentation and counts without loading or
-// sorting its instances. Committed public concrete note types with current
-// materialized metadata and schema flags are counted directly in the store;
-// overlays, interfaces, embedded/section types, pseudo-types, custom exact
-// metadata loaders, and stale or unready snapshots fall back to TypeInstances.
+// TypeDoc returns only the schema documentation and counts. Use aggregate
+// counts where possible and keep all fallback semantics shared with TypeInstances.
 func (s *Scope) TypeDoc(ctx context.Context, typeName string) (ontology.TypeListResult, error) {
-	if s == nil || s.service == nil || s.service.Store == nil {
-		return ontology.TypeListResult{}, nil
-	}
 	if err := ctx.Err(); err != nil {
 		return ontology.TypeListResult{}, err
 	}
-	trimmed := strings.TrimSpace(typeName)
-	s.mu.Lock()
-	if s.canCountCommittedNoteTypeLocked(trimmed) {
-		if cached, ok := s.typeInstancesByID[trimmed+":0"]; ok {
-			res := cloneTypeListResult(cached)
-			res.Items = nil
-			s.mu.Unlock()
-			return res, nil
-		}
-		doc, err := schemadoc.Type(s.service.Schema, trimmed, identity.CurrentUserType)
-		if err != nil {
-			s.mu.Unlock()
-			return ontology.TypeListResult{}, err
-		}
-		if doc == nil {
-			s.mu.Unlock()
-			return ontology.TypeListResult{}, nil
-		}
-		count, issueCount, usable, err := s.service.Store.OntologyNoteTypeCounts(
-			ctx,
-			trimmed,
-			s.service.Schema.Hash,
-			ontology.OntologyMaterializationVersion,
-		)
-		s.mu.Unlock()
-		if canceled := readCancellation(ctx, err); canceled != nil {
-			return ontology.TypeListResult{}, canceled
-		}
-		if err != nil {
-			return ontology.TypeListResult{}, err
-		}
-		if usable {
-			return ontology.TypeListResult{
-				TypeDoc:    doc,
-				Count:      count,
-				IssueCount: issueCount,
-			}, nil
-		}
-	} else {
-		s.mu.Unlock()
-	}
-	result, err := s.TypeInstances(ctx, TypeInstancesRequest{TypeName: trimmed})
-	if err != nil {
-		return ontology.TypeListResult{}, err
-	}
+	result, err := s.typeInstances(ctx, TypeInstancesRequest{TypeName: typeName}, true)
 	result.Items = nil
-	return result, nil
-}
-
-func (s *Scope) canCountCommittedNoteTypeLocked(typeName string) bool {
-	if typeName == "" || typeName == ontology.TypeScopeAll || typeName == ontology.TypeScopeIssues || typeName == ontology.TypeScopeUntyped {
-		return false
-	}
-	if s.hasOverlay() || s.service.ExactNoteMetadataRows != nil || s.service.Schema == nil || strings.TrimSpace(s.service.Schema.Hash) == "" {
-		return false
-	}
-	if ontoschema.OntologyTypeVisibility(typeName) == ontoschema.TypeVisibilityInternal {
-		return false
-	}
-	if s.service.Schema.Interfaces[typeName] != nil {
-		return false
-	}
-	noteType := s.service.Schema.Types[typeName]
-	return noteType != nil && noteType.Role == ontoschema.TypeRoleNote
+	return result, err
 }
 
 // TypeInstances lists note-root and embedded instances for one ontology type.
@@ -104,6 +37,10 @@ func (s *Scope) canCountCommittedNoteTypeLocked(typeName string) bool {
 // not carry enough field-value data to apply a correct global sort afterward.
 // Plan requests are not cached because the result depends on the predicate set.
 func (s *Scope) TypeInstances(ctx context.Context, req TypeInstancesRequest) (ontology.TypeListResult, error) {
+	return s.typeInstances(ctx, req, false)
+}
+
+func (s *Scope) typeInstances(ctx context.Context, req TypeInstancesRequest, docOnly bool) (ontology.TypeListResult, error) {
 	if s == nil || s.service == nil || s.service.Store == nil {
 		return ontology.TypeListResult{}, nil
 	}
@@ -121,6 +58,9 @@ func (s *Scope) TypeInstances(ctx context.Context, req TypeInstancesRequest) (on
 	cacheKey := fmt.Sprintf("%s:%d", typeName, req.Limit)
 	if !usePlan && !useOverlay {
 		if result, ok := s.typeInstancesByID[cacheKey]; ok {
+			if docOnly {
+				result.Items = nil
+			}
 			return cloneTypeListResult(result), nil
 		}
 	}
@@ -207,6 +147,19 @@ func (s *Scope) TypeInstances(ctx context.Context, req TypeInstancesRequest) (on
 	noteType := s.service.Schema.Types[typeName]
 	if noteType == nil {
 		return ontology.TypeListResult{}, nil
+	}
+	if docOnly && !useOverlay && s.service.ExactNoteMetadataRows == nil &&
+		noteType.Role == ontoschema.TypeRoleNote && strings.TrimSpace(s.service.Schema.Hash) != "" {
+		count, issues, usable, err := s.service.Store.OntologyNoteTypeCounts(ctx, typeName, s.service.Schema.Hash, ontology.OntologyMaterializationVersion)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return ontology.TypeListResult{}, canceled
+		}
+		if err != nil {
+			return ontology.TypeListResult{}, err
+		}
+		if usable {
+			return ontology.TypeListResult{TypeDoc: doc, Count: count, IssueCount: issues}, nil
+		}
 	}
 	if usePlan {
 		items, ok, err := s.planTypeItems(ctx, typeName, noteType, committedReq)
