@@ -42,8 +42,10 @@ export function currentAppearance(): Appearance {
   return isAppearance(value) ? value : "auto";
 }
 
-export function currentTheme(): ThemeName {
+export function currentTheme(): ThemeName | "omarchy" {
   const value = root().dataset.theme;
+
+  if (inDesktop() && value === "omarchy") return value;
 
   return isThemeName(value) ? value : DEFAULT_THEME;
 }
@@ -122,7 +124,7 @@ export function subscribeAppearance(onChange: () => void): () => void {
 
 export type AppearanceState = {
   appearance: Appearance;
-  theme: ThemeName;
+  theme: ThemeName | "omarchy";
   resolved: "light" | "dark";
 };
 

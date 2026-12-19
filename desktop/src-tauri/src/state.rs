@@ -479,8 +479,8 @@ impl Session {
 pub struct Preferences {
     #[serde(deserialize_with = "lenient")]
     pub render_profiling: bool,
-    #[serde(deserialize_with = "lenient")]
-    pub theme: Theme,
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
     #[serde(deserialize_with = "lenient")]
     pub appearance: Appearance,
     /// The workbench sidebar's state in every window (SPEC-0128).
@@ -872,7 +872,7 @@ mod tests {
         let saved = Preferences::load(directory.path());
         assert_eq!(
             (saved.theme, saved.appearance),
-            (Theme::Spruce, Appearance::Dark)
+            (Some(Theme::Spruce), Appearance::Dark)
         );
         assert!(!saved.render_profiling);
         // A theme a newer app added falls back alone; the other fields stand.
@@ -886,7 +886,6 @@ mod tests {
             saved,
             Preferences {
                 render_profiling: true,
-                theme: Theme::Graphite,
                 appearance: Appearance::Light,
                 ..Preferences::default()
             }
@@ -935,7 +934,7 @@ mod tests {
         let saved = Preferences::load(directory.path());
         assert_eq!(
             (saved.sidebar_collapsed, saved.theme),
-            (false, Theme::Slate)
+            (false, Some(Theme::Slate))
         );
     }
 }

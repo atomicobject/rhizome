@@ -1,4 +1,6 @@
 //! A per-user launcher for the durable AppImage, never its temporary mount.
+mod omarchy;
+
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
@@ -52,11 +54,29 @@ pub fn register(
             && !previous_app_path
                 .is_some_and(|previous| owned_entry(bytes, home, identifier, previous))
         {
+            // install-dev.sh owns its own launcher and already uses the named icon.
+            if identifier == DEV
+                && std::str::from_utf8(bytes).is_ok_and(|entry| {
+                    entry.contains(&format!(
+                        "\nExec=\"{}\"\nIcon=rhizome-dev\n",
+                        app_path.display()
+                    ))
+                })
+            {
+                omarchy::install(home, identifier);
+            }
             return Err(foreign_entry(&paths.entry));
         }
     }
     ensure_icon(&paths.icon, icon_bytes(identifier)?)?;
-    let next = entry_text(home, identifier, app_path, &digest(icon_bytes(identifier)?))?;
+    let named = omarchy::install(home, identifier);
+    let next = entry_text(
+        home,
+        identifier,
+        app_path,
+        &digest(icon_bytes(identifier)?),
+        named,
+    )?;
     if before.as_deref() == Some(next.as_bytes()) {
         return Ok(());
     }
@@ -126,7 +146,9 @@ fn owned_entry(bytes: &[u8], home: &Path, identifier: &str, app_path: &Path) -> 
     {
         return false;
     }
-    entry_text(home, identifier, app_path, hash).is_ok_and(|expected| expected.as_bytes() == bytes)
+    let named = text.contains("\nX-Rhizome-NamedIcon=true\n");
+    entry_text(home, identifier, app_path, hash, named)
+        .is_ok_and(|expected| expected.as_bytes() == bytes)
 }
 
 fn entry_text(
@@ -134,6 +156,7 @@ fn entry_text(
     identifier: &str,
     app_path: &Path,
     icon_hash: &str,
+    named: bool,
 ) -> Result<String, String> {
     let name = match identifier {
         RELEASE => "Rhizome",
@@ -141,12 +164,20 @@ fn entry_text(
         _ => return Err("Unknown Rhizome desktop application identifier.".into()),
     };
     let app = path_text(app_path)?;
-    let icon = icon_path(home, identifier, icon_hash);
-    let icon = string_value(path_text(&icon)?);
+    let icon = if named {
+        omarchy::name(identifier).to_string()
+    } else {
+        string_value(path_text(&icon_path(home, identifier, icon_hash))?)
+    };
+    let marker = if named {
+        "X-Rhizome-NamedIcon=true\n"
+    } else {
+        ""
+    };
     // GIO validates argv[0] before expanding %%, so pass the AppImage as an
     // argument to env. No shell interprets its path.
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nComment=Open your repositories in Rhizome\nExec=/usr/bin/env -- {}\nTryExec={}\nIcon={icon}\nTerminal=false\nCategories=Development;\nX-Rhizome-Identifier={identifier}\n{ICON_HASH_KEY}{icon_hash}\n",
+        "[Desktop Entry]\nType=Application\nName={name}\nComment=Open your repositories in Rhizome\nExec=/usr/bin/env -- {}\nTryExec={}\nIcon={icon}\nTerminal=false\nCategories=Development;\nX-Rhizome-Identifier={identifier}\n{ICON_HASH_KEY}{icon_hash}\n{marker}",
         executable_value(app_path)?, string_value(app),
     ))
 }
@@ -299,6 +330,28 @@ mod tests {
         remove(home.path(), RELEASE, &app).unwrap();
         assert!(!paths.entry.exists());
         assert!(paths.icon.exists());
+    }
+
+    #[test]
+    fn a_named_icon_does_not_change_launcher_ownership_when_omarchy_disappears() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let app = app(home, "Rhizome.AppImage");
+        let path = location(home, RELEASE).unwrap().entry;
+        register(home, RELEASE, &app, None).unwrap();
+        let original = fs::read_to_string(&path).unwrap();
+        let named = entry_text(home, RELEASE, &app, &digest(RELEASE_ICON), true).unwrap();
+        assert!(named.contains("\nIcon=rhizome\n"));
+        fs::write(&path, &named).unwrap();
+        register(home, RELEASE, &app, None).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        let edited = named.replace("Icon=rhizome\n", "Icon=my-icon\n");
+        fs::write(&path, &edited).unwrap();
+        assert!(remove(home, RELEASE, &app).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        fs::write(&path, named).unwrap();
+        remove(home, RELEASE, &app).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

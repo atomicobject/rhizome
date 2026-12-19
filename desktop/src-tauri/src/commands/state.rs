@@ -26,6 +26,7 @@ pub struct Desktop {
     pub(super) global: Mutex<()>,
     /// Serializes changes to the preferences file.
     pub preferences: std::sync::Mutex<()>,
+    pub omarchy: std::sync::Mutex<Option<crate::appearance::Palette>>,
     // ponytail: one small lock per worktree ever touched, never pruned.
     worktrees: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
@@ -38,6 +39,7 @@ impl Desktop {
             revision: AtomicU64::new(0),
             global: Mutex::default(),
             preferences: std::sync::Mutex::default(),
+            omarchy: std::sync::Mutex::default(),
             worktrees: std::sync::Mutex::default(),
         }
     }

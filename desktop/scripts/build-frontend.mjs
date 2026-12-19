@@ -106,6 +106,7 @@ export async function buildDesktopFrontend(
     "public",
     "../web/src/tokens.css",
     "../web/src/markdown.css",
+    "../web/src/lib/desktopTheme.ts",
     "../web/src/lib/themes.ts",
   ]);
   const indexExists = existsSync(join(distDir, "index.html"));

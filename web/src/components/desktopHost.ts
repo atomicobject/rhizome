@@ -2,9 +2,9 @@ import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 import { isBoolean, isJsonObject, isString } from "../api/parse";
 import type { ValidationHealth } from "../api/types";
-import { applyTheme } from "../lib/appearance";
 import { DESKTOP_THEME_KEY } from "../lib/appearanceSettings";
-import { isThemeName, type ThemeName } from "../lib/themes";
+import { applyDesktopTheme, isDesktopTheme, type DesktopTheme } from "../lib/desktopTheme";
+import { THEMES } from "../lib/themes";
 
 export { desktopTaskKey, desktopTitle, desktopTitleWithMeta } from "./desktopTitle";
 
@@ -160,16 +160,16 @@ function readCommand(event: Event): DesktopCommand | null {
   return null;
 }
 
-/** The app's theme command: the chrome theme its settings hold. The page
- * applies it itself, so components never see it. */
+const presetNames = THEMES.map((preset) => preset.id);
+
 function applyThemeCommand(event: Event): boolean {
   const detail: unknown = event instanceof CustomEvent ? event.detail : null;
 
   if (!isJsonObject(detail) || detail.command !== "theme") return false;
 
-  if (isString(detail.theme) && isThemeName(detail.theme)) {
-    applyTheme(detail.theme);
-    rememberTheme(detail.theme);
+  if (isDesktopTheme(detail, presetNames)) {
+    applyDesktopTheme(document.documentElement, detail);
+    rememberTheme(detail);
   }
 
   return true;
@@ -177,9 +177,14 @@ function applyThemeCommand(event: Event): boolean {
 
 /** Stamped, so a reload paints this theme only when it is newer than the one
  * the window opened with. */
-function rememberTheme(theme: ThemeName) {
+function rememberTheme(choice: DesktopTheme) {
   try {
-    localStorage.setItem(DESKTOP_THEME_KEY, JSON.stringify({ theme, at: Date.now() }));
+    const omarchy = choice.theme === "omarchy" ? choice.omarchy : undefined;
+
+    localStorage.setItem(
+      DESKTOP_THEME_KEY,
+      JSON.stringify({ theme: choice.theme, omarchy, at: Date.now() }),
+    );
   } catch {
     // Without storage, a reload paints the window's theme until the app sends its own.
   }

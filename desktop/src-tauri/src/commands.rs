@@ -643,7 +643,7 @@ pub async fn desktop_request(
         }
         Action::UpdateStatus => Ok(json!(app.state::<updater::Updates>().status())),
         Action::RenderProfiling => Ok(json!(page::profiling_for(&app))),
-        Action::Settings => Ok(json!(appearance::current(&state.directory))),
+        Action::Settings => Ok(json!(appearance::current(&state))),
         Action::SetSettings {
             theme,
             appearance: chosen,

@@ -32,3 +32,10 @@ pie title Knowledge by type
   "References" : 25
   "Tasks" : 10
 ```
+
+## Source
+
+```js
+// The first step of the flowchart.
+const source = "Markdown note";
+```

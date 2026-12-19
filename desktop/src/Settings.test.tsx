@@ -234,6 +234,26 @@ it("shows the signed-in team account with its sign-out action", async () => {
   expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
 });
 
+it("offers the current Omarchy palette alongside presets and sends only the theme choice", () => {
+  const base = props();
+  const omarchy = {
+    mode: "dark" as const,
+    background: "#05182e",
+    foreground: "#f6dcac",
+    accent: "#faa968",
+    emphasis: "#faa968",
+  };
+  const { rerender } = render(<Settings {...base} appearance={{ ...base.appearance, omarchy }} />);
+  const follow = screen.getByRole("radio", { name: "Follow Omarchy" });
+  expect(follow).not.toBeChecked();
+  fireEvent.click(follow);
+  expect(base.onAppearance).toHaveBeenCalledWith({ theme: "omarchy" });
+  rerender(<Settings {...base} appearance={{ theme: "omarchy", appearance: "auto", omarchy }} />);
+  expect(follow).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "Graphite" }));
+  expect(base.onAppearance).toHaveBeenLastCalledWith({ theme: "graphite" });
+});
+
 it("chooses the app-wide appearance and theme", () => {
   const base = props();
   render(<Settings {...base} />);

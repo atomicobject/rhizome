@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { ThemeName } from "../../web/src/lib/themes";
+import type { DesktopTheme } from "../../web/src/lib/desktopTheme";
 
 declare global {
   interface Window {
@@ -272,12 +272,10 @@ export type Message =
   | { type: "chat-settings-changed" }
   /** The workspace page's reported state, or null when no page has reported. */
   | { type: "page"; state: PageState | null };
-/** The app-wide appearance; `auto` follows the operating system. */
+/** Auto follows the selected Omarchy palette or the operating system. */
 export type AppearanceChoice = "auto" | "light" | "dark";
-export interface AppSettings {
-  theme: ThemeName;
-  appearance: AppearanceChoice;
-}
+export type AppSettings = DesktopTheme & { appearance: AppearanceChoice };
+export type SettingsChange = Partial<Pick<AppSettings, "theme" | "appearance">>;
 export type FinderMode = "repositories" | "worktrees";
 /** One finder row: a repository, or one worktree of the current repository. */
 export interface FinderRow {
@@ -298,7 +296,7 @@ export interface FinderRow {
 export interface FinderModel {
   mode: FinderMode;
   opened: number;
-  theme: ThemeName;
+  settings: AppSettings;
   rows: FinderRow[];
   /** Why there are no rows, as when worktree discovery failed. */
   error?: string;
@@ -674,7 +672,7 @@ type Args = {
   };
   "finder-choice": { opened: number; choice: FinderChoice };
   settings: Record<string, never>;
-  "set-settings": Partial<AppSettings>;
+  "set-settings": SettingsChange;
 };
 export function request<K extends keyof Results>(operation: K, args: Args[K]): Promise<Results[K]> {
   return invoke("desktop_request", { action: { operation, ...args } });

@@ -10,8 +10,8 @@
    tokens, never --ao-* colors, to switch.
 
    Theme: the chrome tokens (top bar, sidebar, selection) come from the
-   data-theme preset on the root; Graphite is the default. Content tokens are
-   shared by every theme. */
+   data-theme preset on the root. Presets share their content colours.
+   Follow Omarchy also supplies the workspace palette on Linux Desktop. */
 
 :root {
   /* ---- Atomic Object brand palette ---- */
@@ -321,4 +321,59 @@
   --chrome-muted: light-dark(#c9cae3, #b9bad6);
   --chrome-pill: light-dark(#eeeef7, #3c3d63);
   --chrome-pill-text: light-dark(#25264a, #f3f3fa);
+}
+
+:root[data-theme="omarchy"] {
+  --surface: var(--omarchy-background);
+  --panel: var(--surface);
+  --text: var(--omarchy-foreground);
+  --surface-alt: color-mix(in srgb, var(--text) 4%, var(--surface));
+  --surface-sunk: var(--surface-alt);
+  --surface-strong: color-mix(in srgb, var(--text) 8%, var(--surface));
+  --bg: var(--surface-alt);
+  --bg-tint: var(--surface-strong);
+  --border: color-mix(in srgb, var(--text) 16%, var(--surface));
+  --border-faint: var(--surface-strong);
+  --border-strong: color-mix(in srgb, var(--text) 30%, var(--surface));
+  --card-border: var(--border);
+  --panel-edge: var(--border);
+  --text-muted: color-mix(in srgb, var(--text) 90%, var(--surface));
+  --muted: var(--text-muted);
+  --text-faint: var(--text-muted);
+
+  --accent: var(--omarchy-emphasis);
+  --accent-hover: color-mix(in srgb, var(--accent) 80%, var(--text));
+  --accent-active: var(--omarchy-emphasis);
+  --accent-soft: color-mix(in srgb, var(--omarchy-accent) 9%, var(--surface));
+  --accent-line: color-mix(in srgb, var(--omarchy-accent) 45%, var(--surface));
+  --accent-ink: var(--omarchy-emphasis);
+  --accent-fill: var(--omarchy-emphasis);
+  --accent-fill-hover: color-mix(in srgb, var(--accent-fill) 92%, var(--surface));
+  --on-accent: var(--surface);
+  --focus-ring: var(--omarchy-emphasis);
+  --link: var(--omarchy-emphasis);
+  --link-line: var(--accent-line);
+  --selection: var(--accent-soft);
+  --selection-edge: var(--focus-ring);
+
+  --syntax-keyword: var(--accent);
+  --syntax-string: var(--text);
+  --syntax-number: var(--accent);
+  --syntax-comment: var(--text-muted);
+  --syntax-function: var(--accent);
+  --syntax-type: var(--text);
+  --syntax-property: var(--text);
+  --syntax-tag: var(--accent);
+  --syntax-meta: var(--text-muted);
+
+  --chrome-top: var(--surface);
+  --chrome-bg: var(--surface-alt);
+  --chrome-text: var(--text);
+  --chrome-muted: var(--text-muted);
+  --chrome-raised: var(--surface-strong);
+  --chrome-active: color-mix(in srgb, var(--text) 14%, var(--surface));
+  --chrome-pill: var(--accent-fill);
+  --chrome-pill-text: var(--on-accent);
+  --chrome-link: var(--omarchy-emphasis);
+  --chrome-risk: light-dark(#9c1d24, #fccfd2);
 }

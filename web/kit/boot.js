@@ -49,6 +49,13 @@
   }
 
   function mirror() {
+    if (host.dataset.theme === "omarchy" || root.dataset.theme === "omarchy") {
+      for (var key of ["background", "foreground", "accent", "emphasis"]) {
+        var name = "--omarchy-" + key;
+        root.style.setProperty(name, host.style.getPropertyValue(name));
+      }
+    }
+
     for (var i = 0; i < keys.length; i++) {
       var value = host.dataset[keys[i]];
 
