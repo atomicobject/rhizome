@@ -159,12 +159,11 @@ func (e *executor) indexedRootEmbeddedNodes(ctx context.Context, typeName string
 		}
 		return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, nil
 	}
-	rows, err := e.deps.Store.OntologyNodesByTypePlan(ctx, plan)
+	var rows []readmodel.NodeRow
+	var err error
+	rows, candidateBound, err = e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
 	if err != nil {
 		return rootPage[*sectionRecord]{}, err
-	}
-	if (residualFilters != nil || residualSort != nil) && len(rows) >= publicRootFirstMax {
-		candidateBound = true
 	}
 	records, err := e.sectionRecordsFromCatalogRows(ctx, rows)
 	if err != nil {
@@ -197,6 +196,30 @@ func (e *executor) indexedRootEmbeddedNodes(ctx context.Context, typeName string
 		return rootPage[*sectionRecord]{}, err
 	}
 	return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, nil
+}
+
+type candidateNarrowingStore interface {
+	OntologyNodesByTypePlanCandidates(context.Context, readmodel.NodeQueryPlan, readmodel.NodeCandidateNarrowing) (readmodel.NodeCandidateResult, error)
+}
+
+func (e *executor) queryIndexedRootCandidates(ctx context.Context, plan readmodel.NodeQueryPlan, residualFilters []pushdown.FilterInput, residualSort []pushdown.SortInput) ([]readmodel.NodeRow, bool, error) {
+	if len(residualFilters) > 0 && plan.Offset == 0 {
+		if narrow := pushdown.CandidateNarrowing(e.schema, plan.TypeNames, residualFilters); !narrow.Empty() {
+			if store, ok := e.deps.Store.(candidateNarrowingStore); ok {
+				res, err := store.OntologyNodesByTypePlanCandidates(ctx, plan, narrow)
+				if err != nil {
+					return nil, false, err
+				}
+				return res.Rows, res.Saturated, nil
+			}
+		}
+	}
+	rows, err := e.deps.Store.OntologyNodesByTypePlan(ctx, plan)
+	if err != nil {
+		return nil, false, err
+	}
+	candidateBound := (len(residualFilters) > 0 || len(residualSort) > 0) && len(rows) >= publicRootFirstMax
+	return rows, candidateBound, nil
 }
 
 func dropRootOffset[T any](records []T, offset int) []T {

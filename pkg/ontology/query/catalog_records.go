@@ -12,6 +12,9 @@ import (
 )
 
 func (e *executor) sectionRecordsFromCatalogRows(ctx context.Context, rows []readmodel.NodeRow) ([]*sectionRecord, error) {
+	if len(rows) == 0 {
+		return []*sectionRecord{}, nil
+	}
 	nodeIDs := make([]string, 0, len(rows))
 	notePaths := make([]string, 0, len(rows))
 	for _, row := range rows {

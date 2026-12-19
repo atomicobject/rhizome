@@ -135,3 +135,36 @@ type NodeQueryPlan struct {
 	Limit      int
 	Offset     int
 }
+
+// NodeCandidateNarrowing holds conservative SQL narrowing hints derived from
+// residual root filters. Every condition must be a necessary condition for a
+// row to pass the originating residual filters (false positives are permitted
+// because callers still evaluate residual filters in memory; false negatives
+// are forbidden).
+//
+// Narrowing applies within the bounded candidate window defined by
+// NodeQueryPlan: when the unnarrowed base plan reaches plan.Limit, narrowing
+// filters only that top-Limit window and reports Saturated=true so callers
+// preserve unknown_candidate_bound without exposing rows beyond the cap.
+type NodeCandidateNarrowing struct {
+	// Fragments requires ontology_nodes.fragment to equal one of these exact
+	// canonical fragments (for example keyed RECORD "record:v1:..." fragments).
+	Fragments []string
+	// NotePathContains lists lowercased trimmed non-empty substrings that
+	// note_path must contain under ASCII case folding, conservatively admitting
+	// any note_path containing non-ASCII UTF-8 bytes so Go performs full
+	// Unicode case folding.
+	NotePathContains []string
+}
+
+// Empty reports whether no narrowing hints are present.
+func (n NodeCandidateNarrowing) Empty() bool {
+	return len(n.Fragments) == 0 && len(n.NotePathContains) == 0
+}
+
+// NodeCandidateResult holds candidate rows narrowed in SQL together with
+// whether the unnarrowed base candidate set reached plan.Limit.
+type NodeCandidateResult struct {
+	Rows      []NodeRow
+	Saturated bool
+}
