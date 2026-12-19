@@ -75,7 +75,7 @@ A single AWS-managed CloudFront origin (`https://<dist>.cloudfront.net`) serves 
 
 - id:: ^SPEC-0153-US4
 - summary:: An assigned AO user starts sign-in from Rhizome Cloud and returns through the same CloudFront origin before linking GitHub.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 

@@ -4,9 +4,10 @@ id: "EFF-2026-12-19-06-54"
 aliases: ["EFF-2026-12-19-06-54"]
 name: "Rhizome Cloud Workspace SAML"
 created-at: "2026-12-19T11:54:01Z"
-status: planned
+status: complete
 summary: "Accept signed Google Workspace SAML responses and stage the manual deployment."
 governing-specs: ["[[docs/specs/technical/rhizome-cloud-e2e-deployment|SPEC-0153]]"]
+closed-at: "2026-12-19T12:37:07Z"
 ---
 
 # Rhizome Cloud Workspace SAML
@@ -54,16 +55,18 @@ The live stack update and image staging follow merge. No real provider login was
 
 2026-12-19T12:28:00Z. Signed policy fixtures passed under the race detector, including replay, rename and reassignment checks. AWS validated the template. The deployment tests and legacy authentication tests passed. Astra verified the identity fix and the restriction on switching populated stacks.
 
+2026-12-19T12:36:52Z. Neon approved 7172c61f4. The full repository check and all three ARM64 Docker builds passed.
+
 ## Deviations
 
 Drew requested Astra and Neon only after the initial implementation task failed. Review found that email reassignment could transfer a stored GitHub link. Setup therefore requires one stable, administrator-managed attribute in addition to the email Name ID.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Owed Checks
 
@@ -75,4 +78,4 @@ Track provider configuration in stack outputs and tests.
 
 ## Status
 
-Implementation in progress. Live Google sign-in requires Workspace metadata.
+Implementation verified offline. The manual rollout follows merge. Live sign-in requires Workspace metadata and application configuration.
