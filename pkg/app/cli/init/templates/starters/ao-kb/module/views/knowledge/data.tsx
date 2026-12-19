@@ -14,6 +14,7 @@ import type { Knowledge, Assertion, Coverage, Endpoint, Ref } from "./lib/knowle
 import { readPassage, readVaultText } from "./lib/passage.ts";
 import { readSavedAnalysis } from "./lib/saved-analysis.ts";
 import { EVIDENCED_BY, readBindingFreshness, typeSpec } from "./lib/model.ts";
+import { canonicalEvidencePaths } from "./lib/assertion-window.ts";
 import type { FieldLink, ModelFile, ModelRecord, SourceValue, TypeSpec } from "./lib/model.ts";
 
 // Composite section-scoped citations and normalized AO relations need GraphQL;
@@ -75,29 +76,54 @@ export function useKnowledge() {
 export function useSavedAnalysis() {
   return useQuery({ queryKey: ["ao-kb", "saved-analysis"], queryFn: () => readSavedAnalysis() });
 }
+const coverageCache = new WeakMap<Knowledge, Map<string, Coverage>>();
+
 /** Origin-citation coverage for `rows` (every loaded claim by default). */
-export function useCoverage(data: Knowledge | undefined, rows = data?.assertion) {
+export function useCoverage(
+  data: Knowledge | undefined,
+  rows = data?.assertion,
+  keepPrevious = false,
+) {
+  const selected = rows ?? [];
+  const dataKey = data ? objectKey(data) : undefined;
+  const keyPaths = canonicalEvidencePaths(selected.map((a) => a.path));
   return useQuery({
-    queryKey: ["ao-kb", "origin-coverage", data && objectKey(data), rows?.map((a) => a.path)],
+    queryKey: ["ao-kb", "origin-coverage", dataKey, keyPaths],
     enabled: !!data,
-    queryFn: async () => {
-      // Many claims cite the same source file, so each file is fetched once per pass.
-      const texts = new Map<string, Promise<string | undefined>>();
-      const readText = (path: string) => {
-        let text = texts.get(path);
-        if (!text) texts.set(path, (text = readVaultText(path)));
-        return text;
-      };
-      const results = await Promise.all(
-        (rows ?? []).map(async (a) => {
-          const c = origin(a, data?.source ?? []);
-          const result = c
-            ? await readPassage(c.source && sourceText(c.source), c.locator, c.raw, readText)
-            : undefined;
-          return [a.path, coverage(c, result)] as const;
-        }),
-      );
-      return new Map<string, Coverage>(results);
+    placeholderData: keepPrevious
+      ? (previous, previousQuery) =>
+          previousQuery?.queryKey[2] === dataKey ? previous : undefined
+      : undefined,
+    queryFn: async ({ signal }) => {
+      if (!data) return new Map<string, Coverage>();
+      let cache = coverageCache.get(data);
+      if (!cache) coverageCache.set(data, (cache = new Map()));
+      const seen = new Set<string>();
+      const uniqueRows = selected.filter((a) => !seen.has(a.path) && !!seen.add(a.path));
+      const missing = uniqueRows.filter((a) => !cache.has(a.path));
+      if (missing.length) {
+        // Many claims cite the same source file, so each file is fetched once per pass.
+        const texts = new Map<string, Promise<string | undefined>>();
+        const readText = (path: string) => {
+          signal?.throwIfAborted();
+          let text = texts.get(path);
+          if (!text) texts.set(path, (text = readVaultText(path)));
+          return text;
+        };
+        const results = await Promise.all(
+          missing.map(async (a) => {
+            signal?.throwIfAborted();
+            const c = origin(a, data.source ?? []);
+            const result = c
+              ? await readPassage(c.source && sourceText(c.source), c.locator, c.raw, readText)
+              : undefined;
+            return [a.path, coverage(c, result)] as const;
+          }),
+        );
+        signal?.throwIfAborted();
+        for (const [path, state] of results) cache.set(path, state);
+      }
+      return new Map<string, Coverage>(uniqueRows.map((a) => [a.path, cache.get(a.path)!]));
     },
   });
 }

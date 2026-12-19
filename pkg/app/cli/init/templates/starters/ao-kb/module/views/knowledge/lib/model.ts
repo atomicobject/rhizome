@@ -16,6 +16,69 @@ export const kindOf = (typeName: string) =>
     .replace(/_([0-9a-f]+)_/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
 /** The typed root that lists a type's records. */
 export const rootOf = (typeName: string) => typeName[0].toLowerCase() + typeName.slice(1);
+/** Whether a canonical ref key names a keyed YAML RECORD (`<path>#record:v1:<digest>`),
+ * where `node(ref:)` resolves the single host directly without scanning the typed root.
+ * Positional (`#record-pos:v1:...`), `#`-bearing host paths, and other refs stay on the typed root. */
+export const isKeyedRecordRef = (key: string) => /^[^#]+#record:v1:[^#:]+$/.test(key);
+const MISSING_RECORD_ERRORS = new Set([
+  "record_locator_unresolved",
+  "record_locator_invalid",
+  "record_locator_stale",
+  "record_key_ambiguous",
+  "record_identity_mismatch",
+  "record_identity_changed",
+  "record_type_mismatch",
+]);
+/** True when GraphQL rejected a record locator because the target is missing, stale,
+ * ambiguous, or mismatched, rather than failing with a transport or schema error. */
+export function isMissingRecordError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const lines = error.message
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.length > 0 && lines.every((line) => MISSING_RECORD_ERRORS.has(line));
+}
+export type OwnRecordMode = "direct" | "typed";
+/** Build the single-record query: direct `node(ref:)` with a concrete-type inline fragment for
+ * keyed YAML records, and the typed root filtered by ref for positional or non-keyed refs. */
+export function ownRecordQuery(
+  typeName: string,
+  key: string,
+  selection: string,
+): { mode: OwnRecordMode; query: string } {
+  if (isKeyedRecordRef(key)) {
+    return {
+      mode: "direct",
+      query: `query ModelRecord($ref: String!) { r: node(ref: $ref) { __typename ... on ${typeName} { ${selection} } } }`,
+    };
+  }
+  return {
+    mode: "typed",
+    query: `query ModelRecord($ref: String!) { r: ${rootOf(typeName)}(first: 1, filters: [{field: "ref", op: eq, value: $ref}]) { __typename ${selection} } }`,
+  };
+}
+/** Unwrap a single-record read and verify concrete type and canonical ref identity. */
+export function extractOwnRecord<T extends { __typename?: string | null; ref?: Ref | null }>(
+  mode: OwnRecordMode,
+  data: { r?: T | T[] | null } | null | undefined,
+  typeName: string,
+  key: string,
+): T | null {
+  const candidate =
+    mode === "direct"
+      ? Array.isArray(data?.r)
+        ? null
+        : (data?.r ?? null)
+      : Array.isArray(data?.r)
+        ? (data.r[0] ?? null)
+        : null;
+  if (!candidate?.ref) return null;
+  if (candidate.__typename !== typeName) return null;
+  if (candidate.ref.typeName && candidate.ref.typeName !== typeName) return null;
+  if (refKey(candidate.ref) !== key) return null;
+  return candidate;
+}
 /** Product folders own their model records. Shared records use authored product tags.
  * Older account bindings may omit the tags after admitting a row for the selected product. */
 export const productsOf = (

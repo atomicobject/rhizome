@@ -5,13 +5,14 @@
  * source value is read only for structure the ontology does not type (screen regions and
  * actions, status-set moves, open-question gates).
  *
- * A record is read through its typed root filtered by ref, never `node(ref:)`, which the
- * app does not resolve for embedded records yet. */
+ * Keyed YAML model records (`#record:v1:...`) open directly through `node(ref:)` with a concrete-type
+ * inline fragment and canonical-ref verification; positional (`#record-pos:v1:...`) and other
+ * non-keyed refs stay on their typed root filtered by ref. */
 import { graphql, typedRootCoverage } from "@rhizome/kit";
 import { refKey } from "../lib/knowledge.ts";
 import { SETTLING_FIELDS, openQuestion, settledBy, settlement, slugOf } from "../lib/decisions.ts";
 import { MODEL_PARENT, incompleteModelRoots, readKinds, readModelMembership, readModelTypes } from "../lib/lenses.ts";
-import { kindOf, rootOf } from "../lib/model.ts";
+import { extractOwnRecord, isMissingRecordError, kindOf, ownRecordQuery, rootOf } from "../lib/model.ts";
 import type { Declaring, Ref } from "../lib/knowledge.ts";
 import type { ProductRow, SourceValue } from "../lib/model.ts";
 
@@ -83,9 +84,16 @@ type RawRec = {
   workspace?: { fields?: RawFields } | null;
 };
 
-/** The record on this page, through its typed root. */
+const OWN_SELECTION = `${REF} title aoValue updatedAt
+      workspace { source capabilities { readOnlyReason } ${MODEL_PARENT} fields { name values links { value resolved title ${REF} } } }
+      out: neighborhood(direction: OUTBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } }
+      in: neighborhood(direction: INBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } }`;
+
+/** The record on this page: direct `node(ref:)` for keyed records, typed root for positional or non-keyed refs. */
 export async function readOwn(typeName: string, key: string): Promise<Own | null> {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(typeName) || !key) return null;
   type Raw = RawRec & {
+    __typename?: string | null;
     updatedAt?: string | null;
     workspace?: {
       source?: { value?: SourceValue; address?: string } | null;
@@ -96,20 +104,21 @@ export async function readOwn(typeName: string, key: string): Promise<Own | null
     out: { truncated: boolean; edges: { relation: string; target: Ref }[] };
     in: { truncated: boolean; edges: { relation: string; target: Ref }[] };
   };
-  const data = await graphql<{ r: Raw[] }>(
-    `query ModelRecord($ref: String!) { r: ${rootOf(typeName)}(first: 1, filters: [{field: "ref", op: eq, value: $ref}]) {
-      ${REF} title aoValue updatedAt
-      workspace { source capabilities { readOnlyReason } ${MODEL_PARENT} fields { name values links { value resolved title ${REF} } } }
-      out: neighborhood(direction: OUTBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } }
-      in: neighborhood(direction: INBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } } } }`,
-    { ref: key },
-  );
-  const r = data.r[0];
+  const { mode, query } = ownRecordQuery(typeName, key, OWN_SELECTION);
+  let data: { r?: Raw | Raw[] | null };
+  try {
+    data = await graphql<{ r?: Raw | Raw[] | null }>(query, { ref: key });
+  } catch (error) {
+    if (isMissingRecordError(error)) return null;
+    throw error;
+  }
+  const r = extractOwnRecord(mode, data, typeName, key);
   if (!r) return null;
-  const products = (await readModelMembership([r])).get(key);
+  const canonicalKey = refKey(r.ref);
+  const products = (await readModelMembership([r])).get(canonicalKey);
   return {
     products,
-    key: refKey(r.ref),
+    key: canonicalKey,
     ref: r.ref,
     title: r.title,
     aoValue: r.aoValue,

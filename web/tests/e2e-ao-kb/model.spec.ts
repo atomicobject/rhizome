@@ -1,6 +1,6 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
-import { area, list } from "./kb";
+import { area, consoleErrors, list } from "./kb";
 
 // SPEC-0133 R7 / Batch 4: knowledge browsing reaches product-model records through their
 // evidence, and each YAML row keeps its own identity in the list, the record, and Trace.
@@ -210,4 +210,72 @@ test("a component's code paths open only at their exact path", async ({ page }) 
   await expect(code.getByRole("link")).toHaveCount(1);
   await expect(code.getByText("src/not-implemented.go", { exact: true })).toBeVisible();
   await expect(code.getByText("Not available in this repository", { exact: true })).toBeVisible();
+});
+
+test("a keyed model record opens through direct node(ref:) instead of scanning its typed root", async ({
+  page,
+}) => {
+  const errors = consoleErrors(page);
+  const queries: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !request.url().includes("/api/v1/graphql")) return;
+    const body: { query?: string } | null = request.postDataJSON();
+
+    if (body?.query) queries.push(body.query);
+  });
+
+  const f = await featureFromClaim(page);
+  await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book in features.yaml");
+
+  const modelRecordQueries = queries.filter((q) => q.includes("query ModelRecord($ref: String!)"));
+  expect(modelRecordQueries.length).toBeGreaterThan(0);
+
+  for (const query of modelRecordQueries) {
+    expect(query).toContain("r: node(ref: $ref)");
+    expect(query).toContain("... on AOKBModel_feature_single");
+    expect(query).not.toContain('filters: [{field: "ref"');
+  }
+
+  expect(errors).toEqual([]);
+});
+
+test("missing or wrong-type keyed model records render empty state instead of a query error", async ({
+  page,
+  context,
+}) => {
+  await featureFromClaim(page);
+  const direct = page.url();
+
+  for (const reply of [
+    { data: { r: null }, errors: [{ message: "record_locator_unresolved" }] },
+    { data: { r: { __typename: "AOKBModel_screen_single" } } },
+  ]) {
+    const fresh = await context.newPage();
+
+    try {
+      const errors = consoleErrors(fresh);
+      await fresh.route("**/api/v1/graphql", async (route) => {
+        const body: { query?: string } | null = route.request().postDataJSON();
+
+        if (body?.query?.includes("query ModelRecord($ref: String!)")) {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(reply),
+          });
+        }
+
+        return route.continue();
+      });
+      await fresh.goto(direct);
+      const f = frame(fresh);
+      await expect(
+        f.getByText(/No model record at artifacts\/_assets\/_model\/features\.yaml#record:v1:/),
+      ).toBeVisible();
+      await expect(f.getByRole("alert")).toHaveCount(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await fresh.close();
+    }
+  }
 });

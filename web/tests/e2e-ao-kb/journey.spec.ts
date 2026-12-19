@@ -458,3 +458,103 @@ test("assertion presentations use the pane width and reflow at 728px in both app
     ).toBe(false);
   }
 });
+
+test("large AO KB Assertions list bounds initial DOM, expands with keyboard focus, and prints all rows", async ({
+  page,
+}) => {
+  const bulk = Array.from({ length: 45 }, (_, idx) => {
+    const padded = String(idx + 1).padStart(3, "0");
+    const path = `assertions/bulk-ao-${padded}.md`;
+
+    return {
+      ref: {
+        notePath: path,
+        kind: "NOTE",
+        fragment: null,
+        nodeId: `note:${path}`,
+        typeName: "Assertion",
+        structuralFingerprint: null,
+      },
+      path,
+      aoId: `a-bulk-${padded}`,
+      title: `AO bulk claim ${padded}`,
+      headline: `AO bulk claim ${padded}`,
+      content: `AO bulk claim ${padded}.`,
+      kind: "finding",
+      confidence: "high",
+      status: "active",
+      attestation: null,
+      validFrom: null,
+      validUntil: null,
+      products: [],
+      reviewedBy: null,
+      reviewedAt: null,
+      updatedAt: `2026-01-${String(1 + (idx % 28)).padStart(2, "0")}`,
+      priority: null,
+      horizon: null,
+      speaker: null,
+      speakerRole: null,
+      extractedBy: null,
+      provenanceSource: null,
+      provenanceLocator: null,
+      provenanceSpeaker: null,
+      provenanceSpeakerRole: null,
+      provenanceExtractedBy: null,
+      provenanceQuoteHash: null,
+      contradictsRows: [],
+      supportsRows: [],
+      frontmatterSupports: [],
+      frontmatterRefines: [],
+      frontmatterDependsOn: [],
+      frontmatterContradicts: [],
+      frontmatterSupersedes: [],
+      frontmatterResolves: [],
+      frontmatterRelatesTo: [],
+      frontmatterCorroboratedBy: [],
+      frontmatterSupportedBy: [],
+      frontmatterSupersededBy: [],
+      frontmatterResolvedBy: [],
+      workspace: { capabilities: { readOnlyReason: null } },
+      sourcesSection: null,
+      connectionsSection: null,
+      concepts: [],
+    };
+  });
+
+  await page.route("**/api/v1/graphql", async (route) => {
+    const payload: { query?: string } | null = route.request().postDataJSON();
+
+    if (!payload?.query?.includes("assertion(first: 5000)")) return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+
+    if (Array.isArray(json.data?.assertion))
+      json.data.assertion = [...json.data.assertion, ...bulk];
+
+    return route.fulfill({ response, json });
+  });
+
+  await page.goto(list("assertion"));
+  const f = frame(page);
+  const rows = f.locator("table.ak-table tbody tr");
+  await expect(rows).toHaveCount(40);
+  const pager = f.getByRole("region", { name: "Assertion list pagination" });
+  await expect(pager).toContainText("Showing 40 of 67 assertions.");
+
+  const showAll = pager.getByRole("button", { name: "Show all 67 assertions" });
+  await showAll.focus();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveCount(67);
+  await expect(rows.nth(40).getByRole("link").first()).toBeFocused();
+
+  const collapse = pager.getByRole("button", { name: "Show first 40" });
+  await collapse.focus();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveCount(40);
+  await expect(pager.getByRole("button").first()).toBeFocused();
+
+  await f.locator("body").evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(rows).toHaveCount(67);
+  await f.locator("body").evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(rows).toHaveCount(40);
+});

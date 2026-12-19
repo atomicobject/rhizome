@@ -343,8 +343,8 @@ export default function ModelRecordPage() {
   const key = context.kind === "node" ? refKey(context.ref) : "";
   const typeName = context.kind === "node" ? (context.ref.typeName ?? context.type) : "";
   const own = useQuery({
-    queryKey: ["ao-kb", "model-own", key],
-    enabled: !!key,
+    queryKey: ["ao-kb", "model-own", typeName, key],
+    enabled: !!key && !!typeName,
     queryFn: () => readOwn(typeName, key),
   });
   // Its own key: the frame's pages share one query cache, and System's map keeps "model-graph".
