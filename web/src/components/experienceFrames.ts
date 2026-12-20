@@ -205,10 +205,19 @@ export class ExperienceFrames {
     if (resuming) recordExperienceCount(frame.experienceKey, "resumes");
 
     if (resuming && frame.ready) {
-      const resumeMessage: HostMessage = { type: RESUME_MESSAGE, generation: this.generation };
+      const resumeMessage: HostMessage = {
+        type: RESUME_MESSAGE,
+        tabId: showing.tabId,
+        generation: this.generation,
+      };
 
       if (this.validationGeneration !== undefined)
         resumeMessage.validationGeneration = this.validationGeneration;
+
+      // Cross-tab resume keeps the frame suspended until the destination location
+      // arrives; clear locatedTab so switching back before locate resolves still posts it.
+      if (frame.locatedTab !== showing.tabId) frame.locatedTab = null;
+
       this.post(frame, resumeMessage);
       this.postSession(frame);
     }

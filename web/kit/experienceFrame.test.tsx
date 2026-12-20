@@ -1,5 +1,5 @@
 import { act, screen } from "@testing-library/react";
-import { useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useState, useSyncExternalStore, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -390,5 +390,105 @@ describe("reads in retained pages", () => {
 
     expect(reads("shared")).toBe(2);
     expect(screen.getByTestId("delayed-shared").textContent).toBe("G1");
+  });
+
+  it("defers reactivating the prior tab when resuming directly onto a different tab", async () => {
+    // S3: Host posts RESUME_MESSAGE with destination tabId before LOCATION_MESSAGE arrives;
+    // previously active tab A must not refetch or abort while waiting for tab B's location.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let generationNow = "G0";
+    let aborted = 0;
+
+    http.on("POST", "/api/v1/graphql", (request) => {
+      request.signal?.addEventListener("abort", () => {
+        aborted += 1;
+      });
+
+      return jsonReply({
+        data: { label: generationNow },
+        extensions: { generation: generationNow },
+      });
+    });
+
+    start({ a: () => <Reading label="a" />, b: () => <Reading label="b" /> });
+    await locate("tab-a", "n-a", { view: "a", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await locate("tab-b", "n-b", { view: "b" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await locate("tab-a", "n-a", { view: "a", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect([reads("a"), reads("b")]).toEqual([1, 1]);
+
+    await host({ type: SUSPEND_MESSAGE });
+    generationNow = "G1";
+    await host({ type: RESUME_MESSAGE, tabId: "tab-b", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(20));
+
+    // Tab A stays suspended with zero reads and zero aborts until Tab B's location arrives.
+    expect([reads("a"), reads("b")]).toEqual([1, 1]);
+    expect(aborted).toBe(0);
+
+    await locate("tab-b", "n-b", { view: "b", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect([reads("a"), reads("b")]).toEqual([1, 2]);
+    expect(aborted).toBe(0);
+    expect(screen.getByTestId("b").textContent).toBe("G1");
+  });
+
+  it("refreshes a behind cached query when a nested React.lazy Suspense child mounts later", async () => {
+    // S4: Views like Explore load subviews through nested Suspense after the page commits.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let generationNow = "G0";
+    let resolveChild: (module: { default: () => ReactElement }) => void = () => undefined;
+
+    const LazyChild = lazy(
+      () =>
+        new Promise<{ default: () => ReactElement }>((resolve) => {
+          resolveChild = resolve;
+        }),
+    );
+
+    function ParentWithLazyChild() {
+      return (
+        <Suspense fallback={<p>loading child</p>}>
+          <LazyChild />
+        </Suspense>
+      );
+    }
+
+    http.on("POST", "/api/v1/graphql", () =>
+      jsonReply({ data: { label: generationNow }, extensions: { generation: generationNow } }),
+    );
+
+    start({
+      seed: () => <Reading label="lazy-shared" testId="seed-shared" />,
+      other: () => <Reading label="other" />,
+      explore: ParentWithLazyChild,
+    });
+
+    await locate("tab-seed", "n-seed", { view: "seed", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(reads("lazy-shared")).toBe(1);
+
+    await locate("tab-other", "n-other", { view: "other" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    generationNow = "G1";
+    await host({ type: VAULT_EVENT_MESSAGE, event: "node.changed", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(reads("lazy-shared")).toBe(1);
+
+    // Mount Explore page first; its nested lazy child resolves later and reuses the stale cache entry.
+    await locate("tab-explore", "n-explore", { view: "explore", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(reads("lazy-shared")).toBe(1);
+
+    await act(async () =>
+      resolveChild({ default: () => <Reading label="lazy-shared" testId="lazy-child" /> }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect(reads("lazy-shared")).toBe(2);
+    expect(screen.getByTestId("lazy-child").textContent).toBe("G1");
   });
 });

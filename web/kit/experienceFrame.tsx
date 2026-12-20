@@ -337,7 +337,7 @@ export function createExperienceFrame(options: FrameOptions) {
       () => undefined,
     );
 
-    // A page shown again refetches only what is behind once ExperiencePages commits it active.
+    // A page shown again refetches behind queries as its observers become active.
   };
 
   const onMessage = ({ origin, source, data }: MessageEvent) => {
@@ -353,6 +353,11 @@ export function createExperienceFrame(options: FrameOptions) {
       if (isString(data.generation)) generation.set(data.generation);
 
       if (isString(data.validationGeneration)) generation.setValidation(data.validationGeneration);
+
+      // Resuming onto a different tab waits for its location message instead of
+      // briefly activating the previously shown tab and aborting its reads.
+      if (isString(data.tabId) && data.tabId !== state.activeTabId) return;
+
       publish({ ...state, suspended: false });
     }
 
@@ -384,8 +389,6 @@ export function createExperienceFrame(options: FrameOptions) {
 
       return () => listeners.delete(listener);
     },
-    /** Check newly visible active queries immediately after React commits a shown or resumed page. */
-    checkVisible: () => generation.flushNow(),
     stop: () => {
       window.removeEventListener("message", onMessage);
       setActivePageBinding(null);
@@ -476,16 +479,6 @@ export function ExperiencePages({ frame }: { frame: ExperienceFrame }): ReactNod
     if (active && !state.suspended) window.scrollTo(0, active.scroll);
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.tabId, active?.shownAt, state.suspended]);
-
-  const visibleSettled = active !== undefined && !state.suspended && isSettled(active.load());
-  const visibleTabId = visibleSettled ? active.tabId : undefined;
-  const visibleShownAt = visibleSettled ? active.shownAt : undefined;
-
-  // Run after child Activity effects subscribe the shown page's queries so
-  // behind queries catch up immediately without waiting for the burst window.
-  useEffect(() => {
-    if (visibleTabId !== undefined && visibleShownAt !== undefined) frame.checkVisible();
-  }, [frame, visibleTabId, visibleShownAt]);
 
   useReportContentHeight(active?.tabId === PANEL_TAB_ID && !state.suspended);
 

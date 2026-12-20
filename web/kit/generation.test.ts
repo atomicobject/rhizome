@@ -277,8 +277,7 @@ describe("the frame generation rule", () => {
       queryFn: ({ signal }) => frame.read(() => serverRead("hidden"), signal),
     });
     stops.push(hidden.subscribe(() => undefined));
-    frame.schedule();
-    await settle();
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(pending().map(({ key }) => key)).toEqual(["hidden"]);
     expect(shown(page)).toBe("G1");
@@ -287,9 +286,16 @@ describe("the frame generation rule", () => {
   it("issues no reads when a page is shown again at an unchanged generation", async () => {
     frame.set("G0");
     await settle();
-    watch("a");
+
+    const observer = new QueryObserver(client, {
+      queryKey: ["a"],
+      queryFn: ({ signal }) => frame.read(() => serverRead("a"), signal),
+    });
+
+    const hide = observer.subscribe(() => undefined);
     await answer("a", "G0");
-    frame.schedule();
+    hide();
+    stops.push(observer.subscribe(() => undefined));
     await settle();
 
     expect(pending()).toHaveLength(0);
@@ -347,7 +353,6 @@ describe("the frame generation rule", () => {
 
     // The same generation arriving later triggers zero refetches.
     frame.set("G1");
-    frame.schedule();
     await settle();
     expect(objectFetches).toBe(1);
     expect(arrayFetches).toBe(1);
@@ -972,5 +977,127 @@ describe("the frame generation rule", () => {
 
     expect(responseValidationGeneration(issues.getCurrentResult().data)).toBe("V2");
     expect(pending()).toHaveLength(0);
+  });
+
+  it("wakes a validation-stale retry immediately when committed content advances during a validation burst", async () => {
+    // S1: A mixed content+validation query waiting on validationChannel remains
+    // fetching when G1 arrives; waking it on the content flush keeps validation
+    // bursts from postponing committed content while preserving the single-retry rule.
+    frame.set("G0");
+    frame.setValidation("V0");
+    await settle();
+
+    const mixed = watch("mixed");
+    await vi.advanceTimersByTimeAsync(0);
+
+    // V1 moves while the mixed query is in flight, so (G0, V0) drops into validationChannel.wait().
+    frame.setValidation("V1");
+    await answer("mixed", "G0", "V0");
+    expect(shown(mixed)).toBeUndefined();
+    expect(pending("mixed")).toHaveLength(0);
+
+    // Wait > EVENT_COALESCE_MS from the last content flush while keeping validation busy.
+    await vi.advanceTimersByTimeAsync(60);
+    frame.setValidation("V2");
+    await vi.advanceTimersByTimeAsync(60);
+    frame.setValidation("V3");
+    await vi.advanceTimersByTimeAsync(60);
+    expect(pending("mixed")).toHaveLength(0);
+
+    // Committed content G1 arrives alongside continuing validation churn.
+    frame.set("G1");
+    frame.setValidation("V4");
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Mixed retry wakes on the content flush immediately without waiting for V4's debounce.
+    expect(pending("mixed")).toHaveLength(1);
+    await answer("mixed", "G1", "V3");
+    expect(shown(mixed)).toBe("G1");
+
+    // Validation still converges to V4 once the validation burst stops.
+    await settle();
+    expect(pending("mixed")).toHaveLength(1);
+    await answer("mixed", "G1", "V4");
+    await settle();
+
+    expect(shown(mixed)).toBe("G1");
+    expect(responseValidationGeneration(mixed.getCurrentResult().data)).toBe("V4");
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("retries a failed pre-move racing fetch once for the new generation without looping on repeated failure", async () => {
+    // S2: A G0-stamped query already fetching when G1 arrives misses the leading
+    // flush; if that pre-G1 fetch rejects, it catches up once for G1 and stops if G1 also fails.
+    frame.set("G0");
+    await settle();
+
+    let attempts = 0;
+
+    let rejectPreMove: ((error: Error) => void) | undefined;
+
+    let shouldFailCatchUp = false;
+
+    const observer = new QueryObserver(client, {
+      queryKey: ["racing-reject"],
+      queryFn: async ({ signal }) => {
+        attempts += 1;
+
+        if (attempts === 1) return frame.read(() => serverRead("race-r"), signal);
+
+        if (attempts === 2) {
+          return new Promise<never>((_, reject) => {
+            rejectPreMove = reject;
+          });
+        }
+
+        if (shouldFailCatchUp) throw new Error("still unavailable");
+
+        return frame.read(() => serverRead("race-r"), signal);
+      },
+    });
+
+    stops.push(observer.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("race-r", "G0");
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+
+    // Start a pre-G1 refetch, then move to G1 (leading flush runs while fetch is in flight).
+    void observer.refetch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(2);
+
+    frame.set("G1");
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Pre-G1 fetch rejects -> schedules one catch-up for G1.
+    rejectPreMove?.(new Error("transient pre-G1 failure"));
+    await settle();
+    expect(attempts).toBe(3);
+    expect(pending("race-r")).toHaveLength(1);
+    await answer("race-r", "G1");
+    expect(shown(observer)).toBe("G1");
+
+    // If the catch-up itself rejects, it must NOT loop (even when options update on re-render).
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+    attempts = 1;
+    shouldFailCatchUp = true;
+    void observer.refetch();
+    await vi.advanceTimersByTimeAsync(0);
+    frame.set("G2");
+    await vi.advanceTimersByTimeAsync(0);
+    rejectPreMove?.(new Error("pre-G2 failure"));
+    await settle();
+    expect(attempts).toBe(3);
+
+    observer.setOptions({
+      queryKey: ["racing-reject"],
+      queryFn: async () => {
+        attempts += 1;
+        throw new Error("should not loop");
+      },
+    });
+    await vi.advanceTimersByTimeAsync(EVENT_MAX_WAIT_MS);
+    expect(attempts).toBe(3);
+    expect(observer.getCurrentResult().isError).toBe(true);
   });
 });
