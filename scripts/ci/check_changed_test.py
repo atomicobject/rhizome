@@ -164,6 +164,22 @@ class GitDiscoveryTest(unittest.TestCase):
         self.assertTrue(cc.needs_starter_scripts(["go.sum"]))
         self.assertTrue(cc.needs_team_api(["go.sum"]))
 
+    def test_cloudproto_nested_modules_selected(self):
+        steps = cc.build_plan(
+            ["tools/cloudproto/aws/cloudserver/config.go"],
+            os_name="linux",
+            race=True,
+            packages=FAKE,
+        )
+        mod_steps = [s for s in steps if s.name.startswith("cloudproto-")]
+        self.assertEqual([s.name for s in mod_steps], ["cloudproto-cloudserver"])
+        self.assertEqual(mod_steps[0].cwd, "tools/cloudproto/aws/cloudserver")
+        self.assertIn("-race", mod_steps[0].command)
+        self.assertEqual(
+            cc.affected_cloudproto_modules(["pkg/fileio/atomic.go"]),
+            ["cloudserver", "modelbroker", "nitropool"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

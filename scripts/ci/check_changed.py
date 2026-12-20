@@ -88,10 +88,20 @@ CONTENT_DIRS = (
 CONTENT_FILES = ("AGENTS.md", "CLAUDE.md")
 
 
+CLOUDPROTO_AWS_MODULES = ("cloudserver", "modelbroker", "nitropool")
+CLOUDPROTO_OFFLINE_ENV = (
+    ("AWS_EC2_METADATA_DISABLED", "true"),
+    ("AWS_SHARED_CREDENTIALS_FILE", os.devnull),
+    ("AWS_CONFIG_FILE", os.devnull),
+)
+
+
 @dataclass(frozen=True)
 class Step:
     name: str
     command: tuple[str, ...]
+    cwd: str | None = None
+    env: tuple[tuple[str, str], ...] = ()
 
 
 def current_os() -> str:
@@ -222,6 +232,23 @@ def needs_ci_scripts(changed: list[str]) -> bool:
     return any(sel.under(f, "scripts/ci/") for f in changed)
 
 
+def affected_cloudproto_modules(changed: list[str]) -> list[str]:
+    if any(
+        sel.under(f, "pkg/fileio/") or f in ("go.mod", "go.sum")
+        for f in changed
+    ):
+        return list(CLOUDPROTO_AWS_MODULES)
+    matched = [
+        mod for mod in CLOUDPROTO_AWS_MODULES
+        if any(sel.under(f, f"tools/cloudproto/aws/{mod}/") for f in changed)
+    ]
+    if matched:
+        return matched
+    if any(sel.under(f, "tools/cloudproto/") for f in changed):
+        return list(CLOUDPROTO_AWS_MODULES)
+    return []
+
+
 def build_plan(
     changed: list[str],
     *,
@@ -261,6 +288,19 @@ def build_plan(
     if needs_team_api(changed):
         steps.append(Step("team-api", ("make", "team-api-check")))
 
+    if os_name != "windows":
+        for mod in affected_cloudproto_modules(changed):
+            cmd = ["go", "test", "-mod=readonly"]
+            if race:
+                cmd.append("-race")
+            cmd.extend(["-count=1", "./..."])
+            steps.append(Step(
+                f"cloudproto-{mod}",
+                tuple(cmd),
+                cwd=f"tools/cloudproto/aws/{mod}",
+                env=CLOUDPROTO_OFFLINE_ENV,
+            ))
+
     if needs_web(changed):
         steps.append(Step("web", ("make", "web-generate", "web-lint", "web-typecheck", "web-typecheck-node", "web-test")))
 
@@ -273,7 +313,9 @@ def build_plan(
 def format_plan(ref: str, changed: list[str], steps: list[Step]) -> str:
     lines = [f"check-changed: base={ref} changed_files={len(changed)} steps={len(steps)}"]
     for step in steps:
-        lines.append(f"  [{step.name}] {shlex.join(step.command)}")
+        prefix = f"(cd {step.cwd} && " if step.cwd else ""
+        suffix = ")" if step.cwd else ""
+        lines.append(f"  [{step.name}] {prefix}{shlex.join(step.command)}{suffix}")
     return "\n".join(lines)
 
 
@@ -303,7 +345,8 @@ def main(argv: list[str] | None = None) -> int:
 
     for step in steps:
         print(f"\n==> check-changed: {step.name}", flush=True)
-        res = subprocess.run(step.command)
+        run_env = {**os.environ, **dict(step.env)} if step.env else None
+        res = subprocess.run(step.command, cwd=step.cwd, env=run_env)
         if res.returncode != 0:
             return res.returncode
     return 0
