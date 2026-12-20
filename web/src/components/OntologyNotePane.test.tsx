@@ -3181,6 +3181,102 @@ describe("note body retention", () => {
     expect(body.scrollTop).toBe(140);
   });
 
+  it("keeps resident BodyWalker markdown mounted without reparsing across active toggles and refreshes on content updates", () => {
+    const notePath = "docs/plain-note.md";
+    const onOpen = vi.fn();
+    const onOpenNext = vi.fn();
+    const links = [{ target: "docs/linked.md", text: "Linked note", kind: "wikilink" }];
+    const resolveSpy = vi.spyOn(links, "find");
+
+    const makeBodyWorkspace = (markdown: string, version: string) => {
+      const rootRef: NodeRef = { notePath, nodeId: `note:${notePath}`, kind: "NOTE" };
+
+      const rootNode: WorkspaceContentNode = {
+        id: `note:${notePath}`,
+        kind: "note",
+        ref: rootRef,
+        notePath,
+        status: workspace.status,
+        capabilities: workspace.capabilities,
+        data: { title: "Plain note" },
+        body: [
+          {
+            kind: "narrative",
+            range: { start: 0, end: markdown.length },
+            markdown,
+          },
+        ],
+      };
+
+      return asWorkspace({
+        requestedRef: notePath,
+        focusedNodeId: rootNode.id,
+        version,
+        node: { ref: rootRef, notePath, title: "Plain note" },
+        content: {
+          path: notePath,
+          title: "Plain note",
+          rendered: {
+            path: notePath,
+            title: "Plain note",
+            rendered: markdown,
+            links,
+            embeds: [],
+            sections: [],
+          },
+        },
+        nodes: [rootNode],
+      });
+    };
+
+    const initialWorkspace = makeBodyWorkspace("Read [[Linked note]] carefully.", "v1");
+
+    window.history.replaceState({}, "", `/notes?note=${encodeURIComponent(notePath)}`);
+
+    const view = render(
+      <OntologyNotePane workspace={initialWorkspace} active bodyResident onOpen={onOpen} />,
+    );
+
+    const body = view.container.querySelector<HTMLDivElement>(".ontology-pane__main")!;
+    const linkBefore = screen.getByRole("link", { name: "Linked note" });
+    act(() => linkBefore.focus());
+    body.scrollTop = 120;
+    const initialResolutions = resolveSpy.mock.calls.length;
+    expect(initialResolutions).toBeGreaterThan(0);
+
+    // Switching the resident tab inactive and active again must neither remount nor re-parse Markdown.
+    view.rerender(
+      <OntologyNotePane workspace={initialWorkspace} active={false} bodyResident onOpen={onOpen} />,
+    );
+    view.rerender(
+      <OntologyNotePane workspace={initialWorkspace} active bodyResident onOpen={onOpen} />,
+    );
+
+    expect(screen.getByRole("link", { name: "Linked note" })).toBe(linkBefore);
+    expect(linkBefore).toHaveFocus();
+    expect(resolveSpy).toHaveBeenCalledTimes(initialResolutions);
+    expect(body.scrollTop).toBe(120);
+
+    fireEvent.click(linkBefore);
+    expect(onOpen).toHaveBeenCalledWith("docs/linked.md", "stack");
+
+    // Changing onOpen updates the link callback cleanly.
+    view.rerender(
+      <OntologyNotePane workspace={initialWorkspace} active bodyResident onOpen={onOpenNext} />,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Linked note" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpenNext).toHaveBeenCalledWith("docs/linked.md", "stack");
+
+    // Refreshed note content updates the rendered body.
+    const refreshed = makeBodyWorkspace("Freshly updated copy with [[Linked note]].", "v2");
+    view.rerender(
+      <OntologyNotePane workspace={refreshed} active bodyResident onOpen={onOpenNext} />,
+    );
+    expect(screen.getByText(/Freshly updated copy/)).toBeInTheDocument();
+    expect(resolveSpy.mock.calls.length).toBeGreaterThan(initialResolutions);
+  });
+
   it("corrects a restored content anchor once after late layout and stops on reader input", () => {
     const observers: Array<{
       callback: ResizeObserverCallback;

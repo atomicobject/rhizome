@@ -1538,20 +1538,26 @@ export function OntologyNotePane({
     </div>
   );
 
-  const bodyContext: BodyRenderContext | null = canonicalWorkspace && {
-    workspace: canonicalWorkspace,
-    mode: editing ? "edit" : "view",
-    vaultKey,
-    rendered,
-    onStageOps,
-    onOpen,
-    onOpenNode,
-    registerSectionTarget: (nodeId, element) => {
-      if (element) structuralSectionRefs.current.set(nodeId, element);
-      else structuralSectionRefs.current.delete(nodeId);
-    },
-    lookupNode: (id) => canonicalWorkspace.nodes?.find((entry) => entry.id === id),
-  };
+  const bodyContext = useMemo<BodyRenderContext | null>(
+    () =>
+      canonicalWorkspace
+        ? {
+            workspace: canonicalWorkspace,
+            mode: editing ? "edit" : "view",
+            vaultKey,
+            rendered,
+            onStageOps,
+            onOpen,
+            onOpenNode,
+            registerSectionTarget: (nodeId, element) => {
+              if (element) structuralSectionRefs.current.set(nodeId, element);
+              else structuralSectionRefs.current.delete(nodeId);
+            },
+            lookupNode: (id) => canonicalWorkspace.nodes?.find((entry) => entry.id === id),
+          }
+        : null,
+    [canonicalWorkspace, editing, onOpen, onOpenNode, onStageOps, rendered, vaultKey],
+  );
 
   const article = (
     <article
