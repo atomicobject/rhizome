@@ -148,9 +148,9 @@ type summaryPathStore struct {
 	reads, streams int
 }
 
-func (s *summaryPathStore) OntologySummaryRead(ctx context.Context, typesByName map[string][]string, version, limit int) (readmodel.SummaryRead, bool, error) {
+func (s *summaryPathStore) OntologySummaryRead(ctx context.Context, types []string, version, limit int) (readmodel.SummaryRead, bool, error) {
 	s.reads++
-	return s.ReadStore.OntologySummaryRead(ctx, typesByName, version, limit)
+	return s.ReadStore.OntologySummaryRead(ctx, types, version, limit)
 }
 
 func (s *summaryPathStore) VisitOntologySummaryRows(ctx context.Context, names []string, version int, visit func(readmodel.SummaryRow) error) (bool, error) {
@@ -280,5 +280,25 @@ type Chip implements Work & Section @node(locator: EMBEDDED) { summary: String @
 		require.Equal(t, 1, counted.reads)
 		require.Equal(t, 1, counted.streams)
 		require.Equal(t, "notes/a.md#other", got["Piece"].Items[0].Ref.String())
+	})
+
+	t.Run("raw path duplicates stream", func(t *testing.T) {
+		// Paths that differ only by spaces share an identity but count as two
+		// issue hosts, so counts-only reads stream to keep the winner's host.
+		insertSummaryEdgeNodes(t, ctx, store, []summaryEdgeNode{
+			{id: "x1", path: " alpha/x.md", kind: note, typeName: "Alpha"},
+			{id: "x2", path: "alpha/x.md", kind: note, typeName: "Alpha"},
+		})
+		for _, path := range []string{" alpha/x.md", "alpha/x.md"} {
+			_, err := db.ExecContext(ctx, `INSERT INTO ontology_note_assessments(note_path, declared_type, resolved_type, assessment_json, schema_hash, updated_at, has_issues) VALUES (?, '', '', '{}', '', 1, 1)`, path)
+			require.NoError(t, err)
+		}
+		counted := &summaryPathStore{ReadStore: store}
+		got, err := NewService(vault, &obsidian.Note{}, counted, schema).NewScope(ScopeOptions{}).TypeSummaries(ctx, []string{"Alpha"}, 0)
+		require.NoError(t, err)
+		require.Equal(t, 1, counted.reads)
+		require.Equal(t, 1, counted.streams)
+		require.Equal(t, 7, got["Alpha"].Count)
+		require.Equal(t, 3, got["Alpha"].IssueCount)
 	})
 }

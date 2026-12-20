@@ -62,16 +62,14 @@ var (
 		SELECT 0, type_name, COUNT(*) FROM w GROUP BY type_name
 		UNION ALL
 		SELECT 1, '', w.id FROM w JOIN groups USING (path_key, node_kind, structural_key)`
-	// summaryIssueSQL counts distinct flagged notes per name. Flagged notes
+	// summaryIssueSQL lists each type's distinct flagged notes. Flagged notes
 	// come from a direct scan: has_issues sits after the large assessment
 	// JSON, so a lookup per node would read every assessment.
 	summaryIssueSQL = `
-		WITH names(name, type_name) AS (SELECT n.key, t.value FROM json_each(?) n, json_each(n.value) t),
-		flagged AS MATERIALIZED (SELECT note_path FROM ontology_note_assessments WHERE has_issues != 0)
-		SELECT names.name, COUNT(DISTINCT c.note_path)
-		FROM flagged CROSS JOIN ontology_nodes c CROSS JOIN names
-		WHERE c.note_path = flagged.note_path AND c.type_name = names.type_name AND c.node_kind IN ('NOTE', 'EMBEDDED')
-		GROUP BY names.name`
+		WITH flagged AS MATERIALIZED (SELECT note_path FROM ontology_note_assessments WHERE has_issues != 0)
+		SELECT DISTINCT c.type_name, c.note_path
+		FROM flagged CROSS JOIN ontology_nodes c
+		WHERE c.note_path = flagged.note_path AND c.type_name IN (SELECT value FROM json_each(?)) AND c.node_kind IN ('NOTE', 'EMBEDDED')`
 	// summaryPreviewSQL orders one or more types' rows by their sort keys.
 	summaryPreviewSQL = `
 		SELECT c.id, c.type_name, ` + summarySortTitle + ` AS sort_title, ` + summarySortRef + ` AS sort_ref
@@ -91,8 +89,9 @@ var (
 
 // summarySmallTypeRows is the largest type previewed in the one statement shared
 // by small types. Larger types get their own statement that stops reading at
-// the limit, so statements stay at most one per this many rows. When no type
-// is larger, streaming every row costs less than ranking, so reads say so.
+// the limit, so statements stay at most one per this many rows. Ranking small
+// types costs about what streaming them does, so unless larger types hold at
+// least half the rows, reads leave ranking to the caller's stream.
 const summarySmallTypeRows = 64
 
 func finishSummaryRows(rows *sql.Rows) error {
@@ -104,19 +103,12 @@ func finishSummaryRows(rows *sql.Rows) error {
 }
 
 // OntologySummaryRead counts and ranks type summaries in SQL from one read
-// snapshot. It returns per-type row counts, distinct issue notes per name,
+// snapshot. It returns per-type row counts and distinct issue notes,
 // each type's preview candidates, and every row that may share an identity,
 // so callers dedupe and order a bounded set instead of the whole catalog.
-func (s *Store) OntologySummaryRead(ctx context.Context, typesByName map[string][]string, version, limit int) (readmodel.SummaryRead, bool, error) {
-	out := readmodel.SummaryRead{TypeRows: map[string]int{}, IssueHosts: map[string]int{}, Previews: map[string][]readmodel.SummaryCandidate{}}
-	names := make(map[string][]string, len(typesByName))
-	var all []string
-	for name, types := range typesByName {
-		types = normalizeNonEmptyStrings(types)
-		names[name] = types
-		all = append(all, types...)
-	}
-	all = normalizeNonEmptyStrings(all)
+func (s *Store) OntologySummaryRead(ctx context.Context, types []string, version, limit int) (readmodel.SummaryRead, bool, error) {
+	out := readmodel.SummaryRead{TypeRows: map[string]int{}, IssueHosts: map[string][]string{}, Previews: map[string][]readmodel.SummaryCandidate{}}
+	all := normalizeNonEmptyStrings(types)
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return out, false, err
@@ -130,20 +122,17 @@ func (s *Store) OntologySummaryRead(ctx context.Context, typesByName map[string]
 	if err != nil {
 		return out, false, err
 	}
-	namesJSON, err := json.Marshal(names)
-	if err != nil {
-		return out, false, err
-	}
 
 	if limit > 0 {
 		// Index-only counts include other node kinds, so they only choose the route.
-		var large bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ontology_nodes WHERE type_name IN (SELECT value FROM json_each(?)) GROUP BY type_name HAVING COUNT(*) > ?)`,
-			string(typesJSON), summarySmallTypeRows).Scan(&large)
+		var largeRows, allRows int
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN n > ? THEN n END), 0), COALESCE(SUM(n), 0)
+			FROM (SELECT COUNT(*) AS n FROM ontology_nodes WHERE type_name IN (SELECT value FROM json_each(?)) GROUP BY type_name)`,
+			summarySmallTypeRows, string(typesJSON)).Scan(&largeRows, &allRows)
 		if err != nil {
 			return out, false, err
 		}
-		if !large {
+		if largeRows*2 < allRows {
 			out.Unranked = true
 			return out, true, tx.Commit()
 		}
@@ -171,19 +160,26 @@ func (s *Store) OntologySummaryRead(ctx context.Context, typesByName map[string]
 	if err := finishSummaryRows(rows); err != nil {
 		return out, false, err
 	}
+	total := 0
+	for _, rows := range out.TypeRows {
+		total += rows
+	}
+	// Callers read and dedupe every shared row, so many of them cost what streaming does.
+	if len(shared)*4 > total {
+		return readmodel.SummaryRead{Unranked: true}, true, tx.Commit()
+	}
 
-	rows, err = tx.QueryContext(ctx, summaryIssueSQL, string(namesJSON))
+	rows, err = tx.QueryContext(ctx, summaryIssueSQL, string(typesJSON))
 	if err != nil {
 		return out, false, err
 	}
 	for rows.Next() {
-		var name string
-		var count int
-		if err := rows.Scan(&name, &count); err != nil {
+		var typeName, notePath string
+		if err := rows.Scan(&typeName, &notePath); err != nil {
 			rows.Close()
 			return out, false, err
 		}
-		out.IssueHosts[name] = count
+		out.IssueHosts[typeName] = append(out.IssueHosts[typeName], notePath)
 	}
 	if err := finishSummaryRows(rows); err != nil {
 		return out, false, err

@@ -21,16 +21,17 @@ type SummaryCandidate struct {
 type SummaryRead struct {
 	// TypeRows counts NOTE and EMBEDDED rows per concrete type.
 	TypeRows map[string]int
-	// IssueHosts counts distinct notes with issues per requested name.
-	IssueHosts map[string]int
+	// IssueHosts lists distinct note paths with issues per concrete type.
+	IssueHosts map[string][]string
 	// Previews lists each type's rows outside Shared in title and ref order,
 	// through the limit-th row and every row tied with it on both keys.
 	Previews map[string][]SummaryCandidate
 	// Shared holds every row whose note, kind and structural selector match
 	// another requested row, so it may share that row's node identity.
 	Shared []SummaryRow
-	// Unranked means every requested type is small enough that streaming its
-	// rows costs less than ranking them; nothing else is filled.
+	// Unranked means streaming the requested rows costs less than ranking
+	// them: small types hold most rows, or over a quarter of rows are shared.
+	// Nothing else is filled.
 	Unranked bool
 }
 
@@ -40,6 +41,6 @@ type SummaryTotals struct {
 
 type SummaryStore interface {
 	VisitOntologySummaryRows(context.Context, []string, int, func(SummaryRow) error) (bool, error)
-	OntologySummaryRead(ctx context.Context, typesByName map[string][]string, version, limit int) (SummaryRead, bool, error)
+	OntologySummaryRead(ctx context.Context, types []string, version, limit int) (SummaryRead, bool, error)
 	OntologySummaryTotals(context.Context, int) (SummaryTotals, bool, error)
 }

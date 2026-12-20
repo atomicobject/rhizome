@@ -31,7 +31,14 @@ func summaryOrder(a, b readmodel.SummaryRow) int {
 }
 
 func (s *Scope) boundTypeSummariesLocked(ctx context.Context, accepted map[string][]string, limit int, results map[string]ontology.TypeListResult) (usable, ranked bool, err error) {
-	read, usable, err := s.service.Store.OntologySummaryRead(ctx, accepted, ontology.OntologyMaterializationVersion, limit)
+	typesByName := make(map[string][]string, len(accepted))
+	var all []string
+	for name, types := range accepted {
+		types = slices.Compact(slices.Sorted(slices.Values(types)))
+		typesByName[name] = types
+		all = append(all, types...)
+	}
+	read, usable, err := s.service.Store.OntologySummaryRead(ctx, all, ontology.OntologyMaterializationVersion, limit)
 	if err != nil || !usable || read.Unranked {
 		return usable, false, err
 	}
@@ -51,36 +58,45 @@ func (s *Scope) boundTypeSummariesLocked(ctx context.Context, accepted map[strin
 		}
 	}
 	shared := make([]entry, 0, len(read.Shared))
+	identityPath := map[string]string{}
 	for _, row := range read.Shared {
 		item := s.summaryListItem(row)
-		shared = append(shared, entry{row: row, item: item, ref: item.Ref.String(), identity: RefIdentityKey(item.Ref)})
-	}
-	slices.SortFunc(shared, func(a, b entry) int { return summaryOrder(a.row, b.row) })
-	for name, types := range accepted {
-		result := results[name]
-		inName := make(map[string]bool, len(types))
-		for _, typeName := range types {
-			if !inName[typeName] {
-				inName[typeName] = true
-				result.Count += read.TypeRows[typeName]
-			}
+		identity := RefIdentityKey(item.Ref)
+		// Issue hosts count raw paths, so a dropped duplicate must share its winner's.
+		if path, ok := identityPath[identity]; ok && path != row.Node.NotePath {
+			return true, false, nil
 		}
-		result.IssueCount = read.IssueHosts[name]
+		identityPath[identity] = row.Node.NotePath
+		shared = append(shared, entry{row: row, item: item, ref: item.Ref.String(), identity: identity})
+	}
+	// Encounter order sorts by type first, so each type's run stays in order.
+	slices.SortFunc(shared, func(a, b entry) int { return summaryOrder(a.row, b.row) })
+	sharedByType := map[string][]entry{}
+	for _, e := range shared {
+		sharedByType[e.row.Node.TypeName] = append(sharedByType[e.row.Node.TypeName], e)
+	}
+	for name, types := range typesByName {
+		result := results[name]
+		hosts := map[string]bool{}
 		var entries []entry
 		seen := map[string]bool{}
-		for _, e := range shared {
-			if !inName[e.row.Node.TypeName] {
-				continue
+		for _, typeName := range types {
+			result.Count += read.TypeRows[typeName]
+			for _, path := range read.IssueHosts[typeName] {
+				hosts[path] = true
 			}
-			if seen[e.identity] {
-				result.Count--
-				continue
+			for _, e := range sharedByType[typeName] {
+				if seen[e.identity] {
+					result.Count--
+					continue
+				}
+				seen[e.identity] = true
+				entries = append(entries, e)
 			}
-			seen[e.identity] = true
-			entries = append(entries, e)
 		}
+		result.IssueCount = len(hosts)
 		if limit > 0 {
-			for typeName := range inName {
+			for _, typeName := range types {
 				entries = append(entries, previews[typeName]...)
 			}
 			// sortNodeListItems over encounter order, as the stream keeps its
