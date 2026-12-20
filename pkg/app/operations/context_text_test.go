@@ -105,6 +105,7 @@ func (r *fakeBatchDedupeReservation) Commit(items []DedupeItem) {
 }
 
 func TestPackContextDedupeReleasesBudgetOmissions(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		for _, compressed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("batch=%t/compressed=%t", batch, compressed), func(t *testing.T) {
@@ -153,6 +154,7 @@ func TestPackContextDedupeReleasesBudgetOmissions(t *testing.T) {
 }
 
 func TestPackContextBatchDedupeKeepsCompressedRawPiecesEligible(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"full", "summarized"} {
 		t.Run(status, func(t *testing.T) {
 			tracker := &fakeBatchDedupeTracker{}
@@ -179,6 +181,7 @@ func TestPackContextBatchDedupeKeepsCompressedRawPiecesEligible(t *testing.T) {
 }
 
 func TestBuildVaultContextText_ReturnsConfigParseError(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("vault: ["), 0o644))
@@ -192,6 +195,7 @@ func TestBuildVaultContextText_ReturnsConfigParseError(t *testing.T) {
 }
 
 func TestBuildFileContextText_ReturnsConfigParseError(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("vault: ["), 0o644))
@@ -212,6 +216,7 @@ func TestBuildFileContextText_ReturnsConfigParseError(t *testing.T) {
 }
 
 func TestParseEnsureLinkTargetModeRejectsInvalidMode(t *testing.T) {
+	t.Parallel()
 	mode, err := ParseEnsureLinkTargetMode("aply")
 	require.Error(t, err)
 	require.Equal(t, ontology.EnsureLinkTargetNever, mode)
@@ -222,6 +227,7 @@ func TestParseEnsureLinkTargetModeRejectsInvalidMode(t *testing.T) {
 }
 
 func TestBuildVaultContextText_IncludesBundledFileContext(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -248,6 +254,7 @@ func TestBuildVaultContextText_IncludesBundledFileContext(t *testing.T) {
 }
 
 func TestBuildVaultContextText_MinimalBootstrapReadsOnlyBoundedGuidance(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -291,6 +298,7 @@ func TestBuildVaultContextText_MinimalBootstrapReadsOnlyBoundedGuidance(t *testi
 }
 
 func TestBuildVaultContextText_MinimalBootstrapRejectsTargetsOutsideProjectRoot(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	root := filepath.Join(base, "repo")
 	external := filepath.Join(base, "external")
@@ -319,6 +327,7 @@ func TestBuildVaultContextText_MinimalBootstrapRejectsTargetsOutsideProjectRoot(
 }
 
 func TestBuildVaultContextText_CodeProfileScopesRepoDocsWhenTargetsAreExplicit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -388,6 +397,7 @@ func agentStartOperationCount(collector *indexingperf.Collector, label string) i
 }
 
 func TestBuildVaultContextText_BundledFileContextPreservesCodeRefs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -424,6 +434,7 @@ func TestBuildVaultContextText_BundledFileContextPreservesCodeRefs(t *testing.T)
 }
 
 func TestBuildVaultContextText_BundledFileContextStripsNestedHeaderWhenCompressed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -449,6 +460,7 @@ func TestBuildVaultContextText_BundledFileContextStripsNestedHeaderWhenCompresse
 }
 
 func TestBuildFileContextText_UsesProvidedSessionStoreForOntologyContext(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -499,6 +511,7 @@ name: Roadmap
 }
 
 func TestBuildVaultContextText_FilesUsesCommandOntologyProvider(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -533,6 +546,7 @@ type Project @node(paths: ["notes/*.md"]) {
 }
 
 func TestBuildVaultContextText_OntologySummaryPreferredWhenSchemaPresent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -589,6 +603,7 @@ name: C
 }
 
 func TestBuildVaultContextText_ContextFilesWorkWithoutGraphSummaryWhenOntologyPresent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -626,6 +641,7 @@ name: Roadmap
 }
 
 func TestBuildVaultContextText_CodeProfileSkipsOntologyLoadWithoutContextFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))

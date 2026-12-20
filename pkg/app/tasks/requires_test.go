@@ -51,6 +51,7 @@ func (a resolvingAgent) Harness(context.Context, string) (harness.Kind, harness.
 }
 
 func TestTaskFilesDeclareRequiresAndDeny(t *testing.T) {
+	t.Parallel()
 	def, err := ParseDefinition(".rhizome/tasks/x.yml", []byte("name: x\nevery: 1d\nrequires:\n  commands: [gh, jq]\n  mcp: [linear]\ndeny: [WebFetch, \"Bash(git push:*)\"]\nprompt: x\n"))
 	require.NoError(t, err)
 	require.Equal(t, []string{"gh", "jq"}, def.Requires.Commands)
@@ -78,6 +79,7 @@ prompt: Do it.
 `
 
 func TestMissingCommandFailsBeforeTheCheckOrPrompt(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"needs.yml": needsTask})
 	commitFile(t, dir, "check.sh", "touch \"$RZM_TASK_DATA_DIR/checked\"\nprintf '{\"needed\": true}'\n", "add check")
@@ -200,6 +202,7 @@ func TestMCPAndDenyRequirementsAskTheTasksHarness(t *testing.T) {
 }
 
 func TestTaskSessionsLoadTheUsersMCPAndRefuseDeniedTools(t *testing.T) {
+	t.Parallel()
 	driver := &harnesstest.Harness{}
 	agent := HarnessAgent{
 		Drivers:  map[harness.Kind]harness.Harness{harness.KindClaude: driver},

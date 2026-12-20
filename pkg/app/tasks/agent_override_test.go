@@ -13,6 +13,7 @@ import (
 // Per-task settings override the chat agent's harness, model, and effort
 // for that task only.
 func TestHarnessAgentUsesPerTaskSettings(t *testing.T) {
+	t.Parallel()
 	claude, codex := &harnesstest.Harness{}, &harnesstest.Harness{}
 	agent := HarnessAgent{
 		Drivers: map[harness.Kind]harness.Harness{harness.KindClaude: claude, harness.KindCodex: codex},

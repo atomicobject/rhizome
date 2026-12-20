@@ -8,6 +8,7 @@ import (
 )
 
 func TestLoadAllSkillTemplatesStripsAgenticEngineeringSlotMarkers(t *testing.T) {
+	t.Parallel()
 	skills, err := loadAllSkillTemplates([]string{templateAgenticEngineering})
 	require.NoError(t, err)
 
@@ -21,6 +22,7 @@ func TestLoadAllSkillTemplatesStripsAgenticEngineeringSlotMarkers(t *testing.T) 
 }
 
 func TestLoadAllSkillTemplatesAppliesComplexDomainOverlays(t *testing.T) {
+	t.Parallel()
 	skills, manifest, err := loadAllSkillTemplatesWithReport([]string{templateAgenticEngineering, templateComplexDomain, templateActionItems})
 	require.NoError(t, err)
 

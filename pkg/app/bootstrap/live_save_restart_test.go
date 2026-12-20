@@ -14,6 +14,7 @@ import (
 )
 
 func TestLiveSaveThenRestartReembedsWithoutFileEvent(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	w.derived.close()
 	path := "notes/project-0000.md"
@@ -59,6 +60,7 @@ func TestLiveSaveThenRestartReembedsWithoutFileEvent(t *testing.T) {
 }
 
 func TestCLIValidationProjectionRecordsDerivedDebtAndEmbedsNewHTMLAndYAMLOnRestart(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile := func(rel, content string) {
 		t.Helper()

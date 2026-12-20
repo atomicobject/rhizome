@@ -59,9 +59,9 @@ func (commandOptions *indexInvocationOptions) runIndexThroughRuntime(cmd *cobra.
 	case errors.Is(err, errRuntimeDatabaseReplaced):
 		// The runtime is shutting down over a file it no longer owns; index
 		// here, then bring a fresh runtime back for the new database.
-		_ = appruntime.WaitForExit(ctx, client.Manifest, appruntime.StopGrace)
+		_ = appruntime.WaitForExit(ctx, client.Manifest, commandOptions.runtimeStopGrace())
 		return inProcessFallback(stderr, lane.ErrDatabaseReplaced, true)
-	case err != nil && ctx.Err() == nil && runtimeGone(ctx, client):
+	case err != nil && ctx.Err() == nil && runtimeGone(ctx, client, commandOptions.runtimeStopGrace()):
 		// The runtime exited before the job's events could be read (for
 		// example its database guard stopped it). Its lane released the index
 		// lock on the way out, so indexing here is safe.
@@ -80,10 +80,17 @@ func runtimeStillOwnsVault(err error) bool {
 }
 
 // runtimeGone reports that nothing answers at the client's runtime anymore.
-func runtimeGone(ctx context.Context, client *appruntime.Client) bool {
-	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), appruntime.StopGrace)
+func runtimeGone(ctx context.Context, client *appruntime.Client, grace time.Duration) bool {
+	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
 	defer cancel()
-	return appruntime.WaitForExit(probeCtx, client.Manifest, appruntime.StopGrace) == nil
+	return appruntime.WaitForExit(probeCtx, client.Manifest, grace) == nil
+}
+
+func (commandOptions *indexInvocationOptions) runtimeStopGrace() time.Duration {
+	if commandOptions.stopGrace > 0 {
+		return commandOptions.stopGrace
+	}
+	return appruntime.StopGrace
 }
 
 // errRuntimeDatabaseReplaced is the CLI-side classification of a job that
@@ -120,7 +127,7 @@ func (commandOptions *indexInvocationOptions) renderRuntimeIndexJob(ctx context.
 			}
 			// Acknowledging cancellation does not prove the job finished. Give
 			// it time to drain, but a stuck worker must not trap this terminal.
-			timer := time.NewTimer(appruntime.StopGrace)
+			timer := time.NewTimer(commandOptions.runtimeStopGrace())
 			defer timer.Stop()
 			select {
 			case <-streamCtx.Done():

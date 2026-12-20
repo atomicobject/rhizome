@@ -14,6 +14,7 @@ import (
 )
 
 func TestPersistedNoteFactsRetainNestedMetadataAndAuthoredBody(t *testing.T) {
+	t.Parallel()
 	source := "---\nsummary: source\n---\n# Body"
 	facts, err := NewPersistedNoteFacts(semdb.DurableNoteFacts{
 		MetadataRows:       map[string]semdb.NoteMetadataRow{"note.md": {Path: "note.md", FormatID: "markdown"}},
@@ -31,6 +32,7 @@ func TestPersistedNoteFactsRetainNestedMetadataAndAuthoredBody(t *testing.T) {
 }
 
 func TestIndexedLinkCacheUsesSharedFoldedResolutionWithoutDroppingClaimants(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "links.sqlite"))
 	require.NoError(t, err)

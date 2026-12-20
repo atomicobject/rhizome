@@ -21,6 +21,7 @@ import (
 // types and missing refs resolve cleanly to null, and positional records stay on the typed root
 // with stale-revision handling.
 func TestAOKBDirectModelRecordRead(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 	modelModule, err := filepath.Abs("templates/starters/ao-kb/module/views/knowledge/lib/model.ts")
 	require.NoError(t, err)

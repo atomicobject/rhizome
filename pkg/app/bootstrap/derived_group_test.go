@@ -118,6 +118,7 @@ func groupKind(work []codeanchor.DerivedWork, kind codeanchor.DerivedKind) []cod
 }
 
 func TestDerivedGroupFiftyChangedNotesDrainByCounts(t *testing.T) {
+	t.Parallel()
 	for _, typed := range []bool{true, false} {
 		t.Run(fmt.Sprint(typed), func(t *testing.T) {
 			w, p, work := groupedWatcher(t, typed, 50)
@@ -164,6 +165,7 @@ func TestDerivedGroupFiftyChangedNotesDrainByCounts(t *testing.T) {
 }
 
 func TestDerivedGroupDropsOnlyChangedMembersAndReusesVectors(t *testing.T) {
+	t.Parallel()
 	for _, typed := range []bool{true, false} {
 		t.Run(fmt.Sprint(typed), func(t *testing.T) {
 			w, p, work := groupedWatcher(t, typed, 3)
@@ -218,6 +220,7 @@ func (c *revertingCache) UpsertEmbeddingCache(ctx context.Context, entries []sem
 // batch kept back must keep its ticket, even when its file is back at the
 // planned text by the time the final job acknowledges the group.
 func TestDerivedGroupKeepsTicketOfMemberSkippedByPublication(t *testing.T) {
+	t.Parallel()
 	w, p, work := groupedWatcher(t, false, 2)
 	group := groupKind(work, codeanchor.DerivedNotes)
 	a, c := "notes/project-0000.md", "notes/project-0001.md"
@@ -252,6 +255,7 @@ func TestDerivedGroupKeepsTicketOfMemberSkippedByPublication(t *testing.T) {
 }
 
 func TestDerivedGroupOutageBacklogRemainsGroupable(t *testing.T) {
+	t.Parallel()
 	w, p, work := groupedWatcher(t, true, 50)
 	group := groupKind(work, codeanchor.DerivedOntology)
 	// Simulate the durable outcome of the earlier per-path scheduler failing all
@@ -275,6 +279,7 @@ func TestDerivedGroupOutageBacklogRemainsGroupable(t *testing.T) {
 }
 
 func TestDerivedGroupInputFailureIsolatesNextAttempt(t *testing.T) {
+	t.Parallel()
 	for _, input := range []bool{true, false} {
 		t.Run(fmt.Sprint(input), func(t *testing.T) {
 			w, p, _ := groupedWatcher(t, true, 3)

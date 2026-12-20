@@ -34,6 +34,7 @@ const ejectedUtility = "grid-cols-[repeat(7,minmax(0,1fr))]"
 // Knowledge experience in place, and init leaves the copy alone while the
 // new page, the changed panel, and Tailwind all work from it.
 func TestEjectedAOKBExperienceKeepsLocalPagesAndPanel(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"templates/starters", filepath.Join("..", "..", "..", "..", "web", "kit")} {
 		require.NoError(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {

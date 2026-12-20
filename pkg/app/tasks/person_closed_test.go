@@ -21,6 +21,7 @@ func closingAgent(t *testing.T, svc **Service, result func(req AgentRequest) (Ag
 }
 
 func TestDoneDuringARunStaysDone(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		result  func(req AgentRequest) (AgentResult, error)
 		outcome string
@@ -49,6 +50,7 @@ func TestDoneDuringARunStaysDone(t *testing.T) {
 }
 
 func TestUndoStartRefusesAnItemNoLongerStarted(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	svc := newService(t, dir, &fakeAgent{}, "")
 	ctx := context.Background()

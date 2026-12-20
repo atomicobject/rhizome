@@ -48,6 +48,7 @@ func checksByName(checks []DoctorCheck) map[string]DoctorCheck {
 }
 
 func TestDoctorReportsEachTasksNeeds(t *testing.T) {
+	t.Parallel()
 	dir := newRemoteRepo(t, map[string]string{
 		"triage.yml": "name: Triage\nevery: 1d\nrequires:\n  commands: [sh, rzm, rzm-test-no-such-command]\n  mcp: [linear, files]\ndeny: [WebFetch]\nprompt: Triage.\n",
 		"look.yml":   "name: Look\nevery: 1d\ncheck:\n  command: [\"true\"]\n",
@@ -110,6 +111,7 @@ func TestDoctorReportsEachTasksNeeds(t *testing.T) {
 // The push check never runs the repository's hooks: it is skipped in an
 // untrusted repository and runs with hooks off in a trusted one.
 func TestDoctorPushCheckRunsNoHooks(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRemoteRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\ncheck:\n  command: [\"true\"]\n"})
 	ran := filepath.Join(t.TempDir(), "pre-push-ran")
@@ -134,6 +136,7 @@ func TestDoctorPushCheckRunsNoHooks(t *testing.T) {
 // Codex lists its configured MCP servers without starting them, so doctor
 // says a server is configured, not that it is reachable.
 func TestDoctorDoesNotClaimCodexReachesMCP(t *testing.T) {
+	t.Parallel()
 	dir := newRemoteRepo(t, map[string]string{"triage.yml": "name: Triage\nevery: 1d\nrequires:\n  mcp: [linear]\nprompt: Triage.\n"})
 	driver := &listingHarness{
 		Harness: harnesstest.Harness{StatusResult: harness.Status{Installed: true, LoggedIn: true}},
@@ -148,6 +151,7 @@ func TestDoctorDoesNotClaimCodexReachesMCP(t *testing.T) {
 }
 
 func TestDoctorSpotsObsidianGitTimers(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		plugins  string
@@ -177,6 +181,7 @@ func TestDoctorSpotsObsidianGitTimers(t *testing.T) {
 }
 
 func TestDoctorReportsInvalidTaskFiles(t *testing.T) {
+	t.Parallel()
 	dir := newRemoteRepo(t, map[string]string{"broken.yml": "name: Broken\nprompt: no cadence\n"})
 	report, err := doctorService(t, dir, &fakeAgent{}, true).Doctor(context.Background(), DoctorOptions{})
 	require.NoError(t, err)

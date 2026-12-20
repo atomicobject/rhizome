@@ -16,6 +16,7 @@ import (
 )
 
 func TestEnsureIncludesCoverTemplatePaths(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		startGlobs  []string
@@ -98,6 +99,7 @@ func TestEnsureIncludesCoverTemplatePaths(t *testing.T) {
 }
 
 func TestEffortHTMLIncludes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		includes []string
@@ -169,6 +171,7 @@ func TestEffortHTMLIncludes(t *testing.T) {
 }
 
 func TestUnrelatedHTMLDoesNotAddIncludes(t *testing.T) {
+	t.Parallel()
 	cfg := &repoconfig.LocalConfig{}
 	paths := []string{"docs/other/plan.html", "docs/efforts-other/plan.html", ".agents/skills/plan.html", ".rhizome/plan.html"}
 	paths = append(paths, "docs/other/plan.html.template", "docs/efforts/templates/workspace/effort.css.template")
@@ -181,6 +184,7 @@ func TestUnrelatedHTMLDoesNotAddIncludes(t *testing.T) {
 }
 
 func TestReconcileEffortHTMLIncludesAddsOnce(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{
 		Includes: []string{"docs/**/*.md"}, Excludes: []string{"docs/efforts/private/**"},
@@ -195,6 +199,7 @@ func TestReconcileEffortHTMLIncludesAddsOnce(t *testing.T) {
 }
 
 func TestReconcileExistingWorkspaceTemplates(t *testing.T) {
+	t.Parallel()
 	for _, asset := range []string{"overview.html.template", "plan.html.template", "effort.css.template", ""} {
 		t.Run(asset, func(t *testing.T) {
 			root := t.TempDir()
@@ -224,6 +229,7 @@ func TestReconcileExistingWorkspaceTemplates(t *testing.T) {
 }
 
 func TestReconcilePartialMarkdownAndHTMLTemplates(t *testing.T) {
+	t.Parallel()
 	for _, asset := range []string{"effort.md.template", "workspace/work-log.md.template", "workspace/materials/material.md.template"} {
 		for _, tc := range []struct {
 			name           string
@@ -270,6 +276,7 @@ func TestInstalledTemplateIncludesRelativeRoot(t *testing.T) {
 }
 
 func TestInstalledTemplateIncludesSymlinkContainment(t *testing.T) {
+	t.Parallel()
 	for _, outside := range []bool{false, true} {
 		for _, aliasRoot := range []bool{false, true} {
 			for _, linkPath := range []string{"docs", "docs/efforts/templates"} {
@@ -311,6 +318,7 @@ func TestInstalledTemplateIncludesSymlinkContainment(t *testing.T) {
 }
 
 func TestInstalledTemplateIncludesDiscoverGeneratedHTML(t *testing.T) {
+	t.Parallel()
 	for _, aliasRoot := range []bool{false, true} {
 		t.Run(fmt.Sprintf("aliasRoot=%t", aliasRoot), func(t *testing.T) {
 			root := t.TempDir()

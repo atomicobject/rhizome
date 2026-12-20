@@ -48,9 +48,32 @@ func TestInterfaceRootOverlayKeepsCommittedReadBounded(t *testing.T) {
 	}
 }
 
+// saturatedInterfaceOverlayStore pads committed plan reads to their limit so
+// the overlay candidate cap trips without indexing 10,001 notes.
+type saturatedInterfaceOverlayStore struct{ *semdb.Store }
+
+func (s saturatedInterfaceOverlayStore) OntologyNodesByTypePlan(ctx context.Context, plan readmodel.NodeQueryPlan) ([]readmodel.NodeRow, error) {
+	rows, err := s.Store.OntologyNodesByTypePlan(ctx, plan)
+	for err == nil && len(rows) < plan.Limit {
+		rows = append(rows, readmodel.NodeRow{NotePath: fmt.Sprintf("coaching/pad-%05d.md", len(rows)), NodeKind: "note", TypeName: "CoachingSession"})
+	}
+	return rows, err
+}
+
+// lowerPublicRootFirstMax shrinks the root cap so boundary tests need a few
+// rows, not thousands. Callers must not run in parallel.
+func lowerPublicRootFirstMax(t *testing.T, limit int) {
+	t.Helper()
+	require.Equal(t, 5000, publicRootFirstMax)
+	publicRootFirstMax = limit
+	t.Cleanup(func() { publicRootFirstMax = 5000 })
+}
+
 func TestInterfaceRootPublicCandidateLimits(t *testing.T) {
-	notes := make(map[string]string, 10001)
-	for i := 0; i < 10001; i++ {
+	lowerPublicRootFirstMax(t, 10)
+
+	notes := make(map[string]string, publicRootFirstMax+1)
+	for i := 0; i <= publicRootFirstMax; i++ {
 		path := fmt.Sprintf("general/%05d.md", i)
 		body := "---\ndate: 2026-01-01\nclient: Acme\n---\n"
 		if i%2 != 0 {
@@ -74,6 +97,7 @@ func TestInterfaceRootPublicCandidateLimits(t *testing.T) {
 	})
 	t.Run("overlay rejects excessive committed candidates", func(t *testing.T) {
 		deps := env.deps(nil)
+		deps.Store = saturatedInterfaceOverlayStore{Store: env.store}
 		deps.ReadOverlay = &ReadOverlay{SourceFormat: "markdown", UpdatedContentByPath: map[string]string{
 			"coaching/new.md": "---\nsessiondate: 2026-02-01\n---\n",
 		}}

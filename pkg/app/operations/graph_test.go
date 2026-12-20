@@ -54,6 +54,7 @@ func (n *memoryNoteReader) Title(path string) (string, bool) {
 }
 
 func TestPersistedGraphSnapshotSupportsMarkdownBacklinksAndSuppressedTags(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0o644))
@@ -82,6 +83,7 @@ func TestPersistedGraphSnapshotSupportsMarkdownBacklinksAndSuppressedTags(t *tes
 }
 
 func TestGraphAnalysisPersistedConsumerMatchesLiveStructure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vault := &fixedVault{
 		def:  obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth},
@@ -122,6 +124,7 @@ func TestGraphAnalysisPersistedConsumerMatchesLiveStructure(t *testing.T) {
 }
 
 func TestGraphAnalysisUsesSuppliedManagedReadOnlySnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	vault := &fixedVault{
@@ -160,6 +163,7 @@ func TestGraphAnalysisUsesSuppliedManagedReadOnlySnapshot(t *testing.T) {
 }
 
 func TestGraphAnalysisManagedReaderWithoutSnapshotFallsBackToLive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth}, name: "vault"}
@@ -192,6 +196,7 @@ func TestGraphAnalysisManagedReaderWithoutSnapshotFallsBackToLive(t *testing.T) 
 }
 
 func TestGraphAnalysisManagedReaderLoadErrorReturnsUnavailable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth}, name: "vault"}
 	store, err := sqlitefixture.Open(filepath.Join(root, "graph.sqlite"))
@@ -208,6 +213,7 @@ func TestGraphAnalysisManagedReaderLoadErrorReturnsUnavailable(t *testing.T) {
 }
 
 func TestGraphAnalysisWithoutManagedReaderFallsBackToLive(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth}, name: "vault"}
 	live := &memoryNoteReader{entries: []testNoteEntry{
@@ -220,6 +226,7 @@ func TestGraphAnalysisWithoutManagedReaderFallsBackToLive(t *testing.T) {
 }
 
 func TestDocGraphAnalysisManagedReadOnlySkipsMaterializationForDriftedEntries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -256,6 +263,7 @@ func TestDocGraphAnalysisManagedReadOnlySkipsMaterializationForDriftedEntries(t 
 }
 
 func TestApplyCodeRefAuthorityBoostUsesOccurrenceCounts(t *testing.T) {
+	t.Parallel()
 	analysis := &vaultgraph.GraphAnalysis{
 		Nodes: map[string]vaultgraph.GraphNode{
 			"docs/spec.md":  {Path: "docs/spec.md", Authority: 2.0},

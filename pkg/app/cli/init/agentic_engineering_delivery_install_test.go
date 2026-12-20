@@ -40,6 +40,7 @@ func installDeliveryFixture(t *testing.T) string {
 }
 
 func TestAgenticEngineeringDeliveryFreshInstall(t *testing.T) {
+	t.Parallel()
 	root := installDeliveryFixture(t)
 	require.FileExists(t, filepath.Join(root, deliveryInstallRoot, "experience.yml"))
 	for _, skill := range []string{".agents/skills/agentic-engineering/SKILL.md", ".claude/skills/agentic-engineering/SKILL.md"} {
@@ -56,6 +57,7 @@ func TestAgenticEngineeringDeliveryFreshInstall(t *testing.T) {
 }
 
 func TestAgenticEngineeringDeliveryUpdateManagedInstall(t *testing.T) {
+	t.Parallel()
 	root := installDeliveryFixture(t)
 	out, err := runInit(t, RunOptions{Env: testkit.Env(t), Dir: root, Agents: "claude"})
 	require.NoError(t, err, out)
@@ -99,6 +101,7 @@ func TestAgenticEngineeringDeliveryUpdateManagedInstall(t *testing.T) {
 }
 
 func TestAgenticEngineeringDeliveryEjectPreservesLocalExperience(t *testing.T) {
+	t.Parallel()
 	root := installDeliveryFixture(t)
 	require.FileExists(t, filepath.Join(root, deliveryInstallRoot, "experience.yml"))
 	out, err := runInit(t, RunOptions{Env: testkit.Env(t), Dir: root, Eject: "agentic-engineering"})

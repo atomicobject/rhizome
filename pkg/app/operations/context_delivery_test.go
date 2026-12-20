@@ -12,6 +12,7 @@ import (
 )
 
 func TestPackContextPartialFirstPieceRetainsRawRetry(t *testing.T) {
+	t.Parallel()
 	text := "café\n" + strings.Repeat("界", 30) + "\nUNIQUE_END"
 	for _, budget := range []int{0, 1, 4, 9, 40} {
 		for _, batch := range []bool{false, true} {

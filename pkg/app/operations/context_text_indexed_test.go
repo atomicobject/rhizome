@@ -84,6 +84,7 @@ func (r *boundedNoteReader) GetNotesList(def obsidian.VaultDefinition) ([]string
 }
 
 func TestBuildFileContextTextIndexedReadOnlyBuildsBoundedNoteContext(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
@@ -183,6 +184,7 @@ type Decision @node(paths: ["notes/decisions/*.md"]) {
 }
 
 func TestBuildFileContextTextIndexedReadOnlyFailsSoftWithoutStore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -208,6 +210,7 @@ func TestBuildFileContextTextIndexedReadOnlyFailsSoftWithoutStore(t *testing.T) 
 }
 
 func TestBuildVaultContextTextIndexedReadOnlyKeepsCurrentOntologySummary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
@@ -291,6 +294,7 @@ type Project @node(paths: ["notes/*.md"]) {
 }
 
 func TestBuildFileContextTextResultUsesUnavailableOpenAuthority(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0o644))
@@ -322,6 +326,7 @@ func TestBuildFileContextTextResultUsesUnavailableOpenAuthority(t *testing.T) {
 }
 
 func TestBuildFileContextTextResultRejectsStaleIndexMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -363,6 +368,7 @@ func TestBuildFileContextTextResultRejectsStaleIndexMetadata(t *testing.T) {
 }
 
 func TestBuildFileContextTextResultUsesCurrentIndexMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -400,6 +406,7 @@ func TestBuildFileContextTextResultUsesCurrentIndexMetadata(t *testing.T) {
 }
 
 func TestBuildFileContextTextResultRejectsChangedExplicitCodeFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -431,6 +438,7 @@ func TestBuildFileContextTextResultRejectsChangedExplicitCodeFile(t *testing.T) 
 }
 
 func TestBuildFileContextTextResultRejectsMissingExplicitCodeMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -456,6 +464,7 @@ func TestBuildFileContextTextResultRejectsMissingExplicitCodeMetadata(t *testing
 }
 
 func TestBuildFileContextTextResultRejectsChangedExplicitNote(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -490,6 +499,7 @@ func TestBuildFileContextTextResultRejectsChangedExplicitNote(t *testing.T) {
 }
 
 func TestIndexedOntologyPresentationFiltersRelationsBeforeLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
@@ -541,6 +551,7 @@ type ContextNode @node(paths: ["notes/*.md"]) {
 }
 
 func TestIndexedOntologyPresentationPreservesCanonicalOrderingBeforeLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "index.db"))
@@ -582,6 +593,7 @@ func TestIndexedOntologyPresentationPreservesCanonicalOrderingBeforeLimit(t *tes
 }
 
 func TestIndexedOntologyPresentationExcludesEmbeddedSourcesFromNoteRoot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "index.db"))
@@ -610,6 +622,7 @@ func TestIndexedOntologyPresentationExcludesEmbeddedSourcesFromNoteRoot(t *testi
 }
 
 func TestBuildFileContextTextIndexedReadOnlyKeepsIncidentEdgesWithoutScores(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -700,6 +713,7 @@ func TestBuildFileContextTextIndexedReadOnlyKeepsIncidentEdgesWithoutScores(t *t
 }
 
 func TestBuildFileContextTextIndexedReadOnlyBoundsHighDegreeNeighborhoodWithoutChangingTopNeighbors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -750,6 +764,7 @@ func TestBuildFileContextTextIndexedReadOnlyBoundsHighDegreeNeighborhoodWithoutC
 }
 
 func TestBuildFileContextTextIndexedReadOnlyHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))

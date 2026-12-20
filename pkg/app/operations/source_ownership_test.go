@@ -11,6 +11,7 @@ import (
 )
 
 func TestGraphMoveRefusesOwnedBacklinkOrCoderefWithoutChangingBytes(t *testing.T) {
+	t.Parallel()
 	for _, owned := range []string{"backlink.md", "main.go", "target.md", "renamed.md"} {
 		t.Run(owned, func(t *testing.T) {
 			root := t.TempDir()

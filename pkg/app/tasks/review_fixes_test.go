@@ -12,6 +12,7 @@ import (
 )
 
 func TestCheckWithoutAnExplicitNeededFails(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"empty.yml": "name: Empty\nevery: 1d\ncheck:\n  command: [sh, -c, 'echo {}']\nprompt: x\n"})
 	agent := &fakeAgent{}
@@ -23,6 +24,7 @@ func TestCheckWithoutAnExplicitNeededFails(t *testing.T) {
 }
 
 func TestFailedTaskRunsAgainAtItsNextCadence(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"bad.yml": "name: Bad\nevery: 1d\ncheck:\n  command: [sh, -c, 'exit 3']\nprompt: x\n"})
 	svc := newService(t, dir, &fakeAgent{}, "auto")
@@ -38,6 +40,7 @@ func TestFailedTaskRunsAgainAtItsNextCadence(t *testing.T) {
 }
 
 func TestRetryKeepsThePreviousAttemptsWorktree(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	fail := true
 	agent := &fakeAgent{run: func(AgentRequest) (AgentResult, error) {
@@ -65,6 +68,7 @@ func TestRetryKeepsThePreviousAttemptsWorktree(t *testing.T) {
 }
 
 func TestDiscardKeepsTheLocationWhenRemovalFails(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	svc := newService(t, dir, editingAgent(), "auto")
 	ctx := context.Background()
@@ -84,6 +88,7 @@ func TestDiscardKeepsTheLocationWhenRemovalFails(t *testing.T) {
 }
 
 func TestStartRefusesAnItemThatChangedSinceItsPlan(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	svc := newService(t, dir, &fakeAgent{}, "")
 	ctx := context.Background()
@@ -112,6 +117,7 @@ func mustStatePtr(t *testing.T, svc *Service) *State {
 }
 
 func TestRunRerunsAFailedCheckBeforeAnyAgentWork(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"bad.yml": "name: Bad\nevery: 1d\ncheck:\n  command: [sh, -c, 'exit 3']\nprompt: x\n"})
 	agent := &fakeAgent{}
@@ -126,6 +132,7 @@ func TestRunRerunsAFailedCheckBeforeAnyAgentWork(t *testing.T) {
 }
 
 func TestUnneededRetryKeepsTheFailedAttemptReviewable(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	check := `name: Flaky
 every: 1d
@@ -161,6 +168,7 @@ prompt: x
 }
 
 func TestRepeatedCheckFailuresReuseOneNotice(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"bad.yml": "name: Bad\nevery: 1d\ncheck:\n  command: [sh, -c, 'exit 3']\nprompt: x\n"})
 	svc := newService(t, dir, &fakeAgent{}, "auto")
@@ -177,6 +185,7 @@ func TestRepeatedCheckFailuresReuseOneNotice(t *testing.T) {
 }
 
 func TestScriptCheckFailureKeepsTheScriptsError(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"scripted.yml": "name: Scripted\nevery: 1d\ncheck:\n  script: check.js\nprompt: x\n"})
 	commitFile(t, dir, "check.js", "throw new Error('boom')\n", "add script")
@@ -194,6 +203,7 @@ func TestScriptCheckFailureKeepsTheScriptsError(t *testing.T) {
 }
 
 func TestAgentCommitsThatCancelOutAreKept(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		for _, content := range []string{"draft\n", "hello\n"} {
@@ -220,6 +230,7 @@ func TestAgentCommitsThatCancelOutAreKept(t *testing.T) {
 }
 
 func TestAnOldFailureCannotRepeatANewerAttempt(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	fail := true
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
@@ -243,6 +254,7 @@ func TestAnOldFailureCannotRepeatANewerAttempt(t *testing.T) {
 }
 
 func TestStartCannotDuplicateANewerAttempt(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	fail := true
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
@@ -269,6 +281,7 @@ func TestStartCannotDuplicateANewerAttempt(t *testing.T) {
 }
 
 func TestInterruptedRunWaitsForItsCadence(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	agent := &fakeAgent{}
 	svc := newService(t, dir, agent, "auto")
@@ -318,6 +331,7 @@ func TestMergedOlderTaggedWorkClosesTheItem(t *testing.T) {
 }
 
 func TestRunDueLeavesRepositoriesWithoutTasksUntouched(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	svc := newService(t, dir, &fakeAgent{}, "auto")
 	s, err := svc.RunDue(context.Background())

@@ -34,6 +34,7 @@ func hostService(t *testing.T, dir, primaryRef string, now *time.Time, trusted b
 }
 
 func TestRunDueHostRunsOnlyWhereRunHereIsOn(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"})
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	svc := hostService(t, dir, "main", &now, true)
@@ -71,6 +72,7 @@ func TestRunDueHostRunsOnlyWhereRunHereIsOn(t *testing.T) {
 }
 
 func TestRunDueRunsTheNearestDeadlineFirst(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{
 		"a.yml": "name: A\nprompt: p\nschedule:\n  at: \"05:00\"\n  late: 3h\n  timezone: UTC\n",
 		"b.yml": "name: B\nprompt: p\nschedule:\n  at: \"05:00\"\n  late: 30m\n  timezone: UTC\n",
@@ -93,6 +95,7 @@ func TestRunDueRunsTheNearestDeadlineFirst(t *testing.T) {
 }
 
 func TestPauseUntilEndsOnItsOwn(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"})
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	svc := hostService(t, dir, "main", &now, true)
@@ -128,6 +131,7 @@ func TestPauseUntilEndsOnItsOwn(t *testing.T) {
 }
 
 func TestStatusExplainsWhyATaskWaits(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{
 		"a.yml": "name: A\nevery: 1h\nprompt: p\n",
 		"b.yml": "name: B\nevery: 1h\nprompt: p\n",
@@ -165,6 +169,7 @@ func TestStatusExplainsWhyATaskWaits(t *testing.T) {
 }
 
 func TestUntrustedHostPassIsReportedOnce(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"})
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	svc := hostService(t, dir, "main", &now, false)
@@ -196,7 +201,7 @@ func TestUntrustedHostPassIsReportedOnce(t *testing.T) {
 }
 
 func TestRunDueFetchesOnlyWhenSomethingIsDue(t *testing.T) {
-	isolateGit(t)
+	t.Parallel()
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
 	run(t, root, "init", "--quiet", "--bare", "-b", "main", remote)
@@ -256,7 +261,7 @@ func TestRunDueFetchesOnlyWhenSomethingIsDue(t *testing.T) {
 // A failed fetch's error names the remote URL. What is stored and shown
 // keeps no userinfo, query string, fragment, or token from it.
 func TestFetchErrorsKeepNoCredentials(t *testing.T) {
-	isolateGit(t)
+	t.Parallel()
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
 	run(t, root, "init", "--quiet", "--bare", "-b", "main", remote)
@@ -297,6 +302,7 @@ func TestFetchErrorsKeepNoCredentials(t *testing.T) {
 }
 
 func TestNextDueAtDuringAPauseSkipsASlotWhoseLateWindowCloses(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"n.yml": "name: N\nschedule: {at: \"12:52\", timezone: UTC, late: 1h}\nprompt: p\n"})
 	now := time.Date(2026, 11, 23, 12, 55, 0, 0, time.UTC)
 	svc := hostService(t, dir, "main", &now, true)

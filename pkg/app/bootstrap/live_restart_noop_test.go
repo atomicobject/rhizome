@@ -388,6 +388,7 @@ func TestLiveRestartConvergesSameSizePreservedMtimeRewrite(t *testing.T) {
 }
 
 func TestLiveRestartConvergesOfflineRename(t *testing.T) {
+	t.Parallel()
 	root, _ := createIndexedRestartFixtureVault(t)
 	require.NoError(t, os.Rename(
 		filepath.Join(root, "notes/untyped.md"),
@@ -411,6 +412,7 @@ func TestLiveRestartConvergesOfflineRename(t *testing.T) {
 }
 
 func TestLiveRestartConvergesSelectionConfigChange(t *testing.T) {
+	t.Parallel()
 	root, _ := createIndexedRestartFixtureVault(t)
 	// Add private/secret.md offline by dropping the private/** exclude.
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "private"), 0o755))
@@ -462,6 +464,7 @@ codeEmbeddings:
 }
 
 func TestLiveRestartConvergesPendingRecovery(t *testing.T) {
+	t.Parallel()
 	root, _ := createIndexedRestartFixtureVault(t)
 	cfg, err := repoconfig.Load(root)
 	require.NoError(t, err)
@@ -493,6 +496,7 @@ func TestLiveRestartConvergesPendingRecovery(t *testing.T) {
 }
 
 func TestLiveStartupReconcileCatchesChangeBetweenBootScanAndWatchSubscription(t *testing.T) {
+	t.Parallel()
 	root, _ := createIndexedRestartFixtureVault(t)
 
 	var editApplied atomic.Bool

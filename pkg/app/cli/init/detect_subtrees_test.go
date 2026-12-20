@@ -25,6 +25,7 @@ func candidateRels(cands []IgnoredRepoCandidate) []string {
 }
 
 func TestDetectIgnoredNestedRepos_FindsGitignoredSubmodule(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".gitignore", "app/\nscratch/\n")
 	// app is a nested repo with a language marker.
@@ -46,6 +47,7 @@ func TestDetectIgnoredNestedRepos_FindsGitignoredSubmodule(t *testing.T) {
 }
 
 func TestDetectIgnoredNestedRepos_ProbesOneChildLevel(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".gitignore", "modules/\n")
 	writeFixtureFile(t, root, "modules/app/package.json", "{}\n")
@@ -59,6 +61,7 @@ func TestDetectIgnoredNestedRepos_ProbesOneChildLevel(t *testing.T) {
 }
 
 func TestDetectIgnoredNestedRepos_SkipsNonGitignoreLayers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// node_modules is excluded by defaults (no .rhizome/ignore present), and
 	// explicit rhizome rules are deliberate user choices: neither is a candidate.
@@ -74,6 +77,7 @@ func TestDetectIgnoredNestedRepos_SkipsNonGitignoreLayers(t *testing.T) {
 }
 
 func TestDetectIgnoredNestedRepos_AlreadyIncludedSubtreeNotCandidate(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".gitignore", "app/\n")
 	writeFixtureFile(t, root, ".rhizome/ignore", "# rhizome: included subtrees\n!/app/\n")
@@ -84,6 +88,7 @@ func TestDetectIgnoredNestedRepos_AlreadyIncludedSubtreeNotCandidate(t *testing.
 }
 
 func TestDetectLayout_PopulatesIgnoredRepoCandidates(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
 	writeFixtureFile(t, root, ".gitignore", "app/\n")

@@ -60,6 +60,7 @@ func tickingWatcher(t *testing.T, w *unifiedSemanticWatcher) (*countingLane, fun
 }
 
 func TestWatcherIdleTicksAdmitNoBatch(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o644))
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
@@ -73,6 +74,7 @@ func TestWatcherIdleTicksAdmitNoBatch(t *testing.T) {
 }
 
 func TestWatcherTickSubmitsForEachPendingTrigger(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	triggers := map[string]func(t *testing.T, w *unifiedSemanticWatcher, store *anchorsqlite.Store){
 		"pending dirty": func(_ *testing.T, w *unifiedSemanticWatcher, _ *anchorsqlite.Store) {
@@ -138,6 +140,7 @@ func settle(t *testing.T, w *unifiedSemanticWatcher) {
 }
 
 func TestWatcherStaleEventWakesImmediatelyAndRunsFullDiscovery(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "first.md"), []byte("# First\n"), 0o644))
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
@@ -167,6 +170,7 @@ func TestWatcherStaleEventWakesImmediatelyAndRunsFullDiscovery(t *testing.T) {
 }
 
 func TestWatcherCanceledBatchIsRediscovered(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o644))
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})

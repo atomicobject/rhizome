@@ -12,6 +12,7 @@ import (
 )
 
 func TestSpecDrivenSchema_ParsesCanonicalProductStoryCriteria(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
 	writeTemplateNote(t, root, "docs/specs/product/search.md", `---
@@ -102,6 +103,7 @@ Users need search results that combine code and notes.
 }
 
 func TestSpecDrivenSchema_ParsesRequirementsOnlyTechnicalSpec(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
 	writeTemplateNote(t, root, "docs/specs/technical/indexing.md", `---
@@ -147,6 +149,7 @@ Indexing must remain deterministic.
 }
 
 func TestSpecDrivenSchema_ParsesEffortLifecycleSurface(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
 	writeTemplateNote(t, root, "docs/efforts/search.md", `---

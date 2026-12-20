@@ -16,6 +16,7 @@ import (
 )
 
 func TestProperties(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"alpha.md": `---
 office: AOGR
@@ -141,6 +142,7 @@ note: some text
 }
 
 func TestPropertiesExcludeTags(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"note.md": `---
 tags: [project, work]
@@ -170,6 +172,7 @@ custom: yes
 }
 
 func TestPropertiesIncludesTagsByDefault(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"note.md": `---
 tags: [project, work]
@@ -204,6 +207,7 @@ tags: [project, work]
 }
 
 func TestPropertiesTrustReadySessionStoreWhenSnapshotHasAdvanced(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "Roadmap.md"), []byte("placeholder\n"), 0o644))
@@ -271,6 +275,7 @@ func TestPropertiesTrustReadySessionStoreWhenSnapshotHasAdvanced(t *testing.T) {
 }
 
 func TestPropertiesWithSubset(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"one.md": `---
 prop: a
@@ -303,6 +308,7 @@ prop: b
 }
 
 func TestPropertiesOnlyFiltersProperties(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"note.md": `---
 keep: front
@@ -341,6 +347,7 @@ drop:: nope
 }
 
 func TestPropertiesMaxValuesFollowsValueLimit(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"one.md": `---
 prop: a
@@ -388,6 +395,7 @@ prop: d
 }
 
 func TestPropertiesAutomaticallyEnumeratesSmallMixedValues(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"one.md": `---
 prop: a
@@ -428,6 +436,7 @@ prop: 1
 }
 
 func TestPropertiesEnumValueCounts(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{
 		"one.md": `---
 office: AOG
@@ -492,6 +501,7 @@ func (r *countingPropertiesNoteReader) Title(path string) (string, bool) {
 }
 
 func TestPropertiesUsesStoreWithoutDiskWalk(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Alpha.md"), []byte("---\noffice: AOGR\n---\nStatus:: Ready\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Beta.md"), []byte("---\noffice: AORD\n---\nStatus:: Ready\n"), 0o644))
@@ -529,6 +539,7 @@ func TestPropertiesUsesStoreWithoutDiskWalk(t *testing.T) {
 }
 
 func TestPropertiesStoreSubsetPreservesAuthoredExtensions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Notes", "Decision.MD"), []byte("---\nkind: markdown\n---\n"), 0o644))

@@ -46,12 +46,21 @@ func gitRun(t *testing.T, root string, args ...string) {
 // the approved hash shards.mjs would give it.
 func writeFinding(t *testing.T, root, name, rule string) string {
 	t.Helper()
+	rel := writeFindingUntracked(t, root, name, rule)
+	gitRun(t, root, "add", "--", rel)
+	return rel
+}
+
+// writeFindingUntracked writes the same finding without staging it, so a
+// table test can stage every case with one git add.
+func writeFindingUntracked(t *testing.T, root, name, rule string) string {
+	t.Helper()
 	var r GuardRule
 	hash := ""
 	if json.Unmarshal([]byte(rule), &r) == nil {
 		hash = GuardHash("guard", r)
 	}
-	return writeNote(t, root, name, "---\nresponse: guard\nsummary: \"x\"\nguard-rule: "+rule+"\napproved-hash: \""+hash+"\"\nreviewed-by: \"Sam\"\nreviewed-on: 2026-10-22\n---\n\n# x\n", true)
+	return writeNote(t, root, name, "---\nresponse: guard\nsummary: \"x\"\nguard-rule: "+rule+"\napproved-hash: \""+hash+"\"\nreviewed-by: \"Sam\"\nreviewed-on: 2026-10-22\n---\n\n# x\n", false)
 }
 
 // writeNote writes a note in the findings folder, tracked or not.
@@ -475,17 +484,24 @@ func TestGuardPathRulesUseTheShardPatternDialect(t *testing.T) {
 	require.NoError(t, err)
 	var cases [][2]any
 	require.NoError(t, json.Unmarshal(raw, &cases))
+	// One repo, one git add, and one load for every case keep this linear.
+	root := guardRepo(t)
+	rels := make([]string, len(cases))
 	for i, c := range cases {
-		root := guardRepo(t)
+		quoted, _ := json.Marshal(c[0].(string))
+		rels[i] = writeFindingUntracked(t, root, fmt.Sprintf("guard-case-%d.md", i), `{"tool":"read","path":`+string(quoted)+`,"reason":"r","alternative":"a"}`)
+	}
+	gitRun(t, root, "add", "--", findingsDir)
+	rules, problems := LoadGuardRules(context.Background(), root, findingsDir)
+	var wantProblems []string
+	for i, c := range cases {
 		path, ok := c[0].(string), c[1].(bool)
-		quoted, _ := json.Marshal(path)
-		rel := writeFinding(t, root, fmt.Sprintf("guard-case-%d.md", i), `{"tool":"read","path":`+string(quoted)+`,"reason":"r","alternative":"a"}`)
-		rules, problems := LoadGuardRules(context.Background(), root, findingsDir)
-		require.Equal(t, ok, len(rules) == 1, path)
+		require.Equal(t, ok, slices.ContainsFunc(rules, func(r GuardRule) bool { return r.Source == rels[i] }), path)
 		if !ok {
-			require.Equal(t, []string{fmt.Sprintf("%s: guard-rule path %q may use only literal names, *, **, and ?", rel, path)}, problems)
+			wantProblems = append(wantProblems, fmt.Sprintf("%s: guard-rule path %q may use only literal names, *, **, and ?", rels[i], path))
 		}
 	}
+	require.ElementsMatch(t, wantProblems, problems)
 }
 
 // The compounding scripts check a rule's command against the same table
@@ -497,10 +513,13 @@ func TestGuardCommandRulesLoadAsTheScriptsValidateThem(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &cases))
 	root := guardRepo(t)
 	for i, c := range cases {
+		quoted, _ := json.Marshal(c[0].(string))
+		writeFindingUntracked(t, root, fmt.Sprintf("guard-case-%d.md", i), `{"tool":"shell","command":`+string(quoted)+`,"reason":"r","alternative":"a"}`)
+	}
+	gitRun(t, root, "add", "--", findingsDir)
+	rules, _ := LoadGuardRules(context.Background(), root, findingsDir)
+	for i, c := range cases {
 		command, ok := c[0].(string), c[1].(bool)
-		quoted, _ := json.Marshal(command)
-		writeFinding(t, root, fmt.Sprintf("guard-case-%d.md", i), `{"tool":"shell","command":`+string(quoted)+`,"reason":"r","alternative":"a"}`)
-		rules, _ := LoadGuardRules(context.Background(), root, findingsDir)
 		require.Equal(t, ok, slices.ContainsFunc(rules, func(r GuardRule) bool { return r.Source == fmt.Sprintf("%s/guard-case-%d.md", findingsDir, i) }), command)
 	}
 }
@@ -518,15 +537,19 @@ func TestGuardNotesTheScriptsAcceptLoad(t *testing.T) {
 	canonical := `guard-rule: {"tool":"shell","command":"go mod vendor","reason":"r","alternative":"a"}` + "\n"
 	root := guardRepo(t)
 	for i, c := range cases {
-		lines, loads := c[0].(string), c[2].(bool)
-		name := fmt.Sprintf("guard-case-%d.md", i)
+		lines := c[0].(string)
 		front := canonical
 		if strings.Contains(lines, "guard-rule:") {
 			front = ""
 		}
 		front += "approved-hash: \"" + GuardHash("guard", rule) + "\"\nreviewed-by: \"Sam\""
-		writeNote(t, root, name, "---\nresponse: guard\n"+lines+"\n"+front+"\n---\n\n# x\n", true)
-		rules, _ := LoadGuardRules(context.Background(), root, findingsDir)
+		writeNote(t, root, fmt.Sprintf("guard-case-%d.md", i), "---\nresponse: guard\n"+lines+"\n"+front+"\n---\n\n# x\n", false)
+	}
+	gitRun(t, root, "add", "--", findingsDir)
+	rules, _ := LoadGuardRules(context.Background(), root, findingsDir)
+	for i, c := range cases {
+		lines, loads := c[0].(string), c[2].(bool)
+		name := fmt.Sprintf("guard-case-%d.md", i)
 		require.Equal(t, loads, slices.ContainsFunc(rules, func(r GuardRule) bool { return r.Source == findingsDir+"/"+name }), lines)
 	}
 }

@@ -18,6 +18,7 @@ import (
 // from the index alone, and the index's link edges name slug-linking claims and citing artifacts
 // but never a claim that names the record by KB id (hence the lexical read) or in frontmatter.
 func TestKbRecordScopeQueriesReadOneRecordsScope(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/kb/module/views/knowledge/lib/record-scope.ts")
 	require.NoError(t, err)

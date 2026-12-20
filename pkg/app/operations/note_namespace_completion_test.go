@@ -29,6 +29,7 @@ func (r cancellingNamespaceRefresher) Refresh(ctx context.Context, lease *indexl
 }
 
 func TestNamespaceCancellationAfterPublicationRetainsAllSourceWrites(t *testing.T) {
+	t.Parallel()
 	for _, entrypoint := range []string{"rename", "move"} {
 		t.Run(entrypoint, func(t *testing.T) {
 			root := t.TempDir()
@@ -98,6 +99,7 @@ func TestNamespaceCancellationAfterPublicationRetainsAllSourceWrites(t *testing.
 }
 
 func TestNamespaceOpenFailureRetainsCommittedMove(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedMoveEndpoint(t, root, "Old.md", "[[Old]]\n")
 	ref := seedMoveEndpoint(t, root, "Ref.md", "[[Old]]\n")
@@ -123,6 +125,7 @@ func TestNamespaceOpenFailureRetainsCommittedMove(t *testing.T) {
 }
 
 func TestNamespaceCaseOnlyCommittedRecoveryConvergesRealProjection(t *testing.T) {
+	t.Parallel()
 	for _, entrypoint := range []string{"rename", "move"} {
 		for _, warm := range []bool{false, true} {
 			t.Run(entrypoint+"/"+map[bool]string{false: "cold", true: "warm"}[warm], func(t *testing.T) {

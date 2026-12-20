@@ -44,6 +44,7 @@ func setTestChannel(t *testing.T, channel string) {
 }
 
 func TestSetupFileReviewMatchesSearchAndStarterFiles(t *testing.T) {
+	t.Parallel()
 	for _, addons := range []string{"none", "kb"} {
 		t.Run(addons, func(t *testing.T) {
 			env := testkit.Env(t)
@@ -65,6 +66,7 @@ func TestSetupFileReviewMatchesSearchAndStarterFiles(t *testing.T) {
 }
 
 func TestSettingsWithoutAgentPreferencesReportsNoGuidance(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 	root := machineRunRepo(t)
@@ -84,6 +86,7 @@ func TestSettingsWithoutAgentPreferencesReportsNoGuidance(t *testing.T) {
 }
 
 func TestMachineReportsDistinguishSharedAgentFilesFromNoGuidance(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"none", "shared"} {
 		t.Run(mode, func(t *testing.T) {
 			env := testkit.Env(t)
@@ -166,6 +169,7 @@ func TestPlanReportsTheRecommendedSetupWithoutWriting(t *testing.T) {
 }
 
 func TestPlansDescribeEachChoiceForAnAgent(t *testing.T) {
+	t.Parallel()
 	configured, env := setUpRepo(t)
 	for name, root := range map[string]string{"first run": machineRunRepo(t), "configured": configured} {
 		plan, err := Plan(RunOptions{Env: env, Dir: root})
@@ -203,6 +207,7 @@ func TestPlansDescribeEachChoiceForAnAgent(t *testing.T) {
 }
 
 func TestEveryStarterAndWorkflowSaysWhatItFits(t *testing.T) {
+	t.Parallel()
 	registry, err := loadStarterTemplateMetadataRegistry()
 	require.NoError(t, err)
 	for id, meta := range registry {
@@ -216,6 +221,7 @@ func TestEveryStarterAndWorkflowSaysWhatItFits(t *testing.T) {
 }
 
 func TestPlanFollowsTheChoicesItIsGiven(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -266,6 +272,7 @@ func TestApplyWritesTheChoicesAndReportsThem(t *testing.T) {
 }
 
 func TestApplySavesAKeyFromOptionsWithoutReportingIt(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -304,6 +311,7 @@ func TestAPipedKeyIsSavedAfterDetectionRunsGit(t *testing.T) {
 }
 
 func TestSharedAgentsWriteOnlyTheSharedGuidance(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -324,6 +332,7 @@ func TestSharedAgentsWriteOnlyTheSharedGuidance(t *testing.T) {
 }
 
 func TestASearchKeyFromOptionsRecognizesTheTeamKey(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -358,6 +367,7 @@ func TestApplyReportsAFailedPinnedInstallWithTheWrittenSetup(t *testing.T) {
 }
 
 func TestFirstRunOptionsNeedAFolderThatIsNotSetUp(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -374,6 +384,7 @@ func TestFirstRunOptionsNeedAFolderThatIsNotSetUp(t *testing.T) {
 }
 
 func TestFirstRunOptionsFailBeforeWriting(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

@@ -29,6 +29,7 @@ type aoParityDifference struct {
 }
 
 func TestAOKBRecipesAndIndexParity(t *testing.T) {
+	t.Parallel()
 	root := installAOKBFixture(t)
 	vault := obsidian.VaultDefinition{Name: "booking", Root: root, Includes: []string{"**/*.md", ".kb/curation/_conflicts.md"}, Links: obsidian.LinkTypeBoth}
 	metadata := testkit.NoteMetadataIndexer(t)

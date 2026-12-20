@@ -63,6 +63,7 @@ func noteFileContextText(t *testing.T, root, target string, svc *codeanchor.Serv
 }
 
 func TestBuildFileContextText_NoteIncludesGlobAnchoredNotesWithAttribution(t *testing.T) {
+	t.Parallel()
 	root, specPath, _, svc := setupGlobAnchoredNotes(t, "")
 
 	text := noteFileContextText(t, root, specPath, svc, nil)
@@ -74,6 +75,7 @@ func TestBuildFileContextText_NoteIncludesGlobAnchoredNotesWithAttribution(t *te
 }
 
 func TestBuildFileContextText_NoteIsNotAnchoredToItself(t *testing.T) {
+	t.Parallel()
 	root, _, guidePath, svc := setupGlobAnchoredNotes(t, "")
 
 	text := noteFileContextText(t, root, guidePath, svc, nil)
@@ -84,6 +86,7 @@ func TestBuildFileContextText_NoteIsNotAnchoredToItself(t *testing.T) {
 }
 
 func TestBuildFileContextText_NoteAnchoredNotesHonorExclusions(t *testing.T) {
+	t.Parallel()
 	root, specPath, _, svc := setupGlobAnchoredNotes(t, "")
 
 	text := noteFileContextText(t, root, specPath, svc, []string{"docs/specs/GUIDE.md"})
@@ -94,6 +97,7 @@ func TestBuildFileContextText_NoteAnchoredNotesHonorExclusions(t *testing.T) {
 }
 
 func TestBuildFileContextText_LinkedNoteKeepsItsAnchoredBody(t *testing.T) {
+	t.Parallel()
 	root, specPath, _, svc := setupGlobAnchoredNotes(t, "\nFollow [[GUIDE]].\n")
 
 	text := noteFileContextText(t, root, specPath, svc, nil)

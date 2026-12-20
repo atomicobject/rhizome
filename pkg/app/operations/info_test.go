@@ -20,6 +20,7 @@ type infoFactsReader struct {
 func (r infoFactsReader) NoteFacts() NoteFacts { return r.facts }
 
 func TestGetFileInfo(t *testing.T) {
+	t.Parallel()
 	vaultDef := obsidian.VaultDefinition{Name: "test", Path: t.TempDir()}
 	for _, tc := range []struct {
 		name      string

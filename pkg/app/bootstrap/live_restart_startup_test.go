@@ -25,6 +25,7 @@ import (
 )
 
 func TestRequestStartupReconcileWaitsForTickWithoutImmediateLockContention(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -470,6 +471,7 @@ func TestServeStyleStartupRunsOneDiscoveryAndOverflowResyncStillWorks(t *testing
 }
 
 func TestNoteOnlyVaultWaitsForWatchRootInstallationBeforeBootCatchUp(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	files := map[string]string{
 		".rhizome/config.yml": `notes:

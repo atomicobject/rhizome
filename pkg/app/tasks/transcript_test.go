@@ -115,6 +115,7 @@ func requireSequence(t *testing.T, events []agentchat.Event) {
 }
 
 func TestTranscriptCapturedCodexTurn(t *testing.T) {
+	t.Parallel()
 	events := record(t, fixture(t, "codex-turn.jsonl"), "`ls` lists 2 files.")
 	requireLines(t, events,
 		line{"turn-started", ""},
@@ -137,6 +138,7 @@ func TestTranscriptCapturedCodexTurn(t *testing.T) {
 }
 
 func TestTranscriptCapturedClaudeTurn(t *testing.T) {
+	t.Parallel()
 	events := record(t, fixture(t, "claude-turn.jsonl"), "`ls` lists 2 files: `alpha.txt` and `beta.txt`.")
 	requireLines(t, events,
 		line{"turn-started", ""},
@@ -154,6 +156,7 @@ func TestTranscriptCapturedClaudeTurn(t *testing.T) {
 // The streams below are synthetic, shaped like the drivers' mappings.
 
 func TestTranscriptClaudeThinkingBlocksSplitByDiagnostic(t *testing.T) {
+	t.Parallel()
 	thinking := func(text string) harness.Event {
 		return harness.Event{Kind: harness.EventReasoning, Phase: harness.PhaseUpdated, Text: text}
 	}
@@ -171,6 +174,7 @@ func TestTranscriptClaudeThinkingBlocksSplitByDiagnostic(t *testing.T) {
 }
 
 func TestTranscriptClaudeToolCallsAreBounded(t *testing.T) {
+	t.Parallel()
 	read := strings.Repeat("line of a large file\n", 2000)
 	readOutput, readCut := harness.BoundedRaw(mustJSON(t, read))
 	edit := mustJSON(t, map[string]string{"file_path": "/repo/a.go", "old_string": strings.Repeat("a", 20000), "new_string": "b"})
@@ -198,6 +202,7 @@ func TestTranscriptClaudeToolCallsAreBounded(t *testing.T) {
 }
 
 func TestTranscriptCodexReasoningCompletedReplacesDeltas(t *testing.T) {
+	t.Parallel()
 	delta := func(text string) harness.Event {
 		return harness.Event{Kind: harness.EventReasoning, ItemID: "rs_1", Phase: harness.PhaseUpdated, Text: text}
 	}
@@ -239,6 +244,7 @@ func TestTranscriptCodexReasoningCompletedReplacesDeltas(t *testing.T) {
 }
 
 func TestTranscriptCodexCompletedOnlyMessage(t *testing.T) {
+	t.Parallel()
 	events := record(t, []harness.Event{
 		{Kind: harness.EventAssistantTextDelta, ItemID: "msg_1", Status: "completed", Phase: harness.PhaseCompleted, Text: "All done."},
 		{Kind: harness.EventAssistantTextDelta, ItemID: "msg_2", Phase: harness.PhaseCompleted},
@@ -253,6 +259,7 @@ func TestTranscriptCodexCompletedOnlyMessage(t *testing.T) {
 }
 
 func TestTranscriptFailedCommandKeepsExitCodeAndOutput(t *testing.T) {
+	t.Parallel()
 	exit := 2
 	events := record(t, []harness.Event{
 		{Kind: harness.EventCommandExecution, ItemID: "exec_1", Command: "ls nope", Phase: harness.PhaseStarted, Status: "inProgress"},
@@ -275,6 +282,7 @@ func TestTranscriptFailedCommandKeepsExitCodeAndOutput(t *testing.T) {
 }
 
 func TestTranscriptCapKeepsFinalMessageAndUsage(t *testing.T) {
+	t.Parallel()
 	big := strings.Repeat("x", transcriptTextBytes)
 	var stream []harness.Event
 	for range transcriptMaxBytes/transcriptTextBytes + 10 {
@@ -293,6 +301,7 @@ func TestTranscriptCapKeepsFinalMessageAndUsage(t *testing.T) {
 }
 
 func TestReadTranscriptPartialLineAndResume(t *testing.T) {
+	t.Parallel()
 	path := transcriptPath(t)
 	first := `{"id":1}` + "\n" + `{"id":2}` + "\n"
 	if err := os.WriteFile(path, []byte(first+`{"id":`), 0o600); err != nil {
@@ -327,6 +336,7 @@ func TestReadTranscriptPartialLineAndResume(t *testing.T) {
 }
 
 func TestTranscriptFileMode(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("owner-only modes apply on macOS and Linux (SPEC-0127)")
 	}
@@ -343,6 +353,7 @@ func TestTranscriptFileMode(t *testing.T) {
 }
 
 func TestRunPromptOutcomes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		events  []harness.Event

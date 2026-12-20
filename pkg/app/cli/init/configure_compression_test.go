@@ -10,6 +10,7 @@ import (
 )
 
 func TestWarnCompressionReadinessRequiresExplicitEnablement(t *testing.T) {
+	t.Parallel()
 	enabled, disabled := true, false
 	for _, tc := range []struct {
 		name        string

@@ -28,6 +28,7 @@ func readMoveEndpoint(t *testing.T, path string) string {
 }
 
 func TestRenameNoteRejectsIdenticalEndpointBeforeOverwrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	source := seedMoveEndpoint(t, root, "Same.md", "original source\n")
 	_, err := actions.RenameNote(namespaceVault{path: root}, actions.RenameParams{
@@ -38,6 +39,7 @@ func TestRenameNoteRejectsIdenticalEndpointBeforeOverwrite(t *testing.T) {
 }
 
 func TestMoveNotesPreflightsCompleteEndpointSet(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"missing source", "occupied target", "source directory", "target directory", "duplicate source", "source target overlap", "cycle", "non-directory target parent"} {
 		t.Run(state, func(t *testing.T) {
 			root := t.TempDir()
@@ -85,6 +87,7 @@ func TestMoveNotesPreflightsCompleteEndpointSet(t *testing.T) {
 }
 
 func TestRenameNoteRejectsDirectoryBeforeOverwrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	source := seedMoveEndpoint(t, root, "Source.md", "original source\n")
 	child := seedMoveEndpoint(t, root, "Target.md/child.md", "original child\n")
@@ -97,6 +100,7 @@ func TestRenameNoteRejectsDirectoryBeforeOverwrite(t *testing.T) {
 }
 
 func TestRenameNoteRejectsHardlinkEndpointBeforeOverwrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	source := seedMoveEndpoint(t, root, "Source.md", "original source\n")
 	target := filepath.Join(root, "Alias.md")
@@ -110,6 +114,7 @@ func TestRenameNoteRejectsHardlinkEndpointBeforeOverwrite(t *testing.T) {
 }
 
 func TestMoveNotesRejectsHardlinkBatchEndpoints(t *testing.T) {
+	t.Parallel()
 	for _, alias := range []string{"source", "target", "cross source"} {
 		t.Run(alias, func(t *testing.T) {
 			root := t.TempDir()
@@ -141,6 +146,7 @@ func TestMoveNotesRejectsHardlinkBatchEndpoints(t *testing.T) {
 }
 
 func TestRenameNoteCaseOnlyBasenamePreservesSource(t *testing.T) {
+	t.Parallel()
 	for _, git := range []bool{false, true} {
 		for _, overwrite := range []bool{false, true} {
 			t.Run(strings.Join([]string{map[bool]string{false: "filesystem", true: "git"}[git], map[bool]string{false: "no overwrite", true: "overwrite"}[overwrite]}, " "), func(t *testing.T) {
@@ -177,6 +183,7 @@ func TestRenameNoteCaseOnlyBasenamePreservesSource(t *testing.T) {
 }
 
 func TestMoveNotesRejectsTargetAncestryBeforeMutation(t *testing.T) {
+	t.Parallel()
 	for _, git := range []bool{false, true} {
 		for _, parentFirst := range []bool{false, true} {
 			name := map[bool]string{false: "filesystem", true: "git"}[git] + "/" + map[bool]string{false: "child first", true: "parent first"}[parentFirst]
@@ -215,6 +222,7 @@ func TestMoveNotesRejectsTargetAncestryBeforeMutation(t *testing.T) {
 }
 
 func TestMoveNotesAllowsSimilarTargetPrefixes(t *testing.T) {
+	t.Parallel()
 	for _, git := range []bool{false, true} {
 		t.Run(map[bool]string{false: "filesystem", true: "git"}[git], func(t *testing.T) {
 			root := t.TempDir()
@@ -242,6 +250,7 @@ func TestMoveNotesAllowsSimilarTargetPrefixes(t *testing.T) {
 }
 
 func TestRenameNoteCaseOnlyRequestedSourceSpelling(t *testing.T) {
+	t.Parallel()
 	for _, git := range []bool{false, true} {
 		t.Run(map[bool]string{false: "filesystem", true: "git"}[git], func(t *testing.T) {
 			root := t.TempDir()
@@ -289,6 +298,7 @@ func TestRenameNoteCaseOnlyRequestedSourceSpelling(t *testing.T) {
 }
 
 func TestMoveNotesTargetAncestryHonorsUnicodeCase(t *testing.T) {
+	t.Parallel()
 	for _, names := range [][2]string{{"NewΣ.md", "Newς.md"}, {"NewS.md", "Newſ.md"}} {
 		t.Run(names[0], func(t *testing.T) {
 			root := t.TempDir()

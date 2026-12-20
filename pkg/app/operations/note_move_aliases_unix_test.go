@@ -14,6 +14,7 @@ import (
 )
 
 func TestRenameAndMoveNotesAuthoredParentAliasReferences(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		for _, duplicate := range []bool{false, true} {
 			name := map[bool]string{false: "rename", true: "batch"}[batch] + "/" + map[bool]string{false: "unique basename", true: "duplicate basename"}[duplicate]

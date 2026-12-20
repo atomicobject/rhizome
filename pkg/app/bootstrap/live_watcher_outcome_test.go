@@ -14,6 +14,7 @@ import (
 )
 
 func TestLiveRuntimeWatcherRequiredDestinationFailureReportsTruthAndRetries(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes: {}\ncode:\n  enabled: true\nnoteEmbeddings:\n  enabled: false\ncodeEmbeddings:\n  enabled: false\n"), 0o644))
@@ -110,6 +111,7 @@ func watcherJobTerminal(t *testing.T, handle lane.Handle) lane.Event {
 }
 
 func TestWatcherEarlyReadFailuresReachLane(t *testing.T) {
+	t.Parallel()
 	for _, boundary := range []string{"before-reconcile", "pending-generation"} {
 		t.Run(boundary, func(t *testing.T) {
 			root := t.TempDir()
@@ -166,6 +168,7 @@ func TestWatcherEarlyReadFailuresReachLane(t *testing.T) {
 }
 
 func TestWatcherNoWorkAndRepeatedEditsReportSuccess(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	notePath := filepath.Join(root, "note.md")
 	require.NoError(t, os.WriteFile(notePath, []byte("# Before\n"), 0o644))

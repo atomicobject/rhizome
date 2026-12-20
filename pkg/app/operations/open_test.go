@@ -10,6 +10,7 @@ import (
 )
 
 func TestOpenNote(t *testing.T) {
+	t.Parallel()
 	t.Run("Successful open note", func(t *testing.T) {
 		// Arrange
 		vault := &mocks.VaultManager{}

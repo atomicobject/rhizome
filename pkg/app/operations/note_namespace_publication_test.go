@@ -11,6 +11,7 @@ import (
 )
 
 func TestNamespaceMutationsComposeSharedHostsInRequestOrder(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		t.Run(map[bool]string{false: "rename", true: "batch"}[batch], func(t *testing.T) {
 			root := t.TempDir()
@@ -72,6 +73,7 @@ func TestNamespaceMutationsComposeSharedHostsInRequestOrder(t *testing.T) {
 }
 
 func TestNamespaceOverwriteExcludesDiscardedDestinationBody(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		t.Run(map[bool]string{false: "rename", true: "batch"}[batch], func(t *testing.T) {
 			root := t.TempDir()
@@ -103,6 +105,7 @@ func TestNamespaceOverwriteExcludesDiscardedDestinationBody(t *testing.T) {
 }
 
 func TestNamespaceMutationRequiresProjectionCollaboratorBeforePublication(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		t.Run(map[bool]string{false: "rename", true: "batch"}[batch], func(t *testing.T) {
 			root := t.TempDir()

@@ -7,6 +7,7 @@ import (
 )
 
 func TestExpandAgentTemplateEmbedsCodeSyntax(t *testing.T) {
+	t.Parallel()
 	const embed = "![[missing-characterization-template]]"
 	for _, tc := range []struct {
 		name, body string

@@ -11,6 +11,7 @@ import (
 )
 
 func TestValidationJSONOmitsPrivateRepairBytes(t *testing.T) {
+	t.Parallel()
 	for _, length := range []int{64, 128_000} {
 		source := strings.Repeat("private source ", length)
 		replacement := strings.Repeat("private replacement ", length)

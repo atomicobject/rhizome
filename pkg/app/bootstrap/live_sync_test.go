@@ -13,6 +13,7 @@ import (
 )
 
 func TestSyncWatcherPublishesWhileEmbeddingsAreBlocked(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	rt.liveWatcher.Store(w)
 	provider.block.Store(true)
@@ -44,6 +45,7 @@ func TestSyncWatcherPublishesWhileEmbeddingsAreBlocked(t *testing.T) {
 // The watcher in this test never receives filesystem events, as when a write's
 // event is still in flight. SyncWatcher must apply the change anyway.
 func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Task @node(paths: [\"notes/*.md\"]) {\n  status: String\n}\n")
 	note := func(name, body string) {

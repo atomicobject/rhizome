@@ -28,10 +28,11 @@ const (
 	PropertySourceInline      PropertySource = "INLINE"
 )
 
-const (
-	publicRootFirstMax  = 5000
-	nestedFieldFirstMax = 200
-)
+const nestedFieldFirstMax = 200
+
+// publicRootFirstMax bounds root pages and residual candidate windows. A var
+// only so tests can prove the boundary without indexing thousands of notes.
+var publicRootFirstMax = 5000
 
 type Error struct {
 	Message    string         `json:"message"`

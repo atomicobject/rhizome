@@ -39,6 +39,7 @@ func (v *namespaceStartedVault) Path() (string, error) {
 }
 
 func TestNamespaceCodePlansRetainWriterExclusion(t *testing.T) {
+	t.Parallel()
 	for _, route := range []string{"rename", "move"} {
 		t.Run(route, func(t *testing.T) {
 			root := t.TempDir()
@@ -168,6 +169,7 @@ func TestNamespaceCodePlansRetainWriterExclusion(t *testing.T) {
 }
 
 func TestNamespaceCodePublicationPreservesReadOnlyFileMode(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("requires ordinary user write permissions")
 	}

@@ -21,6 +21,7 @@ func slotAt(t *testing.T, svc *Service, def Definition, tagged *Tagged, now time
 }
 
 func TestSlotOfNamesTheScheduledSlotARunIsFor(t *testing.T) {
+	t.Parallel()
 	def, err := ParseDefinition(".rhizome/tasks/brief.yml", []byte("name: Brief\nschedule: {at: \"05:00\", timezone: America/Detroit, late: 4h}\nprompt: x\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +44,7 @@ func TestSlotOfNamesTheScheduledSlotARunIsFor(t *testing.T) {
 // whether the run that counts is this person's or, for a team task, a
 // teammate's tagged commit.
 func TestSlotOfFollowsTheRunThatCounts(t *testing.T) {
+	t.Parallel()
 	zone, _ := time.LoadLocation("America/Detroit")
 	ran := time.Date(2026, 11, 23, 5, 10, 0, 0, zone)
 	at := time.Date(2026, 11, 23, 6, 10, 0, 0, zone)
@@ -79,6 +81,7 @@ func TestSlotOfFollowsTheRunThatCounts(t *testing.T) {
 // Commits that waited while push was off stay Rhizome's after the run
 // history that named them is trimmed.
 func TestMadeCommitsOutliveTrimmedHistory(t *testing.T) {
+	t.Parallel()
 	svc := &Service{store: Store{Dir: t.TempDir()}}
 	if err := svc.store.Update(context.Background(), func(st *State) error {
 		st.Record(RunRecord{ID: "20261123T101000Z-00000001", Task: "tend", Outcome: OutcomeLanded, Landing: taskdef.LandInPlace, Landed: "c0ffee"})

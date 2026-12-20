@@ -19,6 +19,7 @@ import (
 // output for paths, accounts, and tokens before committing it.
 // Run: go test -tags 'fts5 capture' ./pkg/app/tasks -run TestCapture -v
 func TestCaptureHarnessTurns(t *testing.T) {
+	t.Parallel()
 	for name, driver := range map[string]harness.Harness{"codex": codex.New(), "claude": claude.New()} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

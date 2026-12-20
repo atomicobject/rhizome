@@ -9,6 +9,7 @@ import (
 )
 
 func TestPlanStartBuildsTheHarnessCommandWithoutChangingAnything(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	svc := newService(t, dir, &fakeAgent{}, "")
 	ctx := context.Background()

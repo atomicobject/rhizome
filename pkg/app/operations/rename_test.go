@@ -31,6 +31,7 @@ func commitGitFixture(t *testing.T, dir string) {
 }
 
 func TestRenameNote_GitRenameWithBacklinks(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	oldName := "Old Note.md"
 
@@ -80,6 +81,7 @@ func TestRenameNote_GitRenameWithBacklinks(t *testing.T) {
 }
 
 func TestRenameNote_TargetExistsBlocksWithoutOverwrite(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vaultDir, "Old.md"), []byte("old"), 0o644); err != nil {
 		t.Fatalf("write old: %v", err)
@@ -107,6 +109,7 @@ func TestRenameNote_TargetExistsBlocksWithoutOverwrite(t *testing.T) {
 }
 
 func TestRenameNote_OverwriteExistingTargetGit(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vaultDir, "Old.md"), []byte("old"), 0o644); err != nil {
 		t.Fatalf("write old: %v", err)
@@ -137,6 +140,7 @@ func TestRenameNote_OverwriteExistingTargetGit(t *testing.T) {
 }
 
 func TestRenameNote_AllowsDirtyGitSource(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vaultDir, "Old.md"), []byte("old"), 0o644); err != nil {
 		t.Fatalf("write old: %v", err)
@@ -179,6 +183,7 @@ func TestRenameNote_AllowsDirtyGitSource(t *testing.T) {
 }
 
 func TestRenameAttachmentUpdatesLinks(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vaultDir, "image.png"), []byte("data"), 0o644); err != nil {
 		t.Fatalf("write attachment: %v", err)
@@ -207,6 +212,7 @@ func TestRenameAttachmentUpdatesLinks(t *testing.T) {
 }
 
 func TestRenameNote_DuplicateBasenameSkipsBareLinks(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vaultDir, "Folder"), 0o755); err != nil {
 		t.Fatalf("make folder: %v", err)

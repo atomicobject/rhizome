@@ -12,6 +12,7 @@ import (
 )
 
 func TestNoteNamespaceUnreadableBacklinkPreventsPublication(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses file read permissions")
 	}
@@ -60,6 +61,7 @@ func TestNoteNamespaceUnreadableBacklinkPreventsPublication(t *testing.T) {
 }
 
 func TestNoteNamespaceInventoryKeepsExcludedLeafAliasDistinct(t *testing.T) {
+	t.Parallel()
 	for _, entrypoint := range []string{"rename", "move"} {
 		for _, leaf := range []string{"Alias.txt", "Alias.md"} {
 			t.Run(entrypoint+"/"+leaf, func(t *testing.T) {
@@ -109,6 +111,7 @@ func TestNoteNamespaceInventoryKeepsExcludedLeafAliasDistinct(t *testing.T) {
 }
 
 func TestNoteNamespaceEligibleLeafAliasPreventsPublication(t *testing.T) {
+	t.Parallel()
 	for _, entrypoint := range []string{"rename", "move"} {
 		t.Run(entrypoint, func(t *testing.T) {
 			root := t.TempDir()

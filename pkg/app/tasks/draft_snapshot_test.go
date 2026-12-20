@@ -10,6 +10,7 @@ import (
 )
 
 func TestDraftCaptureOmitsRunnerStateWithAndWithoutIgnoreRule(t *testing.T) {
+	t.Parallel()
 	for _, ignore := range []string{"# no ignore rule\n", ".rhizome/task-state/\n"} {
 		t.Run(ignore, func(t *testing.T) {
 			dir := newRepo(t, map[string]string{"local.yml": "name: Local\nevery: 1d\nprompt: inspect\n"})
@@ -29,6 +30,7 @@ func TestDraftCaptureOmitsRunnerStateWithAndWithoutIgnoreRule(t *testing.T) {
 }
 
 func TestDraftCapturesAssumeUnchangedWithoutChangingSourceIndex(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"local.yml": "name: Local\nevery: 1d\nprompt: inspect\n"})
 	commitFile(t, dir, "helper.txt", "old contents", "helper")
 	run(t, dir, "update-index", "--assume-unchanged", "helper.txt")
@@ -52,6 +54,7 @@ func TestDraftCapturesAssumeUnchangedWithoutChangingSourceIndex(t *testing.T) {
 }
 
 func TestDraftDoesNotRunRepositoryHooks(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"local.yml": "name: Local\nevery: 1d\nprompt: inspect\n"})
 	commitFile(t, dir, "authored.txt", "author contents", "author file")
 	hooks := t.TempDir()

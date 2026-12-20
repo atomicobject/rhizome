@@ -19,6 +19,7 @@ import (
 )
 
 func TestDerivedGroupRejectsDirectSaveForOnlyItsMember(t *testing.T) {
+	t.Parallel()
 	w, p, work := groupedWatcher(t, true, 3)
 	group := groupKind(work, codeanchor.DerivedOntology)
 	schema, err := ontoschema.LoadSchema(w.vaultPath)
@@ -44,6 +45,7 @@ func TestDerivedGroupRejectsDirectSaveForOnlyItsMember(t *testing.T) {
 }
 
 func TestDerivedFullOntologyRejectsConcurrentSourceChanges(t *testing.T) {
+	t.Parallel()
 	for _, directSave := range []bool{false, true} {
 		t.Run(fmt.Sprintf("directSave=%t", directSave), func(t *testing.T) {
 			w, provider, _ := groupedWatcher(t, true, 2)
@@ -91,6 +93,7 @@ func TestDerivedFullOntologyRejectsConcurrentSourceChanges(t *testing.T) {
 }
 
 func TestDerivedGroupRestartReusesCancelledVectors(t *testing.T) {
+	t.Parallel()
 	w, p, work := groupedWatcher(t, true, 50)
 	group := groupKind(work, codeanchor.DerivedOntology)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -122,6 +125,7 @@ func TestDerivedGroupRestartReusesCancelledVectors(t *testing.T) {
 }
 
 func TestDerivedGroupFailureCachesSuccessfulSlices(t *testing.T) {
+	t.Parallel()
 	w, _, work := groupedWatcher(t, true, 3)
 	provider := &failingTextProvider{failOn: "Project 0001 Changed"}
 	w.nodeSyncer.Provider = provider
@@ -143,6 +147,7 @@ func TestDerivedGroupFailureCachesSuccessfulSlices(t *testing.T) {
 }
 
 func TestDerivedGroupRecordHostHoldsOnlyItsConsumedSet(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, `type Host @node(default:true){status:String}
  type Entry @node(locator:EMBEDDED) @source(shape:RECORD,paths:["entries/*.yaml"],select:"entries",key:null,title:["$key"],space:"test",logicalKind:"entry"){name:String @field(path:"name")}

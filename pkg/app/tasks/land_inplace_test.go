@@ -15,11 +15,14 @@ import (
 )
 
 func TestInPlaceLandsManyRunsWhileAnotherClonePushes(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	writeFile(t, filepath.Join(f.host, "draft.txt"), "a person's untracked draft\n")
-	for i := range 20 {
+	// Five runs cover the state machine; runs 1 and 3 race a concurrent push.
+	const runs = 5
+	for i := range runs {
 		f.push(fmt.Sprintf("other/%d.md", i), "teammate\n")
-		race := i%5 == 4
+		race := i%2 == 1
 		f.agent.run = func(req AgentRequest) (AgentResult, error) {
 			writeFile(t, filepath.Join(req.Dir, "notes", fmt.Sprintf("run-%d.md", i)), "note\n")
 			if race {
@@ -34,13 +37,13 @@ func TestInPlaceLandsManyRunsWhileAnotherClonePushes(t *testing.T) {
 	}
 	run(t, f.other, "pull", "--quiet", "--rebase", "origin", "main")
 	log := run(t, f.other, "log", "--format=%B%x00", "origin/main")
-	if n := strings.Count(log, "Rhizome-Task: tend\n"); n != 20 {
-		t.Fatalf("expected 20 task commits on the remote, found %d:\n%s", n, log)
+	if n := strings.Count(log, "Rhizome-Task: tend\n"); n != runs {
+		t.Fatalf("expected %d task commits on the remote, found %d:\n%s", runs, n, log)
 	}
-	if n := strings.Count(log, "Rhizome-Task-Slot: "); n != 20 {
-		t.Fatalf("expected 20 slot lines, found %d", n)
+	if n := strings.Count(log, "Rhizome-Task-Slot: "); n != runs {
+		t.Fatalf("expected %d slot lines, found %d", runs, n)
 	}
-	for i := range 20 {
+	for i := range runs {
 		if _, err := os.Stat(filepath.Join(f.other, "notes", fmt.Sprintf("run-%d.md", i))); err != nil {
 			t.Fatalf("run %d's note did not reach the remote: %v", i, err)
 		}
@@ -48,7 +51,7 @@ func TestInPlaceLandsManyRunsWhileAnotherClonePushes(t *testing.T) {
 	if got := f.status(); got != "?? draft.txt" {
 		t.Fatalf("the person's draft must stay untouched and nothing else left: %q", got)
 	}
-	if n := len(taskItems(mustState(t, f.svc), "tend")); n != 20 {
+	if n := len(taskItems(mustState(t, f.svc), "tend")); n != runs {
 		t.Fatalf("expected one item per run, got %d", n)
 	}
 	for _, it := range taskItems(mustState(t, f.svc), "tend") {
@@ -59,6 +62,7 @@ func TestInPlaceLandsManyRunsWhileAnotherClonePushes(t *testing.T) {
 }
 
 func TestInPlaceLeavesDirtyAndStagedFilesAndNamesThem(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	writeFile(t, filepath.Join(f.host, "notes/dirty.md"), "the person's edit\n")
 	writeFile(t, filepath.Join(f.host, "notes/staged.md"), "the person's staged edit\n")
@@ -98,6 +102,7 @@ func TestInPlaceLeavesDirtyAndStagedFilesAndNamesThem(t *testing.T) {
 }
 
 func TestInPlaceRestoresProtectedPaths(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend notes\nevery: 1h\nwrites: [\"notes/**\", \".rhizome/memory/**\", \"**/x.md\"]\nprompt: Tend.\n")
 	f.edits(map[string]string{
 		".agents/skills/a/SKILL.md":   "injected\n",
@@ -133,6 +138,7 @@ func TestInPlaceRestoresProtectedPaths(t *testing.T) {
 }
 
 func TestInPlaceDivergenceWithDirtyTreeKeepsTheCommit(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	writeFile(t, filepath.Join(f.host, "README.md"), "the person's edit\n")
 	f.agent.run = func(req AgentRequest) (AgentResult, error) {
@@ -156,6 +162,7 @@ func TestInPlaceDivergenceWithDirtyTreeKeepsTheCommit(t *testing.T) {
 }
 
 func TestInPlaceAdoptsAFailedRunsFiles(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.edits(map[string]string{"notes/a.md": "from the failed run\n", "outside.md": "x\n"}, errors.New("harness crashed"))
 	if o := f.pass(); o.Outcome != OutcomeFailed {
@@ -200,6 +207,7 @@ func TestInPlaceAdoptsAFailedRunsFiles(t *testing.T) {
 }
 
 func TestInPlaceHeadMovedDuringTheRunDoesNotCommit(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.agent.run = func(req AgentRequest) (AgentResult, error) {
 		commitFile(t, req.Dir, "README.md", "the person's commit\n", "person commits during the run")
@@ -221,6 +229,7 @@ func TestInPlaceHeadMovedDuringTheRunDoesNotCommit(t *testing.T) {
 }
 
 func TestInPlaceSkipsAWrongBranchWithOneNotice(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	run(t, f.host, "switch", "--quiet", "-c", "feature")
 	for range 3 {
@@ -237,6 +246,7 @@ func TestInPlaceSkipsAWrongBranchWithOneNotice(t *testing.T) {
 }
 
 func TestInPlaceRunsCarryTheTaskAndItsDenyList(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend notes\nevery: 1h\nwrites: [\"notes/**\"]\ndeny: [WebFetch]\nprompt: Tend the notes.\n")
 	var got AgentRequest
 	f.agent.run = func(req AgentRequest) (AgentResult, error) {

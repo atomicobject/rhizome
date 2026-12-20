@@ -13,20 +13,30 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
-// isolateGit keeps the person's Git configuration (hooks, signing) out of
-// tests.
-func isolateGit(t *testing.T) {
-	t.Helper()
-	empty := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(empty, nil, 0o600); err != nil {
-		t.Fatal(err)
+// TestMain keeps the person's Git configuration (hooks, signing) out of every
+// test once for the process, so tests stay free to run in parallel.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "rzm-tasks-git-")
+	if err != nil {
+		panic(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", empty)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_AUTHOR_NAME", "Tester")
-	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "Tester")
-	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
+	empty := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		panic(err)
+	}
+	for key, value := range map[string]string{
+		"GIT_CONFIG_GLOBAL":   empty,
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME":     "Tester",
+		"GIT_AUTHOR_EMAIL":    "tester@example.com",
+		"GIT_COMMITTER_NAME":  "Tester",
+		"GIT_COMMITTER_EMAIL": "tester@example.com",
+	} {
+		_ = os.Setenv(key, value)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func run(t *testing.T, dir string, args ...string) string {
@@ -51,7 +61,6 @@ func writeFile(t *testing.T, path, content string) {
 // newRepo creates a repository on main with the given task files committed.
 func newRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
-	isolateGit(t)
 	dir := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = resolved

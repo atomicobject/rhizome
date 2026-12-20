@@ -23,6 +23,7 @@ import (
 )
 
 func TestSearchInitializationFailureCompletesLaterCapabilities(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -59,6 +60,7 @@ func TestSearchInitializationFailureCompletesLaterCapabilities(t *testing.T) {
 }
 
 func TestSearchInitializationFailureLeavesRequestedSemanticAvailable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(`notes:
@@ -111,6 +113,7 @@ func TestNewLiveRuntimeReleasesParentCancellationOnVaultError(t *testing.T) {
 }
 
 func TestNewLiveRuntimeReleasesElectionAfterOwnerBarrierFails(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0o644))
@@ -129,6 +132,7 @@ func TestNewLiveRuntimeReleasesElectionAfterOwnerBarrierFails(t *testing.T) {
 }
 
 func TestRuntimeLockClosesAfterResourcesOnce(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	lockPath := appruntime.LockPath(root)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -174,6 +178,7 @@ func (ctx *trackedCancellationContext) AfterFunc(func()) func() bool {
 }
 
 func TestRuntimeCloseDrainsBootCatchUpBeforeReleasingVault(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0o644))
@@ -232,6 +237,7 @@ func TestRuntimeCloseDrainsBootCatchUpBeforeReleasingVault(t *testing.T) {
 }
 
 func TestRuntimeOwnershipFinalizerRunsAfterResourcesAndBeforeRelease(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	lockPath := appruntime.LockPath(root)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -252,6 +258,7 @@ func TestRuntimeOwnershipFinalizerRunsAfterResourcesAndBeforeRelease(t *testing.
 }
 
 func TestRuntimeOwnershipFinalizerPanicStillReleasesElection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	rt := &LiveRuntime{ctx: ctx, cancelCtx: cancel, VaultPath: root, leaderCh: make(chan struct{})}
@@ -262,6 +269,7 @@ func TestRuntimeOwnershipFinalizerPanicStillReleasesElection(t *testing.T) {
 }
 
 func TestRuntimeOwnerBarrierPanicFinalizesAndReleasesElection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0644))
