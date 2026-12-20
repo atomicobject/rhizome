@@ -86,28 +86,33 @@ func goMethodPkg(pkg string) bool {
 
 // goScopeModulesFromMethodPkg extracts Go package import path(s) matching
 // intel_module_defs for a method symbol Pkg ("<importPath>.<Receiver>").
-// When a leaf package segment contains dots (such as "example.com/repo.v2.Type"),
-// both the full package import path and the first-dot-trimmed form emitted by
-// goImportPathFromSymbols are returned so persisted module rows match cleanly.
+// Slashless package paths (such as `module app` or no-go.mod top-level dirs)
+// return nil to fail open because goImportPathFromSymbols only strips receiver
+// suffixes after a slash, so method-only files in the same package can persist
+// receiver-qualified module keys (e.g. `app.Service`). When a leaf segment after
+// the last slash contains dots (e.g. "example.com/repo.v2.Type"), both the full
+// import path and the first-dot-trimmed form emitted by goImportPathFromSymbols
+// are returned so persisted module rows match cleanly.
 func goScopeModulesFromMethodPkg(pkg string) []string {
 	pkg = strings.TrimSpace(pkg)
 	if pkg == "" {
 		return nil
 	}
 	lastSlash := strings.LastIndex(pkg, "/")
+	if lastSlash < 0 {
+		return nil
+	}
 	lastDot := strings.LastIndex(pkg, ".")
 	if lastDot <= lastSlash {
 		return nil
 	}
 	var out []string
-	if mod := strings.TrimSpace(pkg[:lastDot]); mod != "" {
+	if mod := strings.TrimSpace(pkg[:lastDot]); mod != "" && !strings.HasSuffix(mod, "/") {
 		out = append(out, mod)
 	}
-	if lastSlash >= 0 {
-		if firstDot := strings.Index(pkg[lastSlash:], "."); firstDot > 0 {
-			if storedMod := strings.TrimSpace(pkg[:lastSlash+firstDot]); storedMod != "" && (len(out) == 0 || storedMod != out[0]) {
-				out = append(out, storedMod)
-			}
+	if firstDot := strings.Index(pkg[lastSlash:], "."); firstDot > 0 {
+		if storedMod := strings.TrimSpace(pkg[:lastSlash+firstDot]); storedMod != "" && !strings.HasSuffix(storedMod, "/") && (len(out) == 0 || storedMod != out[0]) {
+			out = append(out, storedMod)
 		}
 	}
 	return out

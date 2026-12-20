@@ -25,6 +25,7 @@ func TestGoIndexer_ReverseIndexFallbacks_ScopesPackagesAndPreservesAllMethodName
 		},
 		RemovedSymbols: []codeanchor.SymbolRef{
 			{Lang: codeanchor.LangGo, Pkg: "example.com/app/pkgB.Worker", Name: "Run"},
+			{Lang: codeanchor.LangGo, Pkg: "app.Service", Name: "SlashlessMethod"},
 			{Lang: codeanchor.LangGo, Pkg: ".Malformed", Name: "UnscopedName"},
 		},
 	}
@@ -55,6 +56,12 @@ func TestGoIndexer_ReverseIndexFallbacks_ScopesPackagesAndPreservesAllMethodName
 	openFB := byName["Open"]
 	require.True(t, openFB.BareOnly)
 	require.Equal(t, []string{"example.com/repo", "example.com/repo.v2"}, openFB.ScopeModules)
+
+	// Slashless package paths (e.g. `module app`) fail open because method-only
+	// files in that package persist receiver-qualified module keys (`app.Service`).
+	slashlessFB := byName["SlashlessMethod"]
+	require.True(t, slashlessFB.BareOnly)
+	require.Empty(t, slashlessFB.ScopeModules)
 
 	// Malformed receiver pkg fails open to unscoped bare fallback rather than dropping.
 	malformedFB := byName["UnscopedName"]
@@ -258,8 +265,9 @@ func UseEmbedded(w *Wrapper) { w.Run() }
 	require.Contains(t, typePlan.Paths, "pkgB/importer.go")
 	require.NotContains(t, typePlan.Paths, "pkgB/worker.go")
 
-	// 5. Store without intelScopedBareFallbackStore falls back to ModuleDefsByPaths,
-	// preserving all legitimate callers and skipping other-package bare callers.
+	// 5. Store without intelScopedBareFallbackStore falls back to ModuleDefsByPaths +
+	// SymbolRefsByPaths, producing the exact same plan (including excluding qualified
+	// calls to other packages and other-package bare callers).
 	fallbackSvc := codeanchor.NewServiceWithOptions(
 		&refOnlyStore{Store: store, refs: store},
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
@@ -269,11 +277,5 @@ func UseEmbedded(w *Wrapper) { w.Run() }
 	)
 	fallbackPlan, err := fallbackSvc.PlanCallEdgeRebuildForDefDeltas(ctx, []string{"pkgA/service.go"}, methodDelta)
 	require.NoError(t, err)
-	require.Contains(t, fallbackPlan.Paths, "pkgA/samepkg_caller.go")
-	require.Contains(t, fallbackPlan.Paths, "pkgA/samepkg_test.go")
-	require.Contains(t, fallbackPlan.Paths, "pkgB/exact_ext.go")
-	require.Contains(t, fallbackPlan.Paths, "pkgLegacy/no_meta.go")
-	require.NotContains(t, fallbackPlan.Paths, "pkgB/worker.go")
-	require.NotContains(t, fallbackPlan.Paths, "pkgB/importer.go")
-	require.NotContains(t, fallbackPlan.Paths, "pkgC/embedded_other.go")
+	require.Equal(t, plan.Paths, fallbackPlan.Paths)
 }

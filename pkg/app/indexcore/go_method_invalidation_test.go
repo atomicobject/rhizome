@@ -278,3 +278,87 @@ func (*Base) helper() {}
 	}, derivedCodePaths(resDelTop.DerivedWork))
 	assertParityWithFreshRebuild(t, f, files, "after deleting imported TopRun")
 }
+
+func newSlashlessGoRootFixture(t *testing.T, files map[string]string) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	f := newFixtureWithContext(t, ctx)
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "go.mod"), []byte("module app\n\ngo 1.24\n"), 0o600))
+	for rel, content := range files {
+		abs := filepath.Join(f.root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+	}
+	require.NoError(t, f.writer.Close())
+	f.request.CodeConfig.Enabled = true
+	f.request.CodeConfig.GoRoots = []string{"."}
+	f.request.ParserConfigHash = f.request.CodeConfig.ParserConfigHash()
+	f.request.ScopeConfigHash = "scope-go-slashless-v1"
+	f.service, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
+		VaultPath:       f.root,
+		CodeCfg:         f.request.CodeConfig,
+		Store:           f.store,
+		IncludeIndexers: true,
+		WriteAccess:     true,
+	})
+	f.writer = indexwriter.New(ctx, indexcore.BindWriterHandlers(indexwriter.Handlers{}, f.service, f.store))
+	t.Cleanup(func() { _ = f.writer.Close() })
+	return f
+}
+
+func TestGoMethodEditSlashlessModuleRootMatchesFreshRebuild(t *testing.T) {
+	t.Parallel()
+
+	// Method-only files in a slashless module root (`module app`) persist
+	// receiver-qualified module keys (e.g. `app.Service`, `app.Other`) in
+	// intel_module_defs. Adding or deleting `Service.Run` must still update
+	// those callers and match a fresh rebuild.
+	files := map[string]string{
+		"types.go": `package app
+type Service struct{}
+type Other struct{}
+`,
+		"start.go": `package app
+func (s *Service) Start() { s.Run() }
+`,
+		"other.go": `package app
+func (o *Other) Kick(s *Service) { s.Run() }
+`,
+		"run.go": `package app
+`,
+	}
+
+	f := newSlashlessGoRootFixture(t, files)
+	initRes := f.publish(t, f.request)
+	ackAll(t, f, initRes.DerivedWork)
+
+	writeAndPublish := func(rel, content string) indexcore.Result {
+		files[rel] = content
+		require.NoError(t, os.WriteFile(filepath.Join(f.root, filepath.FromSlash(rel)), []byte(content), 0o600))
+		req := f.request
+		req.Paths = []paths.RelPath{paths.RelPath(rel)}
+		res := f.publish(t, req)
+		ackAll(t, f, res.DerivedWork)
+		return res
+	}
+
+	assertSlashlessParity := func(label string) {
+		t.Helper()
+		fresh := newSlashlessGoRootFixture(t, files)
+		fresh.publish(t, fresh.request)
+		require.Equal(t, capturePersistedCodeSnapshot(t, fresh), capturePersistedCodeSnapshot(t, f), label)
+	}
+
+	resAdd := writeAndPublish("run.go", `package app
+func (*Service) Run() {}
+`)
+	require.False(t, resAdd.CodeContextGlobalFallback)
+	require.Equal(t, []string{"other.go", "run.go", "start.go"}, derivedCodePaths(resAdd.DerivedWork))
+	assertSlashlessParity("after adding Service.Run in slashless module root")
+
+	resDel := writeAndPublish("run.go", `package app
+`)
+	require.False(t, resDel.CodeContextGlobalFallback)
+	require.Equal(t, []string{"other.go", "run.go", "start.go"}, derivedCodePaths(resDel.DerivedWork))
+	assertSlashlessParity("after deleting Service.Run in slashless module root")
+}

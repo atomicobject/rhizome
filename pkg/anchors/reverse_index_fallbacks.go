@@ -178,6 +178,8 @@ func (s *Service) lookupFallbackReferrerPaths(
 		}
 	}
 
+	var bareCandidatePaths []string
+	matchedByKey := make(map[string][]string, len(referrers))
 	for key, paths := range referrers {
 		fb := fallbackByKey[key]
 		var allowedModules map[string]struct{}
@@ -189,6 +191,7 @@ func (s *Service) lookupFallbackReferrerPaths(
 				}
 			}
 		}
+		needsBareCheck := fb.BareOnly && strings.TrimSpace(fb.Ref.Pkg) == ""
 		for _, path := range paths {
 			if len(allowedModules) > 0 || fb.PathFilter != nil {
 				matched := false
@@ -202,10 +205,54 @@ func (s *Service) lookupFallbackReferrerPaths(
 					continue
 				}
 			}
+			if needsBareCheck {
+				matchedByKey[key] = append(matchedByKey[key], path)
+				bareCandidatePaths = append(bareCandidatePaths, path)
+				continue
+			}
 			onMatch(path)
 		}
 	}
+	if len(bareCandidatePaths) == 0 {
+		return nil
+	}
+	symbolRefsByPath, err := refStore.SymbolRefsByPaths(ctx, uniqueStrings(bareCandidatePaths))
+	if err != nil {
+		return err
+	}
+	for key, paths := range matchedByKey {
+		fb := fallbackByKey[key]
+		for _, path := range paths {
+			if s.pathHasBareSymbolRef(path, fb.Ref, symbolRefsByPath) {
+				onMatch(path)
+			}
+		}
+	}
 	return nil
+}
+
+func (s *Service) pathHasBareSymbolRef(path string, ref SymbolRef, symbolRefsByPath map[string][]SymbolRefRow) bool {
+	rows := symbolRefsByPath[path]
+	if len(rows) == 0 {
+		if relPath, err := s.relCodePath(path); err == nil && relPath != "" && relPath != path {
+			rows = symbolRefsByPath[relPath]
+		}
+	}
+	wantName := strings.TrimSpace(ref.Name)
+	wantMember := ref.Lang == LangPhp && ref.Member
+	for _, row := range rows {
+		if row.DstLang != ref.Lang || strings.TrimSpace(row.DstPkg) != "" {
+			continue
+		}
+		if strings.TrimSpace(row.DstName) != wantName {
+			continue
+		}
+		if ref.Lang == LangPhp && row.DstMember != wantMember {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func (s *Service) pathMatchesScopeModulesOrMissingMeta(
