@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -19,6 +20,21 @@ const maxCheckpointPendingPaths = 512
 func hashReadinessText(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+func computeReadinessPendingDigest(pending map[string]OntologyReadinessPendingEntry) string {
+	h := sha256.New()
+	paths := make([]string, 0, len(pending))
+	for p := range pending {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	_, _ = fmt.Fprintf(h, "count:%d\n", len(paths))
+	for _, p := range paths {
+		entry := pending[p]
+		_, _ = fmt.Fprintf(h, "%d:%s|%d|%d:%s\n", len(p), p, boolToInt(entry.WasProjectable), len(entry.PriorAssessmentJSON), entry.PriorAssessmentJSON)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // OntologyReadinessPendingEntry records the proven-ready (S0) baseline state
@@ -128,19 +144,19 @@ func captureActiveCheckpointOnlyTx(ctx context.Context, tx *sql.Tx, generation i
 		}
 	}
 	var cp OntologyReadinessCheckpoint
-	var cpSchemaHash, cpNotesHash, cpRawNotesHash, cpProvider, cpErrorJSONHash string
+	var cpSchemaHash, cpNotesHash, cpRawNotesHash, cpProvider, cpErrorJSONHash, cpPendingDigest string
 	var cpMetaLoadedAt, cpOntLoadedAt, cpReconGen int64
 	var cpMatVer, cpProjCount int
 	err := tx.QueryRowContext(ctx, `
 		SELECT schema_hash, notes_hash, raw_notes_hash, metadata_loaded_at,
 			materialization_version, ontology_loaded_at, provider_hash, error_json_hash,
-			projectable_count, reconciliation_generation
+			projectable_count, reconciliation_generation, pending_digest
 		FROM ontology_readiness_checkpoint
 		WHERE id = 1 AND (SELECT count(*) FROM ontology_schema_state) = 1
 	`).Scan(
 		&cpSchemaHash, &cpNotesHash, &cpRawNotesHash, &cpMetaLoadedAt,
 		&cpMatVer, &cpOntLoadedAt, &cpProvider, &cpErrorJSONHash,
-		&cpProjCount, &cpReconGen,
+		&cpProjCount, &cpReconGen, &cpPendingDigest,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OntologyReadinessCheckpoint{}, nil
@@ -191,12 +207,19 @@ func captureActiveCheckpointOnlyTx(ctx context.Context, tx *sql.Tx, generation i
 			WasProjectable:      wasProj != 0,
 			PriorAssessmentJSON: priorJSON,
 		}
+		if len(pending) > maxCheckpointPendingPaths {
+			_ = rows.Close()
+			return OntologyReadinessCheckpoint{}, nil
+		}
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
 		return OntologyReadinessCheckpoint{}, err
 	}
 	_ = rows.Close()
+	if computeReadinessPendingDigest(pending) != cpPendingDigest {
+		return OntologyReadinessCheckpoint{}, nil
+	}
 
 	cp = OntologyReadinessCheckpoint{
 		Valid:       true,
@@ -275,11 +298,14 @@ func writeOntologyReadinessCheckpointTx(ctx context.Context, tx *sql.Tx, cp Onto
 	if !cp.Valid {
 		return nil
 	}
+	if len(cp.Pending) > maxCheckpointPendingPaths {
+		return clearOntologyReadinessCheckpointTx(ctx, tx)
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO ontology_readiness_checkpoint (
 		id, schema_hash, notes_hash, raw_notes_hash, metadata_loaded_at,
 		materialization_version, ontology_loaded_at, provider_hash, error_json_hash,
-		projectable_count, reconciliation_generation
-	) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		projectable_count, reconciliation_generation, pending_digest
+	) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		cp.SchemaState.SchemaHash,
 		cp.MetadataState.NotesHash,
 		cp.MetadataState.RawNotesHash,
@@ -290,6 +316,7 @@ func writeOntologyReadinessCheckpointTx(ctx context.Context, tx *sql.Tx, cp Onto
 		hashReadinessText(cp.SchemaState.ErrorJSON),
 		cp.ProjectableCount,
 		cp.ReconciliationGeneration,
+		computeReadinessPendingDigest(cp.Pending),
 	); err != nil {
 		return err
 	}

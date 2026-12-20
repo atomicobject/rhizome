@@ -443,6 +443,9 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if err != nil {
 		return result, fmt.Errorf("sync structural ontology: %w", err)
 	}
+	if err := propagateExtraOntologyScopes(ctx, request, writer, &result, tickets, &markedOntologyGlobal); err != nil {
+		return result, err
+	}
 	if err := writer.FlushAndWait(ctx); err != nil {
 		return result, err
 	}

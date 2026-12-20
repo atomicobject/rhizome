@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
@@ -230,8 +231,35 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			scoped.Paths = []paths.RelPath{"notes/source.md", "notes/target.md"}
 			result := f.publish(t, scoped)
 			require.False(t, result.FullDiscovery)
-			if tt.expectAssessed > 0 {
+			for _, w := range result.DerivedWork {
+				require.NotEqual(t, anchors.DerivedCode, w.Kind, "note batch without code-anchor doc-link changes must not queue DerivedCode")
+			}
+			ontologyTickets := make([]string, 0)
+			noteTickets := make([]string, 0)
+			for _, w := range result.DerivedWork {
+				switch w.Kind {
+				case anchors.DerivedOntology:
+					ontologyTickets = append(ontologyTickets, w.Path)
+				case anchors.DerivedNotes:
+					noteTickets = append(noteTickets, w.Path)
+				}
+			}
+			switch tt.name {
+			case "in_place_body_batch":
 				require.Equal(t, tt.expectAssessed, result.Ontology.Assessed)
+				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
+				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, ontologyTickets)
+				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, noteTickets)
+			case "resolved_type_change_in_one_note", "inverse_relation_change_in_one_note":
+				require.Contains(t, result.Notes.ChangedPaths, "notes/watcher.md", "dependent watcher must remain in ChangedPaths for watcher notifications")
+				require.Contains(t, ontologyTickets, "notes/watcher.md", "dependent watcher must receive a DerivedOntology ticket")
+				pendingOnto, err := f.store.PendingDerivedWorkForKind(t.Context(), anchors.DerivedOntology, time.Now(), 32)
+				require.NoError(t, err)
+				var pendingPaths []string
+				for _, w := range pendingOnto {
+					pendingPaths = append(pendingPaths, w.Path)
+				}
+				require.Contains(t, pendingPaths, "notes/watcher.md", "persisted DerivedOntology work must include dependent watcher")
 			}
 			fresh.publish(t, fresh.request)
 			requireSamePublishedStructure(t, f, fresh)

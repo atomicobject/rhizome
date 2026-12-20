@@ -53,14 +53,16 @@ func ontologyLinkDependentsForMetadataDeltaTx(ctx context.Context, tx *sql.Tx, d
 			return nil, err
 		}
 	}
-	oldAliasesRows, err := notePropertyValues(ctx, tx, changedPaths, []string{"aliases"}, NotePropertySourceFrontmatter)
-	if err != nil {
-		return nil, err
-	}
 	oldAliases := make(map[string][]string, len(changedPaths))
-	for _, row := range oldAliasesRows {
-		if val := strings.TrimSpace(row.ValueText); val != "" {
-			oldAliases[row.NotePath] = append(oldAliases[row.NotePath], val)
+	if len(changedPaths) > 0 {
+		oldAliasesRows, err := notePropertyValues(ctx, tx, changedPaths, []string{"aliases"}, NotePropertySourceFrontmatter)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range oldAliasesRows {
+			if val := strings.TrimSpace(row.ValueText); val != "" {
+				oldAliases[row.NotePath] = append(oldAliases[row.NotePath], val)
+			}
 		}
 	}
 	newAliases := make(map[string][]string, len(changedPaths))
@@ -96,7 +98,7 @@ func ontologyLinkDependentsForMetadataDeltaTx(ctx context.Context, tx *sql.Tx, d
 		survivedInPlace := existed &&
 			prev.hasOntologyState &&
 			(prev.status == NoteProjectionStatusCurrent || prev.status == NoteProjectionStatusStale) &&
-			(cur.status == "" || cur.status == NoteProjectionStatusCurrent) &&
+			cur.status == NoteProjectionStatusCurrent &&
 			prev.formatID == cur.formatID
 		oldSet := normalizeNonEmptyStrings(oldAliases[p])
 		newSet := normalizeNonEmptyStrings(newAliases[p])

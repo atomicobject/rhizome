@@ -51,7 +51,8 @@ func createOntologyReadinessCheckpointTables(ctx context.Context, db execer) err
 		provider_hash TEXT NOT NULL CHECK (length(trim(provider_hash)) > 0),
 		error_json_hash TEXT NOT NULL,
 		projectable_count INTEGER NOT NULL CHECK (projectable_count >= 0),
-		reconciliation_generation INTEGER NOT NULL DEFAULT 0 CHECK (reconciliation_generation >= 0)
+		reconciliation_generation INTEGER NOT NULL DEFAULT 0 CHECK (reconciliation_generation >= 0),
+		pending_digest TEXT NOT NULL CHECK (length(trim(pending_digest)) > 0)
 	) STRICT`); err != nil {
 		return err
 	}

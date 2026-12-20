@@ -2,11 +2,13 @@ package indexcore
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
 	"time"
 
+	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -125,4 +127,80 @@ func fragmentCounts(rows []sqlite.NoteFragmentTargetRow) map[sqlite.NoteFragment
 		counts[row]++
 	}
 	return counts
+}
+
+// propagateExtraOntologyScopes folds any ontology-reassessed dependent notes
+// (for example, incoming @link or inverse-relation dependents reassessed when
+// an in-place edit changes a target's resolved type or structural relations)
+// into Notes.ChangedPaths and DerivedOntology tickets before activation.
+func propagateExtraOntologyScopes(
+	ctx context.Context,
+	request Request,
+	writer Writer,
+	result *Result,
+	tickets map[anchors.DerivedScope]anchors.DerivedWork,
+	markedOntologyGlobal *bool,
+) error {
+	if result == nil || result.Ontology == nil {
+		return nil
+	}
+	if result.Ontology.Rebuilt {
+		if !*markedOntologyGlobal {
+			scopes := []anchors.DerivedScope{{Kind: anchors.DerivedOntology}}
+			if _, ok := tickets[anchors.DerivedScope{Kind: anchors.DerivedGraph}]; !ok {
+				scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
+			}
+			work, err := writer.SubmitDerivedDirty(ctx, scopes)
+			if err != nil {
+				return fmt.Errorf("mark rebuilt ontology derived obligations: %w", err)
+			}
+			for _, w := range work {
+				tickets[w.DerivedScope] = w
+			}
+			*markedOntologyGlobal = true
+		}
+		return nil
+	}
+	if len(result.Ontology.AssessedPaths) == 0 {
+		return nil
+	}
+	known := make(map[string]struct{}, len(result.Notes.ChangedPaths)+len(result.Notes.DeletedPaths))
+	for _, p := range result.Notes.ChangedPaths {
+		known[p] = struct{}{}
+	}
+	for _, p := range result.Notes.DeletedPaths {
+		known[p] = struct{}{}
+	}
+	var extra []string
+	for _, p := range result.Ontology.AssessedPaths {
+		if p == "" {
+			continue
+		}
+		if _, ok := known[p]; !ok {
+			extra = append(extra, p)
+		}
+	}
+	if len(extra) == 0 {
+		return nil
+	}
+	if !request.ForceOntology {
+		result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, extra)
+	}
+	if !*markedOntologyGlobal {
+		scopes := make([]anchors.DerivedScope, 0, len(extra)+1)
+		if _, ok := tickets[anchors.DerivedScope{Kind: anchors.DerivedGraph}]; !ok {
+			scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
+		}
+		for _, p := range extra {
+			scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p})
+		}
+		work, err := writer.SubmitDerivedDirty(ctx, scopes)
+		if err != nil {
+			return fmt.Errorf("mark dependent ontology derived obligations: %w", err)
+		}
+		for _, w := range work {
+			tickets[w.DerivedScope] = w
+		}
+	}
+	return nil
 }

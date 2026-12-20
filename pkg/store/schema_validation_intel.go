@@ -32,7 +32,7 @@ func (s *Store) validateIntelSchemaTx(ctx context.Context, tx *sql.Tx) error {
 		"code_ref_files":                         {"path", "mtime", "size", "content_hash", "indexer_version", "updated_at"},
 		"note_projection_payloads":               {"note_id", "payload_json"},
 		"ontology_readiness":                     {"id", "schema_hash", "notes_hash", "raw_notes_hash", "metadata_loaded_at", "materialization_version", "ontology_loaded_at", "provider_hash", "error_json"},
-		"ontology_readiness_checkpoint":          {"id", "schema_hash", "notes_hash", "raw_notes_hash", "metadata_loaded_at", "materialization_version", "ontology_loaded_at", "provider_hash", "error_json_hash", "projectable_count", "reconciliation_generation"},
+		"ontology_readiness_checkpoint":          {"id", "schema_hash", "notes_hash", "raw_notes_hash", "metadata_loaded_at", "materialization_version", "ontology_loaded_at", "provider_hash", "error_json_hash", "projectable_count", "reconciliation_generation", "pending_digest"},
 		"ontology_readiness_pending":             {"note_path", "was_projectable", "prior_assessment_json"},
 		"intel_code_anchors":                     {"id", "anchor_id", "path", "kind", "fqn"},
 		"intel_doc_sections":                     {"id", "section_id", "path", "level", "content", "updated_at", "source_node_id", "ord"},

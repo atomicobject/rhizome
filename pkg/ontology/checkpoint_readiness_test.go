@@ -130,6 +130,23 @@ type Item @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"
 				},
 			},
 			{
+				// Partial pending-set loss: checkpoint row remains intact while
+				// notes/a.md's pending row is removed. pending_digest verification
+				// must reject the checkpoint and fall back to full recovery.
+				name: "with_partial_pending_row_deleted",
+				corrupt: func(t *testing.T, ctx context.Context, store *semdb.Store) {
+					_, err := store.DB().ExecContext(ctx, `DELETE FROM ontology_readiness_pending WHERE note_path = 'notes/a.md'`)
+					require.NoError(t, err)
+				},
+			},
+			{
+				name: "with_pending_entry_tampered",
+				corrupt: func(t *testing.T, ctx context.Context, store *semdb.Store) {
+					_, err := store.DB().ExecContext(ctx, `UPDATE ontology_readiness_pending SET was_projectable = 0 WHERE note_path = 'notes/a.md'`)
+					require.NoError(t, err)
+				},
+			},
+			{
 				name: "with_simultaneous_sql_tamper_fallback",
 				corrupt: func(t *testing.T, ctx context.Context, store *semdb.Store) {
 					_, err := store.DB().ExecContext(ctx, `UPDATE ontology_nodes SET structural_fingerprint = 'tampered' WHERE note_path = 'notes/c.md'`)

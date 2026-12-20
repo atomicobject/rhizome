@@ -6,10 +6,6 @@ import (
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
-func keepsOntologyDependencies(path string, states map[string]semdb.OntologyNoteStateRow, priorEdges []semdb.OntologyEdgeRow, edited []noteSyncResult) bool {
-	return keepsOntologyDependenciesBatch([]string{path}, states, priorEdges, edited)
-}
-
 func keepsOntologyDependenciesBatch(paths []string, states map[string]semdb.OntologyNoteStateRow, priorEdges []semdb.OntologyEdgeRow, edited []noteSyncResult) bool {
 	if len(paths) == 0 || len(edited) != len(paths) {
 		return false

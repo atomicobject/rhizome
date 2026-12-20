@@ -425,6 +425,76 @@ func TestApplyOntologyDeltaScopedValidationGuardsAndFallback(t *testing.T) {
 			return nil
 		}))
 	})
+
+	t.Run("pending_digest_rejects_partial_loss_modification_and_oversized_rows", func(t *testing.T) {
+		for _, sub := range []struct {
+			name   string
+			tamper func(t *testing.T, s *Store)
+		}{
+			{
+				name: "delete_pending_row",
+				tamper: func(t *testing.T, s *Store) {
+					_, err := s.db.ExecContext(ctx, `DELETE FROM ontology_readiness_pending WHERE note_path = 'note.md'`)
+					require.NoError(t, err)
+				},
+			},
+			{
+				name: "modify_pending_row",
+				tamper: func(t *testing.T, s *Store) {
+					_, err := s.db.ExecContext(ctx, `UPDATE ontology_readiness_pending SET was_projectable = 0 WHERE note_path = 'note.md'`)
+					require.NoError(t, err)
+				},
+			},
+			{
+				name: "insert_extra_pending_row",
+				tamper: func(t *testing.T, s *Store) {
+					_, err := s.db.ExecContext(ctx, `INSERT INTO ontology_readiness_pending(note_path, was_projectable, prior_assessment_json) VALUES ('rogue.md', 1, '')`)
+					require.NoError(t, err)
+				},
+			},
+			{
+				name: "oversized_pending_table_even_with_matching_digest",
+				tamper: func(t *testing.T, s *Store) {
+					pending := map[string]OntologyReadinessPendingEntry{
+						"note.md": {WasProjectable: true},
+					}
+					for i := 0; i < maxCheckpointPendingPaths; i++ {
+						p := fmt.Sprintf("notes/extra-%04d.md", i)
+						pending[p] = OntologyReadinessPendingEntry{}
+						_, err := s.db.ExecContext(ctx, `INSERT INTO ontology_readiness_pending(note_path, was_projectable, prior_assessment_json) VALUES (?, 0, '')`, p)
+						require.NoError(t, err)
+					}
+					_, err := s.db.ExecContext(ctx, `UPDATE ontology_readiness_checkpoint SET pending_digest = ? WHERE id = 1`, computeReadinessPendingDigest(pending))
+					require.NoError(t, err)
+				},
+			},
+		} {
+			t.Run(sub.name, func(t *testing.T) {
+				store, delta := readinessFixture(t)
+				require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
+				nextMeta := delta.Readiness.MetadataState
+				nextMeta.NotesHash = "notes-v2"
+				nextMeta.LoadedAt = 20
+				require.NoError(t, store.ApplyNoteMetadataDelta(ctx, NoteMetadataDelta{
+					State: nextMeta,
+					Notes: []NoteMetadataRow{{
+						Path: "note.md", Title: "Source", ContentHash: "source-v2", FormatID: "markdown",
+						Projection: NoteProjectionState{Status: NoteProjectionStatusCurrent, ProviderVersion: "provider-v1", ProjectionVersion: "projection-v1", SourceContentHash: "source-v2", UpdatedAt: 20},
+					}},
+					WikilinkEdges: []GraphDocEdgeRow{{SrcPath: "note.md", DstPath: "other.md", Kind: "wikilink"}},
+				}))
+				cpBefore, err := store.GetOntologyReadinessCheckpoint(ctx, "provider-witness-v1")
+				require.NoError(t, err)
+				require.True(t, cpBefore.Valid)
+
+				sub.tamper(t, store)
+
+				cpAfter, err := store.GetOntologyReadinessCheckpoint(ctx, "provider-witness-v1")
+				require.NoError(t, err)
+				require.False(t, cpAfter.Valid, "pending tampering or cap overflow must reject checkpoint")
+			})
+		}
+	})
 }
 
 func TestSelectiveLinkDependentInvalidationInMetadataDelta(t *testing.T) {
@@ -523,6 +593,22 @@ func TestSelectiveLinkDependentInvalidationInMetadataDelta(t *testing.T) {
 			}},
 		}))
 		require.False(t, hasSourceState(t, s))
+	})
+
+	t.Run("omitted_status_invalidates_dependent", func(t *testing.T) {
+		s, meta := setup(t)
+		meta.NotesHash, meta.LoadedAt = "h2", 20
+		require.NoError(t, s.ApplyNoteMetadataDelta(ctx, NoteMetadataDelta{
+			State: meta,
+			Notes: []NoteMetadataRow{{
+				Path: "notes/target.md", Title: "Target", ContentHash: "t2", FormatID: "markdown",
+				Projection: NoteProjectionState{ProviderVersion: "p1", ProjectionVersion: "v1", SourceContentHash: "t2", UpdatedAt: 20},
+			}},
+			PropertyValues: []NotePropertyValueRow{
+				{NotePath: "notes/target.md", PropertyName: "aliases", Source: NotePropertySourceFrontmatter, ValueText: "Alpha", ValueNorm: "alpha", ValueKind: NotePropertyValueString},
+			},
+		}))
+		require.False(t, hasSourceState(t, s), "omitted projection status normalizes to stale and must invalidate dependents")
 	})
 
 	t.Run("unmaterialized_target_without_ontology_state_invalidates_dependent", func(t *testing.T) {
