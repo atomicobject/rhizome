@@ -291,17 +291,17 @@ type Other @node(paths: ["other/*.md"]) {
 type Item implements Section @node(locator: EMBEDDED) { subitems: [Item!] @contains(shape: LIST_ITEM) }
 type S implements Section @node(locator: EMBEDDED) { items: [Item!] @contains(shape: LIST_ITEM) }
 type Claim @node(paths: ["claims/*.md"]) { sources: S @contains(level: H2, heading: "Sources") }
-`, `{ claim(first: 1) { sources { items { title } } } }`},
+`, `{ claim(first: 1) { sources { items { id } } } }`},
 		{"global source on the item type", head + `
 type Task implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#task", paths: ["**/*.md"]) { done: Boolean! @field(sourceKind: CHECKBOX) }
 type Claim @node(paths: ["claims/*.md"]) { sources: [Task!] @contains(shape: CHECKBOX_ITEM, marker: "#task") }
-`, `{ claim(first: 1) { sources { title } } }`},
+`, `{ claim(first: 1) { sources { id } } }`},
 		{"global source with a same-shape item field", head + `
 type Wrap implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#wrap", paths: ["**/*.md"]) { inner: [Other!] @contains(shape: LIST_ITEM) }
 type Other implements Section @node(locator: EMBEDDED) { note: String @field }
 type S implements Section @node(locator: EMBEDDED) { citations: [Citation!] @contains(shape: LIST_ITEM) }
 type Claim @node(paths: ["claims/*.md"]) { sources: S @contains(level: H2, heading: "Sources") }
-`, `{ claim(first: 1) { sources { citations { title } } } }`},
+`, `{ claim(first: 1) { sources { citations { id } } } }`},
 		{"two same-shape item fields on one parent", head + `
 type Other implements Section @node(locator: EMBEDDED) { note: String @field }
 type S implements Section @node(locator: EMBEDDED) {
@@ -309,14 +309,14 @@ type S implements Section @node(locator: EMBEDDED) {
   others: [Other!] @contains(shape: LIST_ITEM, marker: "#other")
 }
 type Claim @node(paths: ["claims/*.md"]) { sources: S @contains(level: H2, heading: "Sources") }
-`, `{ claim(first: 1) { sources { citations { title } } } }`},
+`, `{ claim(first: 1) { sources { citations { id } } } }`},
 		{"same type across shapes", head + `
 type S implements Section @node(locator: EMBEDDED) {
   citations: [Citation!] @contains(shape: LIST_ITEM)
   checked: [Citation!] @contains(shape: CHECKBOX_ITEM)
 }
 type Claim @node(paths: ["claims/*.md"]) { sources: S @contains(level: H2, heading: "Sources") }
-`, `{ claim(first: 1) { sources { citations { title } } } }`},
+`, `{ claim(first: 1) { sources { citations { id } } } }`},
 		{"same item type in a nested subsection", head + `
 type Sub implements Section @node(locator: EMBEDDED) { citations: [Citation!] @contains(shape: LIST_ITEM) }
 type S implements Section @node(locator: EMBEDDED) {
@@ -324,7 +324,7 @@ type S implements Section @node(locator: EMBEDDED) {
   subs: [Sub!] @contains(level: H3)
 }
 type Claim @node(paths: ["claims/*.md"]) { sources: S @contains(level: H2, heading: "Sources") }
-`, `{ claim(first: 1) { sources { citations { title } } } }`},
+`, `{ claim(first: 1) { sources { citations { id } } } }`},
 		{"checkbox fields at note level and in a section", head + `
 type Check implements Section @node(locator: EMBEDDED) { done: Boolean! @field(sourceKind: CHECKBOX) }
 type Task implements Section @node(locator: EMBEDDED) { done: Boolean! @field(sourceKind: CHECKBOX) }
@@ -333,14 +333,14 @@ type Claim @node(paths: ["claims/*.md"]) {
   sources: S @contains(level: H2, heading: "Sources")
   tasks: [Task!] @contains(shape: CHECKBOX_ITEM, marker: "#task")
 }
-`, `{ claim(first: 1) { sources { checks { title } } } }`},
+`, `{ claim(first: 1) { sources { checks { id } } } }`},
 		{"item type used as a heading section", head + `
 type S implements Section @node(locator: EMBEDDED) { citations: [Citation!] @contains(shape: LIST_ITEM) }
 type Claim @node(paths: ["claims/*.md"]) {
   sources: S @contains(level: H2, heading: "Sources")
   headed: [Citation!] @contains(level: H3)
 }
-`, `{ claim(first: 1) { sources { citations { title } } } }`},
+`, `{ claim(first: 1) { sources { citations { id } } } }`},
 	}
 	for _, tc := range rejected {
 		t.Run("rejects "+tc.name, func(t *testing.T) {
