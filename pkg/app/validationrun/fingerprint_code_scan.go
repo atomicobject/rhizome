@@ -118,6 +118,9 @@ func isEveryDirNamePattern(pattern string) bool {
 // each pattern. Like Glob, it relies on the kernel's symlink limit to end
 // symlink cycles.
 func globEveryDirNames(ctx context.Context, fsys fs.FS, patterns []string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	info, err := fs.Stat(fsys, ".")
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -174,5 +177,6 @@ func globEveryDirNames(ctx context.Context, fsys fs.FS, patterns []string) ([]st
 		}
 		return nil
 	}
-	return matches, walk(".")
+	err = walk(".")
+	return matches, err
 }
