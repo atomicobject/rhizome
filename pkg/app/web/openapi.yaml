@@ -323,9 +323,14 @@ paths:
   /api/v1/graphs/folders:
     get:
       operationId: getPublicFolderGraph
+      parameters:
+        - in: query
+          name: notesOnly
+          schema:
+            type: boolean
       responses:
         "200":
-          description: Compact file-pair graph for the Explorer folder overview
+          description: Compact file-pair graph for the Explorer folder overview, or notes-only file list when notesOnly=true
           content:
             application/json:
               schema:

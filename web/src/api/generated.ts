@@ -3704,14 +3704,16 @@ export interface operations {
   };
   getPublicFolderGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        notesOnly?: boolean;
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Compact file-pair graph for the Explorer folder overview */
+      /** @description Compact file-pair graph for the Explorer folder overview, or notes-only file list when notesOnly=true */
       200: {
         headers: {
           [name: string]: unknown;

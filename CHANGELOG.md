@@ -8,6 +8,7 @@
 - Large folders open faster in the Files tree.
 - Adding or removing Go methods no longer invalidates unrelated Go packages that call a method with the same name (such as `Run` or `Open`), keeping incremental call-edge rebuilds and derived code work scoped to the defining package, exact external references, and missing-metadata fallbacks.
 - All notes Home shows hydrated display titles for recently changed notes directly from the initial recent-notes read instead of fetching them again over GraphQL, eliminating filename flashes on load and reserving the follow-up lookup for opened or pinned notes outside the recent list.
+- The Notes sidebar Files tree loads note paths directly via `/api/v1/graphs/folders?notesOnly=true` instead of rebuilding and transferring the full repository code-and-note graph, making note reloads after edits substantially faster while keeping Explorer's full folder graph unchanged.
 
 
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
