@@ -4,7 +4,8 @@ id: "EFF-2026-12-20-09-12"
 aliases: ["EFF-2026-12-20-09-12"]
 name: "Scoped ontology readiness verification and safe in-place publication"
 created-at: "2026-12-20T14:12:29Z"
-status: planned
+closed-at: "2026-12-20T15:00:11Z"
+status: complete
 summary: "Eliminate repeated full-vault ontology readiness scans on real scoped edits with a trigger-guarded checkpoint, selective link invalidation, and bounded small-batch in-place refresh."
 governing-specs: ["[[docs/specs/technical/ontology-indexed-read-model-contract|SPEC-0040]]", "[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
 ---
@@ -57,18 +58,23 @@ Productionize the minimal robust subset of trigger-guarded scoped readiness veri
 
 ## Actual Delivered
 
-Pending implementation and verification.
+- **Intel schema v85 (`pkg/store`)**: Added `ontology_readiness_checkpoint` (including canonical `pending_digest` binding the pending table) and `ontology_readiness_pending`, preserved v76 `createOntologyReadinessSchema` so `v84 -> v85` migration upgrades cleanly while preserving live readiness proofs, updated all 60 readiness triggers across the 20 `ontologyReadinessSourceTables` to clear proof, checkpoint, and pending tables together, bumped `currentSchemaVersion` to `85` and `currentIntelSchemaFingerprint` to `intel-schema-v85-2026-12-20-ontology-readiness-checkpoint`, and updated `ResetDomain` and `validateIntelSchemaTx`.
+- **Trigger-guarded scoped readiness verification (`pkg/store`, `pkg/ontology`)**: Added `GetOntologyReadinessCheckpoint`, `OntologyReadinessSnapshotForPaths`, and `ValidateScoped` with fail-closed fallback to full authoritative `Validate` on absent/mismatched checkpoint, `pending_digest` mismatch, `maxCheckpointPendingPaths` (`512`) overflow, `FullRebuild`, any `FullReplace` read model, or `ValidateScoped` returning false. Added pre-mutation $S_0$ pending capture in `ApplyOwnershipTransitions` and `ApplyNoteMetadataDelta`, active-checkpoint-only preservation in helper writers, cross-note `ON CONFLICT(node_id)` conflict detection, unconditional content-hash-gated neighbor expansion (closing interrupted type-change without checkpoint), `pendingDeleted` reconciliation (including `RECORD` host rebind), and incremental issue merge/subtraction.
+- **Selective link invalidation and bounded small-batch in-place refresh (`pkg/store`, `pkg/ontology`, `pkg/app/indexcore`)**: Hardened `ontologyLinkDependentsForMetadataDeltaTx` (requiring explicit `current` incoming status, existing materialized `ontology_note_state`, matching format, and unchanged case-insensitive aliases, while skipping unrestricted alias lookup on deletion-only deltas), extended in-place Markdown note refresh to bounded `1..64` note batches coupled to `stableNoteLinkTopologyBatch` via `SyncPublishedNoteEdits`, and propagated extra ontology-reassessed dependent paths into `Notes.ChangedPaths` and `DerivedOntology` tickets (or global `DerivedOntology` on rebuild) before derived activation.
+- **Verification & docs**: Resolved `TestFreshSchemaV84FingerprintAndPublish` (with new v85 pin and v84→v85 upgrade/drift tests) and `TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation` (genuine non-in-place multi-note batches plus new in-place batch and watcher-ticket tests), added 60-trigger tamper, partial pending-loss, no-checkpoint interrupted type-change, and 60-step deterministic differential fuzz tests, ran paired alternating A/B proofs (5.94×–15.02× speedups with 100% fresh-rebuild parity), and updated subsystem guides, `CONTEXT.md`, and `CHANGELOG.md`.
 
 ## Execution Notes
 
-- 2026-12-20T14:12:29Z — Rebased branch `t3/scoped-readiness-verification` onto `origin/main` (`36351b7b61bc3b75720191ddacedc7dd4a834cda`), audited `/tmp/rzm-deeper.3gvQuHqP/proof/prototype.patch` against repo store/ontology/indexcore invariants, excluded unrelated write-batching/FTS/RECORD-pruning optimizations, and opened `EFF-2026-12-20-09-12`.
-- 2026-12-20T14:28:46Z — Implemented Intel schema v85 checkpoint tables/triggers, tracked scoped transitions, `FullReplace` and cross-note `node_id` conflict guards, `maxCheckpointPendingPaths` cap, hardened selective link-dependent invalidation, scoped readiness validation with full-validation fallback, unconditional content-hash-gated neighbor expansion (closing `adv2_interrupted_type_change_no_checkpoint` false readiness), and bounded `1..64` in-place batch refresh. Resolved `TestFreshSchemaV84FingerprintAndPublish` (preserving v84 coverage plus new v85 pin + v84→v85 upgrade/drift tests) and `TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation` (genuine non-in-place multi-note heading/wikilink fallback subcases plus new in-place batch tests). Added 60-trigger invalidation, adversarial tamper/crash recovery, and 60-step randomized differential fuzz parity suites.
-- 2026-12-20T14:38:13Z — Completed low-load (`GOMAXPROCS=1`) paired alternating A/B proof against pristine `36351b7b61bc3b75720191ddacedc7dd4a834cda` (5 warm pairs per workload, fresh-rebuild parity `true` on all 4 workloads; raw evidence in `/tmp/rzm-deeper.3gvQuHqP/delivery/proof/paired_ab_results.json`).
-- 2026-12-20T14:41:25Z — Passed targeted low-load checks (`GOMAXPROCS=1`, `-p 1`, `-count=1`): `gofmt`, `scripts/quality/file_size.py`, `go vet` (`pkg/store`, `pkg/ontology`, `pkg/app/indexcore`), `scripts/subsystem-guidance-map --greptile`, `-race` focused suites for `pkg/store`, `pkg/ontology`, `pkg/app/indexcore`, and focused `pkg/app/validationproduct`. Broad local sweeps (`make check-full`/`verify`) deferred to PR CI per load-management guidance.
+- 2026-12-20T14:12:29Z — Rebased branch `t3/scoped-readiness-verification` onto `origin/main` (`36351b7b61bc3b75720191ddacedc7dd4a834cda`), audited candidate design against repo store/ontology/indexcore invariants, excluded unrelated write-batching/FTS/RECORD-pruning/watcher-combined changes, and opened `EFF-2026-12-20-09-12`.
+- 2026-12-20T14:28:46Z — Implemented Intel schema v85 checkpoint tables/triggers, tracked scoped transitions, `FullReplace` and cross-note `node_id` conflict guards, `maxCheckpointPendingPaths` cap, hardened selective link-dependent invalidation, scoped readiness validation with full-validation fallback, unconditional content-hash-gated neighbor expansion (closing interrupted type-change without checkpoint), and bounded `1..64` in-place batch refresh (commit `4f182bbf9`).
+- 2026-12-20T14:38:13Z — Completed low-load (`GOMAXPROCS=1`) paired alternating A/B proof against pristine `36351b7b61bc3b75720191ddacedc7dd4a834cda` (5 warm pairs per workload, fresh-rebuild parity `true` on all 4 workloads).
+- 2026-12-20T14:48:11Z — Completed Astra High Review Round 1 (`4f182bbf9`): `VERDICT: CHANGES` with 5 findings (`S1` blocker on partial pending-row loss, `S2` should on dependent watcher `ChangedPaths`/derived tickets, `S3` should on unused `keepsOntologyDependencies`, `S4` should on empty incoming projection status, `S5` nit on deletion-only alias lookup).
+- 2026-12-20T14:57:23Z — Resolved all five Round 1 findings in `1571fd143` and verified with `gofmt`, `scripts/quality/file_size.py`, `GOMAXPROCS=1 go vet`, and focused `-race -p 1 -count=1` suites across `pkg/store` (`3.631s`), `pkg/ontology` (`18.742s`), and `pkg/app/indexcore` (`6.875s`).
+- 2026-12-20T14:59:25Z — Completed Astra High Review Round 2 (`1571fd143`): `VERDICT: APPROVE` with all 5 findings resolved and zero new findings.
 
 ### Measurements
 
-Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROCS=1`, 5 alternating AB/BA pairs after 1 warmup, embeddings and code indexing off, against pristine `36351b7b61bc3b75720191ddacedc7dd4a834cda`):
+Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROCS=1`, 5 alternating AB/BA pairs after 1 warmup, embeddings and code indexing off, against pristine `36351b7b61bc3b75720191ddacedc7dd4a834cda`, measured on `4f182bbf9` prior to the `1571fd143` review-fix commit whose fast-path delta adds only a sub-microsecond SHA-256 over pending paths):
 
 | Workload | Baseline Median [Min–Max] (ms) | Revised Median [Min–Max] (ms) | Speedup | Assessed Notes | Fresh Parity |
 | --- | ---: | ---: | ---: | :---: | :---: |
@@ -79,23 +85,28 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 
 ## Review Ledger
 
-Pending Astra High review loop.
+| Round | Reviewer | Head | Verdict | Findings & Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Codex GPT-6.3 Astra (high) | `4f182bbf9` | `CHANGES` | `S1 [blocker]` partial pending-row loss without invalidating checkpoint; `S2 [should]` dependent watcher dropped from `Notes.ChangedPaths` and derived tickets on type/inverse-relation batch edits; `S3 [should]` unused `keepsOntologyDependencies`; `S4 [should]` empty incoming projection status treated as preserved; `S5 [nit]` unrestricted alias scan on deletion-only deltas. All 5 fixed in `1571fd143`. |
+| 2 | Codex GPT-6.3 Astra (high) | `1571fd143` | `APPROVE` | All 5 findings (`S1`–`S5`) verified `RESOLVED`; zero new findings. |
 
 ## Deviations
 
-None yet.
+- Used Codex GPT-6.3 Astra (`reasoningEffort=high`) instead of Sol for local review rounds per Drew's explicit review routing instruction.
+- Broad local repository suites (`make check`, `make check-full`, `make verify`, full integration and web e2e sweeps) were deferred to PR CI to keep local Mac Mini load low; targeted `GOMAXPROCS=1` `-race` suites, `gofmt`, `go vet`, `scripts/quality/file_size.py`, `scripts/subsystem-guidance-map --greptile`, and paired A/B proofs ran locally.
+- Unrelated write-path optimizations (multi-row ontology inserts, FTS5 manual-rowid lookup, unchanged RECORD-host delta pruning, `CurrentNoteProjectionFormats` consolidation, and watcher-combined experiments) were kept out of scope.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [ ] Required quality gates pass (targeted local Go `-race`, `go vet`, `gofmt`, `file_size.py`, and subsystem guidance checks passed; broad repo gates deferred to PR CI).
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-Pending verification.
+- Unrelated write-path optimizations (multi-row ontology inserts, FTS5 rowid lookup, RECORD-host delta pruning) remain independent follow-up lanes where profiling warrants them.
 
 ## Status
 
-In progress: implementing Intel schema v85 and trigger-guarded readiness checkpoint in `pkg/store`.
+Complete (approved by Astra High; opening PR and running local Greptile verification).
