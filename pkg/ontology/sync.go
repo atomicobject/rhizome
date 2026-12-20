@@ -35,7 +35,6 @@ type SyncResult struct {
 	Considered      int
 	Skipped         int
 	Assessed        int
-	AssessedPaths   []string
 	Relations       int
 }
 
@@ -383,7 +382,6 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		Considered:      len(plan.LoadPaths),
 		Skipped:         skipped,
 		Assessed:        len(results),
-		AssessedPaths:   normalizeStringSet(recomputePaths),
 		Relations:       relations,
 	}, nil
 }

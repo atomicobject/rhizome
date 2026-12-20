@@ -72,6 +72,8 @@ Productionize the minimal robust subset of trigger-guarded scoped readiness veri
 - 2026-12-20T14:48:11Z — Completed Astra High Review Round 1 (`4f182bbf9`): `VERDICT: CHANGES` with 5 findings (`S1` blocker on partial pending-row loss, `S2` should on dependent watcher `ChangedPaths`/derived tickets, `S3` should on unused `keepsOntologyDependencies`, `S4` should on empty incoming projection status, `S5` nit on deletion-only alias lookup).
 - 2026-12-20T14:57:23Z — Resolved all five Round 1 findings in `1571fd143` and verified with `gofmt`, `scripts/quality/file_size.py`, `GOMAXPROCS=1 go vet`, and focused `-race -p 1 -count=1` suites across `pkg/store` (`3.631s`), `pkg/ontology` (`18.742s`), and `pkg/app/indexcore` (`6.875s`).
 - 2026-12-20T14:59:25Z — Completed Astra High Review Round 2 (`1571fd143`): `VERDICT: APPROVE` with all 5 findings resolved and zero new findings.
+- 2026-12-20T15:01:00Z — Opened PR `#284` (ready for review, non-draft) and ran `greptile review --json` against `4d78ff70f`: GitHub App Greptile scored `5/5`, while local Greptile CLI scored `4/5` with one P1 finding noting that extra ontology-reassessed dependent tickets were marked via `SubmitDerivedDirty` after `SubmitOntologyDelta` instead of write-ahead.
+- 2026-12-20T15:09:23Z — Wrapped `writer` in `ontologyDeltaDirtyMarker` (`pkg/app/indexcore/note_refresh.go`, `publish.go`) so extra dependent `DerivedOntology`/`DerivedGraph` tickets (and global rebuild tickets) are marked write-ahead via `SubmitDerivedDirty` strictly before `SubmitOntologyDelta`, removed unused `SyncResult.AssessedPaths`, added a write-ahead ordering regression test, and passed `gofmt`, `file_size.py`, `go vet`, and focused `pkg/app/indexcore` `-race` tests (`6.103s`).
 
 ### Measurements
 
@@ -90,6 +92,7 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 | --- | --- | --- | --- | --- |
 | 1 | Codex GPT-6.3 Astra (high) | `4f182bbf9` | `CHANGES` | `S1 [blocker]` partial pending-row loss without invalidating checkpoint; `S2 [should]` dependent watcher dropped from `Notes.ChangedPaths` and derived tickets on type/inverse-relation batch edits; `S3 [should]` unused `keepsOntologyDependencies`; `S4 [should]` empty incoming projection status treated as preserved; `S5 [nit]` unrestricted alias scan on deletion-only deltas. All 5 fixed in `1571fd143`. |
 | 2 | Codex GPT-6.3 Astra (high) | `1571fd143` | `APPROVE` | All 5 findings (`S1`–`S5`) verified `RESOLVED`; zero new findings. |
+| 3 | Greptile CLI (`greptile review --json`) | `4d78ff70f` | `4/5` (1 P1) | P1 (`publish.go:446`): extra ontology-reassessed dependent tickets were submitted to `SubmitDerivedDirty` after `SubmitOntologyDelta`. Fixed with write-ahead `ontologyDeltaDirtyMarker` wrapper and ordering regression test (GitHub App Greptile also scored `5/5` on `4d78ff70f`). |
 
 ## Deviations
 

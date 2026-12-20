@@ -129,78 +129,128 @@ func fragmentCounts(rows []sqlite.NoteFragmentTargetRow) map[sqlite.NoteFragment
 	return counts
 }
 
-// propagateExtraOntologyScopes folds any ontology-reassessed dependent notes
-// (for example, incoming @link or inverse-relation dependents reassessed when
-// an in-place edit changes a target's resolved type or structural relations)
-// into Notes.ChangedPaths and DerivedOntology tickets before activation.
-func propagateExtraOntologyScopes(
-	ctx context.Context,
-	request Request,
+// ontologyDeltaDirtyMarker wraps Writer as an ontology.DeltaWriteQueue so any
+// ontology-reassessed dependents (or an unexpected ontology rebuild) have their
+// DerivedOntology/DerivedGraph dirty tickets recorded write-ahead BEFORE
+// SubmitOntologyDelta mutates ontology rows.
+type ontologyDeltaDirtyMarker struct {
+	writer               Writer
+	request              Request
+	known                map[string]struct{}
+	tickets              map[anchors.DerivedScope]anchors.DerivedWork
+	markedOntologyGlobal *bool
+	extraChanged         []string
+}
+
+func newOntologyDeltaDirtyMarker(
 	writer Writer,
-	result *Result,
+	request Request,
+	changedPaths, deletedPaths []string,
 	tickets map[anchors.DerivedScope]anchors.DerivedWork,
 	markedOntologyGlobal *bool,
-) error {
-	if result == nil || result.Ontology == nil {
-		return nil
+) *ontologyDeltaDirtyMarker {
+	known := make(map[string]struct{}, len(changedPaths)+len(deletedPaths))
+	for _, p := range changedPaths {
+		known[p] = struct{}{}
 	}
-	if result.Ontology.Rebuilt {
-		if !*markedOntologyGlobal {
+	for _, p := range deletedPaths {
+		known[p] = struct{}{}
+	}
+	return &ontologyDeltaDirtyMarker{
+		writer:               writer,
+		request:              request,
+		known:                known,
+		tickets:              tickets,
+		markedOntologyGlobal: markedOntologyGlobal,
+	}
+}
+
+func (m *ontologyDeltaDirtyMarker) SubmitOntologyDelta(ctx context.Context, delta sqlite.OntologyDelta) error {
+	fullReplace := delta.FullRebuild
+	if !fullReplace {
+		for _, rm := range delta.ReadModels {
+			if rm.FullReplace {
+				fullReplace = true
+				break
+			}
+		}
+	}
+	if fullReplace {
+		if !*m.markedOntologyGlobal {
 			scopes := []anchors.DerivedScope{{Kind: anchors.DerivedOntology}}
-			if _, ok := tickets[anchors.DerivedScope{Kind: anchors.DerivedGraph}]; !ok {
+			if _, ok := m.tickets[anchors.DerivedScope{Kind: anchors.DerivedGraph}]; !ok {
 				scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
 			}
-			work, err := writer.SubmitDerivedDirty(ctx, scopes)
+			work, err := m.writer.SubmitDerivedDirty(ctx, scopes)
 			if err != nil {
 				return fmt.Errorf("mark rebuilt ontology derived obligations: %w", err)
 			}
 			for _, w := range work {
-				tickets[w.DerivedScope] = w
+				m.tickets[w.DerivedScope] = w
 			}
-			*markedOntologyGlobal = true
+			*m.markedOntologyGlobal = true
 		}
-		return nil
+		return m.writer.SubmitOntologyDelta(ctx, delta)
 	}
-	if len(result.Ontology.AssessedPaths) == 0 {
-		return nil
+
+	var extraChanged, extraDirty []string
+	seenDirty := map[string]struct{}{}
+	addDirty := func(p string) {
+		if p == "" {
+			return
+		}
+		if _, ok := m.known[p]; ok {
+			return
+		}
+		if _, dup := seenDirty[p]; dup {
+			return
+		}
+		seenDirty[p] = struct{}{}
+		extraDirty = append(extraDirty, p)
 	}
-	known := make(map[string]struct{}, len(result.Notes.ChangedPaths)+len(result.Notes.DeletedPaths))
-	for _, p := range result.Notes.ChangedPaths {
-		known[p] = struct{}{}
-	}
-	for _, p := range result.Notes.DeletedPaths {
-		known[p] = struct{}{}
-	}
-	var extra []string
-	for _, p := range result.Ontology.AssessedPaths {
+	for _, p := range delta.ReplacePaths {
 		if p == "" {
 			continue
 		}
-		if _, ok := known[p]; !ok {
-			extra = append(extra, p)
+		if _, ok := m.known[p]; !ok {
+			extraChanged = append(extraChanged, p)
+			addDirty(p)
 		}
 	}
-	if len(extra) == 0 {
-		return nil
+	for _, p := range delta.DeletePaths {
+		addDirty(p)
 	}
-	if !request.ForceOntology {
-		result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, extra)
+	for _, rm := range delta.ReadModels {
+		for _, p := range rm.NotePaths {
+			addDirty(p)
+		}
 	}
-	if !*markedOntologyGlobal {
-		scopes := make([]anchors.DerivedScope, 0, len(extra)+1)
-		if _, ok := tickets[anchors.DerivedScope{Kind: anchors.DerivedGraph}]; !ok {
+	if len(extraDirty) > 0 && !*m.markedOntologyGlobal {
+		sort.Strings(extraDirty)
+		scopes := make([]anchors.DerivedScope, 0, len(extraDirty)+1)
+		if _, ok := m.tickets[anchors.DerivedScope{Kind: anchors.DerivedGraph}]; !ok {
 			scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
 		}
-		for _, p := range extra {
+		for _, p := range extraDirty {
 			scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p})
 		}
-		work, err := writer.SubmitDerivedDirty(ctx, scopes)
+		work, err := m.writer.SubmitDerivedDirty(ctx, scopes)
 		if err != nil {
 			return fmt.Errorf("mark dependent ontology derived obligations: %w", err)
 		}
 		for _, w := range work {
-			tickets[w.DerivedScope] = w
+			m.tickets[w.DerivedScope] = w
 		}
 	}
-	return nil
+	if len(extraChanged) > 0 {
+		m.extraChanged = mergePaths(m.extraChanged, extraChanged)
+	}
+	return m.writer.SubmitOntologyDelta(ctx, delta)
+}
+
+func (m *ontologyDeltaDirtyMarker) applyChangedPaths(result *Result) {
+	if result == nil || m.request.ForceOntology || len(m.extraChanged) == 0 {
+		return
+	}
+	result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, m.extraChanged)
 }

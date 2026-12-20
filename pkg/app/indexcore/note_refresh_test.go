@@ -229,7 +229,12 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			}
 			scoped := f.request
 			scoped.Paths = []paths.RelPath{"notes/source.md", "notes/target.md"}
-			result := f.publish(t, scoped)
+			orderWriter := &recordingOntologyOrderWriter{Writer: f.writer}
+			discovery, err := indexcore.Discover(t.Context(), scoped, f.store)
+			require.NoError(t, err)
+			result, err := indexcore.Publish(t.Context(), f.lease, scoped, discovery, f.service, f.store, orderWriter, indexcore.PublishOptions{})
+			require.NoError(t, err)
+			require.NoError(t, f.writer.FlushAndWait(t.Context()))
 			require.False(t, result.FullDiscovery)
 			for _, w := range result.DerivedWork {
 				require.NotEqual(t, anchors.DerivedCode, w.Kind, "note batch without code-anchor doc-link changes must not queue DerivedCode")
@@ -250,7 +255,9 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, ontologyTickets)
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, noteTickets)
+				require.False(t, orderWriter.watcherMarkedBeforeDelta, "body-only batch must not mark unrelated watcher dirty")
 			case "resolved_type_change_in_one_note", "inverse_relation_change_in_one_note":
+				require.True(t, orderWriter.watcherMarkedBeforeDelta, "dependent watcher DerivedOntology ticket must be recorded write-ahead before SubmitOntologyDelta")
 				require.Contains(t, result.Notes.ChangedPaths, "notes/watcher.md", "dependent watcher must remain in ChangedPaths for watcher notifications")
 				require.Contains(t, ontologyTickets, "notes/watcher.md", "dependent watcher must receive a DerivedOntology ticket")
 				pendingOnto, err := f.store.PendingDerivedWorkForKind(t.Context(), anchors.DerivedOntology, time.Now(), 32)
@@ -265,6 +272,28 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			requireSamePublishedStructure(t, f, fresh)
 		})
 	}
+}
+
+type recordingOntologyOrderWriter struct {
+	indexcore.Writer
+	sawOntologyDelta         bool
+	watcherMarkedBeforeDelta bool
+}
+
+func (w *recordingOntologyOrderWriter) SubmitDerivedDirty(ctx context.Context, scopes []anchors.DerivedScope) ([]anchors.DerivedWork, error) {
+	if !w.sawOntologyDelta {
+		for _, scope := range scopes {
+			if scope.Kind == anchors.DerivedOntology && scope.Path == "notes/watcher.md" {
+				w.watcherMarkedBeforeDelta = true
+			}
+		}
+	}
+	return w.Writer.SubmitDerivedDirty(ctx, scopes)
+}
+
+func (w *recordingOntologyOrderWriter) SubmitOntologyDelta(ctx context.Context, delta sqlite.OntologyDelta) error {
+	w.sawOntologyDelta = true
+	return w.Writer.SubmitOntologyDelta(ctx, delta)
 }
 
 func writeFixtureNote(t *testing.T, f *fixture, path, content string) {

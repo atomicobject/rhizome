@@ -428,12 +428,13 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if err := writer.SubmitStructuralFinalize(ctx, indexwriter.StructuralFinalize{ChangedCodePaths: mergePaths(result.Code.IndexedPaths, retiredCode), ChangedCallerPaths: result.Code.ChangedCallerPaths, DefDeltas: result.Code.DefDeltas, PlannedCallEdgePaths: extraCodePlan.plannedCallEdgePaths, HasPlannedCallEdgePaths: extraCodePlan.hasPlannedCallEdgePaths, AffectedAnchorIDs: d.Reconciliation.AffectedAnchorIDs(), Complete: d.FullDiscovery, RecomputeScopes: result.Code.Indexed > 0 || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 || d.Recovery}); err != nil {
 		return result, err
 	}
+	ontologyQueue := newOntologyDeltaDirtyMarker(writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
 	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
 		var err error
 		if len(inPlacePaths) > 0 && slices.Equal(ontologyChanged, inPlacePaths) && len(result.Notes.DeletedPaths) == 0 {
-			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, inPlacePaths)
+			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, inPlacePaths)
 		} else {
-			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
+			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
 				RetiredRoots: d.retiredOntologyRoots(),
 				ForceRebind:  d.Recovery,
 			})
@@ -443,9 +444,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if err != nil {
 		return result, fmt.Errorf("sync structural ontology: %w", err)
 	}
-	if err := propagateExtraOntologyScopes(ctx, request, writer, &result, tickets, &markedOntologyGlobal); err != nil {
-		return result, err
-	}
+	ontologyQueue.applyChangedPaths(&result)
 	if err := writer.FlushAndWait(ctx); err != nil {
 		return result, err
 	}
