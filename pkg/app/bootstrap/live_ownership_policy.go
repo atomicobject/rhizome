@@ -319,5 +319,35 @@ func definitionForConfiguration(vaultPath string, current obsidian.VaultDefiniti
 	return updated
 }
 
-// ApplyPendingSelection is not implemented yet.
-func (rt *LiveRuntime) ApplyPendingSelection() error { return nil }
+// ApplyPendingSelection publishes configuration and ignore edits the watcher
+// has not applied yet. An explicit index preempts the watcher batch that would
+// apply them, so it calls this under its lease to index the selection on disk.
+func (rt *LiveRuntime) ApplyPendingSelection() error {
+	if w := rt.liveWatcher.Load(); w != nil {
+		return w.applyPendingSelection()
+	}
+	return nil
+}
+
+func (w *unifiedSemanticWatcher) applyPendingSelection() error {
+	w.internalMu.Lock()
+	applied := w.internalSnapshot
+	w.internalMu.Unlock()
+	changed, reload := diffInternalWatchSnapshots(applied, captureInternalWatchSnapshot(w.vaultPath, w.vaultDef))
+	files := map[string]internalFileState{}
+	for _, rel := range changed {
+		if rel == ".rhizome/config.yml" || rel == ".rhizome/ignore" || rel == ".obsidianignore" {
+			files[rel] = hashInternalFile(w.vaultPath, rel)
+			reload = true
+		}
+	}
+	if !reload {
+		return nil
+	}
+	digest, err := w.reloadOwnershipSelectionWithDigest()
+	if err != nil {
+		return err
+	}
+	w.advanceInternalWatchSnapshot(nil, files, nil, nil, true, digest)
+	return nil
+}
