@@ -1025,6 +1025,54 @@ describe("the frame generation rule", () => {
     expect(pending()).toHaveLength(0);
   });
 
+  it("gives content priority when validation advances before a behind-content G1 mixed response arrives", async () => {
+    // S1 follow-up: A mixed content+validation query (like group records selecting
+    // issueCount) refreshes from G0 to G1; V1 arrives before the G1/V0 response
+    // returns, followed by a validation burst V2..V5. Its single retry must wait
+    // on the content channel so validation churn cannot leave G0 visible for 1 s.
+    frame.set("G0");
+    frame.setValidation("V0");
+    await settle();
+
+    const mixed = watch("mixed-g1");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("mixed-g1", "G0", "V0");
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+
+    // G1 triggers a leading-edge refresh for the behind mixed query.
+    frame.set("G1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending("mixed-g1")).toHaveLength(1);
+
+    // Validation advances to V1 while the G1 fetch is still in flight; G1/V0 arrives and drops.
+    await vi.advanceTimersByTimeAsync(20);
+    frame.setValidation("V1");
+    await answer("mixed-g1", "G1", "V0");
+    expect(shown(mixed)).toBe("G0");
+    expect(pending("mixed-g1")).toHaveLength(0);
+
+    // Sustained validation burst every 50 ms must not postpone the content-priority retry.
+    for (let step = 2; step <= 4; step += 1) {
+      await vi.advanceTimersByTimeAsync(50);
+      frame.setValidation(`V${step}`);
+    }
+
+    // Retry fires at EVENT_COALESCE_MS (150 ms) after drop instead of waiting up to 1,000 ms.
+    expect(pending("mixed-g1")).toHaveLength(1);
+    await answer("mixed-g1", "G1", "V3");
+    expect(shown(mixed)).toBe("G1");
+
+    // Validation still converges to V4 once the validation burst stops.
+    await settle();
+    expect(pending("mixed-g1")).toHaveLength(1);
+    await answer("mixed-g1", "G1", "V4");
+    await settle();
+
+    expect(shown(mixed)).toBe("G1");
+    expect(responseValidationGeneration(mixed.getCurrentResult().data)).toBe("V4");
+    expect(pending()).toHaveLength(0);
+  });
+
   it("retries a failed pre-move racing fetch once for the new generation without looping on repeated failure", async () => {
     // S2: A G0-stamped query already fetching when G1 arrives misses the leading
     // flush; if that pre-G1 fetch rejects, it catches up once for G1 and stops if G1 also fails.

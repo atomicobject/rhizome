@@ -58,10 +58,13 @@ export function createFrameGeneration(): FrameGeneration {
   // When the generation last moved, for queries whose data carries none.
   let movedAt = 0;
   let activationToken = 0;
+  let contentRefetching = 0;
   let wakeValidationOnContentFlush = false;
   const clients = new Set<QueryClient>();
   // Queries currently observed as active, so only inactive -> active transitions trigger catch-up.
   const activeQueries = new WeakSet<Query>();
+  // Fetch signals initiated to catch up behind content, kept across sequential composite reads.
+  const contentPrioritySignals = new WeakSet<AbortSignal>();
   // Queries with a fetch in flight when the generation last moved.
   let racing = new WeakSet<Query>();
 
@@ -89,34 +92,46 @@ export function createFrameGeneration(): FrameGeneration {
     return validationState.value !== undefined && validationState.value !== currentValidation;
   };
 
+  const runContentRefetch = (refetch: () => void) => {
+    contentRefetching += 1;
+
+    try {
+      refetch();
+    } finally {
+      contentRefetching -= 1;
+    }
+  };
+
   const refetchContent = () => {
     if (wakeValidationOnContentFlush) {
       wakeValidationOnContentFlush = false;
       validationChannel.wakeWaiters();
     }
 
-    for (const client of clients) {
-      // A query with a fetch in flight has its response judged on arrival.
-      void client.refetchQueries(
-        {
-          type: "active",
-          predicate: (query) => {
-            if (
-              query.state.fetchStatus !== "idle" ||
-              isValidationSnapshotQuery(query) ||
-              !behindContent(query)
-            )
-              return false;
+    runContentRefetch(() => {
+      for (const client of clients) {
+        // A query with a fetch in flight has its response judged on arrival.
+        void client.refetchQueries(
+          {
+            type: "active",
+            predicate: (query) => {
+              if (
+                query.state.fetchStatus !== "idle" ||
+                isValidationSnapshotQuery(query) ||
+                !behindContent(query)
+              )
+                return false;
 
-            // Refetched now, after the move, so it is no longer racing.
-            racing.delete(query);
+              // Refetched now, after the move, so it is no longer racing.
+              racing.delete(query);
 
-            return true;
+              return true;
+            },
           },
-        },
-        { cancelRefetch: false },
-      );
-    }
+          { cancelRefetch: false },
+        );
+      }
+    });
   };
 
   const refetchValidation = () => {
@@ -294,15 +309,22 @@ export function createFrameGeneration(): FrameGeneration {
 
       if (!needsContent && !needsValidation) return;
 
-      if (needsContent) racing.delete(query);
+      const trigger = () => {
+        void queryClient.refetchQueries(
+          {
+            type: "active",
+            predicate: (candidate) => candidate === query && candidate.state.fetchStatus === "idle",
+          },
+          { cancelRefetch: false },
+        );
+      };
 
-      void queryClient.refetchQueries(
-        {
-          type: "active",
-          predicate: (candidate) => candidate === query && candidate.state.fetchStatus === "idle",
-        },
-        { cancelRefetch: false },
-      );
+      if (needsContent) {
+        racing.delete(query);
+        runContentRefetch(trigger);
+      } else {
+        trigger();
+      }
     });
   };
 
@@ -344,6 +366,12 @@ export function createFrameGeneration(): FrameGeneration {
   const read = async <T>(fetch: () => Promise<GenerationRead<T>>, signal?: AbortSignal) => {
     const sent = current;
     const sentValidation = currentValidation;
+
+    const contentPriority =
+      contentRefetching > 0 || (signal !== undefined && contentPrioritySignals.has(signal));
+
+    if (contentPriority && signal !== undefined) contentPrioritySignals.add(signal);
+
     const first = await fetch();
 
     const contentStale =
@@ -362,7 +390,10 @@ export function createFrameGeneration(): FrameGeneration {
     }
 
     // Stale: a generation moved while this read was out, to another value.
-    await (contentStale ? contentChannel.wait(signal) : validationChannel.wait(signal));
+    // Give content priority when content moved or this fetch is refreshing behind
+    // content, so validation bursts cannot leave stale content on screen.
+    const preferContent = contentStale || contentPriority || current !== sent;
+    await (preferContent ? contentChannel.wait(signal) : validationChannel.wait(signal));
     const next = await fetch();
 
     if (next.generation !== undefined && current === undefined) adopt(next.generation, true);
