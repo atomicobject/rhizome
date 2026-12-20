@@ -15,6 +15,7 @@ import (
 )
 
 func TestAuthorizeFailsClosedOnAllDenialAndFaultModes(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0).UTC()
 	f, err := fixture.NewWithOptions(testBinding("main"), "", fixture.Options{
 		Clock: func() time.Time { return now },
@@ -247,6 +248,7 @@ func TestAuthorizeFailsClosedOnAllDenialAndFaultModes(t *testing.T) {
 }
 
 func TestTipOverprivilegedTokensWrongAppKeyAndResolverErrors(t *testing.T) {
+	t.Parallel()
 	f, err := fixture.New(testBinding("main"), "")
 	if err != nil {
 		t.Fatalf("fixture.New: %v", err)
@@ -355,6 +357,7 @@ func TestTipOverprivilegedTokensWrongAppKeyAndResolverErrors(t *testing.T) {
 }
 
 func TestUserInstallationsPaginationAndUnsafeLinkRejection(t *testing.T) {
+	t.Parallel()
 	f, err := fixture.New(testBinding("main"), "")
 	if err != nil {
 		t.Fatalf("fixture.New: %v", err)
@@ -413,6 +416,7 @@ func TestUserInstallationsPaginationAndUnsafeLinkRejection(t *testing.T) {
 }
 
 func TestConcurrentAuthorizeWithRevocation(t *testing.T) {
+	t.Parallel()
 	f, err := fixture.New(testBinding("main"), "")
 	if err != nil {
 		t.Fatalf("fixture.New: %v", err)

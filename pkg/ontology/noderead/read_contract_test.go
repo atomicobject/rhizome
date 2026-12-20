@@ -16,6 +16,7 @@ import (
 )
 
 func TestScopeTypeInstancesEmptyEmbeddedTypeDoesNotReadSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type Product @node(paths:["specs/*.md"]) { title:String }
  type ActionItem implements Section @node(locator:EMBEDDED) @source(shape:CHECKBOX_ITEM,marker:"#action-item",paths:["**/*.md"]) { summary:String @field(sourceKind:ITEM_SUMMARY) }`, "# No action items\n")
@@ -32,6 +33,7 @@ func TestScopeTypeInstancesEmptyEmbeddedTypeDoesNotReadSource(t *testing.T) {
 }
 
 func TestHydrateProfileFieldContract(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, ensureApplySchema, "# Product\n\n## Stories\n\n### Story A\nrelated:: [[specs/product]]\n^story-a\n")
 	rows, err := store.AllOntologyNodes(ctx)
@@ -71,6 +73,7 @@ func TestHydrateProfileFieldContract(t *testing.T) {
 }
 
 func TestScopeSummaryHydrationStoreCallsIndependentOfRefCount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, _ := buildFixture(t, `type Document @node(paths:["notes/*.md"]) { title:String }`, "# Host\n")
 	refs := make([]ontology.NodeRef, 25)
@@ -101,6 +104,7 @@ func TestScopeSummaryHydrationStoreCallsIndependentOfRefCount(t *testing.T) {
 }
 
 func TestSummaryOverlayTagsMatchCommittedProjection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type Product @node(paths:["specs/*.md"]) { title:String }`, "# Product #committed\n")
 	staged := "---\ntags: ['#Shared', 'shared', 'frontmatter']\n---\n# Product #staged #Shared\n"
@@ -121,6 +125,7 @@ func TestSummaryOverlayTagsMatchCommittedProjection(t *testing.T) {
 }
 
 func TestHydrateProviderRootProfileContract(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	provider := providerRootProjector{}
 	registry, err := noteformat.NewRegistry(provider)

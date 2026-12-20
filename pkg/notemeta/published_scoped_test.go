@@ -13,6 +13,7 @@ import (
 )
 
 func TestScopedPublishedMetadataSurvivesOwnershipRemovalWithoutReadingUntouchedSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/source.md", "See [[target]].\n")
@@ -77,6 +78,7 @@ func TestScopedPublishedMetadataSurvivesOwnershipRemovalWithoutReadingUntouchedS
 }
 
 func TestScopedPublishedMetadataRequestsFullPublicationForAliasTopologyChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/source.md", "See [[NEW]].\n")
@@ -132,6 +134,7 @@ func (s *incidentEdgeSpyStore) GraphDocEdgesWithConfidenceForPaths(ctx context.C
 }
 
 func TestCapturePublishedBaselineInventoryDefersAndValidatesIncidentEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/source.md", "See [[target|Primary]].\n")

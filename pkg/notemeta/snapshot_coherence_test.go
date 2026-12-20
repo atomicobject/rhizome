@@ -15,6 +15,7 @@ import (
 )
 
 func TestEnsureIndexedPublishesOneSourceCapture(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -53,6 +54,7 @@ func (r *changingSourceReader) GetContents(obsidian.VaultDefinition, string) (st
 }
 
 func TestEnsureIndexedRepairsLegacyIncoherentGeneration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -89,6 +91,7 @@ func TestEnsureIndexedRepairsLegacyIncoherentGeneration(t *testing.T) {
 }
 
 func TestEnsureIndexedNoopDoesNotStatOrProject(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -134,6 +137,7 @@ func TestEnsureIndexedNoopDoesNotStatOrProject(t *testing.T) {
 }
 
 func TestEnsureIndexedCaptureFailuresPreservePublishedState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestIndexerEnsureIndexedPublishesCurrentProviderProvenance(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -41,6 +42,7 @@ func TestIndexerEnsureIndexedPublishesCurrentProviderProvenance(t *testing.T) {
 }
 
 func TestIndexerProviderVersionChangeReprojectsWithoutRawHashChange(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -72,6 +74,7 @@ func TestIndexerProviderVersionChangeReprojectsWithoutRawHashChange(t *testing.T
 }
 
 func TestIndexerEnsureIndexedRetainsFatalSourceIdentityWithoutDerivedFacts(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -110,6 +113,7 @@ func TestIndexerEnsureIndexedRetainsFatalSourceIdentityWithoutDerivedFacts(t *te
 }
 
 func TestIndexerRetriesStaleProjectionWithoutSourceChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -145,6 +149,7 @@ func TestIndexerRetriesStaleProjectionWithoutSourceChange(t *testing.T) {
 }
 
 func TestIndexerNormalDirtyAndDeltaUseProjectedFactsRatherThanMarkdownSyntax(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -186,6 +191,7 @@ func TestIndexerNormalDirtyAndDeltaUseProjectedFactsRatherThanMarkdownSyntax(t *
 }
 
 func TestBuildPathDeltaReusesAliasSnapshotWithFreshSnapshotParity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -223,6 +229,7 @@ func (s *aliasCountingStore) CurrentNoteAliases(ctx context.Context) (map[string
 }
 
 func TestLinkLookupPathUsesDecodedRelativeMarkdownPath(t *testing.T) {
+	t.Parallel()
 	link := noteformat.UnresolvedAuthoredLinkFact{
 		Resolution:    noteformat.LinkResolutionRelativePath,
 		ResolverInput: `<Folder/My Spec.md#details> "Readable title"`,

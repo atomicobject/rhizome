@@ -28,6 +28,7 @@ func (providerRootReader) GetModTime(obsidian.VaultDefinition, string) (time.Tim
 func (providerRootReader) Title(string) (string, bool) { return "Prototype", true }
 
 func TestProviderRootProjectionDisclosesFormatAndAvoidsMarkdownStructure(t *testing.T) {
+	t.Parallel()
 	content := `<!doctype html><h1>Body</h1>`
 	provider := providerRootProjector{}
 	registry, err := noteformat.NewRegistry(provider)
@@ -82,6 +83,7 @@ func (p providerRootProjector) Project(noteformat.AuthoredSource) (noteformat.Pr
 }
 
 func TestProviderRootProjectionsBatchHostReadsAndReuseSources(t *testing.T) {
+	t.Parallel()
 	provider := providerRootProjector{}
 	registry, err := noteformat.NewRegistry(provider)
 	require.NoError(t, err)

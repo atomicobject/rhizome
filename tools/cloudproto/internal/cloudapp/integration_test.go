@@ -26,6 +26,7 @@ import (
 )
 
 func TestEndToEndAuthCatalogReaderAndModelTurn(t *testing.T) {
+	t.Parallel()
 	s := newTestStack(t, stackOptions{})
 	const (
 		aliceSub   = "ao-alice-101"
@@ -274,6 +275,7 @@ func TestEndToEndAuthCatalogReaderAndModelTurn(t *testing.T) {
 }
 
 func TestChatDisabledWhenModelAbsent(t *testing.T) {
+	t.Parallel()
 	s := newTestStack(t, stackOptions{disableModel: true})
 	const sub = "ao-nochat-102"
 	s.fixture.AddUser(sub, 4202)
@@ -313,6 +315,7 @@ func TestChatDisabledWhenModelAbsent(t *testing.T) {
 }
 
 func TestWrongUserAndPeerIsolation(t *testing.T) {
+	t.Parallel()
 	s := newTestStack(t, stackOptions{})
 	const (
 		aliceSub   = "ao-alice-201"
@@ -413,6 +416,7 @@ func TestWrongUserAndPeerIsolation(t *testing.T) {
 }
 
 func TestForgedInputOriginAndTransportGuards(t *testing.T) {
+	t.Parallel()
 	// Constructor validation for cloudapp.New and cloudapp.NewRegistry.
 	t.Run("constructor_guards", func(t *testing.T) {
 		validAssets := testAssetsFS()
@@ -706,6 +710,7 @@ func (r *hookReader) Turn(ctx context.Context, subject string, generation int64,
 }
 
 func TestLogoutRacingQueuedResult(t *testing.T) {
+	t.Parallel()
 	var hooks *hookReaders
 	s := newTestStack(t, stackOptions{
 		wrapReaders: func(base cloudapp.Readers) cloudapp.Readers {
@@ -883,6 +888,7 @@ func TestLogoutRacingQueuedResult(t *testing.T) {
 }
 
 func TestWebhookInvalidationAndRefresh(t *testing.T) {
+	t.Parallel()
 	s := newTestStack(t, stackOptions{})
 	const (
 		aliceSub  = "ao-hook-alice"
@@ -1051,6 +1057,7 @@ func TestWebhookInvalidationAndRefresh(t *testing.T) {
 }
 
 func TestRelinkSameVaultDifferentGitHubAccount(t *testing.T) {
+	t.Parallel()
 	s := newTestStack(t, stackOptions{})
 	const sub = "ao-relink"
 	const email = "relink@atomicobject.com"

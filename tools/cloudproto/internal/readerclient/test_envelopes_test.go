@@ -46,6 +46,7 @@ func makeTestDoc(t *testing.T, priv *rsa.PrivateKey, nonce []byte, run, vault st
 }
 
 func TestTestEnvelopesBindingAndTwoStageWrap(t *testing.T) {
+	t.Parallel()
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("generate RSA key: %v", err)
@@ -110,6 +111,7 @@ func TestTestEnvelopesBindingAndTwoStageWrap(t *testing.T) {
 }
 
 func TestTestEnvelopesRejectsWrongBindingAndInvalidInputs(t *testing.T) {
+	t.Parallel()
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("generate RSA key: %v", err)

@@ -523,6 +523,7 @@ func (h *pooledTestHarness) decryptReply(raw []byte, digestBySeq map[uint64][32]
 }
 
 func TestReplayWindowOutOfOrderAndBounds(t *testing.T) {
+	t.Parallel()
 	var w replayWindow
 	if w.mark(0) {
 		t.Fatal("seq 0 must be rejected")
@@ -562,10 +563,9 @@ func TestReplayWindowOutOfOrderAndBounds(t *testing.T) {
 }
 
 func TestPooledGuestConcurrentOutOfOrderCancelAndIsolation(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 16)
 	if err != nil {
@@ -736,10 +736,9 @@ func TestPooledGuestConcurrentOutOfOrderCancelAndIsolation(t *testing.T) {
 }
 
 func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
 	if err != nil {

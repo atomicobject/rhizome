@@ -17,6 +17,7 @@ import (
 )
 
 func TestNoteSyncerSyncPathsBatchesAcrossPaths(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	sectionsByPath := map[string][]codeanchor.IntelDocSection{
@@ -74,6 +75,7 @@ func TestNoteSyncerSyncPathsBatchesAcrossPaths(t *testing.T) {
 }
 
 func TestNoteSyncerSyncPathsDeletesMissingNote(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})

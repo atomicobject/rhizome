@@ -29,6 +29,7 @@ type Destination @node(paths: ["destinations/*.md"]) { name: String }
 `
 
 func TestScopeExpandPreservesCatalogRequestedSources(t *testing.T) {
+	t.Parallel()
 	for _, anchored := range []bool{false, true} {
 		name := "generated fragments"
 		if anchored {
@@ -131,6 +132,7 @@ func TestScopeExpandPreservesCatalogRequestedSources(t *testing.T) {
 }
 
 func TestScopeExpandBoundsEachSharedFrontierEmission(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, _ := buildFixture(t, `type LinkedNote @node(paths: ["notes/*.md"]) { next: LinkedNote @link }`, "# Host\n")
 	writeFixtureNote(t, vault.Path, "notes/a.md", "---\nnext: '[[notes/shared]]'\n---\n")

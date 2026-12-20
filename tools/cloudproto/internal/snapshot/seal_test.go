@@ -583,6 +583,15 @@ func TestSealProjectionRenameDeletionAndVerifiedEmptyVault(t *testing.T) {
 	assertDirEmpty(t, tmp)
 }
 
+func cloneProjectionDir(t *testing.T, src string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), "proj")
+	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
+		t.Fatalf("clone projection dir: %v", err)
+	}
+	return dst
+}
+
 func TestSealAndOpenV2RejectTamperedMissingFTSAndStaleDB(t *testing.T) {
 	cliPath := resolveTestCLI(t)
 	poisonAmbientEnv(t)
@@ -705,10 +714,10 @@ func TestSealAndOpenV2RejectTamperedMissingFTSAndStaleDB(t *testing.T) {
 
 	for _, tc := range dbTamperCases {
 		t.Run("seal/"+tc.name, func(t *testing.T) {
-			projDir, manifest := setupRealProjection(t, cliPath, baseNotes, true)
+			projDir := cloneProjectionDir(t, baseDir)
 			execOnLiveDB(t, filepath.Join(projDir, ".rhizome", "db.sqlite"), tc.stmts...)
 			tmp := isolatedTempDir(t)
-			_, _, err := SealProjection(ctx, projDir, "vault-tamper", "r1", manifest)
+			_, _, err := SealProjection(ctx, projDir, "vault-tamper", "r1", baseManifest)
 			if !errors.Is(err, ErrDatabaseMismatch) {
 				t.Fatalf("SealProjection(%s): expected ErrDatabaseMismatch, got %v", tc.name, err)
 			}
@@ -763,13 +772,13 @@ func TestSealAndOpenV2RejectTamperedMissingFTSAndStaleDB(t *testing.T) {
 	})
 
 	t.Run("seal/corrupt interior pages", func(t *testing.T) {
-		projDir, manifest := setupRealProjection(t, cliPath, baseNotes, true)
+		projDir := cloneProjectionDir(t, baseDir)
 		dbPath := filepath.Join(projDir, ".rhizome", "db.sqlite")
 		if err := os.WriteFile(dbPath, corruptDB, 0o600); err != nil {
 			t.Fatalf("overwrite db with corrupt bytes: %v", err)
 		}
 		tmp := isolatedTempDir(t)
-		if _, _, err := SealProjection(ctx, projDir, "vault-tamper", "r1", manifest); !errors.Is(err, ErrDatabaseMismatch) {
+		if _, _, err := SealProjection(ctx, projDir, "vault-tamper", "r1", baseManifest); !errors.Is(err, ErrDatabaseMismatch) {
 			t.Fatalf("expected ErrDatabaseMismatch for corrupt live db, got %v", err)
 		}
 		assertDirEmpty(t, tmp)

@@ -47,6 +47,7 @@ func makeAssignment(run, vault, rev, lease string, gen int64, key [32]byte, ct [
 }
 
 func TestBootHelloStateGuardsAndMetrics(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{
 		"q_alpha": []byte("# Alpha\n\nsecret alpha\n"),
@@ -134,6 +135,7 @@ func TestBootHelloStateGuardsAndMetrics(t *testing.T) {
 }
 
 func TestAuthorizationCheckpointsAndRequestIsolation(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha"), "q_beta": []byte("beta")}
 	ct := bytes.Repeat([]byte("sealed-"), 64)
@@ -216,6 +218,7 @@ func TestAuthorizationCheckpointsAndRequestIsolation(t *testing.T) {
 }
 
 func TestPostAuthorizationDeadlineCancelAndRetirement(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha"), "q_beta": []byte("beta")}
 	ct := bytes.Repeat([]byte("sealed-"), 64)
@@ -299,6 +302,7 @@ func TestPostAuthorizationDeadlineCancelAndRetirement(t *testing.T) {
 }
 
 func TestTamperedProofAndFingerprintSwapBlockVaultKey(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha")}
 	ct := bytes.Repeat([]byte("sealed-"), 64)
@@ -343,6 +347,7 @@ func TestTamperedProofAndFingerprintSwapBlockVaultKey(t *testing.T) {
 }
 
 func TestOutOfOrderMultiplexErrorIsolationAndCancelSlotHold(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha"), "q_beta": []byte("beta")}
 	ct := bytes.Repeat([]byte("sealed-"), 64)
@@ -444,6 +449,7 @@ func TestOutOfOrderMultiplexErrorIsolationAndCancelSlotHold(t *testing.T) {
 }
 
 func TestTamperedCancelledAndActiveReplyAndWrongRevisionFenceSession(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha")}
 	ct := bytes.Repeat([]byte("sealed-"), 64)
@@ -547,6 +553,7 @@ func (p *partialStream) Close() error {
 }
 
 func TestNoDeadlockOnEarlyOpenRejectPartialWritesAndClose(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha")}
 
@@ -615,6 +622,7 @@ func TestNoDeadlockOnEarlyOpenRejectPartialWritesAndClose(t *testing.T) {
 }
 
 func TestMalformedFramesAndBootContextCancellation(t *testing.T) {
+	t.Parallel()
 	_, priv, _ := testSignerAndKey(t)
 
 	c1, s1 := net.Pipe()
@@ -702,6 +710,7 @@ func startRealGuest(
 }
 
 func TestInProcessRealConfidentialPooledGuestAndMaliciousRelay(t *testing.T) {
+	t.Parallel()
 	_, priv, _ := testSignerAndKey(t)
 	cli := buildTestCLI(t)
 	vaultKey, ctA1, probes := buildTestSnapshot(t, cli, "alpha", "r1", 8)
@@ -839,6 +848,7 @@ func mustEncodeFrame(t *testing.T, payload []byte) []byte {
 }
 
 func TestInvalidInputsAndOpenContextCancellation(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 
 	if _, err := New(context.Background(), nil, priv); !errors.Is(err, ErrInvalidInput) {

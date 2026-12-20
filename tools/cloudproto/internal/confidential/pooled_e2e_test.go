@@ -149,10 +149,9 @@ func sendE2ERequest(
 }
 
 func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 4)
 	if err != nil {
@@ -442,10 +441,9 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 }
 
 func TestPooledGuestPolicySignerValidationAndModeIsolation(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 2)
 	if err != nil {

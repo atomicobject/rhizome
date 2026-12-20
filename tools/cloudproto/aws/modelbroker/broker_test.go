@@ -56,6 +56,7 @@ func (zeroSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) {
 }
 
 func TestConfiguration(t *testing.T) {
+	t.Parallel()
 	pub, issuer, _ := ed25519.GenerateKey(rand.Reader)
 	for name := range environment(pub) {
 		for _, val := range []string{"", "invalid"} {
@@ -412,6 +413,7 @@ func (f *fixture) approveOnPut(now time.Time, grantExpires int64) {
 }
 
 func TestAsk(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	answer, err := f.client.Ask(t.Context(), f.turn, f.sign, allow)
 	if err != nil || answer != "A & B" || f.calls.Load() != 1 {
@@ -433,6 +435,7 @@ func TestAsk(t *testing.T) {
 }
 
 func TestAuthorizationFences(t *testing.T) {
+	t.Parallel()
 	for _, failAt := range []int{1, 2, 3, 4} {
 		f := setup(t)
 		var n atomic.Int32
@@ -453,6 +456,7 @@ func TestAuthorizationFences(t *testing.T) {
 }
 
 func TestApprovalNeverExtendsBeyondSignedExpiry(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	base := time.Now().Truncate(time.Second)
 	var stage atomic.Int32
@@ -484,6 +488,7 @@ func TestApprovalNeverExtendsBeyondSignedExpiry(t *testing.T) {
 }
 
 func TestChallengeAttributesAndTTL(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	var seenPK, seenDigest, seenChallenge string
 	var seenPurge int64
@@ -529,6 +534,7 @@ func (a *trackingAuthority) UpdateItem(ctx context.Context, in *dynamodb.UpdateI
 }
 
 func TestClientGoroutinesFinish(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(*fixture, context.Context) error
@@ -580,6 +586,7 @@ func TestClientGoroutinesFinish(t *testing.T) {
 // A slow DynamoDB commit may succeed using the time supplied before the RPC.
 // A consumed request must still fail closed if its short approval has expired.
 func TestApprovalExpiresDuringReservation(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	base := time.Now()
 	now := base

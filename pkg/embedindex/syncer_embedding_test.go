@@ -20,6 +20,7 @@ import (
 )
 
 func TestSyncerReembedsOnFingerprintVersionMismatch(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	filePath := filepath.Join(tempDir, "pkg", "foo.go")
 	require.NoError(t, os.MkdirAll(filepath.Dir(filePath), 0o755))
@@ -80,6 +81,7 @@ func TestSyncerReembedsOnFingerprintVersionMismatch(t *testing.T) {
 }
 
 func TestSyncerCodeEmbedPackerBatchesAcrossItems(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                                           string
 		owners, chunksPerOwner, batchSize, concurrency int
@@ -135,6 +137,7 @@ func TestSyncerCodeEmbedPackerBatchesAcrossItems(t *testing.T) {
 }
 
 func TestSyncerPiggybacksItemEmbeddingOnChunkBatch(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	filePath := filepath.Join(tempDir, "pkg", "foo.go")
 	require.NoError(t, os.MkdirAll(filepath.Dir(filePath), 0o755))
@@ -180,6 +183,7 @@ func TestSyncerPiggybacksItemEmbeddingOnChunkBatch(t *testing.T) {
 }
 
 func TestSyncerUsesIntelChunkStatesWhenEmbeddingWriterEnabled(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	anchor := codeanchor.IntelAnchor{

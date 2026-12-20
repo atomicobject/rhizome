@@ -34,6 +34,7 @@ func (p *capturingRootProvider) EmbedTexts(ctx context.Context, texts []string) 
 }
 
 func TestBuildRootEvidenceChunksUsesProviderRegionsWithoutRawSource(t *testing.T) {
+	t.Parallel()
 	root := &ontology.RootDocumentSnapshot{
 		NotePath:  paths.NotePath("prototype.html"),
 		RawSource: []byte(`<script>secretRawSource()</script>`),
@@ -60,6 +61,7 @@ func TestBuildRootEvidenceChunksUsesProviderRegionsWithoutRawSource(t *testing.T
 }
 
 func TestBuildRootEvidenceChunksRetainsTitleOnlyEvidence(t *testing.T) {
+	t.Parallel()
 	root := &ontology.RootDocumentSnapshot{
 		NotePath: paths.NotePath("annual.html"),
 		Format:   "html",
@@ -81,6 +83,7 @@ func TestBuildRootEvidenceChunksRetainsTitleOnlyEvidence(t *testing.T) {
 }
 
 func TestBuildRootEvidenceChunksSplitsUTF8Deterministically(t *testing.T) {
+	t.Parallel()
 	root := &ontology.RootDocumentSnapshot{
 		NotePath: paths.NotePath("unicode.html"),
 		SearchRegions: []noteformat.SearchRegionFact{{
@@ -107,6 +110,7 @@ func TestBuildRootEvidenceChunksSplitsUTF8Deterministically(t *testing.T) {
 }
 
 func TestOntologyNodeSyncerUsesProviderRootEvidenceWithoutMarkdownStructure(t *testing.T) {
+	t.Parallel()
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -152,6 +156,7 @@ func sourceRange(start, end int) noteformat.OptionalSourceRange {
 }
 
 func TestRootEvidenceDoesNotInheritOtherOwnersRegions(t *testing.T) {
+	t.Parallel()
 	root := &ontology.RootDocumentSnapshot{NotePath: "model.native", Format: "synthetic", Projection: noteformat.Projection{Facts: noteformat.ProjectionFacts{Structure: &noteformat.StructureFacts{Root: "root"}}}, SearchRegions: []noteformat.SearchRegionFact{{Kind: noteformat.SearchRegionVisible, Text: "root evidence"}, {Owner: "child", Kind: noteformat.SearchRegionVisible, Text: "child evidence"}}}
 	plan := BuildRootEvidenceChunks(root, readmodel.NodeRow{NodeID: "root", Title: "Host"}, embeddings.ProviderConfig{}, 1024, 1)
 	require.Len(t, plan.Chunks, 1)

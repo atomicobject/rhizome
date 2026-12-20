@@ -17,6 +17,7 @@ import (
 )
 
 func TestProductionClientHostedGuestOverRealRelayAndLoopbackS3(t *testing.T) {
+	t.Parallel()
 	relayBin, _ := buildTestRelayAndFakeGuest(t)
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {
@@ -160,6 +161,7 @@ func TestProductionClientHostedGuestOverRealRelayAndLoopbackS3(t *testing.T) {
 }
 
 func TestClientGuardsAndCanaryDetection(t *testing.T) {
+	t.Parallel()
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {
 		t.Fatal(err)

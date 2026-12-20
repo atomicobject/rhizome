@@ -12,6 +12,7 @@ import (
 )
 
 func TestFixtureContractLifecycle(t *testing.T) {
+	t.Parallel()
 	binding := hosted.Binding{InstallationID: 11, OwnerID: 22, RepoID: 33, Branch: "main"}
 	f, err := fixture.New(binding, "")
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestScopeNeighborhoodEmbeddedEndpointsDoNotListVault(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, _ := buildFixture(t, expansionCatalogSchema, "# Product\n\n## Items\n\n- First item ^first\n  owner:: [[people/alice]]\n  target:: [[destinations/one]]\n")
 	writeFixtureNote(t, vault.Path, "people/alice.md", "# Alice\n")

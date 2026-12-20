@@ -293,6 +293,7 @@ func offlineDirectWith(t *testing.T, c Config, ec2Client direct.EC2Client, ssmCl
 }
 
 func TestWarmSpareHostLossRecoversOnSurvivorAndPreservesHeadroomAndOwnership(t *testing.T) {
+	t.Parallel()
 	c, cfg := multiHostFixture(t, map[string]int{hostA: 2, hostB: 2})
 	addrA, closeA := startFakeGuestStream(t, cfg, strings.Repeat("aa", 32))
 	defer closeA()
@@ -373,6 +374,7 @@ func TestWarmSpareHostLossRecoversOnSurvivorAndPreservesHeadroomAndOwnership(t *
 }
 
 func TestColdAcquireRecoversOnSurvivorWhenPreferredHostDies(t *testing.T) {
+	t.Parallel()
 	clients := attestation.AWSClients{Region: region, STS: identity{}, KMS: &encryptOnly{}}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -490,6 +492,7 @@ func TestColdAcquireRecoversOnSurvivorWhenPreferredHostDies(t *testing.T) {
 }
 
 func TestStartupSucceedsWhenPreferredHostAlreadyDeadAndNeverFallsBackToUnapproved(t *testing.T) {
+	t.Parallel()
 	c, cfg := multiHostFixture(t, map[string]int{hostA: 2, hostB: 2})
 	addrA, closeA := startFakeGuestStream(t, cfg, strings.Repeat("aa", 32))
 	defer closeA()
@@ -555,6 +558,7 @@ func TestStartupSucceedsWhenPreferredHostAlreadyDeadAndNeverFallsBackToUnapprove
 }
 
 func TestReconcileAvoidsExcessiveAPICalls(t *testing.T) {
+	t.Parallel()
 	// Two 1-slot hosts: openPool warms 1 spare on each (0 free slots remain),
 	// so concurrent acquires hit warm spares without triggering background spare boots.
 	c, cfg := multiHostFixture(t, map[string]int{hostA: 1, hostB: 1})
@@ -643,6 +647,7 @@ func TestReconcileAvoidsExcessiveAPICalls(t *testing.T) {
 }
 
 func TestConfirmedPreBootVsAmbiguousStartAcrossRestart(t *testing.T) {
+	t.Parallel()
 	c, _ := fixture(t)
 	tmp := t.TempDir()
 	hostCfg := filepath.Join(tmp, "host-config.json")
@@ -728,6 +733,7 @@ func mustAddrPort(t *testing.T, raw string) (ap netip.AddrPort) {
 }
 
 func TestInventoryCancellationDuringSSMStart(t *testing.T) {
+	t.Parallel()
 	c, _ := fixture(t)
 	commands := newMultiCommands(host)
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -762,6 +768,7 @@ func TestInventoryCancellationDuringSSMStart(t *testing.T) {
 }
 
 func TestUncertainBootCannotSpendReplacementSlot(t *testing.T) {
+	t.Parallel()
 	for _, spares := range []int{0, 1} {
 		t.Run(fmt.Sprintf("spares-%d", spares), func(t *testing.T) {
 			c, tlsConfig := multiHostFixture(t, map[string]int{hostA: 2})
@@ -830,6 +837,7 @@ func (s *delayedStop) SendCommand(ctx context.Context, in *ssm.SendCommandInput,
 }
 
 func TestCancelDuringHelloDoesNotWaitForStop(t *testing.T) {
+	t.Parallel()
 	c, cfg := fixture(t)
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
 	if err != nil {

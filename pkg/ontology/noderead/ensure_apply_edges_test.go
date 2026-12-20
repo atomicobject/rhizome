@@ -21,6 +21,7 @@ import (
 // must converge on the new block-backed identity for both this Scope and the
 // next request's fresh Scope.
 func TestResolveEnsureLinkTargetApplyConvergesStructuralFieldEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
 type ProductSpec @node(paths: ["specs/product.md"]) {

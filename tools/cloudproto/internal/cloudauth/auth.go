@@ -25,6 +25,7 @@ type SAML interface {
 
 type Config struct {
 	SAML                               SAML
+	Transport                          http.RoundTripper
 	Origin, Dir                        string
 	GoogleClientID, GoogleClientSecret string
 	GitHubClientID, GitHubClientSecret string
@@ -90,8 +91,12 @@ func New(cfg Config) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
+	transport := cfg.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
 	return &Auth{cfg: cfg, store: s, sessions: make(map[string]*browser), client: http.Client{
-		Transport: http.DefaultTransport, Timeout: 10 * time.Second,
+		Transport: transport, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
 }

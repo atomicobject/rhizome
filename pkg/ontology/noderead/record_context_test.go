@@ -15,6 +15,7 @@ import (
 )
 
 func TestRecordRichReadsRestoreIndexedCompositionWithoutOtherSourceReads(t *testing.T) {
+	t.Parallel()
 	vault, store, schema := buildFixture(t, `type Host @node(default:true){ status:String }
  type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.native"],select:"rows",key:null,title:["$key"],scalarAs:"id",space:"test",logicalKind:"row"){ id:String @field(path:"id") }`, "# Host\n")
 	accountProvider, err := structuralfixture.New(map[string]any{"rows": []any{"account"}})

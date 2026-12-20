@@ -60,6 +60,7 @@ func (s *typeDocReadStore) OntologyNodesByType(ctx context.Context, name string)
 }
 
 func TestScopeTypeDoc_UsesAggregateForCommittedConcreteNoteTypesAndFallsBackSafely(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
 interface WorkItem { summary: String! }

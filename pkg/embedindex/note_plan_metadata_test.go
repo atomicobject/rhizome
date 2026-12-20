@@ -25,6 +25,7 @@ func (s *blockedNoteMetadataBatch) UpsertNoteMetaBatch(context.Context, []embedd
 }
 
 func TestNoteMetadataBatchReleasesQueuedSubmitterOnFailureOrCancellation(t *testing.T) {
+	t.Parallel()
 	for _, externalCancellation := range []bool{false, true} {
 		name := "batch failure"
 		if externalCancellation {

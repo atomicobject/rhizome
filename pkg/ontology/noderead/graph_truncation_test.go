@@ -31,6 +31,7 @@ func (s *graphTruncationStore) GraphOntologyEdges(_ context.Context, query readm
 }
 
 func TestScopeGraphLimitsKeepRelevantEdgesAndTheirEndpoints(t *testing.T) {
+	t.Parallel()
 	for _, facts := range []bool{false, true} {
 		for _, test := range []struct {
 			name      string
@@ -86,6 +87,7 @@ func TestScopeGraphLimitsKeepRelevantEdgesAndTheirEndpoints(t *testing.T) {
 }
 
 func TestScopeGraphLimitsPreserveCanonicalEmbeddedSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &graphTruncationStore{nodes: []readmodel.GraphNodeRow{{
 		NodeID: "catalog-story", NodeKind: string(ontology.NodeKindEmbedded), NotePath: "spec.md", BlockID: "story",
@@ -112,6 +114,7 @@ func TestScopeGraphLimitsPreserveCanonicalEmbeddedSource(t *testing.T) {
 }
 
 func TestScopeGraphLimitsPreserveHeadingSourceWithBlockID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &graphTruncationStore{nodes: []readmodel.GraphNodeRow{
 		{NodeID: "z-story", NodeKind: string(ontology.NodeKindEmbedded), NotePath: "spec.md", Fragment: "Story Heading", BlockID: "story",

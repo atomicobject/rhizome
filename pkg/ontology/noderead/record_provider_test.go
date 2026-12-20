@@ -23,6 +23,7 @@ type Row @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["*.native"], se
 type Child @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["*.native"], select: "rows[].children", key: null, title: ["name"], container: "Row", space: "test", logicalKind: "child") { name: String @field(path: "name") }`
 
 func TestRecordProviderSummaryAndRichReadsShareOneCapture(t *testing.T) {
+	t.Parallel()
 	vault, store, schema := buildFixture(t, recordProviderSDL, "# Markdown remains separate\n")
 	provider, err := structuralfixture.New(map[string]any{"rows": []any{
 		map[string]any{"id": "A", "name": "First", "empty": "", "children": []any{map[string]any{"name": "Child"}}},

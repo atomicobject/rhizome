@@ -10,6 +10,7 @@ import (
 )
 
 func TestNeighborhoodFiltersCanonicalTargetIdentityBeforePaging(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	section := ontology.NodeRef{NotePath: "host.md", Kind: ontology.NodeKindSection, Fragment: "Details", NodeID: "host.md#Details", TypeName: "DetailsSection"}
 	embedded := ontology.NodeRef{NotePath: "host.md", Kind: ontology.NodeKindEmbedded, Fragment: "^story", NodeID: "host.md#^story", TypeName: "Story"}
@@ -42,6 +43,7 @@ func TestNeighborhoodFiltersCanonicalTargetIdentityBeforePaging(t *testing.T) {
 }
 
 func TestRelationCountsFiltersCanonicalSectionSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	canonical := ontology.NodeRef{NotePath: "host.md", Kind: ontology.NodeKindSection, Fragment: "Details", NodeID: "host.md#Details", TypeName: "DetailsSection"}
 	alias := ontology.NodeRef{NotePath: "host.md", Fragment: "Details"}
@@ -70,6 +72,7 @@ func TestRelationCountsFiltersCanonicalSectionSources(t *testing.T) {
 }
 
 func TestRelationSelectionsFilterCanonicalSourceTypes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	canonical := ontology.NodeRef{NotePath: "host.md", Kind: ontology.NodeKindEmbedded, Fragment: "^story", NodeID: "host.md#^story", TypeName: "Story"}
 	alias := ontology.NodeRef{NotePath: "host.md", Kind: ontology.NodeKindEmbedded, Fragment: "^story"}

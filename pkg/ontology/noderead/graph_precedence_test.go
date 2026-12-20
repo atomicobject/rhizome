@@ -30,6 +30,7 @@ func (*graphPrecedenceStore) GraphIndexedPaths(context.Context, bool) ([]readmod
 }
 
 func TestGraphTypedPrecedencePreservesRelationsAndDiagnostics(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &graphPrecedenceStore{typed: []readmodel.GraphTypedEdgeRow{
 		{SrcPath: "a.md", DstPath: "b.md", RelationName: "owner", Provenance: "field"},
@@ -100,6 +101,7 @@ func BenchmarkGraphFactsPrecedence(b *testing.B) {
 }
 
 func TestGraphReadsRetainReferenceOccurrenceEvidence(t *testing.T) {
+	t.Parallel()
 	const occurrences = `[{"ordinal":0,"value":"field:B.name","at":"name"},{"ordinal":1,"value":"field:B.name","at":"name"}]`
 	store := &graphPrecedenceStore{typed: []readmodel.GraphTypedEdgeRow{{SrcPath: "a.native", DstPath: "b.native", RelationName: "reads", OccurrencesJSON: occurrences}}}
 	scope := NewService(obsidian.VaultDefinition{}, nil, store, nil).NewScope(ScopeOptions{})

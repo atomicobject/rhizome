@@ -20,6 +20,7 @@ import (
 )
 
 func TestLegacyNoteDiscoveryExcludesIgnoredPathsWhenOntologyUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Ignored.md"), []byte("# Ignored\nprivate body\n"), 0o600))

@@ -27,6 +27,7 @@ func (s *edgeRowCountingStore) OntologyNeighborhood(ctx context.Context, query r
 // stay within a constant multiple of rows returned however many neighbours of
 // other types each record has.
 func TestTypedNeighboursReadRowsProportionalToResult(t *testing.T) {
+	t.Parallel()
 	const sources, wantedPer, otherPer = 40, 2, 25
 	var edges []semdb.OntologyEdgeRow
 	var refs []ontology.NodeRef

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,8 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// Set process-wide SQLite mmap setting once before any parallel tests run.
+	_ = os.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 	testcli.Main(m)
 }
 
@@ -415,10 +418,9 @@ func (c *testClient) doRequest(g *Guest, subject, op, value string) (encryptedRe
 func allowScratch(string) error { return nil }
 
 func TestGuestEndToEndSearchReadChunkedAndCanaryIsolation(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 16)
 	if err != nil {
@@ -519,10 +521,9 @@ func TestGuestEndToEndSearchReadChunkedAndCanaryIsolation(t *testing.T) {
 }
 
 func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
 	if err != nil {
@@ -821,10 +822,9 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 }
 
 func TestGuestConcurrentOpensSerializeCleanly(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 4)
 	if err != nil {
@@ -897,6 +897,7 @@ func TestGuestConcurrentOpensSerializeCleanly(t *testing.T) {
 }
 
 func TestScratchParsers(t *testing.T) {
+	t.Parallel()
 	hasSwap, err := parseProcSwapsHasActive("Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n")
 	if err != nil || hasSwap {
 		t.Fatalf("expected no active swap, got hasSwap=%v err=%v", hasSwap, err)
@@ -930,6 +931,7 @@ func TestScratchParsers(t *testing.T) {
 }
 
 func TestServeStdioRejectsMalformedAndOversizedFrames(t *testing.T) {
+	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	for _, tc := range []struct {
 		name  string

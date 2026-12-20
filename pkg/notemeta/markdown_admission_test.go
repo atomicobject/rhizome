@@ -10,6 +10,7 @@ import (
 )
 
 func TestMarkdownPublicationPreservesResolverRejection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	for name, body := range map[string]string{

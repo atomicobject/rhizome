@@ -43,7 +43,10 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/warmpool"
 )
 
-var sharedArtifactsDir string
+var (
+	sharedArtifactsDir string
+	stackSem           = make(chan struct{}, 4)
+)
 
 func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
@@ -64,17 +67,34 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "chmod artifacts: %v\n", err)
 		os.Exit(1)
 	}
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		buildErr error
+	)
 	for _, bin := range []string{"projectionwatch", "cloudseal"} {
-		cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5",
-			"-o", filepath.Join(dir, bin),
-			"./tools/cloudproto/cmd/"+bin)
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=1")
-		if out, buildErr := cmd.CombinedOutput(); buildErr != nil {
-			_ = os.RemoveAll(dir)
-			fmt.Fprintf(os.Stderr, "build %s failed: %v\n%s\n", bin, buildErr, out)
-			os.Exit(1)
-		}
+		wg.Add(1)
+		go func(bin string) {
+			defer wg.Done()
+			cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags=-w",
+				"-o", filepath.Join(dir, bin),
+				"./tools/cloudproto/cmd/"+bin)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "CGO_ENABLED=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				errMu.Lock()
+				if buildErr == nil {
+					buildErr = fmt.Errorf("build %s failed: %w\n%s", bin, err, out)
+				}
+				errMu.Unlock()
+			}
+		}(bin)
+	}
+	wg.Wait()
+	if buildErr != nil {
+		_ = os.RemoveAll(dir)
+		fmt.Fprintf(os.Stderr, "%v\n", buildErr)
+		os.Exit(1)
 	}
 	sharedArtifactsDir = dir
 	code := m.Run()
@@ -557,6 +577,8 @@ func testAssetsFS() fstest.MapFS {
 func newTestStack(t *testing.T, opts stackOptions) *testStack {
 	t.Helper()
 	requirePOSIX(t)
+	stackSem <- struct{}{}
+	t.Cleanup(func() { <-stackSem })
 
 	branch := opts.branch
 	if branch == "" {

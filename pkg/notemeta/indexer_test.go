@@ -9,6 +9,7 @@ import (
 )
 
 func TestIndexerRequiresExplicitRuntime(t *testing.T) {
+	t.Parallel()
 	configured, err := builtin.NewRuntime()
 	require.NoError(t, err)
 	for _, tc := range []struct {

@@ -29,6 +29,7 @@ func (s hookSecrets) DescribeSecret(ctx context.Context, in *secretsmanager.Desc
 }
 
 func TestRejectBeforeForward(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		mutate  func(*fixture, *envelope)
@@ -137,6 +138,7 @@ func TestRejectBeforeForward(t *testing.T) {
 }
 
 func TestClientRejectsTamperedChallengeAndCancellation(t *testing.T) {
+	t.Parallel()
 	t.Run("tampered digest in challenge row", func(t *testing.T) {
 		f := setup(t)
 		var authCalls atomic.Int32
@@ -198,6 +200,7 @@ func TestClientRejectsTamperedChallengeAndCancellation(t *testing.T) {
 }
 
 func TestRejectOverridesAndDirectInvocation(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.captureGrant()
 	if _, err := f.b.Handle(t.Context(), f.raw); err == nil {
@@ -215,6 +218,7 @@ func TestRejectOverridesAndDirectInvocation(t *testing.T) {
 }
 
 func TestConcurrentReplayAndSpend(t *testing.T) {
+	t.Parallel()
 	t.Run("replay", func(t *testing.T) {
 		f := setup(t)
 		e := f.captureGrant()
@@ -260,6 +264,7 @@ func TestConcurrentReplayAndSpend(t *testing.T) {
 }
 
 func TestRejectProviderResponses(t *testing.T) {
+	t.Parallel()
 	for name, reply := range map[string]string{
 		"redirect":       syntheticResponse,
 		"error":          "private evidence",

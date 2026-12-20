@@ -16,6 +16,7 @@ import (
 )
 
 func TestApplyRequiresLiveAuthorityBeforeWriting(t *testing.T) {
+	t.Parallel()
 	for _, entry := range []string{"Resolve", "LocatorsWithEnsure"} {
 		t.Run(entry, func(t *testing.T) {
 			for _, mode := range []string{"no-live-writer", "preview", "preview-with-writer"} {
@@ -65,6 +66,7 @@ func TestApplyRequiresLiveAuthorityBeforeWriting(t *testing.T) {
 }
 
 func TestLocatorsApplyUsesConfiguredWriter(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, ensureApplySchema, ensureApplySource)
 	service := NewService(vault, &obsidian.Note{}, store, schema)
@@ -139,6 +141,7 @@ func (r *cancelSourceReader) GetContents(v obsidian.VaultDefinition, path string
 }
 
 func TestApplyConvergesAndRetriesPublication(t *testing.T) {
+	t.Parallel()
 	for _, entry := range []string{"Resolve", "LocatorsWithEnsure"} {
 		t.Run(entry, func(t *testing.T) {
 			for _, failFirst := range []bool{false, true} {
@@ -259,6 +262,7 @@ func TestApplyConvergesAndRetriesPublication(t *testing.T) {
 }
 
 func TestLocatorsApplyNonEmbeddedDoesNotRequireWriter(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []ontology.NodeKind{ontology.NodeKindNote, ontology.NodeKindSection} {
 		t.Run(string(kind), func(t *testing.T) {
 			ctx := context.Background()
@@ -280,6 +284,7 @@ func TestLocatorsApplyNonEmbeddedDoesNotRequireWriter(t *testing.T) {
 }
 
 func TestOrdinaryLocatorSourceFailureRemainsDiagnostic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, ensureApplySchema, ensureApplySource)
 	inventory, err := NewService(vault, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{}).TypeInstances(ctx, TypeInstancesRequest{TypeName: "UserStory"})
@@ -301,6 +306,7 @@ func TestOrdinaryLocatorSourceFailureRemainsDiagnostic(t *testing.T) {
 }
 
 func TestCanceledReadLeavesScopeRetryable(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, boundary string
 		metadata       bool

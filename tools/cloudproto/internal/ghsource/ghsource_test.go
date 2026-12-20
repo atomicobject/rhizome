@@ -30,6 +30,7 @@ func testBinding(branch string) hosted.Binding {
 func ptr[T any](v T) *T { return &v }
 
 func TestBindingValidationAndOpaqueKey(t *testing.T) {
+	t.Parallel()
 	b := testBinding("release/v1.2")
 	if err := ghsource.ValidateBinding(b); err != nil {
 		t.Fatalf("expected valid binding: %v", err)
@@ -81,6 +82,7 @@ func TestBindingValidationAndOpaqueKey(t *testing.T) {
 }
 
 func TestCredentialsAndTokensRedactedInFormatting(t *testing.T) {
+	t.Parallel()
 	f, err := fixture.New(testBinding("main"), "")
 	if err != nil {
 		t.Fatalf("fixture.New: %v", err)
@@ -111,6 +113,7 @@ func TestCredentialsAndTokensRedactedInFormatting(t *testing.T) {
 }
 
 func TestClientRejectsNonHTTPSAndInvalidCredentials(t *testing.T) {
+	t.Parallel()
 	f, err := fixture.New(testBinding("main"), "")
 	if err != nil {
 		t.Fatalf("fixture.New: %v", err)
@@ -172,6 +175,7 @@ func TestClientRejectsNonHTTPSAndInvalidCredentials(t *testing.T) {
 }
 
 func TestLinkLocalChecksAndStableFingerprint(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0).UTC()
 	f, err := fixture.NewWithOptions(testBinding("main"), "", fixture.Options{
 		Clock: func() time.Time { return now },
@@ -242,6 +246,7 @@ func TestLinkLocalChecksAndStableFingerprint(t *testing.T) {
 }
 
 func TestAuthorizeChecksExactSameLinkBeforeAndAfterIO(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0).UTC()
 	var clockMu sync.Mutex
 	getNow := func() time.Time {
@@ -339,6 +344,7 @@ func TestAuthorizeChecksExactSameLinkBeforeAndAfterIO(t *testing.T) {
 }
 
 func TestTipAuthorizeHappyPathFastForwardRewriteAndMetrics(t *testing.T) {
+	t.Parallel()
 	f, err := fixture.New(testBinding("main"), "")
 	if err != nil {
 		t.Fatalf("fixture.New: %v", err)

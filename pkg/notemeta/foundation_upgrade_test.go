@@ -13,6 +13,7 @@ import (
 )
 
 func TestUnchangedSourceUpgradesMarkdownProjection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -40,6 +41,7 @@ func TestUnchangedSourceUpgradesMarkdownProjection(t *testing.T) {
 }
 
 func TestLoadAliasMapReturnsStoreReadFailure(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
@@ -65,6 +67,7 @@ func (legacyMarkdownProjector) Project(source noteformat.AuthoredSource) (notefo
 }
 
 func TestProjectNoteSourceRejectsFatalProjection(t *testing.T) {
+	t.Parallel()
 	projector := indexerTestProjector{descriptor: noteformat.Descriptor{ID: "markdown", Extensions: []string{".md"}, ProviderVersion: "provider-v1", ProjectionVersion: "projection-v1", OwnershipPolicy: noteformat.OwnershipDefault}, fatal: true}
 	registry, err := noteformat.NewRegistry(projector)
 	require.NoError(t, err)

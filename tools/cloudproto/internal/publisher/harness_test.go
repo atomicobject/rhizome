@@ -9,10 +9,27 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
-var sharedArtifactsDir string
+var (
+	sharedArtifactsDir string
+	harnessSem         = make(chan struct{}, 4)
+	harnessHeld        sync.Map
+)
+
+func acquireHarnessSlot(t *testing.T) {
+	t.Helper()
+	if _, loaded := harnessHeld.LoadOrStore(t, struct{}{}); loaded {
+		return
+	}
+	harnessSem <- struct{}{}
+	t.Cleanup(func() {
+		harnessHeld.Delete(t)
+		<-harnessSem
+	})
+}
 
 func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
@@ -33,17 +50,34 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "chmod artifacts: %v\n", err)
 		os.Exit(1)
 	}
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		buildErr error
+	)
 	for _, bin := range []string{"projectionwatch", "cloudseal"} {
-		cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5",
-			"-o", filepath.Join(dir, exeName(bin)),
-			"./tools/cloudproto/cmd/"+bin)
-		cmd.Dir = repoRoot
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=1")
-		if out, buildErr := cmd.CombinedOutput(); buildErr != nil {
-			_ = os.RemoveAll(dir)
-			fmt.Fprintf(os.Stderr, "build %s failed: %v\n%s\n", bin, buildErr, out)
-			os.Exit(1)
-		}
+		wg.Add(1)
+		go func(bin string) {
+			defer wg.Done()
+			cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags=-w",
+				"-o", filepath.Join(dir, exeName(bin)),
+				"./tools/cloudproto/cmd/"+bin)
+			cmd.Dir = repoRoot
+			cmd.Env = append(os.Environ(), "CGO_ENABLED=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				errMu.Lock()
+				if buildErr == nil {
+					buildErr = fmt.Errorf("build %s failed: %w\n%s", bin, err, out)
+				}
+				errMu.Unlock()
+			}
+		}(bin)
+	}
+	wg.Wait()
+	if buildErr != nil {
+		_ = os.RemoveAll(dir)
+		fmt.Fprintf(os.Stderr, "%v\n", buildErr)
+		os.Exit(1)
 	}
 	sharedArtifactsDir = dir
 	code := m.Run()
@@ -146,6 +180,7 @@ type localOriginHarness struct {
 
 func newHarness(t *testing.T) *localOriginHarness {
 	t.Helper()
+	acquireHarnessSlot(t)
 	tmp := t.TempDir()
 	h := &localOriginHarness{
 		t:      t,
