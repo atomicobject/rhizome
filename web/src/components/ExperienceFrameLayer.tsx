@@ -308,6 +308,7 @@ export function ExperiencePlaceholder({
         services: stableServices,
         ownsLocation: !panel && isNotesPath(window.location.pathname),
         panel,
+        bundled: view.origin === "bundled",
         headerShown,
       },
       box.current,
@@ -325,6 +326,7 @@ export function ExperiencePlaceholder({
     tabId,
     view.id,
     view.name,
+    view.origin,
   ]);
 
   useLayoutEffect(() => () => frames.hide(tabId), [frames, tabId]);

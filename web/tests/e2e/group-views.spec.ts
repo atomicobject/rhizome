@@ -1,7 +1,7 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type FrameLocator, type Page } from "./fixtures";
-import { customFrame, feedbackScreenshot, openGroup } from "./groupViewHelpers";
+import { bundledFrame, customFrame, feedbackScreenshot, openGroup } from "./groupViewHelpers";
 import { chooseView, expectView, workspaceView } from "./workspaceView";
 
 test.use({ timezoneId: "America/Detroit", locale: "en-US" });
@@ -49,7 +49,10 @@ test("a group opens the bundled view its shape calls for and remembers a choice"
 
   await openGroup(page, "E2E Planning");
   await expectView(page, "Briefing");
-  await expect(page.locator("iframe.custom-view-frame:not([data-incoming])")).toBeVisible();
+  await expect(page.locator("iframe.experience-frame[data-shown]")).toBeVisible();
+  await expect(page.locator("iframe.experience-frame")).toHaveCount(1);
+  await expect(bundledFrame(page).locator("script[src*='tailwind.js']")).toHaveCount(0);
+  await markFrame(bundledFrame(page));
 
   for (const name of ["Overview", "Briefing", "Trace", "Sections"]) {
     await expect(viewChoice(page, name)).toHaveCount(1);
@@ -63,17 +66,21 @@ test("a group opens the bundled view its shape calls for and remembers a choice"
   await expectView(page, "Sections");
   await expect(viewChoice(page, "Trace")).toHaveCount(0);
   await expect(
-    customFrame(page)
+    bundledFrame(page)
       .getByRole("region", { name: "Contacts" })
       .getByRole("button", { name: "Ada Example" }),
   ).toBeVisible();
+  // Switching between bundled views and groups reuses the same experience frame.
+  await expect(page.locator("iframe.experience-frame")).toHaveCount(1);
+  expect(await frameMarked(bundledFrame(page))).toBe(true);
 
   await chooseView(page, "Overview");
-  await expect(customFrame(page).getByRole("region", { name: "Map" })).toBeVisible();
+  await expect(bundledFrame(page).getByRole("region", { name: "Map" })).toBeVisible();
   await openGroup(page, "E2E Library");
   await expectView(page, "Briefing");
   await openGroup(page, "E2E Contacts");
   await expectView(page, "Overview");
+  expect(await frameMarked(bundledFrame(page))).toBe(true);
   await page.reload();
   await expectView(page, "Overview");
 
@@ -86,7 +93,7 @@ test("a group opens the bundled view its shape calls for and remembers a choice"
 
   await chooseView(page, "Sections");
   await saved;
-  await expect(page.locator("iframe.custom-view-frame:not([data-incoming])")).toBeVisible();
+  await expect(page.locator("iframe.experience-frame[data-shown]")).toBeVisible();
   await page.reload();
   await expectView(page, "Sections");
 });
@@ -97,7 +104,7 @@ test("Sections renders member tables from metadata and navigates to records, col
   await page.goto("/notes");
   await openGroup(page, "E2E Planning");
   await chooseView(page, "Sections");
-  const frame = customFrame(page);
+  const frame = bundledFrame(page);
 
   const work = frame.getByRole("region", { name: "Work items" });
   await expect(work.getByRole("columnheader")).toHaveText(["Title", "Type", "Status", "Changed"]);
@@ -166,7 +173,7 @@ test("Briefing summarizes the group from metadata and navigates to records, coll
   await page.goto("/notes");
   await openGroup(page, "E2E Planning");
   await expectView(page, "Briefing");
-  const frame = customFrame(page);
+  const frame = bundledFrame(page);
 
   // Each record with findings is listed once, every finding on it explained.
   const findings = frame.getByRole("region", { name: "Findings by record" });
@@ -227,7 +234,7 @@ test("Trace defaults to the area tree, nests and rolls up rows, and switches its
   await page.goto("/notes");
   await openGroup(page, "E2E Planning");
   await chooseView(page, "Trace");
-  const frame = customFrame(page);
+  const frame = bundledFrame(page);
   const rowsControl = frame.getByRole("radiogroup", { name: "Rows" });
   const table = frame.getByRole("table");
 
@@ -307,7 +314,7 @@ test("a hosted group view refreshes after a record changes without reloading the
   const original = await readFile(notePath, "utf8");
   await page.goto("/notes");
   await openGroup(page, "E2E Contacts");
-  const frame = customFrame(page);
+  const frame = bundledFrame(page);
   const contacts = frame.getByRole("region", { name: "Contacts" });
   await expect(contacts.getByRole("button", { name: "Lin Example" })).toBeVisible();
   await markFrame(frame);

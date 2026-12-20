@@ -656,6 +656,18 @@ describe("ExperienceFrames", () => {
     });
     expect(frame("exp_kb")!.view.id).not.toBe(id);
   });
+
+  it("updates the reused frame's accessible title when switching to another view", async () => {
+    const { frames, frame, from } = harness();
+    frames.show(showing({ viewId: "group.briefing", viewName: "Briefing" }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    from("exp_kb", { type: FRAME_READY_MESSAGE });
+    expect(frame("exp_kb")!.view.title).toBe("Briefing");
+
+    frames.show(showing({ viewId: "group.trace", viewName: "Trace" }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frame("exp_kb")!.view.title).toBe("Trace");
+  });
 });
 
 describe("checkFolder", () => {

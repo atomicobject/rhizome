@@ -11,11 +11,23 @@
 // was in flight at the move, since that response may predate it.
 //
 // Validation generation tracks background validation runs separately: moving it
-// refetches only active queries whose data carries a validation generation.
+// refetches active queries carrying a validation generation, plus unstamped
+// validation and display-group queries.
 import type { Query, QueryClient } from "@tanstack/react-query";
 
-import { isValidationSnapshotQuery } from "../src/api/queryKeys";
+import { isValidationSnapshotQuery, queryKeys } from "../src/api/queryKeys";
 import { inspectResponseGeneration, inspectResponseValidationGeneration } from "./coverage";
+
+const DISPLAY_GROUPS_KEY = [...queryKeys.all, "display-groups"] as const;
+
+const VALIDATION_KEY = queryKeys.validationAll();
+
+const startsWith = (query: Query, prefix: readonly string[]) =>
+  prefix.every((part, index) => query.queryKey[index] === part);
+
+const isUnstampedValidationQuery = (query: Query) =>
+  !isValidationSnapshotQuery(query) &&
+  (startsWith(query, VALIDATION_KEY) || startsWith(query, DISPLAY_GROUPS_KEY));
 
 /**
  * A burst refreshes once this long after its last change. A refresh cancels
@@ -40,7 +52,7 @@ export type FrameGeneration = {
   currentValidation: () => string | undefined;
   /** Adopt a generation from an event, resume or location message, or reconnect. */
   set: (generation: string | undefined) => void;
-  /** Adopt a validation generation; refetches only queries carrying a validation generation. */
+  /** Adopt a validation generation; refetches active validation-stamped, validation, and display-group queries. */
   setValidation: (generation: string | undefined) => void;
   /** Read through the rule: drop a response that raced a newer generation and read once more. */
   read: <T>(fetch: () => Promise<GenerationRead<T>>, signal?: AbortSignal) => Promise<T>;
@@ -59,6 +71,12 @@ export function createFrameGeneration(): FrameGeneration {
   let currentValidation: string | undefined;
   // When the generation last moved, for queries whose data carries none.
   let movedAt = 0;
+  // Monotonic epoch for unstamped validation-class queries (validation envelope and display groups).
+  let validationEpoch = 0;
+  // Starting epoch of an in-flight unstamped validation fetch; promoted only on success.
+  const validationPendingEpoch = new WeakMap<Query, number>();
+  // Latest epoch at which an unstamped validation query successfully settled.
+  const validationSettledEpoch = new WeakMap<Query, number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let burstStart: number | undefined;
   let waiters: Array<() => void> = [];
@@ -87,7 +105,13 @@ export function createFrameGeneration(): FrameGeneration {
 
     if (currentValidation === undefined) return false;
 
-    return validationState.value !== undefined && validationState.value !== currentValidation;
+    if (validationState.value !== undefined) return validationState.value !== currentValidation;
+
+    return (
+      validationEpoch > 0 &&
+      isUnstampedValidationQuery(query) &&
+      (validationSettledEpoch.get(query) ?? -1) < validationEpoch
+    );
   };
 
   const behind = (query: Query) => {
@@ -188,10 +212,23 @@ export function createFrameGeneration(): FrameGeneration {
     adopt(generation, false);
   };
 
-  const setValidation = (generation: string | undefined) => {
+  const adoptValidation = (generation: string | undefined, fromRead: boolean) => {
     if (generation === undefined || generation === currentValidation) return;
+    const initial = currentValidation === undefined;
     currentValidation = generation;
+
+    if (fromRead && initial) {
+      schedule();
+
+      return;
+    }
+
+    validationEpoch += 1;
     schedule();
+  };
+
+  const setValidation = (generation: string | undefined) => {
+    adoptValidation(generation, false);
   };
 
   const nextBatch = (signal?: AbortSignal) =>
@@ -225,7 +262,7 @@ export function createFrameGeneration(): FrameGeneration {
 
     if (!contentStale && !validationStale) {
       adopt(first.generation, true);
-      setValidation(first.validationGeneration);
+      adoptValidation(first.validationGeneration, true);
 
       return first.data;
     }
@@ -237,7 +274,7 @@ export function createFrameGeneration(): FrameGeneration {
     if (next.generation !== undefined && current === undefined) adopt(next.generation, true);
 
     if (next.validationGeneration !== undefined && currentValidation === undefined)
-      setValidation(next.validationGeneration);
+      adoptValidation(next.validationGeneration, true);
 
     // Applied after a drop, it leaves any already-known generation alone and
     // its query checks again in the next batch.
@@ -262,8 +299,36 @@ export function createFrameGeneration(): FrameGeneration {
       clients.add(queryClient);
 
       const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-        if (event.type === "updated" && ["success", "error"].includes(event.action.type))
-          settled(event.query, event.action.type === "success");
+        if (event.type !== "updated") return;
+
+        if (event.action.type === "fetch") {
+          if (isUnstampedValidationQuery(event.query))
+            validationPendingEpoch.set(event.query, validationEpoch);
+
+          return;
+        }
+
+        if (event.action.type === "success") {
+          if (isUnstampedValidationQuery(event.query)) {
+            const started = validationPendingEpoch.get(event.query);
+            validationPendingEpoch.delete(event.query);
+
+            if (started !== undefined) validationSettledEpoch.set(event.query, started);
+          }
+
+          settled(event.query, true);
+
+          return;
+        }
+
+        if (event.action.type === "error") {
+          validationPendingEpoch.delete(event.query);
+          settled(event.query, false);
+
+          return;
+        }
+
+        if (event.query.state.fetchStatus === "idle") validationPendingEpoch.delete(event.query);
       });
 
       return () => {
