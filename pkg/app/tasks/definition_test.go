@@ -8,6 +8,7 @@ import (
 )
 
 func TestParseDefinition(t *testing.T) {
+	t.Parallel()
 	good := "name: Update memory\nevery: 7d\nprompt: Do it\n"
 	def, err := ParseDefinition(".rhizome/tasks/update-memory.yml", []byte(good))
 	if err != nil {
@@ -47,6 +48,7 @@ func TestParseDefinition(t *testing.T) {
 }
 
 func TestDefinitionsComeFromThePrimaryRefOnly(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{
 		"good.yml":   "name: Good\nevery: 1d\nprompt: original\n",
 		"broken.yml": "name: Broken\nevery: whenever\nprompt: x\n",
@@ -77,6 +79,7 @@ func TestDefinitionsComeFromThePrimaryRefOnly(t *testing.T) {
 }
 
 func TestResolvePrimaryDefaultsToOriginHead(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	origin := t.TempDir()
 	run(t, origin, "init", "--quiet", "--bare", "-b", "main")
@@ -94,6 +97,7 @@ func TestResolvePrimaryDefaultsToOriginHead(t *testing.T) {
 }
 
 func TestTeamClockCountsTaggedCommitsInSquashBodies(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"tidy.yml": "name: Tidy\nevery: 7d\nscope: team\nprompt: x\n"})
 	// A squash merge puts each commit's trailer in the middle of the body.
 	commitFile(t, dir, "notes.md", "x\n", "Tidy notes (#12)\n\n* chore(tasks): tidy\n\nRhizome-Task: tidy\n\n* fix typo\n\nCo-Authored-By: Someone <s@example.com>")

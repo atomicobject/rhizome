@@ -18,6 +18,7 @@ type Spec @node(paths: ["specs/*.md"], label: "Spec", propertyCase: AS_DEFINED) 
 `
 
 func TestRunIdentifiersWithRuntimeSkipsWithoutPrerequisites(t *testing.T) {
+	t.Parallel()
 	_, noIdentifierRuntime := identifierCheckRuntime(t,
 		`type Spec @node(paths: ["specs/*.md"], label: "Spec") { title: String @field }`,
 		map[string]string{"specs/one.md": "---\ntype: Spec\ntitle: One\n---\n# One\n"})
@@ -60,6 +61,7 @@ func TestRunIdentifiersWithRuntimeSkipsWithoutPrerequisites(t *testing.T) {
 }
 
 func TestRunIdentifiersWithRuntimeReportsMissingAliasMirror(t *testing.T) {
+	t.Parallel()
 	t.Run("mirrored identifier is clean", func(t *testing.T) {
 		result := runIdentifierPrerequisiteFixture(t, map[string]string{
 			"specs/one.md": "---\ntype: Spec\nspecId: SPEC-001\naliases: [SPEC-001]\n---\n# One\n",
@@ -101,6 +103,7 @@ func TestRunIdentifiersWithRuntimeReportsMissingAliasMirror(t *testing.T) {
 }
 
 func TestRunIdentifiersWithRuntimeGeneratesIdentifierFromPathWithConfirmation(t *testing.T) {
+	t.Parallel()
 	result := runIdentifierPrerequisiteFixture(t, map[string]string{
 		"specs/spec-002.md": "---\ntype: Spec\n---\n# Two\n",
 	})
@@ -120,6 +123,7 @@ func TestRunIdentifiersWithRuntimeGeneratesIdentifierFromPathWithConfirmation(t 
 }
 
 func TestRunIdentifiersWithRuntimeGeneratesIdentifiersFromAliasesInPathOrder(t *testing.T) {
+	t.Parallel()
 	result := runIdentifierPrerequisiteFixture(t, map[string]string{
 		"specs/b.md": "---\ntype: Spec\naliases: [SPEC-002]\n---\n# B\n",
 		"specs/a.md": "---\ntype: Spec\naliases: [SPEC-001]\n---\n# A\n",
@@ -142,6 +146,7 @@ func TestRunIdentifiersWithRuntimeGeneratesIdentifiersFromAliasesInPathOrder(t *
 // The reserved and unreserved fixtures differ only in the existing note's
 // identifier, so a missing candidate fix can only come from the reservation.
 func TestRunIdentifiersWithRuntimeDoesNotGenerateSemanticallyReservedIdentifier(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		existingID   string

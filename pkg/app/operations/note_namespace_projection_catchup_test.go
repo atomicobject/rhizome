@@ -108,6 +108,7 @@ func TestNamespaceProjectionCatchesUpDependencyNeighbors(t *testing.T) {
 }
 
 func TestNamespaceProjectionCatchesUpDeletedInboundLinker(t *testing.T) {
+	t.Parallel()
 	for _, drift := range []string{"delete", "rename"} {
 		t.Run(drift, func(t *testing.T) {
 			ctx := context.Background()

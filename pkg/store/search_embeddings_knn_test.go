@@ -17,6 +17,8 @@ import (
 )
 
 func TestSearchEmbeddingsKNNReportsQueryDiagnostics(t *testing.T) {
+	t.Parallel()
+
 	collector := indexingperf.NewSemanticQueryCollector()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
 	store := newEmbeddingParityStore(t, ctx)
@@ -34,6 +36,8 @@ func TestSearchEmbeddingsKNNReportsQueryDiagnostics(t *testing.T) {
 }
 
 func TestSearchEmbeddingsKNNMatchesScalarAcrossFilters(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newEmbeddingParityStore(t, ctx)
 	query := embeddingstypes.Embedding{1, 0, 0, 0}
@@ -69,6 +73,8 @@ func TestSearchEmbeddingsKNNMatchesScalarAcrossFilters(t *testing.T) {
 }
 
 func TestSearchEmbeddingsKNNExcludesGranularityBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newEmbeddingParityStore(t, ctx)
 
@@ -81,6 +87,8 @@ func TestSearchEmbeddingsKNNExcludesGranularityBeforeLimit(t *testing.T) {
 }
 
 func TestSearchEmbeddingsKNNPrefiltersBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newEmbeddingParityStore(t, ctx)
 
@@ -95,6 +103,8 @@ func TestSearchEmbeddingsKNNPrefiltersBeforeLimit(t *testing.T) {
 }
 
 func TestSearchEmbeddingsKNNDeterministicAtTieBoundary(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ties.db"))
 	require.NoError(t, err)
@@ -123,6 +133,8 @@ func TestSearchEmbeddingsKNNDeterministicAtTieBoundary(t *testing.T) {
 }
 
 func TestSearchEmbeddingsKNNIgnoresOrphanedVectorRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "orphaned-vectors.db"))
 	require.NoError(t, err)
@@ -167,6 +179,8 @@ func TestSearchEmbeddingsKNNIgnoresOrphanedVectorRows(t *testing.T) {
 }
 
 func TestEmbeddingKNNQueryUsesVecMatchPlan(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newEmbeddingParityStore(t, ctx)
 	for name, filters := range map[string]EmbeddingSearchFilters{
@@ -206,6 +220,8 @@ func TestEmbeddingKNNQueryUsesVecMatchPlan(t *testing.T) {
 }
 
 func TestSearchEmbeddingsKNNOwnerPartitionUnionAndUnknownValue(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newEmbeddingParityStore(t, ctx)
 	query := embeddingstypes.Embedding{1, 0, 0, 0}
@@ -232,6 +248,8 @@ func TestSearchEmbeddingsKNNOwnerPartitionUnionAndUnknownValue(t *testing.T) {
 }
 
 func TestReplaceIntelChunksMovesExistingEmbeddingToChangedOwnerPartition(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newEmbeddingParityStore(t, ctx)
 	query := embeddingstypes.Embedding{1, 0, 0, 0}

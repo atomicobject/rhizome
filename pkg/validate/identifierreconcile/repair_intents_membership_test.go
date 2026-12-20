@@ -8,6 +8,7 @@ import (
 )
 
 func TestUnionIdenticalIntentMembershipsPreservesEveryCollisionSeed(t *testing.T) {
+	t.Parallel()
 	shared := identifierrewrite.StructuredLinkEdit{NotePath: "docs/shared.md", LinkIndex: 0, Component: identifierrewrite.LinkComponentPath, Range: ontology.ByteRange{Start: 2, End: 11}, Expected: "SPEC-0001", Replacement: "SPEC-0002"}
 	sharedField := identifierrewrite.StructuredFieldEdit{OwnerRef: repairRef("docs/shared.md", "", "Plan"), FieldName: "spec", Kind: identifierrewrite.StructuredFieldTypedIdentifierReference, Operation: identifierrewrite.StructuredFieldEditReplace, Range: ontology.ByteRange{Start: 20, End: 29}, Expected: "SPEC-0001", Replacement: "SPEC-0002"}
 	reviewEvidence := identifierrewrite.IdentifierRewriteDiagnostic{Kind: identifierrewrite.IdentifierRewriteDiagnosticReviewOnly, OwnerRef: repairRef("docs/shared.md", "", "Plan"), Range: ontology.ByteRange{Start: 40, End: 49}, Value: "SPEC-0001", Message: "review only"}

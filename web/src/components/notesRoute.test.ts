@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { joinNoteTarget, splitNoteTarget } from "../lib/noteTarget";
 import { describe, expect, it } from "vitest";
 

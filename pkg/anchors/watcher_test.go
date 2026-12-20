@@ -14,6 +14,7 @@ import (
 )
 
 func TestWatcher_WaitForDrainSignals(t *testing.T) {
+	t.Parallel()
 	w := &Watcher{}
 
 	// No pending work should return immediately.
@@ -42,6 +43,7 @@ func TestWatcher_WaitForDrainSignals(t *testing.T) {
 }
 
 func TestWatcher_isExcludedPath(t *testing.T) {
+	t.Parallel()
 	w := &Watcher{
 		excludeDirs: map[string]struct{}{
 			"node_modules": {},
@@ -67,6 +69,7 @@ func TestWatcher_isExcludedPath(t *testing.T) {
 }
 
 func TestWatcher_shouldSkipDir(t *testing.T) {
+	t.Parallel()
 	w := &Watcher{
 		excludeDirs: map[string]struct{}{
 			"node_modules": {},
@@ -92,6 +95,7 @@ func TestWatcher_shouldSkipDir(t *testing.T) {
 }
 
 func TestDefaultWatcherOptions(t *testing.T) {
+	t.Parallel()
 	opts := defaultWatcherOptions()
 	require.Contains(t, opts.excludeDirs, "node_modules")
 	require.Contains(t, opts.excludeDirs, "vendor")
@@ -99,6 +103,7 @@ func TestDefaultWatcherOptions(t *testing.T) {
 }
 
 func TestWatcherNoteSourceUsesCanonicalRelativePathAndFileMtime(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "notes", "source.md")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -122,6 +127,7 @@ func TestWatcherNoteSourceUsesCanonicalRelativePathAndFileMtime(t *testing.T) {
 }
 
 func TestNewWatcherRequiresCanonicalNoteSourceFactory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	svc := NewServiceWithOptions(nil, nil, WithBasePath(root), WithoutWarmCache())
 
@@ -131,6 +137,7 @@ func TestNewWatcherRequiresCanonicalNoteSourceFactory(t *testing.T) {
 }
 
 func TestWatcher_isExcludedPath_GlobPatterns(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	genPath := filepath.Join("rhizome-generated", "out.go")
 	buildPath := filepath.Join("rhizome-bundle-output", "out.js")
@@ -169,6 +176,7 @@ func (idx *blockingRescanIndexer) IndexFile(_ []byte, ref paths.CodePathRef) (Fi
 }
 
 func TestWatcherScheduleStaleRescanQueuesSinglePendingRun(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "code.py"), []byte("def run(): pass\n"), 0o644))
 	idx := &blockingRescanIndexer{started: make(chan struct{}), release: make(chan struct{}), second: make(chan struct{})}
@@ -212,6 +220,7 @@ func TestWatcherScheduleStaleRescanQueuesSinglePendingRun(t *testing.T) {
 }
 
 func TestWatcherNoteSourcePropagatesProjectionFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	service := NewServiceWithOptions(nil, nil, WithBasePath(root), WithoutWarmCache())
 	failure := fmt.Errorf("projector rejected source")

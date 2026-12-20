@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -88,7 +89,7 @@ func relationReadsFixture(tb testing.TB, ideas, filler int) (string, obsidian.Va
 	for i := range filler {
 		writeSourceFixture(tb, root, fmt.Sprintf("notes/note-%04d.md", i), fmt.Sprintf("# Note %d\n\nSee [[person-%02d]].\n", i, i%10))
 	}
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(tb, err)
 	tb.Cleanup(func() { _ = store.Close() })
 	vaultDef := obsidian.VaultDefinition{Name: "relation-reads", Path: root, Links: obsidian.LinkTypeBoth}
@@ -131,6 +132,7 @@ func relationReadsService(tb testing.TB, root string, vaultDef obsidian.VaultDef
 // in one batched read, however many rows link, and never build the
 // vault-wide inventory link resolution needs.
 func TestNoteLinkTargetsReadIndexedFieldValuesInOneBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, vaultDef, base, schema := relationReadsFixture(t, 200, 0)
 	store, reader := &countingStore{Store: base}, &countingReader{}
@@ -169,6 +171,7 @@ func TestNoteLinkTargetsReadIndexedFieldValuesInOneBatch(t *testing.T) {
 // A staged link edit resolves its new target, and an untouched row keeps its
 // indexed one.
 func TestStagedNoteLinkEditResolvesNewTarget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, vaultDef, base, schema := relationReadsFixture(t, 3, 0)
 	overlay := &ontologyquery.ReadOverlay{

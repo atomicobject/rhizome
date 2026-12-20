@@ -13,6 +13,7 @@ import (
 // (SPEC-0104 US3). live_election.go is exempt: it holds the separate runtime
 // election lock, not .rhizome/index.lock.
 func TestOnlyTheLaneAcquiresTheIndexLock(t *testing.T) {
+	t.Parallel()
 	allowed := map[string]bool{"live_election.go": true}
 
 	entries, err := os.ReadDir(".")

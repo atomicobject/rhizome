@@ -313,6 +313,7 @@ status: new
 }
 
 func TestBuildReadOverlayIndexSkipsFutureProviderContent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, _, schema := buildFixture(t, `
 type ProductSpec @node(paths: ["specs/product.md"]) {

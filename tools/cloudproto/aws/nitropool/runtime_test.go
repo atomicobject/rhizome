@@ -66,6 +66,7 @@ func (k *encryptOnly) Encrypt(_ context.Context, in *kms.EncryptInput, _ ...func
 }
 
 func TestControllerEnvelopes(t *testing.T) {
+	t.Parallel()
 	k := &encryptOnly{}
 	clients := attestation.AWSClients{Region: region, STS: identity{}, KMS: k}
 	c := config()
@@ -217,6 +218,7 @@ func fixture(t *testing.T) (Config, *tls.Config) {
 }
 
 func TestPreparedPool(t *testing.T) {
+	t.Parallel()
 	for _, valid := range []bool{true, false} {
 		t.Run(fmt.Sprintf("validHello=%t", valid), func(t *testing.T) {
 			c, cfg := fixture(t)
@@ -289,6 +291,7 @@ func TestPreparedPool(t *testing.T) {
 }
 
 func TestRejectsUnpinnedImageBeforeAWS(t *testing.T) {
+	t.Parallel()
 	c, _ := fixture(t)
 	c.PCR0 = strings.Repeat("ee", 48)
 	c.Hosts = map[string]string{host: "127.0.0.1:9000"}
@@ -298,6 +301,7 @@ func TestRejectsUnpinnedImageBeforeAWS(t *testing.T) {
 }
 
 func TestFixedInventoryRefusesImplicitOrUnknownHost(t *testing.T) {
+	t.Parallel()
 	c, _ := fixture(t)
 	s := &commands{}
 	d := offlineDirect(t, c, s)
@@ -315,6 +319,7 @@ func TestFixedInventoryRefusesImplicitOrUnknownHost(t *testing.T) {
 }
 
 func TestUnconfirmedStartBlocksReuseAfterRestart(t *testing.T) {
+	t.Parallel()
 	c, _ := fixture(t)
 	s := &commands{invocationError: errors.New("lost SSM result")}
 	d := offlineDirect(t, c, s)
@@ -331,6 +336,7 @@ func TestUnconfirmedStartBlocksReuseAfterRestart(t *testing.T) {
 }
 
 func TestStreamRequiresControllerCertificate(t *testing.T) {
+	t.Parallel()
 	_, cfg := fixture(t)
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
 	if err != nil {

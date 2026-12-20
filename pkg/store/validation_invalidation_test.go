@@ -7,6 +7,8 @@ import (
 )
 
 func TestValidationInvalidationFencesRunningGeneration(t *testing.T) {
+	t.Parallel()
+
 	for _, retained := range []bool{false, true} {
 		name := "without_snapshot"
 		if retained {

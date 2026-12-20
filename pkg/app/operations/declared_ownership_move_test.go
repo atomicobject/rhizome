@@ -14,6 +14,7 @@ import (
 // owns reports the owner's reason, not the absence of a YAML mutation adapter,
 // and changes no bytes. The AO KB starter declares no ownership of its own.
 func TestMoveRefusesOwnedStructuredHostsWithOwnerReason(t *testing.T) {
+	t.Parallel()
 	const declaration = "sources:\n  - owner: Model tool\n    reason: Managed by the model tool. Change it there.\n    paths:\n      - artifacts/**\n      - products/*/artifacts/**\n"
 	model, err := os.ReadFile("../../../testdata/ao-kb-product/account/artifacts/_assets/_model/features.yaml")
 	require.NoError(t, err)

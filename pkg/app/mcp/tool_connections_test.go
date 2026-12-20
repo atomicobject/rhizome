@@ -19,6 +19,7 @@ import (
 // heading sections, so each embedded node hit must survive aggregation and
 // show its own body.
 func TestFindConnections_EmbeddedNodeHitsKeepTheirOwnText(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(rel, content string) {
 		full := filepath.Join(root, filepath.FromSlash(rel))
@@ -127,6 +128,7 @@ Beta story body.
 // RECORD nodes in YAML sources project through their format provider, so a
 // connection hit on one must still show that record's own text.
 func TestFindConnections_RecordNodeHitsShowTheirText(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(rel, content string) {
 		full := filepath.Join(root, filepath.FromSlash(rel))

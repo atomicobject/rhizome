@@ -22,6 +22,7 @@ func touchValidationProjectionNote(t *testing.T, root, notePath string) {
 }
 
 func TestRefreshValidationProjectionTouchOnlyIsMetadataOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
@@ -62,6 +63,7 @@ func TestRefreshValidationProjectionTouchOnlyIsMetadataOnly(t *testing.T) {
 // Exact paths are an explicit instruction that survives however the metadata
 // delta narrowed: the ontology sync must still receive the requested set.
 func TestRefreshValidationProjectionExactPathsKeepOntologySet(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{

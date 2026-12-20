@@ -16,6 +16,7 @@ import (
 )
 
 func TestWatcherCancellationBeforeMarkPreservesScope(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, path := range []string{"first.md", "second.md", "untouched.md"} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, path), []byte("# Original\n"), 0o600))
@@ -77,6 +78,7 @@ func TestWatcherCancellationBeforeMarkPreservesScope(t *testing.T) {
 }
 
 func TestWatcherCancellationAfterMarkKeepsCoarseRecovery(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, path := range []string{"changed.md", "untouched.md"} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, path), []byte("# Original\n"), 0o600))
@@ -112,6 +114,7 @@ func TestWatcherCancellationAfterMarkKeepsCoarseRecovery(t *testing.T) {
 }
 
 func TestWatcherStructuralErrorsStillTriggerFullResync(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []error{errors.New("synthetic structural failure"), context.Canceled, context.DeadlineExceeded} {
 		t.Run(failure.Error(), func(t *testing.T) {
 			root := t.TempDir()

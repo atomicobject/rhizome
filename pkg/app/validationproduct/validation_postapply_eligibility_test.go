@@ -16,6 +16,7 @@ import (
 )
 
 func TestValidationProjectionPostApplyRefresherSelectsExactSources(t *testing.T) {
+	t.Parallel()
 	for _, warm := range []bool{false, true} {
 		for _, tc := range []struct {
 			name, from, to string
@@ -105,6 +106,7 @@ func TestValidationProjectionPostApplyRefresherSelectsExactSources(t *testing.T)
 }
 
 func TestValidationProjectionPostApplyRefresherKeepsEligibleSourceErrors(t *testing.T) {
+	t.Parallel()
 	t.Run("missing source", func(t *testing.T) {
 		ctx := context.Background()
 		root := writeValidationProjectionVault(t)
@@ -136,6 +138,7 @@ func TestValidationProjectionPostApplyRefresherKeepsEligibleSourceErrors(t *test
 }
 
 func TestValidationProjectionPostApplyRefresherRetiresRejectedCurrentPath(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	definition := obsidian.VaultDefinition{Path: root}

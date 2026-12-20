@@ -116,6 +116,7 @@ func buildRealProjection(t *testing.T, cliPath string, files map[string][]byte, 
 }
 
 func TestCloudsealWritesPrivateArtifactsFromLiveWALProjection(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	ctx := context.Background()
 
@@ -248,6 +249,7 @@ func TestCloudsealWritesPrivateArtifactsFromLiveWALProjection(t *testing.T) {
 }
 
 func TestCloudsealSupportsVerifiedEmptyVault(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	ctx := context.Background()
 
@@ -287,6 +289,7 @@ func TestCloudsealSupportsVerifiedEmptyVault(t *testing.T) {
 }
 
 func TestCloudsealValidatesArgsAndCleansUpOnFailure(t *testing.T) {
+	t.Parallel()
 	cli := resolveTestCLI(t)
 	parent := t.TempDir()
 	revSHA := "2222222222222222222222222222222222222222"

@@ -8,6 +8,8 @@ import (
 )
 
 func TestNotePathsByPathPrefixIsOrderedAndBounded(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "notes.db"))
 	require.NoError(t, err)
@@ -35,6 +37,8 @@ func TestNotePathsByPathPrefixIsOrderedAndBounded(t *testing.T) {
 }
 
 func TestNotePathsByPathPrefixRejectsEmptyPrefix(t *testing.T) {
+	t.Parallel()
+
 	store, err := Open(currentSchemaTestDBPath(t, "notes.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })

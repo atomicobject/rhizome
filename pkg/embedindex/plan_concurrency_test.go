@@ -6,6 +6,7 @@ import (
 )
 
 func TestCalcPlanConcurrency(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		procs int

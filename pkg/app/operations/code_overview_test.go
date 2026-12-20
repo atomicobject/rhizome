@@ -99,6 +99,7 @@ func (s *stubOverviewVault) Path() (string, error)                         { ret
 func (s *stubOverviewVault) Definition() (obsidian.VaultDefinition, error) { return s.def, nil }
 
 func TestCodeOverview_RenderedMarkdown(t *testing.T) {
+	t.Parallel()
 	intel := &stubOverviewIntel{
 		anchors: []codeanchor.IntelAnchor{
 			{Path: "pkg/foo.go", FQN: "example/foo.Foo", Symbol: "Foo", Lang: codeanchor.LangGo, AnchorID: "a1"},

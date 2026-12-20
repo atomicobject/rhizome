@@ -10,6 +10,7 @@ import (
 )
 
 func TestNestedFrontmatterDisplayAndCapability(t *testing.T) {
+	t.Parallel()
 	field := &ontoschema.Field{Name: "speaker", SourcePath: "provenance.speaker", SourceKind: ontoschema.FieldSourceFrontmatter, Kind: ontoschema.FieldKindScalar, TypeName: "String"}
 	noteType := &ontoschema.NoteType{Fields: []*ontoschema.Field{field}}
 	for _, record := range []noderead.NodeRecord{

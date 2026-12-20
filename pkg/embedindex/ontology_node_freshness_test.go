@@ -19,6 +19,7 @@ import (
 )
 
 func TestOntologyNodeSyncerRestoresRevertedContentAfterProviderFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, schema, original := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
@@ -104,6 +105,7 @@ func TestOntologyNodeSyncerRestoresRevertedContentAfterProviderFailure(t *testin
 // The vector cache serves only vectors of the provider's effective size, even
 // when the configuration leaves dimensions unset.
 func TestOntologyNodeSyncerCacheRequiresEffectiveDimensions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
@@ -208,6 +210,7 @@ func syncOntologyFixtureFresh(t *testing.T, store *semdb.Store, schema *ontosche
 // learns its size from its first response, so a fresh process must take the
 // size from the cache instead of skipping it.
 func TestOntologyNodeSyncerCacheServesDefaultConfigsInFreshProcess(t *testing.T) {
+	t.Parallel()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -228,6 +231,7 @@ func TestOntologyNodeSyncerCacheServesDefaultConfigsInFreshProcess(t *testing.T)
 
 // A failed slice must not discard the vectors other slices already paid for.
 func TestOntologyNodeSyncerCachesSucceededSlicesWhenOneFails(t *testing.T) {
+	t.Parallel()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -258,6 +262,7 @@ func TestOntologyNodeSyncerCachesSucceededSlicesWhenOneFails(t *testing.T) {
 // Another lane failing cancels the pass's context; vectors the provider already
 // returned must still reach the cache.
 func TestOntologyNodeSyncerCachesSucceededSlicesWhenPassIsCancelled(t *testing.T) {
+	t.Parallel()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -289,6 +294,7 @@ func TestOntologyNodeSyncerCachesSucceededSlicesWhenPassIsCancelled(t *testing.T
 // Every slice succeeds, but another lane cancels the pass before publication;
 // the returned vectors must still reach the cache.
 func TestOntologyNodeSyncerCachesVectorsWhenPublicationIsCancelled(t *testing.T) {
+	t.Parallel()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -328,6 +334,7 @@ func (p *cancelAfterProvider) EmbedTexts(ctx context.Context, texts []string) ([
 // Real indexing embeds through the shared node. A pass cancelled while its
 // texts are at the provider must still cache the vectors the provider returns.
 func TestOntologyNodeSyncerSharedNodeCachesVectorsWhenPassIsCancelled(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		maxText int

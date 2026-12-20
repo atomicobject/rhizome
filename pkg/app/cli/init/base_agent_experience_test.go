@@ -10,6 +10,7 @@ import (
 )
 
 func TestBaseSkillBundleRemainsStableAcrossStarterComposition(t *testing.T) {
+	t.Parallel()
 	base, err := loadSkillTemplates()
 	require.NoError(t, err)
 
@@ -35,6 +36,7 @@ func TestBaseSkillBundleRemainsStableAcrossStarterComposition(t *testing.T) {
 }
 
 func TestBaseRhizomeBundleDoesNotAssumeStarterContracts(t *testing.T) {
+	t.Parallel()
 	base, err := loadSkillTemplates()
 	require.NoError(t, err)
 	rhizome := requireSkillTemplate(t, base, coreRhizomeSkillName)

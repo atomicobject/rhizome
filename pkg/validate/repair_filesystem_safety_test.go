@@ -20,6 +20,7 @@ import (
 )
 
 func TestApplyFixPlanBlocksFoldEqualDistinctDestinationsOnCaseSensitiveFilesystem(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	probe := filepath.Join(root, "CaseProbe")
 	require.NoError(t, os.WriteFile(probe, []byte("probe"), 0o600))
@@ -56,6 +57,7 @@ func TestApplyFixPlanBlocksFoldEqualDistinctDestinationsOnCaseSensitiveFilesyste
 }
 
 func TestApplyFixPlanRejectsOccupiedFoldEqualRenameDestinationUnlessSameFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	sourcePath := filepath.Join(root, "Name.md")
 	destinationPath := filepath.Join(root, "name.md")
@@ -89,6 +91,7 @@ func TestApplyFixPlanRejectsOccupiedFoldEqualRenameDestinationUnlessSameFile(t *
 }
 
 func TestCaseOnlyRenameDoesNotOverwritePreexistingCaseArtifact(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("case source\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Name.md"), before, 0o640))
@@ -121,6 +124,7 @@ func TestCaseOnlyRenameDoesNotOverwritePreexistingCaseArtifact(t *testing.T) {
 }
 
 func TestPrepareArtifactExclusiveCollisionPreservesUnrelatedFileAndClassifiesFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	path := filepath.Join(root, "note.md")
@@ -153,6 +157,7 @@ func TestPrepareArtifactExclusiveCollisionPreservesUnrelatedFileAndClassifiesFai
 }
 
 func TestCommittedRecoveryRefusesReplacedOwnedArtifact(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	path := filepath.Join(root, "note.md")
@@ -191,6 +196,7 @@ func TestCommittedRecoveryRefusesReplacedOwnedArtifact(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsJournalRootSymlinkWithoutTouchingOutsideDigest(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink fixture requires elevated Windows privileges")
 	}
@@ -218,6 +224,7 @@ func TestApplyFixPlanRejectsJournalRootSymlinkWithoutTouchingOutsideDigest(t *te
 }
 
 func TestDiscoverRepairJournalRejectsDigestDirectoryMismatchWithoutRedirect(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	journalRoot := repairFixtureJournalRoot(runCtx.VaultPath)
@@ -238,6 +245,7 @@ func TestDiscoverRepairJournalRejectsDigestDirectoryMismatchWithoutRedirect(t *t
 }
 
 func TestApplyFixPlanPreservesFullSupportedModeBits(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("special Unix mode bits are unavailable")
 	}
@@ -280,6 +288,7 @@ func TestApplyFixPlanPreservesFullSupportedModeBits(t *testing.T) {
 }
 
 func TestPostApplyRefreshResultCopiesShareOneClose(t *testing.T) {
+	t.Parallel()
 	closeErr := errors.New("close failure")
 	owner := &finalBatchCloseOwner{err: closeErr}
 	runtime := &ontology.Runtime{}
@@ -293,6 +302,7 @@ func TestPostApplyRefreshResultCopiesShareOneClose(t *testing.T) {
 }
 
 func TestApplyFixPlanClosesRefreshResultOnceWhenRefreshReturnsResultAndError(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -322,6 +332,7 @@ func TestApplyFixPlanClosesRefreshResultOnceWhenRefreshReturnsResultAndError(t *
 }
 
 func TestApplyFixPlanCloseErrorRetainsCommittedJournal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -348,6 +359,7 @@ func TestApplyFixPlanCloseErrorRetainsCommittedJournal(t *testing.T) {
 }
 
 func TestApplyFixPlanConfiguredRefresherRejectsNilPreparedRuntime(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -370,6 +382,7 @@ func TestApplyFixPlanConfiguredRefresherRejectsNilPreparedRuntime(t *testing.T) 
 }
 
 func TestApplyFixPlanStopsAfterRollbackFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	first := []byte("first before\n")
 	second := []byte("second before\n")
@@ -421,6 +434,7 @@ func TestApplyFixPlanStopsAfterRollbackFailure(t *testing.T) {
 }
 
 func TestApplyFixPlanRefreshesCommittedRecoveryBeforeReplanningNewWork(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	oldBefore := []byte("old before\n")
 	newBefore := []byte("new before\n")

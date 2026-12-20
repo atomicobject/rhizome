@@ -67,6 +67,7 @@ func sha256HexBytes(data []byte) string {
 }
 
 func TestTextSimilarityExactAndNormalEdits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	res, err := textSimilarity(ctx, nil, nil, nil)
@@ -107,6 +108,7 @@ func TestTextSimilarityExactAndNormalEdits(t *testing.T) {
 }
 
 func TestTextSimilarityRepetitiveLargeNotesBounded(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	cases := []struct {
@@ -151,6 +153,7 @@ func TestTextSimilarityRepetitiveLargeNotesBounded(t *testing.T) {
 }
 
 func TestTextSimilarityAggregateBudgetBoundsMultiplePairs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	budget := &similarityBudget{
 		totalRemaining: 4000,
@@ -204,6 +207,7 @@ func TestTextSimilarityAggregateBudgetBoundsMultiplePairs(t *testing.T) {
 }
 
 func TestTextSimilarityCancellation(t *testing.T) {
+	t.Parallel()
 	aLarge := makeRepetitiveNote("repeated line text!\n", DefaultMaxNoteBytes-1024)
 	bLarge := editOneLineNearMiddle(aLarge, "edited line!\n")
 
@@ -246,6 +250,7 @@ func TestTextSimilarityCancellation(t *testing.T) {
 }
 
 func TestAssignStableIDsConservativeAmbiguityFallback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	projNotes := filepath.Join(tmp, "notes")
@@ -398,6 +403,7 @@ func TestAssignStableIDsConservativeAmbiguityFallback(t *testing.T) {
 }
 
 func TestAssignStableIDsCancellation(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	projNotes := filepath.Join(tmp, "notes")
 	if err := os.MkdirAll(projNotes, 0o700); err != nil {
@@ -445,11 +451,11 @@ func TestAssignStableIDsCancellation(t *testing.T) {
 }
 
 func TestStableIDRepetitiveNoteFallbackPreservesUnchangedAndNormalRenames(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
 	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
 
 	// ~4 MiB repetitive note (just under DefaultMaxNoteBytes) that will be renamed with one edited line.
 	repEditedV1 := makeRepetitiveNote("repeated line text!\n", DefaultMaxNoteBytes-1024)

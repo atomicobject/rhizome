@@ -7,6 +7,7 @@ import (
 )
 
 func TestIsTestPathUsesOneCrossLanguageVocabulary(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{
 		"test_worker.py",
 		"src/test_worker.py",

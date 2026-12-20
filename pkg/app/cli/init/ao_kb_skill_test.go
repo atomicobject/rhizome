@@ -19,6 +19,7 @@ var graphQLFence = regexp.MustCompile("(?s)```graphql\n(.*?)```")
 // Agents copy the ao-kb-rhizome skill's GraphQL, so every fenced block must
 // validate against the starter's static SDL plus a generated model schema.
 func TestAOKBRhizomeSkillGraphQLValidates(t *testing.T) {
+	t.Parallel()
 	root := installAOKBFixture(t)
 	model, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "testdata", "ao-kb", "expected-model.graphql"))
 	require.NoError(t, err)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestRepairPlanFingerprintBindsPrivatePayloads(t *testing.T) {
+	t.Parallel()
 	base := RepairOperation{
 		ID: "op", Kind: RepairOperationWrite, Path: "note.md", SourceHash: SourceHash([]byte("old source")),
 		Content:  []byte("new source"),
@@ -45,6 +46,7 @@ func TestRepairPlanFingerprintBindsPrivatePayloads(t *testing.T) {
 }
 
 func TestRepairPlanFingerprintDistinguishesAbsentAndEmptyContent(t *testing.T) {
+	t.Parallel()
 	operation := RepairOperation{ID: "op", Kind: RepairOperationWrite, Path: "note.md", SourceHash: SourceHash([]byte("source"))}
 	absent, err := RepairPlanFingerprint(RepairPlan{Operations: []RepairOperation{operation}})
 	require.NoError(t, err)

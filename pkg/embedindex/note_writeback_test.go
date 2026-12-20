@@ -17,6 +17,7 @@ import (
 )
 
 func TestNoteSyncerBatchesIntelEmbeddingWritesAcrossNotes(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	const noteCount = 48
@@ -59,6 +60,7 @@ func TestNoteSyncerBatchesIntelEmbeddingWritesAcrossNotes(t *testing.T) {
 }
 
 func TestNoteSyncerNoteEmbedPackerBatchesAcrossNotes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                                               string
 		noteCount, sectionsPerNote, batchSize, concurrency int
@@ -104,6 +106,7 @@ func TestNoteSyncerNoteEmbedPackerBatchesAcrossNotes(t *testing.T) {
 }
 
 func TestNoteSyncerReturnsIntelEmbeddingFlushError(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	sections := []codeanchor.IntelDocSection{{

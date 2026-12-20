@@ -46,6 +46,7 @@ func catalogTarget(t *testing.T, catalog Catalog, kind viewconfig.MountKind, nam
 }
 
 func TestCatalogCarriesExperienceKeysAndPanels(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	site := ".rhizome/modules/ao-kb/views/knowledge"
 	writeVaultFile(t, vault, site+"/experience.yml", "title: Knowledge\ngroup: Knowledge\npanel: knowledge.panel\n")
@@ -107,6 +108,7 @@ func TestCatalogCarriesExperienceKeysAndPanels(t *testing.T) {
 // Hidden views stay out of the list and every target's choices but count
 // toward panels, as validation's tie check counts them (SPEC-0136 R6).
 func TestHiddenViewsTakePartInPanelResolution(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	site := ".rhizome/views/notes"
 	writeVaultFile(t, vault, site+"/experience.yml", "title: Notes\npanel: notes.panel\n")
@@ -140,6 +142,7 @@ func TestHiddenViewsTakePartInPanelResolution(t *testing.T) {
 }
 
 func TestCatalogPlacesUngroupedExperiencePagesUnderTheExperience(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	titled := ".rhizome/views/planner"
 	writeVaultFile(t, vault, titled+"/experience.yml", "title: Planner\n")

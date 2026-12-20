@@ -9,6 +9,7 @@ import (
 )
 
 func TestSectionSummarySupportsNativeCardsWithoutScalarEditing(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
 type Entry @node(paths: ["notes/*.md"]) {

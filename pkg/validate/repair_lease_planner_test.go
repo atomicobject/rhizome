@@ -13,6 +13,7 @@ import (
 )
 
 func TestApplyFixPlanReplansUnderHeldLeaseBeforeMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "note.md")
 	require.NoError(t, os.WriteFile(path, []byte("before\n"), 0o644))
@@ -45,6 +46,7 @@ func TestApplyFixPlanReplansUnderHeldLeaseBeforeMutation(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsLeaseReplanAuthorityDrift(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("before\n"), 0o644))
 	runCtx := repairRunContext(t, root)
@@ -71,6 +73,7 @@ func TestApplyFixPlanRejectsLeaseReplanAuthorityDrift(t *testing.T) {
 }
 
 func TestApplyFixPlanClassifiesReviewedTransactionsWhenHeldPlannerFails(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "safe.md"), []byte("safe before\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "confirm.md"), []byte("confirm before\n"), 0o644))
@@ -114,6 +117,7 @@ func TestApplyFixPlanClassifiesReviewedTransactionsWhenHeldPlannerFails(t *testi
 }
 
 func TestApplyFixPlanReportsUnbackedActionBeforeHeldPlannerFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	action := FixAction{
 		ID: "action:unbacked-planner-failure", Check: CheckIdentifiers, Kind: "identifier_reconciliation",
@@ -135,6 +139,7 @@ func TestApplyFixPlanReportsUnbackedActionBeforeHeldPlannerFailure(t *testing.T)
 }
 
 func TestApplyFixPlanRejectsIdentifierRepairWithoutLeaseHeldRevalidation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("before\n"), 0o644))
 	action := FixAction{
@@ -154,6 +159,7 @@ func TestApplyFixPlanRejectsIdentifierRepairWithoutLeaseHeldRevalidation(t *test
 }
 
 func TestApplyFixPlanRequiresExactHeldRemapForIdentifierPlan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("before\n"), 0o644))
 	action := FixAction{
@@ -180,6 +186,7 @@ func TestApplyFixPlanRequiresExactHeldRemapForIdentifierPlan(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsLeaseReplanOperationMembershipSwap(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "safe.md"), []byte("safe before\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "confirm.md"), []byte("confirm before\n"), 0o644))
@@ -221,6 +228,7 @@ func TestApplyFixPlanRejectsLeaseReplanOperationMembershipSwap(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsMutatedLeaseReplanWithNonemptyFingerprint(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "note.md")
 	require.NoError(t, os.WriteFile(path, []byte("before\n"), 0o644))
@@ -246,6 +254,7 @@ func TestApplyFixPlanRejectsMutatedLeaseReplanWithNonemptyFingerprint(t *testing
 }
 
 func TestApplyFixPlanFinishesCleanupRecoveryAsBarrierBeforeHeldPlanner(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	cleanupPlan, _, _ := leaveCommittedRepairJournal(t, runCtx)
@@ -309,6 +318,7 @@ func TestApplyFixPlanFinishesCleanupRecoveryAsBarrierBeforeHeldPlanner(t *testin
 }
 
 func TestApplyFixPlanCleanupRecoveryBarrierFailsClosedWithoutRefreshOrPostcheck(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		opts func(*testing.T) ApplyOptions
@@ -363,6 +373,7 @@ func TestApplyFixPlanCleanupRecoveryBarrierFailsClosedWithoutRefreshOrPostcheck(
 }
 
 func TestApplyFixPlanSuppressesLeaseReplanAfterStateChangingRecovery(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	recoveryPath := filepath.Join(root, "recovery.md")
@@ -428,6 +439,7 @@ func TestApplyFixPlanSuppressesLeaseReplanAfterStateChangingRecovery(t *testing.
 }
 
 func TestApplyFixPlanCompletesPartialRecoveryPostcheckBeforeReturningCausalReplanError(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	beforeA, beforeB := []byte("a before\n"), []byte("b before\n")

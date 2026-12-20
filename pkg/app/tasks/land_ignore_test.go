@@ -11,6 +11,7 @@ import (
 // changes the ignore rules so they show up as new.
 
 func TestInPlaceRestoreKeepsFilesTheRunUnignored(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.push(".rhizome/.gitignore", "*.db\n")
 	run(t, f.host, "pull", "--quiet", "--ff-only")
@@ -29,6 +30,7 @@ func TestInPlaceRestoreKeepsFilesTheRunUnignored(t *testing.T) {
 }
 
 func TestInPlaceNeverCommitsFilesTheRunUnignored(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend\nevery: 1h\nwrites: [\"docs/**\"]\nprompt: Tend.\n")
 	f.push("docs/.gitignore", "secret.env\nbuild/\n")
 	run(t, f.host, "pull", "--quiet", "--ff-only")
@@ -57,6 +59,7 @@ func TestInPlaceNeverCommitsFilesTheRunUnignored(t *testing.T) {
 }
 
 func TestInPlaceFlagsARunThatChangesIgnoreRules(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.edits(map[string]string{".gitignore": ".rhizome/task-state/\n*.tmp\n", ".git/info/exclude": "*.bak\n", "notes/a.md": "a\n"}, nil)
 	o := f.pass()

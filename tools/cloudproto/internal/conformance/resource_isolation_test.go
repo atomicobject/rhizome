@@ -113,6 +113,7 @@ func assertApproxFloat(t *testing.T, name string, got, want float64) {
 // (RouterLimits) to prove per-Particle and per-Team isolation against noisy or
 // crash-looping neighbors.
 func TestConformance_ResourceIsolation_CrashBackoffTeamQuotasAccountingAndRouterLimits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// Part 1: Crash-looping Particle A hits exponential backoff and auto-pause

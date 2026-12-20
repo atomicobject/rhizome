@@ -49,6 +49,7 @@ func (r *indexedCoderefNoteReader) Title(path string) (string, bool) {
 }
 
 func TestBuildFileContext_IndexedCoderefReadsPersistedOccurrencesWithoutDiskScan(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	codeRel := filepath.ToSlash(filepath.Join("pkg", "worker.go"))
@@ -128,6 +129,7 @@ func TestBuildFileContext_IndexedCoderefReadsPersistedOccurrencesWithoutDiskScan
 }
 
 func TestBuildFileContext_IndexedCoderefReadUsesRequestContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -153,6 +155,7 @@ func TestBuildFileContext_IndexedCoderefReadUsesRequestContext(t *testing.T) {
 }
 
 func TestBuildFileContext_IndexedCoderefResolvesTargetedAncestorAndExpansionLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	codeRel := filepath.ToSlash(filepath.Join("pkg", "worker.go"))
@@ -217,6 +220,7 @@ func TestBuildFileContext_IndexedCoderefResolvesTargetedAncestorAndExpansionLink
 }
 
 func TestBuildFileContext_IndexedDirectoryResolvesTargetedAncestorAndExpansionLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	targetDir := filepath.Join(root, "pkg")
@@ -267,6 +271,7 @@ func TestBuildFileContext_IndexedDirectoryResolvesTargetedAncestorAndExpansionLi
 }
 
 func TestBuildFileContext_IndexedReadOnlyWithoutStoreDoesNotInventoryNotes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	codePath := filepath.Join(root, "worker.go")
 	require.NoError(t, os.WriteFile(codePath, []byte("package pkg\n"), 0o644))
@@ -285,6 +290,7 @@ func TestBuildFileContext_IndexedReadOnlyWithoutStoreDoesNotInventoryNotes(t *te
 }
 
 func TestBuildFileContext_IndexedCoderefCapMarksContextTruncated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	codeRel := "pkg/worker.go"
@@ -339,6 +345,7 @@ func TestBuildFileContext_IndexedCoderefCapMarksContextTruncated(t *testing.T) {
 }
 
 func TestBuildFileContext_IndexedLinkTargetCapMarksContextTruncated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	targetDir := filepath.Join(root, "pkg")

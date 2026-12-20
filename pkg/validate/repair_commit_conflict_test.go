@@ -12,6 +12,7 @@ import (
 )
 
 func TestRepairCommitConflictCleansOnlyOwnedMutations(t *testing.T) {
+	t.Parallel()
 	for _, conflictIndex := range []int{0, 1} {
 		t.Run(fmt.Sprint(conflictIndex), func(t *testing.T) {
 			root := t.TempDir()

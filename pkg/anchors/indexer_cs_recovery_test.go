@@ -10,6 +10,7 @@ import (
 )
 
 func TestRewriteCollectionExpressions_PreservesLineCount(t *testing.T) {
+	t.Parallel()
 	content := []byte("class A {\n  List<int> Items { get; init; } = [1,\n    2];\n}\n")
 	spans := []byteSpan{{start: strings.Index(string(content), "[1,"), end: strings.Index(string(content), "2]") + 2}}
 	rewritten, mapper, changed := rewriteCollectionExpressions(content, spans)
@@ -19,6 +20,7 @@ func TestRewriteCollectionExpressions_PreservesLineCount(t *testing.T) {
 }
 
 func TestRewriteCollectionExpressions_OnlyTouchesErrorRegions(t *testing.T) {
+	t.Parallel()
 	content := []byte("class A {\n  void M() {\n    var near = [];\n" + strings.Repeat(" ", collectionExprErrorPadding*3) + "var far = [];\n  }\n}\n")
 	start := strings.Index(string(content), "var near = []") + len("var near = ")
 	rewritten, _, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: start + 2}})
@@ -28,6 +30,7 @@ func TestRewriteCollectionExpressions_OnlyTouchesErrorRegions(t *testing.T) {
 }
 
 func TestRewriteCollectionExpressions_HandlesArgumentAndSpreadForms(t *testing.T) {
+	t.Parallel()
 	content := []byte("class A {\n  object M(object filters) {\n    return Merge(filters, [], [.. Defaults()]);\n  }\n}\n")
 	start := strings.Index(string(content), "[]")
 	end := strings.LastIndex(string(content), "]") + 1
@@ -37,6 +40,7 @@ func TestRewriteCollectionExpressions_HandlesArgumentAndSpreadForms(t *testing.T
 }
 
 func TestRewriteCollectionExpressions_DoesNotRewriteIndexers(t *testing.T) {
+	t.Parallel()
 	content := []byte("class A {\n  void M() {\n    filters.Or[0].And.Add(value);\n  }\n}\n")
 	start := strings.Index(string(content), "[0]")
 	rewritten, _, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: start + len("[0]")}})
@@ -45,6 +49,7 @@ func TestRewriteCollectionExpressions_DoesNotRewriteIndexers(t *testing.T) {
 }
 
 func TestRewriteCollectionExpressions_HandlesZeroWidthErrorSpans(t *testing.T) {
+	t.Parallel()
 	content := []byte("class A {\n  object M() {\n    return [];\n  }\n}\n")
 	start := strings.Index(string(content), "[]")
 	spans := []byteSpan{{start: start, end: start}}
@@ -54,6 +59,7 @@ func TestRewriteCollectionExpressions_HandlesZeroWidthErrorSpans(t *testing.T) {
 }
 
 func TestMergeCSharpSummaries_PrefersPrimaryAndSupplementsRecovered(t *testing.T) {
+	t.Parallel()
 	primary := FileSummary{
 		FilePath:   "a.cs",
 		Lang:       LangCs,

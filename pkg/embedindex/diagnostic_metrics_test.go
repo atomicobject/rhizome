@@ -22,6 +22,7 @@ func semanticMetricCount(c *indexingperf.Collector, name string) int64 {
 }
 
 func TestNotePlanMetricsDistinguishPositionHashReuseAndNewText(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := embsqlite.OpenNotes(context.Background(), embsqlite.File(filepath.Join(t.TempDir(), "notes.db")), embsqlite.Options{Access: embsqlite.WriteIndex, Dimensions: 2})
 	require.NoError(t, err)

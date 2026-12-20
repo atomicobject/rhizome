@@ -16,6 +16,8 @@ import (
 )
 
 func TestReplaceIntelCodeFile_ReplacesPerPath(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -85,6 +87,8 @@ func TestReplaceIntelCodeFile_ReplacesPerPath(t *testing.T) {
 }
 
 func TestRefs_NotReplacedOnParseError(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	tmp := t.TempDir()
 	store, err := Open(filepath.Join(tmp, "intel-refs-parse.db"))
@@ -121,6 +125,8 @@ func TestRefs_NotReplacedOnParseError(t *testing.T) {
 }
 
 func TestReplaceIntelDocSections_ReplacesPerPath(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-doc.db"))
 	require.NoError(t, err)
@@ -194,6 +200,8 @@ func TestReplaceIntelDocSections_ReplacesPerPath(t *testing.T) {
 }
 
 func TestReplaceIntelCodeFile_RemovesEdgesPointingToRemovedAnchors(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-incoming-edges.db"))
 	require.NoError(t, err)
@@ -241,6 +249,8 @@ func TestReplaceIntelCodeFile_RemovesEdgesPointingToRemovedAnchors(t *testing.T)
 }
 
 func TestReplaceIntelDocSections_RemovesEdgesPointingToRemovedSections(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-incoming-sections.db"))
 	require.NoError(t, err)
@@ -294,6 +304,8 @@ func TestReplaceIntelDocSections_RemovesEdgesPointingToRemovedSections(t *testin
 }
 
 func TestDeleteIntelByPath_RemovesAll(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-delete.db"))
 	require.NoError(t, err)
@@ -362,6 +374,8 @@ func TestDeleteIntelByPath_RemovesAll(t *testing.T) {
 }
 
 func TestReplaceIntelChunks_ReplacesPerOwnerID(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-chunks.db"))
 	require.NoError(t, err)
@@ -428,6 +442,8 @@ func TestReplaceIntelChunks_ReplacesPerOwnerID(t *testing.T) {
 }
 
 func TestReplaceIntelChunks_HandlesLargeKeepSet(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-chunks-large.db"))
 	require.NoError(t, err)
@@ -480,6 +496,8 @@ func TestReplaceIntelChunks_HandlesLargeKeepSet(t *testing.T) {
 }
 
 func TestIntelChunks_ReturnsAllOrderedByOwnerAndOrd(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-chunks-all.db"))
 	require.NoError(t, err)
@@ -504,6 +522,8 @@ func TestIntelChunks_ReturnsAllOrderedByOwnerAndOrd(t *testing.T) {
 }
 
 func TestReplaceIntelChunks_DedupesConflictingChunkRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-chunks-dedupe.db"))
 	require.NoError(t, err)
@@ -551,6 +571,8 @@ func TestReplaceIntelChunks_DedupesConflictingChunkRows(t *testing.T) {
 }
 
 func TestReplaceIntelChunksByFamilyPreservesOtherFamilies(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-chunks-family.db"))
 	require.NoError(t, err)
@@ -590,6 +612,8 @@ func TestReplaceIntelChunksByFamilyPreservesOtherFamilies(t *testing.T) {
 }
 
 func TestPackMetadata_GetAndSet(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "pack-meta.db"))
 	require.NoError(t, err)
@@ -631,6 +655,8 @@ func TestPackMetadata_GetAndSet(t *testing.T) {
 }
 
 func TestScopeConfigHash_GetAndSet(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "scope-hash.db"))
 	require.NoError(t, err)
@@ -661,6 +687,8 @@ func TestScopeConfigHash_GetAndSet(t *testing.T) {
 }
 
 func TestIntelNoteIndexMetaAndTouchIntelNotePaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "note-meta.db"))
 	require.NoError(t, err)
@@ -690,6 +718,8 @@ func TestIntelNoteIndexMetaAndTouchIntelNotePaths(t *testing.T) {
 }
 
 func TestNoteIndexMeta(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "note-meta.db"))
 	require.NoError(t, err)
@@ -710,6 +740,8 @@ func TestNoteIndexMeta(t *testing.T) {
 }
 
 func TestTouchNoteMtimes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "touch-note-mtime.db"))
 	require.NoError(t, err)
@@ -733,6 +765,8 @@ func TestTouchNoteMtimes(t *testing.T) {
 }
 
 func TestUpsertEmbeddings_SkipsMissingChunks(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "embeddings-missing.db"))
 	require.NoError(t, err)
@@ -775,6 +809,8 @@ func TestUpsertEmbeddings_SkipsMissingChunks(t *testing.T) {
 }
 
 func TestUpsertEmbeddings_SupportsMixedDimensionsInOneCall(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "embeddings-mixed-dims.db"))
 	require.NoError(t, err)
@@ -815,6 +851,8 @@ func TestUpsertEmbeddings_SupportsMixedDimensionsInOneCall(t *testing.T) {
 }
 
 func TestUpsertEmbeddings_BatchesBelowSQLiteVariableLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "embeddings-batch-limit.db"))
 	require.NoError(t, err)
@@ -854,6 +892,8 @@ func TestUpsertEmbeddings_BatchesBelowSQLiteVariableLimit(t *testing.T) {
 }
 
 func TestSearchEmbeddings_FindsSimilarChunks(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "search-embeddings.db"))
 	require.NoError(t, err)
@@ -944,6 +984,8 @@ func TestSearchEmbeddings_FindsSimilarChunks(t *testing.T) {
 }
 
 func TestOntologyNodeEmbeddings_AreSidecarTrackedAndSearchable(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-embeddings.db"))
 	require.NoError(t, err)
@@ -1039,6 +1081,8 @@ func TestOntologyNodeEmbeddings_AreSidecarTrackedAndSearchable(t *testing.T) {
 }
 
 func TestSearchEmbeddings_FiltersOntologyNodesByType(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-type-filter.db"))
 	require.NoError(t, err)
@@ -1103,6 +1147,8 @@ func TestSearchEmbeddings_FiltersOntologyNodesByType(t *testing.T) {
 }
 
 func TestOntologyNodes_PersistLocatorFieldsAndLookupByFragment(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-locators.db"))
 	require.NoError(t, err)
@@ -1142,6 +1188,8 @@ func TestOntologyNodes_PersistLocatorFieldsAndLookupByFragment(t *testing.T) {
 }
 
 func TestReplaceOntologySnapshot_ClearsOntologyNodeCatalog(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-snapshot.db"))
 	require.NoError(t, err)
@@ -1226,6 +1274,8 @@ func TestReplaceOntologySnapshot_ClearsOntologyNodeCatalog(t *testing.T) {
 }
 
 func TestResetDomain_DropsOntologyNodeTables(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "reset-ontology-nodes.db"))
 	require.NoError(t, err)
@@ -1285,6 +1335,8 @@ func TestResetDomain_DropsOntologyNodeTables(t *testing.T) {
 }
 
 func TestReplaceOntologyNodeReadModel_ReplacesNodeScopedFieldValues(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-field-values.db"))
 	require.NoError(t, err)
@@ -1360,6 +1412,8 @@ func TestReplaceOntologyNodeReadModel_ReplacesNodeScopedFieldValues(t *testing.T
 }
 
 func TestOntologyNodesByTypePlan_FiltersAndSortsFieldValues(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-query-plan.db"))
 	require.NoError(t, err)
@@ -1397,6 +1451,8 @@ func TestOntologyNodesByTypePlan_FiltersAndSortsFieldValues(t *testing.T) {
 }
 
 func TestOntologyNodesByTypePlan_MultiTypeINQuery(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-query-plan-multi-type.db"))
 	require.NoError(t, err)
@@ -1445,6 +1501,8 @@ func TestOntologyNodesByTypePlan_MultiTypeINQuery(t *testing.T) {
 }
 
 func TestOntologyNodesByTypePlan_SortDeduplicatesRepeatedFieldRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-query-plan-duplicate-sort.db"))
 	require.NoError(t, err)
@@ -1476,6 +1534,8 @@ func TestOntologyNodesByTypePlan_SortDeduplicatesRepeatedFieldRows(t *testing.T)
 }
 
 func TestOntologyNodesByTypePlan_UsesIndexedFieldPredicateAtScale(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-query-plan-scale.db"))
 	require.NoError(t, err)
@@ -1550,6 +1610,8 @@ func TestOntologyNodesByTypePlan_UsesIndexedFieldPredicateAtScale(t *testing.T) 
 }
 
 func TestOntologyNodesByTypePlan_ExistsRequiresNonEmptyValueAndUsesIndex(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-query-plan-exists.db"))
 	require.NoError(t, err)
@@ -1591,6 +1653,8 @@ func TestOntologyNodesByTypePlan_ExistsRequiresNonEmptyValueAndUsesIndex(t *test
 }
 
 func TestOntologyNodesByTypePlan_ErrorsOnEmptyPredicateValues(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-query-plan-empty-vals.db"))
 	require.NoError(t, err)
@@ -1622,6 +1686,8 @@ func TestOntologyNodesByTypePlan_ErrorsOnEmptyPredicateValues(t *testing.T) {
 // from the matching partial index. One sub-test per (column, partial index)
 // pair; we only EXPLAIN the SQL shape, not run it against synthetic scale data.
 func TestOntologyNodesByTypePlan_TypedPredicatesUsePartialIndexes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-typed-predicate-explain.db"))
 	require.NoError(t, err)
@@ -1661,6 +1727,8 @@ func TestOntologyNodesByTypePlan_TypedPredicatesUsePartialIndexes(t *testing.T) 
 }
 
 func TestOntologyNodesByTypePlan_RequiresPositiveLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-query-plan-limit.db"))
 	require.NoError(t, err)
@@ -1677,6 +1745,8 @@ func TestOntologyNodesByTypePlan_RequiresPositiveLimit(t *testing.T) {
 }
 
 func TestOntologyNodeFieldValuesByNodeIDs_DoesNotMutateCallerFieldNames(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-field-values-fieldnames.db"))
 	require.NoError(t, err)
@@ -1707,6 +1777,8 @@ func TestOntologyNodeFieldValuesByNodeIDs_DoesNotMutateCallerFieldNames(t *testi
 }
 
 func TestReplaceOntologyNodeReadModel_SkipsInvalidFieldRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-field-rows-counter.db"))
 	require.NoError(t, err)
@@ -1738,6 +1810,8 @@ func TestReplaceOntologyNodeReadModel_SkipsInvalidFieldRows(t *testing.T) {
 }
 
 func TestReplaceOntologyNodeReadModel_FullReplaceClearsEmptyBuild(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-full-replace-empty.db"))
 	require.NoError(t, err)
@@ -1793,6 +1867,8 @@ func readExplainPlan(t *testing.T, rows *sql.Rows) string {
 }
 
 func TestSearchEmbeddings_MigratesAndSyncsVecMirror(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "search-vec-mirror.db"))
 	require.NoError(t, err)
@@ -1832,6 +1908,8 @@ func TestSearchEmbeddings_MigratesAndSyncsVecMirror(t *testing.T) {
 }
 
 func TestSearchEmbeddings_UsesVecMirrorAsSourceOfTruth(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "search-vec-source.db"))
 	require.NoError(t, err)
@@ -1875,6 +1953,8 @@ func TestSearchEmbeddings_UsesVecMirrorAsSourceOfTruth(t *testing.T) {
 }
 
 func TestSearchEmbeddings_RequiresCurrentEmbeddingMetadata(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "search-vec-no-intel-join.db"))
 	require.NoError(t, err)
@@ -1909,6 +1989,8 @@ func TestSearchEmbeddings_RequiresCurrentEmbeddingMetadata(t *testing.T) {
 }
 
 func TestSearchEmbeddings_CascadeDeletesEmbeddings(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "cascade.db"))
 	require.NoError(t, err)
@@ -1945,6 +2027,8 @@ func TestSearchEmbeddings_CascadeDeletesEmbeddings(t *testing.T) {
 }
 
 func TestIntelAnchorIDsByGoMethodNameInPkg_MatchesFunctionsAndMethods(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "go-symbol-lookup.db"))
 	require.NoError(t, err)
@@ -2006,6 +2090,8 @@ func TestIntelAnchorIDsByGoMethodNameInPkg_MatchesFunctionsAndMethods(t *testing
 }
 
 func TestIntelAnchorsByFQNsLimited_ReturnsSuffixMatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-fqn-limited.db"))
 	require.NoError(t, err)
@@ -2055,6 +2141,8 @@ func TestIntelAnchorsByFQNsLimited_ReturnsSuffixMatches(t *testing.T) {
 }
 
 func TestIntelAnchorIDsByFQNsAndLang_ExactAndSuffixMatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-fqn-ids.db"))
 	require.NoError(t, err)
@@ -2084,6 +2172,8 @@ func TestIntelAnchorIDsByFQNsAndLang_ExactAndSuffixMatches(t *testing.T) {
 }
 
 func TestIntelAnchorIDsByFQNsAndLang_BatchesExactAndSuffixLookups(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-fqn-batch.db"))
 	require.NoError(t, err)
@@ -2128,6 +2218,8 @@ func seedSymbolForAnchor(ctx context.Context, store *Store, anchor codeanchor.In
 }
 
 func TestCallAnchorsByPaths_ReturnsCalleesWithLimits(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "call-anchors.db"))
 	require.NoError(t, err)
@@ -2207,6 +2299,8 @@ func TestCallAnchorsByPaths_ReturnsCalleesWithLimits(t *testing.T) {
 }
 
 func TestCallEdgeSuffixSeedsByLangs_ReturnsAuthoritativeAnchorSeeds(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "call-edge-suffix-seeds.db"))
 	require.NoError(t, err)
@@ -2246,6 +2340,8 @@ func TestCallEdgeSuffixSeedsByLangs_ReturnsAuthoritativeAnchorSeeds(t *testing.T
 }
 
 func TestIntelAnchorsByPaths_GroupsByNormalizedPath(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel-anchors-by-paths.db"))
 	require.NoError(t, err)
@@ -2282,6 +2378,8 @@ func TestIntelAnchorsByPaths_GroupsByNormalizedPath(t *testing.T) {
 }
 
 func TestCallAnchorsByCallerIDs_ReturnsCalleesForCaller(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "call-anchors-by-caller.db"))
 	require.NoError(t, err)
@@ -2340,6 +2438,8 @@ func TestCallAnchorsByCallerIDs_ReturnsCalleesForCaller(t *testing.T) {
 }
 
 func TestCallerAnchorsByCalleeIDs_ReturnsCallers(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "caller-anchors.db"))
 	require.NoError(t, err)
@@ -2376,6 +2476,8 @@ func TestCallerAnchorsByCalleeIDs_ReturnsCallers(t *testing.T) {
 }
 
 func TestGraphDocCodeEdges_ReturnsAllCodeToCodeEdgeKinds(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-code-edges.db"))
 	require.NoError(t, err)
@@ -2467,6 +2569,8 @@ func TestGraphDocCodeEdges_ReturnsAllCodeToCodeEdgeKinds(t *testing.T) {
 }
 
 func TestModuleAnchorIDsByModuleSuffix(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "suffix.db"))
 	require.NoError(t, err)
@@ -2525,6 +2629,8 @@ func TestModuleAnchorIDsByModuleSuffix(t *testing.T) {
 }
 
 func TestModuleAnchorIDsByModuleSuffix_EdgeCases(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "suffix-edge.db"))
 	require.NoError(t, err)
@@ -2561,6 +2667,8 @@ func TestModuleAnchorIDsByModuleSuffix_EdgeCases(t *testing.T) {
 }
 
 func TestUpsertIntelCallEdgesForPath_DeletesTypeRefEdges(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "type_ref_delete.db"))
 	require.NoError(t, err)
@@ -2609,6 +2717,8 @@ func TestUpsertIntelCallEdgesForPath_DeletesTypeRefEdges(t *testing.T) {
 }
 
 func TestCallEdgesStaleLifecycle(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "call_edges_stale.db"))
 	require.NoError(t, err)

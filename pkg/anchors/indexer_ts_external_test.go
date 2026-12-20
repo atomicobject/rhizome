@@ -12,6 +12,7 @@ import (
 )
 
 func TestTSIndexer_ExtractsExternalESMEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "src", "external.ts")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -55,6 +56,7 @@ export function run(value: ReactNode) {
 }
 
 func TestTSIndexer_ExtractsEnumerableCommonJSEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "external.cjs")
 	content := []byte(`
@@ -78,6 +80,7 @@ function run() { memo(); React.createElement("div"); createClient(); return new 
 }
 
 func TestTSIndexer_NodeBuiltinImportsPreserveSyntaxWithRuntimeIdentity(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "builtins.ts")
 	content := []byte(`
@@ -105,6 +108,7 @@ function run() { pathDefault.join("a", "b"); readFile("x"); os.platform(); crypt
 }
 
 func TestTSIndexer_TypeOnlyAndValueImportsShareCanonicalRawTarget(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	indexer := NewTSIndexerWithRoot(root)
 	typePath := filepath.Join(root, "type-use.ts")
@@ -128,6 +132,7 @@ func TestTSIndexer_TypeOnlyAndValueImportsShareCanonicalRawTarget(t *testing.T) 
 }
 
 func TestTSIndexer_DefaultUseSharesImportTargetAndStaysSeparateFromNamedExport(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	indexer := NewTSIndexerWithRoot(root)
 	defaultPath := filepath.Join(root, "default.ts")
@@ -154,6 +159,7 @@ func TestTSIndexer_DefaultUseSharesImportTargetAndStaysSeparateFromNamedExport(t
 }
 
 func TestTSIndexer_TypeAndDefaultImportsFromSameModuleDoNotCrossBind(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "markdown.tsx")
 	content := []byte(`
@@ -185,6 +191,7 @@ export function Pane() { return <ReactMarkdown components={components}>body</Rea
 }
 
 func TestTSIndexer_ExtractsEachCommonJSDeclaratorOnce(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"dependencies":{"alpha-lib":"^1.0.0","beta-lib":"^2.0.0"}}`), 0o644))
 	path := filepath.Join(root, "multi.cjs")
@@ -205,6 +212,7 @@ function run() { alpha(); beta(); }
 }
 
 func TestTSIndexer_ExternalEvidencePreservesLocalPrecedenceAndUnknowns(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "packages", "local", "src"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "app", "src"), 0o755))
@@ -222,6 +230,7 @@ func TestTSIndexer_ExternalEvidencePreservesLocalPrecedenceAndUnknowns(t *testin
 }
 
 func TestTSIndexer_ExtractsCuratedRuntimeGlobalEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "globals.js")
 	content := []byte(`function run(url) { console.log(JSON.stringify(url)); fetch(url); return new URL(url); }`)
@@ -235,6 +244,7 @@ func TestTSIndexer_ExtractsCuratedRuntimeGlobalEvidence(t *testing.T) {
 }
 
 func TestTSIndexer_ShadowedRuntimeGlobalRemainsUnknown(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "shadowed.js")
 	content := []byte(`function run(URL) { return new URL("local"); }`)
@@ -247,6 +257,7 @@ func TestTSIndexer_ShadowedRuntimeGlobalRemainsUnknown(t *testing.T) {
 }
 
 func TestTSIndexer_ParameterDefaultRuntimeGlobalIsNotShadowed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "default.ts")
 	content := []byte(`function run(response = fetch("/api"), fetch = localFetch) { return response; }`)

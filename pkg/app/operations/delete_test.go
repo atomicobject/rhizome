@@ -12,6 +12,7 @@ import (
 )
 
 func TestDeleteNote(t *testing.T) {
+	t.Parallel()
 	t.Run("Successful delete note", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		notePath := filepath.Join(tmpDir, "note.md")

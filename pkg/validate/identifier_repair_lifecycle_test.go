@@ -14,6 +14,7 @@ import (
 )
 
 func TestIdentifierRepairAdapterAllowsClosedEffortInboundBrokenLinkRepair(t *testing.T) {
+	t.Parallel()
 	const closedPath = "efforts/closed.md"
 	const closedContent = "---\ntype: EffortNote\nstatus: complete\n---\n# Closed\n[[specs/SPEC-0001-loser]]\n"
 	fixture := buildIdentifierRepairAdapterFixtureWithFiles(t, map[string]string{
@@ -43,6 +44,7 @@ func TestIdentifierRepairAdapterAllowsClosedEffortInboundBrokenLinkRepair(t *tes
 }
 
 func TestIdentifierRepairAdapterAllowsClosedEffortRekeyAndRenameWithHistoricalAuthority(t *testing.T) {
+	t.Parallel()
 	fixture := buildClosedEffortIdentifierRepairFixture(t, false)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -83,6 +85,7 @@ func TestIdentifierRepairAdapterAllowsClosedEffortRekeyAndRenameWithHistoricalAu
 }
 
 func TestIdentifierRepairAdapterKeepsMixedClosedEffortLinkAndIdentifierWriteProtected(t *testing.T) {
+	t.Parallel()
 	fixture := buildClosedEffortIdentifierRepairFixture(t, true)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)

@@ -59,6 +59,7 @@ func newTSRelationshipFixture(t *testing.T) (string, *TSIndexer) {
 }
 
 func TestTSIndexer_ModuleSyntaxRelationships(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	sideEffectPath := writeTSRelationshipFixture(t, root, "src/register.ts", `globalThis.registered = true`)
 	toolsPath := writeTSRelationshipFixture(t, root, "src/tools.ts", `export function dynamicWork() {}
@@ -99,6 +100,7 @@ export function destructuredWork() {}`)
 }
 
 func TestTSIndexer_ChainedBarrelRelationships(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/leaf.ts", `
 export function original() {}
@@ -143,6 +145,7 @@ func countTSRelationshipCalls(summary FileSummary, pkg, name string) int {
 }
 
 func TestTSIndexer_BarrelCyclesAndAmbiguityStayUnresolved(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/cycle-a.ts", `export * from "./cycle-b"`)
 	writeTSRelationshipFixture(t, root, "src/cycle-b.ts", `export * from "./cycle-a"`)
@@ -165,6 +168,7 @@ duplicate();
 }
 
 func TestTSIndexer_BarrelCacheRevalidatesChangedDependencies(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	leaf := writeTSRelationshipFixture(t, root, "src/leaf.ts", `export function first() {}`)
 	writeTSRelationshipFixture(t, root, "src/barrel.ts", `export * from "./leaf"`)
@@ -185,6 +189,7 @@ secondName();
 }
 
 func TestTSIndexer_BarrelCacheInvalidatesWithPackageMetadata(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	packageJSON := writeTSRelationshipFixture(t, root, "packages/library/package.json", `{"name":"@fixture/library","exports":"./src/first.ts"}`)
 	writeTSRelationshipFixture(t, root, "packages/library/src/first.ts", `export function work() {}`)
@@ -203,6 +208,7 @@ func TestTSIndexer_BarrelCacheInvalidatesWithPackageMetadata(t *testing.T) {
 }
 
 func TestTSIndexer_BarrelCacheInvalidatesWithTSConfigMetadata(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	tsconfig := writeTSRelationshipFixture(t, root, "tsconfig.json", `{"compilerOptions":{"baseUrl":".","paths":{"@leaf":["src/first.ts"]}}}`)
 	writeTSRelationshipFixture(t, root, "src/first.ts", `export function work() {}`)
@@ -221,6 +227,7 @@ func TestTSIndexer_BarrelCacheInvalidatesWithTSConfigMetadata(t *testing.T) {
 }
 
 func TestTSIndexer_FailedBarrelResolutionRetriesAfterTargetCreation(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/barrel.ts", `export * from "./late"`)
 	writeTSRelationshipFixture(t, root, "src/use.ts", `import { work } from "./barrel"; work();`)
@@ -234,6 +241,7 @@ func TestTSIndexer_FailedBarrelResolutionRetriesAfterTargetCreation(t *testing.T
 }
 
 func TestTSIndexer_CompoundCallableCandidates(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/candidates.ts", `
 export function override() {}
@@ -265,6 +273,7 @@ export function run(enabled: boolean) {
 }
 
 func TestTSIndexer_NamespaceBarrelRelationship(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/leaf.ts", `export function original() {}`)
 	writeTSRelationshipFixture(t, root, "src/namespace.ts", `export * as tools from "./leaf"`)
@@ -280,6 +289,7 @@ tools.original();
 }
 
 func TestTSIndexer_ImportedMembersAndUnknownReceivers(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/client.ts", `
 export default function createClient() {}
@@ -303,6 +313,7 @@ export function run(unknownClient: { save(): void }) {
 }
 
 func TestTSIndexer_ScopedLexicalCallablesAndDuplicateNames(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/use.ts", `
 export function lifecycle() {
@@ -355,6 +366,7 @@ export function ambiguous(flag: boolean) {
 }
 
 func TestTSIndexer_StaticClassMethodRelationships(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/errors.ts", `
 export class IntegrationSetupError extends Error {
@@ -375,6 +387,7 @@ IntegrationSetupError.from("database-clone", new Error());
 }
 
 func TestTSIndexer_LexicalCallableAliasKeepsOnlyKnownFallbacks(t *testing.T) {
+	t.Parallel()
 	root, idx := newTSRelationshipFixture(t)
 	writeTSRelationshipFixture(t, root, "src/auth.ts", `export function createAuth() {}`)
 	writeTSRelationshipFixture(t, root, "src/use.ts", `
@@ -392,6 +405,7 @@ export function buildApp(options: { createAuth?: typeof createAuth }) {
 }
 
 func TestTSIndexer_WorkspaceValueRelationshipsPreferRuntimeExport(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSRelationshipFixture(t, root, "packages/library/package.json", `{
 		"name":"@fixture/library",

@@ -10,6 +10,7 @@ import (
 )
 
 func TestResolveCodeRootsAcceptsAbsoluteVaultAndSymlinkAliases(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "vault")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "pkg"), 0o755))

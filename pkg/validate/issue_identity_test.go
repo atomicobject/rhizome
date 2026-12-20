@@ -8,6 +8,7 @@ import (
 )
 
 func TestStableIssueKeyIgnoresJSONObjectOrdering(t *testing.T) {
+	t.Parallel()
 	left := Issue{
 		Code:   "duplicate_preferred_identifier",
 		Path:   "docs/specs/one.md",
@@ -27,6 +28,7 @@ func TestStableIssueKeyIgnoresJSONObjectOrdering(t *testing.T) {
 }
 
 func TestStableIssueKeyExcludesPresentationAndNormalizesPaths(t *testing.T) {
+	t.Parallel()
 	left := Issue{
 		Code:    "broken_note_link",
 		Path:    "docs\\specs\\one.md",
@@ -49,6 +51,7 @@ func TestStableIssueKeyExcludesPresentationAndNormalizesPaths(t *testing.T) {
 }
 
 func TestStableActionKeyExcludesPresentationFields(t *testing.T) {
+	t.Parallel()
 	left := FixAction{
 		Check:         CheckBrokenLinks,
 		IssueCode:     "broken_note_link",
@@ -81,6 +84,7 @@ func TestStableActionKeyExcludesPresentationFields(t *testing.T) {
 }
 
 func TestSourceHashUsesRawBytes(t *testing.T) {
+	t.Parallel()
 	lf := SourceHash([]byte("# Note\nbody\n"))
 	crlf := SourceHash([]byte("# Note\r\nbody\r\n"))
 

@@ -9,6 +9,8 @@ import (
 )
 
 func TestOpen_UpgradesV63WithOntologyAssessmentFlags(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ontology-assessment-flags-v64.db")
 	store, err := Open(path)
@@ -55,6 +57,8 @@ func TestOpen_UpgradesV63WithOntologyAssessmentFlags(t *testing.T) {
 }
 
 func TestOntologyAssessmentFlagsScansEveryRow(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "flags.db"))
 	require.NoError(t, err)

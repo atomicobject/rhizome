@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { e2eBinary } from "./run-e2e-binary.mjs";
+
 const repoRoot = process.env.RHIZOME_REPO_ROOT;
 
 const port = process.env.RHIZOME_E2E_PORT;
@@ -73,47 +75,31 @@ for (const note of fs.readdirSync(groupNotes, { recursive: true })) {
   }
 }
 
-const goEnv = {
-  GOCACHE: process.env.GOCACHE || path.join(repoRoot, ".gocache"),
-  GOMODCACHE: process.env.GOMODCACHE || path.join(repoRoot, ".gomodcache"),
-  GOTMPDIR: process.env.GOTMPDIR || path.join(repoRoot, ".gotmp"),
+// Rhizome keeps per-user settings, such as the Agent page's, under HOME. The
+// server gets a throwaway one so the suite never rewrites the person's own.
+const serverEnv = {
+  HOME: fs.mkdtempSync(path.join(os.tmpdir(), "rhizome-web-e2e-home-")),
   RZM_SKIP_REPO_DELEGATE: "1",
 };
 
-for (const dir of Object.values(goEnv)) {
-  fs.mkdirSync(dir, { recursive: true });
-}
-
-// Rhizome keeps per-user settings, such as the Agent page's, under HOME. The
-// server gets a throwaway one so the suite never rewrites the person's own;
-// the Go tool keeps reading its real environment file and GOPATH.
-const goTool = (name) => spawnSync("go", ["env", name], { encoding: "utf8" }).stdout.trim();
-
-const serverEnv = {
-  GOENV: goTool("GOENV"),
-  GOPATH: goTool("GOPATH"),
-  HOME: fs.mkdtempSync(path.join(os.tmpdir(), "rhizome-web-e2e-home-")),
-};
-
 const run = (cmd, args, cwd = repoRoot, env = {}) => {
-  const result = spawnSync(cmd, args, {
-    cwd,
-    env: { ...process.env, ...goEnv, ...env },
-    stdio: "inherit",
-  });
+  const result = spawnSync(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: "inherit" });
 
-  if (result.status !== 0) {
-    process.exit(result.status ?? 1);
-  }
+  if (result.error) throw result.error;
+
+  if (result.status !== 0) process.exit(result.status ?? 1);
 };
 
-run("npm", ["run", "build"], path.join(repoRoot, "web"));
+if (!process.env.RHIZOME_E2E_SKIP_WEB_BUILD)
+  run("npm", ["run", "build"], path.join(repoRoot, "web"));
 
-run("go", ["run", ".", "index", "--vault", fixtureRoot], repoRoot, serverEnv);
+const rzm = e2eBinary(repoRoot, `${fixtureRoot}-rzm`);
+
+run(rzm, ["index", "--vault", fixtureRoot], repoRoot, serverEnv);
 
 run(
-  "go",
-  ["run", ".", "serve", "--host", "127.0.0.1", "--port", port, "--vault", fixtureRoot],
+  rzm,
+  ["serve", "--host", "127.0.0.1", "--port", port, "--vault", fixtureRoot],
   repoRoot,
   serverEnv,
 );

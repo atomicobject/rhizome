@@ -31,6 +31,7 @@ func requireUpToDate(t *testing.T, root string) {
 }
 
 func TestFirstRunInstallsAnOptionalAddonListedInAddons(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 
 	plan, err := Plan(RunOptions{Dir: root, Workflow: "agentic-engineering", Addons: "action-items,compounding", Search: "off"})
@@ -54,6 +55,7 @@ func TestFirstRunInstallsAnOptionalAddonListedInAddons(t *testing.T) {
 }
 
 func TestOptionalAddonIsNotADefault(t *testing.T) {
+	t.Parallel()
 	registry, err := loadStarterTemplateMetadataRegistry()
 	require.NoError(t, err)
 	require.True(t, registry[templateCompounding].OptionalAddon)
@@ -75,6 +77,7 @@ func addonMenuNumber(t *testing.T, id string) string {
 }
 
 func TestFirstRunSettingsTurnOnAnOptionalAddonAndItsHooks(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 	n := addonMenuNumber(t, templateCompounding)
 
@@ -93,6 +96,7 @@ func TestFirstRunSettingsTurnOnAnOptionalAddonAndItsHooks(t *testing.T) {
 }
 
 func TestFirstRunSettingsCanTurnOffAnAddonListedInAddons(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 	n := addonMenuNumber(t, templateCompounding)
 
@@ -107,6 +111,7 @@ func TestFirstRunSettingsCanTurnOffAnAddonListedInAddons(t *testing.T) {
 }
 
 func TestFirstRunSettingsWorkflowChangeKeepsAddonsNone(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 
 	// No key, e, 4 for the workflow, 1 picks Agentic Engineering, Enter
@@ -122,6 +127,7 @@ func TestFirstRunSettingsWorkflowChangeKeepsAddonsNone(t *testing.T) {
 }
 
 func TestRerunSettingsAddAnAddonAndKeepHooksOff(t *testing.T) {
+	t.Parallel()
 	root := rerunRepo(t)
 	n := addonMenuNumber(t, templateCompounding)
 
@@ -140,6 +146,7 @@ func TestRerunSettingsAddAnAddonAndKeepHooksOff(t *testing.T) {
 }
 
 func TestAddAndRemoveAddonsChangeOnlyTheNamedAddon(t *testing.T) {
+	t.Parallel()
 	root := rerunRepo(t)
 	require.FileExists(t, actionItemsOntology(root))
 
@@ -180,6 +187,7 @@ func TestAddAndRemoveAddonsChangeOnlyTheNamedAddon(t *testing.T) {
 }
 
 func TestRemoveAddonDropsAnAddonListedAmongTheWorkflows(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{Templates: []string{templateAgenticEngineering, templateActionItems}})
 	_, err := runInit(t, RunOptions{Dir: root})
@@ -196,6 +204,7 @@ func TestRemoveAddonDropsAnAddonListedAmongTheWorkflows(t *testing.T) {
 }
 
 func TestAddingAnAddonDoesNotTurnOnUnrecordedDefaults(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{Templates: []string{templateAgenticEngineering}})
 
@@ -211,6 +220,7 @@ func TestAddingAnAddonDoesNotTurnOnUnrecordedDefaults(t *testing.T) {
 }
 
 func TestSettingsWorkflowChangeKeepsAnAddedAddon(t *testing.T) {
+	t.Parallel()
 	root := rerunRepo(t)
 	_, err := runInit(t, RunOptions{Dir: root, AddAddon: templateCompounding})
 	require.NoError(t, err)
@@ -229,6 +239,7 @@ func TestSettingsWorkflowChangeKeepsAnAddedAddon(t *testing.T) {
 }
 
 func TestAddAddonRefusesAnEjectedAddonAndUnknownIDs(t *testing.T) {
+	t.Parallel()
 	root := rerunRepo(t)
 	_, err := runInit(t, RunOptions{Dir: root, AddAddon: templateCompounding})
 	require.NoError(t, err)

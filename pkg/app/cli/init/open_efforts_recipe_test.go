@@ -15,6 +15,7 @@ import (
 )
 
 func TestOpenEffortsRecipeIncludesBothFormsAndPagesOldestFirst(t *testing.T) {
+	t.Parallel()
 	notes := map[string]string{}
 	base := time.Date(2026, 9, 7, 10, 0, 0, 0, time.UTC)
 	for i := range 101 {

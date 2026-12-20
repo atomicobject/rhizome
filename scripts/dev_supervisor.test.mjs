@@ -90,7 +90,7 @@ setInterval(() => {}, 1000);
   const child = spawn(process.execPath, [fileURLToPath(new URL("./dev_supervisor.mjs", import.meta.url))], {
     cwd: root,
     env: { ...process.env, RZM_DEV_REPO_ROOT: root, RZM_DEV_BINARY: backend, RZM_DEV_WEB_DIR: root,
-      RZM_DEV_SKIP_VITE: "0", RZM_DEV_PORT: "", PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}` },
+      RZM_DEV_SKIP_VITE: "0", RZM_DEV_PORT: "", RZM_DEV_RESTART_POLL_MS: "50", PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}` },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const events = [];
@@ -154,6 +154,7 @@ test("a failed crash replacement does not terminate the supervisor", processFixt
   const first = await fixture.waitFor((e) => e.kind === "backend" && e.count === 1);
   await fixture.waitFor((e) => e.kind === "vite" && e.origin === first.origin);
   process.kill(first.pid, "SIGTERM");
+  await fixture.waitFor((e) => e.kind === "log" && e.line.includes("backend exited before it was ready"));
   const replacement = await fixture.waitFor((e) => e.kind === "backend" && e.count === 3);
   await fixture.waitFor((e) => e.kind === "vite" && e.origin === replacement.origin);
   assert.equal(fixture.child.exitCode, null);

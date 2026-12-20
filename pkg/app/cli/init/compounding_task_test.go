@@ -16,6 +16,7 @@ import (
 // The compounding add-on installs its mining task as a module task that the
 // task loader accepts (SPEC-0124 US8).
 func TestCompoundingInstallsTheMineTask(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
 	_, err := runInit(t, RunOptions{Dir: root, AddAddon: templateCompounding})
@@ -37,6 +38,7 @@ func TestCompoundingInstallsTheMineTask(t *testing.T) {
 // The mining task's prompt mines in task mode with a fixed budget, then
 // reports.
 func TestCompoundingMineTaskPromptMinesInTaskModeThenReports(t *testing.T) {
+	t.Parallel()
 	const source = "templates/starters/compounding/module/tasks/mine.yml"
 	data, err := agentHelperTemplates.ReadFile(source)
 	require.NoError(t, err)
@@ -49,6 +51,7 @@ func TestCompoundingMineTaskPromptMinesInTaskModeThenReports(t *testing.T) {
 // The run's final message renders as Markdown on the Tasks page, so it links
 // to the workspace.
 func TestCompoundingMineTaskPromptLinksToTheWorkspace(t *testing.T) {
+	t.Parallel()
 	data, err := agentHelperTemplates.ReadFile("templates/starters/compounding/module/tasks/mine.yml")
 	require.NoError(t, err)
 	def, err := taskdef.ParseDefinition(".rhizome/modules/compounding/tasks/mine.yml", data)
@@ -59,6 +62,7 @@ func TestCompoundingMineTaskPromptLinksToTheWorkspace(t *testing.T) {
 // The workspace ships one action per workspace.mjs operation, each running
 // that operation, and its two custom views (SPEC-0124 US9).
 func TestCompoundingTemplateShipsTheWorkspaceActionsAndViews(t *testing.T) {
+	t.Parallel()
 	const module = "templates/starters/compounding/module/"
 	for _, op := range []string{"recommendations", "item", "prompt", "dismiss", "hide", "health", "shards-check"} {
 		data, err := agentHelperTemplates.ReadFile(module + "actions/" + op + ".yaml")

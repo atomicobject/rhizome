@@ -70,6 +70,8 @@ func derivedRowDump(t *testing.T, ctx context.Context, store *Store) []string {
 }
 
 func TestApplyNoteMetadataDeltaSourceTouchesUpdateOnlyFreshnessColumns(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := touchTestStore(t)
 	state := seedTouchMetadata(t, ctx, store)
@@ -101,6 +103,8 @@ func TestApplyNoteMetadataDeltaSourceTouchesUpdateOnlyFreshnessColumns(t *testin
 }
 
 func TestApplyNoteMetadataDeltaSourceTouchesRejectRewrittenPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := touchTestStore(t)
 	state := seedTouchMetadata(t, ctx, store)
@@ -121,6 +125,8 @@ func TestApplyNoteMetadataDeltaSourceTouchesRejectRewrittenPaths(t *testing.T) {
 }
 
 func TestApplyNoteMetadataDeltaSourceTouchesIgnoreMissingPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := touchTestStore(t)
 	state := seedTouchMetadata(t, ctx, store)
@@ -135,6 +141,8 @@ func TestApplyNoteMetadataDeltaSourceTouchesIgnoreMissingPaths(t *testing.T) {
 }
 
 func TestPureSourceTouchDeltaCoversEveryNoteMetadataDeltaField(t *testing.T) {
+	t.Parallel()
+
 	typ := reflect.TypeOf(NoteMetadataDelta{})
 	var got []string
 	for i := 0; i < typ.NumField(); i++ {
@@ -159,6 +167,8 @@ func TestPureSourceTouchDeltaCoversEveryNoteMetadataDeltaField(t *testing.T) {
 }
 
 func TestApplyNoteMetadataDeltaPureSourceTouchPreservesValidOntologyReadinessProof(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
@@ -248,6 +258,8 @@ func TestApplyNoteMetadataDeltaPureSourceTouchPreservesValidOntologyReadinessPro
 }
 
 func TestApplyNoteMetadataDeltaPureSourceTouchFailsClosedIfTriggerMissing(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
@@ -269,6 +281,8 @@ func TestApplyNoteMetadataDeltaPureSourceTouchFailsClosedIfTriggerMissing(t *tes
 }
 
 func TestApplyNoteMetadataDeltaImpureDeltasClearOntologyReadinessProof(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	cases := []struct {
 		name   string
@@ -334,6 +348,8 @@ func TestApplyNoteMetadataDeltaImpureDeltasClearOntologyReadinessProof(t *testin
 }
 
 func TestApplyNoteMetadataDeltaPureSourceTouchRecoveryAndInvalidProofGates(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 
 	t.Run("missing_prior_proof_is_not_synthesized", func(t *testing.T) {
@@ -469,6 +485,8 @@ func TestApplyNoteMetadataDeltaPureSourceTouchRecoveryAndInvalidProofGates(t *te
 }
 
 func TestApplyNoteMetadataDeltaPureSourceTouchConcurrentReadersAndInvalidation(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, ontDelta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, ontDelta))

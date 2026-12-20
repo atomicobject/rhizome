@@ -24,6 +24,7 @@ import (
 )
 
 func TestInstalledStarterAutomaticallyReachesReady(t *testing.T) {
+	t.Parallel()
 	for _, populated := range []bool{false, true} {
 		t.Run(fmt.Sprintf("populated=%t", populated), func(t *testing.T) {
 			testInstalledStarterReadiness(t, populated, false)
@@ -32,6 +33,7 @@ func TestInstalledStarterAutomaticallyReachesReady(t *testing.T) {
 }
 
 func TestInstalledStarterAcceptsLinkedGuidance(t *testing.T) {
+	t.Parallel()
 	testInstalledStarterReadiness(t, false, true)
 }
 

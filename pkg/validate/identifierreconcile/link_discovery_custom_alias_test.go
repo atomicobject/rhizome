@@ -12,6 +12,7 @@ import (
 )
 
 func TestDiscoverIdentifierLinksIndexesConstructorSealedUndeclaredAliasField(t *testing.T) {
+	t.Parallel()
 	root := customAliasDiscoveryFixture(t, map[string]string{
 		"specs/loser.md":   "---\nid: SPEC-0099\nlegacy_ids: [OLD-CUSTOM]\n---\n",
 		"notes/inbound.md": "[[OLD-CUSTOM|OLD-CUSTOM]]\n",
@@ -39,6 +40,7 @@ func TestDiscoverIdentifierLinksIndexesConstructorSealedUndeclaredAliasField(t *
 }
 
 func TestDiscoverIdentifierLinksPreservesAmbiguousUndeclaredAliasClaimants(t *testing.T) {
+	t.Parallel()
 	root := customAliasDiscoveryFixture(t, map[string]string{
 		"specs/loser.md":   "---\nid: SPEC-0099\nlegacy_ids: [SHARED-CUSTOM]\n---\n",
 		"specs/keeper.md":  "---\nid: SPEC-0001\nlegacy_ids: [SHARED-CUSTOM]\n---\n",

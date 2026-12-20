@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import { fileFocusGraph, mergeFileNotes } from "./fileFocusGraph";
 import type { GraphResponse } from "../api/types";

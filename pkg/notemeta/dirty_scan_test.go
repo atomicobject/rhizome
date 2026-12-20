@@ -14,6 +14,7 @@ import (
 )
 
 func TestMetadataStateCurrentReadsEachNoteOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -41,6 +42,7 @@ func TestMetadataStateCurrentReadsEachNoteOnce(t *testing.T) {
 }
 
 func TestDiscoverDirtyPathsReadsEveryNoteExactlyOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -67,6 +69,7 @@ func TestDiscoverDirtyPathsReadsEveryNoteExactlyOnce(t *testing.T) {
 }
 
 func TestDiscoverDirtyPathsParityWithFullRebuild(t *testing.T) {
+	t.Parallel()
 	baseNotes := func() map[string]string {
 		notes := make(map[string]string, 6)
 		for n := range 6 {

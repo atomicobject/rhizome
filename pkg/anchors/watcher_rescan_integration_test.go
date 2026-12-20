@@ -7,19 +7,20 @@ package codeanchor_test
 
 import (
 	"context"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
 
 // TestGoAnchorMatching verifies that code anchors work for Go symbol definitions
 // and call sites. This tests the core anchor matching logic using manual indexing.
 func TestIntegration_GoAnchorMatching(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	// Minimal Go module for stable import paths.
@@ -56,7 +57,7 @@ code-anchors:
 `
 	require.NoError(t, os.WriteFile(notePath, []byte(noteContent), 0o644))
 
-	store, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 

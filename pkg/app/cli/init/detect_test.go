@@ -11,6 +11,7 @@ import (
 )
 
 func TestDetectLayout_PythonFixture(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join("..", "..", "..", "..", "testdata", "integration", "python-app")
 	absRoot := paths.ResolveSymlinks(root).String()
 	require.NotEmpty(t, absRoot)
@@ -25,6 +26,7 @@ func TestDetectLayout_PythonFixture(t *testing.T) {
 }
 
 func TestLoadExistingConfigDetectsV049SplitWorkflowManagement(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	rhizomeDir := filepath.Join(root, ".rhizome")
 	require.NoError(t, os.MkdirAll(rhizomeDir, 0o755))
@@ -39,6 +41,7 @@ func TestLoadExistingConfigDetectsV049SplitWorkflowManagement(t *testing.T) {
 }
 
 func TestDetectLayout_RollsUpNestedGoRoots(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0o644))
@@ -53,6 +56,7 @@ func TestDetectLayout_RollsUpNestedGoRoots(t *testing.T) {
 }
 
 func TestDetectLayout_RollsUpNestedTSRoots(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src", "app", "sub"), 0o755))
@@ -67,6 +71,7 @@ func TestDetectLayout_RollsUpNestedTSRoots(t *testing.T) {
 }
 
 func TestRecordTypeScriptJavaScriptFilePreservesTSXDetection(t *testing.T) {
+	t.Parallel()
 	langs := map[string]struct{}{}
 	roots := map[string]struct{}{}
 
@@ -77,6 +82,7 @@ func TestRecordTypeScriptJavaScriptFilePreservesTSXDetection(t *testing.T) {
 }
 
 func TestDetectLayout_PreservesTSMonorepoPackageRoots(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "apps", "web", "src"), 0o755))
@@ -95,6 +101,7 @@ func TestDetectLayout_PreservesTSMonorepoPackageRoots(t *testing.T) {
 }
 
 func TestDetectLayout_SuggestedVaultCombinesMarkdownDirs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -110,6 +117,7 @@ func TestDetectLayout_SuggestedVaultCombinesMarkdownDirs(t *testing.T) {
 }
 
 func TestDetectLayout_SuggestsUnconventionalKnowledgeDir(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "handbookish"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "handbookish", "guide.md"), []byte("---\nsummary: test\n---\nSee [[Architecture]].\n"), 0o644))

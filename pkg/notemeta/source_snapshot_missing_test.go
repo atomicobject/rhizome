@@ -13,6 +13,7 @@ import (
 )
 
 func TestLoadNoteSourceSnapshotsClassifiesMissingPersistedSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	source := filepath.Join(root, "source.md")

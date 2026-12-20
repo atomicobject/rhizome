@@ -67,10 +67,10 @@ type relayResult struct {
 	usage    []byte // the top-level "usage" object of a complete 2xx body
 }
 
-// relay passes an upstream response through. 2xx bodies stream with the
-// response cap; other bodies are read whole (bounded) and the key redacted.
+// relay passes an upstream response through. 2xx bodies stream up to
+// maxBody; other bodies are read whole (bounded) and the key redacted.
 // A nil result means nothing was written and the caller owns the error.
-func relay(w http.ResponseWriter, resp *http.Response, key string) (*relayResult, *gwError) {
+func relay(w http.ResponseWriter, resp *http.Response, key string, maxBody int64) (*relayResult, *gwError) {
 	defer resp.Body.Close()
 	res := &relayResult{status: resp.StatusCode}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -92,7 +92,7 @@ func relay(w http.ResponseWriter, resp *http.Response, key string) (*relayResult
 	w.WriteHeader(resp.StatusCode)
 	var scan usageScanner
 	defer scan.close()
-	n, err := io.Copy(w, io.TeeReader(io.LimitReader(resp.Body, wire.MaxResponseBytes), &scan))
+	n, err := io.Copy(w, io.TeeReader(io.LimitReader(resp.Body, maxBody), &scan))
 	res.bytesOut = n
 	if err != nil {
 		return res, nil

@@ -10,6 +10,7 @@ import (
 )
 
 func TestPythonIndexer_ExtractsCuratedBuiltinExternalEvidence(t *testing.T) {
+	t.Parallel()
 	summary, err := NewPythonIndexerWithRoots([]string{"src"}).IndexFile([]byte(`
 def render(items):
     print(len(items))
@@ -37,6 +38,7 @@ def render(items):
 }
 
 func TestPythonIndexer_LocalAndImportBindingsWinOverBuiltins(t *testing.T) {
+	t.Parallel()
 	summary, err := NewPythonIndexerWithRoots([]string{"src"}).IndexFile([]byte(`
 from helpers import print
 
@@ -58,6 +60,7 @@ def render(items):
 }
 
 func TestPythonIndexer_ParameterBindingWinsOverBuiltin(t *testing.T) {
+	t.Parallel()
 	summary, err := NewPythonIndexerWithRoots([]string{"src"}).IndexFile([]byte(`
 def f(print):
 	print(x)
@@ -70,6 +73,7 @@ def f(print):
 }
 
 func TestPythonIndexer_LexicalBindingFormsSuppressBuiltinEvidence(t *testing.T) {
+	t.Parallel()
 	summary, err := NewPythonIndexerWithRoots([]string{"src"}).IndexFile([]byte(`
 def run(items, manager):
     callback = lambda print: print("local")
@@ -97,6 +101,7 @@ def run(items, manager):
 }
 
 func TestPythonBuiltinExternalEvidence_CoversEveryParserRefKind(t *testing.T) {
+	t.Parallel()
 	summary := FileSummary{
 		Lang:       LangPy,
 		Calls:      []CallSite{{OwnerFQN: "app.f", CalleeSymbol: SymbolRef{Lang: LangPy, Pkg: "builtins", Name: "list"}}},

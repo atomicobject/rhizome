@@ -69,6 +69,7 @@ func planningFixture(t *testing.T, policy SynthesisPolicy) (*Syncer, *planningRa
 }
 
 func TestSyncerPlanningRoutesPreserveChunksAndLazyRationale(t *testing.T) {
+	t.Parallel()
 	fullSyncer, fullSource := planningFixture(t, fallbackPlanningPolicy{})
 	fullPlan, err := fullSyncer.Plan(context.Background())
 	require.NoError(t, err)
@@ -160,6 +161,7 @@ func planningCallChunk(kind string, calls []string) []SemanticChunk {
 }
 
 func TestSyncerPlanningDefersCallSensitiveChunksUntilCallsAreCurrent(t *testing.T) {
+	t.Parallel()
 	syncer, source := planningFixture(t, deferredPlanningPolicy{})
 	calls := &changingPlanningCalls{value: "before-barrier"}
 	syncer.Calls = calls
@@ -226,6 +228,7 @@ func (p *planningFileBatchLookup) CalleesForFiles(_ context.Context, paths []str
 }
 
 func TestPreparedPlanningFileCallsRemainBestEffortAndBatched(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"point", "batch", "batch-error"} {
 		for _, empty := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/empty=%t", mode, empty), func(t *testing.T) {

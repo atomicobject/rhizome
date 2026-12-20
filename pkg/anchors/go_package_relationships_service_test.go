@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,6 +19,7 @@ import (
 )
 
 func TestRebuildAllCallEdgesPublishesPackageTypedRelationshipsFromCurrentVaultBytes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
@@ -38,7 +40,7 @@ type MemoryOperationStore struct{}
 func (*MemoryOperationStore) Save(string) error { return nil }
 `,
 	}
-	store, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()}, codeanchor.WithBasePath(root), codeanchor.WithWriteAccess(), codeanchor.WithoutWarmCache())
@@ -82,6 +84,7 @@ func (*MemoryOperationStore) Save(string) error { return nil }
 }
 
 func TestRebuildAllCallEdgesRejectsGoPackageSourceSymlinkOutsideVault(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "vault")
@@ -97,7 +100,7 @@ func (*Memory) Save() {}
 	linked := filepath.Join(root, "dispatch", "outside.go")
 	require.NoError(t, os.Symlink(external, linked))
 
-	store, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()}, codeanchor.WithBasePath(root), codeanchor.WithWriteAccess(), codeanchor.WithoutWarmCache())
@@ -114,10 +117,11 @@ func (*Memory) Save() {}
 }
 
 func TestRebuildGoPackageRelationshipsHandlesIncrementalMethodPackageAndFileRemoval(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
-	store, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()}, codeanchor.WithBasePath(root), codeanchor.WithWriteAccess(), codeanchor.WithoutWarmCache())
@@ -199,12 +203,13 @@ func (s *cachingGoRelationshipStore) GoPackageRelationshipStates(_ context.Conte
 }
 
 func TestRebuildGoPackageRelationships_ParallelEquivalenceOrderingAndSpan(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
 
-	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = baseStore.Close() }()
 	store := &recordingGoRelationshipStore{Store: baseStore}
@@ -263,11 +268,12 @@ func Start(r *Impl) { r.Run() }
 }
 
 func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
 
-	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = baseStore.Close() }()
 	recStore := &recordingGoRelationshipStore{Store: baseStore}
@@ -362,11 +368,12 @@ func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatch
 }
 
 func TestRebuildGoPackageRelationships_HonorsContextCancellation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
 
-	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = baseStore.Close() }()
 	store := &recordingGoRelationshipStore{Store: baseStore}
@@ -393,11 +400,12 @@ func TestRebuildGoPackageRelationships_HonorsContextCancellation(t *testing.T) {
 }
 
 func TestRebuildGoPackageRelationships_RecoversAfterTransientMissingSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/app\n\ngo 1.24\n"), 0o644))
 
-	baseStore, err := sqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = baseStore.Close() }()
 

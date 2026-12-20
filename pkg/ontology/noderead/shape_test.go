@@ -24,6 +24,7 @@ func (s *shapeFixtureStore) OntologyShapeSnapshot(_ context.Context, fields []st
 }
 
 func TestOntologyShapeContract(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{
 		Types: map[string]*ontoschema.NoteType{
 			"Idea": {Name: "Idea", Role: ontoschema.TypeRoleNote, Implements: []string{"Work"}, Fields: []*ontoschema.Field{

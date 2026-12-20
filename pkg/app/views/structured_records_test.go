@@ -1,6 +1,7 @@
 package views
 
 import (
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"testing"
 
@@ -9,18 +10,18 @@ import (
 	"github.com/atomicobject/rhizome/internal/testkit/recordfixture"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
 func TestStandardViewsReadStructuredValuesAndPresence(t *testing.T) {
+	t.Parallel()
 	files := recordfixture.Files()
 	files[".rhizome/ontology/schema.graphql"] = recordfixture.SDL
 	files[".rhizome/source-ownership.yml"] = "sources:\n  - owner: Fixture author\n    reason: Change this with the owning tool.\n    paths: [model/**]\n"
 	root := testkit.Vault(t, files)
 	vault := obsidian.VaultDefinition{Root: root, Includes: recordfixture.Includes}
-	store, err := semdb.Open(filepath.Join(root, ".rhizome/db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome/db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	metadata := testkit.NoteMetadataIndexer(t)

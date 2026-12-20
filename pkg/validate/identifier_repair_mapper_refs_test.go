@@ -9,6 +9,7 @@ import (
 )
 
 func TestIdentifierAliasPhaseUsesExactCompletedOwnerTransition(t *testing.T) {
+	t.Parallel()
 	owner := ontology.NodeRef{NotePath: "specs/ITEM-0001-plan.md", Fragment: "^ITEM-0001-US1", TypeName: "Story", Kind: ontology.NodeKindEmbedded, NodeID: "old-parser-node"}
 	old := owner
 	old.NodeID = ""

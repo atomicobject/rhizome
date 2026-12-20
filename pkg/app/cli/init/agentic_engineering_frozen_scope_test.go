@@ -19,6 +19,7 @@ import (
 )
 
 func TestAgenticEngineeringFrozenScopePublicRecipes(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 	root := t.TempDir()

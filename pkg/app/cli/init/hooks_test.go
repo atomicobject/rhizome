@@ -589,6 +589,7 @@ func TestAHandlerWhoseModuleFolderIsMissingDoesNotRun(t *testing.T) {
 }
 
 func TestHookDeclarationsAreValidated(t *testing.T) {
+	t.Parallel()
 	good := starterHookMetadata{ID: "h", Delivers: "x", Events: []string{hook.PostToolUse}, Tools: []string{hook.ToolRead}, Skill: "s", Command: []string{"node", "{skill}/h.mjs"}, Timeout: "2s"}
 	_, err := good.handler("s")
 	require.NoError(t, err)
@@ -627,6 +628,7 @@ func TestHookDeclarationsAreValidated(t *testing.T) {
 }
 
 func TestInvalidHooksOptionFailsBeforeWriting(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	_, err := runInit(t, RunOptions{Dir: root, Hooks: "maybe"})
 	require.ErrorContains(t, err, "invalid --hooks value")
@@ -634,6 +636,7 @@ func TestInvalidHooksOptionFailsBeforeWriting(t *testing.T) {
 }
 
 func TestRenderHookFileKeepsOrderAndForeignEntries(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`{"z":1,"hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"lint"}]},{"hooks":[{"type":"command","command":"/usr/local/bin/rzm hook claude post-tool-use","timeout":9}]}]},"a":2}`)
 	next, err := renderHookFile(existing, desiredHookEntries(hook.HarnessClaude, false))
 	require.NoError(t, err)

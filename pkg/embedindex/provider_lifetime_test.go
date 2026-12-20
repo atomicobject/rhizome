@@ -10,6 +10,7 @@ import (
 )
 
 func TestSharedLanesBorrowCachedProviders(t *testing.T) {
+	t.Parallel()
 	cfg := embeddings.ProviderConfig{Provider: "test", Model: "synthetic", Dimensions: 4}
 	newProvider := func() embeddings.Provider {
 		provider, err := embeddings.NewCachedProvider(embeddings.NewDeterministicProvider(cfg), cfg, filepath.Join(t.TempDir(), "cache.sqlite"))

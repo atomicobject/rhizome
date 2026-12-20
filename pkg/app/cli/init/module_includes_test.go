@@ -14,6 +14,7 @@ import (
 )
 
 func TestModuleIncludesPreserveExistingRulesAndUnrelatedConfiguration(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\ncustom: keep-me\n")
 	writeFixtureFile(t, root, ".kb/curation/_conflicts.md", "# Conflicts")
@@ -32,6 +33,7 @@ func TestModuleIncludesPreserveExistingRulesAndUnrelatedConfiguration(t *testing
 }
 
 func TestModuleIncludesRefreshUntouchedGuidanceAndPreserveUserProse(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\n")
 	cfg, err := repoconfig.LoadLocalConfig(root)
@@ -56,6 +58,7 @@ func TestModuleIncludesRefreshUntouchedGuidanceAndPreserveUserProse(t *testing.T
 }
 
 func TestModuleIncludesAdmitDeclaredSourcesBeforeTheyExist(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "{}\n")
 	const source = "artifacts/_assets/_model/api.yaml"
@@ -67,6 +70,7 @@ func TestModuleIncludesAdmitDeclaredSourcesBeforeTheyExist(t *testing.T) {
 }
 
 func TestMissingModuleSourcesCannotEscapeThroughExistingSymlink(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "{}\n")
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "outside")); err != nil {
@@ -86,6 +90,7 @@ func ensureModuleIncludes(t *testing.T, ctx context.Context, root string, source
 }
 
 func TestModuleIncludesRespectProviderOwnership(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [\"**/*\"]\n")
 	require.NoError(t, ensureModuleIncludes(t, t.Context(), root, []string{"notes/README.MD", "model/config.yaml"}))
@@ -95,6 +100,7 @@ func TestModuleIncludesRespectProviderOwnership(t *testing.T) {
 }
 
 func TestModuleIncludesPreserveBraceAdmission(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	const config = "notes:\n  includes:\n    - \"artifacts/_assets/_model/*.{yaml,yml}\"\n"
 	writeFixtureFile(t, root, ".rhizome/config.yml", config)
@@ -105,6 +111,7 @@ func TestModuleIncludesPreserveBraceAdmission(t *testing.T) {
 }
 
 func TestModuleIncludesPreflightAllGuidanceBeforeWriting(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\n")
 	cfg, err := repoconfig.LoadLocalConfig(root)
@@ -143,6 +150,7 @@ func TestModuleIncludesPreflightAllGuidanceBeforeWriting(t *testing.T) {
 // A module's computed include patterns append through the locked configuration writer: the
 // list a merge key supplies keeps its entries, the file keeps its mode, and a second run adds nothing.
 func TestAddNoteIncludesKeepsTheEffectiveListAndConverges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  <<: {includes: [\"public/**/*.md\"]}\n  links: wikilinks\n")
 	file := filepath.Join(root, ".rhizome/config.yml")
@@ -170,6 +178,7 @@ func TestAddNoteIncludesKeepsTheEffectiveListAndConverges(t *testing.T) {
 }
 
 func TestAddNoteIncludesStartsAnAbsentListWithTheDiscoveryDefault(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "code:\n  enabled: true\n")
 	added, err := AddNoteIncludes(t.Context(), root, nil)
@@ -193,6 +202,7 @@ func TestAddNoteIncludesStartsAnAbsentListWithTheDiscoveryDefault(t *testing.T) 
 }
 
 func TestAddNoteIncludesWaitsForAConcurrentSaveAndKeepsIt(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes:\n    - '**/*.md'\n")
 	read, resume, saved := make(chan struct{}), make(chan struct{}), make(chan error, 1)

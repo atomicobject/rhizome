@@ -8,6 +8,8 @@ import (
 )
 
 func TestStoredLinkCandidatesRetainFoldedExactAndAmbiguousClaimants(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "note-candidates.sqlite"))
 	require.NoError(t, err)

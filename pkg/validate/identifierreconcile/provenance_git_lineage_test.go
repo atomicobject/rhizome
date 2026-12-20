@@ -10,12 +10,14 @@ import (
 )
 
 func TestAmbiguousLinkGitProvenanceRejectsSiblingSourceModifications(t *testing.T) {
+	t.Parallel()
 	for _, laterEdit := range []bool{false, true} {
 		name := "at merge"
 		if laterEdit {
 			name = "owned edit after merge"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := newGitFixture(t)
 			repo.write(t, "consumer.md", "# No link\n")
 			base := repo.commit(t, "2026-07-15T09:00:00Z", "base source")
@@ -51,12 +53,14 @@ func TestAmbiguousLinkGitProvenanceRejectsSiblingSourceModifications(t *testing.
 }
 
 func TestGitProvenanceRejectsSiblingCandidateModifications(t *testing.T) {
+	t.Parallel()
 	for _, laterEdit := range []bool{false, true} {
 		name := "at merge"
 		if laterEdit {
 			name = "owned edit after merge"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := newGitFixture(t)
 			repo.write(t, "a.md", "---\nid: SPEC-0000\n---\n")
 			base := repo.commit(t, "2026-07-15T09:00:00Z", "base claimant")
@@ -82,12 +86,14 @@ func TestGitProvenanceRejectsSiblingCandidateModifications(t *testing.T) {
 }
 
 func TestGitProvenanceLinearHistoryProvesGapsOncePerPath(t *testing.T) {
+	t.Parallel()
 	for _, gap := range []bool{false, true} {
 		name, wantQueries := "direct parents", 0
 		if gap {
 			name, wantQueries = "intervening unrelated commits", 1
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			fixture := linearCandidateHistory(t, gap)
 			runner := &recordingGitRunner{delegate: execGitCommandRunner{}}
 			result, err := (GitProvenanceResolver{runner: runner}).Resolve(t.Context(), fixture.repo.dir, fixture.claims)
@@ -107,6 +113,7 @@ func TestGitProvenanceLinearHistoryProvesGapsOncePerPath(t *testing.T) {
 }
 
 func TestGitProvenanceLineageRejectsIncompleteGraph(t *testing.T) {
+	t.Parallel()
 	fixture := linearCandidateHistory(t, true)
 	valid := fixture.repo.git(t, nil, "rev-list", "--parents", "--topo-order", fixture.tip) + "\n"
 	for _, tc := range []struct {
@@ -127,6 +134,7 @@ func TestGitProvenanceLineageRejectsIncompleteGraph(t *testing.T) {
 		{name: "command failure", failure: errors.New("injected graph failure")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runner := &recordingGitRunner{delegate: lineageGraphFaultRunner{output: []byte(tc.output), failure: tc.failure}}
 			result, err := (GitProvenanceResolver{runner: runner, maxCommitsPerPath: tc.limit}).Resolve(t.Context(), fixture.repo.dir, fixture.claims)
 			require.NoError(t, err)
@@ -140,6 +148,7 @@ func TestGitProvenanceLineageRejectsIncompleteGraph(t *testing.T) {
 }
 
 func TestGitProvenanceLineageCancellationIsReturned(t *testing.T) {
+	t.Parallel()
 	fixture := linearCandidateHistory(t, true)
 	for _, returnedGraph := range []bool{false, true} {
 		name := "during command"
@@ -147,6 +156,7 @@ func TestGitProvenanceLineageCancellationIsReturned(t *testing.T) {
 			name = "after graph response"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			runner := lineageGraphFaultRunner{cancel: cancel}

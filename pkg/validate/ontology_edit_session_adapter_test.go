@@ -14,6 +14,7 @@ import (
 )
 
 func TestBuildOntologyEditSessionRepairResultCreatesOneMixedSaveTransaction(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "one.md"), []byte("one\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "two.html"), []byte("<body>two</body>\n"), 0o644))
@@ -40,6 +41,7 @@ func TestBuildOntologyEditSessionRepairResultCreatesOneMixedSaveTransaction(t *t
 }
 
 func TestBuildOntologyEditSessionRepairResultRejectsStalePreview(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("changed\n"), 0o644))
 	runCtx := RunContext{VaultDef: obsidian.VaultDefinition{Path: root}, VaultPath: root, NoteReader: &obsidian.Note{}}
@@ -53,6 +55,7 @@ func TestBuildOntologyEditSessionRepairResultRejectsStalePreview(t *testing.T) {
 }
 
 func TestBuildOntologyEditSessionRepairResultRejectsForgedPreviewContentAndCancellation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("before\n"), 0o644))
 	runCtx := RunContext{VaultDef: obsidian.VaultDefinition{Path: root}, VaultPath: root, NoteReader: &obsidian.Note{}}
@@ -72,6 +75,7 @@ func TestBuildOntologyEditSessionRepairResultRejectsForgedPreviewContentAndCance
 }
 
 func TestOntologyEditSessionRepairPlanPreservesModeThroughJournaledWriter(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "note.md")
 	require.NoError(t, os.WriteFile(path, []byte("before\n"), 0o751))
@@ -92,6 +96,7 @@ func TestOntologyEditSessionRepairPlanPreservesModeThroughJournaledWriter(t *tes
 }
 
 func TestOntologyEditSessionRepairPlanRecoversCommittedJournal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	markdownPath := filepath.Join(root, "note.md")
 	htmlPath := filepath.Join(root, "report.html")
@@ -127,6 +132,7 @@ func TestOntologyEditSessionRepairPlanRecoversCommittedJournal(t *testing.T) {
 // A save postchecks the notes it wrote; whole-vault validation follows in the
 // background instead of holding the index lock inside the save.
 func TestApplyRepairSessionPostchecksAnEditSessionOnlyWhereItWrote(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "edited.md"), []byte("before\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "other.md"), []byte("other\n"), 0o644))

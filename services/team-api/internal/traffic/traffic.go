@@ -91,12 +91,16 @@ type Config struct {
 	BodyReaders int
 	// Upstream deadlines (150s Voyage, 60s TypeSafe).
 	VoyageTimeout, TypeSafeTimeout time.Duration
+	// Largest 2xx body relayed before the call becomes an unknown outcome
+	// (wire.MaxResponseBytes).
+	MaxResponseBytes int64
 }
 
 // Traffic serves the provider routes. Create one per process.
 type Traffic struct {
 	voyage, typesafe *provider
 	modelsURL        string
+	respCap          int64
 	runtime          core.RuntimeSource
 	ledger           ledger.Ledger
 	slots            *slots
@@ -153,6 +157,7 @@ func New(cfg Config, l ledger.Ledger, runtime core.RuntimeSource, rec *diagnosti
 			tokens:  typesafeTokens,
 		},
 		modelsURL:  typesafeBase + "/v1/models",
+		respCap:    or(cfg.MaxResponseBytes, wire.MaxResponseBytes),
 		runtime:    runtime,
 		ledger:     l,
 		slots:      newSlots(or(cfg.PersonSlots, 4), or(cfg.GlobalSlots, 8), or(cfg.SlotWait, 5*time.Second)),
@@ -306,7 +311,7 @@ func (t *Traffic) servePaid(w http.ResponseWriter, r *http.Request, p *provider,
 		return fail(wire.CodeOutcomeUnknown, "the provider call failed after dispatch; its outcome is unknown")
 	}
 	ev.upstreamStatus = resp.StatusCode
-	res, e := relay(w, resp, p.key)
+	res, e := relay(w, resp, p.key, t.respCap)
 	ev.upstream = time.Since(upstreamStart)
 	if e != nil {
 		t.unknown(ctx, ev, pr.Sub, key)

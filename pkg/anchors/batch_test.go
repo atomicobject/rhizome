@@ -156,6 +156,7 @@ The note body still produces intel sections.
 }
 
 func TestBuildNoteIndexWorkRejectsNonMarkdownSource(t *testing.T) {
+	t.Parallel()
 	svc := codeanchor.NewServiceWithOptions(nil, nil, codeanchor.WithoutWarmCache())
 
 	work, err := svc.BuildNoteIndexWorkFromSource(context.Background(), testNoteSource{

@@ -1,6 +1,4 @@
 // Package authtest drives the actual OAuth callbacks with an offline provider.
-// Only use it from serial tests. New temporarily replaces http.DefaultTransport
-// during construction. Run it before starting the loopback server or any goroutines.
 //
 //	cfg := authtest.Config(t)
 //	auth, provider := authtest.New(t, cfg)
@@ -57,9 +55,7 @@ func New(t testing.TB, cfg cloudauth.Config) (*cloudauth.Auth, *Provider) {
 		t.Fatal(err)
 	}
 	p := &Provider{cfg: cfg, key: key, Token: "ghu_synthetic", TokenSeconds: 28800}
-	previous := http.DefaultTransport
-	http.DefaultTransport = p
-	defer func() { http.DefaultTransport = previous }()
+	cfg.Transport = p
 	a, err := cloudauth.New(cfg)
 	if err != nil {
 		t.Fatal(err)

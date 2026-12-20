@@ -9,6 +9,8 @@ import (
 )
 
 func TestIntelUpgradeFromBaselineMatchesFreshSchema(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	dir := t.TempDir()
 	upgradedPath := filepath.Join(dir, "upgrade.sqlite")

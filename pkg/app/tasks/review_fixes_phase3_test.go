@@ -46,6 +46,7 @@ func waitForFile(t *testing.T, path string) {
 // A slow notify command must not hold run.lock: the next run could not
 // start, and Stop would kill the alert with the run.
 func TestAlertsRunAfterRunLockIsReleased(t *testing.T) {
+	t.Parallel()
 	body := `touch "$1.started"; i=0; while [ ! -e "$1.go" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done; cat >> "$1"`
 	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"}, attentionAgent(t), body)
 	done := make(chan error, 1)
@@ -65,6 +66,7 @@ func TestAlertsRunAfterRunLockIsReleased(t *testing.T) {
 // An alert is queued with the run's record, so a process stopped while
 // delivering it leaves it for the next run-due, which sends it once.
 func TestStoppedDeliveryLeavesTheAlertForTheNextPass(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"}, attentionAgent(t), `touch "$1.started"; sleep 30`)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -94,6 +96,7 @@ func TestStoppedDeliveryLeavesTheAlertForTheNextPass(t *testing.T) {
 
 // The queue keeps the newest alerts and says how many it dropped.
 func TestAlertQueueIsBounded(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"}, nil, `{ cat; echo; } >> "$1"`)
 	ctx := context.Background()
 	require.NoError(t, f.svc.Store().Update(ctx, func(st *State) error {
@@ -115,6 +118,7 @@ func TestAlertQueueIsBounded(t *testing.T) {
 
 // A verbose notify command's stderr is capped like its stdout.
 func TestVerboseNotifyCommandOutputIsCapped(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"}, attentionAgent(t), `head -c 300000 /dev/zero | tr '\0' e >&2`)
 	_, err := f.svc.RunDue(context.Background())
 	require.NoError(t, err)
@@ -128,6 +132,7 @@ func TestVerboseNotifyCommandOutputIsCapped(t *testing.T) {
 // A crash during a scheduled run's check leaves a needs-attention item, so
 // its alert names one.
 func TestCrashDuringCheckLeavesAnItemToAlertAbout(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"}, nil, "")
 	ctx := context.Background()
 	id := newRunID(time.Now())
@@ -152,6 +157,7 @@ func TestCrashDuringCheckLeavesAnItemToAlertAbout(t *testing.T) {
 // A host alerts once per distinct pass-level failure until it clears, then
 // again if it recurs.
 func TestHostAlertsOnceWhileUntrusted(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"look.yml": notNeededTask}, nil, "")
 	f.writeHostConfig(t)
 	trusted := false
@@ -178,6 +184,7 @@ func TestHostAlertsOnceWhileUntrusted(t *testing.T) {
 // A primary ref that cannot be resolved still gets a host pass every 15
 // minutes, which records the error and alerts once.
 func TestHostAlertsWhenThePrimaryRefIsMissing(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"}, nil, "")
 	f.writeHostConfig(t)
 	now := time.Date(2026, 11, 23, 5, 0, 0, 0, time.UTC)
@@ -208,6 +215,7 @@ func TestHostAlertsWhenThePrimaryRefIsMissing(t *testing.T) {
 // A fetch of the primary ref that keeps failing alerts once it has failed
 // for six hours, not on every pass.
 func TestHostAlertsWhenFetchKeepsFailing(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"look.yml": notNeededTask}, nil, "")
 	f.writeHostConfig(t)
 	run(t, f.dir, "remote", "add", "origin", filepath.Join(t.TempDir(), "gone.git"))
@@ -284,6 +292,7 @@ func TestPushedPullRequestIsTheReviewSurface(t *testing.T) {
 // An in-place landing's alert says what went wrong before the agent's
 // summary.
 func TestLandingAlertNamesItsNotices(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	sent := filepath.Join(t.TempDir(), "sent.txt")
 	config := filepath.Join(t.TempDir(), "config.yml")

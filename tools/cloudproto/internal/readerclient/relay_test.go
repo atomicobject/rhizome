@@ -25,6 +25,7 @@ import (
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 type probeRecord struct {
@@ -53,11 +54,6 @@ func findRepoRoot(t *testing.T) string {
 }
 
 var (
-	sharedCLIOne sync.Once
-	sharedCLI    string
-	sharedCLIDir string
-	sharedCLIErr error
-
 	sharedRelayOne sync.Once
 	sharedRelay    string
 	sharedRelayDir string
@@ -75,9 +71,7 @@ func TestMain(m *testing.M) {
 	for i := len(fns) - 1; i >= 0; i-- {
 		fns[i]()
 	}
-	if sharedCLIDir != "" {
-		_ = os.RemoveAll(sharedCLIDir)
-	}
+	testcli.Cleanup()
 	if sharedRelayDir != "" {
 		_ = os.RemoveAll(sharedRelayDir)
 	}
@@ -85,31 +79,11 @@ func TestMain(m *testing.M) {
 }
 
 func buildTestCLI(t *testing.T) string {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("local Unix filesystem and process fixture")
 	}
-	t.Helper()
-	sharedCLIOne.Do(func() {
-		root := findRepoRoot(t)
-		outDir, err := os.MkdirTemp("", "rzm-readerclient-cli-*")
-		if err != nil {
-			sharedCLIErr = err
-			return
-		}
-		sharedCLIDir = outDir
-		bin := filepath.Join(outDir, "rzm-cli")
-		cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", bin, ".")
-		cmd.Dir = root
-		if out, err := cmd.CombinedOutput(); err != nil {
-			sharedCLIErr = errors.New(string(out))
-			return
-		}
-		sharedCLI = bin
-	})
-	if sharedCLIErr != nil {
-		t.Fatalf("build rzm-cli: %v", sharedCLIErr)
-	}
-	return sharedCLI
+	return testcli.Resolve(t)
 }
 
 func buildTestRelay(t *testing.T) string {
@@ -123,7 +97,7 @@ func buildTestRelay(t *testing.T) string {
 		}
 		sharedRelayDir = outDir
 		bin := filepath.Join(outDir, "relay")
-		cmd := exec.Command("go", "build", "-mod=readonly", "-o", bin, ".")
+		cmd := exec.Command("go", "build", "-mod=readonly", "-ldflags=-w", "-o", bin, ".")
 		cmd.Dir = filepath.Join(root, "tools/cloudproto/aws/relay")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			sharedRelayErr = errors.New(string(out))
@@ -262,6 +236,7 @@ func (c *countingWriteCloser) written() int64 {
 }
 
 func TestObjectWriterPublishAndSubstitutionPatterns(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("local Unix filesystem and process fixture")
 	}
@@ -368,6 +343,7 @@ func TestObjectWriterPublishAndSubstitutionPatterns(t *testing.T) {
 }
 
 func TestObjectWriterLargeChunkedStreamingMatchAndDiverge(t *testing.T) {
+	t.Parallel()
 	objDir := filepath.Join(t.TempDir(), "large_objects")
 	buf := &bytes.Buffer{}
 	writer, err := NewObjectWriter(nopWriteCloser{buf}, objDir)
@@ -419,6 +395,7 @@ func TestObjectWriterLargeChunkedStreamingMatchAndDiverge(t *testing.T) {
 }
 
 func TestObjectWriterSecurityAndPoisoning(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("local Unix filesystem and process fixture")
 	}
@@ -510,6 +487,7 @@ func TestObjectWriterSecurityAndPoisoning(t *testing.T) {
 }
 
 func TestBuildRelayCommandValidation(t *testing.T) {
+	t.Parallel()
 	cmd, err := BuildRelayCommand("/bin/relay", RelayOptions{
 		SocketPath:  "/tmp/g.sock",
 		ObjectsDir:  "/tmp/objs",
@@ -543,6 +521,7 @@ func TestBuildRelayCommandValidation(t *testing.T) {
 }
 
 func TestGoRelayPooledWithObjectWriterAndRealGuestEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("local Unix filesystem and process fixture")
 	}
@@ -762,6 +741,7 @@ func TestGoRelayPooledWithObjectWriterAndRealGuestEndToEnd(t *testing.T) {
 }
 
 func TestGoRelayPooledTamperedSymlinkAndHostileGuestFailClosed(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("local Unix filesystem and process fixture")
 	}
@@ -914,6 +894,7 @@ func TestGoRelayPooledTamperedSymlinkAndHostileGuestFailClosed(t *testing.T) {
 }
 
 func TestObjectWriterCloseDuringBlockedWriteNoDeadlock(t *testing.T) {
+	t.Parallel()
 	ps := &partialStream{
 		inner:    nopWriteCloser{&bytes.Buffer{}},
 		writeHit: make(chan struct{}, 1),
@@ -954,6 +935,7 @@ func TestObjectWriterCloseDuringBlockedWriteNoDeadlock(t *testing.T) {
 }
 
 func TestReadFrameAndLargeMultiCandidateDivergence(t *testing.T) {
+	t.Parallel()
 	if frame, err := ReadFrame(bytes.NewReader(nil), MaxRelayControlBytes); err != nil || frame != nil {
 		t.Fatalf("ReadFrame clean EOF: frame=%v err=%v", frame, err)
 	}

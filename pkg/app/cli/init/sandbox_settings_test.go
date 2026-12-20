@@ -48,6 +48,7 @@ func TestClaudeSandboxSettingIsAPersonsToTurnOff(t *testing.T) {
 }
 
 func TestClaudeSandboxSettingRhizomeDidNotWriteStays(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	writeFixtureFile(t, root, ".claude/settings.json", `{"sandbox":{"network":{"allowLocalBinding":true}}}`)
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "claude", Search: "off"})
@@ -60,6 +61,7 @@ func TestClaudeSandboxSettingRhizomeDidNotWriteStays(t *testing.T) {
 }
 
 func TestCodexProfileWithCRLFLineEndingsIsStillRhizomes(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "codex", Search: "off"})
 	require.NoError(t, err)
@@ -75,6 +77,7 @@ func TestCodexProfileWithCRLFLineEndingsIsStillRhizomes(t *testing.T) {
 }
 
 func TestCodexProfileConflictsWithQuotedOrTabbedKeys(t *testing.T) {
+	t.Parallel()
 	block := tomlBlock("codex-sandbox")
 	for _, text := range []string{
 		"\"default_permissions\" = \":read-only\"\n",
@@ -89,6 +92,7 @@ func TestCodexProfileConflictsWithQuotedOrTabbedKeys(t *testing.T) {
 }
 
 func TestCodexProfileJoinsAPersonsFeaturesTable(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	mine := "[features]\nhooks = true\n\n[tui]\nscreen_reader_detection_done = true\n"
 	writeFixtureFile(t, root, ".codex/config.toml", mine)
@@ -115,6 +119,7 @@ func TestCodexProfileJoinsAPersonsFeaturesTable(t *testing.T) {
 }
 
 func TestCodexProfileSkipsTablesInsideMultilineStrings(t *testing.T) {
+	t.Parallel()
 	block := tomlBlock("codex-sandbox")
 	mine := "developer_instructions = \"\"\"\nExample:\n[features]\n\"\"\"\n\n[features]\nhooks = true\n"
 	out, err := block.write([]byte(mine), []byte(codexLoopbackProfile))
@@ -127,6 +132,7 @@ func TestCodexProfileSkipsTablesInsideMultilineStrings(t *testing.T) {
 }
 
 func TestCodexGetsALoopbackOnlyProfileAboveAPersonsSettings(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	writeFixtureFile(t, root, ".codex/config.toml", "[projects.\"/x\"]\ntrust_level = \"trusted\"\n")
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "codex", Search: "off"})
@@ -147,6 +153,7 @@ func TestCodexGetsALoopbackOnlyProfileAboveAPersonsSettings(t *testing.T) {
 }
 
 func TestCodexProfileIsNotAddedOverAPersonsOwnPermissions(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	mine := "[features]\nnetwork_proxy = false\n"
 	writeFixtureFile(t, root, ".codex/config.toml", mine)
@@ -159,6 +166,7 @@ func TestCodexProfileIsNotAddedOverAPersonsOwnPermissions(t *testing.T) {
 }
 
 func TestClaudeSandboxSettingSkipsANonObjectSandbox(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	writeFixtureFile(t, root, ".claude/settings.json", `{"sandbox":true}`)
 	result, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "claude", Search: "off"})
@@ -170,6 +178,7 @@ func TestClaudeSandboxSettingSkipsANonObjectSandbox(t *testing.T) {
 }
 
 func TestRerunSaysWhyTheCodexProfileIsMissing(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	writeFixtureFile(t, root, ".codex/config.toml", "[features]\nnetwork_proxy = false\n")
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "codex", Search: "off"})

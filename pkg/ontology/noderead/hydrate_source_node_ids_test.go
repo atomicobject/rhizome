@@ -11,6 +11,7 @@ import (
 )
 
 func TestFragmentlessSourceIDsHydrateIndexedRecordsWithoutReadingSources(t *testing.T) {
+	t.Parallel()
 	vault, store, schema := buildFixture(t, `type Spec @node(paths:["specs/*.md"]){title:String}
 type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model.yaml"],select:"rows",key:{field:"id"},title:["id"],space:"fixture",logicalKind:"row"){id:ID @field(path:"id")}`, "# Host\n")
 	var rows []readmodel.NodeRow

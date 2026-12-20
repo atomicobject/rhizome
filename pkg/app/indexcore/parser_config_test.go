@@ -16,6 +16,7 @@ import (
 )
 
 func TestParserConfigurationMissingStampReparsesExistingCodeOnceAndSurvivesFailure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "src/pkg"), 0755))
@@ -75,6 +76,7 @@ func TestParserConfigurationMissingStampReparsesExistingCodeOnceAndSurvivesFailu
 }
 
 func TestMissingCodeReverseIndexStampsWithExistingCodeRequireRebuild(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		key  string

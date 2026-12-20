@@ -29,7 +29,6 @@ type landFixture struct {
 func newLandFixture(t *testing.T, task string) *landFixture {
 	t.Helper()
 	shellAvailable(t)
-	isolateGit(t)
 	root := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved

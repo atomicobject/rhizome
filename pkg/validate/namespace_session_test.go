@@ -36,6 +36,7 @@ func namespaceTestPlan(t *testing.T, root string) NamespaceMutationPlan {
 }
 
 func TestNamespaceSessionPublishesRequiredWritesUnderBorrowedLease(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "old.md"), []byte("before\n"), 0o640))
 	plan := namespaceTestPlan(t, root)
@@ -60,6 +61,7 @@ func TestNamespaceSessionPublishesRequiredWritesUnderBorrowedLease(t *testing.T)
 }
 
 func TestNamespaceSessionMissingRefresherFailsBeforePlannerOrPublication(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "old.md"), []byte("before\n"), 0o600))
 	result, err := ApplyNamespaceMutation(context.Background(), namespaceTestRunContext(root), namespaceTestPlanner(func(context.Context, *indexlock.Lease) (NamespaceMutationPlan, error) {
@@ -73,6 +75,7 @@ func TestNamespaceSessionMissingRefresherFailsBeforePlannerOrPublication(t *test
 }
 
 func TestNamespaceSessionPreparesNestedDestinationAndRestoresFiles(t *testing.T) {
+	t.Parallel()
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "commit", true: "rollback"}[fail], func(t *testing.T) {
 			root := t.TempDir()
@@ -101,6 +104,7 @@ func TestNamespaceSessionPreparesNestedDestinationAndRestoresFiles(t *testing.T)
 }
 
 func TestNamespaceSessionRollbackAndInterruptedRecovery(t *testing.T) {
+	t.Parallel()
 	for _, crash := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failure", true: "crash"}[crash], func(t *testing.T) {
 			root := t.TempDir()

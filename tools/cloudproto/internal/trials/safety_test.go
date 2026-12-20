@@ -54,6 +54,7 @@ func newValidPreflightClient(account string) *fakePreflightClient {
 }
 
 func TestSafetyAdmissionAndPreflight(t *testing.T) {
+	t.Parallel()
 	if 2*trials.ForecastTotalUSD() >= trials.CostLimitUSD {
 		t.Fatalf("forecast %.2f exceeds cost limit %.2f", 2*trials.ForecastTotalUSD(), trials.CostLimitUSD)
 	}
@@ -77,6 +78,7 @@ func TestSafetyAdmissionAndPreflight(t *testing.T) {
 }
 
 func TestSafetyWrongAccountRootAndEndpointOverride(t *testing.T) {
+	t.Parallel()
 	account := strings.Repeat("0", 12)
 
 	wrongAcct := newValidPreflightClient(account)
@@ -107,6 +109,7 @@ func TestSafetyWrongAccountRootAndEndpointOverride(t *testing.T) {
 }
 
 func TestSafetyDeadlineBudgetAndCleanupDisarm(t *testing.T) {
+	t.Parallel()
 	clk := newFakeClock()
 	expired := trials.NewLimits(trials.LimitsConfig{
 		Started: clk.Now().Add(-2 * time.Hour),
@@ -179,6 +182,7 @@ func (f *fakeHostInventory) DescribeSubnetInstances(_ context.Context, _ string,
 }
 
 func TestSafetyPhysicalHostCountFailsClosedOnPagination(t *testing.T) {
+	t.Parallel()
 	inv := &fakeHostInventory{inv: trials.HostInventory{Instances: 2, HasMore: false}}
 	n, err := trials.PhysicalHostCount(t.Context(), inv, "subnet-123")
 	if err != nil || n != 2 || len(inv.states) != 5 {
@@ -200,6 +204,7 @@ func (k *fakeKeyWrapper) Wrap(context.Context, []byte, []byte) ([]byte, error) {
 }
 
 func TestOpenGuardDocumentOrderingReplayAndRevocation(t *testing.T) {
+	t.Parallel()
 	verify := func(context.Context, []byte, []byte, []byte) error { return nil }
 	allow := func(context.Context) error { return nil }
 
@@ -290,6 +295,7 @@ func TestOpenGuardDocumentOrderingReplayAndRevocation(t *testing.T) {
 }
 
 func TestCheckTransferDeltaAndCanaryScans(t *testing.T) {
+	t.Parallel()
 	before := trials.TransferMetrics{}
 	after := trials.TransferMetrics{SubstitutedRefs: 1, SubstitutedBytes: 11, RelayGuestMS: 5}
 	delta, err := trials.CheckTransferDelta(before, after, 11)
@@ -339,6 +345,7 @@ func (f *fakeLogClient) ScanLogEvents(_ context.Context, _ string, visit func(st
 }
 
 func TestCheckLogsOwnershipAndNoCanaryEcho(t *testing.T) {
+	t.Parallel()
 	fix := trials.Fixture{
 		Vault:    "a",
 		Revision: "r",
@@ -378,6 +385,7 @@ func (f *fakeRetirementInvoker) InvokeRetirement(_ context.Context, _ string) (s
 }
 
 func TestRehearseRetirementNoLocalStopMasksFailure(t *testing.T) {
+	t.Parallel()
 	h := newRunnerHarness(t, nil, nil)
 	hosts := []string{"host-1"}
 	floorCalls := []int{}

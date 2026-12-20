@@ -11,6 +11,8 @@ import (
 )
 
 func TestOpenAppliesPragmasToAllConnections(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 
 	store, err := Open(t.TempDir() + "/code.db")
@@ -47,6 +49,8 @@ func TestOpenAppliesPragmasToAllConnections(t *testing.T) {
 }
 
 func TestOpenWithDBDoesNotCloseSharedDB(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "shared.db")
 	db, err := sqliteutil.OpenDSN(sqliteutil.DSN(dbPath), sqliteutil.Options{})

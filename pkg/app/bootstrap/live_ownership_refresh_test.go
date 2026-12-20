@@ -14,6 +14,7 @@ import (
 )
 
 func TestLiveOwnershipDeletionClearsIncidentGraphEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -59,6 +60,7 @@ func TestLiveOwnershipDeletionClearsIncidentGraphEdges(t *testing.T) {
 }
 
 func TestLiveOwnershipConfigReloadRefreshesMetadata(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `type Project @node(paths: ["notes/*.md"]) { name: String! }`)
@@ -93,6 +95,7 @@ func TestLiveOwnershipConfigReloadRefreshesMetadata(t *testing.T) {
 }
 
 func TestLiveOwnershipPublicationRequiresExplicitIndexerBeforeMetadataMutation(t *testing.T) {
+	t.Parallel()
 	store, err := anchorsqlite.Open(filepath.Join(t.TempDir(), "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -108,6 +111,7 @@ func TestLiveOwnershipPublicationRequiresExplicitIndexerBeforeMetadataMutation(t
 }
 
 func TestLiveOwnershipSchemaChangeRefreshesOntology(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `type Project @node(paths: ["notes/*.md"]) { name: String! }`)

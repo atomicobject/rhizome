@@ -53,6 +53,7 @@ func (view *mutableRuntimeView) WaitForCodeIndex(context.Context) error {
 }
 
 func TestConfigReadsFreshPartialRuntimeSnapshot(t *testing.T) {
+	t.Parallel()
 	view := &mutableRuntimeView{}
 	cfg := Config{Runtime: view}
 
@@ -87,6 +88,7 @@ func TestConfigReadsFreshPartialRuntimeSnapshot(t *testing.T) {
 }
 
 func TestConfigGetIntelStoreWithholdsUnavailableIndexedSemanticReader(t *testing.T) {
+	t.Parallel()
 	store := &semdb.Store{}
 	for _, state := range []actions.IndexedContextState{
 		actions.IndexedContextMissing,
@@ -107,6 +109,7 @@ func TestConfigGetIntelStoreWithholdsUnavailableIndexedSemanticReader(t *testing
 }
 
 func TestConfigTreatsValidatedProviderOnlySnapshotAsSemanticQueryReady(t *testing.T) {
+	t.Parallel()
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "deterministic", Dimensions: 4})
 	view := &mutableRuntimeView{snapshot: runtimeview.Snapshot{NoteProvider: provider, CodeProvider: provider}}
 
@@ -126,6 +129,7 @@ func TestConfigTreatsValidatedProviderOnlySnapshotAsSemanticQueryReady(t *testin
 }
 
 func TestSemanticQueryWaitsOnlyForSemanticPhase(t *testing.T) {
+	t.Parallel()
 	initErr := errors.New("semantic init failed")
 	view := &mutableRuntimeView{waitSemantic: func(context.Context) error { return initErr }}
 	resp, err := SemanticQueryTool(Config{Runtime: view})(context.Background(), mcp.CallToolRequest{})

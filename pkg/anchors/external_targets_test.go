@@ -7,6 +7,7 @@ import (
 )
 
 func TestNewExternalTargetCanonicalizesNPMIdentity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		module     string
@@ -40,6 +41,7 @@ func TestNewExternalTargetCanonicalizesNPMIdentity(t *testing.T) {
 }
 
 func TestExternalTargetIdentityConvergesAliasesAndExcludesVersion(t *testing.T) {
+	t.Parallel()
 	named, err := NewExternalTarget(ExternalTargetIdentity{
 		Ecosystem: ExternalEcosystemNPM, Module: "node:path",
 		SymbolPath: ExternalSymbolPath(ExternalEvidenceESMNamed, "join"), Kind: ExternalTargetSymbol,
@@ -57,6 +59,7 @@ func TestExternalTargetIdentityConvergesAliasesAndExcludesVersion(t *testing.T) 
 }
 
 func TestExternalTargetHandleIsDeterministicAndUnambiguous(t *testing.T) {
+	t.Parallel()
 	one, err := NewExternalTarget(ExternalTargetIdentity{
 		Ecosystem: "custom", Module: "a/b", SymbolPath: "c", Kind: ExternalTargetSymbol,
 	})
@@ -73,6 +76,7 @@ func TestExternalTargetHandleIsDeterministicAndUnambiguous(t *testing.T) {
 }
 
 func TestNewExternalTargetRejectsIncompleteAndWorkspaceClassification(t *testing.T) {
+	t.Parallel()
 	_, err := NewExternalTarget(ExternalTargetIdentity{Ecosystem: ExternalEcosystemNPM, Module: "", Kind: ExternalTargetModule})
 	require.Error(t, err)
 	_, err = NewExternalTarget(ExternalTargetIdentity{Ecosystem: ExternalEcosystemNPM, Module: "node:", Kind: ExternalTargetModule})
@@ -90,6 +94,7 @@ func TestNewExternalTargetRejectsIncompleteAndWorkspaceClassification(t *testing
 }
 
 func TestExternalEvidenceValidationRejectsUnsupportedAndIncompatibleVocabulary(t *testing.T) {
+	t.Parallel()
 	targets := map[ExternalTargetKind]ExternalTarget{}
 	for _, kind := range []ExternalTargetKind{ExternalTargetModule, ExternalTargetSymbol, ExternalTargetType, ExternalTargetRuntimeBuiltin, ExternalTargetRuntimeGlobal} {
 		symbol := "value"
@@ -115,6 +120,7 @@ func TestExternalEvidenceValidationRejectsUnsupportedAndIncompatibleVocabulary(t
 }
 
 func TestCanonicalizeExternalTargetRevalidatesMutatedDTO(t *testing.T) {
+	t.Parallel()
 	canonical, err := NewExternalTarget(ExternalTargetIdentity{
 		Ecosystem: ExternalEcosystemNPM, Module: "node:path", SymbolPath: "join", Kind: ExternalTargetSymbol,
 	})
@@ -134,6 +140,7 @@ func TestCanonicalizeExternalTargetRevalidatesMutatedDTO(t *testing.T) {
 }
 
 func TestDeriveExternalReferenceClassKeepsLocalPrecedenceWithoutPersistingClass(t *testing.T) {
+	t.Parallel()
 	packageKinds := []ExternalEvidenceKind{
 		ExternalEvidenceESMNamed, ExternalEvidenceESMDefault, ExternalEvidenceESMNamespace,
 		ExternalEvidenceESMType, ExternalEvidenceESMSideEffect,
@@ -165,6 +172,7 @@ func TestDeriveExternalReferenceClassKeepsLocalPrecedenceWithoutPersistingClass(
 }
 
 func TestExternalSymbolPathConvergesNamedAndNamespaceButPreservesDefault(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, "useState", ExternalSymbolPath(ExternalEvidenceESMNamed, "useState"))
 	require.Equal(t, "useState", ExternalSymbolPath(ExternalEvidenceESMNamespace, "useState"))
 	require.Equal(t, "default", ExternalSymbolPath(ExternalEvidenceESMDefault, "React"))

@@ -227,6 +227,22 @@ func PolyglotFixtureRoot(t *testing.T) string {
 	return filepath.Join(RepoRoot(t), "testdata", "integration", "python-app")
 }
 
+// PrebuiltBinary returns RZM_TEST_BINARY when it names an existing file
+// called rzm (rzm.exe on Windows), so CI builds rzm once for every
+// integration package instead of once each. The name matters: desktop bundle
+// tests copy the binary under its own name and look it up as rzm.
+func PrebuiltBinary() (string, bool) {
+	path := os.Getenv("RZM_TEST_BINARY")
+	if path == "" || strings.TrimSuffix(filepath.Base(path), ".exe") != "rzm" {
+		return "", false
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	return path, true
+}
+
 func RepoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)

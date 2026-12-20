@@ -19,6 +19,7 @@ import (
 )
 
 func TestWatcherFullDiscoveryReparsesOldIndexerBeforeBootCatchUp(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome/config.yml"), []byte("code:\n  enabled: true\n  goRoots: [src]\nnoteEmbeddings: {enabled: false}\ncodeEmbeddings: {enabled: false}\n"), 0o600))

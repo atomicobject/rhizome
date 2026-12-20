@@ -57,6 +57,7 @@ func filesCompressionFixture(t testing.TB, count int) (Config, mcp.CallToolReque
 }
 
 func TestFilesCompressionWithoutProviderPreservesContents(t *testing.T) {
+	t.Parallel()
 	cfg, request := filesCompressionFixture(t, 3)
 	response, err := FilesTool(cfg)(context.Background(), request)
 	require.NoError(t, err)
@@ -83,6 +84,7 @@ func (filesTestCompressor) Compress(_ context.Context, request contextpack.Compr
 }
 
 func TestFilesCompressionUsesInjectedProvider(t *testing.T) {
+	t.Parallel()
 	cfg, request := filesCompressionFixture(t, 3)
 	cfg.Compressor = filesTestCompressor{}
 	response, err := FilesTool(cfg)(context.Background(), request)

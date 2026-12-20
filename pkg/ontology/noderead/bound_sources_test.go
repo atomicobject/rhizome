@@ -10,6 +10,7 @@ import (
 )
 
 func TestRelationCountsBoundSourcesDoNotAuthorizeExternalOrForeignRefs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- Same\n- Same\n")
 	service := NewService(vault, &obsidian.Note{}, store, schema)

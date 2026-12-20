@@ -22,10 +22,7 @@ import (
 // provider keys or global config.
 func firstRunRepo(t *testing.T) string {
 	t.Helper()
-	for _, key := range []string{"VOYAGE_API_KEY", "RHIZOME_VOYAGE_API_KEY", "OPENAI_API_KEY", "RHIZOME_OPENAI_API_KEY", "ATOMIC_RHIZOME_KEY"} {
-		t.Setenv(key, "")
-	}
-	t.Setenv("RHIZOME_DISABLE_OLLAMA", "1")
+	// TestMain clears search keys and disables Ollama for the whole package.
 	root := t.TempDir()
 	writeFixtureFile(t, root, "go.mod", "module demo\n")
 	writeFixtureFile(t, root, "cmd/app/main.go", "package main\nfunc main() {}\n")
@@ -43,6 +40,7 @@ func runFirstRunForTest(t *testing.T, env vaultconfig.Env, root, input string) s
 }
 
 func TestFirstRunShowsFindingsAsksTheWorkflowAndWrites(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 
 	// workflow default, set up search later, confirm.
@@ -67,6 +65,7 @@ func TestFirstRunShowsFindingsAsksTheWorkflowAndWrites(t *testing.T) {
 }
 
 func TestFirstRunWorkflowChoices(t *testing.T) {
+	t.Parallel()
 	for choice, want := range map[string][]string{"2": {templateComplexDomain}, "3": nil} {
 		root := firstRunRepo(t)
 		runFirstRunForTest(t, initTestEnv(t), root, choice+"\n\n\n")
@@ -92,6 +91,7 @@ func TestFirstRunUsesAnAvailableKeyWithoutAsking(t *testing.T) {
 }
 
 func TestFirstRunSavesAPastedKeyAndTurnsSearchOn(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -107,6 +107,7 @@ func TestFirstRunSavesAPastedKeyAndTurnsSearchOn(t *testing.T) {
 }
 
 func TestFirstRunCanTurnSearchOffOnPurpose(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 
 	out := runFirstRunForTest(t, initTestEnv(t), root, "\nother\n3\n\n")
@@ -119,6 +120,7 @@ func TestFirstRunCanTurnSearchOffOnPurpose(t *testing.T) {
 }
 
 func TestFirstRunCancelledAfterPastingAKeySaysTheKeyStays(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 
 	out := runFirstRunForTest(t, initTestEnv(t), root, "\npa-pasted\nn\n")
@@ -128,6 +130,7 @@ func TestFirstRunCancelledAfterPastingAKeySaysTheKeyStays(t *testing.T) {
 }
 
 func TestSearchChoiceKeepsSettingsForTheSameProvider(t *testing.T) {
+	t.Parallel()
 	custom := &embeddings.Config{Provider: searchOllama, Endpoint: "http://gpu:11434", Model: "custom"}
 	cfg := repoconfig.LocalConfig{NoteEmbeddings: custom}
 
@@ -140,6 +143,7 @@ func TestSearchChoiceKeepsSettingsForTheSameProvider(t *testing.T) {
 }
 
 func TestFirstRunAsksAgainAfterATypo(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 
 	// workflow, skip the key, then a typo at the confirmation before n.
@@ -151,6 +155,7 @@ func TestFirstRunAsksAgainAfterATypo(t *testing.T) {
 }
 
 func TestUnknownFilesQuestionTreatsATypoAsNoAnswer(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	ui := newTerminalOwnershipUI(bufio.NewReader(bytes.NewBufferString("k\nn\n")), &out)
 
@@ -159,6 +164,7 @@ func TestUnknownFilesQuestionTreatsATypoAsNoAnswer(t *testing.T) {
 }
 
 func TestFirstRunCanBeCancelled(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 
 	out := runFirstRunForTest(t, initTestEnv(t), root, "\n\nn\n")
@@ -169,6 +175,7 @@ func TestFirstRunCanBeCancelled(t *testing.T) {
 }
 
 func TestFirstRunEditOpensSettingsAndReturnsToTheConfirmation(t *testing.T) {
+	t.Parallel()
 	root := firstRunRepo(t)
 
 	out := runFirstRunForTest(t, initTestEnv(t), root, "\n\ne\n\n\n")
@@ -200,6 +207,7 @@ func TestFirstRunStoresInstalledAgentsAsOn(t *testing.T) {
 }
 
 func TestFirstRunAgentsNoneWritesNoAgentFiles(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -246,6 +254,7 @@ func TestSearchKeyPromptLeadsWithTheTeamKeyOnlyInBundledBuilds(t *testing.T) {
 }
 
 func TestInitOffersToBuildTheIndexInATerminal(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -274,6 +283,7 @@ func TestInitOffersToBuildTheIndexInATerminal(t *testing.T) {
 }
 
 func TestInitDoesNotOfferTheIndexWithoutATerminal(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -287,6 +297,7 @@ func TestInitDoesNotOfferTheIndexWithoutATerminal(t *testing.T) {
 }
 
 func TestInitReportsAFailedIndexAndKeepsTheSetup(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -301,6 +312,7 @@ func TestInitReportsAFailedIndexAndKeepsTheSetup(t *testing.T) {
 }
 
 func TestFirstRunCountsAnIncludedIgnoredFolderAfterShowingFindings(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

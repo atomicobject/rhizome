@@ -13,6 +13,7 @@ import (
 )
 
 func TestRefreshIfStaleOfflineFlipLinkHygieneNonNoteFile(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
@@ -51,6 +52,7 @@ func TestRefreshIfStaleOfflineFlipLinkHygieneNonNoteFile(t *testing.T) {
 }
 
 func TestRefreshIfStaleOfflineFlipStrictBrokenLinksGitHistory(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	runGit := func(extraEnv []string, args ...string) {
@@ -112,6 +114,7 @@ func TestRefreshIfStaleOfflineFlipStrictBrokenLinksGitHistory(t *testing.T) {
 }
 
 func TestRefreshIfStaleOfflineFlipIdentifiersGitProvenance(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	runGit := func(extraEnv []string, args ...string) {

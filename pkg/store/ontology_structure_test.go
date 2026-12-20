@@ -8,6 +8,8 @@ import (
 )
 
 func TestOntologyStructuralValuesAndOccurrencesSurviveUpgradeAndRestart(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "index.sqlite")
 	baseline, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 78)
@@ -51,6 +53,8 @@ func TestOntologyStructuralValuesAndOccurrencesSurviveUpgradeAndRestart(t *testi
 }
 
 func TestOntologyRecordContextUpgradesExistingStructuralSchema(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "index.sqlite")
 	prior, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 79)
 	require.NoError(t, err)

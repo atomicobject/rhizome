@@ -11,6 +11,7 @@ import (
 )
 
 func TestScopeReadOverlayInterfaceTypeInstancesMatchesCommitted(t *testing.T) {
+	t.Parallel()
 	const schemaSDL = `
 interface WorkItem {
   status: String!
@@ -70,6 +71,7 @@ func (s *overlayPlanLimitStore) OntologyNodesByTypePlan(_ context.Context, plan 
 }
 
 func TestScopeOverlayTypeInstancesReportsCandidateLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, `
 interface WorkItem {

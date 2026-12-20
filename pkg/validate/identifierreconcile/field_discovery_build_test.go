@@ -13,6 +13,7 @@ import (
 )
 
 func TestDiscoverIdentifierFieldsEnumeratesCompleteVaultAndAliasOnlyRepair(t *testing.T) {
+	t.Parallel()
 	root, schema := identifierFieldDiscoveryFixture(t, map[string]string{
 		"specs/loser.md":   "---\nid: SPEC-0099\naliases:\n  - SHARED-A\n---\n",
 		"specs/keeper.md":  "---\nid: SPEC-0001\naliases:\n  - SHARED-A\n---\n",
@@ -54,6 +55,7 @@ func TestDiscoverIdentifierFieldsEnumeratesCompleteVaultAndAliasOnlyRepair(t *te
 }
 
 func TestDiscoverIdentifierFieldsRejectsRelevantUnsafeAuthoredShape(t *testing.T) {
+	t.Parallel()
 	root, _ := identifierFieldDiscoveryFixture(t, map[string]string{
 		"specs/loser.md":  "---\nid: 'SPEC-0001'\naliases: [SPEC-0001]\n---\n",
 		"specs/keeper.md": "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n",
@@ -74,6 +76,7 @@ func TestDiscoverIdentifierFieldsRejectsRelevantUnsafeAuthoredShape(t *testing.T
 }
 
 func TestDiscoverIdentifierFieldsUsesOntologyInterfaceSemanticsForTypedLinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	schemaPath := filepath.Join(root, ".rhizome", "ontology", "schema.graphql")
 	require.NoError(t, os.MkdirAll(filepath.Dir(schemaPath), 0o755))

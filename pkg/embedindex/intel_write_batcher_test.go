@@ -73,6 +73,7 @@ func (w *recordingEmbeddingWriter) StoredCount() int {
 }
 
 func TestBatchedIntelEmbeddingWriterFlushesBySizeAndClose(t *testing.T) {
+	t.Parallel()
 	writer := &recordingEmbeddingWriter{}
 	batcher := newBatchedIntelEmbeddingWriter(context.Background(), writer, intelEmbeddingBatchWriterOptions{
 		FlushSize:     3,
@@ -96,6 +97,7 @@ func TestBatchedIntelEmbeddingWriterFlushesBySizeAndClose(t *testing.T) {
 }
 
 func TestBatchedIntelEmbeddingWriterFlushesByInterval(t *testing.T) {
+	t.Parallel()
 	writer := &recordingEmbeddingWriter{}
 	batcher := newBatchedIntelEmbeddingWriter(context.Background(), writer, intelEmbeddingBatchWriterOptions{
 		FlushSize:     100,
@@ -113,6 +115,7 @@ func TestBatchedIntelEmbeddingWriterFlushesByInterval(t *testing.T) {
 }
 
 func TestBatchedIntelEmbeddingWriterReturnsFlushError(t *testing.T) {
+	t.Parallel()
 	wantErr := errors.New("boom")
 	writer := &recordingEmbeddingWriter{failCall: 1, failErr: wantErr}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -131,6 +134,7 @@ func TestBatchedIntelEmbeddingWriterReturnsFlushError(t *testing.T) {
 }
 
 func TestBatchedIntelEmbeddingWriterFlushesPendingRowsAfterCancel(t *testing.T) {
+	t.Parallel()
 	writer := rejectCanceledEmbeddingWriter{&recordingEmbeddingWriter{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	batcher := newBatchedIntelEmbeddingWriter(ctx, writer, intelEmbeddingBatchWriterOptions{

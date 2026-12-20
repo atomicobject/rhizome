@@ -11,6 +11,7 @@ import (
 )
 
 func TestAssembleRepairIntentsAcceptsAliasRootToSuppliedPreferred(t *testing.T) {
+	t.Parallel()
 	plan := aliasRepairPlan(t, "SHARED-A")
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -34,6 +35,7 @@ func TestAssembleRepairIntentsAcceptsAliasRootToSuppliedPreferred(t *testing.T) 
 }
 
 func TestAssembleRepairIntentsRejectsMissingExtraneousAndMutatedPlanInputs(t *testing.T) {
+	t.Parallel()
 	plan := aliasRepairPlan(t, "SHARED-A")
 	collision := plan.Collisions[0]
 
@@ -48,6 +50,7 @@ func TestAssembleRepairIntentsRejectsMissingExtraneousAndMutatedPlanInputs(t *te
 }
 
 func TestAssembleRepairIntentsRejectsMissingOrMismatchedLoserRoot(t *testing.T) {
+	t.Parallel()
 	plan := aliasRepairPlan(t, "SHARED-A")
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -66,6 +69,7 @@ func TestAssembleRepairIntentsRejectsMissingOrMismatchedLoserRoot(t *testing.T) 
 }
 
 func TestAssembleRepairIntentsBlocksOnlyConflictingCollisionAndKeepsSharedNoteMembership(t *testing.T) {
+	t.Parallel()
 	plan := twoAliasCollisionPlan(t)
 	inputs := make([]CollisionRepairInput, 0, 2)
 	fieldPlans := make([]identifierrewrite.IdentifierFieldRewritePlan, 0, 2)
@@ -107,6 +111,7 @@ func TestAssembleRepairIntentsBlocksOnlyConflictingCollisionAndKeepsSharedNoteMe
 }
 
 func TestAssembleRepairIntentsBlocksMoveConflictAndBlockFragmentDoesNotRequestFragileCheck(t *testing.T) {
+	t.Parallel()
 	plan := preferredRepairPlan(t)
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -135,6 +140,7 @@ func TestAssembleRepairIntentsBlocksMoveConflictAndBlockFragmentDoesNotRequestFr
 }
 
 func TestAssembleRepairIntentsRejectsSwappedSameRefAliasMembership(t *testing.T) {
+	t.Parallel()
 	plan := aliasRepairPlan(t, "SHARED-A")
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -151,6 +157,7 @@ func TestAssembleRepairIntentsRejectsSwappedSameRefAliasMembership(t *testing.T)
 }
 
 func TestAssembleRepairIntentsRejectsInvalidPathsAndRefDrift(t *testing.T) {
+	t.Parallel()
 	plan := aliasRepairPlan(t, "SHARED-A")
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -170,6 +177,7 @@ func TestAssembleRepairIntentsRejectsInvalidPathsAndRefDrift(t *testing.T) {
 }
 
 func TestAssembleRepairIntentsCanonicalizesZeroPreferredMode(t *testing.T) {
+	t.Parallel()
 	plan := preferredRepairPlan(t)
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -190,6 +198,7 @@ func TestAssembleRepairIntentsCanonicalizesZeroPreferredMode(t *testing.T) {
 }
 
 func TestAssembleRepairIntentsRejectsCallerChosenUngovernedMoveDestination(t *testing.T) {
+	t.Parallel()
 	plan := preferredRepairPlan(t)
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -209,6 +218,7 @@ func TestAssembleRepairIntentsRejectsCallerChosenUngovernedMoveDestination(t *te
 }
 
 func TestRepairAssemblyValidatedSnapshotRejectsMutationAndReturnsDefensiveCopy(t *testing.T) {
+	t.Parallel()
 	plan := aliasRepairPlan(t, "SHARED-A")
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -239,6 +249,7 @@ func TestRepairAssemblyValidatedSnapshotRejectsMutationAndReturnsDefensiveCopy(t
 }
 
 func TestAssembleRepairIntentsRequiresCompleteFieldDiscoveryAndSealedLinkPlans(t *testing.T) {
+	t.Parallel()
 	plan := aliasRepairPlan(t, "SHARED-A")
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]

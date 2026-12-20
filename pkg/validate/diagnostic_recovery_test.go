@@ -11,6 +11,7 @@ import (
 )
 
 func TestDiagnosticSnapshotPublishesBlockedRepairRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "recovery.db"))
 	require.NoError(t, err)

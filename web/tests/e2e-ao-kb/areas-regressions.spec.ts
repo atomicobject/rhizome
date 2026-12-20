@@ -4,28 +4,31 @@ import { HOME, area, content, list, overflows, record } from "./kb";
 
 import { AREAS, fixture, h1, rail } from "./area-fixtures";
 
-test("Home and Curation disclose omitted inbox entries", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.route(
-    (url) => url.pathname.endsWith("/files/tree") && url.searchParams.get("path") === "_inbox",
-    (route) =>
-      route.fulfill({
-        json: {
-          path: "_inbox",
-          entries: [{ name: "sample.md", path: "_inbox/sample.md", kind: "note" }],
-          truncated: true,
-          omitted: 2,
-        },
-      }),
-  );
-
-  for (const url of [HOME, area("review", { tab: "inbox" })]) {
-    await page.goto(url);
-    await expect(content(page).getByRole("alert")).toContainText(
-      "At least 2 entries were omitted.",
+test(
+  "Home and Curation disclose omitted inbox entries",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.route(
+      (url) => url.pathname.endsWith("/files/tree") && url.searchParams.get("path") === "_inbox",
+      (route) =>
+        route.fulfill({
+          json: {
+            path: "_inbox",
+            entries: [{ name: "sample.md", path: "_inbox/sample.md", kind: "note" }],
+            truncated: true,
+            omitted: 2,
+          },
+        }),
     );
-  }
-});
+
+    for (const url of [HOME, area("review", { tab: "inbox" })]) {
+      await page.goto(url);
+      await expect(content(page).getByRole("alert")).toContainText(
+        "At least 2 entries were omitted.",
+      );
+    }
+  },
+);
 
 const isModelRead = (query: string) =>
   query.includes("aOKBModel_flow_single(first: 1000)") && query.includes("parentRef");
@@ -50,8 +53,7 @@ const failedReads = [
 ];
 
 for (const { name, url, matches } of failedReads) {
-  test(name, async ({ page }) => {
-    test.skip(test.info().project.name !== "booking");
+  test(name, { tag: "@booking-fixture" }, async ({ page }) => {
     await page.route("**/api/v1/graphql", (route) => {
       const { query } = route.request().postDataJSON();
 
@@ -136,9 +138,7 @@ test("narrow frames do not scroll sideways: a narrow window, the chat pane, and 
   }
 });
 
-test.describe("booking only", () => {
-  test.skip(() => test.info().project.name !== "booking", "the booking fixture's records");
-
+test.describe("booking only", { tag: "@booking-fixture" }, () => {
   test("the host tab, the Info rail, and section crumbs read an assertion's headline", async ({
     page,
   }) => {
@@ -256,141 +256,172 @@ test.describe("booking only", () => {
   });
 });
 
-test("System includes an untagged gating question under its single product", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.goto(area("system", { tab: "overview", product: "booking" }));
+test(
+  "System includes an untagged gating question under its single product",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.goto(area("system", { tab: "overview", product: "booking" }));
 
-  const gates = content(page).getByRole("region", {
-    name: /^Questions holding up the most of the model/,
-  });
+    const gates = content(page).getByRole("region", {
+      name: /^Questions holding up the most of the model/,
+    });
 
-  await expect(gates.getByRole("link", { name: "Check referral before booking?" })).toBeVisible();
-});
+    await expect(gates.getByRole("link", { name: "Check referral before booking?" })).toBeVisible();
+  },
+);
 
-test("System discloses when it cannot check what settled its questions", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.route("**/api/v1/graphql", async (route) => {
-    const body = route.request().postDataJSON();
+test(
+  "System discloses when it cannot check what settled its questions",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.route("**/api/v1/graphql", async (route) => {
+      const body = route.request().postDataJSON();
 
-    const readsSettlement =
-      body.query.includes("status") &&
-      body.query.includes("connectionsSection { workspace { fields { name values } } }");
+      const readsSettlement =
+        body.query.includes("status") &&
+        body.query.includes("connectionsSection { workspace { fields { name values } } }");
 
-    const query = readsSettlement
-      ? body.query.replace("assertion(first: 5000)", "assertion(first: 1)")
-      : body.query;
+      const query = readsSettlement
+        ? body.query.replace("assertion(first: 5000)", "assertion(first: 1)")
+        : body.query;
 
-    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
-  });
-  await page.goto(area("system", { tab: "overview" }));
-  const frame = content(page);
+      await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+    });
+    await page.goto(area("system", { tab: "overview" }));
+    const frame = content(page);
 
-  await expect(frame.getByRole("alert")).toContainText("assertion read 1 record (capped)");
-  await expect(frame.getByText("No open question holds up a model record.")).toHaveCount(0);
-});
+    await expect(frame.getByRole("alert")).toContainText("assertion read 1 record (capped)");
+    await expect(frame.getByText("No open question holds up a model record.")).toHaveCount(0);
+  },
+);
 
-test("only current unanswered questions appear on the Decisions agenda", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.goto(area("decisions", { tab: "questions" }));
-  const frame = content(page);
-  const agenda = frame.getByRole("region", { name: /^Open questions/ });
+test(
+  "only current unanswered questions appear on the Decisions agenda",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.goto(area("decisions", { tab: "questions" }));
+    const frame = content(page);
+    const agenda = frame.getByRole("region", { name: /^Open questions/ });
 
-  await expect(agenda.getByRole("link", { name: "Check referral before booking?" })).toBeVisible();
-  await expect(agenda.getByRole("link", { name: "Eligibility rules?" })).toHaveCount(0);
+    await expect(
+      agenda.getByRole("link", { name: "Check referral before booking?" }),
+    ).toBeVisible();
+    await expect(agenda.getByRole("link", { name: "Eligibility rules?" })).toHaveCount(0);
 
-  await frame.getByText(/Settled questions/).click();
-  const settled = frame.locator("details[open]").filter({ hasText: "Settled questions" });
+    await frame.getByText(/Settled questions/).click();
+    const settled = frame.locator("details[open]").filter({ hasText: "Settled questions" });
 
-  await expect(settled.getByRole("link", { name: "Eligibility rules?" })).toBeVisible();
-  await expect(settled.getByText("Withdrawn", { exact: true })).toBeVisible();
-});
+    await expect(settled.getByRole("link", { name: "Eligibility rules?" })).toBeVisible();
+    await expect(settled.getByText("Withdrawn", { exact: true })).toBeVisible();
+  },
+);
 
-test("Definition & delivery keeps a feature in its owning product when tags disagree", async ({
-  page,
-}) => {
-  test.skip(test.info().project.name !== "product", "requires the product fixture");
-  await page.goto(area("delivery", { product: "alpha" }));
-  const view = content(page);
-  await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toBeVisible();
+test(
+  "Definition & delivery keeps a feature in its owning product when tags disagree",
+  { tag: "@product-fixture" },
+  async ({ page }) => {
+    await page.goto(area("delivery", { product: "alpha" }));
+    const view = content(page);
+    await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toBeVisible();
 
-  await view
-    .getByRole("radiogroup", { name: "Product" })
-    .getByText("Beta", { exact: true })
-    .click();
-  await expect(page).toHaveURL(/product=beta/);
-  await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toHaveCount(0);
-});
+    await view
+      .getByRole("radiogroup", { name: "Product" })
+      .getByText("Beta", { exact: true })
+      .click();
+    await expect(page).toHaveURL(/product=beta/);
+    await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toHaveCount(0);
+  },
+);
 
-test("a product link keeps untagged records in a single-product vault", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking", "requires the single-product fixture");
-  await page.goto(area("delivery", { product: "booking" }));
-  const view = content(page);
-  await expect(view.getByRole("link", { name: "Appointment booking", exact: true })).toBeVisible();
-  await expect(view.getByRole("link", { name: "Book an appointment", exact: true })).toBeVisible();
-});
+test(
+  "a product link keeps untagged records in a single-product vault",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.goto(area("delivery", { product: "booking" }));
+    const view = content(page);
+    await expect(
+      view.getByRole("link", { name: "Appointment booking", exact: true }),
+    ).toBeVisible();
+    await expect(
+      view.getByRole("link", { name: "Book an appointment", exact: true }),
+    ).toBeVisible();
+  },
+);
 
 for (const { name, malformed } of [
   { name: "product registry", malformed: { products: "booking" } },
   { name: "selected product", malformed: { product: "", productRoot: "products/" } },
 ]) {
-  test(`a malformed ${name} does not allow untagged scope records`, async ({ page }) => {
-    test.skip(test.info().project.name !== "booking");
-    await page.route(
-      (url) => url.searchParams.get("path")?.endsWith("/bindings/knowledge-manifest.json") ?? false,
-      async (route) => {
-        const response = await route.fetch();
-        const file = await response.json();
-        const manifest = JSON.parse(file.content);
+  test(
+    `a malformed ${name} does not allow untagged scope records`,
+    { tag: "@booking-fixture" },
+    async ({ page }) => {
+      await page.route(
+        (url) =>
+          url.searchParams.get("path")?.endsWith("/bindings/knowledge-manifest.json") ?? false,
+        async (route) => {
+          const response = await route.fetch();
+          const file = await response.json();
+          const manifest = JSON.parse(file.content);
 
-        Object.assign(manifest.context, malformed);
-        file.content = JSON.stringify(manifest);
-        await route.fulfill({ response, json: file });
-      },
-    );
-    await page.goto(area("delivery", { product: "booking" }));
+          Object.assign(manifest.context, malformed);
+          file.content = JSON.stringify(manifest);
+          await route.fulfill({ response, json: file });
+        },
+      );
+      await page.goto(area("delivery", { product: "booking" }));
 
-    const view = content(page);
+      const view = content(page);
 
-    await expect(
-      view.getByText(/No capabilities or features are modelled for booking yet/),
-    ).toBeVisible();
-    await expect(view.getByRole("link", { name: "Book an appointment", exact: true })).toHaveCount(
-      0,
-    );
-  });
+      await expect(
+        view.getByText(/No capabilities or features are modelled for booking yet/),
+      ).toBeVisible();
+      await expect(
+        view.getByRole("link", { name: "Book an appointment", exact: true }),
+      ).toHaveCount(0);
+    },
+  );
 }
 
-test("single-product links keep untagged scope calls and scope records", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.goto(area("decisions", { product: "booking", tab: "scope" }));
-  const view = content(page);
-  const calls = view.getByRole("region", { name: /^Scope calls/ });
+test(
+  "single-product links keep untagged scope calls and scope records",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.goto(area("decisions", { product: "booking", tab: "scope" }));
+    const view = content(page);
+    const calls = view.getByRole("region", { name: /^Scope calls/ });
 
-  await expect(calls).toContainText("Keep booking as it is?");
-  await page.goto(area("delivery", { product: "booking" }));
-  await expect(view.getByRole("region", { name: /^Open scope calls/ })).toContainText(
-    "Keep booking as it is?",
-  );
-  await expect(
-    view
-      .getByRole("region", { name: /^Other scope records/ })
-      .getByRole("link", { name: "Keep the plan?" }),
-  ).toBeVisible();
-});
+    await expect(calls).toContainText("Keep booking as it is?");
+    await page.goto(area("delivery", { product: "booking" }));
+    await expect(view.getByRole("region", { name: /^Open scope calls/ })).toContainText(
+      "Keep booking as it is?",
+    );
+    await expect(
+      view
+        .getByRole("region", { name: /^Other scope records/ })
+        .getByRole("link", { name: "Keep the plan?" }),
+    ).toBeVisible();
+  },
+);
 
-test("the System scope count links to records including releases", async ({ page }) => {
-  test.skip(test.info().project.name !== "product", "requires the product fixture");
-  await page.goto(area("system", { product: "alpha" }));
-  await content(page).getByRole("link", { name: "scope records in Definition & delivery" }).click();
-  await expect(page).toHaveURL(/product=alpha/);
-  const view = content(page);
-  const openCalls = view.getByRole("region", { name: "Open scope calls" });
-  const other = view.getByRole("region", { name: "Other scope records" });
-  await expect(openCalls.getByRole("link", { name: "Open Alpha question" })).toBeVisible();
-  await expect(other.getByRole("link", { name: "Decided Alpha question" })).toBeVisible();
-  await expect(other.getByRole("link", { name: "Open Alpha question" })).toHaveCount(0);
-  const release = other.getByRole("link", { name: "Alpha release", exact: true });
-  await expect(release).toBeVisible();
-  await release.click();
-  await expect(h1(page, "Alpha release")).toBeVisible();
-});
+test(
+  "the System scope count links to records including releases",
+  { tag: "@product-fixture" },
+  async ({ page }) => {
+    await page.goto(area("system", { product: "alpha" }));
+    await content(page)
+      .getByRole("link", { name: "scope records in Definition & delivery" })
+      .click();
+    await expect(page).toHaveURL(/product=alpha/);
+    const view = content(page);
+    const openCalls = view.getByRole("region", { name: "Open scope calls" });
+    const other = view.getByRole("region", { name: "Other scope records" });
+    await expect(openCalls.getByRole("link", { name: "Open Alpha question" })).toBeVisible();
+    await expect(other.getByRole("link", { name: "Decided Alpha question" })).toBeVisible();
+    await expect(other.getByRole("link", { name: "Open Alpha question" })).toHaveCount(0);
+    const release = other.getByRole("link", { name: "Alpha release", exact: true });
+    await expect(release).toBeVisible();
+    await release.click();
+    await expect(h1(page, "Alpha release")).toBeVisible();
+  },
+);

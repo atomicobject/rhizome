@@ -16,6 +16,7 @@ import (
 )
 
 func TestRandomizedDeltasEqualFreshSnapshots(t *testing.T) {
+	t.Parallel()
 	for _, seed := range []int64{7, 29, 103} {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			ctx := context.Background()

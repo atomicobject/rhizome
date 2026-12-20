@@ -9,6 +9,7 @@ import (
 )
 
 func TestIndexerFormatRuntimeReturnsConfiguredImmutableRuntime(t *testing.T) {
+	t.Parallel()
 	configured, err := builtin.NewRuntime()
 	require.NoError(t, err)
 	indexer, err := NewIndexer(configured)

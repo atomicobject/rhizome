@@ -9,6 +9,8 @@ import (
 )
 
 func TestIntelDocSectionIDsByPathPreservesOrderedContentReader(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "section-ids.db"))
 	require.NoError(t, err)

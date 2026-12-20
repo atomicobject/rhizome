@@ -12,6 +12,7 @@ import (
 )
 
 func TestRenameNoteGitRequestedSourceSpelling(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedMoveEndpoint(t, root, "SOURCE.md", "original source\n")
 	_, err := os.Stat(filepath.Join(root, "Source.md"))

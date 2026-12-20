@@ -200,6 +200,7 @@ func assertOverlayMatchesCommitted(t *testing.T, committed, staged *Service, ove
 }
 
 func TestScopeReadOverlayTypeInstancesMatchesCommitted(t *testing.T) {
+	t.Parallel()
 	const filterSchema = `type ProductSpec @node(paths: ["specs/*.md"]) {
   rank: Int @field
   specStatus: String @field

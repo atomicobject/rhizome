@@ -16,6 +16,7 @@ import (
 )
 
 func TestRun_EffortAssetsScaffoldIdempotentlyWithoutActiveEfforts(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -76,6 +77,7 @@ func TestRun_EffortAssetsScaffoldIdempotentlyWithoutActiveEfforts(t *testing.T) 
 }
 
 func TestRun_ResumedEffortInstallRepairsNoteIncludes(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -116,6 +118,7 @@ func TestRun_ResumedEffortInstallRepairsNoteIncludes(t *testing.T) {
 }
 
 func TestRun_WorkspaceRequiresExplicitGoverningSpecs(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

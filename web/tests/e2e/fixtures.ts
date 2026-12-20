@@ -80,13 +80,21 @@ function readScopes(file: string): string[] {
   return Array.isArray(scopes) ? scopes.filter(isString) : [];
 }
 
+function writeScopesAtomic(file: string, scopes: string[]) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(scopes));
+  fs.renameSync(tmp, file);
+}
+
 export const test = base.extend<{ isolatedPreferences: void }>({
   isolatedPreferences: [
     async ({ baseURL, context, request }, use) => {
       if (!baseURL) throw new Error("Preference isolation needs the suite baseURL");
       const file = scopesFile(baseURL);
 
-      for (const serialized of readScopes(file)) await resetScope(request, parseScope(serialized));
+      const priorScopes = readScopes(file);
+
+      for (const serialized of priorScopes) await resetScope(request, parseScope(serialized));
       const written = new Set<string>();
 
       context.on("request", (incoming) => {
@@ -101,7 +109,9 @@ export const test = base.extend<{ isolatedPreferences: void }>({
       try {
         await use();
       } finally {
-        fs.writeFileSync(file, JSON.stringify([...written]));
+        if (written.size > 0 || priorScopes.length > 0) {
+          writeScopesAtomic(file, [...written]);
+        }
       }
     },
     { auto: true },

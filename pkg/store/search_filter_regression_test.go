@@ -13,6 +13,8 @@ import (
 )
 
 func TestSearchFiltersPathPrefixesAreLiteralAndAppliedBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "search-filter-paths.db"))
 	require.NoError(t, err)
@@ -98,6 +100,8 @@ func TestSearchFiltersPathPrefixesAreLiteralAndAppliedBeforeLimit(t *testing.T) 
 }
 
 func TestSearchEmbeddingsTestEligibilityPrecedesKNNWindow(t *testing.T) {
+	t.Parallel()
+
 	for _, testsOnly := range []bool{true, false} {
 		t.Run(fmt.Sprintf("testsOnly=%t", testsOnly), func(t *testing.T) {
 			ctx := context.Background()
@@ -134,6 +138,8 @@ func TestSearchEmbeddingsTestEligibilityPrecedesKNNWindow(t *testing.T) {
 }
 
 func TestSearchFiltersTestEligibilityIsAppliedBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "search-filter-tests.db"))
 	require.NoError(t, err)
@@ -231,6 +237,8 @@ func TestSearchFiltersTestEligibilityIsAppliedBeforeLimit(t *testing.T) {
 }
 
 func TestSearchEmbeddingsNoteTypeUsesOwningNoteForSectionsAndEmbeddedNodes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "search-filter-note-type.db"))
 	require.NoError(t, err)

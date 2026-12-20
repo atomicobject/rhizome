@@ -12,6 +12,7 @@ import (
 )
 
 func TestExecuteMixedSortIsIndependentOfSourceOrder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		values     []any

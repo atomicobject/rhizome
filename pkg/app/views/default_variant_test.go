@@ -11,6 +11,7 @@ import (
 )
 
 func TestGeneratedWorkflowDefaultVariantAgreesWithTheCatalog(t *testing.T) {
+	t.Parallel()
 	spread := map[string]string{
 		"tasks/a.md": "---\nstatus: planned\n---\n# A\n",
 		"tasks/b.md": "---\nstatus: doing\n---\n# B\n",
@@ -53,6 +54,7 @@ func TestGeneratedWorkflowDefaultVariantAgreesWithTheCatalog(t *testing.T) {
 }
 
 func TestBoardDefaultNeedsAWorkflowShape(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, map[string]string{
 		"projects/a.md": "---\nstatus: proposed\n---\n# A\n",
 		"projects/b.md": "---\nstatus: live\n---\n# B\n",
@@ -63,6 +65,7 @@ func TestBoardDefaultNeedsAWorkflowShape(t *testing.T) {
 }
 
 func TestBoardFitsOpenWorkCountsOnlyOpenAndActiveValues(t *testing.T) {
+	t.Parallel()
 	stages := map[string]ontoschema.LifecycleStage{"Planned": ontoschema.StageOpen, "Doing": ontoschema.StageActive, "Done": ontoschema.StageDone}
 	require.True(t, boardFitsOpenWork(stages, map[string]int{"planned": 1, "doing": 59, "done": 500}))
 	require.False(t, boardFitsOpenWork(stages, map[string]int{"planned": 2, "doing": 59}))

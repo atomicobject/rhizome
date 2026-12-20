@@ -43,6 +43,7 @@ func (s moveStubVault) Definition() (obsidian.VaultDefinition, error) {
 }
 
 func TestMoveNotes_SingleMoveNoBacklinks(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vaultDir, "Note.md"), []byte("body"), 0o644); err != nil {
 		t.Fatalf("seed note: %v", err)
@@ -70,6 +71,7 @@ func TestMoveNotes_SingleMoveNoBacklinks(t *testing.T) {
 }
 
 func TestMoveNotes_BulkMoveWithBacklinks(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vaultDir, "One.md"), []byte("# One"), 0o644); err != nil {
 		t.Fatalf("seed one: %v", err)
@@ -106,6 +108,7 @@ func TestMoveNotes_BulkMoveWithBacklinks(t *testing.T) {
 }
 
 func TestMoveNotes_ShouldOpenSingle(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vaultDir, "Note.md"), []byte("body"), 0o644); err != nil {
 		t.Fatalf("seed note: %v", err)
@@ -126,6 +129,7 @@ func TestMoveNotes_ShouldOpenSingle(t *testing.T) {
 }
 
 func TestMoveNotes_DuplicateTargets(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	uri := &mocks.MockUriManager{}
 	if err := os.WriteFile(filepath.Join(vaultDir, "One.md"), []byte("one"), 0o644); err != nil {
@@ -154,6 +158,7 @@ func TestMoveNotes_DuplicateTargets(t *testing.T) {
 }
 
 func TestMoveNotes_BacklinkRewriteFolderSpecific(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vaultDir, "Folder"), 0o755); err != nil {
 		t.Fatalf("make folder: %v", err)
@@ -198,6 +203,7 @@ func TestMoveNotes_BacklinkRewriteFolderSpecific(t *testing.T) {
 }
 
 func TestMoveNotes_DuplicateBasenameSkipsBareLinks(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vaultDir, "Folder"), 0o755); err != nil {
 		t.Fatalf("make folder: %v", err)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestPrivateAddresses(t *testing.T) {
+	t.Parallel()
 	for _, addr := range []string{"0.0.0.0:3000", "[::]:3000", "8.8.8.8:80", "example.org:443", "127.0.0.1:0", "169.254.169.254:80"} {
 		if _, err := Address(addr); err == nil {
 			t.Errorf("accepted %s", addr)
@@ -24,6 +25,7 @@ func TestPrivateAddresses(t *testing.T) {
 }
 
 func TestPersistentFirecrackerConnection(t *testing.T) {
+	t.Parallel()
 	dir, err := os.MkdirTemp("/tmp", "nitro-")
 	if err != nil {
 		t.Fatal(err)

@@ -19,6 +19,7 @@ import (
 )
 
 func TestCheckTimeoutKillsTheWholeTree(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	dir := newRepo(t, map[string]string{"slow.yml": "name: Slow\nevery: 1d\ntimeout: 1s\ncheck:\n  command: [sh, -c, 'sh -c \"sleep 300\" & echo $! > " + pidFile + "; wait']\nprompt: x\n"})
@@ -45,6 +46,7 @@ func TestCheckTimeoutKillsTheWholeTree(t *testing.T) {
 // A check that leaves a descendant in another process group holding its
 // output pipes must not keep the run lock after its timeout.
 func TestCheckTimeoutWithAnEscapedDescendantReleasesTheLock(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"escape.yml": "name: Escape\nevery: 1d\ntimeout: 1s\ncheck:\n  command: [sh, -c, 'set -m; sleep 300 & sleep 300']\nprompt: x\n"})
 	svc := newService(t, dir, &fakeAgent{}, "auto")
@@ -85,6 +87,7 @@ func (c *checkDeadlineContext) Err() error {
 }
 
 func TestCheckTimeoutKillsALateOwnSessionChild(t *testing.T) {
+	t.Parallel()
 	python, err := exec.LookPath("python3")
 	require.NoError(t, err)
 	pidFile := filepath.Join(t.TempDir(), "pid")

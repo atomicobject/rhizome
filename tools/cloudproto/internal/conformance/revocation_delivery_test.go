@@ -244,6 +244,7 @@ func (s goBrowserSession) openResponse(
 // external Lambda authorizer), DeliveryGate, Router, and real confidential.PooledGuest
 // + readerclient.Client instances for Particles A and B.
 func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := newFakeClock(time.Date(2026, 6, 5, 12, 0, 0, 0, time.UTC))
 

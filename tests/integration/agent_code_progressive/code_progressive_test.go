@@ -26,6 +26,7 @@ import (
 )
 
 func TestProgressiveCodeDiscoveryIsSelectiveAndRuntimeFree(t *testing.T) {
+	t.Parallel()
 	fixture := newProgressiveCodeFixture(t)
 	binary := buildProgressiveBinary(t)
 	before := fileSnapshot(t, fixture.vault)
@@ -92,6 +93,7 @@ func TestProgressiveCodeDiscoveryIsSelectiveAndRuntimeFree(t *testing.T) {
 }
 
 func TestProgressiveCodeGenerationAndNodeParity(t *testing.T) {
+	t.Parallel()
 	node := nodePathOrSkip(t)
 	fixture := newProgressiveCodeFixture(t)
 	binary := buildProgressiveBinary(t)
@@ -288,6 +290,7 @@ fileContext:
 var progressiveBinary struct {
 	once   sync.Once
 	path   string
+	dir    string // temp dir this run built into; empty when reusing RZM_TEST_BINARY
 	output []byte
 	err    error
 }
@@ -301,8 +304,8 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	code := m.Run()
-	if progressiveBinary.path != "" {
-		_ = os.RemoveAll(filepath.Dir(progressiveBinary.path))
+	if progressiveBinary.dir != "" {
+		_ = os.RemoveAll(progressiveBinary.dir)
 	}
 	os.Exit(code)
 }
@@ -310,11 +313,16 @@ func TestMain(m *testing.M) {
 func buildProgressiveBinary(t *testing.T) string {
 	t.Helper()
 	progressiveBinary.once.Do(func() {
+		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
+			progressiveBinary.path = prebuilt
+			return
+		}
 		dir, err := os.MkdirTemp("", "rzm-progressive-")
 		if err != nil {
 			progressiveBinary.err = err
 			return
 		}
+		progressiveBinary.dir = dir
 		name := "rzm"
 		if runtime.GOOS == "windows" {
 			name += ".exe"

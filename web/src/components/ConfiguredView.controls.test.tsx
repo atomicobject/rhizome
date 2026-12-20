@@ -12,6 +12,8 @@ import {
   executionWithMoreRows,
   filterFieldOptionLabels,
   firstRow,
+  flushFilterDebounce,
+  holdFilterDebounce,
   openViewOptions,
   renderView,
 } from "./ConfiguredView.testFixtures";
@@ -442,7 +444,8 @@ describe("ConfiguredView states and controls", () => {
     await waitFor(() => expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull());
     expect(screen.getByRole("columnheader", { name: "Title" })).toBeVisible();
   });
-  it("offers boolean fields as value-pick filters", async () => {
+  it("offers boolean fields as value-pick filters", () => {
+    holdFilterDebounce();
     const onStateChange = vi.fn();
     renderView({
       execution: {
@@ -470,14 +473,14 @@ describe("ConfiguredView states and controls", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "true" }));
 
-    await waitFor(() => {
-      expect(onStateChange).toHaveBeenLastCalledWith({
-        page: { offset: 0, first: 25 },
-        filters: [{ field: "done", op: "eq", value: "true" }],
-      });
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith({
+      page: { offset: 0, first: 25 },
+      filters: [{ field: "done", op: "eq", value: "true" }],
     });
   });
-  it("offers schema enum values, by label, as filter options instead of observed values", async () => {
+  it("offers schema enum values, by label, as filter options instead of observed values", () => {
+    holdFilterDebounce();
     const onStateChange = vi.fn();
     renderView({
       execution: {
@@ -505,11 +508,10 @@ describe("ConfiguredView states and controls", () => {
     addFilter();
     fireEvent.click(screen.getByRole("button", { name: "Archived" }));
 
-    await waitFor(() => {
-      expect(onStateChange).toHaveBeenLastCalledWith({
-        page: { offset: 0, first: 25 },
-        filters: [{ field: "specStatus", op: "in", values: ["archived"] }],
-      });
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith({
+      page: { offset: 0, first: 25 },
+      filters: [{ field: "specStatus", op: "in", values: ["archived"] }],
     });
   });
   it("uses typed date and number inputs for comparable filters", () => {
@@ -544,7 +546,8 @@ describe("ConfiguredView states and controls", () => {
     });
     expect(screen.getByLabelText("Value")).toHaveAttribute("type", "number");
   });
-  it("updates search, grouping, filters, sorting, pagination, and visible columns", async () => {
+  it("updates search, grouping, filters, sorting, pagination, and visible columns", () => {
+    holdFilterDebounce();
     const onStateChange = vi.fn();
     const onRefresh = vi.fn();
     renderView({
@@ -576,17 +579,16 @@ describe("ConfiguredView states and controls", () => {
     expect(fieldOptions).toContain("Spec status");
     expect(fieldOptions).not.toContain("SpecStatus");
     fireEvent.click(screen.getByRole("button", { name: "active" }));
-    await waitFor(() => {
-      expect(onStateChange).toHaveBeenLastCalledWith({
-        page: { offset: 0, first: 25 },
-        filters: [
-          {
-            field: "specStatus",
-            op: "in",
-            values: ["active"],
-          },
-        ],
-      });
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith({
+      page: { offset: 0, first: 25 },
+      filters: [
+        {
+          field: "specStatus",
+          op: "in",
+          values: ["active"],
+        },
+      ],
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Sort Title ascending" }));
@@ -605,7 +607,8 @@ describe("ConfiguredView states and controls", () => {
     fireEvent.click(within(columns).getByLabelText("Status"));
     expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
   });
-  it("sends in filters and explicit empty state when defaults are cleared", async () => {
+  it("sends in filters and explicit empty state when defaults are cleared", () => {
+    holdFilterDebounce();
     const onStateChange = vi.fn();
 
     const { rerender } = renderView({
@@ -621,29 +624,27 @@ describe("ConfiguredView states and controls", () => {
     addFilter();
     fireEvent.click(screen.getByRole("button", { name: "active" }));
     fireEvent.click(screen.getByRole("button", { name: "draft" }));
-    await waitFor(() => {
-      expect(onStateChange).toHaveBeenLastCalledWith({
-        page: { offset: 0, first: 25 },
-        filters: [
-          { field: "frontmatter.spec-status", op: "eq", value: "active" },
-          {
-            field: "specStatus",
-            op: "in",
-            values: ["active", "draft"],
-          },
-        ],
-        group: { field: "frontmatter.spec-status" },
-      });
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith({
+      page: { offset: 0, first: 25 },
+      filters: [
+        { field: "frontmatter.spec-status", op: "eq", value: "active" },
+        {
+          field: "specStatus",
+          op: "in",
+          values: ["active", "draft"],
+        },
+      ],
+      group: { field: "frontmatter.spec-status" },
     });
 
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
-    await waitFor(() => {
-      expect(onStateChange).toHaveBeenLastCalledWith({
-        page: { offset: 0, first: 25 },
-        filters: [],
-        group: { field: "frontmatter.spec-status" },
-      });
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith({
+      page: { offset: 0, first: 25 },
+      filters: [],
+      group: { field: "frontmatter.spec-status" },
     });
 
     fireEvent.change(screen.getByLabelText("Group by"), {

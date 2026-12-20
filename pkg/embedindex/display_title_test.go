@@ -10,6 +10,7 @@ import (
 )
 
 func TestFullDisplayLabelDoesNotChangeEmbeddingText(t *testing.T) {
+	t.Parallel()
 	title := "Review the complete native desktop workflow " + strings.Repeat("including its keyboard shortcuts ", 5)
 	content := "- [ ] " + title + " #action-item\n"
 	snapshot, err := ontology.BuildDocumentSnapshot("meeting.md", content, time.Time{})

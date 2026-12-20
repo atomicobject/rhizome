@@ -166,8 +166,12 @@ test("requires a parent action and preserves generated CSV bytes", async ({ page
   await prototype.getByRole("button", { name: "Try invalid CSV export" }).click();
   await expect(prototype.locator("body")).toHaveAttribute("data-invalid-export-result", "rejected");
   await prototype.getByRole("button", { name: "Prepare CSV export" }).click();
+  const exportedAt = Date.now();
   await expect(page.getByText("sales.csv · 30 B")).toBeVisible();
-  await page.waitForTimeout(5_500);
+  // The click in the frame also activated this page, for five seconds in Chromium.
+  // Once that lapses, only the Download click below can start the download.
+  // (Polling navigator.userActivation cannot tell: page.evaluate grants a gesture.)
+  await page.waitForTimeout(Math.max(0, exportedAt + 5_100 - Date.now()));
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download" }).click();

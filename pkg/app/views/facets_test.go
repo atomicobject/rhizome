@@ -8,6 +8,7 @@ import (
 )
 
 func TestCapabilityFacetsRemainCompleteOrAreOmitted(t *testing.T) {
+	t.Parallel()
 	caps := map[string]FieldCapability{"frontmatter.category": {}, "frontmatter.status": {}, "frontmatter.priority": {}}
 	rows := make([]TableRow, 60)
 	for i := range rows {

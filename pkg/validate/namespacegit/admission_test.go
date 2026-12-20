@@ -36,8 +36,10 @@ func TestGitSelectorsRefusedBeforeScratch(t *testing.T) {
 }
 
 func TestMalformedAdmissionAndScratchAreHardFailures(t *testing.T) {
+	t.Parallel()
 	for _, variant := range []string{"escape", "metadata", "overlap", "missing-source", "nonregular", "occupied", "scratch-collision", "live-git-scratch", "index-symlink"} {
 		t.Run(variant, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			moves := []namespacegit.Move{{Source: "notes/Old.md", Destination: "notes/New.md"}}
 			files := originalFiles(t, f.root, moves)
@@ -82,6 +84,9 @@ func TestMalformedAdmissionAndScratchAreHardFailures(t *testing.T) {
 func TestSafeGitPreparationFallback(t *testing.T) {
 	for _, variant := range []string{"no-repository", "linked-worktree", "corrupt-index", "missing-git"} {
 		t.Run(variant, func(t *testing.T) {
+			if variant != "missing-git" {
+				t.Parallel()
+			}
 			f := newFixture(t)
 			switch variant {
 			case "no-repository":
@@ -107,6 +112,7 @@ func TestSafeGitPreparationFallback(t *testing.T) {
 }
 
 func TestRedirectedGitDirectoryIsAHardFailure(t *testing.T) {
+	t.Parallel()
 	backing := newFixture(t)
 	root := canonicalTemp(t)
 	if err := os.Symlink(filepath.Join(backing.root, ".git"), filepath.Join(root, ".git")); err != nil {
@@ -128,6 +134,7 @@ func TestRedirectedGitDirectoryIsAHardFailure(t *testing.T) {
 }
 
 func TestCapturedOriginalsAndFsmonitorNonexecution(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses a POSIX executable fsmonitor")
 	}

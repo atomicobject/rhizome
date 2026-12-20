@@ -22,6 +22,7 @@ func moveGitOutput(t *testing.T, root string, args ...string) string {
 }
 
 func TestRenameNoteOverwritePreservesGitState(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"tracked", "untracked source", "untracked target", "dirty source", "staged source", "dirty target", "staged target"} {
 		t.Run(state, func(t *testing.T) {
 			root := t.TempDir()

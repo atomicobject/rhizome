@@ -16,6 +16,7 @@ import (
 )
 
 func TestApplyFixPlanRejectsStaleSourceWithoutWriting(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "note.md")
 	original := []byte("before\n")
@@ -51,6 +52,7 @@ func TestApplyFixPlanRejectsStaleSourceWithoutWriting(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsConnectedTransactionWhenOneSourceIsStaleBeforeMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	firstPath := filepath.Join(root, "first.md")
 	secondPath := filepath.Join(root, "second.md")
@@ -103,6 +105,7 @@ func TestApplyFixPlanRejectsConnectedTransactionWhenOneSourceIsStaleBeforeMutati
 }
 
 func TestApplyFixPlanPreservesRawBytesAndMode(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "raw.md")
 	before := []byte{0xff, 'a', '\r', '\n', 0x00, 'b'}
@@ -136,6 +139,7 @@ func TestApplyFixPlanPreservesRawBytesAndMode(t *testing.T) {
 }
 
 func TestApplyFixPlanIsolatesConflictingTransaction(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	conflictPath := filepath.Join(root, "conflict.md")
 	independentPath := filepath.Join(root, "independent.md")

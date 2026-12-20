@@ -13,6 +13,7 @@ import (
 )
 
 func TestRepairWaiterRecoversExpiredPriority(t *testing.T) {
+	t.Parallel()
 	lockPath := filepath.Join(t.TempDir(), ".rhizome", "index.lock")
 	release, acquired, err := indexlock.TryAcquire(lockPath)
 	require.NoError(t, err)

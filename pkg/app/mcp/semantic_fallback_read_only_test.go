@@ -17,6 +17,7 @@ import (
 )
 
 func TestSemanticQueryFallbackDoesNotMigrateOrWriteIndex(t *testing.T) {
+	t.Parallel()
 	for _, older := range []bool{true, false} {
 		name := "current index"
 		if older {
@@ -69,6 +70,7 @@ func TestSemanticQueryFallbackDoesNotMigrateOrWriteIndex(t *testing.T) {
 }
 
 func TestSemanticQueryFallbackDoesNotCreateMissingIndex(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	saveSemanticFallbackConfig(t, root, "missing/index.sqlite")
 

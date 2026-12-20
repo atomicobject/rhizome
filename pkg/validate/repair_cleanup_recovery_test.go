@@ -15,6 +15,7 @@ import (
 )
 
 func TestRepairJournalCleanupInterruptionNeverRollsBackCommittedBytes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		boundary      string
@@ -74,6 +75,7 @@ func TestRepairJournalCleanupInterruptionNeverRollsBackCommittedBytes(t *testing
 }
 
 func TestRepairJournalCleanupUnknownEntryRetainsDecodableCommittedEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	plan, notePath, after := leaveCommittedRepairJournal(t, runCtx)
@@ -111,6 +113,7 @@ func TestRepairJournalCleanupUnknownEntryRetainsDecodableCommittedEvidence(t *te
 }
 
 func TestRepairJournalDiscoveryFailsClosedOnUnexpectedRootFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	journalRoot := repairFixtureJournalRoot(runCtx.VaultPath)
@@ -122,6 +125,7 @@ func TestRepairJournalDiscoveryFailsClosedOnUnexpectedRootFile(t *testing.T) {
 }
 
 func TestRepairJournalCleanupRetryRecognizesAlreadyRestoredRename(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	before := []byte("rename me\n")
@@ -174,6 +178,7 @@ func TestRepairJournalCleanupRetryRecognizesAlreadyRestoredRename(t *testing.T) 
 }
 
 func TestApplyRepairSessionConvergesAfterCleanupPendingRecovery(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -210,6 +215,7 @@ func TestApplyRepairSessionConvergesAfterCleanupPendingRecovery(t *testing.T) {
 }
 
 func TestRecoveredCommittedJournalBlocksDifferentPlanBeforeNewPrepare(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	path := filepath.Join(root, "note.md")
@@ -251,6 +257,7 @@ func TestRecoveredCommittedJournalBlocksDifferentPlanBeforeNewPrepare(t *testing
 }
 
 func TestPreparedRecoveryReplanReportsNewUnselectedActionOnlyAsSkipped(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	recoveryBefore := []byte("recovery before\n")
@@ -294,6 +301,7 @@ func TestPreparedRecoveryReplanReportsNewUnselectedActionOnlyAsSkipped(t *testin
 }
 
 func TestRenameRollbackRejectsRecreatedDistinctSourceWithoutMutatingEitherFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	original := []byte("original\n")
@@ -342,6 +350,7 @@ func TestRenameRollbackRejectsRecreatedDistinctSourceWithoutMutatingEitherFile(t
 }
 
 func TestPreparedRecoveryRetryReplaysRollbackDeltaAfterRefreshFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	before := []byte("before\n")
@@ -383,6 +392,7 @@ func TestPreparedRecoveryRetryReplaysRollbackDeltaAfterRefreshFailure(t *testing
 }
 
 func TestPartialRollbackFailureRefreshesCompletedDeltaAndRetainsJournal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	aBefore := []byte("a before\n")

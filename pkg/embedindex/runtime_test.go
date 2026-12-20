@@ -48,6 +48,7 @@ func (p *runtimeProvider) DefaultMaxBatchBytes() int {
 }
 
 func TestRuntimeGroupsCompatibleProviderWorkOntoOneLane(t *testing.T) {
+	t.Parallel()
 	rt := NewRuntime()
 	defer rt.Close()
 	provider := &runtimeProvider{batchSize: 1000, maxConcurrency: 32, maxBatchBytes: 3_600_000}
@@ -65,6 +66,7 @@ func TestRuntimeGroupsCompatibleProviderWorkOntoOneLane(t *testing.T) {
 }
 
 func TestRuntimePromotesCompatibleLanePolicy(t *testing.T) {
+	t.Parallel()
 	rt := NewRuntime()
 	defer rt.Close()
 	provider := &runtimeProvider{batchSize: 1000, maxConcurrency: 32, maxBatchBytes: 3_600_000}
@@ -95,6 +97,7 @@ func TestRuntimePromotesCompatibleLanePolicy(t *testing.T) {
 }
 
 func TestRuntimeExplicitBatchSizeCapsProviderDefault(t *testing.T) {
+	t.Parallel()
 	rt := NewRuntime()
 	defer rt.Close()
 	provider := &runtimeProvider{batchSize: 1000, maxConcurrency: 32, maxBatchBytes: 3_600_000}
@@ -115,6 +118,7 @@ func TestRuntimeExplicitBatchSizeCapsProviderDefault(t *testing.T) {
 }
 
 func TestRuntimeExistingExplicitBatchSizeSurvivesLanePromotion(t *testing.T) {
+	t.Parallel()
 	rt := NewRuntime()
 	defer rt.Close()
 	provider := &runtimeProvider{batchSize: 1000, maxConcurrency: 32, maxBatchBytes: 3_600_000}
@@ -143,6 +147,7 @@ func TestRuntimeExistingExplicitBatchSizeSurvivesLanePromotion(t *testing.T) {
 }
 
 func TestRuntimeKeepsDistinctProviderLanesIndependent(t *testing.T) {
+	t.Parallel()
 	rt := NewRuntime()
 	defer rt.Close()
 	codeProvider := &runtimeProvider{batchSize: 1000, maxConcurrency: 32, maxBatchBytes: 3_600_000, offset: 11}

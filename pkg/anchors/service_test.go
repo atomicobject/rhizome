@@ -318,6 +318,7 @@ func (s *stubStore) DocLinksFromCodePath(ctx context.Context, srcPath string, li
 func (s *stubStore) DeleteDocLinksByPath(ctx context.Context, srcPath string) error { return nil }
 
 func TestService_NotesForFile_MatchesBaseClassAndAnnotationAndCalls(t *testing.T) {
+	t.Parallel()
 	// Use normalized path to match what the service will use internally
 	testFile := string(paths.NormalizeCode("svc/invoice.py"))
 
@@ -441,6 +442,7 @@ func (s *staticIndexer) IndexFile(content []byte, path paths.CodePathRef) (FileS
 }
 
 func TestIndexCodeFile_BatchIndexingSkipsDirtySignalQueries(t *testing.T) {
+	t.Parallel()
 	file := string(paths.NormalizeCode("svc/invoice.py"))
 	base := &stubStore{
 		fileSymbols: map[string][]string{
@@ -513,6 +515,7 @@ func TestIndexCodeFile_BatchIndexingSkipsDirtySignalQueries(t *testing.T) {
 }
 
 func TestRecomputeAnchorScopes_OverflowClearsDirtySet(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{scopeByAnchor: map[int64]struct {
 		syms  []string
 		files []string
@@ -530,6 +533,7 @@ func TestRecomputeAnchorScopes_OverflowClearsDirtySet(t *testing.T) {
 }
 
 func TestRecomputeAnchorScopes_RebuildsStaleCallEdgesWithCallFiles(t *testing.T) {
+	t.Parallel()
 	caller := string(paths.NormalizeCode("svc/caller.py"))
 	ref := SymbolRef{Lang: LangPy, Pkg: "svc.invoice", Name: "charge"}
 
@@ -558,6 +562,7 @@ func TestRecomputeAnchorScopes_RebuildsStaleCallEdgesWithCallFiles(t *testing.T)
 }
 
 func TestRebuildAnchorScopesForIDs_DoesNotTriggerHiddenCallEdgeRebuild(t *testing.T) {
+	t.Parallel()
 	caller := string(paths.NormalizeCode("svc/caller.py"))
 	ref := SymbolRef{Lang: LangPy, Pkg: "svc.invoice", Name: "charge"}
 
@@ -586,6 +591,7 @@ func TestRebuildAnchorScopesForIDs_DoesNotTriggerHiddenCallEdgeRebuild(t *testin
 }
 
 func TestRebuildAnchorScopesForIDs_UsesRuntimeCallFilesBeforeStoreReadback(t *testing.T) {
+	t.Parallel()
 	caller := string(paths.NormalizeCode("svc/caller.py"))
 	ref := SymbolRef{Lang: LangPy, Pkg: "svc.invoice", Name: "charge"}
 
@@ -620,6 +626,7 @@ func TestRebuildAnchorScopesForIDs_UsesRuntimeCallFilesBeforeStoreReadback(t *te
 }
 
 func TestRecomputeAnchorScopes_WildcardBypassesDirtyAndClearsCache(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{ID: 1, Kind: AnchorBaseClass, BaseSym: &SymbolRef{Lang: LangPy, Name: "Any"}},
@@ -648,6 +655,7 @@ func TestRecomputeAnchorScopes_WildcardBypassesDirtyAndClearsCache(t *testing.T)
 }
 
 func TestRecomputeAnchorScopes_WildcardDecoratorDoesNotBypassDirty(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{ID: 1, Kind: AnchorAnnotation, Ann: &AnnotationSelector{Symbol: SymbolRef{Lang: LangPy, Name: "decorator"}}}, // wildcard pkg (allowed)
@@ -673,6 +681,7 @@ func TestRecomputeAnchorScopes_WildcardDecoratorDoesNotBypassDirty(t *testing.T)
 }
 
 func TestService_HasAnyIndexer(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{}
 
 	// No indexers
@@ -686,6 +695,7 @@ func TestService_HasAnyIndexer(t *testing.T) {
 }
 
 func TestService_SupportedLangs(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{}
 	idx := &stubIndexer{lang: LangPy}
 	svc := NewServiceWithOptions(store, []LanguageIndexer{idx}, WithoutWarmCache())
@@ -695,6 +705,7 @@ func TestService_SupportedLangs(t *testing.T) {
 }
 
 func TestIngestNoteSource_InvalidatesAllFilesWhenAnchorsChange(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		fileSymbols: map[string][]string{},
 		scopeByAnchor: map[int64]struct {
@@ -829,12 +840,14 @@ func (s *refErrorStore) ReferrerPathsByModules(ctx context.Context, modules []st
 }
 
 func TestIndexCodeFile_RecoversFromIndexerPanic(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{}
 	svc := NewServiceWithOptions(store, []LanguageIndexer{&panicIndexer{lang: LangPy}}, WithoutWarmCache())
 	require.NoError(t, svc.IndexCodeFile(context.Background(), LangPy, "src/todoapp/services/tasks.py", []byte("x")))
 }
 
 func TestIndexCodeFile_SkipsDestructiveWriteOnTimeout(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{}
 	svc := NewServiceWithOptions(store, []LanguageIndexer{&timeoutIndexer{lang: LangPy}}, WithoutWarmCache())
 	require.NoError(t, svc.IndexCodeFile(context.Background(), LangPy, "src/todoapp/services/tasks.py", []byte("x")))
@@ -845,6 +858,7 @@ func TestIndexCodeFile_SkipsDestructiveWriteOnTimeout(t *testing.T) {
 }
 
 func TestIndexCodeFile_PropagatesReverseIndexErrors(t *testing.T) {
+	t.Parallel()
 	errSymbol := errors.New("symbol refs failed")
 	errImport := errors.New("import refs failed")
 	errModule := errors.New("module defs failed")
@@ -881,6 +895,7 @@ func TestIndexCodeFile_PropagatesReverseIndexErrors(t *testing.T) {
 }
 
 func TestIndexCodeFile_ParseRecoveredWritesReverseIndex(t *testing.T) {
+	t.Parallel()
 	store := &refErrorStore{
 		stubStore: &stubStore{},
 	}
@@ -905,6 +920,7 @@ func TestIndexCodeFile_ParseRecoveredWritesReverseIndex(t *testing.T) {
 }
 
 func TestValidateAnchors_Valid(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{
@@ -930,6 +946,7 @@ func TestValidateAnchors_Valid(t *testing.T) {
 }
 
 func TestValidateAnchors_NoMatch_NoSuggestions(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{
@@ -955,6 +972,7 @@ func TestValidateAnchors_NoMatch_NoSuggestions(t *testing.T) {
 }
 
 func TestValidateAnchors_PropagatesExactLookupStoreFailure(t *testing.T) {
+	t.Parallel()
 	storeErr := errors.New("exact lookup unavailable")
 	store := &stubStore{
 		anchors: []Anchor{{
@@ -973,6 +991,7 @@ func TestValidateAnchors_PropagatesExactLookupStoreFailure(t *testing.T) {
 }
 
 func TestValidateAnchors_PropagatesSuffixLookupStoreFailure(t *testing.T) {
+	t.Parallel()
 	storeErr := errors.New("suffix lookup unavailable")
 	store := &stubStore{
 		anchors: []Anchor{{
@@ -992,6 +1011,7 @@ func TestValidateAnchors_PropagatesSuffixLookupStoreFailure(t *testing.T) {
 }
 
 func TestValidateAnchors_SuffixMatch_SuggestsCorrection(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{
@@ -1026,6 +1046,7 @@ func TestValidateAnchors_SuffixMatch_SuggestsCorrection(t *testing.T) {
 }
 
 func TestValidateAnchors_SkipsNonSymbolAnchors(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{ID: 1, Label: "glob-anchor", Kind: AnchorGlob, Lang: LangPy, Globs: []string{"pkg/**/*.py"}},
@@ -1046,6 +1067,7 @@ func TestValidateAnchors_SkipsNonSymbolAnchors(t *testing.T) {
 }
 
 func TestValidateAnchors_MultipleSuffixMatches(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{
@@ -1077,6 +1099,7 @@ func TestValidateAnchors_MultipleSuffixMatches(t *testing.T) {
 }
 
 func TestValidateAnchors_BaseClassAnchor(t *testing.T) {
+	t.Parallel()
 	store := &stubStore{
 		anchors: []Anchor{
 			{

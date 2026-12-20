@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run every gateway race test against DynamoDB Local, with synthetic credentials.
+# Run the gateway race tests that reach DynamoDB Local, with synthetic
+# credentials. make team-api-check runs vet and every other test.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -24,4 +25,11 @@ for _ in {1..60}; do
  sleep 0.5
 done
 curl --silent --connect-timeout 1 --max-time 2 --output /dev/null "$TEAMAPI_DYNAMODB_ENDPOINT"
-make team-api-check TEAM_API_TEST_FLAGS='-count=1 -v'
+# Every package whose Go files name the Local helper or its endpoint; without
+# the endpoint those tests skip, so team-api-check has not run them.
+cd services/team-api
+packages="$(grep -rlE --include='*.go' 'dynamotest|TEAMAPI_DYNAMODB_ENDPOINT' cmd internal |
+  grep -v '^internal/dynamotest/' | xargs -n1 dirname | sort -u | sed 's|^|./|')"
+[ -n "$packages" ]
+# shellcheck disable=SC2086 # one package per word
+GOFLAGS=-mod=mod GOTOOLCHAIN=local go test -race -count=1 -v $packages

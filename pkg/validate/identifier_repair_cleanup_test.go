@@ -13,6 +13,7 @@ import (
 )
 
 func TestIdentifierRepairAdapterCleanupRecoveryUsesCanonicalReviewedChecksAndStopsBeforeRemap(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name               string
 		boundary           string
@@ -35,6 +36,7 @@ func TestIdentifierRepairAdapterCleanupRecoveryUsesCanonicalReviewedChecksAndSto
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := buildIdentifierRepairAdapterFixture(t)
 			plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 			require.NoError(t, err)
@@ -134,6 +136,7 @@ func TestIdentifierRepairAdapterCleanupRecoveryUsesCanonicalReviewedChecksAndSto
 }
 
 func TestIdentifierRepairAdapterCleanupRecoveryPropagatesRefreshAndPostcheckErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		configure func(*testing.T, identifierRepairAdapterFixture) (RunContext, PostApplyRefresher)
@@ -161,6 +164,7 @@ func TestIdentifierRepairAdapterCleanupRecoveryPropagatesRefreshAndPostcheckErro
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := buildIdentifierRepairAdapterFixture(t)
 			plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 			require.NoError(t, err)

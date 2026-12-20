@@ -26,6 +26,7 @@ import (
 var graphQLSDLFence = regexp.MustCompile("(?s)```graphql-sdl\n(.*?)```")
 
 func TestKbStarterLifecycle(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"remove", "eject"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
@@ -134,6 +135,7 @@ func TestKbStarterLifecycle(t *testing.T) {
 }
 
 func TestKbSkillAgentsDocAndFencedGraphQL(t *testing.T) {
+	t.Parallel()
 	// 1. Check AGENTS.md managed doc constraints.
 	agentsDocBytes, err := os.ReadFile(filepath.Join("templates", "starters", "kb", "agents", "AGENTS.md"))
 	require.NoError(t, err)
@@ -206,6 +208,7 @@ func TestKbSkillAgentsDocAndFencedGraphQL(t *testing.T) {
 }
 
 func TestKbMigrateFromAoKbMatchesRealGeneratedFilesAndPreservesEdits(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 
 	root := t.TempDir()
@@ -287,6 +290,7 @@ console.log(JSON.stringify(res));
 }
 
 func TestKbApplyPreservesYamlScalarTypesForGoStructuredReader(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 
 	root := t.TempDir()
@@ -350,6 +354,7 @@ await mod.applyModelBatch(%q, {
 }
 
 func TestKbAssertionsBatchMutatorIndexesInOntology(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 
 	root := installStandaloneKbVault(t)

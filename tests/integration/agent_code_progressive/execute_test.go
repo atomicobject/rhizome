@@ -13,6 +13,7 @@ import (
 )
 
 func TestManagedCodeExecutionUsesRealOperationsWithoutSetup(t *testing.T) {
+	t.Parallel()
 	nodePathOrSkip(t)
 	binary := buildProgressiveBinary(t)
 	vault := newProgressiveCodeFixture(t).vault
@@ -51,6 +52,7 @@ return {filesOK: files.ok, contextOK: context.ok, session: files.payload?.sessio
 }
 
 func TestManagedCodeExecutionPreservesRealMutationAndValidationOutcomes(t *testing.T) {
+	t.Parallel()
 	nodePathOrSkip(t)
 	binary := buildProgressiveBinary(t)
 	vault := newProgressiveCodeFixture(t).vault

@@ -10,6 +10,7 @@ import (
 )
 
 func TestHydrateContentDoesNotFabricateRecordForUnindexedFile(t *testing.T) {
+	t.Parallel()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { summary: String }`, "# Product\n")
 	writeFixtureNote(t, vault.Path, "unindexed.md", "# File not indexed\n")
 	reader := &countingNoteReader{Note: &obsidian.Note{}}

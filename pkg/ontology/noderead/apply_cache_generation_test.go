@@ -15,6 +15,7 @@ import (
 )
 
 func TestScopeApplyInvalidationDoesNotRepublishInFlightNotePathCache(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, realStore, schema := applyCacheFixture(t)
 	store := &applyCacheBlockingReadStore{
@@ -43,6 +44,7 @@ func TestScopeApplyInvalidationDoesNotRepublishInFlightNotePathCache(t *testing.
 }
 
 func TestScopeApplyInvalidationDoesNotRepublishInFlightGraphCaches(t *testing.T) {
+	t.Parallel()
 	t.Run("graph", func(t *testing.T) {
 		ctx, scope, store := applyCacheGraphScope(t)
 		request := GraphRequest{Profile: GraphProfileOntologyNative}

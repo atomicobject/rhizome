@@ -12,6 +12,7 @@ import (
 )
 
 func TestApplyRepairSessionReturnsPreparedPostcheckResult(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -45,6 +46,7 @@ func TestApplyRepairSessionReturnsPreparedPostcheckResult(t *testing.T) {
 }
 
 func TestApplyRepairSessionPostchecksOnlyCompletedAndRepairRequiredChecks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -71,6 +73,7 @@ func TestApplyRepairSessionPostchecksOnlyCompletedAndRepairRequiredChecks(t *tes
 }
 
 func TestApplyRepairSessionRejectsMissingOrchestrationBeforeMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -96,6 +99,7 @@ func TestApplyRepairSessionRejectsMissingOrchestrationBeforeMutation(t *testing.
 }
 
 func TestApplyRepairSessionRejectsDisagreeingRootsBeforeMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -120,6 +124,7 @@ func TestApplyRepairSessionRejectsDisagreeingRootsBeforeMutation(t *testing.T) {
 }
 
 func TestApplyRepairSessionRecoversPendingJournalAndReturnsPostcheck(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -156,6 +161,7 @@ func TestApplyRepairSessionRecoversPendingJournalAndReturnsPostcheck(t *testing.
 }
 
 func TestApplyRepairSessionReturnsReviewedResultAndExecutionWhenRefreshFails(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -185,6 +191,7 @@ func TestApplyRepairSessionReturnsReviewedResultAndExecutionWhenRefreshFails(t *
 }
 
 func TestApplyRepairSessionRoutesMixedIdentifierPlanWithPrivatePayload(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixtureWithFiles(t, map[string]string{
 		"notes/target.md":  "# Target\n",
 		"notes/generic.md": "bad extension: [[notes/target.md]]\n",
@@ -247,6 +254,7 @@ func TestApplyRepairSessionRoutesMixedIdentifierPlanWithPrivatePayload(t *testin
 }
 
 func TestApplyRepairSessionIdentifierPostcheckPreservesEveryCompletedCheck(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixtureWithFiles(t, nil)
 	identifierPlan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -279,6 +287,7 @@ func TestApplyRepairSessionIdentifierPostcheckPreservesEveryCompletedCheck(t *te
 }
 
 func TestApplyRepairSessionCleanRerunIsIdempotent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",

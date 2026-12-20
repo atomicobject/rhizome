@@ -8,6 +8,7 @@ import (
 )
 
 func TestParserConfigHashIncludesResolvedParserSettings(t *testing.T) {
+	t.Parallel()
 	base := DefaultConfig("/fixture")
 	for name, change := range map[string]func(*Config){
 		"enablement":        func(c *Config) { c.Enabled = true },

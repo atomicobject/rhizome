@@ -8,6 +8,8 @@ import (
 )
 
 func TestApplyOwnershipTransitions_PersistsMonotonicReconciliationGeneration(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 
@@ -32,6 +34,8 @@ func TestApplyOwnershipTransitions_PersistsMonotonicReconciliationGeneration(t *
 }
 
 func TestApplyOwnershipTransitions_IdenticalNoteSourceDoesNotInvalidateOrAdvanceGeneration(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	state := ownershipTransitionNoteSource("unchanged")
@@ -77,6 +81,8 @@ func TestApplyOwnershipTransitions_IdenticalNoteSourceDoesNotInvalidateOrAdvance
 }
 
 func TestApplyOwnershipTransitions_IdenticalNoteSourceStillRetiresCoexistingCodeOwner(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	state := ownershipTransitionNoteSource("unchanged")
@@ -106,6 +112,8 @@ func TestApplyOwnershipTransitions_IdenticalNoteSourceStillRetiresCoexistingCode
 }
 
 func TestApplyOwnershipTransitions_ReconciliationMarkerFailureRollsBackTransition(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const path = "notes/reconciliation-rollback.md"
@@ -135,6 +143,8 @@ func TestApplyOwnershipTransitions_ReconciliationMarkerFailureRollsBackTransitio
 }
 
 func TestAcknowledgeOwnershipReconciliation_RequiresCurrentGeneration(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 

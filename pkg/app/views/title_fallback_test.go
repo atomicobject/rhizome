@@ -6,6 +6,7 @@ import (
 )
 
 func TestLinkComparableValuesUsesPortableNoteTitleFallback(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"notes/release.v2.html", `notes\release.v2.html`, "notes/release.v2.md"} {
 		require.Equal(t, []string{path, "release.v2"}, linkComparableValues(path))
 	}

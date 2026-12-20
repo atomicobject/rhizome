@@ -173,6 +173,8 @@ func TestRunIndexThroughRuntimeRendersProgressAndSucceeds(t *testing.T) {
 
 func TestRunIndexThroughRuntimeReportsAFailedJob(t *testing.T) {
 	commandOptions := newIndexOptionsForTest(t)
+	// The fake runtime stays up, so the gone-probe waits out the whole grace.
+	commandOptions.stopGrace = 50 * time.Millisecond
 
 	vault := newRuntimeTestVault(t)
 	startFakeRuntimeServer(t, vault, []lane.Event{doneEvent(lane.OutcomeFailed, "code index blew up")})

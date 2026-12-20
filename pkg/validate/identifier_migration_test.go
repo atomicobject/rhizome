@@ -15,6 +15,7 @@ import (
 )
 
 func TestRunIdentifiersDetectsSequentialToDateTimeMigrationWithoutGit(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: DATETIME, prefix: "EFF")
@@ -59,6 +60,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersMigrationIgnoresIdentifierGatedFreeformSelectorCandidate(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/**/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: DATETIME, prefix: "EFF")
@@ -89,6 +91,7 @@ type AlternateEffortNote @node(paths: ["docs/efforts/**/*.md"], propertyCase: AS
 }
 
 func TestRunIdentifiersDetectsDateTimeToSequentialDenseMigration(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: SEQUENTIAL, prefix: "EFF", pad: 4)
@@ -121,6 +124,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersBlocksExactMigrationTargetClaimedByHistoricalAlias(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: DATETIME, prefix: "EFF")
@@ -147,6 +151,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestIdentifierStrategyMigrationAppliesWholePoolAndConverges(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		schema string
@@ -281,6 +286,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestIdentifierStrategyMigrationFailsClosedAtRuntimeRecoveryBoundary(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		schema string
@@ -334,6 +340,7 @@ type AlternateEffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DE
 }
 
 func TestIdentifierStrategyMigrationKeepsCompleteActionAuthorityBeyondMaxIssues(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: DATETIME, prefix: "EFF")
@@ -360,6 +367,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestIdentifierStrategyMigrationRequiresHistoricalAuthorityForCompleteEffort(t *testing.T) {
+	t.Parallel()
 	const path = "docs/efforts/2026-08-06-12-20-complete.md"
 	root, runtime := identifierCheckRuntime(t, `
 enum EffortStatus { active complete archived }

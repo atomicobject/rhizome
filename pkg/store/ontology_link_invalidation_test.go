@@ -1,7 +1,6 @@
 package store
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
@@ -9,10 +8,12 @@ import (
 )
 
 func TestAliasRetirementDurablyInvalidatesOnlyDependentOntologyState(t *testing.T) {
+	t.Parallel()
+
 	for _, operation := range []string{"replace aliases", "delete metadata", "retire owner", "rollback"} {
 		t.Run(operation, func(t *testing.T) {
 			ctx := t.Context()
-			path := filepath.Join(t.TempDir(), "index.sqlite")
+			path := currentSchemaTestDBPath(t, "index.sqlite")
 			store, err := Open(path)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })

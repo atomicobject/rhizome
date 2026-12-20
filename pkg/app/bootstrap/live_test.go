@@ -14,6 +14,7 @@ import (
 )
 
 func TestOpenIntelStoreForServeDefersIntegrityToMaintenance(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	indexPath := filepath.Join(vaultPath, ".rhizome", "db.sqlite")
 	store, err := semdb.Open(indexPath)
@@ -44,6 +45,7 @@ func TestOpenIntelStoreForServeDefersIntegrityToMaintenance(t *testing.T) {
 }
 
 func TestOpenIntelStoreForServeReadOnlyDoesNotCreateOrExposeSessionWrites(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	indexPath := filepath.Join(vaultPath, ".rhizome", "db.sqlite")
 	store, err := semdb.Open(indexPath)
@@ -67,6 +69,7 @@ func TestOpenIntelStoreForServeReadOnlyDoesNotCreateOrExposeSessionWrites(t *tes
 }
 
 func TestPublishWarmIntelStoreForReadPublishesValidatedExistingStore(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	indexPath := filepath.Join(vaultPath, ".rhizome", "db.sqlite")
 	store, err := semdb.Open(indexPath)
@@ -86,6 +89,7 @@ func TestPublishWarmIntelStoreForReadPublishesValidatedExistingStore(t *testing.
 }
 
 func TestSnapshotDoesNotExposeTypedNilSessionStore(t *testing.T) {
+	t.Parallel()
 	rt := &LiveRuntime{}
 	if rt.Snapshot().SessionStore != nil {
 		t.Fatal("uninitialized session persistence must be absent")
@@ -93,6 +97,7 @@ func TestSnapshotDoesNotExposeTypedNilSessionStore(t *testing.T) {
 }
 
 func TestLiveRuntimeSessionCleanupOwnershipFollowsSessionStoreOption(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name                string
 		readOnlyCodeIndex   bool
@@ -119,6 +124,7 @@ func TestLiveRuntimeSessionCleanupOwnershipFollowsSessionStoreOption(t *testing.
 }
 
 func TestRunSessionCleanupIfDueDoesNotWriteOnOrdinaryChecks(t *testing.T) {
+	t.Parallel()
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "session-cleanup.db"))
 	requireNoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -149,6 +155,7 @@ func TestRunSessionCleanupIfDueDoesNotWriteOnOrdinaryChecks(t *testing.T) {
 }
 
 func TestRunSessionCleanupIfDueRelinquishesFailedClaim(t *testing.T) {
+	t.Parallel()
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "session-cleanup-error.db"))
 	requireNoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -172,6 +179,7 @@ func TestRunSessionCleanupIfDueRelinquishesFailedClaim(t *testing.T) {
 }
 
 func TestRunSessionCleanupIfDueRelinquishesWithCanceledCaller(t *testing.T) {
+	t.Parallel()
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "session-cleanup-canceled.db"))
 	requireNoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -194,6 +202,7 @@ func TestRunSessionCleanupIfDueRelinquishesWithCanceledCaller(t *testing.T) {
 }
 
 func TestLiveRuntimeSnapshotKeepsCapabilityPhasesIndependent(t *testing.T) {
+	t.Parallel()
 	rt := &LiveRuntime{
 		searchReady:   make(chan struct{}),
 		semanticReady: make(chan struct{}),
@@ -232,6 +241,7 @@ func TestLiveRuntimeSnapshotKeepsCapabilityPhasesIndependent(t *testing.T) {
 }
 
 func TestLiveRuntimeBecomeLeaderPublishesOwnership(t *testing.T) {
+	t.Parallel()
 	rt := &LiveRuntime{leaderCh: make(chan struct{})}
 
 	rt.becomeLeader()
@@ -249,6 +259,7 @@ func TestLiveRuntimeBecomeLeaderPublishesOwnership(t *testing.T) {
 }
 
 func TestLiveRuntimeCloseCancelsRuntimeContext(t *testing.T) {
+	t.Parallel()
 	runtimeCtx, cancel := context.WithCancel(context.Background())
 	closerCalls := 0
 	rt := &LiveRuntime{
@@ -277,6 +288,7 @@ func TestLiveRuntimeCloseCancelsRuntimeContext(t *testing.T) {
 }
 
 func TestLiveRuntimeAddCloserAfterCloseRunsImmediately(t *testing.T) {
+	t.Parallel()
 	runtimeCtx, cancel := context.WithCancel(context.Background())
 	calls := 0
 	rt := &LiveRuntime{
@@ -295,6 +307,7 @@ func TestLiveRuntimeAddCloserAfterCloseRunsImmediately(t *testing.T) {
 }
 
 func TestLiveSQLitePoolOptionsKeepsOpenConnectionsIdle(t *testing.T) {
+	t.Parallel()
 	opts := liveSQLitePoolOptions()
 	if opts.MaxOpenConns != 4 {
 		t.Fatalf("expected MaxOpenConns 4, got %d", opts.MaxOpenConns)
@@ -308,6 +321,7 @@ func TestLiveSQLitePoolOptionsKeepsOpenConnectionsIdle(t *testing.T) {
 }
 
 func TestRuntimeRequirementsDefaultToFullRuntime(t *testing.T) {
+	t.Parallel()
 	var requirements RuntimeRequirements
 	for _, capability := range []RuntimeCapability{
 		RuntimeCapabilitySearch,
@@ -324,6 +338,7 @@ func TestRuntimeRequirementsDefaultToFullRuntime(t *testing.T) {
 }
 
 func TestRuntimeRequirementsCanSelectOneShotCapabilities(t *testing.T) {
+	t.Parallel()
 	requirements := RequireRuntimeCapabilities(RuntimeCapabilitySearch, RuntimeCapabilityCodeIndex)
 	if !requirements.Includes(RuntimeCapabilitySearch) || !requirements.Includes(RuntimeCapabilityCodeIndex) {
 		t.Fatal("selected one-shot capabilities must be included")
@@ -341,6 +356,7 @@ func TestRuntimeRequirementsCanSelectOneShotCapabilities(t *testing.T) {
 }
 
 func TestCapabilityNotRequestedErrorIsTypedAndSentinelMatchable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		capability RuntimeCapability
@@ -372,6 +388,7 @@ func TestCapabilityNotRequestedErrorIsTypedAndSentinelMatchable(t *testing.T) {
 }
 
 func TestExplicitlyOmittedRuntimePhasesReturnCapabilityNotRequested(t *testing.T) {
+	t.Parallel()
 	rt := &LiveRuntime{
 		ctx:               context.Background(),
 		disableLeaderWork: true,
@@ -403,6 +420,7 @@ func TestExplicitlyOmittedRuntimePhasesReturnCapabilityNotRequested(t *testing.T
 }
 
 func TestIndexedReadOnlyRuntimeOptionsSelectOnlyExistingCodeIndex(t *testing.T) {
+	t.Parallel()
 	opts := IndexedReadOnlyRuntimeOptions(LiveOptions{
 		VaultName: "vault",
 		Debug:     true,
@@ -434,6 +452,7 @@ func TestIndexedReadOnlyRuntimeOptionsSelectOnlyExistingCodeIndex(t *testing.T) 
 }
 
 func TestQueryEmbeddingConfigsCompatible(t *testing.T) {
+	t.Parallel()
 	base := embeddings.Config{Provider: "voyage", Model: "voyage-4-lite", Endpoint: "https://api.voyageai.com/v1/embeddings/", Dimensions: 1024}
 	if !queryEmbeddingConfigsCompatible(base, embeddings.Config{Provider: "VOYAGE", Model: "voyage-4-lite", Endpoint: "https://api.voyageai.com/v1/embeddings", Dimensions: 1024}) {
 		t.Fatal("equivalent provider configuration should share a query provider")
@@ -454,6 +473,7 @@ func TestQueryEmbeddingConfigsCompatible(t *testing.T) {
 }
 
 func TestShouldStartLegacyCodeAnchorSubscriber(t *testing.T) {
+	t.Parallel()
 	if shouldStartLegacyCodeAnchorSubscriber(true) {
 		t.Fatalf("legacy codeanchor subscriber should stay off when unified watcher is available")
 	}

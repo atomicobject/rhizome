@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildMigrationBucketsGroupsByIssueShape(t *testing.T) {
+	t.Parallel()
 	buckets := BuildMigrationBuckets([]Issue{
 		{Code: "missing_required_field", Path: "docs/a.md", Type: "Spec", Field: "id"},
 		{Code: "missing_required_field", Path: "docs/b.md", Type: "Spec", Field: "id"},
@@ -37,6 +38,7 @@ func TestBuildMigrationBucketsGroupsByIssueShape(t *testing.T) {
 }
 
 func TestRunCheckBuildsMigrationBucketsFromFullIssueSetBeforeTruncation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `

@@ -13,6 +13,7 @@ import (
 )
 
 func TestBuildPathDeltaDoesNotWriteBeforePublication(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -41,6 +42,7 @@ func TestBuildPathDeltaDoesNotWriteBeforePublication(t *testing.T) {
 }
 
 func TestBuildPathDeltaBootstrapsUnreadyStore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -61,6 +63,7 @@ func TestBuildPathDeltaBootstrapsUnreadyStore(t *testing.T) {
 }
 
 func TestBuildPathDeltaBootstrapsStaleDerivationState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -88,6 +91,7 @@ func TestBuildPathDeltaBootstrapsStaleDerivationState(t *testing.T) {
 }
 
 func TestDiscoverDirtyPathsFindsChangesAndDeletes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -120,6 +124,7 @@ func TestDiscoverDirtyPathsFindsChangesAndDeletes(t *testing.T) {
 }
 
 func TestDiscoverDirtyPathsDoesNotRequireProjector(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))

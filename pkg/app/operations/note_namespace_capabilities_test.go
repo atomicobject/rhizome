@@ -10,6 +10,7 @@ import (
 )
 
 func TestRenameNoteRejectsUnsupportedFormatBeforeFilesystemChanges(t *testing.T) {
+	t.Parallel()
 	for _, pair := range [][2]string{
 		{"report.html", "new/report.html"},
 		{"report.HTM", "new/report.HTM"},
@@ -33,6 +34,7 @@ func TestRenameNoteRejectsUnsupportedFormatBeforeFilesystemChanges(t *testing.T)
 }
 
 func TestMoveNotesRejectsUnsupportedBatchBeforeMovingAnyFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, name := range []string{"one.md", "two.html"} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(name), 0o644))
@@ -48,6 +50,7 @@ func TestMoveNotesRejectsUnsupportedBatchBeforeMovingAnyFile(t *testing.T) {
 }
 
 func TestRenameNoteRejectsHTMLBeforeOverwritingTarget(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("source"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "target.html"), []byte("target"), 0o644))
@@ -63,6 +66,7 @@ func TestRenameNoteRejectsHTMLBeforeOverwritingTarget(t *testing.T) {
 }
 
 func TestRenameNoteRequiresExplicitFormatRuntimeBeforeMoving(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("source"), 0o644))
 	_, err := actions.RenameNote(namespaceVault{path: root}, actions.RenameParams{Source: "source.md", Target: "new/target.md", PostApplyRefresher: namespaceTestRefresher(t, root)})

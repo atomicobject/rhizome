@@ -35,6 +35,7 @@ func runDueWithin(t *testing.T, svc *Service, d time.Duration) {
 // it is a regular file in the runner's real folder: a FIFO cannot hang the
 // run, and a symlink cannot make Rhizome read another file.
 func TestResultFileMustBeARegularFileInTheRunFolder(t *testing.T) {
+	t.Parallel()
 	for name, plant := range map[string]func(t *testing.T, result, outside string){
 		"fifo": func(t *testing.T, result, _ string) {
 			require.NoError(t, syscall.Mkfifo(result, 0o600))
@@ -70,6 +71,7 @@ func TestResultFileMustBeARegularFileInTheRunFolder(t *testing.T) {
 // Trimming the handoff note never writes through a symlink or blocks on a
 // FIFO the agent put in its place.
 func TestHandoffTrimLeavesLinksAndFIFOsAlone(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a line the next run may need\n", 1000)
 	for name, plant := range map[string]func(t *testing.T, handoff, target string){
 		"fifo": func(t *testing.T, handoff, _ string) {
@@ -99,6 +101,7 @@ func TestHandoffTrimLeavesLinksAndFIFOsAlone(t *testing.T) {
 // notify.log is written as a new file in the run folder, never through a
 // link the agent left there.
 func TestNotifyLogIsNotWrittenThroughALink(t *testing.T) {
+	t.Parallel()
 	target := filepath.Join(t.TempDir(), "keep.txt")
 	writeFile(t, target, "keep\n")
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {

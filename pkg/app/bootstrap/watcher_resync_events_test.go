@@ -93,6 +93,7 @@ func eventKinds(events []publishedEvent) []string {
 }
 
 func TestTypedNoteEditDoesNotEmitSchemaOrCapabilitiesInvalidated(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `
@@ -122,6 +123,7 @@ type Project @node(paths: ["notes/*.md"]) {
 }
 
 func TestStartupReconcileOfflineSchemaEditAndLastSchemaRemovalEmitInvalidations(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `
@@ -168,6 +170,7 @@ type Project @node(paths: ["notes/*.md"]) {
 }
 
 func TestPathlessResyncDiscoversRecipeSchemaRemovalAndUntrackedValidationInputs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `
@@ -214,6 +217,7 @@ type Project @node(paths: ["notes/*.md"]) {
 }
 
 func TestLinkTargetFileAndModuleRecipeEventsEmitValidationInvalidated(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -280,6 +284,7 @@ func TestLinkTargetFileAndModuleRecipeEventsEmitValidationInvalidated(t *testing
 }
 
 func TestInternalSnapshotAdvancesOnlyForAppliedInputs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `
@@ -398,6 +403,7 @@ func countEventKind(events []publishedEvent, kind string) int {
 }
 
 func TestCoarseLiveValidationRule(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile := func(rel, content string) string {
 		t.Helper()
@@ -564,6 +570,7 @@ code:
 }
 
 func TestSchemaEditEmitsSingleCapabilitiesAndCommentConfigEditSkipsSchemaInvalidated(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `

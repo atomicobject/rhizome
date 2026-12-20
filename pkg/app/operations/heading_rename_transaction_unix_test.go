@@ -12,6 +12,7 @@ import (
 )
 
 func TestRenameHeadingParentFailurePreservesEverySourceAndCanRetry(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("requires filesystem permission enforcement for a non-root user")
 	}
@@ -49,6 +50,7 @@ func TestRenameHeadingParentFailurePreservesEverySourceAndCanRetry(t *testing.T)
 }
 
 func TestRenameHeadingUnreadablePotentialBacklinkStopsApply(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("requires filesystem permission enforcement for a non-root user")
 	}

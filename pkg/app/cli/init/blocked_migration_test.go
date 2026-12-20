@@ -1,6 +1,7 @@
 package init
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -8,11 +9,16 @@ import (
 )
 
 func TestLegacyCustomIdentifiersKeepUpgradeReviewable(t *testing.T) {
+	// One legacy fixture, copied per case. Its hook-support stub stays set
+	// until every parallel case has finished.
+	base := legacyOwnershipRepo(t)
 	for _, owned := range []bool{false, true} {
 		for _, choice := range []string{"defer", "keep", "take"} {
 			name := map[bool]string{false: "unknown", true: "owned"}[owned] + "/" + choice
 			t.Run(name, func(t *testing.T) {
-				root := legacyOwnershipRepo(t)
+				t.Parallel()
+				root := t.TempDir()
+				require.NoError(t, os.CopyFS(root, os.DirFS(base)))
 				clearLegacyEvidence(t, root)
 				custom := legacyEffortSchema + "type Custom { id: String! @identifier(preferred: true, prefix: \"CUSTOM\") }\n"
 				writeTestFile(t, root, legacyEffortPath, custom)

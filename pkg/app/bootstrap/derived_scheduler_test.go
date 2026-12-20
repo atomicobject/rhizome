@@ -27,6 +27,7 @@ import (
 )
 
 func TestDerivedResultRejectsDirectSaveBeforeWatcherMarksNewSource(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.block.Store(true)
 	releaseProvider := shutdownRelease(t, provider.release)
@@ -65,6 +66,7 @@ func TestDerivedResultRejectsDirectSaveBeforeWatcherMarksNewSource(t *testing.T)
 }
 
 func TestDerivedPriorityPreservesProviderWithoutHoldingWriterLease(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.block.Store(true)
 	releaseProvider := shutdownRelease(t, provider.release)
@@ -112,6 +114,7 @@ func TestDerivedPriorityPreservesProviderWithoutHoldingWriterLease(t *testing.T)
 }
 
 func TestDerivedShutdownJoinsInFlightProviderBeforeStoreCloses(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.block.Store(true)
 	releaseProvider := shutdownRelease(t, provider.release)
@@ -145,6 +148,7 @@ func TestDerivedShutdownJoinsInFlightProviderBeforeStoreCloses(t *testing.T) {
 }
 
 func TestLiveWriteAheadDebtTriggersQuietStructuralRecovery(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# note\n"), 0o600))
 	w, s := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
@@ -164,6 +168,7 @@ func TestLiveWriteAheadDebtTriggersQuietStructuralRecovery(t *testing.T) {
 }
 
 func TestDerivedGlobalCodeRecoveryPrunesLastRetiredSource(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
@@ -195,6 +200,7 @@ func TestDerivedGlobalCodeRecoveryPrunesLastRetiredSource(t *testing.T) {
 }
 
 func TestDerivedRestartRetriesActiveDebtWithoutFilesystemEvents(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.fail.Store(true)
 	path := "notes/project-0000.md"
@@ -226,6 +232,7 @@ func TestDerivedRestartRetriesActiveDebtWithoutFilesystemEvents(t *testing.T) {
 }
 
 func TestDerivedSharedNodePriorityContinuesAndRuntimeShutdownDrainsPhysicalProvider(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	w.derived.close()
 	allowProviderReturn := make(chan struct{})
@@ -323,6 +330,7 @@ func (p *supersedingProvider) EmbedTexts(ctx context.Context, texts []string) ([
 }
 
 func TestDerivedOntologySupersededWhileEmbeddingStillCachesVectors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n  name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -394,6 +402,7 @@ func (p *failingTextProvider) EmbedTexts(ctx context.Context, texts []string) ([
 }
 
 func TestDerivedOntologyProviderFailureCachesSucceededSlices(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Spec @node(paths: [\"notes/*.md\"]) {\n  status: String @field\n  userStories: UserStoriesSection @contains(level: H2, heading: \"User Stories\")\n}\n\ntype UserStoriesSection implements Section {\n  stories: [UserStory!] @contains(level: H3)\n}\n\ntype UserStory implements Section @node(locator: EMBEDDED) {\n  storyId: String @field\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -427,6 +436,7 @@ func TestDerivedOntologyProviderFailureCachesSucceededSlices(t *testing.T) {
 }
 
 func TestDerivedOntologyRecordTicketRefreshesRenumberedSiblingHosts(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, `type Host @node(default:true){status:String}
 type Entry @node(locator:EMBEDDED) @source(shape:RECORD,paths:["entries/*.yaml"],select:"entries",key:null,title:["$key"],space:"test",logicalKind:"entry"){ name:String @field(path:"name") }

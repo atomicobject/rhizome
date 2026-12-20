@@ -9,6 +9,8 @@ import (
 )
 
 func TestGraphDocNoteLinkSourcesByTargetsIncludesProvidersAndBatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "note-link-sources.db"))
 	require.NoError(t, err)

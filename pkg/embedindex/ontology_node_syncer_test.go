@@ -21,6 +21,7 @@ import (
 )
 
 func TestOntologyNodeSyncer_SkipsEmbeddingWhenSidecarStateMatches(t *testing.T) {
+	t.Parallel()
 	root, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -51,6 +52,7 @@ func TestOntologyNodeSyncer_SkipsEmbeddingWhenSidecarStateMatches(t *testing.T) 
 }
 
 func TestOntologyNodeSyncer_PreservesCatalogOwnedRows(t *testing.T) {
+	t.Parallel()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	ctx := context.Background()
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
@@ -87,6 +89,7 @@ func TestOntologyNodeSyncer_PreservesCatalogOwnedRows(t *testing.T) {
 }
 
 func TestOntologyNodeSyncer_EmbedsFallbackUntypedNoteChunks(t *testing.T) {
+	t.Parallel()
 	// The semantic syncer is responsible for chunks + embeddings of fallback
 	// projections. The ontology_nodes NOTE row itself is owned by the catalog
 	// sync (see TestBuildIntelOntologyNodeReadModel_UntypedGlobalSourceEmits...
@@ -142,6 +145,7 @@ Search-only fallback prose.
 }
 
 func TestOntologyNodeSyncer_EmbedsChangedChunksConcurrentlyWithGate(t *testing.T) {
+	t.Parallel()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -167,6 +171,7 @@ func TestOntologyNodeSyncer_EmbedsChangedChunksConcurrentlyWithGate(t *testing.T
 }
 
 func TestOntologyNodeSyncer_UsesProviderDefaultBatchSize(t *testing.T) {
+	t.Parallel()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)

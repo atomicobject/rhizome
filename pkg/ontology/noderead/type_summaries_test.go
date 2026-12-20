@@ -48,6 +48,7 @@ func (s *summaryReadStore) OntologyAssessmentFlagsByPaths(ctx context.Context, p
 }
 
 func TestScopeTypeSummariesMatchesListingsWithOneCatalogRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
 interface WorkItem { summary: String! }
@@ -115,6 +116,7 @@ type UnusedTask implements Section @node(locator: EMBEDDED) @source(shape: LIST_
 }
 
 func TestSummaryTotalsMatchesInventoryWithCurrentAndStaleFlags(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type Product @node(paths:["specs/*.md"]) { summary:String! }`, "# Missing summary\n")
 	writeFixtureNote(t, vault.Path, "loose.md", "# Untyped\n")

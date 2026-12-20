@@ -13,6 +13,7 @@ import (
 )
 
 func TestLoadProjectedEntriesForPathsUsesBoundedParallelismAndSortedOutput(t *testing.T) {
+	t.Parallel()
 	previous := runtime.GOMAXPROCS(2)
 	defer runtime.GOMAXPROCS(previous)
 
@@ -71,6 +72,7 @@ func TestLoadProjectedEntriesForPathsUsesBoundedParallelismAndSortedOutput(t *te
 }
 
 func TestLoadProjectedEntriesForPathsHonorsPreCanceledContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	reader := &countingProjectionNoteReader{}
@@ -86,6 +88,7 @@ func TestLoadProjectedEntriesForPathsHonorsPreCanceledContext(t *testing.T) {
 }
 
 func TestLoadProjectedEntriesForPathsNamesFailingAuthoredPath(t *testing.T) {
+	t.Parallel()
 	reader := fakeNoteReader{
 		notes: map[string]string{"a.md": "# A\n"},
 		errs:  map[string]error{"broken.md": errors.New("injected read failure")},

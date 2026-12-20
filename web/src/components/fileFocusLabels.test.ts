@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import { fileFocusLabels, fileFocusRowHeight } from "./fileFocusLabels";
 import { fileFocusGraph } from "./fileFocusGraph";

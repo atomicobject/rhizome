@@ -10,6 +10,7 @@ import (
 )
 
 func TestConsecutiveInventoriesWithoutPreparation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	// Observe enumeration versus fresh directory metadata without calling the
 	// helper. This exposes stale Windows enumeration as a fixture observation,

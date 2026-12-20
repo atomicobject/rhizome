@@ -17,6 +17,7 @@ func (fn SourceResolverFunc) ResolveSource(ctx context.Context, view viewconfig.
 	return fn(ctx, view, req)
 }
 func TestExecuteAppliesSearchFiltersSortGroupAndPagination(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Defaults: viewconfig.DefaultsSpec{Variant: "table", First: 10, Sort: []viewconfig.SortSpec{{Field: "frontmatter.priority", Direction: "asc"}}, Group: &viewconfig.GroupSpec{Field: "frontmatter.status"}}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "frontmatter.status"}, {Field: "frontmatter.priority"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/b.md", "Beta", map[string]any{"status": "ready", "priority": 2}), testRow("docs/a.md", "Alpha", map[string]any{"status": "ready", "priority": 1}), testRow("docs/c.md", "Archive", map[string]any{"status": "done", "priority": 3})}}, nil
 	})})
@@ -39,6 +40,7 @@ func TestExecuteAppliesSearchFiltersSortGroupAndPagination(t *testing.T) {
 	require.NotEmpty(t, resp.ExecutionFingerprint)
 }
 func TestExecuteInterfaceViewAlwaysIncludesTypeColumn(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "specs", Name: "Specs", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "SpecLike"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindInterface, Interface: "SpecLike"}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		row := testRow("docs/spec.md", "Spec", nil)
 		row.ResolvedType = "ProductSpec"
@@ -50,6 +52,7 @@ func TestExecuteInterfaceViewAlwaysIncludesTypeColumn(t *testing.T) {
 	require.Equal(t, "ProductSpec", resp.Rows[0].ResolvedType)
 }
 func TestExecutePreservesExactScalarEqualityButNormalizesLinks(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		row := testRow("docs/a.md", "Alpha", map[string]any{"id": "ABC", "slug": "foo.md"})
 		row.Fields["assignedTo"] = "Notes/People/Alice.md"
@@ -69,6 +72,7 @@ func TestExecutePreservesExactScalarEqualityButNormalizesLinks(t *testing.T) {
 	require.Equal(t, []string{"Alpha"}, rowTitles(resp.Rows))
 }
 func TestExecuteResidualFiltersUseTypedCapabilityComparison(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Capabilities: []FieldCapability{{Key: "frontmatter.done", ValueKind: "bool"}, {Key: "frontmatter.priority", ValueKind: "number"}, {Key: "frontmatter.due", ValueKind: "date"}}, Rows: []TableRow{testRow("docs/a.md", "Alpha", map[string]any{"done": true, "priority": "10", "due": "2026-05-10"}), testRow("docs/b.md", "Beta", map[string]any{"done": false, "priority": "2", "due": "2026-05-09"})}}, nil
 	})})
@@ -81,6 +85,7 @@ func TestExecuteResidualFiltersUseTypedCapabilityComparison(t *testing.T) {
 	}
 }
 func TestExecuteResidualRelationFiltersUseRowLinkVariants(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		row := testRow("docs/a.md", "Alpha", nil)
 		row.Fields["owner"] = map[string]any{"path": "people/alice-smith.md", "title": "Alice Smith", "aliases": []any{"Alice", "A. Smith"}}
@@ -97,6 +102,7 @@ func TestExecuteResidualRelationFiltersUseRowLinkVariants(t *testing.T) {
 	require.Equal(t, []string{"Alpha"}, rowTitles(resp.Rows))
 }
 func TestExecuteOrdersRowsByNestedGroupFieldsAndEnumRanks(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Defaults: viewconfig.DefaultsSpec{Group: &viewconfig.GroupSpec{Fields: []string{"frontmatter.status", "frontmatter.owner"}}}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Capabilities: []FieldCapability{{Key: "frontmatter.status", Groupable: true, EnumValues: []FieldEnumValue{{Value: "ready", Label: "Ready", Rank: 1}, {Value: "done", Label: "Done", Rank: 2, CollapsedByDefault: true}}}}, Rows: []TableRow{testRow("docs/c.md", "Charlie", map[string]any{"status": "done", "owner": "Maya"}), testRow("docs/b.md", "Beta", map[string]any{"status": "ready", "owner": "Gabe"}), testRow("docs/a.md", "Alpha", map[string]any{"status": "ready", "owner": "Anne"})}}, nil
 	})})
@@ -113,6 +119,7 @@ func TestExecuteOrdersRowsByNestedGroupFieldsAndEnumRanks(t *testing.T) {
 	require.True(t, resp.Groups[1].CollapsedByDefault)
 }
 func TestExecuteGroupValuesOverrideEnumLabelOrderAndCollapse(t *testing.T) {
+	t.Parallel()
 	collapsed := false
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Defaults: viewconfig.DefaultsSpec{Group: &viewconfig.GroupSpec{Field: "frontmatter.status", Values: []viewconfig.GroupValueSpec{{Value: "done", Label: "Finished", Order: -1, CollapsedByDefault: &collapsed}}}}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Capabilities: []FieldCapability{{Key: "frontmatter.status", EnumValues: []FieldEnumValue{{Value: "ready", Label: "Ready", Rank: 1}, {Value: "done", Label: "Done", Rank: 2, CollapsedByDefault: true}}}}, Rows: []TableRow{testRow("docs/c.md", "Charlie", map[string]any{"status": "ready"}), testRow("docs/a.md", "Alpha", map[string]any{"status": "done"})}}, nil
@@ -125,6 +132,7 @@ func TestExecuteGroupValuesOverrideEnumLabelOrderAndCollapse(t *testing.T) {
 	require.Equal(t, "Ready", resp.Groups[1].Label)
 }
 func TestExecuteGroupValuesSupportCollapsedAlias(t *testing.T) {
+	t.Parallel()
 	collapsed := true
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Defaults: viewconfig.DefaultsSpec{Group: &viewconfig.GroupSpec{Field: "frontmatter.done", Values: []viewconfig.GroupValueSpec{{Value: "true", Label: "Done", Collapsed: &collapsed}}}}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/a.md", "Alpha", map[string]any{"done": "true"})}}, nil
@@ -136,6 +144,7 @@ func TestExecuteGroupValuesSupportCollapsedAlias(t *testing.T) {
 	require.True(t, resp.Groups[0].CollapsedByDefault)
 }
 func TestExecutePreservesSourceOrderWithoutExplicitSort(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/c.md", "Charlie", nil), testRow("docs/a.md", "Alpha", nil), testRow("docs/b.md", "Beta", nil)}}, nil
 	})})
@@ -144,6 +153,7 @@ func TestExecutePreservesSourceOrderWithoutExplicitSort(t *testing.T) {
 	require.Equal(t, []string{"Charlie", "Alpha", "Beta"}, rowTitles(resp.Rows))
 }
 func TestExecuteEchoesSourceConstraintPlan(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{ConstraintPlan: true, PushedConstraints: SourceConstraints{Filters: []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "open"}}, Sort: []viewconfig.SortSpec{{Field: "due", Direction: "asc"}}, Page: PageRequest{First: 50}}, ResidualConstraints: SourceConstraints{Search: "docs"}, Rows: []TableRow{testRow("docs/a.md", "Alpha", map[string]any{"status": "open", "due": "2026-05-08"})}}, nil
 	})})
@@ -163,6 +173,7 @@ func TestExecuteEchoesSourceConstraintPlan(t *testing.T) {
 	require.Equal(t, []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "open"}}, resp.Plan.Pushed.Filters)
 }
 func TestExecuteReportsCapBoundResidualFilterSearchAndSort(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{ConstraintPlan: true, ResidualConstraints: SourceConstraints{Search: "alpha", Filters: []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "open"}}, Sort: []viewconfig.SortSpec{{Field: "priority", Direction: "asc"}}}, Plan: ConstraintPlanSummary{CandidateLimit: 1, CandidateCount: 1, SourceCompleteness: SourceBounded}, Rows: []TableRow{testRow("docs/a.md", "Alpha", map[string]any{"status": "open", "priority": 2})}}, nil
 	})})
@@ -180,6 +191,7 @@ func TestExecuteReportsCapBoundResidualFilterSearchAndSort(t *testing.T) {
 	requireExecuteWarningCode(t, resp.Plan.Warnings, "view_sort_cap_bound")
 }
 func TestExecuteReportsPushedOnlyBoundedPlanAsExact(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{ConstraintPlan: true, PushedConstraints: SourceConstraints{Filters: []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "open"}}, Sort: []viewconfig.SortSpec{{Field: "priority", Direction: "asc"}}}, Plan: ConstraintPlanSummary{CandidateLimit: 1, CandidateCount: 1, SourceCompleteness: SourceBounded}, Rows: []TableRow{testRow("docs/a.md", "Alpha", map[string]any{"status": "open", "priority": 2})}}, nil
 	})})
@@ -192,6 +204,7 @@ func TestExecuteReportsPushedOnlyBoundedPlanAsExact(t *testing.T) {
 	require.Empty(t, resp.Plan.Residual.Filters)
 }
 func TestExecuteClearsDefaultFiltersSortAndGroupWithExplicitEmptyState(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Defaults: viewconfig.DefaultsSpec{Filters: []viewconfig.FilterSpec{{Field: "frontmatter.status", Op: "eq", Value: "ready"}}, Sort: []viewconfig.SortSpec{{Field: "frontmatter.priority", Direction: "asc"}}, Group: &viewconfig.GroupSpec{Field: "frontmatter.status"}}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "frontmatter.status"}, {Field: "frontmatter.priority"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/b.md", "Beta", map[string]any{"status": "ready", "priority": 2}), testRow("docs/a.md", "Alpha", map[string]any{"status": "done", "priority": 1})}}, nil
 	})})
@@ -204,6 +217,7 @@ func TestExecuteClearsDefaultFiltersSortAndGroupWithExplicitEmptyState(t *testin
 	require.Equal(t, "", resp.State.Group.Field)
 }
 func TestExecuteHonorsDefaultPageAndRequestOverride(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Defaults: viewconfig.DefaultsSpec{Page: &viewconfig.PageSpec{Offset: 1, First: 2}}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/a.md", "Alpha", nil), testRow("docs/b.md", "Beta", nil), testRow("docs/c.md", "Charlie", nil), testRow("docs/d.md", "Delta", nil)}}, nil
 	})})
@@ -223,6 +237,7 @@ func TestExecuteHonorsDefaultPageAndRequestOverride(t *testing.T) {
 	require.Equal(t, []string{"Alpha"}, rowTitles(resp.Rows))
 }
 func TestExecuteWarnsForUnknownFilterPreset(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, FilterPresets: []viewconfig.FilterPreset{{ID: "known", Filters: []viewconfig.FilterSpec{{Field: "frontmatter.status", Op: "eq", Value: "ready"}}}}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/a.md", "Alpha", nil)}}, nil
 	})})
@@ -233,6 +248,7 @@ func TestExecuteWarnsForUnknownFilterPreset(t *testing.T) {
 	require.Equal(t, "filterPreset", resp.Warnings[0].Path)
 }
 func TestCatalogExcludesHiddenViews(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("visible"), func() viewconfig.ViewDefinition {
 		def := testViewDefinition("hidden")
 		def.Mount.Hidden = true
@@ -243,6 +259,7 @@ func TestCatalogExcludesHiddenViews(t *testing.T) {
 	require.Equal(t, []string{"visible"}, catalogEntryIDs(catalog.Views))
 }
 func TestExecuteRejectsInvalidCatalogEntry(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Schema: &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Task": {Name: "Task"}}}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Missing"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		t.Fatal("invalid view should not resolve source")
 		return SourceResult{}, nil
@@ -252,6 +269,7 @@ func TestExecuteRejectsInvalidCatalogEntry(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidView)
 }
 func TestExecuteComparesNumericFiltersAndSortsNumerically(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{testViewDefinition("work")}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/two.md", "Two", map[string]any{"priority": json.Number("2")}), testRow("docs/ten.md", "Ten", map[string]any{"priority": json.Number("10")}), testRow("docs/one.md", "One", map[string]any{"priority": json.Number("1")})}}, nil
 	})})
@@ -260,12 +278,14 @@ func TestExecuteComparesNumericFiltersAndSortsNumerically(t *testing.T) {
 	require.Equal(t, []string{"Two", "Ten"}, rowTitles(resp.Rows))
 }
 func TestExecuteRejectsUnsupportedVariant(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}})
 	_, err := service.Execute(context.Background(), "work", ExecuteRequest{Variant: "kanban"})
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrUnsupportedVariant)
 }
 func TestExecuteCardResolvesLayoutFromCapabilities(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Defaults.Variant = "card"
 	view.Variants.Table.Columns = []viewconfig.ViewColumn{{Field: "id"}, {Field: "title"}, {Field: "status"}, {Field: "summary"}, {Field: "owner"}}
@@ -289,6 +309,7 @@ func TestExecuteCardResolvesLayoutFromCapabilities(t *testing.T) {
 	require.Nil(t, resp.Board)
 }
 func TestExecuteCardFingerprintDistinguishesExplicitEmptyFields(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Variants.Card = &viewconfig.CardSpec{}
 	resolver := SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
@@ -304,6 +325,7 @@ func TestExecuteCardFingerprintDistinguishesExplicitEmptyFields(t *testing.T) {
 	require.NotEqual(t, defaultFields.DefinitionFingerprint, explicitEmpty.DefinitionFingerprint)
 }
 func TestExecuteTableSynthesizesColumnsFromCard(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "cards", Name: "Cards", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Card: &viewconfig.CardSpec{Eyebrow: "id", Title: "title", Preview: "summary", Fields: []viewconfig.ViewColumn{{Field: "status", Label: "State"}, {Field: "id"}}}}}}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
 		return SourceResult{Rows: []TableRow{testRow("docs/a.md", "Alpha", nil)}}, nil
 	})})
@@ -313,6 +335,7 @@ func TestExecuteTableSynthesizesColumnsFromCard(t *testing.T) {
 	require.Equal(t, []string{"table", "card"}, resp.View.AvailableVariants)
 }
 func TestExecuteKanbanBuildsBoardWithTotalsAndEmptyColumns(t *testing.T) {
+	t.Parallel()
 	collapsed := false
 	view := testViewDefinition("work")
 	view.Defaults.Group = &viewconfig.GroupSpec{Field: "status", Values: []viewconfig.GroupValueSpec{{Value: "done", Label: "Complete", CollapsedByDefault: &collapsed}}}
@@ -344,6 +367,7 @@ func TestExecuteKanbanBuildsBoardWithTotalsAndEmptyColumns(t *testing.T) {
 	require.Equal(t, kanbanDefaultPageSize, defaultPage.PageInfo.First)
 }
 func TestExecuteKanbanUsesConfiguredOrderWithCanonicalFieldAlias(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Defaults.Group = &viewconfig.GroupSpec{Field: "status", Values: []viewconfig.GroupValueSpec{{Value: "done", Order: 5}}}
 	view.Variants.Kanban = &viewconfig.KanbanVariant{ColumnField: "status"}
@@ -357,6 +381,7 @@ func TestExecuteKanbanUsesConfiguredOrderWithCanonicalFieldAlias(t *testing.T) {
 	require.Equal(t, []int{0, 1}, []int{resp.Board.Columns[0].RowStart, resp.Board.Columns[1].RowStart})
 }
 func TestExecuteKanbanPreservesTypedObservedValueOrder(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Variants.Kanban = &viewconfig.KanbanVariant{ColumnField: "priority"}
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{view}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
@@ -372,6 +397,7 @@ func TestExecuteKanbanPreservesTypedObservedValueOrder(t *testing.T) {
 	require.Equal(t, []BoardColumn{{Key: "priority=2", Value: "2", Label: "2", Count: 1, RowEnd: 1}, {Key: "priority=10", Value: "10", Label: "10", Count: 1, RowStart: 1, RowEnd: 2}}, resp.Board.Columns)
 }
 func TestExecuteKanbanBooleanColumnsAndHideEmpty(t *testing.T) {
+	t.Parallel()
 	visible := testViewDefinition("visible")
 	visible.Variants.Kanban = &viewconfig.KanbanVariant{ColumnField: "done"}
 	hidden := testViewDefinition("hidden")
@@ -393,6 +419,7 @@ func TestExecuteKanbanBooleanColumnsAndHideEmpty(t *testing.T) {
 	require.Equal(t, []BoardColumn{{Key: "done=true", Value: "true", Label: "true", Tone: "success", Count: 1, RowEnd: 1}, {Key: "done=", Value: "", Label: "(empty)", Count: 1, RowStart: 1, RowEnd: 2}}, resp.Board.Columns)
 }
 func TestExecuteKanbanGivesOutOfDomainValuesATrailingColumn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		value      any
@@ -419,6 +446,7 @@ func TestExecuteKanbanGivesOutOfDomainValuesATrailingColumn(t *testing.T) {
 	}
 }
 func TestExecuteKanbanIgnoresFilteredOutDomainValues(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Variants.Kanban = &viewconfig.KanbanVariant{ColumnField: "status"}
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{view}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
@@ -434,6 +462,7 @@ func TestExecuteKanbanIgnoresFilteredOutDomainValues(t *testing.T) {
 	require.Equal(t, []BoardColumn{{Key: "status=ready", Value: "ready", Label: "ready", Count: 1, RowEnd: 1}, {Key: "status=done", Value: "done", Label: "done", RowStart: 1, RowEnd: 1}}, resp.Board.Columns)
 }
 func TestExecuteKanbanWarnsForListColumn(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Variants.Kanban = &viewconfig.KanbanVariant{ColumnField: "labels"}
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{view}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
@@ -448,6 +477,7 @@ func TestExecuteKanbanWarnsForListColumn(t *testing.T) {
 	requireExecuteWarningCode(t, resp.Warnings, "view_kanban_column_unsupported")
 }
 func TestExecuteKanbanWarnsForInferredListAndMissingColumns(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		field string
@@ -473,6 +503,7 @@ func TestExecuteKanbanWarnsForInferredListAndMissingColumns(t *testing.T) {
 	}
 }
 func TestExecuteListGroupsFanOutAtEveryLevel(t *testing.T) {
+	t.Parallel()
 	type teamIDs []int
 	view := testViewDefinition("work")
 	view.Defaults.Group = &viewconfig.GroupSpec{Fields: []string{"labels", "teams"}}
@@ -540,6 +571,7 @@ func warningCodes(warnings []diag.Warning) []string {
 	return out
 }
 func TestExecuteKanbanKeepsBoardPageFloorWhenRequestSendsEmptyPage(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Defaults.First = 100
 	view.Variants.Kanban = &viewconfig.KanbanVariant{ColumnField: "status"}
@@ -554,6 +586,7 @@ func TestExecuteKanbanKeepsBoardPageFloorWhenRequestSendsEmptyPage(t *testing.T)
 	require.Equal(t, 25, resp.PageInfo.First)
 }
 func TestExecuteComposesFilterPresetWithManualFilters(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.FilterPresets = []viewconfig.FilterPreset{{ID: "ready", Filters: []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "ready"}}}}
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{view}, SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {

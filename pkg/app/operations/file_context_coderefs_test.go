@@ -12,6 +12,7 @@ import (
 )
 
 func TestScanConfiguredCodeRefsForInputsHonorsIncludesExcludesAndAliases(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src", "generated"), 0o755))
@@ -45,6 +46,7 @@ code:
 }
 
 func TestScanConfiguredCodeRefsForInputsSkipsNonRegularTargets(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o755))

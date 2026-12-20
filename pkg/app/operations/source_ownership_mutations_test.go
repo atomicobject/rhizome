@@ -13,6 +13,7 @@ import (
 )
 
 func TestDirectMutationsRefuseOwnedHostsBeforeAnyFileChanges(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"property", "property-delete-absent", "property-rename-absent", "tags", "delete", "append", "overwrite", "create"} {
 		t.Run(action, func(t *testing.T) {
 			root := t.TempDir()
@@ -61,6 +62,7 @@ func TestDirectMutationsRefuseOwnedHostsBeforeAnyFileChanges(t *testing.T) {
 // the operation started must still refuse the write, so each writer reloads the
 // current policy immediately before publishing.
 func TestDirectMutationsRecheckOwnershipDeclaredAfterTheOperationStarts(t *testing.T) {
+	t.Parallel()
 	original := "---\nstatus: old\ntags: [old]\n---\n# Existing\n"
 	writers := map[string]func(paths.VaultPaths) fileMutationProcessor{
 		"set property": func(v paths.VaultPaths) fileMutationProcessor {

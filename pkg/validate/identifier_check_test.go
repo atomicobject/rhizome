@@ -16,6 +16,7 @@ import (
 )
 
 func TestRunIdentifiersWithRuntimeAppliesDateTimeCollisionWithoutRenamingEffortFile(t *testing.T) {
+	t.Parallel()
 	const (
 		keeperPath = "docs/efforts/2026-08-05-14-32-alpha.md"
 		loserPath  = "docs/efforts/2026-08-05-14-32-beta.md"
@@ -83,6 +84,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeRejectsNoncanonicalDateTimePreferredIdentifier(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: DATETIME, prefix: "EFF")
@@ -105,6 +107,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeDoesNotRevalidateDateTimeIdentifierAgainstCurrentFilename(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: DATETIME, prefix: "EFF")
@@ -122,6 +125,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeRetainsHistoricalAliasesInDateTimeCollisionDiscovery(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, strategy: DATETIME, prefix: "EFF")
@@ -146,6 +150,7 @@ type EffortNote @node(paths: ["docs/efforts/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeSkipsGitProvenanceWithoutCollisions(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -175,6 +180,7 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeScopesGitProvenanceToCollisionClaimants(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -200,6 +206,7 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeBuildsPoolAwareExecutableRepair(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -262,6 +269,7 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeIncludesPreferredAliasAndEmbeddedClaimants(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -302,6 +310,7 @@ type Story implements Section @node(locator: EMBEDDED) {
 }
 
 func TestRunIdentifiersWithRuntimeKeepsDistinctIssueMembershipForSameNoteEmbeddedClaimants(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -345,6 +354,7 @@ type Story implements Section @node(locator: EMBEDDED) {
 }
 
 func TestRunIdentifiersWithRuntimeRetainsNonMaterializableGuidance(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Manual @node(paths: ["manual/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true)
@@ -371,6 +381,7 @@ type Manual @node(paths: ["manual/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestBuildRepairPlanMergesIdentifierAndOtherCheckOperations(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -411,6 +422,7 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestBuildRepairPlanFoldsLoserAliasMirrorIntoIdentifierCollision(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -456,6 +468,7 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeDoesNotMergeUnrelatedManualFamilies(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type ManualA @node(paths: ["a/*.md"]) { id: String! @field @identifier(preferred: true) }
 type ManualB @node(paths: ["b/*.md"]) { id: String! @field @identifier(preferred: true) }
@@ -471,6 +484,7 @@ type ManualB @node(paths: ["b/*.md"]) { id: String! @field @identifier(preferred
 }
 
 func TestRunIdentifiersWithRuntimeMoveConflictDowngradesToGuidedReview(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -498,6 +512,7 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeKeepsIndependentRepairWhenAnotherCollisionIsBlocked(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
@@ -542,6 +557,7 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunIdentifiersWithRuntimeManualReviewActionsHaveCollisionSpecificIDs(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Manual @node(paths: ["manual/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true)
@@ -567,6 +583,7 @@ type Manual @node(paths: ["manual/*.md"], propertyCase: AS_DEFINED) {
 }
 
 func TestRunSuiteOncePreparedExposesIdentifierReconciliationAndRepairPlan(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)

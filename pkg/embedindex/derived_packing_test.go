@@ -11,6 +11,7 @@ import (
 )
 
 func TestDerivedPlansPackAndFlushPhysicalSharedRequests(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"notes", "ontology"} {
 		for _, tc := range []struct {
 			name            string

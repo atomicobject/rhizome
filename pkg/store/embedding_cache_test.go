@@ -16,6 +16,8 @@ import (
 )
 
 func TestEmbeddingCacheSurvivesRetirementAndMatchesExactKey(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-embedding-cache.db"))
 	require.NoError(t, err)
@@ -60,6 +62,8 @@ func TestEmbeddingCacheSurvivesRetirementAndMatchesExactKey(t *testing.T) {
 // BackfillNoteEmbeddingCache, and only when the caller's section limit makes
 // the stored hashes exact.
 func TestEmbeddingCacheBackfillsExistingVectorsOnUpgrade(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := currentSchemaTestDBPath(t, "ontology-embedding-cache-backfill.db")
 	store, err := Open(path)
@@ -104,6 +108,8 @@ func TestEmbeddingCacheBackfillsExistingVectorsOnUpgrade(t *testing.T) {
 // A schema-recovery domain reset keeps an intact cache, like the note and code
 // embedding caches, and recreates a malformed one empty.
 func TestEmbeddingCacheSurvivesIntactDomainReset(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := currentSchemaTestDBPath(t, "ontology-embedding-cache-reset.db")
 	store, err := Open(path)
@@ -141,6 +147,8 @@ func TestEmbeddingCacheSurvivesIntactDomainReset(t *testing.T) {
 // backfills stored vectors without resetting Intel, and the repaired database
 // opens cleanly again.
 func TestEmbeddingCacheRepairsInterimV78Table(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := currentSchemaTestDBPath(t, "ontology-embedding-cache-interim.db")
 	store, err := Open(path)
@@ -187,6 +195,8 @@ func TestEmbeddingCacheRepairsInterimV78Table(t *testing.T) {
 // uses: current-format history keeps revert reuse, and a vector an earlier
 // format produced but a current chunk still uses stays.
 func TestEmbeddingCachePrunesOnlyUnreferencedEarlierFormats(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-embedding-cache-prune.db"))
 	require.NoError(t, err)

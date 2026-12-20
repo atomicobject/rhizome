@@ -34,6 +34,7 @@ func (i *parallelNoteHashIndex) ChunkHashes(ctx context.Context, id embeddings.N
 }
 
 func TestNotePlanParallelFallbackHashLookups(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})

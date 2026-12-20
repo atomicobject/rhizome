@@ -21,6 +21,7 @@ import (
 )
 
 func TestParseInputsWithExpression(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name           string
 		args           []string
@@ -344,6 +345,7 @@ func (m *MockNoteReader) Title(path string) (string, bool) {
 }
 
 func TestListFiles(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name             string
 		mockVault        *mocks.VaultManager
@@ -580,6 +582,7 @@ func TestListFiles(t *testing.T) {
 }
 
 func TestListFilesBooleanExpression(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		contents map[string]string
@@ -623,6 +626,7 @@ func TestListFilesBooleanExpression(t *testing.T) {
 }
 
 func TestListFilesWithFuzzySearch(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		inputs   []ListInput
@@ -717,6 +721,7 @@ func TestListFilesWithFuzzySearch(t *testing.T) {
 }
 
 func TestListFilesWithWikilinks(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		files        []string
@@ -831,6 +836,7 @@ func TestListFilesWithWikilinks(t *testing.T) {
 
 // Test cases for tag suppression functionality
 func TestListFilesWithSuppressedTags(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name           string
 		files          []string
@@ -984,6 +990,7 @@ func TestListFilesWithSuppressedTags(t *testing.T) {
 }
 
 func TestListFilesBacklinksIncludeEmptyTargets(t *testing.T) {
+	t.Parallel()
 	mockVault := &MockVaultManager{}
 	mockNote := &MockNoteReader{}
 	vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}
@@ -1021,6 +1028,7 @@ func TestListFilesBacklinksIncludeEmptyTargets(t *testing.T) {
 }
 
 func TestListFilesBacklinksWithStorePreservesLiveFragments(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes: {}\n"), 0o644))
@@ -1051,6 +1059,7 @@ func TestListFilesBacklinksWithStorePreservesLiveFragments(t *testing.T) {
 }
 
 func TestListFilesBacklinksRespectSuppressedTags(t *testing.T) {
+	t.Parallel()
 	mockVault := &MockVaultManager{}
 	mockNote := &MockNoteReader{}
 	vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}
@@ -1170,6 +1179,7 @@ func (n *noListMetadataNote) GetNotesList(obsidian.VaultDefinition) ([]string, e
 // is lowercased at index time, so the token must be normalized before
 // the query or mixed-case inputs silently miss).
 func TestListFilesFindResolvesFrontmatterAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "specs"), 0o755))
 	require.NoError(t, os.WriteFile(
@@ -1222,6 +1232,7 @@ func TestListFilesFindResolvesFrontmatterAlias(t *testing.T) {
 }
 
 func TestListFilesBooleanExpressionUsesStoreWithoutListingNotes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "Roadmap.md"), []byte("placeholder\n"), 0o644))
@@ -1276,6 +1287,7 @@ func TestListFilesBooleanExpressionUsesStoreWithoutListingNotes(t *testing.T) {
 }
 
 func TestListFilesBooleanExpressionNarrowsFallbackFindBySelectiveStoreLeaf(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "Roadmap.md"), []byte("placeholder\n"), 0o644))
@@ -1333,6 +1345,7 @@ func TestListFilesBooleanExpressionNarrowsFallbackFindBySelectiveStoreLeaf(t *te
 }
 
 func TestListFilesTrustsReadyMetadataWithoutRehashingVault(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 
@@ -1394,6 +1407,7 @@ func TestListFilesTrustsReadyMetadataWithoutRehashingVault(t *testing.T) {
 }
 
 func TestListFilesRespectsExplicitEmptyCandidateScope(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "Roadmap.md"), []byte("placeholder\n"), 0o644))
@@ -1432,6 +1446,7 @@ func TestListFilesRespectsExplicitEmptyCandidateScope(t *testing.T) {
 }
 
 func TestListFilesUsesLivePathsForExplicitFileInputs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -1462,6 +1477,7 @@ func TestListFilesUsesLivePathsForExplicitFileInputs(t *testing.T) {
 }
 
 func TestListFilesFollowsAliasWikilinksViaStoreWithoutListingDisk(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))

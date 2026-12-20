@@ -76,6 +76,7 @@ func startRealE2EGuest(
 }
 
 func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
+	t.Parallel()
 	_, routerPriv, _ := testSignerAndKey(t)
 	policyPub, policyPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -761,6 +762,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 }
 
 func TestE2EGoToNodeCrossRuntimeInterop(t *testing.T) {
+	t.Parallel()
 	nodeBin, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not installed")

@@ -35,6 +35,7 @@ func (s *failCommitSessionStore) ReleaseSessionReservations(ctx context.Context,
 }
 
 func TestSessionReservationReportsCommitAndReleaseFailures(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
 	store := &failCommitSessionStore{
@@ -60,6 +61,7 @@ func TestSessionReservationReportsCommitAndReleaseFailures(t *testing.T) {
 }
 
 func TestSessionTrackerBatchCommitsOnlyEmittedAndUsesTwoTransactions(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "session.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -91,6 +93,7 @@ func TestSessionTrackerBatchCommitsOnlyEmittedAndUsesTwoTransactions(t *testing.
 }
 
 func TestSessionReservationCommitFailureReleasesOwnershipWithFreshBoundedContext(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "session.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()

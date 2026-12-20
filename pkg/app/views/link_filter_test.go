@@ -2,18 +2,19 @@ package views
 
 import (
 	"context"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRelationContainsReportsUnsupportedOperatorEvenWithNoRows(t *testing.T) {
+	t.Parallel()
 	_, err := applySearchAndFilters(nil, "", []viewconfig.FilterSpec{{Field: "opportunities", Op: "contains", Value: "Rhizome"}}, []FieldCapability{{Key: "opportunities", ValueKind: "relation", FilterOps: []string{"eq", "in", "exists"}}})
 	require.ErrorContains(t, err, `link field "opportunities" supports eq, in, exists, or missing`)
 
@@ -23,6 +24,7 @@ func TestRelationContainsReportsUnsupportedOperatorEvenWithNoRows(t *testing.T) 
 }
 
 func TestInterfaceLinkFiltersPreserveResolutionErrors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -33,7 +35,7 @@ type Task implements Assigned @node(paths: ["tasks/*.md"]) { assignee: Person @l
 	writeSourceFixture(t, root, "people/alice.md", "---\naliases: [Shared, Alice Primary]\n---\n# Alice\n")
 	writeSourceFixture(t, root, "people/bob.md", "---\naliases: [Shared]\n---\n# Bob\n")
 	writeSourceFixture(t, root, "tasks/one.md", "---\nassignee: '[[people/alice]]'\n---\n# Task\n")
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	vaultDef := obsidian.VaultDefinition{Name: "link-fixture", Path: root, Links: obsidian.LinkTypeBoth}

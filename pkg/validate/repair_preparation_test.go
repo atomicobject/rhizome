@@ -13,6 +13,7 @@ import (
 )
 
 func TestReadValidationDefersRepairSourceReads(t *testing.T) {
+	t.Parallel()
 	runCtx, reader := repairPreparationFixture(t)
 	scanned, authority, err := RunSuiteOncePrepared(t.Context(), ScanOptions{
 		Checks: []string{CheckLinkHygiene}, RunContext: &runCtx,
@@ -47,6 +48,7 @@ func TestReadValidationDefersRepairSourceReads(t *testing.T) {
 }
 
 func TestRepairPreparationRejectsChangesSinceReadValidation(t *testing.T) {
+	t.Parallel()
 	for _, change := range []struct {
 		name    string
 		path    string
@@ -81,6 +83,7 @@ func TestRepairPreparationRejectsChangesSinceReadValidation(t *testing.T) {
 }
 
 func TestRepairPreparationRejectsMissingOrChangedAuthority(t *testing.T) {
+	t.Parallel()
 	runCtx, _ := repairPreparationFixture(t)
 	scanned, authority, err := RunSuiteOncePrepared(t.Context(), ScanOptions{
 		Checks: []string{CheckLinkHygiene}, RunContext: &runCtx,
@@ -141,6 +144,7 @@ func (r *repairSourceCountingReader) GetNotesList(def obsidian.VaultDefinition) 
 }
 
 func TestReadSummaryCannotEnterTransactionalApply(t *testing.T) {
+	t.Parallel()
 	runCtx, reader := repairPreparationFixture(t)
 	scanned, authority, err := RunSuiteOncePrepared(t.Context(), ScanOptions{
 		Checks: []string{CheckLinkHygiene}, RunContext: &runCtx,
@@ -153,6 +157,7 @@ func TestReadSummaryCannotEnterTransactionalApply(t *testing.T) {
 }
 
 func TestExplicitPreparedRepairRetainsApplySourcePreconditions(t *testing.T) {
+	t.Parallel()
 	runCtx, _ := repairPreparationFixture(t)
 	scanned, authority, err := RunSuiteOncePrepared(t.Context(), ScanOptions{
 		Checks: []string{CheckLinkHygiene}, RunContext: &runCtx,
@@ -170,6 +175,7 @@ func TestExplicitPreparedRepairRetainsApplySourcePreconditions(t *testing.T) {
 }
 
 func TestRepairPreparationRejectsSchemaChangesSinceReadValidation(t *testing.T) {
+	t.Parallel()
 	root, runtime := identifierCheckRuntime(t, `
 type Example @node(paths: ["notes/*.md"]) { tags: [String!]! }
 `, map[string]string{"notes/one.md": "---\ntype: Example\n---\n# One\n"})

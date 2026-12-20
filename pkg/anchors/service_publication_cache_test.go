@@ -65,6 +65,7 @@ func (s *codePublicationPausedGenericStore) ReplaceFileSummary(ctx context.Conte
 }
 
 func TestCodePublicationInvalidatesContextAfterWrite(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"live", "batch", "generic partial failure"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -144,6 +145,7 @@ func (s *codePublicationPausedReadStore) SymbolsByFile(ctx context.Context, path
 }
 
 func TestCodeContextDoesNotCacheReadAcrossInvalidation(t *testing.T) {
+	t.Parallel()
 	for _, invalidation := range []string{"code publication", "note ingestion"} {
 		t.Run(invalidation, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

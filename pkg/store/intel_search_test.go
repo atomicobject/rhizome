@@ -2,15 +2,16 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestSearchIntelFTS(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "db.sqlite")
+	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -62,8 +63,10 @@ func TestSearchIntelFTS(t *testing.T) {
 }
 
 func TestSearchIntelFTS_DownweightsPathMatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "db.sqlite")
+	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })

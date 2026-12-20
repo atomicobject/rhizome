@@ -26,6 +26,7 @@ type AcceptanceCriterion implements Section @node(locator: EMBEDDED) {
 `
 
 func TestScopeHydrateRelocatesUnanchoredItemByContentIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- First item\n- Target item\n")
 	initial := NewService(vaultDef, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
@@ -53,6 +54,7 @@ func TestScopeHydrateRelocatesUnanchoredItemByContentIdentity(t *testing.T) {
 }
 
 func TestScopeHydrateUsesCatalogForCurrentPositionalIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- Target item\n")
 	listingScope := NewService(vaultDef, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
@@ -69,6 +71,7 @@ func TestScopeHydrateUsesCatalogForCurrentPositionalIdentity(t *testing.T) {
 }
 
 func TestScopeHydrateRejectsDuplicateUnanchoredContentIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- First item\n- Target item\n")
 	initial := NewService(vaultDef, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
@@ -89,6 +92,7 @@ func TestScopeHydrateRejectsDuplicateUnanchoredContentIdentity(t *testing.T) {
 }
 
 func TestScopeReadOverlayTypeInstancesListsDuplicateUnanchoredContent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- Original item\n")
 	overlay := &ReadOverlay{
@@ -110,6 +114,7 @@ func TestScopeReadOverlayTypeInstancesListsDuplicateUnanchoredContent(t *testing
 }
 
 func TestScopeHydratePreservesUnanchoredIdentityAfterBlockIDInsertion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- Target item\n")
 	initial := NewService(vaultDef, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})

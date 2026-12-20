@@ -9,6 +9,7 @@ import (
 )
 
 func TestRunActionsReportsEachDeclarationProblem(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	module := filepath.Join(root, ".rhizome", "modules", "demo")
 	files := map[string]string{
@@ -62,6 +63,7 @@ func TestRunActionsReportsEachDeclarationProblem(t *testing.T) {
 }
 
 func TestRunActionsWithoutActionsIsNotApplicable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "modules", "demo", "recipes"), 0o755))
 	result := RunActions(RunContext{VaultPath: root})

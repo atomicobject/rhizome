@@ -16,6 +16,7 @@ import (
 )
 
 func TestAOKBKnowledgeFixture(t *testing.T) {
+	t.Parallel()
 	root := installAOKBFixture(t)
 	// An HTML page in the same folder as the nine Markdown Source records stays untyped.
 	require.NoError(t, os.WriteFile(filepath.Join(root, "sources", "appendix.html"), []byte("<!doctype html><title>Appendix</title><h1 id=\"tides\">Tides</h1>"), 0o644))

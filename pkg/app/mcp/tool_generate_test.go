@@ -12,6 +12,7 @@ import (
 )
 
 func TestGenerateReturnsEnvelopeAndPassesRequest(t *testing.T) {
+	t.Parallel()
 	fake := &harnesstest.Harness{GenerateResult: harness.GenerateResult{
 		Output: json.RawMessage(`{"answer":"pong"}`),
 		Usage:  harness.TokenUsage{InputTokens: 2, CacheWriteInputTokens: 900, OutputTokens: 5, TotalTokens: 907, CostUSD: 0.01},
@@ -27,6 +28,7 @@ func TestGenerateReturnsEnvelopeAndPassesRequest(t *testing.T) {
 }
 
 func TestGenerateRejectsBadInputAndSurfacesUnsupported(t *testing.T) {
+	t.Parallel()
 	unsupported := &harnesstest.Harness{GenerateError: harness.Phase(harness.ErrUnsupported, errors.New("no tool-free mode"))}
 	handler := generateTool(map[harness.Kind]harness.Harness{harness.KindCodex: unsupported}, noConfiguredHarness)
 	for name, test := range map[string]struct{ args, message string }{
@@ -47,6 +49,7 @@ func TestGenerateRejectsBadInputAndSurfacesUnsupported(t *testing.T) {
 func noConfiguredHarness() (harness.Kind, error) { return "", nil }
 
 func TestGenerateDefaultsProviderToSettingThenOnlyReadyProvider(t *testing.T) {
+	t.Parallel()
 	ready := harness.Status{Installed: true, LoggedIn: true}
 	drivers := func(claude, codex harness.Status) map[harness.Kind]harness.Harness {
 		return map[harness.Kind]harness.Harness{

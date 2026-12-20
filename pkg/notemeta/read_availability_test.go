@@ -13,6 +13,7 @@ import (
 )
 
 func TestUsableNoteMetadataRowsRequireCurrentProviderAndOwnership(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "metadata.db"))
 	require.NoError(t, err)

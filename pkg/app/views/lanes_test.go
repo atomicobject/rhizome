@@ -38,6 +38,7 @@ func laneCells(t *testing.T, resp ExecuteResponse) (labels []string, cells map[s
 }
 
 func TestBoardLanesDefaultToARelationOrderedByTargetStage(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, laneFixture)
 
 	resp, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "kanban"})
@@ -54,6 +55,7 @@ func TestBoardLanesDefaultToARelationOrderedByTargetStage(t *testing.T) {
 }
 
 func TestBoardLanesPreferAnOrderedFieldAndCanBeSwitchedOff(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{}
 	for path, body := range laneFixture {
 		files[path] = body
@@ -81,6 +83,7 @@ func TestBoardLanesPreferAnOrderedFieldAndCanBeSwitchedOff(t *testing.T) {
 }
 
 func TestBoardColumnFieldSwitchesAmongLifecycleAndOrderedFields(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, laneFixture)
 	id := viewconfig.GeneratedTypeID("Task")
 
@@ -105,6 +108,7 @@ func TestBoardColumnFieldSwitchesAmongLifecycleAndOrderedFields(t *testing.T) {
 }
 
 func TestBoardRowsNameTheirReverseRelations(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"projects/apollo.md": "---\nstatus: live\n---\n# Apollo\n",
 		"projects/empty.md":  "---\nstatus: proposed\n---\n# Empty\n",
@@ -133,6 +137,7 @@ func TestBoardRowsNameTheirReverseRelations(t *testing.T) {
 }
 
 func TestConfiguredBoardFieldsThatDoNotWorkFallBackWithAWarning(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"tasks/a.md": "---\nstatus: planned\npriority: high\n---\n# A\n",
 		"tasks/b.md": "---\nstatus: doing\npriority: low\n---\n# B\n",
@@ -159,6 +164,7 @@ func TestConfiguredBoardFieldsThatDoNotWorkFallBackWithAWarning(t *testing.T) {
 }
 
 func TestListEnumsAreNotBoardColumnOptions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
 enum Stage { todo @view(stage: "open") doing @view(stage: "active") }
@@ -180,6 +186,7 @@ type Item @node(paths: ["items/*.md"]) {
 }
 
 func TestTableRowsCountReverseRelationsWithoutNamingThem(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, laneFixture)
 
 	resp, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Project"), ExecuteRequest{Variant: "table"})
@@ -195,6 +202,7 @@ func TestTableRowsCountReverseRelationsWithoutNamingThem(t *testing.T) {
 }
 
 func TestBoardAndCardRelationValuesCarryTheLinkedRecordsStatus(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, laneFixture)
 	rowByTitle := func(resp ExecuteResponse, title string) TableRow {
 		for _, row := range resp.Rows {

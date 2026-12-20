@@ -19,6 +19,7 @@ python3 -c 'import gi; gi.require_version("Gio", "2.0"); from gi.repository impo
 # shellcheck source=app-instances.sh
 source "$here/app-instances.sh"
 APP_QUIT_SECONDS=2
+APP_TERM_SECONDS=1
 
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 bundle_id="com.atomicobject.rhizome.app_instances_test.p$$"
@@ -134,7 +135,8 @@ stop_app "$bundle_id" "$installed" >/dev/null
 
 echo "verify_app rejects a copy running from elsewhere"
 launch "$stray"
-if verify_app "$bundle_id" "$installed" 2>/dev/null; then fail "verify_app accepted the stray copy"; fi
+# Once the stray copy holds the name, a few checks show verify_app never accepts it.
+if APP_VERIFY_POLLS=5 verify_app "$bundle_id" "$installed" 2>/dev/null; then fail "verify_app accepted the stray copy"; fi
 stop_app "$bundle_id" "$installed" >/dev/null
 assert_stopped
 echo "app-instances-linux_test: ok"

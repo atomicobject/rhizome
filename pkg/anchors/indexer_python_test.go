@@ -13,6 +13,7 @@ func relCodeRef(path string) paths.CodePathRef {
 }
 
 func TestPythonIndexer_BasicClassFunctionCall(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 import foo.bar as fb
 
@@ -61,6 +62,7 @@ def charge():
 }
 
 func TestPythonIndexer_ModulePathAndImports(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from myapp.decorators import transactional
 from pkg import foo as bar
@@ -85,6 +87,7 @@ def process():
 }
 
 func TestPythonIndexer_ModuleDocstring(t *testing.T) {
+	t.Parallel()
 	code := []byte(`"""
 Module docs for analytics utilities.
 """
@@ -99,6 +102,7 @@ def run():
 }
 
 func TestPythonIndexer_HeaderCommentFallback(t *testing.T) {
+	t.Parallel()
 	code := []byte(`# Header comment line 1
 # Header comment line 2
 
@@ -112,6 +116,7 @@ def run():
 }
 
 func TestPythonIndexer_ImportsCanonicalizeSrcShim(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from charm.core.events.CEP.definition import CEPDefinition
 
@@ -136,6 +141,7 @@ class EarlyBird(CEPDefinition[int]):
 }
 
 func TestPythonIndexer_BuiltinDecorators(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 class Thing:
     @property
@@ -160,6 +166,7 @@ class Thing:
 }
 
 func TestPythonIndexer_RelativeImportsAndLibRoot(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from .utils import helper
 from ..common import shared
@@ -181,6 +188,7 @@ def run():
 }
 
 func TestPythonIndexer_SourceRootMatchesWholeSegment(t *testing.T) {
+	t.Parallel()
 	idx := NewPythonIndexerWithRoots([]string{"src", "lib"})
 	summary, err := idx.IndexFile([]byte("def run():\n    pass\n"), relCodeRef("tools/mysrc/pkg/mod.py"))
 	require.NoError(t, err)
@@ -188,6 +196,7 @@ func TestPythonIndexer_SourceRootMatchesWholeSegment(t *testing.T) {
 }
 
 func TestPythonIndexer_AbsolutePathUsesSourceRoot(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 def add_task():
     return True
@@ -207,6 +216,7 @@ def add_task():
 }
 
 func TestPythonIndexer_MethodCallsOnSelfAndClassName(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 class InvoiceService:
     def charge(self):
@@ -240,6 +250,7 @@ def run():
 }
 
 func TestPythonIndexer_MethodCallsViaTypedParams(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from myapp.store import TaskStore
 
@@ -255,6 +266,7 @@ def run(store: TaskStore):
 }
 
 func TestPythonIndexer_DataclassFields(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from dataclasses import dataclass
 
@@ -298,6 +310,7 @@ class Task:
 }
 
 func TestPythonIndexer_ProtocolDetection(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from typing import Protocol
 
@@ -327,6 +340,7 @@ class TaskStore(Protocol):
 }
 
 func TestPythonIndexer_ABCDetection(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from abc import ABC, abstractmethod
 
@@ -350,6 +364,7 @@ class BaseRepository(ABC):
 }
 
 func TestPythonIndexer_InitPyReExports(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from .tasks import TaskService
 from .sync import SyncManager as SM
@@ -378,6 +393,7 @@ from .utils import helper, validator
 }
 
 func TestPythonIndexer_ImportEdgesCollected(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 import os
 import sys
@@ -405,6 +421,7 @@ from .local import something
 }
 
 func TestPythonIndexer_ImportEdgesDeduplication(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from myapp.core import Thing
 from myapp.core import OtherThing
@@ -429,6 +446,7 @@ import os
 }
 
 func TestPythonIndexer_ImportEdgesFallbackOnParseError(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 import os
 
@@ -449,6 +467,7 @@ from myapp.core import service
 }
 
 func TestPythonIndexer_CallEdgesFallbackOnParseError(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 def broken(
 def do_work():
@@ -471,6 +490,7 @@ def do_work():
 }
 
 func TestPythonIndexer_CallEdgesFallbackWhenImportsMissing(t *testing.T) {
+	t.Parallel()
 	idx := NewPythonIndexerWithRoots([]string{"src"})
 	code := `
 def add_task():
@@ -491,6 +511,7 @@ def add_task():
 }
 
 func TestPythonIndexer_InitPyRelativeImportResolution(t *testing.T) {
+	t.Parallel()
 	// In __init__.py, the module name is the package itself, so relative imports
 	// resolve differently: `.foo` in pkg/__init__.py resolves to `pkg.foo`,
 	// not `pkg.pkg.foo`.
@@ -540,6 +561,7 @@ from ..common import shared
 }
 
 func TestResolveRelativeModuleForInitPy(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		currentPkg string
@@ -587,6 +609,7 @@ func TestResolveRelativeModuleForInitPy(t *testing.T) {
 }
 
 func TestResolveRelativeModule_RegularFile(t *testing.T) {
+	t.Parallel()
 	// Test the regular resolveRelativeModule for non-__init__.py files
 	tests := []struct {
 		name       string
@@ -623,6 +646,7 @@ func TestResolveRelativeModule_RegularFile(t *testing.T) {
 }
 
 func TestPythonIndexer_TypeRefs(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from myapp.models import User, Order
 
@@ -656,6 +680,7 @@ class Service:
 }
 
 func TestPythonIndexer_TypeRefs_ReturnType(t *testing.T) {
+	t.Parallel()
 	code := []byte(`
 from myapp.models import Result
 

@@ -26,6 +26,7 @@ func (s *failedPresentationEdges) OntologyNeighborhood(context.Context, readmode
 }
 
 func TestOntologyPresentationReportsFailedEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, "index.db"))

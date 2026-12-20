@@ -16,6 +16,7 @@ import (
 )
 
 func TestBuildCodeModeViewRequestPreservesStructuredInputsAndPageIntent(t *testing.T) {
+	t.Parallel()
 	request, err := BuildCodeModeViewRequest(map[string]any{
 		"inputs": map[string]any{
 			"list": []any{"alpha", "beta"}, "enabled": false, "object": map[string]any{"nested": true},
@@ -36,6 +37,7 @@ func TestBuildCodeModeViewRequestPreservesStructuredInputsAndPageIntent(t *testi
 }
 
 func TestCodeModeQueryRecipeServicePreservesDomainFailureOutcome(t *testing.T) {
+	t.Parallel()
 	service := CodeModeQueryRecipeService{Recipes: QueryRecipeService{
 		Load: func(string) ([]queryrecipe.Recipe, []queryrecipe.Issue, error) {
 			return []queryrecipe.Recipe{{ID: "broken"}}, []queryrecipe.Issue{{Code: "invalid_recipe", Recipe: "broken"}}, nil
@@ -80,6 +82,7 @@ func (s *codeModeViewFactoryStub) Open(context.Context, string) (CodeModeViewRun
 }
 
 func TestCodeModeViewServiceMapsValidationIssuesAndClosesRuntime(t *testing.T) {
+	t.Parallel()
 	factory := &codeModeViewFactoryStub{runtime: &codeModeViewRuntimeStub{catalog: appviews.Catalog{
 		Issues: []viewconfig.Issue{{Code: "invalid_view"}},
 	}}}
@@ -91,6 +94,7 @@ func TestCodeModeViewServiceMapsValidationIssuesAndClosesRuntime(t *testing.T) {
 }
 
 func TestCodeModeViewEjectRequiresReadWrite(t *testing.T) {
+	t.Parallel()
 	runtime := &codeModeViewRuntimeStub{}
 	input := map[string]any{"action": "eject", "id": "group.briefing"}
 	readOnly := (CodeModeViewService{Factory: &codeModeViewFactoryStub{runtime: runtime}}).Call(context.Background(), input)
@@ -113,6 +117,7 @@ func (s *validationProductRunnerStub) Run(_ context.Context, request ValidationP
 }
 
 func TestCodeModeValidationServiceBuildsNonInteractiveAgentRequest(t *testing.T) {
+	t.Parallel()
 	runner := &validationProductRunnerStub{result: ValidationResult{Result: validate.Result{OK: true}}}
 	outcome := (CodeModeValidationService{Runner: runner, ReadWrite: true}).Call(context.Background(), map[string]any{
 		"action": "fix", "apply": true, "selector": "broken-links", "scopeNote": "Notes/A B.md", "maxIssues": float64(31),
@@ -168,6 +173,7 @@ func TestCodeModeValidationServiceBuildsNonInteractiveAgentRequest(t *testing.T)
 }
 
 func TestCodeModeValidationServiceRejectsApplyBeforeRunning(t *testing.T) {
+	t.Parallel()
 	runner := &validationProductRunnerStub{err: errors.New("must not run")}
 	outcome := (CodeModeValidationService{Runner: runner}).Call(context.Background(), map[string]any{"action": "fix", "apply": true})
 	require.Equal(t, validationrun.ValidationExitFailure, outcome.ExitCode)
@@ -191,6 +197,7 @@ func (*currentUserRuntimeStub) Validate(context.Context) (identity.Resolution, e
 }
 
 func TestCodeModeCurrentUserServiceEnforcesAuthorityBeforeMutation(t *testing.T) {
+	t.Parallel()
 	runtime := &currentUserRuntimeStub{}
 	outcome := (CodeModeCurrentUserService{Runtime: runtime}).Call(context.Background(), map[string]any{
 		"action": "set", "personTitleOrRef": "People/Drew.md",
@@ -212,6 +219,7 @@ func (s *ontologyQueryRuntimeStub) Execute(_ context.Context, query string, vari
 }
 
 func TestCodeModeOntologyQueryServicePreservesQueryDomainErrors(t *testing.T) {
+	t.Parallel()
 	runtime := &ontologyQueryRuntimeStub{result: ontologyquery.Result{Errors: []ontologyquery.Error{{Message: "bad query"}}}}
 	outcome := (CodeModeOntologyQueryService{Runtime: runtime}).Call(context.Background(), map[string]any{
 		"query": "query Example { notes { path } }", "variables": map[string]any{"limit": float64(3)},

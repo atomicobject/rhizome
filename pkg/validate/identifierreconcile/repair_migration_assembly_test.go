@@ -10,6 +10,7 @@ import (
 )
 
 func TestAssembleRekeyRepairIntentsComposesCollisionAndMigration(t *testing.T) {
+	t.Parallel()
 	collisionPlan := aliasRepairPlan(t, "SHARED-A")
 	collision := collisionPlan.Collisions[0]
 	loser := collision.Losers[0]
@@ -56,6 +57,7 @@ func TestAssembleRekeyRepairIntentsComposesCollisionAndMigration(t *testing.T) {
 }
 
 func TestAssembleRekeyRepairIntentsComposesTwoMigrationsAndRequiresNoteMove(t *testing.T) {
+	t.Parallel()
 	first := migrationPlanForAssembly(t, "EFF", "docs/2026-08-06-12-20-effort.md", "", "EFF-0001")
 	second := migrationPlanForAssembly(t, "DEC", "docs/2026-08-06-12-21-decision.md", "^decision", "DEC-0001")
 	firstRewrite := migrationRootRewrite(first.Rewrites[0])
@@ -92,6 +94,7 @@ func TestAssembleRekeyRepairIntentsComposesTwoMigrationsAndRequiresNoteMove(t *t
 }
 
 func TestAssembleRekeyRepairIntentsRejectsMigrationPlanAndRootTampering(t *testing.T) {
+	t.Parallel()
 	plan := migrationPlanForAssembly(t, "EFF", "docs/2026-08-06-12-20-effort.md", "^effort", "EFF-0001")
 	rewrite := migrationRootRewrite(plan.Rewrites[0])
 	input := rekeyAssemblyInputForTest(t, nil, nil,

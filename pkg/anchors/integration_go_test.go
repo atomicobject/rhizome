@@ -5,16 +5,17 @@ package codeanchor_test
 
 import (
 	"context"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/anchors"
-	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
 
 func TestIntegration_GoCallAnchorMatchesCallerFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	// Minimal Go module
@@ -58,7 +59,7 @@ code-anchors:
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
 	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 

@@ -11,6 +11,7 @@ import (
 )
 
 func TestNoteNamespaceBacklinksUseFinalEligibility(t *testing.T) {
+	t.Parallel()
 	for _, entrypoint := range []string{"rename", "move"} {
 		for _, tc := range []struct {
 			name, source, target, want string

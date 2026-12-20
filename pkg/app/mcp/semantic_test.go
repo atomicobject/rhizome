@@ -20,6 +20,7 @@ import (
 )
 
 func TestSemanticQueryMatchesWithDeterministicProvider(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultDir := t.TempDir()
 	intelStore := newIntelStore(t)
@@ -74,6 +75,7 @@ func TestSemanticQueryMatchesWithDeterministicProvider(t *testing.T) {
 }
 
 func TestSemanticQueryContinuationPagesAreDisjointAndRequireTheSameRequest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultDir := t.TempDir()
@@ -146,6 +148,7 @@ func TestSemanticQueryContinuationPagesAreDisjointAndRequireTheSameRequest(t *te
 }
 
 func TestSemanticQueryTimingsAreOptInAndMachineReadable(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, "Alpha.md"), []byte("# Alpha\n\nKickoff project context."), 0o644))
@@ -200,6 +203,7 @@ func TestSemanticQueryTimingsAreOptInAndMachineReadable(t *testing.T) {
 }
 
 func TestSemanticQueryIndexedReadOnlyMissingStoreReturnsStructuredRemediationBeforeProviderError(t *testing.T) {
+	t.Parallel()
 	tool := SemanticQueryTool(Config{
 		NoteMetadata: configuredMCPNoteMetadata(t),
 		VaultPath:    t.TempDir(), IndexedReadOnlySemanticQuery: true})
@@ -218,6 +222,7 @@ func TestSemanticQueryIndexedReadOnlyMissingStoreReturnsStructuredRemediationBef
 }
 
 func TestSemanticQueryDisabledSkips(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	cfg := Config{
 		NoteMetadata: configuredMCPNoteMetadata(t),
@@ -239,6 +244,7 @@ func TestSemanticQueryDisabledSkips(t *testing.T) {
 }
 
 func TestSemanticQueryIncludesCodeMatches(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultPath := t.TempDir()
 	intelStore := newIntelStore(t)
@@ -296,6 +302,7 @@ func TestSemanticQueryIncludesCodeMatches(t *testing.T) {
 }
 
 func TestSemanticQueryTypeFilterNotes(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultPath := t.TempDir()
 	intelStore := newIntelStore(t)
@@ -342,6 +349,7 @@ func TestSemanticQueryTypeFilterNotes(t *testing.T) {
 }
 
 func TestSemanticQueryPinnedSeedHonorsTypeFilter(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "pkg", "search"), 0o755))
@@ -388,6 +396,7 @@ func TestSemanticQueryPinnedSeedHonorsTypeFilter(t *testing.T) {
 }
 
 func TestSemanticQueryModeMetadata(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultDir := t.TempDir()
 	intelStore := newIntelStore(t)
@@ -598,6 +607,7 @@ func TestSemanticQueryModeMetadata(t *testing.T) {
 }
 
 func TestSemanticQueryRepairsSubsystemOverviewWithoutPaths(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultDir := t.TempDir()
 	intelStore := newIntelStore(t)
@@ -650,6 +660,7 @@ func TestSemanticQueryRepairsSubsystemOverviewWithoutPaths(t *testing.T) {
 }
 
 func TestSemanticQueryDowngradesSubsystemOverviewWithoutResolvablePaths(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultDir := t.TempDir()
 	intelStore := newIntelStore(t)
@@ -705,6 +716,7 @@ func semanticLaneStatus(lanes []search.LaneStatus, lane string) search.LaneStatu
 }
 
 func TestSemanticQueryBlocksPrecisionFallbackWhenSymbolIsAmbiguous(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	vaultDir := t.TempDir()
 	intelStore := newIntelStore(t)

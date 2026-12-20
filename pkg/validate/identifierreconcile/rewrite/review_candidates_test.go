@@ -9,6 +9,7 @@ import (
 )
 
 func TestPlanIdentifierReviewCandidatesProducesReviewOnlyPluralEvidence(t *testing.T) {
+	t.Parallel()
 	first := IdentifierRewrite{Mode: IdentifierRewriteAliasRemoval, OldRef: noteRef("docs/a.md", "Spec"), NewRef: noteRef("docs/a.md", "Spec"), OldIdentifier: "SHARED-1", NewIdentifier: "SPEC-1", PreferredField: "id", AliasesField: "aliases"}
 	second := IdentifierRewrite{Mode: IdentifierRewriteAliasRemoval, OldRef: noteRef("docs/b.md", "Spec"), NewRef: noteRef("docs/b.md", "Spec"), OldIdentifier: "shared-1", NewIdentifier: "SPEC-2", PreferredField: "id", AliasesField: "aliases"}
 	content := "Mention SHARED-1. Code `shared-1`. Link [[a|SHARED-1]]. id:: SHARED-1"
@@ -35,6 +36,7 @@ func TestPlanIdentifierReviewCandidatesProducesReviewOnlyPluralEvidence(t *testi
 }
 
 func TestIdentifierReviewCandidatePlanIsDeterministicSourceBoundAndMutationSafe(t *testing.T) {
+	t.Parallel()
 	rewrite := IdentifierRewrite{OldRef: noteRef("docs/a.md", "Spec"), NewRef: noteRef("docs/new-a.md", "Spec"), OldIdentifier: "SPEC-1", NewIdentifier: "SPEC-2", PreferredField: "id", AliasesField: "aliases"}
 	content := "SPEC-1"
 	scan := markdownsyntax.ScanStructuredLinkSnapshot(content)
@@ -56,6 +58,7 @@ func TestIdentifierReviewCandidatePlanIsDeterministicSourceBoundAndMutationSafe(
 }
 
 func TestPlanIdentifierReviewCandidatesRejectsStaleScanAndInvalidHandledRange(t *testing.T) {
+	t.Parallel()
 	rewrite := IdentifierRewrite{OldRef: noteRef("docs/a.md", "Spec"), NewRef: noteRef("docs/new-a.md", "Spec"), OldIdentifier: "SPEC-1", NewIdentifier: "SPEC-2", PreferredField: "id", AliasesField: "aliases"}
 	content := "SPEC-1"
 	scan := markdownsyntax.ScanStructuredLinkSnapshot(content)

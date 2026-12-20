@@ -12,6 +12,7 @@ import (
 )
 
 func TestScopeRelationCacheReusesBatchedEndpointPartitions(t *testing.T) {
+	t.Parallel()
 	root := ontology.NodeRef{NotePath: "note.md", Kind: ontology.NodeKindNote}
 	child := ontology.NodeRef{NotePath: "note.md", NodeID: "note.md#^child", Fragment: "^child", Kind: ontology.NodeKindEmbedded, TypeName: "Item"}
 	peer := ontology.NodeRef{NotePath: "peer.md", Kind: ontology.NodeKindNote}
@@ -62,6 +63,7 @@ func TestScopeRelationCacheReusesBatchedEndpointPartitions(t *testing.T) {
 }
 
 func TestScopeRelationCacheLoadsOnlyMissingSourcesAndRetriesFailures(t *testing.T) {
+	t.Parallel()
 	scope := neighborhoodCatalogScope(t, nil, []semdb.OntologyEdgeRow{
 		{SrcPath: "a.md", DstPath: "owner-a.md", RelationName: "owner", Structural: true},
 		{SrcPath: "b.md", DstPath: "owner-b.md", RelationName: "owner", Structural: true},

@@ -19,6 +19,7 @@ import (
 )
 
 func TestMCPToolsReadCodeRefsFromSQLiteStoreWithoutCache(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 	ctx := vaultconfig.WithEnv(context.Background(), env)

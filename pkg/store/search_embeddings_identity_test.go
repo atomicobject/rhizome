@@ -11,6 +11,8 @@ import (
 )
 
 func TestSearchEmbeddingsExcludesReusedUnembeddedChunkRows(t *testing.T) {
+	t.Parallel()
+
 	for _, familyOnly := range []bool{false, true} {
 		t.Run(map[bool]string{false: "owner replacement", true: "family replacement"}[familyOnly], func(t *testing.T) {
 			ctx := context.Background()
@@ -53,6 +55,8 @@ func TestSearchEmbeddingsExcludesReusedUnembeddedChunkRows(t *testing.T) {
 }
 
 func TestSearchEmbeddingsExcludesSupersededDimensions(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, chunks := newEmbeddingIdentityStore(t, ctx)
 	updated := make(map[string]embeddingstypes.Embedding, len(chunks))

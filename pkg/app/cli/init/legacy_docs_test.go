@@ -25,6 +25,7 @@ type legacyProcessFingerprintProvenance struct {
 }
 
 func TestClassifyLegacyProcessDocRequiresExactCatalogMatch(t *testing.T) {
+	t.Parallel()
 	path := "docs/specs/process/example.md"
 	content := []byte("shipped bytes")
 	catalog := legacyProcessFingerprintCatalog{path: {fingerprintStarterAsset(content)}}
@@ -35,6 +36,7 @@ func TestClassifyLegacyProcessDocRequiresExactCatalogMatch(t *testing.T) {
 }
 
 func TestLegacyProcessFingerprintCatalogIsCompleteAndStructured(t *testing.T) {
+	t.Parallel()
 	catalog, err := loadLegacyProcessFingerprintCatalog()
 	require.NoError(t, err)
 
@@ -85,6 +87,7 @@ func TestLegacyProcessFingerprintCatalogIsCompleteAndStructured(t *testing.T) {
 }
 
 func TestLegacyProcessFingerprintCatalogMatchesGitHistory(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("RZM_AUDIT_LEGACY_PROCESS_PROVENANCE") != "1" {
 		t.Skip("set RZM_AUDIT_LEGACY_PROCESS_PROVENANCE=1 to audit historical Git objects")
 	}
@@ -136,6 +139,7 @@ func runGitBytes(t *testing.T, args ...string) []byte {
 }
 
 func TestRetireLegacyProcessDocsKeepsUnprovenContentAndWritesOneNotice(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "docs", "specs", "process", "local.md")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -173,6 +177,7 @@ func TestRetireLegacyProcessDocsKeepsUnprovenContentAndWritesOneNotice(t *testin
 }
 
 func TestRetireLegacyProcessDocsDeletesExactShippedContentAfterReplacement(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	legacyPath := filepath.Join(root, "docs", "specs", "process", "README.md")
 	replacement := []byte("shipped process bytes\n")
@@ -207,6 +212,7 @@ func TestRetireLegacyProcessDocsDeletesExactShippedContentAfterReplacement(t *te
 }
 
 func TestRetireLegacyProcessDocsKeepsExactShippedContentWithAuthoredReferences(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	legacyDir := filepath.Join(root, "docs", "specs", "process")
 	replacement := []byte("---\ntype: ProcessSpec\nspec-status: active\n---\n# Shipped process\n")
@@ -251,6 +257,7 @@ func TestRetireLegacyProcessDocsKeepsExactShippedContentWithAuthoredReferences(t
 }
 
 func TestRetireLegacyProcessDocsKeepsExactDependencyOfModifiedLegacyDoc(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	legacyDir := filepath.Join(root, "docs", "specs", "process")
 	exact := []byte("# Shipped process\n\n[Downstream](downstream.md)\n")

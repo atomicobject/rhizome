@@ -7,6 +7,7 @@ import (
 )
 
 func TestPackGroupsPreservesRankedOrder(t *testing.T) {
+	t.Parallel()
 	docs := docMatcher{patterns: []string{"**/CONTEXT.md"}}
 	intent := semanticQueryIntent{Overview: true, PreferDocs: true}
 

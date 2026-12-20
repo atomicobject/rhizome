@@ -11,6 +11,8 @@ import (
 )
 
 func TestCheckReadableRejectsAnIndexFromANewerBuild(t *testing.T) {
+	t.Parallel()
+
 	empty := filepath.Join(t.TempDir(), "db.sqlite")
 	require.NoError(t, os.WriteFile(empty, nil, 0o600))
 	require.NoError(t, CheckReadable(context.Background(), empty), "an index without schema state is created by this build")

@@ -12,6 +12,7 @@ import (
 )
 
 func TestBuildMigrationPlanSequentialToDateTime(t *testing.T) {
+	t.Parallel()
 	target := ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategyDateTime, Prefix: "EFF", Separator: "-"}
 	members := []MigrationMember{
 		migrationMember(t, "docs/2026-08-06-12-20-third.md", "^third", "EFF-0010"),
@@ -39,6 +40,7 @@ func TestBuildMigrationPlanSequentialToDateTime(t *testing.T) {
 }
 
 func TestBuildMigrationPlanDateTimeToSequentialUsesDenseChronologicalOrderAndTargetPad(t *testing.T) {
+	t.Parallel()
 	target := ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategySequential, Prefix: "EFF", Separator: "-", Pad: 3}
 	members := []MigrationMember{
 		migrationMember(t, "docs/c.md", "^c", "EFF-2026-08-06-12-21"),
@@ -53,6 +55,7 @@ func TestBuildMigrationPlanDateTimeToSequentialUsesDenseChronologicalOrderAndTar
 }
 
 func TestBuildMigrationPlanIsStableAcrossInputOrder(t *testing.T) {
+	t.Parallel()
 	formats := []ontoschema.IdentifierFormat{
 		{Strategy: ontoschema.IdentifierStrategyDateTime, Prefix: "EFF", Separator: "-"},
 		{Strategy: ontoschema.IdentifierStrategySequential, Prefix: "EFF", Separator: "-", Pad: 4},
@@ -84,6 +87,7 @@ func TestBuildMigrationPlanIsStableAcrossInputOrder(t *testing.T) {
 }
 
 func TestBuildMigrationPlanEmptyPoolIsStableAndHasNoRewrites(t *testing.T) {
+	t.Parallel()
 	target := ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategyDateTime, Prefix: "EFF", Separator: "-"}
 	plan, err := BuildMigrationPlan(MigrationInput{TargetFormat: target})
 	require.NoError(t, err)
@@ -92,6 +96,7 @@ func TestBuildMigrationPlanEmptyPoolIsStableAndHasNoRewrites(t *testing.T) {
 }
 
 func TestBuildMigrationPlanHandlesLargeSameMinutePoolDeterministically(t *testing.T) {
+	t.Parallel()
 	const count = 500
 	members := make([]MigrationMember, 0, count)
 	for ordinal := count; ordinal >= 1; ordinal-- {
@@ -135,6 +140,7 @@ func TestBuildMigrationPlanHandlesLargeSameMinutePoolDeterministically(t *testin
 }
 
 func TestBuildMigrationPlanFailsClosed(t *testing.T) {
+	t.Parallel()
 	datetimeTarget := ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategyDateTime, Prefix: "EFF", Separator: "-"}
 	sequentialTarget := ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategySequential, Prefix: "EFF", Separator: "-", Pad: 4}
 	duplicateNode := migrationMember(t, "docs/2026-08-06-12-20-a.md", "^a", "EFF-0001")
@@ -193,6 +199,7 @@ func TestBuildMigrationPlanFailsClosed(t *testing.T) {
 }
 
 func TestBuildMigrationPlanAllowsNoncollidingRetainedTargetReservations(t *testing.T) {
+	t.Parallel()
 	tests := []MigrationInput{
 		{
 			TargetFormat:       ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategyDateTime, Prefix: "EFF", Separator: "-"},
@@ -213,6 +220,7 @@ func TestBuildMigrationPlanAllowsNoncollidingRetainedTargetReservations(t *testi
 }
 
 func TestBuildMigrationPlanFailureEvidenceIsStableAcrossInputOrder(t *testing.T) {
+	t.Parallel()
 	input := MigrationInput{
 		TargetFormat: ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategyDateTime, Prefix: "EFF", Separator: "-"},
 		Members: []MigrationMember{
@@ -230,6 +238,7 @@ func TestBuildMigrationPlanFailureEvidenceIsStableAcrossInputOrder(t *testing.T)
 }
 
 func TestMigrationPlanValidatedSnapshotRejectsMutation(t *testing.T) {
+	t.Parallel()
 	plan, err := BuildMigrationPlan(MigrationInput{
 		TargetFormat: ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategyDateTime, Prefix: "EFF", Separator: "-"},
 		Members:      []MigrationMember{migrationMember(t, "docs/2026-08-06-12-20-a.md", "^a", "EFF-0001")},

@@ -13,6 +13,7 @@ import (
 )
 
 func TestDerivedAliasAuthorityExcludesParentOnlyCustomFields(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	files := map[string]string{
 		".rhizome/ontology/schema.graphql": `type Spec @node(paths: ["specs/*.md"]) {

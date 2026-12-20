@@ -28,6 +28,7 @@ func (p *countingCodeProvider) EmbedTexts(ctx context.Context, texts []string) (
 }
 
 func TestDerivedCodeInterruptedPassReusesEveryReturnedVector(t *testing.T) {
+	t.Parallel()
 	for _, interrupted := range []string{"cancelled", "superseded"} {
 		t.Run(interrupted, func(t *testing.T) {
 			root := t.TempDir()
@@ -110,6 +111,7 @@ func TestDerivedCodeInterruptedPassReusesEveryReturnedVector(t *testing.T) {
 }
 
 func TestDerivedNoteEditEmbedsBeforeGlobalCodeTicket(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\nOriginal content.\n"), 0o600))
 	for i := range 500 {

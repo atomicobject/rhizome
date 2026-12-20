@@ -11,6 +11,8 @@ import (
 )
 
 func TestApplyOwnershipTransitions_BatchesCurrentOwnershipAcrossParameterBoundary(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const noteCount = 901
@@ -48,6 +50,8 @@ func TestApplyOwnershipTransitions_BatchesCurrentOwnershipAcrossParameterBoundar
 }
 
 func TestApplyOwnershipTransitions_CleansReverseIndexWithoutOwnerRootsAndPreservesSharedTarget(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const retiredPath = "src/missing-owner.go"
@@ -87,6 +91,8 @@ func TestApplyOwnershipTransitions_CleansReverseIndexWithoutOwnerRootsAndPreserv
 }
 
 func TestApplyOwnershipTransitions_BatchesEffectiveReverseIndexCleanupAcrossParameterBoundary(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const pathCount = 901
@@ -141,6 +147,8 @@ func TestApplyOwnershipTransitions_BatchesEffectiveReverseIndexCleanupAcrossPara
 }
 
 func TestApplyOwnershipTransitions_ReverseIndexCleanupRollsBackWithPendingGeneration(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const path = "src/rollback-missing-owner.go"
@@ -177,6 +185,8 @@ func TestApplyOwnershipTransitions_ReverseIndexCleanupRollsBackWithPendingGenera
 }
 
 func TestOwnershipRetiresMixedOwnersAcrossBatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const count = 603

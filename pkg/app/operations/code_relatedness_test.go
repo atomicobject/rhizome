@@ -95,6 +95,7 @@ func (s *stubIntel) AnchorScoresByIDs(ctx context.Context, anchorIDs []string) (
 }
 
 func TestNormalizePkgName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		input    string
@@ -141,6 +142,7 @@ func TestNormalizePkgName(t *testing.T) {
 }
 
 func TestMatchInternalPkg(t *testing.T) {
+	t.Parallel()
 	// Set up internal packages discovered from directory structure (slash-separated)
 	aliasToCanonical := map[string]string{
 		"backend/src/charm/domain/accounts": "backend/src/charm/domain/accounts",
@@ -202,6 +204,7 @@ func TestMatchInternalPkg(t *testing.T) {
 }
 
 func TestCodeRelatedness_UsesRelativePathsAndGraphSignals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault := t.TempDir()
 

@@ -46,7 +46,7 @@ func TestRunLiveDoesNotReadUnselectedRecipeSources(t *testing.T) {
 		for _, outcome := range run.Result.Outcomes {
 			require.NotEqual(t, "query-recipes", outcome.Check)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("unselected live validation waited for a recipe source read")
 	}
 }

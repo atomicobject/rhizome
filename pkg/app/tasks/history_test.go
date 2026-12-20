@@ -33,6 +33,7 @@ func crashedRun(t *testing.T, svc *Service, task string) (runID, itemID string) 
 }
 
 func TestInterruptedRunIsRecordedOnceInEveryPath(t *testing.T) {
+	t.Parallel()
 	paths := map[string]func(*testing.T, *Service, string) error{
 		"run-due": func(t *testing.T, svc *Service, _ string) error {
 			_, err := svc.RunDue(context.Background())
@@ -95,6 +96,7 @@ func TestInterruptedRunIsRecordedOnceInEveryPath(t *testing.T) {
 }
 
 func TestSkipDuringALiveRunKeepsRunning(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": lookTask})
 	svc := newService(t, dir, nil, "notify")
 	ctx := context.Background()
@@ -116,6 +118,7 @@ func TestSkipDuringALiveRunKeepsRunning(t *testing.T) {
 }
 
 func TestRetentionIsPerTaskAndKeepsTranscripts(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	svc := newService(t, dir, nil, "notify")
 	now := time.Now().UTC()
@@ -194,6 +197,7 @@ func TestRetentionIsPerTaskAndKeepsTranscripts(t *testing.T) {
 }
 
 func TestTokenBucketsSeedOnceAndSurviveTrimming(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	st := State{History: []RunRecord{
 		{Task: "a", At: now.Add(-40 * 24 * time.Hour), Tokens: 1000},
@@ -216,6 +220,7 @@ func TestTokenBucketsSeedOnceAndSurviveTrimming(t *testing.T) {
 }
 
 func TestDraftRunsDoNotAdvanceTheClock(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	var transcript string
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
@@ -248,6 +253,7 @@ func TestDraftRunsDoNotAdvanceTheClock(t *testing.T) {
 }
 
 func TestRunRecordKeepsItsOwnWorkAndTranscript(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"tidy.yml": checkingTask})
 	commitFile(t, dir, "check.sh", "echo checking >&2\n"+checkScript, "add check")
@@ -290,6 +296,7 @@ func TestRunRecordKeepsItsOwnWorkAndTranscript(t *testing.T) {
 }
 
 func TestFailedRunRecordsItsWorktree(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": lookTask})
 	svc := newService(t, dir, &fakeAgent{run: func(AgentRequest) (AgentResult, error) {
 		return AgentResult{Tokens: 9}, errors.New("boom")
@@ -306,6 +313,7 @@ func TestFailedRunRecordsItsWorktree(t *testing.T) {
 }
 
 func TestLaunchErrorsAreRecordedAndCleared(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": lookTask})
 	svc := newService(t, dir, &fakeAgent{}, "notify")
 	ctx := context.Background()
@@ -366,6 +374,7 @@ func TestLaunchErrorsAreRecordedAndCleared(t *testing.T) {
 }
 
 func TestCheckLogCapDoesNotFailTheCheck(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"noisy.yml": "name: Noisy\nevery: 1d\ncheck:\n  command: [sh, noisy.sh]\nprompt: x\n"})
 	commitFile(t, dir, "noisy.sh", "yes x | head -c 1100000 >&2\nprintf '{\"needed\": false}'\n", "add check")
@@ -385,6 +394,7 @@ func TestCheckLogCapDoesNotFailTheCheck(t *testing.T) {
 }
 
 func TestRunIDsAreValidatedBeforeUse(t *testing.T) {
+	t.Parallel()
 	if id := newRunID(time.Now()); !ValidRunID(id) {
 		t.Fatalf("minted ID %q is invalid", id)
 	}
@@ -403,6 +413,7 @@ func TestRunIDsAreValidatedBeforeUse(t *testing.T) {
 }
 
 func TestLiveStateDetectsAGoneRunHolder(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": lookTask})
 	svc := newService(t, dir, nil, "notify")
 	ctx := context.Background()

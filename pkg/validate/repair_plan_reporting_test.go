@@ -14,6 +14,7 @@ import (
 )
 
 func TestPlanPlainRepairGroupsKeepsOverlappingActionsConflictedAndIndependent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	sharedBefore := []byte("0123456789\n")
 	independentBefore := []byte("independent\n")
@@ -60,6 +61,7 @@ func TestPlanPlainRepairGroupsKeepsOverlappingActionsConflictedAndIndependent(t 
 }
 
 func TestPlanOntologyRepairGroupsKeepsPreviewConflictLocal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	conflictBefore := []byte("# Conflict\n")
 	okBefore := []byte("# OK\n")
@@ -115,6 +117,7 @@ func TestPlanOntologyRepairGroupsKeepsPreviewConflictLocal(t *testing.T) {
 }
 
 func TestMergedMultiActionRepairReportsEveryIssueKey(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("# Note\n")
 	require.NoError(t, writeRepairTestFile(root, "note.md", before))
@@ -144,6 +147,7 @@ func TestMergedMultiActionRepairReportsEveryIssueKey(t *testing.T) {
 }
 
 func TestRepairDeltaForEditThenRenameMarksDestinationChanged(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, writeRepairTestFile(root, "old.md", before))
@@ -169,6 +173,7 @@ func TestRepairDeltaForEditThenRenameMarksDestinationChanged(t *testing.T) {
 }
 
 func TestRepairInterruptionReportsLaterTransactionsNotAttempted(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	firstBefore := []byte("first\n")
 	secondBefore := []byte("second\n")

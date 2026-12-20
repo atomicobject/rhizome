@@ -9,6 +9,8 @@ import (
 )
 
 func TestOntologyReadinessSnapshotIncludesAllOutputsAndOrphanSources(t *testing.T) {
+	t.Parallel()
+
 	store, delta := readinessFixture(t)
 	delta.NoteTypes = append(delta.NoteTypes, OntologyNoteTypeRow{
 		NotePath: "orphan.md", TypeName: "Stale", SchemaHash: "old-schema", UpdatedAt: 3,
@@ -39,6 +41,8 @@ func TestOntologyReadinessSnapshotIncludesAllOutputsAndOrphanSources(t *testing.
 }
 
 func TestOntologyDeltaEmptyPolicyReplacementSupersedesBufferedPolicies(t *testing.T) {
+	t.Parallel()
+
 	store, initial := readinessFixture(t)
 	ctx := context.Background()
 	require.NoError(t, store.ApplyOntologyDelta(ctx, initial))
@@ -54,6 +58,8 @@ func TestOntologyDeltaEmptyPolicyReplacementSupersedesBufferedPolicies(t *testin
 }
 
 func TestIndexedOntologySummaryRequiresCurrentProviderProof(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
@@ -76,6 +82,8 @@ func TestIndexedOntologySummaryRequiresCurrentProviderProof(t *testing.T) {
 }
 
 func TestOntologyDeltaPolicyReplacementKeepsLatestMergedUpsert(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, initial := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, initial))

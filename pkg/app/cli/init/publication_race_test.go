@@ -14,6 +14,7 @@ import (
 )
 
 func TestSettingsApplyRejectsAConcurrentConfigurationChange(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "rhizome:\n  binaryManager: external\nnotes:\n  includes: [\"**/*.md\"]\nagents:\n  codex: off\n  claude: off\n  cursor: off\n")
 	opts := RunOptions{Env: testkit.Env(t), Dir: root, Agents: "codex", Stdout: io.Discard, Stderr: io.Discard}
@@ -56,6 +57,7 @@ func TestSettingsApplyRejectsAConcurrentConfigurationChange(t *testing.T) {
 }
 
 func TestPreparedGuidancePreservesLaterEdits(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"**/*.md"}}}
 	section, err := renderRhizomeMd(cfg)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestGeneratedDatedViewGroupsByMonthNewestFirst(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, map[string]string{
 		"meetings/kickoff.md": "---\nheld: 2026-08-14\n---\n# Kickoff\n",
 		"meetings/review.md":  "---\nheld: 2026-09-02\n---\n# Review\n",
@@ -29,6 +30,7 @@ func TestGeneratedDatedViewGroupsByMonthNewestFirst(t *testing.T) {
 }
 
 func TestMonthBucketsRejectNonDateFields(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, map[string]string{"tasks/a.md": "---\nstatus: doing\n---\n# A\n"})
 	for _, group := range []*viewconfig.GroupSpec{
 		{Field: "status", Bucket: viewconfig.GroupBucketMonth},
@@ -43,6 +45,7 @@ func TestMonthBucketsRejectNonDateFields(t *testing.T) {
 }
 
 func TestMonthBucketsReadDateTimeInItsOffset(t *testing.T) {
+	t.Parallel()
 	rows := []TableRow{
 		{Title: "late", Fields: map[string]any{"at": "2026-09-30T23:30:00-05:00"}},
 		{Title: "early", Fields: map[string]any{"at": "2026-10-01T01:00:00+02:00"}},

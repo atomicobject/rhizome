@@ -24,6 +24,7 @@ func touchPublishedNote(t *testing.T, root, notePath string, delta time.Duration
 }
 
 func TestBuildPublishedMetadataDeltaTouchOnlyChangeUpdatesMtimeWithoutRematerializing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/source.md", "See [[target]].\n")
@@ -77,6 +78,7 @@ func TestBuildPublishedMetadataDeltaTouchOnlyChangeUpdatesMtimeWithoutRematerial
 }
 
 func TestBuildPublishedMetadataDeltaProviderEnvelopeChangeStillRewrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/source.md", "See [[target]].\n")

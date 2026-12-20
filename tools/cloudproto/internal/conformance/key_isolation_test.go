@@ -16,6 +16,7 @@ import (
 // KeyIssuer, EnrolledRecipientRegistry, StrictAttestationVerifier) and per-Particle
 // KMS key policies for Particles A and B sharing a hostile host.
 func TestConformance_KeyIsolation_CrossAppAndDuplicateVMBlocked(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := newFakeClock(time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 

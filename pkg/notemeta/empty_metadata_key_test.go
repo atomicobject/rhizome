@@ -10,6 +10,7 @@ import (
 )
 
 func TestNestedEmptyMetadataKeysHaveSnapshotDeltaParity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ path, initial, updated string }{
 		{"note.md", "---\npayload: {before: old}\nstate: old\n---\n# Note\n", "---\npayload: {\"\": kept}\nstate: ready\n---\n# Note\n"},
 		{"note.html", `<head><script id="rhizome-metadata" type="application/json">{"payload":{"before":"old"},"state":"old"}</script></head><body><h1>Note</h1></body>`, `<head><script id="rhizome-metadata" type="application/json">{"payload":{"":"kept"},"state":"ready"}</script></head><body><h1>Note</h1></body>`},

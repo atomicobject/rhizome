@@ -15,7 +15,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/noteformat/html"
 	"github.com/atomicobject/rhizome/pkg/noteformat/markdown"
@@ -24,8 +23,10 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,10 +63,10 @@ func newFixtureWithContext(t testing.TB, ctx context.Context) *fixture {
 	indexer, err := notemeta.NewIndexer(runtime)
 	require.NoError(t, err)
 	cfg := anchors.DefaultConfig(root)
-	store, cleanup, err := indexstore.Open(root, indexstore.Options{Access: indexstore.ReadWrite, Config: &cfg, Create: true})
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, cfg.IndexPath))
 	require.NoError(t, err)
 	require.NotNil(t, store)
-	t.Cleanup(cleanup)
+	t.Cleanup(func() { _ = store.Close() })
 	service, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{VaultPath: root, CodeCfg: cfg, Store: store, IncludeIndexers: true, WriteAccess: true})
 	require.NotNil(t, service)
 	writer := indexwriter.New(ctx, indexcore.BindWriterHandlers(indexwriter.Handlers{}, service, store))
@@ -84,6 +85,7 @@ func (f *fixture) publish(t *testing.T, request indexcore.Request) indexcore.Res
 }
 
 func TestCompleteAndScopedPublicationConvergeWithoutUntouchedSourceReads(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	initial := f.publish(t, f.request)
@@ -122,6 +124,7 @@ func TestCompleteAndScopedPublicationConvergeWithoutUntouchedSourceReads(t *test
 }
 
 func TestFailedStructuralPublicationRetainsInactiveDebtAndForcesQuietRecovery(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	discovery, err := indexcore.Discover(ctx, f.request, f.store)
@@ -148,6 +151,7 @@ func TestFailedStructuralPublicationRetainsInactiveDebtAndForcesQuietRecovery(t 
 }
 
 func TestExplicitEmptyScopeDoesNotMarkDebtOrPublishStructure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	request := f.request
 	request.Paths = []paths.RelPath{}
@@ -266,6 +270,7 @@ func newCountingFixture(t *testing.T) (*fixture, *atomic.Int64) {
 }
 
 func TestFullDiscoveryHashFirstSkipsUnchangedAndProjectsOnlyChanged(t *testing.T) {
+	t.Parallel()
 	f, projections := newCountingFixture(t)
 	ctx := context.Background()
 
@@ -352,6 +357,7 @@ func TestFullDiscoveryHashFirstSkipsUnchangedAndProjectsOnlyChanged(t *testing.T
 }
 
 func TestDirectMetadataUpdateInvalidatesMarkdownIndexerVersionForHashFirstDiscovery(t *testing.T) {
+	t.Parallel()
 	f, projections := newCountingFixture(t)
 	ctx := context.Background()
 
@@ -386,6 +392,7 @@ func TestDirectMetadataUpdateInvalidatesMarkdownIndexerVersionForHashFirstDiscov
 }
 
 func TestFullDiscoveryWithReadyDerivedWorkDoesZeroReprojectionAndPreservesBackoff(t *testing.T) {
+	t.Parallel()
 	f, projections := newCountingFixture(t)
 	ctx := context.Background()
 
@@ -429,6 +436,7 @@ func TestFullDiscoveryWithReadyDerivedWorkDoesZeroReprojectionAndPreservesBackof
 }
 
 func TestDirectSaveNonMarkdownFatalAndDeletionConvergeOnHashFirstDiscovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{Role: "test/direct-save-multi"})
@@ -474,9 +482,9 @@ type NoteDoc @node(paths: ["notes/*.md"]) {
 	require.NoError(t, err)
 
 	cfg := anchors.DefaultConfig(root)
-	store, cleanup, err := indexstore.Open(root, indexstore.Options{Access: indexstore.ReadWrite, Config: &cfg, Create: true})
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, cfg.IndexPath))
 	require.NoError(t, err)
-	t.Cleanup(cleanup)
+	t.Cleanup(func() { _ = store.Close() })
 	service, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
 		VaultPath: root, CodeCfg: cfg, Store: store, IncludeIndexers: true, WriteAccess: true,
 	})
@@ -603,6 +611,7 @@ type NoteDoc @node(paths: ["notes/*.md"]) {
 }
 
 func TestPublishOfflineSchemaChangeWithOwnershipExpansionActivatesAllOntologyTickets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 
@@ -678,6 +687,7 @@ func TestPublishOfflineSchemaChangeWithOwnershipExpansionActivatesAllOntologyTic
 }
 
 func TestDirectSaveIdenticalBytesFatalTransitionClearsStampAndRetiresArtifactsOnRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	noteBody := "---\ntitle: Anchored\ncode-anchors:\n  go:\n    - label: identical-bytes-anchor\n      glob: pkg/**/*.go\n---\n# Anchored\n\n## Section\nIDENTICAL_BYTES_MARKER\n"
@@ -745,6 +755,7 @@ func TestDirectSaveIdenticalBytesFatalTransitionClearsStampAndRetiresArtifactsOn
 }
 
 func TestWrapDirectSaveHandlersNoteScopesAndActivationOnErrorOrCancel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("note_metadata_delta_marks_path_scoped_without_code", func(t *testing.T) {
@@ -880,6 +891,7 @@ func TestWrapDirectSaveHandlersNoteScopesAndActivationOnErrorOrCancel(t *testing
 }
 
 func TestDirectSaveSemanticPreservingDeleteRetiresOrphanedEmbeddingStateAndNextFullDiscoveryProjectsZero(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f, calls := newCountingFixture(t)
 

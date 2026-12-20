@@ -14,6 +14,7 @@ import (
 )
 
 func TestRunViewsReportsCustomViewScriptErrors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	views := root + "/.rhizome/views/poc/"
 	definition := "apiVersion: rhizome.view.v1\nid: ID\nname: Board\nsource:\n  kind: custom\n  entry: board.tsx\nmount:\n  kind: standalone\n"
@@ -37,6 +38,7 @@ func TestRunViewsReportsCustomViewScriptErrors(t *testing.T) {
 }
 
 func TestRunViewsChecksModuleCustomViewsInTheirOwnFolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	definition := "apiVersion: rhizome.view.v1\nid: ID\nname: Board\nsource:\n  kind: custom\n  entry: board.tsx\nmount:\n  kind: standalone\n"
 	// The same folder name in the flat folder holds a working view.
@@ -54,6 +56,7 @@ func TestRunViewsChecksModuleCustomViewsInTheirOwnFolder(t *testing.T) {
 }
 
 func TestRunViewsReportsTheSameBrokenFileInEachModule(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	definition := "apiVersion: rhizome.view.v1\nid: ID\nname: Board\nsource:\n  kind: custom\n  entry: board.tsx\nmount:\n  kind: standalone\n"
 	for _, module := range []string{"alpha", "beta"} {
@@ -67,6 +70,7 @@ func TestRunViewsReportsTheSameBrokenFileInEachModule(t *testing.T) {
 }
 
 func TestRunViewsReportsANestedBrokenScriptOnce(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	views := root + "/.rhizome/views/"
 	definition := "apiVersion: rhizome.view.v1\nid: ID\nname: View\nsource:\n  kind: custom\n  entry: main.tsx\nmount:\n  kind: standalone\n"
@@ -108,6 +112,7 @@ func issueMessages(result CheckResult, code string) []string {
 }
 
 func TestRunViewsReportsImportsABrowserCannotLoad(t *testing.T) {
+	t.Parallel()
 
 	root := t.TempDir()
 	views := root + "/.rhizome/views/poc/"
@@ -143,6 +148,7 @@ export default function Board() { return <Card>{Row}{Gone}{chunk}{secret}{useGra
 }
 
 func TestRunViewsValidatesLiteralGraphQLAgainstTheQuerySchema(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeValidationTestFile(t, root+"/.rhizome/ontology/schema.graphql", `type Doc @node(paths: ["*.md"]) { title: String @field }`)
 	views := root + "/.rhizome/views/poc/"
@@ -167,6 +173,7 @@ func TestRunViewsValidatesLiteralGraphQLAgainstTheQuerySchema(t *testing.T) {
 }
 
 func TestBundledViewsUseOnlyTheKitAndTheirOwnFiles(t *testing.T) {
+	t.Parallel()
 	bundled := os.DirFS(filepath.Join("..", "..", "web", "bundled-views"))
 	problems := customViewReferenceProblems(bundled, ".", nil)
 	require.Empty(t, problems.unresolved)

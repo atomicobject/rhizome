@@ -10,6 +10,8 @@ import (
 )
 
 func TestIndexedPopulationReadsFreshSchema(t *testing.T) {
+	t.Parallel()
+
 	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -22,6 +24,8 @@ func TestIndexedPopulationReadsFreshSchema(t *testing.T) {
 }
 
 func TestIndexedPopulationIncludesResolvedIntelEdgesAndPermitsExternalTargets(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
@@ -47,6 +51,8 @@ func TestIndexedPopulationIncludesResolvedIntelEdgesAndPermitsExternalTargets(t 
 }
 
 func TestIndexedPopulationFlagsDanglingInternalIntelEdgeOwner(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
@@ -60,6 +66,8 @@ func TestIndexedPopulationFlagsDanglingInternalIntelEdgeOwner(t *testing.T) {
 }
 
 func TestIndexedPopulationRetainsCanonicalIdentitiesAndResolvedGraphPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)

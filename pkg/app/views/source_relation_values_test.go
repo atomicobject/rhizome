@@ -11,6 +11,7 @@ import (
 )
 
 func TestRelationValuesForRecordPreservesOrderAndResolvedIdentity(t *testing.T) {
+	t.Parallel()
 	alice := ontology.NodeRef{NotePath: "people/alice.md", Kind: ontology.NodeKindNote, TypeName: "Person"}
 	aliceJSON, err := json.Marshal(alice)
 	require.NoError(t, err)
@@ -44,6 +45,7 @@ func TestRelationValuesForRecordPreservesOrderAndResolvedIdentity(t *testing.T) 
 }
 
 func TestRelationValueHydrationPreservesStructuralIdentity(t *testing.T) {
+	t.Parallel()
 	first := ontology.NodeRef{NotePath: "notes/items.md", Kind: ontology.NodeKindEmbedded, Structural: "first"}
 	second := ontology.NodeRef{NotePath: "notes/items.md", Kind: ontology.NodeKindEmbedded, Structural: "second"}
 	rows := []TableRow{{RelationValues: map[string][]TableRelationValue{
@@ -65,6 +67,7 @@ func TestRelationValueHydrationPreservesStructuralIdentity(t *testing.T) {
 }
 
 func TestRawRelationFieldValuesReadsOverlaySources(t *testing.T) {
+	t.Parallel()
 	record := noderead.NodeRecord{
 		Frontmatter: map[string]any{"reviewers": []any{"[[people/alice]]", "[[people/bob]]"}},
 		InlineProps: map[string][]string{"owner": {"[[people/carol]]"}},
@@ -79,6 +82,7 @@ func TestRawRelationFieldValuesReadsOverlaySources(t *testing.T) {
 }
 
 func TestExistingRelationRefsByInputSkipsMissingOverlayTargets(t *testing.T) {
+	t.Parallel()
 	existing := ontology.NodeRef{NotePath: "people/alice.md", Kind: ontology.NodeKindNote}
 	refs := existingRelationRefsByInput([]noderead.ResolvedNode{
 		{

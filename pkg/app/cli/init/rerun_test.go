@@ -44,6 +44,7 @@ func loadConfigForTest(t *testing.T, root string) *repoconfig.LocalConfig {
 }
 
 func TestRerunWithNothingPendingIsUpToDate(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -65,6 +66,7 @@ func TestRerunWithNothingPendingIsUpToDate(t *testing.T) {
 }
 
 func TestFirstRunCheckWritesNothing(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -81,6 +83,7 @@ func TestFirstRunCheckWritesNothing(t *testing.T) {
 }
 
 func TestRerunCheckListsMissingFilesAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -97,6 +100,7 @@ func TestRerunCheckListsMissingFilesAndWritesNothing(t *testing.T) {
 }
 
 func TestRerunWithoutATerminalKeepsAnEditedSkillAndCheckNamesIt(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -127,6 +131,7 @@ func TestRerunWithoutATerminalKeepsAnEditedSkillAndCheckNamesIt(t *testing.T) {
 }
 
 func TestRerunNeedsNothingForCodeAddedAfterSetup(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -147,6 +152,7 @@ func TestRerunNeedsNothingForCodeAddedAfterSetup(t *testing.T) {
 }
 
 func TestRerunSuggestsTurningOnCodeForAnOlderDocsOnlySetup(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -166,6 +172,7 @@ func TestRerunSuggestsTurningOnCodeForAnOlderDocsOnlySetup(t *testing.T) {
 }
 
 func TestRerunSuggestsRemovingCodeFolderLimitsWhenCodeIsOutsideThem(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -190,6 +197,7 @@ func TestRerunSuggestsRemovingCodeFolderLimitsWhenCodeIsOutsideThem(t *testing.T
 }
 
 func TestFirstRunIndexesAllMarkdown(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -208,6 +216,7 @@ func TestFirstRunIndexesAllMarkdown(t *testing.T) {
 }
 
 func TestRerunSuggestsRemovingNotesFolderLimits(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -232,6 +241,7 @@ func TestRerunSuggestsRemovingNotesFolderLimits(t *testing.T) {
 }
 
 func TestCodeDriftTurnsCodeOnAndRemovesLimitsOnlyForCodeOutsideThem(t *testing.T) {
+	t.Parallel()
 	layout := DetectedLayout{Code: CodeSuggestion{
 		Languages: []string{"go", "python"},
 		Files:     []string{"cmd/app/main.go", "scripts/run.py", "third_party/lib/x.go", "docs/a.md", "setup.py"},
@@ -259,6 +269,7 @@ func TestCodeDriftTurnsCodeOnAndRemovesLimitsOnlyForCodeOutsideThem(t *testing.T
 }
 
 func TestRerunSuggestsNewDefaultAddonsAndAppliesThemOnlyWhenConfirmed(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -284,6 +295,7 @@ func TestRerunSuggestsNewDefaultAddonsAndAppliesThemOnlyWhenConfirmed(t *testing
 }
 
 func TestSettingsMovingAwayFromAWorkflowRemovesOrEjectsIt(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -333,6 +345,7 @@ func TestSettingsMovingAwayFromAWorkflowRemovesOrEjectsIt(t *testing.T) {
 }
 
 func TestSettingsAgentsTurnsCursorOn(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -350,6 +363,7 @@ func TestSettingsAgentsTurnsCursorOn(t *testing.T) {
 }
 
 func TestSettingsSearchCanTurnSearchOff(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -365,6 +379,7 @@ func TestSettingsSearchCanTurnSearchOff(t *testing.T) {
 }
 
 func TestSettingsRemovesFolderLimits(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -385,6 +400,7 @@ func TestSettingsRemovesFolderLimits(t *testing.T) {
 }
 
 func TestRerunSkillCollisionWritesNothingUntilAgentFilesAreOff(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -410,6 +426,7 @@ func TestRerunSkillCollisionWritesNothingUntilAgentFilesAreOff(t *testing.T) {
 }
 
 func TestAcceptSuggestionsAppliesThemWithoutATerminal(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -431,6 +448,7 @@ func TestAcceptSuggestionsAppliesThemWithoutATerminal(t *testing.T) {
 }
 
 func TestRerunOffersToUpdateTheIndexOnlyAfterChanges(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -451,6 +469,7 @@ func TestRerunOffersToUpdateTheIndexOnlyAfterChanges(t *testing.T) {
 }
 
 func TestSearchOllamaKeepsARemoteServer(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -469,6 +488,7 @@ func TestSearchOllamaKeepsARemoteServer(t *testing.T) {
 }
 
 func TestRerunRebuildsAMissingOwnershipRecordAndRemovesOldMarkers(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -493,6 +513,7 @@ func TestRerunRebuildsAMissingOwnershipRecordAndRemovesOldMarkers(t *testing.T) 
 }
 
 func TestCheckListsARemovalThatWaitsOnAnEditedSkillAsADecision(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

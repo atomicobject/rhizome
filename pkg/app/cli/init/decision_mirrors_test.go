@@ -6,6 +6,7 @@ import (
 )
 
 func TestDecisionDoesNotReplaceUnlistedMirror(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"local", "declined"} {
 		t.Run(state, func(t *testing.T) {
 			root := t.TempDir()
@@ -31,6 +32,7 @@ func TestDecisionDoesNotReplaceUnlistedMirror(t *testing.T) {
 }
 
 func TestDifferentMirrorEditsHaveSeparateDecisions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFile(t, root, "a", "first customization")
 	writeTestFile(t, root, "b", "second customization")

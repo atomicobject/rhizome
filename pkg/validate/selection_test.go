@@ -7,6 +7,7 @@ import (
 )
 
 func TestResolveSelectionSelectors(t *testing.T) {
+	t.Parallel()
 	config := SuiteConfig{
 		Default: SuiteOverlay{Add: []string{"views"}, Skip: []string{"broken-links"}},
 		All:     SuiteOverlay{Skip: []string{"code-anchors"}},
@@ -38,6 +39,7 @@ func TestResolveSelectionSelectors(t *testing.T) {
 }
 
 func TestResolveSelectionRequiresExactlyOneSelector(t *testing.T) {
+	t.Parallel()
 	for _, selectors := range [][]string{
 		{"default", "ontology"},
 		{"all", "audit"},
@@ -49,6 +51,7 @@ func TestResolveSelectionRequiresExactlyOneSelector(t *testing.T) {
 }
 
 func TestResolveSelectionRejectsUnknownSelector(t *testing.T) {
+	t.Parallel()
 	for _, selector := range []string{"mystery", "[]"} {
 		t.Run(selector, func(t *testing.T) {
 			_, err := ResolveSelection([]string{selector}, SuiteConfig{})
@@ -58,6 +61,7 @@ func TestResolveSelectionRejectsUnknownSelector(t *testing.T) {
 }
 
 func TestExplicitNamedSelectionBypassesConfiguredComposition(t *testing.T) {
+	t.Parallel()
 	invalid := SuiteConfig{
 		Default: SuiteOverlay{Add: []string{"mystery"}, Skip: []string{"mystery"}},
 		All:     SuiteOverlay{Add: []string{"also-mystery"}},
@@ -69,6 +73,7 @@ func TestExplicitNamedSelectionBypassesConfiguredComposition(t *testing.T) {
 }
 
 func TestResolveSelectionValidatesBothConfiguredOverlaysForNonExplicitSelectors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		selectors []string
@@ -89,6 +94,7 @@ func TestResolveSelectionValidatesBothConfiguredOverlaysForNonExplicitSelectors(
 }
 
 func TestAuditSelectionBypassesConfigurableOverlays(t *testing.T) {
+	t.Parallel()
 	invalid := SuiteConfig{
 		Default: SuiteOverlay{Add: []string{"mystery"}},
 		All:     SuiteOverlay{Skip: []string{"orphan-block-ids"}},
@@ -101,6 +107,7 @@ func TestAuditSelectionBypassesConfigurableOverlays(t *testing.T) {
 }
 
 func TestValidateSuiteConfigChecksBothOverlays(t *testing.T) {
+	t.Parallel()
 	config := SuiteConfig{All: SuiteOverlay{Skip: []string{"orphan-block-ids"}}}
 
 	err := ValidateSuiteConfig(config)
@@ -108,6 +115,7 @@ func TestValidateSuiteConfigChecksBothOverlays(t *testing.T) {
 }
 
 func TestComposeSuiteStrictValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		suite   CheckSuite
@@ -130,6 +138,7 @@ func TestComposeSuiteStrictValidation(t *testing.T) {
 }
 
 func TestComposeSuiteUsesRegistryOrder(t *testing.T) {
+	t.Parallel()
 	checks, err := ComposeSuite(SuiteDefault, SuiteOverlay{Add: []string{"companion-docs", "views", "link-hygiene"}})
 	require.NoError(t, err)
 

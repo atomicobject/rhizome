@@ -156,6 +156,7 @@ func (c *fakeClock) Advance(d time.Duration) {
 }
 
 func TestFleetColdDenialAndStaleReadDoNotLaunch(t *testing.T) {
+	t.Parallel()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{
 		authFn: func(_ context.Context, _, _, _ string) error { return hosted.ErrDenied },
@@ -189,6 +190,7 @@ func TestFleetColdDenialAndStaleReadDoNotLaunch(t *testing.T) {
 }
 
 func TestFleetCoalescesAndExpires(t *testing.T) {
+	t.Parallel()
 	clk := newFakeClock()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{}
@@ -264,6 +266,7 @@ func TestFleetCoalescesAndExpires(t *testing.T) {
 }
 
 func TestFleetRevokeDuringLaunch(t *testing.T) {
+	t.Parallel()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{}
 	connectCalls := 0
@@ -298,6 +301,7 @@ func TestFleetRevokeDuringLaunch(t *testing.T) {
 }
 
 func TestFleetLateResultNotReturned(t *testing.T) {
+	t.Parallel()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{}
 	entered := make(chan struct{})
@@ -359,6 +363,7 @@ func TestFleetLateResultNotReturned(t *testing.T) {
 }
 
 func TestFleetActiveReaderChecksAccessWithoutHostManagementCalls(t *testing.T) {
+	t.Parallel()
 	clk := newFakeClock()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{}
@@ -393,6 +398,7 @@ func TestFleetActiveReaderChecksAccessWithoutHostManagementCalls(t *testing.T) {
 }
 
 func TestFleetHostLostSearchCanRecover(t *testing.T) {
+	t.Parallel()
 	clk := newFakeClock()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{}
@@ -425,6 +431,7 @@ func TestFleetHostLostSearchCanRecover(t *testing.T) {
 }
 
 func TestFleetStopFailureFencesUntilReconciled(t *testing.T) {
+	t.Parallel()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{}
 	reader := &stubFleetReader{}
@@ -462,6 +469,7 @@ func TestFleetStopFailureFencesUntilReconciled(t *testing.T) {
 }
 
 func TestFleetDriverDeadlineAndAutomaticIdleRetirement(t *testing.T) {
+	t.Parallel()
 	clk := newFakeClock()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{}
@@ -527,6 +535,7 @@ func TestFleetDriverDeadlineAndAutomaticIdleRetirement(t *testing.T) {
 }
 
 func TestFleetFailedRemoteRevokeStillFencesLocally(t *testing.T) {
+	t.Parallel()
 	backend := &stubBackend{}
 	auth := &stubAuthorizer{
 		authFn: func(_ context.Context, subject, vault, _ string) error {
@@ -591,6 +600,7 @@ func TestFleetFailedRemoteRevokeStillFencesLocally(t *testing.T) {
 }
 
 func TestFleetHostLostReadReturnsStaleWithoutRelaunch(t *testing.T) {
+	t.Parallel()
 	clk := newFakeClock()
 	backend := &stubBackend{}
 	fleet, err := trials.NewFleet(trials.FleetConfig{
@@ -619,6 +629,7 @@ func TestFleetHostLostReadReturnsStaleWithoutRelaunch(t *testing.T) {
 }
 
 func TestFleetMaintainErrorInvalidatesAllVaults(t *testing.T) {
+	t.Parallel()
 	clk := newFakeClock()
 	failed := make(chan struct{})
 	var once sync.Once

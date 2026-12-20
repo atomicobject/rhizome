@@ -11,6 +11,7 @@ import (
 )
 
 func TestBuildDiagnosticSnapshotUsesCompleteIssueAndExactActionMembership(t *testing.T) {
+	t.Parallel()
 	issues := make([]Issue, 0, 520)
 	issueKeys := make([]string, 0, 520)
 	for i := 0; i < 520; i++ {
@@ -70,6 +71,7 @@ func TestBuildDiagnosticSnapshotUsesCompleteIssueAndExactActionMembership(t *tes
 }
 
 func TestBuildDiagnosticSnapshotKeepsExplicitMultiPathIssueWithoutAction(t *testing.T) {
+	t.Parallel()
 	issue := Issue{
 		Key: "multi", Code: "cross_file", Path: "notes/a.md", Message: "cross-file problem",
 		AffectedPaths: []string{"notes/b.md", "config/schema.yml", "notes/a.md"},
@@ -89,6 +91,7 @@ func TestBuildDiagnosticSnapshotKeepsExplicitMultiPathIssueWithoutAction(t *test
 }
 
 func TestBuildDiagnosticSnapshotPreservesEmbeddedOntologyIssueIdentity(t *testing.T) {
+	t.Parallel()
 	issue := ontologyValidationIssue(ontology.ValidationIssue{
 		Code:      "field_type_mismatch",
 		NotePath:  "notes/daily.md",
@@ -141,6 +144,7 @@ func TestBuildDiagnosticSnapshotPreservesEmbeddedOntologyIssueIdentity(t *testin
 }
 
 func TestBuildDiagnosticSnapshotDerivesNoteMembershipFromProductionInventory(t *testing.T) {
+	t.Parallel()
 	issue := Issue{
 		Key: "untyped", Code: "broken_note_link", Path: "notes/untyped.md",
 		AffectedPaths: []string{"config/schema.yml"},
@@ -163,6 +167,7 @@ func TestBuildDiagnosticSnapshotDerivesNoteMembershipFromProductionInventory(t *
 }
 
 func TestBuildDiagnosticSnapshotMergesDuplicateIssueKeys(t *testing.T) {
+	t.Parallel()
 	result := Result{
 		SelectedChecks: []string{CheckOntology},
 		IssueCount:     2,

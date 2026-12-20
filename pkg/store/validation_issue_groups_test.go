@@ -62,6 +62,8 @@ func variantStoreFixture(t *testing.T, store *Store) int64 {
 }
 
 func TestGetValidationIssueGroupsOrdersCodesAndVariants(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "groups-order.db"))
 	require.NoError(t, err)
@@ -86,6 +88,8 @@ func TestGetValidationIssueGroupsOrdersCodesAndVariants(t *testing.T) {
 }
 
 func TestGetValidationIssueGroupsMatchSummariesForTheSameFilter(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "groups-summaries.db"))
 	require.NoError(t, err)
@@ -139,6 +143,8 @@ func validationScopeSummary(t *testing.T, store *Store, generation int64, scope 
 }
 
 func TestValidationDiagnosticVariantFilterRequiresCodeAndKeysCursors(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "variant-filter.db"))
 	require.NoError(t, err)
@@ -178,6 +184,8 @@ func TestValidationDiagnosticVariantFilterRequiresCodeAndKeysCursors(t *testing.
 }
 
 func TestOpen_UpgradesV69WithValidationDiagnosticVariants(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "validation-variants-v69.db")
 	store, err := Open(path)
@@ -218,6 +226,8 @@ func TestOpen_UpgradesV69WithValidationDiagnosticVariants(t *testing.T) {
 }
 
 func TestGetValidationIssueGroupsRollsUpVariantsBeyondTheLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "groups-limit.db"))
 	require.NoError(t, err)

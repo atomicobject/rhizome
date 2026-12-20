@@ -161,24 +161,25 @@ func warmShapeLatency(t testing.TB, s *Server, runs int) (mean, worst time.Durat
 	return total / time.Duration(runs), worst
 }
 
-func TestOntologyShapeWarmLatency2500Notes(t *testing.T) {
-	s := newShapeLatencyServer(t, 2500)
+// TestOntologyShapeWarmShape checks the warm shape response on a small
+// fixture; BenchmarkOntologyShapeWarm20000Notes measures it at scale.
+func TestOntologyShapeWarmShape(t *testing.T) {
+	const notes = 30 // two per type
+	s := newShapeLatencyServer(t, notes)
 	w := shapeGET(t, s, "/api/v1/ontology/shape")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var shape noderead.ShapeResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &shape))
-	require.Equal(t, 2500, shape.TotalNotes)
+	require.Equal(t, notes, shape.TotalNotes)
 	require.Len(t, shape.Members.Types, 15)
 	require.False(t, shape.Rebuilding)
 	mean, worst := warmShapeLatency(t, s, 10)
-	t.Logf("2500 notes, 15 types, 17500 note pairs: warm HTTP mean %s, max %s (10 runs)", mean, worst)
-	// The budget is measured in the focused run; competing package tests can
-	// contend for the CPU in make check, so timing is reported, not asserted.
+	t.Logf("%d notes, 15 types: warm HTTP mean %s, max %s (10 runs)", notes, mean, worst)
 	s.cfg.VaultPath = t.TempDir()
 	w = shapeGET(t, s, "/api/v1/ontology/shape")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &shape))
-	require.Equal(t, 2500, shape.UntypedNotes)
+	require.Equal(t, notes, shape.UntypedNotes)
 	require.False(t, shape.Rebuilding, "a schema-less vault has usable untyped shape")
 }
 

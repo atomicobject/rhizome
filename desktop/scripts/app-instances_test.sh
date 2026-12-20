@@ -25,6 +25,7 @@ python3 -I "$here/app-instances-vaults_test.py"
 # shellcheck source=app-instances.sh
 source "$here/app-instances.sh"
 APP_QUIT_SECONDS=2
+APP_TERM_SECONDS=1
 
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 bundle_id="com.atomicobject.rhizome.app-instances-test.$$"
@@ -166,7 +167,9 @@ stop_app "$bundle_id" "$installed" >/dev/null
 
 echo "verify_app rejects a copy running from elsewhere"
 open -n "$stray"
-if verify_app "$bundle_id" "$installed" 2>/dev/null; then fail "verify_app accepted the stray copy"; fi
+# Once the stray copy is up, a few checks show verify_app never accepts it.
+wait_launched 1
+if APP_VERIFY_POLLS=5 verify_app "$bundle_id" "$installed" 2>/dev/null; then fail "verify_app accepted the stray copy"; fi
 stop_app "$bundle_id" "$installed" >/dev/null
 assert_stopped
 echo "app-instances_test: ok"

@@ -14,6 +14,7 @@ import (
 )
 
 func TestRecordSyncerChunksNativeOwnersWithoutSiblingEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	schemaDir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(schemaDir, 0o755))

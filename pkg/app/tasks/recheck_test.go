@@ -27,6 +27,7 @@ func clockedService(t *testing.T, agent AgentRunner) (*Service, *time.Time) {
 }
 
 func TestDueItemRechecksAtItsCadence(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{}
 	svc, now := clockedService(t, agent)
 	ctx := context.Background()
@@ -80,6 +81,7 @@ func TestDueItemRechecksAtItsCadence(t *testing.T) {
 }
 
 func TestRecheckLeavesWorkInProgressAlone(t *testing.T) {
+	t.Parallel()
 	for _, state := range []ItemState{StateReady, StateStarted} {
 		t.Run(string(state), func(t *testing.T) {
 			svc, now := clockedService(t, &fakeAgent{})
@@ -105,6 +107,7 @@ func TestRecheckLeavesWorkInProgressAlone(t *testing.T) {
 }
 
 func TestFailedRecheckNeedsAttentionWithoutASecondItem(t *testing.T) {
+	t.Parallel()
 	svc, now := clockedService(t, &fakeAgent{})
 	ctx := context.Background()
 	answer(t, svc, `{"needed": true, "summary": "3 notes need tidying"}`)
@@ -121,6 +124,7 @@ func TestFailedRecheckNeedsAttentionWithoutASecondItem(t *testing.T) {
 }
 
 func TestCopyPromptHasNoBranchStep(t *testing.T) {
+	t.Parallel()
 	svc, _ := clockedService(t, &fakeAgent{})
 	ctx := context.Background()
 	answer(t, svc, `not json`)
@@ -160,6 +164,7 @@ func TestCopyPromptHasNoBranchStep(t *testing.T) {
 }
 
 func TestFailedRecheckLeavesAClosedItemClosed(t *testing.T) {
+	t.Parallel()
 	svc, _ := clockedService(t, &fakeAgent{})
 	ctx := context.Background()
 	answer(t, svc, `{"needed": true, "summary": "3 notes need tidying"}`)

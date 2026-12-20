@@ -162,6 +162,7 @@ func TestPreparedMigrationRefusesChangedSourceBeforeWriting(t *testing.T) {
 }
 
 func TestDecisionCopiesResolveTogetherAndPathsMustBeUnique(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, rel := range []string{"a", "b"} {
 		writeTestFile(t, root, rel, "local")
@@ -180,6 +181,7 @@ func TestDecisionCopiesResolveTogetherAndPathsMustBeUnique(t *testing.T) {
 }
 
 func TestSetupJSONAlwaysIncludesDecisions(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	plan, err := Plan(RunOptions{Dir: root, Agents: "none", Workflow: "none", Search: "off"})
 	require.NoError(t, err)
