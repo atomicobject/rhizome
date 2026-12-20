@@ -38,35 +38,6 @@ func NewGoIndexer() *GoIndexer {
 
 func (*GoIndexer) Lang() Lang { return LangGo }
 
-func (*GoIndexer) ReverseIndexFallbacks(deltas DefDeltas) []ReverseIndexFallback {
-	symbols := append(append([]SymbolRef{}, deltas.AddedSymbols...), deltas.RemovedSymbols...)
-	if len(symbols) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{})
-	var fallbacks []ReverseIndexFallback
-	for _, ref := range symbols {
-		if ref.Lang != LangGo || ref.Name == "" {
-			continue
-		}
-		if !goMethodPkg(ref.Pkg) {
-			continue
-		}
-		key := symbolRefKey(SymbolRef{Lang: LangGo, Name: ref.Name})
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		fallbacks = append(fallbacks, ReverseIndexFallback{
-			Ref: SymbolRef{Lang: LangGo, Name: ref.Name},
-		})
-	}
-	return fallbacks
-}
-
 func (g *GoIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSummary, error) {
 	filePath := ref.Rel.String()
 	if filePath == "" {
@@ -275,15 +246,6 @@ func (g *GoIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSummar
 	})
 
 	return summary, err
-}
-
-func goMethodPkg(pkg string) bool {
-	if strings.TrimSpace(pkg) == "" {
-		return false
-	}
-	lastSlash := strings.LastIndex(pkg, "/")
-	lastDot := strings.LastIndex(pkg, ".")
-	return lastDot > lastSlash
 }
 
 type goSpan struct {

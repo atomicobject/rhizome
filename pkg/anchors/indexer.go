@@ -79,8 +79,10 @@ type ReverseIndexFallbackProvider interface {
 	ReverseIndexFallbacks(deltas DefDeltas) []ReverseIndexFallback
 }
 
-// ReverseIndexFallback provides a fallback ref and optional path filter.
+// ReverseIndexFallback provides a fallback ref and optional path/module scope filters.
 type ReverseIndexFallback struct {
-	Ref        SymbolRef
-	PathFilter func(path string) bool
+	Ref          SymbolRef
+	PathFilter   func(path string) bool
+	ScopeModules []string
+	BareOnly     bool
 }
