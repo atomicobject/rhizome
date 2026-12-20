@@ -318,3 +318,6 @@ func definitionForConfiguration(vaultPath string, current obsidian.VaultDefiniti
 	}
 	return updated
 }
+
+// ApplyPendingSelection is not implemented yet.
+func (rt *LiveRuntime) ApplyPendingSelection() error { return nil }

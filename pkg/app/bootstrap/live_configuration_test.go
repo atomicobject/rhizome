@@ -50,6 +50,40 @@ func TestLiveRuntimeStartupHonorsCapturedConfiguration(t *testing.T) {
 	}
 }
 
+// An explicit index preempts the watcher batch that would apply a just-written
+// include, so it publishes the selection on disk before it indexes.
+func TestApplyPendingSelectionPublishesUnappliedConfiguration(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".kb"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".kb", "curation.md"), []byte("# Curation\n"), 0644))
+	path := filepath.Join(root, ".rhizome", "config.yml")
+	require.NoError(t, os.WriteFile(path, []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0644))
+	captured, err := repoconfig.Load(root)
+	require.NoError(t, err)
+	definition := repoconfig.LocalConfigToDefinition(root, captured.Local)
+	watcher, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { _ = store.Close() })
+	watcher.internalSnapshot = captureInternalWatchSnapshot(root, definition)
+	rt := &LiveRuntime{VaultPath: root, VaultDef: definition, noteFormats: watcher.noteRuntime}
+	rt.resolvedConfig.Store(&captured)
+	rt.ownershipVaultDef.Store(&definition)
+	watcher.configuration = &captured
+	watcher.onConfigurationChanged = rt.publishOwnershipConfiguration
+	rt.liveWatcher.Store(watcher)
+
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.Zero(t, rt.configGeneration.published, "an applied configuration is not published again")
+	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
+
+	require.NoError(t, os.WriteFile(path, []byte("notes:\n  includes: [\"**/*.md\", \".kb/*.md\"]\n"), 0644))
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.True(t, rt.NotePathOwned(".kb/curation.md", nil))
+	require.Contains(t, rt.Snapshot().VaultDefinition.Includes, ".kb/*.md")
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.Equal(t, uint64(1), rt.configGeneration.published, "each edit is published once")
+}
+
 func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
