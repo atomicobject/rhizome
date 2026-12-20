@@ -125,3 +125,7 @@ Local disposable-vault measurements against `origin/main` (`36351b7b6`, `GOMAXPR
 ## Compounding Follow-ups
 
 - Over-cap (`N >= 5,000`), `> 64`-bucket, and full/near-full-page `> 16`-bucket grouped views bail out after bounded count/distinct probes before assessments, facets, or stats; partial pages in the 17–64 bucket band evaluate group bucket counts before page-intersection rejection (while still deferring assessments, stale counts, facets, and stats). A separate follow-up can evaluate consolidated window queries (`WITH win AS MATERIALIZED (...)`) and batched bucket reads once `protoA` lands cleanly.
+
+## Status
+
+Complete on the implementation branch (`t3/page-first-view-execution`, PR #297). Broad verification suites run in PR CI; no merge or auto-merge enabled.
