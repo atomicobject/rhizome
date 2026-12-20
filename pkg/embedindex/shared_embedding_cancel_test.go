@@ -119,6 +119,7 @@ func TestSharedEmbeddingNodeDropsBatchCancelledWhileWaitingForGate(t *testing.T)
 
 // A cold ontology pass with many slices must not start a goroutine per slice
 // while the shared node is busy.
+// Kept serial because it measures process-wide runtime.NumGoroutine().
 func TestOntologyComputeDerivedBoundsSliceGoroutines(t *testing.T) {
 	release := make(chan struct{})
 	prov := &defaultingProvider{batchSize: 1000, maxConcurrency: 1, started: make(chan int, 1024), block: release}
@@ -147,6 +148,7 @@ func TestOntologyComputeDerivedBoundsSliceGoroutines(t *testing.T) {
 }
 
 func TestSharedNodeBoundsReadyWorkAcrossSubmitters(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		permits := make(chan struct{})
 		provider := &defaultingProvider{permit: permits}
@@ -196,6 +198,7 @@ func TestSharedNodeBoundsReadyWorkAcrossSubmitters(t *testing.T) {
 }
 
 func TestOntologyFeedsEveryConfiguredProviderSlot(t *testing.T) {
+	t.Parallel()
 	const slots = 12
 	for _, tc := range []struct {
 		name        string
@@ -229,6 +232,7 @@ func TestOntologyFeedsEveryConfiguredProviderSlot(t *testing.T) {
 }
 
 func TestSharedNodeCloseReleasesBlockedSubmittersAndDrainsAcceptedWork(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		provider := &defaultingProvider{block: release}

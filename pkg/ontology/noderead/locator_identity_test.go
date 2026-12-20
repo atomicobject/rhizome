@@ -10,6 +10,7 @@ import (
 )
 
 func TestScopeLocatorsRetainsBareEmbeddedIDStatusAcrossCacheHits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
 type ProductSpec @node(paths: ["specs/product.md"]) {

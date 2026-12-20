@@ -18,6 +18,7 @@ import (
 )
 
 func TestSyncerProgressTracksQueuedProviderCalls(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := &countingProvider{
@@ -121,6 +122,7 @@ func TestBuildTasksForPreparedPathsBatchesOwnerLookupsAcrossPaths(t *testing.T) 
 }
 
 func TestPreparePathsEarlyKeepsPrimaryTasksCallInsensitive(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "pkg", "foo.go"), []byte("package foo\ntype Foo struct{}\n// Bar does work.\nfunc Bar() {}\n"), 0o644))
@@ -191,6 +193,7 @@ func TestPreparePathsEarlyKeepsPrimaryTasksCallInsensitive(t *testing.T) {
 }
 
 func TestPrepareCodeIndexWorksEarlyBuildsPreparedFromFreshWork(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "pkg", "foo.go"), []byte("package foo\nfunc Bar() {}\n"), 0o644))

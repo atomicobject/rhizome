@@ -15,6 +15,7 @@ import (
 )
 
 func TestStructuredRecordRawValuesAreSearchableWithCanonicalIdentity(t *testing.T) {
+	t.Parallel()
 	root := testkit.Vault(t, map[string]string{".rhizome/ontology/schema.graphql": `type Host @node(default:true){status:String}
 type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model.*"],select:"rows",key:{field:"id"},title:["name"],space:"test",logicalKind:"row"){id:ID @field(path:"id")}`})
 	schema, err := ontoschema.LoadSchema(root)

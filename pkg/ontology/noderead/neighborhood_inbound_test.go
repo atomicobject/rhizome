@@ -10,6 +10,7 @@ import (
 )
 
 func TestScopeInboundReverseKeepsEmbeddedSourceTypesAndRefs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, `
 type ProductSpec @node(paths: ["specs/product.md"]) {
@@ -49,6 +50,7 @@ See [[specs/product]] in prose.
 }
 
 func TestScopeInboundEmbeddedSourceTypeUsesLocatorNotCatalogID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, `
 type ProductSpec @node(paths: ["specs/product.md"]) {

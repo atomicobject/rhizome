@@ -29,6 +29,7 @@ func (p *countedNativeProjector) Project(source noteformat.AuthoredSource) (note
 }
 
 func TestStructuredRecordsShareOneCaptureParseAndResolver(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []noteformat.Projector{structured.NewYAML(), structured.NewJSON()} {
 		t.Run(string(provider.Descriptor().ID), func(t *testing.T) {
 			path := "model" + provider.Descriptor().Extensions[0]

@@ -33,6 +33,7 @@ import (
 // confidential.PooledGuest (with independent PolicySigner), readerclient.Client,
 // and the real Node WebCrypto browser client (web/cloud/e2e.mjs).
 func TestConformance_E2EBrowserToVM_CompromisedRouterSeesZeroPlaintextAndCannotMITM(t *testing.T) {
+	t.Parallel()
 	nodeBin, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not installed")

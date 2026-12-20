@@ -20,6 +20,7 @@ import (
 )
 
 func TestDynamoDBLocal(t *testing.T) {
+	t.Parallel()
 	endpoint := os.Getenv("MODELBROKER_DYNAMODB_ENDPOINT")
 	if endpoint == "" {
 		t.Skip("run test-local.sh for DynamoDB Local")

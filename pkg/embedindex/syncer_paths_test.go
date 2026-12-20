@@ -22,6 +22,7 @@ import (
 )
 
 func TestSyncerSyncPathsPrunesOnlyTargetPath(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "pkg", "foo.go"), []byte("package foo\n"), 0o644))
@@ -63,6 +64,7 @@ func TestSyncerSyncPathsPrunesOnlyTargetPath(t *testing.T) {
 }
 
 func TestSyncerSyncPathsBatchesAcrossPaths(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "pkg", "foo.go"), []byte("package foo\n"), 0o644))
@@ -122,6 +124,7 @@ func TestSyncerSyncPathsBatchesAcrossPaths(t *testing.T) {
 }
 
 func TestSyncerPlanPrefetchesReuseCacheAndPrepUsesMemory(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "pkg", "foo.go"), []byte("package foo\n"), 0o644))
@@ -399,6 +402,7 @@ func TestPreloadCodePathContentsParallelizesLargeSets(t *testing.T) {
 }
 
 func TestPlanPathsCanonicalizesNonCanonicalSpellingsAgainstStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tempDir := t.TempDir()
 	srcDir := filepath.Join(tempDir, "src")

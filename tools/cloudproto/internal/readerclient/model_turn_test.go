@@ -17,6 +17,7 @@ import (
 )
 
 func TestModelTurnWithPooledGuest(t *testing.T) {
+	t.Parallel()
 	_, priv, _ := testSignerAndKey(t)
 	key, ct, _ := buildTestSnapshot(t, buildTestCLI(t), "alpha", "r1", 2)
 	assignment := func(lease string) hosted.Assignment {
@@ -184,6 +185,7 @@ func TestModelTurnWithPooledGuest(t *testing.T) {
 }
 
 func TestClientRejectsAuthenticatedReplyWithoutModelKeyProof(t *testing.T) {
+	t.Parallel()
 	pub, priv, key := testSignerAndKey(t)
 	conn, _ := startFakePooledGuest(t, fakeGuestConfig{issuerPub: pub, vaultKey: key})
 	alive := true

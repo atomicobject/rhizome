@@ -9,6 +9,7 @@ import (
 )
 
 func TestProjectionExclusionsMatchRhizome(t *testing.T) {
+	t.Parallel()
 	expected := map[string]struct{}{}
 	for _, dir := range ignore.DefaultIgnoreDirnames() {
 		if !strings.HasPrefix(dir, ".") {

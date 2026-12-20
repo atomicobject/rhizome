@@ -14,6 +14,7 @@ import (
 )
 
 func TestNewBaselineOfflineValidationAndPrestageOnly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix relay executable and socket fixtures")
 	}

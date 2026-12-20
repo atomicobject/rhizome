@@ -15,6 +15,7 @@ import (
 )
 
 func TestGlobalRecordChildGetsOwnChunkWithoutContainsField(t *testing.T) {
+	t.Parallel()
 	root := testkit.Vault(t, map[string]string{".rhizome/ontology/schema.graphql": `type Host @node(default:true){status:String}
 type Parent @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.yaml"],select:"parents",key:{field:"id"},title:["id"],space:"test",logicalKind:"parent"){id:ID @field(path:"id")}
 type Child @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.yaml"],select:"parents[].children",key:{field:"id"},title:["id"],container:"Parent",space:"test",logicalKind:"child"){id:ID @field(path:"id")}`})
@@ -50,6 +51,7 @@ type Child @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.yaml"],select:
 }
 
 func TestDuplicateParentKeysDoNotAbortChunkPreparation(t *testing.T) {
+	t.Parallel()
 	root := testkit.Vault(t, map[string]string{".rhizome/ontology/schema.graphql": `type Host @node(default:true){status:String}
 type Parent @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.yaml"],select:"parents",key:{field:"id"},title:["id"],space:"test",logicalKind:"parent"){id:ID @field(path:"id")}
 type Child @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.yaml"],select:"parents[].children",key:{field:"id"},title:["id"],container:"Parent",space:"test",logicalKind:"child"){id:ID @field(path:"id")}`})

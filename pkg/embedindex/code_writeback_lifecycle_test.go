@@ -13,6 +13,7 @@ import (
 )
 
 func TestCodeWritebackBatcherFlushesIdleLanesBeforeClose(t *testing.T) {
+	t.Parallel()
 	policy := embeddings.WritebackFlushPolicy{Rows: 100, Bytes: 1 << 20, Idle: 10 * time.Millisecond}
 	queue := &recordingWritebackQueue{}
 	batcher := newCodeWritebackBatcher(context.Background(), queue, embeddings.CodeWritebackBatchConfig{
@@ -61,6 +62,7 @@ func (q *rejectingWritebackQueue) SubmitIntelEmbeddings(context.Context, map[str
 }
 
 func TestCodeWritebackBatcherRetainsFirstSubmissionError(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"item", "chunk", "intel"} {
 		t.Run(kind, func(t *testing.T) {
 			first := errors.New("first write failed")
@@ -111,6 +113,7 @@ func (q *capturingIntelWritebackQueue) SubmitIntelEmbeddings(_ context.Context, 
 }
 
 func TestCodeWritebackBatcherIntelDuplicatesKeepLatestOwnedVectorAndCountAllSubmissions(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "embed_code")
 	queue := &capturingIntelWritebackQueue{rows: make(chan map[string]embeddings.Embedding, 1)}

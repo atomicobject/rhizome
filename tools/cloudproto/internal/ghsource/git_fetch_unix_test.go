@@ -20,6 +20,7 @@ import (
 )
 
 func TestFetchWithLoopbackGitHTTPBackendAndZeroCredentialLeakage(t *testing.T) {
+	t.Parallel()
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git binary unavailable")
@@ -224,6 +225,7 @@ func TestFetchWithLoopbackGitHTTPBackendAndZeroCredentialLeakage(t *testing.T) {
 }
 
 func TestSlashBranchFetchAndStaticUserLinks(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary unavailable")
 	}

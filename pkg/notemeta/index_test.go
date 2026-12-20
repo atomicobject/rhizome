@@ -19,6 +19,7 @@ import (
 )
 
 func TestEnsureIndexed_PopulatesMetadataAndWikilinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "project.md"), []byte(`---
@@ -65,6 +66,7 @@ type: Decision
 }
 
 func TestEnsureIndexed_PopulatesMarkdownAndTypedNoteLinkEdges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "target.md"), []byte(`---
@@ -114,6 +116,7 @@ Wiki [[target|alias]] and md [target](target.md#heading) and ![](target.md)
 }
 
 func TestEnsureIndexed_DedupesNormalizedTags(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "example.md"), []byte(`---
@@ -135,6 +138,7 @@ tags: [Foo, foo]
 }
 
 func TestEnsureIndexed_ReadFailureDoesNotReplaceExistingMetadata(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -158,6 +162,7 @@ func TestEnsureIndexed_ReadFailureDoesNotReplaceExistingMetadata(t *testing.T) {
 }
 
 func TestSyncPaths_UpdatesTouchedPathsWithoutFullRebuild(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -218,6 +223,7 @@ func TestSyncPaths_UpdatesTouchedPathsWithoutFullRebuild(t *testing.T) {
 }
 
 func TestFragmentTargets_FullAndIncrementalProjectionConverge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	fullStore, err := sqlitefixture.Open(filepath.Join(root, "full.sqlite"))
@@ -264,6 +270,7 @@ func TestFragmentTargets_FullAndIncrementalProjectionConverge(t *testing.T) {
 }
 
 func TestSyncPaths_URIExtensionlessAmbiguityMatchesFreshSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
@@ -311,6 +318,7 @@ func TestSyncPaths_URIExtensionlessAmbiguityMatchesFreshSnapshot(t *testing.T) {
 }
 
 func TestSyncPaths_UsesIndexedPathsInsteadOfListingVault(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -348,6 +356,7 @@ func TestSyncPaths_UsesIndexedPathsInsteadOfListingVault(t *testing.T) {
 }
 
 func TestSyncPaths_NewTargetRebuildsPreviouslyUnresolvedInboundLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -378,6 +387,7 @@ func TestSyncPaths_NewTargetRebuildsPreviouslyUnresolvedInboundLinks(t *testing.
 }
 
 func TestSyncPaths_RenamedTargetRebuildsUnchangedInboundLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -406,6 +416,7 @@ func TestSyncPaths_RenamedTargetRebuildsUnchangedInboundLinks(t *testing.T) {
 }
 
 func TestSyncPaths_RemovedAliasRebuildsUnchangedInboundLinks(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, target string }{
 		{"removed key", "# Target\n"},
 		{"empty list", "---\naliases: []\n---\n# Target\n"},
@@ -445,6 +456,7 @@ func TestSyncPaths_RemovedAliasRebuildsUnchangedInboundLinks(t *testing.T) {
 }
 
 func TestSyncPaths_DeletedBasenameClaimantRebuildsUnchangedInboundLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -477,6 +489,7 @@ func TestSyncPaths_DeletedBasenameClaimantRebuildsUnchangedInboundLinks(t *testi
 }
 
 func TestBuildPathDeltaBootstrapTombstonesRowsWhileStateIsUnready(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -503,6 +516,7 @@ func TestBuildPathDeltaBootstrapTombstonesRowsWhileStateIsUnready(t *testing.T) 
 }
 
 func TestSyncPaths_AliasCollisionRefreshesUntouchedInboundLinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -539,6 +553,7 @@ func TestSyncPaths_AliasCollisionRefreshesUntouchedInboundLinks(t *testing.T) {
 }
 
 func TestSyncPaths_BasenameCollisionRefreshesUntouchedInboundLinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -588,6 +603,7 @@ func requireGraphEdgesMatchFreshSnapshot(t *testing.T, store *semdb.Store, vault
 }
 
 func TestMetadataStateReady_DoesNotDependOnCurrentFileContents(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -624,6 +640,7 @@ func TestMetadataStateReady_DoesNotDependOnCurrentFileContents(t *testing.T) {
 }
 
 func TestEnsureIndexed_RebuildsWhenFreshnessStateIsMaterializedIncompletely(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "a.md"), []byte("# A"), 0o644))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs", "playground"), 0o755))
@@ -665,6 +682,7 @@ func TestEnsureIndexed_RebuildsWhenFreshnessStateIsMaterializedIncompletely(t *t
 }
 
 func TestEnsureIndexed_RebuildsWhenMetadataIndexerVersionChanges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	content := `---
 name: Real Effort Title
@@ -809,6 +827,7 @@ func legacyMetadataStateHash(vaultDef obsidian.VaultDefinition, notesHash string
 }
 
 func TestBuildSnapshot_EmitsDisplayAliasWikilinkEdges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs", "specs", "product"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -840,6 +859,7 @@ aliases: [SPEC-001]
 }
 
 func TestBuildSnapshot_StoresLinkLabelAndLineOnCoarseEdge(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Project Larkspur.md"), []byte("# Project Larkspur\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "standup.md"), []byte(`---
@@ -873,6 +893,7 @@ Intro paragraph without links.
 }
 
 func TestBuildProjectionAliasCache_PreservesCandidateUnionAndEveryAliasClaimant(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCache([]string{"notes/a.md", "notes/b.md"})
 	cache = buildProjectionAliasCache(cache, map[string][]string{
 		"notes/a.md": {"SHARED", "A-ONLY"},
@@ -886,6 +907,7 @@ func TestBuildProjectionAliasCache_PreservesCandidateUnionAndEveryAliasClaimant(
 }
 
 func TestMetadataStateHash_IgnoresBasePathAndInvalidatesV15(t *testing.T) {
+	t.Parallel()
 	vaultA := obsidian.VaultDefinition{
 		Root:     filepath.Join(t.TempDir(), "vault-a"),
 		Includes: []string{"notes/**/*.md"},

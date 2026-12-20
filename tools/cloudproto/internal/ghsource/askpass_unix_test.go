@@ -11,6 +11,7 @@ import (
 )
 
 func TestAskPassPromptAllowlistAndBounds(t *testing.T) {
+	t.Parallel()
 	marker := "https://x-access-token@github.com"
 	for _, allowed := range []string{
 		"Password for 'https://x-access-token@github.com': ",

@@ -38,6 +38,7 @@ func (s *identifierBoundsStore) CurrentNotePropertyValues(ctx context.Context, p
 }
 
 func TestResolveIdentifierMissesUseBoundedCachedFieldReads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
  type ProductSpec @node(paths: ["specs/*.md"]) { id: ID! @field @identifier(preferred: true) }
@@ -68,6 +69,7 @@ func TestResolveIdentifierMissesUseBoundedCachedFieldReads(t *testing.T) {
 }
 
 func TestResolvePreferredIdentifiersIncludesEmbeddedCandidates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
  type ProductSpec @node(paths: ["specs/*.md"]) { id: ID! @field @identifier(preferred: true) }
@@ -89,6 +91,7 @@ func TestResolvePreferredIdentifiersIncludesEmbeddedCandidates(t *testing.T) {
 }
 
 func TestResolveBasenameIdentifierClaimBeyondFirstCandidatesIsAmbiguous(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { id: ID! @field @identifier(preferred: true) }`, "---\nid: UNIQUE\n---\n# Product\n")
 	for _, path := range []string{"specs/a.md", "specs/b.md", "specs/dupe.md"} {
@@ -110,6 +113,7 @@ func TestResolveBasenameIdentifierClaimBeyondFirstCandidatesIsAmbiguous(t *testi
 }
 
 func TestResolvePreferredIdentifierSpellingMatchesCommittedAndStaged(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, authored := range []string{"^SPEC-0001", "[[SPEC-0001]]", "[[SPEC-0001|Product display]]", "SPEC-0001|Product display"} {
 		t.Run(authored, func(t *testing.T) {

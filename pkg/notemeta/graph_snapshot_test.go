@@ -17,12 +17,14 @@ import (
 )
 
 func TestLoadReadyPersistedGraphSnapshotAllowsNilStore(t *testing.T) {
+	t.Parallel()
 	snapshot, err := LoadReadyPersistedGraphSnapshot(context.Background(), nil)
 	require.NoError(t, err)
 	require.Nil(t, snapshot)
 }
 
 func TestPersistedAndFilesystemGraphSnapshotsHaveAlgorithmParity(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "alpha.md"), []byte(`---
@@ -90,11 +92,13 @@ Beta links [[alpha]].
 }
 
 func TestPersistedGraphPathPreservesAuthoredExtensionCase(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, "notes/Decision.MD", persistedGraphPath("notes/Decision.MD"))
 	require.Equal(t, "", persistedGraphPath("../outside.md"))
 }
 
 func TestIndexerLoadPersistedGraphSnapshotRejectsStaleProjection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "source.md"), []byte("# Source\n"), 0o644))

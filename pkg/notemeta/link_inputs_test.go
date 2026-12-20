@@ -26,6 +26,7 @@ func (r *sourceReadCounter) GetContents(v obsidian.VaultDefinition, p string) (s
 }
 
 func TestNamespaceDeltaReadsOnlyChangedAndDependentSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)
@@ -52,6 +53,7 @@ func TestNamespaceDeltaReadsOnlyChangedAndDependentSources(t *testing.T) {
 }
 
 func TestBuildPathDeltaAndBaselineExposeAffectedLinkKeys(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.sqlite"))
 	require.NoError(t, err)

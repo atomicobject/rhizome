@@ -15,6 +15,7 @@ import (
 // A cancelled indexing job must stop embedding work where it is, not at the
 // end of the cycle (SPEC-0104 US3).
 func TestNoteSyncerSyncPathsStopsOnCancellation(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	notePath := "notes/cancelled.md"
 	sections := []codeanchor.IntelDocSection{{
@@ -49,6 +50,7 @@ func TestNoteSyncerSyncPathsStopsOnCancellation(t *testing.T) {
 }
 
 func TestCodeSyncerSyncStopsOnCancellation(t *testing.T) {
+	t.Parallel()
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	syncer := Syncer{Provider: provider}
 

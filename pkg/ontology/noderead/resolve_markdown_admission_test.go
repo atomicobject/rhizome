@@ -11,6 +11,7 @@ import (
 )
 
 func TestResolveMarkdownPreservesAdmissionAliasesAndAmbiguity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { summary: String }`, "---\naliases: [ALIAS]\n---\n# Product\n")
 	service := NewService(vault, &obsidian.Note{}, store, schema)
@@ -62,6 +63,7 @@ func TestResolveMarkdownPreservesAdmissionAliasesAndAmbiguity(t *testing.T) {
 }
 
 func TestResolveMarkdownRejectsAuthoredURIAndDriveNormalization(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { summary: String }`, "---\naliases: [ALIAS, 'mailto:ALIAS', 'custom+v1:ALIAS', 'C:ALIAS']\n---\n# Product\n")
 	service := NewService(vault, &obsidian.Note{}, store, schema)

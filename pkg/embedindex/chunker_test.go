@@ -9,6 +9,7 @@ import (
 )
 
 func TestBuildModuleChunk_SortsExports(t *testing.T) {
+	t.Parallel()
 	builder := ChunkBuilder{Budget: DefaultChunkBudget()}
 	anchors := []codeanchor.IntelAnchor{
 		{Symbol: "B"},
@@ -33,6 +34,7 @@ func TestBuildModuleChunk_SortsExports(t *testing.T) {
 }
 
 func TestBuildModuleChunk_IncludesCompactFieldSignals(t *testing.T) {
+	t.Parallel()
 	builder := ChunkBuilder{Budget: DefaultChunkBudget()}
 	anchors := []codeanchor.IntelAnchor{
 		{Kind: "field", Symbol: "zeta"},
@@ -54,6 +56,7 @@ func TestBuildModuleChunk_IncludesCompactFieldSignals(t *testing.T) {
 }
 
 func TestBuildModuleChunk_TruncatesFieldSignals(t *testing.T) {
+	t.Parallel()
 	builder := ChunkBuilder{Budget: DefaultChunkBudget()}
 	anchors := make([]codeanchor.IntelAnchor, 0, 45)
 	for i := 0; i < 45; i++ {
@@ -68,6 +71,7 @@ func TestBuildModuleChunk_TruncatesFieldSignals(t *testing.T) {
 }
 
 func TestBuildModuleChunk_DoesNotIncludeCallsInPrimaryChunk(t *testing.T) {
+	t.Parallel()
 	builder := ChunkBuilder{Budget: DefaultChunkBudget()}
 	anchors := []codeanchor.IntelAnchor{
 		{Kind: "module", Path: "pkg/foo.go", Calls: []string{"service.Search"}},
@@ -82,6 +86,7 @@ func TestBuildModuleChunk_DoesNotIncludeCallsInPrimaryChunk(t *testing.T) {
 }
 
 func TestBuildAnchorChunks_IncludesModuleDocAndInSpanRationale(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{Budget: DefaultChunkBudget()})
 	anchor := codeanchor.IntelAnchor{
 		Kind: "function", Lang: codeanchor.Lang("go"), Symbol: "Merge", FQN: "merge.Merge",

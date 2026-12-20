@@ -9,6 +9,7 @@ import (
 )
 
 func TestResolveURIProjectionLinkUsesURIComponentsAndDocumentBase(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCache([]string{
 		"reports/prototype.html",
 		"shared/detail.html",
@@ -30,6 +31,7 @@ func TestResolveURIProjectionLinkUsesURIComponentsAndDocumentBase(t *testing.T) 
 }
 
 func TestResolveURIProjectionLinkUsesCommonCandidatesForSuffixesAndAliases(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCacheWithAliases(
 		[]string{"notes/report.md", "notes/report.html", "notes/unique.html", "notes/other.html", "notes/spec.md"},
 		map[string][]string{
@@ -59,6 +61,7 @@ func TestResolveURIProjectionLinkUsesCommonCandidatesForSuffixesAndAliases(t *te
 }
 
 func TestResolveURIProjectionLinkTracksIncrementalExplicitPaths(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCache([]string{"notes/report.md"})
 	link := uriLink("report.html")
 
@@ -73,6 +76,7 @@ func TestResolveURIProjectionLinkTracksIncrementalExplicitPaths(t *testing.T) {
 }
 
 func TestResolveURIProjectionLinkHandlesFragmentOnlyExternalBaseAndSingleDecode(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCache([]string{"notes/source.html", "notes/target.html", "notes/space name.html", "notes/%20.html"})
 	fragment := noteformat.URIReferenceFact{Fragment: "only", Encoding: noteformat.URIEncodingPercent, FragmentRange: noteformat.OptionalSourceRange{Present: true}}
 	target, ok := ResolveURIProjectionLink(cache, "notes/source.html", nil, noteformat.UnresolvedAuthoredLinkFact{Resolution: noteformat.LinkResolutionURI, URI: &fragment})
@@ -104,6 +108,7 @@ func uriLink(target string) noteformat.UnresolvedAuthoredLinkFact {
 }
 
 func TestResolveURIProjectionLinkRejectsExternalAndTraversalReferences(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCache([]string{"target.html"})
 	for name, uri := range map[string]noteformat.URIReferenceFact{
 		"scheme":    {Scheme: "https", Authority: "example.test", Path: "/target.html", Encoding: noteformat.URIEncodingPercent},
@@ -119,6 +124,7 @@ func TestResolveURIProjectionLinkRejectsExternalAndTraversalReferences(t *testin
 }
 
 func TestResolveProjectedURILinkExplicitPathUsesPlatformCasing(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCache([]string{"Specs/Feature.MD"})
 	link := noteformat.UnresolvedAuthoredLinkFact{
 		Resolution: noteformat.LinkResolutionURI,
@@ -140,6 +146,7 @@ func TestResolveProjectedURILinkExplicitPathUsesPlatformCasing(t *testing.T) {
 }
 
 func TestRelativeProviderLinkCannotEscapeVaultThroughBasenameFallback(t *testing.T) {
+	t.Parallel()
 	cache := obsidian.BuildNotePathCache([]string{"outside.md", "notes/source.md"})
 	link := noteformat.UnresolvedAuthoredLinkFact{Resolution: noteformat.LinkResolutionRelativePath, Path: "../../outside.md", ResolverInput: "../../outside.md"}
 	_, ok := ResolveProjectedLink(cache, "notes/source.md", nil, link)

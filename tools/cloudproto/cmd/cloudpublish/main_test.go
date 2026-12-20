@@ -19,6 +19,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestCloudpublishWritesSealedArtifactsAndProbes(t *testing.T) {
+	t.Parallel()
 	cli := testcli.Resolve(t)
 	parent := t.TempDir()
 	outDir := filepath.Join(parent, "pub-alpha-r1")
@@ -111,6 +112,7 @@ func TestCloudpublishWritesSealedArtifactsAndProbes(t *testing.T) {
 }
 
 func TestCloudpublishValidatesArgsAndCleansUpOnFailure(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	for _, tc := range []struct {
 		name string

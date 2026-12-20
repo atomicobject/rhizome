@@ -16,6 +16,7 @@ import (
 )
 
 func TestDerivedCodeMetricsRetainReuseAndActualProviderWork(t *testing.T) {
+	t.Parallel()
 	c := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(t.Context(), c), "embed_code")
 	provider := &countingProvider{inner: embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})}
@@ -57,6 +58,7 @@ func TestDerivedCodeMetricsRetainReuseAndActualProviderWork(t *testing.T) {
 }
 
 func TestDerivedNoteMetricsRetainReuseAndActualProviderWork(t *testing.T) {
+	t.Parallel()
 	c := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(t.Context(), c), "embed_notes")
 	provider := &countingProvider{inner: embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})}
@@ -84,6 +86,7 @@ func TestDerivedNoteMetricsRetainReuseAndActualProviderWork(t *testing.T) {
 }
 
 func TestOntologyDerivedMetricsSeparatePlanningComputationAndPublication(t *testing.T) {
+	t.Parallel()
 	for _, route := range []string{"derived", "shared", "legacy"} {
 		t.Run(route, func(t *testing.T) {
 			c := indexingperf.New()
@@ -128,6 +131,7 @@ func TestOntologyDerivedMetricsSeparatePlanningComputationAndPublication(t *test
 }
 
 func TestOntologyDerivedFailedProviderDoesNotCountEmbeddedChunks(t *testing.T) {
+	t.Parallel()
 	c := indexingperf.New()
 	ctx := indexingperf.WithCollector(t.Context(), c)
 	syncer, store, _, projection := ontologyDiagnosticFixture(t, ctx)

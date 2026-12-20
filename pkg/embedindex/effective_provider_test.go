@@ -326,6 +326,7 @@ func TestSharedEmbeddingNodeDedupesIdenticalTextsInsideBatch(t *testing.T) {
 }
 
 func TestSharedEmbeddingNodeDispatchesAdaptiveFullScanFloor(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		floor int
@@ -349,6 +350,7 @@ func TestSharedEmbeddingNodeDispatchesAdaptiveFullScanFloor(t *testing.T) {
 }
 
 func TestSharedEmbeddingNodeTargetsOpenSlotsAfterWarmup(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		floor, cap int

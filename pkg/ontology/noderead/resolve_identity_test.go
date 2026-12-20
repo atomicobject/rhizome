@@ -12,6 +12,7 @@ import (
 )
 
 func TestResolveAuthoredWikilinksBeforeCanonicalPathReads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { summary: String }`, "# Product\n\n## Detail\n\nAcceptance body.\n\n^acceptance\n")
 	service := NewService(vault, &obsidian.Note{}, store, schema)
@@ -30,6 +31,7 @@ func TestResolveAuthoredWikilinksBeforeCanonicalPathReads(t *testing.T) {
 }
 
 func TestResolveBareNotePathHydratesSummaryRecordInOneCall(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
 type ReferenceDoc @node(paths: ["specs/*.md"]) {
@@ -54,6 +56,7 @@ summary: Indexed summary
 }
 
 func TestSummaryRecordCarriesIndexedIssueState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
 type ReferenceDoc @node(paths: ["specs/*.md"]) {
@@ -71,6 +74,7 @@ type ReferenceDoc @node(paths: ["specs/*.md"]) {
 }
 
 func TestRelativeWikilinksDoNotFallBackToAnotherDirectory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { summary: String }`, "# Product\n")
 	writeFixtureNote(t, vault.Path, "archive/product.md", "# Archived\n")
@@ -92,6 +96,7 @@ func TestRelativeWikilinksDoNotFallBackToAnotherDirectory(t *testing.T) {
 }
 
 func TestResolveOptionalLocatorsPreservesCatalogIdentityAndExplicitFixes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `
 type ProductSpec @node(paths: ["specs/product.md"]) {
@@ -136,6 +141,7 @@ type UserStory implements Section @node(locator: EMBEDDED) { summary: String @fi
 }
 
 func TestResolveOptionalLocatorsRetainsRootBasenameAmbiguity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct{ name, target, sibling, body string }{
 		{"root basename", "README.md", "nested/README.md", "# Root\n"},

@@ -352,6 +352,7 @@ func (f *particleFixture) sign(_ context.Context, d [32]byte) ([]byte, error) {
 }
 
 func TestParticleSettingsValidation(t *testing.T) {
+	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 
 	// Unset optional vars leave particle budget and rate limits disabled.
@@ -407,6 +408,7 @@ func TestParticleSettingsValidation(t *testing.T) {
 }
 
 func TestConcurrentParticleBudgetRaceAndIsolation(t *testing.T) {
+	t.Parallel()
 	// Two concurrent requests for Particle A compete for the last dollar (1.5x single-call cost).
 	// Exactly one succeeds before contacting provider; Particle B's budget is untouched.
 	sample := modelcall.Turn{Question: "Which?", Context: "private evidence"}
@@ -483,6 +485,7 @@ func TestConcurrentParticleBudgetRaceAndIsolation(t *testing.T) {
 }
 
 func TestConcurrentGlobalBudgetRaceAcrossParticles(t *testing.T) {
+	t.Parallel()
 	sample := modelcall.Turn{Question: "Which?", Context: "private evidence"}
 	cost := reserveCost(len(payload(sample)))
 	globalLimit := cost + cost/2 // only 1 call can succeed globally
@@ -537,6 +540,7 @@ func TestConcurrentGlobalBudgetRaceAcrossParticles(t *testing.T) {
 }
 
 func TestParticleRateLimitAtomicWindowAndIsolation(t *testing.T) {
+	t.Parallel()
 	sample := modelcall.Turn{Question: "Which?", Context: "private evidence"}
 	cost := reserveCost(len(payload(sample)))
 
@@ -612,6 +616,7 @@ func TestParticleRateLimitAtomicWindowAndIsolation(t *testing.T) {
 }
 
 func TestTimeoutRetryBlockedByOneUseNonceDespiteRemainingQuota(t *testing.T) {
+	t.Parallel()
 	sample := modelcall.Turn{Question: "Which?", Context: "private evidence"}
 	cost := reserveCost(len(payload(sample)))
 
@@ -685,6 +690,7 @@ func TestTimeoutRetryBlockedByOneUseNonceDespiteRemainingQuota(t *testing.T) {
 }
 
 func TestStackYAMLParametersEnvAndIAMSeparation(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("stack.yaml")
 	if err != nil {
 		t.Fatalf("read stack.yaml: %v", err)

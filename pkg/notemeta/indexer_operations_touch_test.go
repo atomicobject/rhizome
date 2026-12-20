@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildPathDeltaTouchOnlyDirtyPathsProduceSourceTouches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/source.md", "See [[target]].\n")

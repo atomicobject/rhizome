@@ -13,6 +13,7 @@ import (
 )
 
 func TestRunGuestE2EFlagValidation(t *testing.T) {
+	t.Parallel()
 	issuerPub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +54,7 @@ func TestRunGuestE2EFlagValidation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			var out bytes.Buffer
 			err := runGuest(context.Background(), tc.args, bytes.NewReader(nil), &out, guestOptions{
 				verifyScratch: func(string) error { return nil },

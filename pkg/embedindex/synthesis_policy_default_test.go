@@ -10,12 +10,14 @@ import (
 )
 
 func TestMeaningfulStringLiterals_BoundsCandidateScan(t *testing.T) {
+	t.Parallel()
 	span := strings.Repeat(`"x" `, namedSignalsMaxCount) + `"TARGET_SIGNAL"`
 
 	require.Empty(t, meaningfulStringLiterals(span), "named signals are best-effort and must not scan unbounded module text")
 }
 
 func TestDefaultSynthesisPolicy_FunctionShortNoDocIncludesBody(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{
 		Budget:          ChunkBudget{TargetChars: 1500, MaxChars: 2800, Overlap: 300},
 		MaxPrimaryChars: 2000,
@@ -46,6 +48,7 @@ func TestDefaultSynthesisPolicy_FunctionShortNoDocIncludesBody(t *testing.T) {
 }
 
 func TestDefaultSynthesisPolicy_DocumentedFunctionOmitsBody(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{
 		Budget:          ChunkBudget{TargetChars: 1500, MaxChars: 2800, Overlap: 300},
 		MaxPrimaryChars: 2000,
@@ -80,6 +83,7 @@ func TestDefaultSynthesisPolicy_DocumentedFunctionOmitsBody(t *testing.T) {
 }
 
 func TestDefaultSynthesisPolicy_DocumentedFunctionIncludesImplementationSignals(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{
 		Budget:          ChunkBudget{TargetChars: 1500, MaxChars: 2800, Overlap: 300},
 		MaxPrimaryChars: 2000,
@@ -114,6 +118,7 @@ func TestDefaultSynthesisPolicy_DocumentedFunctionIncludesImplementationSignals(
 }
 
 func TestDefaultSynthesisPolicy_UsesAnchorRelatedDocsWhenTitlesOmitted(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{
 		Budget: ChunkBudget{TargetChars: 1500, MaxChars: 2800, Overlap: 300},
 	})
@@ -138,6 +143,7 @@ func TestDefaultSynthesisPolicy_UsesAnchorRelatedDocsWhenTitlesOmitted(t *testin
 }
 
 func TestDefaultSynthesisPolicy_AddsBoundedDeterministicSurfaceLabels(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{Budget: DefaultChunkBudget()})
 	anchor := codeanchor.IntelAnchor{
 		AnchorID: "a1", Lang: codeanchor.LangGo, Kind: "handler",
@@ -152,6 +158,7 @@ func TestDefaultSynthesisPolicy_AddsBoundedDeterministicSurfaceLabels(t *testing
 }
 
 func TestDefaultSynthesisPolicy_DropsEnrichmentBeforeAuthoredContentAtBudget(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{
 		Budget: ChunkBudget{TargetChars: 180, MaxChars: 220},
 	})
@@ -172,6 +179,7 @@ func TestDefaultSynthesisPolicy_DropsEnrichmentBeforeAuthoredContentAtBudget(t *
 }
 
 func TestBuildAnchorChunksIncludesModuleAndRationaleProse(t *testing.T) {
+	t.Parallel()
 	policy := DefaultSynthesisPolicy(PolicyOptions{
 		Budget:          ChunkBudget{TargetChars: 1500, MaxChars: 2800, Overlap: 300},
 		MaxPrimaryChars: 2000,

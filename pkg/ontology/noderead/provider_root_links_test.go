@@ -14,6 +14,7 @@ import (
 )
 
 func TestMarkdownRootProjectionRetainsAuthoritativeProviderLinks(t *testing.T) {
+	t.Parallel()
 	for _, order := range []string{"root first", "section first"} {
 		for _, links := range []string{"provider replacement", "authoritative empty"} {
 			t.Run(order+"/"+links, func(t *testing.T) {

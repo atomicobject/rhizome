@@ -182,6 +182,16 @@ func waitSignal(t *testing.T, ch <-chan struct{}, label string) {
 	}
 }
 
+func waitWriteIdle(t *testing.T, c *Client) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := c.acquireWrite(ctx); err != nil {
+		t.Fatalf("wait for request write to finish: %v", err)
+	}
+	c.releaseWrite()
+}
+
 func TestBlockedRequestWriteDeadlineLogoutAndAmbiguousWrite(t *testing.T) {
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha")}
@@ -359,6 +369,7 @@ func TestBlockedCancelWriteFencesStreamAndWakesConcurrentPeers(t *testing.T) {
 		peer2Err <- err
 	}()
 	waitSignal(t, seq2Entered, "guest received seq 2")
+	waitWriteIdle(t, c)
 
 	// Block mid-frame on the upcoming cancel write (accept 4-byte header, then stall).
 	cancelBlocked, _ := stream.armBlock(4, false)
@@ -445,6 +456,7 @@ func TestBlockedWriteLockBoundsCancelPeerAndPreservesHealthySession(t *testing.T
 			peer1Err <- err
 		}()
 		waitSignal(t, seq1Entered, "guest received seq 1")
+		waitWriteIdle(t, c)
 
 		// Peer 2 stalls holding writeSem with a long deadline.
 		writeBlocked, _ := stream.armBlock(0, false)
@@ -531,6 +543,7 @@ func TestBlockedWriteLockBoundsCancelPeerAndPreservesHealthySession(t *testing.T
 			peer1Err <- err
 		}()
 		waitSignal(t, seq1Entered, "real guest received seq 1")
+		waitWriteIdle(t, c)
 
 		// Pause writes temporarily (healthy slow writer, not a dead transport).
 		writePaused, releaseWrite := stream.armBlock(0, false)
@@ -626,6 +639,7 @@ func TestBlockedWriteLockBoundsCancelPeerAndPreservesHealthySession(t *testing.T
 			ncErr <- err
 		}()
 		waitSignal(t, normalCancelStarted, "normal cancel request entered guest")
+		waitWriteIdle(t, c)
 		ncCancel()
 		if err := waitErr(t, ncErr, "normal cancel request"); !errors.Is(err, ErrCancelled) || errors.Is(err, hosted.ErrDisconnected) {
 			t.Fatalf("normal cancel: got %v, want ErrCancelled without ErrDisconnected", err)
@@ -714,6 +728,7 @@ func TestModelTurnBlockedWriteAndCancelRetireLease(t *testing.T) {
 			turnErr <- err
 		}()
 		waitSignal(t, turnEntered, "model turn entered guest")
+		waitWriteIdle(t, c)
 
 		cancelBlocked, _ := stream.armBlock(0, false)
 		logout()
@@ -793,6 +808,7 @@ func TestCloseUnblocksBlockedCancelAndWaitingPeersImmediately(t *testing.T) {
 		peer1Err <- err
 	}()
 	waitSignal(t, seq1Entered, "guest received seq 1")
+	waitWriteIdle(t, c)
 
 	cancelBlocked, _ := stream.armBlock(0, false)
 	cancel1()

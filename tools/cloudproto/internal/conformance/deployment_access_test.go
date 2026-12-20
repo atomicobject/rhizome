@@ -15,6 +15,7 @@ import (
 // maps DeploymentAccess.tla onto PublisherService, ReleaseAuthority,
 // PolicyService, Router, and KeyIssuer.
 func TestConformance_DeploymentAccess_SeparatedApprovalBindingsAndLiveCapabilities(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := newFakeClock(time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC))
 

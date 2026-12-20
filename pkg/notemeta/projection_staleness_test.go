@@ -11,6 +11,7 @@ import (
 )
 
 func TestIndexerProjectionRowsStaleRetriesOnlyProjectableOrInvalidSources(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		path     string

@@ -15,6 +15,7 @@ import (
 )
 
 func TestPreservationMatrixOverlappingUnrelatedRewriteAndRestart(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	cases := []struct {
 		scenario       string
@@ -35,6 +36,7 @@ func TestPreservationMatrixOverlappingUnrelatedRewriteAndRestart(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.scenario, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			h := newHarness(t)
 			c1 := h.commitFiles(map[string][]byte{
@@ -188,6 +190,7 @@ func TestPreservationMatrixOverlappingUnrelatedRewriteAndRestart(t *testing.T) {
 }
 
 func TestCRLFConversionGitattributesAndAutocrlf(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 
@@ -268,6 +271,7 @@ func TestCRLFConversionGitattributesAndAutocrlf(t *testing.T) {
 }
 
 func TestWR08GitattributesInterruptedMergeAndMissingBaseline(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 
@@ -426,6 +430,7 @@ func TestWR08GitattributesInterruptedMergeAndMissingBaseline(t *testing.T) {
 }
 
 func TestUnbornBranchRefusesIgnoredCollision(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -454,6 +459,7 @@ func TestUnbornBranchRefusesIgnoredCollision(t *testing.T) {
 }
 
 func TestSoleWriterLockRefusesInPlaceUpdates(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -509,6 +515,7 @@ func TestSoleWriterLockRefusesInPlaceUpdates(t *testing.T) {
 }
 
 func TestCompetingEditsDuringFastForward(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 
