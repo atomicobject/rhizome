@@ -1130,6 +1130,7 @@ export function OntologyNotePane({
     navigation,
     active,
     resident: bodyResident,
+    mounted: hasReadableContent,
     containerRef: scrollRef,
   });
 
