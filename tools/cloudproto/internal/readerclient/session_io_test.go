@@ -639,6 +639,7 @@ func TestBlockedWriteLockBoundsCancelPeerAndPreservesHealthySession(t *testing.T
 			ncErr <- err
 		}()
 		waitSignal(t, normalCancelStarted, "normal cancel request entered guest")
+		waitWriteIdle(t, c, "normal cancel request write")
 		ncCancel()
 		if err := waitErr(t, ncErr, "normal cancel request"); !errors.Is(err, ErrCancelled) || errors.Is(err, hosted.ErrDisconnected) {
 			t.Fatalf("normal cancel: got %v, want ErrCancelled without ErrDisconnected", err)
@@ -727,6 +728,7 @@ func TestModelTurnBlockedWriteAndCancelRetireLease(t *testing.T) {
 			turnErr <- err
 		}()
 		waitSignal(t, turnEntered, "model turn entered guest")
+		waitWriteIdle(t, c, "model turn write")
 
 		cancelBlocked, _ := stream.armBlock(0, false)
 		logout()
