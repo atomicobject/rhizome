@@ -94,9 +94,13 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 	ctx = indexingperf.WithOp(ctx, "intel.apply_ownership_transition")
 	result := OwnershipTransitionResult{}
 	err = s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		if len(normalized) == 1 && normalized[0].RefreshInPlace {
+		if len(normalized) > 0 && normalized[0].RefreshInPlace {
 			var err error
-			result, err = beginOwnershipNoteRefreshTx(ctx, tx, normalized[0])
+			result, err = beginOwnershipNoteRefreshTx(ctx, tx, normalized)
+			return err
+		}
+		cp, err := captureReadinessCheckpointTx(ctx, tx)
+		if err != nil {
 			return err
 		}
 		batch, err := ownershipEffectiveTransitionsTx(ctx, tx, normalized)
@@ -107,7 +111,10 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 		if len(batch.transitionedPaths) == 0 {
 			return nil
 		}
-		if err := s.retireOwnershipBatchTx(ctx, tx, batch, &result); err != nil {
+		if err := recordPendingPriorStateTx(ctx, tx, &cp, batch.transitionedPaths); err != nil {
+			return err
+		}
+		if err := s.retireOwnershipBatchTx(ctx, tx, batch, &result, &cp); err != nil {
 			return err
 		}
 		if err := upsertOwnershipNoteSourcesTx(ctx, tx, batch.sources); err != nil {
@@ -133,6 +140,10 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 			return err
 		}
 		result.ReconciliationGeneration = generation
+		if cp.Valid {
+			cp.ReconciliationGeneration = generation
+			return writeOntologyReadinessCheckpointTx(ctx, tx, cp)
+		}
 		return nil
 	})
 	if err != nil {
@@ -143,7 +154,7 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 	return result, nil
 }
 
-func (s *Store) retireOwnershipBatchTx(ctx context.Context, tx *sql.Tx, batch ownershipBatch, result *OwnershipTransitionResult) error {
+func (s *Store) retireOwnershipBatchTx(ctx context.Context, tx *sql.Tx, batch ownershipBatch, result *OwnershipTransitionResult, cp *OntologyReadinessCheckpoint) error {
 	if len(batch.retirePaths) == 0 {
 		return nil
 	}
@@ -152,6 +163,9 @@ func (s *Store) retireOwnershipBatchTx(ctx context.Context, tx *sql.Tx, batch ow
 		return err
 	}
 	result.AffectedSourcePaths = filterTransitionedSourcePaths(sources, batch.retirePaths)
+	if err := recordOwnershipRetirePendingTx(ctx, tx, cp, batch.retirePaths, result.AffectedSourcePaths); err != nil {
+		return err
+	}
 	if err := invalidateOntologyNoteStatesTx(ctx, tx, result.AffectedSourcePaths); err != nil {
 		return err
 	}
@@ -246,6 +260,9 @@ func normalizeOwnershipTransitions(transitions []OwnershipTransition) ([]Ownersh
 	if len(transitions) == 0 {
 		return nil, nil
 	}
+	if err := validateRefreshInPlaceBatch(transitions); err != nil {
+		return nil, err
+	}
 	out := make([]OwnershipTransition, 0, len(transitions))
 	seen := make(map[string]struct{}, len(transitions))
 	for _, transition := range transitions {
@@ -262,9 +279,9 @@ func normalizeOwnershipTransitions(transitions []OwnershipTransition) ([]Ownersh
 			transition.Note == nil || (transition.Note.Status != NoteProjectionStatusCurrent && transition.Note.Status != NoteProjectionStatusStale)) {
 			return nil, fmt.Errorf("in-place projection upgrade for %q requires a current or stale note without refresh", path)
 		}
-		if transition.RefreshInPlace && (len(transitions) != 1 || transition.Target != OwnershipTargetNote ||
+		if transition.RefreshInPlace && (transition.Target != OwnershipTargetNote ||
 			transition.Note == nil || transition.Note.Status != NoteProjectionStatusCurrent) {
-			return nil, fmt.Errorf("in-place refresh requires one prepared current note")
+			return nil, fmt.Errorf("in-place refresh requires prepared current notes")
 		}
 		switch transition.Target {
 		case OwnershipTargetNote:
@@ -436,54 +453,4 @@ func (s *Store) deleteOwnershipOntologyForPathsTx(ctx context.Context, tx *sql.T
 		return err
 	}
 	return deleteOntologyForPathsTx(ctx, tx, paths, true)
-}
-
-func deleteOwnershipLinksTx(ctx context.Context, tx *sql.Tx, paths []string) error {
-	if err := deleteDocLinksAndInputsBySrcPathsTx(ctx, tx, paths); err != nil {
-		return err
-	}
-	for _, column := range []string{"src_path", "dst_path"} {
-		if err := deleteOwnershipRowsByTextIDsTx(ctx, tx, "graph_doc_edges", column, "", paths); err != nil {
-			return err
-		}
-	}
-	if err := deleteOwnershipRowsByTextIDsTx(ctx, tx, "graph_doc_scores", "doc_path", "", paths); err != nil {
-		return err
-	}
-	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "doc_links", "dst_path", "dst_kind = 'note'", paths)
-}
-
-func deleteDocLinksToAnchorIDsTx(ctx context.Context, tx *sql.Tx, anchorIDs []string) error {
-	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "doc_links", "dst_id", "dst_kind = 'anchor'", anchorIDs)
-}
-
-func deleteGraphAnchorScoresTx(ctx context.Context, tx *sql.Tx, anchorIDs []string) error {
-	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "graph_anchor_scores", "anchor_id", "", anchorIDs)
-}
-
-func deleteOwnershipRowsByTextIDsTx(ctx context.Context, tx *sql.Tx, table, column, predicate string, ids []string) error {
-	for batch := range slices.Chunk(ids, 400) {
-		holders, args := placeholders(batch)
-		query := fmt.Sprintf("DELETE FROM %s WHERE %s IN (%s)", table, column, holders)
-		if predicate != "" {
-			query += " AND " + predicate
-		}
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func selectOntologyNodeRowIDsByPathsTx(ctx context.Context, tx *sql.Tx, paths []string) ([]int64, error) {
-	var out []int64
-	err := queryPathBatches(ctx, tx, paths, `SELECT id FROM ontology_nodes WHERE note_path IN (%s)`, func(rows *sql.Rows) error {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return err
-		}
-		out = append(out, id)
-		return nil
-	})
-	return out, err
 }

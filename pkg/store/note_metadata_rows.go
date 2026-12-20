@@ -228,6 +228,15 @@ func (s *Store) StampNoteIndexerVersion(ctx context.Context, paths []string, ver
 		return nil
 	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		cp, err := captureActiveCheckpointOnlyTx(ctx, tx, -1)
+		if err != nil {
+			return err
+		}
+		if cp.Valid {
+			if err := recordPendingPriorStateTx(ctx, tx, &cp, paths); err != nil {
+				return err
+			}
+		}
 		const batchSize = 400
 		for start := 0; start < len(paths); start += batchSize {
 			end := min(start+batchSize, len(paths))
@@ -245,6 +254,9 @@ func (s *Store) StampNoteIndexerVersion(ctx context.Context, paths []string, ver
 			), args...); err != nil {
 				return err
 			}
+		}
+		if cp.Valid {
+			return writeOntologyReadinessCheckpointTx(ctx, tx, cp)
 		}
 		return nil
 	})

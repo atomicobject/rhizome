@@ -1,6 +1,7 @@
 package ontology
 
 import (
+	"encoding/json"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -22,6 +23,99 @@ func retainPaths(paths, allowed []string) []string {
 		}
 	}
 	return retained
+}
+
+func mergeIncrementalOntologyIssues(
+	checkpoint semdb.OntologyReadinessCheckpoint,
+	rows map[string]semdb.OntologyNoteAssessmentRow,
+	decoded map[string]*NoteAssessment,
+	replacing map[string]struct{},
+	deleted []string,
+	rebuilt []ValidationIssue,
+) ([]ValidationIssue, bool, error) {
+	var baseIssues []ValidationIssue
+	if strings.TrimSpace(checkpoint.SchemaState.ErrorJSON) != "" {
+		if err := json.Unmarshal([]byte(checkpoint.SchemaState.ErrorJSON), &baseIssues); err != nil {
+			return nil, false, err
+		}
+	}
+	touched := make(map[string]struct{}, len(replacing)+len(deleted))
+	for p := range replacing {
+		touched[p] = struct{}{}
+	}
+	for _, p := range deleted {
+		touched[p] = struct{}{}
+	}
+	priorIssues := make([]ValidationIssue, 0)
+	for p := range touched {
+		if entry, inPending := checkpoint.Pending[p]; inPending {
+			if strings.TrimSpace(entry.PriorAssessmentJSON) == "" {
+				continue
+			}
+			parsed, err := AssessmentFromJSON(entry.PriorAssessmentJSON)
+			if err != nil || parsed == nil {
+				return nil, false, err
+			}
+			priorIssues = append(priorIssues, parsed.Issues...)
+			continue
+		}
+		assessment := decoded[p]
+		if assessment == nil {
+			row, ok := rows[p]
+			if !ok || !row.HasIssues {
+				continue
+			}
+			var err error
+			assessment, err = AssessmentFromJSON(row.AssessmentJSON)
+			if err != nil {
+				return nil, false, err
+			}
+		}
+		if assessment != nil {
+			priorIssues = append(priorIssues, assessment.Issues...)
+		}
+	}
+	remaining, ok := subtractValidationIssues(baseIssues, priorIssues)
+	if !ok {
+		return nil, false, nil
+	}
+	remaining = append(remaining, rebuilt...)
+	sortValidationIssues(remaining)
+	return remaining, true, nil
+}
+
+func subtractValidationIssues(base, remove []ValidationIssue) ([]ValidationIssue, bool) {
+	if len(remove) == 0 {
+		out := append([]ValidationIssue(nil), base...)
+		return out, true
+	}
+	counts := make(map[string]int, len(remove))
+	for _, issue := range remove {
+		raw, err := json.Marshal(issue)
+		if err != nil {
+			return nil, false
+		}
+		counts[string(raw)]++
+	}
+	out := make([]ValidationIssue, 0, len(base))
+	matched := 0
+	for _, issue := range base {
+		raw, err := json.Marshal(issue)
+		if err != nil {
+			return nil, false
+		}
+		key := string(raw)
+		if counts[key] > 0 {
+			counts[key]--
+			matched++
+			continue
+		}
+		out = append(out, issue)
+	}
+	if matched != len(remove) {
+		return nil, false
+	}
+	return out, true
 }
 
 func mergeCurrentOntologyIssues(paths []string, rows map[string]semdb.OntologyNoteAssessmentRow, decoded map[string]*NoteAssessment, replacing map[string]struct{}, rebuilt []ValidationIssue, fullRebuild bool) ([]ValidationIssue, error) {
