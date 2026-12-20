@@ -118,10 +118,11 @@ type FieldPredicate struct {
 }
 
 type FieldSort struct {
-	FieldName string
-	ValueKind string
-	Desc      bool
-	NullsLast bool
+	FieldName             string
+	ValueKind             string
+	Desc                  bool
+	NullsLast             bool
+	ResidualNoteUpdatedAt bool
 }
 
 type NodeQueryPlan struct {

@@ -114,6 +114,8 @@ The SQLite foundation under the unified `.rhizome/db.sqlite` code index and the 
 
 - **Configured opens declare authority.** `indexstore.Options.Access` is required. `ReadOnly` uses the existing validated schema proof and a SQLite read-only connection; it cannot create, migrate, repair, or choose a writer lock. Indexing and maintenance callers explicitly request `ReadWrite`.
 
+- **Page-first view queries share one read-only snapshot without schema changes.** `Store.WithOntologyViewRead` (`pkg/store/ontology_view_plan.go`, `ontology_view_aggregates.go`, `ontology_view_props.go`, `ontology_view_facets.go`, `ontology_view_page.go`) runs `ViewPlanReader` queries in one `ReadOnly: true` transaction against existing indexes (`idx_ontology_node_field_values_norm`, `idx_note_property_values_note`, `idx_ontology_nodes_type`, `idx_ontology_nodes_note_path`), relying on the catalog invariant that null/object/array placeholder rows store empty `value_norm`. Over-cap `MatchedSummary` queries stop at `capLimit` before probing `ontology_note_assessments`, `GroupCounts` enforces `MaxBuckets` early via bounded distinct probes, `PageNodes` preserves exact case-sensitive `value_text` bucket membership and `COALESCE(nm.mtime, 0)` `updatedAt` ordering, and `OntologyViewEditCandidates` checks `note_metadata_state.ready` inside a read-only transaction.
+
 ## Must-dos when changing this subsystem
 
 - Route every new durable write through the existing lane: inside indexing, add a `Submit*` + handler on `indexwriter.Writer`; inside a store, wrap with `withWrite`/`withWriteTx` so the shared mutex and retry/backoff apply. Never call `db.Exec` for writes from new code paths.

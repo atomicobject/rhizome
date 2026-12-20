@@ -257,7 +257,18 @@ func hydrateRelationStatuses(ctx context.Context, scope *noderead.Scope, schema 
 	if len(refs) == 0 {
 		return rows, nil
 	}
-	records, err := scope.Hydrate(ctx, refs, noderead.HydrateOptions{Profile: noderead.HydrateSummary})
+	lcProps, lcCatalog, anyLifecycle := schemaLifecycleHydrateMask(schema)
+	if !anyLifecycle {
+		return rows, nil
+	}
+	records, err := scope.Hydrate(ctx, refs, noderead.HydrateOptions{
+		Profile: noderead.HydrateSummary,
+		NoteFields: &noderead.NoteHydrateFields{
+			NeedTypes:      true,
+			OnlyProperties: lcProps,
+			CatalogFields:  lcCatalog,
+		},
+	})
 	if err != nil {
 		return rows, err
 	}
@@ -285,6 +296,35 @@ func hydrateRelationStatuses(ctx context.Context, scope *noderead.Scope, schema 
 		out[i].RelationValues = next
 	}
 	return out, nil
+}
+
+func schemaLifecycleHydrateMask(schema *ontoschema.Schema) ([]string, []string, bool) {
+	if schema == nil {
+		return nil, nil, false
+	}
+	var props, catalog []string
+	anyLifecycle := false
+	for name, nt := range schema.Types {
+		if nt == nil {
+			continue
+		}
+		profile, ok := subjectProfile(schema, name)
+		if !ok || profile.LifecycleField == "" {
+			continue
+		}
+		f := nt.ByName[profile.LifecycleField]
+		if f == nil {
+			continue
+		}
+		anyLifecycle = true
+		if f.SourcePath != "" {
+			catalog = append(catalog, f.Name)
+		} else {
+			props = append(props, ontoschema.FieldSourceNames(f)...)
+			props = append(props, f.Name)
+		}
+	}
+	return props, catalog, anyLifecycle
 }
 
 // recordStatus returns a record's lifecycle value from its type's profile,

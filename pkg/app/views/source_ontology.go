@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/diag"
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 )
@@ -19,17 +21,37 @@ const (
 	maxSourceCap     = 50000
 )
 
+type preboundRuntimeFilters struct {
+	req      ExecuteRequest
+	warnings []diag.Warning
+}
+
 type defaultSourceResolver struct {
 	opts               ServiceOptions
 	linkTargetResolver *pushdown.CatalogLinkResolver
+	prePlanMeta        readmodel.ViewSnapshotMeta
+	hasPrePlanMeta     bool
 }
 
 func (r defaultSourceResolver) ResolveSource(ctx context.Context, view viewconfig.ViewDefinition, req ExecuteRequest) (SourceResult, error) {
+	return r.resolveSourceWithBindings(ctx, view, req, nil)
+}
+
+func (r defaultSourceResolver) resolveSourceWithBindings(ctx context.Context, view viewconfig.ViewDefinition, req ExecuteRequest, prebound *preboundRuntimeFilters) (SourceResult, error) {
 	r.linkTargetResolver = pushdown.NewCatalogLinkResolver(r.opts.Schema, r.opts.Store)
 	if err := r.filterFieldError(view, req.Filters); err != nil {
 		return SourceResult{}, err
 	}
-	req, bindingWarnings := r.bindRuntimeFilterValues(ctx, req)
+	if len(req.Filters) > 0 && (view.SourceSpec.Kind == viewconfig.SourceKindOntologyType || view.SourceSpec.Kind == viewconfig.SourceKindOntologyInterface) {
+		r.prePlanMeta, r.hasPrePlanMeta = r.readSnapshotMeta(ctx)
+	}
+	var bindingWarnings []diag.Warning
+	if prebound != nil {
+		req = prebound.req
+		bindingWarnings = prebound.warnings
+	} else {
+		req, bindingWarnings = r.bindRuntimeFilterValues(ctx, req)
+	}
 	scope := r.nodeReadScope()
 	if len(bindingWarnings) > 0 {
 		return SourceResult{ConstraintPlan: true, Rows: []TableRow{}, Warnings: bindingWarnings, Capabilities: r.ontologyEditCapabilities(ctx, scope, view), relationScope: scope}, nil
@@ -130,6 +152,7 @@ func (r defaultSourceResolver) resolveOntologyInterfaceSource(ctx context.Contex
 	typeNames := r.sourceTypeNames(view)
 	capPolicy := sourceCapPolicy(view, req)
 	limit := capPolicy.Limit
+	beforeMeta, hasBefore := r.snapshotMetaBeforePlan(ctx)
 	typePlans := make(map[string]SourceResult, len(typeNames))
 	plan := SourceResult{ConstraintPlan: true, ResidualConstraints: SourceConstraints{Search: req.Search, Page: req.Page}}
 	plan.Warnings = append(plan.Warnings, r.interfacePartialFieldWarnings(ctx, typeNames, req)...)
@@ -175,6 +198,11 @@ func (r defaultSourceResolver) resolveOntologyInterfaceSource(ctx context.Contex
 		plan.Plan.CandidateCount = len(result.Items)
 		plan.Plan.CapPolicy = capPolicy
 		plan.Plan.SourceCompleteness = sourceCompletenessForCountAndWarnings(len(result.Items), limit, plan.Warnings)
+		if hasBefore && plan.Plan.SourceCompleteness == SourceComplete {
+			if afterMeta, hasAfter := r.readSnapshotMeta(ctx); hasAfter && afterMeta == beforeMeta {
+				plan.SourceFingerprint = fingerprintIndexedSource(view, typePlan.indexedPredicates, beforeMeta, len(rows))
+			}
+		}
 		return plan, nil
 	}
 	seen := map[string]struct{}{}
@@ -224,6 +252,11 @@ func (r defaultSourceResolver) resolveOntologyInterfaceSource(ctx context.Contex
 	plan.Plan.CandidateCount = len(rows)
 	plan.Plan.CapPolicy = capPolicy
 	plan.Plan.SourceCompleteness = sourceCompletenessForCountAndWarnings(len(rows), limit, plan.Warnings)
+	if hasBefore && plan.Plan.SourceCompleteness == SourceComplete && equivalentInterfacePlans(typeNames, typePlans) && len(typeNames) > 0 {
+		if afterMeta, hasAfter := r.readSnapshotMeta(ctx); hasAfter && afterMeta == beforeMeta {
+			plan.SourceFingerprint = fingerprintIndexedSource(view, typePlans[typeNames[0]].indexedPredicates, beforeMeta, len(rows))
+		}
+	}
 	return plan, nil
 }
 func equivalentInterfacePlans(typeNames []string, plans map[string]SourceResult) bool {
@@ -252,6 +285,7 @@ func (r defaultSourceResolver) resolveIndexedEmbeddedOntologySource(ctx context.
 	}
 	capPolicy := sourceCapPolicy(view, req)
 	limit := capPolicy.Limit
+	beforeMeta, hasBefore := r.snapshotMetaBeforePlan(ctx)
 	plan := r.planIndexedEmbeddedViewConstraints(ctx, noteType, req)
 	plan.Warnings = append(plan.Warnings, plan.indexedWarnings...)
 	result, err := scope.TypeInstances(ctx, noderead.TypeInstancesRequest{TypeName: typeName, Limit: limit, Predicates: plan.indexedPredicates, Sort: plan.indexedSort})
@@ -286,7 +320,38 @@ func (r defaultSourceResolver) resolveIndexedEmbeddedOntologySource(ctx context.
 	plan.Plan.CandidateCount = len(rows)
 	plan.Plan.CapPolicy = capPolicy
 	plan.Plan.SourceCompleteness = sourceCompletenessForCountAndWarnings(len(rows), limit, plan.Warnings)
+	if hasBefore && plan.Plan.SourceCompleteness == SourceComplete {
+		if afterMeta, hasAfter := r.readSnapshotMeta(ctx); hasAfter && afterMeta == beforeMeta {
+			plan.SourceFingerprint = fingerprintIndexedSource(view, plan.indexedPredicates, beforeMeta, len(rows))
+		}
+	}
 	return plan, true, nil
+}
+
+func (r defaultSourceResolver) snapshotMetaBeforePlan(ctx context.Context) (readmodel.ViewSnapshotMeta, bool) {
+	if r.hasPrePlanMeta {
+		return r.prePlanMeta, true
+	}
+	return r.readSnapshotMeta(ctx)
+}
+
+func (r defaultSourceResolver) readSnapshotMeta(ctx context.Context) (readmodel.ViewSnapshotMeta, bool) {
+	if r.opts.ReadOverlay != nil || r.opts.Schema == nil || strings.TrimSpace(r.opts.Schema.Hash) == "" {
+		return readmodel.ViewSnapshotMeta{}, false
+	}
+	viewStore, ok := r.opts.Store.(readmodel.ViewPlanStore)
+	if !ok {
+		return readmodel.ViewSnapshotMeta{}, false
+	}
+	var meta readmodel.ViewSnapshotMeta
+	if err := viewStore.WithOntologyViewRead(ctx, func(reader readmodel.ViewPlanReader) error {
+		var err error
+		meta, err = reader.SnapshotMeta(ctx, r.opts.Schema.Hash, ontology.OntologyMaterializationVersion)
+		return err
+	}); err != nil || !meta.SummaryReady {
+		return readmodel.ViewSnapshotMeta{}, false
+	}
+	return meta, true
 }
 
 func (r defaultSourceResolver) sourceTypeNames(view viewconfig.ViewDefinition) []string {

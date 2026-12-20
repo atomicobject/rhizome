@@ -86,11 +86,19 @@ test("a request button is the kit's chat button, and copies its request", async 
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\/ao-kb:/);
 });
 
-test("narrow frames do not scroll sideways: a narrow window, the chat pane, and the panel", async ({
-  page,
-}) => {
+// Every Knowledge Base page plus a record page, checked at each width. Each width is its own
+// test so the two passes do not share one test timeout.
+const narrowPages = () => {
   const recordPage = record(fixture().claim.path);
-  const pages = [HOME, ...AREAS.map((a) => area(a.view)), list("assertion"), recordPage];
+
+  return {
+    recordPage,
+    pages: [HOME, ...AREAS.map((a) => area(a.view)), list("assertion"), recordPage],
+  };
+};
+
+test("narrow frames do not scroll sideways in a narrow window", async ({ page }) => {
+  const { pages } = narrowPages();
 
   await page.setViewportSize({ width: 728, height: 900 });
 
@@ -99,6 +107,12 @@ test("narrow frames do not scroll sideways: a narrow window, the chat pane, and 
     await expect(content(page).locator("main").first()).toBeVisible();
     expect(await overflows(page), url).toBe(false);
   }
+});
+
+test("narrow frames do not scroll sideways beside the chat pane, or in the panel", async ({
+  page,
+}) => {
+  const { pages, recordPage } = narrowPages();
 
   await page.setViewportSize({ width: 1280, height: 900 });
 
