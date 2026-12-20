@@ -5,7 +5,7 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
-func (e *executor) resolveWorkspaceField(item ontology.NodeFieldState, links fieldLinkTargets, set ast.SelectionSet, path []string) map[string]any {
+func (e *executor) resolveWorkspaceFieldDeferred(item ontology.NodeFieldState, links fieldLinkTargets, linkBatch *workspaceLinkBatchCtx, set ast.SelectionSet, path []string) map[string]any {
 	out := make(map[string]any)
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
@@ -34,7 +34,28 @@ func (e *executor) resolveWorkspaceField(item ontology.NodeFieldState, links fie
 			// JSON null.
 			out[key] = append([]string{}, item.Values...)
 		case "links":
-			out[key] = e.resolveWorkspaceFieldLinks(item, links, field.SelectionSet, append(path, key))
+			if linkBatch != nil {
+				if !e.linkField(item) || len(item.Values) == 0 {
+					out[key] = []any{}
+				} else {
+					out[key] = []any{}
+					e.pendingWorkspaceLinks = append(e.pendingWorkspaceLinks, &pendingWorkspaceFieldLinks{
+						target:         out,
+						targetKey:      key,
+						wsID:           linkBatch.wsID,
+						workspacePath:  linkBatch.workspacePath,
+						workspaceOrder: linkBatch.workspaceOrder,
+						fromPath:       linkBatch.fromPath,
+						projection:     linkBatch.projection,
+						item:           item,
+						set:            field.SelectionSet,
+						path:           append(cloneStrings(path), key),
+						order:          e.nextExecOrder(),
+					})
+				}
+			} else {
+				out[key] = e.resolveWorkspaceFieldLinks(item, links, field.SelectionSet, append(path, key))
+			}
 		case "sectionNodes":
 			values := make([]any, 0, len(item.ChildRefs))
 			for _, value := range item.ChildRefs {

@@ -97,6 +97,17 @@ type truncatedRead struct {
 // addTruncation records the first capped occurrence at each response path;
 // paths omit list indices, so one entry stands for every record there.
 func (e *executor) addTruncation(path []string, returned, limit int) {
+	if e.deferNodeRootReads {
+		e.truncatedEvents = append(e.truncatedEvents, orderedTruncated{
+			tr:    truncatedRead{Path: cloneStrings(path), Returned: returned, Limit: limit},
+			order: e.nextExecOrder(),
+		})
+		return
+	}
+	e.appendTruncationUnique(path, returned, limit)
+}
+
+func (e *executor) appendTruncationUnique(path []string, returned, limit int) {
 	for _, existing := range e.truncated {
 		if slices.Equal(existing.Path, path) {
 			return
@@ -151,6 +162,18 @@ type executor struct {
 
 	// groupReads is shared by every root of one request.
 	groupReads *groupReads
+
+	// Request-local batching state for repeated aliased node(ref:) roots.
+	deferNodeRootReads    bool
+	currentRootSlot       int
+	activeOrigin          []int
+	nextSeq               int
+	errorOrders           [][]int
+	warningOrders         [][]int
+	truncatedEvents       []orderedTruncated
+	normalizedNotePaths   map[string]string
+	pendingNeighborhoods  []*pendingNeighborhood
+	pendingWorkspaceLinks []*pendingWorkspaceFieldLinks
 }
 
 // Typed roots keep their historic array shape. Coverage is keyed by the
@@ -237,32 +260,92 @@ func (e *executor) resolveQuerySelectionSet(ctx context.Context, set ast.Selecti
 	fieldIndices := make([]int, 0, len(items))
 	var parallelSlots []int
 	var inventorySlots []int
+	var nodeRootSlots []int
 	for i, item := range items {
 		if item.field == nil {
 			continue
 		}
 		slot := len(fieldIndices)
 		fieldIndices = append(fieldIndices, i)
-		if e.rootFieldUsesMetadataInventory(item.field) {
+		switch {
+		case e.rootFieldUsesMetadataInventory(item.field):
 			inventorySlots = append(inventorySlots, slot)
-		} else {
+		case rootFieldName(item.field) == "node":
+			nodeRootSlots = append(nodeRootSlots, slot)
+		default:
 			parallelSlots = append(parallelSlots, slot)
 		}
 	}
+	// A single node(ref:) root keeps the existing independent execution path.
+	if len(nodeRootSlots) == 1 {
+		parallelSlots = append(parallelSlots, nodeRootSlots[0])
+		nodeRootSlots = nil
+	}
+
+	type rootWorkUnit struct {
+		slots          []int
+		batchNodeRoots bool
+	}
+	workUnits := make([]rootWorkUnit, 0, len(parallelSlots)+2)
+	for _, slot := range parallelSlots {
+		workUnits = append(workUnits, rootWorkUnit{slots: []int{slot}})
+	}
+	if len(inventorySlots) > 0 {
+		workUnits = append(workUnits, rootWorkUnit{slots: inventorySlots})
+	}
+	if len(nodeRootSlots) >= 2 {
+		workUnits = append(workUnits, rootWorkUnit{slots: nodeRootSlots, batchNodeRoots: true})
+	}
+
 	out := make(map[string]any, len(fieldIndices))
 	// Run inline with zero goroutine overhead when there is at most one root
-	// field or when all roots share the whole-vault metadata inventory (which
-	// reuses a single inventory load and preserves sequential retry semantics).
-	if len(fieldIndices) <= 1 || len(parallelSlots) == 0 {
-		for _, item := range items {
+	// work unit (single root, inventory-only roots, or repeated node(ref:)
+	// roots sharing one Scope and batched neighborhood/workspace link reads).
+	if len(fieldIndices) <= 1 || len(workUnits) <= 1 {
+		batchNodes := len(workUnits) == 1 && workUnits[0].batchNodeRoots
+		if batchNodes {
+			e.deferNodeRootReads = true
+			nodeFields := make([]*ast.Field, 0, len(nodeRootSlots))
+			for _, slot := range nodeRootSlots {
+				nodeFields = append(nodeFields, items[fieldIndices[slot]].field)
+			}
+			e.prewarmNodeRoots(ctx, nodeFields)
+		}
+		var slotKeys []string
+		var slotValues []any
+		var slotOK []bool
+		if batchNodes {
+			slotKeys = make([]string, len(items))
+			slotValues = make([]any, len(items))
+			slotOK = make([]bool, len(items))
+		}
+		for i, item := range items {
+			e.currentRootSlot = i
 			if item.err != nil {
-				e.errors = append(e.errors, *item.err)
+				e.appendErrorValue(*item.err)
 				continue
 			}
 			key := responseKey(item.field)
 			if value, ok := e.resolveRootField(ctx, item.field, append(cloneStrings(path), key)); ok {
 				out[key] = value
+				if batchNodes {
+					slotKeys[i] = key
+					slotValues[i] = value
+					slotOK[i] = true
+				}
 			}
+		}
+		if batchNodes {
+			e.fillDeferredNodeRootReads(ctx)
+			for i, ok := range slotOK {
+				if !ok {
+					continue
+				}
+				e.currentRootSlot = i
+				out[slotKeys[i]] = e.fillProjectedRelationCounts(ctx, slotValues[i])
+			}
+			e.finalizeDeferredOrders()
+			e.deferNodeRootReads = false
 		}
 		return out
 	}
@@ -284,16 +367,6 @@ func (e *executor) resolveQuerySelectionSet(ctx context.Context, set ast.Selecti
 		baseOwnership = sourceownership.Load(e.deps.VaultDef.BasePath())
 	}
 
-	// Build independent work units: each non-inventory root is one unit, while
-	// any inventory-sharing roots run sequentially on one shared unit.
-	workUnits := make([][]int, 0, len(parallelSlots)+1)
-	for _, slot := range parallelSlots {
-		workUnits = append(workUnits, []int{slot})
-	}
-	if len(inventorySlots) > 0 {
-		workUnits = append(workUnits, inventorySlots)
-	}
-
 	workers := min(len(workUnits), max(2, min(runtime.GOMAXPROCS(0), 4)))
 	var nextUnit atomic.Int64
 	var wg sync.WaitGroup
@@ -306,8 +379,86 @@ func (e *executor) resolveQuerySelectionSet(ctx context.Context, set ast.Selecti
 				if unitIdx >= len(workUnits) {
 					return
 				}
+				unit := workUnits[unitIdx]
 				child := e.newChildExecutor(baseOwnership)
-				for _, slot := range workUnits[unitIdx] {
+				if unit.batchNodeRoots {
+					child.deferNodeRootReads = true
+					nodeFields := make([]*ast.Field, 0, len(unit.slots))
+					for _, slot := range unit.slots {
+						nodeFields = append(nodeFields, items[fieldIndices[slot]].field)
+					}
+					child.prewarmNodeRoots(ctx, nodeFields)
+					unitValues := make([]any, len(unit.slots))
+					unitKeys := make([]string, len(unit.slots))
+					unitOK := make([]bool, len(unit.slots))
+					for idx, slot := range unit.slots {
+						child.currentRootSlot = slot
+						field := items[fieldIndices[slot]].field
+						key := responseKey(field)
+						unitKeys[idx] = key
+						value, ok := child.resolveRootField(ctx, field, append(cloneStrings(path), key))
+						unitValues[idx] = value
+						unitOK[idx] = ok
+					}
+					child.fillDeferredNodeRootReads(ctx)
+					for idx, slot := range unit.slots {
+						if unitOK[idx] {
+							child.currentRootSlot = slot
+							unitValues[idx] = child.fillProjectedRelationCounts(ctx, unitValues[idx])
+						}
+					}
+					child.sortDeferredDiagnostics()
+					child.deferNodeRootReads = false
+
+					errsBySlot := make(map[int][]Error)
+					for i, errVal := range child.errors {
+						slot := unit.slots[0]
+						if i < len(child.errorOrders) && len(child.errorOrders[i]) > 0 {
+							slot = child.errorOrders[i][0]
+						}
+						errsBySlot[slot] = append(errsBySlot[slot], errVal)
+					}
+					warnsBySlot := make(map[int][]Warning)
+					for i, warnVal := range child.warnings {
+						slot := unit.slots[0]
+						if i < len(child.warningOrders) && len(child.warningOrders[i]) > 0 {
+							slot = child.warningOrders[i][0]
+						}
+						warnsBySlot[slot] = append(warnsBySlot[slot], warnVal)
+					}
+					truncBySlot := make(map[int][]truncatedRead)
+					for _, ev := range child.truncatedEvents {
+						slot := unit.slots[0]
+						if len(ev.order) > 0 {
+							slot = ev.order[0]
+						}
+						truncBySlot[slot] = append(truncBySlot[slot], ev.tr)
+					}
+					for idx, slot := range unit.slots {
+						res := rootFieldResult{
+							key:       unitKeys[idx],
+							value:     unitValues[idx],
+							ok:        unitOK[idx],
+							errors:    errsBySlot[slot],
+							warnings:  warnsBySlot[slot],
+							truncated: truncBySlot[slot],
+						}
+						if idx == 0 {
+							cov := make(map[string]typedRootCoverage, len(child.typedRootCoverage))
+							maps.Copy(cov, child.typedRootCoverage)
+							factPaths := make(map[string]struct{}, len(child.recordFactPaths))
+							maps.Copy(factPaths, child.recordFactPaths)
+							factScopes := make(map[semdb.ValidationScope]struct{}, len(child.recordFactScopes))
+							maps.Copy(factScopes, child.recordFactScopes)
+							res.typedRootCoverage = cov
+							res.recordFactPaths = factPaths
+							res.recordFactScopes = factScopes
+						}
+						results[slot] = res
+					}
+					continue
+				}
+				for _, slot := range unit.slots {
 					field := items[fieldIndices[slot]].field
 					key := responseKey(field)
 					errStart := len(child.errors)

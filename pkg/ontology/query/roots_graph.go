@@ -11,7 +11,7 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
-func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source ontology.NodeRef, field *ast.Field, path []string) map[string]any {
+func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source ontology.NodeRef, canonicalSource bool, field *ast.Field, path []string) map[string]any {
 	args := e.fieldArgs(field)
 	first := intValue(args["first"], 20)
 	if first <= 0 {
@@ -19,6 +19,30 @@ func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source o
 	}
 	if first > nestedFieldFirstMax {
 		first = nestedFieldFirstMax
+	}
+	if e.deferNodeRootReads {
+		wantsNodes := false
+		for _, selection := range field.SelectionSet {
+			if current, ok := selection.(*ast.Field); ok && current.Name == "nodes" {
+				wantsNodes = true
+				break
+			}
+		}
+		target := make(map[string]any)
+		e.pendingNeighborhoods = append(e.pendingNeighborhoods, &pendingNeighborhood{
+			target:          target,
+			source:          source,
+			canonicalSource: canonicalSource,
+			field:           field,
+			path:            cloneStrings(path),
+			order:           e.nextExecOrder(),
+			direction:       traversalDirectionValue(args["direction"]),
+			relation:        strings.TrimSpace(stringValue(args["relation"])),
+			targetType:      strings.TrimSpace(stringValue(args["type"])),
+			first:           first,
+			wantsNodes:      wantsNodes,
+		})
+		return target
 	}
 	req := noderead.NeighborhoodRequest{
 		Sources:           []ontology.NodeRef{source},

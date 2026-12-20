@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 )
 
 func (e *executor) rootSection(ctx context.Context, ref ontology.NodeRef) (*sectionRecord, error) {
@@ -23,7 +24,13 @@ func (e *executor) rootSection(ctx context.Context, ref ontology.NodeRef) (*sect
 		fmt.Fprintf(os.Stderr, "graphql rootSection trace %s step=%s delta=%s total=%s\n", ref.String(), label, now.Sub(last), now.Sub(start))
 		last = now
 	}
-	note, err := e.rootNote(ctx, ref.NotePath)
+	var note *noteRecord
+	var err error
+	if e.deferNodeRootReads {
+		note, err = e.rootNoteWithFields(ctx, ref.NotePath, &noderead.NoteHydrateFields{NeedTypes: true})
+	} else {
+		note, err = e.rootNote(ctx, ref.NotePath)
+	}
 	traceStep("root-note")
 	if err != nil || note == nil {
 		return nil, err

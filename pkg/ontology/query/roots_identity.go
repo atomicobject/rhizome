@@ -5,14 +5,38 @@ import (
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"io/fs"
 	"sort"
 	"strings"
 )
 
-func (e *executor) rootNote(ctx context.Context, rawPath string) (*noteRecord, error) {
+func (e *executor) normalizedNotePath(rawPath string) (string, error) {
+	if e.deferNodeRootReads {
+		if cached, ok := e.normalizedNotePaths[rawPath]; ok {
+			return cached, nil
+		}
+	}
 	notePath, err := normalizeNotePath(e.loaders.vaultPaths, rawPath)
+	if err != nil {
+		return "", err
+	}
+	if e.deferNodeRootReads {
+		if e.normalizedNotePaths == nil {
+			e.normalizedNotePaths = make(map[string]string)
+		}
+		e.normalizedNotePaths[rawPath] = notePath
+	}
+	return notePath, nil
+}
+
+func (e *executor) rootNote(ctx context.Context, rawPath string) (*noteRecord, error) {
+	return e.rootNoteWithFields(ctx, rawPath, nil)
+}
+
+func (e *executor) rootNoteWithFields(ctx context.Context, rawPath string, needs *noderead.NoteHydrateFields) (*noteRecord, error) {
+	notePath, err := e.normalizedNotePath(rawPath)
 	if err != nil {
 		return nil, err
 	}
@@ -25,9 +49,18 @@ func (e *executor) rootNote(ctx context.Context, rawPath string) (*noteRecord, e
 	if err != nil {
 		return nil, err
 	}
-	record, err := e.loaders.noteByPath(ctx, notePath)
-	if err != nil || record == nil {
-		return nil, err
+	var record *noteRecord
+	if needs == nil {
+		record, err = e.loaders.noteByPath(ctx, notePath)
+		if err != nil || record == nil {
+			return nil, err
+		}
+	} else {
+		records, err := e.loaders.recordsForPathsWithFields(ctx, []string{notePath}, needs)
+		if err != nil || len(records) == 0 {
+			return nil, err
+		}
+		record = records[0]
 	}
 	if ok {
 		record.TypeName = row.TypeName
