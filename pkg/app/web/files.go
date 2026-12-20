@@ -107,12 +107,18 @@ type vaultReadPath struct {
 }
 
 func resolveVaultReadPath(vaultRoot, input string) (vaultReadPath, error) {
-	input = filepath.ToSlash(strings.TrimPrefix(input, "/"))
-	rel, err := paths.CleanRelPath(input)
+	vaultPaths, err := paths.NewVaultPaths(vaultRoot)
 	if err != nil {
 		return vaultReadPath{}, err
 	}
-	vaultPaths, err := paths.NewVaultPaths(vaultRoot)
+	return resolveVaultReadPathIn(vaultPaths, input)
+}
+
+// resolveVaultReadPathIn is resolveVaultReadPath with the vault root already
+// resolved, so a request that checks many paths resolves the root once.
+func resolveVaultReadPathIn(vaultPaths paths.VaultPaths, input string) (vaultReadPath, error) {
+	input = filepath.ToSlash(strings.TrimPrefix(input, "/"))
+	rel, err := paths.CleanRelPath(input)
 	if err != nil {
 		return vaultReadPath{}, err
 	}
