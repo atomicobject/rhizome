@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Print the root-module Go packages one CI unit-test shard must run.
+
+A package is affected when a changed file belongs to it, to anything its test
+binary links (its own deps plus the deps of its test imports), or to non-Go
+data a test reads from outside its package directory (NON_GO_READERS).
+Pushes to main pass --all, so a reader missing from that table still fails
+on main, never silently forever.
+
+    select_go_packages.py --base <sha> --os linux --shard rest
+    select_go_packages.py --all --os windows --shard cmd-validate
+
+An empty shard prints nothing and exits 0.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from dataclasses import dataclass
+
+MODULE = "github.com/atomicobject/rhizome"
+
+# Any change here can change every test result.
+GLOBAL_INVALIDATORS = (
+    "go.mod",
+    "go.sum",
+    "vendor/",
+    "Makefile",
+    ".github/workflows/ci.yml",
+    "scripts/ci/select_go_packages.py",
+)
+
+# Paths a test reads from outside its own package directory, matched by prefix
+# (a trailing "/" limits one to a directory), mapped to the reading package dirs.
+NON_GO_READERS = (
+    ("pkg/app/cli/init/templates/", ("pkg/app/cli/init", "cmd")),
+    ("testdata/ao-kb", ("pkg/app/cli/init", "pkg/app/mcp", "pkg/app/operations", "pkg/ontology")),
+    ("testdata/agentic-engineering/", ("pkg/app/cli/init",)),
+    ("testdata/integration/python-app/", ("pkg/app/cli/init", "pkg/app/web")),
+    ("web/kit/", ("pkg/app/cli/init",)),
+    ("docs/rhizome-md-templates/", ("cmd",)),
+    ("web/bundled-views/", ("pkg/validate",)),
+    ("web/src/test/fake.ts", ("pkg/validate",)),
+    ("web/src/test/fixtures/folder-overview.json", ("pkg/app/graphpresentation",)),
+    ("mocks/vaults/", ("pkg/graph", "pkg/vault/health")),
+    ("testdata/display-groups/", ("pkg/ontology/viewconfig", "pkg/app/web")),
+    ("testdata/search-quality/", ("tools/searchquality",)),
+    ("web/cloud/e2e.mjs", ("tools/cloudproto/internal/conformance", "tools/cloudproto/internal/readerclient")),
+    # Nested cloudproto modules are built by root-module cloudproto tests.
+    ("tools/cloudproto/aws/", ("tools/cloudproto",)),
+    ("tools/cloudproto/s3helper/", ("tools/cloudproto",)),
+)
+
+# Its architecture test audits Go sources across the repository.
+ANY_GO_CHANGE_READERS = ("pkg/noteformat",)
+
+# Packages Windows does not run (relative dir prefixes).
+UNIX_ONLY = ("tools/cloudproto", "pkg/app/agentcode")
+
+# First match wins; "rest" takes everything else, so new packages always run.
+# Balanced on per-package test times from main's unit-test logs.
+SHARD_RULES = (
+    ("cmd-validate", ("cmd", "pkg/validate", "docs/rhizome-md-templates")),
+    ("anchors-app", ("pkg/anchors", "pkg/app/indexing", "pkg/app/indexcore", "pkg/app/mcp",
+                     "pkg/app/bootstrap", "pkg/app/views", "pkg/app/codeintel", "pkg/app/runtime")),
+    # pkg/app/cli/init alone outweighs most shards, so the other cli packages run in rest.
+    ("web-cli", ("pkg/app/web", "pkg/app/cli/init", "pkg/app/cli/serve")),
+    ("store-ontology", ("pkg/ontology", "pkg/store", "pkg/app/operations", "pkg/app/tasks",
+                        "pkg/vault", "pkg/search", "pkg/embedindex", "pkg/sourcetxn")),
+    ("cloudproto", ("tools/cloudproto",)),
+)
+SHARDS = tuple(name for name, _ in SHARD_RULES) + ("rest",)
+
+
+@dataclass(frozen=True)
+class Package:
+    path: str  # import path
+    dir: str  # repo-relative directory, "." for the module root
+    deps: frozenset[str]  # transitive non-test deps
+    test_imports: frozenset[str]  # TestImports + XTestImports
+
+
+def under(path: str, prefix: str) -> bool:
+    """Whether a repo-relative path or dir is prefix or sits beneath it."""
+    base = prefix.rstrip("/")
+    return path == base or path.startswith(base + "/")
+
+
+def load_packages(root: str = ".") -> dict[str, Package]:
+    out = subprocess.run(
+        ["go", "list", "-mod=vendor", "-tags", "fts5", "-json=ImportPath,Deps,TestImports,XTestImports", "./..."],
+        cwd=root, check=True, capture_output=True, text=True,
+    ).stdout
+    decoder, index, packages = json.JSONDecoder(), 0, {}
+    while index < len(out):
+        if out[index].isspace():
+            index += 1
+            continue
+        raw, index = decoder.raw_decode(out, index)
+        rel = raw["ImportPath"][len(MODULE):].lstrip("/") or "."
+        packages[raw["ImportPath"]] = Package(
+            path=raw["ImportPath"], dir=rel,
+            deps=frozenset(raw.get("Deps", [])),
+            test_imports=frozenset(raw.get("TestImports", []) + raw.get("XTestImports", [])),
+        )
+    return packages
+
+
+def owning_package(file: str, dirs: dict[str, str]) -> str | None:
+    """The package whose directory most closely contains file."""
+    parts = file.split("/")[:-1]
+    while parts:
+        if (found := dirs.get("/".join(parts))) is not None:
+            return found
+        parts.pop()
+    return dirs.get(".")
+
+
+def changed_seeds(changed: list[str], packages: dict[str, Package]) -> set[str] | None:
+    """Packages changed directly or through data they read; None means all."""
+    dirs = {pkg.dir: pkg.path for pkg in packages.values()}
+    seeds: set[str] = set()
+    for file in changed:
+        if any(under(file, prefix) for prefix in GLOBAL_INVALIDATORS):
+            return None
+        if file.endswith(".go"):
+            seeds.update(dirs[d] for d in ANY_GO_CHANGE_READERS if d in dirs)
+        for prefix, readers in NON_GO_READERS:
+            if file.startswith(prefix):
+                seeds.update(pkg.path for pkg in packages.values() if any(under(pkg.dir, r) for r in readers))
+        if (owner := owning_package(file, dirs)) is not None:
+            seeds.add(owner)
+    return seeds
+
+
+def affected(seeds: set[str] | None, packages: dict[str, Package]) -> set[str]:
+    if seeds is None:
+        return set(packages)
+
+    def links(pkg: Package) -> bool:
+        return pkg.path in seeds or not seeds.isdisjoint(pkg.deps)
+
+    compiled = {pkg.path for pkg in packages.values() if links(pkg)}
+    return {pkg.path for pkg in packages.values()
+            if pkg.path in compiled or not compiled.isdisjoint(pkg.test_imports)}
+
+
+def shard_of(rel_dir: str) -> str:
+    for name, prefixes in SHARD_RULES:
+        if any(under(rel_dir, prefix) for prefix in prefixes):
+            return name
+    return "rest"
+
+
+def select(selected: set[str], packages: dict[str, Package], os_name: str, shard: str) -> list[str]:
+    chosen = []
+    for path in sorted(selected):
+        rel = packages[path].dir
+        if os_name == "windows" and any(under(rel, prefix) for prefix in UNIX_ONLY):
+            continue
+        if shard_of(rel) == shard:
+            chosen.append(path)
+    return chosen
+
+
+def changed_files(base: str) -> list[str]:
+    out = subprocess.run(["git", "diff", "--name-only", "-z", f"{base}...HEAD"],
+                         check=True, capture_output=True, text=True).stdout
+    return [item for item in out.split("\0") if item]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    scope = parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--base", help="diff base commit; selects packages affected since it")
+    scope.add_argument("--all", action="store_true", help="select every package")
+    parser.add_argument("--os", choices=("linux", "windows"), required=True)
+    parser.add_argument("--shard", choices=SHARDS, required=True)
+    args = parser.parse_args(argv)
+
+    sys.stdout.reconfigure(newline="\n")  # Windows would print CRLF into the package list.
+    packages = load_packages()
+    seeds = None if args.all else changed_seeds(changed_files(args.base), packages)
+    for path in select(affected(seeds, packages), packages, args.os, args.shard):
+        print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
