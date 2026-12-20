@@ -25,7 +25,8 @@ func TestGeneratedClientRejectsEveryPendingCallOnProcessDeath(t *testing.T) {
 	requireNode(t)
 	artifact, err := Generate(t.TempDir(), []string{"files"})
 	require.NoError(t, err)
-	fake := writeResponseServer(t, artifact.ContractHash, `process.exit(23);`)
+	// Exit only after both call frames arrive: exiting on the first lets the second write fail first (server_io_failed).
+	fake := writeResponseServer(t, artifact.ContractHash, `if (responses.push(frame.id) === 2) process.exit(23);`)
 	result := runNode(t, artifact.ModulePath, fake, t.TempDir(), `
 const client = createClient({executablePath, vaultPath});
 try {
