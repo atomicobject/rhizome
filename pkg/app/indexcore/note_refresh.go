@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
@@ -134,6 +135,7 @@ func fragmentCounts(rows []sqlite.NoteFragmentTargetRow) map[sqlite.NoteFragment
 // DerivedOntology/DerivedGraph dirty tickets recorded write-ahead BEFORE
 // SubmitOntologyDelta mutates ontology rows.
 type ontologyDeltaDirtyMarker struct {
+	store                *sqlite.Store
 	writer               Writer
 	request              Request
 	known                map[string]struct{}
@@ -143,6 +145,7 @@ type ontologyDeltaDirtyMarker struct {
 }
 
 func newOntologyDeltaDirtyMarker(
+	store *sqlite.Store,
 	writer Writer,
 	request Request,
 	changedPaths, deletedPaths []string,
@@ -157,12 +160,25 @@ func newOntologyDeltaDirtyMarker(
 		known[p] = struct{}{}
 	}
 	return &ontologyDeltaDirtyMarker{
+		store:                store,
 		writer:               writer,
 		request:              request,
 		known:                known,
 		tickets:              tickets,
 		markedOntologyGlobal: markedOntologyGlobal,
 	}
+}
+
+func isEmptySchemaResetDelta(delta sqlite.OntologyDelta) bool {
+	return delta.SchemaState == nil &&
+		len(delta.ReadModels) == 0 &&
+		len(delta.Assessments) == 0 &&
+		len(delta.NoteStates) == 0 &&
+		len(delta.NoteTypes) == 0 &&
+		len(delta.Edges) == 0 &&
+		len(delta.TypePolicies) == 0 &&
+		len(delta.ReplacePaths) == 0 &&
+		len(delta.DeletePaths) == 0
 }
 
 func (m *ontologyDeltaDirtyMarker) SubmitOntologyDelta(ctx context.Context, delta sqlite.OntologyDelta) error {
@@ -176,7 +192,15 @@ func (m *ontologyDeltaDirtyMarker) SubmitOntologyDelta(ctx context.Context, delt
 		}
 	}
 	if fullReplace {
-		if !*m.markedOntologyGlobal {
+		promoteGlobal := true
+		if isEmptySchemaResetDelta(delta) && m.store != nil {
+			state, err := m.store.GetOntologySchemaState(ctx)
+			if err != nil {
+				return fmt.Errorf("read ontology schema state before reset: %w", err)
+			}
+			promoteGlobal = state.Ready || state.LoadedAt != 0 || strings.TrimSpace(state.SchemaHash) != ""
+		}
+		if promoteGlobal && !*m.markedOntologyGlobal {
 			scopes := []anchors.DerivedScope{{Kind: anchors.DerivedOntology}}
 			if _, ok := m.tickets[anchors.DerivedScope{Kind: anchors.DerivedGraph}]; !ok {
 				scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})

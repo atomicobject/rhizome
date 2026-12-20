@@ -75,6 +75,7 @@ Productionize the minimal robust subset of trigger-guarded scoped readiness veri
 - 2026-12-20T15:01:00Z — Opened PR `#284` (ready for review, non-draft) and ran `greptile review --json` against `4d78ff70f`: GitHub App Greptile scored `5/5`, while local Greptile CLI scored `4/5` with one P1 finding noting that extra ontology-reassessed dependent tickets were marked via `SubmitDerivedDirty` after `SubmitOntologyDelta` instead of write-ahead.
 - 2026-12-20T15:09:23Z — Wrapped `writer` in `ontologyDeltaDirtyMarker` (`pkg/app/indexcore/note_refresh.go`, `publish.go`) so extra dependent `DerivedOntology`/`DerivedGraph` tickets (and global rebuild tickets) are marked write-ahead via `SubmitDerivedDirty` strictly before `SubmitOntologyDelta`, removed unused `SyncResult.AssessedPaths`, added a write-ahead ordering regression test, and passed `gofmt`, `file_size.py`, `go vet`, and focused `pkg/app/indexcore` `-race` tests (`6.103s`).
 - 2026-12-20T15:11:19Z — Completed Astra High Review Round 3 (`15ad9fbc1`): `VERDICT: APPROVE` confirming the write-ahead fix is sound with zero new findings.
+- 2026-12-20T15:16:02Z — Completed local `greptile review --json` Round 2 (`402efed88`): `5/5`, zero comments. GitHub App Greptile on PR `#284` posted one P2 thread noting that `ErrNoOntologyFiles` submits `OntologyDelta{FullRebuild: true}` even in schema-less vaults without prior ontology state, which would promote plain saves to global `DerivedOntology` tickets. Fixed `ontologyDeltaDirtyMarker` to check `GetOntologySchemaState` for empty-schema reset deltas (skipping global promotion when no prior schema existed while preserving write-ahead global promotion when an existing schema is removed) and added regression coverage for both cases (`pkg/app/indexcore` `-race` PASS in `7.265s`).
 
 ### Measurements
 
@@ -95,6 +96,7 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 | 2 | Codex GPT-6.3 Astra (high) | `1571fd143` | `APPROVE` | All 5 findings (`S1`–`S5`) verified `RESOLVED`; zero new findings. |
 | 3 | Greptile CLI (`greptile review --json`) | `4d78ff70f` | `4/5` (1 P1) | P1 (`publish.go:446`): extra ontology-reassessed dependent tickets were submitted to `SubmitDerivedDirty` after `SubmitOntologyDelta`. Fixed in `15ad9fbc1` with write-ahead `ontologyDeltaDirtyMarker` wrapper and ordering regression test (GitHub App Greptile also scored `5/5` on `4d78ff70f`). |
 | 4 | Codex GPT-6.3 Astra (high) | `15ad9fbc1` | `APPROVE` | Write-ahead dirty marking confirmed sound; Greptile P1 resolved; zero new findings. |
+| 5 | Greptile CLI + GitHub App | `402efed88` | CLI `5/5` (0 comments); App 1 P2 | App P2 (`note_refresh.go:184`): empty-schema reset (`ErrNoOntologyFiles`) promoted plain schema-less saves to global `DerivedOntology`. Fixed in `ontologyDeltaDirtyMarker` + regression test. |
 
 ## Deviations
 
