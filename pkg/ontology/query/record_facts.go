@@ -149,7 +149,7 @@ func (e *executor) recordIssueCount(ref ontology.NodeRef) any {
 
 // fillRecordFacts resolves every record fact in the response after the whole
 // selection tree has resolved, so records at any depth, under any number of
-// parents, share one metadata read and one validation summary read per 200
+// parents, share one metadata read and one validation issue-count read per 200
 // scopes. updatedAt is RFC3339 or null without indexed metadata; issueCount is
 // 0 before validation has published a snapshot.
 func (e *executor) fillRecordFacts(ctx context.Context, data map[string]any) {
@@ -219,15 +219,15 @@ func (e *executor) loadRecordIssueCounts(ctx context.Context, scopes []semdb.Val
 	out := make(map[semdb.ValidationScope]int, len(scopes))
 	for start := 0; start < len(scopes); start += semdb.ValidationScopeBatchMax {
 		batch := scopes[start:min(start+semdb.ValidationScopeBatchMax, len(scopes))]
-		response, err := store.GetValidationScopeSummaries(ctx, semdb.ValidationScopeSummaryRequest{Generation: generation, Scopes: batch})
+		counts, err := store.GetValidationScopeIssueCounts(ctx, semdb.ValidationScopeSummaryRequest{Generation: generation, Scopes: batch})
 		if err != nil {
 			// Report once; the remaining scopes count as 0 for this execution.
 			e.addError(nil, err.Error())
 			return out
 		}
-		// Summaries come back in request order.
-		for index, summary := range response.Summaries {
-			out[batch[index]] = summary.IssueCount
+		// Counts come back in request order.
+		for index, count := range counts {
+			out[batch[index]] = count
 		}
 	}
 	return out

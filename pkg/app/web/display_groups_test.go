@@ -242,3 +242,71 @@ func TestDisplayGroupInterfaceIssueCountCoversImplementors(t *testing.T) {
 	require.Equal(t, want, got)
 	require.Equal(t, 1, got["SpecLike"], "an issue in a process spec counts for the interface it implements")
 }
+
+func TestDisplayGroupsAndFullValidationSummariesStayAlignedOnOverlaps(t *testing.T) {
+	t.Parallel()
+
+	fixture := prepareInterfaceFixtureVault(t)
+	srv := newFixtureServer(t, fixture, nil)
+	ctx := context.Background()
+	generation, err := fixture.intelStore.SetValidationRunning(ctx)
+	require.NoError(t, err)
+	diagnostics := []semdb.ValidationDiagnostic{
+		{
+			IssueKey: "overlap-iface", Check: validate.CheckBrokenLinks, Code: "broken_link",
+			PrimaryPath: "specs/proc.md", AffectedPaths: []string{"specs/proc.md", "specs/prod.md"},
+			AffectedNotePaths: []string{"specs/proc.md", "specs/prod.md"},
+			AffectedTypes:     []string{"ProcessSpec"}, AffectedInterfaces: []string{"SpecLike"},
+		},
+		{
+			IssueKey: "explicit-iface", Check: validate.CheckOntology, Code: "parent_cycle",
+			AffectedInterfaces: []string{"SpecLike"},
+		},
+	}
+	published, err := fixture.intelStore.PublishValidationSnapshot(ctx, semdb.ValidationSnapshot{
+		VaultIdentity: "vault", Generation: generation, Scope: "default", Completion: semdb.ValidationCompletionComplete,
+		SelectedChecks: []string{validate.CheckBrokenLinks, validate.CheckOntology},
+		IssueCount:     2, AffectedFileCount: 2, AffectedNoteCount: 2, RepairActionCount: 1,
+		Checks: []semdb.ValidationCheckSnapshot{
+			{Check: validate.CheckBrokenLinks, Outcome: semdb.ValidationCheckOutcomeCompleted, IssueCount: 1},
+			{Check: validate.CheckOntology, Outcome: semdb.ValidationCheckOutcomeCompleted, IssueCount: 1},
+		},
+		Diagnostics: diagnostics,
+		Actions: []semdb.ValidationActionSnapshot{{
+			ID: "act-1", Check: validate.CheckBrokenLinks, Kind: "retarget", Safety: "safe", Title: "Fix link",
+			IssueKeys: []string{"overlap-iface"}, AffectedPaths: []string{"specs/proc.md"},
+		}},
+	})
+	require.NoError(t, err)
+	require.True(t, published)
+
+	got, want := memberIssueCounts(t, srv, generation)
+	require.Equal(t, want, got)
+	require.Equal(t, 2, got["SpecLike"], "overlapping interface + implementor notes deduplicate")
+	require.Equal(t, 1, got["ProcessSpec"])
+	require.Equal(t, 1, got["ProductSpec"])
+
+	// Duplicate and missing scopes preserve order via validationScopeIssueCounts.
+	counts, err := srv.validationScopeIssueCounts(ctx, []semdb.ValidationScope{
+		{Kind: semdb.ValidationScopeNote, Key: "specs/missing.md"},
+		{Kind: semdb.ValidationScopeNote, Key: "specs/proc.md"},
+		{Kind: semdb.ValidationScopeInterface, Key: "SpecLike"},
+		{Kind: semdb.ValidationScopeNote, Key: "specs/proc.md"},
+	}, srv.validationInterfaceImplementors())
+	require.NoError(t, err)
+	require.Equal(t, []int{0, 1, 2, 1}, counts)
+
+	// Full /api/v1/validation/summaries still computes file, note, and repair action counts.
+	httpSrv := httptest.NewServer(srv.Handler())
+	defer httpSrv.Close()
+	var summaries semdb.ValidationScopeSummaryResponse
+	postJSON(t, httpSrv.URL+"/api/v1/validation/summaries", semdb.ValidationScopeSummaryRequest{
+		Generation: generation,
+		Scopes:     []semdb.ValidationScope{{Kind: semdb.ValidationScopeInterface, Key: "SpecLike"}},
+	}, &summaries)
+	require.Len(t, summaries.Summaries, 1)
+	require.Equal(t, 2, summaries.Summaries[0].IssueCount)
+	require.Equal(t, 2, summaries.Summaries[0].AffectedFileCount)
+	require.Equal(t, 2, summaries.Summaries[0].AffectedNoteCount)
+	require.Equal(t, 1, summaries.Summaries[0].RepairActionCount)
+}

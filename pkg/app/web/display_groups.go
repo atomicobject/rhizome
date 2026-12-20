@@ -65,7 +65,7 @@ func (s *Server) handleDisplayGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 // countDisplayGroupIssues sets every member's IssueCount from the published
-// validation generation with one scope summary read per batch, resolving
+// validation generation with one count-only scope read per batch, resolving
 // interface scopes through their implementors as the validation handlers do.
 // Counts stay 0 until validation publishes.
 func (s *Server) countDisplayGroupIssues(ctx context.Context, groups []DisplayGroup) error {
@@ -110,18 +110,17 @@ func (s *Server) validationScopeIssueCounts(ctx context.Context, scopes []semdb.
 		filter := semdb.ValidationDiagnosticFilter{InterfaceImplementors: implementors}
 		for start := 0; start < len(scopes); start += semdb.ValidationScopeBatchMax {
 			batch := scopes[start:min(start+semdb.ValidationScopeBatchMax, len(scopes))]
-			response, err := store.GetValidationScopeSummaries(ctx, semdb.ValidationScopeSummaryRequest{Generation: state.PublishedGeneration, Scopes: batch, Filter: filter})
+			batchCounts, err := store.GetValidationScopeIssueCounts(ctx, semdb.ValidationScopeSummaryRequest{Generation: state.PublishedGeneration, Scopes: batch, Filter: filter})
 			if err != nil {
 				return err
 			}
-			for i, summary := range response.Summaries {
-				counts[start+i] = summary.IssueCount
-			}
+			copy(counts[start:], batchCounts)
 		}
 		return nil
 	}
 	err := read()
 	if errors.Is(err, semdb.ErrValidationGenerationExpired) {
+		clear(counts)
 		err = read()
 	}
 	return counts, err
