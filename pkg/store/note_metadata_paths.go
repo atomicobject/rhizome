@@ -13,6 +13,8 @@ type NoteFolderSnapshot struct {
 	MetadataLoaded        bool
 	PendingReconciliation bool
 	HasNotesRows          bool
+	WriteGeneration       int64
+	LoadedAt              int64
 	Paths                 []string
 }
 
@@ -37,9 +39,15 @@ func (s *Store) NoteFolderPathsSnapshot(ctx context.Context) (NoteFolderSnapshot
 	if err != nil {
 		return NoteFolderSnapshot{}, err
 	}
+	var writeGen int64
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM write_generation WHERE id = 1`).Scan(&writeGen); err != nil && err != sql.ErrNoRows {
+		return NoteFolderSnapshot{}, err
+	}
 	snap := NoteFolderSnapshot{
 		MetadataLoaded:        state.LoadedAt > 0,
 		PendingReconciliation: generation > acknowledged,
+		WriteGeneration:       writeGen,
+		LoadedAt:              state.LoadedAt,
 	}
 	if state.Ready && state.LoadedAt > 0 && !snap.PendingReconciliation {
 		rows, err := tx.QueryContext(ctx, `
@@ -68,9 +76,11 @@ func (s *Store) NoteFolderPathsSnapshot(ctx context.Context) (NoteFolderSnapshot
 			return NoteFolderSnapshot{}, err
 		}
 		snap.Ready = true
-		snap.HasNotesRows = len(paths) > 0
 		snap.Paths = paths
-		return snap, nil
+		if len(paths) > 0 {
+			snap.HasNotesRows = true
+			return snap, nil
+		}
 	}
 
 	var exists int

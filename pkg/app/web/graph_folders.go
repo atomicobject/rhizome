@@ -12,8 +12,10 @@ import (
 )
 
 type publishedNoteFolders struct {
-	store *semdb.Store
-	paths []string
+	store           *semdb.Store
+	writeGeneration int64
+	loadedAt        int64
+	paths           []string
 }
 
 func (s *Server) handleGraphFolders(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +66,7 @@ func (s *Server) notesOnlyFolderOverview(ctx context.Context) (graphpresentation
 		return graphpresentation.FolderOverview{}, err
 	}
 	if snap.Ready {
-		s.rememberPublishedNoteFolders(store, snap.Paths)
+		s.rememberPublishedNoteFolders(store, snap)
 		return s.projectNotesOnlyFolderOverview(snap.Paths), nil
 	}
 
@@ -110,12 +112,23 @@ func (s *Server) notesOnlyFolderOverview(ctx context.Context) (graphpresentation
 	return overview, nil
 }
 
-func (s *Server) rememberPublishedNoteFolders(store *semdb.Store, notePaths []string) {
-	snapshot := make([]string, len(notePaths))
-	copy(snapshot, notePaths)
+func (s *Server) rememberPublishedNoteFolders(store *semdb.Store, snap semdb.NoteFolderSnapshot) {
+	snapshot := make([]string, len(snap.Paths))
+	copy(snapshot, snap.Paths)
 	s.noteFoldersMu.Lock()
-	s.lastNoteFolders = &publishedNoteFolders{store: store, paths: snapshot}
-	s.noteFoldersMu.Unlock()
+	defer s.noteFoldersMu.Unlock()
+	if cur := s.lastNoteFolders; cur != nil && cur.store == store {
+		if snap.WriteGeneration < cur.writeGeneration ||
+			(snap.WriteGeneration == cur.writeGeneration && snap.LoadedAt < cur.loadedAt) {
+			return
+		}
+	}
+	s.lastNoteFolders = &publishedNoteFolders{
+		store:           store,
+		writeGeneration: snap.WriteGeneration,
+		loadedAt:        snap.LoadedAt,
+		paths:           snapshot,
+	}
 }
 
 func (s *Server) lastPublishedNoteFolders(store *semdb.Store) ([]string, bool) {

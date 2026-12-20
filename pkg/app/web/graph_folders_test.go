@@ -279,6 +279,32 @@ func TestGraphFoldersNotesOnlyHonorsIgnoreLiveOwnershipAndTransientTransitions(t
 	reconciled := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
 	require.Equal(t, folderNotePaths(ready.Files), folderNotePaths(reconciled.Files))
 
+	// Overlapping older snapshots must not overwrite a newer saved snapshot.
+	newerSnap := semdb.NoteFolderSnapshot{
+		Ready:           true,
+		WriteGeneration: snap.WriteGeneration + 10,
+		LoadedAt:        snap.LoadedAt + 10,
+		Paths:           []string{"notes/renamed.md"},
+	}
+	olderByGen := semdb.NoteFolderSnapshot{
+		Ready:           true,
+		WriteGeneration: snap.WriteGeneration + 9,
+		LoadedAt:        snap.LoadedAt + 20,
+		Paths:           []string{"notes/stale-before-rename.md"},
+	}
+	olderByLoadedAt := semdb.NoteFolderSnapshot{
+		Ready:           true,
+		WriteGeneration: snap.WriteGeneration + 10,
+		LoadedAt:        snap.LoadedAt + 5,
+		Paths:           []string{"notes/stale-same-gen.md"},
+	}
+	srv.rememberPublishedNoteFolders(fixture.intelStore, newerSnap)
+	srv.rememberPublishedNoteFolders(fixture.intelStore, olderByGen)
+	srv.rememberPublishedNoteFolders(fixture.intelStore, olderByLoadedAt)
+	saved, ok := srv.lastPublishedNoteFolders(fixture.intelStore)
+	require.True(t, ok)
+	require.Equal(t, []string{"notes/renamed.md"}, saved)
+
 	require.Nil(t, cachedGlobalGraphEntry(srv))
 }
 
