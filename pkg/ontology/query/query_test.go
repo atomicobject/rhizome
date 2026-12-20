@@ -134,31 +134,7 @@ func newConfiguredQueryTestEnv(t *testing.T, schemaBody string, notes map[string
 	noteMetadata := testkit.NoteMetadataIndexer(t)
 	noteFormats, err := noteMetadata.FormatRuntime()
 	require.NoError(t, err)
-	_, err = noteMetadata.EnsureIndexed(context.Background(), configuredQueryTestVault(root, includes), &obsidian.Note{}, store)
-	require.NoError(t, err)
-
-	result, err := ontology.BuildIndexWithStore(context.Background(), noteMetadata, configuredQueryTestVault(root, includes), &obsidian.Note{}, store, schema, "notes-hash")
-	require.NoError(t, err)
-
-	require.NoError(t, store.ReplaceOntologySnapshot(context.Background(), codeanchorsqlite.OntologySnapshot{
-		Assessments: result.AssessmentRows,
-		NoteTypes:   result.NoteTypes,
-		Edges:       result.Edges,
-		SchemaState: codeanchorsqlite.OntologySchemaState{
-			SchemaHash: schema.Hash,
-			NotesHash:  result.NotesHash,
-			LoadedAt:   1,
-			Ready:      true,
-		},
-	}))
-	require.NoError(t, store.ReplaceOntologyNodeReadModel(context.Background(), readmodel.NodeReadModel{
-		NotePaths:         result.NodePaths,
-		Nodes:             result.Nodes,
-		FieldValues:       result.NodeFieldValues,
-		RecordSearchTexts: result.RecordSearchTexts,
-	}))
-
-	return &queryTestEnv{
+	env := &queryTestEnv{
 		includes:     includes,
 		root:         root,
 		schema:       schema,
@@ -167,6 +143,38 @@ func newConfiguredQueryTestEnv(t *testing.T, schemaBody string, notes map[string
 		noteMetadata: noteMetadata,
 		noteFormats:  noteFormats,
 	}
+	env.reindex(t)
+	return env
+}
+
+// reindex rebuilds the note metadata and ontology read model from the vault
+// files, as a publish does after an edit.
+func (e *queryTestEnv) reindex(t *testing.T) {
+	t.Helper()
+	vault := configuredQueryTestVault(e.root, e.includes)
+	_, err := e.noteMetadata.EnsureIndexed(context.Background(), vault, &obsidian.Note{}, e.store)
+	require.NoError(t, err)
+
+	result, err := ontology.BuildIndexWithStore(context.Background(), e.noteMetadata, vault, &obsidian.Note{}, e.store, e.schema, "notes-hash")
+	require.NoError(t, err)
+
+	require.NoError(t, e.store.ReplaceOntologySnapshot(context.Background(), codeanchorsqlite.OntologySnapshot{
+		Assessments: result.AssessmentRows,
+		NoteTypes:   result.NoteTypes,
+		Edges:       result.Edges,
+		SchemaState: codeanchorsqlite.OntologySchemaState{
+			SchemaHash: e.schema.Hash,
+			NotesHash:  result.NotesHash,
+			LoadedAt:   1,
+			Ready:      true,
+		},
+	}))
+	require.NoError(t, e.store.ReplaceOntologyNodeReadModel(context.Background(), readmodel.NodeReadModel{
+		NotePaths:         result.NodePaths,
+		Nodes:             result.Nodes,
+		FieldValues:       result.NodeFieldValues,
+		RecordSearchTexts: result.RecordSearchTexts,
+	}))
 }
 
 func (e *queryTestEnv) deps(searcher SemanticSearcher) Deps {
