@@ -182,6 +182,19 @@ func waitSignal(t *testing.T, ch <-chan struct{}, label string) {
 	}
 }
 
+// waitWriteIdle waits for an in-flight frame write to release the write lock.
+// The guest can read a request before the client's write returns, and a cancel
+// in that window fences the session instead of sending a cancel frame.
+func waitWriteIdle(t *testing.T, c *Client, label string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := c.acquireWrite(ctx); err != nil {
+		t.Fatalf("%s did not finish: %v", label, err)
+	}
+	c.releaseWrite()
+}
+
 func TestBlockedRequestWriteDeadlineLogoutAndAmbiguousWrite(t *testing.T) {
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha")}
@@ -626,6 +639,7 @@ func TestBlockedWriteLockBoundsCancelPeerAndPreservesHealthySession(t *testing.T
 			ncErr <- err
 		}()
 		waitSignal(t, normalCancelStarted, "normal cancel request entered guest")
+		waitWriteIdle(t, c, "normal cancel request write")
 		ncCancel()
 		if err := waitErr(t, ncErr, "normal cancel request"); !errors.Is(err, ErrCancelled) || errors.Is(err, hosted.ErrDisconnected) {
 			t.Fatalf("normal cancel: got %v, want ErrCancelled without ErrDisconnected", err)
@@ -714,6 +728,7 @@ func TestModelTurnBlockedWriteAndCancelRetireLease(t *testing.T) {
 			turnErr <- err
 		}()
 		waitSignal(t, turnEntered, "model turn entered guest")
+		waitWriteIdle(t, c, "model turn write")
 
 		cancelBlocked, _ := stream.armBlock(0, false)
 		logout()
@@ -793,6 +808,7 @@ func TestCloseUnblocksBlockedCancelAndWaitingPeersImmediately(t *testing.T) {
 		peer1Err <- err
 	}()
 	waitSignal(t, seq1Entered, "guest received seq 1")
+	waitWriteIdle(t, c, "seq 1 write")
 
 	cancelBlocked, _ := stream.armBlock(0, false)
 	cancel1()

@@ -73,8 +73,16 @@ func TestReconcileFailedChildrenAndUncertainDeliveries(t *testing.T) {
 	tree, err := service.Tree(ctx, root.ID)
 	require.NoError(t, err)
 	require.Empty(t, tree.Pending)
-	require.Equal(t, statusFailed, tree.Nodes[1].Status)
-	require.Equal(t, "Rhizome restarted", tree.Nodes[1].Failure)
+	var recovered *SubagentNode
+	for i := range tree.Nodes {
+		if tree.Nodes[i].SessionID == child.ID {
+			recovered = &tree.Nodes[i]
+			break
+		}
+	}
+	require.NotNil(t, recovered)
+	require.Equal(t, statusFailed, recovered.Status)
+	require.Equal(t, "Rhizome restarted", recovered.Failure)
 	rootEvents, err := service.EventsAfter(ctx, root.ID, 0)
 	require.NoError(t, err)
 	require.Condition(t, func() bool {

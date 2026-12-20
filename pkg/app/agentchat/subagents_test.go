@@ -461,7 +461,15 @@ func TestStopAllDoesNotWakeAnIdleChildInsideTheStoppedTree(t *testing.T) {
 	finishTestTurn(childHarness, "child-turn", "child waits")
 	require.Eventually(t, func() bool {
 		tree, err := service.Tree(t.Context(), root.ID)
-		return err == nil && len(tree.Nodes) == 2 && tree.Nodes[0].Status != statusRunning
+		if err != nil || len(tree.Nodes) != 2 {
+			return false
+		}
+		for _, node := range tree.Nodes {
+			if node.SessionID == child.ChildSessionID {
+				return node.Status != statusRunning
+			}
+		}
+		return false
 	}, 5*time.Second, 5*time.Millisecond)
 	require.NoError(t, service.StopAll(t.Context(), root.ID))
 	select {
