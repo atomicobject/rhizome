@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
@@ -161,6 +162,23 @@ func TestGraphPathParity_MixedGraphEndpointsAndResolution(t *testing.T) {
 			assertGraphPathParity(t, ctx, store, vaultDef, tc.from, tc.to, tc.maxHops)
 		})
 	}
+
+	// Verify embedded-targeted edges on a note with SECTION rows stay on the lazy path
+	// (no false full-graph fallback in exact lookup or alias loading).
+	snap, err := store.BeginGraphPathSnapshot(ctx)
+	require.NoError(t, err)
+	defer func() { _ = snap.Close() }()
+	ep, ok, err := snap.ResolveGraphPathEndpointExact(ctx, "docs/spec.md")
+	require.NoError(t, err)
+	require.True(t, ok, "embedded-targeted edge on sectioned note must keep exact fast path")
+	require.Equal(t, "note:docs/spec.md", ep)
+	embEP, embOK, err := snap.ResolveGraphPathEndpointExact(ctx, "docs/spec.md#^story-a")
+	require.NoError(t, err)
+	require.True(t, embOK, "embedded locator on sectioned note must keep exact fast path")
+	require.Equal(t, "embedded:"+ontology.OntologyNodeID(storyRef), embEP)
+	_, _, needsFallback, err := snap.GraphPathEndpointAliases(ctx)
+	require.NoError(t, err)
+	require.False(t, needsFallback, "embedded-targeted edge on sectioned note must not force alias fallback")
 }
 
 func TestGraphPathParity_SectionTargetedEdgeFallsBackCleanly(t *testing.T) {
@@ -274,6 +292,16 @@ func TestGraphPathParity_CodeCallEndpointOverlapAndCustomNoteLocator(t *testing.
 	assertGraphPathParity(t, ctx, store, vaultDef, "code:pkg/caller.go", "pkg/caller.go", 4)
 	assertGraphPathParity(t, ctx, store, vaultDef, "code:dual/file.md", "docs/real.md", 4)
 	assertGraphPathParity(t, ctx, store, vaultDef, "custom-locator", "dual/file.md", 4)
+
+	// A note literally named "code:pkg/a.md" colliding with a connected code endpoint
+	// falls back cleanly so edge-level canonical overrides match PathInputsFromFacts.
+	_, err = db.ExecContext(ctx, `INSERT INTO files(path, lang, mtime, hash) VALUES ('pkg/a.md', 'md', 1, 'h')`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO doc_links(src_type, src_path, src_id, dst_kind, dst_id, dst_path, updated_at) VALUES ('code', 'pkg/a.md', 's1', 'note', 'n1', 'docs/real.md', 1)`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at, ord) VALUES ('s-code-col', 'code:pkg/a.md', 'Collision', 1, 0, 1, 'x', 'h', 1, 0)`)
+	require.NoError(t, err)
+	assertGraphPathParity(t, ctx, store, vaultDef, "code:pkg/a.md", "docs/real.md", 4)
 }
 
 func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
@@ -310,6 +338,8 @@ func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
 
 	tool := GraphPathTool(Config{VaultDef: vaultDef, IntelStore: store})
 	stop := make(chan struct{})
+	errCh := make(chan error, 1)
+	var writes atomic.Int64
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -320,15 +350,34 @@ func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
 				return
 			default:
 			}
+			var writeErr error
 			if i%2 == 0 {
-				_ = setStateB()
+				writeErr = setStateB()
 			} else {
-				_ = setStateA()
+				writeErr = setStateA()
 			}
+			if writeErr != nil {
+				select {
+				case errCh <- writeErr:
+				default:
+				}
+				return
+			}
+			writes.Add(1)
 		}
 	}()
+	t.Cleanup(func() {
+		close(stop)
+		wg.Wait()
+	})
 
-	for range 40 {
+	var sawA, sawB bool
+	for i := 0; i < 40 || (i < 200 && (!sawA || !sawB)); i++ {
+		select {
+		case writeErr := <-errCh:
+			require.NoError(t, writeErr)
+		default:
+		}
 		resp, callErr := tool(ctx, mcp.CallToolRequest{
 			Params: mcp.CallToolParams{
 				Name:      "graph_path",
@@ -343,12 +392,19 @@ func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(text), &got))
 		require.Equal(t, 3, got.Hops)
 		mids := []string{got.Path[0].ToPath, got.Path[1].ToPath}
-		require.True(t,
-			(mids[0] == "note:notes/b1.md" && mids[1] == "note:notes/b2.md") ||
-				(mids[0] == "note:notes/c1.md" && mids[1] == "note:notes/c2.md"),
-			"must observe one consistent state, got intermediates %v", mids,
-		)
+		switch {
+		case mids[0] == "note:notes/b1.md" && mids[1] == "note:notes/b2.md":
+			sawA = true
+		case mids[0] == "note:notes/c1.md" && mids[1] == "note:notes/c2.md":
+			sawB = true
+		default:
+			t.Fatalf("must observe one consistent state, got intermediates %v", mids)
+		}
 	}
-	close(stop)
-	wg.Wait()
+	require.Greater(t, writes.Load(), int64(0), "concurrent writer must commit mutations during reads")
+	select {
+	case writeErr := <-errCh:
+		require.NoError(t, writeErr)
+	default:
+	}
 }

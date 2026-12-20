@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 )
 
@@ -167,23 +168,90 @@ func (snap *GraphPathSnapshot) hasOntologySourceLocatorMatch(ctx context.Context
 }
 
 func (snap *GraphPathSnapshot) hasSectionEdgeForPath(ctx context.Context, path string) (bool, error) {
-	var one int
-	err := snap.tx.QueryRowContext(ctx, `
-		SELECT 1 FROM ontology_nodes n
-		WHERE n.note_path = ? AND n.node_kind = 'SECTION'
-		  AND (
-			EXISTS (SELECT 1 FROM ontology_edges e WHERE e.src_path = n.note_path AND e.src_node_id != '')
-			OR EXISTS (SELECT 1 FROM ontology_edges e WHERE e.dst_path = n.note_path AND e.dst_node_id != '')
-		  )
-		LIMIT 1
-	`, path).Scan(&one)
-	if err == nil {
-		return true, nil
+	rows, err := snap.tx.QueryContext(ctx, `
+		SELECT node_id, COALESCE(block_id, ''), COALESCE(fragment, ''), COALESCE(node_ref_json, '')
+		FROM ontology_nodes
+		WHERE note_path = ? AND node_kind = 'SECTION'
+	`, path)
+	if err != nil {
+		return false, err
 	}
-	if err == sql.ErrNoRows {
+	sectionIDs := map[string]struct{}{}
+	for rows.Next() {
+		var nodeID, blockID, fragment, refJSON string
+		if err := rows.Scan(&nodeID, &blockID, &fragment, &refJSON); err != nil {
+			rows.Close()
+			return false, err
+		}
+		addSectionNodeIdentities(sectionIDs, nodeID, blockID, fragment, refJSON)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return false, err
+	}
+	rows.Close()
+	if len(sectionIDs) == 0 {
 		return false, nil
 	}
-	return false, err
+
+	edgeRows, err := snap.tx.QueryContext(ctx, `
+		SELECT src_node_id FROM ontology_edges WHERE src_path = ? AND src_node_id != ''
+		UNION ALL
+		SELECT dst_node_id FROM ontology_edges WHERE dst_path = ? AND dst_node_id != ''
+	`, path, path)
+	if err != nil {
+		return false, err
+	}
+	defer edgeRows.Close()
+	for edgeRows.Next() {
+		var refID string
+		if err := edgeRows.Scan(&refID); err != nil {
+			return false, err
+		}
+		if matchesSectionNodeIdentity(sectionIDs, refID) {
+			return true, nil
+		}
+	}
+	return false, edgeRows.Err()
+}
+
+func addSectionNodeIdentities(out map[string]struct{}, nodeID, blockID, fragment, refJSON string) {
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return
+		}
+		out[v] = struct{}{}
+		trimmed := strings.TrimPrefix(v, "^")
+		if trimmed != "" {
+			out[trimmed] = struct{}{}
+			out["^"+trimmed] = struct{}{}
+		}
+	}
+	add(nodeID)
+	add(blockID)
+	add(strings.TrimPrefix(strings.TrimSpace(fragment), "#"))
+	if strings.TrimSpace(refJSON) != "" {
+		var ref struct {
+			NodeID string `json:"nodeId"`
+		}
+		if err := json.Unmarshal([]byte(refJSON), &ref); err == nil {
+			add(ref.NodeID)
+		}
+	}
+}
+
+func matchesSectionNodeIdentity(sectionIDs map[string]struct{}, refID string) bool {
+	refID = strings.TrimSpace(refID)
+	if refID == "" || len(sectionIDs) == 0 {
+		return false
+	}
+	if _, ok := sectionIDs[refID]; ok {
+		return true
+	}
+	trimmed := strings.TrimPrefix(refID, "^")
+	_, ok := sectionIDs[trimmed]
+	return ok
 }
 
 func (snap *GraphPathSnapshot) hasNoteGraphPath(ctx context.Context, path string) (bool, error) {

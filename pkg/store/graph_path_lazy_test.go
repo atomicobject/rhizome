@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -9,6 +10,26 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"github.com/stretchr/testify/require"
 )
+
+type recordedSQL struct {
+	query string
+	args  []any
+}
+
+type recordingQueryer struct {
+	base     sqlQueryer
+	recorded []recordedSQL
+}
+
+func (r *recordingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	r.recorded = append(r.recorded, recordedSQL{query: query, args: append([]any(nil), args...)})
+	return r.base.QueryContext(ctx, query, args...)
+}
+
+func (r *recordingQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	r.recorded = append(r.recorded, recordedSQL{query: query, args: append([]any(nil), args...)})
+	return r.base.QueryRowContext(ctx, query, args...)
+}
 
 func TestGraphPathReadQueriesSeekIndexes(t *testing.T) {
 	ctx := context.Background()
@@ -63,102 +84,36 @@ func TestGraphPathReadQueriesSeekIndexes(t *testing.T) {
 		}
 		for _, n := range []int{2, 128} {
 			t.Run(fmt.Sprintf("analyzed=%v/n=%d", analyzed, n), func(t *testing.T) {
-				holders := sqlPlaceholderList(n)
-				batchNotes := make([]any, n)
-				batchCode := make([]any, n)
+				paths := make([]string, 0, n*2)
 				for i := range n {
-					batchNotes[i] = fmt.Sprintf("notes/n-%04d.md", i)
-					batchCode[i] = fmt.Sprintf("pkg/c-%04d.go", i)
+					paths = append(paths, fmt.Sprintf("notes/n-%04d.md", i))
 				}
-				tripleNotes := append(append(append([]any{}, batchNotes...), batchNotes...), batchNotes...)
-				tripleCode := append(append(append([]any{}, batchCode...), batchCode...), batchCode...)
+				codePaths := make([]string, 0, n)
+				for i := range n {
+					codePaths = append(codePaths, fmt.Sprintf("pkg/c-%04d.go", i))
+				}
 
-				for _, check := range []struct {
-					name   string
-					query  string
-					args   []any
-					forbid []string
-				}{
-					{
-						name: "ontology_edges",
-						query: fmt.Sprintf(`
-							SELECT src_path, dst_path FROM ontology_edges WHERE src_path IN (%s)
-							UNION ALL
-							SELECT src_path, dst_path FROM ontology_edges WHERE dst_path IN (%s) AND src_path NOT IN (%s)
-						`, holders, holders, holders),
-						args:   tripleNotes,
-						forbid: []string{"SCAN ontology_edges", "AUTOMATIC"},
-					},
-					{
-						name: "graph_doc_edges",
-						query: fmt.Sprintf(`
-							SELECT src_path, dst_path, kind, COUNT(*) FROM (
-								SELECT src_path, dst_path, kind FROM graph_doc_edges WHERE src_path IN (%s) AND (kind = 'wikilink' OR kind = 'mdlink' OR kind GLOB 'note_link:*')
-								UNION ALL
-								SELECT src_path, dst_path, kind FROM graph_doc_edges WHERE dst_path IN (%s) AND src_path NOT IN (%s) AND (kind = 'wikilink' OR kind = 'mdlink' OR kind GLOB 'note_link:*')
-							) GROUP BY src_path, dst_path, kind
-						`, holders, holders, holders),
-						args:   tripleNotes,
-						forbid: []string{"SCAN graph_doc_edges", "AUTOMATIC"},
-					},
-					{
-						name: "mentions",
-						query: fmt.Sprintf(`
-							SELECT src_path, dst_path, COUNT(*) FROM (
-								SELECT d.path AS src_path, a.path AS dst_path
-								FROM intel_doc_sections d
-								CROSS JOIN intel_edges e ON e.src_type = 'doc_section' AND e.src_row_id = d.id AND e.dst_type = 'anchor' AND e.kind = 'mentions'
-								CROSS JOIN intel_code_anchors a ON a.id = e.dst_row_id
-								WHERE d.path IN (%s)
-								UNION ALL
-								SELECT d.path AS src_path, a.path AS dst_path
-								FROM intel_code_anchors a
-								CROSS JOIN intel_edges e ON e.dst_type = 'anchor' AND e.dst_row_id = a.id AND e.src_type = 'doc_section' AND e.kind = 'mentions'
-								CROSS JOIN intel_doc_sections d ON d.id = e.src_row_id
-								WHERE a.path IN (%s) AND d.path NOT IN (%s)
-							) GROUP BY src_path, dst_path
-						`, holders, holders, holders),
-						args:   tripleNotes,
-						forbid: []string{"SCAN d", "SCAN a", "SCAN e", "AUTOMATIC"},
-					},
-					{
-						name: "coderef",
-						query: fmt.Sprintf(`
-							SELECT src_path, dst_path, COUNT(*) FROM (
-								SELECT l.src_path, l.dst_path FROM doc_links l WHERE l.src_type = 'code' AND l.dst_kind = 'note' AND l.src_path IN (%s)
-								UNION ALL
-								SELECT l.src_path, l.dst_path FROM doc_links l WHERE +l.src_type = 'code' AND l.dst_kind = 'note' AND l.dst_path IN (%s) AND l.src_path NOT IN (%s)
-							) GROUP BY src_path, dst_path
-						`, holders, holders, holders),
-						args:   tripleNotes,
-						forbid: []string{"SCAN l", "AUTOMATIC"},
-					},
-					{
-						name: "code_code",
-						query: fmt.Sprintf(`
-							SELECT src_path, dst_path, kind, COUNT(*) FROM (
-								SELECT src.path AS src_path, dst.path AS dst_path, e.kind
-								FROM intel_code_anchors src
-								CROSS JOIN intel_edges e ON e.src_type = 'anchor' AND e.src_row_id = src.id AND e.dst_type = 'anchor' AND e.kind NOT IN ('defines', 'mentions')
-								CROSS JOIN intel_code_anchors dst ON dst.id = e.dst_row_id
-								WHERE src.path IN (%s)
-								UNION ALL
-								SELECT src.path AS src_path, dst.path AS dst_path, e.kind
-								FROM intel_code_anchors dst
-								CROSS JOIN intel_edges e ON e.dst_type = 'anchor' AND e.dst_row_id = dst.id AND e.src_type = 'anchor' AND e.kind NOT IN ('defines', 'mentions')
-								CROSS JOIN intel_code_anchors src ON src.id = e.src_row_id
-								WHERE dst.path IN (%s) AND src.path NOT IN (%s)
-							) GROUP BY src_path, dst_path, kind
-						`, holders, holders, holders),
-						args:   tripleCode,
-						forbid: []string{"SCAN src", "SCAN dst", "SCAN e", "AUTOMATIC"},
-					},
-				} {
-					plan := explainQueryPlan(t, store, check.query, check.args)
-					for _, bad := range check.forbid {
-						require.NotContains(t, plan, bad, "%s plan scanned:\n%s", check.name, plan)
+				recOnt := &recordingQueryer{base: store.db}
+				ontRows, err := ontologyEdgesForPathsQuery(ctx, recOnt, paths, true, "", 0)
+				require.NoError(t, err)
+				require.NotEmpty(t, ontRows)
+				require.NotEmpty(t, recOnt.recorded)
+				for _, stmt := range recOnt.recorded {
+					plan := explainQueryPlan(t, store, stmt.query, stmt.args)
+					require.NotContains(t, plan, "SCAN ontology_edges", "ontologyEdgesForPathsQuery scanned:\n%s", plan)
+					require.NotContains(t, plan, "AUTOMATIC", "ontologyEdgesForPathsQuery used automatic index:\n%s", plan)
+				}
+
+				recDoc := &recordingQueryer{base: store.db}
+				docRows, err := graphDocEdgesForPathsReadmodelQuery(ctx, recDoc, append(paths, codePaths...), 0, true, true)
+				require.NoError(t, err)
+				require.NotEmpty(t, docRows)
+				require.GreaterOrEqual(t, len(recDoc.recorded), 4, "expected all four doc/code edge statements")
+				for i, stmt := range recDoc.recorded {
+					plan := explainQueryPlan(t, store, stmt.query, stmt.args)
+					for _, bad := range []string{"SCAN graph_doc_edges", "SCAN d", "SCAN a", "SCAN e", "SCAN l", "SCAN src", "SCAN dst", "AUTOMATIC", "(src_type=?)"} {
+						require.NotContains(t, plan, bad, "doc edge statement %d scanned:\n%s", i, plan)
 					}
-					require.NotContains(t, plan, "(src_type=?)", "%s coderef dst arm scanned src_type:\n%s", check.name, plan)
 				}
 			})
 		}

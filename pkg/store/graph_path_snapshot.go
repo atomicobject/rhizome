@@ -204,9 +204,10 @@ func (snap *GraphPathSnapshot) GraphPathEndpointAliases(ctx context.Context) ([]
 		}
 	}
 
-	sectionNoteSet := map[string]struct{}{}
+	sectionIDsByPath := map[string]map[string]struct{}{}
 	ontRows, err := snap.tx.QueryContext(ctx, `
-		SELECT node_id, note_path, node_kind, COALESCE(source_locator, ''), COALESCE(fragment, ''), COALESCE(block_id, '')
+		SELECT node_id, note_path, node_kind, COALESCE(source_locator, ''), COALESCE(fragment, ''), COALESCE(block_id, ''),
+			CASE WHEN node_kind = 'SECTION' THEN COALESCE(node_ref_json, '') ELSE '' END
 		FROM ontology_nodes
 		ORDER BY note_path, node_kind, node_id
 	`)
@@ -214,8 +215,8 @@ func (snap *GraphPathSnapshot) GraphPathEndpointAliases(ctx context.Context) ([]
 		return nil, nil, false, err
 	}
 	for ontRows.Next() {
-		var nodeID, notePath, nodeKind, sourceLocator, fragment, blockID string
-		if err := ontRows.Scan(&nodeID, &notePath, &nodeKind, &sourceLocator, &fragment, &blockID); err != nil {
+		var nodeID, notePath, nodeKind, sourceLocator, fragment, blockID, refJSON string
+		if err := ontRows.Scan(&nodeID, &notePath, &nodeKind, &sourceLocator, &fragment, &blockID, &refJSON); err != nil {
 			ontRows.Close()
 			return nil, nil, false, err
 		}
@@ -244,7 +245,12 @@ func (snap *GraphPathSnapshot) GraphPathEndpointAliases(ctx context.Context) ([]
 			}
 		case "SECTION":
 			addNode(graphAliasNode{id: "note:" + strings.TrimSpace(notePath), isNote: true, notePath: notePath, path: notePath, sourceLocator: notePath})
-			sectionNoteSet[notePath] = struct{}{}
+			ids := sectionIDsByPath[notePath]
+			if ids == nil {
+				ids = map[string]struct{}{}
+				sectionIDsByPath[notePath] = ids
+			}
+			addSectionNodeIdentities(ids, nodeID, blockID, fragment, refJSON)
 		default:
 			addNode(graphAliasNode{id: "note:" + strings.TrimSpace(notePath), isNote: true, notePath: notePath, path: notePath, sourceLocator: notePath})
 		}
@@ -255,12 +261,8 @@ func (snap *GraphPathSnapshot) GraphPathEndpointAliases(ctx context.Context) ([]
 	}
 	ontRows.Close()
 
-	if len(sectionNoteSet) > 0 {
-		sectionPaths := make([]string, 0, len(sectionNoteSet))
-		for p := range sectionNoteSet {
-			sectionPaths = append(sectionPaths, p)
-		}
-		hasSecEdge, err := snap.hasAnyNodeScopedEdgeOnPaths(ctx, sectionPaths)
+	if len(sectionIDsByPath) > 0 {
+		hasSecEdge, err := snap.hasAnySectionTargetedEdge(ctx, sectionIDsByPath)
 		if err != nil {
 			return nil, nil, false, err
 		}
@@ -317,6 +319,14 @@ func (snap *GraphPathSnapshot) GraphPathEndpointAliases(ctx context.Context) ([]
 		addAlias(n.path, n.id)
 		addAlias(n.sourceLocator, n.id)
 	}
+	// If a later node's authored alias shadowed another node's canonical ID (e.g.
+	// a note literally named "code:pkg/a.md"), fall back so edge-level canonical
+	// overrides in PathInputsFromFacts match exactly.
+	for _, n := range ordered {
+		if !n.isNote && canonical[n.id] != n.id {
+			return nil, nil, true, nil
+		}
+	}
 
 	allPaths := make([]string, 0, len(pathSet))
 	for p := range pathSet {
@@ -326,23 +336,42 @@ func (snap *GraphPathSnapshot) GraphPathEndpointAliases(ctx context.Context) ([]
 	return allPaths, canonical, false, nil
 }
 
-func (snap *GraphPathSnapshot) hasAnyNodeScopedEdgeOnPaths(ctx context.Context, paths []string) (bool, error) {
+func (snap *GraphPathSnapshot) hasAnySectionTargetedEdge(ctx context.Context, sectionIDsByPath map[string]map[string]struct{}) (bool, error) {
+	paths := make([]string, 0, len(sectionIDsByPath))
+	for p := range sectionIDsByPath {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
 	for batch := range slices.Chunk(paths, sqliteValuesBatchMaxParams/2) {
 		holders := sqlPlaceholderList(len(batch))
 		args := slices.Concat(sliceAny(batch), sliceAny(batch))
-		var one int
-		err := snap.tx.QueryRowContext(ctx, fmt.Sprintf(`
-			SELECT 1 FROM (
-				SELECT 1 FROM ontology_edges WHERE src_path IN (%s) AND src_node_id != ''
-				UNION ALL
-				SELECT 1 FROM ontology_edges WHERE dst_path IN (%s) AND dst_node_id != ''
-			) LIMIT 1
-		`, holders, holders), args...).Scan(&one)
-		if err == nil {
-			return true, nil
-		}
-		if err != sql.ErrNoRows {
+		rows, err := snap.tx.QueryContext(ctx, fmt.Sprintf(`
+			SELECT src_path, src_node_id FROM ontology_edges WHERE src_path IN (%s) AND src_node_id != ''
+			UNION ALL
+			SELECT dst_path, dst_node_id FROM ontology_edges WHERE dst_path IN (%s) AND dst_node_id != ''
+		`, holders, holders), args...)
+		if err != nil {
 			return false, err
+		}
+		matched := false
+		for rows.Next() {
+			var p, refID string
+			if err := rows.Scan(&p, &refID); err != nil {
+				rows.Close()
+				return false, err
+			}
+			if matchesSectionNodeIdentity(sectionIDsByPath[p], refID) {
+				matched = true
+				break
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return false, err
+		}
+		if matched {
+			return true, nil
 		}
 	}
 	return false, nil
