@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- `rzm index` run while Rhizome is open now uses a configuration or ignore change saved just before it. AO KB setup no longer fails intermittently with `node ref did not resolve` for `.kb/curation` documents.
+- `rzm index` run while Rhizome is open now uses a configuration or ignore change saved just before it. AO KB setup no longer fails intermittently with `node ref did not resolve` for `.kb/curation` documents. A configuration Rhizome cannot load now fails that `rzm index` instead of indexing the previous settings.
 
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
 
