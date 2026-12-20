@@ -59,62 +59,28 @@ func (s *Server) notesOnlyFolderOverview(ctx context.Context) (graphpresentation
 		return emptyNotesOnlyFolderOverview(true), nil
 	}
 
-	var stateBefore semdb.NoteMetadataState
-	for range 2 {
-		var err error
-		stateBefore, err = store.GetNoteMetadataState(ctx)
-		if err != nil {
-			return graphpresentation.FolderOverview{}, err
-		}
-		if !stateBefore.Ready || stateBefore.LoadedAt == 0 {
-			break
-		}
-		notePaths, err := store.CurrentNoteMetadataPaths(ctx)
-		if err != nil {
-			return graphpresentation.FolderOverview{}, err
-		}
-		stateAfter, err := store.GetNoteMetadataState(ctx)
-		if err != nil {
-			return graphpresentation.FolderOverview{}, err
-		}
-		if stateAfter.Ready && stateAfter.LoadedAt > 0 && stateAfter == stateBefore {
-			s.rememberPublishedNoteFolders(store, notePaths)
-			return s.projectNotesOnlyFolderOverview(notePaths), nil
-		}
-		if !stateAfter.Ready || stateAfter.LoadedAt == 0 {
-			stateBefore = stateAfter
-			break
-		}
+	snap, err := store.NoteFolderPathsSnapshot(ctx)
+	if err != nil {
+		return graphpresentation.FolderOverview{}, err
+	}
+	if snap.Ready {
+		s.rememberPublishedNoteFolders(store, snap.Paths)
+		return s.projectNotesOnlyFolderOverview(snap.Paths), nil
 	}
 
-	// Metadata is not ready (ownership transition or interrupted/partial
-	// publication). Never read AllNoteMetadataPaths as a live response: it
-	// retains un-tombstoned rows left behind by interrupted derivations.
-	// During a transient transition after a verified ready snapshot on this
-	// store, keep serving that snapshot filtered by current ignore and live
-	// ownership rules.
+	// Metadata is not ready or ownership reconciliation is still pending.
+	// Never read unready notes rows as a live response: they may retain
+	// un-tombstoned paths left behind by interrupted derivations. During a
+	// transient transition after a verified ready snapshot on this store, keep
+	// serving that snapshot filtered by current ignore and live ownership rules.
 	if cached, ok := s.lastPublishedNoteFolders(store); ok {
 		return s.projectNotesOnlyFolderOverview(cached), nil
 	}
 
-	// Distinguish an unready or partial metadata store (explicit ready=0,
-	// pending ownership reconciliation, or un-tombstoned notes rows) from a
-	// legacy synthetic store that never populated note metadata at all.
-	if stateBefore.LoadedAt > 0 {
-		return graphpresentation.FolderOverview{}, errIndexInitializing
-	}
-	_, pendingReconciliation, err := store.PendingOwnershipReconciliation(ctx)
-	if err != nil {
-		return graphpresentation.FolderOverview{}, err
-	}
-	if pendingReconciliation {
-		return graphpresentation.FolderOverview{}, errIndexInitializing
-	}
-	unreadyNotes, err := store.AllNoteMetadataPaths(ctx)
-	if err != nil {
-		return graphpresentation.FolderOverview{}, err
-	}
-	if len(unreadyNotes) > 0 {
+	// Distinguish an unready, partial, or unreconciled store (explicit ready=0,
+	// pending ownership reconciliation, or any notes row including indexed_at=0
+	// placeholders) from a legacy synthetic store that never populated notes.
+	if snap.MetadataLoaded || snap.PendingReconciliation || snap.HasNotesRows {
 		return graphpresentation.FolderOverview{}, errIndexInitializing
 	}
 

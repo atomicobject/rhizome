@@ -2,7 +2,84 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 )
+
+// NoteFolderSnapshot is an atomic read-only snapshot of indexed note paths and
+// the metadata readiness and ownership-reconciliation markers governing them.
+type NoteFolderSnapshot struct {
+	Ready                 bool
+	MetadataLoaded        bool
+	PendingReconciliation bool
+	HasNotesRows          bool
+	Paths                 []string
+}
+
+// NoteFolderPathsSnapshot reads metadata readiness, ownership reconciliation
+// state, note-table presence, and (when ready and reconciled) canonical indexed
+// note paths inside one read-only SQLite transaction.
+func (s *Store) NoteFolderPathsSnapshot(ctx context.Context) (NoteFolderSnapshot, error) {
+	if s == nil || s.db == nil {
+		return NoteFolderSnapshot{}, fmt.Errorf("store is required")
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return NoteFolderSnapshot{}, err
+	}
+	defer tx.Rollback()
+
+	state, err := currentNoteMetadataStateTx(ctx, tx)
+	if err != nil {
+		return NoteFolderSnapshot{}, err
+	}
+	generation, acknowledged, err := ownershipReconciliationMetadataSnapshot(ctx, tx)
+	if err != nil {
+		return NoteFolderSnapshot{}, err
+	}
+	snap := NoteFolderSnapshot{
+		MetadataLoaded:        state.LoadedAt > 0,
+		PendingReconciliation: generation > acknowledged,
+	}
+	if state.Ready && state.LoadedAt > 0 && !snap.PendingReconciliation {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT path
+			FROM notes
+			WHERE indexed_at > 0
+			ORDER BY path
+		`)
+		if err != nil {
+			return NoteFolderSnapshot{}, err
+		}
+		var paths []string
+		for rows.Next() {
+			var path string
+			if err := rows.Scan(&path); err != nil {
+				_ = rows.Close()
+				return NoteFolderSnapshot{}, err
+			}
+			paths = append(paths, path)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return NoteFolderSnapshot{}, err
+		}
+		if err := rows.Close(); err != nil {
+			return NoteFolderSnapshot{}, err
+		}
+		snap.Ready = true
+		snap.HasNotesRows = len(paths) > 0
+		snap.Paths = paths
+		return snap, nil
+	}
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notes)`).Scan(&exists); err != nil {
+		return NoteFolderSnapshot{}, err
+	}
+	snap.HasNotesRows = exists != 0
+	return snap, nil
+}
 
 func (s *Store) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
 	state, err := s.GetNoteMetadataState(ctx)

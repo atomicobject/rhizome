@@ -134,6 +134,32 @@ func TestGraphFoldersNotesOnlyRejectsColdUnreadyAndPartialIndexes(t *testing.T) 
 				require.NoError(t, err)
 			},
 		},
+		{
+			name: "ready metadata with unacknowledged ownership reconciliation generation",
+			setup: func(t *testing.T, store *semdb.Store) {
+				_, err := store.DB().ExecContext(t.Context(), `
+					INSERT INTO notes(path, title, indexed_at) VALUES ('notes/stale-deleted.md', 'Stale', 1);
+					INSERT INTO index_metadata(key, value) VALUES ('ownership_reconciliation_generation', '3')
+					ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+					INSERT INTO index_metadata(key, value) VALUES ('ownership_reconciliation_acknowledged_generation', '2')
+					ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+				`)
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "placeholder indexed_at=0 note row with stale intel_doc_sections",
+			setup: func(t *testing.T, store *semdb.Store) {
+				_, err := store.DB().ExecContext(t.Context(), `
+					DELETE FROM notes;
+					DELETE FROM note_metadata_state;
+					INSERT INTO notes(path, title, indexed_at) VALUES ('notes/stale-deleted.md', 'Placeholder', 0);
+					INSERT OR REPLACE INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at)
+					VALUES ('stale-sec', 'notes/stale-renamed.md', 'Stale', 1, 0, 7, '# Stale', 'fp-stale', 1);
+				`)
+				require.NoError(t, err)
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -217,6 +243,41 @@ func TestGraphFoldersNotesOnlyHonorsIgnoreLiveOwnershipAndTransientTransitions(t
 	transitionRevoked := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
 	require.NotContains(t, folderNotePaths(transitionRevoked.Files), "notes/task-flow.md")
 	require.NotContains(t, folderNotePaths(transitionRevoked.Files), "notes/unready-ghost.md")
+
+	// Even if note_metadata_state is republished as ready while ownership
+	// reconciliation is still unacknowledged, keep the last verified snapshot
+	// and never advertise unreconciled rows.
+	_, err = fixture.intelStore.DB().ExecContext(t.Context(), `
+		INSERT INTO note_metadata_state(notes_hash, raw_notes_hash, loaded_at, ready)
+		VALUES ('republished-before-ack', '', 999, 1);
+		INSERT INTO index_metadata(key, value) VALUES ('ownership_reconciliation_generation', '4')
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+		INSERT INTO index_metadata(key, value) VALUES ('ownership_reconciliation_acknowledged_generation', '3')
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+	`)
+	require.NoError(t, err)
+	unacked := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
+	require.NotContains(t, folderNotePaths(unacked.Files), "notes/unready-ghost.md")
+	require.NotContains(t, folderNotePaths(unacked.Files), "notes/task-flow.md")
+
+	// Once ownership reconciliation is acknowledged, the atomic snapshot reports
+	// Ready=true with paths from the same SQLite read transaction.
+	_, err = fixture.intelStore.DB().ExecContext(t.Context(), `
+		DELETE FROM notes WHERE path = 'notes/unready-ghost.md';
+		INSERT INTO index_metadata(key, value) VALUES ('ownership_reconciliation_acknowledged_generation', '4')
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+	`)
+	require.NoError(t, err)
+	mu.Lock()
+	owned["notes/task-flow.md"] = true
+	mu.Unlock()
+	snap, err := fixture.intelStore.NoteFolderPathsSnapshot(t.Context())
+	require.NoError(t, err)
+	require.True(t, snap.Ready)
+	require.False(t, snap.PendingReconciliation)
+	require.Contains(t, snap.Paths, "notes/task-flow.md")
+	reconciled := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
+	require.Equal(t, folderNotePaths(ready.Files), folderNotePaths(reconciled.Files))
 
 	require.Nil(t, cachedGlobalGraphEntry(srv))
 }
