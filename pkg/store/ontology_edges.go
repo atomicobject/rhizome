@@ -12,6 +12,10 @@ func (s *Store) OntologyEdgesForPath(ctx context.Context, path string, includeAm
 }
 
 func (s *Store) AllOntologyEdges(ctx context.Context, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
+	return allOntologyEdgesQuery(ctx, s.db, includeAmbient, limit)
+}
+
+func allOntologyEdgesQuery(ctx context.Context, q sqlQueryer, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
 	conditions := []string{"1 = 1"}
 	if !includeAmbient {
 		conditions = append(conditions, "structural = 1")
@@ -27,7 +31,7 @@ func (s *Store) AllOntologyEdges(ctx context.Context, includeAmbient bool, limit
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -46,6 +50,19 @@ func (s *Store) AllOntologyEdges(ctx context.Context, includeAmbient bool, limit
 }
 
 func (s *Store) OntologyEdgesForPaths(ctx context.Context, paths []string, includeAmbient bool, relationFilter string, limit int) ([]OntologyEdgeRow, error) {
+	return ontologyEdgesForPathsQuery(ctx, s.db, paths, includeAmbient, relationFilter, limit)
+}
+
+type ontologyEdgeKey struct {
+	srcPath      string
+	srcNodeID    string
+	relationName string
+	dstPath      string
+	dstNodeID    string
+	provenance   string
+}
+
+func ontologyEdgesForPathsQuery(ctx context.Context, q sqlQueryer, paths []string, includeAmbient bool, relationFilter string, limit int) ([]OntologyEdgeRow, error) {
 	paths = normalizeNonEmptyStrings(paths)
 	if len(paths) == 0 {
 		return nil, nil
@@ -55,9 +72,13 @@ func (s *Store) OntologyEdgesForPaths(ctx context.Context, paths []string, inclu
 		outCap = limit
 	}
 	out := make([]OntologyEdgeRow, 0, outCap)
-	batchSize := sqliteValuesBatchMaxParams / 2
+	batchSize := sqliteValuesBatchMaxParams / 3
 	if batchSize < 1 {
 		batchSize = 1
+	}
+	var seen map[ontologyEdgeKey]struct{}
+	if len(paths) > batchSize {
+		seen = make(map[ontologyEdgeKey]struct{}, outCap)
 	}
 	for start := 0; start < len(paths); start += batchSize {
 		end := start + batchSize
@@ -65,26 +86,33 @@ func (s *Store) OntologyEdgesForPaths(ctx context.Context, paths []string, inclu
 			end = len(paths)
 		}
 		batch := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		conditions := []string{fmt.Sprintf("(src_path IN (%s) OR dst_path IN (%s))", placeholders, placeholders)}
-		args := make([]any, 0, len(batch)*2+2)
-		args = append(args, sliceAny(batch)...)
-		args = append(args, sliceAny(batch)...)
+		holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		extraConds := ""
+		var extraArgs []any
 		if !includeAmbient {
-			conditions = append(conditions, "structural = 1")
+			extraConds += " AND structural = 1"
 		}
 		if strings.TrimSpace(relationFilter) != "" {
-			conditions = append(conditions, "relation_name = ?")
-			args = append(args, relationFilter)
+			extraConds += " AND relation_name = ?"
+			extraArgs = append(extraArgs, relationFilter)
 		}
+		args := make([]any, 0, len(batch)*3+len(extraArgs)*2)
+		args = append(args, sliceAny(batch)...)
+		args = append(args, extraArgs...)
+		args = append(args, sliceAny(batch)...)
+		args = append(args, sliceAny(batch)...)
+		args = append(args, extraArgs...)
 		query := fmt.Sprintf(`
 			SELECT src_path, COALESCE(src_node_id, ''), relation_name, dst_path, COALESCE(dst_node_id, ''), dst_type, provenance, structural, schema_hash, updated_at, occurrences_json
 			FROM ontology_edges
-			WHERE %s
-			ORDER BY structural DESC, src_path, relation_name, dst_path
-		`, strings.Join(conditions, " AND "))
+			WHERE src_path IN (%s)%s
+			UNION ALL
+			SELECT src_path, COALESCE(src_node_id, ''), relation_name, dst_path, COALESCE(dst_node_id, ''), dst_type, provenance, structural, schema_hash, updated_at, occurrences_json
+			FROM ontology_edges
+			WHERE dst_path IN (%s) AND src_path NOT IN (%s)%s
+		`, holders, extraConds, holders, holders, extraConds)
 
-		rows, err := s.db.QueryContext(ctx, query, args...)
+		rows, err := q.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -96,6 +124,20 @@ func (s *Store) OntologyEdgesForPaths(ctx context.Context, paths []string, inclu
 				return nil, err
 			}
 			row.Structural = structural != 0
+			if seen != nil {
+				key := ontologyEdgeKey{
+					srcPath:      row.SrcPath,
+					srcNodeID:    row.SrcNodeID,
+					relationName: row.RelationName,
+					dstPath:      row.DstPath,
+					dstNodeID:    row.DstNodeID,
+					provenance:   row.Provenance,
+				}
+				if _, dup := seen[key]; dup {
+					continue
+				}
+				seen[key] = struct{}{}
+			}
 			out = append(out, row)
 		}
 		if err := rows.Err(); err != nil {

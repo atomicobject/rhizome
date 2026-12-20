@@ -8,12 +8,16 @@ import (
 )
 
 func (s *Store) GraphIndexedPaths(ctx context.Context, includeCode bool) ([]readmodel.GraphPathRow, error) {
-	notePaths, codePaths, err := s.GraphDocPaths(ctx)
+	return graphIndexedPathsQuery(ctx, s.db, includeCode)
+}
+
+func graphIndexedPathsQuery(ctx context.Context, q sqlQueryer, includeCode bool) ([]readmodel.GraphPathRow, error) {
+	notePaths, codePaths, err := graphDocPathsQuery(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	if includeCode {
-		indexedCodePaths, err := s.IndexedFilePaths(ctx)
+		indexedCodePaths, err := indexedFilePathsQuery(ctx, q)
 		if err != nil {
 			return nil, err
 		}
@@ -31,7 +35,7 @@ func (s *Store) GraphIndexedPaths(ctx context.Context, includeCode bool) ([]read
 		seenPaths[row.Kind+"\x00"+row.Path] = struct{}{}
 	}
 	pathKinds := graphReadmodelPathKinds(notePaths, codePaths, nil)
-	if err := s.addGraphEndpointPaths(ctx, pathKinds); err != nil {
+	if err := addGraphEndpointPathsQuery(ctx, q, pathKinds); err != nil {
 		return nil, err
 	}
 	for path, kind := range pathKinds {

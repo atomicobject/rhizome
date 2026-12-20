@@ -6,6 +6,10 @@ import "context"
 // source selections equivalent to graphDocEdgesReadmodelQuery, including code
 // evidence whose note endpoint belongs in a notes-only graph.
 func (s *Store) addGraphEndpointPaths(ctx context.Context, kinds map[string]string) error {
+	return addGraphEndpointPathsQuery(ctx, s.db, kinds)
+}
+
+func addGraphEndpointPathsQuery(ctx context.Context, q sqlQueryer, kinds map[string]string) error {
 	sources := []struct{ query, sourceKind, targetKind string }{
 		{`SELECT DISTINCT src_path, dst_path FROM graph_doc_edges
 		 WHERE kind IN ('wikilink','mdlink') OR kind GLOB 'note_link:*'`, "note", "note"},
@@ -20,7 +24,7 @@ func (s *Store) addGraphEndpointPaths(ctx context.Context, kinds map[string]stri
 		 WHERE e.kind NOT IN ('defines','mentions')`, "code", "code"},
 	}
 	for _, source := range sources {
-		rows, err := s.db.QueryContext(ctx, source.query)
+		rows, err := q.QueryContext(ctx, source.query)
 		if err != nil {
 			return err
 		}

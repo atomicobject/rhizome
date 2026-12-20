@@ -30,7 +30,7 @@ var (
 	graphOntologyNodeAliasedSelectColumns = graphOntologyNodeSelectCols("n.")
 )
 
-func (s *Store) ontologyNodesByPathPrefixes(ctx context.Context, prefixes []string, limit int) ([]readmodel.NodeRow, error) {
+func ontologyNodesByPathPrefixesQuery(ctx context.Context, q sqlQueryer, prefixes []string, limit int) ([]readmodel.NodeRow, error) {
 	conditions, args := graphPrefixConditions("note_path", prefixes)
 	if len(conditions) == 0 {
 		return nil, nil
@@ -41,7 +41,7 @@ func (s *Store) ontologyNodesByPathPrefixes(ctx context.Context, prefixes []stri
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +214,10 @@ func (m *pathEndpointSelectorMatcher) matches(cand graphEndpointNodeCandidate) b
 }
 
 func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
+	return ontologyNodesByEndpointSelectorsQuery(ctx, s.db, selectors, limit)
+}
+
+func ontologyNodesByEndpointSelectorsQuery(ctx context.Context, q sqlQueryer, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
 	if len(selectors) == 0 {
 		return nil, nil
 	}
@@ -240,17 +244,19 @@ func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors 
 	if len(paths) == 0 && len(unscoped) == 0 {
 		return nil, nil
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
+	if db, ok := q.(*sql.DB); ok {
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = tx
 	}
-	defer func() { _ = tx.Rollback() }()
-
 	if len(paths) == 0 {
-		return ontologyNodesByEndpointSelectorsGeneralTx(ctx, tx, unscoped, limit)
+		return ontologyNodesByEndpointSelectorsGeneralTx(ctx, q, unscoped, limit)
 	}
 	sort.Strings(paths)
-	hits, err := scanMatchedGraphEndpointNodeHitsTx(ctx, tx, paths, byPath)
+	hits, err := scanMatchedGraphEndpointNodeHitsTx(ctx, q, paths, byPath)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +270,7 @@ func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors 
 			})
 			hits = hits[:limit]
 		}
-		out, err := loadOntologyNodesByRowIDsTx(ctx, tx, hits)
+		out, err := loadOntologyNodesByRowIDsTx(ctx, q, hits)
 		if err != nil {
 			return nil, err
 		}
@@ -274,7 +280,7 @@ func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors 
 
 	byNodeID := make(map[string]readmodel.NodeRow, len(hits)+len(unscoped))
 	if len(hits) > 0 {
-		pathNodes, err := loadOntologyNodesByRowIDsTx(ctx, tx, hits)
+		pathNodes, err := loadOntologyNodesByRowIDsTx(ctx, q, hits)
 		if err != nil {
 			return nil, err
 		}
@@ -282,7 +288,7 @@ func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors 
 			byNodeID[node.NodeID] = node
 		}
 	}
-	unscopedNodes, err := ontologyNodesByEndpointSelectorsGeneralTx(ctx, tx, unscoped, 0)
+	unscopedNodes, err := ontologyNodesByEndpointSelectorsGeneralTx(ctx, q, unscoped, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -323,11 +329,11 @@ func graphEndpointNodeLoadSQL(rowIDs []int64) (string, []any) {
 	return query, args
 }
 
-func scanMatchedGraphEndpointNodeHitsTx(ctx context.Context, tx *sql.Tx, paths []string, byPath map[string]*pathEndpointSelectorMatcher) ([]graphEndpointNodeHit, error) {
+func scanMatchedGraphEndpointNodeHitsTx(ctx context.Context, q sqlQueryer, paths []string, byPath map[string]*pathEndpointSelectorMatcher) ([]graphEndpointNodeHit, error) {
 	hits := make([]graphEndpointNodeHit, 0, len(paths))
 	for batch := range slices.Chunk(paths, graphEndpointSelectorChunkSize) {
 		query, args := graphEndpointNodeScanSQL(batch)
-		rows, err := tx.QueryContext(ctx, query, args...)
+		rows, err := q.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -352,7 +358,7 @@ func scanMatchedGraphEndpointNodeHitsTx(ctx context.Context, tx *sql.Tx, paths [
 	return hits, nil
 }
 
-func loadOntologyNodesByRowIDsTx(ctx context.Context, tx *sql.Tx, hits []graphEndpointNodeHit) ([]readmodel.NodeRow, error) {
+func loadOntologyNodesByRowIDsTx(ctx context.Context, q sqlQueryer, hits []graphEndpointNodeHit) ([]readmodel.NodeRow, error) {
 	out := make([]readmodel.NodeRow, 0, len(hits))
 	rowIDs := make([]int64, 0, min(len(hits), graphEndpointSelectorChunkSize))
 	for batch := range slices.Chunk(hits, graphEndpointSelectorChunkSize) {
@@ -361,7 +367,7 @@ func loadOntologyNodesByRowIDsTx(ctx context.Context, tx *sql.Tx, hits []graphEn
 			rowIDs = append(rowIDs, hit.rowID)
 		}
 		query, args := graphEndpointNodeLoadSQL(rowIDs)
-		rows, err := tx.QueryContext(ctx, query, args...)
+		rows, err := q.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -375,13 +381,13 @@ func loadOntologyNodesByRowIDsTx(ctx context.Context, tx *sql.Tx, hits []graphEn
 	return out, nil
 }
 
-func ontologyNodesByEndpointSelectorsGeneralTx(ctx context.Context, tx *sql.Tx, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
+func ontologyNodesByEndpointSelectorsGeneralTx(ctx context.Context, q sqlQueryer, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
 	if len(selectors) <= graphEndpointGeneralBatchSize {
-		return queryOntologyNodesByEndpointSelectorsGeneralTx(ctx, tx, selectors, limit)
+		return queryOntologyNodesByEndpointSelectorsGeneralTx(ctx, q, selectors, limit)
 	}
 	byNodeID := make(map[string]readmodel.NodeRow)
 	for batch := range slices.Chunk(selectors, graphEndpointGeneralBatchSize) {
-		rows, err := queryOntologyNodesByEndpointSelectorsGeneralTx(ctx, tx, batch, 0)
+		rows, err := queryOntologyNodesByEndpointSelectorsGeneralTx(ctx, q, batch, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -392,7 +398,7 @@ func ontologyNodesByEndpointSelectorsGeneralTx(ctx context.Context, tx *sql.Tx, 
 	return collectSortedOntologyNodes(byNodeID, limit), nil
 }
 
-func queryOntologyNodesByEndpointSelectorsGeneralTx(ctx context.Context, tx *sql.Tx, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
+func queryOntologyNodesByEndpointSelectorsGeneralTx(ctx context.Context, q sqlQueryer, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
 	conditions := make([]string, 0, len(selectors))
 	args := make([]any, 0, len(selectors)*4)
 	for _, selector := range selectors {
@@ -412,7 +418,7 @@ func queryOntologyNodesByEndpointSelectorsGeneralTx(ctx context.Context, tx *sql
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := tx.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

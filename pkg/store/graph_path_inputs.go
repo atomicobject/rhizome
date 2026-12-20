@@ -6,7 +6,11 @@ import (
 
 // GraphDocPaths returns distinct doc paths seen in intel docs and doc links.
 func (s *Store) GraphDocPaths(ctx context.Context) (notes []string, code []string, err error) {
-	noteRows, err := s.db.QueryContext(ctx, `SELECT DISTINCT path FROM intel_doc_sections ORDER BY path`)
+	return graphDocPathsQuery(ctx, s.db)
+}
+
+func graphDocPathsQuery(ctx context.Context, q sqlQueryer) (notes []string, code []string, err error) {
+	noteRows, err := q.QueryContext(ctx, `SELECT DISTINCT path FROM intel_doc_sections ORDER BY path`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -22,7 +26,7 @@ func (s *Store) GraphDocPaths(ctx context.Context) (notes []string, code []strin
 		return nil, nil, err
 	}
 
-	codeRows, err := s.db.QueryContext(ctx, `
+	codeRows, err := q.QueryContext(ctx, `
 		WITH linked_code AS (
 			SELECT DISTINCT src_path AS path
 			FROM doc_links
