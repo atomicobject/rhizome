@@ -240,7 +240,8 @@ test("dismissing a bulk selection returns focus to a row at the reading position
 test("the type Briefing splits blanks by stage and opens its Table", async ({ page }) => {
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Briefing");
-  const frame = page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
+  const frame = page.frameLocator("iframe.experience-frame[data-shown]");
+  await expect(frame.locator("script[src*='tailwind.js']")).toHaveCount(0);
 
   // Five work items have no next step; the shipped and the cancelled one fold away.
   await expect(
@@ -285,7 +286,7 @@ test("the type Briefing opens both records of a two-record observation as two ta
 }) => {
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Briefing");
-  const frame = page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
+  const frame = page.frameLocator("iframe.experience-frame[data-shown]");
 
   const row = frame
     .getByRole("region", { name: "Other observations" })

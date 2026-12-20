@@ -8,9 +8,22 @@ import { buildKitStylesheet, kitCandidates } from "./kitStylesheet";
 
 const starters = path.resolve(import.meta.dirname, "../pkg/app/cli/init/templates/starters");
 
+const bundledViews = path.resolve(import.meta.dirname, "bundled-views");
+
 describe("kit stylesheet", () => {
-  it("scans every bundled starter view, including the AO KB views", async () => {
+  it("scans every bundled view and bundled starter view, including the AO KB views", async () => {
     const kit = new Set(await kitCandidates());
+
+    const bundled = new Scanner({
+      sources: [
+        { base: bundledViews, pattern: "**/*", negated: false },
+        { base: bundledViews, pattern: "**/*.test.{ts,tsx}", negated: true },
+        { base: bundledViews, pattern: "**/__fixtures__/**/*", negated: true },
+      ],
+    }).scan();
+
+    expect(bundled.length).toBeGreaterThan(0);
+    expect(bundled.filter((candidate) => !kit.has(candidate))).toEqual([]);
 
     for (const starter of ["ao-kb", "agentic-engineering", "compounding"]) {
       const views = new Scanner({

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Bundled Briefing, Overview, Trace, and Sections views now share one precompiled experience frame without the runtime Tailwind compiler, speeding up switches and returns between types, display groups, and bundled views.
+
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
 
 - Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters and sorting cover every match. Choose **Show all** before using browser Find or printing with every citation. AO KB opens keyed model records directly.

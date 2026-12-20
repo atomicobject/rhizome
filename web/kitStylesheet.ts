@@ -23,11 +23,14 @@ export const kitTheme = [
   .map((file) => readFileSync(file, "utf8"))
   .join("\n");
 
-// Utilities come from the kit and the bundled starters' views, so experiences
-// with `tailwind: false` need no runtime compiler.
+// Utilities come from the kit, bundled views, and the bundled starters' views,
+// so experiences with `tailwind: false` need no runtime compiler.
 const sources = `
 @source "./";
 @source not "./**/*.test.{ts,tsx}";
+@source "../bundled-views/**/*";
+@source not "../bundled-views/**/*.test.{ts,tsx}";
+@source not "../bundled-views/**/__fixtures__/**/*";
 @source "../../pkg/app/cli/init/templates/starters/*/module/views/**/*";
 `;
 

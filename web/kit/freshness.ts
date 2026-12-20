@@ -98,21 +98,26 @@ export function invalidateEventClasses(
 
   // Validation pages and summaries are immutable within their generation; the
   // refreshed envelope selects new keys. Display groups carry issue counts.
-  void queryClient.invalidateQueries({
-    predicate: (query) => {
-      if (isValidationQuery(query)) return validation && !isValidationSnapshotQuery(query);
+  // When only validation moved, avoid cancelling a post-move refetch that
+  // frameGeneration.flush() may have started in the same coalesce window.
+  void queryClient.invalidateQueries(
+    {
+      predicate: (query) => {
+        if (isValidationQuery(query)) return validation && !isValidationSnapshotQuery(query);
 
-      if (isSchemaQuery(query)) return schema;
+        if (isSchemaQuery(query)) return schema;
 
-      if (data || (validation && isDisplayGroupsQuery(query))) return true;
+        if (data || (validation && isDisplayGroupsQuery(query))) return true;
 
-      if (!validation || !includeValidationStamped) return false;
+        if (!validation || !includeValidationStamped) return false;
 
-      const valState = inspectResponseValidationGeneration(query.state.data);
+        const valState = inspectResponseValidationGeneration(query.state.data);
 
-      return valState.value !== undefined || valState.conflict;
+        return valState.value !== undefined || valState.conflict;
+      },
     },
-  });
+    validation && !data ? { cancelRefetch: false } : undefined,
+  );
 }
 
 type FreshnessOptions = {

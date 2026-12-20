@@ -5,6 +5,9 @@ import { expect, type Page } from "./fixtures";
 export const customFrame = (page: Page) =>
   page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
 
+export const bundledFrame = (page: Page) =>
+  page.frameLocator("iframe.experience-frame[data-shown]");
+
 export async function openGroup(page: Page, group: string) {
   await page
     .getByRole("region", { name: "Collections" })

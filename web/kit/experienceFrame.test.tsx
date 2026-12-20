@@ -16,7 +16,7 @@ import type { ViewParamDeclaration } from "../src/views/params";
 import { useActionQuery } from "./actions";
 import { RETAINED_PAGES, markReady } from "./experienceFrame";
 import { Subject, record, withExperienceFrame } from "./experienceFrameHarness";
-import { useGraphQL } from "./index";
+import { useDisplayGroups, useGraphQL, useValidationSummaries } from "./index";
 import type { ViewModule } from "./startView";
 import { getViewInvocation, useViewActive, useViewContext } from "./viewContext";
 import { getViewParams, useViewParams } from "./viewParams";
@@ -287,5 +287,82 @@ describe("reads in retained pages", () => {
     await act(() => vi.advanceTimersByTimeAsync(200));
     expect([reads("a"), reads("b")]).toEqual([2, 2]);
     expect(screen.getByTestId("b").textContent).toBe("G1");
+  });
+
+  it("refreshes validation envelope and display groups when resuming after a validation-only update", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let health = "stale";
+    let issueCount = 2;
+
+    http.on("GET", "/api/v2/validate", () =>
+      jsonReply({
+        health,
+        generation: issueCount,
+        snapshot: { generation: issueCount },
+      }),
+    );
+    http.on("GET", "/api/v1/display-groups", () =>
+      jsonReply({
+        groups: [
+          {
+            name: "Delivery",
+            members: [
+              {
+                name: "Spec",
+                kind: "type",
+                label: "Spec",
+                pluralLabel: "Specs",
+                count: 1,
+                issueCount,
+                implementors: [],
+                children: [],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const noScopes: Parameters<typeof useValidationSummaries>[0] = [];
+
+    function BriefingLike() {
+      const validation = useValidationSummaries(noScopes);
+      const { groups } = useDisplayGroups();
+
+      return (
+        <p data-testid="briefing">
+          {validation.health ?? "…"}:{groups?.[0]?.members[0]?.issueCount ?? "…"}
+        </p>
+      );
+    }
+
+    start({ briefing: BriefingLike });
+    await locate("tab-home", "n-1", { view: "briefing", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("stale:2");
+    expect(http.count("GET", "/api/v2/validate")).toBe(1);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(1);
+
+    // Suspend while validation completes without moving the content generation.
+    await host({ type: SUSPEND_MESSAGE });
+    health = "current_clean";
+    issueCount = 0;
+
+    // Resuming with the new validation generation refreshes both validation-backed reads.
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("current_clean:0");
+    expect(http.count("GET", "/api/v2/validate")).toBe(2);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(2);
+
+    // Resuming again at the same generation and validationGeneration performs no extra reads.
+    await host({ type: SUSPEND_MESSAGE });
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(http.count("GET", "/api/v2/validate")).toBe(2);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(2);
   });
 });

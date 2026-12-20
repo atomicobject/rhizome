@@ -304,14 +304,14 @@ export class ExperienceFrames {
 
   // ---- locations -------------------------------------------------------------
 
-  private invocation(showing: ExperienceShowing) {
+  private invocation(frame: Frame, showing: ExperienceShowing) {
     const key = JSON.stringify([showing.viewId, showing.context, showing.preferenceSlot ?? ""]);
     const cached = this.invocations.get(key);
 
     if (cached && (this.generation === undefined || cached.generation === this.generation)) {
       // The server checks trust on every invocation, so a cached one answers at once while a
       // fresh one still asks: returning to a retained page notices revoked trust (R3).
-      this.fetchInvocation(key, showing).catch((error) => this.revoked(refusal(error)));
+      this.fetchInvocation(key, showing).catch((error) => this.revoked(refusal(error), frame));
 
       return cached;
     }
@@ -340,20 +340,39 @@ export class ExperienceFrames {
   }
 
   /** Revoked trust destroys every frame running repository code and drops cached invocations. */
-  private revoked({ untrusted, message }: Refusal) {
+  private revoked({ untrusted, message }: Refusal, source?: Frame) {
     if (!untrusted) return;
     this.invocations.clear();
-    this.requests.clear();
 
-    // Only an invocation response can confirm a frame is bundled.
+    const keptTabs = new Set<string>();
+    const retryBundled: ExperienceShowing[] = [];
+
+    // Only an invocation response can confirm a frame is bundled. An unconfirmed
+    // bundled view racing a refused repository frame is destroyed and re-verified
+    // against the server rather than surfaced as untrusted.
     for (const frame of Array.from(this.frames.values())) {
-      if (frame.bundled) continue;
+      if (frame.bundled && frame !== source) {
+        if (frame.activeTab !== null) keptTabs.add(frame.activeTab);
+        continue;
+      }
 
-      if (frame.activeTab !== null) this.errors.set(frame.activeTab, message);
+      if (frame.activeTab !== null) {
+        if (frame !== source && frame.showing?.bundled) retryBundled.push(frame.showing);
+        else this.errors.set(frame.activeTab, message);
+      }
+
       this.destroy(frame);
     }
 
+    for (const tabId of Array.from(this.requests.keys())) {
+      if (!keptTabs.has(tabId)) this.requests.delete(tabId);
+    }
+
     this.publish();
+
+    for (const showing of retryBundled) {
+      this.show(showing, this.activePlaceholder(showing.panel === true));
+    }
   }
 
   private async locate(frame: Frame, showing: ExperienceShowing) {
@@ -368,10 +387,10 @@ export class ExperienceFrames {
     let result: Invocation;
 
     try {
-      result = await this.invocation(showing);
+      result = await this.invocation(frame, showing);
     } catch (error) {
       const refused = refusal(error);
-      this.revoked(refused);
+      this.revoked(refused, frame);
 
       if (!current()) return;
       this.errors.set(tabId, refused.message);

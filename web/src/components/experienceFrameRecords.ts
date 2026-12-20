@@ -34,6 +34,8 @@ export type ExperienceShowing = {
   ownsLocation: boolean;
   /** The experience's sidebar panel frame, not its page frame. */
   panel?: boolean;
+  /** Whether the view catalog reports this view as bundled; only a server invocation confirms it. */
+  bundled?: boolean;
   /** A view header above the tab draws what its page sets (SET_HEADER_MESSAGE). */
   headerShown?: boolean;
 };
