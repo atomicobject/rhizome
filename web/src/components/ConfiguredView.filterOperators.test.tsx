@@ -1,10 +1,17 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { addFilter, execution, renderView } from "./ConfiguredView.testFixtures";
+import {
+  addFilter,
+  execution,
+  flushFilterDebounce,
+  holdFilterDebounce,
+  renderView,
+} from "./ConfiguredView.testFixtures";
 
 describe("configured view filter operators", () => {
-  it("keeps neq when choosing an enum value and switches its single selection", async () => {
+  it("keeps neq when choosing an enum value and switches its single selection", () => {
+    holdFilterDebounce();
     const onStateChange = vi.fn();
     renderView({
       execution: {
@@ -26,12 +33,11 @@ describe("configured view filter operators", () => {
     addFilter();
     fireEvent.change(screen.getByLabelText("Operator"), { target: { value: "neq" } });
     fireEvent.click(screen.getByRole("button", { name: "Active" }));
-    await waitFor(() =>
-      expect(onStateChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          filters: [{ field: "status", op: "neq", value: "active" }],
-        }),
-      ),
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: [{ field: "status", op: "neq", value: "active" }],
+      }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Archived" }));
     expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "false");
@@ -39,84 +45,72 @@ describe("configured view filter operators", () => {
       "aria-pressed",
       "true",
     );
-    await waitFor(() =>
-      expect(onStateChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          filters: [{ field: "status", op: "neq", value: "archived" }],
-        }),
-      ),
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: [{ field: "status", op: "neq", value: "archived" }],
+      }),
     );
     fireEvent.change(screen.getByLabelText("Operator"), { target: { value: "exists" } });
     expect(screen.queryByRole("group", { name: "Values" })).toBeNull();
-    await waitFor(() =>
-      expect(onStateChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          filters: [expect.objectContaining({ field: "status", op: "exists" })],
-        }),
-      ),
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: [expect.objectContaining({ field: "status", op: "exists" })],
+      }),
     );
   });
 
-  it.each(["eq", "neq"])(
-    "preserves visible selections through %s and in transitions",
-    async (op) => {
-      const onStateChange = vi.fn();
-      renderView({
-        execution: {
-          ...execution(),
-          capabilities: [
-            {
-              key: "status",
-              label: "Status",
-              valueKind: "enum",
-              sortable: true,
-              groupable: true,
-              filterOps: ["eq", "neq", "in"],
-              enumValues: [{ value: "active" }, { value: "archived" }],
-            },
-          ],
-        },
-        onStateChange,
-      });
-      addFilter();
-      fireEvent.change(screen.getByLabelText("Operator"), { target: { value: op } });
-      fireEvent.click(screen.getByRole("button", { name: "Active" }));
-      fireEvent.change(screen.getByLabelText("Operator"), { target: { value: "in" } });
-      expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-      await waitFor(() =>
-        expect(onStateChange).toHaveBeenLastCalledWith(
-          expect.objectContaining({ filters: [{ field: "status", op: "in", values: ["active"] }] }),
-        ),
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Archived" }));
-      await waitFor(() =>
-        expect(onStateChange).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            filters: [{ field: "status", op: "in", values: ["active", "archived"] }],
-          }),
-        ),
-      );
-      fireEvent.change(screen.getByLabelText("Operator"), { target: { value: op } });
-      expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-      expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute(
-        "aria-pressed",
-        "false",
-      );
-      await waitFor(() =>
-        expect(onStateChange).toHaveBeenLastCalledWith(
-          expect.objectContaining({ filters: [{ field: "status", op, value: "active" }] }),
-        ),
-      );
-    },
-  );
+  it.each(["eq", "neq"])("preserves visible selections through %s and in transitions", (op) => {
+    holdFilterDebounce();
+    const onStateChange = vi.fn();
+    renderView({
+      execution: {
+        ...execution(),
+        capabilities: [
+          {
+            key: "status",
+            label: "Status",
+            valueKind: "enum",
+            sortable: true,
+            groupable: true,
+            filterOps: ["eq", "neq", "in"],
+            enumValues: [{ value: "active" }, { value: "archived" }],
+          },
+        ],
+      },
+      onStateChange,
+    });
+    addFilter();
+    fireEvent.change(screen.getByLabelText("Operator"), { target: { value: op } });
+    fireEvent.click(screen.getByRole("button", { name: "Active" }));
+    fireEvent.change(screen.getByLabelText("Operator"), { target: { value: "in" } });
+    expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filters: [{ field: "status", op: "in", values: ["active"] }] }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: [{ field: "status", op: "in", values: ["active", "archived"] }],
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Operator"), { target: { value: op } });
+    expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filters: [{ field: "status", op, value: "active" }] }),
+    );
+  });
 
-  it("uses exclusive radio choices for large scalar enums and checkboxes for in", async () => {
+  it("uses exclusive radio choices for large scalar enums and checkboxes for in", () => {
+    holdFilterDebounce();
     const onStateChange = vi.fn();
     renderView({
       execution: {
@@ -145,10 +139,9 @@ describe("configured view filter operators", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Status 1" }));
     expect(screen.getByRole("radio", { name: "Status 0" })).not.toBeChecked();
     expect(screen.getByRole("radio", { name: "Status 1" })).toBeChecked();
-    await waitFor(() =>
-      expect(onStateChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({ filters: [{ field: "status", op: "neq", value: "status-1" }] }),
-      ),
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filters: [{ field: "status", op: "neq", value: "status-1" }] }),
     );
     fireEvent.change(screen.getByLabelText("Operator"), { target: { value: "in" } });
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
@@ -160,10 +153,9 @@ describe("configured view filter operators", () => {
     expect(screen.getByRole("checkbox", { name: "Status 1" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Status 2" })).toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name: "Status 1" }));
-    await waitFor(() =>
-      expect(onStateChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({ filters: [{ field: "status", op: "in", values: ["status-2"] }] }),
-      ),
+    flushFilterDebounce();
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filters: [{ field: "status", op: "in", values: ["status-2"] }] }),
     );
   });
 });

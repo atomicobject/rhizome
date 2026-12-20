@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it, vi } from "vitest";
 import type { GraphNode } from "../api/types";
 import { initialOpenFolders } from "./folderTree";

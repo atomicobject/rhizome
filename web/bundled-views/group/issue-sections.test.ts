@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 
 import { foldedCounts, issueLead, issueSections, recentGroups } from "./issue-sections.ts";

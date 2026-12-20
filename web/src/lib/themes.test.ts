@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 // WCAG AA for every chrome theme and both appearances, read straight from
 // tokens.css so a token edit that breaks contrast fails here.
 

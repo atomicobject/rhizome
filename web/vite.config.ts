@@ -4,6 +4,12 @@ import { defineConfig } from "vite";
 import { rhizomeDevProxyPlugin } from "./devProxyConfig";
 import { themeBootstrapPlugin } from "./themeBootstrap";
 
+// Exhaustive state-space walks that take minutes; `npm run test:models` runs them.
+export const MODEL_TESTS = [
+  "src/components/paneStackMachine.test.ts",
+  "src/components/noteTabsMachine.test.ts",
+];
+
 export default defineConfig(({ command }) => {
   return {
     root: path.resolve(__dirname),
@@ -35,7 +41,7 @@ export default defineConfig(({ command }) => {
         "bundled-views/**/*.test.tsx",
         "*.test.ts",
       ],
-      exclude: ["tests/e2e/**"],
+      exclude: ["tests/e2e/**", ...MODEL_TESTS],
       // Bundled views import the kit by its import-map names, as the browser
       // resolves them; tests resolve those names to the kit sources.
       alias: {

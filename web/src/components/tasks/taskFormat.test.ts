@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import type { TaskStatus } from "../../api/tasks";
 import { parseTasksLocation, tasksHref } from "./tasksRoute";

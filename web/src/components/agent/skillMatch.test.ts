@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import type { AgentSkill } from "../../api/types";
 import { applySkillSelection, findSkillTrigger, matchSkills, nativeSkillSigil } from "./skillMatch";

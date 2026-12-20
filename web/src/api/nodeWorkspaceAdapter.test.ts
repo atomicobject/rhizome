@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import { resolveRenderedLinkTarget } from "../lib/content";
 import { nodeWorkspaceFromPublicGraphQL } from "./nodeWorkspaceAdapter";

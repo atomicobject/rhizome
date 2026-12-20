@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import type { TaskTranscriptEvent } from "../../api/tasks";
 import { appendEvents, buildTimeline } from "./transcript";

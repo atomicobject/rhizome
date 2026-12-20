@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { deferredReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
@@ -13,7 +13,7 @@ import { useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
 import { CitationSourceStatus, MessageCitations } from "./CitationParts";
 import { matchQuote } from "./citationMatches";
-import { openCitationSource } from "./citationSource";
+import { openCitationSource, settleTiming } from "./citationSource";
 
 describe("matchQuote", () => {
   it("finds a quote whose line breaks differ from the page", () => {
@@ -77,6 +77,9 @@ function openSource(name: string) {
 
 describe("Open source", () => {
   const http = withFakeFetch();
+
+  // Nothing renders between React commits here, so a short quiet period settles.
+  beforeAll(() => Object.assign(settleTiming, { quietMs: 20, pollMs: 10 }));
 
   beforeEach(() => window.history.replaceState({}, "", "/notes/pilot"));
 
