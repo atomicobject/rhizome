@@ -11,6 +11,8 @@ import (
 )
 
 func TestRowOwnership_NoteMetadataWritesRawFactsOnly(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ownership.db"))
 	require.NoError(t, err)
@@ -72,6 +74,8 @@ func TestRowOwnership_NoteMetadataWritesRawFactsOnly(t *testing.T) {
 }
 
 func TestRowOwnership_DerivedWritersDoNotDeleteCanonicalFacts(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ownership.db"))
 	require.NoError(t, err)

@@ -10,6 +10,8 @@ import (
 )
 
 func TestExternalTargetSchemaMigratesV58ToCurrent(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "intel.db")
 	store, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 58)
@@ -47,6 +49,8 @@ func TestExternalTargetSchemaMigratesV58ToCurrent(t *testing.T) {
 }
 
 func TestOpenUpgradesV68WithoutLosingExternalSymbolEvidence(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "external-evidence-v68.db")
 	store, err := openWithOptionsAtSchemaVersion(dbPath, OpenOptions{}, 68)
@@ -90,6 +94,8 @@ func TestOpenUpgradesV68WithoutLosingExternalSymbolEvidence(t *testing.T) {
 }
 
 func TestReplaceExternalEvidenceUsesNaturalKeysAndReusesCatalogTarget(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -131,6 +137,8 @@ func TestReplaceExternalEvidenceUsesNaturalKeysAndReusesCatalogTarget(t *testing
 }
 
 func TestReplaceExternalEvidenceMatchesTopLevelReferenceWithEmptyOwner(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "top-level-external.db"))
 	require.NoError(t, err)
@@ -159,6 +167,8 @@ func TestReplaceExternalEvidenceMatchesTopLevelReferenceWithEmptyOwner(t *testin
 }
 
 func TestReplaceExternalEvidenceRejectsUnmatchedRawAssociationWithoutOrphans(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -176,6 +186,8 @@ func TestReplaceExternalEvidenceRejectsUnmatchedRawAssociationWithoutOrphans(t *
 }
 
 func TestReplaceExternalEvidenceRejectsNonRelativeSourceAndManifestPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -200,6 +212,8 @@ func TestReplaceExternalEvidenceRejectsNonRelativeSourceAndManifestPaths(t *test
 }
 
 func TestReplaceExternalEvidenceRejectsInvalidEvidenceBeforeWriting(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -216,6 +230,8 @@ func TestReplaceExternalEvidenceRejectsInvalidEvidenceBeforeWriting(t *testing.T
 }
 
 func TestExternalEvidenceSchemaRejectsInvalidVocabulary(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -233,6 +249,8 @@ func TestExternalEvidenceSchemaRejectsInvalidVocabulary(t *testing.T) {
 }
 
 func TestReplaceExternalEvidenceRejectsConflictingRawTargetMapping(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -254,6 +272,8 @@ func TestReplaceExternalEvidenceRejectsConflictingRawTargetMapping(t *testing.T)
 }
 
 func TestReplaceExternalEvidenceRejectsIntraBatchRawTargetConflict(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -275,6 +295,8 @@ func TestReplaceExternalEvidenceRejectsIntraBatchRawTargetConflict(t *testing.T)
 }
 
 func TestReplaceExternalEvidenceSeparatesImportsAndReplacesVersionProvenance(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -302,6 +324,8 @@ func TestReplaceExternalEvidenceSeparatesImportsAndReplacesVersionProvenance(t *
 }
 
 func TestExternalImportEvidencePersistsCJSNamedBinding(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -323,6 +347,8 @@ func TestExternalImportEvidencePersistsCJSNamedBinding(t *testing.T) {
 }
 
 func TestExternalVersionAndAliasEvidenceRemainAssociationScoped(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -364,6 +390,8 @@ func TestExternalVersionAndAliasEvidenceRemainAssociationScoped(t *testing.T) {
 }
 
 func TestExternalTablesAreAbsentFromSourceBackedSurfaces(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -384,6 +412,8 @@ func TestExternalTablesAreAbsentFromSourceBackedSurfaces(t *testing.T) {
 }
 
 func TestExternalClassificationTracksLocalDefinitionWithoutEvidenceRewrite(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -428,9 +458,11 @@ func TestExternalClassificationTracksLocalDefinitionWithoutEvidenceRewrite(t *te
 }
 
 func TestExternalEvidenceLifecycleReplaceDeletePurgeAndReopen(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	t.Run("replacement and reopen", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "intel.db")
+		path := currentSchemaTestDBPath(t, "intel.db")
 		store, err := Open(path)
 		require.NoError(t, err)
 		seedExternalSymbolEvidence(t, ctx, store, "src/a.ts")

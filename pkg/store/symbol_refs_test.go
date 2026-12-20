@@ -11,6 +11,8 @@ import (
 )
 
 func TestIntelSymbolRefs_RoundTripAndReferrers(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "symbol-refs.db"))
 	require.NoError(t, err)
@@ -119,6 +121,8 @@ func TestIntelSymbolRefs_RoundTripAndReferrers(t *testing.T) {
 }
 
 func TestReplaceIntelSymbolRefsForPathsBatch_PrunesOnlyOrphanTargets(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "replace-target-gc.db"))
 	require.NoError(t, err)
@@ -141,6 +145,8 @@ func TestReplaceIntelSymbolRefsForPathsBatch_PrunesOnlyOrphanTargets(t *testing.
 }
 
 func TestAddSymbolRefTargetMemberSchemaRecoversPersistedPHPMembers(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "php-member-migration.db"))
 	require.NoError(t, err)

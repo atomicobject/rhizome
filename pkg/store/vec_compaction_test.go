@@ -32,6 +32,8 @@ func explainQueryPlanDetails(t *testing.T, ctx context.Context, s *Store, query 
 }
 
 func TestV83StorageIndexesQueryPlansUseSearch(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "v83-plans.db"))
 	require.NoError(t, err)
@@ -96,6 +98,8 @@ func TestV83StorageIndexesQueryPlansUseSearch(t *testing.T) {
 }
 
 func TestSynchronousVec0CleanupAcrossRetirementPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "vec-retirement.db"))
 	require.NoError(t, err)
@@ -169,8 +173,10 @@ func TestSynchronousVec0CleanupAcrossRetirementPaths(t *testing.T) {
 }
 
 func TestCompactIntelVecTablesReclaimsOrphansAndChunkBloat(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "vec-compact.db")
+	dbPath := currentSchemaTestDBPath(t, "vec-compact.db")
 	s, err := Open(dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
@@ -255,6 +261,8 @@ func TestCompactIntelVecTablesReclaimsOrphansAndChunkBloat(t *testing.T) {
 }
 
 func TestCompactIntelVecTablesReclaimsExcessAllocatedChunksAfterDeleteChurn(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "vec-chunk-bloat.db"))
 	require.NoError(t, err)
@@ -302,6 +310,8 @@ func TestCompactIntelVecTablesReclaimsExcessAllocatedChunksAfterDeleteChurn(t *t
 }
 
 func TestCompactIntelVecTablesDropsZeroLiveRowTables(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "vec-drop-empty.db"))
 	require.NoError(t, err)
@@ -335,6 +345,8 @@ func TestCompactIntelVecTablesDropsZeroLiveRowTables(t *testing.T) {
 }
 
 func TestCompactIntelVecTablesAbortsWithoutDroppingWhenLiveVectorMissing(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "vec-abort.db"))
 	require.NoError(t, err)
@@ -380,6 +392,8 @@ func TestCompactIntelVecTablesAbortsWithoutDroppingWhenLiveVectorMissing(t *test
 }
 
 func TestSchemaV82ToV83UpgradeAddsIndexesDropsDuplicateAndCompactsVec0(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade-v82-v83.sqlite")
 
@@ -450,6 +464,8 @@ func TestSchemaV82ToV83UpgradeAddsIndexesDropsDuplicateAndCompactsVec0(t *testin
 }
 
 func TestCompactIntelVecTablesCrossHandleVecReadyInvalidation(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "cross-handle-vec-ready.db")
 
@@ -616,6 +632,8 @@ func TestCompactIntelVecTablesCrossHandleVecReadyInvalidation(t *testing.T) {
 }
 
 func TestSearchEmbeddingsRecoversFromTableDropBetweenReadinessAndQuery(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "drop-between-readiness-and-query.db")
 

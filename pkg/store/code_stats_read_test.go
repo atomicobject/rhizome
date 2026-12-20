@@ -10,6 +10,8 @@ import (
 )
 
 func TestReadCodeStatsPreservesLegacyIndex(t *testing.T) {
+	t.Parallel()
+
 	db := seedTestDB(t)
 	var sequence int
 	var name, path string
@@ -52,6 +54,8 @@ func TestReadCodeStatsPreservesLegacyIndex(t *testing.T) {
 }
 
 func TestReadCodeStatsDoesNotCreateMissingIndex(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "missing.db")
 	if _, err := ReadCodeStats(context.Background(), path, CodeStatsOptions{}); err == nil {
 		t.Fatal("missing index was accepted")

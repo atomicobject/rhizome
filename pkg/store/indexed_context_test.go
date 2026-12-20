@@ -10,6 +10,8 @@ import (
 )
 
 func TestIndexedCodeNoteLinksForFileNormalizesBoundsAndOrders(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-context.db"))
 	require.NoError(t, err)
@@ -38,6 +40,8 @@ func TestIndexedCodeNoteLinksForFileNormalizesBoundsAndOrders(t *testing.T) {
 }
 
 func TestIndexedCodeNoteLinksForSubtreeScopesEitherEndpoint(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-subtree.db"))
 	require.NoError(t, err)
@@ -75,6 +79,8 @@ func TestIndexedCodeNoteLinksForSubtreeScopesEitherEndpoint(t *testing.T) {
 }
 
 func TestIndexedRationaleForFileAndSubtreeNormalizeOrderBoundAndCancel(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-rationale.db"))
 	require.NoError(t, err)
@@ -119,6 +125,8 @@ func TestIndexedRationaleForFileAndSubtreeNormalizeOrderBoundAndCancel(t *testin
 }
 
 func TestIndexedCodeEdgesForFileAndSubtreeScopeOrderBoundAndCancel(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-edges.db"))
 	require.NoError(t, err)
@@ -178,6 +186,8 @@ func TestIndexedCodeEdgesForFileAndSubtreeScopeOrderBoundAndCancel(t *testing.T)
 }
 
 func TestIndexedOntologySummaryUsesOnlyPublicPersistedTypesAndBoundsExamples(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-ontology.db"))
 	require.NoError(t, err)
@@ -218,6 +228,8 @@ func TestIndexedOntologySummaryUsesOnlyPublicPersistedTypesAndBoundsExamples(t *
 }
 
 func TestIndexedNoteMetadataForPathIsExactNormalizedAndCancelable(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-note.db"))
 	require.NoError(t, err)
@@ -246,6 +258,8 @@ func TestIndexedNoteMetadataForPathIsExactNormalizedAndCancelable(t *testing.T) 
 }
 
 func TestIndexedGraphSummaryAggregatesAndLimitsWithoutMaterializingRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-graph.db"))
 	require.NoError(t, err)
@@ -272,6 +286,8 @@ func TestIndexedGraphSummaryAggregatesAndLimitsWithoutMaterializingRows(t *testi
 }
 
 func TestIndexedGraphSummaryRequiresPersistedGraphScoreEvidence(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-graph-empty.db"))
 	require.NoError(t, err)
@@ -282,6 +298,8 @@ func TestIndexedGraphSummaryRequiresPersistedGraphScoreEvidence(t *testing.T) {
 }
 
 func TestIndexedSubtreeReadersTreatNormalizedRootAsWholeVault(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "indexed-root.db"))
 	require.NoError(t, err)

@@ -21,6 +21,8 @@ func ontologyRebuildStore(t *testing.T) *Store {
 }
 
 func TestApplyOntologyDeltaFullRebuildReconcilesCatalogAndSemanticOwners(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	store := ontologyRebuildStore(t)
 	removed := readmodel.NodeRow{NodeID: "removed", NotePath: "removed.md", NodeRefJSON: "{}", NodeKind: "NOTE"}
@@ -88,6 +90,8 @@ func TestApplyOntologyDeltaFullRebuildReconcilesCatalogAndSemanticOwners(t *test
 }
 
 func TestOntologyEmptyFullReplacement(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name     string
 		apply    func(*Store) error
@@ -121,6 +125,8 @@ func TestOntologyEmptyFullReplacement(t *testing.T) {
 }
 
 func TestOntologyFullReplaceBatchesStaleNodes(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	store := ontologyRebuildStore(t)
 	kept := seedOntologyNodeSemanticRows(t, store)
@@ -142,6 +148,8 @@ func TestOntologyFullReplaceBatchesStaleNodes(t *testing.T) {
 }
 
 func TestOntologyFullRebuildPublishesReadModelsInOrder(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	store := ontologyRebuildStore(t)
 	kept := seedOntologyNodeSemanticRows(t, store)
@@ -174,6 +182,8 @@ func TestOntologyFullRebuildPublishesReadModelsInOrder(t *testing.T) {
 }
 
 func TestOntologyValidationRebuildLeavesSemanticRowsUntilOwnerReturns(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	store := ontologyRebuildStore(t)
 	node := seedOntologyNodeSemanticRows(t, store)

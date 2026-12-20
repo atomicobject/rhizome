@@ -8,6 +8,8 @@ import (
 )
 
 func TestNotePathsByAnchorIDsBatchesLargeLookups(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "test.db"))
 	require.NoError(t, err)

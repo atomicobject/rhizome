@@ -11,6 +11,8 @@ import (
 )
 
 func TestReplaceIntelChunksRetiresOnlyChangedEmbeddingEvidence(t *testing.T) {
+	t.Parallel()
+
 	for _, item := range []struct {
 		owner, chunk string
 		familyOnly   bool
@@ -92,6 +94,8 @@ func TestReplaceIntelChunksRetiresOnlyChangedEmbeddingEvidence(t *testing.T) {
 }
 
 func TestReplaceIntelChunksChangedContentRollbackRestoresEmbeddingEvidence(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newEmbeddingParityStore(t, ctx)
 	state := seedFreshnessSidecar(t, ctx, store)
@@ -124,6 +128,8 @@ func TestReplaceIntelChunksChangedContentRollbackRestoresEmbeddingEvidence(t *te
 }
 
 func TestReplaceIntelChunksRetiresChangedHashesAcrossBatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "freshness-batches.db"))
 	require.NoError(t, err)
@@ -167,6 +173,8 @@ func TestReplaceIntelChunksRetiresChangedHashesAcrossBatches(t *testing.T) {
 }
 
 func TestReplaceIntelChunksUsesFinalHashForRepeatedChunkIDsAcrossBatches(t *testing.T) {
+	t.Parallel()
+
 	for _, changed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("final hash changed=%t", changed), func(t *testing.T) {
 			ctx := context.Background()

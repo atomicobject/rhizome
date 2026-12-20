@@ -10,6 +10,8 @@ import (
 )
 
 func TestPersistedDomainSummariesReportAvailabilityAndGeneration(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "db.sqlite"))
 	require.NoError(t, err)
@@ -52,6 +54,8 @@ func TestPersistedDomainSummariesReportAvailabilityAndGeneration(t *testing.T) {
 }
 
 func TestCodeAnchorSelectorSummaryIsRebuildOrderIndependentAndContentSensitive(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "db.sqlite"))
 	require.NoError(t, err)

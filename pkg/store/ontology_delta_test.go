@@ -9,6 +9,8 @@ import (
 )
 
 func TestOntologyDeltaRowCountIncludesSchemaState(t *testing.T) {
+	t.Parallel()
+
 	delta := OntologyDelta{
 		DeletePaths: []string{"notes/a.md"},
 		SchemaState: &OntologySchemaState{SchemaHash: "schema"},
@@ -18,6 +20,8 @@ func TestOntologyDeltaRowCountIncludesSchemaState(t *testing.T) {
 }
 
 func TestApplyOntologyDelta_ReplacesSourcesAndDeletesTouchedPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology.db"))
 	require.NoError(t, err)
@@ -92,6 +96,8 @@ func TestApplyOntologyDelta_ReplacesSourcesAndDeletesTouchedPaths(t *testing.T) 
 }
 
 func TestValidationState_SurvivesOntologySnapshotReplace(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "validation-state.db"))
 	require.NoError(t, err)
@@ -116,6 +122,8 @@ func TestValidationState_SurvivesOntologySnapshotReplace(t *testing.T) {
 }
 
 func TestValidationState_RejectsStaleGenerationWrites(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "validation-generation.db"))
 	require.NoError(t, err)
@@ -145,6 +153,8 @@ func TestValidationState_RejectsStaleGenerationWrites(t *testing.T) {
 }
 
 func TestMergeOntologyDelta_PreservesFullRebuild(t *testing.T) {
+	t.Parallel()
+
 	var merged OntologyDelta
 	MergeOntologyDelta(&merged, OntologyDelta{
 		FullRebuild: true,
@@ -162,6 +172,8 @@ func TestMergeOntologyDelta_PreservesFullRebuild(t *testing.T) {
 }
 
 func TestApplyOntologyDelta_FullRebuildClearsOntologyNodesAndFieldValues(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-full-rebuild-nodes.db"))
 	require.NoError(t, err)
@@ -216,6 +228,8 @@ func TestApplyOntologyDelta_FullRebuildClearsOntologyNodesAndFieldValues(t *test
 }
 
 func TestOntologyAssessmentsByPaths_BatchesAndFiltersRequestedPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology.db"))
 	require.NoError(t, err)
@@ -237,6 +251,8 @@ func TestOntologyAssessmentsByPaths_BatchesAndFiltersRequestedPaths(t *testing.T
 }
 
 func TestOntologyNoteStatesByPaths_ChunksLargePathSets(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology.db"))
 	require.NoError(t, err)
@@ -267,6 +283,8 @@ func TestOntologyNoteStatesByPaths_ChunksLargePathSets(t *testing.T) {
 }
 
 func TestOntologyTypesByPaths_ChunksLargePathSets(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology.db"))
 	require.NoError(t, err)
@@ -298,6 +316,8 @@ func TestOntologyTypesByPaths_ChunksLargePathSets(t *testing.T) {
 }
 
 func TestOntologyAmbientEdgesByTargets_PreservesGlobalLimitOrderAcrossBatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology.db"))
 	require.NoError(t, err)
@@ -337,6 +357,8 @@ func TestOntologyAmbientEdgesByTargets_PreservesGlobalLimitOrderAcrossBatches(t 
 }
 
 func TestOntologyEdgesForPaths_ChunksDoublePathParameters(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology.db"))
 	require.NoError(t, err)
@@ -371,6 +393,8 @@ func TestOntologyEdgesForPaths_ChunksDoublePathParameters(t *testing.T) {
 }
 
 func TestOntologyPublicationFailurePreservesPreviousCatalog(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "publication.db"))
 	require.NoError(t, err)
@@ -402,6 +426,8 @@ func TestOntologyPublicationFailurePreservesPreviousCatalog(t *testing.T) {
 }
 
 func TestMergeOntologyDeltaLaterRebuildSupersedesBufferedCatalog(t *testing.T) {
+	t.Parallel()
+
 	delta := OntologyDelta{ReplacePaths: []string{"old.md"}, ReadModels: []readmodel.NodeReadModel{{NotePaths: []string{"old.md"}}}}
 	MergeOntologyDelta(&delta, OntologyDelta{FullRebuild: true, ReadModels: []readmodel.NodeReadModel{{NotePaths: []string{"new.md"}}}})
 	require.True(t, delta.FullRebuild)

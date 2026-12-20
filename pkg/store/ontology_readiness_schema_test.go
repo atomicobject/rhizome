@@ -8,6 +8,8 @@ import (
 )
 
 func TestOntologyReadinessRejectsIneffectiveTrigger(t *testing.T) {
+	t.Parallel()
+
 	store, err := Open(filepath.Join(t.TempDir(), "readiness.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })

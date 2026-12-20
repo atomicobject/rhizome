@@ -12,6 +12,8 @@ import (
 )
 
 func TestApplyOwnershipTransitions_CodeToNoteClearsCodeAndPublishesSource(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const path = "docs/release.HTML"
@@ -57,6 +59,8 @@ func TestApplyOwnershipTransitions_CodeToNoteClearsCodeAndPublishesSource(t *tes
 }
 
 func TestApplyOwnershipTransitions_NoteToCodeAndUnownedClearNoteDomain(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	for _, target := range []OwnershipTarget{OwnershipTargetCode, OwnershipTargetUnowned} {
 		t.Run(string(target), func(t *testing.T) {
@@ -72,6 +76,8 @@ func TestApplyOwnershipTransitions_NoteToCodeAndUnownedClearNoteDomain(t *testin
 }
 
 func TestApplyOwnershipTransitions_NoteRetirementCleansUnclaimedAnchorsAndPreservesSharedAnchors(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	for _, target := range []OwnershipTarget{OwnershipTargetCode, OwnershipTargetUnowned} {
 		t.Run(string(target), func(t *testing.T) {
@@ -98,6 +104,8 @@ func TestApplyOwnershipTransitions_NoteRetirementCleansUnclaimedAnchorsAndPreser
 }
 
 func TestApplyOwnershipTransitions_InvalidatesGlobalNoteMetadataFreshness(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const path = "notes/freshness.md"
@@ -123,6 +131,8 @@ func TestApplyOwnershipTransitions_InvalidatesGlobalNoteMetadataFreshness(t *tes
 }
 
 func TestApplyOwnershipTransitions_RenamePairIsAtomic(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const oldPath = "notes/old.md"
@@ -142,6 +152,8 @@ func TestApplyOwnershipTransitions_RenamePairIsAtomic(t *testing.T) {
 }
 
 func TestApplyOwnershipTransitions_RejectsInvalidBatchWithoutWrites(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	const path = "notes/source.md"
 	validNote := func(status NoteProjectionStatus, code, detail string) *NoteSourceState {
@@ -175,6 +187,8 @@ func TestApplyOwnershipTransitions_RejectsInvalidBatchWithoutWrites(t *testing.T
 }
 
 func TestApplyOwnershipTransitions_AllowsStaleSourceWithoutDiagnostic(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 
@@ -190,6 +204,8 @@ func TestApplyOwnershipTransitions_AllowsStaleSourceWithoutDiagnostic(t *testing
 }
 
 func TestApplyOwnershipTransitions_PersistsFatalUnreadableSourceWithoutContentHash(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const path = "notes/unreadable.html"
@@ -214,6 +230,8 @@ func TestApplyOwnershipTransitions_PersistsFatalUnreadableSourceWithoutContentHa
 }
 
 func TestApplyOwnershipTransitions_ReportsEveryAffectedSourceWithoutDeletingIt(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const targetPath = "notes/target.md"
@@ -263,6 +281,8 @@ func TestApplyOwnershipTransitions_ReportsEveryAffectedSourceWithoutDeletingIt(t
 }
 
 func TestApplyOwnershipTransitions_RollsBackWhenPublishingSourceFails(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const path = "notes/rollback.md"
@@ -284,6 +304,8 @@ func TestApplyOwnershipTransitions_RollsBackWhenPublishingSourceFails(t *testing
 }
 
 func TestApplyOwnershipTransitions_RollsBackWhenCodeCleanupFails(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	const path = "notes/cleanup.md"

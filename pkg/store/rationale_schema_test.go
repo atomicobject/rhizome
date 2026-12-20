@@ -12,6 +12,8 @@ import (
 )
 
 func TestRationaleSchemaExistsBeforeFirstOperation(t *testing.T) {
+	t.Parallel()
+
 	for _, mode := range []string{"fresh", "warm", "external handle", "obsolete reset"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
@@ -50,6 +52,8 @@ func TestRationaleSchemaExistsBeforeFirstOperation(t *testing.T) {
 }
 
 func TestRationaleOperationsRequireNoPermanentDDL(t *testing.T) {
+	t.Parallel()
+
 	for _, operation := range []string{"search", "replace", "batch populated", "batch empty", "delete"} {
 		t.Run(operation, func(t *testing.T) {
 			ctx := context.Background()
@@ -99,6 +103,8 @@ func TestRationaleOperationsRequireNoPermanentDDL(t *testing.T) {
 }
 
 func TestRationaleSearchOnReadOnlyStorePreservesSchema(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "rationale.db")
 	store, err := Open(path)
@@ -123,6 +129,8 @@ func TestRationaleSearchOnReadOnlyStorePreservesSchema(t *testing.T) {
 }
 
 func TestRationaleSchemaDriftInvalidatesOldProofAndRepairsOnWritableOpen(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name    string
 		corrupt string
@@ -197,6 +205,8 @@ func TestRationaleSchemaDriftInvalidatesOldProofAndRepairsOnWritableOpen(t *test
 }
 
 func TestHealthyRationaleSchemaRefreshesOldProofWithoutReset(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "rationale.db")
 	store, err := Open(path)
