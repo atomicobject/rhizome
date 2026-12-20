@@ -144,6 +144,43 @@ func TestApplyPendingSelectionSeesIgnoreEditDuringPublication(t *testing.T) {
 	require.True(t, rt.NotePathOwned("private/note.md", nil), "the removed ignore rule reaches the next explicit index")
 }
 
+// An ignore rule removed after the digest read but before the selector
+// compiles, then restored, must still reach the next explicit index.
+func TestApplyPendingSelectionSeesIgnoreEditBeforeCompilation(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "private"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "private", "note.md"), []byte("# A note\n"), 0644))
+	ignorePath := filepath.Join(root, ".rhizome", "ignore")
+	require.NoError(t, os.WriteFile(ignorePath, []byte("private/**\n"), 0644))
+	path := filepath.Join(root, ".rhizome", "config.yml")
+	require.NoError(t, os.WriteFile(path, []byte("budgetChars: 11111\nnotes:\n  includes: [\"**/*.md\"]\n"), 0644))
+	captured, err := repoconfig.Load(root)
+	require.NoError(t, err)
+	definition := repoconfig.LocalConfigToDefinition(root, captured.Local)
+	watcher, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { _ = store.Close() })
+	rt := &LiveRuntime{VaultPath: root, VaultDef: definition, noteFormats: watcher.noteRuntime}
+	rt.resolvedConfig.Store(&captured)
+	rt.ownershipVaultDef.Store(&definition)
+	watcher.configuration = &captured
+	watcher.onConfigurationChanged = rt.publishOwnershipConfiguration
+	rt.liveWatcher.Store(watcher)
+	require.NoError(t, watcher.reloadOwnershipSelection())
+	require.False(t, rt.NotePathOwned("private/note.md", nil))
+
+	require.NoError(t, os.WriteFile(path, []byte("budgetChars: 22222\nnotes:\n  includes: [\"**/*.md\"]\n"), 0644))
+	watcher.beforeSelectionCompile = func() {
+		watcher.beforeSelectionCompile = nil
+		require.NoError(t, os.Remove(ignorePath))
+	}
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.True(t, rt.NotePathOwned("private/note.md", nil), "the published selector missed the removed rule")
+	require.NoError(t, os.WriteFile(ignorePath, []byte("private/**\n"), 0644))
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.False(t, rt.NotePathOwned("private/note.md", nil), "the restored ignore rule reaches the next explicit index")
+}
+
 func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

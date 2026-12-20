@@ -238,8 +238,12 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 		return "", fmt.Errorf("reload configuration: %w", err)
 	}
 	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
-	// Read before the selector reads ignore files, so a racing edit reloads again.
+	// The selector reads ignore files itself; a digest that changes across
+	// compilation is recorded as unknown so the next comparison reloads.
 	digest := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
+	if w.beforeSelectionCompile != nil {
+		w.beforeSelectionCompile()
+	}
 	codeCfg := resolved.Code
 	policy, err := compileNoteSelectionPolicy(updated, w.noteRuntime, codeCfg)
 	if err != nil {
@@ -268,6 +272,12 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
 	w.setWatcherPathPolicy(updated, &resolved)
+	// shortcut: an edit reverted to identical bytes between the two reads goes
+	// unseen until the watcher applies its event; bind the digest to the
+	// selector's own reads if explicit indexes must catch that too.
+	if ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes) != digest {
+		digest = ""
+	}
 	w.selectionIgnoreDigest = digest
 	return digest, nil
 }

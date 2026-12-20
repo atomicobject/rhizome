@@ -123,6 +123,7 @@ type unifiedSemanticWatcher struct {
 	// Test-only seams: production leaves these nil.
 	beforeReconcile              func(context.Context) error
 	afterPreparedOwnershipCommit func(context.Context) error
+	beforeSelectionCompile       func()
 }
 
 type internalChangeEffect struct {
