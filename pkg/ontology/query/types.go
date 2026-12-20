@@ -326,13 +326,6 @@ type Store interface {
 	OntologyGroupDateTimes(context.Context, []string, string) (map[string][]string, error)
 }
 
-type validationResultStore interface {
-	GetValidationStateSnapshot(context.Context) (semdb.ValidationStateSnapshot, error)
-	GetValidationDiagnosticsPage(context.Context, semdb.ValidationDiagnosticPageRequest) (semdb.ValidationDiagnosticPage, error)
-	GetValidationScopeSummaries(context.Context, semdb.ValidationScopeSummaryRequest) (semdb.ValidationScopeSummaryResponse, error)
-	GetValidationScopeIssueCounts(context.Context, semdb.ValidationScopeSummaryRequest) ([]int, error)
-}
-
 type SemanticSearcher interface {
 	Search(context.Context, semantic.SearchRequest) ([]semantic.Result, error)
 	SurveyNodesByType(context.Context, semantic.SurveyNodesByTypeRequest) ([]semantic.Result, error)

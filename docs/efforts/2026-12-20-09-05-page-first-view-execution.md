@@ -6,7 +6,7 @@ name: "Page-first execution for indexed configured and generated views"
 created-at: "2026-12-20T14:05:00Z"
 status: complete
 closed-at: "2026-12-20T18:05:00Z"
-pull-requests: ["#297"]
+pull-requests: ["#297", "#298"]
 summary: "Execute eligible indexed ontology views page-first from one read-only SQLite snapshot without schema migrations, preserving parity and exact early fallbacks."
 governing-specs: ["[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]","[[docs/specs/technical/configured-view-engine-and-repo-config|SPEC-0058]]","[[docs/specs/technical/type-collection-views|SPEC-0112]]"]
 ---
@@ -117,7 +117,7 @@ Local disposable-vault measurements against `origin/main` (`36351b7b6`, `GOMAXPR
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass (local focused checks passed; broad suite deferred to PR CI).
+- [x] Focused local checks passed. CI on #297 (`bf4f8a970`) passed 30 checks and skipped 6.
 - [x] Alignment and actual outcomes are verified.
 - [x] Specs and documentation are reconciled.
 - [x] Follow-ups are triaged.
@@ -128,4 +128,4 @@ Local disposable-vault measurements against `origin/main` (`36351b7b6`, `GOMAXPR
 
 ## Status
 
-Complete on the implementation branch (`t3/page-first-view-execution`, PR #297). Broad verification suites run in PR CI; no merge or auto-merge enabled.
+Complete in #297. PR #298 integrates this change with the other performance improvements.

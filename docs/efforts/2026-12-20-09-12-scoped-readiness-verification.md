@@ -6,7 +6,7 @@ name: "Scoped ontology readiness verification and safe in-place publication"
 created-at: "2026-12-20T14:12:29Z"
 closed-at: "2026-12-20T15:00:11Z"
 status: complete
-pull-requests: ["#284"]
+pull-requests: ["#284", "#298"]
 summary: "Eliminate repeated full-vault ontology readiness scans on real scoped edits with a trigger-guarded checkpoint, selective link invalidation, and bounded small-batch in-place refresh."
 governing-specs: ["[[docs/specs/technical/ontology-indexed-read-model-contract|SPEC-0040]]", "[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
 ---
@@ -110,7 +110,7 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass (targeted local Go `-race`, `go vet`, `gofmt`, `file_size.py`, and subsystem guidance checks passed; broad repo gates deferred to PR CI).
+- [x] Focused local checks passed. CI on #284 (`d59ac6d17`) passed 21 checks and skipped 3.
 - [x] Alignment and actual outcomes are verified.
 - [x] Specs and documentation are reconciled.
 - [x] Follow-ups are triaged.
@@ -121,4 +121,4 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 
 ## Status
 
-Complete (PR `#284` open and ready for review; approved by Astra High across 5 rounds).
+Complete in #284. PR #298 integrates this change with the other performance improvements.
