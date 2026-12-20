@@ -380,13 +380,26 @@ function normalizeGraph(data: GraphResponse): GraphResponse {
   };
 }
 
-export function getFolderGraph(options: RequestOptions = {}) {
-  return fetchJSON<FolderOverview>("/api/v1/graphs/folders", requestInit(options)).then((data) => ({
+function normalizeFolderOverview(data: FolderOverview): FolderOverview {
+  return {
     ...data,
     files: data.files || [],
     links: data.links || [],
     nestedTypes: data.nestedTypes || [],
-  }));
+  };
+}
+
+export function getFolderGraph(options: RequestOptions = {}) {
+  return fetchJSON<FolderOverview>("/api/v1/graphs/folders", requestInit(options)).then(
+    normalizeFolderOverview,
+  );
+}
+
+export function getNoteFolders(options: RequestOptions = {}) {
+  return fetchJSON<FolderOverview>(
+    "/api/v1/graphs/folders?notesOnly=true",
+    requestInit(options),
+  ).then(normalizeFolderOverview);
 }
 
 export function getGlobalGraph(

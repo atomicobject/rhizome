@@ -67,6 +67,7 @@ export const queryKeys = {
   graph: {
     all: () => [...queryKeys.all, "graph"] as const,
     folders: () => [...queryKeys.graph.all(), "global", "folders"] as const,
+    noteFolders: () => [...queryKeys.graph.all(), "note-folders"] as const,
     global: (options: { notesOnly?: boolean; diagnostics?: boolean; limit?: number }) =>
       [...queryKeys.graph.all(), "global", options] as const,
     local: (

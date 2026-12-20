@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-19
+last-verified: 2026-12-20
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -31,7 +31,7 @@ code-anchors:
 - Experience node navigation preserves the public GraphQL `structural` selector when normalizing host refs or forming node URLs. The shared global toolbar wraps its section navigation below 980px. Browser users can reach Appearance and Keyboard shortcuts through the section menu at every width. Desktop opens the same shortcuts dialog from Help.
 
 
-- Explorer's `/api/v1/graphs/folders` projects the same cached global graph into trimmed file nodes, first-seen undirected file pairs, and nested-type counts. It preserves maximum edge weight separately for note-code and other evidence. Folder placement and expansion stay client-owned; this projection does not introduce another identity resolver or graph cache.
+- Explorer's `/api/v1/graphs/folders` projects the same cached global graph into trimmed file nodes, first-seen undirected file pairs, and nested-type counts. It preserves maximum edge weight separately for note-code and other evidence. Folder placement and expansion stay client-owned; this projection does not introduce another identity resolver or graph cache. Passing `?notesOnly=true` serves the Notes sidebar `FilesPanel` directly from indexed note metadata paths filtered by the active ignore matcher (falling back to an uncached notes-only graph only before metadata has loaded) under the separate `queryKeys.graph.noteFolders` key, without loading code files or edges or disturbing Explorer's cached global graph.
 
 - `pkg/app/graphpresentation` owns graph DTOs and shared pure projection/collapse mechanisms. CLI and HTTP retain their own module, language, ordering and enrichment policy. Browser note-target parsing is shared in `web/src/lib/noteTarget.ts`; synchronous first-paint appearance is generated from the shared theme/settings definitions.
 - Linux Desktop reads the active Omarchy palette. `web/src/lib/desktopTheme.ts` applies it at first paint and on theme commands. Kit frames mirror the host’s palette along with its theme and appearance. Standalone browser sessions keep their own preset choices.

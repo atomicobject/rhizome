@@ -3,10 +3,12 @@ import type { ApiError } from "./client";
 import {
   executePublicView,
   fetchJSON,
+  getFolderGraph,
   getGlobalGraph,
   getLocalGraph,
   getNodeWorkspace,
   getNodeWorkspaceGraph,
+  getNoteFolders,
   getOntologyAtlas,
   getOntologySummary,
   getOntologyType,
@@ -650,6 +652,8 @@ describe("api client", () => {
     await getOntologyType("Spec");
     await getOntologyType("Spec", { notes: "none" });
     await getOntologyAtlas();
+    await getFolderGraph();
+    await getNoteFolders();
     await getGlobalGraph({ notesOnly: true });
     await getLocalGraph("docs/spec.md", 25, { diagnostics: true });
 
@@ -664,6 +668,8 @@ describe("api client", () => {
       ["/api/v1/ontology/types/Spec", undefined],
       ["/api/v1/ontology/types/Spec?notes=none", undefined],
       ["/api/v1/ontology/atlas", undefined],
+      ["/api/v1/graphs/folders", undefined],
+      ["/api/v1/graphs/folders?notesOnly=true", undefined],
       ["/api/v1/graphs/global?notesOnly=true", undefined],
       ["/api/v1/graphs/local?limit=25&path=docs%2Fspec.md&diagnostics=true", undefined],
     ]);

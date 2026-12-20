@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getGlobalGraph, getFolderGraph } from "../api/client";
+import { getGlobalGraph, getFolderGraph, getNoteFolders } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import type { GraphResponse } from "../api/types";
 import { withFakeEventSource } from "../test/fakeEventSource";
@@ -54,6 +54,58 @@ describe("global graph freshness", () => {
       expect(http.count("GET", "/api/v1/graphs/folders")).toBe(1);
     } finally {
       stop();
+      view.unmount();
+      client.clear();
+    }
+  });
+
+  it("refreshes noteFolders on index events immediately without waiting for the global graph window", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+
+    const noteKey = queryKeys.graph.noteFolders();
+    const explorerKey = queryKeys.graph.folders();
+    const overview = { files: [], links: [], nestedTypes: [], truncated: false };
+    http.json("GET", "/api/v1/graphs/folders", overview);
+    client.setQueryData(noteKey, overview);
+    client.setQueryData(explorerKey, overview);
+
+    const noteObserver = new QueryObserver(client, {
+      queryKey: noteKey,
+      queryFn: ({ signal }) => getNoteFolders({ signal }),
+      staleTime: Infinity,
+    });
+
+    const explorerObserver = new QueryObserver(client, {
+      queryKey: explorerKey,
+      queryFn: ({ signal }) => getFolderGraph({ signal }),
+      staleTime: Infinity,
+    });
+
+    const stopNote = noteObserver.subscribe(() => {});
+    const stopExplorer = explorerObserver.subscribe(() => {});
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <VaultInvalidationBridge />
+      </QueryClientProvider>,
+    );
+
+    try {
+      act(() => sources.latest().emit("", "index.changed"));
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const immediate = http.requests("GET", "/api/v1/graphs/folders");
+      expect(immediate).toHaveLength(1);
+      expect(immediate[0]?.query.get("notesOnly")).toBe("true");
+
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      const afterWindow = http.requests("GET", "/api/v1/graphs/folders");
+      expect(afterWindow).toHaveLength(2);
+      expect(afterWindow[1]?.query.get("notesOnly")).toBeNull();
+    } finally {
+      stopNote();
+      stopExplorer();
       view.unmount();
       client.clear();
     }
