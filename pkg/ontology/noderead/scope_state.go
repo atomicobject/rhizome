@@ -93,11 +93,93 @@ func (s *Scope) IssueAssessmentsByPaths(ctx context.Context, pathsList []string)
 	return s.assessmentsByPathsLocked(ctx, issuePaths)
 }
 
+// CurrentIssueAssessmentsByPaths returns assessments for requested paths that
+// have issues. It reads every requested row in one batch, like
+// AssessmentsByPaths, but while materialized flags are current it decodes only
+// rows whose stored has_issues flag is set. Other rows stay raw in the scope,
+// so a later AssessmentsByPaths call (for fix targets) decodes them from the
+// same read. Stale or unavailable flags decode every requested row, and
+// callers filter with ontology.AssessmentHasIssues.
+func (s *Scope) CurrentIssueAssessmentsByPaths(ctx context.Context, pathsList []string) (map[string]*ontology.NoteAssessment, error) {
+	if s == nil || s.service == nil || s.service.Store == nil {
+		return map[string]*ontology.NoteAssessment{}, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	pathsList = normalizeStrings(pathsList)
+	if len(pathsList) == 0 {
+		return map[string]*ontology.NoteAssessment{}, nil
+	}
+	if !s.schemaStateLoaded {
+		state, err := s.service.Store.GetOntologySchemaState(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.schemaState = state
+		s.schemaStateLoaded = true
+	}
+	if !s.schemaState.Ready || s.schemaState.MaterializationVersion != ontology.OntologyMaterializationVersion {
+		return s.assessmentsByPathsLocked(ctx, pathsList)
+	}
+	missing := make([]string, 0, len(pathsList))
+	for _, path := range pathsList {
+		if !s.assessmentKnown[path] {
+			if _, deferred := s.deferredAssessmentRows[path]; !deferred {
+				missing = append(missing, path)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		rows, err := s.service.Store.OntologyAssessmentsByPaths(ctx, missing)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return nil, canceled
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		s.diagnostics.AssessmentLoads++
+		for _, path := range missing {
+			if row, ok := rows[path]; ok {
+				s.deferredAssessmentRows[path] = row
+			} else {
+				s.assessmentKnown[path] = true
+			}
+		}
+	}
+	issuePaths := make([]string, 0)
+	for _, path := range pathsList {
+		if row, deferred := s.deferredAssessmentRows[path]; deferred && row.HasIssues {
+			issuePaths = append(issuePaths, path)
+		} else if s.assessmentKnown[path] && ontology.AssessmentHasIssues(s.assessmentByPath[path]) {
+			issuePaths = append(issuePaths, path)
+		}
+	}
+	return s.assessmentsByPathsLocked(ctx, issuePaths)
+}
+
 func (s *Scope) assessmentsByPathsLocked(ctx context.Context, pathsList []string) (map[string]*ontology.NoteAssessment, error) {
 	pathsList = normalizeStrings(pathsList)
 	missing := make([]string, 0, len(pathsList))
 	out := make(map[string]*ontology.NoteAssessment, len(pathsList))
 	for _, path := range pathsList {
+		if row, deferred := s.deferredAssessmentRows[path]; deferred {
+			assessment, err := ontology.AssessmentFromJSON(row.AssessmentJSON)
+			if err != nil {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			delete(s.deferredAssessmentRows, path)
+			s.assessmentKnown[path] = true
+			if assessment != nil {
+				s.assessmentByPath[path] = assessment
+			}
+		}
 		if s.assessmentKnown[path] {
 			s.diagnostics.AssessmentHits++
 			if assessment := s.assessmentByPath[path]; assessment != nil {

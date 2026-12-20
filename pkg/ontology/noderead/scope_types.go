@@ -86,6 +86,8 @@ type Scope struct {
 
 	assessmentByPath map[string]*ontology.NoteAssessment
 	assessmentKnown  map[string]bool
+	// deferredAssessmentRows holds rows read but not yet decoded.
+	deferredAssessmentRows map[string]semdb.OntologyNoteAssessmentRow
 
 	neighborhoodRowsByKey map[neighborhoodRowCacheKey][]semdb.OntologyEdgeRow
 	graphByKey            map[string]GraphResult

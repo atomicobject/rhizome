@@ -121,6 +121,7 @@ func (s *Scope) initializeCaches() {
 	s.typeRowsKnown = map[string]bool{}
 	s.assessmentByPath = map[string]*ontology.NoteAssessment{}
 	s.assessmentKnown = map[string]bool{}
+	s.deferredAssessmentRows = map[string]semdb.OntologyNoteAssessmentRow{}
 	s.neighborhoodRowsByKey = map[neighborhoodRowCacheKey][]semdb.OntologyEdgeRow{}
 	s.graphByKey = map[string]GraphResult{}
 	s.graphFactsByKey = map[string]GraphFactsResult{}
