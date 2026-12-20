@@ -295,16 +295,28 @@ func TestGraphPathParity_CodeCallEndpointOverlapAndCustomNoteLocator(t *testing.
 	assertGraphPathParity(t, ctx, store, vaultDef, "code:dual/file.md", "docs/real.md", 4)
 	assertGraphPathParity(t, ctx, store, vaultDef, "custom-locator", "dual/file.md", 4)
 
-	// Notes literally named "code:pkg/a.md" or "note:docs/real.md" colliding with
-	// connected canonical endpoints fall back cleanly to match PathInputsFromFacts.
+	// A note literally named "code:pkg/a.md" colliding with a connected code endpoint
+	// falls back cleanly so edge-level canonical overrides match PathInputsFromFacts.
 	_, err = db.ExecContext(ctx, `INSERT INTO files(path, lang, mtime, hash) VALUES ('pkg/a.md', 'md', 1, 'h')`)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO doc_links(src_type, src_path, src_id, dst_kind, dst_id, dst_path, updated_at) VALUES ('code', 'pkg/a.md', 's1', 'note', 'n1', 'docs/real.md', 1)`)
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at, ord) VALUES ('s-code-col', 'code:pkg/a.md', 'Collision', 1, 0, 1, 'x', 'h', 1, 0), ('s-note-col', 'note:docs/real.md', 'NoteCollision', 1, 0, 1, 'x', 'h', 1, 0)`)
+	_, err = db.ExecContext(ctx, `INSERT INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at, ord) VALUES ('s-code-col', 'code:pkg/a.md', 'Collision', 1, 0, 1, 'x', 'h', 1, 0)`)
 	require.NoError(t, err)
 	assertGraphPathParity(t, ctx, store, vaultDef, "code:pkg/a.md", "docs/real.md", 4)
-	assertGraphPathParity(t, ctx, store, vaultDef, "note:docs/real.md", "dual/file.md", 4)
+
+	// Test note canonical-ID collision independently (without any code collision).
+	t.Run("note-canonical-id-collision", func(t *testing.T) {
+		isoRoot := t.TempDir()
+		isoVault := obsidian.VaultDefinition{Name: "vault", Path: isoRoot}
+		isoStore, err := sqlitefixture.Open(filepath.Join(isoRoot, ".rhizome", "db.sqlite"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = isoStore.Close() })
+		require.NoError(t, isoStore.ReplaceGraphDocEdgesForPath(ctx, "docs/real.md", semdb.GraphDocEdgeKindWikilink, []string{"docs/other.md"}))
+		_, err = isoStore.DB().ExecContext(ctx, `INSERT INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at, ord) VALUES ('s-note-col', 'note:docs/real.md', 'NoteCollision', 1, 0, 1, 'x', 'h', 1, 0)`)
+		require.NoError(t, err)
+		assertGraphPathParity(t, ctx, isoStore, isoVault, "note:docs/real.md", "docs/other.md", 4)
+	})
 }
 
 func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
