@@ -77,6 +77,7 @@ Productionize the minimal robust subset of trigger-guarded scoped readiness veri
 - 2026-12-20T15:11:19Z — Completed Astra High Review Round 3 (`15ad9fbc1`): `VERDICT: APPROVE` confirming the write-ahead fix is sound with zero new findings.
 - 2026-12-20T15:16:02Z — Completed local `greptile review --json` Round 2 (`402efed88`): `5/5`, zero comments. GitHub App Greptile on PR `#284` posted one P2 thread noting that `ErrNoOntologyFiles` submits `OntologyDelta{FullRebuild: true}` even in schema-less vaults without prior ontology state, which would promote plain saves to global `DerivedOntology` tickets. Fixed `ontologyDeltaDirtyMarker` in `905275334` to check `GetOntologySchemaState` for empty-schema reset deltas (skipping global promotion when no prior schema existed while preserving write-ahead global promotion when an existing schema is removed) and added regression coverage for both cases (`pkg/app/indexcore` `-race` PASS in `7.265s`).
 - 2026-12-20T15:18:53Z — Completed Astra High Review Round 4 (`905275334`): `VERDICT: APPROVE` confirming the schema-less empty-reset fix is sound with zero new findings.
+- 2026-12-20T15:32:18Z — PR CI `Unit Tests (ubuntu-latest, rest)` failed across ten `tools/cloudproto` packages: `tools/cloudproto/internal/readindex` still pinned Intel schema `84` and the v84 fingerprint, so snapshot builds rejected v85 databases as newer. Bumped both constants to the v85 store plan in `134c52ea6`. The `TestCheckIntegrityDifferentialVsStore/corrupt_database_page` case also failed because a fresh v85 database's last page is a `sqlite_schema` leaf, so it now corrupts the `intel_fts_content` root page instead. Red before (lockstep and differential tests), green after: the whole `readindex` package plus snapshot `TestBuildAndOpenSmoke` and `TestOpenRejectsMixedRevisionsAndCorruptOrIncompatibleDB` (`GOMAXPROCS=1 go test -p 1`).
 
 ### Measurements
 
@@ -99,6 +100,7 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 | 4 | Codex GPT-6.3 Astra (high) | `15ad9fbc1` | `APPROVE` | Write-ahead dirty marking confirmed sound; Greptile P1 resolved; zero new findings. |
 | 5 | Greptile CLI + GitHub App | `402efed88` | CLI `5/5` (0 comments); App 1 P2 | App P2 (`note_refresh.go:184`): empty-schema reset (`ErrNoOntologyFiles`) promoted plain schema-less saves to global `DerivedOntology`. Fixed in `905275334` + regression test. |
 | 6 | Codex GPT-6.3 Astra (high) | `905275334` | `APPROVE` | Schema-less empty-reset fix verified sound; zero new findings. |
+| 7 | Codex GPT-6.3 Astra (high) | `134c52ea6` | `APPROVE` | cloudproto readindex v85 constants match `pkg/store`; no stale pins. `S1 [nit]` corruption offset assumes 4096-byte pages: left as is, since the test already assumed SQLite's default 4096-byte page size. |
 
 ## Deviations
 
@@ -119,4 +121,4 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 
 ## Status
 
-Complete (PR `#284` open and ready for review; approved by Astra High across 4 rounds).
+Complete (PR `#284` open and ready for review; approved by Astra High across 5 rounds).
