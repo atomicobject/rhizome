@@ -131,12 +131,12 @@ CODE_MODE_RUNTIME_FIXTURE=$$(newest=; for binary in $(RUNTIME_FIXTURE_CANDIDATES
 # Keep test fixtures outside the repository so ancestor discovery stays isolated.
 test:
 	@printf '\n==> test\n'
-	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
+	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 starter_scripts" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
 	@printf '<== test\n'
 
 test-fast:
 	@printf '\n==> test-fast\n'
-	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
+	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 starter_scripts" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
 	@printf '<== test-fast\n'
 
 test-content:
@@ -168,7 +168,8 @@ integration-mixed:
 # Three tiers. check-fast is the edit loop, check is the pre-commit gate, and
 # check-full adds what CI also runs on every pull request: the race detector,
 # integration tests, and benchmark contracts.
-CHECK_FAST_TARGETS=lint go-analysis file-size-check vet greptile-check web-lint web-typecheck web-typecheck-node test-content
+# go-analysis runs govet with go vet's analyzers, so vet stays a standalone target.
+CHECK_FAST_TARGETS=lint go-analysis file-size-check greptile-check web-lint web-typecheck web-typecheck-node test-content
 
 go-analysis:
 	@mkdir -p .golangci-cache
@@ -207,7 +208,6 @@ check-serial:
 	$(MAKE) test-content
 	$(MAKE) greptile-check
 	$(MAKE) web-lint
-	$(MAKE) vet
 	$(MAKE) test
 	$(MAKE) credential-check
 	$(MAKE) benchmark-test

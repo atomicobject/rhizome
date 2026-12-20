@@ -6,8 +6,17 @@ run:
 
 linters:
   default: none
-  enable: [unused, staticcheck]
+  # govet stands in for a separate go vet run, so it runs go vet's default
+  # analyzers (go tool vet help) and nothing else, such as inline.
+  enable: [govet, unused, staticcheck]
   settings:
+    govet:
+      disable-all: true
+      enable: [appends, asmdecl, assign, atomic, bools, buildtag, cgocall, composites, copylocks,
+        defers, directive, errorsas, framepointer, hostport, httpresponse, ifaceassert, loopclosure,
+        lostcancel, nilfunc, printf, shift, sigchanyzer, slog, stdmethods, stdversion, stringintconv,
+        structtag, testinggoroutine, tests, timeformat, unmarshal, unreachable, unsafeptr,
+        unusedresult, waitgroup]
     staticcheck:
       checks: ["SA*"]
 

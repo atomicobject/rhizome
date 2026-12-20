@@ -3,6 +3,7 @@ name: Desktop portability
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+    # The desktop shell, its native Go dependencies and the release tooling.
     paths:
       - '.github/workflows/desktop-portability.yml'
       - '.goreleaser.yml'
@@ -19,13 +20,37 @@ on:
       - 'pkg/hiddencommand/**'
       - 'pkg/paths/**'
       - 'pkg/repositorytrust/**'
-      - 'pkg/teamapi/**'
-      - 'cmd/**'
-      - 'main.go'
+      - 'pkg/teamapi/session/**'
+      - 'cmd/desktop*.go'
+      - 'cmd/repo_delegate*.go'
+      - 'cmd/new_worktree*.go'
       - 'go.mod'
       - 'go.sum'
-      - 'vendor/**'
-      - 'web/**'
+  # main runs the full build and saves the Rust caches pull requests restore.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/desktop-portability.yml'
+      - '.goreleaser.yml'
+      - '.gitattributes'
+      - 'scripts/release/**'
+      - 'scripts/licenses/**'
+      - 'desktop/**'
+      - 'pkg/app/appbundle/**'
+      - 'pkg/app/desktop/**'
+      - 'pkg/app/repoexec/**'
+      - 'pkg/app/runtime/**'
+      - 'pkg/app/update/**'
+      - 'pkg/fileio/**'
+      - 'pkg/hiddencommand/**'
+      - 'pkg/paths/**'
+      - 'pkg/repositorytrust/**'
+      - 'pkg/teamapi/session/**'
+      - 'cmd/desktop*.go'
+      - 'cmd/repo_delegate*.go'
+      - 'cmd/new_worktree*.go'
+      - 'go.mod'
+      - 'go.sum'
   workflow_dispatch:
     inputs:
       team_api_origin:
@@ -42,42 +67,34 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
-  native:
-    name: Native desktop (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            target: windows-x86_64
-            artifact: windows-x64
-          - os: ubuntu-24.04
-            target: linux-x86_64
-            artifact: linux-x64
-          - os: ubuntu-24.04-arm
-            target: linux-aarch64
-            artifact: linux-arm64
-    defaults:
-      run:
-        shell: bash
-    env:
-      CARGO_TERM_COLOR: always
-      CGO_ENABLED: '1'
-      RZM_DESKTOP_TEAM_API_ORIGIN: ${{ inputs.team_api_origin }}
+  # The web and desktop frontends are platform-independent, so they build and
+  # check once here and the native runners download them.
+  prepare-frontend:
+    name: Prepare frontend
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
+      # Pull requests build debug binaries on x64 only; main, manual runs and
+      # the desktop-full-portability label build and package every target.
+      - name: Plan native builds
+        id: plan
+        env:
+          FULL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'desktop-full-portability') }}
+        run: |
+          matrix='[{"os":"windows-latest","target":"windows-x86_64","artifact":"windows-x64","go-cache":"go-build-Windows-cmd-validate-"},{"os":"ubuntu-24.04","target":"linux-x86_64","artifact":"linux-x64","go-cache":"go-build-norace-Linux-"}'
+          if [[ "$FULL" == true ]]; then
+            matrix+=',{"os":"ubuntu-24.04-arm","target":"linux-aarch64","artifact":"linux-arm64","go-cache":""}'
+          fi
+          echo "matrix=$matrix]" >> "$GITHUB_OUTPUT"
+          echo "full=$FULL" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -88,19 +105,91 @@ jobs:
             desktop/package-lock.json
             web/package-lock.json
 
+      - name: Build the web UI
+        run: |
+          npm ci --prefix web
+          npm run build --prefix web
+
+      - name: Check and build the desktop frontend
+        run: |
+          npm ci --prefix desktop
+          npm run check --prefix desktop
+          npm run build --prefix desktop
+
+      - name: Upload frontend
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-portability-frontend
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            pkg/app/web/assets/dist
+            desktop/dist
+
+  native:
+    name: Native desktop (${{ matrix.os }})
+    needs: [prepare-frontend]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare-frontend.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      CGO_ENABLED: '1'
+      FULL: ${{ needs.prepare-frontend.outputs.full }}
+      RZM_DESKTOP_TEAM_API_ORIGIN: ${{ inputs.team_api_origin }}
+      # The frontend comes from prepare-frontend; Tauri must not rebuild it.
+      RZM_DESKTOP_PREBUILT_FRONTEND: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Exclude build paths from Windows Defender
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, (Join-Path $env:RUNNER_TEMP 'go-build'), (Join-Path $env:USERPROFILE 'go'), (Join-Path $env:USERPROFILE '.cargo')
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Locate Go build cache
+        run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+
+      # CI saves these from main; there is no arm64 Linux cache.
+      - name: Restore Go build cache
+        if: matrix.go-cache != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: ${{ matrix.go-cache }}${{ github.sha }}
+          restore-keys: ${{ matrix.go-cache }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
-      - name: Restore Rust dependencies
-        id: rust-cache
-        uses: actions/cache/restore@v4
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            desktop/src-tauri/target
-          key: desktop-portability-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
-          restore-keys: desktop-portability-${{ runner.os }}-${{ runner.arch }}-
+          workspaces: desktop/src-tauri
+          shared-key: desktop-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
@@ -111,16 +200,16 @@ jobs:
             librsvg2-dev libwebkit2gtk-4.1-dev libxdo-dev libglib2.0-bin patchelf \
             libfuse2t64 libsecret-tools xvfb dbus-x11 gnome-keyring xdotool imagemagick
 
-      - name: Install JavaScript dependencies
-        run: |
-          npm ci --prefix web
-          npm ci --prefix desktop
+      - name: Install desktop dependencies
+        run: npm ci --prefix desktop
 
-      - name: Test native file publication and session stores
-        run: |
-          go test -mod=vendor -tags fts5 -count=1 -v \
-            ./pkg/fileio ./pkg/app/appbundle ./pkg/app/desktop ./pkg/app/repoexec ./pkg/app/update ./pkg/teamapi/session ./pkg/paths ./pkg/repositorytrust
+      - name: Download frontend
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-portability-frontend
 
+      # CI's unit-test shards cover these packages; only the real OS
+      # credential stores need the native runners.
       - name: Exercise Windows Credential Manager
         if: runner.os == 'Windows'
         env:
@@ -131,30 +220,26 @@ jobs:
         if: runner.os == 'Linux'
         run: bash desktop/scripts/portability-keyring.sh .tmp/desktop-portability/keyring
 
-      - name: Build the workspace and native CLI
+      - name: Build the native CLI
         run: |
           team_origin="$(node --input-type=module -e 'import {desktopTeamAPIOrigin,releaseTeamAPIOrigin} from "./desktop/scripts/team-api-origin.mjs"; console.log(desktopTeamAPIOrigin(process.env,releaseTeamAPIOrigin))')"
           mkdir -p .tmp/desktop-portability
           printf '%s\n' "$team_origin" > .tmp/desktop-portability/team-api-origin.txt
-          npm run build --prefix web
           go build -mod=vendor -tags fts5,webui \
             -ldflags "-X github.com/atomicobject/rhizome/pkg/vault/version.Version=0.0.0 -X github.com/atomicobject/rhizome/pkg/teamapi/session.DefaultOrigin=$team_origin" \
             -o ".tmp/desktop-portability/rzm$(go env GOEXE)" .
           node --input-type=module -e 'import { resolve } from "node:path"; console.log("RZM_DESKTOP_PREBUILT_RZM=" + resolve(".tmp/desktop-portability/rzm" + (process.platform === "win32" ? ".exe" : "")))' >> "$GITHUB_ENV"
 
-      - name: Check desktop frontend
-        run: npm run check --prefix desktop
-
-      - name: Stage the release companion and frontend
-        run: |
-          npm run rzm --prefix desktop
-          npm run build --prefix desktop
+      - name: Stage the release companion
+        run: npm run rzm --prefix desktop
 
       - name: Check native Rust code
         env:
           TAURI_CONFIG: '{"bundle":{"externalBin":["binaries/rzm"],"createUpdaterArtifacts":false}}'
         run: |
-          cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check
+          if [[ "${{ matrix.target }}" == linux-x86_64 ]]; then
+            cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check
+          fi
           if [[ "$RUNNER_OS" == Linux ]]; then
             xvfb-run -a dbus-run-session -- cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
           else
@@ -162,7 +247,18 @@ jobs:
           fi
           cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 
+      # tauri/custom-protocol embeds desktop/dist, as tauri build does, instead
+      # of loading the dev server URL.
+      - name: Build the debug desktop executable
+        if: env.FULL != 'true'
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":["binaries/rzm"],"createUpdaterArtifacts":false}}'
+        run: |
+          cargo build --manifest-path desktop/src-tauri/Cargo.toml --locked --features tauri/custom-protocol
+          echo "DESKTOP_APP=desktop/src-tauri/target/debug/rhizome-desktop" >> "$GITHUB_ENV"
+
       - name: Build and inspect the unsigned native candidate
+        if: env.FULL == 'true'
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -172,23 +268,14 @@ jobs:
             --rzm "$RZM_DESKTOP_PREBUILT_RZM" --canonical-sha256 "$digest" \
             --version 0.0.0 --commit "$commit" --output .tmp/desktop-portability/candidate \
             --evidence-dir .tmp/desktop-portability/build-evidence
-
-      - name: Save compiled Rust dependencies
-        if: success() && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            desktop/src-tauri/target
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+          echo "DESKTOP_APP=desktop/src-tauri/target/release/rhizome-desktop" >> "$GITHUB_ENV"
 
       - name: Exercise Windows startup and New Window
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           ./desktop/scripts/portability-smoke.ps1 `
-            -AppPath desktop/src-tauri/target/release/rhizome-desktop.exe `
+            -AppPath "$env:DESKTOP_APP.exe" `
             -OutputDir .tmp/desktop-portability/smoke
 
       - name: Exercise Linux X11 startup and New Window
@@ -197,7 +284,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           xvfb-run -a dbus-run-session -- bash desktop/scripts/portability-smoke.sh \
-            desktop/src-tauri/target/release/rhizome-desktop .tmp/desktop-portability/smoke
+            "$DESKTOP_APP" .tmp/desktop-portability/smoke
 
       - name: Record candidate evidence scope
         if: always()
@@ -209,12 +296,13 @@ jobs:
           Manual builds may override it with a working nonsecret team_api_origin URL.
           Browser sign-in remains an interactive installed-app acceptance check.
           The app and companion use fixture version 0.0.0; automatic updates are disabled.
-          The external smoke check exercises the unpackaged release executable.
+          The external smoke check exercises the unpackaged executable named below.
           Native credential-store checks use isolated synthetic records only.
           Linux GUI evidence covers software-rendered X11 under Xvfb only.
           Installed GUI behavior, Wayland/GPU behavior, trusted OS signing and
           signed N-to-N+1 upgrades require their separate acceptance checks.
           EOF
+          printf 'Smoke-tested executable: %s\n' "${DESKTOP_APP:-none; the build did not finish}" >> .tmp/desktop-portability/EVIDENCE.txt
           if [[ -f .tmp/desktop-portability/team-api-origin.txt ]]; then
             printf 'Team API origin: %s\n' "$(cat .tmp/desktop-portability/team-api-origin.txt)" >> .tmp/desktop-portability/EVIDENCE.txt
           else
