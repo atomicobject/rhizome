@@ -198,16 +198,40 @@ func TestRecordFactsResolveFromIndexAndValidationSnapshot(t *testing.T) {
 
 	log := data["log"].([]any)[0].(map[string]any)
 	require.Equal(t, "2026-01-02", log["updatedAt"], "the authored field still resolves")
+
+	// The full validation root continues using GetValidationScopeSummaries for its
+	// file, note, and repair statistics, while record issueCount uses count-only reads.
+	prepared, errs := Prepare(env.execSchema, `{
+  area(first: 10) { path issueCount }
+  validation(scopeKind: "note", scopeKey: "areas/a.md") { issueCount affectedFileCount affectedNoteCount repairActionCount }
+}`)
+	require.Empty(t, errs)
+	deps := env.deps(nil)
+	counting := &scopeSummaryCountingStore{Store: env.store}
+	deps.Store = counting
+	result := Execute(context.Background(), deps, env.schema, prepared)
+	require.Empty(t, result.Errors)
+	require.Equal(t, 1, counting.countCalls, "record issueCount uses GetValidationScopeIssueCounts")
+	require.Equal(t, 1, counting.summaryCalls, "validation root keeps GetValidationScopeSummaries")
+	val := result.Data["validation"].(map[string]any)
+	require.Equal(t, 3, val["issueCount"])
+	require.Equal(t, 1, val["affectedNoteCount"])
 }
 
 type scopeSummaryCountingStore struct {
 	*codeanchorsqlite.Store
-	calls int
+	countCalls   int
+	summaryCalls int
 }
 
 func (s *scopeSummaryCountingStore) GetValidationScopeSummaries(ctx context.Context, request codeanchorsqlite.ValidationScopeSummaryRequest) (codeanchorsqlite.ValidationScopeSummaryResponse, error) {
-	s.calls++
+	s.summaryCalls++
 	return s.Store.GetValidationScopeSummaries(ctx, request)
+}
+
+func (s *scopeSummaryCountingStore) GetValidationScopeIssueCounts(ctx context.Context, request codeanchorsqlite.ValidationScopeSummaryRequest) ([]int, error) {
+	s.countCalls++
+	return s.Store.GetValidationScopeIssueCounts(ctx, request)
 }
 
 // Nested record facts batch across parents: a link target, a reverse list,
@@ -241,7 +265,7 @@ type Story implements Section @node(locator: EMBEDDED) { summary: String @field 
     stories { stories { title } }
   }
 }`
-	reads := func(t *testing.T, query string) (summaries, metadata int, data map[string]any) {
+	reads := func(t *testing.T, query string) (countCalls, summaryCalls, metadata int, data map[string]any) {
 		t.Helper()
 		notes := map[string]string{"areas/root.md": "---\ntype: Area\nname: Root\n---\n# Root\n"}
 		for i := range 12 {
@@ -265,12 +289,13 @@ type Story implements Section @node(locator: EMBEDDED) { summary: String @field 
 		}
 		result := Execute(context.Background(), deps, env.schema, prepared)
 		require.Empty(t, result.Errors)
-		return store.calls, metadata, result.Data
+		return store.countCalls, store.summaryCalls, metadata, result.Data
 	}
 
-	summaries, metadata, data := reads(t, query)
-	_, bareMetadata, _ := reads(t, bareQuery)
-	require.Equal(t, 1, summaries, "one validation summary read for every nested record")
+	countCalls, summaryCalls, metadata, data := reads(t, query)
+	_, _, bareMetadata, _ := reads(t, bareQuery)
+	require.Equal(t, 1, countCalls, "one count-only validation read for every nested record")
+	require.Zero(t, summaryCalls, "record issueCount must not over-fetch full scope summaries")
 	require.Equal(t, bareMetadata, metadata, "record facts add no metadata reads to the same selection")
 
 	rows := data["area"].([]any)

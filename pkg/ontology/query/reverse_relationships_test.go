@@ -216,12 +216,18 @@ type Area @node(paths: ["areas/*.md"]) {
 
 type scopeCountingStore struct {
 	*codeanchorsqlite.Store
-	scopes int
+	scopes       int
+	summaryCalls int
 }
 
 func (s *scopeCountingStore) GetValidationScopeSummaries(ctx context.Context, request codeanchorsqlite.ValidationScopeSummaryRequest) (codeanchorsqlite.ValidationScopeSummaryResponse, error) {
-	s.scopes += len(request.Scopes)
+	s.summaryCalls++
 	return s.Store.GetValidationScopeSummaries(ctx, request)
+}
+
+func (s *scopeCountingStore) GetValidationScopeIssueCounts(ctx context.Context, request codeanchorsqlite.ValidationScopeSummaryRequest) ([]int, error) {
+	s.scopes += len(request.Scopes)
+	return s.Store.GetValidationScopeIssueCounts(ctx, request)
 }
 
 // A capped neighbor list hydrates and resolves only its first targets: each
@@ -269,6 +275,7 @@ type NotesSection implements Section {
 			hub := result.Data["area"].([]any)[0].(map[string]any)
 			require.Len(t, tc.list(hub), 2)
 			require.Equal(t, 2, store.scopes, "only the first two targets resolve")
+			require.Zero(t, store.summaryCalls, "issueCount uses count-only scope reads")
 		})
 	}
 }

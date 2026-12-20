@@ -321,6 +321,7 @@ type validationResultStore interface {
 	GetValidationStateSnapshot(context.Context) (semdb.ValidationStateSnapshot, error)
 	GetValidationDiagnosticsPage(context.Context, semdb.ValidationDiagnosticPageRequest) (semdb.ValidationDiagnosticPage, error)
 	GetValidationScopeSummaries(context.Context, semdb.ValidationScopeSummaryRequest) (semdb.ValidationScopeSummaryResponse, error)
+	GetValidationScopeIssueCounts(context.Context, semdb.ValidationScopeSummaryRequest) ([]int, error)
 }
 
 type SemanticSearcher interface {
