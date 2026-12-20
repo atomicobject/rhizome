@@ -370,6 +370,52 @@ describe("NoteLinkPreview", () => {
     expect(link).not.toHaveFocus();
   });
 
+  it("cancels a pending preview when navigation occurs before the card opens", async () => {
+    const pending = deferredReply<NodePreview>();
+    let requestIndex = 0;
+    http.on("GET", "/api/v1/nodes/preview", () => {
+      requestIndex += 1;
+
+      return requestIndex === 1 ? pending.promise : jsonReply(preview);
+    });
+    renderLink();
+    const link = screen.getByRole("link", { name: "Target" });
+
+    // Navigating during initial dwell prevents both the fetch and the card.
+    fireEvent.mouseEnter(link, { clientY: 0 });
+    await advance(50);
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await advance(500);
+    expect(http.count("GET", "/api/v1/nodes/preview")).toBe(0);
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+
+    // Navigating while the preview request is still in flight cancels opening once it settles.
+    fireEvent.mouseEnter(link, { clientY: 0 });
+    await advance(150);
+    expect(http.count("GET", "/api/v1/nodes/preview")).toBe(1);
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await act(async () => pending.resolve(preview));
+    await advance(1000);
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+
+    // Navigating after data settled but before the 300ms open delay expires also cancels opening.
+    fireEvent.mouseEnter(link, { clientY: 0 });
+    await advance(150);
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await advance(1000);
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+  });
+
   it("does not attach hover intent on a no-hover pointer", async () => {
     setHover(false);
     http.json("GET", "/api/v1/nodes/preview", preview);

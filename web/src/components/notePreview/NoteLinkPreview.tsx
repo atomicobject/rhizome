@@ -45,11 +45,15 @@ type ParentPreview = {
 
 const ParentPreviewContext = createContext<ParentPreview | null>(null);
 
-type OpenCard = { id: string; close: () => void; dismiss: () => void };
+type OpenCard = { id: string; close: () => void };
 
 const openCards: OpenCard[] = [];
 
-let listeningForDismiss = false;
+const navigationDismissers = new Set<() => void>();
+
+let listeningForEscape = false;
+
+let listeningForNavigation = false;
 
 function onEscape(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
@@ -57,7 +61,24 @@ function onEscape(event: KeyboardEvent) {
 }
 
 function onNavigation() {
-  for (const card of openCards.slice()) card.dismiss();
+  for (const dismiss of Array.from(navigationDismissers)) dismiss();
+}
+
+function handleNavigationEngagement(engaged: boolean, close: () => void) {
+  setNavigationDismiss(close, engaged);
+}
+
+function setNavigationDismiss(dismiss: () => void, active: boolean) {
+  if (active) navigationDismissers.add(dismiss);
+  else navigationDismissers.delete(dismiss);
+
+  if (navigationDismissers.size > 0 && !listeningForNavigation) {
+    window.addEventListener("popstate", onNavigation);
+    listeningForNavigation = true;
+  } else if (navigationDismissers.size === 0 && listeningForNavigation) {
+    window.removeEventListener("popstate", onNavigation);
+    listeningForNavigation = false;
+  }
 }
 
 function registerOpenCard(card: OpenCard) {
@@ -66,10 +87,9 @@ function registerOpenCard(card: OpenCard) {
   if (priorIndex >= 0) openCards.splice(priorIndex, 1);
   openCards.push(card);
 
-  if (!listeningForDismiss) {
+  if (!listeningForEscape) {
     window.addEventListener("keydown", onEscape);
-    window.addEventListener("popstate", onNavigation);
-    listeningForDismiss = true;
+    listeningForEscape = true;
   }
 
   return () => {
@@ -77,10 +97,9 @@ function registerOpenCard(card: OpenCard) {
 
     if (index >= 0) openCards.splice(index, 1);
 
-    if (openCards.length === 0 && listeningForDismiss) {
+    if (openCards.length === 0 && listeningForEscape) {
       window.removeEventListener("keydown", onEscape);
-      window.removeEventListener("popstate", onNavigation);
-      listeningForDismiss = false;
+      listeningForEscape = false;
     }
   };
 }
@@ -380,7 +399,7 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
   placement = "auto",
   placementBoundary,
 }: TriggerOptions<T>) {
-  const intent = useHoverIntent();
+  const intent = useHoverIntent(handleNavigationEngagement);
   const parent = useContext(ParentPreviewContext);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const reactId = useId();
@@ -403,7 +422,6 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
 
         if (restoreFocus) triggerRef.current?.focus();
       },
-      dismiss: intent.close,
     });
   }, [cardId, intent.close, intent.open]);
 
