@@ -21,7 +21,7 @@ import (
 )
 
 func TestLiveRestartWithPendingReadyTicketsAndUnavailableProviderProjectsZeroNotes(t *testing.T) {
-	t.Parallel()
+	// Calls installCountingLiveNoteRuntime, which swaps package-global newLiveNoteRuntime.
 	for _, tc := range []struct {
 		name                   string
 		explicitCodeEmbeddings bool

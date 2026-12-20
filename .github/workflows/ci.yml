@@ -390,8 +390,20 @@ jobs:
           # The race detector is OS-agnostic; Windows runs for path and file-locking behavior.
           RACE: ${{ runner.os == 'Linux' && '-race' || '' }}
         run: |
-          # shellcheck disable=SC2086 # one argument per package
-          go test $RACE -tags fts5 $PACKAGES
+          if [ "$RUNNER_OS" = Windows ] && grep -qx 'github.com/atomicobject/rhizome/pkg/diagnostics' <<< "$PACKAGES"; then
+            other=$(grep -vx 'github.com/atomicobject/rhizome/pkg/diagnostics' <<< "$PACKAGES" || true)
+            if [ -n "$other" ]; then
+              # shellcheck disable=SC2086 # one argument per package
+              go test $RACE -tags fts5 $other
+            fi
+            # pkg/diagnostics spawns 12 concurrent child processes against a 4s NTFS
+            # lock budget; isolate it from sibling parallel packages on 4-vCPU Windows.
+            # shellcheck disable=SC2086 # RACE is empty or -race
+            go test $RACE -tags fts5 github.com/atomicobject/rhizome/pkg/diagnostics
+          else
+            # shellcheck disable=SC2086 # one argument per package
+            go test $RACE -tags fts5 $PACKAGES
+          fi
 
       - name: Save Go build cache
         if: steps.select.outputs.any == 'true' && github.ref == 'refs/heads/main'
