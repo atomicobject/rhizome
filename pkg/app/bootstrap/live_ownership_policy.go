@@ -239,8 +239,8 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	}
 	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
 	// The selector reads ignore files itself; a digest that changes across
-	// compilation is recorded as unknown so the next comparison reloads.
-	digest := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
+	// compilation is recorded as unknown so the next explicit index reloads.
+	before := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
 	if w.beforeSelectionCompile != nil {
 		w.beforeSelectionCompile()
 	}
@@ -275,10 +275,11 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	// shortcut: an edit reverted to identical bytes between the two reads goes
 	// unseen until the watcher applies its event; bind the digest to the
 	// selector's own reads if explicit indexes must catch that too.
-	if ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes) != digest {
-		digest = ""
-	}
+	digest := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
 	w.selectionIgnoreDigest = digest
+	if digest != before {
+		w.selectionIgnoreDigest = ""
+	}
 	return digest, nil
 }
 
