@@ -11,12 +11,13 @@ import (
 )
 
 func insertOntologyNodeLinkDependenciesTx(ctx context.Context, tx *sql.Tx, dependencies []readmodel.LinkDependencyRow) error {
-	stmt, err := tx.PrepareContext(ctx, `
+	_, err := execRowsInValuesBatches(ctx, tx, `
 		INSERT INTO ontology_node_field_value_dependencies (
 			source_note_path, node_id, type_name, field_name, target_input, target_input_norm,
 			resolved_target_note_path, resolved_target_type_name, schema_hash, updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES
+	`, dependencies, 10, `
 		ON CONFLICT(source_note_path, node_id, field_name, target_input_norm) DO UPDATE SET
 			type_name = excluded.type_name,
 			target_input = excluded.target_input,
@@ -24,16 +25,11 @@ func insertOntologyNodeLinkDependenciesTx(ctx context.Context, tx *sql.Tx, depen
 			resolved_target_type_name = excluded.resolved_target_type_name,
 			schema_hash = excluded.schema_hash,
 			updated_at = excluded.updated_at
-	`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for _, row := range dependencies {
+	`, func(row readmodel.LinkDependencyRow) []any {
 		if strings.TrimSpace(row.SourceNotePath) == "" || strings.TrimSpace(row.FieldName) == "" || strings.TrimSpace(row.TargetInputNorm) == "" {
-			continue
+			return nil
 		}
-		if _, err := stmt.ExecContext(ctx,
+		return []any{
 			row.SourceNotePath,
 			row.NodeID,
 			row.TypeName,
@@ -44,11 +40,9 @@ func insertOntologyNodeLinkDependenciesTx(ctx context.Context, tx *sql.Tx, depen
 			row.ResolvedTargetTypeName,
 			row.SchemaHash,
 			row.UpdatedAt,
-		); err != nil {
-			return err
 		}
-	}
-	return nil
+	})
+	return err
 }
 
 func nullableBool(v *bool) any {

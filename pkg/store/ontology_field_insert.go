@@ -8,14 +8,16 @@ import (
 )
 
 func insertOntologyNodeFieldValuesTx(ctx context.Context, tx *sql.Tx, fieldValues []readmodel.FieldValueRow) (int, error) {
-	stmt, err := tx.PrepareContext(ctx, `
+	// Multi-row VALUES keeps row-by-row semantics: SQLite applies the upsert to each row in order.
+	return execRowsInValuesBatches(ctx, tx, `
 		INSERT INTO ontology_node_field_values (
 			node_id, note_path, type_name, field_name, field_kind, source_kind,
 			value_kind, value_text, value_norm, value_bool, value_int, value_real,
 			value_date, value_datetime, target_node_id, target_ref_json, target_note_path,
 			target_type_name, target_source_locator, list_ordinal, schema_hash, updated_at, source_presence, source_value_kind, reference_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES
+	`, fieldValues, 25, `
 		ON CONFLICT(node_id, field_name, list_ordinal, value_norm, target_node_id) DO UPDATE SET
 			note_path = excluded.note_path,
 			type_name = excluded.type_name,
@@ -35,17 +37,11 @@ func insertOntologyNodeFieldValuesTx(ctx context.Context, tx *sql.Tx, fieldValue
 			schema_hash = excluded.schema_hash,
 			updated_at = excluded.updated_at,
  source_presence=excluded.source_presence,source_value_kind=excluded.source_value_kind,reference_at=excluded.reference_at
-	`)
-	if err != nil {
-		return 0, err
-	}
-	defer stmt.Close()
-	written := 0
-	for _, row := range fieldValues {
+	`, func(row readmodel.FieldValueRow) []any {
 		if strings.TrimSpace(row.NodeID) == "" || strings.TrimSpace(row.NotePath) == "" || strings.TrimSpace(row.FieldName) == "" {
-			continue
+			return nil
 		}
-		if _, err := stmt.ExecContext(ctx,
+		return []any{
 			row.NodeID,
 			row.NotePath,
 			row.TypeName,
@@ -68,10 +64,6 @@ func insertOntologyNodeFieldValuesTx(ctx context.Context, tx *sql.Tx, fieldValue
 			row.ListOrdinal,
 			row.SchemaHash,
 			row.UpdatedAt, row.SourcePresence, row.SourceValueKind, row.ReferenceAt,
-		); err != nil {
-			return written, err
 		}
-		written++
-	}
-	return written, nil
+	})
 }

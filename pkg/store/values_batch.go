@@ -86,6 +86,26 @@ func execValuesBatch(ctx context.Context, tx *sql.Tx, prefix string, values [][]
 	return nil
 }
 
+// execRowsInValuesBatches converts and writes one statement-sized chunk of
+// rows at a time, so a large input never holds every row's arguments at once.
+// toArgs returns nil to skip a row. It returns the number of rows written.
+func execRowsInValuesBatches[T any](ctx context.Context, tx *sql.Tx, prefix string, rows []T, valuesPerRow int, suffix string, toArgs func(T) []any) (int, error) {
+	written := 0
+	for chunk := range slices.Chunk(rows, max(1, sqliteValuesBatchMaxParams/valuesPerRow)) {
+		values := make([][]any, 0, len(chunk))
+		for _, row := range chunk {
+			if args := toArgs(row); args != nil {
+				values = append(values, args)
+			}
+		}
+		if err := execValuesBatch(ctx, tx, prefix, values, valuesPerRow, suffix); err != nil {
+			return written, err
+		}
+		written += len(values)
+	}
+	return written, nil
+}
+
 func selectIDsByValues(ctx context.Context, tx *sql.Tx, tableName, idColumn, valueColumn string, values []string) (map[string]int64, error) {
 	values = normalizeNonEmptyStrings(values)
 	out := make(map[string]int64, len(values))
