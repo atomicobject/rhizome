@@ -99,12 +99,15 @@ export function useNoteReadingState({
   navigation,
   active,
   resident,
+  mounted,
   containerRef,
 }: {
   identity: string;
   navigation: string;
   active: boolean;
   resident: boolean;
+  /** Whether `containerRef`'s element is rendered; it can mount after `identity` settles. */
+  mounted: boolean;
   containerRef: RefObject<HTMLDivElement | null>;
 }) {
   const memories = useRef(new Map<string, ReadingState>());
@@ -194,7 +197,7 @@ export function useNoteReadingState({
       container.removeEventListener("keydown", stopCorrection);
       container.removeEventListener("scroll", onScroll);
     };
-  }, [active, containerRef, navigation, reading, resident]);
+  }, [active, containerRef, mounted, navigation, reading, resident]);
 
   return { reading, restoring };
 }

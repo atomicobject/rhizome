@@ -61,12 +61,22 @@ func (i Indexer) FormatRuntime() (noteformat.Runtime, error) {
 // and fatal source identity inspectable; provider-aware consumers use this
 // gate before consuming its derived facts.
 func (i Indexer) projectionCurrentForRow(row semdb.NoteMetadataRow) bool {
+	return row.Projection.Status == semdb.NoteProjectionStatusCurrent &&
+		row.Projection.SourceContentHash != "" &&
+		row.Projection.SourceContentHash == row.ContentHash &&
+		i.ProjectionDescriptorMatches(row.Path, row.FormatID, row.Projection.ProviderVersion, row.Projection.ProjectionVersion)
+}
+
+// ProjectionDescriptorMatches checks whether a persisted current projection's
+// canonical path, format, and provider/projection versions match the active
+// runtime provider.
+func (i Indexer) ProjectionDescriptorMatches(rawPath, formatID, providerVersion, projectionVersion string) bool {
 	runtime, err := i.runtime()
 	if err != nil {
 		return false
 	}
-	path, err := paths.CleanNotePath(row.Path)
-	if err != nil || path.String() != row.Path {
+	path, err := paths.CleanNotePath(rawPath)
+	if err != nil || path.String() != rawPath {
 		return false
 	}
 	provider, ok := runtime.ProviderForPath(paths.RelPath(path))
@@ -74,12 +84,9 @@ func (i Indexer) projectionCurrentForRow(row semdb.NoteMetadataRow) bool {
 		return false
 	}
 	descriptor := provider.Descriptor()
-	return row.FormatID == string(descriptor.ID) &&
-		row.Projection.Status == semdb.NoteProjectionStatusCurrent &&
-		row.Projection.ProviderVersion == descriptor.ProviderVersion &&
-		row.Projection.ProjectionVersion == descriptor.ProjectionVersion &&
-		row.Projection.SourceContentHash != "" &&
-		row.Projection.SourceContentHash == row.ContentHash
+	return formatID == string(descriptor.ID) &&
+		providerVersion == descriptor.ProviderVersion &&
+		projectionVersion == descriptor.ProjectionVersion
 }
 
 // UsableNoteMetadataRowsByPaths returns provider-current durable rows without

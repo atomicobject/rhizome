@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
@@ -161,6 +162,201 @@ func TestInPlaceNoteEditRepairsStaleOntologyWitness(t *testing.T) {
 	require.Greater(t, f.publish(t, scoped).Ontology.Assessed, 1)
 	fresh.publish(t, fresh.request)
 	requireSamePublishedStructure(t, f, fresh)
+}
+
+func TestScopedNoteBatchEditFallbackMatchesFreshRebuild(t *testing.T) {
+	const plainTarget = "# Target\n\n## Details\n\nSome text.\n"
+	const plainSource = "---\npeer: target\n---\n# Source\nSee [[target#Details]].\n"
+	const watcher = "---\npeer: target\n---\n# Watcher\nSee [[target]].\n"
+	for _, tt := range []struct {
+		name, targetAfter, sourceAfter string
+		expectAssessed                 int
+	}{
+		{
+			name:           "in_place_body_batch",
+			targetAfter:    "# Target\n\n## Details\n\nUpdated body text.\n",
+			sourceAfter:    "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+			expectAssessed: 2,
+		},
+		{
+			name:        "heading_change_in_one_note",
+			targetAfter: "# Target\n\n## Renamed\n\nUpdated body text.\n",
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "alias_change_in_one_note",
+			targetAfter: "---\naliases: [New Target Alias]\n---\n" + plainTarget,
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "resolved_type_change_in_one_note",
+			targetAfter: "---\ntype: Alternate\n---\n" + plainTarget,
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "inverse_relation_change_in_one_note",
+			targetAfter: "---\npeer: watcher\n---\n" + plainTarget,
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "mixed_edit_and_delete",
+			targetAfter: "",
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated after target removal.\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, fresh := newFixture(t), newFixture(t)
+			for _, fx := range []*fixture{f, fresh} {
+				writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
+type Record @node(paths: ["notes/*.md"]) {
+  title: String
+  peer: Record @link(inverse: "peer")
+}
+type Alternate @node(matches: ["type:Alternate"]) { title: String }
+`)
+				writeFixtureNote(t, fx, "notes/source.md", plainSource)
+				writeFixtureNote(t, fx, "notes/watcher.md", watcher)
+			}
+			writeFixtureNote(t, f, "notes/target.md", plainTarget)
+			initial := f.publish(t, f.request)
+			for _, w := range initial.DerivedWork {
+				require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
+			}
+			for _, fx := range []*fixture{f, fresh} {
+				if tt.targetAfter == "" {
+					require.NoError(t, os.Remove(filepath.Join(fx.root, "notes/target.md")))
+				} else {
+					writeFixtureNote(t, fx, "notes/target.md", tt.targetAfter)
+				}
+				writeFixtureNote(t, fx, "notes/source.md", tt.sourceAfter)
+			}
+			scoped := f.request
+			scoped.Paths = []paths.RelPath{"notes/source.md", "notes/target.md"}
+			orderWriter := &recordingOntologyOrderWriter{Writer: f.writer}
+			discovery, err := indexcore.Discover(t.Context(), scoped, f.store)
+			require.NoError(t, err)
+			result, err := indexcore.Publish(t.Context(), f.lease, scoped, discovery, f.service, f.store, orderWriter, indexcore.PublishOptions{})
+			require.NoError(t, err)
+			require.NoError(t, f.writer.FlushAndWait(t.Context()))
+			require.False(t, result.FullDiscovery)
+			for _, w := range result.DerivedWork {
+				require.NotEqual(t, anchors.DerivedCode, w.Kind, "note batch without code-anchor doc-link changes must not queue DerivedCode")
+			}
+			ontologyTickets := make([]string, 0)
+			noteTickets := make([]string, 0)
+			for _, w := range result.DerivedWork {
+				switch w.Kind {
+				case anchors.DerivedOntology:
+					ontologyTickets = append(ontologyTickets, w.Path)
+				case anchors.DerivedNotes:
+					noteTickets = append(noteTickets, w.Path)
+				}
+			}
+			switch tt.name {
+			case "in_place_body_batch":
+				require.Equal(t, tt.expectAssessed, result.Ontology.Assessed)
+				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
+				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, ontologyTickets)
+				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, noteTickets)
+				require.False(t, orderWriter.watcherMarkedBeforeDelta, "body-only batch must not mark unrelated watcher dirty")
+			case "resolved_type_change_in_one_note", "inverse_relation_change_in_one_note":
+				require.True(t, orderWriter.watcherMarkedBeforeDelta, "dependent watcher DerivedOntology ticket must be recorded write-ahead before SubmitOntologyDelta")
+				require.Contains(t, result.Notes.ChangedPaths, "notes/watcher.md", "dependent watcher must remain in ChangedPaths for watcher notifications")
+				require.Contains(t, ontologyTickets, "notes/watcher.md", "dependent watcher must receive a DerivedOntology ticket")
+				pendingOnto, err := f.store.PendingDerivedWorkForKind(t.Context(), anchors.DerivedOntology, time.Now(), 32)
+				require.NoError(t, err)
+				var pendingPaths []string
+				for _, w := range pendingOnto {
+					pendingPaths = append(pendingPaths, w.Path)
+				}
+				require.Contains(t, pendingPaths, "notes/watcher.md", "persisted DerivedOntology work must include dependent watcher")
+			}
+			fresh.publish(t, fresh.request)
+			requireSamePublishedStructure(t, f, fresh)
+		})
+	}
+}
+
+type recordingOntologyOrderWriter struct {
+	indexcore.Writer
+	sawOntologyDelta                bool
+	watcherMarkedBeforeDelta        bool
+	globalOntologyMarkedBeforeDelta bool
+}
+
+func (w *recordingOntologyOrderWriter) SubmitDerivedDirty(ctx context.Context, scopes []anchors.DerivedScope) ([]anchors.DerivedWork, error) {
+	if !w.sawOntologyDelta {
+		for _, scope := range scopes {
+			if scope.Kind == anchors.DerivedOntology && scope.Path == "notes/watcher.md" {
+				w.watcherMarkedBeforeDelta = true
+			}
+			if scope.Kind == anchors.DerivedOntology && scope.Path == "" {
+				w.globalOntologyMarkedBeforeDelta = true
+			}
+		}
+	}
+	return w.Writer.SubmitDerivedDirty(ctx, scopes)
+}
+
+func (w *recordingOntologyOrderWriter) SubmitOntologyDelta(ctx context.Context, delta sqlite.OntologyDelta) error {
+	w.sawOntologyDelta = true
+	return w.Writer.SubmitOntologyDelta(ctx, delta)
+}
+
+func TestScopedNoteEditEmptySchemaResetDoesNotPromoteGlobalDerivedWork(t *testing.T) {
+	t.Run("plain_vault_without_schema_stays_path_scoped", func(t *testing.T) {
+		f := newFixture(t)
+		require.NoError(t, os.Remove(filepath.Join(f.root, ".rhizome/ontology/schema.graphql")))
+		initial := f.publish(t, f.request)
+		for _, w := range initial.DerivedWork {
+			require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
+		}
+
+		writeFixtureNote(t, f, "notes/target.md", "# Target\nUpdated plain body. See [[source]].\n")
+		scoped := f.request
+		scoped.Paths = []paths.RelPath{"notes/target.md"}
+		orderWriter := &recordingOntologyOrderWriter{Writer: f.writer}
+		discovery, err := indexcore.Discover(t.Context(), scoped, f.store)
+		require.NoError(t, err)
+		result, err := indexcore.Publish(t.Context(), f.lease, scoped, discovery, f.service, f.store, orderWriter, indexcore.PublishOptions{})
+		require.NoError(t, err)
+		require.NoError(t, f.writer.FlushAndWait(t.Context()))
+		require.False(t, orderWriter.globalOntologyMarkedBeforeDelta, "plain vault without prior schema must not promote scoped save to global DerivedOntology")
+		var ontoPaths []string
+		for _, w := range result.DerivedWork {
+			if w.Kind == anchors.DerivedOntology {
+				ontoPaths = append(ontoPaths, w.Path)
+			}
+		}
+		require.Equal(t, []string{"notes/target.md"}, ontoPaths)
+	})
+
+	t.Run("removing_existing_schema_promotes_global_derived_ontology_write_ahead", func(t *testing.T) {
+		f := newFixture(t)
+		initial := f.publish(t, f.request)
+		for _, w := range initial.DerivedWork {
+			require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
+		}
+
+		require.NoError(t, os.Remove(filepath.Join(f.root, ".rhizome/ontology/schema.graphql")))
+		writeFixtureNote(t, f, "notes/target.md", "# Target\nUpdated after schema removal.\n")
+		scoped := f.request
+		scoped.Paths = []paths.RelPath{"notes/target.md"}
+		orderWriter := &recordingOntologyOrderWriter{Writer: f.writer}
+		discovery, err := indexcore.Discover(t.Context(), scoped, f.store)
+		require.NoError(t, err)
+		result, err := indexcore.Publish(t.Context(), f.lease, scoped, discovery, f.service, f.store, orderWriter, indexcore.PublishOptions{})
+		require.NoError(t, err)
+		require.NoError(t, f.writer.FlushAndWait(t.Context()))
+		require.True(t, orderWriter.globalOntologyMarkedBeforeDelta, "removing an existing schema must mark global DerivedOntology write-ahead")
+		var ontoPaths []string
+		for _, w := range result.DerivedWork {
+			if w.Kind == anchors.DerivedOntology {
+				ontoPaths = append(ontoPaths, w.Path)
+			}
+		}
+		require.Equal(t, []string{""}, ontoPaths)
+	})
 }
 
 func writeFixtureNote(t *testing.T, f *fixture, path, content string) {

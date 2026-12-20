@@ -28,7 +28,8 @@ export const queryKeys = {
     type: (typeName: string) => [...queryKeys.ontology.all(), "type", typeName] as const,
     typeFull: (typeName: string) => [...queryKeys.ontology.type(typeName), "full"] as const,
     typeMetadata: (typeName: string) => [...queryKeys.ontology.type(typeName), "metadata"] as const,
-    recent: (limit: number) => [...queryKeys.ontology.all(), "recent", limit] as const,
+    recentAll: () => [...queryKeys.ontology.all(), "recent"] as const,
+    recent: (limit: number) => [...queryKeys.ontology.recentAll(), limit] as const,
     folderCounts: () => [...queryKeys.ontology.all(), "shape", "folders"] as const,
   },
   search: {
@@ -67,6 +68,7 @@ export const queryKeys = {
   graph: {
     all: () => [...queryKeys.all, "graph"] as const,
     folders: () => [...queryKeys.graph.all(), "global", "folders"] as const,
+    noteFolders: () => [...queryKeys.graph.all(), "global", "note-folders"] as const,
     global: (options: { notesOnly?: boolean; diagnostics?: boolean; limit?: number }) =>
       [...queryKeys.graph.all(), "global", options] as const,
     local: (

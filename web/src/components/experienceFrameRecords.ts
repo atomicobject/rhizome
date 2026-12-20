@@ -34,6 +34,8 @@ export type ExperienceShowing = {
   ownsLocation: boolean;
   /** The experience's sidebar panel frame, not its page frame. */
   panel?: boolean;
+  /** Whether the view catalog reports this view as bundled; only a server invocation confirms it. */
+  bundled?: boolean;
   /** A view header above the tab draws what its page sets (SET_HEADER_MESSAGE). */
   headerShown?: boolean;
 };
@@ -276,7 +278,7 @@ export function frameView(frame: Frame): FrameView {
     experienceKey: frame.experienceKey,
     panel: frame.panel,
     src: frame.src,
-    title: frame.title,
+    title: showing?.viewName ?? frame.title,
     visible: active && painted,
     starting: active && !painted,
     onActivePage: active && frame.acceptedTab === frame.activeTab,

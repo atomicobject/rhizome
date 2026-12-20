@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 	"github.com/atomicobject/rhizome/pkg/repositorytrust"
 )
 
@@ -290,5 +293,148 @@ func TestBundledStandaloneViewWhileOntologyCannotLoad(t *testing.T) {
 	}
 	if repository := getCustomView(srv, "/views/poc.board"); !strings.Contains(repository.Body.String(), `"origin":"repository"`) {
 		t.Fatalf("repository shell without the ontology:\n%s", repository.Body.String())
+	}
+}
+
+func TestShippedBundledViewsFormStaticTailwindExperience(t *testing.T) {
+	srv := newCustomViewTestServer(t, "board.tsx", map[string]string{"poc/board.tsx": "export default null"})
+	srv.assets = fstest.MapFS{
+		customViewKitBoot: &fstest.MapFile{Data: []byte("//")},
+	}
+	addCustomViewTestSchema(t, srv)
+	t.Setenv(bundledViewsDirEnv, filepath.Join("..", "..", "..", "web", "bundled-views"))
+	store := repositorytrust.Store{Dir: filepath.Join(t.TempDir(), "trust")}
+	srv.cfg.RepositoryTrusted = store.Trusted
+
+	service, err := srv.configuredViewsService(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("configuredViewsService: %v", err)
+	}
+	catalog, err := service.Catalog(context.Background())
+	if err != nil {
+		t.Fatalf("Catalog: %v", err)
+	}
+	if len(catalog.Issues) > 0 {
+		t.Fatalf("shipped bundled views produced issues: %+v", catalog.Issues)
+	}
+
+	wantIDs := []string{
+		"group.briefing",
+		"group.overview",
+		"group.sections",
+		"group.trace",
+		"type.briefing",
+		"interface.briefing",
+		"workspace.briefing",
+		"workspace.overview",
+	}
+	byID := map[string]string{}
+	for _, entry := range catalog.Views {
+		if entry.Origin == viewconfig.OriginBundled {
+			byID[entry.ID] = entry.ExperienceKey
+		}
+	}
+	sharedKey := byID["group.briefing"]
+	if sharedKey == "" {
+		t.Fatalf("group.briefing missing ExperienceKey: %+v", byID)
+	}
+	for _, id := range wantIDs {
+		if byID[id] != sharedKey {
+			t.Fatalf("%s ExperienceKey = %q, want shared %q", id, byID[id], sharedKey)
+		}
+	}
+
+	// Bundled experience has no panel and must not override panel resolution or group titles.
+	for _, target := range catalog.Targets {
+		if target.Panel.Kind == viewconfig.PanelView {
+			t.Fatalf("unexpected bundled panel on target %+v", target)
+		}
+		if target.Label != "" {
+			t.Fatalf("unexpected bundled Label %q on target %+v", target.Label, target)
+		}
+	}
+
+	// Untrusted checkout: bundled shells opt out of runtime Tailwind and invocations still succeed.
+	for _, tc := range []struct {
+		id      string
+		context string
+		entry   string
+	}{
+		{"group.briefing", `{"kind":"group","group":"Delivery"}`, "/views/_bundled/group/briefing.tsx"},
+		{"type.briefing", `{"kind":"type","type":"Doc"}`, "/views/_bundled/group/type-briefing.tsx"},
+	} {
+		shell := getCustomView(srv, "/views/"+tc.id+"?"+url.Values{"context": {tc.context}}.Encode())
+		body := shell.Body.String()
+		if shell.Code != http.StatusOK {
+			t.Fatalf("%s shell: %d %s", tc.id, shell.Code, body)
+		}
+		for _, want := range []string{`data-tailwind="false"`, `"experienceKey":"` + sharedKey + `"`, `"origin":"bundled"`} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s shell missing %s:\n%s", tc.id, want, body)
+			}
+		}
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/views/"+tc.id+"/invocation?"+url.Values{"hosted": {"1"}, "context": {tc.context}}.Encode(), nil)
+		rec := httptest.NewRecorder()
+		srv.handlePublicViewInvocation(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s invocation: %d %s", tc.id, rec.Code, rec.Body.String())
+		}
+		var inv customViewInvocation
+		if err := json.Unmarshal(rec.Body.Bytes(), &inv); err != nil {
+			t.Fatalf("%s invocation decode: %v", tc.id, err)
+		}
+		if inv.View.ExperienceKey != sharedKey || inv.View.Origin != viewconfig.OriginBundled || inv.Entry != tc.entry || inv.Check != "/views/_bundled/_check/group" {
+			t.Fatalf("%s invocation mismatch: %+v", tc.id, inv)
+		}
+	}
+
+	// Ejecting copies experience.yml alongside the folder's views without tests or fixtures.
+	ejected, err := service.Eject(context.Background(), "group.briefing")
+	if err != nil {
+		t.Fatalf("Eject: %v", err)
+	}
+	foundExp := false
+	for _, written := range ejected.Written {
+		if written == ".rhizome/views/group/experience.yml" {
+			foundExp = true
+		}
+	}
+	if !foundExp {
+		t.Fatalf("Eject did not copy experience.yml: %+v", ejected.Written)
+	}
+	ejectedCatalog, err := service.Catalog(context.Background())
+	if err != nil {
+		t.Fatalf("Catalog after eject: %v", err)
+	}
+	if len(ejectedCatalog.Issues) > 0 {
+		t.Fatalf("Catalog after eject issues: %+v", ejectedCatalog.Issues)
+	}
+	type ejectedEntry struct {
+		origin viewconfig.Origin
+		key    string
+	}
+	ejectedByID := map[string]ejectedEntry{}
+	for _, view := range ejectedCatalog.Views {
+		if view.Origin == viewconfig.OriginBundled {
+			t.Fatalf("%s remained bundled after eject", view.ID)
+		}
+		ejectedByID[view.ID] = ejectedEntry{origin: view.Origin, key: view.ExperienceKey}
+	}
+	ejectedKey := ejectedByID["group.briefing"].key
+	if ejectedKey == "" || ejectedKey == sharedKey {
+		t.Fatalf("group.briefing ExperienceKey after eject = %q, want distinct non-empty repository experience key (bundled=%q)", ejectedKey, sharedKey)
+	}
+	for _, id := range wantIDs {
+		entry, ok := ejectedByID[id]
+		if !ok {
+			t.Fatalf("%s missing from catalog after eject", id)
+		}
+		if entry.origin != viewconfig.OriginRepository {
+			t.Fatalf("%s origin after eject = %q, want %q", id, entry.origin, viewconfig.OriginRepository)
+		}
+		if entry.key != ejectedKey {
+			t.Fatalf("%s ExperienceKey after eject = %q, want %q", id, entry.key, ejectedKey)
+		}
 	}
 }

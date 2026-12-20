@@ -40,6 +40,7 @@ type ParentPreview = {
   depth: number;
   getRect: () => DOMRect | null;
   retainAncestors: (source: HoverIntentSource) => void;
+  closeAncestors: () => void;
 };
 
 const ParentPreviewContext = createContext<ParentPreview | null>(null);
@@ -48,11 +49,36 @@ type OpenCard = { id: string; close: () => void };
 
 const openCards: OpenCard[] = [];
 
+const navigationDismissers = new Set<() => void>();
+
 let listeningForEscape = false;
+
+let listeningForNavigation = false;
 
 function onEscape(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
   openCards.at(-1)?.close();
+}
+
+function onNavigation() {
+  for (const dismiss of Array.from(navigationDismissers)) dismiss();
+}
+
+function handleNavigationEngagement(engaged: boolean, close: () => void) {
+  setNavigationDismiss(close, engaged);
+}
+
+function setNavigationDismiss(dismiss: () => void, active: boolean) {
+  if (active) navigationDismissers.add(dismiss);
+  else navigationDismissers.delete(dismiss);
+
+  if (navigationDismissers.size > 0 && !listeningForNavigation) {
+    window.addEventListener("popstate", onNavigation);
+    listeningForNavigation = true;
+  } else if (navigationDismissers.size === 0 && listeningForNavigation) {
+    window.removeEventListener("popstate", onNavigation);
+    listeningForNavigation = false;
+  }
 }
 
 function registerOpenCard(card: OpenCard) {
@@ -161,6 +187,7 @@ function PreviewPortal({
   query,
   retain,
   leave,
+  close,
   parent,
   placement,
   returnFocus,
@@ -172,6 +199,7 @@ function PreviewPortal({
   query: UseQueryResult<NodePreview, Error>;
   retain: (source: HoverIntentSource) => void;
   leave: (source: HoverIntentSource) => void;
+  close: () => void;
   parent: ParentPreview | null;
   placement: PreviewPlacement;
   returnFocus: (dismiss: boolean) => void;
@@ -186,6 +214,11 @@ function PreviewPortal({
     },
     [parent, retain],
   );
+
+  const closeTree = useCallback(() => {
+    close();
+    parent?.closeAncestors();
+  }, [close, parent]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -225,8 +258,9 @@ function PreviewPortal({
       depth: (parent?.depth ?? 0) + 1,
       getRect: () => cardRef.current?.getBoundingClientRect() ?? null,
       retainAncestors: retainTree,
+      closeAncestors: closeTree,
     }),
-    [parent, retainTree],
+    [closeTree, parent, retainTree],
   );
 
   return createPortal(
@@ -306,6 +340,7 @@ function PreviewQuery({
   settled,
   retain,
   leave,
+  close,
   parent,
   placement,
   returnFocus,
@@ -319,6 +354,7 @@ function PreviewQuery({
   settled: () => void;
   retain: (source: HoverIntentSource) => void;
   leave: (source: HoverIntentSource) => void;
+  close: () => void;
   parent: ParentPreview | null;
   placement: PreviewPlacement;
   returnFocus: (dismiss: boolean) => void;
@@ -340,6 +376,7 @@ function PreviewQuery({
       query={query}
       retain={retain}
       leave={leave}
+      close={close}
       parent={parent}
       placement={placement}
       returnFocus={returnFocus}
@@ -362,7 +399,7 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
   placement = "auto",
   placementBoundary,
 }: TriggerOptions<T>) {
-  const intent = useHoverIntent();
+  const intent = useHoverIntent(handleNavigationEngagement);
   const parent = useContext(ParentPreviewContext);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const reactId = useId();
@@ -388,6 +425,11 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
     });
   }, [cardId, intent.close, intent.open]);
 
+  const closeChain = useCallback(() => {
+    intent.close();
+    parent?.closeAncestors();
+  }, [intent.close, parent]);
+
   const beginWithAnchor = (trigger: T, nextAnchor: Anchor, source: HoverIntentSource) => {
     const boundary = placementBoundary?.(trigger);
 
@@ -396,7 +438,7 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
   };
 
   return {
-    close: intent.close,
+    close: closeChain,
     preview:
       intent.fetchSequence > 0 ? (
         <PreviewQuery
@@ -410,6 +452,7 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
           settled={intent.settled}
           retain={intent.retain}
           leave={intent.leave}
+          close={intent.close}
           parent={parent}
           placement={placement}
           returnFocus={(dismiss) => {

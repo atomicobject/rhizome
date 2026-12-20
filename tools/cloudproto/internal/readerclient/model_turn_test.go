@@ -164,6 +164,7 @@ func TestModelTurnWithPooledGuest(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("guest never received turn")
 		}
+		waitWriteIdle(t, c, "model turn write")
 		cancel()
 		select {
 		case err := <-done:

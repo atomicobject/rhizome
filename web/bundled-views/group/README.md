@@ -23,7 +23,7 @@ Rules the views follow, and a copy must keep:
 
 - Import only `@rhizome/kit`, `@rhizome/ui`, `react`, `react-dom`, `@tanstack/react-query`, and `lucide-react`, plus sibling files.
 - Write relative imports with their extension (`./model.ts`); the browser resolves them as written.
-- Read data only through public APIs. Styling comes from the kit's theme tokens, Tailwind classes, and `group.css`, which `components.tsx` loads with a side-effect import.
+- Read data only through public APIs. Styling comes from the kit's theme tokens, the precompiled `kit.css` stylesheet, and `group.css`, which `components.tsx` loads with a side-effect import. `experience.yml` runs these views in one shared experience frame with `tailwind: false`; ejecting skips `experience.yml` when an enclosing `.rhizome/views/experience.yml` already exists, and you can remove `tailwind: false` in an ejected copy if you add Tailwind utility classes outside `kit.css`.
 
 ## Remembering display choices
 

@@ -5,7 +5,8 @@ surprise scoring. No I/O or persistence.
 
 - **Entry points**: `ComputeHITS()`, `PageRank()`, `DensePageRank()`,
   `LabelPropagation()`, `WeightedLabelPropagation()`,
-  `ShortestPath()`, `FindSurprisingConnections()`
+  `ShortestPath()`, `ShortestPathLazy()`, `ResolvePathFuzzy()`,
+  `FindSurprisingConnections()`
 - **Key invariant**: algorithms are stateless; they take adjacency maps and return score maps
 
 ### Deep docs

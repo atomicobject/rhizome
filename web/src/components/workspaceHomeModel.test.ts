@@ -26,7 +26,6 @@ import {
   typeNames,
   vaultNamedNote,
   vaultSlug,
-  withTitles,
   type RecentNote,
 } from "./workspaceHomeModel";
 
@@ -205,21 +204,7 @@ describe("folders by last change", () => {
 });
 
 describe("readable titles", () => {
-  it("replaces file-name titles with the index's titles and says what a note is about", () => {
-    const notes: RecentNote[] = [
-      {
-        path: "a/a-dec-guide-gaps.md",
-        title: "a-dec-guide-gaps",
-        updatedAt: 1,
-        type: "A",
-        folder: "a",
-      },
-    ];
-
-    expect(
-      withTitles(notes, new Map([["a/a-dec-guide-gaps.md", { title: "Setup guide had gaps" }]]))[0]
-        .title,
-    ).toBe("Setup guide had gaps");
+  it("says what a note is about without repeating its headline", () => {
     expect(
       noteDescription(
         { headline: "Setup guide had gaps" },

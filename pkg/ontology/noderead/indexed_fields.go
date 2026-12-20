@@ -75,6 +75,13 @@ func (s *Scope) IndexedRecordFieldValues(ctx context.Context, records []NodeReco
 	return s.indexedRecordFieldValues(ctx, records, nil)
 }
 
+// IndexedRecordFieldValuesForFields narrows IndexedRecordFieldValues to the
+// requested field names when callers only need specific fields (such as link
+// fields on view rows).
+func (s *Scope) IndexedRecordFieldValuesForFields(ctx context.Context, records []NodeRecord, fieldNames []string) (map[string][]readmodel.FieldValueRow, error) {
+	return s.indexedRecordFieldValues(ctx, records, fieldNames)
+}
+
 func (s *Scope) indexedRecordFieldValues(ctx context.Context, records []NodeRecord, fieldNames []string) (map[string][]readmodel.FieldValueRow, error) {
 	if s == nil || s.service == nil {
 		return nil, nil

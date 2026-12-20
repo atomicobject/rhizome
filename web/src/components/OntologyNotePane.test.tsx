@@ -9,11 +9,13 @@ import type {
 } from "../api/publicGraphQLTypes";
 import type {
   NodeKind,
+  NodePreview,
   NodeRef,
   NodeWorkspace,
   RenderedSection,
   WorkspaceContentNode,
 } from "../api/types";
+import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { OntologyNotePane } from "./OntologyNotePane";
 import type { NoteTabContext } from "./noteTabContext";
@@ -3181,6 +3183,102 @@ describe("note body retention", () => {
     expect(body.scrollTop).toBe(140);
   });
 
+  it("keeps resident BodyWalker markdown mounted without reparsing across active toggles and refreshes on content updates", () => {
+    const notePath = "docs/plain-note.md";
+    const onOpen = vi.fn();
+    const onOpenNext = vi.fn();
+    const links = [{ target: "docs/linked.md", text: "Linked note", kind: "wikilink" }];
+    const resolveSpy = vi.spyOn(links, "find");
+
+    const makeBodyWorkspace = (markdown: string, version: string) => {
+      const rootRef: NodeRef = { notePath, nodeId: `note:${notePath}`, kind: "NOTE" };
+
+      const rootNode: WorkspaceContentNode = {
+        id: `note:${notePath}`,
+        kind: "note",
+        ref: rootRef,
+        notePath,
+        status: workspace.status,
+        capabilities: workspace.capabilities,
+        data: { title: "Plain note" },
+        body: [
+          {
+            kind: "narrative",
+            range: { start: 0, end: markdown.length },
+            markdown,
+          },
+        ],
+      };
+
+      return asWorkspace({
+        requestedRef: notePath,
+        focusedNodeId: rootNode.id,
+        version,
+        node: { ref: rootRef, notePath, title: "Plain note" },
+        content: {
+          path: notePath,
+          title: "Plain note",
+          rendered: {
+            path: notePath,
+            title: "Plain note",
+            rendered: markdown,
+            links,
+            embeds: [],
+            sections: [],
+          },
+        },
+        nodes: [rootNode],
+      });
+    };
+
+    const initialWorkspace = makeBodyWorkspace("Read [[Linked note]] carefully.", "v1");
+
+    window.history.replaceState({}, "", `/notes?note=${encodeURIComponent(notePath)}`);
+
+    const view = render(
+      <OntologyNotePane workspace={initialWorkspace} active bodyResident onOpen={onOpen} />,
+    );
+
+    const body = view.container.querySelector<HTMLDivElement>(".ontology-pane__main")!;
+    const linkBefore = screen.getByRole("link", { name: "Linked note" });
+    act(() => linkBefore.focus());
+    body.scrollTop = 120;
+    const initialResolutions = resolveSpy.mock.calls.length;
+    expect(initialResolutions).toBeGreaterThan(0);
+
+    // Switching the resident tab inactive and active again must neither remount nor re-parse Markdown.
+    view.rerender(
+      <OntologyNotePane workspace={initialWorkspace} active={false} bodyResident onOpen={onOpen} />,
+    );
+    view.rerender(
+      <OntologyNotePane workspace={initialWorkspace} active bodyResident onOpen={onOpen} />,
+    );
+
+    expect(screen.getByRole("link", { name: "Linked note" })).toBe(linkBefore);
+    expect(linkBefore).toHaveFocus();
+    expect(resolveSpy).toHaveBeenCalledTimes(initialResolutions);
+    expect(body.scrollTop).toBe(120);
+
+    fireEvent.click(linkBefore);
+    expect(onOpen).toHaveBeenCalledWith("docs/linked.md", "stack");
+
+    // Changing onOpen updates the link callback cleanly.
+    view.rerender(
+      <OntologyNotePane workspace={initialWorkspace} active bodyResident onOpen={onOpenNext} />,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Linked note" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpenNext).toHaveBeenCalledWith("docs/linked.md", "stack");
+
+    // Refreshed note content updates the rendered body.
+    const refreshed = makeBodyWorkspace("Freshly updated copy with [[Linked note]].", "v2");
+    view.rerender(
+      <OntologyNotePane workspace={refreshed} active bodyResident onOpen={onOpenNext} />,
+    );
+    expect(screen.getByText(/Freshly updated copy/)).toBeInTheDocument();
+    expect(resolveSpy.mock.calls.length).toBeGreaterThan(initialResolutions);
+  });
+
   it("corrects a restored content anchor once after late layout and stops on reader input", () => {
     const observers: Array<{
       callback: ResizeObserverCallback;
@@ -3280,6 +3378,123 @@ describe("note body retention", () => {
     } finally {
       globalThis.ResizeObserver = nativeObserver;
       animationFrame.mockRestore();
+    }
+  });
+});
+
+describe("resident body preview navigation", () => {
+  const http = withFakeFetch();
+
+  it("dismisses parent preview portals on nested-link navigation while keeping the resident body mounted", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+
+    try {
+      const notePath = "docs/source.md";
+      const rootRef: NodeRef = { notePath, nodeId: `note:${notePath}`, kind: "NOTE" };
+
+      const rootNode: WorkspaceContentNode = {
+        id: `note:${notePath}`,
+        kind: "note",
+        ref: rootRef,
+        notePath,
+        status: publicWorkspaceDefaults.status,
+        capabilities: publicWorkspaceDefaults.capabilities,
+        data: { title: "Source note" },
+        body: [
+          {
+            kind: "narrative",
+            range: { start: 0, end: 24 },
+            markdown: "Open [[Target note]].",
+          },
+        ],
+      };
+
+      const sourceWorkspace = asWorkspace({
+        requestedRef: notePath,
+        focusedNodeId: rootNode.id,
+        version: "v1",
+        node: { ref: rootRef, notePath, title: "Source note" },
+        content: {
+          path: notePath,
+          title: "Source note",
+          rendered: {
+            path: notePath,
+            title: "Source note",
+            rendered: "Open [[Target note]].",
+            links: [{ target: "docs/target.md", text: "Target note", kind: "wikilink" }],
+            embeds: [],
+            sections: [],
+          },
+        },
+        nodes: [rootNode],
+      });
+
+      const targetPreview: NodePreview = {
+        ref: "docs/target.md",
+        path: "docs/target.md",
+        title: "Target note",
+        typeLabel: "Note",
+        format: "markdown",
+        fragmentResolved: true,
+        hasIssues: false,
+        fields: [
+          {
+            name: "related",
+            label: "Related",
+            kind: "link",
+            importance: "NORMAL",
+            values: [{ text: "Nested note", target: "docs/nested.md" }],
+          },
+        ],
+      };
+
+      http.json("GET", "/api/v1/nodes/preview", targetPreview);
+      window.history.replaceState({}, "", `/notes?note=${encodeURIComponent(notePath)}`);
+
+      const opened: Array<[string, string | undefined]> = [];
+
+      const onOpen = (target: string, mode?: "current" | "stack" | "beside") => {
+        opened.push([target, mode]);
+        view.rerender(pane(false));
+      };
+
+      const pane = (active: boolean) => (
+        <section inert={active ? undefined : true}>
+          <OntologyNotePane
+            workspace={sourceWorkspace}
+            active={active}
+            bodyResident
+            onOpen={onOpen}
+          />
+        </section>
+      );
+
+      const view = renderWithQueryClient(pane(true));
+      const parentLink = screen.getByRole("link", { name: "Target note" });
+
+      act(() => parentLink.focus());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+
+      const card = screen.getByRole("region", { name: "Preview of Target note" });
+      const nestedLink = screen.getByRole("link", { name: "Nested note" });
+      act(() => nestedLink.focus());
+      expect(card).toContainElement(nestedLink);
+      expect(nestedLink).toHaveFocus();
+
+      fireEvent.click(nestedLink);
+
+      expect(opened).toEqual([["docs/nested.md", "stack"]]);
+      expect(screen.queryByRole("region")).not.toBeInTheDocument();
+      expect(document.activeElement).not.toBe(nestedLink);
+      expect(view.container.querySelector("a.markdown-link")).toBe(parentLink);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

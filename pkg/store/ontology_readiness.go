@@ -12,10 +12,18 @@ import (
 // OntologyReadinessPublication belongs to one complete sync. Validate must use
 // only the supplied transaction snapshot, without file I/O or provider calls.
 type OntologyReadinessPublication struct {
-	SchemaState   OntologySchemaState
-	MetadataState NoteMetadataState
-	ProviderHash  string
-	Validate      func(OntologyReadinessSnapshot) (bool, error)
+	SchemaState    OntologySchemaState
+	MetadataState  NoteMetadataState
+	ProviderHash   string
+	Validate       func(OntologyReadinessSnapshot) (bool, error)
+	ValidateScoped func(snapshot OntologyReadinessSnapshot, verifiedPaths []string, checkpoint OntologyReadinessCheckpoint, totalNoteStates int, totalAssessments int) (bool, error)
+}
+
+type scopedReadinessContext struct {
+	Checkpoint            OntologyReadinessCheckpoint
+	VerifiedPaths         []string
+	FullRebuild           bool
+	ReconciliationMatches bool
 }
 
 type OntologyReadinessSnapshot struct {
@@ -75,7 +83,7 @@ func ontologyReadinessState(ctx context.Context, db queryRower, providerHash str
 	return state, err
 }
 
-func publishOntologyReadinessTx(ctx context.Context, tx *sql.Tx, publication *OntologyReadinessPublication) error {
+func publishOntologyReadinessTx(ctx context.Context, tx *sql.Tx, publication *OntologyReadinessPublication, scoped *scopedReadinessContext) error {
 	if publication == nil {
 		return nil
 	}
@@ -91,6 +99,35 @@ func publishOntologyReadinessTx(ctx context.Context, tx *sql.Tx, publication *On
 	}
 	if !validPublicationState(state) {
 		return errors.New("ontology readiness publication requires current schema and metadata states")
+	}
+	if scoped != nil &&
+		!scoped.FullRebuild &&
+		scoped.Checkpoint.Valid &&
+		scoped.ReconciliationMatches &&
+		publication.ValidateScoped != nil &&
+		scoped.Checkpoint.ProviderHash == publication.ProviderHash &&
+		scoped.Checkpoint.SchemaState.SchemaHash == state.SchemaState.SchemaHash &&
+		scoped.Checkpoint.SchemaState.MaterializationVersion == state.SchemaState.MaterializationVersion {
+		scopedSnap, err := ontologyReadinessSnapshotForPathsTx(ctx, tx, state, scoped.VerifiedPaths)
+		if err != nil {
+			return err
+		}
+		var totalNoteStates, totalAssessments int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM ontology_note_state`).Scan(&totalNoteStates); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM ontology_note_assessments`).Scan(&totalAssessments); err != nil {
+			return err
+		}
+		valid, err := publication.ValidateScoped(scopedSnap, scoped.VerifiedPaths, scoped.Checkpoint, totalNoteStates, totalAssessments)
+		if err != nil {
+			return fmt.Errorf("validate scoped ontology readiness: %w", err)
+		}
+		if valid {
+			return writeOntologyReadinessTx(ctx, tx, state, publication.ProviderHash, true)
+		}
+		// Scoped check could not certify completeness; fall through to the
+		// authoritative full-vault snapshot check before accepting or rejecting.
 	}
 	snapshot, err := ontologyReadinessSnapshotTx(ctx, tx, state)
 	if err != nil {
@@ -135,6 +172,9 @@ func writeOntologyReadinessTx(ctx context.Context, tx *sql.Tx, state OntologyRea
 	insert := "INSERT"
 	if replace {
 		insert = "INSERT OR REPLACE"
+		if err := clearOntologyReadinessCheckpointTx(ctx, tx); err != nil {
+			return err
+		}
 	}
 	_, err := tx.ExecContext(ctx, insert+` INTO ontology_readiness (
 		id, schema_hash, notes_hash, raw_notes_hash, metadata_loaded_at,

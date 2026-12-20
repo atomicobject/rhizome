@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isString } from "../api/parse";
-import type { PublicNode } from "../api/publicGraphQLTypes";
-import type { ViewCatalog, ViewCatalogEntry } from "../api/types";
+import type { PublicNode, PublicNodeIdentityData } from "../api/publicGraphQLTypes";
+import type { OntologyEditSessionResponse, ViewCatalog, ViewCatalogEntry } from "../api/types";
+import { RECORD_READ_ONLY } from "../lib/readOnly";
+import { publishVaultEvent } from "../query/vaultEvents";
 import { EDITOR_FLUSH_EVENT } from "./editing/editorFlush";
 import { deferredReply, graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
@@ -76,7 +78,51 @@ function node(ref: string): PublicNode {
     title: fragment || "Effort",
     resolvedType: "EffortNote",
     content: "Effort narrative",
-    locator: { sourceLocator: ref, status: "linkable", exists: true, requiresFix: false },
+    locator: {
+      sourceLocator: ref,
+      status: "linkable",
+      wikilink: `[[${ref}]]`,
+      exists: true,
+      requiresFix: false,
+      linkTarget: {
+        wikilink: `[[${ref}]]`,
+        exists: true,
+        requiresFix: false,
+      },
+    },
+  };
+}
+
+function identityData(ref: string, notePath: string): PublicNodeIdentityData {
+  const item = node(ref);
+
+  return {
+    node: {
+      ref: item.ref,
+      nodeId: item.nodeId,
+      nodeKind: item.nodeKind,
+      path: item.path || notePath,
+      title: item.title,
+      resolvedType: item.resolvedType,
+      locator: item.locator,
+      workspace: {
+        capabilities: {
+          readOnlyReason: null,
+          canEdit: true,
+          canEditFields: true,
+          canEditCollections: false,
+          canNavigateChildren: true,
+          canSubscribe: true,
+        },
+      },
+    },
+    note: {
+      ref: { ref: notePath, notePath, path: notePath, kind: "NOTE" },
+      title: "Effort",
+      resolvedType: "EffortNote",
+      format: "markdown",
+      sourceCapabilities: ["root_metadata_mutation", "structural_content_mutation"],
+    },
   };
 }
 
@@ -107,7 +153,7 @@ function frameContext() {
 
 describe("focused node presentations", () => {
   const http = withFakeFetch();
-  withFakeEventSource();
+  const EventSourceFake = withFakeEventSource();
 
   // WHY: the Markdown presentation lazy-loads the source editor. Its first
   // import transforms @atomic-editor/editor, which on a loaded worker outlasts
@@ -120,12 +166,29 @@ describe("focused node presentations", () => {
     window.localStorage.clear();
     window.sessionStorage.clear();
     fingerprint = "fingerprint-1";
+    http.onGraphQL("PublicNodeIdentity", (request) => {
+      const vars = graphQLRequestBody(request).variables;
+      const ref = isString(vars?.ref) ? vars.ref : "notes/a.md";
+      const notePath = isString(vars?.notePath) ? vars.notePath : "notes/a.md";
+
+      return jsonReply({ data: identityData(ref, notePath) });
+    });
     http.onGraphQL("PublicNodeDetail", (request) => {
       const value = graphQLRequestBody(request).variables?.ref;
 
       return jsonReply({ data: { node: node(isString(value) ? value : "notes/a.md") } });
     });
   });
+
+  const graphQLOps = () =>
+    http.requests("POST", "/api/v1/graphql").map((request) => {
+      const body = graphQLRequestBody(request);
+
+      return {
+        op: body.operationName,
+        ref: isString(body.variables?.ref) ? body.variables.ref : "",
+      };
+    });
 
   it("opens the catalog default and switches among custom, structured, and source", async () => {
     render(<NoteTab {...props()} tab={tab()} />);
@@ -210,11 +273,7 @@ describe("focused node presentations", () => {
     await waitFor(() =>
       expect(onTitle).toHaveBeenCalledExactlyOnceWith("note:notes/a.md", "node:effort-1"),
     );
-    expect(
-      http
-        .requests("POST", "/api/v1/graphql")
-        .map((request) => graphQLRequestBody(request).variables?.ref),
-    ).toEqual(["notes/a.md", "notes/a.md#node:effort-1"]);
+    expect(graphQLOps()).toEqual([{ op: "PublicNodeIdentity", ref: "notes/a.md#node:effort-1" }]);
   });
 
   it("keeps source-only validation navigation visible despite a custom default", async () => {
@@ -324,5 +383,746 @@ describe("focused node presentations", () => {
     } finally {
       window.removeEventListener(EDITOR_FLUSH_EVENT, flush);
     }
+  });
+
+  it("opens an embedded YAML custom record with lightweight identity, Copy link, breadcrumb, and read-only reason", async () => {
+    const recordRef = "model/coverage.yaml#record:item-1";
+    const onOpen = vi.fn();
+    const onTitle = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const yamlCatalog: ViewCatalog = {
+      views: [
+        {
+          ...definition,
+          id: "kb.record-item",
+          name: "Model record",
+          mount: { kind: "node", type: "KbItem", default: true },
+        },
+      ],
+      targets: [
+        {
+          kind: "node",
+          name: "KbItem",
+          defaultChoiceId: 'view:["kb.record-item","custom"]',
+          panel: { kind: "none" },
+          choices: [
+            { id: "builtin:read", name: "Structure", renderer: "read" },
+            { id: "builtin:source", name: "Markdown", renderer: "source" },
+            {
+              id: 'view:["kb.record-item","custom"]',
+              name: "Model record",
+              renderer: "custom",
+              viewId: "kb.record-item",
+            },
+          ],
+        },
+      ],
+    };
+
+    http.onGraphQL("PublicNodeIdentity", () =>
+      jsonReply({
+        data: {
+          node: {
+            ref: {
+              ref: recordRef,
+              kind: "EMBEDDED",
+              notePath: "model/coverage.yaml",
+              path: "model/coverage.yaml",
+              fragment: "record:item-1",
+              nodeId: "record-item-1",
+              typeName: "KbItem",
+            },
+            nodeId: "record-item-1",
+            nodeKind: "EMBEDDED",
+            path: "model/coverage.yaml",
+            title: "Service Component 001",
+            resolvedType: "KbItem",
+            locator: {
+              sourceLocator: recordRef,
+              status: "linkable",
+              markdown: "[Service Component 001](model/coverage.yaml#record:item-1)",
+              exists: true,
+              requiresFix: false,
+              linkTarget: {
+                markdown: "[Service Component 001](model/coverage.yaml#record:item-1)",
+                exists: true,
+                requiresFix: false,
+              },
+            },
+            workspace: {
+              capabilities: {
+                readOnlyReason: null,
+                canEdit: false,
+                canEditFields: false,
+                canEditCollections: false,
+                canNavigateChildren: false,
+                canSubscribe: true,
+              },
+            },
+          },
+          note: {
+            ref: {
+              ref: "model/coverage.yaml",
+              kind: "NOTE",
+              notePath: "model/coverage.yaml",
+              path: "model/coverage.yaml",
+            },
+            title: "coverage",
+            resolvedType: "KbModel",
+            format: "yaml",
+            sourceCapabilities: ["source_reading", "structural_reading"],
+          },
+        },
+      }),
+    );
+
+    render(
+      <NoteTab
+        {...props()}
+        views={yamlCatalog}
+        onOpen={onOpen}
+        onTitle={onTitle}
+        anchor="record:item-1"
+        tab={tab("model/coverage.yaml")}
+      />,
+    );
+
+    await screen.findByTitle("Model record");
+    expect(graphQLOps()).toEqual([{ op: "PublicNodeIdentity", ref: recordRef }]);
+    // S1: resolved lightweight embedded record must not stay in refreshing/loading state.
+    expect(screen.queryByText("Refreshing note…")).toBeNull();
+    expect(screen.getByText(RECORD_READ_ONLY)).toBeVisible();
+    expect(onTitle).toHaveBeenCalledWith("note:model/coverage.yaml", "Service Component 001");
+    expect(viewSegment("Preview")).toBeVisible();
+    expect(viewSegment("Source")).toBeVisible();
+
+    const crumbs = screen.getByRole("navigation", { name: "Node path" });
+    expect(crumbs).toHaveTextContent("Coverage›Service Component 001");
+    fireEvent.click(within(crumbs).getByRole("button", { name: "Coverage" }));
+    expect(onOpen).toHaveBeenCalledWith("model/coverage.yaml", "activate");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(await screen.findByText("Copied link.")).toBeVisible();
+    expect(writeText).toHaveBeenCalledWith(
+      "[Service Component 001](model/coverage.yaml#record:item-1)",
+    );
+  });
+
+  it("hydrates full PublicNodeDetail on demand when info pane opens or editing starts without refetching on close", async () => {
+    const rendered = render(<NoteTab {...props()} tab={tab()} infoPaneOpen={false} />);
+
+    await screen.findByTitle(definition.name);
+    expect(graphQLOps()).toEqual([{ op: "PublicNodeIdentity", ref: "notes/a.md" }]);
+
+    rendered.rerender(<NoteTab {...props()} tab={tab()} infoPaneOpen />);
+    await waitFor(() =>
+      expect(graphQLOps()).toEqual([
+        { op: "PublicNodeIdentity", ref: "notes/a.md" },
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+      ]),
+    );
+
+    // Closing the right pane keeps the hydrated workspace without refetching identity.
+    rendered.rerender(<NoteTab {...props()} tab={tab()} infoPaneOpen={false} />);
+    await screen.findByTitle(definition.name);
+    expect(graphQLOps()).toEqual([
+      { op: "PublicNodeIdentity", ref: "notes/a.md" },
+      { op: "PublicNodeDetail", ref: "notes/a.md" },
+    ]);
+  });
+
+  it("hydrates full PublicNodeDetail when editing begins on a custom view", async () => {
+    const rendered = render(<NoteTab {...props()} tab={tab()} editing={false} />);
+
+    await screen.findByTitle(definition.name);
+    expect(graphQLOps()).toEqual([{ op: "PublicNodeIdentity", ref: "notes/a.md" }]);
+
+    rendered.rerender(<NoteTab {...props()} tab={tab()} editing />);
+    await waitFor(() =>
+      expect(graphQLOps()).toEqual([
+        { op: "PublicNodeIdentity", ref: "notes/a.md" },
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+      ]),
+    );
+  });
+
+  it("shows read-only ownership permissions and disables Make linkable on custom views", async () => {
+    const reason = "Managed by external tool.";
+
+    http.onGraphQL("PublicNodeIdentity", () =>
+      jsonReply({
+        data: {
+          ...identityData("notes/a.md#^effort-1", "notes/a.md"),
+          node: {
+            ...identityData("notes/a.md#^effort-1", "notes/a.md").node!,
+            locator: {
+              sourceLocator: "notes/a.md#^effort-1",
+              status: "requires_fix",
+              exists: true,
+              requiresFix: true,
+            },
+            workspace: {
+              capabilities: {
+                readOnlyReason: reason,
+                canEdit: false,
+                canEditFields: false,
+                canEditCollections: false,
+                canNavigateChildren: false,
+                canSubscribe: true,
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    render(<NoteTab {...props()} tab={tab()} anchor="^effort-1" />);
+    await screen.findByTitle(definition.name);
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Make linkable" })).toBeDisabled();
+    expect(graphQLOps()).toEqual([{ op: "PublicNodeIdentity", ref: "notes/a.md#^effort-1" }]);
+  });
+
+  it("handles node.deleted, node.updated relocation, and vault node.changed events on lightweight identity", async () => {
+    const onFocusedTarget = vi.fn();
+
+    const rendered = render(
+      <NoteTab
+        {...props()}
+        tab={tab()}
+        anchor="^effort-1"
+        infoPaneOpen={false}
+        onFocusedTarget={onFocusedTarget}
+      />,
+    );
+
+    await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-1"));
+    expect(graphQLOps()).toEqual([{ op: "PublicNodeIdentity", ref: "notes/a.md#^effort-1" }]);
+
+    // Vault-level file change refreshes lightweight identity without falling back to PublicNodeDetail.
+    act(() => {
+      publishVaultEvent({
+        event: "node.changed",
+        data: JSON.stringify({ data: { paths: ["notes/a.md"] } }),
+      });
+    });
+    await waitFor(() => expect(graphQLOps()).toHaveLength(2));
+    expect(graphQLOps()[1]).toEqual({ op: "PublicNodeIdentity", ref: "notes/a.md#^effort-1" });
+
+    // Node event relocation updates both the focused target and later full hydration.
+    const nodeStream = EventSourceFake.instances.find((stream) =>
+      stream.url.includes("/api/v1/nodes/events"),
+    );
+
+    expect(nodeStream).toBeDefined();
+    act(() => {
+      nodeStream!.emitJSON({
+        id: "reloc-1",
+        kind: "node.updated",
+        ref: {
+          notePath: "notes/a.md",
+          kind: "EMBEDDED",
+          fragment: "^effort-1",
+          nodeId: "embedded:^effort-1",
+          structuralFingerprint: "fingerprint-1",
+        },
+        canonicalRef: {
+          notePath: "notes/a.md",
+          kind: "EMBEDDED",
+          fragment: "^effort-moved",
+          nodeId: "embedded:^effort-moved",
+          structuralFingerprint: "fingerprint-2",
+        },
+      });
+    });
+
+    await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-moved"));
+    expect(graphQLOps()[2]).toEqual({ op: "PublicNodeIdentity", ref: "notes/a.md#^effort-moved" });
+    expect(onFocusedTarget).toHaveBeenCalledWith(
+      "note:notes/a.md",
+      "notes/a.md#^effort-moved",
+      "notes/a.md#^effort-1",
+    );
+
+    const relocatedStream = EventSourceFake.instances
+      .filter((stream) => stream.url.includes("/api/v1/nodes/events"))
+      .at(-1);
+
+    expect(relocatedStream).toBeDefined();
+    act(() => {
+      relocatedStream!.emitJSON({
+        id: "del-1",
+        kind: "node.deleted",
+        ref: {
+          notePath: "notes/a.md",
+          kind: "EMBEDDED",
+          fragment: "^effort-moved",
+          nodeId: "embedded:^effort-moved",
+          structuralFingerprint: "fingerprint-1",
+        },
+      });
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "notes/a.md was deleted or moved on disk.",
+    );
+
+    // S3: opening Info or entering Edit after deletion stays deleted without reading a stale index.
+    rendered.rerender(
+      <NoteTab
+        {...props()}
+        tab={tab()}
+        anchor="^effort-1"
+        infoPaneOpen
+        editing
+        onFocusedTarget={onFocusedTarget}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("notes/a.md was deleted or moved on disk.");
+    expect(graphQLOps().every((entry) => entry.op === "PublicNodeIdentity")).toBe(true);
+
+    // Retry re-reads and, while Info is open, hydrates the relocated record rather than the stale URL.
+    rendered.rerender(
+      <NoteTab
+        {...props()}
+        tab={tab()}
+        anchor="^effort-1"
+        infoPaneOpen={false}
+        editing={false}
+        onFocusedTarget={onFocusedTarget}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-moved"));
+    expect(graphQLOps().every((entry) => entry.op === "PublicNodeIdentity")).toBe(true);
+
+    // S2: opening Info after relocation hydrates the relocated ref and does not
+    // push a third pane for the stale ^effort-1 URL after identity clears.
+    rendered.rerender(
+      <NoteTab
+        {...props()}
+        tab={tab()}
+        anchor="^effort-1"
+        infoPaneOpen
+        onFocusedTarget={onFocusedTarget}
+      />,
+    );
+    await waitFor(() =>
+      expect(graphQLOps().filter((entry) => entry.op === "PublicNodeDetail")).toEqual([
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+        { op: "PublicNodeDetail", ref: "notes/a.md#^effort-moved" },
+      ]),
+    );
+    // Flush effects after full hydration clears lightweight identity and assert settled state.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(frameContext()?.ref?.fragment).toBe("^effort-moved");
+    expect(graphQLOps().filter((entry) => entry.op === "PublicNodeDetail")).toEqual([
+      { op: "PublicNodeDetail", ref: "notes/a.md" },
+      { op: "PublicNodeDetail", ref: "notes/a.md#^effort-moved" },
+    ]);
+  });
+
+  it("forwards staged edit sessions on lightweight identity and refreshes when touched", async () => {
+    const session: OntologyEditSessionResponse = {
+      sessionId: "edit-1",
+      revision: 1,
+      status: "rebased",
+      hasUncommittedChanges: true,
+      ops: [],
+      touchedPaths: ["notes/a.md"],
+      stalePaths: ["notes/a.md"],
+      createdAt: "2026-12-20T00:00:00Z",
+      updatedAt: "2026-12-20T00:00:00Z",
+    };
+
+    const rendered = render(<NoteTab {...props()} tab={tab()} editSession={null} />);
+    await screen.findByTitle(definition.name);
+
+    rendered.rerender(<NoteTab {...props()} tab={tab()} editSession={session} />);
+    await waitFor(() => expect(graphQLOps()).toHaveLength(2));
+    const secondBody = JSON.parse(String(http.requests("POST", "/api/v1/graphql")[1]?.body));
+    expect(secondBody.operationName).toBe("PublicNodeIdentity");
+    expect(secondBody.editSession?.sessionId).toBe("edit-1");
+    expect(screen.getByText("Rebased")).toBeVisible();
+
+    // Post-save workspaces update the tab without an extra identity refetch.
+    const savedWorkspace = {
+      requestedRef: "notes/a.md",
+      node: {
+        ref: { notePath: "notes/a.md", kind: "NOTE" as const, nodeId: "note:notes/a.md" },
+        notePath: "notes/a.md",
+        resolvedType: "EffortNote",
+        title: "Saved Effort",
+        locator: "notes/a.md",
+      },
+      content: {
+        path: "notes/a.md",
+        title: "Saved Effort",
+        resolvedType: "EffortNote",
+        markdown: "Saved body",
+      },
+      loaded: { rendered: true, assessment: false, relations: false, structure: false },
+      capabilities: {
+        canEdit: true,
+        canEditFields: true,
+        canEditCollections: false,
+        canNavigateChildren: true,
+        canSubscribe: true,
+      },
+      status: {
+        dirty: false,
+        validation: { issueCount: 0 },
+        freshness: {},
+        session: {},
+        hasWarnings: false,
+      },
+      version: "saved-v2",
+    };
+
+    const onTitle = vi.fn();
+
+    rendered.rerender(
+      <NoteTab
+        {...props()}
+        tab={tab()}
+        editSession={null}
+        savedWorkspaces={[savedWorkspace]}
+        onTitle={onTitle}
+      />,
+    );
+    await waitFor(() => expect(onTitle).toHaveBeenCalledWith("note:notes/a.md", "Saved Effort"));
+    expect(graphQLOps()).toHaveLength(2);
+  });
+
+  it("keeps an embedded custom record focused while full hydration loads its root pane first", async () => {
+    const childDetail = deferredReply<{ data: { node: PublicNode } }>();
+
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = graphQLRequestBody(request).variables?.ref;
+
+      return isString(ref) && ref.includes("#")
+        ? childDetail.promise
+        : jsonReply({
+            data: {
+              node: {
+                ...node("notes/a.md"),
+                resolvedType: "_FallbackNote",
+                title: "Root file",
+              },
+            },
+          });
+    });
+
+    const rendered = render(
+      <NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen={false} />,
+    );
+
+    await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-1"));
+
+    // Opening the info pane triggers root then child PublicNodeDetail; the custom
+    // view stays mounted on the child ref instead of flashing the root note.
+    rendered.rerender(<NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen />);
+    await waitFor(() =>
+      expect(graphQLOps()).toEqual([
+        { op: "PublicNodeIdentity", ref: "notes/a.md#^effort-1" },
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+        { op: "PublicNodeDetail", ref: "notes/a.md#^effort-1" },
+      ]),
+    );
+    expect(frameContext()?.ref?.fragment).toBe("^effort-1");
+
+    await act(async () => childDetail.resolve({ data: { node: node("notes/a.md#^effort-1") } }));
+    expect(frameContext()?.ref?.fragment).toBe("^effort-1");
+  });
+
+  it("surfaces root failure and retries cleanly when switching an embedded custom record to Markdown", async () => {
+    let rootAttempts = 0;
+
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = graphQLRequestBody(request).variables?.ref;
+
+      if (isString(ref) && !ref.includes("#")) {
+        rootAttempts += 1;
+
+        if (rootAttempts === 1) return jsonReply({ error: "Root unavailable" }, 500);
+      }
+
+      return jsonReply({ data: { node: node(isString(ref) ? ref : "notes/a.md") } });
+    });
+
+    render(<NoteTab {...props()} tab={tab()} anchor="^effort-1" />);
+    await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-1"));
+    select("Markdown");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Root unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("textbox", { name: "Note source" })).toBeVisible();
+  });
+
+  it("offers Retry in the custom-view error banner when Info hydration fails on the root read", async () => {
+    let rootAttempts = 0;
+
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = graphQLRequestBody(request).variables?.ref;
+
+      if (isString(ref) && !ref.includes("#")) {
+        rootAttempts += 1;
+
+        if (rootAttempts === 1) return jsonReply({ error: "Root unavailable" }, 500);
+      }
+
+      return jsonReply({ data: { node: node(isString(ref) ? ref : "notes/a.md") } });
+    });
+
+    const rendered = render(
+      <NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen={false} />,
+    );
+
+    await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-1"));
+    rendered.rerender(<NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Root unavailable");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+
+    await waitFor(() =>
+      expect(graphQLOps().filter((entry) => entry.op === "PublicNodeDetail")).toEqual([
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+        { op: "PublicNodeDetail", ref: "notes/a.md#^effort-1" },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("prioritizes deleted identity and discards pending root hydration when deletion arrives mid-hydration", async () => {
+    const rootDetail = deferredReply<{ data: { node: PublicNode } }>();
+
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = graphQLRequestBody(request).variables?.ref;
+
+      return isString(ref) && !ref.includes("#")
+        ? rootDetail.promise
+        : jsonReply({ data: { node: node(isString(ref) ? ref : "notes/a.md") } });
+    });
+
+    const rendered = render(
+      <NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen={false} />,
+    );
+
+    await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-1"));
+
+    // Start Info hydration; root PublicNodeDetail is in flight.
+    rendered.rerender(<NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen />);
+    await waitFor(() =>
+      expect(graphQLOps()).toEqual([
+        { op: "PublicNodeIdentity", ref: "notes/a.md#^effort-1" },
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+      ]),
+    );
+
+    // Deletion arrives before root hydration finishes.
+    const nodeStream = EventSourceFake.instances
+      .filter((stream) => stream.url.includes("/api/v1/nodes/events"))
+      .at(-1);
+
+    expect(nodeStream).toBeDefined();
+    act(() => {
+      nodeStream!.emitJSON({
+        id: "del-mid-1",
+        kind: "node.deleted",
+        ref: {
+          notePath: "notes/a.md",
+          kind: "EMBEDDED",
+          fragment: "^effort-1",
+          nodeId: "embedded:^effort-1",
+          structuralFingerprint: "fingerprint-1",
+        },
+      });
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("notes/a.md was deleted or moved on disk.");
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeVisible();
+
+    // Even if the in-flight root promise resolves late, the deleted record stays shown.
+    await act(async () => rootDetail.resolve({ data: { node: node("notes/a.md") } }));
+    expect(screen.getByRole("alert")).toHaveTextContent("notes/a.md was deleted or moved on disk.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  });
+
+  it("skips PublicNodeDetail when a remembered custom presentation overrides a native default", async () => {
+    const server = preferenceServer(http);
+
+    const nativeDefaultCatalog: ViewCatalog = {
+      views: [definition],
+      targets: [
+        {
+          kind: "node",
+          name: "EffortNote",
+          defaultChoiceId: "builtin:read",
+          panel: { kind: "none" },
+          choices: [
+            { id: "builtin:read", name: "Structure", renderer: "read" },
+            { id: "builtin:source", name: "Markdown", renderer: "source" },
+            {
+              id: customChoiceId,
+              name: definition.name,
+              renderer: "custom",
+              viewId: definition.id,
+            },
+          ],
+        },
+      ],
+    };
+
+    const first = render(<NoteTab {...props()} views={nativeDefaultCatalog} tab={tab()} />);
+    expect(await screen.findByText("Effort narrative")).toBeVisible();
+    select(definition.name);
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.querySelector(`iframe[title="${definition.name}"]`)).not.toBeNull(),
+    );
+    first.unmount();
+
+    const beforeReopen = http.requests("POST", "/api/v1/graphql").length;
+    render(<NoteTab {...props()} views={nativeDefaultCatalog} tab={tab()} />);
+    await waitFor(() =>
+      expect(document.querySelector(`iframe[title="${definition.name}"]`)).not.toBeNull(),
+    );
+
+    const reopenOps = http
+      .requests("POST", "/api/v1/graphql")
+      .slice(beforeReopen)
+      .map((req) => graphQLRequestBody(req).operationName);
+
+    expect(reopenOps).toEqual(["PublicNodeIdentity"]);
+  });
+
+  it("falls back to full PublicNodeDetail for non-custom notes, missing child sections, and schema-less vaults", async () => {
+    // 1. Non-custom type in a vault with custom views falls back cleanly.
+    http.onGraphQL("PublicNodeIdentity", () =>
+      jsonReply({
+        data: {
+          node: {
+            ...identityData("notes/plain.md", "notes/plain.md").node!,
+            resolvedType: "_FallbackNote",
+          },
+          note: {
+            ...identityData("notes/plain.md", "notes/plain.md").note!,
+            resolvedType: "_FallbackNote",
+          },
+        },
+      }),
+    );
+    http.onGraphQL("PublicNodeDetail", () =>
+      jsonReply({
+        data: { node: { ...node("notes/plain.md"), resolvedType: "_FallbackNote" } },
+      }),
+    );
+
+    const nonCustom = render(<NoteTab {...props()} tab={tab("notes/plain.md")} />);
+    expect(await screen.findByText("Effort narrative")).toBeVisible();
+    expect(graphQLOps()).toEqual([
+      { op: "PublicNodeIdentity", ref: "notes/plain.md" },
+      { op: "PublicNodeDetail", ref: "notes/plain.md" },
+    ]);
+    nonCustom.unmount();
+
+    // 2. Schema-less vault (schemaPresent=false) skips PublicNodeIdentity completely.
+    const beforePlain = http.requests("POST", "/api/v1/graphql").length;
+
+    const plain = render(
+      <NoteTab {...props()} schemaPresent={false} tab={tab("notes/plain.md")} />,
+    );
+
+    expect(await screen.findByText("Effort narrative")).toBeVisible();
+
+    const afterPlain = http
+      .requests("POST", "/api/v1/graphql")
+      .slice(beforePlain)
+      .map((req) => graphQLRequestBody(req).operationName);
+
+    expect(afterPlain).toEqual(["PublicNodeDetail"]);
+    plain.unmount();
+
+    // 3. Missing child section falls back so the cached root breadcrumb stays usable.
+    http.onGraphQL("PublicNodeIdentity", () =>
+      jsonReply({
+        data: {
+          node: null,
+          note: identityData("notes/a.md", "notes/a.md").note,
+        },
+      }),
+    );
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = graphQLRequestBody(request).variables?.ref;
+
+      return isString(ref) && ref.includes("#")
+        ? jsonReply({ error: "Section not found" }, 404)
+        : jsonReply({ data: { node: node("notes/a.md") } });
+    });
+
+    render(<NoteTab {...props()} tab={tab("notes/a.md")} anchor="missing-section" />);
+    await screen.findByRole("alert");
+    expect(
+      within(screen.getByRole("navigation", { name: "Node path" })).getByRole("button", {
+        name: "Effort",
+      }),
+    ).toBeVisible();
+  });
+
+  it("preserves parent navigation when a stale YAML record reports identity errors alongside a valid note", async () => {
+    http.onGraphQL("PublicNodeIdentity", () =>
+      jsonReply({
+        data: {
+          node: null,
+          note: {
+            ref: "model/coverage.yaml",
+            title: "Coverage",
+            resolvedType: "CoverageFile",
+            format: "yaml",
+            sourceCapabilities: ["source_reading", "structural_reading"],
+          },
+        },
+        errors: [{ message: "record_locator_stale: record locator is stale" }],
+      }),
+    );
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = graphQLRequestBody(request).variables?.ref;
+
+      return isString(ref) && ref.includes("#")
+        ? jsonReply({
+            data: { node: null },
+            errors: [{ message: "record_locator_stale: record locator is stale" }],
+          })
+        : jsonReply({
+            data: {
+              node: {
+                ...node("model/coverage.yaml"),
+                title: "Coverage",
+                resolvedType: "CoverageFile",
+              },
+            },
+          });
+    });
+
+    render(<NoteTab {...props()} tab={tab("model/coverage.yaml")} anchor="record:v1:stale" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "record_locator_stale: record locator is stale",
+    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Node path" })).getByRole("button", {
+        name: "Coverage",
+      }),
+    ).toBeVisible();
   });
 });

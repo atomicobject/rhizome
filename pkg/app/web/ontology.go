@@ -487,10 +487,10 @@ func (s *Server) ontologyType(ctx context.Context, typeName string, overlay *nod
 	if err != nil || nodeScope == nil {
 		return OntologyTypeResponse{}, err
 	}
-	return s.enrichOntologyType(ctx, typeName, schema, nodeScope, result)
+	return s.enrichOntologyType(ctx, typeName, schema, nodeScope, result, false)
 }
 
-func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema *ontoschema.Schema, nodeScope *noderead.Scope, result ontology.TypeListResult) (OntologyTypeResponse, error) {
+func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema *ontoschema.Schema, nodeScope *noderead.Scope, result ontology.TypeListResult, useHydratedTitles bool) (OntologyTypeResponse, error) {
 	pathsList := uniqueOntologyItemNotePaths(result.Items)
 	itemRefs := make([]ontology.NodeRef, 0, len(result.Items))
 	summaryRefs := make([]ontology.NodeRef, 0, len(result.Items)+len(pathsList))
@@ -509,7 +509,11 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 	for _, path := range pathsList {
 		addSummaryRef(ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindNote})
 	}
-	records, err := nodeScope.Hydrate(ctx, summaryRefs, noderead.HydrateOptions{Profile: noderead.HydrateSummary})
+	// Recent notes also need the display title. Other lists keep their indexed titles.
+	records, err := nodeScope.Hydrate(ctx, summaryRefs, noderead.HydrateOptions{
+		Profile:    noderead.HydrateSummary,
+		NoteFields: &noderead.NoteHydrateFields{NeedMetadata: true, NeedTags: true, NeedTypes: true, NeedIssues: true, NeedTitleRole: useHydratedTitles},
+	})
 	if err != nil {
 		return OntologyTypeResponse{}, err
 	}
@@ -527,9 +531,8 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 		if err != nil {
 			return OntologyTypeResponse{}, err
 		}
-		for _, record := range records {
-			key := noderead.RefIdentityKey(record.Ref)
-			if rows := indexed[key]; len(rows) > 0 {
+		withIndexedStatus := func(record noderead.NodeRecord) noderead.NodeRecord {
+			if rows := indexed[noderead.RefIdentityKey(record.Ref)]; len(rows) > 0 {
 				if record.FieldValues == nil {
 					record.FieldValues = make(map[string][]readmodel.FieldValueRow)
 				}
@@ -540,12 +543,34 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 					}
 				}
 			}
-			if values := nodeScope.FieldValues(record, field.Name); len(values) > 0 {
-				identityStatusByItemRef[key] = strings.TrimSpace(values[0])
+			return record
+		}
+		// FieldValues reads note properties only when no indexed or projected
+		// value exists, so only those records need full hydration.
+		var fallbackRefs []ontology.NodeRef
+		for _, record := range records {
+			record = withIndexedStatus(record)
+			if len(record.FieldValues[strings.TrimSpace(field.Name)]) > 0 {
+				identityStatusByItemRef[noderead.RefIdentityKey(record.Ref)] = strings.TrimSpace(nodeScope.FieldValues(record, field.Name)[0])
+			} else {
+				fallbackRefs = append(fallbackRefs, record.Ref)
+			}
+		}
+		if len(fallbackRefs) > 0 {
+			fullRecords, err := nodeScope.Hydrate(ctx, fallbackRefs, noderead.HydrateOptions{Profile: noderead.HydrateSummary})
+			if err != nil {
+				return OntologyTypeResponse{}, err
+			}
+			for _, record := range fullRecords {
+				if values := nodeScope.FieldValues(withIndexedStatus(record), field.Name); len(values) > 0 {
+					identityStatusByItemRef[noderead.RefIdentityKey(record.Ref)] = strings.TrimSpace(values[0])
+				}
 			}
 		}
 	}
-	assessments, err := nodeScope.AssessmentsByPaths(ctx, pathsList)
+	// Only notes with issues contribute issue rows, so healthy notes'
+	// assessments are not decoded (fix targets still load on demand).
+	assessments, err := nodeScope.CurrentIssueAssessmentsByPaths(ctx, pathsList)
 	if err != nil {
 		return OntologyTypeResponse{}, err
 	}
@@ -567,6 +592,12 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 	items := make([]OntologyNoteListItem, 0, len(result.Items))
 	for _, item := range result.Items {
 		key := noderead.RefIdentityKey(item.Ref)
+		title := item.Title
+		if useHydratedTitles {
+			if hydrated := strings.TrimSpace(recordsByRef[key].Title); hydrated != "" {
+				title = hydrated
+			}
+		}
 		hasIssues := item.HasIssues || recordsByRef[key].HasIssues || issuesByPath[item.NotePath]
 		itemRef := item.Ref.String()
 		if itemRef == "" {
@@ -575,7 +606,7 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 		items = append(items, OntologyNoteListItem{
 			Ref:            item.Ref,
 			Path:           itemRef,
-			Title:          item.Title,
+			Title:          title,
 			ResolvedType:   item.ResolvedType,
 			HasIssues:      hasIssues,
 			RelationCount:  relationCountByRef[key],

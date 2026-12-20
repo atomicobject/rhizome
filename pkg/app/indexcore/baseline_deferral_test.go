@@ -156,6 +156,49 @@ func TestInPlaceNoteEditSkipsIncidentGraphEdgeReadsAndMatchesFresh(t *testing.T)
 	require.Equal(t, "notes/source.md", matches[0].SrcPath)
 }
 
+func TestInPlaceNoteBatchEditSkipsIncidentGraphEdgeReadsAndMatchesFresh(t *testing.T) {
+	f, fresh := newFixture(t), newFixture(t)
+	ctx := t.Context()
+	for _, fx := range []*fixture{f, fresh} {
+		writeFixtureNote(t, fx, "notes/source.md", "# Source\nSee [[target|Primary Label]].\n")
+		writeFixtureNote(t, fx, "notes/untouched.md", "# Untouched\nSee [[target|Secondary Label]].\n")
+	}
+	initial := f.publish(t, f.request)
+	for _, ticket := range initial.DerivedWork {
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
+	}
+	for _, fx := range []*fixture{f, fresh} {
+		writeFixtureNote(t, fx, "notes/target.md", "# Target\nIn-place batch edit. See [[source]].\n")
+		writeFixtureNote(t, fx, "notes/source.md", "# Source\nIn-place batch edit. See [[target|Primary Label]].\n")
+	}
+
+	var incidentReads atomic.Int64
+	clear := withSQLiteAuthorizer(t, f.store, func(op int, table, column, database string) int {
+		if isIncidentEdgeRead(op, table, column, database) {
+			incidentReads.Add(1)
+			return sqlite3.SQLITE_DENY
+		}
+		return sqlite3.SQLITE_OK
+	})
+
+	scoped := f.request
+	scoped.Paths = []paths.RelPath{"notes/source.md", "notes/target.md"}
+	result := f.publish(t, scoped)
+	clear()
+
+	require.False(t, result.FullDiscovery)
+	require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
+	require.Equal(t, 2, result.Ontology.Assessed)
+	require.Zero(t, incidentReads.Load(), "in-place small batch edit must not read incident graph_doc_edges")
+
+	fresh.publish(t, fresh.request)
+	requireSamePublishedStructure(t, f, fresh)
+	matches, err := f.store.NoteLinkTextMatches(ctx, []string{"Secondary Label"}, 0)
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	require.Equal(t, "notes/untouched.md", matches[0].SrcPath)
+}
+
 func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -172,9 +215,17 @@ func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *te
 			paths: []paths.RelPath{"notes/target.md"},
 		},
 		{
-			name: "multi_note_scoped_batch",
+			name: "multi_note_scoped_batch_heading_fallback",
 			edit: func(t *testing.T, fx *fixture) {
-				writeFixtureNote(t, fx, "notes/target.md", "# Target\nBatch edit. See [[source]].\n")
+				writeFixtureNote(t, fx, "notes/target.md", "# Target\n\n## New Batch Heading\nBatch edit. See [[source]].\n")
+				writeFixtureNote(t, fx, "notes/source.md", "# Source\nBatch edit. See [[target|Primary Label]].\n")
+			},
+			paths: []paths.RelPath{"notes/source.md", "notes/target.md"},
+		},
+		{
+			name: "multi_note_scoped_batch_wikilink_fallback",
+			edit: func(t *testing.T, fx *fixture) {
+				writeFixtureNote(t, fx, "notes/target.md", "# Target\nBatch edit. See [[source]] and [[untouched]].\n")
 				writeFixtureNote(t, fx, "notes/source.md", "# Source\nBatch edit. See [[target|Primary Label]].\n")
 			},
 			paths: []paths.RelPath{"notes/source.md", "notes/target.md"},

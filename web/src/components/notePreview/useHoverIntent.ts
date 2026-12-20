@@ -15,6 +15,7 @@ export type HoverIntentSource = "hover" | "focus";
 type HoverIntentCallbacks = {
   onFetch: () => void;
   onOpenChange: (open: boolean) => void;
+  onEngagedChange?: (engaged: boolean, close: () => void) => void;
 };
 
 type HoverIntentController = {
@@ -29,8 +30,10 @@ type HoverIntentController = {
 function createHoverIntentController({
   onFetch,
   onOpenChange,
+  onEngagedChange,
 }: HoverIntentCallbacks): HoverIntentController {
   const activeSources = new Set<HoverIntentSource>();
+  let engaged = false;
   let open = false;
   let requested = false;
   let startedAt = 0;
@@ -40,6 +43,12 @@ function createHoverIntentController({
   let closeTimer: Timer | undefined;
 
   const active = () => activeSources.size > 0;
+
+  const setEngaged = (next: boolean) => {
+    if (engaged === next) return;
+    engaged = next;
+    onEngagedChange?.(next, close);
+  };
 
   const clearOpening = () => {
     clearTimeout(dwellTimer);
@@ -63,6 +72,7 @@ function createHoverIntentController({
     clearOpening();
     clearTimeout(closeTimer);
     closeTimer = undefined;
+    setEngaged(false);
 
     if (!open) return;
     open = false;
@@ -77,6 +87,7 @@ function createHoverIntentController({
       if (activeSources.has(source)) return;
       const alreadyActive = active();
       activeSources.add(source);
+      setEngaged(true);
 
       if (alreadyActive || open) return;
       requested = false;
@@ -92,6 +103,7 @@ function createHoverIntentController({
     },
     retain(source) {
       activeSources.add(source);
+      setEngaged(true);
 
       if (!open) return;
       clearTimeout(closeTimer);
@@ -126,19 +138,23 @@ function createHoverIntentController({
       clearOpening();
       clearTimeout(closeTimer);
       closeTimer = undefined;
+      setEngaged(false);
     },
   };
 }
 
-export function useHoverIntent() {
+export function useHoverIntent(onEngagedChange?: (engaged: boolean, close: () => void) => void) {
   const [open, setOpen] = useState(false);
   const [fetchSequence, setFetchSequence] = useState(0);
+  const onEngagedChangeRef = useRef(onEngagedChange);
+  onEngagedChangeRef.current = onEngagedChange;
   const controller = useRef<HoverIntentController | null>(null);
 
   if (!controller.current) {
     controller.current = createHoverIntentController({
       onFetch: () => setFetchSequence((value) => value + 1),
       onOpenChange: setOpen,
+      onEngagedChange: (engaged, close) => onEngagedChangeRef.current?.(engaged, close),
     });
   }
 

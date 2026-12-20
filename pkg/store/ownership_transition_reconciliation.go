@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,4 +296,54 @@ func filterTransitionedSourcePaths(sources, transitionedPaths []string) []string
 		}
 	}
 	return out
+}
+
+func deleteOwnershipLinksTx(ctx context.Context, tx *sql.Tx, paths []string) error {
+	if err := deleteDocLinksAndInputsBySrcPathsTx(ctx, tx, paths); err != nil {
+		return err
+	}
+	for _, column := range []string{"src_path", "dst_path"} {
+		if err := deleteOwnershipRowsByTextIDsTx(ctx, tx, "graph_doc_edges", column, "", paths); err != nil {
+			return err
+		}
+	}
+	if err := deleteOwnershipRowsByTextIDsTx(ctx, tx, "graph_doc_scores", "doc_path", "", paths); err != nil {
+		return err
+	}
+	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "doc_links", "dst_path", "dst_kind = 'note'", paths)
+}
+
+func deleteDocLinksToAnchorIDsTx(ctx context.Context, tx *sql.Tx, anchorIDs []string) error {
+	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "doc_links", "dst_id", "dst_kind = 'anchor'", anchorIDs)
+}
+
+func deleteGraphAnchorScoresTx(ctx context.Context, tx *sql.Tx, anchorIDs []string) error {
+	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "graph_anchor_scores", "anchor_id", "", anchorIDs)
+}
+
+func deleteOwnershipRowsByTextIDsTx(ctx context.Context, tx *sql.Tx, table, column, predicate string, ids []string) error {
+	for batch := range slices.Chunk(ids, 400) {
+		holders, args := placeholders(batch)
+		query := fmt.Sprintf("DELETE FROM %s WHERE %s IN (%s)", table, column, holders)
+		if predicate != "" {
+			query += " AND " + predicate
+		}
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func selectOntologyNodeRowIDsByPathsTx(ctx context.Context, tx *sql.Tx, paths []string) ([]int64, error) {
+	var out []int64
+	err := queryPathBatches(ctx, tx, paths, `SELECT id FROM ontology_nodes WHERE note_path IN (%s)`, func(rows *sql.Rows) error {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		out = append(out, id)
+		return nil
+	})
+	return out, err
 }

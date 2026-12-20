@@ -51,7 +51,7 @@ func (s *Scope) TypeSummaries(ctx context.Context, typeNames []string, previewLi
 		return results, nil
 	}
 	if !s.hasOverlay() && s.service.ExactNoteMetadataRows == nil {
-		usable, err := s.streamTypeSummariesLocked(ctx, accepted, previewLimit, results)
+		usable, err := s.summarizeTypesLocked(ctx, accepted, previewLimit, results)
 		if err != nil {
 			return nil, err
 		}

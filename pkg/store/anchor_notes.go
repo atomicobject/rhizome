@@ -48,6 +48,21 @@ func (s *Store) UpsertNotesWithCleanupBatch(ctx context.Context, notes []codeanc
 	}
 	ctx = indexingperf.WithOp(ctx, "intel.upsert_note")
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		cp, err := captureActiveCheckpointOnlyTx(ctx, tx, -1)
+		if err != nil {
+			return err
+		}
+		if cp.Valid {
+			touched := make([]string, 0, len(notes))
+			for _, item := range notes {
+				if p := strings.TrimSpace(item.Note.Path); p != "" {
+					touched = append(touched, p)
+				}
+			}
+			if err := recordPendingPriorStateTx(ctx, tx, &cp, touched); err != nil {
+				return err
+			}
+		}
 		// Collect all labels we'll be upserting to pre-fetch existing anchors.
 		allLabels := make([]string, 0)
 		for _, item := range notes {
@@ -215,6 +230,9 @@ func (s *Store) UpsertNotesWithCleanupBatch(ctx context.Context, notes []codeanc
 					return err
 				}
 			}
+		}
+		if cp.Valid {
+			return writeOntologyReadinessCheckpointTx(ctx, tx, cp)
 		}
 		return nil
 	})

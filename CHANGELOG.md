@@ -2,10 +2,36 @@
 
 ## [Unreleased]
 
+- `rzm index` run while Rhizome is open now uses a configuration or ignore change saved just before it. AO KB setup no longer fails intermittently with `node ref did not resolve` for `.kb/curation` documents. A configuration Rhizome cannot load now fails that `rzm index` instead of indexing the previous settings.
+
+- Section links from HTML and other provider notes no longer fail with “context canceled” when one of those notes was moved or deleted after indexing.
+- Validation checks whether code files changed faster in repositories with large dependency folders such as `node_modules`. Each `**/*.ext` code scan pattern no longer walks the whole repository separately.
+- Unfiltered `list_tags` reads in MCP, HTTP, and code-mode servers now load projected note tags in one bulk SQLite query instead of one query per note, speeding up tag listing on large vaults while preserving projection-currency and metadata-readiness checks.
+- Large folders open faster in the Files tree.
+- Adding or removing Go methods no longer invalidates unrelated Go packages that call a method with the same name (such as `Run` or `Open`), keeping incremental call-edge rebuilds and derived code work scoped to the defining package, exact external references, and missing-metadata fallbacks.
+- All notes Home shows hydrated display titles for recently changed notes directly from the initial recent-notes read instead of fetching them again over GraphQL, eliminating filename flashes on load and reserving the follow-up lookup for opened or pinned notes outside the recent list.
+- The Notes sidebar Files tree loads note paths directly via `/api/v1/graphs/folders?notesOnly=true` instead of rebuilding and transferring the full repository code-and-note graph, making note reloads after edits substantially faster while keeping Explorer's full folder graph unchanged.
+- Switching between open note tabs no longer re-parses unchanged Markdown bodies, keeping tab switches responsive and preserving link focus.
+- Custom record pages (such as Knowledge Base YAML model records, assertions, and technical specs) open faster by fetching lightweight canonical node identity, permissions, and link locators first and loading the full native workspace only when switching to Preview/Structure/Source/Markdown, opening the right Info pane, or editing.
+- Queries and views that read list or checkbox items, such as Knowledge Base citations, answer from the index without opening notes and reuse cached results until the vault changes.
+- Notes with many linked embedded items (such as action items, decisions, or records) open their info panel and local graph faster.
+- `graph_path` now traverses incident edges on demand inside one read snapshot instead of loading the entire graph for every query, speeding up local path queries while keeping existing endpoint resolution, tie-breaking, and result limits.
+- GraphQL reference resolution (`resolve` and `nodes(refs:)`) now shares path/alias inventory per query, batches preferred-identifier miss checks and non-explicit lookups without serializing `resolve` roots, and avoids opening note bodies on disk for plain note references.
+- Knowledge Base and AO KB model pages load faster by sharing host projections and batching neighborhood and workspace field-link reads across repeated aliased node queries.
+- Issue counts on display group views, type and interface lists, and GraphQL `issueCount` load faster in vaults with many validation issues. The counts are unchanged.
+- Bundled Briefing, Overview, Trace, and Sections views now share one precompiled experience frame without the runtime Tailwind compiler, speeding up switches and returns between types, display groups, and bundled views.
+- Custom experience pages and sidebar panels now show committed edits right away instead of waiting behind background validation bursts or an idle debounce delay, and behind retained tabs catch up immediately when switched to.
+- Ontology indexing writes records, field values, link dependencies and relationships in batched statements, so first-time indexing and full rebuilds of large typed vaults spend less time writing to the index.
+- Scoped note edits and small multi-note batches reindex much faster in large typed vaults: ontology readiness verification now checks only touched and pending paths via a trigger-guarded SQLite checkpoint (Intel schema v85), unchanged-alias edits preserve inbound link witnesses, and full-vault verification still runs automatically after schema, provider, tamper, or interrupted-write changes.
+
+
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
 
 - Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters and sorting cover every match. Choose **Show all** before using browser Find or printing with every citation. AO KB opens keyed model records directly.
+- The ontology overview and atlas load faster in large vaults. Type counts and examples come from bounded index reads instead of reading every node.
 - Large vaults open faster after indexing. Attachment changes skip unrelated note metadata, unchanged scans skip link restoration, and timestamp-only edits reuse verified ontology results. Collection headers load counts without fetching every note. Repeated reads reuse the current ontology summary, and filtered queries load fewer records before sorting and paging.
+- Ontology type lists load faster. They no longer read every note property or decode validation details for notes without issues.
+- Configured and generated ontology views (including task tables, boards, and embedded action-item views) now execute page-first from the existing SQLite index, computing stats, facets, and group counts in SQL and hydrating only the visible page while falling back cleanly for search, staged overlays, over-cap sets, and high-cardinality groups.
 - Rhizome Cloud operators can choose Google Workspace SAML for sign-in. Existing deployments keep OpenID Connect by default.
 
 - The separately built Rhizome Cloud alpha lets AO members link GitHub, add approved branches to My Vaults, switch with ⌘O, and search or read notes. Optional Sol Medium chat uses only the selected note. Deployment is separate.

@@ -25,6 +25,24 @@ type ScopeOptions struct {
 	// intended for web edit-session reads: touched notes project from preview
 	// content while untouched notes continue using the indexed catalog/read cache.
 	ReadOverlay *ReadOverlay
+	// SharedNotePathCache optionally shares one immutable committed NotePathCache
+	// across sibling Scopes within a single read-only query execution. It is
+	// ignored whenever an edit-session overlay is active and cleared on apply.
+	SharedNotePathCache *SharedNotePathCache
+}
+
+// SharedNotePathCache shares one immutable committed NotePathCache across
+// sibling Scopes inside a single read-only execution. It must never be reused
+// across requests; failures and cancellations are never cached.
+type SharedNotePathCache struct {
+	mu       sync.Mutex
+	cache    *obsidian.NotePathCache
+	inflight chan struct{}
+}
+
+// NewSharedNotePathCache returns an empty execution-local NotePathCache memo.
+func NewSharedNotePathCache() *SharedNotePathCache {
+	return &SharedNotePathCache{}
 }
 
 // Scope batches and memoizes ontology reads for one request, job, or worker
@@ -86,6 +104,8 @@ type Scope struct {
 
 	assessmentByPath map[string]*ontology.NoteAssessment
 	assessmentKnown  map[string]bool
+	// deferredAssessmentRows holds rows read but not yet decoded.
+	deferredAssessmentRows map[string]semdb.OntologyNoteAssessmentRow
 
 	neighborhoodRowsByKey map[neighborhoodRowCacheKey][]semdb.OntologyEdgeRow
 	graphByKey            map[string]GraphResult

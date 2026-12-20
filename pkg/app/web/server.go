@@ -114,6 +114,8 @@ type Server struct {
 	ontologyDefs        *ontologyDefinitions
 	summaryMu           sync.Mutex
 	lastSummary         *OntologySummaryResponse
+	noteFoldersMu       sync.Mutex
+	lastNoteFolders     *publishedNoteFolders
 	editSessionsMu      sync.RWMutex
 	editSessions        map[string]*ontologyEditSession
 	graphCache          *graphResponseCache

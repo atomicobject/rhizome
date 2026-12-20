@@ -113,7 +113,11 @@ func (s *Store) StaleCallEdgePaths(ctx context.Context, limit int) ([]string, er
 
 // IndexedFilePaths returns all indexed file paths in this code index.
 func (s *Store) IndexedFilePaths(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT path FROM files ORDER BY path`)
+	return indexedFilePathsQuery(ctx, s.db)
+}
+
+func indexedFilePathsQuery(ctx context.Context, q sqlQueryer) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT path FROM files ORDER BY path`)
 	if err != nil {
 		return nil, err
 	}

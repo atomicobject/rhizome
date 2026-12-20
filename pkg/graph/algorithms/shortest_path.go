@@ -1,6 +1,7 @@
 package algorithms
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -42,16 +43,6 @@ type GraphDocEdgeMinimal struct {
 	ConfidenceScore float64
 }
 
-type weightedPathState struct {
-	Path     string
-	PrevPath string
-	PrevHops int
-	Edge     AdjEntry
-	Hops     int
-	Cost     float64
-	PathKey  string
-}
-
 const pathStateEpsilon = 1e-9
 
 // ShortestPath finds the best path between fromPath and toPath in the undirected graph.
@@ -85,119 +76,36 @@ func ShortestPath(edges []GraphDocEdgeMinimal, fromPath, toPath string, maxHops 
 		})
 	}
 
-	layers := make([]map[string]weightedPathState, maxHops+1)
-	start := weightedPathState{
-		Path:    fromPath,
-		Hops:    0,
-		Cost:    0,
-		PathKey: fromPath,
-	}
-	layers[0] = map[string]weightedPathState{fromPath: start}
-
-	for hops := 0; hops < maxHops; hops++ {
-		currentLayer := layers[hops]
-		if len(currentLayer) == 0 {
-			continue
+	return ShortestPathLazy(context.Background(), fromPath, toPath, maxHops, true, func(_ context.Context, endpoints []string) (map[string][]AdjEntry, error) {
+		out := make(map[string][]AdjEntry, len(endpoints))
+		for _, ep := range endpoints {
+			out[ep] = adj[ep]
 		}
-
-		nextLayer := layers[hops+1]
-		if nextLayer == nil {
-			nextLayer = make(map[string]weightedPathState)
-			layers[hops+1] = nextLayer
-		}
-
-		for _, current := range currentLayer {
-			for _, neighbor := range adj[current.Path] {
-				next := weightedPathState{
-					Path:     neighbor.Path,
-					PrevPath: current.Path,
-					PrevHops: hops,
-					Edge:     neighbor,
-					Hops:     hops + 1,
-					Cost:     current.Cost + ConfidenceCost(neighbor.Confidence, neighbor.ConfidenceScore),
-					PathKey:  current.PathKey + "\x00" + neighbor.Path,
-				}
-				if existing, ok := nextLayer[next.Path]; !ok || betterWeightedPath(next, existing) {
-					nextLayer[next.Path] = next
-				}
-			}
-		}
-	}
-
-	var best weightedPathState
-	found := false
-	for hops := 1; hops <= maxHops; hops++ {
-		layer := layers[hops]
-		if len(layer) == 0 {
-			continue
-		}
-		if candidate, ok := layer[toPath]; ok {
-			if !found || betterWeightedPath(candidate, best) {
-				best = candidate
-				found = true
-			}
-		}
-	}
-	if !found {
-		return nil, fmt.Errorf("no path found within %d hops", maxHops)
-	}
-
-	return reconstructWeightedPath(layers, fromPath, best), nil
-}
-
-// reconstructWeightedPath walks the dynamic-programming layers backwards from the selected end state.
-func reconstructWeightedPath(layers []map[string]weightedPathState, fromPath string, end weightedPathState) *PathResult {
-	var hops []PathHop
-	cur := end
-	for cur.Hops > 0 {
-		hops = append(hops, PathHop{
-			FromPath:        cur.PrevPath,
-			ToPath:          cur.Path,
-			EdgeKind:        cur.Edge.EdgeKind,
-			Confidence:      cur.Edge.Confidence,
-			ConfidenceScore: cur.Edge.ConfidenceScore,
-		})
-		cur = layers[cur.PrevHops][cur.PrevPath]
-	}
-	// Reverse hops to get from→to order.
-	for i, j := 0, len(hops)-1; i < j; i, j = i+1, j-1 {
-		hops[i], hops[j] = hops[j], hops[i]
-	}
-	return &PathResult{
-		From: fromPath,
-		To:   end.Path,
-		Hops: len(hops),
-		Path: hops,
-	}
-}
-
-func betterWeightedPath(a, b weightedPathState) bool {
-	if a.Cost < b.Cost-pathStateEpsilon {
-		return true
-	}
-	if a.Cost > b.Cost+pathStateEpsilon {
-		return false
-	}
-	if a.Hops != b.Hops {
-		return a.Hops < b.Hops
-	}
-	return a.PathKey < b.PathKey
+		return out, nil
+	})
 }
 
 // ResolvePathFuzzy matches an input string to a path in allPaths using:
-//  1. Exact match (case-insensitive)
+//  1. Exact match (case-insensitive; exact case preferred, then lexical)
 //  2. Basename match (without extension)
-//  3. Substring scoring (terms in input scored against path)
+//  3. Substring scoring (terms in input scored against path; ties broken lexically)
 //
 // Returns an error if no match or if ambiguous (top 2 have equal score).
 func ResolvePathFuzzy(allPaths []string, input string) (string, error) {
 	lower := strings.ToLower(input)
 
 	// 1. Exact match (case-insensitive).
+	var ciMatch string
 	for _, p := range allPaths {
-		if strings.ToLower(p) == lower {
+		if p == input {
 			return p, nil
 		}
+		if strings.ToLower(p) == lower && (ciMatch == "" || p < ciMatch) {
+			ciMatch = p
+		}
+	}
+	if ciMatch != "" {
+		return ciMatch, nil
 	}
 
 	// 2. Basename match (without extension).
@@ -245,7 +153,10 @@ func ResolvePathFuzzy(allPaths []string, input string) (string, error) {
 	}
 
 	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].score > candidates[j].score
+		if candidates[i].score != candidates[j].score {
+			return candidates[i].score > candidates[j].score
+		}
+		return candidates[i].path < candidates[j].path
 	})
 
 	if len(candidates) > 1 && candidates[0].score == candidates[1].score {

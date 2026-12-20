@@ -1,9 +1,12 @@
+import { RECORD_READ_ONLY } from "../lib/readOnly";
 import { isNativeSourceContent } from "./parse";
 import type {
   PublicLocalGraphEdge,
   PublicLocalGraphNode,
   PublicNode,
   PublicNodeDetailData,
+  PublicNodeIdentityData,
+  PublicNodeLocator,
   PublicNodeRef,
   PublicWorkspaceBodyProjection,
   PublicWorkspaceFieldState,
@@ -124,7 +127,10 @@ function nodeRefFromPublicRef(ref: PublicNodeRef): NodeRef {
   };
 }
 
-function nodeLocatorFromPublicNode(node: PublicNode): NodeLocator {
+function nodeLocatorFromPublicNode(node: {
+  ref: PublicNodeRef;
+  locator: PublicNodeLocator;
+}): NodeLocator {
   const locator = node.locator;
   const ref = nodeRefFromPublicRef(locator.ref || node.ref);
 
@@ -834,6 +840,94 @@ export function nodeWorkspaceFromPublicGraphQL(
     nodeLocator,
     linkTarget: nodeLocator.linkTarget,
   };
+}
+
+export function nodeIdentityWorkspace(
+  data: PublicNodeIdentityData,
+  requestedRef: string,
+): NodeWorkspace {
+  const node = data.node;
+
+  if (!node?.ref?.notePath) {
+    throw new Error(`Public GraphQL node did not resolve: ${requestedRef}`);
+  }
+
+  const canonicalRef = nodeRefFromPublicRef(node.ref);
+  const kind = canonicalRef.kind.toUpperCase();
+
+  const nodeLocator = node.locator
+    ? nodeLocatorFromPublicNode({ ref: node.ref, locator: node.locator })
+    : undefined;
+
+  const title = node.title || data.note?.title || canonicalRef.notePath;
+  const resolvedType = node.resolvedType || canonicalRef.typeName || "";
+  const noteType = data.note?.resolvedType || (kind === "NOTE" ? resolvedType : undefined);
+  const format = data.note?.format || undefined;
+  const sourceCapabilities = data.note?.sourceCapabilities ?? [];
+
+  const rawCapabilities: NodeCapabilities = node.workspace?.capabilities
+    ? {
+        ...node.workspace.capabilities,
+        readOnlyReason: node.workspace.capabilities.readOnlyReason || undefined,
+      }
+    : emptyCapabilities();
+
+  // Structured record providers expose no mutation capabilities; mirror the
+  // native workspace's RECORD_READ_ONLY fallback without fetching workspace.source.
+  const hasMutationCapability =
+    sourceCapabilities.length === 0 ||
+    sourceCapabilities.includes("root_metadata_mutation") ||
+    sourceCapabilities.includes("structural_content_mutation");
+
+  const capabilities: NodeCapabilities =
+    rawCapabilities.readOnlyReason || hasMutationCapability || rawCapabilities.canEdit
+      ? rawCapabilities
+      : { ...rawCapabilities, readOnlyReason: RECORD_READ_ONLY };
+
+  const descriptor: NodeDescriptor = {
+    ref: canonicalRef,
+    notePath: canonicalRef.notePath,
+    resolvedType: resolvedType || undefined,
+    noteType: noteType || undefined,
+    title,
+    locator: nodeLocator?.sourceLocator || node.ref.ref || canonicalRef.notePath,
+  };
+
+  if (nodeLocator) descriptor.nodeLocator = nodeLocator;
+
+  if (kind !== "NOTE" && data.note?.ref?.notePath) {
+    descriptor.parentRef = nodeRefFromPublicRef(data.note.ref);
+    descriptor.parentTitle = data.note.title || undefined;
+  }
+
+  const content: NodeContent = {
+    path: node.path || canonicalRef.notePath,
+    title,
+    markdown: "",
+  };
+
+  if (resolvedType) content.resolvedType = resolvedType;
+
+  if (format) content.format = format;
+
+  if (sourceCapabilities.length > 0) content.sourceCapabilities = sourceCapabilities;
+
+  const workspace: NodeWorkspace = {
+    requestedRef,
+    node: descriptor,
+    content,
+    loaded: { rendered: false, assessment: false, relations: false, structure: false },
+    capabilities,
+    status: emptyStatus(),
+    version: "",
+  };
+
+  if (nodeLocator) {
+    workspace.nodeLocator = nodeLocator;
+    workspace.linkTarget = nodeLocator.linkTarget;
+  }
+
+  return workspace;
 }
 
 export function plainNoteWorkspace(rendered: RenderedFile): NodeWorkspace {

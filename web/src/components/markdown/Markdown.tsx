@@ -35,6 +35,11 @@ function MermaidBlock({ code }: { code: string }) {
     };
   }, [code, reactId]);
 
+  // React 19 rewrites innerHTML whenever this object changes, even with the
+  // same markup; swapping identical SVGs on a parent render collapses layout
+  // and clamps the reader's scroll position.
+  const html = useMemo(() => ({ __html: state.status === "rendered" ? state.svg : "" }), [state]);
+
   if (state.status === "loading") {
     return (
       <div className="mermaid-block mermaid-block--loading" role="status">
@@ -54,7 +59,7 @@ function MermaidBlock({ code }: { code: string }) {
     );
   }
 
-  return <div className="mermaid-block" dangerouslySetInnerHTML={{ __html: state.svg }} />;
+  return <div className="mermaid-block" dangerouslySetInnerHTML={html} />;
 }
 
 const defaultComponents: Components = {

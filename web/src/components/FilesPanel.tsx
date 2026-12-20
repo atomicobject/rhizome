@@ -6,7 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo } from "react";
 
-import { getFolderGraph } from "../api/client";
+import { getNoteFolders } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import type { FolderOverview } from "../api/types";
 import { DisclosureChevron } from "./DisclosureChevron";
@@ -133,8 +133,8 @@ export function FilesPanel({
   const useProvided = providedGraph !== undefined;
 
   const graph = useQuery({
-    queryKey: queryKeys.graph.folders(),
-    queryFn: ({ signal }) => getFolderGraph({ signal }),
+    queryKey: queryKeys.graph.noteFolders(),
+    queryFn: ({ signal }) => getNoteFolders({ signal }),
     enabled: active && open && !useProvided,
   });
 

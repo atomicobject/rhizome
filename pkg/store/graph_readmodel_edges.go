@@ -2,13 +2,12 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"strings"
 )
 
-func (s *Store) ontologyEdgesForPathPrefixes(ctx context.Context, prefixes []string, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
+func ontologyEdgesForPathPrefixesQuery(ctx context.Context, q sqlQueryer, prefixes []string, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
 	srcConditions, args := graphPrefixConditions("src_path", prefixes)
 	dstConditions, dstArgs := graphPrefixConditions("dst_path", prefixes)
 	args = append(args, dstArgs...)
@@ -29,7 +28,7 @@ func (s *Store) ontologyEdgesForPathPrefixes(ctx context.Context, prefixes []str
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +46,7 @@ func (s *Store) ontologyEdgesForPathPrefixes(ctx context.Context, prefixes []str
 	return out, rows.Err()
 }
 
-func (s *Store) ontologyEdgesForEndpointSelectors(ctx context.Context, selectors []readmodel.GraphEndpointSelector, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
+func ontologyEdgesForEndpointSelectorsQuery(ctx context.Context, q sqlQueryer, selectors []readmodel.GraphEndpointSelector, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
 	conditions := make([]string, 0, len(selectors))
 	args := make([]any, 0, len(selectors)*8)
 	for _, selector := range selectors {
@@ -75,7 +74,7 @@ func (s *Store) ontologyEdgesForEndpointSelectors(ctx context.Context, selectors
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -142,12 +141,9 @@ func graphEndpointSelectorNodeCondition(alias string, selector readmodel.GraphEn
 			col("block_id") + " = ?",
 			col("fragment") + " = ?",
 			col("fragment") + " = ?",
+			graphNodeRefNodeIDEqualsSQL(col("node_ref_json")),
 		}
-		nodeIDArgs := []any{nodeID, strings.TrimPrefix(nodeID, "^"), nodeID, strings.TrimPrefix(nodeID, "^")}
-		if encoded, err := json.Marshal(nodeID); err == nil {
-			nodeIDConditions = append(nodeIDConditions, col("node_ref_json")+" LIKE ?")
-			nodeIDArgs = append(nodeIDArgs, `%"nodeId":`+string(encoded)+`%`)
-		}
+		nodeIDArgs := []any{nodeID, strings.TrimPrefix(nodeID, "^"), nodeID, strings.TrimPrefix(nodeID, "^"), nodeID}
 		if path := strings.TrimSpace(selector.Path); path != "" {
 			block := strings.TrimPrefix(nodeID, "^")
 			nodeIDConditions = append(nodeIDConditions, col("source_locator")+" = ?", col("source_locator")+" = ?")
@@ -183,6 +179,20 @@ func graphEndpointSelectorNodeCondition(alias string, selector readmodel.GraphEn
 		return "", nil
 	}
 	return strings.Join(conditions, " AND "), args
+}
+
+func graphNodeRefNodeIDExprSQL(expr string) string {
+	return fmt.Sprintf(
+		"CASE WHEN instr(%s, '\"nodeId\"') > 0 AND json_valid(%s) AND json_type(%s, '$.nodeId') = 'text' THEN json_extract(%s, '$.nodeId') ELSE '' END",
+		expr, expr, expr, expr,
+	)
+}
+
+func graphNodeRefNodeIDEqualsSQL(expr string) string {
+	return fmt.Sprintf(
+		"CASE WHEN instr(%s, '\"nodeId\"') > 0 AND json_valid(%s) AND json_type(%s, '$.nodeId') = 'text' THEN json_extract(%s, '$.nodeId') = ? ELSE 0 END",
+		expr, expr, expr, expr,
+	)
 }
 
 func graphPrefixConditions(column string, prefixes []string) ([]string, []any) {

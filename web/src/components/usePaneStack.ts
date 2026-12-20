@@ -1,9 +1,10 @@
-import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../api/queryKeys";
 import * as ontologyApi from "../api/client";
 import { decodeJson, isJsonObject, isString, isStringArray } from "../api/parse";
+import { splitNoteTarget } from "../lib/noteTarget";
 import type {
   NodeRef,
   NodeWorkspace,
@@ -61,9 +62,18 @@ type PaneStackHandle = {
   closePaneAt: (index: number) => void;
 };
 
+type ReadErrorKind = "missing_child" | "schema_unavailable" | null;
+
+type WorkspaceFetcher = (
+  target: Target,
+  session: Session,
+  signal: AbortSignal,
+) => Promise<NodeWorkspace>;
+
 type Runner = Omit<PaneStackHandle, "paneStack"> & {
   dispatch: (event: Event) => Promise<void>;
   getState: () => State;
+  getFailureKind: () => ReadErrorKind;
   subscribe: (listener: () => void) => () => void;
   /** Abort every read; `resume` starts them again. */
   suspend: () => void;
@@ -96,13 +106,25 @@ async function fetchPaneWorkspace(
   return ontologyApi.getNodeWorkspace(target, { editSession: session, signal });
 }
 
+async function fetchNodeIdentity(
+  target: Target,
+  session: Session,
+  signal: AbortSignal,
+): Promise<NodeWorkspace> {
+  const notePath = isString(target) ? splitNoteTarget(target).path : target.notePath;
+
+  return ontologyApi.getNodeIdentityWorkspace(target, notePath, { editSession: session, signal });
+}
+
 // Holds the one current state, executes the machine's commands, and turns
 // read completions into events.
-function createRunner(client: QueryClient | undefined): Runner {
+function createRunner(fetcher: WorkspaceFetcher): Runner {
   let state = initialState;
+  let failureKind: ReadErrorKind = null;
   let suspended = false;
   const listeners = new Set<() => void>();
   const reads = new Map<ReadId, AbortController>();
+  const errorKinds = new Map<ReadId, ReadErrorKind>();
 
   const read = async ({ read: id, target, session }: Extract<Command, { type: "read" }>) => {
     const controller = new AbortController();
@@ -110,15 +132,29 @@ function createRunner(client: QueryClient | undefined): Runner {
     let settled: Event;
 
     try {
-      const workspace = await fetchPaneWorkspace(client, target, session, controller.signal);
+      const workspace = await fetcher(target, session, controller.signal);
 
       settled = { type: "readSucceeded", read: id, workspace };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to load note";
+
+      const kind: ReadErrorKind =
+        error instanceof ontologyApi.MissingChildNodeError
+          ? "missing_child"
+          : error instanceof ontologyApi.SchemaUnavailableError
+            ? "schema_unavailable"
+            : null;
+
+      if (kind) errorKinds.set(id, kind);
       settled = { type: "readFailed", read: id, error: message };
     }
 
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted) {
+      errorKinds.delete(id);
+
+      return;
+    }
+
     reads.delete(id);
     void dispatch(settled);
   };
@@ -127,7 +163,17 @@ function createRunner(client: QueryClient | undefined): Runner {
     const [next, commands] = step(state, event);
     const settled: Promise<void>[] = [];
     const changed = next !== state;
+    const prevFailureKind = failureKind;
     state = next;
+
+    if (event.type === "readFailed") {
+      const kind = errorKinds.get(event.read) ?? null;
+      errorKinds.delete(event.read);
+
+      if (next.panes[0]?.view.status === "failed") failureKind = kind;
+    } else if (next.panes[0]?.view.status !== "failed") {
+      failureKind = null;
+    }
 
     for (const command of commands) {
       if (command.type === "read") {
@@ -135,10 +181,11 @@ function createRunner(client: QueryClient | undefined): Runner {
       } else {
         reads.get(command.read)?.abort();
         reads.delete(command.read);
+        errorKinds.delete(command.read);
       }
     }
 
-    if (changed) listeners.forEach((listener) => listener());
+    if (changed || failureKind !== prevFailureKind) listeners.forEach((listener) => listener());
 
     return Promise.all(settled).then(() => {});
   };
@@ -146,6 +193,7 @@ function createRunner(client: QueryClient | undefined): Runner {
   return {
     dispatch,
     getState: () => state,
+    getFailureKind: () => failureKind,
     subscribe: (listener) => {
       listeners.add(listener);
 
@@ -155,6 +203,7 @@ function createRunner(client: QueryClient | undefined): Runner {
       suspended = true;
       reads.forEach((controller) => controller.abort());
       reads.clear();
+      errorKinds.clear();
     },
     resume: () => {
       if (!suspended) return;
@@ -194,27 +243,27 @@ function subscribedRefs(panes: readonly Pane[]): NodeRef[] {
   return [...refs.values()];
 }
 
-/**
- * `savedWorkspaces` are the workspaces the last save returned; after a save the
- * session clears and touched panes take these instead of re-reading an index
- * that has not caught up with the written files. The stack follows `url`, the
- * target the browser URL names (null for the bare note), after every render;
- * leave it undefined to call `followUrl` instead.
- */
-export function usePaneStack(
+function usePaneStackRunner(
+  fetcher: WorkspaceFetcher,
   editSession?: OntologyEditSessionResponse | null,
   savedWorkspaces: NodeWorkspace[] = NO_WORKSPACES,
   url?: Target | null,
-): PaneStackHandle {
-  const client = useContext(QueryClientContext);
-  const [runner] = useState(() => createRunner(client));
+) {
+  const [runner] = useState(() => createRunner(fetcher));
   // React state rather than useSyncExternalStore, so a read that settles asks
   // for the same render priority 128679924's setState did and batches with
   // what else lands before React renders.
-  const [state, setState] = useState(runner.getState);
+
+  const [snapshot, setSnapshot] = useState(() => ({
+    state: runner.getState(),
+    failureKind: runner.getFailureKind(),
+  }));
+
+  const { state, failureKind } = snapshot;
 
   useEffect(() => {
-    const sync = () => setState(runner.getState());
+    const sync = () =>
+      setSnapshot({ state: runner.getState(), failureKind: runner.getFailureKind() });
 
     sync();
 
@@ -300,11 +349,93 @@ export function usePaneStack(
   }, [runner]);
 
   return {
+    state,
+    failureKind,
     paneStack,
     openRootPane: runner.openRootPane,
     retryPane: runner.retryPane,
     followUrl: runner.followUrl,
     closePaneAt: runner.closePaneAt,
+  };
+}
+
+/**
+ * `savedWorkspaces` are the workspaces the last save returned; after a save the
+ * session clears and touched panes take these instead of re-reading an index
+ * that has not caught up with the written files. The stack follows `url`, the
+ * target the browser URL names (null for the bare note), after every render;
+ * leave it undefined to call `followUrl` instead.
+ */
+export function usePaneStack(
+  editSession?: OntologyEditSessionResponse | null,
+  savedWorkspaces: NodeWorkspace[] = NO_WORKSPACES,
+  url?: Target | null,
+): PaneStackHandle {
+  const client = useContext(QueryClientContext);
+
+  const { paneStack, openRootPane, retryPane, followUrl, closePaneAt } = usePaneStackRunner(
+    (target, session, signal) => fetchPaneWorkspace(client, target, session, signal),
+    editSession,
+    savedWorkspaces,
+    url,
+  );
+
+  return { paneStack, openRootPane, retryPane, followUrl, closePaneAt };
+}
+
+export type NodeIdentityHandle = {
+  pane: PaneState | null;
+  matchesTarget: boolean;
+  deleted: boolean;
+  missingChild: boolean;
+  schemaUnavailable: boolean;
+  retry: () => void;
+  clear: () => void;
+};
+
+function identityTargetKey(target: Target): string {
+  return isString(target) ? `target:${target}` : `ref:${canonicalNodeRefKey(target)}`;
+}
+
+/**
+ * Loads lightweight canonical node identity, capabilities, and locator for
+ * custom record navigation without paying for a full `PublicNodeDetail` read.
+ * Reuses `paneStackMachine` so node deletion, relocation, file-watch refreshes,
+ * index-advance retries, and staged/saved edit sessions behave identically.
+ */
+export function useNodeIdentity(
+  editSession: OntologyEditSessionResponse | null | undefined,
+  savedWorkspaces: NodeWorkspace[] = NO_WORKSPACES,
+  target: Target,
+  enabled: boolean,
+): NodeIdentityHandle {
+  const { state, failureKind, paneStack, openRootPane, retryPane, closePaneAt } =
+    usePaneStackRunner(fetchNodeIdentity, editSession, savedWorkspaces);
+
+  useEffect(() => {
+    if (!enabled) return;
+    void openRootPane(target);
+  }, [enabled, openRootPane, target]);
+
+  const pane = paneStack[0] ?? null;
+  const paneId = pane?.id;
+
+  const retry = useCallback(() => {
+    if (paneId) retryPane(paneId);
+  }, [paneId, retryPane]);
+
+  const clear = useCallback(() => {
+    closePaneAt(0);
+  }, [closePaneAt]);
+
+  return {
+    pane,
+    matchesTarget: pane !== null && state.opened === identityTargetKey(target),
+    deleted: state.panes[0]?.view.status === "deleted",
+    missingChild: failureKind === "missing_child",
+    schemaUnavailable: failureKind === "schema_unavailable",
+    retry,
+    clear,
   };
 }
 

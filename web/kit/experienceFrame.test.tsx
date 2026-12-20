@@ -1,5 +1,5 @@
 import { act, screen } from "@testing-library/react";
-import { useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useState, useSyncExternalStore, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -16,7 +16,7 @@ import type { ViewParamDeclaration } from "../src/views/params";
 import { useActionQuery } from "./actions";
 import { RETAINED_PAGES, markReady } from "./experienceFrame";
 import { Subject, record, withExperienceFrame } from "./experienceFrameHarness";
-import { useGraphQL } from "./index";
+import { useDisplayGroups, useGraphQL, useValidationSummaries } from "./index";
 import type { ViewModule } from "./startView";
 import { getViewInvocation, useViewActive, useViewContext } from "./viewContext";
 import { getViewParams, useViewParams } from "./viewParams";
@@ -245,10 +245,10 @@ describe("hidden pages and suspended frames", () => {
 });
 
 describe("reads in retained pages", () => {
-  function Reading({ label }: { label: string }) {
+  function Reading({ label, testId = label }: { label: string; testId?: string }) {
     const { data } = useGraphQL<{ label: string }>(`{ label(name: "${label}") }`);
 
-    return <p data-testid={label}>{data?.label ?? "…"}</p>;
+    return <p data-testid={testId}>{data?.label ?? "…"}</p>;
   }
 
   const reads = (label: string) =>
@@ -287,5 +287,386 @@ describe("reads in retained pages", () => {
     await act(() => vi.advanceTimersByTimeAsync(200));
     expect([reads("a"), reads("b")]).toEqual([2, 2]);
     expect(screen.getByTestId("b").textContent).toBe("G1");
+  });
+
+  it("refreshes validation envelope and display groups when resuming after a validation-only update", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let health = "stale";
+    let issueCount = 2;
+
+    http.on("GET", "/api/v2/validate", () =>
+      jsonReply({
+        health,
+        generation: issueCount,
+        snapshot: { generation: issueCount },
+      }),
+    );
+    http.on("GET", "/api/v1/display-groups", () =>
+      jsonReply({
+        groups: [
+          {
+            name: "Delivery",
+            members: [
+              {
+                name: "Spec",
+                kind: "type",
+                label: "Spec",
+                pluralLabel: "Specs",
+                count: 1,
+                issueCount,
+                implementors: [],
+                children: [],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const noScopes: Parameters<typeof useValidationSummaries>[0] = [];
+
+    function BriefingLike() {
+      const validation = useValidationSummaries(noScopes);
+      const { groups } = useDisplayGroups();
+
+      return (
+        <p data-testid="briefing">
+          {validation.health ?? "…"}:{groups?.[0]?.members[0]?.issueCount ?? "…"}
+        </p>
+      );
+    }
+
+    start({ briefing: BriefingLike });
+    await locate("tab-home", "n-1", { view: "briefing", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("stale:2");
+    expect(http.count("GET", "/api/v2/validate")).toBe(1);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(1);
+
+    // Suspend while validation completes without moving the content generation.
+    await host({ type: SUSPEND_MESSAGE });
+    health = "current_clean";
+    issueCount = 0;
+
+    // Resuming with the new validation generation refreshes both validation-backed reads.
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("current_clean:0");
+    expect(http.count("GET", "/api/v2/validate")).toBe(2);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(2);
+
+    // Resuming again at the same generation and validationGeneration performs no extra reads.
+    await host({ type: SUSPEND_MESSAGE });
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(http.count("GET", "/api/v2/validate")).toBe(2);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(2);
+  });
+
+  it("retries validation envelope and display groups when a resume refetch is cancelled by suspend", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let health = "stale";
+    let issueCount = 2;
+    let blockNextRefresh = false;
+
+    const hangUntilAborted = (signal: AbortSignal | null) =>
+      new Promise<Response>((_, reject) => {
+        const abort = () => reject(new DOMException("Aborted", "AbortError"));
+
+        if (signal?.aborted) abort();
+        else signal?.addEventListener("abort", abort, { once: true });
+      });
+
+    http.on("GET", "/api/v2/validate", (request) => {
+      if (blockNextRefresh) return hangUntilAborted(request.signal);
+
+      return jsonReply({
+        health,
+        generation: issueCount,
+        snapshot: { generation: issueCount },
+      });
+    });
+    http.on("GET", "/api/v1/display-groups", (request) => {
+      if (blockNextRefresh) return hangUntilAborted(request.signal);
+
+      return jsonReply({
+        groups: [
+          {
+            name: "Delivery",
+            members: [
+              {
+                name: "Spec",
+                kind: "type",
+                label: "Spec",
+                pluralLabel: "Specs",
+                count: 1,
+                issueCount,
+                implementors: [],
+                children: [],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    const noScopes: Parameters<typeof useValidationSummaries>[0] = [];
+
+    function BriefingLike() {
+      const validation = useValidationSummaries(noScopes);
+      const { groups } = useDisplayGroups();
+
+      return (
+        <p data-testid="briefing">
+          {validation.health ?? "…"}:{groups?.[0]?.members[0]?.issueCount ?? "…"}
+        </p>
+      );
+    }
+
+    start({ briefing: BriefingLike });
+    await locate("tab-home", "n-1", { view: "briefing", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("stale:2");
+    expect(http.count("GET", "/api/v2/validate")).toBe(1);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(1);
+
+    // Suspend while validation moves to V2, then resume and suspend again before the refetches finish.
+    await host({ type: SUSPEND_MESSAGE });
+    health = "current_clean";
+    issueCount = 0;
+    blockNextRefresh = true;
+
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(http.count("GET", "/api/v2/validate")).toBe(2);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(2);
+    expect(screen.getByTestId("briefing").textContent).toBe("stale:2");
+
+    // Leaving mid-refetch cancels both reads and reverts TanStack to the prior V1 data.
+    await host({ type: SUSPEND_MESSAGE });
+    blockNextRefresh = false;
+
+    // Returning at the same V2 must still refetch both queries instead of treating V2 as settled.
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("current_clean:0");
+    expect(http.count("GET", "/api/v2/validate")).toBe(3);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(3);
+
+    // Once settled at V2, resuming at V2 again performs no extra reads.
+    await host({ type: SUSPEND_MESSAGE });
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(http.count("GET", "/api/v2/validate")).toBe(3);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(3);
+  });
+
+  it("refreshes active content immediately despite validation bursts and catches up shown or resumed tabs without waiting for EVENT_COALESCE_MS", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let generationNow = "G0";
+    let validationNow = "V0";
+
+    http.on("POST", "/api/v1/graphql", () =>
+      jsonReply({
+        data: { label: generationNow },
+        extensions: { generation: generationNow, validationGeneration: validationNow },
+      }),
+    );
+
+    start({ a: () => <Reading label="a" />, b: () => <Reading label="b" /> });
+    await locate("tab-a", "n-a", { view: "a", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await locate("tab-b", "n-b", { view: "b" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await locate("tab-a", "n-a", { view: "a", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect([reads("a"), reads("b")]).toEqual([1, 1]);
+
+    // Committed edit arrives alongside a validation burst: active tab A refreshes immediately (< 150 ms),
+    // while hidden tab B stays idle.
+    generationNow = "G1";
+    await host({ type: VAULT_EVENT_MESSAGE, event: "node.changed", generation: "G1" });
+    validationNow = "V1";
+    await host({
+      type: VAULT_EVENT_MESSAGE,
+      event: "validation.invalidated",
+      generation: "G1",
+      validationGeneration: "V1",
+    });
+    await act(() => vi.advanceTimersByTimeAsync(20));
+
+    expect([reads("a"), reads("b")]).toEqual([2, 1]);
+    expect(screen.getByTestId("a").textContent).toBe("G1");
+
+    // Switching to behind hidden tab B catches it up immediately after commit (well before 150 ms).
+    await locate("tab-b", "n-b", { view: "b", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect([reads("a"), reads("b")]).toEqual([2, 2]);
+    expect(screen.getByTestId("b").textContent).toBe("G1");
+
+    // Switching back to up-to-date tab A issues no extra reads.
+    await locate("tab-a", "n-a", { view: "a", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect([reads("a"), reads("b")]).toEqual([2, 2]);
+
+    // Resuming a suspended frame with a new content generation and validation burst refreshes immediately.
+    await host({ type: SUSPEND_MESSAGE });
+    generationNow = "G2";
+    validationNow = "V2";
+    await host({ type: RESUME_MESSAGE, generation: "G2", validationGeneration: "V2" });
+    await host({
+      type: VAULT_EVENT_MESSAGE,
+      event: "validate.changed",
+      generation: "G2",
+      validationGeneration: "V3",
+    });
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect([reads("a"), reads("b")]).toEqual([3, 2]);
+    expect(screen.getByTestId("a").textContent).toBe("G2");
+  });
+
+  it("refreshes a stale cached shared query once a newly opened page's async module settles", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let generationNow = "G0";
+    let resolveDelayed: (module: ViewModule) => void = () => undefined;
+    const delayed = new Promise<ViewModule>((resolve) => (resolveDelayed = resolve));
+
+    http.on("POST", "/api/v1/graphql", () =>
+      jsonReply({ data: { label: generationNow }, extensions: { generation: generationNow } }),
+    );
+
+    start(
+      { a: () => <Reading label="shared" />, other: () => <Reading label="other" /> },
+      { delayed: () => delayed },
+    );
+    await locate("tab-a", "n-a", { view: "a", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(reads("shared")).toBe(1);
+
+    // Hide tab A (shared query now has no active observer) and advance generation to G1.
+    await locate("tab-other", "n-other", { view: "other" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    generationNow = "G1";
+    await host({ type: VAULT_EVENT_MESSAGE, event: "node.changed", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(reads("shared")).toBe(1);
+
+    // Open a tab whose module imports asynchronously and mounts the stale cached shared query.
+    await locate("tab-c", "n-c", { view: "delayed", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    await act(async () =>
+      resolveDelayed({ default: () => <Reading label="shared" testId="delayed-shared" /> }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect(reads("shared")).toBe(2);
+    expect(screen.getByTestId("delayed-shared").textContent).toBe("G1");
+  });
+
+  it("defers reactivating the prior tab when resuming directly onto a different tab", async () => {
+    // S3: Host posts RESUME_MESSAGE with destination tabId before LOCATION_MESSAGE arrives;
+    // previously active tab A must not refetch or abort while waiting for tab B's location.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let generationNow = "G0";
+    let aborted = 0;
+
+    http.on("POST", "/api/v1/graphql", (request) => {
+      request.signal?.addEventListener("abort", () => {
+        aborted += 1;
+      });
+
+      return jsonReply({
+        data: { label: generationNow },
+        extensions: { generation: generationNow },
+      });
+    });
+
+    start({ a: () => <Reading label="a" />, b: () => <Reading label="b" /> });
+    await locate("tab-a", "n-a", { view: "a", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await locate("tab-b", "n-b", { view: "b" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await locate("tab-a", "n-a", { view: "a", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect([reads("a"), reads("b")]).toEqual([1, 1]);
+
+    await host({ type: SUSPEND_MESSAGE });
+    generationNow = "G1";
+    await host({ type: RESUME_MESSAGE, tabId: "tab-b", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(20));
+
+    // Tab A stays suspended with zero reads and zero aborts until Tab B's location arrives.
+    expect([reads("a"), reads("b")]).toEqual([1, 1]);
+    expect(aborted).toBe(0);
+
+    await locate("tab-b", "n-b", { view: "b", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect([reads("a"), reads("b")]).toEqual([1, 2]);
+    expect(aborted).toBe(0);
+    expect(screen.getByTestId("b").textContent).toBe("G1");
+  });
+
+  it("refreshes a behind cached query when a nested React.lazy Suspense child mounts later", async () => {
+    // S4: Views like Explore load subviews through nested Suspense after the page commits.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let generationNow = "G0";
+    let resolveChild: (module: { default: () => ReactElement }) => void = () => undefined;
+
+    const LazyChild = lazy(
+      () =>
+        new Promise<{ default: () => ReactElement }>((resolve) => {
+          resolveChild = resolve;
+        }),
+    );
+
+    function ParentWithLazyChild() {
+      return (
+        <Suspense fallback={<p>loading child</p>}>
+          <LazyChild />
+        </Suspense>
+      );
+    }
+
+    http.on("POST", "/api/v1/graphql", () =>
+      jsonReply({ data: { label: generationNow }, extensions: { generation: generationNow } }),
+    );
+
+    start({
+      seed: () => <Reading label="lazy-shared" testId="seed-shared" />,
+      other: () => <Reading label="other" />,
+      explore: ParentWithLazyChild,
+    });
+
+    await locate("tab-seed", "n-seed", { view: "seed", generation: "G0" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(reads("lazy-shared")).toBe(1);
+
+    await locate("tab-other", "n-other", { view: "other" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    generationNow = "G1";
+    await host({ type: VAULT_EVENT_MESSAGE, event: "node.changed", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(reads("lazy-shared")).toBe(1);
+
+    // Mount Explore page first; its nested lazy child resolves later and reuses the stale cache entry.
+    await locate("tab-explore", "n-explore", { view: "explore", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(reads("lazy-shared")).toBe(1);
+
+    await act(async () =>
+      resolveChild({ default: () => <Reading label="lazy-shared" testId="lazy-child" /> }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect(reads("lazy-shared")).toBe(2);
+    expect(screen.getByTestId("lazy-child").textContent).toBe("G1");
   });
 });

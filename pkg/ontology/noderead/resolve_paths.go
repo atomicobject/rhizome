@@ -108,6 +108,64 @@ func explicitResolveTarget(input string, target string) (parsedResolveTarget, bo
 	}, true
 }
 
+func (c *SharedNotePathCache) get(ctx context.Context, build func(context.Context) (*obsidian.NotePathCache, error)) (*obsidian.NotePathCache, error) {
+	if c == nil {
+		return build(ctx)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		if c.cache != nil {
+			cache := c.cache
+			c.mu.Unlock()
+			return cache, nil
+		}
+		if wait := c.inflight; wait != nil {
+			c.mu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		wait := make(chan struct{})
+		c.inflight = wait
+		c.mu.Unlock()
+
+		cache, err := func() (*obsidian.NotePathCache, error) {
+			published := false
+			defer func() {
+				if !published {
+					c.mu.Lock()
+					c.inflight = nil
+					close(wait)
+					c.mu.Unlock()
+				}
+			}()
+			built, buildErr := build(ctx)
+			c.mu.Lock()
+			if buildErr == nil && ctx.Err() == nil && built != nil {
+				c.cache = built
+			}
+			c.inflight = nil
+			close(wait)
+			published = true
+			c.mu.Unlock()
+			return built, buildErr
+		}()
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return cache, nil
+	}
+}
+
 func (s *Scope) notePathCache(ctx context.Context) (*obsidian.NotePathCache, error) {
 	if s == nil || s.service == nil || (s.service.NoteReader == nil && s.service.Store == nil) {
 		return nil, nil
@@ -119,12 +177,20 @@ func (s *Scope) notePathCache(ctx context.Context) (*obsidian.NotePathCache, err
 		return cache, nil
 	}
 	generation := s.cacheGeneration
+	shared := s.opts.SharedNotePathCache
 	index, err := s.overlayIndexLocked(ctx)
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	cache, err := s.buildNotePathCache(ctx, index)
+	var cache *obsidian.NotePathCache
+	if index == nil && shared != nil {
+		cache, err = shared.get(ctx, func(ctx context.Context) (*obsidian.NotePathCache, error) {
+			return s.buildNotePathCache(ctx, nil)
+		})
+	} else {
+		cache, err = s.buildNotePathCache(ctx, index)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +217,14 @@ func (s *Scope) notePathCacheLocked(ctx context.Context) (*obsidian.NotePathCach
 	if err != nil {
 		return nil, err
 	}
-	cache, err := s.buildNotePathCache(ctx, index)
+	var cache *obsidian.NotePathCache
+	if index == nil && s.opts.SharedNotePathCache != nil {
+		cache, err = s.opts.SharedNotePathCache.get(ctx, func(ctx context.Context) (*obsidian.NotePathCache, error) {
+			return s.buildNotePathCache(ctx, nil)
+		})
+	} else {
+		cache, err = s.buildNotePathCache(ctx, index)
+	}
 	if err != nil {
 		return nil, err
 	}

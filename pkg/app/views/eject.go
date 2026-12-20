@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -86,6 +87,15 @@ func (s *Service) Eject(_ context.Context, id string) (EjectResult, error) {
 		return EjectResult{}, err
 	}
 	defer root.Close()
+	enclosing, err := hasEnclosingExperience(root, folder)
+	if err != nil {
+		return EjectResult{}, err
+	}
+	if enclosing {
+		files = slices.DeleteFunc(files, func(rel string) bool {
+			return path.Base(rel) == viewconfig.ExperienceFile
+		})
+	}
 	var conflicts []string
 	for _, rel := range files {
 		if _, err := root.Lstat(filepath.FromSlash(rel)); !errors.Is(err, fs.ErrNotExist) {
@@ -109,6 +119,45 @@ func (s *Service) Eject(_ context.Context, id string) (EjectResult, error) {
 		result.Written = append(result.Written, vaultViewPath(rel))
 	}
 	return result, nil
+}
+
+// hasEnclosingExperience reports whether an ancestor directory inside root
+// already declares a readable experience.yml. Skipping a bundled experience.yml
+// when ejecting underneath it preserves the repository's outer experience and
+// avoids a nested_experience validation issue. An unreadable enclosing manifest
+// returns an error instead of silently dropping the bundled manifest.
+func hasEnclosingExperience(root *os.Root, folder string) (bool, error) {
+	dir := path.Clean(folder)
+	if dir == "." || dir == "" {
+		return false, nil
+	}
+	for {
+		parent := path.Dir(dir)
+		candidate := viewconfig.ExperienceFile
+		if parent != "." {
+			candidate = path.Join(parent, viewconfig.ExperienceFile)
+		}
+		info, err := root.Stat(filepath.FromSlash(candidate))
+		if err == nil && !info.IsDir() {
+			file, openErr := root.Open(filepath.FromSlash(candidate))
+			if openErr != nil {
+				return false, fmt.Errorf("read enclosing %s: %w", vaultViewPath(candidate), openErr)
+			}
+			_, readErr := io.Copy(io.Discard, file)
+			_ = file.Close()
+			if readErr != nil {
+				return false, fmt.Errorf("read enclosing %s: %w", vaultViewPath(candidate), readErr)
+			}
+			return true, nil
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, fmt.Errorf("inspect enclosing %s: %w", vaultViewPath(candidate), err)
+		}
+		if parent == "." {
+			return false, nil
+		}
+		dir = parent
+	}
 }
 
 // developmentOnly reports whether a bundled file is a test or fixture, which

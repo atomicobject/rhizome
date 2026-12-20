@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-19
+last-verified: 2026-12-20
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -31,7 +31,7 @@ code-anchors:
 - Experience node navigation preserves the public GraphQL `structural` selector when normalizing host refs or forming node URLs. The shared global toolbar wraps its section navigation below 980px. Browser users can reach Appearance and Keyboard shortcuts through the section menu at every width. Desktop opens the same shortcuts dialog from Help.
 
 
-- Explorer's `/api/v1/graphs/folders` projects the same cached global graph into trimmed file nodes, first-seen undirected file pairs, and nested-type counts. It preserves maximum edge weight separately for note-code and other evidence. Folder placement and expansion stay client-owned; this projection does not introduce another identity resolver or graph cache.
+- Explorer's `/api/v1/graphs/folders` projects the same cached global graph into trimmed file nodes, first-seen undirected file pairs, and nested-type counts. It preserves maximum edge weight separately for note-code and other evidence. Folder placement and expansion stay client-owned; this projection does not introduce another identity resolver or graph cache. Passing `?notesOnly=true` serves the Notes sidebar `FilesPanel` directly from one atomic read-only SQLite snapshot (`NoteFolderPathsSnapshot`, checking ready metadata and acknowledged ownership reconciliation together) filtered by the active ignore matcher and live note-ownership policy (retaining the last verified ready snapshot during transient metadata rebuilds, answering 503 `INDEX_INITIALIZING` on cold unready, partial, or unreconciled indexes so stale un-tombstoned rows are never newly advertised, and falling back to an uncached notes-only graph only on legacy stores with zero `notes` rows and no pending reconciliation) under the separate `queryKeys.graph.noteFolders` key, without loading code files or edges or disturbing Explorer's cached global graph.
 
 - `pkg/app/graphpresentation` owns graph DTOs and shared pure projection/collapse mechanisms. CLI and HTTP retain their own module, language, ordering and enrichment policy. Browser note-target parsing is shared in `web/src/lib/noteTarget.ts`; synchronous first-paint appearance is generated from the shared theme/settings definitions.
 - Linux Desktop reads the active Omarchy palette. `web/src/lib/desktopTheme.ts` applies it at first paint and on theme commands. Kit frames mirror the host’s palette along with its theme and appearance. Standalone browser sessions keep their own preset choices.
@@ -46,6 +46,7 @@ code-anchors:
 
 - Typed node and relation reads use request-scoped `noderead` services. GraphQL uses the shared application query engine and recipe registry. Use bounded count and summary reads. Collection headers and configured field metadata request `?notes=none` through `useOntologyTypeMetadataQuery`. Overview needs full notes for statistics. Both staged query keys share the `queryKeys.ontology.type` invalidation prefix.
 - Ontology summary HTTP reads (`/api/v1/ontology/summary`, `/api/v1/ontology/types`, and `/api/v1/display-groups`) reuse current summaries through the shared `readCache` (`ontology_summary_read_cache.go`) keyed on `IndexGeneration`, full `schemaHash`, and the active store handle, after checking `IndexReady()` and aligned metadata/schema readiness (`Store.OntologySummarySnapshotReady`). Rebuilding, error, schema-less, query-schema-failed, write-open, or unaligned/unstable responses bypass the cache and are never stored.
+- Ontology type lists (`/api/v1/ontology/types/{t}`) hydrate rows without note properties, fully hydrating only rows whose identity status has no indexed or projected value. They read every requested assessment row in one batch, as before, but while materialized flags are current they decode `assessment_json` only for rows whose stored `has_issues` is set and those notes' fix targets (decoded from the same read when listed), so a corrupt row on another healthy note does not fail the list; publication evidence already rejects flag and JSON disagreement. Stale or unready materialization decodes every requested row.
 - Readiness follows the selected provider and complete publication proof. Raw-only exact reads may use their admitted immutable provider-current fact bundle. Broad, fragmented, workspace, relation, and semantic reads wait for their required publication. Old ready flags alone do not certify current data.
 - Server construction validates and retains the explicit metadata runtime. Every read scope receives that runtime so root capabilities follow the provider, including non-Markdown formats. Missing dependencies produce structured errors or retryable readiness responses.
 - The legacy node snapshot cache parses Markdown. Registered non-Markdown sources bypass it through the provider-aware read scope, including workspaces returned by a metadata commit; their format, title, and source revision must agree.

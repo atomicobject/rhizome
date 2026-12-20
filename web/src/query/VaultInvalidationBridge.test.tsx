@@ -2,6 +2,7 @@ import {
   InfiniteQueryObserver,
   QueryClient,
   QueryClientProvider,
+  useQuery,
   type QueryKey,
 } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react";
@@ -228,6 +229,58 @@ describe("VaultInvalidationBridge", () => {
     act(() => reopened.open());
     expect(isInvalidated(client, queryKeys.ontology.summary())).toBe(true);
     expect(isInvalidated(client, globalGraphKey)).toBe(true);
+  });
+
+  it("cancels an in-flight initial recent read on index.changed and fetches the updated titles", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const recentKey = queryKeys.ontology.recent(100);
+    let resolveFirst: (value: { notes: { title: string }[] }) => void = () => {};
+
+    let firstSignal: AbortSignal | undefined;
+    let calls = 0;
+
+    function RecentReader() {
+      const recent = useQuery({
+        queryKey: recentKey,
+        queryFn: ({ signal }) => {
+          calls += 1;
+
+          if (calls === 1) {
+            firstSignal = signal;
+
+            return new Promise<{ notes: { title: string }[] }>((resolve) => {
+              resolveFirst = resolve;
+            });
+          }
+
+          return Promise.resolve({ notes: [{ title: "Fresh Headline" }] });
+        },
+      });
+
+      return <div>{recent.data?.notes[0]?.title ?? "loading"}</div>;
+    }
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <VaultInvalidationBridge />
+        <RecentReader />
+      </QueryClientProvider>,
+    );
+
+    try {
+      const source = FakeEventSource.instances[0];
+      await waitFor(() => expect(firstSignal).toBeDefined());
+      act(() => source.emit("", "index.changed"));
+
+      expect(firstSignal?.aborted).toBe(true);
+      resolveFirst({ notes: [{ title: "Old Headline" }] });
+      await waitFor(() => expect(view.container).toHaveTextContent("Fresh Headline"));
+      expect(calls).toBe(2);
+    } finally {
+      resolveFirst({ notes: [{ title: "Old Headline" }] });
+      view.unmount();
+      client.clear();
+    }
   });
 });
 

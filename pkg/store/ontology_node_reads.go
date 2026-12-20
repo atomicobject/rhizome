@@ -48,7 +48,11 @@ func (s *Store) OntologyNodesByIDs(ctx context.Context, nodeIDs []string) (map[s
 
 // AllOntologyNodes returns every persisted ontology-node owner.
 func (s *Store) AllOntologyNodes(ctx context.Context) ([]readmodel.NodeRow, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return allOntologyNodesQuery(ctx, s.db)
+}
+
+func allOntologyNodesQuery(ctx context.Context, q sqlQueryer) ([]readmodel.NodeRow, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT node_id, note_path, node_ref_json, node_kind, type_name, parent_node_id,
 			parent_type_name, title, source_locator, fragment, block_id, display_label,
 			locator_status, start_byte, end_byte, structural_fingerprint, relocation_fingerprint, schema_hash, updated_at, record_identity_json

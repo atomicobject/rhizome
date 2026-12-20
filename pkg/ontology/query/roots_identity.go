@@ -5,27 +5,61 @@ import (
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"io/fs"
 	"sort"
 	"strings"
 )
 
-func (e *executor) rootNote(ctx context.Context, rawPath string) (*noteRecord, error) {
-	notePath, err := normalizeNotePath(e.loaders.vaultPaths, rawPath)
-	if err != nil {
-		return nil, err
+func (e *executor) storedNotePath(ctx context.Context, notePath string) (string, error) {
+	if cached, ok := e.prefetchedStoredPaths[notePath]; ok {
+		return cached, nil
 	}
 	stored, err := e.loaders.scope.StoredNotePaths(ctx, []string{notePath})
 	if err != nil {
+		return "", err
+	}
+	return stored[0], nil
+}
+
+func (e *executor) normalizedNotePath(rawPath string) (string, error) {
+	if e.deferNodeRootReads {
+		if cached, ok := e.normalizedNotePaths[rawPath]; ok {
+			return cached, nil
+		}
+	}
+	notePath, err := normalizeNotePath(e.loaders.vaultPaths, rawPath)
+	if err != nil {
+		return "", err
+	}
+	if e.deferNodeRootReads {
+		if e.normalizedNotePaths == nil {
+			e.normalizedNotePaths = make(map[string]string)
+		}
+		e.normalizedNotePaths[rawPath] = notePath
+	}
+	return notePath, nil
+}
+
+func (e *executor) rootNote(ctx context.Context, rawPath string) (*noteRecord, error) {
+	return e.rootNoteWithFields(ctx, rawPath, nil)
+}
+
+func (e *executor) rootNoteWithFields(ctx context.Context, rawPath string, needs *noderead.NoteHydrateFields) (*noteRecord, error) {
+	notePath, err := e.normalizedNotePath(rawPath)
+	if err != nil {
 		return nil, err
 	}
-	notePath = stored[0]
+	notePath, err = e.storedNotePath(ctx, notePath)
+	if err != nil {
+		return nil, err
+	}
 	row, ok, err := e.resolvedType(ctx, notePath)
 	if err != nil {
 		return nil, err
 	}
-	record, err := e.loaders.noteByPath(ctx, notePath)
+	record, err := e.loaders.noteByPathWithFields(ctx, notePath, needs)
 	if err != nil || record == nil {
 		return nil, err
 	}
@@ -71,6 +105,10 @@ func (e *executor) rootNoteFromArgs(ctx context.Context, args map[string]any) (*
 }
 
 func (e *executor) rootNode(ctx context.Context, input string) (*resolvedNode, error) {
+	return e.rootNodeWithFields(ctx, input, nil)
+}
+
+func (e *executor) rootNodeWithFields(ctx context.Context, input string, fields *noderead.NoteHydrateFields) (*resolvedNode, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
 		return nil, fmt.Errorf("node ref is required")
@@ -89,13 +127,13 @@ func (e *executor) rootNode(ctx context.Context, input string) (*resolvedNode, e
 		return nil, nil
 	}
 	if !isCodeNodeKind(ref.Kind) {
-		stored, err := e.loaders.scope.StoredNotePaths(ctx, []string{ref.NotePath})
+		stored, err := e.storedNotePath(ctx, ref.NotePath)
 		if err != nil {
 			return nil, err
 		}
-		ref.NotePath = stored[0]
+		ref.NotePath = stored
 	}
-	node, err := e.rootNodeFromRef(ctx, ref)
+	node, err := e.rootNodeFromRefWithFields(ctx, ref, fields)
 	if err == nil && node != nil && node.Code == nil && e.noteSourceDeleted(ref.NotePath) {
 		return nil, nil
 	}
@@ -107,7 +145,7 @@ func (e *executor) rootNode(ctx context.Context, input string) (*resolvedNode, e
 	}
 	codeRef := ref
 	codeRef.Kind = "CODE_FILE"
-	code, err := e.rootNodeFromRef(ctx, codeRef)
+	code, err := e.rootNodeFromRefWithFields(ctx, codeRef, fields)
 	if err != nil || code == nil {
 		return code, err
 	}
@@ -166,8 +204,12 @@ func (e *executor) resolveNodeRefString(ctx context.Context, input string) (onto
 }
 
 func (e *executor) rootNodeFromRef(ctx context.Context, ref ontology.NodeRef) (*resolvedNode, error) {
+	return e.rootNodeFromRefWithFields(ctx, ref, nil)
+}
+
+func (e *executor) rootNodeFromRefWithFields(ctx context.Context, ref ontology.NodeRef, fields *noderead.NoteHydrateFields) (*resolvedNode, error) {
 	if ref.Structural != "" && ref.Fragment == "" && ref.NodeID == "" {
-		note, err := e.rootNote(ctx, ref.NotePath)
+		note, err := e.rootNoteWithFields(ctx, ref.NotePath, fields)
 		if err != nil || note == nil {
 			return nil, err
 		}
@@ -184,12 +226,19 @@ func (e *executor) rootNodeFromRef(ctx context.Context, ref ontology.NodeRef) (*
 	switch ref.Kind {
 	case "", ontology.NodeKindNote:
 		if ref.Fragment != "" || ref.NodeID != "" || ref.Structural != "" {
-			section, err := e.rootSection(ctx, ref)
+			sectionRef := ref
+			if sectionRef.Structural != "" && sectionRef.Fragment == "" && sectionRef.NodeID == "" {
+				sectionRef.Kind = ontology.NodeKindSection
+			}
+			section, err := e.rootSection(ctx, sectionRef)
 			if err != nil || section != nil {
 				return &resolvedNode{Section: section}, err
 			}
+			if ref.Structural != "" {
+				return nil, nil
+			}
 		}
-		record, err := e.rootNote(ctx, ref.NotePath)
+		record, err := e.rootNoteWithFields(ctx, ref.NotePath, fields)
 		if err != nil || record == nil {
 			return nil, err
 		}

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { WorkspaceNode } from "../../api/types";
 import { ChildSectionRouter } from "./ChildSectionRouter";
 import { CollectionView } from "./CollectionView";
@@ -50,7 +51,7 @@ type Props = {
  * reaches back into `BodyWalker` for the nested child, producing the full
  * tree from a flat-list-per-node graph.
  */
-export function BodyWalker({ node, context }: Props) {
+export const BodyWalker = memo(function BodyWalker({ node, context }: Props) {
   const blocks = (node.body || []).filter((block) => block.kind !== "inline_field");
 
   if (blocks.length === 0) return null;
@@ -73,7 +74,7 @@ export function BodyWalker({ node, context }: Props) {
       })}
     </>
   );
-}
+});
 
 function bodyBlockKey(
   node: WorkspaceNode,

@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { queryKeys } from "../api/queryKeys";
 import type { FolderOverview, GraphNode } from "../api/types";
 import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
@@ -130,5 +131,27 @@ describe("the Files panel", () => {
 
     expect(window.location.pathname).toBe("/notes/types/Spec");
     expect(new URLSearchParams(window.location.search).get("note")).toBe("readme.md");
+  });
+
+  it("fetches notesOnly folder data under a cache key separate from Explorer", async () => {
+    const rendered = render(<FilesPanel notePath={null} />);
+    await screen.findByRole("navigation", { name: "Files" });
+
+    const requests = http.requests("GET", "/api/v1/graphs/folders");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query.get("notesOnly")).toBe("true");
+    expect(rendered.queryClient.getQueryData(queryKeys.graph.noteFolders())).toEqual(overview);
+    expect(rendered.queryClient.getQueryData(queryKeys.graph.folders())).toBeUndefined();
+  });
+
+  it("renders a provided FolderOverview without calling the local API", async () => {
+    render(<FilesPanel notePath="docs/specs/alpha.md" graph={overview} />);
+    const tree = await screen.findByRole("navigation", { name: "Files" });
+
+    expect(within(tree).getByRole("button", { name: "alpha.md" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(http.count("GET", "/api/v1/graphs/folders")).toBe(0);
   });
 });

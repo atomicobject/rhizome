@@ -174,18 +174,6 @@ export function recentNotes(notes: readonly OntologyNoteListItem[] | undefined):
   });
 }
 
-/** Recent notes with the readable titles the index resolved, where the list only had a file name. */
-export function withTitles(
-  notes: readonly RecentNote[],
-  titles: ReadonlyMap<string, { title: string }>,
-): RecentNote[] {
-  return notes.map((note) => {
-    const title = titles.get(note.path)?.title;
-
-    return title && title !== note.title ? { ...note, title } : note;
-  });
-}
-
 /** A path's top-level folder, or "" for a note at the vault root. */
 export const topFolder = (path: string) =>
   path.includes("/") ? path.slice(0, path.indexOf("/")) : "";

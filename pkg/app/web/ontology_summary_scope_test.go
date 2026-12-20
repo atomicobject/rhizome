@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -123,6 +125,83 @@ func TestOntologySummary_CorruptAssessmentRowStaysInventoryReadable(t *testing.T
 
 	_, err = srv.ontologyType(ctx, pseudoTypeAll, nil)
 	require.Error(t, err)
+}
+
+// Type lists decode assessments only for notes flagged with issues (and their
+// fix targets), so a corrupt row on a healthy note no longer fails the list.
+func TestOntologyType_CorruptHealthyAssessmentRowStaysListable(t *testing.T) {
+	t.Parallel()
+	srv := newSummaryParityFixture(t)
+	ctx := context.Background()
+
+	const healthy = "loose.md" // spec.md is healthy but a fix target, so it still decodes
+	before, err := srv.ontologyType(ctx, pseudoTypeAll, nil)
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(before.Notes, func(note OntologyNoteListItem) bool {
+		return note.Path == healthy && !note.HasIssues
+	}))
+	result, err := srv.runtime.Intel().DB().ExecContext(ctx, `UPDATE ontology_note_assessments SET assessment_json = '{' WHERE note_path = ?`, healthy)
+	require.NoError(t, err)
+	rows, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+
+	after, err := srv.ontologyType(ctx, pseudoTypeAll, nil)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+// An issue published after the list read its cached flags still appears,
+// because issue assessments are filtered on the stored flag when decoded.
+func TestOntologyType_IssuePublishedMidRequestStillListed(t *testing.T) {
+	t.Parallel()
+	srv := newSummaryParityFixture(t)
+	ctx := context.Background()
+
+	schema, scope, result, err := srv.readOntologyType(ctx, pseudoTypeAll, nil, false)
+	require.NoError(t, err)
+	_, err = srv.runtime.Intel().DB().ExecContext(ctx, `UPDATE ontology_note_assessments
+		SET has_issues = 1, assessment_json = (SELECT assessment_json FROM ontology_note_assessments WHERE note_path = ?)
+		WHERE note_path = ?`, "specs/200-broken/spec.md", "loose.md")
+	require.NoError(t, err)
+
+	resp, err := srv.enrichOntologyType(ctx, pseudoTypeAll, schema, scope, result, false)
+	require.NoError(t, err)
+	idx := slices.IndexFunc(resp.Notes, func(note OntologyNoteListItem) bool { return note.Path == "loose.md" })
+	require.GreaterOrEqual(t, idx, 0)
+	require.True(t, resp.Notes[idx].HasIssues)
+	require.NotEmpty(t, resp.Notes[idx].Issues)
+}
+
+// Healthy listed notes are read in the same batch as issue notes and decoded
+// later only as fix targets, so a publication in between cannot mix states.
+func TestOntologyType_FixTargetsDecodeFromIssueBatch(t *testing.T) {
+	t.Parallel()
+	srv := newSummaryParityFixture(t)
+	ctx := context.Background()
+	const research, spec = "specs/100-demo/research.md", "specs/100-demo/spec.md"
+
+	_, scope, _, err := srv.readOntologyType(ctx, pseudoTypeAll, nil, false)
+	require.NoError(t, err)
+	issues, err := scope.CurrentIssueAssessmentsByPaths(ctx, []string{research, spec})
+	require.NoError(t, err)
+	require.Contains(t, issues, research)
+	require.NotContains(t, issues, spec)
+
+	_, err = srv.runtime.Intel().DB().ExecContext(ctx, `UPDATE ontology_note_assessments
+		SET has_issues = 1, assessment_json = (SELECT assessment_json FROM ontology_note_assessments WHERE note_path = ?)
+		WHERE note_path = ?`, "specs/200-broken/spec.md", spec)
+	require.NoError(t, err)
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = scope.AssessmentsByPaths(canceled, []string{spec})
+	require.ErrorIs(t, err, context.Canceled, "a canceled read must not cache the deferred row")
+
+	targets, err := scope.AssessmentsByPaths(ctx, []string{spec})
+	require.NoError(t, err)
+	require.Contains(t, targets, spec)
+	require.False(t, ontology.AssessmentHasIssues(targets[spec]))
 }
 
 // An ownership transition clears the published metadata state until the

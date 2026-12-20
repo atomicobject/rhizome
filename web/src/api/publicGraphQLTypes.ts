@@ -47,7 +47,7 @@ export type PublicGraphQLResult<TData> = {
   extensions?: PublicGraphQLExtensions;
 };
 
-type PublicNodeLocator = {
+export type PublicNodeLocator = {
   ref?: PublicNodeRef | null;
   kind?: string | null;
   sourceLocator: string;
@@ -348,6 +348,32 @@ export type PublicNodeWorkspaceProjection = {
     structure: boolean;
     relations: boolean;
   };
+};
+
+export type PublicNodeIdentityNode = {
+  ref: PublicNodeRef;
+  nodeId: string;
+  nodeKind: string;
+  path: string;
+  title: string;
+  resolvedType?: string | null;
+  locator?: PublicNodeLocator | null;
+  workspace?: {
+    capabilities?: PublicNodeWorkspaceProjection["capabilities"] | null;
+  } | null;
+};
+
+export type PublicNodeIdentityNote = {
+  ref: PublicNodeRef;
+  title: string;
+  resolvedType?: string | null;
+  format?: string | null;
+  sourceCapabilities?: string[] | null;
+};
+
+export type PublicNodeIdentityData = {
+  node?: PublicNodeIdentityNode | null;
+  note?: PublicNodeIdentityNote | null;
 };
 
 export type PublicNodeDetailData = {

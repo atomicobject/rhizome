@@ -136,6 +136,18 @@ func (s *Scope) embeddedRecordsFromCatalog(ctx context.Context, refs []ontology.
 		}
 	}
 	if len(locators) > 0 {
+		remainingLocators := make([]string, 0, len(locators))
+		for _, locator := range locators {
+			if ref, wanted := refByLocator[locator]; wanted {
+				if _, alreadyFound := rows[RefIdentityKey(ref)]; alreadyFound {
+					continue
+				}
+			}
+			remainingLocators = append(remainingLocators, locator)
+		}
+		locators = remainingLocators
+	}
+	if len(locators) > 0 {
 		byLocator, err := catalogStore.OntologyNodesBySourceLocators(ctx, locators)
 		if err != nil {
 			return nil, nil, err

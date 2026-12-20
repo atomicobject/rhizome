@@ -17,7 +17,14 @@ func hydrateRelationValueTitles(ctx context.Context, scope *noderead.Scope, rows
 	if len(refs) == 0 {
 		return rows, nil
 	}
-	targets, err := scope.Hydrate(ctx, refs, noderead.HydrateOptions{Profile: noderead.HydrateSummary})
+	targets, err := scope.Hydrate(ctx, refs, noderead.HydrateOptions{
+		Profile: noderead.HydrateSummary,
+		NoteFields: &noderead.NoteHydrateFields{
+			NeedMetadata:  true,
+			NeedTypes:     true,
+			NeedTitleRole: true,
+		},
+	})
 	if err != nil {
 		return rows, err
 	}
@@ -31,7 +38,14 @@ func hydrateGroupAndFacetTitles(ctx context.Context, scope *noderead.Scope, rows
 	if len(refs) == 0 {
 		return rows, filtered, nil
 	}
-	targets, err := scope.Hydrate(ctx, refs, noderead.HydrateOptions{Profile: noderead.HydrateSummary})
+	targets, err := scope.Hydrate(ctx, refs, noderead.HydrateOptions{
+		Profile: noderead.HydrateSummary,
+		NoteFields: &noderead.NoteHydrateFields{
+			NeedMetadata:  true,
+			NeedTypes:     true,
+			NeedTitleRole: true,
+		},
+	})
 	if err != nil {
 		return rows, filtered, err
 	}
@@ -187,7 +201,15 @@ func resolveRawRelationValues(ctx context.Context, scope *noderead.Scope, schema
 	if len(pending) == 0 {
 		return result, nil
 	}
-	indexed, err := scope.IndexedRecordFieldValues(ctx, raw)
+	fieldSet := make(map[string]struct{}, 4)
+	linkFields := make([]string, 0, 4)
+	for _, value := range pending {
+		if _, ok := fieldSet[value.field]; !ok {
+			fieldSet[value.field] = struct{}{}
+			linkFields = append(linkFields, value.field)
+		}
+	}
+	indexed, err := scope.IndexedRecordFieldValuesForFields(ctx, raw, linkFields)
 	if err != nil {
 		return result, err
 	}

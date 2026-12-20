@@ -12,6 +12,7 @@ import {
   CITED_WARNING_QUERY,
   PUBLIC_LOCAL_GRAPH_QUERY,
   PUBLIC_NODE_DETAIL_QUERY,
+  PUBLIC_NODE_IDENTITY_QUERY,
 } from "./operations";
 
 const publicSchema = buildSchema(
@@ -26,6 +27,7 @@ const publicSchema = buildSchema(
 
 describe("public GraphQL operations", () => {
   it.each([
+    ["node identity", PUBLIC_NODE_IDENTITY_QUERY],
     ["node detail", PUBLIC_NODE_DETAIL_QUERY],
     ["local graph", PUBLIC_LOCAL_GRAPH_QUERY],
     ["explorer default", GRAPHQL_EXPLORER_QUERY],
@@ -38,6 +40,18 @@ describe("public GraphQL operations", () => {
   });
 
   it.each([
+    [
+      PUBLIC_NODE_IDENTITY_QUERY,
+      [
+        "node.ref",
+        "node.nodeKind",
+        "node.resolvedType",
+        "node.locator",
+        "node.workspace.capabilities.readOnlyReason",
+        "note.format",
+        "note.sourceCapabilities",
+      ],
+    ],
     [
       PUBLIC_NODE_DETAIL_QUERY,
       [
@@ -55,6 +69,23 @@ describe("public GraphQL operations", () => {
     const selectedPaths = fieldPaths(parse(query));
 
     for (const requiredPath of requiredPaths) expect(selectedPaths).toContain(requiredPath);
+  });
+
+  it("keeps node identity free of heavy workspace body, field, and graph selections", () => {
+    const selectedPaths = fieldPaths(parse(PUBLIC_NODE_IDENTITY_QUERY));
+
+    for (const heavyPath of [
+      "node.workspace.bodies",
+      "node.workspace.fields",
+      "node.workspace.collections",
+      "node.workspace.structure",
+      "node.workspace.relationGroups",
+      "node.workspace.assessment",
+      "node.workspace.sourceRevision",
+      "node.localGraph",
+    ]) {
+      expect(selectedPaths).not.toContain(heavyPath);
+    }
   });
 
   it("keeps the explorer default on bounded validation and notes roots", () => {

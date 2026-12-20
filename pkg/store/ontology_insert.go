@@ -51,26 +51,16 @@ func insertOntologyAssessments(ctx context.Context, tx *sql.Tx, rows []OntologyN
 }
 
 func insertOntologyEdges(ctx context.Context, tx *sql.Tx, rows []OntologyEdgeRow) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	stmt, err := tx.PrepareContext(ctx, `
+	_, err := execRowsInValuesBatches(ctx, tx, `
 		INSERT OR REPLACE INTO ontology_edges (src_path, src_node_id, relation_name, dst_path, dst_node_id, dst_type, provenance, structural, schema_hash, updated_at, occurrences_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for _, row := range rows {
+		VALUES
+	`, rows, 11, "", func(row OntologyEdgeRow) []any {
 		if strings.TrimSpace(row.SrcPath) == "" || strings.TrimSpace(row.RelationName) == "" || strings.TrimSpace(row.DstPath) == "" {
-			continue
+			return nil
 		}
-		if _, err := stmt.ExecContext(ctx, row.SrcPath, row.SrcNodeID, row.RelationName, row.DstPath, row.DstNodeID, row.DstType, row.Provenance, boolToInt(row.Structural), row.SchemaHash, row.UpdatedAt, row.OccurrencesJSON); err != nil {
-			return err
-		}
-	}
-	return nil
+		return []any{row.SrcPath, row.SrcNodeID, row.RelationName, row.DstPath, row.DstNodeID, row.DstType, row.Provenance, boolToInt(row.Structural), row.SchemaHash, row.UpdatedAt, row.OccurrencesJSON}
+	})
+	return err
 }
 
 func insertOntologyTypePolicies(ctx context.Context, tx *sql.Tx, rows []OntologyTypePolicyRow) error {

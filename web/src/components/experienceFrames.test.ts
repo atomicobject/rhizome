@@ -366,7 +366,7 @@ describe("ExperienceFrames", () => {
     // The same session is not sent again on resume.
     frames.show(showing(), null);
     expect(sent.slice(count).map((each) => each.type)).toEqual([RESUME_MESSAGE]);
-    expect(sent.at(-1)).toEqual({ type: RESUME_MESSAGE, generation: "g2" });
+    expect(sent.at(-1)).toEqual({ type: RESUME_MESSAGE, tabId: "home", generation: "g2" });
 
     frames.hide("home");
     await vi.advanceTimersByTimeAsync(SUSPEND_GRACE_MS);
@@ -392,6 +392,40 @@ describe("ExperienceFrames", () => {
       generation: "g2",
       validationGeneration: "v5",
     });
+  });
+
+  it("names the destination tab on cross-tab resume and still posts location if switched back early", async () => {
+    const { frames, frame, from, lastLocation } = harness();
+    frames.show(showing(), null);
+    await vi.advanceTimersByTimeAsync(0);
+    from("exp_kb", { type: FRAME_READY_MESSAGE });
+    from("exp_kb", { ...lastLocation("exp_kb"), type: LOCATION_ACCEPTED_MESSAGE });
+
+    frames.hide("home");
+    await vi.advanceTimersByTimeAsync(SUSPEND_GRACE_MS);
+    frames.vaultEvent({ event: "index.changed", data: JSON.stringify({ generation: "g2" }) });
+
+    const sent = frame("exp_kb")!.sent;
+    const beforeCross = sent.length;
+    frames.show(
+      showing({
+        tabId: "note:a.md",
+        viewId: "record",
+        context: { kind: "node", type: "Spec", ref: { notePath: "a.md", kind: "NOTE" } },
+      }),
+      null,
+    );
+    expect(sent[beforeCross]).toEqual({
+      type: RESUME_MESSAGE,
+      tabId: "note:a.md",
+      generation: "g2",
+    });
+
+    // Switching back to home before note:a.md's invocation resolves must still post LOCATION_MESSAGE.
+    frames.show(showing(), null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.slice(beforeCross).map((each) => each.type)).toContain(LOCATION_MESSAGE);
+    expect(lastLocation("exp_kb").tabId).toBe("home");
   });
 
   it(`keeps at most ${RETAINED_FRAMES} suspended frames, evicting the least recently shown`, async () => {
@@ -655,6 +689,18 @@ describe("ExperienceFrames", () => {
       data: JSON.stringify({ data: { folder: "exp_kb/kb.home" } }),
     });
     expect(frame("exp_kb")!.view.id).not.toBe(id);
+  });
+
+  it("updates the reused frame's accessible title when switching to another view", async () => {
+    const { frames, frame, from } = harness();
+    frames.show(showing({ viewId: "group.briefing", viewName: "Briefing" }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    from("exp_kb", { type: FRAME_READY_MESSAGE });
+    expect(frame("exp_kb")!.view.title).toBe("Briefing");
+
+    frames.show(showing({ viewId: "group.trace", viewName: "Trace" }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frame("exp_kb")!.view.title).toBe("Trace");
   });
 });
 

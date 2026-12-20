@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
@@ -11,6 +12,186 @@ import (
 )
 
 const identifierCandidateBatchSize = 64
+
+type preferredIdentifierType struct {
+	typeName string
+	field    *ontoschema.Field
+}
+
+// prefetchPreferredIdentifiers resolves a batch of non-explicit target
+// identifiers in chunked FieldOpIn plans against the committed store, caching
+// both misses and complete unsaturated hits with the exact per-type 2-match
+// cap and ordering of preferredIdentifierCandidates. Saturated chunks or active
+// edit-session overlays fall through untouched to per-value lookup.
+func (s *Scope) prefetchPreferredIdentifiers(ctx context.Context, rawValues []string) error {
+	if s == nil || s.service == nil || s.service.Schema == nil || s.service.Store == nil || len(rawValues) < 2 {
+		return nil
+	}
+	if s.hasOverlay() {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	seen := make(map[string]struct{}, len(rawValues))
+	missing := make([]string, 0, len(rawValues))
+	for _, raw := range rawValues {
+		norm := ontoschema.NormalizeIdentifierSemanticValue(raw)
+		if norm == "" {
+			continue
+		}
+		if _, cached := s.preferredIdentifiers[norm]; cached {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		missing = append(missing, norm)
+	}
+	if len(missing) < 2 {
+		return nil
+	}
+	typeNames := make([]string, 0, len(s.service.Schema.Types))
+	for name := range s.service.Schema.Types {
+		typeNames = append(typeNames, name)
+	}
+	sort.Strings(typeNames)
+	preferredTypes := make([]preferredIdentifierType, 0, len(typeNames))
+	for _, typeName := range typeNames {
+		noteType := s.service.Schema.Types[typeName]
+		if noteType == nil || (noteType.Role != ontoschema.TypeRoleNote && noteType.Role != ontoschema.TypeRoleEmbeddedNode) {
+			continue
+		}
+		if preferred := noteType.PreferredIdentifierField(); preferred != nil {
+			preferredTypes = append(preferredTypes, preferredIdentifierType{typeName: typeName, field: preferred})
+		}
+	}
+	if len(preferredTypes) == 0 {
+		for _, v := range missing {
+			s.preferredIdentifiers[v] = nil
+		}
+		return nil
+	}
+	const chunkSize = 100
+	for start := 0; start < len(missing); start += chunkSize {
+		end := min(start+chunkSize, len(missing))
+		chunk := missing[start:end]
+		refsByValue := make(map[string][]ontology.NodeRef)
+		seenRefByValue := make(map[string]map[string]bool)
+		chunkSaturated := false
+		rowLimit := min(len(chunk)*2+1, 256)
+		for _, pt := range preferredTypes {
+			operands := make([]readmodel.FieldValueRow, len(chunk))
+			keysByOperandNorm := make(map[string][]string, len(chunk))
+			for i, v := range chunk {
+				op := ontology.FieldValueRow(pt.field, v)
+				operands[i] = op
+				if op.ValueNorm != "" {
+					keysByOperandNorm[op.ValueNorm] = append(keysByOperandNorm[op.ValueNorm], v)
+				}
+			}
+			rows, err := s.service.Store.OntologyNodesByTypePlan(ctx, readmodel.NodeQueryPlan{
+				TypeNames:  []string{pt.typeName},
+				Predicates: []readmodel.FieldPredicate{{FieldName: pt.field.Name, Op: readmodel.FieldOpIn, Values: operands}},
+				Limit:      rowLimit,
+			})
+			if err != nil {
+				return fmt.Errorf("prefetch preferred identifiers for %s: %w", pt.typeName, err)
+			}
+			if len(rows) == 0 {
+				continue
+			}
+			if len(rows) >= rowLimit {
+				chunkSaturated = true
+				break
+			}
+			nodeIDs := make([]string, 0, len(rows))
+			for _, row := range rows {
+				if row.NodeID != "" {
+					nodeIDs = append(nodeIDs, row.NodeID)
+				}
+			}
+			if len(nodeIDs) < len(rows) {
+				chunkSaturated = true
+				break
+			}
+			fieldRows, err := s.service.Store.OntologyNodeFieldValuesByNodeIDs(ctx, nodeIDs, []string{pt.field.Name})
+			if err != nil {
+				return fmt.Errorf("prefetch preferred identifier values for %s: %w", pt.typeName, err)
+			}
+			valuesByNode := make(map[string][]string, len(rows))
+			seenNodeVal := make(map[string]bool, len(fieldRows))
+			for _, fv := range fieldRows {
+				if !strings.EqualFold(fv.FieldName, pt.field.Name) {
+					continue
+				}
+				if fv.SourcePresence == "null" || fv.ValueKind == "object" || fv.ValueKind == "array" {
+					continue
+				}
+				keys := keysByOperandNorm[fv.ValueNorm]
+				if len(keys) == 0 {
+					continue
+				}
+				for _, key := range keys {
+					pairKey := fv.NodeID + "\x00" + key
+					if seenNodeVal[pairKey] {
+						continue
+					}
+					seenNodeVal[pairKey] = true
+					valuesByNode[fv.NodeID] = append(valuesByNode[fv.NodeID], key)
+				}
+			}
+			// Preserve per-type row order and 2-match cap from preferredIdentifierCandidates.
+			perTypeMatches := make(map[string]int, len(rows))
+			for _, row := range rows {
+				matchedVals := valuesByNode[row.NodeID]
+				if len(matchedVals) == 0 {
+					chunkSaturated = true
+					break
+				}
+				ref := nodeRefFromCatalogRow(row)
+				if ref.Kind == ontology.NodeKindNote {
+					ref = ontology.NodeRef{NotePath: ref.NotePath, Kind: ontology.NodeKindNote, TypeName: ref.TypeName}
+				}
+				refKey := RefIdentityKey(ref)
+				for _, v := range matchedVals {
+					if perTypeMatches[v] >= 2 {
+						continue
+					}
+					perTypeMatches[v]++
+					seenRefs := seenRefByValue[v]
+					if seenRefs == nil {
+						seenRefs = make(map[string]bool, 2)
+						seenRefByValue[v] = seenRefs
+					}
+					if !seenRefs[refKey] {
+						seenRefs[refKey] = true
+						refsByValue[v] = append(refsByValue[v], ref)
+					}
+				}
+			}
+			if chunkSaturated {
+				break
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !chunkSaturated {
+			for _, v := range chunk {
+				refs := refsByValue[v]
+				if len(refs) > 1 {
+					sort.Slice(refs, func(i, j int) bool { return RefIdentityKey(refs[i]) < RefIdentityKey(refs[j]) })
+				}
+				s.preferredIdentifiers[v] = refs
+			}
+		}
+	}
+	return nil
+}
 
 // preferredIdentifierCandidates caches bounded field-equality lookups, including
 // misses. Two matches per type suffice to prove ambiguity without reading the

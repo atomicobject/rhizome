@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { customFrame, feedbackScreenshot, openGroup } from "./groupViewHelpers";
+import { bundledFrame, feedbackScreenshot, openGroup } from "./groupViewHelpers";
 import { chooseView, expectView } from "./workspaceView";
 
 test.use({ timezoneId: "America/Detroit", locale: "en-US" });
@@ -21,7 +21,7 @@ test("group Overview maps member types, lists members and outside notes, and swi
   await page.goto("/notes");
   await openGroup(page, "E2E Planning");
   await chooseView(page, "Overview");
-  const frame = customFrame(page);
+  const frame = bundledFrame(page);
 
   const map = frame.getByRole("region", { name: "Map" });
   await expect(map.getByRole("group", { name: "E2E Planning map" })).toBeVisible();
@@ -112,7 +112,7 @@ test("All notes opens on Home, which opens a group, and offers Briefing and Over
   await page.goto("/notes");
   await expectView(page, "Home");
   await chooseView(page, "Briefing");
-  const frame = customFrame(page);
+  const frame = bundledFrame(page);
 
   for (const name of ["Last validation", "Recently changed"])
     await expect(frame.getByRole("region", { name })).toBeVisible();
@@ -187,7 +187,7 @@ for (const { time, heading } of [
     await openGroup(page, "E2E Planning");
     await expectView(page, "Briefing");
 
-    const recent = customFrame(page).getByRole("region", { name: "Recent changes" });
+    const recent = bundledFrame(page).getByRole("region", { name: "Recent changes" });
     // One list on every scope: no day headings, the age in its own column.
     await expect(recent.getByRole("heading")).toHaveText(["Recent changes"]);
     // The heading also matches the outgoing All notes frame; wait for the group's one change.

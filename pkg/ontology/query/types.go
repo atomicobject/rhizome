@@ -176,6 +176,7 @@ func (p *PreparedQuery) selectedNotePaths(rawOnly bool) (notePaths []string, ok 
 		return nil, false
 	}
 	seenFragments := map[string]bool{}
+	seenPaths := map[string]struct{}{}
 	ok = true
 	var visit func(ast.SelectionSet)
 	visit = func(set ast.SelectionSet) {
@@ -213,7 +214,14 @@ func (p *PreparedQuery) selectedNotePaths(rawOnly bool) (notePaths []string, ok 
 					ok = false
 					continue
 				}
-				notePaths = append(notePaths, canonical.String())
+				pathStr := canonical.String()
+				if !rawOnly {
+					if _, dup := seenPaths[pathStr]; dup {
+						continue
+					}
+					seenPaths[pathStr] = struct{}{}
+				}
+				notePaths = append(notePaths, pathStr)
 			case *ast.InlineFragment:
 				visit(current.SelectionSet)
 			case *ast.FragmentSpread:
@@ -316,12 +324,6 @@ type Store interface {
 	OntologyGroupNodes(context.Context, readmodel.NodeQueryPlan) ([]semdb.OntologyGroupNode, []string, error)
 	OntologyGroupKeyValues(context.Context, []string, semdb.OntologyGroupKey) (map[string][]string, error)
 	OntologyGroupDateTimes(context.Context, []string, string) (map[string][]string, error)
-}
-
-type validationResultStore interface {
-	GetValidationStateSnapshot(context.Context) (semdb.ValidationStateSnapshot, error)
-	GetValidationDiagnosticsPage(context.Context, semdb.ValidationDiagnosticPageRequest) (semdb.ValidationDiagnosticPage, error)
-	GetValidationScopeSummaries(context.Context, semdb.ValidationScopeSummaryRequest) (semdb.ValidationScopeSummaryResponse, error)
 }
 
 type SemanticSearcher interface {

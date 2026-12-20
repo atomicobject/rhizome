@@ -607,47 +607,51 @@ func TestWorkingTreeWatcherTransitions(t *testing.T) {
 	h.commitFiles(map[string][]byte{".gitignore": []byte("*.tmp\n"), "a.md": []byte("v1\n")})
 	p := h.newPublisher(Options{WatchInterval: 20 * time.Millisecond})
 
-	var mu sync.Mutex
-	var seen []Observation
+	seen := make(chan string, 3)
 	p.OnObservation(func(obs Observation) {
-		mu.Lock()
-		seen = append(seen, obs)
-		mu.Unlock()
+		select {
+		case seen <- obs.Status:
+		case <-t.Context().Done():
+		}
 	})
+	waitForTransition := func(status string) Observation {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		obs, err := p.WaitForStatus(ctx, status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Observe wakes status waiters before the watcher dispatches callbacks.
+		for {
+			select {
+			case got := <-seen:
+				if got == status {
+					return obs
+				}
+			case <-ctx.Done():
+				t.Fatalf("missing watcher callback for %q", status)
+			}
+		}
+	}
 
 	tmpNote := filepath.Join(p.Tree(), "notes.tmp")
 	if err := os.WriteFile(tmpNote, []byte("local tmp\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	waitCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	obsDirty, err := p.WaitForStatus(waitCtx, StatusDirty)
-	cancel()
-	if err != nil || !slices.Contains(obsDirty.Reasons, "ignored") {
-		t.Fatalf("WaitForStatus(dirty) = (%+v, %v), want ignored", obsDirty, err)
+	if obs := waitForTransition(StatusDirty); !slices.Contains(obs.Reasons, "ignored") {
+		t.Fatalf("dirty reasons = %v, want ignored", obs.Reasons)
 	}
 
 	if err := os.Remove(tmpNote); err != nil {
 		t.Fatal(err)
 	}
-	waitCtx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
-	obsClean, err := p.WaitForStatus(waitCtx, StatusClean)
-	cancel()
-	if err != nil || len(obsClean.Reasons) != 0 {
-		t.Fatalf("WaitForStatus(clean) = (%+v, %v), want no reasons", obsClean, err)
+	if obs := waitForTransition(StatusClean); len(obs.Reasons) != 0 {
+		t.Fatalf("clean reasons = %v, want no reasons", obs.Reasons)
 	}
 
 	h.rewriteBranch(map[string][]byte{"a.md": []byte("rewritten\n")})
-	waitCtx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
-	obsDiv, err := p.WaitForStatus(waitCtx, StatusDiverged)
-	cancel()
-	if err != nil || !slices.Contains(obsDiv.Reasons, "rewritten") {
-		t.Fatalf("WaitForStatus(diverged) = (%+v, %v), want rewritten", obsDiv, err)
-	}
-
-	mu.Lock()
-	count := len(seen)
-	mu.Unlock()
-	if count < 3 {
-		t.Fatalf("expected >= 3 watcher callbacks, got %d", count)
+	if obs := waitForTransition(StatusDiverged); !slices.Contains(obs.Reasons, "rewritten") {
+		t.Fatalf("diverged reasons = %v, want rewritten", obs.Reasons)
 	}
 }

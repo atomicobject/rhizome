@@ -28,17 +28,17 @@ func SectionSelectionReadsIndexOnly(schema *ontoschema.Schema, doc *ast.QueryDoc
 	if parentName == "" {
 		return false
 	}
-	return sectionFieldReadsIndexOnlyForType(schema, fragments, nil, parentName, field, map[string]bool{})
+	return sectionFieldReadsIndexOnlyForType(schema, fragments, parentName, field, map[string]bool{})
 }
 
 func (e *executor) sectionFieldReadsIndexOnly(parentTypeName string, field *ast.Field) bool {
 	if e == nil || e.schema == nil || field == nil {
 		return false
 	}
-	return sectionFieldReadsIndexOnlyForType(e.schema, e.fragments, nil, parentTypeName, field, map[string]bool{})
+	return sectionFieldReadsIndexOnlyForType(e.schema, e.fragments, parentTypeName, field, map[string]bool{})
 }
 
-func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, rootNoteType *ontoschema.NoteType, parentTypeName string, field *ast.Field, visitedTypes map[string]bool) bool {
+func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, parentTypeName string, field *ast.Field, visitedTypes map[string]bool) bool {
 	if schema == nil || field == nil {
 		return false
 	}
@@ -53,7 +53,7 @@ func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.
 			continue
 		}
 		matchedAny = true
-		if !sectionSchemaFieldIndexEligible(schema, rootNoteType, parentType, schemaField) {
+		if !sectionSchemaFieldIndexEligible(schema, parentType, schemaField) {
 			return false
 		}
 		sectionType := schema.Types[schemaField.TypeName]
@@ -64,12 +64,8 @@ func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.
 		if visitedTypes[key] {
 			return false
 		}
-		nextRoot := rootNoteType
-		if nextRoot == nil && parentType.Role == ontoschema.TypeRoleNote {
-			nextRoot = parentType
-		}
 		visitedTypes[key] = true
-		ok := sectionSelectionSetReadsIndexOnly(schema, fragments, nextRoot, sectionType, field.SelectionSet, map[string]bool{}, visitedTypes)
+		ok := sectionSelectionSetReadsIndexOnly(schema, fragments, sectionType, field.SelectionSet, map[string]bool{}, visitedTypes)
 		delete(visitedTypes, key)
 		if !ok {
 			return false
@@ -98,29 +94,102 @@ func concreteTypesForParent(schema *ontoschema.Schema, parentTypeName string) []
 	return nil
 }
 
-func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, rootNoteType *ontoschema.NoteType, parentType *ontoschema.NoteType, field *ontoschema.Field) bool {
+func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, parentType *ontoschema.NoteType, field *ontoschema.Field) bool {
 	if schema == nil || parentType == nil || field == nil {
 		return false
 	}
 	if field.Kind != ontoschema.FieldKindSection || field.Record != nil {
 		return false
 	}
-	if field.EmbeddedSourceShape != "" && field.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection {
+	if !indexedSectionShape(field.EmbeddedSourceShape) {
 		return false
 	}
 	sectionType := schema.Types[field.TypeName]
 	if sectionType == nil || sectionType.Record != nil {
 		return false
 	}
+	// Item instances can nest (note-level matching includes nested items) and
+	// item projections have no heading children, so byte containment inside an
+	// item parent can return rows projection never would.
+	if typeBoundAsItem(schema, parentType) {
+		return false
+	}
+	if isItemShape(field.EmbeddedSourceShape) {
+		// The catalog stores neither markers nor parent links for item rows, so
+		// rows are matched by type and byte range. That equals the projected
+		// direct children only when no other binding can type an item span.
+		if sectionType.Role != ontoschema.TypeRoleEmbeddedNode || parentType.Record != nil || globalSourceMayTypeItems(schema, field) {
+			return false
+		}
+	}
 	// Determine which root note type(s) own this section binding when
-	// indexNestedSectionTypes materializes ontology_nodes.
-	roots := sectionAmbiguityRoots(schema, rootNoteType, parentType)
+	// indexNestedSectionTypes materializes ontology_nodes. Every level checks
+	// all owners, as nested execution re-checks each field without knowing
+	// the root; narrowing to the query's root let admission accept a field
+	// that execution then rejected, projecting from a catalog row with no
+	// children.
+	items := isItemShape(field.EmbeddedSourceShape)
+	roots := sectionAmbiguityRoots(schema, parentType, items)
 	for _, root := range roots {
-		if sectionFieldHasAmbiguousBindingUnderRoot(schema, root, parentType, field) {
+		if sectionFieldHasAmbiguousBindingUnderRoot(schema, root, parentType, field, items) {
 			return false
 		}
 	}
 	return true
+}
+
+func isItemShape(shape ontoschema.EmbeddedSourceShape) bool {
+	return shape == ontoschema.EmbeddedSourceShapeListItem || shape == ontoschema.EmbeddedSourceShapeCheckboxItem
+}
+
+func indexedSectionShape(shape ontoschema.EmbeddedSourceShape) bool {
+	return shape == "" || shape == ontoschema.EmbeddedSourceShapeSection || isItemShape(shape)
+}
+
+// typeBoundAsItem reports whether typ can type item spans, through a
+// type-level item @source or as the target of an item-shaped field.
+func typeBoundAsItem(schema *ontoschema.Schema, typ *ontoschema.NoteType) bool {
+	if typ == nil {
+		return false
+	}
+	if isItemShape(typ.SourceShape) {
+		return true
+	}
+	for _, owner := range schema.Types {
+		if owner == nil {
+			continue
+		}
+		for _, f := range owner.Fields {
+			if f != nil && f.Kind == ontoschema.FieldKindSection && f.TypeName == typ.Name && isItemShape(f.EmbeddedSourceShape) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// globalSourceMayTypeItems reports whether a type-level @source could type
+// spans outside field bindings: by being the field's type, or through an item
+// field (overwriting a span of the same shape or adding rows of the same type).
+func globalSourceMayTypeItems(schema *ontoschema.Schema, field *ontoschema.Field) bool {
+	for _, typ := range schema.Types {
+		if typ == nil || !isItemShape(typ.SourceShape) {
+			continue
+		}
+		if typ.Name == field.TypeName {
+			return true
+		}
+		bindings, hasCycle := collectSectionBindingsForRoot(schema, typ, true)
+		if hasCycle {
+			return true
+		}
+		for _, entry := range bindings {
+			if isItemShape(entry.field.EmbeddedSourceShape) && (entry.field.EmbeddedSourceShape == field.EmbeddedSourceShape || entry.field.TypeName == field.TypeName) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type sectionBindingEntry struct {
@@ -129,10 +198,7 @@ type sectionBindingEntry struct {
 	path  []*ontoschema.Field
 }
 
-func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.NoteType, parentType *ontoschema.NoteType) []*ontoschema.NoteType {
-	if rootNoteType != nil {
-		return []*ontoschema.NoteType{rootNoteType}
-	}
+func sectionAmbiguityRoots(schema *ontoschema.Schema, parentType *ontoschema.NoteType, items bool) []*ontoschema.NoteType {
 	if parentType.Role == ontoschema.TypeRoleNote {
 		return []*ontoschema.NoteType{parentType}
 	}
@@ -141,7 +207,7 @@ func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.N
 		if typ == nil || typ.Role != ontoschema.TypeRoleNote {
 			continue
 		}
-		bindings, hasCycle := collectSectionBindingsForRoot(schema, typ)
+		bindings, hasCycle := collectSectionBindingsForRoot(schema, typ, items)
 		if hasCycle {
 			owners = append(owners, typ)
 			continue
@@ -159,7 +225,11 @@ func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.N
 	return owners
 }
 
-func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.NoteType) ([]sectionBindingEntry, bool) {
+// collectSectionBindingsForRoot walks heading-section bindings under root, and
+// item bindings too when items is set, so item targets see other item bindings
+// as collisions. Heading targets keep the heading-only walk, so a recursive
+// item type cannot turn their analysis into a cycle.
+func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.NoteType, items bool) ([]sectionBindingEntry, bool) {
 	if schema == nil || root == nil {
 		return nil, false
 	}
@@ -172,7 +242,7 @@ func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.N
 			if f == nil || f.Kind != ontoschema.FieldKindSection || f.Record != nil {
 				continue
 			}
-			if f.EmbeddedSourceShape != "" && f.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection {
+			if f.EmbeddedSourceShape != "" && f.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection && !(items && isItemShape(f.EmbeddedSourceShape)) {
 				continue
 			}
 			nextPath := make([]*ontoschema.Field, len(path)+1)
@@ -196,8 +266,8 @@ func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.N
 	return out, hasCycle
 }
 
-func sectionFieldHasAmbiguousBindingUnderRoot(schema *ontoschema.Schema, root *ontoschema.NoteType, parentType *ontoschema.NoteType, targetField *ontoschema.Field) bool {
-	bindings, hasCycle := collectSectionBindingsForRoot(schema, root)
+func sectionFieldHasAmbiguousBindingUnderRoot(schema *ontoschema.Schema, root *ontoschema.NoteType, parentType *ontoschema.NoteType, targetField *ontoschema.Field, items bool) bool {
+	bindings, hasCycle := collectSectionBindingsForRoot(schema, root, items)
 	if hasCycle {
 		return true
 	}
@@ -260,6 +330,10 @@ func sectionSelectorsOverlap(a, b *ontoschema.Field) bool {
 	if a == nil || b == nil {
 		return false
 	}
+	if (isItemShape(a.EmbeddedSourceShape) || isItemShape(b.EmbeddedSourceShape)) && a.EmbeddedSourceShape != b.EmbeddedSourceShape {
+		// A span has one shape, so selectors of different shapes never match it.
+		return false
+	}
 	ha := strings.TrimSpace(a.SectionHeading)
 	hb := strings.TrimSpace(b.SectionHeading)
 	levelOverlap := a.SectionLevel == "" || b.SectionLevel == "" || a.SectionLevel == b.SectionLevel
@@ -276,11 +350,11 @@ func sectionContainersDisjoint(a, b *ontoschema.Field) bool {
 	return a.SectionLevel != "" && a.SectionLevel == b.SectionLevel && ha != "" && hb != "" && !strings.EqualFold(ha, hb)
 }
 
-func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, rootNoteType *ontoschema.NoteType, sectionType *ontoschema.NoteType, set ast.SelectionSet, seenFragments map[string]bool, visitedTypes map[string]bool) bool {
+func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, sectionType *ontoschema.NoteType, set ast.SelectionSet, seenFragments map[string]bool, visitedTypes map[string]bool) bool {
 	for _, selection := range set {
 		switch current := selection.(type) {
 		case *ast.Field:
-			if !sectionChildFieldReadsIndexOnly(schema, fragments, rootNoteType, sectionType, current, visitedTypes) {
+			if !sectionChildFieldReadsIndexOnly(schema, fragments, sectionType, current, visitedTypes) {
 				return false
 			}
 		case *ast.InlineFragment:
@@ -288,7 +362,7 @@ func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.
 			if cond != "" && !sectionTypeMatchesCondition(schema, sectionType, cond) {
 				continue
 			}
-			if !sectionSelectionSetReadsIndexOnly(schema, fragments, rootNoteType, sectionType, current.SelectionSet, seenFragments, visitedTypes) {
+			if !sectionSelectionSetReadsIndexOnly(schema, fragments, sectionType, current.SelectionSet, seenFragments, visitedTypes) {
 				return false
 			}
 		case *ast.FragmentSpread:
@@ -304,7 +378,7 @@ func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.
 				continue
 			}
 			seenFragments[current.Name] = true
-			ok := sectionSelectionSetReadsIndexOnly(schema, fragments, rootNoteType, sectionType, fragment.SelectionSet, seenFragments, visitedTypes)
+			ok := sectionSelectionSetReadsIndexOnly(schema, fragments, sectionType, fragment.SelectionSet, seenFragments, visitedTypes)
 			delete(seenFragments, current.Name)
 			if !ok {
 				return false
@@ -334,7 +408,7 @@ func sectionTypeMatchesCondition(schema *ontoschema.Schema, sectionType *ontosch
 	}
 }
 
-func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, rootNoteType *ontoschema.NoteType, sectionType *ontoschema.NoteType, field *ast.Field, visitedTypes map[string]bool) bool {
+func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, sectionType *ontoschema.NoteType, field *ast.Field, visitedTypes map[string]bool) bool {
 	if sectionType == nil || field == nil {
 		return false
 	}
@@ -350,13 +424,17 @@ func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.Fr
 		case ontoschema.FieldKindNeighbor:
 			return sf.Scope != ontoschema.NeighborScopeSubtree || sf.Direction == ontoschema.NeighborDirectionOutbound
 		case ontoschema.FieldKindSection:
-			return sectionFieldReadsIndexOnlyForType(schema, fragments, rootNoteType, sectionType.Name, field, visitedTypes)
+			return sectionFieldReadsIndexOnlyForType(schema, fragments, sectionType.Name, field, visitedTypes)
 		default:
 			return false
 		}
 	}
 	switch field.Name {
-	case "__typename", "id", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", recordFieldUpdatedAt, recordFieldIssueCount:
+	case "title":
+		// The catalog stores the file stem for an item with no text, where
+		// projection returns an empty title.
+		return !typeBoundAsItem(schema, sectionType)
+	case "__typename", "id", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", recordFieldUpdatedAt, recordFieldIssueCount:
 		return true
 	default:
 		return false

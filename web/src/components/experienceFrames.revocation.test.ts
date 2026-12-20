@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { ExperienceFrames } from "./experienceFrames";
+import type { ExperienceShowing } from "./experienceFrameRecords";
 import type { JsonObject } from "../api/parse";
 import { ApiError } from "../api/client";
 import {
@@ -110,4 +111,203 @@ it("destroys a repository frame whose invocation is in flight when trust is revo
   frames.show(showing("b"), null);
   await vi.advanceTimersByTimeAsync(0);
   expect(fetchInvocation).toHaveBeenCalledTimes(calls + 1);
+});
+
+it("keeps and retries a bundled experience frame when a repository panel is refused as untrusted", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let finishBundledFirst!: (value: ReturnType<typeof invocation>) => void;
+  let finishBundledSecond!: (value: ReturnType<typeof invocation>) => void;
+
+  const refused = new ApiError("Repository views are not trusted.", {
+    status: 403,
+    url: "/api/v1/views/kb.panel/invocation",
+    code: "VIEWS_UNTRUSTED",
+  });
+
+  let bundledCalls = 0;
+
+  const fetchInvocation = vi.fn((req: { viewId: string }) => {
+    if (req.viewId === "kb.panel") return Promise.reject(refused);
+    bundledCalls += 1;
+
+    if (bundledCalls === 1) {
+      return new Promise<ReturnType<typeof invocation>>((resolve) => {
+        finishBundledFirst = resolve;
+      });
+    }
+
+    return new Promise<ReturnType<typeof invocation>>((resolve) => {
+      finishBundledSecond = resolve;
+    });
+  });
+
+  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration: async () => "g1" });
+  const windows = new Map<number, { target: Window; sent: unknown[] }>();
+  frames.subscribe(() => {
+    for (const view of frames.views()) {
+      if (windows.has(view.id)) continue;
+      const element = document.createElement("iframe");
+      document.body.append(element);
+      const target = element.contentWindow!;
+      const sent: unknown[] = [];
+      vi.spyOn(target, "postMessage").mockImplementation((value) => sent.push(value));
+      windows.set(view.id, { target, sent });
+      frames.attach(view.id, target);
+    }
+  });
+
+  const bundledShowing = {
+    ...showing("group.briefing"),
+    tabId: "home",
+    experienceKey: "exp_bundled",
+    bundled: true,
+  };
+
+  frames.show(bundledShowing, null);
+  frames.show(
+    {
+      ...showing("kb.panel"),
+      tabId: "panel",
+      experienceKey: "exp_kb",
+      panel: true,
+    },
+    null,
+  );
+
+  // Panel 403 arrives before bundled invocation finishes.
+  await vi.advanceTimersByTimeAsync(0);
+  expect(frames.error("panel")).toContain("not trusted");
+  expect(frames.error("home")).toBeNull();
+
+  // Stale first bundled response arrives; the retried bundled frame resolves and receives its location.
+  finishBundledFirst({
+    ...invocation("group.briefing"),
+    invocation: { check: "/views/_bundled/_check/group", view: { id: "group.briefing" } },
+  });
+  finishBundledSecond({
+    ...invocation("group.briefing"),
+    invocation: { check: "/views/_bundled/_check/group", view: { id: "group.briefing" } },
+  });
+  await vi.advanceTimersByTimeAsync(0);
+
+  const liveBundled = frames.views().find((view) => view.experienceKey === "exp_bundled");
+  expect(liveBundled).toBeDefined();
+  const win = windows.get(liveBundled!.id)!;
+  frames.receive(
+    new MessageEvent("message", {
+      origin: window.location.origin,
+      source: win.target,
+      data: { type: FRAME_READY_MESSAGE },
+    }),
+  );
+  expect(win.sent).toContainEqual(
+    expect.objectContaining({ type: LOCATION_MESSAGE, tabId: "home" }),
+  );
+});
+
+it("does not abort an in-flight navigation on a confirmed bundled frame or retry a view the server itself refused", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let finishSwitch!: (value: ReturnType<typeof invocation>) => void;
+
+  const refused = new ApiError("Repository views are not trusted.", {
+    status: 403,
+    url: "/api/v1/views/kb.panel/invocation",
+    code: "VIEWS_UNTRUSTED",
+  });
+
+  const fetchInvocation = vi.fn((req: ExperienceShowing) => {
+    if (req.viewId === "kb.panel" || req.viewId === "ejected.briefing")
+      return Promise.reject(refused);
+
+    if (req.context.kind === "group" && req.context.group === "Second") {
+      return new Promise<ReturnType<typeof invocation>>((resolve) => {
+        finishSwitch = resolve;
+      });
+    }
+
+    return Promise.resolve({
+      ...invocation(req.viewId),
+      invocation: { check: "/views/_bundled/_check/group", view: { id: req.viewId } },
+    });
+  });
+
+  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration: async () => "g1" });
+  const windows = new Map<number, { target: Window; sent: unknown[] }>();
+  frames.subscribe(() => {
+    for (const view of frames.views()) {
+      if (windows.has(view.id)) continue;
+      const element = document.createElement("iframe");
+      document.body.append(element);
+      const target = element.contentWindow!;
+      const sent: unknown[] = [];
+      vi.spyOn(target, "postMessage").mockImplementation((value) => sent.push(value));
+      windows.set(view.id, { target, sent });
+      frames.attach(view.id, target);
+    }
+  });
+
+  // 1. Confirm bundled frame first.
+  frames.show(
+    {
+      ...showing("group.briefing"),
+      tabId: "home",
+      experienceKey: "exp_bundled",
+      context: { kind: "group", group: "First" },
+      bundled: true,
+    },
+    null,
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  const frameId = frames.views()[0].id;
+  const win = windows.get(frameId)!;
+  frames.receive(
+    new MessageEvent("message", {
+      origin: window.location.origin,
+      source: win.target,
+      data: { type: FRAME_READY_MESSAGE },
+    }),
+  );
+
+  // 2. Start switching the confirmed bundled frame to "Second" while kb.panel gets 403.
+  win.sent.length = 0;
+  frames.show(
+    {
+      ...showing("group.briefing"),
+      tabId: "home",
+      experienceKey: "exp_bundled",
+      context: { kind: "group", group: "Second" },
+      bundled: true,
+    },
+    null,
+  );
+  frames.show(
+    { ...showing("kb.panel"), tabId: "panel", experienceKey: "exp_kb", panel: true },
+    null,
+  );
+  await vi.advanceTimersByTimeAsync(0);
+
+  finishSwitch({
+    ...invocation("group.briefing"),
+    invocation: { check: "/views/_bundled/_check/group", view: { id: "group.briefing" } },
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(win.sent).toContainEqual(
+    expect.objectContaining({ type: LOCATION_MESSAGE, tabId: "home" }),
+  );
+
+  // 3. A view whose catalog entry claimed bundled, but whose own server invocation returned 403,
+  //    is refused once and never retried.
+  const callsBefore = fetchInvocation.mock.calls.length;
+  frames.show(
+    {
+      ...showing("ejected.briefing"),
+      tabId: "ejected",
+      experienceKey: "exp_ejected",
+      bundled: true,
+    },
+    null,
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fetchInvocation).toHaveBeenCalledTimes(callsBefore + 1);
+  expect(frames.error("ejected")).toContain("not trusted");
 });

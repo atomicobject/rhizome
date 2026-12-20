@@ -168,22 +168,26 @@ func scoreMatch(query, path, title string) (int, bool) {
 }
 
 func (c *FileCatalog) classify(rel string) (string, string) {
-	format, note := c.noteFormat(rel)
-	if note {
-		if !c.formats.CanProject(format) {
-			return "", ""
-		}
-		return "note", string(format)
-	}
+	return c.classifyCached(rel, nil)
+}
+
+// classifyCached is classify sharing one read request's symlink resolutions.
+func (c *FileCatalog) classifyCached(rel string, links *paths.SymlinkCache) (string, string) {
 	path, err := paths.CleanRelPath(rel)
 	if err != nil || path == "" {
 		return "", ""
 	}
-	selection, err := c.selector.Select(path)
+	selection, err := c.selector.SelectCached(path, links)
 	if err != nil {
 		return "", ""
 	}
-	if selection.Owner == notediscovery.Code {
+	switch selection.Owner {
+	case notediscovery.Note:
+		if !c.formats.CanProject(selection.Provider) {
+			return "", ""
+		}
+		return "note", string(selection.Provider)
+	case notediscovery.Code:
 		return "code", string(selection.Language)
 	}
 	return "", ""
@@ -199,6 +203,18 @@ func (c *FileCatalog) noteFormat(rel string) (noteformat.FormatID, bool) {
 		return "", false
 	}
 	return selection.Provider, true
+}
+
+func (c *FileCatalog) noteOwned(rel string, links *paths.SymlinkCache) bool {
+	if c == nil {
+		return true
+	}
+	path, err := paths.CleanRelPath(rel)
+	if err != nil || path == "" || path.String() != rel {
+		return false
+	}
+	selection, err := c.selector.SelectCached(path, links)
+	return err == nil && selection.Owner == notediscovery.Note && c.formats.CanProject(selection.Provider)
 }
 
 func (c *FileCatalog) unsupportedNoteProjection(rel string) (string, bool) {
@@ -270,10 +286,14 @@ func (c *FileCatalog) viewerBootstrapOffset(source noteformat.AuthoredSource) (i
 }
 
 func (s *Server) classifyFile(rel string) (string, string) {
+	return s.classifyFileCached(rel, nil)
+}
+
+func (s *Server) classifyFileCached(rel string, links *paths.SymlinkCache) (string, string) {
 	if s == nil || s.catalog == nil {
 		return "", ""
 	}
-	return s.catalog.classify(rel)
+	return s.catalog.classifyCached(rel, links)
 }
 
 func unsupportedProjectionMessage(path, provider, operation string) string {

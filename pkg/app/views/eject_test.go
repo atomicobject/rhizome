@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"testing/fstest"
 
@@ -141,4 +142,60 @@ func TestEjectAfterAnEarlierGroupEjectSaysHowToProceed(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, result.Written, ".rhizome/views/group/type-briefing.yaml")
 	require.Contains(t, result.Written, ".rhizome/views/group/briefing.yaml")
+}
+
+func TestEjectSkipsExperienceManifestWhenEnclosingExperienceExists(t *testing.T) {
+	vault := t.TempDir()
+	viewsRoot := viewconfig.DefaultSourceRoot(vault)
+	require.NoError(t, os.MkdirAll(viewsRoot, 0o755))
+	outerManifest := filepath.Join(viewsRoot, viewconfig.ExperienceFile)
+	require.NoError(t, os.WriteFile(outerManifest, []byte("title: Workspace Views\n"), 0o644))
+
+	bundled := bundledGroupViews()
+	bundled["group/"+viewconfig.ExperienceFile] = &fstest.MapFile{Data: []byte("title: Built-in Views\ntailwind: false\n")}
+
+	service := New(ServiceOptions{VaultPath: vault, Bundled: bundled})
+	result, err := service.Eject(context.Background(), BriefingViewID)
+	require.NoError(t, err)
+	require.NotContains(t, result.Written, ".rhizome/views/group/experience.yml")
+
+	_, statErr := os.Stat(filepath.Join(viewsRoot, "group", viewconfig.ExperienceFile))
+	require.True(t, os.IsNotExist(statErr), "nested experience.yml must not be written under an outer experience")
+
+	outerData, err := os.ReadFile(outerManifest)
+	require.NoError(t, err)
+	require.Equal(t, "title: Workspace Views\n", string(outerData))
+
+	catalog, err := service.Catalog(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, catalog.Issues)
+	require.NotEmpty(t, catalog.Views)
+	wantKey := (&viewconfig.Experience{Folder: "."}).Key()
+	for _, entry := range catalog.Views {
+		require.Equal(t, viewconfig.OriginRepository, entry.Origin, "%s still bundled", entry.ID)
+		require.Equal(t, wantKey, entry.ExperienceKey, "%s should inherit outer experience", entry.ID)
+	}
+}
+
+func TestEjectErrorsWhenEnclosingExperienceIsUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("chmod 0000 is not enforced on Windows or as root")
+	}
+	vault := t.TempDir()
+	viewsRoot := viewconfig.DefaultSourceRoot(vault)
+	require.NoError(t, os.MkdirAll(viewsRoot, 0o755))
+	outerManifest := filepath.Join(viewsRoot, viewconfig.ExperienceFile)
+	require.NoError(t, os.WriteFile(outerManifest, []byte("title: Workspace Views\n"), 0o000))
+	t.Cleanup(func() { _ = os.Chmod(outerManifest, 0o644) })
+
+	bundled := bundledGroupViews()
+	bundled["group/"+viewconfig.ExperienceFile] = &fstest.MapFile{Data: []byte("title: Built-in Views\ntailwind: false\n")}
+
+	service := New(ServiceOptions{VaultPath: vault, Bundled: bundled})
+	_, err := service.Eject(context.Background(), BriefingViewID)
+	require.Error(t, err)
+	require.ErrorContains(t, err, ".rhizome/views/experience.yml")
+
+	_, statErr := os.Stat(filepath.Join(viewsRoot, "group"))
+	require.True(t, os.IsNotExist(statErr), "an unreadable enclosing manifest must abort before writing files")
 }

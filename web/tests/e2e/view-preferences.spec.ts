@@ -6,6 +6,8 @@ import { chooseView, openViewOptions, rowsChoice } from "./workspaceView";
 
 const frame = (page: Page) => page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
 
+const bundledFrame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
+
 const rows = (page: Page) => page.locator("tr.configured-view__row");
 
 async function vaultFile(request: APIRequestContext, ...parts: string[]) {
@@ -157,16 +159,16 @@ test("Trace remembers row-tree collapse and selected row type for its concrete g
   await page.goto("/notes");
   await openGroup(page, "E2E Planning");
   await chooseView(page, "Trace");
-  const tree = frame(page).getByRole("button", { name: "Rows under Platform", exact: true });
+  const tree = bundledFrame(page).getByRole("button", { name: "Rows under Platform", exact: true });
   await expect(tree).toHaveAttribute("aria-expanded", "true");
   await preferenceWrite(page, () => tree.click());
   await page.reload();
   await expect(tree).toHaveAttribute("aria-expanded", "false");
-  await expect(frame(page).getByRole("rowheader", { name: "Search , under Platform" })).toHaveCount(
-    0,
-  );
+  await expect(
+    bundledFrame(page).getByRole("rowheader", { name: "Search , under Platform" }),
+  ).toHaveCount(0);
 
-  const rowTypes = frame(page).getByRole("radiogroup", { name: "Rows" });
+  const rowTypes = bundledFrame(page).getByRole("radiogroup", { name: "Rows" });
   const work = rowTypes.getByRole("radio", { name: "Work items 4", exact: true });
   await preferenceWrite(page, () => work.locator("xpath=..").click());
   await page.reload();
@@ -174,11 +176,9 @@ test("Trace remembers row-tree collapse and selected row type for its concrete g
 
   await openGroup(page, "E2E Type views");
   await chooseView(page, "Trace");
-  // The Planning frame stays live until the Type views frame has drawn.
-  await expect(page.locator("iframe.custom-view-frame:not([data-incoming])")).toHaveAttribute(
-    "src",
-    /E2E\+Type\+views/,
-  );
+  // The bundled experience frame switches groups in place without creating a second frame.
+  await expect(page.locator("iframe.experience-frame")).toHaveCount(1);
+  await expect(rowTypes.getByRole("radio", { name: /^Lane projects / })).toBeVisible();
   const defaultRows = rowTypes.getByRole("radio", { checked: true });
   const defaultName = await defaultRows.getAttribute("value");
   expect(defaultName).not.toBeNull();
