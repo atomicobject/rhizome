@@ -1,12 +1,21 @@
 import { joinNoteTarget } from "../lib/noteTarget";
-import { PUBLIC_LOCAL_GRAPH_QUERY, PUBLIC_NODE_DETAIL_QUERY } from "./graphql/operations";
-import { nodeWorkspaceFromPublicGraphQL, plainNoteWorkspace } from "./nodeWorkspaceAdapter";
+import {
+  PUBLIC_LOCAL_GRAPH_QUERY,
+  PUBLIC_NODE_DETAIL_QUERY,
+  PUBLIC_NODE_IDENTITY_QUERY,
+} from "./graphql/operations";
+import {
+  nodeIdentityWorkspace,
+  nodeWorkspaceFromPublicGraphQL,
+  plainNoteWorkspace,
+} from "./nodeWorkspaceAdapter";
 import type { JsonObject } from "./parse";
 import { isCallable, isErrorResponse, isString } from "./parse";
 import type {
   PublicGraphQLResult,
   PublicLocalGraphData,
   PublicNodeDetailData,
+  PublicNodeIdentityData,
 } from "./publicGraphQLTypes";
 import type {
   AgentApprovalDecision,
@@ -620,6 +629,68 @@ export async function getPlainNoteWorkspace(path: string, options: RequestOption
   );
 
   return plainNoteWorkspace(note);
+}
+
+export class MissingChildNodeError extends Error {
+  constructor(requestedRef: string) {
+    super(`Public GraphQL node did not resolve: ${requestedRef}`);
+    this.name = "MissingChildNodeError";
+  }
+}
+
+export class SchemaUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SchemaUnavailableError";
+  }
+}
+
+export function getPublicNodeIdentity(ref: string, notePath: string, options?: PublicReadOptions) {
+  return queryPublicGraphQLOperation<PublicNodeIdentityData>(
+    PUBLIC_NODE_IDENTITY_QUERY,
+    { ref, notePath },
+    "PublicNodeIdentity",
+    options,
+  );
+}
+
+export async function getNodeIdentityWorkspace(
+  ref: string | NodeRef,
+  notePath: string,
+  options?: PublicReadOptions,
+): Promise<NodeWorkspace> {
+  const requestedRef = publicWorkspaceRef(ref);
+  let result: PublicGraphQLResult<PublicNodeIdentityData>;
+
+  try {
+    result = await getPublicNodeIdentity(nodeReadRef(ref), notePath, options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    if (/ontology(?:\s+query\s+schema)?\s+is\s+unavailable/i.test(message)) {
+      throw new SchemaUnavailableError(message);
+    }
+
+    throw error;
+  }
+
+  if (result.errors?.length && !result.data?.node) {
+    const message = result.errors[0]?.message || "Public GraphQL node identity failed";
+
+    if (/ontology(?:\s+query\s+schema)?\s+is\s+unavailable/i.test(message)) {
+      throw new SchemaUnavailableError(message);
+    }
+
+    throw new Error(message);
+  }
+
+  if (!result.data?.node) {
+    if (result.data?.note) throw new MissingChildNodeError(requestedRef);
+
+    throw new Error(`Public GraphQL node did not resolve: ${requestedRef}`);
+  }
+
+  return nodeIdentityWorkspace(result.data, requestedRef);
 }
 
 export async function getNodeWorkspace(

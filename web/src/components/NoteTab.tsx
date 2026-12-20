@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from
 import type { EditReadLifecycle } from "../staging/stagedQuery";
 
 import { publicWorkspaceRef } from "../api/client";
+import { isString } from "../api/parse";
 import type {
   NodeRef,
   NodeWorkspace,
@@ -29,7 +30,8 @@ import { setPaneViewPage } from "./shellPanes";
 import { buildNoteWebHref, normalizeNotePath } from "../lib/content";
 import { joinNoteTarget, splitNoteTarget } from "../lib/noteTarget";
 import type { NoteTab as NoteTabModel, OpenMode } from "./useNoteTabs";
-import { targetRefForNode, usePaneStack } from "./usePaneStack";
+import { targetRefForNode, useNodeIdentity, usePaneStack } from "./usePaneStack";
+import type { Target } from "./paneStackMachine";
 import { parseIssueTarget } from "./validation/issueNavigation";
 
 type OpenTarget = "current" | "stack" | "beside";
@@ -61,6 +63,7 @@ export const NoteTab = memo(function NoteTab({
   readLifecycle,
   savedWorkspaces,
   editing,
+  infoPaneOpen = false,
   onOpen,
   onTitle,
   onFocusedTarget,
@@ -73,6 +76,8 @@ export const NoteTab = memo(function NoteTab({
   onSelectIssues,
   onSelectCollection,
   views,
+  viewsLoading = false,
+  schemaPresent,
   onPresentation,
   onOpenNode: openCanonicalNode,
   onOpenView,
@@ -87,6 +92,7 @@ export const NoteTab = memo(function NoteTab({
   /** Workspaces the last save returned; see usePaneStack. */
   savedWorkspaces?: NodeWorkspace[];
   editing: boolean;
+  infoPaneOpen?: boolean;
   onOpen: (target: string, mode: OpenMode) => void;
   onTitle: (tabId: string, title: string) => void;
   onFocusedTarget?: (tabId: string, target: string, requestedTarget: string) => void;
@@ -103,6 +109,8 @@ export const NoteTab = memo(function NoteTab({
   onOpenView?: (id: string, context: ViewContext) => void;
   onOpenSearch?: ViewServices["onOpenSearch"];
   views?: ViewCatalog;
+  viewsLoading?: boolean;
+  schemaPresent?: boolean;
   onPresentation?: (tabId: string, presentation: string | null) => void;
 }) {
   // Without an explicit handler, a note's issue count opens that note's issues.
@@ -156,35 +164,206 @@ export const NoteTab = memo(function NoteTab({
       ? null
       : requestedNodeRef || requestedTarget;
 
+  const rootTarget = useMemo<Target>(
+    () => (tab.path.includes("#") ? { notePath: tab.path, kind: "NOTE" } : tab.path),
+    [tab.path],
+  );
+
+  const identityTarget = useMemo<Target>(
+    () =>
+      urlTarget
+        ? isString(urlTarget) && tab.path.includes("#")
+          ? { notePath: tab.path, kind: "SECTION", fragment: targetFragment || undefined }
+          : urlTarget
+        : rootTarget,
+    [rootTarget, tab.path, targetFragment, urlTarget],
+  );
+
+  const hasCustomNodeViews = useMemo(
+    () =>
+      Boolean(
+        views?.targets?.some(
+          (entry) =>
+            entry.kind === "node" && entry.choices.some((choice) => choice.renderer === "custom"),
+        ),
+      ),
+    [views],
+  );
+
+  const knownTypeHasCustomChoice = useMemo(() => {
+    if (!views || !tab.nodeRef?.typeName) return true;
+    const typeName = publicTypeName(tab.nodeRef.typeName);
+
+    const configured = views.targets?.find(
+      (entry) => entry.kind === "node" && entry.name === typeName,
+    );
+
+    return Boolean(configured?.choices.some((choice) => choice.renderer === "custom"));
+  }, [tab.nodeRef?.typeName, views]);
+
+  const [fullWorkspaceRequested, setFullWorkspaceRequested] = useState(false);
+
+  const canUseIdentity =
+    schemaPresent !== false &&
+    !editing &&
+    !infoPaneOpen &&
+    !issueTarget &&
+    tab.presentation !== "builtin:read" &&
+    tab.presentation !== "builtin:source" &&
+    (views ? hasCustomNodeViews && knownTypeHasCustomChoice : viewsLoading);
+
+  const awaitingCatalog = active && !fullWorkspaceRequested && canUseIdentity && !views;
+  const shouldLoadIdentity = active && !fullWorkspaceRequested && canUseIdentity && Boolean(views);
+
+  const identity = useNodeIdentity(
+    editSession,
+    savedWorkspaces,
+    identityTarget,
+    shouldLoadIdentity,
+  );
+
+  const identityPane = identity.pane;
+  const identityWorkspace = identityPane?.workspace ?? null;
+  const identityDeleted = identity.deleted && identity.matchesTarget;
+
+  const identityTypeHasCustomChoice = useMemo(() => {
+    if (!identityWorkspace || !views) return false;
+    const typeName = publicTypeName(identityWorkspace.node.resolvedType);
+
+    const configured = views.targets?.find(
+      (entry) => entry.kind === "node" && entry.name === typeName,
+    );
+
+    return Boolean(configured?.choices.some((choice) => choice.renderer === "custom"));
+  }, [identityWorkspace, views]);
+
+  const identityAwaiting =
+    awaitingCatalog ||
+    (shouldLoadIdentity &&
+      !identityDeleted &&
+      !identity.missingChild &&
+      !identity.schemaUnavailable &&
+      (!identityPane || identityPane.loading));
+
+  const needsFullWorkspace =
+    !identityDeleted &&
+    (fullWorkspaceRequested ||
+      !canUseIdentity ||
+      identity.missingChild ||
+      identity.schemaUnavailable ||
+      (!identityAwaiting && Boolean(identityWorkspace) && !identityTypeHasCustomChoice));
+
+  const [retainedRelocation, setRetainedRelocation] = useState<{
+    forRequest: string;
+    ref: NodeRef;
+  } | null>(null);
+
+  const liveRelocatedRef =
+    identity.matchesTarget &&
+    identityWorkspace &&
+    publicWorkspaceRef(identityWorkspace.node.ref) !== requestedTarget
+      ? identityWorkspace.node.ref
+      : null;
+
+  const relocatedRef =
+    liveRelocatedRef ??
+    (retainedRelocation?.forRequest === requestedTarget ? retainedRelocation.ref : null);
+
+  const hydrationRootPath = relocatedRef?.notePath || tab.path;
+
+  const hydrationRootTarget = useMemo<Target>(
+    () =>
+      hydrationRootPath.includes("#")
+        ? { notePath: hydrationRootPath, kind: "NOTE" }
+        : hydrationRootPath,
+    [hydrationRootPath],
+  );
+
+  const hydrationUrlTarget = relocatedRef
+    ? relocatedRef.kind === "NOTE"
+      ? null
+      : relocatedRef
+    : urlTarget;
+
   // The stack follows the URL the tab names now, after every render that
   // changes it or the stack, once the root can take it.
   const { paneStack, openRootPane, closePaneAt, retryPane } = usePaneStack(
     editSession,
     savedWorkspaces,
-    urlTarget,
+    needsFullWorkspace ? hydrationUrlTarget : null,
   );
 
   const [issueFallback, setIssueFallback] = useState(false);
   const rootWorkspace = paneStack[0]?.workspace;
 
   useEffect(() => {
-    if (!active) return;
-    // A string target splits at `#`; a path that holds one opens by reference.
-    void openRootPane(tab.path.includes("#") ? { notePath: tab.path, kind: "NOTE" } : tab.path);
-  }, [active, openRootPane, tab.path]);
+    if (!active || !needsFullWorkspace) return;
+    void openRootPane(hydrationRootTarget);
+  }, [active, hydrationRootTarget, needsFullWorkspace, openRootPane]);
+
+  // Discard any pending or failed hydration if the tab returns to identity mode
+  // (for example, node.deleted arrives mid-hydration or Info closes on failure).
+  useEffect(() => {
+    if (!needsFullWorkspace && paneStack.length > 0) closePaneAt(0);
+  }, [closePaneAt, needsFullWorkspace, paneStack.length]);
 
   useEffect(() => setIssueFallback(false), [issueTarget]);
 
   const rootTitle =
-    rootWorkspace?.node.ref.kind === "NOTE" ? rootWorkspace.content?.title : undefined;
+    rootWorkspace?.node.ref.kind === "NOTE"
+      ? rootWorkspace.content?.title
+      : (identityWorkspace?.node.parentTitle ??
+        (identityWorkspace?.node.ref.kind === "NOTE"
+          ? identityWorkspace.content?.title
+          : undefined));
 
   const currentIndex = Math.max(0, paneStack.length - 1);
   const current = paneStack[currentIndex];
-  const workspace = current?.workspace;
+  const rootFailed = Boolean(paneStack[0] && !paneStack[0].loading && paneStack[0].error);
+
+  // While full hydration loads the root before pushing a child pane, keep the
+  // already-resolved child identity in focus instead of flashing the root note.
+  const hydratingChild =
+    needsFullWorkspace &&
+    Boolean(hydrationUrlTarget) &&
+    identityWorkspace !== null &&
+    identityWorkspace.node.ref.kind !== "NOTE" &&
+    paneStack.length <= 1 &&
+    !rootFailed;
+
+  const fullPane = !needsFullWorkspace || identityDeleted || hydratingChild ? undefined : current;
+  const activePane = fullPane ?? identityPane ?? undefined;
+  const workspace = fullPane?.workspace ?? identityWorkspace ?? undefined;
   const subjectKind = tab.nodeKind || tab.nodeRef?.kind;
 
+  // Once full workspace hydration has taken over, release the lightweight
+  // identity subscription and retain full mode (and any relocated ref) for this tab.
+  useEffect(() => {
+    if (!needsFullWorkspace || !fullPane?.workspace) return;
+
+    if (!fullWorkspaceRequested) setFullWorkspaceRequested(true);
+
+    if (liveRelocatedRef) {
+      setRetainedRelocation({ forRequest: requestedTarget, ref: liveRelocatedRef });
+    }
+
+    if (identityPane) identity.clear();
+  }, [
+    fullPane?.workspace,
+    fullWorkspaceRequested,
+    identity,
+    identityPane,
+    liveRelocatedRef,
+    needsFullWorkspace,
+    requestedTarget,
+  ]);
+
+  const isNativeRecord =
+    Boolean(workspace?.content.source) ||
+    /^record(-pos)?:/.test(workspace?.node.ref.fragment ?? "");
+
   const tabTitle =
-    workspace?.content.source && workspace.node.ref.kind !== "NOTE"
+    isNativeRecord && workspace && workspace.node.ref.kind !== "NOTE"
       ? workspace.content.title
       : subjectKind && subjectKind !== "NOTE"
         ? workspace?.node.ref.kind !== "NOTE"
@@ -273,6 +452,20 @@ export const NoteTab = memo(function NoteTab({
   const viewMode =
     choice?.renderer === "source" ? "source" : choice?.renderer === "custom" ? "custom" : "read";
 
+  // If the settled presentation (default, explicit, or remembered preference)
+  // is native (Structure/Preview or Markdown/Source), hydrate the full workspace.
+  useEffect(() => {
+    if (
+      !selection.loading &&
+      viewMode !== "custom" &&
+      !fullWorkspaceRequested &&
+      !identityDeleted &&
+      Boolean(identityWorkspace)
+    ) {
+      setFullWorkspaceRequested(true);
+    }
+  }, [fullWorkspaceRequested, identityDeleted, identityWorkspace, selection.loading, viewMode]);
+
   const definition = views?.views.find((view) => view.id === choice?.viewId) ?? null;
 
   // A view on screen takes the full width; the pane stays one click away. Set
@@ -309,13 +502,19 @@ export const NoteTab = memo(function NoteTab({
   }, [closePaneAt, current?.error, issueTarget, paneStack.length]);
 
   useEffect(() => {
-    if (!current?.resolvedRef || current.loading || current.error) return;
-    const resolvedTarget = publicWorkspaceRef(current.resolvedRef);
+    if (!activePane?.resolvedRef || activePane.loading || activePane.error) return;
+    const resolvedTarget = publicWorkspaceRef(activePane.resolvedRef);
 
-    // A render that starts a new drill still holds the previous workspace.
-    if (current.requestedRef !== requestedTarget && resolvedTarget !== requestedTarget) return;
+    // A render that starts a new drill still holds the previous workspace;
+    // a relocated identity pane still belongs to the current target.
+    const sameTarget =
+      activePane.requestedRef === requestedTarget ||
+      resolvedTarget === requestedTarget ||
+      (!fullPane && identity.matchesTarget);
+
+    if (!sameTarget) return;
     onFocusedTarget?.(tab.id, resolvedTarget, requestedTarget);
-  }, [current, onFocusedTarget, requestedTarget, tab.id]);
+  }, [activePane, fullPane, identity.matchesTarget, onFocusedTarget, requestedTarget, tab.id]);
 
   const openPath = useCallback(
     (target: string, mode: OpenTarget = "stack") => {
@@ -337,12 +536,36 @@ export const NoteTab = memo(function NoteTab({
     [registerContext, tab.id],
   );
 
-  if (!current)
+  if (!activePane && !workspace)
     return (
       <div className="ontology-empty" role="status">
         Loading note…
       </div>
     );
+
+  const fallingBackToFull =
+    needsFullWorkspace && !fullPane && (identity.missingChild || identity.schemaUnavailable);
+
+  const awaitingNativeHydration =
+    !fullPane &&
+    !identityDeleted &&
+    Boolean(identityWorkspace) &&
+    ((awaitingChoice && viewMode !== "custom") || (!selection.loading && viewMode !== "custom"));
+
+  const effectiveLoading =
+    hydratingChild || fallingBackToFull || awaitingNativeHydration || Boolean(activePane?.loading);
+
+  const effectiveError = hydratingChild || fallingBackToFull ? null : (activePane?.error ?? null);
+  const effectiveAnchor = activePane?.anchor ?? targetFragment;
+  const effectiveWorkspace = workspace ?? null;
+
+  const openParentNote = (notePath: string) => {
+    if (openCanonicalNode && notePath.includes("#")) {
+      openCanonicalNode({ notePath, kind: "NOTE" }, {});
+    } else {
+      onOpen(notePath, "activate");
+    }
+  };
 
   return (
     <div
@@ -360,16 +583,16 @@ export const NoteTab = memo(function NoteTab({
       <OntologyNotePane
         active={active}
         bodyResident={bodyResident || rootWorkspace?.content.format === "html"}
-        loading={current.loading}
-        error={current.error}
-        onRetry={() => retryPane(current.id)}
-        workspace={current.workspace}
+        loading={effectiveLoading}
+        error={effectiveError}
+        onRetry={fullPane ? () => retryPane(fullPane.id) : identity.retry}
+        workspace={effectiveWorkspace}
         editSession={editSession}
         editing={editing}
         initialAnchor={
           currentIndex === 0 && rootWorkspace?.content.format === "html"
             ? targetFragment
-            : current.anchor
+            : effectiveAnchor
         }
         documentQuery={tab.query}
         applicationHref={buildNoteWebHref({
@@ -453,9 +676,30 @@ export const NoteTab = memo(function NoteTab({
               <span aria-hidden="true">›</span>
               <span>
                 {readableTitle(
-                  current.workspace?.content?.title,
-                  crumbAnchor(current.anchor) || "Node",
-                  crumbAnchor(current.anchor),
+                  current?.workspace?.content?.title,
+                  crumbAnchor(effectiveAnchor) || "Node",
+                  crumbAnchor(effectiveAnchor),
+                )}
+              </span>
+            </nav>
+          ) : effectiveWorkspace && effectiveWorkspace.node.ref.kind !== "NOTE" ? (
+            <nav className="notes-crumbs" aria-label="Node path">
+              <button
+                type="button"
+                onClick={() => openParentNote(effectiveWorkspace.node.ref.notePath)}
+              >
+                {readableTitle(
+                  effectiveWorkspace.node.parentTitle,
+                  crumbStem(null, effectiveWorkspace.node.ref.notePath) || "Note",
+                  crumbStem(null, effectiveWorkspace.node.ref.notePath),
+                )}
+              </button>
+              <span aria-hidden="true">›</span>
+              <span>
+                {readableTitle(
+                  effectiveWorkspace.content?.title,
+                  crumbAnchor(effectiveAnchor) || "Node",
+                  crumbAnchor(effectiveAnchor),
                 )}
               </span>
             </nav>
