@@ -69,6 +69,12 @@ export function VaultInvalidationBridge() {
         fetchStatus: "fetching",
       });
 
+    const cancelRecentReads = () =>
+      queryClient.cancelQueries({
+        queryKey: queryKeys.ontology.recentAll(),
+        fetchStatus: "fetching",
+      });
+
     const indexQueries = {
       queryKey: queryKeys.all,
       predicate: (query: Query) => !isGlobalGraphQuery(query) && !isValidationSnapshotQuery(query),
@@ -88,6 +94,7 @@ export function VaultInvalidationBridge() {
           break;
         case "refetchIndex":
           void cancelLinkTargetReads();
+          void cancelRecentReads();
           trackRefresh(cache, [indexQueries]);
           void queryClient.invalidateQueries(indexQueries);
           break;
@@ -106,6 +113,7 @@ export function VaultInvalidationBridge() {
           recordReconnect();
           void cancelGlobalGraphReads();
           void cancelLinkTargetReads();
+          void cancelRecentReads();
           trackRefresh(cache, [{ queryKey: queryKeys.all }]);
 
           // A first read still in flight has no data, so invalidating joins it

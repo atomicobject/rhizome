@@ -994,8 +994,10 @@ describe("All notes Home, regressions from review", () => {
 
     cleanup();
     titleCalls.length = 0;
+    const summaryReply = deferredReply<OntologySummaryResponse>();
     registerReads({ ...plain, schemaPresent: false });
     http
+      .on("GET", "/api/v1/ontology/summary", () => summaryReply.promise)
       .json("GET", "/api/v1/find", { items: [opened("old/untyped.md", "Untyped Heading")] })
       .onGraphQL("HomeTitles", (request) => {
         const refs = graphQLRequestBody(request).variables?.refs;
@@ -1005,10 +1007,16 @@ describe("All notes Home, regressions from review", () => {
       });
 
     renderHome();
+    // Recent and opened have settled while summary is still in flight; HomeTitles must wait.
     const bareReading = await screen.findByRole("region", { name: "Continue reading" });
     expect(
       await within(bareReading).findByRole("button", { name: "Untyped Heading" }),
     ).toBeVisible();
+    await screen.findByRole("region", { name: "Recently changed" });
+    expect(titleCalls).toEqual([]);
+
+    summaryReply.resolve({ ...plain, schemaPresent: false });
+    await screen.findByRole("region", { name: "Folders" });
     expect(titleCalls).toEqual([]);
   });
 });

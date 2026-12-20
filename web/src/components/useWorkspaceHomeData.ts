@@ -346,11 +346,17 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
         ),
       );
     },
-    enabled: active && !wholeNotesOnly && !recent.isPending && titledPaths.length > 0,
+    enabled:
+      active &&
+      !summaryQuery.isPending &&
+      !wholeNotesOnly &&
+      !recent.isPending &&
+      titledPaths.length > 0,
     placeholderData: (previous) => previous,
   });
 
-  const extraTitles = !wholeNotesOnly && titledPaths.length > 0 ? titles.data : undefined;
+  const extraTitles =
+    !summaryQuery.isPending && !wholeNotesOnly && titledPaths.length > 0 ? titles.data : undefined;
 
   /** Each group's default view, by group name: "Open Home" opens exactly that view. */
   const groupHomes = useMemo(
