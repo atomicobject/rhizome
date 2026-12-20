@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"net/url"
@@ -59,6 +60,27 @@ func ParseNodeRefJSON(input string) (ontology.NodeRef, bool) {
 		return ontology.NodeRef{}, false
 	}
 	return ref, true
+}
+
+// InputSpecifiesStructuralSelector reports whether a raw target input authored
+// an explicit structural selector (#struct: or JSON "structuralFingerprint")
+// rather than inheriting a catalog structural fingerprint on a plain note lookup.
+func InputSpecifiesStructuralSelector(input string) bool {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" {
+		return false
+	}
+	if parsed, ok := ParseNodeRefJSON(trimmed); ok {
+		return strings.TrimSpace(parsed.Structural) != ""
+	}
+	target := unwrapResolveTarget(trimmed)
+	var fragment string
+	if isLikelyMarkdownLink(trimmed) {
+		_, fragment = markdownsyntax.SplitMarkdownTarget(target)
+	} else {
+		_, fragment = splitLocatorTarget(target)
+	}
+	return strings.HasPrefix(strings.TrimSpace(fragment), "struct:")
 }
 
 func unwrapResolveTarget(input string) string {

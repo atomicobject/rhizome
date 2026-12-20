@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/vektah/gqlparser/v2/ast"
 )
@@ -165,7 +166,7 @@ func (e *executor) resolveCodeField(ctx context.Context, node *codeRecord, field
 }
 
 func (e *executor) resolveRefSelectionSet(ctx context.Context, input string, set ast.SelectionSet, path []string) map[string]any {
-	resolution := e.resolveRef(ctx, input)
+	resolution := e.resolveRef(ctx, input, e.resolveSelectionHydrateFields(set))
 	out := make(map[string]any)
 	for _, selection := range set {
 		field, ok := selection.(*ast.Field)
@@ -222,14 +223,15 @@ type refResolution struct {
 	Reason       string
 }
 
-func (e *executor) resolveRef(ctx context.Context, input string) refResolution {
+func (e *executor) resolveRef(ctx context.Context, input string, noteFields *noderead.NoteHydrateFields) refResolution {
 	input = strings.TrimSpace(input)
 	res := refResolution{Input: input}
 	if input == "" {
 		res.Reason = "empty_input"
 		return res
 	}
-	if ref, candidates, ok, err := e.resolveNodeRefTargetCandidates(ctx, input); err != nil {
+	e.applySharedResolvePrefetch(ctx, input)
+	if ref, candidates, ok, err := e.resolveNodeRefTargetCandidatesWithFields(ctx, input, noteFields); err != nil {
 		res.Reason = err.Error()
 		return res
 	} else if len(candidates) > 1 {
@@ -237,15 +239,15 @@ func (e *executor) resolveRef(ctx context.Context, input string) refResolution {
 		res.Reason = "ambiguous"
 		return res
 	} else if ok {
-		node, err := e.rootNodeFromRef(ctx, ref)
-		if err != nil || node == nil {
+		node, err := e.rootNodeFromRefWithFields(ctx, ref, noteFields)
+		if err != nil || node == nil || (node.Code == nil && e.noteSourceDeleted(ref.NotePath)) {
 			res.Reason = "unresolved"
 			return res
 		}
 		e.populateRefResolutionFromNode(ctx, &res, node)
 		return res
 	}
-	node, err := e.rootNode(ctx, input)
+	node, err := e.rootNodeWithFields(ctx, input, noteFields)
 	if err != nil || node == nil {
 		res.Reason = "unresolved"
 		return res

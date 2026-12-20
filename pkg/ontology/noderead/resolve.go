@@ -290,5 +290,6 @@ func (s *Scope) invalidateAfterApply() {
 	s.allNotePaths = nil
 	s.cachedNotePathCache = nil
 	s.notePathCacheLoaded = false
+	s.opts.SharedNotePathCache = nil
 	s.overlayIndex = nil
 }
