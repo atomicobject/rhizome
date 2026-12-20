@@ -182,6 +182,19 @@ func waitSignal(t *testing.T, ch <-chan struct{}, label string) {
 	}
 }
 
+// waitWriteIdle waits for an in-flight frame write to release the write lock.
+// The guest can read a request before the client's write returns, and a cancel
+// in that window fences the session instead of sending a cancel frame.
+func waitWriteIdle(t *testing.T, c *Client, label string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := c.acquireWrite(ctx); err != nil {
+		t.Fatalf("%s did not finish: %v", label, err)
+	}
+	c.releaseWrite()
+}
+
 func TestBlockedRequestWriteDeadlineLogoutAndAmbiguousWrite(t *testing.T) {
 	pub, priv, key := testSignerAndKey(t)
 	notes := map[string][]byte{"q_alpha": []byte("alpha")}
@@ -793,15 +806,7 @@ func TestCloseUnblocksBlockedCancelAndWaitingPeersImmediately(t *testing.T) {
 		peer1Err <- err
 	}()
 	waitSignal(t, seq1Entered, "guest received seq 1")
-	// The guest can read seq 1 before the client's write returns. Wait for that
-	// write to release the write lock so cancel1 takes the cancel-write path.
-	writeCtx, writeDone := context.WithTimeout(context.Background(), 2*time.Second)
-	err = c.acquireWrite(writeCtx)
-	writeDone()
-	if err != nil {
-		t.Fatalf("seq 1 write did not finish: %v", err)
-	}
-	c.releaseWrite()
+	waitWriteIdle(t, c, "seq 1 write")
 
 	cancelBlocked, _ := stream.armBlock(0, false)
 	cancel1()
