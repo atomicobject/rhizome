@@ -6,6 +6,7 @@ name: "Scoped ontology readiness verification and safe in-place publication"
 created-at: "2026-12-20T14:12:29Z"
 closed-at: "2026-12-20T15:00:11Z"
 status: complete
+pull-requests: ["#284"]
 summary: "Eliminate repeated full-vault ontology readiness scans on real scoped edits with a trigger-guarded checkpoint, selective link invalidation, and bounded small-batch in-place refresh."
 governing-specs: ["[[docs/specs/technical/ontology-indexed-read-model-contract|SPEC-0040]]", "[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
 ---
@@ -109,4 +110,4 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 
 ## Status
 
-Complete (approved by Astra High; opening PR and running local Greptile verification).
+Complete (PR `#284` open and ready for review; running local Greptile verification).
