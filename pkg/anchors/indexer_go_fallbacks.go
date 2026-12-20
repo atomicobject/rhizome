@@ -106,14 +106,20 @@ func goScopeModulesFromMethodPkg(pkg string) []string {
 	if lastDot <= lastSlash {
 		return nil
 	}
+	firstDot := strings.Index(pkg[lastSlash:], ".")
+	if firstDot <= 1 {
+		// Dot-prefixed leaf segments (e.g. `example.com/app/.tools.Service`) or
+		// malformed `.../.Bad` cause goImportPathFromSymbols to trim at the first
+		// dot after the slash (`example.com/app/`). Fail open rather than skipping
+		// valid callers.
+		return nil
+	}
 	var out []string
-	if mod := strings.TrimSpace(pkg[:lastDot]); mod != "" && !strings.HasSuffix(mod, "/") {
+	if mod := strings.TrimSpace(pkg[:lastDot]); mod != "" {
 		out = append(out, mod)
 	}
-	if firstDot := strings.Index(pkg[lastSlash:], "."); firstDot > 0 {
-		if storedMod := strings.TrimSpace(pkg[:lastSlash+firstDot]); storedMod != "" && !strings.HasSuffix(storedMod, "/") && (len(out) == 0 || storedMod != out[0]) {
-			out = append(out, storedMod)
-		}
+	if storedMod := strings.TrimSpace(pkg[:lastSlash+firstDot]); storedMod != "" && (len(out) == 0 || storedMod != out[0]) {
+		out = append(out, storedMod)
 	}
 	return out
 }

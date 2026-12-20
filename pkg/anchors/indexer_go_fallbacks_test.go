@@ -26,6 +26,7 @@ func TestGoIndexer_ReverseIndexFallbacks_ScopesPackagesAndPreservesAllMethodName
 		RemovedSymbols: []codeanchor.SymbolRef{
 			{Lang: codeanchor.LangGo, Pkg: "example.com/app/pkgB.Worker", Name: "Run"},
 			{Lang: codeanchor.LangGo, Pkg: "app.Service", Name: "SlashlessMethod"},
+			{Lang: codeanchor.LangGo, Pkg: "example.com/app/.tools.Service", Name: "DotDirMethod"},
 			{Lang: codeanchor.LangGo, Pkg: ".Malformed", Name: "UnscopedName"},
 		},
 	}
@@ -62,6 +63,12 @@ func TestGoIndexer_ReverseIndexFallbacks_ScopesPackagesAndPreservesAllMethodName
 	slashlessFB := byName["SlashlessMethod"]
 	require.True(t, slashlessFB.BareOnly)
 	require.Empty(t, slashlessFB.ScopeModules)
+
+	// Dot-prefixed leaf packages (e.g. `.tools`) fail open because
+	// goImportPathFromSymbols trims at the first dot after the slash.
+	dotDirFB := byName["DotDirMethod"]
+	require.True(t, dotDirFB.BareOnly)
+	require.Empty(t, dotDirFB.ScopeModules)
 
 	// Malformed receiver pkg fails open to unscoped bare fallback rather than dropping.
 	malformedFB := byName["UnscopedName"]
