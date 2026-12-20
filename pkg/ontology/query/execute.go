@@ -573,7 +573,7 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 		refs = refs[:first]
 		e.addTruncation(path, first, first)
 	}
-	noteFields := e.compileNodeBatchHydrateFields(field.SelectionSet)
+	noteFields, assessmentNeed := e.compileNodeBatchHydrateFields(field.SelectionSet)
 	pathsList := make([]string, 0, len(refs))
 	nonExplicit := make([]string, 0)
 	for _, input := range refs {
@@ -597,6 +597,12 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 		if canonical, err := e.loaders.scope.StoredNotePaths(ctx, pathsList); err == nil {
 			if _, err := e.loaders.ontologyTypesByPaths(ctx, canonical); err == nil {
 				_, _ = e.loaders.recordsForPathsWithFields(ctx, canonical, noteFields)
+			}
+			switch assessmentNeed {
+			case noteAssessmentFull:
+				_, _ = e.loaders.assessmentsByPaths(ctx, canonical)
+			case noteAssessmentIssuesOnly:
+				_, _ = e.loaders.issueAssessmentsByPaths(ctx, canonical)
 			}
 		}
 	}

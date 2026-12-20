@@ -18,12 +18,12 @@ type preferredIdentifierType struct {
 	field    *ontoschema.Field
 }
 
-// prefetchPreferredIdentifierMisses proves in batched FieldOpIn queries which
-// non-explicit resolve targets have zero preferred-identifier matches in the
-// committed store. Values that do match (or chunks that saturate or run under
-// an edit-session overlay) stay uncached so preferredIdentifierCandidates
-// preserves exact candidate caps, ordering, ambiguity, and overlay semantics.
-func (s *Scope) prefetchPreferredIdentifierMisses(ctx context.Context, rawValues []string) error {
+// prefetchPreferredIdentifiers resolves a batch of non-explicit target
+// identifiers in chunked FieldOpIn plans against the committed store, caching
+// both misses and complete unsaturated hits with the exact per-type 2-match
+// cap and ordering of preferredIdentifierCandidates. Saturated chunks or active
+// edit-session overlays fall through untouched to per-value lookup.
+func (s *Scope) prefetchPreferredIdentifiers(ctx context.Context, rawValues []string) error {
 	if s == nil || s.service == nil || s.service.Schema == nil || s.service.Store == nil || len(rawValues) < 2 {
 		return nil
 	}
@@ -79,7 +79,12 @@ func (s *Scope) prefetchPreferredIdentifierMisses(ctx context.Context, rawValues
 	for start := 0; start < len(missing); start += chunkSize {
 		end := min(start+chunkSize, len(missing))
 		chunk := missing[start:end]
-		hitValues := make(map[string]bool)
+		chunkSet := make(map[string]bool, len(chunk))
+		for _, v := range chunk {
+			chunkSet[v] = true
+		}
+		refsByValue := make(map[string][]ontology.NodeRef)
+		seenRefByValue := make(map[string]map[string]bool)
 		chunkSaturated := false
 		rowLimit := min(len(chunk)*2+1, 256)
 		for _, pt := range preferredTypes {
@@ -116,7 +121,8 @@ func (s *Scope) prefetchPreferredIdentifierMisses(ctx context.Context, rawValues
 			if err != nil {
 				return fmt.Errorf("prefetch preferred identifier values for %s: %w", pt.typeName, err)
 			}
-			matchedNodes := make(map[string]bool, len(rows))
+			valuesByNode := make(map[string][]string, len(rows))
+			seenNodeVal := make(map[string]bool, len(fieldRows))
 			for _, fv := range fieldRows {
 				if !strings.EqualFold(fv.FieldName, pt.field.Name) {
 					continue
@@ -124,15 +130,47 @@ func (s *Scope) prefetchPreferredIdentifierMisses(ctx context.Context, rawValues
 				if fv.SourcePresence == "null" || fv.ValueKind == "object" || fv.ValueKind == "array" {
 					continue
 				}
-				for i, operand := range operands {
-					if fieldValueMatchesIdentifierOperand(fv, operand) {
-						hitValues[chunk[i]] = true
-						matchedNodes[fv.NodeID] = true
+				norm := fv.ValueNorm
+				if norm == "" || !chunkSet[norm] {
+					continue
+				}
+				pairKey := fv.NodeID + "\x00" + norm
+				if seenNodeVal[pairKey] {
+					continue
+				}
+				seenNodeVal[pairKey] = true
+				valuesByNode[fv.NodeID] = append(valuesByNode[fv.NodeID], norm)
+			}
+			// Preserve per-type row order and 2-match cap from preferredIdentifierCandidates.
+			perTypeMatches := make(map[string]int, len(rows))
+			for _, row := range rows {
+				matchedVals := valuesByNode[row.NodeID]
+				if len(matchedVals) == 0 {
+					chunkSaturated = true
+					break
+				}
+				ref := nodeRefFromCatalogRow(row)
+				if ref.Kind == ontology.NodeKindNote {
+					ref = ontology.NodeRef{NotePath: ref.NotePath, Kind: ontology.NodeKindNote, TypeName: ref.TypeName}
+				}
+				refKey := RefIdentityKey(ref)
+				for _, v := range matchedVals {
+					if perTypeMatches[v] >= 2 {
+						continue
+					}
+					perTypeMatches[v]++
+					seenRefs := seenRefByValue[v]
+					if seenRefs == nil {
+						seenRefs = make(map[string]bool, 2)
+						seenRefByValue[v] = seenRefs
+					}
+					if !seenRefs[refKey] {
+						seenRefs[refKey] = true
+						refsByValue[v] = append(refsByValue[v], ref)
 					}
 				}
 			}
-			if len(matchedNodes) < len(rows) {
-				chunkSaturated = true
+			if chunkSaturated {
 				break
 			}
 		}
@@ -141,42 +179,15 @@ func (s *Scope) prefetchPreferredIdentifierMisses(ctx context.Context, rawValues
 		}
 		if !chunkSaturated {
 			for _, v := range chunk {
-				if !hitValues[v] {
-					s.preferredIdentifiers[v] = nil
+				refs := refsByValue[v]
+				if len(refs) > 1 {
+					sort.Slice(refs, func(i, j int) bool { return RefIdentityKey(refs[i]) < RefIdentityKey(refs[j]) })
 				}
+				s.preferredIdentifiers[v] = refs
 			}
 		}
 	}
 	return nil
-}
-
-func fieldValueMatchesIdentifierOperand(fv, operand readmodel.FieldValueRow) bool {
-	if operand.ValueBool != nil {
-		return fv.ValueBool != nil && *fv.ValueBool == *operand.ValueBool
-	}
-	if operand.ValueInt != nil {
-		return fv.ValueInt != nil && *fv.ValueInt == *operand.ValueInt
-	}
-	if operand.ValueReal != nil {
-		return fv.ValueReal != nil && *fv.ValueReal == *operand.ValueReal
-	}
-	if operand.ValueDate != nil {
-		return fv.ValueDate != nil && *fv.ValueDate == *operand.ValueDate
-	}
-	if operand.ValueDateTime != nil {
-		return fv.ValueDateTime != nil && *fv.ValueDateTime == *operand.ValueDateTime
-	}
-	if targetID := strings.TrimSpace(operand.TargetNodeID); targetID != "" {
-		return strings.TrimSpace(fv.TargetNodeID) == targetID
-	}
-	if strings.TrimSpace(operand.TargetNotePath) != "" {
-		return false
-	}
-	norm := strings.TrimSpace(operand.ValueNorm)
-	if norm != "" {
-		return fv.ValueNorm != "" && fv.ValueNorm == norm
-	}
-	return fv.ValueNorm == ""
 }
 
 // preferredIdentifierCandidates caches bounded field-equality lookups, including

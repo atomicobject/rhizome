@@ -26,12 +26,13 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 	diagnostics := make([]NodeResolveDiagnostic, 0)
 	explicitPositions := make([]int, 0)
 	var cache *obsidian.NotePathCache
-	var cacheErr error
-	notePathCache := func() *obsidian.NotePathCache {
-		if cache == nil {
-			cache, cacheErr = s.notePathCache(ctx)
+	notePathCache := func() (*obsidian.NotePathCache, error) {
+		if cache != nil {
+			return cache, nil
 		}
-		return cache
+		var err error
+		cache, err = s.notePathCache(ctx)
+		return cache, err
 	}
 	if len(req.Targets) > 1 {
 		idValues := make([]string, 0, len(req.Targets))
@@ -61,7 +62,7 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 				idValues = append(idValues, identifierTarget)
 			}
 		}
-		if err := s.prefetchPreferredIdentifierMisses(ctx, idValues); err != nil {
+		if err := s.prefetchPreferredIdentifiers(ctx, idValues); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -101,10 +102,14 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 		var ok bool
 		var candidates []obsidian.ResolvedNoteTarget
 		isMarkdown := isLikelyMarkdownLink(input)
-		if cache := notePathCache(); cache != nil && isMarkdown {
-			candidates = cache.ResolveMdLinkCandidates(target, req.FromPath)
-		} else if cache != nil {
-			candidates = cache.ResolveNoteCandidates(target)
+		resolvedCache, err := notePathCache()
+		if err != nil {
+			return nil, nil, err
+		}
+		if resolvedCache != nil && isMarkdown {
+			candidates = resolvedCache.ResolveMdLinkCandidates(target, req.FromPath)
+		} else if resolvedCache != nil {
+			candidates = resolvedCache.ResolveNoteCandidates(target)
 		}
 		if isMarkdown && len(candidates) == 0 {
 			diagnostics = append(diagnostics, NodeResolveDiagnostic{Input: input, Code: "target_unresolved", Message: "Markdown link target did not resolve to a note"})
@@ -219,9 +224,6 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 			Fragment:      strings.TrimSpace(resolved.Fragment),
 			Ref:           ref,
 		})
-	}
-	if cacheErr != nil {
-		return nil, nil, cacheErr
 	}
 	if err := s.canonicalizeExplicitTargets(ctx, targets, explicitPositions); err != nil {
 		return nil, nil, err

@@ -23,10 +23,12 @@ import (
 
 type resolveWorkCountingStore struct {
 	*semdb.Store
-	pathLoads    atomic.Int64
-	aliasLoads   atomic.Int64
-	locatorLoads atomic.Int64
-	planLoads    atomic.Int64
+	pathLoads       atomic.Int64
+	aliasLoads      atomic.Int64
+	locatorLoads    atomic.Int64
+	planLoads       atomic.Int64
+	flagLoads       atomic.Int64
+	assessmentLoads atomic.Int64
 }
 
 func (s *resolveWorkCountingStore) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
@@ -49,19 +51,32 @@ func (s *resolveWorkCountingStore) OntologyNodesByTypePlan(ctx context.Context, 
 	return s.Store.OntologyNodesByTypePlan(ctx, plan)
 }
 
+func (s *resolveWorkCountingStore) OntologyAssessmentFlagsByPaths(ctx context.Context, paths []string) (map[string]semdb.OntologyAssessmentFlags, error) {
+	s.flagLoads.Add(1)
+	return s.Store.OntologyAssessmentFlagsByPaths(ctx, paths)
+}
+
+func (s *resolveWorkCountingStore) OntologyAssessmentsByPaths(ctx context.Context, paths []string) (map[string]semdb.OntologyNoteAssessmentRow, error) {
+	s.assessmentLoads.Add(1)
+	return s.Store.OntologyAssessmentsByPaths(ctx, paths)
+}
+
 func (s *resolveWorkCountingStore) reset() {
 	s.pathLoads.Store(0)
 	s.aliasLoads.Store(0)
 	s.locatorLoads.Store(0)
 	s.planLoads.Store(0)
+	s.flagLoads.Store(0)
+	s.assessmentLoads.Store(0)
 }
 
 type barrierModTimeNoteReader struct {
 	obsidian.NoteReader
-	targets map[string]bool
-	entered atomic.Int32
-	ready   chan struct{}
-	once    sync.Once
+	targets  map[string]bool
+	entered  atomic.Int32
+	timedOut atomic.Bool
+	ready    chan struct{}
+	once     sync.Once
 }
 
 func (r *barrierModTimeNoteReader) GetModTime(vault obsidian.VaultDefinition, path string) (time.Time, error) {
@@ -72,6 +87,7 @@ func (r *barrierModTimeNoteReader) GetModTime(vault obsidian.VaultDefinition, pa
 		select {
 		case <-r.ready:
 		case <-time.After(3 * time.Second):
+			r.timedOut.Store(true)
 		}
 	}
 	return r.NoteReader.GetModTime(vault, path)
@@ -251,6 +267,7 @@ type Doc @node(paths: ["docs/*.md"]) {
 	res := Execute(context.Background(), deps, env.schema, prepared)
 	require.Empty(t, res.Errors)
 	require.Equal(t, int32(2), barrier.entered.Load(), "both resolve roots must overlap concurrently")
+	require.False(t, barrier.timedOut.Load(), "resolve roots timed out at barrier (serialized execution)")
 	select {
 	case <-barrier.ready:
 	default:
@@ -465,4 +482,118 @@ type Spec @node(paths: ["*.md", "nested/*.md", "products/*.md"]) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestExecute_ResolveAndNodesPreserveFrontmatterTypeFallbackOutsideConfiguredPaths(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Product @node(paths: ["products/*.md"]) {
+  sku: String @field(source: "sku")
+}
+`, map[string]string{
+		"products/in.md": "---\ntype: Product\nsku: IN-1\n---\n# In\n",
+		"other/out.md":   "---\ntype: Product\nsku: OUT-1\n---\n# Out\n",
+	})
+	// Confirm ontology_note_types has no row for other/out.md so type detection relies on frontmatter fallback.
+	typeRows, err := env.store.OntologyTypesByPaths(context.Background(), []string{"other/out.md"})
+	require.NoError(t, err)
+	require.Empty(t, typeRows["other/out.md"].TypeName)
+
+	deps := env.deps(nil)
+
+	// 1. Single and multi-alias resolve must preserve resolvedType and ref.typeName.
+	multiQ, errs := Prepare(env.execSchema, `query {
+  in: resolve(ref: "products/in.md") { found resolvedType ref { typeName } }
+  out: resolve(ref: "other/out.md") { found resolvedType ref { typeName } }
+}`)
+	require.Empty(t, errs)
+	multiRes := Execute(context.Background(), deps, env.schema, multiQ)
+	require.Empty(t, multiRes.Errors)
+	outResolve := multiRes.Data["out"].(map[string]any)
+	require.Equal(t, true, outResolve["found"])
+	require.Equal(t, "Product", outResolve["resolvedType"])
+	require.Equal(t, "Product", outResolve["ref"].(map[string]any)["typeName"])
+
+	singleQ, errs := Prepare(env.execSchema, `query {
+  out: resolve(ref: "other/out.md") { found resolvedType ref { typeName } }
+}`)
+	require.Empty(t, errs)
+	singleRes := Execute(context.Background(), deps, env.schema, singleQ)
+	require.Empty(t, singleRes.Errors)
+	require.Equal(t, outResolve, singleRes.Data["out"])
+
+	// 2. nodes(refs:) must return identical __typename, resolvedType, and ref.typeName with or without frontmatter.
+	qMinimal, errs := Prepare(env.execSchema, `query {
+  nodes(refs: ["other/out.md"], first: 10) {
+    items { ref { typeName } node { __typename resolvedType } }
+  }
+}`)
+	require.Empty(t, errs)
+	qWithFM, errs := Prepare(env.execSchema, `query {
+  nodes(refs: ["other/out.md"], first: 10) {
+    items { ref { typeName } node { __typename resolvedType ... on NoteNode { frontmatter } } }
+  }
+}`)
+	require.Empty(t, errs)
+	minItem := Execute(context.Background(), deps, env.schema, qMinimal).Data["nodes"].(map[string]any)["items"].([]any)[0].(map[string]any)
+	fmItem := Execute(context.Background(), deps, env.schema, qWithFM).Data["nodes"].(map[string]any)["items"].([]any)[0].(map[string]any)
+	require.Equal(t, "Product", minItem["ref"].(map[string]any)["typeName"])
+	require.Equal(t, "Product", minItem["node"].(map[string]any)["resolvedType"])
+	require.Equal(t, "Product", minItem["node"].(map[string]any)["__typename"])
+	require.Equal(t, fmItem["ref"], minItem["ref"])
+	require.Equal(t, fmItem["node"].(map[string]any)["resolvedType"], minItem["node"].(map[string]any)["resolvedType"])
+	require.Equal(t, fmItem["node"].(map[string]any)["__typename"], minItem["node"].(map[string]any)["__typename"])
+}
+
+func TestExecute_NodesBatchBatchesIssueFlagsForAuthoredScalarSelections(t *testing.T) {
+	const count = 25
+	files := map[string]string{}
+	refs := make([]string, 0, count)
+	for i := range count {
+		rel := fmt.Sprintf("products/p%02d.md", i)
+		files[rel] = fmt.Sprintf("---\ntype: Product\nsku: SKU-%02d\n---\n# Product %02d\n", i, i)
+		refs = append(refs, rel)
+	}
+	env := newCustomQueryTestEnv(t, `
+type Product @node(paths: ["products/*.md"]) {
+  sku: String @field(source: "sku")
+}
+`, files)
+	store := &resolveWorkCountingStore{Store: env.store}
+	deps := env.deps(nil)
+	deps.Store = store
+
+	prepared, errs := PrepareWithVariables(env.execSchema, `query($refs: [String!]!) {
+  nodes(refs: $refs, first: 50) {
+    items {
+      node {
+        ... on Product { path sku }
+      }
+    }
+  }
+}`, map[string]any{"refs": toAnySlice(refs)})
+	require.Empty(t, errs)
+
+	res := Execute(context.Background(), deps, env.schema, prepared)
+	require.Empty(t, res.Errors)
+	items := res.Data["nodes"].(map[string]any)["items"].([]any)
+	require.Len(t, items, count)
+	for i, raw := range items {
+		node := raw.(map[string]any)["node"].(map[string]any)
+		require.Equal(t, fmt.Sprintf("SKU-%02d", i), node["sku"])
+	}
+	require.EqualValues(t, 1, store.assessmentLoads.Load(), "stale materialization must still batch assessment reads in one SQL query")
+
+	// Mark persisted schema state at current materialization version (as production indexing does).
+	state, err := env.store.GetOntologySchemaState(context.Background())
+	require.NoError(t, err)
+	state.MaterializationVersion = ontology.OntologyMaterializationVersion
+	require.NoError(t, env.store.UpsertOntologySchemaState(context.Background(), state))
+
+	store.reset()
+	res = Execute(context.Background(), deps, env.schema, prepared)
+	require.Empty(t, res.Errors)
+	items = res.Data["nodes"].(map[string]any)["items"].([]any)
+	require.Len(t, items, count)
+	require.EqualValues(t, 1, store.flagLoads.Load(), "authored scalar selection in nodes(refs:) must batch issue-flag reads in one SQL query")
+	require.EqualValues(t, 0, store.assessmentLoads.Load(), "healthy notes at current materialization version must skip assessment_json decode")
 }

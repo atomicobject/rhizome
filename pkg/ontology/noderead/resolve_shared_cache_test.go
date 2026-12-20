@@ -306,8 +306,69 @@ type Product @node(paths: ["*.md"]) {
 		require.Equal(t, singleAmbig, batchAmbig[input], "ambiguity candidates mismatch for %s", input)
 	}
 
-	// Verify batched miss-proof cut plan queries dramatically compared to 26 * 3 = 78+ unbatched queries.
-	require.Less(t, batchStore.planCalls.Load(), int64(25), "mixed-hit batch must avoid per-miss identifier SQL queries")
+	// Verify batched preferred-identifier prefetch handles mixed hits and misses without per-ID plans.
+	require.EqualValues(t, 3, batchStore.planCalls.Load(), "unsaturated mixed-hit chunk must resolve all 3 preferred-ID types in 3 batched plans")
+}
+
+func TestScopeResolveFailsImmediatelyOnOneShotPathCacheErrorInBatch(t *testing.T) {
+	vault, realStore, schema := buildMultiFileFixture(t, `
+type Spec @node(paths: ["specs/*.md"]) {
+  id: String @field(source: "id") @identifier(preferred: true)
+}
+`, map[string]string{
+		"specs/a.md": "---\ntype: Spec\nid: SPEC-A\naliases:\n  - AliasOne\n---\n",
+		"specs/b.md": "---\ntype: Spec\nid: SPEC-B\naliases:\n  - AliasTwo\n---\n",
+	})
+	store := &countingPathResolveStore{Store: realStore}
+	store.failNextPath.Store(true)
+	scope := NewService(vault, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
+
+	_, err := scope.Resolve(context.Background(), ResolveRequest{
+		Targets: []NodeTarget{{Input: "AliasOne"}, {Input: "AliasTwo"}},
+		Hydrate: HydrateOptions{Profile: HydrateSummary},
+	})
+	require.Error(t, err, "one-shot path inventory error on first alias must fail the batch immediately instead of being overwritten by retry")
+	require.EqualValues(t, 1, store.pathCalls.Load(), "batch must stop after first path-cache failure")
+}
+
+func TestScopeResolvePrefetchPreferredIdentifiersReusesHitsForIDHeavyBatch(t *testing.T) {
+	schemaSDL := `
+type Alpha @node(paths: ["alpha/*.md"]) {
+  aid: ID @field(source: "aid") @identifier(preferred: true)
+}
+type Beta @node(paths: ["beta/*.md"]) {
+  bid: ID @field(source: "bid") @identifier(preferred: true)
+}
+type Gamma @node(paths: ["gamma/*.md"]) {
+  gid: ID @field(source: "gid") @identifier(preferred: true)
+}
+`
+	files := map[string]string{}
+	inputs := make([]string, 0, 30)
+	for i := range 10 {
+		aID := fmt.Sprintf("ALP-%03d", i)
+		bID := fmt.Sprintf("BET-%03d", i)
+		gID := fmt.Sprintf("GAM-%03d", i)
+		files[fmt.Sprintf("alpha/a%02d.md", i)] = fmt.Sprintf("---\ntype: Alpha\naid: %s\n---\n", aID)
+		files[fmt.Sprintf("beta/b%02d.md", i)] = fmt.Sprintf("---\ntype: Beta\nbid: %s\n---\n", bID)
+		files[fmt.Sprintf("gamma/g%02d.md", i)] = fmt.Sprintf("---\ntype: Gamma\ngid: %s\n---\n", gID)
+		inputs = append(inputs, aID, bID, gID)
+	}
+	vault, realStore, schema := buildMultiFileFixture(t, schemaSDL, files)
+	store := &countingPathResolveStore{Store: realStore}
+	svc := NewService(vault, &obsidian.Note{}, store, schema)
+	targets := make([]NodeTarget, len(inputs))
+	for i, input := range inputs {
+		targets[i] = NodeTarget{Input: input}
+	}
+	res, err := svc.NewScope(ScopeOptions{}).Resolve(context.Background(), ResolveRequest{
+		Targets: targets,
+		Hydrate: HydrateOptions{Profile: HydrateSummary, NoteFields: &NoteHydrateFields{NeedMetadata: true, NeedTypes: true}},
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Resolved, len(inputs))
+	// 3 preferred-ID types => exactly 3 batched FieldOpIn plans, zero per-ID FieldOpEq retries.
+	require.EqualValues(t, 3, store.planCalls.Load(), "30 successful IDs across 3 types must reuse prefetched candidates without per-ID equality plans")
 }
 
 func TestInputSpecifiesStructuralSelector(t *testing.T) {
