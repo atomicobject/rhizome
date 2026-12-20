@@ -362,7 +362,7 @@ func TestGetValidationScopeIssueCountsQueryPlans(t *testing.T) {
 				require.NoError(t, normErr)
 				query, args := validationScopeIssueCountsSQL(norm)
 				plan := explainQueryPlan(t, store, query, args)
-				require.Contains(t, plan, "SEARCH p USING COVERING INDEX idx_validation_diagnostic_paths_scope")
+				require.Contains(t, plan, "SEARCH p USING COVERING INDEX idx_validation_diagnostic_paths_scope (generation=? AND path=?)")
 				require.NotContains(t, plan, "SCAN p")
 				require.NotContains(t, plan, "validation_diagnostics")
 				require.NotContains(t, plan, "validation_action_issues")
