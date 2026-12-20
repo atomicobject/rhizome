@@ -12,6 +12,8 @@
 - Switching between open note tabs no longer re-parses unchanged Markdown bodies, keeping tab switches responsive and preserving link focus.
 - Custom record pages (such as Knowledge Base YAML model records, assertions, and technical specs) open faster by fetching lightweight canonical node identity, permissions, and link locators first and loading the full native workspace only when switching to Preview/Structure/Source/Markdown, opening the right Info pane, or editing.
 - Queries and views that read list or checkbox items, such as Knowledge Base citations, answer from the index without opening notes and reuse cached results until the vault changes.
+- Notes with many linked embedded items (such as action items, decisions, or records) open their info panel and local graph faster.
+
 
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
 
