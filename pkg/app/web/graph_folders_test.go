@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
@@ -27,6 +28,12 @@ func getFolderOverviewHTTP(t *testing.T, srv *Server, target string) graphpresen
 	var overview graphpresentation.FolderOverview
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &overview))
 	return overview
+}
+
+func cachedGlobalGraphEntry(srv *Server) *graphCacheEntry {
+	srv.graphCache.mu.Lock()
+	defer srv.graphCache.mu.Unlock()
+	return srv.graphCache.global
 }
 
 func folderNotePaths(files []graphpresentation.GraphNode) []string {
@@ -59,9 +66,7 @@ func TestGraphFoldersNotesOnlySkipsGlobalGraphAndPreservesExplorerOverview(t *te
 	}
 
 	// notesOnly=true must not populate or touch the global graph cache used by Explorer.
-	srv.graphCache.mu.Lock()
-	require.Nil(t, srv.graphCache.global)
-	srv.graphCache.mu.Unlock()
+	require.Nil(t, cachedGlobalGraphEntry(srv))
 
 	// Full /api/v1/graphs/folders keeps code files, links, titles, and populates the Explorer cache.
 	full := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders")
@@ -78,9 +83,7 @@ func TestGraphFoldersNotesOnlySkipsGlobalGraphAndPreservesExplorerOverview(t *te
 	require.True(t, hasCode, "Explorer folder overview must retain code files")
 	require.ElementsMatch(t, folderNotePaths(full.Files), folderNotePaths(notesOnly.Files))
 
-	srv.graphCache.mu.Lock()
-	cachedGlobal := srv.graphCache.global
-	srv.graphCache.mu.Unlock()
+	cachedGlobal := cachedGlobalGraphEntry(srv)
 	require.NotNil(t, cachedGlobal)
 
 	// Explicit notesOnly=false preserves the full Explorer response as well.
@@ -89,12 +92,69 @@ func TestGraphFoldersNotesOnlySkipsGlobalGraphAndPreservesExplorerOverview(t *te
 
 	// A subsequent notesOnly request must not evict Explorer's cached global graph.
 	_ = getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
-	srv.graphCache.mu.Lock()
-	require.Same(t, cachedGlobal, srv.graphCache.global)
-	srv.graphCache.mu.Unlock()
+	require.Same(t, cachedGlobal, cachedGlobalGraphEntry(srv))
 }
 
-func TestGraphFoldersNotesOnlyHonorsIgnoreRulesAndTransientMetadataState(t *testing.T) {
+func TestGraphFoldersNotesOnlyRejectsColdUnreadyAndPartialIndexes(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, store *semdb.Store)
+	}{
+		{
+			name: "note_metadata_state ready=0 with stale deleted/renamed rows",
+			setup: func(t *testing.T, store *semdb.Store) {
+				_, err := store.DB().ExecContext(t.Context(), `
+					INSERT INTO notes(path, title, indexed_at) VALUES ('notes/stale-deleted.md', 'Stale', 1);
+					UPDATE note_metadata_state SET ready = 0;
+				`)
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "note_metadata_state deleted during interrupted publication with stale rows",
+			setup: func(t *testing.T, store *semdb.Store) {
+				_, err := store.DB().ExecContext(t.Context(), `
+					INSERT INTO notes(path, title, indexed_at) VALUES ('notes/stale-renamed.md', 'Stale', 1);
+					DELETE FROM note_metadata_state;
+				`)
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "pending ownership reconciliation with cleared metadata state",
+			setup: func(t *testing.T, store *semdb.Store) {
+				_, err := store.DB().ExecContext(t.Context(), `
+					DELETE FROM notes;
+					DELETE FROM note_metadata_state;
+					INSERT INTO index_metadata(key, value) VALUES ('ownership_reconciliation_generation', '2')
+					ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+					INSERT INTO index_metadata(key, value) VALUES ('ownership_reconciliation_acknowledged_generation', '1')
+					ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+				`)
+				require.NoError(t, err)
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := prepareWebFixtureVault(t)
+			tc.setup(t, fixture.intelStore)
+			srv := newFixtureServer(t, fixture, nil)
+
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, newApplicationRequest(http.MethodGet, "/api/v1/graphs/folders?notesOnly=true", nil))
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+			require.Equal(t, "5", rec.Header().Get("Retry-After"))
+			require.Contains(t, rec.Body.String(), PublicErrorIndexInitializing)
+			require.NotContains(t, rec.Body.String(), "stale-deleted.md")
+			require.NotContains(t, rec.Body.String(), "stale-renamed.md")
+			require.Nil(t, cachedGlobalGraphEntry(srv))
+		})
+	}
+}
+
+func TestGraphFoldersNotesOnlyHonorsIgnoreLiveOwnershipAndTransientTransitions(t *testing.T) {
 	fixture := prepareWebFixtureVault(t)
 	srv := newFixtureServer(t, fixture, nil)
 
@@ -105,28 +165,60 @@ func TestGraphFoldersNotesOnlyHonorsIgnoreRulesAndTransientMetadataState(t *test
 	srv.runtime.SetIgnoreMatcher(vaultignore.NewMatcher([]string{"notes/task-flow.md"}))
 	ignored := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
 	require.NotContains(t, folderNotePaths(ignored.Files), "notes/task-flow.md")
-
-	// Restoring ignore rules brings the note back.
 	srv.runtime.SetIgnoreMatcher(nil)
-	restored := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
-	require.Contains(t, folderNotePaths(restored.Files), "notes/task-flow.md")
 
-	// Transient metadata state resets (ready=0 or missing row during ownership
-	// refresh) keep serving materialized indexed notes without falling back to
-	// the full global graph build.
-	_, err := fixture.intelStore.DB().ExecContext(t.Context(), `UPDATE note_metadata_state SET ready = 0`)
+	// Stale ownership is filtered out immediately via live NotePathOwned,
+	// sharing one request-scoped SymlinkCache across all checked paths.
+	var mu sync.Mutex
+	var caches []*paths.SymlinkCache
+	owned := map[string]bool{"notes/task-flow.md": false}
+	srv.cfg.NotePathOwned = func(path string, links *paths.SymlinkCache) bool {
+		mu.Lock()
+		caches = append(caches, links)
+		allowed, override := owned[path]
+		mu.Unlock()
+		if override {
+			return allowed
+		}
+		return true
+	}
+	unowned := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
+	require.NotContains(t, folderNotePaths(unowned.Files), "notes/task-flow.md")
+	require.NotEmpty(t, caches)
+	require.NotNil(t, caches[0])
+	for _, cache := range caches {
+		require.Same(t, caches[0], cache, "one request must share one SymlinkCache")
+	}
+
+	// Re-admit notes/task-flow.md, capture a verified ready snapshot, then clear
+	// note_metadata_state and inject an unready stale row into notes.
+	mu.Lock()
+	owned["notes/task-flow.md"] = true
+	mu.Unlock()
+	ready := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
+	require.Contains(t, folderNotePaths(ready.Files), "notes/task-flow.md")
+
+	_, err := fixture.intelStore.DB().ExecContext(t.Context(), `
+		INSERT INTO notes(path, title, indexed_at) VALUES ('notes/unready-ghost.md', 'Ghost', 1);
+		DELETE FROM note_metadata_state;
+	`)
 	require.NoError(t, err)
-	unready := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
-	require.Equal(t, folderNotePaths(baseline.Files), folderNotePaths(unready.Files))
 
-	_, err = fixture.intelStore.DB().ExecContext(t.Context(), `DELETE FROM note_metadata_state`)
-	require.NoError(t, err)
-	cleared := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
-	require.Equal(t, folderNotePaths(baseline.Files), folderNotePaths(cleared.Files))
+	// During the transient unready window, FilesPanel keeps the last verified
+	// ready snapshot, never newly advertises unready rows from SQLite, and still
+	// applies live ownership changes immediately.
+	transition := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
+	require.Equal(t, folderNotePaths(ready.Files), folderNotePaths(transition.Files))
+	require.NotContains(t, folderNotePaths(transition.Files), "notes/unready-ghost.md")
 
-	srv.graphCache.mu.Lock()
-	require.Nil(t, srv.graphCache.global)
-	srv.graphCache.mu.Unlock()
+	mu.Lock()
+	owned["notes/task-flow.md"] = false
+	mu.Unlock()
+	transitionRevoked := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
+	require.NotContains(t, folderNotePaths(transitionRevoked.Files), "notes/task-flow.md")
+	require.NotContains(t, folderNotePaths(transitionRevoked.Files), "notes/unready-ghost.md")
+
+	require.Nil(t, cachedGlobalGraphEntry(srv))
 }
 
 func TestGraphFoldersNotesOnlyReflectsAddedRenamedDeletedNotesAndEmptyVault(t *testing.T) {
@@ -165,8 +257,8 @@ func TestGraphFoldersNotesOnlyReflectsAddedRenamedDeletedNotesAndEmptyVault(t *t
 	require.NotContains(t, folderNotePaths(afterDelete.Files), renamedPath)
 	require.Equal(t, folderNotePaths(initial.Files), folderNotePaths(afterDelete.Files))
 
-	// Deleting every indexed note after metadata has loaded returns an empty
-	// notes list without falling back to the global code graph.
+	// Deleting every indexed note while metadata state stays ready returns an
+	// empty notes list without falling back to the global code graph.
 	_, err = fixture.intelStore.DB().ExecContext(t.Context(), `DELETE FROM notes`)
 	require.NoError(t, err)
 	empty := getFolderOverviewHTTP(t, srv, "/api/v1/graphs/folders?notesOnly=true")
@@ -174,9 +266,7 @@ func TestGraphFoldersNotesOnlyReflectsAddedRenamedDeletedNotesAndEmptyVault(t *t
 	require.Empty(t, empty.Files)
 	require.Empty(t, empty.Links)
 
-	srv.graphCache.mu.Lock()
-	require.Nil(t, srv.graphCache.global)
-	srv.graphCache.mu.Unlock()
+	require.Nil(t, cachedGlobalGraphEntry(srv))
 }
 
 func TestGraphFoldersNotesOnlyLegacyFallbackNeedsIndexAndBoundaries(t *testing.T) {
@@ -212,10 +302,31 @@ func TestGraphFoldersNotesOnlyLegacyFallbackNeedsIndexAndBoundaries(t *testing.T
 		require.Len(t, overview.Files, 1)
 		require.Empty(t, overview.Links)
 		require.Empty(t, overview.NestedTypes)
+		require.Nil(t, cachedGlobalGraphEntry(srv))
+	})
 
-		srv.graphCache.mu.Lock()
-		require.Nil(t, srv.graphCache.global)
-		srv.graphCache.mu.Unlock()
+	t.Run("descriptor-only html notes excluded by catalog ownership", func(t *testing.T) {
+		root := t.TempDir()
+		rel := "notes/decision.html"
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(rel)), []byte("<h1>Decision</h1>"), 0o644))
+		catalog, err := NewFileCatalog(obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.html"}}, nil, testkit.DescriptorOnlyHTMLNoteMetadataIndexer(t))
+		require.NoError(t, err)
+
+		store, err := semdb.Open(filepath.Join(t.TempDir(), "descriptor.sqlite"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Close() })
+		require.NoError(t, store.ReplaceNoteMetadataSnapshot(t.Context(), semdb.NoteMetadataSnapshot{
+			State: semdb.NoteMetadataState{NotesHash: "h1", LoadedAt: 1, Ready: true},
+			Notes: []semdb.NoteMetadataRow{{Path: rel, Title: "Decision", FormatID: "html", IndexedAt: 1}},
+		}))
+
+		srv := newGraphCacheServer(t)
+		srv.catalog = catalog
+		srv.runtime.SetIntelStore(store)
+		overview, err := srv.notesOnlyFolderOverview(t.Context())
+		require.NoError(t, err)
+		require.Empty(t, overview.Files)
 	})
 
 	t.Run("enforces method, host, and index-readiness boundaries", func(t *testing.T) {

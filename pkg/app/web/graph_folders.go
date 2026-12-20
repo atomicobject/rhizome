@@ -2,18 +2,29 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/app/graphpresentation"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
+
+type publishedNoteFolders struct {
+	store *semdb.Store
+	paths []string
+}
 
 func (s *Server) handleGraphFolders(w http.ResponseWriter, r *http.Request) {
 	if parseBool(r.URL.Query().Get("notesOnly"), false) {
 		overview, err := s.notesOnlyFolderOverview(r.Context())
 		if err != nil {
+			if errors.Is(err, errIndexInitializing) {
+				w.Header().Set("Retry-After", "5")
+				writePublicError(w, http.StatusServiceUnavailable, PublicErrorIndexInitializing, errIndexInitializing)
+				return
+			}
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
@@ -30,63 +41,138 @@ func (s *Server) handleGraphFolders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, overview)
 }
 
+func emptyNotesOnlyFolderOverview(needsIndex bool) graphpresentation.FolderOverview {
+	return graphpresentation.FolderOverview{
+		Files:       []graphpresentation.GraphNode{},
+		Links:       []graphpresentation.FolderLink{},
+		NestedTypes: []graphpresentation.NestedTypeCount{},
+		NeedsIndex:  needsIndex,
+	}
+}
+
 func (s *Server) notesOnlyFolderOverview(ctx context.Context) (graphpresentation.FolderOverview, error) {
 	if s == nil || s.runtime == nil {
-		return graphpresentation.FolderOverview{
-			Files:       []graphpresentation.GraphNode{},
-			Links:       []graphpresentation.FolderLink{},
-			NestedTypes: []graphpresentation.NestedTypeCount{},
-			NeedsIndex:  true,
-		}, nil
+		return emptyNotesOnlyFolderOverview(true), nil
 	}
 	store := s.runtime.Intel()
 	if store == nil {
-		return graphpresentation.FolderOverview{
-			Files:       []graphpresentation.GraphNode{},
-			Links:       []graphpresentation.FolderLink{},
-			NestedTypes: []graphpresentation.NestedTypeCount{},
-			NeedsIndex:  true,
-		}, nil
+		return emptyNotesOnlyFolderOverview(true), nil
 	}
-	// AllNoteMetadataPaths returns materialized indexed notes without blocking on
-	// note_metadata_state.ready, so transient single-file or ownership refreshes
-	// keep serving the sidebar without falling back to a full graph rebuild.
-	notePaths, err := store.AllNoteMetadataPaths(ctx)
+
+	var stateBefore semdb.NoteMetadataState
+	for range 2 {
+		var err error
+		stateBefore, err = store.GetNoteMetadataState(ctx)
+		if err != nil {
+			return graphpresentation.FolderOverview{}, err
+		}
+		if !stateBefore.Ready || stateBefore.LoadedAt == 0 {
+			break
+		}
+		notePaths, err := store.CurrentNoteMetadataPaths(ctx)
+		if err != nil {
+			return graphpresentation.FolderOverview{}, err
+		}
+		stateAfter, err := store.GetNoteMetadataState(ctx)
+		if err != nil {
+			return graphpresentation.FolderOverview{}, err
+		}
+		if stateAfter.Ready && stateAfter.LoadedAt > 0 && stateAfter == stateBefore {
+			s.rememberPublishedNoteFolders(store, notePaths)
+			return s.projectNotesOnlyFolderOverview(notePaths), nil
+		}
+		if !stateAfter.Ready || stateAfter.LoadedAt == 0 {
+			stateBefore = stateAfter
+			break
+		}
+	}
+
+	// Metadata is not ready (ownership transition or interrupted/partial
+	// publication). Never read AllNoteMetadataPaths as a live response: it
+	// retains un-tombstoned rows left behind by interrupted derivations.
+	// During a transient transition after a verified ready snapshot on this
+	// store, keep serving that snapshot filtered by current ignore and live
+	// ownership rules.
+	if cached, ok := s.lastPublishedNoteFolders(store); ok {
+		return s.projectNotesOnlyFolderOverview(cached), nil
+	}
+
+	// Distinguish an unready or partial metadata store (explicit ready=0,
+	// pending ownership reconciliation, or un-tombstoned notes rows) from a
+	// legacy synthetic store that never populated note metadata at all.
+	if stateBefore.LoadedAt > 0 {
+		return graphpresentation.FolderOverview{}, errIndexInitializing
+	}
+	_, pendingReconciliation, err := store.PendingOwnershipReconciliation(ctx)
 	if err != nil {
 		return graphpresentation.FolderOverview{}, err
 	}
-	if len(notePaths) == 0 {
-		state, stateErr := store.GetNoteMetadataState(ctx)
-		if stateErr != nil {
-			return graphpresentation.FolderOverview{}, stateErr
-		}
-		if state.LoadedAt == 0 {
-			// Legacy or synthetic stores without populated note metadata rows fall
-			// back to a notes-only graph read without loading code files or
-			// disturbing the cached global Explorer graph.
-			graph, graphErr := s.buildGlobalGraphUncached(ctx, 200000, defaultModuleDepth, true, false)
-			if graphErr != nil {
-				return graphpresentation.FolderOverview{}, graphErr
-			}
-			overview := graphpresentation.ProjectFolderOverview(graph)
-			overview.Links = []graphpresentation.FolderLink{}
-			overview.NestedTypes = []graphpresentation.NestedTypeCount{}
-			return overview, nil
-		}
+	if pendingReconciliation {
+		return graphpresentation.FolderOverview{}, errIndexInitializing
 	}
+	unreadyNotes, err := store.AllNoteMetadataPaths(ctx)
+	if err != nil {
+		return graphpresentation.FolderOverview{}, err
+	}
+	if len(unreadyNotes) > 0 {
+		return graphpresentation.FolderOverview{}, errIndexInitializing
+	}
+
+	// Legacy or synthetic stores with no note metadata rows and no pending
+	// ownership reconciliation fall back to an uncached notes-only graph read
+	// without loading code files or disturbing Explorer's cached global graph.
+	graph, err := s.buildGlobalGraphUncached(ctx, 200000, defaultModuleDepth, true, false)
+	if err != nil {
+		return graphpresentation.FolderOverview{}, err
+	}
+	overview := graphpresentation.ProjectFolderOverview(graph)
+	overview.Links = []graphpresentation.FolderLink{}
+	overview.NestedTypes = []graphpresentation.NestedTypeCount{}
+	links := paths.NewSymlinkCache()
+	filtered := overview.Files[:0]
+	for _, node := range overview.Files {
+		if node.Kind != "note" {
+			continue
+		}
+		notePath := firstGraphString(node.NotePath, node.Path)
+		if notePath == "" || !s.noteFolderPathOwned(notePath, links) {
+			continue
+		}
+		filtered = append(filtered, node)
+	}
+	overview.Files = filtered
+	return overview, nil
+}
+
+func (s *Server) rememberPublishedNoteFolders(store *semdb.Store, notePaths []string) {
+	snapshot := make([]string, len(notePaths))
+	copy(snapshot, notePaths)
+	s.noteFoldersMu.Lock()
+	s.lastNoteFolders = &publishedNoteFolders{store: store, paths: snapshot}
+	s.noteFoldersMu.Unlock()
+}
+
+func (s *Server) lastPublishedNoteFolders(store *semdb.Store) ([]string, bool) {
+	s.noteFoldersMu.Lock()
+	defer s.noteFoldersMu.Unlock()
+	if s.lastNoteFolders == nil || s.lastNoteFolders.store != store {
+		return nil, false
+	}
+	return s.lastNoteFolders.paths, true
+}
+
+func (s *Server) projectNotesOnlyFolderOverview(notePaths []string) graphpresentation.FolderOverview {
 	ignoreMatcher := s.runtime.IgnoreMatcher()
-	seen := make(map[string]struct{}, len(notePaths))
+	links := paths.NewSymlinkCache()
 	files := make([]graphpresentation.GraphNode, 0, len(notePaths))
 	for _, notePath := range notePaths {
-		notePath = strings.TrimLeft(strings.TrimSpace(notePath), "/")
 		if notePath == "" {
 			continue
 		}
-		if _, dup := seen[notePath]; dup {
+		if ignoreMatcher != nil && ignoreMatcher.IsIgnored(notePath, false) {
 			continue
 		}
-		seen[notePath] = struct{}{}
-		if ignoreMatcher != nil && ignoreMatcher.IsIgnored(notePath, false) {
+		if !s.noteFolderPathOwned(notePath, links) {
 			continue
 		}
 		files = append(files, graphpresentation.GraphNode{
@@ -97,13 +183,25 @@ func (s *Server) notesOnlyFolderOverview(ctx context.Context) (graphpresentation
 			NotePath: notePath,
 		})
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return graphpresentation.FolderOverview{
 		Files:       files,
 		Links:       []graphpresentation.FolderLink{},
 		NestedTypes: []graphpresentation.NestedTypeCount{},
 		Truncated:   false,
-	}, nil
+	}
+}
+
+func (s *Server) noteFolderPathOwned(path string, links *paths.SymlinkCache) bool {
+	if s == nil {
+		return false
+	}
+	if s.cfg.NotePathOwned != nil {
+		return s.cfg.NotePathOwned(path, links)
+	}
+	if s.catalog != nil {
+		return s.catalog.noteOwned(path, links)
+	}
+	return true
 }
 
 // folderNoteTitles reads the indexed titles of the overview's notes, so the

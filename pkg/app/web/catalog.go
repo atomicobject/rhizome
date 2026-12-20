@@ -201,6 +201,18 @@ func (c *FileCatalog) noteFormat(rel string) (noteformat.FormatID, bool) {
 	return selection.Provider, true
 }
 
+func (c *FileCatalog) noteOwned(rel string, links *paths.SymlinkCache) bool {
+	if c == nil {
+		return true
+	}
+	path, err := paths.CleanRelPath(rel)
+	if err != nil || path == "" || path.String() != rel {
+		return false
+	}
+	selection, err := c.selector.SelectCached(path, links)
+	return err == nil && selection.Owner == notediscovery.Note && c.formats.CanProject(selection.Provider)
+}
+
 func (c *FileCatalog) unsupportedNoteProjection(rel string) (string, bool) {
 	path, err := paths.CleanRelPath(rel)
 	if err != nil || path == "" {

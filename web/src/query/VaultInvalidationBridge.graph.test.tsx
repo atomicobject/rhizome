@@ -59,17 +59,52 @@ describe("global graph freshness", () => {
     }
   });
 
-  it("refreshes noteFolders on index events immediately without waiting for the global graph window", async () => {
+  it("corrects an initial in-flight noteFolders fetch across an index event while staying separate from Explorer folders", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
 
     const noteKey = queryKeys.graph.noteFolders();
     const explorerKey = queryKeys.graph.folders();
-    const overview = { files: [], links: [], nestedTypes: [], truncated: false };
-    http.json("GET", "/api/v1/graphs/folders", overview);
-    client.setQueryData(noteKey, overview);
-    client.setQueryData(explorerKey, overview);
+
+    const stale = {
+      files: [
+        { id: "note:old.md", kind: "note", label: "old", path: "old.md", notePath: "old.md" },
+      ],
+      links: [],
+      nestedTypes: [],
+      truncated: false,
+    };
+
+    const current = {
+      files: [
+        { id: "note:new.md", kind: "note", label: "new", path: "new.md", notePath: "new.md" },
+      ],
+      links: [],
+      nestedTypes: [],
+      truncated: false,
+    };
+
+    const explorerOverview = {
+      files: [{ id: "code:main.go", kind: "code", label: "main.go", path: "main.go" }],
+      links: [],
+      nestedTypes: [],
+      truncated: false,
+    };
+
+    const reply = deferredReply<typeof stale>();
+    let noteStarts = 0;
+    http.on("GET", "/api/v1/graphs/folders", (request) => {
+      if (request.query.get("notesOnly") === "true") {
+        noteStarts += 1;
+
+        return noteStarts === 1 ? reply.promise : jsonReply(current);
+      }
+
+      return jsonReply(explorerOverview);
+    });
+
+    client.setQueryData(explorerKey, explorerOverview);
 
     const noteObserver = new QueryObserver(client, {
       queryKey: noteKey,
@@ -77,14 +112,8 @@ describe("global graph freshness", () => {
       staleTime: Infinity,
     });
 
-    const explorerObserver = new QueryObserver(client, {
-      queryKey: explorerKey,
-      queryFn: ({ signal }) => getFolderGraph({ signal }),
-      staleTime: Infinity,
-    });
-
     const stopNote = noteObserver.subscribe(() => {});
-    const stopExplorer = explorerObserver.subscribe(() => {});
+    const reading = noteObserver.refetch();
 
     const view = render(
       <QueryClientProvider client={client}>
@@ -93,19 +122,29 @@ describe("global graph freshness", () => {
     );
 
     try {
-      act(() => sources.latest().emit("", "index.changed"));
       await act(async () => vi.advanceTimersByTimeAsync(0));
-      const immediate = http.requests("GET", "/api/v1/graphs/folders");
-      expect(immediate).toHaveLength(1);
-      expect(immediate[0]?.query.get("notesOnly")).toBe("true");
+      expect(noteStarts).toBe(1);
 
-      await act(async () => vi.advanceTimersByTimeAsync(5000));
-      const afterWindow = http.requests("GET", "/api/v1/graphs/folders");
-      expect(afterWindow).toHaveLength(2);
-      expect(afterWindow[1]?.query.get("notesOnly")).toBeNull();
+      act(() => sources.latest().emit("", "index.changed"));
+      await act(async () => vi.advanceTimersByTimeAsync(4999));
+      expect(noteStarts).toBe(1);
+
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(noteStarts).toBe(2);
+      expect(http.requests("GET", "/api/v1/graphs/folders")[0]?.signal?.aborted).toBe(true);
+
+      await act(async () => {
+        reply.resolve(stale);
+        await reply.promise;
+        await reading;
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(client.getQueryData(noteKey)).toEqual(current);
+      expect(client.getQueryData(explorerKey)).toEqual(explorerOverview);
     } finally {
+      reply.resolve(stale);
       stopNote();
-      stopExplorer();
       view.unmount();
       client.clear();
     }
