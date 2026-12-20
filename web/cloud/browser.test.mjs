@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { chromium, webkit, expect } from "@playwright/test";
 
 const origin = "https://cloud.invalid";
@@ -29,15 +29,24 @@ const content = '<img src="https://external.invalid/" onerror="alert(1)"> [[week
 
 const answer = "[open](javascript:alert(1))";
 
-async function visit(t, handle, engine = chromium) {
-  const browser = await engine.launch();
-  t.after(() => browser.close());
+// One browser per engine for the file; each test gets its own context.
+const browsers = new Map();
 
-  const page = await browser.newPage({
+after(() => Promise.all([...browsers.values()].map(async (browser) => (await browser).close())));
+
+async function visit(t, handle, engine = chromium) {
+  if (!browsers.has(engine)) browsers.set(engine, engine.launch());
+
+  const context = await (
+    await browsers.get(engine)
+  ).newContext({
     hasTouch: true,
     isMobile: true,
     viewport: { width: 360, height: 780 },
   });
+
+  t.after(() => context.close());
+  const page = await context.newPage();
 
   page.setDefaultTimeout(4000);
   const failures = [];
@@ -230,6 +239,8 @@ test(
       }
     });
 
+    // A fake clock lets the 5 s status refresh below fire without waiting for it.
+    await page.clock.install();
     await button(page, vault.name).click();
     await read(page);
     await expect(page.getByRole("heading", { name: "docs/week.md" })).toBeVisible();
@@ -244,7 +255,8 @@ test(
     // Authorized 5s status refresh advances generation: preserves s_ selection, re-fetches bytes, clears stale label/chat.
     const searchesBeforeRefresh = searchCount;
     generation = 2;
-    await expect(page.getByText("rev2")).toBeVisible({ timeout: 8000 });
+    await page.clock.fastForward(5000);
+    await expect(page.getByText("rev2")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Renamed Week" })).toBeVisible();
     await expect(page.getByText("Updated body")).toBeVisible();
     await expect(page.getByText("docs/week.md")).toHaveCount(0);

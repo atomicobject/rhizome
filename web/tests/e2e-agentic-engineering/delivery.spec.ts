@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   area,
   capture,
+  colorSchemes,
   content,
   draftedRequest,
   home,
@@ -21,7 +22,7 @@ const check = /Walk the harbor booking flow in the packaged app/;
 /** The Upkeep queue's story rows, in order. */
 const queueRows = (page: Page) => content(page).locator(".aed-queue [data-story]");
 
-for (const colorScheme of ["light", "dark"] as const) {
+for (const colorScheme of colorSchemes) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme, viewport: { width: 1280, height: 900 } });
 

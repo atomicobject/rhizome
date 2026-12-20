@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { e2eBinary } from "./run-e2e-binary.mjs";
+
 const repoRoot = process.env.RHIZOME_REPO_ROOT;
 
 const port = process.env.RHIZOME_E2E_PORT;
@@ -17,20 +19,16 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rhizome-ae-e2e-"));
 
 const vault = path.join(scratch, "vault");
 
-const rzm = path.join(scratch, "rzm");
-
 const env = { ...process.env, RZM_SKIP_REPO_DELEGATE: "1" };
 
-for (const directory of [env.GOCACHE, env.GOMODCACHE, env.GOTMPDIR]) {
-  if (directory) fs.mkdirSync(directory, { recursive: true });
-}
+let rzm;
 
 let server;
 
 fs.mkdirSync(vault);
 
 process.on("exit", () => {
-  if (fs.existsSync(rzm)) {
+  if (rzm) {
     spawnSync(rzm, ["stop", "--vault", vault], {
       cwd: vault,
       env,
@@ -60,9 +58,8 @@ function run(command, args, cwd = repoRoot) {
 if (!process.env.RHIZOME_E2E_SKIP_WEB_BUILD)
   run("npm", ["run", "build"], path.join(repoRoot, "web"));
 
-const untrustedFixtureBuildTags = "fts5 e2efake webui";
-
-run("go", ["build", "-mod=vendor", "-tags", untrustedFixtureBuildTags, "-o", rzm, "."]);
+// e2efake trusts the untrusted fixture's module views.
+rzm = e2eBinary(repoRoot, path.join(scratch, "rzm"));
 
 run("git", ["init", "-q"], vault);
 

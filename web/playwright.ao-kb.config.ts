@@ -49,29 +49,42 @@ function server(listen: number, fixture: string, skipWebBuild = false) {
   };
 }
 
+// The three servers are independent, so CI runs one worker per server. Each
+// project stays serial on its own server, because site.spec.ts and
+// shell-polish.spec.ts edit vault files that the other files on that server read.
+// Tests that need one fixture's records carry its tag instead of skipping.
+const webkitSmoke = process.env.RHIZOME_E2E_WEBKIT_MODE === "smoke";
+
 export default defineConfig({
   testDir: path.resolve(dirname, "tests/e2e-ao-kb"),
-  workers: 1,
+  workers: Number(process.env.RHIZOME_E2E_WORKERS) || (process.env.CI ? 3 : 1),
   projects: [
     {
       name: "booking",
+      workers: 1,
       testIgnore: /(site|panel)\.spec\.ts/,
+      grepInvert: /@product-fixture/,
       use: { ...use, baseURL: `http://127.0.0.1:${port}` },
     },
     {
       name: "product",
+      workers: 1,
       testMatch: /areas(?:-regressions)?\.spec\.ts/,
+      grepInvert: /@booking-fixture/,
       use: { ...use, baseURL: `http://127.0.0.1:${productPort}` },
     },
     {
       name: "legacy",
+      workers: 1,
       testMatch: /(site|panel)\.spec\.ts/,
       use: { ...use, baseURL: `http://127.0.0.1:${sitePort}` },
     },
-    // The desktop's engine (see playwright.config.ts).
+    // The desktop's engine (see playwright.config.ts). A pull request's smoke
+    // run covers the panel; the full run repeats the Knowledge site too.
     {
       name: "legacy-webkit",
-      testMatch: /(site|panel)\.spec\.ts/,
+      workers: 1,
+      testMatch: webkitSmoke ? /panel\.spec\.ts/ : /(site|panel)\.spec\.ts/,
       use: {
         ...use,
         baseURL: `http://127.0.0.1:${sitePort}`,
