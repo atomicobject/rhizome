@@ -165,7 +165,7 @@ func TestOntologyType_IssuePublishedMidRequestStillListed(t *testing.T) {
 		WHERE note_path = ?`, "specs/200-broken/spec.md", "loose.md")
 	require.NoError(t, err)
 
-	resp, err := srv.enrichOntologyType(ctx, pseudoTypeAll, schema, scope, result)
+	resp, err := srv.enrichOntologyType(ctx, pseudoTypeAll, schema, scope, result, false)
 	require.NoError(t, err)
 	idx := slices.IndexFunc(resp.Notes, func(note OntologyNoteListItem) bool { return note.Path == "loose.md" })
 	require.GreaterOrEqual(t, idx, 0)
