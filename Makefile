@@ -92,8 +92,10 @@ clean-all:
 	$(MAKE) clean GOOS=darwin GOARCH=amd64
 	$(MAKE) clean GOOS=linux GOARCH=amd64
 	$(MAKE) clean GOOS=windows GOARCH=amd64
-	rm -f bin/darwin/rzm bin/darwin/rzm-cli bin/linux/rzm bin/linux/rzm-cli \
-		bin/windows/rzm.exe bin/windows/rzm-cli.exe bin/rzm bin/rzm-cli
+	rm -f bin/darwin/rzm bin/darwin/rzm-cli bin/darwin/rzm-integration bin/darwin/rzm-e2e \
+		bin/linux/rzm bin/linux/rzm-cli bin/linux/rzm-integration bin/linux/rzm-e2e \
+		bin/windows/rzm.exe bin/windows/rzm-cli.exe bin/windows/rzm-integration.exe bin/windows/rzm-e2e.exe \
+		bin/rzm bin/rzm-cli
 
 lint:
 	@printf '\n==> lint\n'
@@ -114,6 +116,9 @@ endif
 INTEGRATION_PACKAGES=./tests/integration/...
 MIXED_INTEGRATION_PACKAGES=./pkg/anchors ./pkg/validate
 INTEGRATION_RUN=^TestIntegration
+INTEGRATION_BINARY=bin/$(GOOS)/rzm-integration$(EXE_SUFFIX)
+E2E_BINARY=bin/$(GOOS)/rzm-e2e$(EXE_SUFFIX)
+BASE_REF ?= main
 
 vet:
 	@printf '\n==> vet\n'
@@ -139,6 +144,14 @@ test-fast:
 	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 starter_scripts" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
 	@printf '<== test-fast\n'
 
+test-starter-scripts:
+	@printf '\n==> test-starter-scripts\n'
+	@files=$$(grep -l '^//go:build.*starter_scripts' pkg/app/cli/init/*_test.go 2>/dev/null || ls pkg/app/cli/init/starter_scripts*_test.go 2>/dev/null); \
+	tests=$$(sed -nE 's/^func (Test[A-Za-z0-9_]+)\(.*/\1/p' $$files | paste -sd '|' -); \
+	test -n "$$tests" || { echo "error: no starter script tests found" >&2; exit 1; }; \
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 starter_scripts" -count=1 ./pkg/app/cli/init -run "^($$tests)\$$"
+	@printf '<== test-starter-scripts\n'
+
 test-content:
 	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 repo_content" -count=1 ./tests
 
@@ -152,24 +165,33 @@ benchmark-test:
 	python3 -m unittest scripts/perf/agent_start_benchmark_test.py
 	@printf '<== benchmark-test\n'
 
-integration:
-	$(MAKE) -j$(INTEGRATION_JOBS) integration-packages integration-mixed
+integration-binary:
+	@mkdir -p bin/$(GOOS)
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go build -mod=vendor $(CGO_TAGS) $(if $(EFFECTIVE_BUILD_LDFLAGS),-ldflags "$(EFFECTIVE_BUILD_LDFLAGS)") -o $(INTEGRATION_BINARY) .
+
+integration: integration-binary
+	RZM_TEST_BINARY="$(abspath $(INTEGRATION_BINARY))" $(MAKE) -j$(INTEGRATION_JOBS) integration-packages integration-mixed
 
 integration-packages:
 	@printf '\n==> integration-packages\n'
-	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 integration" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) $(INTEGRATION_PACKAGES)
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 integration" -race $(if $(RZM_TEST_BINARY),-count=1) -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) $(INTEGRATION_PACKAGES)
 	@printf '<== integration-packages\n'
 
 integration-mixed:
 	@printf '\n==> integration-mixed\n'
-	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 integration" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) -run "$(INTEGRATION_RUN)" $(MIXED_INTEGRATION_PACKAGES)
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 integration" -race $(if $(RZM_TEST_BINARY),-count=1) -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) -run "$(INTEGRATION_RUN)" $(MIXED_INTEGRATION_PACKAGES)
 	@printf '<== integration-mixed\n'
 
-# Three tiers. check-fast is the edit loop, check is the pre-commit gate, and
-# check-full adds what CI also runs on every pull request: the race detector,
-# integration tests, and benchmark contracts.
+# Four tiers. check-changed runs only affected packages and surfaces against
+# BASE_REF plus the working tree; check-fast is the broad lint/typecheck loop;
+# check is the pre-commit gate; check-full adds what CI also runs on every pull
+# request: the race detector, state-machine models, integration tests, and
+# benchmark contracts.
 # go-analysis runs govet with go vet's analyzers, so vet stays a standalone target.
 CHECK_FAST_TARGETS=lint go-analysis file-size-check greptile-check web-lint web-typecheck web-typecheck-node test-content
+
+check-changed:
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) python3 scripts/ci/check_changed.py --base "$(BASE_REF)"$(if $(filter 1 true yes,$(RACE)), --race)$(if $(filter 1 true yes,$(DRY_RUN)), --dry-run)
 
 go-analysis:
 	@mkdir -p .golangci-cache
@@ -193,8 +215,10 @@ check-full:
 	$(MAKE) web-generate
 	$(MAKE) -j$(CHECK_JOBS) $(CHECK_FAST_TARGETS) test credential-check benchmark-test team-api-check
 	$(MAKE) web-test
-	$(MAKE) integration-packages
-	$(MAKE) integration-mixed
+	$(MAKE) web-models
+	$(MAKE) integration-binary
+	RZM_TEST_BINARY="$(abspath $(INTEGRATION_BINARY))" $(MAKE) integration-packages
+	RZM_TEST_BINARY="$(abspath $(INTEGRATION_BINARY))" $(MAKE) integration-mixed
 
 verify:
 	$(MAKE) build
@@ -324,7 +348,7 @@ dev-frontend: dev-web-prepare
 	cd $(WEB_DIR) && npm run dev
 
 # Docs: [Release process](docs/RELEASING.md)
-.PHONY: build build-release build-all web-build web-deps web-generate web-test web-lint web-typecheck web-typecheck-node web-fix web-e2e e2e clean clean-web clean-all lint vet test test-fast test-content credential-check benchmark-test integration integration-packages integration-mixed check check-fast check-full verify check-serial test_all test_coverage greptile-check setup setup-reset hooks-setup hooks-reset vendor-treesitter build-stripped build-small-vault dev-build-backend dev-web-prepare dev dev-backend dev-frontend release release-plan release-dry release-build release-apply release-publish release-resume cut-release release-s3 release-s3-check release-s3-dry
+.PHONY: build build-release build-all web-build web-deps web-generate web-test web-models web-lint web-typecheck web-typecheck-node web-fix web-e2e-binary web-e2e web-e2e-smoke e2e clean clean-web clean-all lint vet test test-fast test-starter-scripts test-content credential-check benchmark-test integration-binary integration integration-packages integration-mixed check-changed check check-fast check-full verify check-serial test_all test_coverage greptile-check setup setup-reset hooks-setup hooks-reset vendor-treesitter build-stripped build-small-vault dev-build-backend dev-web-prepare dev dev-backend dev-frontend release release-plan release-dry release-build release-apply release-publish release-resume cut-release release-s3 release-s3-check release-s3-dry
 release:
 	@if ! git describe --tags --exact-match >/dev/null 2>&1; then \
 		echo "error: HEAD is not an exact release tag"; \
@@ -389,6 +413,11 @@ web-test: web-deps
 	node --test scripts/build/web_build_test.mjs
 	@printf '<== web-test\n'
 
+web-models: web-deps
+	@printf '\n==> web-models\n'
+	cd $(WEB_DIR) && npm run test:models
+	@printf '<== web-models\n'
+
 web-lint: web-deps
 	@printf '\n==> web-lint\n'
 	cd $(WEB_DIR) && npm run lint
@@ -407,10 +436,22 @@ web-typecheck-node: web-deps
 web-fix:
 	cd $(WEB_DIR) && npm run lint:fix
 
-web-e2e: web-deps
-	cd $(WEB_DIR) && npm run test:e2e
-	cd $(WEB_DIR) && RHIZOME_E2E_SKIP_WEB_BUILD=1 npm run test:e2e:ao-kb
-	cd $(WEB_DIR) && RHIZOME_E2E_SKIP_WEB_BUILD=1 npm run test:e2e:agentic-engineering
+WEB_E2E_ENV = RHIZOME_E2E_BINARY="$(abspath $(E2E_BINARY))" RHIZOME_E2E_SKIP_WEB_BUILD=1
+
+web-e2e-binary: web-build
+	@mkdir -p bin/$(GOOS)
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go build -mod=vendor -tags "fts5 e2efake webui" -ldflags "-w" -o $(E2E_BINARY) .
+
+web-e2e: web-deps web-e2e-binary
+	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test --project=workspace-ro --workers=3
+	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test --project=workspace-mutating --project=html-notes --workers=1
+	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test --project=webkit --workers=1
+	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test -c playwright.ao-kb.config.ts --project=booking --project=product --project=legacy --workers=3
+	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test -c playwright.ao-kb.config.ts --project=legacy-webkit --workers=1
+	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test -c playwright.agentic-engineering.config.ts --workers=2
+
+web-e2e-smoke:
+	RHIZOME_E2E_WEBKIT_MODE=smoke $(MAKE) web-e2e
 
 e2e: web-e2e
 

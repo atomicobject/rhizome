@@ -91,9 +91,18 @@ class SelectionTest(unittest.TestCase):
         linux = {p for s in sel.SHARDS for p in sel.select(everything, FAKE, "linux", s)}
         windows = {p for s in sel.SHARDS for p in sel.select(everything, FAKE, "windows", s)}
         self.assertEqual(linux, everything)
-        self.assertEqual(rels(linux - windows), ["pkg/app/agentcode", "tools/cloudproto",
+        self.assertIn(f"{M}/pkg/app/agentcode", windows)
+        self.assertEqual(rels(linux - windows), ["tools/cloudproto",
                                                  "tools/cloudproto/internal/conformance",
                                                  "tools/cloudproto/internal/readerclient"])
+
+    def test_select_all_shards_when_shard_omitted(self):
+        everything = set(FAKE)
+        self.assertEqual(sel.select(everything, FAKE, "linux"), sorted(everything))
+        self.assertEqual(sel.select(everything, FAKE, "darwin"), sorted(everything))
+        windows_all = sel.select(everything, FAKE, "windows")
+        self.assertIn(f"{M}/pkg/app/agentcode", windows_all)
+        self.assertNotIn(f"{M}/tools/cloudproto", windows_all)
 
     def test_shard_rules(self):
         self.assertEqual(sel.shard_of("cmd"), "cmd-validate")
@@ -133,10 +142,21 @@ class RealModuleTest(unittest.TestCase):
                 self.assertTrue(any(sel.under(d, prefix) for d in dirs), prefix)
 
     def test_cli_against_head(self):
-        out = subprocess.run([sys.executable, str(REPO / "scripts/ci/select_go_packages.py"), "--base", "HEAD",
-                              "--os", "linux", "--shard", "cloudproto"],
+        for extra in (["--shard", "cloudproto"], ["--all-shards"], []):
+            with self.subTest(extra=extra):
+                out = subprocess.run([sys.executable, str(REPO / "scripts/ci/select_go_packages.py"),
+                                      "--base", "HEAD", "--os", "linux", *extra],
+                                     cwd=REPO, check=True, capture_output=True, text=True)
+                self.assertEqual(out.stdout, "")
+
+    def test_cli_all_shards_matches_union_of_shards(self):
+        out = subprocess.run([sys.executable, str(REPO / "scripts/ci/select_go_packages.py"),
+                              "--all", "--os", "windows", "--all-shards"],
                              cwd=REPO, check=True, capture_output=True, text=True)
-        self.assertEqual(out.stdout, "")
+        got = out.stdout.splitlines()
+        want = sorted(p for s in sel.SHARDS for p in sel.select(set(self.packages), self.packages, "windows", s))
+        self.assertEqual(got, want)
+        self.assertIn(f"{M}/pkg/app/agentcode", got)
 
 
 if __name__ == "__main__":

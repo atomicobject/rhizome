@@ -20,6 +20,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
  CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${VERSION}" -o /out/team-api ./cmd/team-api \
  && mkdir -p /out/data /out/tmp
 # ECR cannot scan this scratch image. Check the actual binary before packaging.
+ARG SCAN_CACHE_BUST=0
 RUN /scan/govulncheck -mode binary /out/team-api
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

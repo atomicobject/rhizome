@@ -1,0 +1,163 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_changed as cc  # noqa: E402
+import select_go_packages as sel  # noqa: E402
+
+M = sel.MODULE
+
+
+def pkg(rel, deps=(), test_imports=()):
+    path = M if rel == "." else f"{M}/{rel}"
+    full = lambda items: frozenset(M if r == "." else f"{M}/{r}" for r in items)  # noqa: E731
+    return sel.Package(path=path, dir=rel, deps=full(deps) | {"fmt"}, test_imports=full(test_imports))
+
+
+FAKE = {p.path: p for p in [
+    pkg(".", deps=["cmd", "pkg/store", "pkg/teamapi/wire"]),
+    pkg("cmd", deps=["pkg/store"]),
+    pkg("pkg/store"),
+    pkg("pkg/teamapi/wire"),
+    pkg("pkg/app/cli/init"),
+    pkg("pkg/noteformat"),
+    pkg("pkg/app/agentcode"),
+    pkg("tools/cloudproto"),
+]}
+
+
+def step_map(changed, *, os_name="linux", race=False):
+    steps = cc.build_plan(changed, os_name=os_name, race=race, packages=FAKE)
+    return {s.name: s.command for s in steps}
+
+
+class PlanTest(unittest.TestCase):
+    def test_no_changes_runs_only_secrets(self):
+        steps = step_map([])
+        self.assertEqual(list(steps), ["secrets"])
+
+    def test_go_package_change_runs_lint_and_affected_packages(self):
+        steps = step_map(["pkg/store/query.go"])
+        self.assertEqual(list(steps), ["secrets", "lint", "go-analysis", "file-size-check", "go-tests"])
+        go_cmd = steps["go-tests"]
+        self.assertNotIn("-race", go_cmd)
+        self.assertIn(f"{M}/pkg/store", go_cmd)
+        self.assertIn(f"{M}/cmd", go_cmd)
+        self.assertNotIn(f"{M}/tools/cloudproto", go_cmd)
+
+    def test_race_flag_enables_race_detector(self):
+        steps = step_map(["pkg/store/query.go"], race=True)
+        self.assertIn("-race", steps["go-tests"])
+
+    def test_windows_skips_only_cloudproto(self):
+        steps = step_map(["go.mod"], os_name="windows")
+        go_cmd = steps["go-tests"]
+        self.assertIn(f"{M}/pkg/app/agentcode", go_cmd)
+        self.assertNotIn(f"{M}/tools/cloudproto", go_cmd)
+
+    def test_docs_only_skips_go_and_web_and_runs_content(self):
+        steps = step_map(["docs/engineering/quality-gates.md"])
+        self.assertEqual(list(steps), ["secrets", "content"])
+
+    def test_web_app_change_runs_web_without_models_or_go(self):
+        steps = step_map(["web/src/App.tsx"])
+        self.assertEqual(list(steps), ["secrets", "web"])
+        self.assertEqual(
+            steps["web"],
+            ("make", "web-generate", "web-lint", "web-typecheck", "web-typecheck-node", "web-test"),
+        )
+
+    def test_web_state_machine_change_adds_web_models(self):
+        for path in [
+            "web/src/components/paneStackMachine.ts",
+            "web/src/components/noteTabsMachine.test.ts",
+            "web/src/components/searchState.ts",
+            "web/vitest.setup.ts",
+            "web/package.json",
+        ]:
+            with self.subTest(path=path):
+                steps = step_map([path])
+                self.assertIn("web", steps)
+                self.assertIn("web-models", steps)
+                self.assertNotIn("go-tests", steps)
+
+    def test_openapi_and_build_scripts_trigger_web(self):
+        for path in ["pkg/app/web/openapi.yaml", "scripts/dev_supervisor.mjs", "scripts/build/web_build.mjs"]:
+            with self.subTest(path=path):
+                self.assertIn("web", step_map([path]))
+
+    def test_starter_template_triggers_starter_scripts_content_and_go(self):
+        steps = step_map(["pkg/app/cli/init/templates/starters/ao-kb/SKILL.md"])
+        self.assertIn("go-tests", steps)
+        self.assertIn("starter-scripts", steps)
+        self.assertIn("content", steps)
+        self.assertNotIn("web", steps)
+
+    def test_team_api_paths_trigger_team_api_check(self):
+        steps = step_map(["services/team-api/cmd/team-api/main.go"])
+        self.assertIn("team-api", steps)
+        self.assertIn("lint", steps)
+        self.assertNotIn("go-tests", steps)
+
+        shared = step_map(["pkg/teamapi/wire/types.go"])
+        self.assertIn("team-api", shared)
+        self.assertIn("go-tests", shared)
+
+    def test_ci_script_edit_runs_ci_script_tests(self):
+        steps = step_map(["scripts/ci/check_changed.py"])
+        self.assertIn("ci-scripts", steps)
+
+
+class GitDiscoveryTest(unittest.TestCase):
+    def test_includes_committed_staged_unstaged_and_untracked_and_falls_back_to_origin_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            origin = Path(tmp) / "origin.git"
+            repo = Path(tmp) / "work"
+            subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", str(repo), *args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            git("config", "user.email", "test@example.invalid")
+            git("config", "user.name", "Test")
+            (repo / "base.txt").write_text("v1\n")
+            (repo / "unstaged.txt").write_text("v1\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "init")
+            git("remote", "add", "origin", str(origin))
+            git("push", "-q", "-u", "origin", "main")
+
+            # Work on a feature branch and delete local main to verify origin/main fallback.
+            git("checkout", "-q", "-b", "feat/test")
+            git("branch", "-D", "main")
+
+            (repo / "committed.txt").write_text("c\n")
+            git("add", "committed.txt")
+            git("commit", "-q", "-m", "branch commit")
+
+            (repo / "staged.txt").write_text("s\n")
+            git("add", "staged.txt")
+
+            (repo / "unstaged.txt").write_text("v2\n")
+            (repo / "untracked.txt").write_text("u\n")
+
+            ref, files = cc.changed_files("main", root=str(repo))
+            self.assertEqual(ref, "origin/main")
+            self.assertEqual(files, ["committed.txt", "staged.txt", "unstaged.txt", "untracked.txt"])
+
+            with self.assertRaises(RuntimeError):
+                cc.resolve_base("nonexistent-branch", root=str(repo))
+
+
+if __name__ == "__main__":
+    unittest.main()

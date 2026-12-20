@@ -8,6 +8,7 @@ Pushes to main pass --all, so a reader missing from that table still fails
 on main, never silently forever.
 
     select_go_packages.py --base <sha> --os linux --shard rest
+    select_go_packages.py --base <sha> --os linux --all-shards
     select_go_packages.py --all --os windows --shard cmd-validate
 
 An empty shard prints nothing and exits 0.
@@ -58,7 +59,7 @@ NON_GO_READERS = (
 ANY_GO_CHANGE_READERS = ("pkg/noteformat",)
 
 # Packages Windows does not run (relative dir prefixes).
-UNIX_ONLY = ("tools/cloudproto", "pkg/app/agentcode")
+UNIX_ONLY = ("tools/cloudproto",)
 
 # First match wins; "rest" takes everything else, so new packages always run.
 # Balanced on per-package test times from main's unit-test logs.
@@ -155,13 +156,13 @@ def shard_of(rel_dir: str) -> str:
     return "rest"
 
 
-def select(selected: set[str], packages: dict[str, Package], os_name: str, shard: str) -> list[str]:
+def select(selected: set[str], packages: dict[str, Package], os_name: str, shard: str | None = None) -> list[str]:
     chosen = []
     for path in sorted(selected):
         rel = packages[path].dir
         if os_name == "windows" and any(under(rel, prefix) for prefix in UNIX_ONLY):
             continue
-        if shard_of(rel) == shard:
+        if shard is None or shard_of(rel) == shard:
             chosen.append(path)
     return chosen
 
@@ -177,14 +178,17 @@ def main(argv: list[str] | None = None) -> int:
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument("--base", help="diff base commit; selects packages affected since it")
     scope.add_argument("--all", action="store_true", help="select every package")
-    parser.add_argument("--os", choices=("linux", "windows"), required=True)
-    parser.add_argument("--shard", choices=SHARDS, required=True)
+    parser.add_argument("--os", choices=("linux", "darwin", "windows"), required=True)
+    shard_group = parser.add_mutually_exclusive_group()
+    shard_group.add_argument("--shard", choices=SHARDS, help="limit output to one CI shard")
+    shard_group.add_argument("--all-shards", action="store_true", help="select affected packages across all shards")
     args = parser.parse_args(argv)
 
     sys.stdout.reconfigure(newline="\n")  # Windows would print CRLF into the package list.
     packages = load_packages()
     seeds = None if args.all else changed_seeds(changed_files(args.base), packages)
-    for path in select(affected(seeds, packages), packages, args.os, args.shard):
+    shard = None if args.all_shards else args.shard
+    for path in select(affected(seeds, packages), packages, args.os, shard):
         print(path)
     return 0
 
