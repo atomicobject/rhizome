@@ -15,6 +15,7 @@ import (
 )
 
 func TestStabilizePendingRepairJournalsContextWaitsForWriter(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	lockPath := filepath.Join(root, ".rhizome", "index.lock")
 	release, acquired, err := indexlock.TryAcquire(lockPath)
@@ -37,6 +38,7 @@ func TestStabilizePendingRepairJournalsContextWaitsForWriter(t *testing.T) {
 }
 
 func TestStabilizePendingRepairJournalsRollsBackPartialConnectedWriteBeforeStartup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	firstBefore := []byte("first before\n")
 	secondBefore := []byte("second before\n")
@@ -71,6 +73,7 @@ func TestStabilizePendingRepairJournalsRollsBackPartialConnectedWriteBeforeStart
 }
 
 func TestStartupPreservesCommittedRepairAfterLaterSourceChanges(t *testing.T) {
+	t.Parallel()
 	for _, removed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("removed=%t", removed), func(t *testing.T) {
 			root := t.TempDir()

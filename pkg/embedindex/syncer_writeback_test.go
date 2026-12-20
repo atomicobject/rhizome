@@ -18,6 +18,7 @@ import (
 )
 
 func TestSyncerBatchesIntelEmbeddingWritesAcrossItems(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := &countingProvider{
@@ -58,6 +59,7 @@ func TestSyncerBatchesIntelEmbeddingWritesAcrossItems(t *testing.T) {
 }
 
 func TestSyncerEmbedWithoutSyncMarkFlushesQueuedWritesOnce(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := &countingProvider{
@@ -101,6 +103,7 @@ func TestSyncerEmbedWithoutSyncMarkFlushesQueuedWritesOnce(t *testing.T) {
 }
 
 func TestSyncerDrainsQueuedWritebackOnFinalizeError(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
@@ -142,6 +145,7 @@ func TestSyncerDrainsQueuedWritebackOnFinalizeError(t *testing.T) {
 }
 
 func TestSyncerReturnsIntelEmbeddingFlushError(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := &countingProvider{

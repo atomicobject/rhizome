@@ -17,6 +17,7 @@ import (
 )
 
 func TestWatcherRecoveryDiagnosticsSurviveRuntimeRestart(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("noteEmbeddings:\n  enabled: false\ncodeEmbeddings:\n  enabled: false\n"), 0o600))

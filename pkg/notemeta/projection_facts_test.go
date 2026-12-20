@@ -9,6 +9,7 @@ import (
 )
 
 func TestProjectionDiagnosticRowsUseStableRangeCodeOccurrenceOrder(t *testing.T) {
+	t.Parallel()
 	source := projectionTestSource(t, "notes/source.md", "0123456789")
 	projection, err := noteformat.NewProjectionWithFacts(
 		"provider-v1", "projection-v1", noteformat.ProjectionStatusCurrent,

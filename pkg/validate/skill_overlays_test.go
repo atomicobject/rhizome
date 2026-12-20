@@ -9,6 +9,7 @@ import (
 )
 
 func TestRunSkillOverlaysUsesCallerFactsWithoutChangingThem(t *testing.T) {
+	t.Parallel()
 	manifest := skilloverlay.Manifest{
 		Entries: []skilloverlay.Entry{{OverlayID: "domain-a"}, {Outcome: "stripped_empty_slot"}},
 		Issues: []skilloverlay.Issue{
@@ -31,6 +32,7 @@ func TestRunSkillOverlaysUsesCallerFactsWithoutChangingThem(t *testing.T) {
 }
 
 func TestRunSkillOverlaysReportsMissingOrFailedComposition(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		callback func() (skilloverlay.Manifest, error)

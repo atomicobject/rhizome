@@ -123,6 +123,7 @@ func liveWorkloadWatcher(t *testing.T) (*LiveRuntime, *unifiedSemanticWatcher, *
 }
 
 func TestLiveWorkloadBlockedProviderMeasurements(t *testing.T) {
+	t.Parallel()
 	runLiveBlockedWorkload(t)
 }
 
@@ -172,6 +173,7 @@ func runLiveBlockedWorkload(t *testing.T) {
 }
 
 func TestLiveWorkloadQuietTickRetriesFailedEmbedding(t *testing.T) {
+	t.Parallel()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.fail.Store(true)
 	path := "notes/project-0000.md"

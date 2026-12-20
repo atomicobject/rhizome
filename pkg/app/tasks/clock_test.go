@@ -15,6 +15,7 @@ func scheduled(t *testing.T, schedule string) Definition {
 }
 
 func TestScheduleSlots(t *testing.T) {
+	t.Parallel()
 	detroit, err := time.LoadLocation("America/Detroit")
 	if err != nil {
 		t.Skip("needs the America/Detroit zone")
@@ -92,6 +93,7 @@ func TestScheduleSlots(t *testing.T) {
 // and time in the zone: a run that started at either occurrence satisfies
 // it, and it comes due at the first.
 func TestRepeatedHourIsOneSlot(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		zone, at      string
 		first, second time.Time
@@ -122,6 +124,7 @@ func TestRepeatedHourIsOneSlot(t *testing.T) {
 }
 
 func TestScheduleZonePrecedence(t *testing.T) {
+	t.Parallel()
 	tokyo, err1 := time.LoadLocation("Asia/Tokyo")
 	detroit, err2 := time.LoadLocation("America/Detroit")
 	if err1 != nil || err2 != nil {
@@ -146,6 +149,7 @@ func TestScheduleZonePrecedence(t *testing.T) {
 }
 
 func TestEveryClockUnchanged(t *testing.T) {
+	t.Parallel()
 	def, err := ParseDefinition(".rhizome/tasks/t.yml", []byte("name: T\nprompt: p\nevery: 1h\n"))
 	if err != nil {
 		t.Fatal(err)

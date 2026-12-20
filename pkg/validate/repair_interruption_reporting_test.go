@@ -11,6 +11,7 @@ import (
 )
 
 func TestInterruptedRepairReportsLaterUnselectedTransactionAsSkipped(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	firstBefore := []byte("first before\n")
 	laterBefore := []byte("later before\n")

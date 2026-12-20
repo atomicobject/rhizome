@@ -13,6 +13,7 @@ import (
 )
 
 func TestRunSuiteOnceSharesOneSourceSnapshotAcrossChecks(t *testing.T) {
+	t.Parallel()
 	reader := &countingValidationReader{contents: map[string]string{
 		"notes/a.md": "# A\n\n[[missing target]]\n[[notes/b.md]]\n",
 		"notes/b.md": "# B\n",
@@ -89,6 +90,7 @@ func (r *countingValidationReader) contentCalls() int {
 }
 
 func TestBrokenLinkCandidateRankingStopsOnCancellation(t *testing.T) {
+	t.Parallel()
 	paths := make([]string, 0, 100)
 	for index := range 100 {
 		paths = append(paths, "notes/semantic-code-index-spine-"+string(rune('a'+index%26))+".md")
@@ -124,6 +126,7 @@ func (c *cancelAfterErrChecks) Err() error {
 }
 
 func TestPreparedOntologyPostcheckCapturesOnlyAffectedSources(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		checks []string

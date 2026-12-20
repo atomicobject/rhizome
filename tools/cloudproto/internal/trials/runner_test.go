@@ -154,6 +154,7 @@ func newRunnerHarness(t *testing.T, hostCount func(context.Context) (int, error)
 }
 
 func TestRunnerStatesAndCorrectness(t *testing.T) {
+	t.Parallel()
 	h := newRunnerHarness(t, nil, nil)
 	if err := h.runner.Isolation(t.Context()); err != nil {
 		t.Fatalf("Isolation: %v", err)
@@ -197,6 +198,7 @@ func TestRunnerStatesAndCorrectness(t *testing.T) {
 }
 
 func TestRunnerManagedTaskLossRestartsReaderAfterScaleIn(t *testing.T) {
+	t.Parallel()
 	h := newRunnerHarness(t, nil, nil)
 	if err := h.runner.Scaling(t.Context(), false); err != nil {
 		t.Fatalf("Scaling(managed): %v", err)
@@ -226,6 +228,7 @@ func TestRunnerManagedTaskLossRestartsReaderAfterScaleIn(t *testing.T) {
 }
 
 func TestRunnerWrongAnswerInvalidatesRun(t *testing.T) {
+	t.Parallel()
 	h := newRunnerHarness(t, nil, nil)
 	h.wrong = true
 	err := h.runner.Cold(t.Context(), "a", 0, 3)
@@ -240,6 +243,7 @@ func TestRunnerWrongAnswerInvalidatesRun(t *testing.T) {
 }
 
 func TestRunnerMustObserveReadyReservationAndPhysicalZero(t *testing.T) {
+	t.Parallel()
 	hostsSeq := [][]string{{"host"}, {"host"}, {}, {}}
 	healthySeq := []bool{false, true}
 	physicalSeq := []int{1, 1, 1, 0}

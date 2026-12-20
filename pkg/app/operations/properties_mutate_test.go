@@ -12,6 +12,7 @@ import (
 )
 
 func TestSetPropertyOnFilesWithWorkers(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -33,6 +34,7 @@ func TestSetPropertyOnFilesWithWorkers(t *testing.T) {
 }
 
 func TestDeletePropertiesAcrossVault(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -54,6 +56,7 @@ func TestDeletePropertiesAcrossVault(t *testing.T) {
 }
 
 func TestRenamePropertiesMerge(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

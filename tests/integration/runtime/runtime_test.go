@@ -25,7 +25,6 @@ import (
 
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
-	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
 	"github.com/stretchr/testify/require"
 )
 
@@ -195,15 +194,11 @@ func TestRebuildStopsAndRestartsTheHeadlessRuntime(t *testing.T) {
 
 // Restart Rhizome in the desktop app sends the bridge an open with restart,
 // which replaces a headless runtime even when its build already matches.
-// desktopBridge builds rzm and returns a function that sends one bridge
-// request for vault and returns the raw response.
+// desktopBridge returns a function that sends one bridge request for vault,
+// through the package's rzm binary, and returns the raw response.
 func desktopBridge(t *testing.T, vault *runtimeVault) func(request map[string]any) []byte {
 	t.Helper()
-	bridge := filepath.Join(t.TempDir(), "rzm"+filepath.Ext(vault.binary))
-	build := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", bridge, ".")
-	build.Dir = fixture.RepoRoot(t)
-	output, err := build.CombinedOutput()
-	require.NoError(t, err, "%s", output)
+	bridge := vault.binary
 	stateDir := t.TempDir()
 	return func(request map[string]any) []byte {
 		t.Helper()

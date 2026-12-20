@@ -10,6 +10,8 @@ import (
 )
 
 func TestReplaceIntelCodeFilePreservesSurvivingAnchorIdentityAndArtifacts(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "anchor-stability.db"))
 	require.NoError(t, err)
@@ -162,6 +164,8 @@ func TestReplaceIntelCodeFilePreservesSurvivingAnchorIdentityAndArtifacts(t *tes
 }
 
 func TestSurvivingAnchorOffsetShiftUpdatesChunkSpans(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "anchor-offset-shift.db"))
 	require.NoError(t, err)
@@ -202,6 +206,8 @@ func TestSurvivingAnchorOffsetShiftUpdatesChunkSpans(t *testing.T) {
 }
 
 func TestSurvivingDuplicateAnchorIDOffsetShiftMovesChunkOnce(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s, err := Open(currentSchemaTestDBPath(t, "duplicate-anchor-offset-shift.db"))
 	require.NoError(t, err)

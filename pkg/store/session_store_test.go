@@ -14,6 +14,8 @@ import (
 )
 
 func TestSessionStoreRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "session.db"))
 	require.NoError(t, err)
@@ -41,6 +43,8 @@ func TestSessionStoreRoundTrip(t *testing.T) {
 }
 
 func TestSessionStoreCleanup(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "cleanup.db"))
 	require.NoError(t, err)
@@ -70,6 +74,8 @@ func TestSessionStoreCleanup(t *testing.T) {
 }
 
 func TestAllowSessionItem(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "allow.db"))
 	require.NoError(t, err)
@@ -102,6 +108,8 @@ func TestAllowSessionItem(t *testing.T) {
 }
 
 func TestLegacySessionMethodsReportTransactions(t *testing.T) {
+	t.Parallel()
+
 	collector := indexingperf.New()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
 	store, err := Open(currentSchemaTestDBPath(t, "legacy-metrics.db"))
@@ -128,6 +136,8 @@ func TestLegacySessionMethodsReportTransactions(t *testing.T) {
 }
 
 func TestAllowSessionItem_Concurrent(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "allow-concurrent.db"))
 	require.NoError(t, err)
@@ -162,6 +172,8 @@ func TestAllowSessionItem_Concurrent(t *testing.T) {
 }
 
 func TestReserveSessionItemsPreservesCommittedUntilOwnedCommit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "reserve.db"))
 	require.NoError(t, err)
@@ -194,6 +206,8 @@ func TestReserveSessionItemsPreservesCommittedUntilOwnedCommit(t *testing.T) {
 }
 
 func TestReserveSessionItemsExactlyOneWinner(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "reserve-concurrent.db"))
 	require.NoError(t, err)
@@ -225,6 +239,8 @@ func TestReserveSessionItemsExactlyOneWinner(t *testing.T) {
 }
 
 func TestReserveSessionItemsReclaimsOnlyStaleReservations(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "reserve-stale.db"))
 	require.NoError(t, err)
@@ -259,6 +275,8 @@ func TestReserveSessionItemsReclaimsOnlyStaleReservations(t *testing.T) {
 }
 
 func TestReserveAndCommitSessionItemsChunkLargeBatchesInOneTransaction(t *testing.T) {
+	t.Parallel()
+
 	collector := indexingperf.New()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
 	store, err := Open(currentSchemaTestDBPath(t, "reserve-large.db"))
@@ -280,6 +298,8 @@ func TestReserveAndCommitSessionItemsChunkLargeBatchesInOneTransaction(t *testin
 }
 
 func TestSessionReservationMigrationPreservesCommittedRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "reservation-migration.db")
 	store, err := Open(path)
@@ -310,6 +330,8 @@ func TestSessionReservationMigrationPreservesCommittedRows(t *testing.T) {
 }
 
 func TestCommitSessionItemsCannotCommitAnotherOwnersReservation(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "reserve-owner.db"))
 	require.NoError(t, err)
@@ -326,6 +348,8 @@ func TestCommitSessionItemsCannotCommitAnotherOwnersReservation(t *testing.T) {
 }
 
 func TestSessionCleanupDueClaimIsConditional(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "cleanup-due.db"))
 	require.NoError(t, err)
@@ -347,6 +371,8 @@ func TestSessionCleanupDueClaimIsConditional(t *testing.T) {
 }
 
 func TestRelinquishSessionCleanupMakesFailedClaimDueAgain(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "cleanup-relinquish.db"))
 	require.NoError(t, err)
@@ -367,6 +393,8 @@ func TestRelinquishSessionCleanupMakesFailedClaimDueAgain(t *testing.T) {
 }
 
 func TestRelinquishSessionCleanupCannotClobberSuccessorClaim(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "cleanup-fenced-relinquish.db"))
 	require.NoError(t, err)

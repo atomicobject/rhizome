@@ -29,6 +29,8 @@ func (s *ontologyWriteCounter) UpsertEmbeddings(ctx context.Context, rows map[st
 }
 
 func TestOntologyFullRebuildReusesOnlyUnchangedEmbeddings(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	root := t.TempDir()
 	dir := filepath.Join(root, ".rhizome", "ontology")

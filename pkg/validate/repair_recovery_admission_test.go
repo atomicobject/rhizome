@@ -11,6 +11,7 @@ import (
 )
 
 func TestRecoverRepairJournalsQuarantinesUnsafePathsBeforeIndependentRollback(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	firstBefore := []byte("first before\n")

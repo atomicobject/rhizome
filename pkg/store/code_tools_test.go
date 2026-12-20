@@ -9,6 +9,8 @@ import (
 )
 
 func TestCodeSymbolCandidatesExactSuffixAmbiguousAndMissing(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -41,6 +43,8 @@ func TestCodeSymbolCandidatesExactSuffixAmbiguousAndMissing(t *testing.T) {
 }
 
 func TestCodeReferencesDeriveCallersAndCalleesFromEdges(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)

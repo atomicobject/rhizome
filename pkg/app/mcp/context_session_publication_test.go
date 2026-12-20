@@ -59,6 +59,7 @@ func (c *contextPublicationCompressor) Compress(ctx context.Context, req context
 }
 
 func TestContextSessionPublicationCompressionRetainsRawRetry(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"summarized", "omitted", "full", ""} {
 		t.Run(status, func(t *testing.T) {
 			cfg, store, _ := contextPublicationFixture(t)
@@ -82,6 +83,7 @@ func TestContextSessionPublicationCompressionRetainsRawRetry(t *testing.T) {
 }
 
 func TestContextSessionPublicationCompressionFallbackUsesRawEvidence(t *testing.T) {
+	t.Parallel()
 	cfg, store, doc := contextPublicationFixture(t)
 	cfg.BudgetCharsOverride = 8000
 	cfg.Compressor = &contextPublicationCompressor{err: errors.New("synthetic compressor unavailable")}
@@ -96,6 +98,7 @@ func TestContextSessionPublicationCompressionFallbackUsesRawEvidence(t *testing.
 }
 
 func TestContextSessionPublicationCancellationReleasesRawRetry(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"file_context", "vault_context"} {
 		t.Run(tool, func(t *testing.T) {
 			cfg, store, _ := contextPublicationFixture(t)
@@ -126,6 +129,7 @@ func TestContextSessionPublicationCancellationReleasesRawRetry(t *testing.T) {
 }
 
 func TestContextSessionPublicationFailedPersistenceReleasesRawRetry(t *testing.T) {
+	t.Parallel()
 	cfg, store, _ := contextPublicationFixture(t)
 	cfg.BudgetCharsOverride = 8000
 	failing := &failCommitSessionStore{Store: store, commitErr: errors.New("synthetic commit failure")}
@@ -143,6 +147,7 @@ func TestContextSessionPublicationFailedPersistenceReleasesRawRetry(t *testing.T
 }
 
 func TestContextSessionPublicationIndexedWarningRetainsDeliveryEvidence(t *testing.T) {
+	t.Parallel()
 	for _, budget := range []int{1, 4, 1000, 1400, 1800, 8000} {
 		t.Run(fmt.Sprint(budget), func(t *testing.T) {
 			cfg, store, doc := contextPublicationFixture(t)
@@ -177,6 +182,7 @@ func TestContextSessionPublicationIndexedWarningRetainsDeliveryEvidence(t *testi
 }
 
 func TestContextSessionPublicationNestedNoteRetry(t *testing.T) {
+	t.Parallel()
 	for _, budget := range []int{1000, 1800, 8000} {
 		t.Run(fmt.Sprint(budget), func(t *testing.T) {
 			cfg, store, _ := contextPublicationFixture(t)
@@ -246,6 +252,7 @@ func callPublicationContext(t *testing.T, cfg Config, tool, session string) Cont
 }
 
 func TestContextSessionPublicationRetainsUndeliveredNestedTail(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"file_context", "vault_context"} {
 		for _, budget := range []int{1, 4, 10, 70, 180, 800, 1000, 1200, 1400, 1800, 2400, 3400, 4000, 4400, 5000, 6000, 8000} {
 			t.Run(fmt.Sprintf("%s/%d", tool, budget), func(t *testing.T) {

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { area, capture, content, draftedRequest, home, panel } from "./helpers";
+import { area, capture, colorSchemes, content, draftedRequest, home, panel } from "./helpers";
 
-for (const colorScheme of ["light", "dark"] as const) {
+for (const colorScheme of colorSchemes) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme });
 

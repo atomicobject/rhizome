@@ -51,6 +51,7 @@ func bulkyRepo(t *testing.T) string {
 }
 
 func TestDetectSkipsProposesOnlyTrackedBulkyIndexableContent(t *testing.T) {
+	t.Parallel()
 	root := bulkyRepo(t)
 	layout, err := DetectLayout(root)
 	require.NoError(t, err)
@@ -72,6 +73,7 @@ func TestDetectSkipsProposesOnlyTrackedBulkyIndexableContent(t *testing.T) {
 }
 
 func TestFirstRunWritesSuggestedSkipsThatExplainNames(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -96,6 +98,7 @@ func TestFirstRunWritesSuggestedSkipsThatExplainNames(t *testing.T) {
 }
 
 func TestRerunProposesNewSkipsAndCheckCountsThem(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -117,6 +120,7 @@ func TestRerunProposesNewSkipsAndCheckCountsThem(t *testing.T) {
 }
 
 func TestSettingsStopSkippingIsRemembered(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -141,6 +145,7 @@ func TestSettingsStopSkippingIsRemembered(t *testing.T) {
 }
 
 func TestSettingsSkipAPathWritesIt(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -154,6 +159,7 @@ func TestSettingsSkipAPathWritesIt(t *testing.T) {
 }
 
 func TestSkipPatternEscapesWildcards(t *testing.T) {
+	t.Parallel()
 	for rel, want := range map[string]string{
 		"third_party/":    "/third_party/",
 		"docs/[draft].md": `/docs/\[draft].md`,

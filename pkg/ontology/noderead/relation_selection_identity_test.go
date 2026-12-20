@@ -11,6 +11,7 @@ import (
 )
 
 func TestExecuteAndCountsSelectionsKeepEmbeddedAndNoteSourcesExact(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, structural := range []bool{true, false} {
 		name := "ambient"
@@ -56,6 +57,7 @@ func TestExecuteAndCountsSelectionsKeepEmbeddedAndNoteSourcesExact(t *testing.T)
 }
 
 func TestRelationCountsDoesNotRestoreSourcesExcludedByKind(t *testing.T) {
+	t.Parallel()
 	source := ontology.NodeRef{NotePath: "source.md", Kind: ontology.NodeKindNote}
 	scope := neighborhoodCatalogScope(t, nil, []semdb.OntologyEdgeRow{{SrcPath: source.NotePath, DstPath: "target.md", Structural: true}})
 	for _, explicit := range []bool{false, true} {
@@ -71,6 +73,7 @@ func TestRelationCountsDoesNotRestoreSourcesExcludedByKind(t *testing.T) {
 }
 
 func TestRelationCountsSelectionFiltersConcreteSourceTypes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sources := []ontology.NodeRef{
 		{NotePath: "included.md", Kind: ontology.NodeKindNote, TypeName: "Included"},
@@ -93,6 +96,7 @@ func TestRelationCountsSelectionFiltersConcreteSourceTypes(t *testing.T) {
 }
 
 func TestExecuteSubtreeGroupsEdgesForEmbeddedSourceAliases(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	source := ontology.NodeRef{NotePath: "source.md", Kind: ontology.NodeKindEmbedded, Fragment: "^story", NodeID: "source.md#^story"}
 	scope := neighborhoodCatalogScope(t, []ontology.NodeRef{source}, []semdb.OntologyEdgeRow{

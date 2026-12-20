@@ -39,6 +39,7 @@ func namespaceFixturePlanner(plan NamespaceMutationPlan) namespaceTestPlanner {
 }
 
 func TestNamespaceGitPublicationPreservesStagedVersusDirtyContent(t *testing.T) {
+	t.Parallel()
 	root, plan, _ := namespaceTrackedFixture(t)
 	probe := &repairPostApplyProbe{t: t, result: PostApplyRefreshResult{Paths: []string{"old.md", "new.md"}}}
 	result, err := ApplyNamespaceMutation(context.Background(), namespaceTestRunContext(root), namespaceFixturePlanner(plan), probe, nil)
@@ -52,6 +53,7 @@ func TestNamespaceGitPublicationPreservesStagedVersusDirtyContent(t *testing.T) 
 }
 
 func TestNamespaceGitFailureAndCrashAfterIndexRestoreOriginalStaging(t *testing.T) {
+	t.Parallel()
 	for _, crash := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failure", true: "crash"}[crash], func(t *testing.T) {
 			root, plan, original := namespaceTrackedFixture(t)
@@ -83,6 +85,7 @@ func TestNamespaceGitFailureAndCrashAfterIndexRestoreOriginalStaging(t *testing.
 }
 
 func TestNamespaceGitForeignInitialLockUsesFilesystemFallback(t *testing.T) {
+	t.Parallel()
 	root, plan, original := namespaceTrackedFixture(t)
 	foreign := []byte("foreign Git owner\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "index.lock"), foreign, 0o600))
@@ -97,6 +100,7 @@ func TestNamespaceGitForeignInitialLockUsesFilesystemFallback(t *testing.T) {
 }
 
 func TestNamespaceDurableDecisionSurvivesForeignLockReleaseFailure(t *testing.T) {
+	t.Parallel()
 	for _, restored := range []bool{false, true} {
 		t.Run(map[bool]string{false: "committed", true: "restored"}[restored], func(t *testing.T) {
 			root, plan, _ := namespaceTrackedFixture(t)
@@ -136,6 +140,7 @@ func TestNamespaceDurableDecisionSurvivesForeignLockReleaseFailure(t *testing.T)
 }
 
 func TestNamespaceDecisionSyncUncertaintyFencesGitAndNoGit(t *testing.T) {
+	t.Parallel()
 	for _, withGit := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no-git", true: "git"}[withGit], func(t *testing.T) {
 			var root string

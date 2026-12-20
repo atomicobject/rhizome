@@ -19,6 +19,7 @@ import (
 )
 
 func TestPublishHashFirstNoopPureMtimeTouchSkipsOntologySnapshotAndPreservesState(t *testing.T) {
+	t.Parallel()
 	f, projections := newCountingFixture(t)
 	ctx := context.Background()
 
@@ -130,6 +131,7 @@ type Story implements Section @node(locator: EMBEDDED, keyField: "summary") {
 }
 
 func TestPublishHashFirstNoopPureMtimeTouchFallbacksAndRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("proof_invalidated_before_post_touch_check_falls_back_to_sync_ontology", func(t *testing.T) {

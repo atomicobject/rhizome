@@ -13,6 +13,7 @@ import (
 )
 
 func TestProjectionFallbackUsesInjectedSkillOverlayValidation(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name      string
 		manifest  skilloverlay.Manifest
@@ -54,6 +55,7 @@ func TestProjectionFallbackUsesInjectedSkillOverlayValidation(t *testing.T) {
 }
 
 func TestRefreshCoordinatorUsesInjectedSkillOverlayValidation(t *testing.T) {
+	t.Parallel()
 	root := writeProjectionVault(t)
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{Validation: repoconfig.LocalValidationConfig{
 		Default: repoconfig.LocalValidationSuiteConfig{Add: []string{"skill-overlays"}, Skip: []string{"ontology", "identifiers", "broken-links"}},

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import socketserver
 import subprocess
 import tempfile
 import threading
@@ -43,6 +44,14 @@ class RuntimeServer(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+class LoopbackServer(ThreadingHTTPServer):
+    # HTTPServer.server_bind names the server with socket.getfqdn, a reverse DNS
+    # lookup that can stall for tens of seconds on macOS CI runners.
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class RestoredVaultsTest(unittest.TestCase):
@@ -121,7 +130,7 @@ else:
                 health["runId"] = "different-runtime"
             return health
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), RuntimeServer)
+        server = LoopbackServer(("127.0.0.1", 0), RuntimeServer)
         self.addCleanup(server.server_close)
         server.response = response
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01},
@@ -371,7 +380,7 @@ else:
                 next_manifest.replace(manifest_path)
             return health
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), RuntimeServer)
+        server = LoopbackServer(("127.0.0.1", 0), RuntimeServer)
         self.addCleanup(server.server_close)
         server.response = response
         thread = threading.Thread(

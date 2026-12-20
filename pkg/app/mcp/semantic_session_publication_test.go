@@ -101,6 +101,7 @@ func publicationSourcePair(t *testing.T, out semanticQueryResponse, path, anchor
 }
 
 func TestDetailedSemanticSessionPublishesOnlyDeliveredBodies(t *testing.T) {
+	t.Parallel()
 	for _, budgets := range [][2]int{{8000, 30000}, {2500, 6000}, {12000, 30000}} {
 		t.Run(fmt.Sprint(budgets[0]), func(t *testing.T) {
 			cfg, full := semanticPublicationFixture(t)
@@ -151,6 +152,7 @@ func TestDetailedSemanticSessionPublishesOnlyDeliveredBodies(t *testing.T) {
 }
 
 func TestDetailedSemanticSessionPrefixDoesNotSuppressLargerBody(t *testing.T) {
+	t.Parallel()
 	cfg, full := semanticPublicationFixture(t)
 	cfg.BudgetCharsOverride = 6000
 	data, err := semanticPublicationCall(context.Background(), cfg, "prefix")
@@ -169,6 +171,7 @@ func TestDetailedSemanticSessionPrefixDoesNotSuppressLargerBody(t *testing.T) {
 }
 
 func TestDetailedSemanticLegacyCommentBytesUseDeliveredBodyIdentity(t *testing.T) {
+	t.Parallel()
 	cfg, _ := semanticPublicationFixture(t)
 	body := "package pkg\n\nfunc Run() {\n // legacy comment " + string([]byte{0xff, 0xfe, 0xff}) + "\n" + strings.Repeat(" println(\"WIRE_BODY_UNIQUE\")\n", 50) + "}\n"
 	addSemanticPublicationSource(t, cfg, "pkg/service.go", "run", "pkg.Service.Run", body)
@@ -196,6 +199,7 @@ func TestDetailedSemanticLegacyCommentBytesUseDeliveredBodyIdentity(t *testing.T
 }
 
 func TestConcurrentDetailedSemanticHandlerPublishesEachBodyOnce(t *testing.T) {
+	t.Parallel()
 	cfg, full := semanticPublicationFixture(t)
 	cfg.BudgetCharsOverride = 12000 // Full structured body survives while packed text is clipped.
 	const count = 8
@@ -249,6 +253,7 @@ func (s *cancelSemanticReservationStore) ReserveSessionItems(ctx context.Context
 }
 
 func TestDetailedSemanticCanceledPublicationReleasesOwnership(t *testing.T) {
+	t.Parallel()
 	cfg, full := semanticPublicationFixture(t)
 	cfg.BudgetCharsOverride = 30000
 	ctx, cancel := context.WithCancel(context.Background())
@@ -264,6 +269,7 @@ func TestDetailedSemanticCanceledPublicationReleasesOwnership(t *testing.T) {
 }
 
 func TestDetailedSemanticFailedFinalEncodingReleasesOwnership(t *testing.T) {
+	t.Parallel()
 	cfg, _ := semanticPublicationFixture(t)
 	tracker := &sessionTracker{ctx: context.Background(), store: cfg.SessionStore, sessionID: "failed-encoding"}
 	resp := semanticQueryResponse{Count: 3, Matches: []SemanticMatchPayload{
@@ -291,6 +297,7 @@ func TestDetailedSemanticFailedFinalEncodingReleasesOwnership(t *testing.T) {
 }
 
 func TestDetailedSemanticSuppressionKeepsUTF8TrimMarkerAndOtherSources(t *testing.T) {
+	t.Parallel()
 	// The trim marker and original arrow share an initial UTF-8 byte. A common
 	// prefix must stop at the complete rune before applying renderer byte ranges.
 	body := "blocked\n→tail"
@@ -320,6 +327,7 @@ func (s *competingSemanticReservationStore) ReserveSessionItems(ctx context.Cont
 }
 
 func TestDetailedSemanticGroupedTextSuppressesOnlyTheCompetingSource(t *testing.T) {
+	t.Parallel()
 	cfg, _ := semanticPublicationFixture(t)
 	second := "package other\n\nfunc Run() {\n" + strings.Repeat("    println(\"orientation Δ界\")\n", 20) + "    println(\"SECOND_UNIQUE_Δ界\")\n}\n"
 	addSemanticPublicationSource(t, cfg, "other/service.go", "other", "pkg.Other.Run", second)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestProductionDiscoveryDerivesCompleteDescendantUnionAndRewritesFieldsAndLinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	inboundContent := "[[specs/SPEC-0001#^SPEC-0001-US1]] [[specs/SPEC-0001#^SPEC-0001-US1-AC1]]\n[[SPEC-0001#SPEC-0001|SPEC-0001]]\nReview SPEC-0001 in prose and `SPEC-0001` in code.\n"
 	writeIdentifierDiscoveryFixture(t, root, map[string]string{
@@ -164,6 +165,7 @@ id:: ^SPEC-0001-US1
 }
 
 func TestProductionDiscoveryIgnoresFreeformBlockLocatorsDuringIdentifierRekey(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeIdentifierDiscoveryFixture(t, root, map[string]string{
 		"specs/SPEC-0001.md": `---
@@ -202,6 +204,7 @@ id:: ^SPEC-0001-US1
 }
 
 func TestProductionDiscoveryAndRevalidationUseAuthoritativeDisk(t *testing.T) {
+	t.Parallel()
 	root, _ := identifierFieldDiscoveryFixture(t, map[string]string{
 		"specs/loser.md": "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n",
 	})
@@ -222,6 +225,7 @@ func TestProductionDiscoveryAndRevalidationUseAuthoritativeDisk(t *testing.T) {
 }
 
 func TestProductionDiscoveryDerivesCaseFoldedDescendantIdentifier(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeIdentifierDiscoveryFixture(t, root, map[string]string{
 		"specs/SPEC-0001.md": `---

@@ -14,6 +14,7 @@ import (
 )
 
 func TestEnsureFreshRuntimeRepairsOldDependencyProjectionOnce(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	request := dependencyProjectionFixture(t, true)
 	initial, err := RefreshValidationProjection(ctx, request)

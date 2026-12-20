@@ -15,6 +15,7 @@ import (
 )
 
 func TestNotesMatchPublishedStateCases(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))

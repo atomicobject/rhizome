@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { expect, it } from "vitest";
 
 import type { OntologyEditOp } from "../../api/types";

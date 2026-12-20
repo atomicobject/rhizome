@@ -21,6 +21,7 @@ import (
 )
 
 func TestFileSystemLoaderRejectsEscapedPaths(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "root")
 	require.NoError(t, os.MkdirAll(root, 0o755))
@@ -43,6 +44,7 @@ func TestFileSystemLoaderRejectsEscapedPaths(t *testing.T) {
 }
 
 func TestSyncerIndexesAnchorsAndChunks(t *testing.T) {
+	t.Parallel()
 	t.Run("default policy removes stored field owner without fallback", func(t *testing.T) {
 		ctx := context.Background()
 		root := t.TempDir()
@@ -239,6 +241,7 @@ func TestSyncerIndexesAnchorsAndChunks(t *testing.T) {
 }
 
 func TestSyncerPlanDoesNotDeadlock(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := &countingProvider{
@@ -282,6 +285,7 @@ func TestSyncerPlanDoesNotDeadlock(t *testing.T) {
 }
 
 func TestSyncerPlanPassesRelatedDocsIntoAnchorChunks(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	store, err := sqlite.OpenCode(context.Background(), sqlite.File(filepath.Join(tempDir, "code.db")), sqlite.Options{Access: sqlite.WriteIndex, Dimensions: prov.Dimensions()})

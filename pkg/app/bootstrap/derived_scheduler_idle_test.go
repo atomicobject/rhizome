@@ -25,6 +25,7 @@ import (
 )
 
 func TestDerivedSchedulerParksUnavailableProviderWithoutWritesOrDiagnosticsAndWakesWhenAvailable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -96,6 +97,7 @@ func TestDerivedSchedulerParksUnavailableProviderWithoutWritesOrDiagnosticsAndWa
 }
 
 func TestDerivedSchedulerIdleServerDoesNotPollEvery250ms(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	t.Cleanup(func() { _ = store.Close() })
@@ -125,6 +127,7 @@ func TestDerivedSchedulerIdleServerDoesNotPollEvery250ms(t *testing.T) {
 }
 
 func TestDerivedSchedulerWakesAndDrainsAfterFailingJobs(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []lane.Kind{lane.KindExplicitIndex, lane.KindValidationRefresh, lane.KindWatcherBatch} {
 		t.Run(string(kind), func(t *testing.T) {
 			root := t.TempDir()
@@ -181,6 +184,7 @@ func TestDerivedSchedulerWakesAndDrainsAfterFailingJobs(t *testing.T) {
 }
 
 func TestDerivedSchedulerRetriesAfterTransientReadErrorWithoutParkingForever(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))

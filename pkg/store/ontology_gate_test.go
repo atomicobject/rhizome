@@ -8,6 +8,8 @@ import (
 )
 
 func TestOntologyNodeCountTracksMaterializedReadModel(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-gate.db"))
 	require.NoError(t, err)

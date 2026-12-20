@@ -9,6 +9,7 @@ import (
 )
 
 func TestSectionSummaryHydratesFromIndexAndPreview(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/product.md"]) {
  abstract: Section @contains(level: H2, heading: "Summary") @display(role: SUMMARY)
@@ -30,6 +31,7 @@ func TestSectionSummaryHydratesFromIndexAndPreview(t *testing.T) {
 }
 
 func TestTitleRoleHydratesAsNoteTitleFromIndexAndPreview(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/product.md"]) {
  headline: String @field(source: "headline") @display(role: TITLE)

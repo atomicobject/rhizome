@@ -10,6 +10,7 @@ import (
 )
 
 func TestCreateNote(t *testing.T) {
+	t.Parallel()
 	const constructed = "obsidian://new?constructed"
 
 	tests := []struct {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestParseTreeWithTimeout_ParsesSimple(t *testing.T) {
+	t.Parallel()
 	parser := sitter.NewParser()
 	defer parser.Close()
 	require.NoError(t, parser.SetLanguage(sitter.NewLanguage(sitterpython.Language())))
@@ -25,6 +26,7 @@ func TestParseTreeWithTimeout_ParsesSimple(t *testing.T) {
 }
 
 func TestParseTreeWithTimeout_LargeInput(t *testing.T) {
+	t.Parallel()
 	parser := sitter.NewParser()
 	defer parser.Close()
 	require.NoError(t, parser.SetLanguage(sitter.NewLanguage(sitterpython.Language())))

@@ -18,6 +18,7 @@ import (
 )
 
 func TestCompactSemanticQueryResponseOwnsBodyOnceAndResolvesRoles(t *testing.T) {
+	t.Parallel()
 	resp := semanticQueryResponse{
 		Text: "rendered source body",
 		Matches: []SemanticMatchPayload{{
@@ -57,6 +58,7 @@ func TestCompactSemanticQueryResponseOwnsBodyOnceAndResolvesRoles(t *testing.T) 
 }
 
 func TestCompactSemanticQueryResponseClearsNoResultDetailedFields(t *testing.T) {
+	t.Parallel()
 	got := compactSemanticQueryResponse(semanticQueryResponse{
 		Text:     "No more results.",
 		Warnings: []search.Warning{{Code: "scope-unavailable", Message: "No scoped source is available."}},
@@ -72,6 +74,7 @@ func TestCompactSemanticQueryResponseClearsNoResultDetailedFields(t *testing.T) 
 }
 
 func TestCompactSemanticQueryResponseDeduplicatesSourceBodies(t *testing.T) {
+	t.Parallel()
 	resp := semanticQueryResponse{
 		Matches: []SemanticMatchPayload{
 			{Type: "code", Path: "pkg/service.go", Title: "Service"},
@@ -100,6 +103,7 @@ func TestCompactSemanticQueryResponseDeduplicatesSourceBodies(t *testing.T) {
 }
 
 func TestMarshalCompactSemanticQueryResponsePreservesCompactShapeWithinBudget(t *testing.T) {
+	t.Parallel()
 	resp := compactSemanticQueryResponse(semanticQueryResponse{
 		Query: "Service",
 		Count: 1,
@@ -129,6 +133,7 @@ func TestMarshalCompactSemanticQueryResponsePreservesCompactShapeWithinBudget(t 
 }
 
 func TestMarshalCompactSemanticQueryResponseReportsOmittedSources(t *testing.T) {
+	t.Parallel()
 	resp := semanticQueryResponse{
 		Query: "Service",
 		Count: 2,
@@ -161,6 +166,7 @@ func TestMarshalCompactSemanticQueryResponseReportsOmittedSources(t *testing.T) 
 }
 
 func TestMarkRenderedCompactSemanticBodiesMarksOnlyEncodedSources(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "session.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -235,6 +241,7 @@ func (s *synchronizedFingerprintStore) SessionItemFingerprint(ctx context.Contex
 	return fingerprint, found, err
 }
 func TestConcurrentCompactFinalizationEmitsEachBodyOnce(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "session.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -277,6 +284,7 @@ func TestConcurrentCompactFinalizationEmitsEachBodyOnce(t *testing.T) {
 }
 
 func TestCompactFinalizationReleasesReservationsWhenQualificationsExceedBudget(t *testing.T) {
+	t.Parallel()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "session.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()

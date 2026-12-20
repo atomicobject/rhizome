@@ -29,6 +29,8 @@ func pageIssueKeys(page ValidationDiagnosticPage) []string {
 }
 
 func TestValidationRepairAvailabilitySeparatesApplicableRepairsFromAgentGuidance(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "repair-availability.db"))
 	require.NoError(t, err)
@@ -63,6 +65,8 @@ func TestValidationRepairAvailabilitySeparatesApplicableRepairsFromAgentGuidance
 }
 
 func TestValidationDiagnosticFileSortGroupsFilesWithTotalsAcrossPages(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "file-sort.db"))
 	require.NoError(t, err)
@@ -116,6 +120,8 @@ func TestValidationDiagnosticFileSortGroupsFilesWithTotalsAcrossPages(t *testing
 }
 
 func TestValidationTypeScopeIncludesIssuesInNotesOfThatType(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "type-scope-notes.db"))
 	require.NoError(t, err)
@@ -157,6 +163,8 @@ func TestValidationTypeScopeIncludesIssuesInNotesOfThatType(t *testing.T) {
 }
 
 func TestValidationInterfaceScopeIncludesIssuesInNotesOfImplementingTypes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "interface-scope-notes.db"))
 	require.NoError(t, err)

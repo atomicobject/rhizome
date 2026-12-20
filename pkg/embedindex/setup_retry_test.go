@@ -38,6 +38,7 @@ func cancelledContext() context.Context {
 }
 
 func TestSyncerEnsureReadyRetriesAfterCancelledSetup(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	store, err := sqlite.OpenCode(context.Background(), sqlite.File(filepath.Join(t.TempDir(), "code.db")), sqlite.Options{Access: sqlite.WriteIndex, Dimensions: prov.Dimensions()})
 	require.NoError(t, err)
@@ -49,6 +50,7 @@ func TestSyncerEnsureReadyRetriesAfterCancelledSetup(t *testing.T) {
 }
 
 func TestNoteSyncerEnsureReadyRetriesAfterCancelledSetup(t *testing.T) {
+	t.Parallel()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	store, err := sqlite.OpenNotes(context.Background(), sqlite.File(filepath.Join(t.TempDir(), "notes.db")), sqlite.Options{Access: sqlite.WriteIndex, Dimensions: prov.Dimensions()})
 	require.NoError(t, err)

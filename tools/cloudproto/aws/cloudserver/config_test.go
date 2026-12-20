@@ -72,6 +72,7 @@ func localSettings(t *testing.T) settings {
 }
 
 func TestPrivateSettings(t *testing.T) {
+	t.Parallel()
 	s := localSettings(t)
 	path := filepath.Join(s.Root, "service.json")
 	write := func(cfg settings) {

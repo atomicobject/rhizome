@@ -23,6 +23,7 @@ func (r *sourceScopeReader) GetContents(vault obsidian.VaultDefinition, path str
 }
 
 func TestSourceScopeReusesCaptureAndDoesNotCrossOperations(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# First\n"), 0o644))
 	store, err := sqlitefixture.Open(filepath.Join(root, "db.sqlite"))

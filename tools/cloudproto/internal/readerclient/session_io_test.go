@@ -372,6 +372,7 @@ func TestBlockedCancelWriteFencesStreamAndWakesConcurrentPeers(t *testing.T) {
 		peer2Err <- err
 	}()
 	waitSignal(t, seq2Entered, "guest received seq 2")
+	waitWriteIdle(t, c, "seq 2 write")
 
 	// Block mid-frame on the upcoming cancel write (accept 4-byte header, then stall).
 	cancelBlocked, _ := stream.armBlock(4, false)
@@ -458,6 +459,7 @@ func TestBlockedWriteLockBoundsCancelPeerAndPreservesHealthySession(t *testing.T
 			peer1Err <- err
 		}()
 		waitSignal(t, seq1Entered, "guest received seq 1")
+		waitWriteIdle(t, c, "seq 1 write")
 
 		// Peer 2 stalls holding writeSem with a long deadline.
 		writeBlocked, _ := stream.armBlock(0, false)
@@ -544,6 +546,7 @@ func TestBlockedWriteLockBoundsCancelPeerAndPreservesHealthySession(t *testing.T
 			peer1Err <- err
 		}()
 		waitSignal(t, seq1Entered, "real guest received seq 1")
+		waitWriteIdle(t, c, "real guest seq 1 write")
 
 		// Pause writes temporarily (healthy slow writer, not a dead transport).
 		writePaused, releaseWrite := stream.armBlock(0, false)

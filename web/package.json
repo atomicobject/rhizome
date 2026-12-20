@@ -13,6 +13,7 @@
     "typecheck:node": "node ./node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:models": "vitest run --config vitest.models.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:agentic-engineering": "playwright test -c playwright.agentic-engineering.config.ts",
     "test:e2e:ao-kb": "playwright test -c playwright.ao-kb.config.ts",

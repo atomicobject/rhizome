@@ -6,6 +6,7 @@ package codeanchor_test
 import (
 	"context"
 	"github.com/atomicobject/rhizome/internal/testkit"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,15 +15,15 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
 
 // End-to-end integration for sqlite store + python indexer + scopes.
 func TestIntegration_PythonNoteAndCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() {
 		_ = store.Close()
@@ -81,9 +82,10 @@ anchors:
 }
 
 func TestIntegration_DirectoryAnchorMatchesFilesAndDirs(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -129,9 +131,10 @@ code-anchors:
 }
 
 func TestIntegration_GlobAnchorMatchesNonIndexedFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -169,9 +172,10 @@ code-anchors:
 }
 
 func TestIntegration_PythonImportEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -243,9 +247,10 @@ def run():
 // TestIntegration_PythonAbsoluteImportEdges tests import edge creation for absolute Python imports
 // using module suffix matching (e.g., "app.core.utils" matches "backend/src/app/core/utils.py").
 func TestIntegration_PythonAbsoluteImportEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -322,9 +327,10 @@ def run():
 // TestIntegration_PythonMultipleImportEdges tests that multiple import edges are created
 // when a file imports from multiple modules.
 func TestIntegration_PythonMultipleImportEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -426,9 +432,10 @@ func containsPath(paths map[string]bool, suffix string) bool {
 }
 
 func TestIntegration_TypeScriptImportEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -503,9 +510,10 @@ export function App() { return <Button />; }
 // TestIntegration_PythonTypeRefEdges tests that type_ref edges are created
 // when a file uses type annotations referencing types from other modules.
 func TestIntegration_PythonTypeRefEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -584,9 +592,10 @@ def update_user(user: User) -> None:
 // TestIntegration_TypeScriptTypeRefEdges tests that type_ref edges are created
 // when a TypeScript file uses type annotations referencing types from other modules.
 func TestIntegration_TypeScriptTypeRefEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -680,9 +689,10 @@ export function updateUser(user: User): void {
 }
 
 func TestIntegration_TypeScriptObjectLiteralMethodCallEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -752,9 +762,10 @@ export function App() {
 }
 
 func TestIntegration_TypeScriptExpandedIntelEdges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sem.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -878,9 +889,10 @@ export function useSceneMusic() {
 // TestIntegration_ValidateAnchors_SuffixMatching tests that ValidateAnchors
 // correctly identifies FQN mismatches and suggests corrections via suffix matching.
 func TestIntegration_ValidateAnchors_SuffixMatching(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "validate.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -953,9 +965,10 @@ User model docs with partial FQN.
 // TestIntegration_ValidateAnchors_ValidAnchor tests that ValidateAnchors
 // correctly identifies valid anchors with exact FQN matches.
 func TestIntegration_ValidateAnchors_ValidAnchor(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "validate_valid.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 

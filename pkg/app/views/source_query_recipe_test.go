@@ -8,7 +8,7 @@ import (
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 	"os"
@@ -17,6 +17,7 @@ import (
 )
 
 func TestResolveQueryRecipeSourceReturnsRuntimeQueryErrors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	recipeDir := filepath.Join(root, ".rhizome", "query-recipes")
 	require.NoError(t, os.MkdirAll(recipeDir, 0o755))
@@ -49,6 +50,7 @@ adaptationGuidance:
 	require.False(t, errors.Is(err, ErrUnsupportedVariant))
 }
 func TestResolveQueryRecipeSourceDoesNotBlockOnUnrelatedBrokenRecipe(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	recipeDir := filepath.Join(root, ".rhizome", "query-recipes")
 	require.NoError(t, os.MkdirAll(recipeDir, 0o755))
@@ -86,7 +88,7 @@ adaptationGuidance:
 	schema := &ontoschema.Schema{}
 	execSchema, err := ontologyquery.BuildExecutableSchema(schema)
 	require.NoError(t, err)
-	store, err := semdb.Open(filepath.Join(root, "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, "db.sqlite"))
 	require.NoError(t, err)
 	defer func() {
 		_ = store.Close()
@@ -100,6 +102,7 @@ adaptationGuidance:
 	requireWarning(t, result.Warnings, "view_result_path_required")
 }
 func TestExtractQueryRecipeRowsUsesConfiguredResultPath(t *testing.T) {
+	t.Parallel()
 	rows, warnings := extractQueryRecipeRowsWithRecipePath(ontologyquery.Result{Data: map[string]any{"custom": map[string]any{"items": []any{map[string]any{"path": "docs/a.md", "title": "A", "resolvedType": "ProductSpec"}}}}}, "custom.items", "")
 	require.Empty(t, warnings)
 	require.Len(t, rows, 1)
@@ -108,6 +111,7 @@ func TestExtractQueryRecipeRowsUsesConfiguredResultPath(t *testing.T) {
 	require.Equal(t, "ProductSpec", rows[0].ResolvedType)
 }
 func TestExtractQueryRecipeRowsRequiresConfiguredResultPath(t *testing.T) {
+	t.Parallel()
 	rows, warnings := extractQueryRecipeRowsWithRecipePath(ontologyquery.Result{Data: map[string]any{"custom": map[string]any{"items": []any{map[string]any{"path": "docs/a.md", "title": "A"}}}}}, "", "")
 	require.Empty(t, rows)
 	require.Len(t, warnings, 1)
@@ -123,12 +127,14 @@ func TestExtractQueryRecipeRowsRequiresConfiguredResultPath(t *testing.T) {
 	require.Contains(t, warnings[0].Message, "notes.nodes")
 }
 func TestExtractQueryRecipeRowsUsesRecipeDeclaredRowPath(t *testing.T) {
+	t.Parallel()
 	rows, warnings := extractQueryRecipeRowsWithRecipePath(ontologyquery.Result{Data: map[string]any{"notes": map[string]any{"nodes": []any{map[string]any{"path": "docs/a.md", "title": "A"}}}}}, "", "notes.nodes")
 	require.Empty(t, warnings)
 	require.Len(t, rows, 1)
 	require.Equal(t, "docs/a.md", rows[0].Path)
 }
 func TestExtractQueryRecipeRowsReportsNonArrayResultPath(t *testing.T) {
+	t.Parallel()
 	rows, warnings := extractQueryRecipeRowsWithRecipePath(ontologyquery.Result{Data: map[string]any{"notes": map[string]any{"node": map[string]any{"path": "docs/a.md"}}}}, "notes.node", "")
 	require.Empty(t, rows)
 	require.Len(t, warnings, 1)
@@ -136,6 +142,7 @@ func TestExtractQueryRecipeRowsReportsNonArrayResultPath(t *testing.T) {
 	require.Contains(t, warnings[0].Message, "notes.node")
 }
 func TestExtractQueryRecipeRowsPreservesCanonicalNodeRef(t *testing.T) {
+	t.Parallel()
 	rows, warnings := extractQueryRecipeRowsWithRecipePath(ontologyquery.Result{Data: map[string]any{"notes": map[string]any{"nodes": []any{map[string]any{"ref": map[string]any{"notePath": "docs/spec.md", "fragment": "^story-a", "nodeId": "story-a", "kind": "EMBEDDED", "typeName": "UserStory", "structural": "abc123"}, "title": "Story A"}}}}}, "", "notes.nodes")
 	require.Empty(t, warnings)
 	require.Len(t, rows, 1)
@@ -144,6 +151,7 @@ func TestExtractQueryRecipeRowsPreservesCanonicalNodeRef(t *testing.T) {
 	require.Equal(t, "Story A", rows[0].Title)
 }
 func TestQueryRecipeRowsDeriveSchemaEditCapabilities(t *testing.T) {
+	t.Parallel()
 	rows, warnings := extractQueryRecipeRowsWithRecipePath(ontologyquery.Result{Data: map[string]any{"actionItem": []any{map[string]any{"ref": map[string]any{"notePath": "docs/tasks.md", "nodeId": "docs/tasks.md#item-1", "kind": "EMBEDDED", "typeName": "ActionItem"}, "title": "Buy flour", "done": "false", "type": "open"}}}}, "actionItem", "")
 	require.Empty(t, warnings)
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"ActionItem": {Name: "ActionItem", Fields: []*ontoschema.Field{{Name: "done", Kind: ontoschema.FieldKindScalar, TypeName: "Boolean", SourceKind: ontoschema.FieldSourceCheckbox}, {Name: "due", Kind: ontoschema.FieldKindScalar, TypeName: "Date", SourceKind: ontoschema.FieldSourceInline}}}}}
@@ -161,12 +169,14 @@ func TestQueryRecipeRowsDeriveSchemaEditCapabilities(t *testing.T) {
 	require.Equal(t, "date", due.Edit.Kind)
 }
 func TestQueryRecipeRowsRemainReadOnlyForUnknownTypes(t *testing.T) {
+	t.Parallel()
 	rows := []TableRow{{Ref: ontology.NodeRef{NotePath: "docs/report.md", TypeName: "ComputedPacket", Kind: ontology.NodeKindNote}, Path: "docs/report.md", ResolvedType: "ComputedPacket", Fields: map[string]any{"score": 10}}}
 	resolver := defaultSourceResolver{opts: ServiceOptions{Schema: &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{}}}}
 	caps := resolver.ontologyEditCapabilitiesForTypes(context.Background(), nil, rowResolvedTypeNames(rows))
 	require.Empty(t, caps)
 }
 func TestQueryRecipeMixedTypesDropIncompatibleEditors(t *testing.T) {
+	t.Parallel()
 	rows := []TableRow{{Ref: ontology.NodeRef{NotePath: "docs/a.md", TypeName: "Article", Kind: ontology.NodeKindNote}, ResolvedType: "Article"}, {Ref: ontology.NodeRef{NotePath: "docs/t.md", TypeName: "Task", Kind: ontology.NodeKindNote}, ResolvedType: "Task"}}
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Article": {Name: "Article", Fields: []*ontoschema.Field{{Name: "status", Kind: ontoschema.FieldKindEnum, TypeName: "ArticleStatus", SourceKind: ontoschema.FieldSourceFrontmatter}}}, "Task": {Name: "Task", Fields: []*ontoschema.Field{{Name: "status", Kind: ontoschema.FieldKindScalar, TypeName: "String", SourceKind: ontoschema.FieldSourceInline}}}}, EnumTypes: map[string]*ontoschema.EnumType{"ArticleStatus": {Name: "ArticleStatus", Values: []*ontoschema.EnumValue{{Name: "draft"}, {Name: "ready"}}}}}
 	resolver := defaultSourceResolver{opts: ServiceOptions{Schema: schema}}
@@ -191,6 +201,7 @@ func requireNoWarning(t *testing.T, warnings []diag.Warning, code string) {
 	}
 }
 func TestExtractQueryRecipeRowsWarnsForUnresolvedItems(t *testing.T) {
+	t.Parallel()
 	rows, warnings := extractQueryRecipeRowsWithRecipePath(ontologyquery.Result{Data: map[string]any{"notes": map[string]any{"nodes": []any{map[string]any{"title": "Missing path"}, "not-object"}}}}, "", "notes.nodes")
 	require.Empty(t, rows)
 	require.Len(t, warnings, 1)
@@ -198,6 +209,7 @@ func TestExtractQueryRecipeRowsWarnsForUnresolvedItems(t *testing.T) {
 	require.Contains(t, warnings[0].Message, "2 row item")
 }
 func TestResolveQueryRecipeSourceRejectsDuplicateTarget(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dir := filepath.Join(root, ".rhizome", "query-recipes")
 	require.NoError(t, os.MkdirAll(dir, 0o700))

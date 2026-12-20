@@ -10,6 +10,8 @@ import (
 )
 
 func TestIndexedCodeNoteRefs_MultiOccurrenceAndLegacyFallback(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "code-note-refs.db"))
 	require.NoError(t, err)
@@ -96,6 +98,8 @@ func TestIndexedCodeNoteRefs_MultiOccurrenceAndLegacyFallback(t *testing.T) {
 }
 
 func TestCodeRefFilesCRUDAndCentralizedCleanup(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "code-ref-files.db"))
 	require.NoError(t, err)
@@ -159,6 +163,8 @@ func TestCodeRefFilesCRUDAndCentralizedCleanup(t *testing.T) {
 }
 
 func TestSchemaV81ToV82UpgradePreservesEmbeddingsAndAddsCodeRefTables(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade-v81-v82.sqlite")
 
@@ -210,6 +216,8 @@ func TestSchemaV81ToV82UpgradePreservesEmbeddingsAndAddsCodeRefTables(t *testing
 }
 
 func TestCodeLinkRescanQueueAndAtomicStoreSyncAPIs(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "code-link-rescan.db"))
 	require.NoError(t, err)
@@ -306,6 +314,8 @@ func TestCodeLinkRescanQueueAndAtomicStoreSyncAPIs(t *testing.T) {
 }
 
 func TestIndexedCodeNoteRefsSortingSQLCountsAndClearAllScope(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "code-note-refs-sql.db"))
 	require.NoError(t, err)

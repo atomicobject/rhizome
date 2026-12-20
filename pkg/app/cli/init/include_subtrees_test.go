@@ -18,6 +18,7 @@ func readIgnoreFile(t *testing.T, root string) string {
 }
 
 func TestWithIncludedSubtrees(t *testing.T) {
+	t.Parallel()
 	t.Run("content without rules gets defaults plus block", func(t *testing.T) {
 		for _, content := range []string{"", "  \n"} {
 			body := withIncludedSubtrees(content, []string{"app"})
@@ -49,6 +50,7 @@ func TestWithIncludedSubtrees(t *testing.T) {
 }
 
 func TestValidateProjectSubpath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", "app"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "file.txt"), []byte("x"), 0o644))

@@ -154,6 +154,7 @@ func TestPlanDigestAcceptsTakeAndKeepChoicesFromReviewedPreview(t *testing.T) {
 }
 
 func TestPlanDigestReleaseIgnoresBuildIDWhileDevDistinguishesIt(t *testing.T) {
+	t.Parallel()
 	plan := rerunPlan{}
 	relA := version.BuildIdentity{Version: "v0.56.0", Channel: "release", BuildID: "bundled-mtime-1"}
 	relB := version.BuildIdentity{Version: "v0.56.0", Channel: "release", BuildID: "installed-mtime-2"}

@@ -29,6 +29,7 @@ func (noSourceReadFactsReader) GetModTime(obsidian.VaultDefinition, string) (tim
 }
 
 func TestProjectedNoteFactsUseLazyPersistedMetadataWithoutSourceReads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	source := "---\nsummary: {text: nested, count: 3}\n---\n# Source\n#Planning"

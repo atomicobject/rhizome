@@ -13,6 +13,7 @@ import (
 )
 
 func TestRepairReviewCapacityPreservesTerminalRetryUntilExpiry(t *testing.T) {
+	t.Parallel()
 	for _, fail := range []bool{false, true} {
 		name := "applied"
 		if fail {

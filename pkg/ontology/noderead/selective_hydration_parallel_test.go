@@ -85,6 +85,7 @@ func (s *selectiveCountingStore) OntologyNodeFieldValuesByNodeIDs(ctx context.Co
 }
 
 func TestScopeSelectiveNoteHydrationAndIncrementalUpgrade(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, _ := buildFixture(t, `
 type Item @node(paths: ["items/*.md"]) {
@@ -235,6 +236,7 @@ func (r *parallelBarrierNoteReader) GetContents(vaultDef obsidian.VaultDefinitio
 }
 
 func TestScopeParallelColdContentAndProjectionsRaceAndCancel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, _ := buildFixture(t, `
 type Doc @node(paths: ["docs/*.md"]) {
@@ -356,6 +358,7 @@ type Doc @node(paths: ["docs/*.md"]) {
 }
 
 func TestOnlyPropertiesUpgradeDoesNotDuplicateOrLoseSectionSummaryCatalogField(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, _ := buildFixture(t, `
 type SummarySection implements Section {

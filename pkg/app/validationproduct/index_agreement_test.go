@@ -13,6 +13,7 @@ import (
 )
 
 func TestIndexedAndLiveValidationPublishTheSameApplicability(t *testing.T) {
+	t.Parallel()
 	root := writeProjectionVault(t)
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{Validation: repoconfig.LocalValidationConfig{
 		Default: repoconfig.LocalValidationSuiteConfig{Add: []string{"link-hygiene", "code-anchors"}},

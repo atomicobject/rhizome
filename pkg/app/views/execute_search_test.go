@@ -9,6 +9,7 @@ import (
 )
 
 func TestSearchMatchesRowValues(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		row    TableRow

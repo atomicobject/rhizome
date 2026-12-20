@@ -23,6 +23,7 @@ func phpCodeRef(t *testing.T, root, absPath string) paths.CodePathRef {
 
 // TestPHPIndexer_NamespacedClassAndMethod covers FQN for namespaced classes and methods.
 func TestPHPIndexer_NamespacedClassAndMethod(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace Acme\Billing;
 
@@ -85,6 +86,7 @@ class Invoice {
 
 // TestPHPIndexer_GlobalFunction covers procedural (no namespace) global function.
 func TestPHPIndexer_GlobalFunction(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 function greet($name) {
     return "Hello, " . $name;
@@ -112,6 +114,7 @@ greet("World");
 
 // TestPHPIndexer_Interface covers interface declaration.
 func TestPHPIndexer_Interface(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace Acme;
 
@@ -139,6 +142,7 @@ interface Notifier {
 
 // TestPHPIndexer_Trait verifies traits are indexed as SymClass.
 func TestPHPIndexer_Trait(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace Acme;
 
@@ -168,6 +172,7 @@ trait Loggable {
 
 // TestPHPIndexer_UseImport verifies `use` declarations become ImportEdge.
 func TestPHPIndexer_UseImport(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App;
 
@@ -214,6 +219,7 @@ class Worker {
 // TestPHPIndexer_IncludeRequire verifies include/require as ImportEdge, including
 // dynamic includes built from constant + literal concatenation chains.
 func TestPHPIndexer_IncludeRequire(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 include 'helpers.php';
 require_once 'config/app.php';
@@ -244,6 +250,7 @@ function dummy() {}
 
 // TestPHPIndexer_FunctionCall covers free-function call collection.
 func TestPHPIndexer_FunctionCall(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App;
 
@@ -273,6 +280,7 @@ function doWork() {
 
 // TestPHPIndexer_PHPDocComment verifies /** */ comments preceding declarations attach as DocComment.
 func TestPHPIndexer_PHPDocComment(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App;
 
@@ -307,6 +315,7 @@ class Worker {
 
 // TestPHPIndexer_NoNamespaceFile covers a global-scope file with classes (no namespace).
 func TestPHPIndexer_NoNamespaceFile(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 class LegacyHelper {
     public function help() {
@@ -333,6 +342,7 @@ class LegacyHelper {
 
 // TestPHPIndexer_ParseRecovery covers malformed PHP and ensures we don't crash.
 func TestPHPIndexer_ParseRecovery(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App;
 
@@ -355,6 +365,7 @@ class Other {
 
 // TestPHPIndexer_StaticCall verifies static method calls collect with the called method name.
 func TestPHPIndexer_StaticCall(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App;
 
@@ -388,6 +399,7 @@ class Caller {
 // looks like a PHP identifier emits a CallSite for the named handler, in addition to the
 // outer call. This is the WP `add_action('init', 'my_handler')` / Laravel route pattern.
 func TestPHPIndexer_StringArgCallback_BasicHook(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 function bootstrap() {
     add_action('init', 'my_handler');
@@ -420,6 +432,7 @@ function bootstrap() {
 // TestPHPIndexer_StringArgCallback_QualifiedName verifies that backslash-namespaced
 // identifiers passed as string args resolve into Pkg/Name split.
 func TestPHPIndexer_StringArgCallback_QualifiedName(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 function bootstrap() {
     add_action('init', 'My\Namespace\handler');
@@ -446,6 +459,7 @@ function bootstrap() {
 // aren't valid PHP identifiers (spaces, format specifiers, punctuation) do NOT emit
 // callee CallSites.
 func TestPHPIndexer_StringArgCallback_NotIdentifier(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 function fmt() {
     printf("hello %s\n", "with space");
@@ -479,6 +493,7 @@ function fmt() {
 // catalog 2026-06-12 listed magic methods as a potential real-gap; this test pins the
 // v1 behavior as already-supported (method_declaration walker applies no name filter).
 func TestPHPIndexer_MagicMethods(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App;
 
@@ -522,6 +537,7 @@ class Container {
 // TestPHPIndexer_StringArgCallback_NonStringArg verifies that variable arguments
 // don't trigger string-arg callee emission.
 func TestPHPIndexer_StringArgCallback_NonStringArg(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 function bootstrap($handler) {
     add_action('init', $handler);
@@ -551,6 +567,7 @@ function bootstrap($handler) {
 // only fires from inside `function_definition` / `method_declaration` switch cases.
 // Pinned by SPEC-0070 US5.
 func TestPHPIndexer_FileScopeCalls(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 add_action('init', 'my_init_handler');
 add_filter('the_title', 'my_title_filter');
@@ -611,6 +628,7 @@ function my_title_filter($title) { return $title; }
 // TestPHPIndexer_FileScopeCalls_Namespaced verifies file-scope calls in a namespaced
 // file carry the namespace as their owner FQN (symmetric with free-function Pkg/FQN).
 func TestPHPIndexer_FileScopeCalls_Namespaced(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace Acme\Theme;
 
@@ -642,6 +660,7 @@ add_action('init', 'my_handler');
 // walker already collects those via phpCollectCalls(body, fqn, ...); the file-scope
 // pass must skip into function/method/class boundaries.
 func TestPHPIndexer_FileScopeCalls_NoRegression(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 function foo() {
     bar();
@@ -686,6 +705,7 @@ add_filter('the_title', 'top_handler');
 
 // TestPHPIndexer_PropertyDeclaration verifies class fields become SymField entries.
 func TestPHPIndexer_PropertyDeclaration(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App;
 
@@ -719,6 +739,7 @@ class Bag {
 }
 
 func TestPHPIndexer_RealWorldOOEdges(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App\Http;
 
@@ -815,6 +836,7 @@ enum TaskStatus: string {
 }
 
 func TestPHPIndexer_LocalNewVariableMethodCall(t *testing.T) {
+	t.Parallel()
 	content := []byte(`<?php
 namespace App\Worker;
 

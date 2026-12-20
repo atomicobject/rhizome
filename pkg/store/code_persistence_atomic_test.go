@@ -13,6 +13,8 @@ import (
 )
 
 func TestCodePersistenceBatchFailurePreservesCompleteState(t *testing.T) {
+	t.Parallel()
+
 	for _, seeded := range []bool{false, true} {
 		for _, failure := range []struct{ name, table, path string }{
 			{"first_intel", "intel_code_anchors", "src/f000.py"},
@@ -47,6 +49,8 @@ func TestCodePersistenceBatchFailurePreservesCompleteState(t *testing.T) {
 }
 
 func TestCodePersistenceBatchCancellationRollsBack(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
@@ -70,6 +74,8 @@ func TestCodePersistenceBatchCancellationRollsBack(t *testing.T) {
 }
 
 func TestCodePersistenceFailedServiceBatchIsRetried(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := Open(filepath.Join(root, "index.db"))

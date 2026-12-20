@@ -55,6 +55,7 @@ func isIncidentEdgeRead(op int, table, column, database string) bool {
 }
 
 func TestScopedDiscoveryDefersBaselineCaptureUntilPublish(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	initial := f.publish(t, f.request)
@@ -85,6 +86,7 @@ func TestScopedDiscoveryDefersBaselineCaptureUntilPublish(t *testing.T) {
 }
 
 func TestUnchangedFullDiscoverySkipsAllGraphDocEdgeReads(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	initial := f.publish(t, f.request)
@@ -112,6 +114,7 @@ func TestUnchangedFullDiscoverySkipsAllGraphDocEdgeReads(t *testing.T) {
 }
 
 func TestInPlaceNoteEditSkipsIncidentGraphEdgeReadsAndMatchesFresh(t *testing.T) {
+	t.Parallel()
 	f, fresh := newFixture(t), newFixture(t)
 	ctx := t.Context()
 	for _, fx := range []*fixture{f, fresh} {
@@ -197,6 +200,7 @@ func TestInPlaceNoteBatchEditSkipsIncidentGraphEdgeReadsAndMatchesFresh(t *testi
 }
 
 func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		edit     func(t *testing.T, fx *fixture)
@@ -319,6 +323,7 @@ func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *te
 }
 
 func TestDeferredScopedBaselineFailureInPublishLeavesNoDebt(t *testing.T) {
+	t.Parallel()
 	f, fresh := newFixture(t), newFixture(t)
 	ctx := t.Context()
 	initial := f.publish(t, f.request)
@@ -366,6 +371,7 @@ func TestDeferredScopedBaselineFailureInPublishLeavesNoDebt(t *testing.T) {
 }
 
 func TestMultiPassOwnershipExpansionCapturesAndRestoresUpstreamIncomingLinks(t *testing.T) {
+	t.Parallel()
 	f, fresh := newFixture(t), newFixture(t)
 	ctx := t.Context()
 	for _, fx := range []*fixture{f, fresh} {

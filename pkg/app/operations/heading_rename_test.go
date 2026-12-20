@@ -14,6 +14,7 @@ import (
 )
 
 func TestRenameHeadingPlansAndAppliesInboundRewrites(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	targetPath := filepath.Join(vaultDir, "target.md")
 	sourcePath := filepath.Join(vaultDir, "source.md")
@@ -65,6 +66,7 @@ func TestRenameHeadingPlansAndAppliesInboundRewrites(t *testing.T) {
 }
 
 func TestRenameHeadingAppliesExactWikilinkTargetOnly(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, "target.md"), []byte("# Target\n\n## Old Heading\n\n## Old Heading Extra\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, "source.md"), []byte("# Source\n\n[[target#Old Heading Extra]]\n[[target#Old Heading|old]]\n"), 0o644))
@@ -87,6 +89,7 @@ func TestRenameHeadingAppliesExactWikilinkTargetOnly(t *testing.T) {
 }
 
 func TestRenameHeadingRefusesAmbiguousOldHeading(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, "target.md"), []byte("# Target\n\n## Old Heading\n\n## Old Heading\n"), 0o644))
 
@@ -101,6 +104,7 @@ func TestRenameHeadingRefusesAmbiguousOldHeading(t *testing.T) {
 }
 
 func TestRenameHeadingRefusesUnlinkableNewHeading(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	before := "# Target\n\n## Existing\n\n## Old Heading\n"
 	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, "target.md"), []byte(before), 0o644))
@@ -139,6 +143,7 @@ func TestRenameHeadingRefusesUnlinkableNewHeading(t *testing.T) {
 }
 
 func TestRenameHeadingIgnoresHeadingsInsideFencedCodeBlocks(t *testing.T) {
+	t.Parallel()
 	vaultDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(vaultDir, "target.md"), []byte("# Target\n\n```md\n## Old Heading\n```\n\n## Old Heading\n"), 0o644))
 
@@ -159,6 +164,7 @@ func TestRenameHeadingIgnoresHeadingsInsideFencedCodeBlocks(t *testing.T) {
 }
 
 func TestRenameHeadingApplyPreservesSurroundingBytes(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct{ before, want string }{
 		"blank line before next heading": {"# T\n\n## Old Heading\n\n## Next\n", "# T\n\n## New Heading\n\n## Next\n"},
 		"eof with trailing newline":      {"# T\n\n## Old Heading\n", "# T\n\n## New Heading\n"},
@@ -188,6 +194,7 @@ func TestRenameHeadingApplyPreservesSurroundingBytes(t *testing.T) {
 }
 
 func TestRenameHeadingComposesSelfLinksAndRepeatedTargets(t *testing.T) {
+	t.Parallel()
 	for _, item := range []struct{ name, originalBlock string }{
 		{"no anchor", ""},
 		// An authored heading-line anchor stays as written; links keep heading text.
@@ -255,6 +262,7 @@ func TestRenameHeadingComposesSelfLinksAndRepeatedTargets(t *testing.T) {
 }
 
 func TestRenameHeadingNeverAddsBlockID(t *testing.T) {
+	t.Parallel()
 	const frontmatter = "---\ntype: IPOpportunity\n---\n"
 	// The reported case, with and without an inbound reference.
 	for _, source := range []string{"", "[[target#Helping clients turn AI and software into business improvements]]"} {
@@ -283,6 +291,7 @@ func TestRenameHeadingNeverAddsBlockID(t *testing.T) {
 }
 
 func TestRenameHeadingUnchangedApplyKeepsSourceIdentity(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "target.md")
 	content := "# Target\n\n## Old Heading\n"
@@ -302,6 +311,7 @@ func TestRenameHeadingUnchangedApplyKeepsSourceIdentity(t *testing.T) {
 }
 
 func TestRenameHeadingCancellationLeavesEverySource(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := map[string]string{"target.md": "# Target\n\n## Old Heading\n", "source.md": "[[target#Old Heading]]\n"}
 	for path, content := range before {
@@ -320,6 +330,7 @@ func TestRenameHeadingCancellationLeavesEverySource(t *testing.T) {
 }
 
 func TestRenameHeadingReadOnlyBacklinkHasOnePublicationOutcome(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := map[string]string{"target.md": "# Target\n\n## Old Heading\n", "aa-good.md": "[[target#Old Heading]]\n", "zz-readonly.md": "[[target#Old Heading]]\n"}
 	for path, content := range before {

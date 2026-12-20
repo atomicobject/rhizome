@@ -16,6 +16,7 @@ import (
 )
 
 func TestRenderIndexedBootstrapAppliesStrictByteBudget(t *testing.T) {
+	t.Parallel()
 	links := make([]codeanchor.IndexedCodeNoteLink, 20)
 	for i := range links {
 		links[i] = codeanchor.IndexedCodeNoteLink{
@@ -28,6 +29,7 @@ func TestRenderIndexedBootstrapAppliesStrictByteBudget(t *testing.T) {
 }
 
 func TestRenderIndexedBootstrapPreservesPersistedCoderefRationaleAndResolvedEdgeEvidence(t *testing.T) {
+	t.Parallel()
 	rendered := renderIndexedBootstrap(
 		[]codeanchor.IndexedCodeNoteLink{{
 			CodePath: "pkg/start.go", NotePath: "docs/startup.md", Label: "wikilink", Snippet: "startup contract",
@@ -55,6 +57,7 @@ func TestRenderIndexedBootstrapPreservesPersistedCoderefRationaleAndResolvedEdge
 }
 
 func TestBuildIndexedBootstrapMissingStoreReturnsGuidanceAndStructuredWarning(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vault := stubContextVault{def: obsidian.VaultDefinition{Name: "test", Root: root}}
 	result, err := BuildVaultContextTextResult(vault, nil, VaultContextTextParams{
@@ -72,6 +75,7 @@ func TestBuildIndexedBootstrapMissingStoreReturnsGuidanceAndStructuredWarning(t 
 }
 
 func TestBuildIndexedBootstrapPreservesStoreOpenIncompatibleAuthority(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vault := stubContextVault{def: obsidian.VaultDefinition{Name: "test", Root: root}}
 	unavailable := IndexedContextFreshness{
@@ -88,6 +92,7 @@ func TestBuildIndexedBootstrapPreservesStoreOpenIncompatibleAuthority(t *testing
 }
 
 func TestBuildIndexedBootstrapRendersSelectedContextFileMetadataAndBoundedGraphSummary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, "index.db"))
@@ -120,6 +125,7 @@ func TestBuildIndexedBootstrapRendersSelectedContextFileMetadataAndBoundedGraphS
 }
 
 func TestBuildIndexedBootstrapWholeVaultRootUsesBoundedSubtreeReaders(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "pkg"), 0o755))
@@ -148,6 +154,7 @@ func TestBuildIndexedBootstrapWholeVaultRootUsesBoundedSubtreeReaders(t *testing
 }
 
 func TestBuildIndexedBootstrapGraphSummaryWithoutGraphScoresFailsSoft(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, "index.db"))
@@ -169,6 +176,7 @@ func TestBuildIndexedBootstrapGraphSummaryWithoutGraphScoresFailsSoft(t *testing
 }
 
 func TestIndexedBootstrapNestedProjectUsesVaultRelativeStoreKeyAndRendersLookup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultRoot := t.TempDir()
 	projectRoot := filepath.Join(vaultRoot, "repo")

@@ -17,6 +17,7 @@ import (
 )
 
 func TestComplexDomainRecipesExecutePopulatedTraceabilityFixture(t *testing.T) {
+	t.Parallel()
 	root := installComplexDomainRecipeFixture(t)
 	ctx := context.Background()
 	store, err := semdb.Open(filepath.Join(root, ".rhizome", "recipe-behavior.sqlite"))

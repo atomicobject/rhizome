@@ -18,6 +18,7 @@ import (
 )
 
 func TestNoteSyncerSkipsTypedNotesAndPrunesRawSurfaces(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	noteStore, err := embsqlite.OpenNotes(context.Background(), embsqlite.File(filepath.Join(t.TempDir(), "notes.db")), embsqlite.Options{Access: embsqlite.WriteIndex, Dimensions: prov.Dimensions()})
@@ -76,6 +77,7 @@ func TestNoteSyncerSkipsTypedNotesAndPrunesRawSurfaces(t *testing.T) {
 }
 
 func TestOntologyRawNoteEligibilitySkipsAllNotesWhenOntologyReady(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	intelStore, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -109,6 +111,7 @@ func TestOntologyRawNoteEligibilitySkipsAllNotesWhenOntologyReady(t *testing.T) 
 }
 
 func TestOntologyRawNoteEligibilityKeepsRawWhenOntologyUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	intelStore, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -120,6 +123,7 @@ func TestOntologyRawNoteEligibilityKeepsRawWhenOntologyUnavailable(t *testing.T)
 }
 
 func TestOntologyRawNoteEligibilityKeepsRawWhenMaterializationVersionIsStale(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	intelStore, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)

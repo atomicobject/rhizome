@@ -11,6 +11,7 @@ import (
 )
 
 func TestInvalidatedRefreshCannotPublishOrCompleteWithError(t *testing.T) {
+	t.Parallel()
 	for _, runErr := range []error{nil, errors.New("late run failure")} {
 		name := "publication"
 		if runErr != nil {
@@ -41,6 +42,7 @@ func TestInvalidatedRefreshCannotPublishOrCompleteWithError(t *testing.T) {
 }
 
 func TestInvalidationRevokesRetainedRepairAuthority(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	coordinator := NewRefreshCoordinator(optionsForCoordinatorTest(store, t.TempDir(), func(context.Context) (AuthoritativeRun, error) {
 		return cleanAuthoritativeRun(), nil
@@ -62,6 +64,7 @@ func TestInvalidationRevokesRetainedRepairAuthority(t *testing.T) {
 }
 
 func TestInvalidationBetweenPublicationAndAuthorityInstallation(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	coordinator := NewRefreshCoordinator(optionsForCoordinatorTest(store, t.TempDir(), func(context.Context) (AuthoritativeRun, error) {
 		return cleanAuthoritativeRun(), nil

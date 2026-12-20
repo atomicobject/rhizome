@@ -4,7 +4,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-const RESTART_POLL_MS = 1000;
+// Tests shorten the crash-retry delay through the environment.
+const RESTART_POLL_MS = Number(process.env.RZM_DEV_RESTART_POLL_MS) || 1000;
 const STOP_GRACE_MS = 1500;
 const DISCOVERY_WAIT_MS = 5000;
 const DISCOVERY_FILE = path.join(".rhizome", "runtime.json");
@@ -57,6 +58,7 @@ export async function waitForServeOrigin(vaultPath, options = DISCOVERY_WAIT_MS)
     typeof options === "number" ? 0 : (options.minMtimeMs ?? 0);
   const expectedPID =
     typeof options === "number" ? null : (options.expectedPID ?? null);
+  const alive = typeof options === "number" ? null : (options.alive ?? null);
   const target = path.join(vaultPath, DISCOVERY_FILE);
   const startedAt = Date.now();
   for (;;) {
@@ -76,6 +78,9 @@ export async function waitForServeOrigin(vaultPath, options = DISCOVERY_WAIT_MS)
       const origin = normalizeOrigin(data.HTTPURL ?? data.httpURL);
       if (origin) return origin;
     } catch {}
+    if (alive && !alive()) {
+      throw new Error("backend exited before it was ready");
+    }
     if (Date.now() >= startedAt + timeoutMs) {
       throw new Error(`timed out waiting for ${target}`);
     }
@@ -163,6 +168,7 @@ export class DevSupervisor {
       const nextOrigin = await waitForServeOrigin(this.config.vaultPath, {
         minMtimeMs: startedAt,
         expectedPID: backend.pid ?? null,
+        alive: () => backend.exitCode === null && backend.signalCode === null,
       });
       if (this.shuttingDown) return;
       if (this.viteOrigin !== nextOrigin) {

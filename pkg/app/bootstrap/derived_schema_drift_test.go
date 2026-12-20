@@ -13,6 +13,7 @@ import (
 )
 
 func TestDerivedSchedulerPausesSchemaDriftUntilRestart(t *testing.T) {
+	t.Parallel()
 	fixture, healthy, ticket := derivedPublicationFixture(t)
 	w := fixture.watcher
 	ctx := t.Context()

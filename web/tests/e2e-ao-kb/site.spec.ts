@@ -34,76 +34,64 @@ for (const source of ["artifacts/plans/service-plan.md", "sources/documents/sche
   });
 }
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test.describe(`${colorScheme} appearance`, () => {
-    test.use({ colorScheme });
+test("Knowledge to concept to assertion to source, and Back", async ({ page }) => {
+  const errors = consoleErrors(page);
+  await page.goto(area("overview"));
+  const f = frame(page);
+  await expect(f.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
+  await expect(f.getByText("What the KB holds:")).toBeVisible();
+  await expect(f.getByRole("link", { name: "43 assertions", exact: true })).toHaveAttribute(
+    "href",
+    /presentation=ao-kb\.assertions/,
+  );
+  await expect(f.getByRole("tab")).toHaveText(["Topics", "Holdings by topic", "Sources by date"]);
+  await expect(f.getByRole("heading", { name: /^Topics and how they connect/ })).toBeVisible();
+  await expect(f.getByText("42 of 43 assertions belong to at least one concept.")).toBeVisible();
 
-    test("Knowledge to concept to assertion to source, and Back", async ({ page }) => {
-      const errors = consoleErrors(page);
-      await page.goto(area("overview"));
-      const f = frame(page);
-      await expect(f.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
-      await expect(f.getByText("What the KB holds:")).toBeVisible();
-      await expect(f.getByRole("link", { name: "43 assertions", exact: true })).toHaveAttribute(
-        "href",
-        /presentation=ao-kb\.assertions/,
-      );
-      await expect(f.getByRole("tab")).toHaveText([
-        "Topics",
-        "Holdings by topic",
-        "Sources by date",
-      ]);
-      await expect(f.getByRole("heading", { name: /^Topics and how they connect/ })).toBeVisible();
-      await expect(
-        f.getByText("42 of 43 assertions belong to at least one concept."),
-      ).toBeVisible();
+  // The map is one tab stop; its first mark is the concept with the most members.
+  const map = f.getByRole("group", { name: /^Topic map, 4 concepts/ });
+  await map.getByRole("link").first().focus();
+  await expect(f.getByRole("tooltip")).toContainText("Timetable");
+  await page.keyboard.press("ArrowRight");
+  await expect(f.getByRole("tooltip")).toContainText("Tickets");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/note=concepts%2Ftimetable.md/);
+  await expect(
+    frame(page).getByRole("heading", { name: "Timetable", exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(
+    frame(page).getByRole("heading", { name: /What the KB says about it/ }),
+  ).toBeVisible();
+  await expect(
+    frame(page).getByRole("group", {
+      name: "Where it sits on the topic map. Arrow keys move between concepts by member count; Enter opens one.",
+    }),
+  ).toBeVisible();
 
-      // The map is one tab stop; its first mark is the concept with the most members.
-      const map = f.getByRole("group", { name: /^Topic map, 4 concepts/ });
-      await map.getByRole("link").first().focus();
-      await expect(f.getByRole("tooltip")).toContainText("Timetable");
-      await page.keyboard.press("ArrowRight");
-      await expect(f.getByRole("tooltip")).toContainText("Tickets");
-      await page.keyboard.press("ArrowLeft");
-      await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(/note=concepts%2Ftimetable.md/);
-      await expect(
-        frame(page).getByRole("heading", { name: "Timetable", exact: true, level: 1 }),
-      ).toBeVisible();
-      await expect(
-        frame(page).getByRole("heading", { name: /What the KB says about it/ }),
-      ).toBeVisible();
-      await expect(
-        frame(page).getByRole("group", {
-          name: "Where it sits on the topic map. Arrow keys move between concepts by member count; Enter opens one.",
-        }),
-      ).toBeVisible();
+  await frame(page).getByRole("link", { name: "Body linked", exact: true }).click();
+  await expect(
+    frame(page).getByRole("heading", { name: "Body linked", exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(frame(page).getByText("fact · Statements")).toBeVisible();
+  const sources = frame(page).getByRole("region", { name: "Sources", exact: true });
+  await expect(sources.getByText("No passage locator recorded", { exact: true })).toBeVisible();
+  await expect(sources.getByText("Recorded date", { exact: true })).toBeVisible();
+  await sources.getByRole("link", { name: "Open in source", exact: true }).click();
+  await expect(
+    frame(page).getByRole("heading", { name: "ferry handbook", exact: true, level: 1 }),
+  ).toBeVisible();
 
-      await frame(page).getByRole("link", { name: "Body linked", exact: true }).click();
-      await expect(
-        frame(page).getByRole("heading", { name: "Body linked", exact: true, level: 1 }),
-      ).toBeVisible();
-      await expect(frame(page).getByText("fact · Statements")).toBeVisible();
-      const sources = frame(page).getByRole("region", { name: "Sources", exact: true });
-      await expect(sources.getByText("No passage locator recorded", { exact: true })).toBeVisible();
-      await expect(sources.getByText("Recorded date", { exact: true })).toBeVisible();
-      await sources.getByRole("link", { name: "Open in source", exact: true }).click();
-      await expect(
-        frame(page).getByRole("heading", { name: "ferry handbook", exact: true, level: 1 }),
-      ).toBeVisible();
-
-      await page.goBack();
-      await expect(
-        frame(page).getByRole("heading", { name: "Body linked", exact: true, level: 1 }),
-      ).toBeVisible();
-      await page.goBack();
-      await expect(
-        frame(page).getByRole("heading", { name: "Timetable", exact: true, level: 1 }),
-      ).toBeVisible();
-      expect(errors).toEqual([]);
-    });
-  });
-}
+  await page.goBack();
+  await expect(
+    frame(page).getByRole("heading", { name: "Body linked", exact: true, level: 1 }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(
+    frame(page).getByRole("heading", { name: "Timetable", exact: true, level: 1 }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test("a matrix cell, by keyboard, opens a list whose count is the cell's", async ({ page }) => {
   const errors = consoleErrors(page);

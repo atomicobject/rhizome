@@ -57,6 +57,7 @@ func waitForDerivedQueueDrain(t *testing.T, store *semdb.Store) {
 // shared.sqlite) produces zero watcher events, zero validation invalidations,
 // and zero derived-work jobs when SQLite writes to the DB and its sidecars.
 func TestCustomVaultLocalIndexPathProducesZeroWatcherChurn(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("RZM_SKIP_FILESYSTEM_WATCH_TESTS") == "1" {
 		t.Skip("filesystem watcher tests explicitly disabled")
 	}
@@ -167,6 +168,7 @@ func TestCustomVaultLocalIndexPathProducesZeroWatcherChurn(t *testing.T) {
 //     emits ValidationInvalidated with zero graph generation advance and zero derived tickets.
 //   - Owned notes, mixed batches, and explicitly-included hidden notes still index normally.
 func TestIgnoredAndHiddenToolFilesProduceZeroChurnAndValidationOnlySkipsPublish(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile := func(rel, content string) string {
 		t.Helper()
@@ -330,6 +332,7 @@ codeEmbeddings:
 // to ordinary subscribers, and triggers ValidationInvalidated without advancing
 // global graph generation or creating derived tickets.
 func TestFSNotifyUserIgnoredDirectoryValidationInvalidationWithoutGraphAdvance(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("RZM_SKIP_FILESYSTEM_WATCH_TESTS") == "1" {
 		t.Skip("filesystem watcher tests explicitly disabled")
 	}

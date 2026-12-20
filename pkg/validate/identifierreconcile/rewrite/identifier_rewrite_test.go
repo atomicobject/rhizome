@@ -7,6 +7,7 @@ import (
 )
 
 func TestPlanIdentifierFieldRewritesMigratesPreferredAndAliases(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/duplicate.md", "Spec")
 	newRef := noteRef("docs/specs/SPEC-0081-duplicate.md", "Spec")
 
@@ -32,6 +33,7 @@ func TestPlanIdentifierFieldRewritesMigratesPreferredAndAliases(t *testing.T) {
 }
 
 func TestPlanIdentifierFieldRewritesDoesNotDuplicateAliasMirror(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/duplicate.md", "Spec")
 	newRef := noteRef("docs/specs/rekeyed.md", "Spec")
 	plan := PlanIdentifierFieldRewrites(IdentifierFieldRewriteInput{
@@ -53,6 +55,7 @@ func TestPlanIdentifierFieldRewritesDoesNotDuplicateAliasMirror(t *testing.T) {
 }
 
 func TestPlanIdentifierFieldRewritesPreferredRekeyCanKeepCanonicalRef(t *testing.T) {
+	t.Parallel()
 	ref := noteRef("docs/specs/stable-filename.md", "Spec")
 	plan := PlanIdentifierFieldRewrites(IdentifierFieldRewriteInput{
 		Rewrites: []IdentifierRewrite{{
@@ -72,6 +75,7 @@ func TestPlanIdentifierFieldRewritesPreferredRekeyCanKeepCanonicalRef(t *testing
 }
 
 func TestPlanIdentifierFieldRewritesRemovesAliasCollisionWithoutRekeyingOwner(t *testing.T) {
+	t.Parallel()
 	loserRef := noteRef("docs/specs/loser.md", "Spec")
 	sourceRef := noteRef("docs/efforts/consumer.md", "Effort")
 	inbound := fieldOccurrence(sourceRef, "specs", StructuredFieldTypedIdentifierReference, "SHARED-ALIAS", 90, 102)
@@ -99,6 +103,7 @@ func TestPlanIdentifierFieldRewritesRemovesAliasCollisionWithoutRekeyingOwner(t 
 }
 
 func TestPlanIdentifierFieldRewritesPreservesUnicodeFoldedLocatorBytes(t *testing.T) {
+	t.Parallel()
 	loserRef := noteRef("docs/specs/loser.md", "Spec")
 	sourceRef := noteRef("docs/efforts/consumer.md", "Effort")
 	locator := fieldOccurrence(sourceRef, "spec", StructuredFieldIdentifierBackedLocator, "#^K-child", 70, 81)
@@ -132,6 +137,7 @@ func TestPlanIdentifierFieldRewritesPreservesUnicodeFoldedLocatorBytes(t *testin
 }
 
 func TestReplaceBoundedIdentifierPreservesWidthChangingUnicodeFold(t *testing.T) {
+	t.Parallel()
 	replacement, ok := replaceBoundedIdentifier("prefix/#^ẞ-child", "ß", "SPEC-0002")
 	require.True(t, ok)
 	require.Equal(t, "prefix/#^SPEC-0002-child", replacement)
@@ -141,6 +147,7 @@ func TestReplaceBoundedIdentifierPreservesWidthChangingUnicodeFold(t *testing.T)
 }
 
 func TestPlanIdentifierFieldRewritesAliasToPreferredCollisionKeepsLoserPreferred(t *testing.T) {
+	t.Parallel()
 	keeperRef := noteRef("docs/specs/keeper.md", "Spec")
 	loserRef := noteRef("docs/specs/loser.md", "Spec")
 	sourceRef := noteRef("docs/plans/consumer.md", "Plan")
@@ -171,6 +178,7 @@ func TestPlanIdentifierFieldRewritesAliasToPreferredCollisionKeepsLoserPreferred
 }
 
 func TestPlanIdentifierFieldRewritesSupportsPreferredAndMultipleAliasCollisionsOnOneNode(t *testing.T) {
+	t.Parallel()
 	ref := noteRef("docs/specs/multi-collision.md", "Spec")
 	rewrites := []IdentifierRewrite{
 		{OldRef: ref, NewRef: ref, OldIdentifier: "SPEC-0075", NewIdentifier: "SPEC-0090", PreferredField: "id", AliasesField: "aliases"},
@@ -198,6 +206,7 @@ func TestPlanIdentifierFieldRewritesSupportsPreferredAndMultipleAliasCollisionsO
 }
 
 func TestPlanIdentifierFieldRewritesRewritesOnlyUniquelyResolvedTypedOccurrence(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/duplicate.md", "Spec")
 	newRef := noteRef("docs/specs/rekeyed.md", "Spec")
 	sourceRef := noteRef("docs/efforts/consumer.md", "Effort")
@@ -222,6 +231,7 @@ func TestPlanIdentifierFieldRewritesRewritesOnlyUniquelyResolvedTypedOccurrence(
 }
 
 func TestPlanIdentifierFieldRewritesReportsAmbiguousStructuredTarget(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/a.md", "Spec")
 	otherRef := noteRef("docs/specs/b.md", "Spec")
 	newRef := noteRef("docs/specs/rekeyed.md", "Spec")
@@ -244,6 +254,7 @@ func TestPlanIdentifierFieldRewritesReportsAmbiguousStructuredTarget(t *testing.
 }
 
 func TestPlanIdentifierFieldRewritesReportsUnresolvedStructuredOldIdentifier(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/a.md", "Spec")
 	newRef := noteRef("docs/specs/rekeyed.md", "Spec")
 	sourceRef := noteRef("docs/efforts/consumer.md", "Effort")
@@ -264,6 +275,7 @@ func TestPlanIdentifierFieldRewritesReportsUnresolvedStructuredOldIdentifier(t *
 }
 
 func TestPlanIdentifierFieldRewritesCascadesDeclaredDerivedDescendant(t *testing.T) {
+	t.Parallel()
 	parentOld := noteRef("docs/specs/duplicate.md", "Spec")
 	parentNew := noteRef("docs/specs/rekeyed.md", "Spec")
 	childOld := embeddedRef("docs/specs/duplicate.md", "^SPEC-0075-US1", "SPEC-0075-US1", "UserStory")
@@ -289,6 +301,7 @@ func TestPlanIdentifierFieldRewritesCascadesDeclaredDerivedDescendant(t *testing
 }
 
 func TestPlanIdentifierFieldRewritesPreservesFragmentOnlyLocatorStyle(t *testing.T) {
+	t.Parallel()
 	oldRef := embeddedRef("docs/specs/duplicate.md", "^SPEC-0075-US1", "SPEC-0075-US1", "UserStory")
 	newRef := embeddedRef("docs/specs/rekeyed.md", "^SPEC-0081-US1", "SPEC-0081-US1", "UserStory")
 	sourceRef := noteRef("docs/plans/consumer.md", "Plan")
@@ -305,6 +318,7 @@ func TestPlanIdentifierFieldRewritesPreservesFragmentOnlyLocatorStyle(t *testing
 }
 
 func TestPlanIdentifierFieldRewritesDoesNotTreatUnicodeLetterAsIdentifierBoundary(t *testing.T) {
+	t.Parallel()
 	oldRef := embeddedRef("docs/specs/duplicate.md", "^SPEC-0075-US1", "SPEC-0075-US1", "UserStory")
 	newRef := embeddedRef("docs/specs/rekeyed.md", "^SPEC-0081-US1", "SPEC-0081-US1", "UserStory")
 	sourceRef := noteRef("docs/plans/consumer.md", "Plan")
@@ -321,6 +335,7 @@ func TestPlanIdentifierFieldRewritesDoesNotTreatUnicodeLetterAsIdentifierBoundar
 }
 
 func TestPlanIdentifierFieldRewritesRejectsInvalidDerivedCascade(t *testing.T) {
+	t.Parallel()
 	parentOld := noteRef("docs/specs/duplicate.md", "Spec")
 	parentNew := noteRef("docs/specs/rekeyed.md", "Spec")
 	childOld := embeddedRef("docs/specs/duplicate.md", "^OTHER-US1", "OTHER-US1", "UserStory")
@@ -336,6 +351,7 @@ func TestPlanIdentifierFieldRewritesRejectsInvalidDerivedCascade(t *testing.T) {
 }
 
 func TestPlanIdentifierFieldRewritesRejectsNonVaultRelativeCanonicalRefs(t *testing.T) {
+	t.Parallel()
 	for _, invalidPath := range []string{"/absolute/spec.md", "../outside/spec.md", "C:/outside/spec.md"} {
 		t.Run(invalidPath, func(t *testing.T) {
 			invalidRef := noteRef(invalidPath, "Spec")
@@ -351,6 +367,7 @@ func TestPlanIdentifierFieldRewritesRejectsNonVaultRelativeCanonicalRefs(t *test
 }
 
 func TestPlanIdentifierFieldRewritesKeepsReviewCandidatesOutOfEdits(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/a.md", "Spec")
 	newRef := noteRef("docs/specs/b.md", "Spec")
 	sourceRef := noteRef("pkg/example.go", "CodeFile")
@@ -367,6 +384,7 @@ func TestPlanIdentifierFieldRewritesKeepsReviewCandidatesOutOfEdits(t *testing.T
 }
 
 func TestPlanIdentifierFieldRewritesIsDeterministicAcrossInputOrder(t *testing.T) {
+	t.Parallel()
 	aOld := noteRef("docs/a.md", "Spec")
 	aNew := noteRef("docs/a-new.md", "Spec")
 	bOld := noteRef("docs/b.md", "Spec")

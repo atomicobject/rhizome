@@ -69,6 +69,7 @@ func TestQuietLiveRuntimeMatchesFreshBatchSequences(t *testing.T) {
 		{name: "exclude removed", initial: func(t *testing.T, root string) { selection(t, root, true) }, change: func(t *testing.T, root string) { selection(t, root, false) }, hints: []watchhub.HintPath{{Path: ".rhizome/config.yml", Kind: "modified"}}},
 	} {
 		t.Run(sequence.name, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			liveRoot, freshRoot := t.TempDir(), t.TempDir()
 			roots := []string{liveRoot, freshRoot}

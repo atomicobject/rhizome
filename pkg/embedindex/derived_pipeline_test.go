@@ -19,6 +19,7 @@ import (
 )
 
 func TestNoteDerivedMetricsMeasureSinkFailures(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(t.Context(), collector), "embed_notes")
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
@@ -41,6 +42,7 @@ func TestNoteDerivedMetricsMeasureSinkFailures(t *testing.T) {
 }
 
 func TestDerivedFinalizersAreBoundedByProviderConcurrency(t *testing.T) {
+	t.Parallel()
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
 	syncer := NoteSyncer{Provider: provider, MaxConcurrent: 2}
 	plan := NotePlan{TotalWork: 64}
@@ -70,6 +72,7 @@ func TestDerivedFinalizersAreBoundedByProviderConcurrency(t *testing.T) {
 // vectors it records answer a later plan for the same text, in any note, so
 // the provider never sees that text again.
 func TestNoteDerivedPublicationCachesVectorsForLaterPlans(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	notes, err := embsqlite.OpenNotes(ctx, embsqlite.File(filepath.Join(t.TempDir(), "notes.db")), embsqlite.Options{Access: embsqlite.WriteIndex, Dimensions: 8})
 	require.NoError(t, err)
@@ -117,6 +120,7 @@ func (p failingTextProvider) EmbedTexts(ctx context.Context, texts []string) ([]
 // but the sections it did embed are cached: the retry sends only the section
 // that failed.
 func TestNoteComputeFailureCachesEmbeddedSectionsOfIncompleteNotes(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	notes, err := embsqlite.OpenNotes(ctx, embsqlite.File(filepath.Join(t.TempDir(), "notes.db")), embsqlite.Options{Access: embsqlite.WriteIndex, Dimensions: 8})
 	require.NoError(t, err)
@@ -145,6 +149,7 @@ func TestNoteComputeFailureCachesEmbeddedSectionsOfIncompleteNotes(t *testing.T)
 }
 
 func TestOntologyDerivedComputeDoesNotPublishChunksOrVectors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, schema, projection := setupOntologyNodeChunkFixture(t)
 	store, err := semdb.Open(filepath.Join(t.TempDir(), "intel.db"))
@@ -196,6 +201,7 @@ func (p *blockingFirstProvider) EmbedTexts(ctx context.Context, texts []string) 
 // Cancelling a plain-note pass while its batch is at the shared node's
 // provider must still cache the vectors that batch returns.
 func TestNoteCancelledPassCachesSharedNodeInFlightVectors(t *testing.T) {
+	t.Parallel()
 	notes, err := embsqlite.OpenNotes(t.Context(), embsqlite.File(filepath.Join(t.TempDir(), "notes.db")), embsqlite.Options{Access: embsqlite.WriteIndex, Dimensions: 8})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, notes.Close()) }()

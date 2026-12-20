@@ -23,10 +23,13 @@ func TestAuthBinaryIgnoresRepositoryPinAndDotEnv(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script pinned binary fixture is Unix-only")
 	}
-	binary := filepath.Join(t.TempDir(), "rzm")
-	build := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", binary, "..")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, output)
+	binary := os.Getenv("RZM_TEST_BINARY")
+	if info, err := os.Stat(binary); binary == "" || err != nil || !info.Mode().IsRegular() {
+		binary = filepath.Join(t.TempDir(), "rzm")
+		build := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", binary, "..")
+		if output, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("go build: %v\n%s", err, output)
+		}
 	}
 
 	repo := t.TempDir()

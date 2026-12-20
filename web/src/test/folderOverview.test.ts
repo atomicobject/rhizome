@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { expect, it } from "vitest";
 import fixture from "./fixtures/folder-overview.json";
 import { folderOverview } from "./folderOverview";

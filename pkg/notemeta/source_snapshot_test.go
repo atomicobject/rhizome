@@ -19,6 +19,7 @@ import (
 )
 
 func TestProjectedSourceSnapshotSeparatesCopiedRawBytesAndDerivedEvidence(t *testing.T) {
+	t.Parallel()
 	source := projectionTestSource(t, "notes/source.md", "source bytes")
 	projection := projectionTestProjection(t, noteformat.ProjectionStatusCurrent, noteformat.ProjectionFacts{
 		RootMetadata:     []noteformat.RootMetadataFact{{Key: "status", Value: metadataValue(t, "active")}},
@@ -49,6 +50,7 @@ func TestProjectedSourceSnapshotSeparatesCopiedRawBytesAndDerivedEvidence(t *tes
 var _ codeanchor.NoteSource = NoteSourceSnapshot{}
 
 func TestLoadNoteSourceSnapshotsPreservesHashMtimeAndAliases(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	sourceContent := "---\naliases: [SOURCE]\n---\nSee [[TARGET]].\n"
@@ -85,6 +87,7 @@ func TestLoadNoteSourceSnapshotsPreservesHashMtimeAndAliases(t *testing.T) {
 }
 
 func TestIndexerLoadNoteSourceSnapshotsRejectsStaleProjection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	content := "# Source\n"
@@ -121,6 +124,7 @@ func TestIndexerLoadNoteSourceSnapshotsRejectsStaleProjection(t *testing.T) {
 }
 
 func TestIndexerLoadNoteSourceSnapshotsSkipsFatalSourcesUnlessRequested(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -155,6 +159,7 @@ func TestIndexerLoadNoteSourceSnapshotsSkipsFatalSourcesUnlessRequested(t *testi
 }
 
 func TestIndexerLoadNoteSourceSnapshotsExcludesDescriptorOnlyStaleSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -204,6 +209,7 @@ func TestIndexerLoadNoteSourceSnapshotsExcludesDescriptorOnlyStaleSources(t *tes
 }
 
 func TestIndexerBuildNoteSourceSnapshotsPreservesLegacyMetadataValueShapes(t *testing.T) {
+	t.Parallel()
 	runtime, err := builtin.NewRuntime()
 	require.NoError(t, err)
 	indexer, err := NewIndexer(runtime)
@@ -245,6 +251,7 @@ nested:
 }
 
 func TestBuildNoteSourceSnapshotsUsesCanonicalSourceContractWithoutStore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	content := "---\nstatus: active\naliases: [SRC]\ntags: [phase-one]\n---\n# Source\nSee [[ALPHA]].\nowner:: Ada\n"
@@ -280,6 +287,7 @@ func TestBuildNoteSourceSnapshotsUsesCanonicalSourceContractWithoutStore(t *test
 }
 
 func TestBuildNoteSourceFactsUsesCanonicalAliasShapes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for path, content := range map[string]string{
 		"list.md":    "---\naliases: [SPEC-001, ' padded ', '', spec-indexed-search]\n---\n",
@@ -307,6 +315,7 @@ func TestBuildNoteSourceFactsUsesCanonicalAliasShapes(t *testing.T) {
 }
 
 func TestIndexerBuildNoteSourceSnapshotsPreservesAuthoredPathAndProjection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "Decision.MD"), []byte("# Decision\nSee [[Target]].\n"), 0o644))
@@ -338,6 +347,7 @@ func TestIndexerBuildNoteSourceSnapshotsPreservesAuthoredPathAndProjection(t *te
 }
 
 func TestBuildNoteSourceFactsReadsLiveContentOnceWithoutEagerLinkResolution(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "source.md"), []byte("---\naliases: [SOURCE]\n---\nSee [[TARGET]].\n"), 0o644))
@@ -400,6 +410,7 @@ func noteSourcePaths(sources []NoteSourceSnapshot) []string {
 }
 
 func TestLoadNoteSourceSnapshotsHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -431,6 +442,7 @@ func (canceledSourceStore) CurrentNoteAliases(context.Context) (map[string][]str
 }
 
 func TestProjectNoteSourceSatisfiesAnchorSourceContract(t *testing.T) {
+	t.Parallel()
 	snapshot, err := testIndexer(t).ProjectNoteSource("docs/source.md", "# Source\n", 123)
 	require.NoError(t, err)
 
@@ -443,6 +455,7 @@ func TestProjectNoteSourceSatisfiesAnchorSourceContract(t *testing.T) {
 }
 
 func TestProjectNoteSourcePreservesAuthoredMarkdownPathCase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		path string

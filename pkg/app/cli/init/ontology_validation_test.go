@@ -14,6 +14,7 @@ import (
 )
 
 func TestAgenticEngineeringOntologyUsesCanonicalTemplateAndCompanionPaths(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("templates", "starters", templateAgenticEngineering, "module", "ontology", "spec-driven.graphql")
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -28,6 +29,7 @@ func TestAgenticEngineeringOntologyUsesCanonicalTemplateAndCompanionPaths(t *tes
 }
 
 func TestStarterOntologySchemasValidateAuthoredShapes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		templates  []string

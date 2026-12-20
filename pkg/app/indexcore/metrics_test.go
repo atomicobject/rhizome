@@ -12,6 +12,7 @@ import (
 )
 
 func TestSharedCoreMetricsDescribeFailedPublicationAndStructuralRecovery(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
 	f := newFixtureWithContext(t, ctx)

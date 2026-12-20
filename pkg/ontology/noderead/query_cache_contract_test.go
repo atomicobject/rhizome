@@ -26,6 +26,7 @@ func relationCacheFixture(t *testing.T) (*Scope, *queryRelationBatchStore) {
 }
 
 func TestScopeRelationCacheSharesConcurrentReadsAndEmptyGroups(t *testing.T) {
+	t.Parallel()
 	for _, structural := range []bool{true, false} {
 		name, relation := "ambient", "related"
 		if structural {
@@ -74,6 +75,7 @@ func TestScopeRelationCacheSharesConcurrentReadsAndEmptyGroups(t *testing.T) {
 }
 
 func TestScopeRelationCacheKeepsFiltersAndLimitsIndependent(t *testing.T) {
+	t.Parallel()
 	scope, _ := relationCacheFixture(t)
 	for _, test := range []struct {
 		relation, provenance, targetType string
@@ -101,6 +103,7 @@ func TestScopeRelationCacheKeepsFiltersAndLimitsIndependent(t *testing.T) {
 }
 
 func TestScopeRelationCacheRetriesCanceledStoreReads(t *testing.T) {
+	t.Parallel()
 	scope, store := relationCacheFixture(t)
 	store.cancelNext = true
 	request := NeighborhoodRequest{Sources: queryRelationRefs([]string{"notes/source.md"}), RelationNames: []string{"owner"}, IncludeStructural: true}

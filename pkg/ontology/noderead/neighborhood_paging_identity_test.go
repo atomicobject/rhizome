@@ -16,6 +16,7 @@ import (
 )
 
 func TestNeighborhoodBoundedCanonicalOrderMatchesUnbounded(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	refs := []ontology.NodeRef{
 		{NotePath: "a.md", Kind: ontology.NodeKindEmbedded, Fragment: "^b", NodeID: "a.md#^b"},
@@ -40,6 +41,7 @@ func TestNeighborhoodBoundedCanonicalOrderMatchesUnbounded(t *testing.T) {
 }
 
 func TestNeighborhoodDeduplicatesCanonicalSourceAliasesBeforePaging(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	source := ontology.NodeRef{NotePath: "source.md", Kind: ontology.NodeKindEmbedded, Fragment: "^source", NodeID: "source.md#^source"}
 	scope := neighborhoodCatalogScope(t, []ontology.NodeRef{source}, []semdb.OntologyEdgeRow{
@@ -84,6 +86,7 @@ func neighborhoodCatalogScope(t *testing.T, refs []ontology.NodeRef, edges []sem
 }
 
 func TestNeighborhoodInboundSelfLoopPagingMatchesUnbounded(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	scope := neighborhoodCatalogScope(t, nil, []semdb.OntologyEdgeRow{
 		{SrcPath: "a.md", DstPath: "a.md", RelationName: "related", Structural: true},

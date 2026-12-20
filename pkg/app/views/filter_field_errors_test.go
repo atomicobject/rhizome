@@ -12,6 +12,7 @@ import (
 // SPEC-0136 R8: a view filter that would silently match nothing is an error
 // naming the field, as in GraphQL; fields views can evaluate stay filterable.
 func TestViewFiltersRejectUnknownFieldsAndUncountableComputedRelations(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{
 		"Task": {Name: "Task", Implements: []string{"Work"}, Fields: []*ontoschema.Field{
 			{Name: "summary", Kind: ontoschema.FieldKindScalar, TypeName: "String", SourceKind: ontoschema.FieldSourceFrontmatter},

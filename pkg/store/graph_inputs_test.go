@@ -11,6 +11,8 @@ import (
 )
 
 func TestAllGraphDocEdges_ReturnsCombinedGraph(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-inputs.db"))
 	require.NoError(t, err)
@@ -94,6 +96,8 @@ func TestAllGraphDocEdges_ReturnsCombinedGraph(t *testing.T) {
 }
 
 func TestGraphWebFingerprint_ChangesWhenGraphStateChanges(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-fingerprint.db"))
 	require.NoError(t, err)
@@ -176,6 +180,8 @@ func TestGraphWebFingerprint_ChangesWhenGraphStateChanges(t *testing.T) {
 }
 
 func TestGraphOntologyEdgesAppliesPrefixBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-prefix.db"))
 	require.NoError(t, err)
@@ -214,6 +220,8 @@ func TestGraphOntologyEdgesAppliesPrefixBeforeLimit(t *testing.T) {
 }
 
 func TestGraphWebFingerprintChangesOnSameCountRewire(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-rewire-fingerprint.db"))
 	require.NoError(t, err)
@@ -258,6 +266,8 @@ func TestGraphWebFingerprintChangesOnSameCountRewire(t *testing.T) {
 }
 
 func TestGraphOntologyNodesAppliesPrefixBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-node-prefix.db"))
 	require.NoError(t, err)
@@ -291,6 +301,8 @@ func TestGraphOntologyNodesAppliesPrefixBeforeLimit(t *testing.T) {
 }
 
 func TestGraphDocEdgesForPrefixSkipsCodeQueriesWhenCodeExcluded(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-doc-prefix.db"))
 	require.NoError(t, err)
@@ -327,6 +339,8 @@ func TestGraphDocEdgesForPrefixSkipsCodeQueriesWhenCodeExcluded(t *testing.T) {
 }
 
 func TestGraphDocEdgesReadmodel_PreservesTypedMixedCaseNotePaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-doc-mixed-case.db"))
 	require.NoError(t, err)
@@ -345,6 +359,8 @@ func TestGraphDocEdgesReadmodel_PreservesTypedMixedCaseNotePaths(t *testing.T) {
 }
 
 func TestGraphDocEdgesReadmodel_PreservesDetailedNoteLinkEdges(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-doc-detailed-note-links.db"))
 	require.NoError(t, err)
@@ -363,6 +379,8 @@ func TestGraphDocEdgesReadmodel_PreservesDetailedNoteLinkEdges(t *testing.T) {
 }
 
 func TestGraphDocEdgesReadmodel_SkipsUnknownEdgeOwnership(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-doc-unknown-ownership.db"))
 	require.NoError(t, err)
@@ -376,6 +394,8 @@ func TestGraphDocEdgesReadmodel_SkipsUnknownEdgeOwnership(t *testing.T) {
 }
 
 func TestGraphDocEdgesReadmodelBoundsAllEdgesAndSeparatesCodeClasses(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-doc-readmodel.db"))
 	require.NoError(t, err)
@@ -433,6 +453,8 @@ func TestGraphDocEdgesReadmodelBoundsAllEdgesAndSeparatesCodeClasses(t *testing.
 }
 
 func TestGraphDocEdgesReadmodelZeroLimitMeansUnlimited(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-doc-unlimited.db"))
 	require.NoError(t, err)
@@ -450,6 +472,8 @@ func TestGraphDocEdgesReadmodelZeroLimitMeansUnlimited(t *testing.T) {
 }
 
 func TestGraphDocNoteNeighborhoodForPathsBoundsEdgesAndPreservesDegreesAndAuthorityOrder(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-note-neighborhood.db"))
 	require.NoError(t, err)
@@ -497,6 +521,8 @@ func TestGraphDocNoteNeighborhoodForPathsBoundsEdgesAndPreservesDegreesAndAuthor
 }
 
 func TestGraphOntologyEndpointSelectorsBoundNodesAndIncidentEdges(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-endpoints.db"))
 	require.NoError(t, err)
@@ -529,6 +555,8 @@ func TestGraphOntologyEndpointSelectorsBoundNodesAndIncidentEdges(t *testing.T) 
 }
 
 func TestGraphOntologyEndpointSelectorsResolveRawNodeIDAgainstHashedCatalogID(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-endpoints-hashed.db"))
 	require.NoError(t, err)
@@ -566,6 +594,8 @@ func graphDocEdgeKinds(edges []readmodel.GraphDocEdgeRow) []string {
 }
 
 func TestGraphDocNoteEdgesForPathsBatchesManyPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "graph-note-edges-batches.db"))
 	require.NoError(t, err)

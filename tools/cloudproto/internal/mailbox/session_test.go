@@ -381,6 +381,7 @@ func makeTestWrap(vaultKey [32]byte, record *[][]byte) WrapFunc {
 func noopAuth(context.Context) error { return nil }
 
 func TestSessionValidationAndStateGuards(t *testing.T) {
+	t.Parallel()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -416,6 +417,7 @@ func TestSessionValidationAndStateGuards(t *testing.T) {
 }
 
 func TestSessionAuthorizationAtEveryStartAndRequestCheckpoint(t *testing.T) {
+	t.Parallel()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	var vaultKey [32]byte
 	_, _ = rand.Read(vaultKey[:])
@@ -484,6 +486,7 @@ func TestSessionAuthorizationAtEveryStartAndRequestCheckpoint(t *testing.T) {
 }
 
 func TestSessionTamperedProofBlocksVaultKeyWrap(t *testing.T) {
+	t.Parallel()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	var vaultKey [32]byte
 	_, _ = rand.Read(vaultKey[:])
@@ -521,6 +524,7 @@ func TestSessionTamperedProofBlocksVaultKeyWrap(t *testing.T) {
 }
 
 func TestSessionDuplicateStartAndConcurrentRequests(t *testing.T) {
+	t.Parallel()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	var vaultKey [32]byte
 	_, _ = rand.Read(vaultKey[:])
@@ -590,6 +594,7 @@ func TestSessionDuplicateStartAndConcurrentRequests(t *testing.T) {
 }
 
 func TestSessionStaleReplyNonceRecoveryDeadlineAndStaleHandle(t *testing.T) {
+	t.Parallel()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	var vaultKey [32]byte
 	_, _ = rand.Read(vaultKey[:])
@@ -676,6 +681,7 @@ func TestSessionStaleReplyNonceRecoveryDeadlineAndStaleHandle(t *testing.T) {
 }
 
 func TestSessionHostileOuterFramesRejected(t *testing.T) {
+	t.Parallel()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	var vaultKey [32]byte
 	_, _ = rand.Read(vaultKey[:])
@@ -740,6 +746,7 @@ func TestSessionHostileOuterFramesRejected(t *testing.T) {
 }
 
 func TestSessionInProcessRealConfidentialGuestInterop(t *testing.T) {
+	t.Parallel()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	var vaultKey [32]byte
 	_, _ = rand.Read(vaultKey[:])

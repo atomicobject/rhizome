@@ -43,6 +43,7 @@ func uniqueIDs(entries []hosted.Entry) int {
 }
 
 func TestCleanFastForwardIncrementalProjectionAndPersistentWatcher(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -231,6 +232,7 @@ func TestCleanFastForwardIncrementalProjectionAndPersistentWatcher(t *testing.T)
 }
 
 func TestWatcherRecoversAfterUnexpectedProcessExit(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -276,6 +278,7 @@ func TestWatcherRecoversAfterUnexpectedProcessExit(t *testing.T) {
 }
 
 func TestUnbornOriginAndFileDirReplacement(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -335,6 +338,7 @@ func TestUnbornOriginAndFileDirReplacement(t *testing.T) {
 }
 
 func TestStableIDsRenamesAmbiguityFailedCandidatesAndManifestValidation(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -526,6 +530,7 @@ func TestStableIDsRenamesAmbiguityFailedCandidatesAndManifestValidation(t *testi
 }
 
 func TestMultiBatchCatFileAndInodePreservation(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)

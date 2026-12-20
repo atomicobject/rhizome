@@ -86,6 +86,7 @@ func assertNoSecretLeak(t *testing.T, err error, forbidden ...string) {
 }
 
 func TestFixtureDeterminismAndVariance(t *testing.T) {
+	t.Parallel()
 	pairs := [][2]string{
 		{"alpha", "r1"},
 		{"alpha", "r2"},

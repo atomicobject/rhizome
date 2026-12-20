@@ -16,6 +16,7 @@ import (
 )
 
 func TestPrepareRepairTransactionPublishesManifestBeforeArtifacts(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	after := []byte("after\n")
@@ -76,6 +77,7 @@ func TestPrepareRepairTransactionPublishesManifestBeforeArtifacts(t *testing.T) 
 }
 
 func TestPreparedRecoveryRefusesPostCrashUserEdit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	after := []byte("after\n")
@@ -107,6 +109,7 @@ func TestPreparedRecoveryRefusesPostCrashUserEdit(t *testing.T) {
 }
 
 func TestPreparedRecoveryRefusesCorruptBackup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	after := []byte("after\n")
@@ -138,6 +141,7 @@ func TestPreparedRecoveryRefusesCorruptBackup(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsSymlinkParentEscape(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
 	before := []byte("outside before\n")
@@ -162,6 +166,7 @@ func TestApplyFixPlanRejectsSymlinkParentEscape(t *testing.T) {
 }
 
 func TestApplyFixPlanCaseOnlyRenameRecoversAndRetriesIdempotently(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("case-only rename\n")
 	source := filepath.Join(root, "Name.md")
@@ -222,6 +227,7 @@ func TestApplyFixPlanCaseOnlyRenameRecoversAndRetriesIdempotently(t *testing.T) 
 }
 
 func TestRepairAbsPathPreservesRequestedCaseForExistingSameFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	source := filepath.Join(root, "Name.md")
 	requested := filepath.Join(root, "name.md")
@@ -265,6 +271,7 @@ func TestRepairAbsPathPreservesRequestedCaseForExistingSameFile(t *testing.T) {
 }
 
 func TestApplyFixPlanRunsPostApplyCheckWithHeldLeaseBeforeJournalCleanup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	after := []byte("after\n")
@@ -327,6 +334,7 @@ func (r *preparedRuntimeRefresher) Refresh(
 }
 
 func TestApplyFixPlanHandsPreparedRuntimeToPostCheckThenClosesOnce(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -356,6 +364,7 @@ func TestApplyFixPlanHandsPreparedRuntimeToPostCheckThenClosesOnce(t *testing.T)
 }
 
 func TestApplyFixPlanDerivesClosedEffortLifecycleFromRawBytes(t *testing.T) {
+	t.Parallel()
 	closed := []byte("---\ntype: EffortNote\nstatus: complete\n---\n\n# Closed\n\nProtected\n")
 	changed := []byte("---\ntype: EffortNote\nstatus: complete\n---\n\n# Closed\n\nChanged\n")
 	tests := []struct {

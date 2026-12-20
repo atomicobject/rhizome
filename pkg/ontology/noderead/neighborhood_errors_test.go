@@ -42,6 +42,7 @@ func newNeighborhoodScope(t *testing.T, store *semdb.Store, root string, schema 
 // inbound edges; when it fails the caller must see the error rather than a
 // successful, silently filtered result.
 func TestNeighborhoodInboundTypeReadFailureSurfaces(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		req  NeighborhoodRequest

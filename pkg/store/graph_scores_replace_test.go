@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"sync"
 	"testing"
@@ -13,6 +12,8 @@ import (
 )
 
 func TestReplaceGraphDocScores_ReplacementContractAcrossBatchBoundaries(t *testing.T) {
+	t.Parallel()
+
 	for _, count := range []int{112, 113} {
 		t.Run(fmt.Sprintf("rows_%d", count), func(t *testing.T) {
 			ctx := context.Background()
@@ -33,6 +34,8 @@ func TestReplaceGraphDocScores_ReplacementContractAcrossBatchBoundaries(t *testi
 }
 
 func TestReplaceAnchorScores_ReplacementContractAcrossBatchBoundaries(t *testing.T) {
+	t.Parallel()
+
 	for _, count := range []int{300, 301} {
 		t.Run(fmt.Sprintf("rows_%d", count), func(t *testing.T) {
 			ctx := context.Background()
@@ -52,6 +55,8 @@ func TestReplaceAnchorScores_ReplacementContractAcrossBatchBoundaries(t *testing
 }
 
 func TestReplaceGraphScores_FailureAfterFirstBatchRollsBackRowsAndRevision(t *testing.T) {
+	t.Parallel()
+
 	t.Run("document scores", func(t *testing.T) {
 		ctx := context.Background()
 		store, observer := openGraphScoreTestStores(t)
@@ -102,6 +107,8 @@ func TestReplaceGraphScores_FailureAfterFirstBatchRollsBackRowsAndRevision(t *te
 }
 
 func TestReplaceGraphScores_CanceledCallPreservesRowsAndRevision(t *testing.T) {
+	t.Parallel()
+
 	t.Run("document scores", func(t *testing.T) {
 		ctx := context.Background()
 		store, observer := openGraphScoreTestStores(t)
@@ -132,6 +139,8 @@ func TestReplaceGraphScores_CanceledCallPreservesRowsAndRevision(t *testing.T) {
 }
 
 func TestReplaceGraphScores_PreTransactionFailuresDoNotWaitForWriterLock(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name   string
 		call   func(*Store) error
@@ -195,6 +204,8 @@ func TestReplaceGraphScores_PreTransactionFailuresDoNotWaitForWriterLock(t *test
 }
 
 func TestReplaceGraphScores_ChangedCommitAdvancesCrossHandleFingerprint(t *testing.T) {
+	t.Parallel()
+
 	t.Run("document scores", func(t *testing.T) {
 		ctx := context.Background()
 		store, observer := openGraphScoreTestStores(t)
@@ -301,7 +312,7 @@ func expectedAnchorScores(scores []AnchorScore) []AnchorScore {
 
 func openGraphScoreTestStores(t *testing.T) (*Store, *Store) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "graph-scores.db")
+	path := currentSchemaTestDBPath(t, "graph-scores.db")
 	store, err := Open(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })

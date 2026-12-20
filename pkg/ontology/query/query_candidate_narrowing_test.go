@@ -263,9 +263,10 @@ type ModelEntity
 		"model/seed.yaml": "rows:\n  - id: seed\n    name: Seed\n    stage: active\n",
 	}, []string{"model/*.yaml"})
 
-	// Populate 5,001 catalog rows directly in SQLite so the exact 5,000-row
-	// publicRootFirstMax boundary runs in milliseconds.
-	const total = publicRootFirstMax + 1
+	// Populate cap+1 catalog rows directly in SQLite against a lowered
+	// publicRootFirstMax so the exact boundary runs in milliseconds.
+	lowerPublicRootFirstMax(t, 10)
+	total := publicRootFirstMax + 1
 	model := readmodel.NodeReadModel{FullReplace: true}
 	var row4999Ref, row5001Ref string
 	for i := 0; i < total; i++ {
@@ -306,8 +307,8 @@ type ModelEntity
 		wantCount int
 		wantHydr  int
 	}{
-		{"within 5000 cap", row4999Ref, 1, 1},
-		{"5001st row excluded outside cap", row5001Ref, 0, 0},
+		{"within cap", row4999Ref, 1, 1},
+		{"row past cap excluded", row5001Ref, 0, 0},
 		{"missing fragment at cap", "model/domain-0000.yaml#record:v1:missing", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -490,19 +491,20 @@ type SpecNote @node(paths: ["specs/**/*.md", "archive/**/*.md", "docs/**/*.md"])
 		require.Contains(t, res.Errors[0].Message, "cannot be evaluated from the index")
 	})
 
-	t.Run("5000 open item cap preserves unknown_candidate_bound and excludes row 5001", func(t *testing.T) {
+	t.Run("open item cap preserves unknown_candidate_bound and excludes the row past it", func(t *testing.T) {
+		lowerPublicRootFirstMax(t, 10)
 		capEnv := newConfiguredQueryTestEnv(t, schema, map[string]string{
 			"people/alice.md": "---\ntype: Person\nname: Alice\n---\n# Alice\n",
 		}, []string{"**/*.md"})
 		openVal := false
 		model := readmodel.NodeReadModel{FullReplace: true}
-		// Build 5,001 open ActionItems sorted by due date:
-		// item 10 (in Focus, early due) is inside the top-5000 window;
-		// item 5000 (in Focus, latest due) is rank #5,001 and MUST stay excluded.
-		const totalOpen = publicRootFirstMax + 1
+		// Build cap+1 open ActionItems sorted by due date:
+		// item 3 (in Focus, early due) is inside the top-cap window;
+		// the last item (in Focus, latest due) is rank cap+1 and MUST stay excluded.
+		totalOpen := publicRootFirstMax + 1
 		for i := 0; i < totalOpen; i++ {
 			notePath := fmt.Sprintf("archive/batch-%04d.md", i)
-			if i == 10 || i == totalOpen-1 {
+			if i == 3 || i == totalOpen-1 {
 				notePath = fmt.Sprintf("Current/Focus/batch-%04d.md", i)
 			}
 			nodeID := fmt.Sprintf("ai-%05d", i)
@@ -528,7 +530,7 @@ type SpecNote @node(paths: ["specs/**/*.md", "archive/**/*.md", "docs/**/*.md"])
       { field: "notePath", op: contains, value: $folder }
     ]
     sort: [{ field: "due", direction: asc }, { field: "notePath", direction: asc }]
-    first: 100
+    first: 5
   ) {
     title
     due
@@ -543,7 +545,7 @@ type SpecNote @node(paths: ["specs/**/*.md", "archive/**/*.md", "docs/**/*.md"])
 		require.JSONEq(t, string(baselineBytes), string(gotBytes))
 		rows := gotRes.Data["actionItem"].([]any)
 		require.Len(t, rows, 1)
-		require.Equal(t, "Item 00010", rows[0].(map[string]any)["title"])
+		require.Equal(t, "Item 00003", rows[0].(map[string]any)["title"])
 		cov := gotRes.Extensions["typedRoots"].(map[string]typedRootCoverage)["actionItem"]
 		require.Equal(t, "unknown_candidate_bound", cov.Status)
 		require.Nil(t, cov.HasMore)

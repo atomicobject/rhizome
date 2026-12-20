@@ -19,6 +19,7 @@ import (
 //
 // Coderefs: [[linkable-embedded-node-identifiers#^spec-0023-us4]]
 func TestRunOrphanBlockIDs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -145,6 +146,7 @@ type: Other
 // preserved; required-identity identifier-backed lines (e.g. on a top-level
 // note) are still preserved unconditionally.
 func TestRunOrphanBlockIDs_StripsDerivableIdentifierLines(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -250,6 +252,7 @@ type: Other
 // TestApplyRemoveBlockIDEdit_Idempotent guards that running the cleanup twice
 // against the same anchor leaves source identical the second time.
 func TestApplyRemoveBlockIDEdit_Idempotent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -312,6 +315,7 @@ id:: SPEC-1.US1
 }
 
 func TestRemoveExactBlockIDLine_DoesNotRemovePrefixMatch(t *testing.T) {
+	t.Parallel()
 	content := "id:: SPEC-1.US1\n^spec-1-us1-ac1\n"
 
 	updated, changed := removeExactBlockIDLine(content, "spec-1-us1")
@@ -321,6 +325,7 @@ func TestRemoveExactBlockIDLine_DoesNotRemovePrefixMatch(t *testing.T) {
 }
 
 func TestRemoveExactBlockIDLine_CollapsesOneSurroundingBlankLine(t *testing.T) {
+	t.Parallel()
 	content := "status:: ready\n\n^spec-1-us1\n\n#### Acceptance Criteria\n"
 
 	updated, changed := removeExactBlockIDLine(content, "spec-1-us1")

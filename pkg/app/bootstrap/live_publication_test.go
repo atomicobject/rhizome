@@ -17,6 +17,7 @@ import (
 )
 
 func TestPublishCurrentProjectionMakesAuthoredChangesReadable(t *testing.T) {
+	t.Parallel()
 	for _, installedLane := range []bool{false, true} {
 		name := "one-shot lane"
 		if installedLane {
@@ -53,6 +54,7 @@ func TestPublishCurrentProjectionMakesAuthoredChangesReadable(t *testing.T) {
 }
 
 func TestPublishCurrentProjectionCancellationPreservesOtherWriter(t *testing.T) {
+	t.Parallel()
 	rt := newProjectionPublicationRuntime(t)
 	lease, acquired, err := indexlock.TryAcquireLease(rt.VaultPath, indexlock.AcquireOptions{})
 	require.NoError(t, err)
@@ -68,6 +70,7 @@ func TestPublishCurrentProjectionCancellationPreservesOtherWriter(t *testing.T) 
 }
 
 func TestPublishCurrentProjectionRejectsReadOnlyRuntimeBeforeWriterSetup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	rt := &LiveRuntime{VaultPath: root, readOnlyCodeIndex: true}
 	require.ErrorContains(t, rt.PublishCurrentProjection(t.Context()), "requires a writable runtime")

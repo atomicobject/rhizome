@@ -15,10 +15,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,8 +32,20 @@ import (
 
 const testEnvelopeLabel = "rhizome-cloudproto-test-envelope-v1"
 
+var (
+	testRecipientOnce sync.Once
+	testRecipientPath string
+	testRecipientDir  string
+	testRecipientErr  error
+)
+
 func TestMain(m *testing.M) {
-	testcli.Main(m)
+	code := m.Run()
+	if testRecipientDir != "" {
+		_ = os.RemoveAll(testRecipientDir)
+	}
+	testcli.Cleanup()
+	os.Exit(code)
 }
 
 func findRepoRoot() (string, error) {
@@ -42,7 +57,38 @@ func resolveTestCLI(t *testing.T) string {
 	return testcli.Resolve(t)
 }
 
+func resolveTestRecipient(t *testing.T) string {
+	t.Helper()
+	testRecipientOnce.Do(func() {
+		repoRoot, err := findRepoRoot()
+		if err != nil {
+			testRecipientErr = fmt.Errorf("find repo root: %w", err)
+			return
+		}
+		dir, err := os.MkdirTemp("", "cloudguest-testrecipient-*")
+		if err != nil {
+			testRecipientErr = fmt.Errorf("mkdtemp testrecipient: %w", err)
+			return
+		}
+		bin := filepath.Join(dir, "testrecipient")
+		buildCmd := exec.Command("go", "build", "-mod=vendor", "-tags", "cloudproto_test_recipient", "-ldflags=-w", "-o", bin, "./tools/cloudproto/cmd/cloudguest/testrecipient")
+		buildCmd.Dir = repoRoot
+		if out, err := buildCmd.CombinedOutput(); err != nil {
+			_ = os.RemoveAll(dir)
+			testRecipientErr = fmt.Errorf("build testrecipient: %w\n%s", err, out)
+			return
+		}
+		testRecipientDir = dir
+		testRecipientPath = bin
+	})
+	if testRecipientErr != nil {
+		t.Fatal(testRecipientErr)
+	}
+	return testRecipientPath
+}
+
 func TestCloudguestArgumentValidation(t *testing.T) {
+	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	issuerHex := hex.EncodeToString(pub)
 
@@ -65,6 +111,7 @@ func TestCloudguestArgumentValidation(t *testing.T) {
 		{"pooled extra arg", []string{"--pooled", "--issuer", issuerHex, "extra"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			err := runGuest(context.Background(), tc.args, strings.NewReader(""), io.Discard, guestOptions{
 				verifyScratch: func(string) error { return nil },
 			})
@@ -76,6 +123,7 @@ func TestCloudguestArgumentValidation(t *testing.T) {
 }
 
 func TestCloudguestLiveDependencyGraphExcludesAWSAndTestRecipient(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		t.Fatalf("find repo root: %v", err)
@@ -95,21 +143,11 @@ func TestCloudguestLiveDependencyGraphExcludesAWSAndTestRecipient(t *testing.T) 
 
 func TestCloudguestWithExternalTestRecipientSubprocess(t *testing.T) {
 	cli := resolveTestCLI(t)
-	repoRoot, err := findRepoRoot()
-	if err != nil {
-		t.Fatalf("find repo root: %v", err)
-	}
+	recBin := resolveTestRecipient(t)
 
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
-
-	recBin := filepath.Join(tmp, "testrecipient")
-	buildCmd := exec.Command("go", "build", "-mod=vendor", "-tags", "cloudproto_test_recipient", "-o", recBin, "./tools/cloudproto/cmd/cloudguest/testrecipient")
-	buildCmd.Dir = repoRoot
-	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("build testrecipient: %v\n%s", err, out)
-	}
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
 	if err != nil {
@@ -372,21 +410,11 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 
 func TestCloudguestPooledWithExternalTestRecipientSubprocess(t *testing.T) {
 	cli := resolveTestCLI(t)
-	repoRoot, err := findRepoRoot()
-	if err != nil {
-		t.Fatalf("find repo root: %v", err)
-	}
+	recBin := resolveTestRecipient(t)
 
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	t.Setenv("RHIZOME_SQLITE_MMAP_SIZE", "0")
-
-	recBin := filepath.Join(tmp, "testrecipient")
-	buildCmd := exec.Command("go", "build", "-mod=vendor", "-tags", "cloudproto_test_recipient", "-o", recBin, "./tools/cloudproto/cmd/cloudguest/testrecipient")
-	buildCmd.Dir = repoRoot
-	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("build testrecipient: %v\n%s", err, out)
-	}
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
 	if err != nil {

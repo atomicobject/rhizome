@@ -10,6 +10,7 @@ import (
 )
 
 func TestResolveHonorsExplicitEnvVar(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("executable permission bits require Unix")
 	}
@@ -42,6 +43,7 @@ func TestResolveHonorsExplicitEnvVar(t *testing.T) {
 }
 
 func TestResolveRejectsInvalidEnvVar(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("executable permission bits require Unix")
 	}
@@ -75,6 +77,7 @@ func TestResolveRejectsInvalidEnvVar(t *testing.T) {
 }
 
 func TestResolveBuildsFreshEvenWhenBinExists(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("executable permission bits require Unix")
 	}
@@ -113,6 +116,7 @@ func TestResolveBuildsFreshEvenWhenBinExists(t *testing.T) {
 }
 
 func TestResolveCleansTempDirOnBuildError(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("executable permission bits require Unix")
 	}
@@ -133,5 +137,18 @@ func TestResolveCleansTempDirOnBuildError(t *testing.T) {
 		if _, statErr := os.Stat(seenDir); !os.IsNotExist(statErr) {
 			t.Fatalf("expected failed build temp dir %q to be removed, stat err=%v", seenDir, statErr)
 		}
+	}
+}
+
+func TestSelectEnvOverridePrecedence(t *testing.T) {
+	t.Parallel()
+	if name, val := selectEnvOverride(" /a ", " /b "); name != EnvVar || val != "/a" {
+		t.Fatalf("primary precedence: got (%q, %q), want (%q, %q)", name, val, EnvVar, "/a")
+	}
+	if name, val := selectEnvOverride("   ", " /b "); name != FallbackEnvVar || val != "/b" {
+		t.Fatalf("fallback selection: got (%q, %q), want (%q, %q)", name, val, FallbackEnvVar, "/b")
+	}
+	if name, val := selectEnvOverride("", ""); name != EnvVar || val != "" {
+		t.Fatalf("empty selection: got (%q, %q), want (%q, %q)", name, val, EnvVar, "")
 	}
 }

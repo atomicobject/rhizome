@@ -16,6 +16,7 @@ import (
 )
 
 func TestRunSuiteOnceFailsClosedWhenRepairJournalIsPending(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -51,6 +52,7 @@ func TestRunSuiteOnceFailsClosedWhenRepairJournalIsPending(t *testing.T) {
 }
 
 func TestRecoveryPostcheckUnionsOriginatingChecksAcrossSelectors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -101,6 +103,7 @@ func TestRecoveryPostcheckUnionsOriginatingChecksAcrossSelectors(t *testing.T) {
 }
 
 func TestRecoveryPostcheckRetainsOntologyJournalOnCheckErrorAcrossSelectors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -163,6 +166,7 @@ func TestRecoveryPostcheckRetainsOntologyJournalOnCheckErrorAcrossSelectors(t *t
 }
 
 func TestRepairOperationDeltaMarksRenameToEmptyContentChanged(t *testing.T) {
+	t.Parallel()
 	source := []byte("nonempty\n")
 	operation, err := canonicalRepairOperation(RepairOperation{
 		ID: "rename-empty", Kind: RepairOperationRename, Path: "old.md", DestinationPath: "new.md",
@@ -178,6 +182,7 @@ func TestRepairOperationDeltaMarksRenameToEmptyContentChanged(t *testing.T) {
 }
 
 func TestRollbackRepairDeltaMarksRolledBackCreationDeleted(t *testing.T) {
+	t.Parallel()
 	manifest := repairJournalManifest{
 		Changed: []string{"created.md", "edited.md"},
 		Entries: []repairJournalEntry{
@@ -193,6 +198,7 @@ func TestRollbackRepairDeltaMarksRolledBackCreationDeleted(t *testing.T) {
 }
 
 func TestRollbackRepairDeltaMapsEditedRenameBackToOriginalPath(t *testing.T) {
+	t.Parallel()
 	manifest := repairJournalManifest{
 		Changed: []string{"new.md"},
 		Renamed: []PathRename{{From: "old.md", To: "new.md"}},
@@ -208,6 +214,7 @@ func TestRollbackRepairDeltaMapsEditedRenameBackToOriginalPath(t *testing.T) {
 }
 
 func TestFinalizeRepairPlanRequiresActionMembershipAndOriginatingCheck(t *testing.T) {
+	t.Parallel()
 	operation := repairWriteOperation("operation:membership", "", "note.md", []byte("before\n"), []byte("after\n"))
 	operation.ActionID = ""
 	operation.ActionIDs = nil
@@ -227,6 +234,7 @@ func TestFinalizeRepairPlanRequiresActionMembershipAndOriginatingCheck(t *testin
 }
 
 func TestFinalizeRepairPlanCanonicalizesOriginatingCheckBeforeFingerprint(t *testing.T) {
+	t.Parallel()
 	before := []byte("before\n")
 	operation := repairWriteOperation(
 		"operation:canonical-check", "action:canonical-check", "note.md", before, []byte("after\n"),
@@ -253,6 +261,7 @@ func TestFinalizeRepairPlanCanonicalizesOriginatingCheckBeforeFingerprint(t *tes
 }
 
 func TestFinalizeRepairPlanRejectsUnknownOriginatingCheckBeforeWrites(t *testing.T) {
+	t.Parallel()
 	_, err := FinalizeRepairPlan(RepairPlan{Actions: []FixAction{{
 		ID: "action:unknown-check", Check: "not-a-validation-check", Safety: FixSafetyAgent,
 		IssueKeys: []string{"issue:unknown-check"},
@@ -261,6 +270,7 @@ func TestFinalizeRepairPlanRejectsUnknownOriginatingCheckBeforeWrites(t *testing
 }
 
 func TestPostcheckRemainingIssueKeysPreserveProductionEvidenceBeyondMaxIssues(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n",
@@ -288,6 +298,7 @@ func TestPostcheckRemainingIssueKeysPreserveProductionEvidenceBeyondMaxIssues(t 
 }
 
 func TestRepairPlanActionIssueKeysUseProductionEvidenceBeyondMaxIssues(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"source.md":                                 "[[Indexing pipeline architecture]] [[semantic code index spine details]] [[transaction repair journal]]\n",
@@ -328,6 +339,7 @@ func TestRepairPlanActionIssueKeysUseProductionEvidenceBeyondMaxIssues(t *testin
 }
 
 func TestRepairOperationDeltaDoesNotMarkEqualContentRenameChanged(t *testing.T) {
+	t.Parallel()
 	content := []byte("unchanged during rename\n")
 	changed, renamed, deleted := repairOperationDelta([]RepairOperation{{
 		Kind: RepairOperationRename, Path: "old.md", DestinationPath: "new.md",
@@ -340,6 +352,7 @@ func TestRepairOperationDeltaDoesNotMarkEqualContentRenameChanged(t *testing.T) 
 }
 
 func TestRepairOperationDeltaMarksEditedRenameDestinationChanged(t *testing.T) {
+	t.Parallel()
 	changed, renamed, deleted := repairOperationDelta([]RepairOperation{{
 		Kind: RepairOperationRename, Path: "old.md", DestinationPath: "new.md",
 		Content: []byte("edited during rename\n"),
@@ -351,6 +364,7 @@ func TestRepairOperationDeltaMarksEditedRenameDestinationChanged(t *testing.T) {
 }
 
 func TestAttachStableRepairIssueKeysScopesSameCodeActionsByTargetAndPath(t *testing.T) {
+	t.Parallel()
 	checks := []CheckResult{{
 		Name: CheckBrokenLinks,
 		Issues: []Issue{
@@ -382,6 +396,7 @@ func TestAttachStableRepairIssueKeysScopesSameCodeActionsByTargetAndPath(t *test
 }
 
 func TestAttachStableRepairIssueKeysScopesSamePathOrphanActionsByBlockID(t *testing.T) {
+	t.Parallel()
 	checks := []CheckResult{{
 		Name: CheckOrphanBlockIDs,
 		Issues: []Issue{
@@ -401,6 +416,7 @@ func TestAttachStableRepairIssueKeysScopesSamePathOrphanActionsByBlockID(t *test
 }
 
 func TestAttachStableRepairIssueKeysScopesSamePathIdentifierActionsByTarget(t *testing.T) {
+	t.Parallel()
 	checks := []CheckResult{{
 		Name: CheckOntology,
 		Issues: []Issue{
@@ -420,6 +436,7 @@ func TestAttachStableRepairIssueKeysScopesSamePathIdentifierActionsByTarget(t *t
 }
 
 func TestAttachStableRepairIssueKeysScopesAuthoredPropertiesByLogicalField(t *testing.T) {
+	t.Parallel()
 	checks := []CheckResult{{
 		Name: CheckIdentifiers,
 		Issues: []Issue{
@@ -439,6 +456,7 @@ func TestAttachStableRepairIssueKeysScopesAuthoredPropertiesByLogicalField(t *te
 }
 
 func TestApplyFixPlanReportsEveryUnbackedActionWithoutCountingAppliedAction(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -464,6 +482,7 @@ func TestApplyFixPlanReportsEveryUnbackedActionWithoutCountingAppliedAction(t *t
 }
 
 func TestApplyFixPlanRejectsSafetyMutationWithPreservedCustomActionID(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	path := filepath.Join(root, "note.md")
@@ -489,6 +508,7 @@ func TestApplyFixPlanRejectsSafetyMutationWithPreservedCustomActionID(t *testing
 }
 
 func TestApplyFixPlanRejectsPayloadMutationWithPreservedCustomActionID(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o640))
@@ -510,6 +530,7 @@ func TestApplyFixPlanRejectsPayloadMutationWithPreservedCustomActionID(t *testin
 }
 
 func TestApplyFixPlanRejectsActionOnlySafetyMutationWithPreservedCustomActionID(t *testing.T) {
+	t.Parallel()
 	plan, err := FinalizeRepairPlan(RepairPlan{
 		IssueKeys: []string{"issue:action-only"},
 		Actions: []FixAction{{

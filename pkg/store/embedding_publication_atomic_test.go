@@ -11,6 +11,8 @@ import (
 )
 
 func TestUpsertEmbeddingsRollsBackVectorsAndGenerationAcrossBatches(t *testing.T) {
+	t.Parallel()
+
 	for _, failure := range []struct {
 		name, trigger string
 	}{

@@ -10,6 +10,7 @@ import (
 )
 
 func TestOntologyTypeSourceUsesViewStoreWithoutQueryRuntime(t *testing.T) {
+	t.Parallel()
 	service := scalarSortService(t, "Int", `# Actions
 
 - [ ] First #action-item
@@ -50,6 +51,7 @@ func TestOntologyTypeSourceUsesViewStoreWithoutQueryRuntime(t *testing.T) {
 }
 
 func TestOntologySourceRepeatedRangeFilterAgreesWithResidual(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ scalar, low, middle, high string }{{"Int", "2", "5", "10"}, {"Float", "2", "5", "10"}, {"Date", "2026-01-01", "2026-02-01", "2026-03-01"}} {
 		t.Run(tc.scalar, func(t *testing.T) {
 			service := scalarSortService(t, tc.scalar, "# Actions\n\n"+"- [ ] Repeated #action-item\n  rank:: "+tc.low+"\n  rank:: "+tc.high+"\n  rank:: invalid\n"+"- [ ] Middle #action-item\n  rank:: "+tc.middle+"\n"+"- [ ] Invalid #action-item\n  rank:: invalid\n  rank:: invalid-again\n"+"- [ ] Empty #action-item\n"+"- [ ] LowNaN #action-item\n  rank:: "+tc.low+"\n  rank:: NaN\n"+"- [ ] HighNaN #action-item\n  rank:: "+tc.high+"\n  rank:: NaN\n"+"- [ ] OnlyNaN #action-item\n  rank:: NaN\n  rank:: NaN\n")
@@ -93,6 +95,7 @@ func TestOntologySourceRepeatedRangeFilterAgreesWithResidual(t *testing.T) {
 	}
 }
 func TestExecuteRangeFilterAcceptsAdapterLists(t *testing.T) {
+	t.Parallel()
 	type ranks []int
 	for _, tc := range []struct {
 		name  string
@@ -117,6 +120,7 @@ func TestExecuteRangeFilterAcceptsAdapterLists(t *testing.T) {
 	}
 }
 func TestOntologySourceScalarFiltersAgreeWithResidual(t *testing.T) {
+	t.Parallel()
 	rangeOps := []string{"gt", "gte", "lt", "lte"}
 	equalOps := []string{"eq", "in"}
 	for _, tc := range []struct {
@@ -159,6 +163,7 @@ func TestOntologySourceScalarFiltersAgreeWithResidual(t *testing.T) {
 	}
 }
 func TestOntologySourceBlankAndMissingRuntimeFiltersDoNotDisappear(t *testing.T) {
+	t.Parallel()
 	service := scalarSortService(t, "String", "- [ ] Match #action-item\n  rank:: value\n- [ ] Empty #action-item\n")
 	for _, filter := range []viewconfig.FilterSpec{{Field: "rank", Op: "eq", Value: ""}, {Field: "rank", Op: "eq", ValueFrom: "ontology.currentUser.resolvedRef"}, {Field: "rank", Op: "neq", ValueFrom: "ontology.currentUser.resolvedRef"}} {
 		result, err := service.Execute(context.Background(), "actions", ExecuteRequest{Filters: []viewconfig.FilterSpec{filter}})

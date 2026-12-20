@@ -19,6 +19,7 @@ import (
 // person's own state in their checkout.
 
 func TestInPlaceNeverCommitsAFolderSwapOverAStagedEdit(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend\nevery: 1h\nwrites: [\"foo\"]\nprompt: Tend.\n")
 	f.push("foo/person", "p\n")
 	run(t, f.host, "pull", "--quiet", "--ff-only")
@@ -45,6 +46,7 @@ func TestInPlaceNeverCommitsAFolderSwapOverAStagedEdit(t *testing.T) {
 }
 
 func TestInPlaceSkipsAFastForwardOverAnIgnoredFile(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	writeFile(t, filepath.Join(f.host, ".git/info/exclude"), "secret.env\n")
 	writeFile(t, filepath.Join(f.host, "secret.env"), "the person's secret\n")
@@ -59,6 +61,7 @@ func TestInPlaceSkipsAFastForwardOverAnIgnoredFile(t *testing.T) {
 }
 
 func TestInPlaceFastForwardNeverAutostashes(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	run(t, f.host, "config", "merge.autoStash", "true")
 	run(t, f.host, "config", "rebase.autoStash", "true")
@@ -74,6 +77,7 @@ func TestInPlaceFastForwardNeverAutostashes(t *testing.T) {
 }
 
 func TestInPlaceDoesNotRestoreProtectedFilesAfterABranchSwitch(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.agent.run = func(req AgentRequest) (AgentResult, error) {
 		// The person switches to a new branch and commits there.
@@ -92,6 +96,7 @@ func TestInPlaceDoesNotRestoreProtectedFilesAfterABranchSwitch(t *testing.T) {
 }
 
 func TestInPlaceRestoreNeverWritesThroughASymlink(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	outside := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(outside, "a", "notes"), 0o755); err != nil {
@@ -119,6 +124,7 @@ func TestInPlaceRestoreNeverWritesThroughASymlink(t *testing.T) {
 }
 
 func TestInPlaceRestoreLeavesACaseOnlyRename(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	if paths.CasePolicyFor(f.host) != paths.CaseFold {
 		t.Skip("needs a case-insensitive file system")
@@ -138,6 +144,7 @@ func TestInPlaceRestoreLeavesACaseOnlyRename(t *testing.T) {
 }
 
 func TestInPlaceLeavesAssumeUnchangedEdits(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	run(t, f.host, "update-index", "--assume-unchanged", "notes/log.md")
 	writeFile(t, filepath.Join(f.host, "notes/log.md"), "the person's private edit\n")
@@ -154,6 +161,7 @@ func TestInPlaceLeavesAssumeUnchangedEdits(t *testing.T) {
 }
 
 func TestInPlaceDoesNotAdoptALeftoverThePersonChanged(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.edits(map[string]string{"notes/a.md": "from the failed run\n"}, errors.New("harness crashed"))
 	if o := f.pass(); o.Outcome != OutcomeFailed {
@@ -173,6 +181,7 @@ func TestInPlaceDoesNotAdoptALeftoverThePersonChanged(t *testing.T) {
 }
 
 func TestInPlaceDoesNotAdoptLeftoversFromAnotherCheckout(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.agent.run = func(req AgentRequest) (AgentResult, error) {
 		if err := os.Remove(filepath.Join(req.Dir, "notes/log.md")); err != nil {
@@ -211,6 +220,7 @@ func TestInPlaceDoesNotAdoptLeftoversFromAnotherCheckout(t *testing.T) {
 }
 
 func TestInPlacePushChecksThePushDestination(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	mirror := filepath.Join(filepath.Dir(f.remote), "mirror.git")
 	run(t, filepath.Dir(f.remote), "clone", "--quiet", "--bare", f.remote, mirror)
@@ -228,6 +238,7 @@ func TestInPlacePushChecksThePushDestination(t *testing.T) {
 }
 
 func TestInPlaceSkipsASlotLandedDuringItsFetch(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	slot := "2026-11-23T07:00:00-05:00"
 	f.svc.slotFor = func(Definition, time.Time) string { return slot }
@@ -243,6 +254,7 @@ func TestInPlaceSkipsASlotLandedDuringItsFetch(t *testing.T) {
 }
 
 func TestInPlaceRestoreAppliesCheckoutFilters(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	writeFile(t, filepath.Join(f.host, ".git/info/attributes"), ".agents/** text eol=crlf\n")
 	const skill = ".agents/skills/a/SKILL.md"
@@ -264,6 +276,7 @@ func TestInPlaceRestoreAppliesCheckoutFilters(t *testing.T) {
 }
 
 func TestInPlaceNeverCommitsANestedRepository(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.agent.run = func(req AgentRequest) (AgentResult, error) {
 		for _, sub := range []string{"notes/sub", ".agents/sub"} {
@@ -294,6 +307,7 @@ func TestInPlaceNeverCommitsANestedRepository(t *testing.T) {
 }
 
 func TestInPlaceRestoreNeverRemovesAFolderHoldingWhatItLeaves(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	const skill = ".agents/skills/a/SKILL.md"
 	f.agent.run = func(req AgentRequest) (AgentResult, error) {

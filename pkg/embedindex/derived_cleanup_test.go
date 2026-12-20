@@ -10,6 +10,7 @@ import (
 )
 
 func TestNoteDerivedCleanupKeepsDroppedMembers(t *testing.T) {
+	t.Parallel()
 	index, err := embsqlite.OpenNotes(t.Context(), embsqlite.File(filepath.Join(t.TempDir(), "notes.db")), embsqlite.Options{Access: embsqlite.WriteIndex, Dimensions: 8})
 	require.NoError(t, err)
 	defer index.Close()

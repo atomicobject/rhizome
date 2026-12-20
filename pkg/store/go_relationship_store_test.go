@@ -11,8 +11,10 @@ import (
 )
 
 func TestGoPackageRelationshipReplacementInvalidatesOnSourceChangeAndDeletion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "go-relationships.db")
+	dbPath := currentSchemaTestDBPath(t, "go-relationships.db")
 	store, err := Open(dbPath)
 	require.NoError(t, err)
 
@@ -79,6 +81,8 @@ func TestGoPackageRelationshipReplacementInvalidatesOnSourceChangeAndDeletion(t 
 }
 
 func TestGoPackageRelationshipReplacementRollsBackAndIncompleteStateClearsOldProof(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "go-relationships-rollback.db"))
 	require.NoError(t, err)
@@ -110,6 +114,8 @@ func TestGoPackageRelationshipReplacementRollsBackAndIncompleteStateClearsOldPro
 }
 
 func TestGoRelationshipMigrationCreatesValidatedSchema(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "go-relationship-schema.db"))
 	require.NoError(t, err)
@@ -132,6 +138,8 @@ func TestGoRelationshipMigrationCreatesValidatedSchema(t *testing.T) {
 }
 
 func TestGoRelationshipSchemaDriftRecoversInsteadOfLeavingInvalidationDisabled(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "go-relationship-trigger-drift.db")
 	store, err := Open(dbPath)
@@ -163,6 +171,8 @@ func TestGoRelationshipSchemaDriftRecoversInsteadOfLeavingInvalidationDisabled(t
 }
 
 func TestOpenUpgradesV67ToGoRelationshipsWithoutLosingParserFacts(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "go-relationship-v67.db")
 	store, err := Open(dbPath)
@@ -224,8 +234,10 @@ func goRelationshipSummary(key codeanchor.GoPackageKey, sourcePath, hash string)
 }
 
 func TestGoPackageRelationshipStates(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "go-states.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "go-states.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 

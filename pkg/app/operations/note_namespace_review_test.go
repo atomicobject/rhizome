@@ -13,6 +13,7 @@ import (
 )
 
 func TestNoteNamespaceMovedIgnoredSourcePreservesVisibleBareTarget(t *testing.T) {
+	t.Parallel()
 	for _, route := range []string{"rename", "move"} {
 		t.Run(route, func(t *testing.T) {
 			root := t.TempDir()
@@ -58,6 +59,7 @@ func TestNoteNamespaceMovedIgnoredSourcePreservesVisibleBareTarget(t *testing.T)
 }
 
 func TestNoteNamespaceLargeHeadingDiagnosticsDoNotBlockPublication(t *testing.T) {
+	t.Parallel()
 	for _, route := range []string{"rename", "move"} {
 		t.Run(route, func(t *testing.T) {
 			root := t.TempDir()
@@ -97,6 +99,7 @@ func TestNoteNamespaceLargeHeadingDiagnosticsDoNotBlockPublication(t *testing.T)
 }
 
 func TestMoveNotesLargeBatchRetainsRequestOrder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	const count = 36
 	moves := make([]actions.MoveRequest, 0, count)

@@ -16,6 +16,7 @@ import (
 // or stable key exists. Each row pairs the rejection with the same content
 // under a valid path that does produce the finding.
 func TestMarkdownProviderChecksRejectNonCanonicalSourcePath(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		run     func(RunContext) CheckResult
@@ -86,6 +87,7 @@ func stableIssueKeyRunContext(t *testing.T, notes map[string]string) RunContext 
 }
 
 func TestQueryRecipeFixBuilderFailsClosedWhenStableIssueKeyCannotNormalizePath(t *testing.T) {
+	t.Parallel()
 	actions, err := buildQueryRecipeFixes([]queryrecipe.Issue{{
 		Code: "query_recipe_compile_error", Path: "../outside.graphql", Message: "invalid recipe",
 	}})
@@ -101,6 +103,7 @@ func TestQueryRecipeFixBuilderFailsClosedWhenStableIssueKeyCannotNormalizePath(t
 }
 
 func TestFinalizeCheckResultFailsClosedWhenStableIssueKeyCannotNormalizePath(t *testing.T) {
+	t.Parallel()
 	finalize := func(path string) CheckResult {
 		return finalizeCheckResult(CheckViews, CheckResult{
 			OK:         true,
@@ -128,6 +131,7 @@ func TestFinalizeCheckResultFailsClosedWhenStableIssueKeyCannotNormalizePath(t *
 }
 
 func TestIdentifierOutputsFailClosedWhenStableIssueKeyCannotNormalizePath(t *testing.T) {
+	t.Parallel()
 	t.Run("alias mirror", func(t *testing.T) {
 		issue, fix, err := identifierAliasMirrorOutput(identifierAliasMirrorMissing{
 			Path: "../outside.md", Type: "Spec", FieldName: "specId", Source: "specid", Value: "SPEC-0001",

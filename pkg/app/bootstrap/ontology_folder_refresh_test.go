@@ -12,6 +12,7 @@ import (
 )
 
 func TestClassifyOntologyFolderChanges(t *testing.T) {
+	t.Parallel()
 	for _, rel := range []string{
 		".rhizome/ontology", ".rhizome/modules", ".rhizome/modules/team", ".rhizome/modules/team/ontology",
 	} {
@@ -30,6 +31,7 @@ func TestClassifyOntologyFolderChanges(t *testing.T) {
 }
 
 func TestLiveOwnershipOntologyFolderEventsRefreshUnchangedNotes(t *testing.T) {
+	t.Parallel()
 	for _, folder := range []struct {
 		name, path, schema string
 	}{

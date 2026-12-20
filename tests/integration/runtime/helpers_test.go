@@ -39,10 +39,15 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// rzmBinary builds the real binary once per package run.
+// rzmBinary builds the real binary once per package run, or reuses
+// RZM_TEST_BINARY.
 func rzmBinary(t *testing.T) string {
 	t.Helper()
 	binaryOnce.Do(func() {
+		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
+			binaryPath = prebuilt
+			return
+		}
 		binaryDir, binaryErr = os.MkdirTemp("", "rzm-runtime-integration-")
 		if binaryErr != nil {
 			return

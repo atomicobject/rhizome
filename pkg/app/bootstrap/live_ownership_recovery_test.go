@@ -19,6 +19,7 @@ import (
 )
 
 func TestLiveOwnership_QuietPendingDeletionPrunesDurableDerivedDebt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	currentPath := "current.md"

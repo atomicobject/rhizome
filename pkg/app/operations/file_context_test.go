@@ -64,6 +64,7 @@ func (f *fakeDedupeTracker) Seen(key, fingerprint string) bool {
 }
 
 func TestBuildFileContext_ProximityBudgetPrefersClosest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	projectRoot := root
 
@@ -96,6 +97,7 @@ func TestBuildFileContext_ProximityBudgetPrefersClosest(t *testing.T) {
 }
 
 func TestBuildFileContext_LinkedNotes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	projectRoot := root
 
@@ -137,6 +139,7 @@ func TestBuildFileContext_LinkedNotes(t *testing.T) {
 }
 
 func TestBuildFileContext_ExcludesByPath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	projectRoot := root
 
@@ -193,6 +196,7 @@ func TestBuildFileContext_ExcludesByPath(t *testing.T) {
 }
 
 func TestBuildFileContext_DirectoryTargetIncludesDocsAndDirAnchors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	projectRoot := root
 
@@ -251,6 +255,7 @@ code-anchors:
 }
 
 func TestBuildFileContext_AnchorKindsFilterOmitsDirAnchors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	projectRoot := root
 
@@ -299,6 +304,7 @@ code-anchors:
 }
 
 func TestBuildFileContext_HubExpansionAddsStubNotes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	// Notes referenced from the hub
@@ -348,6 +354,7 @@ func TestBuildFileContext_HubExpansionAddsStubNotes(t *testing.T) {
 }
 
 func TestBuildFileContextText_UsesCodeAnchorsFromConfig(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -430,6 +437,7 @@ func fileContextTestNoteSource(t *testing.T, root, path, content string) notemet
 }
 
 func TestBuildFileContextText_WarnsForThinCodeContext(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -459,6 +467,7 @@ func TestBuildFileContextText_WarnsForThinCodeContext(t *testing.T) {
 }
 
 func TestBuildFileContextTextReportsDescriptorOnlyHTMLAsUnsupportedNoteProjection(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -482,6 +491,7 @@ func TestBuildFileContextTextReportsDescriptorOnlyHTMLAsUnsupportedNoteProjectio
 }
 
 func TestBuildFileContextText_WarnsForThinNoteContext(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -509,6 +519,7 @@ func TestBuildFileContextText_WarnsForThinNoteContext(t *testing.T) {
 }
 
 func TestBuildFileContextText_WarnsWithQuotedPaths(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -535,6 +546,7 @@ func TestBuildFileContextText_WarnsWithQuotedPaths(t *testing.T) {
 }
 
 func TestBuildFileContextText_DoesNotWarnForLinkedNoteContext(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -563,6 +575,7 @@ func TestBuildFileContextText_DoesNotWarnForLinkedNoteContext(t *testing.T) {
 }
 
 func TestRenderNoteSummaryBlockNoGraph_DoesNotWarnWhenSummaryPresent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	notePath := filepath.Join(root, "Notes", "Summary.md")
 	require.NoError(t, os.MkdirAll(filepath.Dir(notePath), 0o755))
@@ -575,6 +588,7 @@ func TestRenderNoteSummaryBlockNoGraph_DoesNotWarnWhenSummaryPresent(t *testing.
 }
 
 func TestBuildFileContextText_IncludesRationaleFromSessionStore(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -619,6 +633,7 @@ package main
 }
 
 func TestPrioritizeRationaleForContextPrefersWhyRationaleImportant(t *testing.T) {
+	t.Parallel()
 	got := prioritizeRationaleForContext([]codeanchor.Rationale{
 		{Kind: codeanchor.RationaleTodo, StartLine: 1},
 		{Kind: codeanchor.RationaleWhy, StartLine: 20},
@@ -635,6 +650,7 @@ func TestPrioritizeRationaleForContextPrefersWhyRationaleImportant(t *testing.T)
 }
 
 func TestBuildFileContextText_EmbedsLinkedNoteBodyByDefault(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -687,6 +703,7 @@ This is the detailed body.
 }
 
 func TestBuildFileContextText_IncludesPreciseOntologyNodeFromCoderef(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -758,6 +775,7 @@ summary:: Preserve exact node context
 }
 
 func TestBuildFileContextText_ExcludesOntologyNodeForExcludedLinkedNote(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -826,6 +844,7 @@ summary:: Should be excluded with note
 }
 
 func TestBuildFileContextText_ApplyRepairsEmbeddedNodeLinkTarget(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -932,6 +951,7 @@ summary:: Repair exact node context
 }
 
 func TestBuildFileContextText_SkipsEmbeddedNoteWhenDeduped(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -990,6 +1010,7 @@ This is the detailed body.
 }
 
 func TestBuildFileContextText_FallsBackToSummaryWhenBudgetTight(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1040,6 +1061,7 @@ This is the detailed body that should not fit.
 }
 
 func TestBuildFileContextText_IncludesOntologySummaryForTypedNotes(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1100,6 +1122,7 @@ team: teams/Eng.md
 }
 
 func TestBuildFileContextText_SurfacesOntologyDescriptionsAndContextInclude(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

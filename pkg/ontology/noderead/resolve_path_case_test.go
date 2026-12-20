@@ -15,6 +15,7 @@ import (
 )
 
 func TestExplicitTargetsCanonicalizeToTheIndexedSpelling(t *testing.T) {
+	t.Parallel()
 	vaultDef, store, schema := buildFixture(t, `
 type Spec @node(paths: ["specs/*.md"]) { title: String }
 `, "---\ntitle: Product\n---\n\n# Product\n")
@@ -62,6 +63,7 @@ type Spec @node(paths: ["specs/*.md"]) { title: String }
 }
 
 func TestExplicitTargetMembershipChecksAreBatched(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vault, store, _ := buildFixture(t, `type Document @node(paths:["notes/*.md"]) { title:String }`, "# Host\n")
 	targets := make([]NodeTarget, 25)

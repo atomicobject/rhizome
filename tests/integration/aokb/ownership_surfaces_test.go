@@ -33,13 +33,17 @@ const ownerReason = "Managed by Model tool. Change it in Model tool."
 var (
 	binaryOnce sync.Once
 	binaryPath string
+	binaryDir  string
 	binaryErr  error
+	// servePort lets one parallel test at a time claim a port in the shared
+	// 7880-7899 range, from its probe until its runtime answers there.
+	servePort sync.Mutex
 )
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if binaryPath != "" {
-		_ = os.RemoveAll(filepath.Dir(binaryPath))
+	if binaryDir != "" {
+		_ = os.RemoveAll(binaryDir)
 	}
 	os.Exit(code)
 }
@@ -47,11 +51,16 @@ func TestMain(m *testing.M) {
 func rzmBinary(t *testing.T) string {
 	t.Helper()
 	binaryOnce.Do(func() {
+		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
+			binaryPath = prebuilt
+			return
+		}
 		dir, err := os.MkdirTemp("", "rzm-aokb-integration-")
 		if err != nil {
 			binaryErr = err
 			return
 		}
+		binaryDir = dir
 		binaryPath = filepath.Join(dir, "rzm")
 		if runtime.GOOS == "windows" {
 			binaryPath += ".exe"
@@ -174,6 +183,9 @@ func newAOKB(t *testing.T, compiled bool) *aoKB {
 func (kb *aoKB) serve() string {
 	t := kb.t
 	t.Helper()
+	servePort.Lock()
+	releasePort := sync.OnceFunc(servePort.Unlock)
+	defer releasePort()
 	port := 0
 	for candidate := 7880; candidate <= 7899 && port == 0; candidate++ {
 		if listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(candidate)); err == nil {
@@ -202,6 +214,9 @@ func (kb *aoKB) serve() string {
 	var base string
 	ready := func() bool {
 		client, health, err := appruntime.LiveManifest(context.Background(), kb.root)
+		if err == nil {
+			releasePort()
+		}
 		if err == nil && health.Ready {
 			base = client.Manifest.HTTPURL
 		}
@@ -231,6 +246,7 @@ func post(t *testing.T, url string, body any) (int, map[string]any) {
 // and GraphQL API refuse native writes to every explicitly owned case with the
 // owner's reason, and no authored byte changes.
 func TestDeclaredOwnershipRefusesCLIHTTPAndGraphQLWrites(t *testing.T) {
+	t.Parallel()
 	owned := map[string]string{
 		"typed assertion":                 "assertions/selected.md",
 		"unselected-product fallback":     "assertions/beta-only.md",

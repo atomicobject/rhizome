@@ -53,6 +53,7 @@ func namespaceAssertBatchRestored(t *testing.T, root string, originals map[strin
 }
 
 func TestNamespaceEveryRequiredPublicationInterruptionRestoresBatch(t *testing.T) {
+	t.Parallel()
 	for _, crash := range []bool{false, true} {
 		for boundary := 0; boundary < 6; boundary++ {
 			t.Run(fmt.Sprintf("crash=%t/entry=%d", crash, boundary), func(t *testing.T) {
@@ -86,6 +87,7 @@ func TestNamespaceEveryRequiredPublicationInterruptionRestoresBatch(t *testing.T
 }
 
 func TestNamespaceEveryReverseRollbackInterruptionResumesSafely(t *testing.T) {
+	t.Parallel()
 	for boundary := 0; boundary < 6; boundary++ {
 		t.Run(fmt.Sprintf("entry=%d", boundary), func(t *testing.T) {
 			t.Parallel()

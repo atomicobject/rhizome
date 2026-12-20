@@ -16,6 +16,7 @@ import (
 )
 
 func TestDerivedGroupCodeDropsOnlyChangedPathAndCachesIt(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(i, n int) {
 		require.NoError(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("file%d.go", i)), []byte(fmt.Sprintf("package example\nfunc Value%d()int{return %d}\n", i, n)), 0600))

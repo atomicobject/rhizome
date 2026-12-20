@@ -8,6 +8,7 @@ import (
 )
 
 func TestPlanStructuredLinkRewritesEmitsExactComponentEdits(t *testing.T) {
+	t.Parallel()
 	content := "[[docs/SPEC-0075-contract#^SPEC-0075-US1|SPEC-0075-US1]] and [SPEC-0075-US1](../specs/SPEC-0075-contract.md#^SPEC-0075-US1)"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	oldRef := embeddedRef("docs/specs/SPEC-0075-contract.md", "^SPEC-0075-US1", "SPEC-0075-US1", "UserStory")
@@ -40,6 +41,7 @@ func TestPlanStructuredLinkRewritesEmitsExactComponentEdits(t *testing.T) {
 }
 
 func TestPlanStructuredLinkRewritesCascadesDeclaredDescendantRewrite(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075-contract#^SPEC-0075-US1|SPEC-0075-US1]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	parentOld := noteRef("docs/specs/SPEC-0075-contract.md", "Spec")
@@ -66,6 +68,7 @@ func TestPlanStructuredLinkRewritesCascadesDeclaredDescendantRewrite(t *testing.
 }
 
 func TestPlanStructuredLinkRewritesUpdatesIdentifierWithinDisplayLabel(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0001#^SPEC-0001-US1-TC1|SPEC-0001.US1.TC1]] [[SPEC-0001|SPEC-0001 contract]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	rootOld := noteRef("docs/specs/SPEC-0001.md", "Spec")
@@ -95,6 +98,7 @@ func TestPlanStructuredLinkRewritesUpdatesIdentifierWithinDisplayLabel(t *testin
 }
 
 func TestPlanStructuredLinkRewritesAliasRemovalTargetsExistingPreferredID(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075|spec-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	loser := noteRef("docs/specs/other.md", "Spec")
@@ -119,6 +123,7 @@ func TestPlanStructuredLinkRewritesAliasRemovalTargetsExistingPreferredID(t *tes
 }
 
 func TestPlanStructuredLinkRewritesSelectsAuthoredAliasAmongSameRefRewrites(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075|spec-0075]] [[OLD-ALIAS|old-alias]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	loser := noteRef("docs/specs/other.md", "Spec")
@@ -145,6 +150,7 @@ func TestPlanStructuredLinkRewritesSelectsAuthoredAliasAmongSameRefRewrites(t *t
 }
 
 func TestPlanStructuredLinkRewritesBlocksConflictingSameRefSemanticRewrites(t *testing.T) {
+	t.Parallel()
 	content := "[[OLD-ALIAS]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	loser := noteRef("docs/specs/other.md", "Spec")
@@ -165,6 +171,7 @@ func TestPlanStructuredLinkRewritesBlocksConflictingSameRefSemanticRewrites(t *t
 }
 
 func TestPlanStructuredLinkRewritesBlocksAmbiguityWithoutOpaqueProvenanceDecision(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	oldRef := noteRef("docs/specs/a.md", "Spec")
@@ -183,6 +190,7 @@ func TestPlanStructuredLinkRewritesBlocksAmbiguityWithoutOpaqueProvenanceDecisio
 }
 
 func TestPlanStructuredLinkRewritesPreservesPhysicallyDistinctAmbiguousCandidates(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	target := noteRef("docs/specs/a.md", "Spec")
@@ -209,6 +217,7 @@ func TestPlanStructuredLinkRewritesPreservesPhysicallyDistinctAmbiguousCandidate
 }
 
 func TestPlanStructuredLinkRewritesReportsUnresolvedRelevantTarget(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	oldRef := noteRef("docs/specs/a.md", "Spec")
@@ -225,6 +234,7 @@ func TestPlanStructuredLinkRewritesReportsUnresolvedRelevantTarget(t *testing.T)
 }
 
 func TestPlanStructuredLinkRewritesRejectsStaleComponentSpan(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	links[0].PathSpan.End--
@@ -242,6 +252,7 @@ func TestPlanStructuredLinkRewritesRejectsStaleComponentSpan(t *testing.T) {
 }
 
 func TestPlanStructuredLinkRewritesRejectsEscapingSourceAndCanonicalRefPaths(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	validRef := noteRef("docs/specs/a.md", "Spec")
@@ -264,6 +275,7 @@ func TestPlanStructuredLinkRewritesRejectsEscapingSourceAndCanonicalRefPaths(t *
 }
 
 func TestPlanStructuredLinkRewritesBlocksDuplicateResolutionEvidenceRegardlessOfOrder(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	oldRef := noteRef("docs/specs/a.md", "Spec")
@@ -287,6 +299,7 @@ func TestPlanStructuredLinkRewritesBlocksDuplicateResolutionEvidenceRegardlessOf
 }
 
 func TestPlanStructuredLinkRewritesIsDeterministicAcrossResolutionAndRewriteOrder(t *testing.T) {
+	t.Parallel()
 	content := "[[A-1|A-1]] [[B-1|B-1]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	aOld, aNew := noteRef("docs/a.md", "Spec"), noteRef("docs/A-2-a.md", "Spec")
@@ -309,6 +322,7 @@ func TestPlanStructuredLinkRewritesIsDeterministicAcrossResolutionAndRewriteOrde
 }
 
 func TestPlanStructuredLinkRewritesRejectsForgedProseOccurrence(t *testing.T) {
+	t.Parallel()
 	content := "Prose SPEC-0075 only."
 	start := len("Prose ")
 	span := markdownsyntax.Span{Start: start, End: start + len("SPEC-0075"), Present: true}
@@ -329,6 +343,7 @@ func TestPlanStructuredLinkRewritesRejectsForgedProseOccurrence(t *testing.T) {
 }
 
 func TestPlanStructuredLinkRewritesChangesOnlyCaseFoldedGovernedBasename(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075/archive/spec-0075-note|SPEC-0075]] [SPEC-0075](SPEC-0075/archive/spec-0075-note.md)"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	oldRef := noteRef("SPEC-0075/archive/SPEC-0075-note.md", "Spec")
@@ -350,6 +365,7 @@ func TestPlanStructuredLinkRewritesChangesOnlyCaseFoldedGovernedBasename(t *test
 }
 
 func TestPlanStructuredLinkRewritesInvalidCandidateEvidenceIsDeterministic(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	rewrite := IdentifierRewrite{OldRef: noteRef("docs/old.md", "Spec"), NewRef: noteRef("docs/new.md", "Spec"), OldIdentifier: "SPEC-0075", NewIdentifier: "SPEC-0081"}
@@ -370,6 +386,7 @@ func TestPlanStructuredLinkRewritesInvalidCandidateEvidenceIsDeterministic(t *te
 }
 
 func TestStructuredLinkRewritePlanValidatedSnapshotRejectsMutation(t *testing.T) {
+	t.Parallel()
 	content := "[[SPEC-0075]]"
 	links := markdownsyntax.ScanStructuredLinks(content)
 	oldRef := noteRef("docs/old.md", "Spec")
@@ -391,6 +408,7 @@ func TestStructuredLinkRewritePlanValidatedSnapshotRejectsMutation(t *testing.T)
 }
 
 func TestPlanStructuredLinkRewritesCarriesSealedSourceFingerprintForEmptyScan(t *testing.T) {
+	t.Parallel()
 	content := "plain prose"
 	scan := markdownsyntax.ScanStructuredLinkSnapshot(content)
 

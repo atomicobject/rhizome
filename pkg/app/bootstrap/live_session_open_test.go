@@ -11,6 +11,7 @@ import (
 )
 
 func TestSessionOpeningWaitsForRequestedCodeInitialization(t *testing.T) {
+	t.Parallel()
 	for _, cancelOpening := range []bool{false, true} {
 		name := "code completes"
 		if cancelOpening {
@@ -42,6 +43,7 @@ func TestSessionOpeningWaitsForRequestedCodeInitialization(t *testing.T) {
 }
 
 func TestSessionOnlyOpeningDoesNotWaitForCode(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)

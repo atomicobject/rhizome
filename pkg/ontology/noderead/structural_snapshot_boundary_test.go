@@ -13,6 +13,7 @@ import (
 )
 
 func TestStructuralSnapshotBoundaryUsesSelectedProviderCapabilities(t *testing.T) {
+	t.Parallel()
 	for _, fixture := range []struct {
 		name, providerID, rowID, path, extension string
 		structural, wantRoot                     bool

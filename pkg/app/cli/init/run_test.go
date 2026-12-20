@@ -39,6 +39,7 @@ func TestMain(m *testing.M) {
 	for _, key := range []string{"VOYAGE_API_KEY", "RHIZOME_VOYAGE_API_KEY", "OPENAI_API_KEY", "RHIZOME_OPENAI_API_KEY", "ATOMIC_RHIZOME_KEY"} {
 		_ = os.Unsetenv(key)
 	}
+	_ = os.Setenv("RHIZOME_DISABLE_OLLAMA", "1")
 	code := m.Run()
 	installPinnedBinary = originalInstall
 	os.Exit(code)
@@ -52,6 +53,7 @@ func writeProjectConfig(t *testing.T, root, config string, workflow repoconfig.L
 }
 
 func TestRun_FastPathRegeneratesAgentsOnly(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -110,6 +112,7 @@ notes:
 }
 
 func TestRun_PreservesUnknownConfigKeys(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -133,6 +136,7 @@ func TestRun_PreservesUnknownConfigKeys(t *testing.T) {
 }
 
 func TestRun_MigratesV049WorkflowConfigLosslesslyAndIdempotently(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -222,6 +226,7 @@ futureWorkflowState:
 }
 
 func TestRun_MigratesLegacyWorkflowConfigWhenUserKeepsPreferences(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -270,6 +275,7 @@ workflowTemplateManagement:
 }
 
 func TestRun_V049SplitWorkflowKeepsExistingConfigPrompt(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -300,6 +306,7 @@ func TestRun_V049SplitWorkflowKeepsExistingConfigPrompt(t *testing.T) {
 }
 
 func TestMigrateLegacyWorkflowConfigOnlyReplacesPresentLegacySections(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	rhizomeDir := filepath.Join(root, ".rhizome")
 	require.NoError(t, os.MkdirAll(rhizomeDir, 0o755))
@@ -333,6 +340,7 @@ management:
 }
 
 func TestNormalizeTemplateNamesRejectsRetiredProjectKB(t *testing.T) {
+	t.Parallel()
 	_, err := normalizeTemplateNames([]string{templateProjectKB})
 	require.ErrorContains(t, err, "project-kb starter has been removed")
 	_, err = normalizeTemplateList("project-kb,agentic-engineering")
@@ -340,6 +348,7 @@ func TestNormalizeTemplateNamesRejectsRetiredProjectKB(t *testing.T) {
 }
 
 func TestRun_RetiredProjectKBSelectionPreservesInstalledFiles(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -363,6 +372,7 @@ func TestRun_RetiredProjectKBSelectionPreservesInstalledFiles(t *testing.T) {
 }
 
 func TestNormalizeTemplateNamesAllowsComposition(t *testing.T) {
+	t.Parallel()
 	got, err := normalizeTemplateList("action-items,spec-driven")
 	require.NoError(t, err)
 	require.Equal(t, []string{templateActionItems, templateAgenticEngineering}, got)
@@ -373,12 +383,14 @@ func TestNormalizeTemplateNamesAllowsComposition(t *testing.T) {
 }
 
 func TestNormalizeTemplateNamesSupportsComplexDomain(t *testing.T) {
+	t.Parallel()
 	got, err := normalizeTemplateList("complex-domain,spec-driven")
 	require.NoError(t, err)
 	require.Equal(t, []string{templateAgenticEngineering, templateComplexDomain}, got)
 }
 
 func TestParseWorkflowOption(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string][]string{
 		"agentic-engineering": {templateAgenticEngineering},
 		"domain":              {templateComplexDomain},
@@ -394,6 +406,7 @@ func TestParseWorkflowOption(t *testing.T) {
 }
 
 func TestInferTemplateChoicesIgnoresGenericProjectDocs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs", "projects"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "docs", "projects", "README.md"), []byte("# Projects\n"), 0o644))
@@ -404,6 +417,7 @@ func TestInferTemplateChoicesIgnoresGenericProjectDocs(t *testing.T) {
 }
 
 func TestInferTemplateChoicesDetectsComplexDomainSpecificSkill(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".agents", "skills", "complex-domain"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".agents", "skills", "complex-domain", "SKILL.md"), []byte("---\nname: complex-domain\n---\n"), 0o644))
@@ -414,6 +428,7 @@ func TestInferTemplateChoicesDetectsComplexDomainSpecificSkill(t *testing.T) {
 }
 
 func TestInferTemplateChoicesKeepsComplexDomainAsExplicitWhenSpecDrivenMarkersExist(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".agents", "skills", "specify"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".agents", "skills", "specify", "SKILL.md"), []byte("---\nname: specify\n---\n"), 0o644))
@@ -426,6 +441,7 @@ func TestInferTemplateChoicesKeepsComplexDomainAsExplicitWhenSpecDrivenMarkersEx
 }
 
 func TestRun_FastPathWithExplicitTemplateStillScaffoldsStarter(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -455,6 +471,7 @@ func TestRun_FastPathWithExplicitTemplateStillScaffoldsStarter(t *testing.T) {
 }
 
 func TestRun_TemplateComplexDomainWithAgenticEngineeringDedupes(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -503,6 +520,7 @@ func TestRun_TemplateComplexDomainWithAgenticEngineeringDedupes(t *testing.T) {
 }
 
 func TestRun_TemplateActionItemsResolvesCore(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -553,6 +571,7 @@ func TestRun_TemplateActionItemsResolvesCore(t *testing.T) {
 }
 
 func TestRun_ExistingExplicitWorkflowDoesNotSilentlyAddDefaultAddon(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -574,6 +593,7 @@ func TestRun_ExistingExplicitWorkflowDoesNotSilentlyAddDefaultAddon(t *testing.T
 }
 
 func TestRun_ExistingWorkflowCanOptIntoDefaultAddon(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -684,6 +704,7 @@ func TestEnsurePinnedBinarySkipsDevBinaryDirWithoutVersionPin(t *testing.T) {
 }
 
 func TestRun_ExistingDevBinaryDirDoesNotAddVersionPin(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -709,6 +730,7 @@ func TestRun_ExistingDevBinaryDirDoesNotAddVersionPin(t *testing.T) {
 }
 
 func TestRun_RhizomeSourceCheckoutDoesNotAddVersionPin(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -786,6 +808,7 @@ func TestRun_PreservesExistingExternalManagerWithoutFlag(t *testing.T) {
 }
 
 func TestRun_MigratesPinnedConfigToExternalManagerWithoutDeletingCache(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -820,6 +843,7 @@ func TestRun_MigratesPinnedConfigToExternalManagerWithoutDeletingCache(t *testin
 }
 
 func TestRun_ExternalManagerFlagIsItsOwnConfirmationWithoutATerminal(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -842,6 +866,7 @@ func TestRun_ExternalManagerFlagIsItsOwnConfirmationWithoutATerminal(t *testing.
 }
 
 func TestRun_BinaryManagerRejectsUnknownValue(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -899,6 +924,7 @@ func TestEnsurePinnedBinaryInstallsOnWrongMarker(t *testing.T) {
 }
 
 func TestEnsureRhizomeGitIgnoreWritesManagedFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, ensureRhizomeGitIgnore(root))
 
@@ -921,6 +947,7 @@ func TestEnsureRhizomeGitIgnoreWritesManagedFile(t *testing.T) {
 }
 
 func TestRhizomeGitIgnoreTracksTaskFilesButNotTaskState(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, exec.Command("git", "-C", root, "init", "--quiet").Run())
 	require.NoError(t, ensureRhizomeGitIgnore(root))
@@ -942,6 +969,7 @@ func TestRhizomeGitIgnoreTracksTaskFilesButNotTaskState(t *testing.T) {
 }
 
 func TestRun_NonInteractiveFirstRunUsesTheRecommendedSetup(t *testing.T) {
+	t.Parallel()
 	env := initTestEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "README.md"), []byte("# demo\n"), 0o644))
@@ -1011,6 +1039,7 @@ func TestRun_NewRepoDefaultsSharedAgentSkillsOn(t *testing.T) {
 }
 
 func TestRun_RejectsUnmarkedCanonicalRhizomeSkillBeforeWrites(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1051,6 +1080,7 @@ func TestRun_RejectsUnmarkedCanonicalRhizomeSkillBeforeWrites(t *testing.T) {
 }
 
 func TestRun_IncludeIgnoredDoesNotWriteBeforeRhizomeSkillCollision(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1081,6 +1111,7 @@ func TestRun_IncludeIgnoredDoesNotWriteBeforeRhizomeSkillCollision(t *testing.T)
 }
 
 func TestRun_InteractiveReconfigureDefersIgnoredSubtreeUntilCollisionPreflight(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1111,6 +1142,7 @@ agents:
 }
 
 func TestRun_InteractiveFirstRunDefersIgnoredSubtreeUntilCollisionPreflight(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1140,6 +1172,7 @@ func TestRun_InteractiveFirstRunDefersIgnoredSubtreeUntilCollisionPreflight(t *t
 }
 
 func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1285,6 +1318,7 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 	require.Equal(t, []string{templateActionItems}, cfg.WorkflowTemplateAddons.Enabled)
 }
 func TestRun_TemplateComplexDomainScaffoldsDocs(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1408,6 +1442,7 @@ func TestRun_TemplateComplexDomainScaffoldsDocs(t *testing.T) {
 }
 
 func TestBundledStarterQueryRecipesValidateAgainstEffectiveSchema(t *testing.T) {
+	t.Parallel()
 	registry, err := loadStarterTemplateMetadataRegistry()
 	require.NoError(t, err)
 
@@ -1537,6 +1572,7 @@ func requireInstalledViewsValidate(t *testing.T, root string) {
 }
 
 func TestRun_MultiTemplateInstallsBothSchemas(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1572,6 +1608,7 @@ func TestRun_MultiTemplateInstallsBothSchemas(t *testing.T) {
 }
 
 func TestRun_TemplateAgenticEngineeringInstallsBundledClaudeSkills(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1597,6 +1634,7 @@ func TestRun_TemplateAgenticEngineeringInstallsBundledClaudeSkills(t *testing.T)
 }
 
 func TestRun_RerunWithoutTemplatePreservesAgenticEngineeringSkills(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1624,6 +1662,7 @@ func TestRun_RerunWithoutTemplatePreservesAgenticEngineeringSkills(t *testing.T)
 }
 
 func TestRun_ReconfigureCanPromoteDisabledDefaultAddonToExplicitTemplate(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1656,6 +1695,7 @@ func TestRun_ReconfigureCanPromoteDisabledDefaultAddonToExplicitTemplate(t *test
 }
 
 func TestRun_RerunWithExplicitWorkflowScaffoldsStarter(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1680,6 +1720,7 @@ func TestRun_RerunWithExplicitWorkflowScaffoldsStarter(t *testing.T) {
 }
 
 func TestRun_RerunWithRefreshDocsRefreshesAgentSurfaces(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1723,6 +1764,7 @@ func TestRun_RerunWithRefreshDocsRefreshesAgentSurfaces(t *testing.T) {
 }
 
 func TestRun_RerunPreservesEjectedLegacyStarterSkills(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1772,6 +1814,7 @@ func TestRun_RerunPreservesEjectedLegacyStarterSkills(t *testing.T) {
 }
 
 func TestRun_EjectTemplatePreservesManagedAgentBlockAndConfiguresManagement(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1832,6 +1875,7 @@ func TestRun_EjectTemplatePreservesManagedAgentBlockAndConfiguresManagement(t *t
 }
 
 func TestRun_EjectShowsInTheChangeList(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1858,6 +1902,7 @@ func TestRun_EjectShowsInTheChangeList(t *testing.T) {
 }
 
 func TestRun_EjectTemplateBlocksRequiredDependencyWithoutCascade(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1876,6 +1921,7 @@ func TestRun_EjectTemplateBlocksRequiredDependencyWithoutCascade(t *testing.T) {
 }
 
 func TestRun_EjectingDependentsTogetherSucceeds(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1896,6 +1942,7 @@ func TestRun_EjectingDependentsTogetherSucceeds(t *testing.T) {
 }
 
 func TestRun_TemplateChangeRemovesUneditedSkillsOfAnInactiveStarter(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1923,6 +1970,7 @@ func TestRun_TemplateChangeRemovesUneditedSkillsOfAnInactiveStarter(t *testing.T
 }
 
 func TestRun_RerunRefreshKeepsEditedTemplateDoc(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1955,6 +2003,7 @@ func TestRun_RerunRefreshKeepsEditedTemplateDoc(t *testing.T) {
 }
 
 func TestRun_DeclinedReconfigureRefreshKeepsEditedTemplateDoc(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -1989,6 +2038,7 @@ func TestRun_DeclinedReconfigureRefreshKeepsEditedTemplateDoc(t *testing.T) {
 }
 
 func TestRun_WritesAgentsAlongsideOtherHarnesses(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2068,6 +2118,7 @@ func TestRun_WritesAgentsAlongsideOtherHarnesses(t *testing.T) {
 }
 
 func TestRun_ForceEnableAgentsCreatesArtifacts(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2115,6 +2166,7 @@ func TestRun_ForceEnableAgentsCreatesArtifacts(t *testing.T) {
 }
 
 func TestRun_ForceDisableSkipsArtifacts(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2162,6 +2214,7 @@ func TestRun_ForceDisableSkipsArtifacts(t *testing.T) {
 }
 
 func TestRun_InteractiveSkipsCodeQuestionsWhenNoCodeDetected(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2186,6 +2239,7 @@ func TestRun_InteractiveSkipsCodeQuestionsWhenNoCodeDetected(t *testing.T) {
 }
 
 func TestRun_Interactive_DefaultsIndexCodeWithoutFolderLimits(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2215,6 +2269,7 @@ func TestRun_Interactive_DefaultsIndexCodeWithoutFolderLimits(t *testing.T) {
 }
 
 func TestRun_PersistsAgentModesToConfig(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2252,6 +2307,7 @@ func TestRun_PersistsAgentModesToConfig(t *testing.T) {
 }
 
 func TestRun_RepairCandidateEnablesManagedBlockAndSharedSkill(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2280,6 +2336,7 @@ func TestRun_RepairCandidateEnablesManagedBlockAndSharedSkill(t *testing.T) {
 }
 
 func TestRun_PersistsAgentModesWhenReconfiguring(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2311,6 +2368,7 @@ func TestRun_PersistsAgentModesWhenReconfiguring(t *testing.T) {
 }
 
 func TestRun_IdempotentAcceptDefaults(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2364,6 +2422,7 @@ rhizome:
 }
 
 func TestRun_PartialChangePreservesOtherSections(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2588,6 +2647,7 @@ noteEmbeddings:
 }
 
 func TestRun_InteractiveFirstRun_EnablesSharedAndDetectedAgents(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2614,6 +2674,7 @@ func TestRun_InteractiveFirstRun_EnablesSharedAndDetectedAgents(t *testing.T) {
 }
 
 func TestRun_TemplateAgenticEngineeringRefreshesManagedAgentBlockOnRerun(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2669,6 +2730,7 @@ stale block
 }
 
 func TestRun_ClaudeMdIncludingAgentsMdGetsPointerNotFullBlock(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2712,6 +2774,7 @@ stale block
 }
 
 func TestRun_ClaudeMdInertAgentsMdMentionKeepsFullBlock(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2752,6 +2815,7 @@ User note.
 }
 
 func TestRun_ClaudeMdPointerModeRemovesDuplicateStarterBlock(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2774,6 +2838,7 @@ func TestRun_ClaudeMdPointerModeRemovesDuplicateStarterBlock(t *testing.T) {
 }
 
 func TestRun_PrunesOnlyRecordedUneditedReferences(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2805,6 +2870,7 @@ func TestRun_PrunesOnlyRecordedUneditedReferences(t *testing.T) {
 }
 
 func TestDroppedReferenceStaysWhileItsSkillKeepsAnEditedRouter(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, nil)
 	ref := ".agents/skills/rhizome/references/retired.md"
@@ -2821,6 +2887,7 @@ func TestDroppedReferenceStaysWhileItsSkillKeepsAnEditedRouter(t *testing.T) {
 }
 
 func TestRun_TemplateAgenticEngineeringRerunAddsMissingDocsWithoutRefreshingExistingOnes(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2863,6 +2930,7 @@ Local edits should survive init reruns.
 }
 
 func TestRun_RefreshTemplateDocsPreservesLocallyEditedDocsInBatch(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2895,6 +2963,7 @@ func TestRun_RefreshTemplateDocsPreservesLocallyEditedDocsInBatch(t *testing.T) 
 }
 
 func TestRun_RefreshTemplateDocsUpdatesUneditedDocsFromRecordedBaseline(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2932,6 +3001,7 @@ func TestRun_RefreshTemplateDocsUpdatesUneditedDocsFromRecordedBaseline(t *testi
 }
 
 func TestRun_TemplateSkillsDoNotRefreshWithoutAuthority(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2962,6 +3032,7 @@ func TestRun_TemplateSkillsDoNotRefreshWithoutAuthority(t *testing.T) {
 }
 
 func TestWriteConfigNewUsesTwoSpaceIndent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	err := writeConfigNew(root, repoconfig.LocalConfig{
 		Rhizome:           repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
@@ -2993,6 +3064,7 @@ func TestWriteConfigNewUsesTwoSpaceIndent(t *testing.T) {
 }
 
 func TestWriteConfigPatchedCanonicalizesToTwoSpaceIndent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	path := filepath.Join(root, ".rhizome", "config.yml")

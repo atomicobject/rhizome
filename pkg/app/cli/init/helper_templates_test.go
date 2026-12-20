@@ -17,6 +17,7 @@ import (
 )
 
 func TestExpandAgentTemplateEmbeds_ExpandsOutsideCode(t *testing.T) {
+	t.Parallel()
 	in := "before\n![[Ontology overview]]\nafter\n"
 	out, err := expandAgentTemplateEmbeds(in)
 	require.NoError(t, err)
@@ -25,6 +26,7 @@ func TestExpandAgentTemplateEmbeds_ExpandsOutsideCode(t *testing.T) {
 }
 
 func TestExpandAgentTemplateEmbeds_IgnoresInlineCodeSpans(t *testing.T) {
+	t.Parallel()
 	in := "`![[Ontology overview]]`"
 	out, err := expandAgentTemplateEmbeds(in)
 	require.NoError(t, err)
@@ -32,6 +34,7 @@ func TestExpandAgentTemplateEmbeds_IgnoresInlineCodeSpans(t *testing.T) {
 }
 
 func TestExpandAgentTemplateEmbeds_IgnoresFencedCodeBlocks(t *testing.T) {
+	t.Parallel()
 	in := strings.Join([]string{
 		"```text",
 		"![[Ontology overview]]",
@@ -44,6 +47,7 @@ func TestExpandAgentTemplateEmbeds_IgnoresFencedCodeBlocks(t *testing.T) {
 }
 
 func TestExpandAgentTemplateEmbeds_ExpandsAfterFences(t *testing.T) {
+	t.Parallel()
 	in := strings.Join([]string{
 		"before",
 		"```md",
@@ -61,6 +65,7 @@ func TestExpandAgentTemplateEmbeds_ExpandsAfterFences(t *testing.T) {
 }
 
 func TestAgenticEngineeringSkillTopology(t *testing.T) {
+	t.Parallel()
 	skills, err := loadStarterSkillTemplates(templateAgenticEngineering)
 	require.NoError(t, err)
 
@@ -100,6 +105,7 @@ func TestAgenticEngineeringSkillTopology(t *testing.T) {
 }
 
 func TestAgenticEngineeringEffortIdentifiersUseDatetimeContract(t *testing.T) {
+	t.Parallel()
 	files, err := loadStarterOntologyTemplates(templateAgenticEngineering)
 	require.NoError(t, err)
 	require.Len(t, files, 1)
@@ -113,6 +119,7 @@ func TestAgenticEngineeringEffortIdentifiersUseDatetimeContract(t *testing.T) {
 }
 
 func TestAgenticEngineeringPhaseResourcesWireWorkflowLeverage(t *testing.T) {
+	t.Parallel()
 	skills, err := loadStarterSkillTemplates(templateAgenticEngineering)
 	require.NoError(t, err)
 	router := requireSkillTemplate(t, skills, "agentic-engineering")
@@ -139,6 +146,7 @@ func TestAgenticEngineeringPhaseResourcesWireWorkflowLeverage(t *testing.T) {
 }
 
 func TestAgenticEngineeringPhasesConsultConcernDocsContextually(t *testing.T) {
+	t.Parallel()
 	router := requireSkillTemplate(t, mustLoadStarterSkills(t), "agentic-engineering")
 	reads := map[string][]string{
 		"status.md":    {"docs/engineering/README.md", "docs/engineering/review-and-approval.md"},
@@ -161,6 +169,7 @@ func TestAgenticEngineeringPhasesConsultConcernDocsContextually(t *testing.T) {
 }
 
 func TestAgenticEngineeringWorkflowSkillsAreThinAndClosed(t *testing.T) {
+	t.Parallel()
 	router := requireSkillTemplate(t, mustLoadStarterSkills(t), "agentic-engineering")
 	for _, name := range []string{"foundation-review", "ingest-transcript"} {
 		body := string(requireSkillTemplateFile(t, router, "references/"+name+".md").Content)
@@ -179,6 +188,7 @@ func TestAgenticEngineeringWorkflowSkillsAreThinAndClosed(t *testing.T) {
 }
 
 func TestAgenticEngineeringClosureIsLazyAndSelfContained(t *testing.T) {
+	t.Parallel()
 	routerBody := skillBodyFromTemplates(t, templateAgenticEngineering, "agentic-engineering")
 	require.Contains(t, routerBody, "references/close.md")
 	require.Contains(t, routerBody, "plan-approved-by")
@@ -191,6 +201,7 @@ func TestAgenticEngineeringClosureIsLazyAndSelfContained(t *testing.T) {
 }
 
 func TestAgenticEngineeringCoreOwnsUniversalLeverage(t *testing.T) {
+	t.Parallel()
 	core, err := loadSkillTemplates()
 	require.NoError(t, err)
 	rhizome := requireSkillTemplate(t, core, "rhizome")
@@ -208,6 +219,7 @@ func TestAgenticEngineeringCoreOwnsUniversalLeverage(t *testing.T) {
 }
 
 func TestLegacyAssessmentOptionalAddonOwnsEngagementTriad(t *testing.T) {
+	t.Parallel()
 	globalSkills, err := loadSkillTemplates()
 	require.NoError(t, err)
 	require.Len(t, globalSkills, 1, "only the core rhizome router skill should ship universally")
@@ -241,6 +253,7 @@ func mustLoadStarterSkills(t *testing.T) []skilloverlay.Skill {
 }
 
 func TestMarkdownSkillTemplatesWarnOnEscapedWikilinkExamples(t *testing.T) {
+	t.Parallel()
 	paths := []string{
 		filepath.Join("templates", "skills", "markdown", "rhizome", "SKILL.md"),
 		filepath.Join("templates", "skills", "markdown", "rhizome", "references", "structured-markdown.md"),
@@ -257,6 +270,7 @@ func TestMarkdownSkillTemplatesWarnOnEscapedWikilinkExamples(t *testing.T) {
 }
 
 func TestMarkdownSkillTemplatesUseSetupContracts(t *testing.T) {
+	t.Parallel()
 	ontologySkillPath := filepath.Join("templates", "skills", "markdown", "rhizome", "SKILL.md")
 	ontologySkill, err := os.ReadFile(ontologySkillPath)
 	require.NoError(t, err)
@@ -273,12 +287,14 @@ func TestMarkdownSkillTemplatesUseSetupContracts(t *testing.T) {
 }
 
 func TestCoreSkillCreatorStaysTokenDense(t *testing.T) {
+	t.Parallel()
 	body, err := os.ReadFile(filepath.Join("templates", "skills", "markdown", "rhizome", "references", "skill-authoring.md"))
 	require.NoError(t, err)
 	require.LessOrEqual(t, len(strings.Split(string(body), "\n")), 40)
 }
 
 func TestSkillTemplateReferencesAndRecipesAreReachable(t *testing.T) {
+	t.Parallel()
 	recipes := map[string]bool{}
 	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb", "kb", "legacy-assessment"} {
 		for id := range starterQueryRecipeIDs(t, template) {
@@ -407,6 +423,7 @@ func frontmatterValue(body, key string) string {
 // layout: loaders read only these entries, so anything else would be silently
 // dropped from installs.
 func TestStarterDirectoriesGroupAssetsByDestination(t *testing.T) {
+	t.Parallel()
 	allowed := map[string][]string{
 		".":      {"agents", "module", "repo", "template.yaml"},
 		"agents": {"AGENTS.md", "skill-overlays", "skills"},
@@ -432,6 +449,7 @@ func TestStarterDirectoriesGroupAssetsByDestination(t *testing.T) {
 // allowing agentic-engineering's specification-domain schema to retain its
 // accurate historical `spec-driven.graphql` filename.
 func TestStarterOntologySchemasAreTemplateNamed(t *testing.T) {
+	t.Parallel()
 	for _, template := range []string{templateAgenticEngineering} {
 		template := template
 		t.Run(template, func(t *testing.T) {
@@ -462,6 +480,7 @@ func TestStarterOntologySchemasAreTemplateNamed(t *testing.T) {
 // catches collisions like `.rhizome/ontology/schema.graphql` before they let
 // one template silently overwrite another.
 func TestStarterTemplateScaffoldsHaveNoCrossTemplateConflicts(t *testing.T) {
+	t.Parallel()
 	type plannedFile struct {
 		template string
 		content  []byte
@@ -531,6 +550,7 @@ func TestStarterTemplateScaffoldsHaveNoCrossTemplateConflicts(t *testing.T) {
 }
 
 func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
+	t.Parallel()
 	skills, err := loadSkillTemplates()
 	require.NoError(t, err)
 
@@ -630,6 +650,7 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 // SPEC-0080 US8-AC7: starter facts reach the core skill as live catalog data,
 // so no bundled starter's id or name may appear in it.
 func TestCoreRhizomeSkillNamesNoBundledStarter(t *testing.T) {
+	t.Parallel()
 	registry, err := loadStarterTemplateMetadataRegistry()
 	require.NoError(t, err)
 	require.NotEmpty(t, registry)
@@ -673,6 +694,7 @@ func TestCoreRhizomeSkillNamesNoBundledStarter(t *testing.T) {
 }
 
 func TestStarterManagedAgentBlocksStayLean(t *testing.T) {
+	t.Parallel()
 	registry, err := loadStarterTemplateMetadataRegistry()
 	require.NoError(t, err)
 	require.NotEmpty(t, registry)

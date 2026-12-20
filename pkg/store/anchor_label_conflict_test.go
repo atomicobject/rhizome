@@ -14,6 +14,8 @@ import (
 // indexing order, and the other note is reported instead of silently
 // rebound to a symbol it never named.
 func TestUpsertNoteWithCleanupRefusesCollidingDefaultLabels(t *testing.T) {
+	t.Parallel()
+
 	parse := func(path, pkg string) codeanchor.Note {
 		note, err := codeanchor.ParseNote(path, "---\ncode-anchors:\n  go:\n    - symbol: "+pkg+".Run\n---\n")
 		require.NoError(t, err)

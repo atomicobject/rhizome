@@ -15,6 +15,7 @@ import (
 )
 
 func TestApplyFixPlanRefreshesPreparedRollbackDeltaAndPostchecksUnderLease(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	changedBefore := []byte("before\n")
 	changedAfter := []byte("after\n")
@@ -86,6 +87,7 @@ func TestApplyFixPlanRefreshesPreparedRollbackDeltaAndPostchecksUnderLease(t *te
 }
 
 func TestApplyFixPlanRecoversPendingJournalBeforeZeroOperationActionPlanReturn(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("original\n")
 	after := []byte("partially installed\n")
@@ -128,6 +130,7 @@ func TestApplyFixPlanRecoversPendingJournalBeforeZeroOperationActionPlanReturn(t
 }
 
 func TestApplyFixPlanRejectsConcurrentSourceChangeBeforeFirstMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("planned source\n")
 	after := []byte("planned repair\n")
@@ -162,6 +165,7 @@ func TestApplyFixPlanRejectsConcurrentSourceChangeBeforeFirstMutation(t *testing
 }
 
 func TestApplyFixPlanRejectsConcurrentSourceModeChangeBeforeFirstMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("planned source\n")
 	path := filepath.Join(root, "note.md")
@@ -200,6 +204,7 @@ func TestApplyFixPlanRejectsConcurrentSourceModeChangeBeforeFirstMutation(t *tes
 }
 
 func TestApplyFixPlanRejectsConcurrentSourceDeletionBeforeFirstMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("planned source\n")
 	path := filepath.Join(root, "note.md")
@@ -226,6 +231,7 @@ func TestApplyFixPlanRejectsConcurrentSourceDeletionBeforeFirstMutation(t *testi
 }
 
 func TestApplyFixPlanRejectsParentSymlinkSwapBeforeFirstMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
 	parent := filepath.Join(root, "notes")

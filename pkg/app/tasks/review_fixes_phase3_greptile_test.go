@@ -74,6 +74,7 @@ func TestPullRequestCleanupLeavesTheWorktreeThePersonUses(t *testing.T) {
 // on a context the stop cannot end, and the stop itself is not a failed
 // pass to alert about.
 func TestCancelledHostPassDeliversNothing(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"look.yml": notNeededTask}, nil, "")
 	f.writeHostConfig(t)
 	ctx := context.Background()
@@ -93,6 +94,7 @@ func TestCancelledHostPassDeliversNothing(t *testing.T) {
 // The daily cap guards unattended spending: tokens from the person's own Run
 // show in totals but do not count toward it.
 func TestTokenCapCountsScheduledRunsOnly(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		return AgentResult{Message: "done", Tokens: 150}, nil
 	}}
@@ -128,6 +130,7 @@ func TestTokenCapCountsScheduledRunsOnly(t *testing.T) {
 // A result file must hold one JSON object and nothing after it but
 // whitespace; trailing text makes it malformed, which counts as ok.
 func TestResultFileWithTrailingTextCountsAsOK(t *testing.T) {
+	t.Parallel()
 	for name, content := range map[string]string{
 		"garbage":       attentionResult + " and then some",
 		"second object": attentionResult + `{"status": "ok"}`,
@@ -179,6 +182,7 @@ func TestAttentionKeepsThePublishingNotice(t *testing.T) {
 // A task that runs every minute keeps every quiet pull request's branch, so a
 // day can hold far more than 99 of them; the next run still gets a name.
 func TestFreeBranchFindsANameAfterManyRunsInADay(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend notes\nevery: 1m\nland: pr\nprompt: Tend the notes.\n")
 	def, err := ParseDefinition(".rhizome/tasks/tend.yml", []byte("name: Tend notes\nevery: 1m\nland: pr\nprompt: Tend the notes.\n"))
 	require.NoError(t, err)

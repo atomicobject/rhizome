@@ -15,6 +15,7 @@ import (
 )
 
 func TestBuildOntologyNodeChunks_IncludesEmbeddedNodeAndParentContext(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	schemaDir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(schemaDir, 0o755))
@@ -194,6 +195,7 @@ func ontologyNodeFieldValue(t *testing.T, rows []readmodel.FieldValueRow, nodeID
 }
 
 func TestBuildOntologyNodeChunks_FallbackUntypedNoteIncludesSectionProse(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	schemaDir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(schemaDir, 0o755))
@@ -267,6 +269,7 @@ Nested section text must survive fallback chunking.
 }
 
 func TestBuildOntologyNodeChunks_DoesNotFallbackInvalidDeclaredType(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	schemaDir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(schemaDir, 0o755))

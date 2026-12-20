@@ -14,6 +14,8 @@ import (
 )
 
 func TestReplaceFileSummariesBatch_ReplacesTargetFilesOnly(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "replace-batch.db"))
 	require.NoError(t, err)
@@ -83,6 +85,8 @@ func TestReplaceFileSummariesBatch_ReplacesTargetFilesOnly(t *testing.T) {
 }
 
 func TestReplaceFileSummariesBatch_DuplicatePathUsesLastSummary(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "replace-batch-dedup.db"))
 	require.NoError(t, err)
@@ -115,6 +119,8 @@ func TestReplaceFileSummariesBatch_DuplicatePathUsesLastSummary(t *testing.T) {
 }
 
 func TestApplyCodePersistenceBatch_PersistsAllCodeArtifacts(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "code-persist-batch.db"))
 	require.NoError(t, err)
@@ -245,6 +251,8 @@ func TestApplyCodePersistenceBatch_PersistsAllCodeArtifacts(t *testing.T) {
 }
 
 func TestApplyCodePersistenceBatch_PreservesIntelEdgesFTSAndReadOnlyCallLookup(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "code-persist-intel-batch.db"))
 	require.NoError(t, err)
@@ -410,6 +418,8 @@ func TestApplyCodePersistenceBatch_LargeBatchPersistsEveryPath(t *testing.T) {
 }
 
 func TestApplyCodePersistenceBatch_ResolvesExternalEvidenceAfterDurableRefs(t *testing.T) {
+	t.Parallel()
+
 	collector := indexingperf.New()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
 	store, err := Open(currentSchemaTestDBPath(t, "code-persist-external.db"))
@@ -470,6 +480,8 @@ func TestApplyCodePersistenceBatch_ResolvesExternalEvidenceAfterDurableRefs(t *t
 }
 
 func TestApplyCodePersistenceBatch_RollsBackRefsWhenExternalEvidenceIsUnmatched(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "code-persist-external-rollback.db"))
 	require.NoError(t, err)
@@ -498,6 +510,8 @@ func TestApplyCodePersistenceBatch_RollsBackRefsWhenExternalEvidenceIsUnmatched(
 }
 
 func TestExternalEvidenceFullRebuildAndIncrementalReplacementConverge(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	open := func(path string) *Store {
 		store, err := Open(path)
@@ -505,8 +519,8 @@ func TestExternalEvidenceFullRebuildAndIncrementalReplacementConverge(t *testing
 		t.Cleanup(func() { _ = store.Close() })
 		return store
 	}
-	incremental := open(filepath.Join(t.TempDir(), "incremental.db"))
-	rebuiltPath := filepath.Join(t.TempDir(), "rebuilt.db")
+	incremental := open(currentSchemaTestDBPath(t, "incremental.db"))
+	rebuiltPath := currentSchemaTestDBPath(t, "rebuilt.db")
 	rebuilt := open(rebuiltPath)
 
 	reactModule, err := codeanchor.NewExternalTarget(codeanchor.ExternalTargetIdentity{

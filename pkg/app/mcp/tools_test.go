@@ -29,6 +29,7 @@ import (
 )
 
 func TestCapabilitiesToolRequiresAuthoritativeInventory(t *testing.T) {
+	t.Parallel()
 	resp, err := CapabilitiesTool(Config{VaultPath: t.TempDir()})(context.Background(), mcp.CallToolRequest{})
 	require.NoError(t, err)
 	require.True(t, resp.IsError)
@@ -36,6 +37,7 @@ func TestCapabilitiesToolRequiresAuthoritativeInventory(t *testing.T) {
 }
 
 func TestManagedIndexedOperationsReturnStableUnavailableEnvelope(t *testing.T) {
+	t.Parallel()
 	missing := &actions.IndexedContextFreshness{
 		State:       actions.IndexedContextMissing,
 		WarningCode: "indexed-context-missing",
@@ -94,6 +96,7 @@ func TestManagedIndexedOperationsReturnStableUnavailableEnvelope(t *testing.T) {
 }
 
 func TestCapabilitiesToolReportsSemanticReadyWhileCodePending(t *testing.T) {
+	t.Parallel()
 	view := &mutableRuntimeView{}
 	view.set(runtimeview.Snapshot{
 		Semantic: runtimeview.CapabilityState{Done: true, Ready: true},
@@ -116,6 +119,7 @@ func TestCapabilitiesToolReportsSemanticReadyWhileCodePending(t *testing.T) {
 }
 
 func TestCapabilitiesToolRespondsDuringColdStart(t *testing.T) {
+	t.Parallel()
 	view := &mutableRuntimeView{}
 	cfg := Config{
 		VaultPath:     t.TempDir(),
@@ -151,6 +155,7 @@ func (inventory staticToolInventory) MutatingToolNames(bool) []string {
 }
 
 func TestListPropertiesTool(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -230,6 +235,7 @@ count: 2
 }
 
 func TestCommunityListToolUsesProvidedIntelStore(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -283,6 +289,7 @@ func TestCommunityListToolUsesProvidedIntelStore(t *testing.T) {
 }
 
 func TestReportToolAcceptsCodeSimilarity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultPath := t.TempDir()
 	store := newIntelStore(t)
@@ -316,6 +323,7 @@ func TestReportToolAcceptsCodeSimilarity(t *testing.T) {
 }
 
 func TestListPropertiesToolWithOnlyRaisesValueLimit(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -395,6 +403,7 @@ func TestListPropertiesToolWithOnlyRaisesValueLimit(t *testing.T) {
 }
 
 func TestFileContextTool(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -483,6 +492,7 @@ func TestFileContextTool(t *testing.T) {
 }
 
 func TestFileContextToolRefusesEnsureApplyWhenReadOnly(t *testing.T) {
+	t.Parallel()
 	tool := FileContextTool(Config{ReadWrite: false})
 	req := mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
@@ -504,6 +514,7 @@ func TestFileContextToolRefusesEnsureApplyWhenReadOnly(t *testing.T) {
 }
 
 func TestFileContextToolReturnsIndexedEnrichmentOnlyForIndexedReadOnlyPath(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -559,6 +570,7 @@ func TestFileContextToolReturnsIndexedEnrichmentOnlyForIndexedReadOnlyPath(t *te
 }
 
 func TestFileContextToolIndexedReadOnlyUsesDedicatedSessionStore(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -615,6 +627,7 @@ func TestFileContextToolIndexedReadOnlyUsesDedicatedSessionStore(t *testing.T) {
 }
 
 func TestFileContextTool_ExcludesDocs(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -680,6 +693,7 @@ func TestFileContextTool_ExcludesDocs(t *testing.T) {
 }
 
 func TestVaultContextTool(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -746,6 +760,7 @@ Content`), 0o644))
 }
 
 func TestVaultContextRequestScopeDefaultsRichAndAcceptsMinimalBootstrap(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, actions.VaultContextRequestScopeRich, vaultContextRequestScope(nil))
 	require.Equal(t, actions.VaultContextRequestScopeRich, vaultContextRequestScope(map[string]any{}))
 	require.Equal(t, actions.VaultContextRequestScopeMinimalBootstrap, vaultContextRequestScope(map[string]any{
@@ -757,6 +772,7 @@ func TestVaultContextRequestScopeDefaultsRichAndAcceptsMinimalBootstrap(t *testi
 }
 
 func TestFindConnections_RejectsBothNoteAndText(t *testing.T) {
+	t.Parallel()
 	result, err := FindConnectionsTool(Config{})(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
 			Name:      "find_connections",
@@ -772,6 +788,7 @@ func TestFindConnections_RejectsBothNoteAndText(t *testing.T) {
 }
 
 func TestFindConnections_AbsolutePathNormalized(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vaultPath := filepath.Join(root, "vault")
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
@@ -837,6 +854,7 @@ func TestFindConnections_AbsolutePathNormalized(t *testing.T) {
 }
 
 func TestResolveSemanticConnectionNotePathPreservesTypedExtensions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vaultPath := filepath.Join(root, "vault")
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
@@ -851,6 +869,7 @@ func TestResolveSemanticConnectionNotePathPreservesTypedExtensions(t *testing.T)
 }
 
 func TestFindConnections_NoteInputUsesOntologyNodeEmbeddings(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vaultPath := filepath.Join(root, "vault")
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
@@ -915,6 +934,7 @@ func TestFindConnections_NoteInputUsesOntologyNodeEmbeddings(t *testing.T) {
 }
 
 func TestFindConnections_TextInputSkipsNoteChunks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vaultPath := filepath.Join(root, "vault")
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
@@ -962,6 +982,7 @@ func TestFindConnections_TextInputSkipsNoteChunks(t *testing.T) {
 }
 
 func TestFindConnections_TextInputReportsProviderFailureAfterManagedStoreIsAvailable(t *testing.T) {
+	t.Parallel()
 	store := newIntelStore(t)
 	tool := FindConnectionsTool(Config{
 		IntelStore:       store,
@@ -983,6 +1004,7 @@ func TestFindConnections_TextInputReportsProviderFailureAfterManagedStoreIsAvail
 }
 
 func TestSemanticQuery_DiversifiesWithinNote(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "Notes", "A.md"), []byte("# A\n\nalpha\n\n## Details\n\nalpha\n"), 0o644))
@@ -1079,6 +1101,7 @@ func TestSemanticQuery_DiversifiesWithinNote(t *testing.T) {
 }
 
 func TestSemanticQuery_SupportsQueriesAndPathsAndContinuation(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "Notes", "A.md"), []byte("# A\n\nalpha\n"), 0o644))
@@ -1234,6 +1257,7 @@ func TestSemanticQuery_SupportsQueriesAndPathsAndContinuation(t *testing.T) {
 }
 
 func TestSemanticQuery_ContinuationTokenPreservesRawDirectorySeeds(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "pkg", "search"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "pkg", "search", "CONTEXT.md"), []byte("# Context\n\nsearch module context\n"), 0o644))
@@ -1275,6 +1299,7 @@ func TestSemanticQuery_ContinuationTokenPreservesRawDirectorySeeds(t *testing.T)
 }
 
 func TestSemanticQuery_NoLimitPacksUntilBudget(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, ".rhizome"), 0o755))
 	// Small budget to force early stop. LoadLocalConfig only needs budgetChars and a vault block.

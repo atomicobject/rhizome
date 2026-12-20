@@ -59,6 +59,7 @@ func (f *fakeRemoteIssuer) SignOpen(_ context.Context, p readerwire.OpenParamsV2
 }
 
 func TestNewWithRemoteIssuerBlocksLegacyAndSupportsE2E(t *testing.T) {
+	t.Parallel()
 	issuerPub, issuerPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

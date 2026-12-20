@@ -27,6 +27,7 @@ func (a *codePublicationCountingIndexer) IndexFile(content []byte, path paths.Co
 }
 
 func TestIndexCodeFileUnchangedWithSharedWriterMutex(t *testing.T) {
+	t.Parallel()
 	ctx, root, store, _ := codePublicationFixture(t, codeanchor.LangGo)
 	var shared sync.Mutex
 	store.SetWriteMu(&shared)
@@ -56,6 +57,7 @@ func TestIndexCodeFileUnchangedWithSharedWriterMutex(t *testing.T) {
 }
 
 func TestIndexCodeFileCancellationDuringSQLRemainsRetryable(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		t.Run(fmt.Sprintf("batch=%v", batch), func(t *testing.T) {
 			ctx, root, store, svc := codePublicationFixture(t, codeanchor.LangGo)

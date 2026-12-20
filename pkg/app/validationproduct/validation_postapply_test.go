@@ -22,6 +22,7 @@ import (
 )
 
 func TestValidationProjectionPostApplyRefresherUsesHeldLeaseAndExactPaths(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	path := filepath.Join(root, "notes", "one.md")
 	before, err := os.ReadFile(path)
@@ -55,6 +56,7 @@ func TestValidationProjectionPostApplyRefresherUsesHeldLeaseAndExactPaths(t *tes
 // Another writer can edit a dependency neighbor outside the committed delta
 // before its watcher batch runs. Exact convergence must still succeed.
 func TestValidationProjectionPostApplyRefresherCatchesUpEditedDependencyNeighbor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	path := filepath.Join(root, "notes", "one.md")
@@ -88,6 +90,7 @@ func TestValidationProjectionPostApplyRefresherCatchesUpEditedDependencyNeighbor
 }
 
 func TestValidationProjectionPostApplyRefresherDoesNotParseUnrelatedInvalidCodeAnchors(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	path := filepath.Join(root, "notes", "one.md")
 	before := []byte(`---
@@ -126,6 +129,7 @@ code-anchors:
 }
 
 func TestValidationProjectionPostApplyRefresherScopesCodeAnchorPathsPerTransaction(t *testing.T) {
+	t.Parallel()
 	root, plan, afterUnrelated, afterAnchor := postApplyMixedRepairFixture(t)
 
 	execution, err := validate.ApplyFixPlan(context.Background(), postApplyMixedRunContext(root), &plan, validate.ApplyOptions{
@@ -139,6 +143,7 @@ func TestValidationProjectionPostApplyRefresherScopesCodeAnchorPathsPerTransacti
 }
 
 func TestValidationProjectionPostApplyRefresherPreservesPerTransactionScopeDuringCommittedRecovery(t *testing.T) {
+	t.Parallel()
 	root, plan, afterUnrelated, afterAnchor := postApplyMixedRepairFixture(t)
 
 	_, err := validate.ApplyFixPlan(context.Background(), postApplyMixedRunContext(root), &plan, validate.ApplyOptions{
@@ -163,6 +168,7 @@ func TestValidationProjectionPostApplyRefresherPreservesPerTransactionScopeDurin
 }
 
 func TestValidationProjectionPostApplyRefresherReingestsChangedCodeAnchorSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{
@@ -243,6 +249,7 @@ code-anchors:
 }
 
 func TestValidationProjectionPostApplyRefresherDeletesOrphanedCodeAnchorSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{
@@ -285,6 +292,7 @@ func TestValidationProjectionPostApplyRefresherDeletesOrphanedCodeAnchorSource(t
 }
 
 func TestValidationProjectionPostApplyRefresherRejectsDifferentVaultBeforeProjection(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	otherRoot := writeValidationProjectionVault(t)
 	path := filepath.Join(root, "notes", "one.md")
@@ -312,6 +320,7 @@ func TestValidationProjectionPostApplyRefresherRejectsDifferentVaultBeforeProjec
 }
 
 func TestPostApplyProjectionResultMappingIsDeterministicAndTransfersOwnership(t *testing.T) {
+	t.Parallel()
 	closeCalls := 0
 	projection := &ValidationProjectionResult{
 		Runtime:      &ontology.Runtime{},
@@ -348,6 +357,7 @@ func TestPostApplyProjectionResultMappingIsDeterministicAndTransfersOwnership(t 
 }
 
 func TestPostApplyProjectionExactPathsIncludeRenameEndpoints(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vaultPaths, err := paths.NewVaultPaths(root)
 	require.NoError(t, err)
@@ -364,6 +374,7 @@ func TestPostApplyProjectionExactPathsIncludeRenameEndpoints(t *testing.T) {
 }
 
 func TestPostApplyProjectionResultMappingClosesOwnerWhenRuntimeMissing(t *testing.T) {
+	t.Parallel()
 	closeErr := errors.New("close failed")
 	closeCalls := 0
 	projection := &ValidationProjectionResult{

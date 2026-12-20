@@ -10,6 +10,7 @@ import (
 )
 
 func TestIdentifierFieldDiscoverySealsAdditionalAliasAuthority(t *testing.T) {
+	t.Parallel()
 	root, _ := identifierFieldDiscoveryFixture(t, map[string]string{
 		"specs/loser.md": "---\nid: SPEC-0099\naliases: [SHARED]\nalternate: [SHARED, KEEP]\n---\n",
 	})

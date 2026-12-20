@@ -9,6 +9,7 @@ import (
 )
 
 func TestRenameHeadingRejectsHTMLBeforeParsingOrWriting(t *testing.T) {
+	t.Parallel()
 	for _, apply := range []bool{false, true} {
 		t.Run(map[bool]string{false: "preview", true: "apply"}[apply], func(t *testing.T) {
 			root := t.TempDir()

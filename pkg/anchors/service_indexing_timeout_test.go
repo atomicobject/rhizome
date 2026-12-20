@@ -18,6 +18,7 @@ func (idx blockedPHPIndexer) IndexFile([]byte, paths.CodePathRef) (FileSummary, 
 }
 
 func TestIndexFileTimeoutPreservesSelectedIndexerLanguage(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"src/timeout.php", "src/timeout.go"} {
 		t.Run(path, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

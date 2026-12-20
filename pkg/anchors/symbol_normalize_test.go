@@ -3,6 +3,7 @@ package codeanchor
 import "testing"
 
 func TestNormalizeSymbolPHP(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		ref  SymbolRef
@@ -45,6 +46,7 @@ func TestNormalizeSymbolPHP(t *testing.T) {
 }
 
 func TestParseSymbolSpecPHP(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		spec       string
@@ -110,6 +112,7 @@ func TestParseSymbolSpecPHP(t *testing.T) {
 }
 
 func TestParseSymbolSpecPHPRoundTrip(t *testing.T) {
+	t.Parallel()
 	specs := []string{
 		`Acme\Theme\boot`,
 		`Acme\Theme\Foo::bar`,

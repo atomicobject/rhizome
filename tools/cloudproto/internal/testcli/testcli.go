@@ -16,6 +16,10 @@ import (
 // EnvVar overrides the test CLI path when explicitly set by the caller.
 const EnvVar = "RZM_CLOUDPROTO_CLI"
 
+// FallbackEnvVar is honored when EnvVar is unset (for example, CI jobs that
+// build a single rzm binary once and export RZM_TEST_BINARY).
+const FallbackEnvVar = "RZM_TEST_BINARY"
+
 var (
 	once   sync.Once
 	path   string
@@ -40,6 +44,7 @@ func Cleanup() {
 
 // Resolve returns an absolute path to an executable rzm-cli binary for tests.
 // If RZM_CLOUDPROTO_CLI is set, that executable is validated and returned.
+// Otherwise, if RZM_TEST_BINARY is set, that executable is validated and returned.
 // Otherwise, Resolve builds a fresh rzm-cli from the current repository source
 // once per test binary so stale binaries under bin/ are never reused silently.
 func Resolve(t *testing.T) string {
@@ -48,7 +53,8 @@ func Resolve(t *testing.T) string {
 		t.Skip("fixture CLI requires Unix permissions")
 	}
 	once.Do(func() {
-		path, tmpDir, errRes = resolve(os.Getenv(EnvVar), FindRepoRoot, buildFromSource)
+		envName, envVal := selectEnvOverride(os.Getenv(EnvVar), os.Getenv(FallbackEnvVar))
+		path, tmpDir, errRes = resolveWithEnvName(envName, envVal, FindRepoRoot, buildFromSource)
 	})
 	if errRes != nil {
 		t.Fatalf("resolve rzm-cli: %v", errRes)
@@ -56,14 +62,28 @@ func Resolve(t *testing.T) string {
 	return path
 }
 
+func selectEnvOverride(primary, fallback string) (string, string) {
+	if v := strings.TrimSpace(primary); v != "" {
+		return EnvVar, v
+	}
+	if v := strings.TrimSpace(fallback); v != "" {
+		return FallbackEnvVar, v
+	}
+	return EnvVar, ""
+}
+
 func resolve(envVal string, findRoot func() (string, error), build func(repoRoot, outPath string) error) (string, string, error) {
+	return resolveWithEnvName(EnvVar, envVal, findRoot, build)
+}
+
+func resolveWithEnvName(envName, envVal string, findRoot func() (string, error), build func(repoRoot, outPath string) error) (string, string, error) {
 	if envPath := strings.TrimSpace(envVal); envPath != "" {
 		abs, err := filepath.Abs(envPath)
 		if err != nil {
-			return "", "", fmt.Errorf("%s invalid: %w", EnvVar, err)
+			return "", "", fmt.Errorf("%s invalid: %w", envName, err)
 		}
 		if err := validateExecFile(abs); err != nil {
-			return "", "", fmt.Errorf("%s invalid: %w", EnvVar, err)
+			return "", "", fmt.Errorf("%s invalid: %w", envName, err)
 		}
 		return abs, "", nil
 	}
@@ -89,7 +109,7 @@ func resolve(envVal string, findRoot func() (string, error), build func(repoRoot
 }
 
 func buildFromSource(repoRoot, outPath string) error {
-	cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", outPath, ".")
+	cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags=-w", "-o", outPath, ".")
 	cmd.Dir = repoRoot
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build rzm-cli: %w\n%s", err, string(out))

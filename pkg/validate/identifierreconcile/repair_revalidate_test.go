@@ -12,6 +12,7 @@ import (
 )
 
 func TestRepairAssemblyRevalidateCompleteSnapshotRejectsSchemaSourceAndInventoryDrift(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "docs", "a.md"), []byte("# A\n"), 0o644))
@@ -50,6 +51,7 @@ func TestRepairAssemblyRevalidateCompleteSnapshotRejectsSchemaSourceAndInventory
 }
 
 func TestRepairAssemblyRevalidateCompleteSnapshotRejectsUnsealedAssemblyAndMissingDependencies(t *testing.T) {
+	t.Parallel()
 	vaultDef := obsidian.VaultDefinition{Path: t.TempDir()}
 	writeIdentifierRevalidationSchema(t, vaultDef.Path, "type NoteDoc @node(paths: [\"docs/*.md\"]) { id: String @field }")
 	schema, err := ontoschema.LoadSchema(vaultDef.Path)

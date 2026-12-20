@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import { resolveRenderedLinkTarget } from "../lib/content";
 import { RECORD_READ_ONLY } from "../lib/readOnly";

@@ -17,6 +17,7 @@ import (
 )
 
 func TestSyncerEmbedWithoutSyncMarkLeavesLastSyncUnsetUntilMarked(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := &countingProvider{
@@ -58,6 +59,7 @@ func TestSyncerEmbedWithoutSyncMarkLeavesLastSyncUnsetUntilMarked(t *testing.T) 
 }
 
 func TestSyncerFullSyncUsesSourceHighWaterForSkip(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "pkg", "file.go"), []byte("package pkg\n"), 0o644))
@@ -100,6 +102,7 @@ func TestSyncerFullSyncUsesSourceHighWaterForSkip(t *testing.T) {
 }
 
 func TestSyncerSyncPathsDoesNotMarkLastSync(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "pkg", "file.go"), []byte("package pkg\n"), 0o644))

@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -13,6 +14,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Go build caches: each job points GOCACHE at $RUNNER_TEMP/go-build. Only main
+# saves them, so PRs never fill the repository cache. Unit-test shards keep one
+# cache each (go-build-<os>-<shard>-); every other Linux Go job shares the
+# non-race cache Runtime Code Evidence saves (go-build-norace-Linux-).
 jobs:
   changes:
     name: Detect Changes
@@ -20,10 +25,16 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go }}
-      non_release_go: ${{ github.event_name != 'pull_request' || (steps.filter.outputs.go == 'true' && steps.release_prep.outputs.exact != 'true') }}
+      non_release_go: ${{ github.event_name != 'pull_request' || ((steps.filter.outputs.go_base == 'true' || steps.filter.outputs.go_extra == 'true') && steps.release_prep.outputs.exact != 'true') }}
+      lint_go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.lint_go }}
       release_prep: ${{ github.event_name == 'pull_request' && steps.release_prep.outputs.exact == 'true' }}
+      team_api: ${{ github.event_name != 'pull_request' || steps.filter.outputs.team_api }}
+      cloudproto: ${{ github.event_name != 'pull_request' || steps.filter.outputs.cloudproto }}
+      starter_scripts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.starter_scripts }}
+      runtime_evidence: ${{ github.event_name != 'pull_request' || (steps.filter.outputs.runtime_evidence == 'true' && steps.release_prep.outputs.exact != 'true') }}
       web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web }}
+      web_models: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web_models }}
+      web_e2e: ${{ github.event_name != 'pull_request' || (steps.filter.outputs.web_e2e == 'true' && steps.release_prep.outputs.exact != 'true') }}
       desktop: ${{ github.event_name != 'pull_request' || steps.filter.outputs.desktop }}
     steps:
       - name: Filter paths
@@ -31,15 +42,50 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
         with:
+          # Every pattern in a filter must match, so negations exclude paths.
           predicate-quantifier: every
-          # Go tests read docs, skills, and CHANGELOG.md, so only web/ is safe to skip.
+          # Go tests read docs, skills and testdata, so go_base skips only
+          # paths no Go test reads; go_extra re-admits the web and docs data
+          # Go tests do read (scripts/ci/select_go_packages.py NON_GO_READERS).
           filters: |
-            go:
+            go_base:
               - '!web/**'
+              - '!docs/**'
+              - '!CHANGELOG.md'
+              - '!desktop/**'
+              - '!services/team-api/**'
+              - '!scripts/install/**'
+              - '!scripts/secrets/**'
+            go_extra:
+              - '{web/kit/**,web/bundled-views/**,web/cloud/e2e.mjs,web/src/test/fake.ts,web/src/test/fixtures/folder-overview.json,docs/rhizome-md-templates/**}'
+            lint_go:
+              - '{*.go,**/*.go,go.mod,go.sum,vendor/**,.golangci-gate.yml,tools/cloudproto/**,scripts/quality/**,scripts/ci/**,.github/workflows/ci.yml}'
+            team_api:
+              - '{services/team-api/**,scripts/team-api/**,pkg/{diagnostics,fileio,typesafe,teamapi}/**,go.mod,go.sum,.github/workflows/ci.yml}'
+            cloudproto:
+              - '{tools/cloudproto/**,pkg/fileio/**,go.mod,go.sum,.github/workflows/ci.yml}'
+            starter_scripts:
+              - '{pkg/app/cli/init/templates/starters/**,pkg/app/cli/init/testdata/**,pkg/app/cli/init/starter_scripts*_test.go,pkg/app/cli/init/starter_node_test.go,testdata/{ao-kb*,agentic-engineering,integration/python-app}/**,go.mod,go.sum,.github/workflows/ci.yml}'
+            runtime_evidence:
+              - '{cmd/**,pkg/**,main.go,go.mod,go.sum,vendor/**,Makefile,.github/workflows/ci.yml}'
             web:
-              - '{web/**,pkg/app/web/openapi.yaml,Makefile,.github/workflows/ci.yml}'
+              - '{web/**,pkg/app/web/openapi.yaml,scripts/dev_supervisor*,scripts/build/web_build*,Makefile,.github/workflows/ci.yml}'
+            web_models:
+              - '{web/src/components/{paneStackMachine,noteTabsMachine,notesRoute,noteTabStorage,noteTabList,searchState,nodeRef,noteTabIdentity}*,web/src/staging/stagedState.ts,web/src/api/{client,nodeWorkspaceAdapter,parse}.ts,web/src/lib/{noteTarget,typeNames,noteDeepLink,content}.ts,web/vite.config.ts,web/vitest*,web/package*.json,pkg/app/web/openapi.yaml,.github/workflows/ci.yml}'
+            web_e2e:
+              - '!docs/**'
+              - '!.agents/**'
+              - '!.claude/**'
+              - '!desktop/**'
+              - '!services/team-api/**'
+              - '!tools/cloudproto/**'
+              - '!tools/search*/**'
+              - '!scripts/{release,install,secrets}/**'
+              - '!CHANGELOG.md'
+              - '!pkg/app/{desktop,mcpserve,teamdev,teamaccess,agentcode}/**'
+              - '!pkg/teamapi/{login,session}/**'
             desktop:
-              - '{desktop/**,pkg/app/{desktop,repoexec,runtime,update}/**,pkg/repositorytrust/**,pkg/vault/obsidian/**,cmd/repo_delegate*.go,cmd/desktop*.go,cmd/new_worktree*.go,pkg/sqliteutil/**,go.mod,go.sum,Makefile,.github/workflows/ci.yml}'
+              - '{desktop/**,pkg/app/{appbundle,desktop,repoexec,runtime,update}/**,pkg/hiddencommand/**,pkg/repositorytrust/**,pkg/teamapi/session/**,pkg/vault/obsidian/**,cmd/repo_delegate*.go,cmd/desktop*.go,cmd/new_worktree*.go,pkg/sqliteutil/**,scripts/build/web_build*,web/src/{tokens.css,markdown.css,lib/desktopTheme.ts,lib/themes.ts},go.mod,go.sum,vendor/**,Makefile,.github/workflows/ci.yml}'
       - name: Checkout for exact release-prep check
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-prep/')
         uses: actions/checkout@v4
@@ -88,7 +134,7 @@ jobs:
   lint:
     name: Lint
     needs: [changes]
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.lint_go == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -98,7 +144,26 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Locate Go caches
+        run: |
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+          echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint" >> "$GITHUB_ENV"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-Linux-${{ github.sha }}
+          restore-keys: go-build-norace-Linux-
+
+      - name: Restore golangci-lint cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/golangci-lint
+          key: golangci-lint-cache-${{ github.sha }}
+          restore-keys: golangci-lint-cache-
 
       - name: Check formatting
         run: |
@@ -109,14 +174,61 @@ jobs:
             exit 1
           fi
 
-      - name: Vet
-        run: go vet -tags fts5 ./...
-
       - name: Check Go file sizes
         run: python3 scripts/quality/file_size.py
 
       - name: Check desktop and cloudproto dependency boundaries
         run: ./tools/cloudproto/aws/check-deps.sh
+
+      - name: Test CI package selector and change runner
+        run: python3 -m unittest discover -s scripts/ci -p '*_test.py'
+
+      # .golangci-gate.yml runs govet with go vet's analyzers, so there is no
+      # separate go vet step.
+      - name: Analyze Go correctness and unused code
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --config .golangci-gate.yml
+          skip-cache: true
+
+      - name: Save golangci-lint cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/golangci-lint
+          key: golangci-lint-cache-${{ github.sha }}
+
+  cloudproto:
+    name: Cloudproto
+    needs: [changes]
+    if: needs.changes.outputs.cloudproto == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Locate Go caches
+        run: |
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+          echo "GOMODCACHE=$RUNNER_TEMP/go-mod" >> "$GITHUB_ENV"
+
+      - name: Restore cloudproto module caches
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/go-build
+            ${{ runner.temp }}/go-mod
+          key: cloudproto-Linux-${{ hashFiles('tools/cloudproto/aws/*/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            cloudproto-Linux-${{ hashFiles('tools/cloudproto/aws/*/go.sum') }}-
+            cloudproto-Linux-
 
       # Independent modules are outside the root go test ./... pattern.
       - name: Verify hosted reader, private model broker and Nitro adapter offline
@@ -125,15 +237,29 @@ jobs:
           AWS_SHARED_CREDENTIALS_FILE: /dev/null
           AWS_CONFIG_FILE: /dev/null
         run: |
-          for module in cloudserver modelbroker nitropool; do
-            (cd "tools/cloudproto/aws/$module" && go test -mod=readonly -race -count=1 ./...)
+          modules=(cloudserver modelbroker nitropool)
+          pids=()
+          for module in "${modules[@]}"; do
+            (cd "tools/cloudproto/aws/$module" && go test -mod=readonly -race -count=1 ./...) > "$RUNNER_TEMP/$module.log" 2>&1 &
+            pids+=($!)
           done
+          status=0
+          for i in "${!modules[@]}"; do
+            if wait "${pids[$i]}"; then result=ok; else result=FAILED; status=1; fi
+            echo "::group::${modules[$i]} ($result)"
+            cat "$RUNNER_TEMP/${modules[$i]}.log"
+            echo "::endgroup::"
+          done
+          exit "$status"
 
-      - name: Analyze Go correctness and unused code
-        uses: golangci/golangci-lint-action@v8
+      - name: Save cloudproto module caches
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
         with:
-          version: v2.15.0
-          args: --config .golangci-gate.yml
+          path: |
+            ${{ runner.temp }}/go-build
+            ${{ runner.temp }}/go-mod
+          key: cloudproto-Linux-${{ hashFiles('tools/cloudproto/aws/*/go.sum') }}-${{ github.sha }}
 
   release-prep-check:
     name: Release Prep Check
@@ -150,7 +276,17 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Locate Go build cache
+        run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-Linux-${{ github.sha }}
+          restore-keys: go-build-norace-Linux-
 
       - name: Verify release version and embedded changelog
         run: |
@@ -165,17 +301,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # scripts/ci/select_go_packages.py owns the shard boundaries; "rest"
+        # takes every package the named shards do not, so new packages run.
         os: [ubuntu-latest, windows-latest]
-        # Shards are balanced on Windows package timings. "rest" takes every
-        # package the named shards do not match, so new packages always run.
-        shard: [cmd-validate, anchors-app, web-cli, rest]
-    env:
-      SHARD_cmd_validate: /rhizome/(cmd|pkg/validate)(/|$)
-      SHARD_anchors_app: /rhizome/pkg/(anchors|app/(indexing|mcp|bootstrap|views|codeintel|runtime))(/|$)
-      SHARD_web_cli: /rhizome/pkg/app/(web|cli)(/|$)
+        shard: [cmd-validate, anchors-app, web-cli, store-ontology, cloudproto, rest]
+        exclude:
+          # The selector runs no cloudproto packages on Windows.
+          - os: windows-latest
+            shard: cloudproto
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The pull-request merge commit and its first parent, the base it
+          # is tested against, are all the package selector diffs.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+
+      - name: Exclude build paths from Windows Defender
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, (Join-Path $env:RUNNER_TEMP 'go-build'), (Join-Path $env:USERPROFILE 'go')
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -184,57 +334,130 @@ jobs:
           # setup-go keys its cache on go.sum alone, so it never refreshes.
           cache: false
 
+      - name: Select affected packages
+        id: select
+        env:
+          SCOPE: ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '--all' }}
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+        run: |
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          # shellcheck disable=SC2086 # SCOPE is one or two arguments.
+          pkgs=$("$PYTHON" scripts/ci/select_go_packages.py $SCOPE --os "$os" --shard "${{ matrix.shard }}")
+          if [ -z "$pkgs" ]; then
+            echo "No affected packages in this shard"
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$pkgs"
+          echo "any=true" >> "$GITHUB_OUTPUT"
+          { echo "packages<<EOF"; echo "$pkgs"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go build cache
+        if: steps.select.outputs.any == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-${{ runner.os }}-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: go-build-${{ runner.os }}-${{ matrix.shard }}-
+
+      # Several unit tests in web-cli, cmd, agentcode, and cloudproto shell out to Node 22.
+      - name: Set up Node
+        if: steps.select.outputs.any == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # The mailbox and reader-client tests build the separately pinned relay with GOPROXY=off.
+      - name: Cache dependencies for offline relay builds
+        if: steps.select.outputs.any == 'true' && matrix.shard == 'cloudproto'
+        working-directory: tools/cloudproto/aws/relay
+        run: go mod download && go mod verify
+
+      # Prebuild one rzm binary so cloudproto test packages reuse it instead of
+      # running go build independently.
+      - name: Build shared rzm binary for cloudproto tests
+        if: steps.select.outputs.any == 'true' && matrix.shard == 'cloudproto'
+        run: |
+          binary="$RUNNER_TEMP/rzm"
+          go build -mod=vendor -tags fts5 -ldflags="-w" -o "$binary" .
+          echo "RZM_TEST_BINARY=$binary" >> "$GITHUB_ENV"
+
+      - name: Run unit tests
+        if: steps.select.outputs.any == 'true'
+        env:
+          PACKAGES: ${{ steps.select.outputs.packages }}
+          # The race detector is OS-agnostic; Windows runs for path and file-locking behavior.
+          RACE: ${{ runner.os == 'Linux' && '-race' || '' }}
+          # -count=1 when RZM_TEST_BINARY is set: go test cannot hash the external executable.
+          COUNT: ${{ matrix.shard == 'cloudproto' && '-count=1' || '' }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ] && grep -qx 'github.com/atomicobject/rhizome/pkg/diagnostics' <<< "$PACKAGES"; then
+            other=$(grep -vx 'github.com/atomicobject/rhizome/pkg/diagnostics' <<< "$PACKAGES" || true)
+            if [ -n "$other" ]; then
+              # shellcheck disable=SC2086 # one argument per package
+              go test $RACE $COUNT -tags fts5 $other
+            fi
+            # pkg/diagnostics spawns 12 concurrent child processes against a 4s NTFS
+            # lock budget; isolate it from sibling parallel packages on 4-vCPU Windows.
+            # shellcheck disable=SC2086 # RACE and COUNT are empty or single flags
+            go test $RACE $COUNT -tags fts5 github.com/atomicobject/rhizome/pkg/diagnostics
+          else
+            # shellcheck disable=SC2086 # one argument per package
+            go test $RACE $COUNT -tags fts5 $PACKAGES
+          fi
+
+      - name: Save Go build cache
+        if: steps.select.outputs.any == 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-${{ runner.os }}-${{ matrix.shard }}-${{ github.sha }}
+
+  starter-scripts:
+    name: Starter Scripts
+    needs: [changes]
+    if: needs.changes.outputs.starter_scripts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
       - name: Locate Go build cache
-        shell: bash
         run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
 
       - name: Restore Go build cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-${{ runner.os }}-${{ github.sha }}
-          restore-keys: go-build-${{ runner.os }}-
+          key: go-build-norace-Linux-${{ github.sha }}
+          restore-keys: go-build-norace-Linux-
 
-      # The compounding starter's Node script tests run inside go test.
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      # The mailbox tests build the separately pinned relay with GOPROXY=off.
-      - name: Cache dependencies for offline relay builds
-        if: matrix.shard == 'rest' && runner.os == 'Linux'
-        working-directory: tools/cloudproto/aws/relay
-        run: go mod download && go mod verify
-
-      - name: Run unit tests
-        shell: bash
-        env:
-          # The race detector is OS-agnostic; Windows runs for path and file-locking behavior.
-          RACE: ${{ matrix.os == 'ubuntu-latest' && '-race' || '' }}
+      # Runs exactly the tests in files behind the starter_scripts tag; the
+      # unit-test shards run the rest of the package without it.
+      - name: Run starter Node script tests
         run: |
-          named="$SHARD_cmd_validate|$SHARD_anchors_app|$SHARD_web_cli"
-          case "${{ matrix.shard }}" in
-            cmd-validate) pkgs=$(go list -tags fts5 ./... | grep -E "$SHARD_cmd_validate") ;;
-            anchors-app) pkgs=$(go list -tags fts5 ./... | grep -E "$SHARD_anchors_app") ;;
-            web-cli) pkgs=$(go list -tags fts5 ./... | grep -E "$SHARD_web_cli") ;;
-            rest) pkgs=$(go list -tags fts5 ./... | grep -Ev "$named") ;;
-          esac
-          go test $RACE -tags fts5 $pkgs
-
-      # One cache per OS, written from main by the shard with the widest
-      # dependency closure; every Go test job restores it.
-      - name: Save Go build cache
-        if: matrix.shard == 'rest' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/go-build
-          key: go-build-${{ runner.os }}-${{ github.sha }}
+          files=$(grep -l '^//go:build.*starter_scripts' pkg/app/cli/init/*_test.go)
+          # shellcheck disable=SC2086 # one argument per file
+          tests=$(sed -nE 's/^func (Test[A-Za-z0-9_]+)\(.*/\1/p' $files | paste -sd '|' -)
+          test -n "$tests"
+          go test -tags "fts5 starter_scripts" -count=1 ./pkg/app/cli/init -run "^(${tests})\$"
 
   team-api:
     name: Team API Gateway
     needs: [changes]
-    if: needs.changes.outputs.non_release_go == 'true'
+    if: needs.changes.outputs.team_api == 'true'
     runs-on: ubuntu-latest
     services:
       dynamodb:
@@ -262,13 +485,26 @@ jobs:
           TEAMAPI_DYNAMODB_ENDPOINT: http://127.0.0.1:8000
         run: make team-api-dynamodb-check
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # --pull keeps base images current; layer caches come only from main.
       - name: Build gateway image and scan its binary
-        run: docker build --pull --no-cache -f services/team-api/Dockerfile -t rhizome-team-api:security-check .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/team-api/Dockerfile
+          pull: true
+          load: true
+          tags: rhizome-team-api:security-check
+          build-args: SCAN_CACHE_BUST=${{ github.run_id }}
+          cache-from: type=gha,scope=team-api
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=team-api' || '' }}
 
   runtime-evidence:
     name: Runtime Code Evidence
     needs: [changes]
-    if: needs.changes.outputs.non_release_go == 'true'
+    if: needs.changes.outputs.runtime_evidence == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -278,7 +514,17 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Locate Go build cache
+        run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-Linux-${{ github.sha }}
+          restore-keys: go-build-norace-Linux-
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -287,14 +533,22 @@ jobs:
 
       - name: Build CLI runtime fixture
         run: |
-          NO_WEB=1 make build
+          NO_WEB=1 SKIP_TEAM_API=1 make build
           test ! -e bin/linux/rzm
           ./scripts/rzm --version
 
       - name: Exercise compiled host routing through one vault runtime
         env:
           RZM_CODE_MODE_RUNTIME_FIXTURE: ${{ github.workspace }}/bin/linux/rzm-cli
-        run: go test -tags fts5 -count=1 ./cmd -run '^TestNodeScriptCallsRunInOneVaultRuntime$'
+        run: go test -tags fts5 -vet=off -ldflags="-s -w" -count=1 ./cmd -run '^TestNodeScriptCallsRunInOneVaultRuntime$'
+
+      # The shared non-race Linux cache every other Linux Go job restores.
+      - name: Save Go build cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-Linux-${{ github.sha }}
 
   installer-tests:
     name: Installer Tests
@@ -307,7 +561,7 @@ jobs:
         run: python3 scripts/install/rzm_test.py
 
       - name: Run benchmark contract tests
-        run: make benchmark-test
+        run: python3 -m unittest scripts/perf/agent_start_benchmark_test.py
 
   rhizome-content:
     name: Rhizome Content
@@ -320,10 +574,20 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Locate Go build cache
+        run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-Linux-${{ github.sha }}
+          restore-keys: go-build-norace-Linux-
 
       - name: Check repository content contracts
-        run: go test -tags "fts5 repo_content" -count=1 ./tests
+        run: go test -tags "fts5 repo_content" -vet=off -ldflags="-s -w" -count=1 ./tests
 
       - name: Validate Rhizome content
         run: go run -tags fts5 . ci --format github
@@ -340,11 +604,26 @@ jobs:
         include:
           - os: ubuntu-latest
             race: -race
+            cache: go-build-norace-Linux-
           - os: windows-latest
             race: ""
+            # Windows unit tests run without -race, and cmd links nearly every package.
+            cache: go-build-Windows-cmd-validate-
+    defaults:
+      run:
+        # PowerShell reports only the last command's exit code, which hid
+        # failures in the first go test on Windows.
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Exclude build paths from Windows Defender
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, (Join-Path $env:RUNNER_TEMP 'go-build'), (Join-Path $env:USERPROFILE 'go')
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -354,20 +633,23 @@ jobs:
           cache: false
 
       - name: Locate Go build cache
-        shell: bash
         run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
 
       - name: Restore Go build cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-${{ runner.os }}-${{ github.sha }}
-          restore-keys: go-build-${{ runner.os }}-
+          key: ${{ matrix.cache }}${{ github.sha }}
+          restore-keys: ${{ matrix.cache }}
+
+      # One rzm for every integration package instead of a build per package.
+      - name: Build the rzm under test
+        run: |
+          binary="$RUNNER_TEMP/rzm$(go env GOEXE)"
+          go build -mod=vendor -tags fts5 -ldflags="-w" -o "$binary" .
+          echo "RZM_TEST_BINARY=$binary" >> "$GITHUB_ENV"
 
       - name: Run integration tests
-        # PowerShell reports only the last command's exit code, which hid
-        # failures in the first go test on Windows.
-        shell: bash
         run: |
           # -count=1: these tests exec a freshly built rzm, which Go's test
           # result cache cannot see, so a restored cache must not skip them.
@@ -412,20 +694,14 @@ jobs:
       - name: Run web unit tests
         run: make web-test
 
-  web-e2e:
-    name: Web E2E
+  web-model-checks:
+    name: Web Model Checks
     needs: [changes]
-    if: needs.changes.outputs.non_release_go == 'true' || needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web_models == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -442,19 +718,176 @@ jobs:
         working-directory: web
         run: npm run generate:api
 
-      - name: Install Playwright Chromium and WebKit
+      - name: Run exhaustive state-machine model checks
         working-directory: web
-        run: npx playwright install --with-deps chromium webkit
+        run: npm run test:models
 
-      - name: Check isolated Cloud entry point with synthetic accounts
+  web-e2e-build:
+    name: Web E2E Build
+    needs: [changes]
+    if: needs.changes.outputs.web_e2e == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Locate Go build cache
+        run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-Linux-${{ github.sha }}
+          restore-keys: go-build-norace-Linux-
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
         working-directory: web
+        run: npm ci
+
+      - name: Build web assets
+        working-directory: web
+        run: npm run build
+
+      # The E2E servers run this binary (RHIZOME_E2E_BINARY) instead of
+      # building their own.
+      - name: Build the E2E server binary
+        run: go build -mod=vendor -tags "fts5 e2efake webui" -ldflags="-w" -o bin/linux/rzm-e2e .
+
+      - name: Upload E2E build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-build
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            pkg/app/web/assets/dist
+            bin/linux/rzm-e2e
+
+  web-e2e:
+    name: Web E2E (${{ matrix.suite }})
+    needs: [changes, web-e2e-build]
+    if: needs.changes.outputs.web_e2e == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: Main RO & WebKit
+            key: main-ro-webkit
+            run: |
+              status=0
+              npx playwright test --project=workspace-ro --workers=3 --output=test-results/workspace-ro || status=1
+              npx playwright test --project=webkit --workers=1 --output=test-results/webkit || status=1
+              exit "$status"
+          - suite: Main Mutating 1/2
+            key: main-mutating-1
+            run: npx playwright test --project=workspace-mutating --workers=1 --shard=1/2 --output=test-results/workspace-mutating-1
+          - suite: Main Mutating 2/2
+            key: main-mutating-2
+            run: |
+              status=0
+              npx playwright test --project=workspace-mutating --workers=1 --shard=2/2 --output=test-results/workspace-mutating-2 || status=1
+              npx playwright test --project=html-notes --no-deps --workers=1 --output=test-results/html-notes || status=1
+              exit "$status"
+          - suite: AO KB
+            key: ao-kb
+            run: |
+              status=0
+              npx playwright test -c playwright.ao-kb.config.ts --project=booking --project=product --project=legacy --workers=3 --output=test-results/ao-kb-chromium || status=1
+              npx playwright test -c playwright.ao-kb.config.ts --project=legacy-webkit --no-deps --workers=1 --output=test-results/ao-kb-webkit || status=1
+              exit "$status"
+          - suite: Agentic Eng & Cloud
+            key: agentic-cloud
+            run: |
+              status=0
+              npx playwright test -c playwright.agentic-engineering.config.ts --workers=2 || status=1
+              # Isolated Cloud entry point with synthetic accounts.
+              ./node_modules/.bin/tsc --noEmit -p cloud || status=1
+              node cloud/build.mjs || status=1
+              node --test cloud/browser.test.mjs || status=1
+              exit "$status"
+    env:
+      RHIZOME_E2E_SKIP_WEB_BUILD: "1"
+      # Pull requests run a WebKit smoke subset unless labeled full-webkit.
+      RHIZOME_E2E_WEBKIT_MODE: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-webkit')) && 'full' || 'smoke' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # A fallback for any server script that still shells out to go.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Generate API types
+        working-directory: web
+        run: npm run generate:api
+
+      - name: Download E2E build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-e2e-build
+
+      # Artifacts drop file modes.
+      - name: Point the E2E servers at the prebuilt binary
         run: |
-          ./node_modules/.bin/tsc --noEmit -p cloud
-          node cloud/build.mjs
-          node --test cloud/browser.test.mjs
+          chmod +x bin/linux/rzm-e2e
+          echo "RHIZOME_E2E_BINARY=$GITHUB_WORKSPACE/bin/linux/rzm-e2e" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_VERSION=$(node -p "require('./web/package-lock.json').packages['node_modules/playwright'].version")" >> "$GITHUB_ENV"
+
+      - name: Restore Playwright browsers
+        id: playwright-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: Install Playwright system dependencies
+        working-directory: web
+        run: npx playwright install-deps chromium webkit
+
+      - name: Install Playwright Chromium and WebKit
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: web
+        run: npx playwright install chromium webkit
+
+      - name: Save Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && matrix.key == 'main-ro-webkit'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
 
       - name: Run web e2e
-        run: make web-e2e
+        working-directory: web
+        run: ${{ matrix.run }}
 
       # Failed tests keep a trace (playwright.config.ts); upload it so a flake
       # that does not reproduce locally can be read: npx playwright show-trace.
@@ -462,7 +895,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: web-e2e-traces
+          name: web-e2e-traces-${{ matrix.key }}
           path: web/test-results/
           retention-days: 7
 
@@ -477,17 +910,37 @@ jobs:
         include:
           - os: ubuntu-latest
             binary: bin/linux/rzm
+            cache: go-build-norace-Linux-
           - os: windows-latest
             binary: bin/windows/rzm.exe
+            cache: go-build-Windows-cmd-validate-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Exclude build paths from Windows Defender
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, (Join-Path $env:RUNNER_TEMP 'go-build'), (Join-Path $env:USERPROFILE 'go')
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Locate Go build cache
+        shell: bash
+        run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: ${{ matrix.cache }}${{ github.sha }}
+          restore-keys: ${{ matrix.cache }}
 
       - name: Build
         run: go build -tags fts5 -o ${{ matrix.binary }}
@@ -499,6 +952,9 @@ jobs:
     runs-on: macos-latest
     env:
       RZM_DESKTOP_TEAM_API_ORIGIN: https://team.example.test
+      # Pull requests build a debug app; main and the desktop-full-portability
+      # label build the optimized release app.
+      PROFILE: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'desktop-full-portability')) && 'release' || 'debug' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -507,45 +963,108 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Locate Go build cache
+        run: echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-macOS-${{ github.sha }}
+          restore-keys: go-build-norace-macOS-
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            desktop/package-lock.json
+            web/package-lock.json
 
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
       - name: Cache Rust dependencies
-        uses: actions/cache@v4
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            desktop/src-tauri/target
-          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+          workspaces: desktop/src-tauri
+          shared-key: desktop-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install desktop dependencies
         run: make desktop-deps
 
+      # The desktop companion build needs team-api; the standalone CLI does not.
       - name: Record standalone CLI before desktop builds
         run: |
-          make build
+          SKIP_TEAM_API=1 make build
           shasum -a 256 bin/darwin/rzm > "$RUNNER_TEMP/desktop-cli.sha256"
 
       - name: Check desktop
         run: make desktop-check
 
       - name: Build desktop application with NO_WEB inherited
-        run: NO_WEB=1 make desktop-build
+        run: |
+          if [ "$PROFILE" = release ]; then
+            NO_WEB=1 make desktop-build
+          else
+            cd desktop && NO_WEB=1 npm run tauri -- build --debug --bundles app
+          fi
 
       - name: Verify the desktop package embeds the web UI
         run: |
-          go version -m desktop/src-tauri/target/release/bundle/macos/Rhizome.app/Contents/MacOS/rzm |
+          go version -m "desktop/src-tauri/target/$PROFILE/bundle/macos/Rhizome.app/Contents/MacOS/rzm" |
             grep -E '[[:space:]]-tags=([^,]*,)*webui(,|$)'
 
       - name: Verify desktop builds preserved the standalone CLI
         run: shasum -a 256 --check "$RUNNER_TEMP/desktop-cli.sha256"
+
+      - name: Save Go build cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: go-build-norace-macOS-${{ github.sha }}
+
+  # One status for branch protection: every job passed or was skipped by its
+  # path filter.
+  ci-gate:
+    name: CI
+    if: always()
+    needs:
+      - changes
+      - lint
+      - cloudproto
+      - release-prep-check
+      - unit-tests
+      - starter-scripts
+      - team-api
+      - runtime-evidence
+      - installer-tests
+      - rhizome-content
+      - integration-tests
+      - web-tests
+      - web-model-checks
+      - web-e2e-build
+      - web-e2e
+      - build
+      - desktop
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to pass or skip
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          failed = {name: job["result"] for name, job in needs.items()
+                    if job["result"] not in ("success", "skipped") or (name == "changes" and job["result"] != "success")}
+          for name, job in sorted(needs.items()):
+              print(f"{name}: {job['result']}")
+          if failed:
+              sys.exit(f"failed: {', '.join(sorted(failed))}")
+          PY

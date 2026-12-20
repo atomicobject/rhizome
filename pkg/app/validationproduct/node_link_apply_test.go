@@ -22,6 +22,7 @@ import (
 )
 
 func TestApplyNodeLinkTargetsCommitsAndConvergesStructuralEdge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, request := nodeLinkApplyFixture(t)
 	sourcePath := filepath.Join(root, "specs", "product.md")
@@ -58,6 +59,7 @@ func TestApplyNodeLinkTargetsCommitsAndConvergesStructuralEdge(t *testing.T) {
 }
 
 func TestApplyNodeLinkTargetsConvergesDependentEmbeddedLinkEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, request := nodeLinkApplyDependencyFixture(t)
 
@@ -96,6 +98,7 @@ func TestApplyNodeLinkTargetsConvergesDependentEmbeddedLinkEdges(t *testing.T) {
 }
 
 func TestApplyNodeLinkTargetsPreflightFailuresLeaveSourceUnchanged(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid indexer", func(t *testing.T) {
 		root, request := nodeLinkApplyFixture(t)
 		before := nodeLinkApplySource(t, root)
@@ -129,6 +132,7 @@ func TestApplyNodeLinkTargetsPreflightFailuresLeaveSourceUnchanged(t *testing.T)
 }
 
 func TestApplyNodeLinkTargetsReportsCommittedSourceWhenConvergenceFailsAndRetries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, request := nodeLinkApplyFixture(t)
 	before := nodeLinkApplySource(t, root)
@@ -157,6 +161,7 @@ func TestApplyNodeLinkTargetsReportsCommittedSourceWhenConvergenceFailsAndRetrie
 }
 
 func TestApplyNodeLinkTargetsRetriesAfterPublishedMetadataOntologyFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, request := nodeLinkApplyFixture(t)
 	before := nodeLinkApplySource(t, root)
@@ -212,6 +217,7 @@ func TestApplyNodeLinkTargetsRetriesAfterPublishedMetadataOntologyFailure(t *tes
 }
 
 func TestApplyNodeLinkTargetsReportsCommittedSourceOnPostCommitCancellation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, request := nodeLinkApplyFixture(t)
 	before := nodeLinkApplySource(t, root)

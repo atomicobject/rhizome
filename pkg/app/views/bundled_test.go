@@ -53,6 +53,7 @@ func choiceViewIDs(target ViewTarget) []string {
 }
 
 func TestBundledViewsJoinCatalogWithOrigin(t *testing.T) {
+	t.Parallel()
 	repository := customDefinition("team", viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone})
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Views: []viewconfig.ViewDefinition{repository}, Bundled: bundledGroupViews()}).Catalog(context.Background())
 	require.NoError(t, err)
@@ -68,6 +69,7 @@ func TestBundledViewsJoinCatalogWithOrigin(t *testing.T) {
 }
 
 func TestRepositoryViewReplacesBundledViewWithSameID(t *testing.T) {
+	t.Parallel()
 	ejected := customDefinition(BriefingViewID, viewconfig.MountSpec{Kind: viewconfig.MountKindGroup, Group: "*", Order: 1})
 	ejected.Name = "Our briefing"
 	service := New(ServiceOptions{Schema: deliverySchema(), Views: []viewconfig.ViewDefinition{ejected}, Bundled: bundledGroupViews()})
@@ -95,6 +97,7 @@ func TestRepositoryViewReplacesBundledViewWithSameID(t *testing.T) {
 }
 
 func TestGroupDefaultFollowsShapeWithoutAuthoredDefault(t *testing.T) {
+	t.Parallel()
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Bundled: bundledGroupViews()}).Catalog(context.Background())
 	require.NoError(t, err)
 	delivery := findTarget(t, catalog, viewconfig.MountKindGroup, "Delivery")
@@ -107,6 +110,7 @@ func TestGroupDefaultFollowsShapeWithoutAuthoredDefault(t *testing.T) {
 }
 
 func TestGroupDefaultFallsBackToTheOtherBundledView(t *testing.T) {
+	t.Parallel()
 	broken := bundledGroupViews()
 	delete(broken, "group/briefing.tsx")
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Bundled: broken}).Catalog(context.Background())
@@ -124,6 +128,7 @@ func TestGroupDefaultFallsBackToTheOtherBundledView(t *testing.T) {
 }
 
 func TestAuthoredGroupDefaultsOutrankBundledDefault(t *testing.T) {
+	t.Parallel()
 	exact := customDefinition("delivery", viewconfig.MountSpec{Kind: viewconfig.MountKindGroup, Group: "Delivery", Default: true})
 	generic := customDefinition("any-group", viewconfig.MountSpec{Kind: viewconfig.MountKindGroup, Group: "*", Default: true})
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Views: []viewconfig.ViewDefinition{exact, generic}, Bundled: bundledGroupViews()}).Catalog(context.Background())
@@ -133,6 +138,7 @@ func TestAuthoredGroupDefaultsOutrankBundledDefault(t *testing.T) {
 }
 
 func TestTraceIsOfferedOnlyForLinkedGroups(t *testing.T) {
+	t.Parallel()
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Bundled: bundledGroupViews()}).Catalog(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, []string{BriefingViewID, TraceViewID, SectionsViewID}, choiceViewIDs(findTarget(t, catalog, viewconfig.MountKindGroup, "Delivery")),
@@ -142,6 +148,7 @@ func TestTraceIsOfferedOnlyForLinkedGroups(t *testing.T) {
 }
 
 func TestTraceResolvesInterfaceRootsThroughImplementors(t *testing.T) {
+	t.Parallel()
 	schema := deliverySchema()
 	schema.Types["Review"] = &ontoschema.NoteType{Name: "Review", Role: ontoschema.TypeRoleNote, DisplayGroup: "Library",
 		Fields: []*ontoschema.Field{{Name: "subject", Kind: ontoschema.FieldKindLink, TypeName: "Item"}}}
@@ -152,6 +159,7 @@ func TestTraceResolvesInterfaceRootsThroughImplementors(t *testing.T) {
 }
 
 func TestTraceIgnoresLinksWithinOneRootAndToBroadInterfaces(t *testing.T) {
+	t.Parallel()
 	schema := deliverySchema()
 	schema.Types["Paper"].Fields = []*ontoschema.Field{{Name: "cites", Kind: ontoschema.FieldKindLink, TypeName: "Item", List: true}}
 	schema.Interfaces["Note"] = &ontoschema.InterfaceType{Name: "Note"}
@@ -169,6 +177,7 @@ func TestTraceIgnoresLinksWithinOneRootAndToBroadInterfaces(t *testing.T) {
 // claims each concrete node type for the first member in the API's member
 // order (rail labels, not names). Applicability must claim the same way.
 func TestTraceClaimsTypesInRailOrder(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{
 		Types: map[string]*ontoschema.NoteType{
 			// Shared implements both roots; the Beta root's label sorts first, so
@@ -188,6 +197,7 @@ func TestTraceClaimsTypesInRailOrder(t *testing.T) {
 }
 
 func TestTraceCountsOnlyNodeImplementors(t *testing.T) {
+	t.Parallel()
 	schema := deliverySchema()
 	schema.Types["Shelf"] = &ontoschema.NoteType{Name: "Shelf", Role: ontoschema.TypeRoleNote, DisplayGroup: "Library"}
 	schema.Types["Blurb"] = &ontoschema.NoteType{Name: "Blurb", Role: ontoschema.TypeRoleSection, Implements: []string{"Item"},
@@ -199,6 +209,7 @@ func TestTraceCountsOnlyNodeImplementors(t *testing.T) {
 }
 
 func TestBundledEntriesAreValidatedInTheirOwnFilesystem(t *testing.T) {
+	t.Parallel()
 	fsys := bundledGroupViews()
 	delete(fsys, "group/trace.tsx")
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Bundled: fsys}).Catalog(context.Background())
@@ -210,6 +221,7 @@ func TestBundledEntriesAreValidatedInTheirOwnFilesystem(t *testing.T) {
 }
 
 func TestNoBundledViewsKeepsOverviewGroupDefault(t *testing.T) {
+	t.Parallel()
 	catalog, err := New(ServiceOptions{Schema: deliverySchema()}).Catalog(context.Background())
 	require.NoError(t, err)
 	delivery := findTarget(t, catalog, viewconfig.MountKindGroup, "Delivery")
@@ -218,6 +230,7 @@ func TestNoBundledViewsKeepsOverviewGroupDefault(t *testing.T) {
 }
 
 func TestBundledGroupViewsAreStandardChoicesBeforeCustomOnes(t *testing.T) {
+	t.Parallel()
 	team := customDefinition("team-dashboard", viewconfig.MountSpec{Kind: viewconfig.MountKindGroup, Group: "Delivery"})
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Views: []viewconfig.ViewDefinition{team}, Bundled: bundledGroupViews()}).Catalog(context.Background())
 	require.NoError(t, err)
@@ -236,6 +249,7 @@ func TestBundledGroupViewsAreStandardChoicesBeforeCustomOnes(t *testing.T) {
 }
 
 func TestBundledScopeDefinitionsHaveStandardSlots(t *testing.T) {
+	t.Parallel()
 	bundled := bundledGroupViews()
 	for _, v := range []struct{ file, id, name, kind, extra string }{
 		{"overview", OverviewViewID, "Overview", "group", ", group: '*'"},

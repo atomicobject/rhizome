@@ -17,6 +17,7 @@ import (
 )
 
 func TestNormalizeLegacyAgenticEngineeringStateMigratesCoupledState(t *testing.T) {
+	t.Parallel()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{legacyTemplateSpecDriven},
 		WorkflowTemplateAddons: repoconfig.WorkflowTemplateAddons{
@@ -47,6 +48,7 @@ func TestNormalizeLegacyAgenticEngineeringStateMigratesCoupledState(t *testing.T
 }
 
 func TestHasLegacyAgenticEngineeringStateIncludesDisabledAddons(t *testing.T) {
+	t.Parallel()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplateAddons: repoconfig.WorkflowTemplateAddons{
 			Disabled: []string{legacyTemplateSpecDriven},
@@ -57,6 +59,7 @@ func TestHasLegacyAgenticEngineeringStateIncludesDisabledAddons(t *testing.T) {
 }
 
 func TestMigrateLegacyWorkflowConfigRetriesAfterWorkflowWriteFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	rhizomeDir := filepath.Join(root, ".rhizome")
 	require.NoError(t, os.MkdirAll(rhizomeDir, 0o755))
@@ -156,6 +159,7 @@ func TestRunReplaysLegacyProcessMigrationForComplexDomain(t *testing.T) {
 }
 
 func TestNeedsComplexDomainLegacyProcessMigrationRequiresBothStateAndEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	knownPath := filepath.Join(root, "docs", "specs", "process", "README.md")
 	require.NoError(t, os.MkdirAll(filepath.Dir(knownPath), 0o755))
@@ -169,6 +173,7 @@ func TestNeedsComplexDomainLegacyProcessMigrationRequiresBothStateAndEvidence(t 
 }
 
 func TestHasLegacyProcessMigrationPendingRecognizesPriorHumanManifest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	manifest := filepath.Join(legacyProcessMigrationDir(root), "README.md")
 	require.NoError(t, os.MkdirAll(filepath.Dir(manifest), 0o755))
@@ -177,6 +182,7 @@ func TestHasLegacyProcessMigrationPendingRecognizesPriorHumanManifest(t *testing
 }
 
 func TestRunMigratesCurrentWorkflowLegacyDisabledAddon(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -200,6 +206,7 @@ func TestRunMigratesCurrentWorkflowLegacyDisabledAddon(t *testing.T) {
 }
 
 func TestInferTemplateChoicesMapsCanonicalAndLegacyEvidence(t *testing.T) {
+	t.Parallel()
 	for _, rel := range []string{
 		"docs/engineering/testing-policy.md",
 		"docs/specs/process/development-loop.md",
@@ -218,6 +225,7 @@ func TestInferTemplateChoicesMapsCanonicalAndLegacyEvidence(t *testing.T) {
 }
 
 func TestPreservedTemplateBlockIDsKeepsFrozenLegacyFence(t *testing.T) {
+	t.Parallel()
 	require.ElementsMatch(t,
 		[]string{templateAgenticEngineering, legacyTemplateSpecDriven},
 		preservedTemplateBlockIDs([]string{legacyTemplateSpecDriven}),
@@ -225,6 +233,7 @@ func TestPreservedTemplateBlockIDsKeepsFrozenLegacyFence(t *testing.T) {
 }
 
 func TestRunMigratesManagedLegacyFenceButPreservesEjectedFence(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -266,6 +275,7 @@ func TestRunMigratesManagedLegacyFenceButPreservesEjectedFence(t *testing.T) {
 }
 
 func TestInsertLegacyProcessRetirementNoticePlacementAndIdempotence(t *testing.T) {
+	t.Parallel()
 	notice := legacyProcessRetirementSentinel + "\nThis is a historical record"
 	for _, tc := range []struct {
 		name    string

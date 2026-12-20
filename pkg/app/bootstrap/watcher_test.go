@@ -30,6 +30,7 @@ func testNoteRuntime(t *testing.T) noteformat.Runtime {
 }
 
 func TestClassifyInternalChange(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, internalChangeEffect{reloadVaultDef: true, refreshMeta: true, refreshOntology: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/config.yml"))
 	require.Equal(t, internalChangeEffect{refreshMeta: true, refreshOntology: true}, classifyInternalChange(".rhizome/ignore"))
 	require.Equal(t, internalChangeEffect{refreshOntology: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/ontology/schema.graphql"))
@@ -58,6 +59,7 @@ func recordingWatcher(t *testing.T, published chan publishedEvent) *unifiedSeman
 }
 
 func TestUnifiedWatcherPublishesProcessedPathEvents(t *testing.T) {
+	t.Parallel()
 	published := make(chan publishedEvent, 4)
 	w := recordingWatcher(t, published)
 
@@ -72,6 +74,7 @@ func TestUnifiedWatcherPublishesProcessedPathEvents(t *testing.T) {
 }
 
 func TestUnifiedWatcherResyncAndNoopInvalidationEvents(t *testing.T) {
+	t.Parallel()
 	published := make(chan publishedEvent, 8)
 	w := recordingWatcher(t, published)
 
@@ -94,6 +97,7 @@ func TestUnifiedWatcherResyncAndNoopInvalidationEvents(t *testing.T) {
 }
 
 func TestProcessedFreshnessEventsClassifiesInternalInvalidations(t *testing.T) {
+	t.Parallel()
 	internal := []string{".rhizome/ontology/schema.graphql", ".rhizome/config.yml", ".rhizome/query-recipes/spec-driven.yaml"}
 	events := processedFreshnessEvents(nil, nil, nil, nil, internal, nil, true, true)
 	kinds := make([]string, 0, len(events))
@@ -113,6 +117,7 @@ func TestProcessedFreshnessEventsClassifiesInternalInvalidations(t *testing.T) {
 }
 
 func TestUnifiedWatcherNodeSyncFailureRetainsDurableRetryWithoutStructuralInvalidation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	writeWatcherSchema(t, root, `
@@ -237,6 +242,7 @@ new
 }
 
 func TestLiveHealthTrackerEpochCompleteAndFailedStatus(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	tracker := newLiveHealthTracker(root)
 	completed := tracker.begin(map[string]watchDirtyKind{"notes/a.md": watchDirtyModified}, false)
@@ -276,6 +282,7 @@ func writeWatcherSchema(t *testing.T, root, schema string) {
 }
 
 func TestProcessedFreshnessEventsInvalidateAllValidationInputs(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name                               string
 		codeChanges, codeDeletes, internal []string

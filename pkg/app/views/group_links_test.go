@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"net/url"
 	"path/filepath"
 	"testing"
@@ -14,12 +15,12 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
 func TestExecuteGroupsLinkFieldsByTargetTitle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service := newLinkGroupService(t, map[string]string{
 		"opportunities/IP opportunity - AI.md":   "# AI in products\n",
@@ -91,6 +92,7 @@ func TestExecuteGroupsLinkFieldsByTargetTitle(t *testing.T) {
 // row sorts first, so collapse state, group.values overrides, and board moves
 // stay stable when the sort changes.
 func TestLinkGroupsUseTargetIdentityWhateverTheSpelling(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	values := []viewconfig.GroupValueSpec{
 		{Value: "[[AI]]", Label: "AI column", Order: 2},
@@ -164,9 +166,10 @@ func TestLinkGroupsUseTargetIdentityWhateverTheSpelling(t *testing.T) {
 
 // Hydration failures before and after paging report one warning, not two.
 func TestRelationHydrationFailureWarnsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
-	store, err := semdb.Open(filepath.Join(root, "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, "db.sqlite"))
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	vaultDef := obsidian.VaultDefinition{Name: "closed", Path: root}
@@ -197,6 +200,7 @@ func TestRelationHydrationFailureWarnsOnce(t *testing.T) {
 // Group headers need titles only for rows that pass the filters; facet
 // options need them for every source row.
 func TestGroupOnlyLinkTitlesHydrateFilteredRows(t *testing.T) {
+	t.Parallel()
 	link := func(path string) []TableRelationValue {
 		return []TableRelationValue{{Value: "[[" + path + "]]", Ref: &ontology.NodeRef{NotePath: path + ".md", Kind: ontology.NodeKindNote}}}
 	}
@@ -232,7 +236,7 @@ type Idea @node(paths: ["ideas/**/*.md"]) {
 	for path, body := range files {
 		writeSourceFixture(t, root, path, body)
 	}
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	vaultDef := obsidian.VaultDefinition{Name: "group-links", Path: root, Links: obsidian.LinkTypeBoth}
@@ -266,6 +270,7 @@ type Idea @node(paths: ["ideas/**/*.md"]) {
 // Link groups, board columns, and relation lanes list targets by their type's
 // RANK field; unranked and unresolved targets follow by title.
 func TestLinkGroupsFollowTargetRank(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service := newLinkGroupService(t, map[string]string{
 		"opportunities/a.md": "---\nrank: 3\n---\n# Alpha\n",
@@ -303,6 +308,7 @@ func TestLinkGroupsFollowTargetRank(t *testing.T) {
 // Residual filtering matches a canonical option to the row's resolved target,
 // however the note spelled the link.
 func TestResidualLinkFilterMatchesCanonicalOption(t *testing.T) {
+	t.Parallel()
 	row := TableRow{
 		Fields: map[string]any{"category": "[[AI]]"},
 		RelationValues: map[string][]TableRelationValue{
@@ -325,6 +331,7 @@ func TestResidualLinkFilterMatchesCanonicalOption(t *testing.T) {
 
 // A relation lane ranks every target, not only the first eight a row links.
 func TestRelationLanesRankEveryLink(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"opportunities/z.md": "---\nrank: 0\n---\n# Zed\n"}
 	links := ""
 	for i := 1; i <= 8; i++ {
@@ -341,6 +348,7 @@ func TestRelationLanesRankEveryLink(t *testing.T) {
 
 // An inline RANK field reads its first value.
 func TestRecordRankReadsInlineValue(t *testing.T) {
+	t.Parallel()
 	field := &ontoschema.Field{Name: "rank", Source: "rank", SourceKind: ontoschema.FieldSourceInline, Display: ontoschema.FieldDisplay{Role: ontoschema.FieldDisplayRoleRank}}
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Opportunity": {Fields: []*ontoschema.Field{field}}}}
 	rank, ok := recordRank(schema, noderead.NodeRecord{TypeName: "Opportunity", InlineProps: map[string][]string{"rank": {"2"}}})
@@ -349,6 +357,7 @@ func TestRecordRankReadsInlineValue(t *testing.T) {
 }
 
 func TestRecordRankUsesFirstAuthoredSource(t *testing.T) {
+	t.Parallel()
 	rankRole := ontoschema.FieldDisplay{Role: ontoschema.FieldDisplayRoleRank}
 	frontmatter := &ontoschema.Field{Name: "rank", Source: "rank", SourceAliases: []string{"oldRank"}, Display: rankRole}
 	inline := &ontoschema.Field{Name: "rank", Source: "rank", SourceKind: ontoschema.FieldSourceInline, Display: rankRole}

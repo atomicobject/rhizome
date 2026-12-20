@@ -122,6 +122,7 @@ func renderFileContextParity(t *testing.T, fixture fileContextParityFixture, fil
 }
 
 func TestBuildFileContextText_ParityAcrossTargetShapes(t *testing.T) {
+	t.Parallel()
 	fixture := newFileContextParityFixture(t)
 
 	tests := []struct {
@@ -178,6 +179,7 @@ func TestBuildFileContextText_ParityAcrossTargetShapes(t *testing.T) {
 }
 
 func TestBuildFileContextText_MixedTargetsPreserveRequestOrder(t *testing.T) {
+	t.Parallel()
 	fixture := newFileContextParityFixture(t)
 
 	legacy, indexed := renderFileContextParity(t, fixture, []string{
@@ -201,6 +203,7 @@ func TestBuildFileContextText_MixedTargetsPreserveRequestOrder(t *testing.T) {
 }
 
 func TestBuildFileContextText_ExactDuplicateCodeAndDirectoryTargetsReuseConstructionAndPreserveOutputOrder(t *testing.T) {
+	t.Parallel()
 	fixture := newFileContextParityFixture(t)
 	reader := &boundedNoteReader{}
 
@@ -238,6 +241,7 @@ func TestBuildFileContextText_ExactDuplicateCodeAndDirectoryTargetsReuseConstruc
 }
 
 func TestBuildFileContext_PreservesDistinctCoderefOccurrences(t *testing.T) {
+	t.Parallel()
 	fixture := newFileContextParityFixture(t)
 	refs := []coderefs.CodeRef{
 		{
@@ -284,6 +288,7 @@ func TestBuildFileContext_PreservesDistinctCoderefOccurrences(t *testing.T) {
 }
 
 func TestBuildFileContextText_ForwardsCanceledContextToOntologyProvider(t *testing.T) {
+	t.Parallel()
 	fixture := newFileContextParityFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -302,6 +307,7 @@ func TestBuildFileContextText_ForwardsCanceledContextToOntologyProvider(t *testi
 }
 
 func TestBuildVaultContextText_TargetedFileUsesStandaloneFileContextBody(t *testing.T) {
+	t.Parallel()
 	fixture := newFileContextParityFixture(t)
 	codeRefs := map[string][]coderefs.CodeRef{
 		fixture.codeRel: {

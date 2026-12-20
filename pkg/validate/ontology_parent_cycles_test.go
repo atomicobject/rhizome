@@ -49,6 +49,7 @@ func parentCycleIssuesOf(result CheckResult) []Issue {
 }
 
 func TestOntologyReportsEachParentCycleOnce(t *testing.T) {
+	t.Parallel()
 	result := runOntologyFixture(t, parentCycleFixture(map[string]string{
 		"b": "c", "c": "a", "a": "b", // three-record cycle
 		"d":    "a", // leads into the cycle but is not part of it
@@ -74,6 +75,7 @@ func TestOntologyReportsEachParentCycleOnce(t *testing.T) {
 }
 
 func TestOntologyAcceptsAcyclicParents(t *testing.T) {
+	t.Parallel()
 	result := runOntologyFixture(t, parentCycleFixture(map[string]string{
 		"root": "", "child": "root", "grandchild": "child",
 	}))

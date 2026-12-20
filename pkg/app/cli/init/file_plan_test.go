@@ -123,6 +123,7 @@ const sessionsRef = ".agents/skills/rhizome/references/sessions.md"
 const routerSkill = ".agents/skills/agentic-engineering/SKILL.md"
 
 func TestSyncCreatesEverythingWithoutAsking(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	report := syncForTest(t, root, []string{templateCore, templateAgenticEngineering, templateActionItems}, failUI{t})
 
@@ -143,6 +144,7 @@ func TestSyncCreatesEverythingWithoutAsking(t *testing.T) {
 }
 
 func TestSyncUpdatesUneditedOlderFilesWithoutAsking(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	want := readTestFile(t, root, sessionsRef)
@@ -156,6 +158,7 @@ func TestSyncUpdatesUneditedOlderFilesWithoutAsking(t *testing.T) {
 }
 
 func TestSyncAsksOnceAboutAnEditedSkillAcrossMirrorsAndRemembersKeep(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	templates := []string{templateCore, templateAgenticEngineering}
 	syncForTest(t, root, templates, failUI{t})
@@ -186,6 +189,7 @@ func TestSyncAsksOnceAboutAnEditedSkillAcrossMirrorsAndRemembersKeep(t *testing.
 }
 
 func TestSyncWithoutUIKeepsEditedFilesAndListsThem(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, nil)
 	writeTestFile(t, root, sessionsRef, "my edit\n")
@@ -200,6 +204,7 @@ func TestSyncWithoutUIKeepsEditedFilesAndListsThem(t *testing.T) {
 }
 
 func TestSyncLeavesLocalEditsAloneWhenRhizomeHasNoNewerVersion(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	writeTestFile(t, root, sessionsRef, "my edit\n")
@@ -212,6 +217,7 @@ func TestSyncLeavesLocalEditsAloneWhenRhizomeHasNoNewerVersion(t *testing.T) {
 }
 
 func TestSyncGroupsUnrecordedDifferingFilesIntoOneQuestion(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	simulateUpgradeFromMarkers(t, root)
@@ -235,6 +241,7 @@ func TestSyncGroupsUnrecordedDifferingFilesIntoOneQuestion(t *testing.T) {
 }
 
 func TestSyncUpdatesUnrecordedManagedBlocksWithoutAsking(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFile(t, root, "AGENTS.md", "# Team rules\n\n"+buildManagedRhizomeBlock("older guidance")+"\n")
 
@@ -247,6 +254,7 @@ func TestSyncUpdatesUnrecordedManagedBlocksWithoutAsking(t *testing.T) {
 }
 
 func TestSyncFoldsLegacySkillMarkersIntoTheRecord(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	simulateUpgradeFromMarkers(t, root)
@@ -267,6 +275,7 @@ func TestSyncFoldsLegacySkillMarkersIntoTheRecord(t *testing.T) {
 }
 
 func TestSyncRemovesDroppedSkillFilesOnlyWhenUnedited(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	dropped := ".agents/skills/rhizome/references/dropped.md"
@@ -285,6 +294,7 @@ func TestSyncRemovesDroppedSkillFilesOnlyWhenUnedited(t *testing.T) {
 }
 
 func TestSyncRemovesDroppedModuleFilesOnlyWhenUnedited(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	templates := []string{templateCore, "ao-kb"}
 	syncForTest(t, root, templates, failUI{t})
@@ -309,6 +319,7 @@ func TestSyncRemovesDroppedModuleFilesOnlyWhenUnedited(t *testing.T) {
 }
 
 func TestSyncRemovesAWorkflowThatIsTurnedOff(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, []string{templateCore, templateAgenticEngineering, templateActionItems}, failUI{t})
 	require.DirExists(t, filepath.Join(root, ".agents", "skills", "action-items"))
@@ -329,6 +340,7 @@ func TestSyncRemovesAWorkflowThatIsTurnedOff(t *testing.T) {
 }
 
 func TestSyncRefusesToOverwriteAUserRhizomeSkill(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFile(t, root, ".agents/skills/rhizome/SKILL.md", "my own skill\n")
 
@@ -342,6 +354,7 @@ func TestSyncRefusesToOverwriteAUserRhizomeSkill(t *testing.T) {
 }
 
 func TestStarterDocsAreCreatedButNotRefreshedUnlessRequested(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	templates := []string{templateCore, templateAgenticEngineering}
 	syncForTest(t, root, templates, failUI{t})
@@ -364,12 +377,14 @@ func TestStarterDocsAreCreatedButNotRefreshedUnlessRequested(t *testing.T) {
 }
 
 func TestContentFingerprintIgnoresLineEndings(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, contentFingerprint([]byte("a\nb\n")), contentFingerprint([]byte("a\r\nb\r\n")))
 	require.Equal(t, contentFingerprint([]byte("a\nb")), contentFingerprint([]byte("a\nb\n\n")))
 	require.NotEqual(t, contentFingerprint([]byte("a\nb\n")), contentFingerprint([]byte("a\nc\n")))
 }
 
 func TestGeneratedFilesRecordIsSortedAndUnreadableRecordsAreEmpty(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFile(t, root, "b.md", "b\n")
 	writeTestFile(t, root, "a.md", "a\n")
@@ -391,6 +406,7 @@ func TestGeneratedFilesRecordIsSortedAndUnreadableRecordsAreEmpty(t *testing.T) 
 }
 
 func TestStarterValidationSelector(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, "all", starterValidationSelector([]string{".rhizome/ontology/core.graphql", ".rhizome/views/a.yaml"}))
 	require.Equal(t, "query-recipes", starterValidationSelector([]string{".rhizome/query-recipes/core.yaml", "AGENTS.md"}))
 	require.Equal(t, "ontology", starterValidationSelector([]string{".rhizome/modules/core/ontology/core.graphql", ".rhizome/modules/compounding/scripts/hook.mjs"}))
@@ -399,6 +415,7 @@ func TestStarterValidationSelector(t *testing.T) {
 }
 
 func TestSyncCleansUpRetiredSkillsWithoutAsking(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFile(t, root, ".agents/skills/rhizome-onboard/SKILL.md", "retired core skill\n")
 	writeTestFile(t, root, ".agents/skills/rhizome-onboard/.rhizome-managed", "managed-by: rzm init\n")
@@ -418,6 +435,7 @@ func TestSyncCleansUpRetiredSkillsWithoutAsking(t *testing.T) {
 	require.Empty(t, report.Kept)
 }
 func TestSyncAsksAboutUnknownUpdatesAndRemovalsSeparately(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	simulateUpgradeFromMarkers(t, root)
@@ -439,6 +457,7 @@ func TestSyncAsksAboutUnknownUpdatesAndRemovalsSeparately(t *testing.T) {
 	syncForTest(t, root, nil, failUI{t})
 }
 func TestSyncKeepsAnEditedBlockOfAStarterThatWasTurnedOff(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	templates := []string{templateCore, templateAgenticEngineering, templateActionItems}
 	syncForTest(t, root, templates, failUI{t})
@@ -456,6 +475,7 @@ func TestSyncKeepsAnEditedBlockOfAStarterThatWasTurnedOff(t *testing.T) {
 }
 
 func TestCleanCloneWithoutRecordAcceptsTheCurrentRhizomeSkill(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	require.NoError(t, os.Remove(generatedFilesPath(root)))
@@ -474,6 +494,7 @@ func simulateUpgradeFromMarkers(t *testing.T, root string) {
 }
 
 func TestUnreadableRecordDoesNotBlockSetup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, nil)
 	writeTestFile(t, root, ".rhizome/generated-files.yml", "<<<<<<< HEAD\nwritten: [\n")
@@ -487,6 +508,7 @@ func TestUnreadableRecordDoesNotBlockSetup(t *testing.T) {
 }
 
 func TestSyncLeavesAnUnlinkedWorkflowInPlace(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, []string{templateCore, templateAgenticEngineering}, failUI{t})
 	writeTestFile(t, root, routerSkill, "Our own version now.\n")
@@ -509,6 +531,7 @@ func TestSyncLeavesAnUnlinkedWorkflowInPlace(t *testing.T) {
 }
 
 func TestSyncWritesALinkedClaudeMdOnceAndKeepsTheAgentsMdEdit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	require.NoError(t, os.Remove(filepath.Join(root, "CLAUDE.md")))
@@ -538,6 +561,7 @@ func TestSyncWritesALinkedClaudeMdOnceAndKeepsTheAgentsMdEdit(t *testing.T) {
 }
 
 func TestSyncPreservesUnownedCustomViewsAndUnrecordedNotesInRetiredSkills(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// First run must not delete a handwritten skill that shares a retired
 	// non-rhizome-* name such as custom-views.
@@ -581,6 +605,7 @@ func TestSyncPreservesUnownedCustomViewsAndUnrecordedNotesInRetiredSkills(t *tes
 }
 
 func TestSyncEjectPreservesFormerStandaloneStarterSkills(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, []string{templateCore, templateAgenticEngineering}, failUI{t})
 
@@ -613,6 +638,7 @@ func TestSyncEjectPreservesFormerStandaloneStarterSkills(t *testing.T) {
 }
 
 func TestSyncMarkerBasedRetiredSkillPreservesTeamFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	refBytes := []byte("shipped kit api\n")
 	sum := sha256.Sum256(refBytes)
@@ -657,6 +683,7 @@ func TestSyncMarkerBasedRetiredSkillPreservesTeamFiles(t *testing.T) {
 }
 
 func TestSyncKeepingEditedRetiredSkillKeepsItsReferences(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 
@@ -700,6 +727,7 @@ func TestSyncKeepingEditedRetiredSkillKeepsItsReferences(t *testing.T) {
 }
 
 func TestSyncKeepingEditedRetiredSkillSuppressesEditedReferenceDecision(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 
@@ -737,6 +765,7 @@ func TestSyncKeepingEditedRetiredSkillSuppressesEditedReferenceDecision(t *testi
 }
 
 func TestSyncTakingEditedRetiredSkillReportsRemainingEditedReferenceDecision(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 
@@ -774,6 +803,7 @@ func TestSyncTakingEditedRetiredSkillReportsRemainingEditedReferenceDecision(t *
 }
 
 func TestRerunNextStepsLegacyAssessmentHint(t *testing.T) {
+	t.Parallel()
 	report := syncReport{
 		Removed: []string{".agents/skills/legacy-codebase-assessor/SKILL.md"},
 	}

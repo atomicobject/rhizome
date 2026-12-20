@@ -88,11 +88,9 @@ function mark({ element, range }: { element: HTMLElement; range?: Range }) {
   unmark = clear;
 }
 
-// A page is ready to search once nothing has changed on it for this long and
-// nothing is loading, or after the limit.
-const QUIET_MS = 250;
-
-const LIMIT_MS = 6000;
+// A page is ready to search once nothing has changed on it for `quietMs` and
+// nothing is loading, or after `limitMs`. Tests shorten the waits.
+export const settleTiming = { quietMs: 250, pollMs: 100, limitMs: 6000 };
 
 /** An undefined match waits for its requested reading surface to mount. */
 function whenSettled(find: () => Found | undefined, queryClient: QueryClient, live: () => boolean) {
@@ -113,9 +111,9 @@ function whenSettled(find: () => Found | undefined, queryClient: QueryClient, li
         return;
       }
 
-      const expired = now - started >= LIMIT_MS;
+      const expired = now - started >= settleTiming.limitMs;
 
-      if (expired || (now - changed >= QUIET_MS && !queryClient.isFetching())) {
+      if (expired || (now - changed >= settleTiming.quietMs && !queryClient.isFetching())) {
         const found = find();
 
         if (found || expired) {
@@ -126,10 +124,10 @@ function whenSettled(find: () => Found | undefined, queryClient: QueryClient, li
         }
       }
 
-      window.setTimeout(check, 100);
+      window.setTimeout(check, settleTiming.pollMs);
     };
 
-    window.setTimeout(check, QUIET_MS);
+    window.setTimeout(check, settleTiming.quietMs);
   });
 }
 

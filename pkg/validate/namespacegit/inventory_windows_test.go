@@ -10,6 +10,7 @@ import (
 )
 
 func TestWindowsInventoryRefreshesCachedDirectoryMetadata(t *testing.T) {
+	t.Parallel()
 	root := canonicalTemp(t)
 	dir := filepath.Join(root, "directory")
 	require.NoError(t, os.Mkdir(dir, 0o700))

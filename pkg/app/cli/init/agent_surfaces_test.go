@@ -13,6 +13,7 @@ import (
 )
 
 func TestEnsureDirExists_BasicDirectory(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	newDir := filepath.Join(tmpDir, "foo", "bar")
 
@@ -25,6 +26,7 @@ func TestEnsureDirExists_BasicDirectory(t *testing.T) {
 }
 
 func TestEnsureDirExists_AlreadyExists(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	newDir := filepath.Join(tmpDir, "existing")
 	require.NoError(t, os.Mkdir(newDir, 0o755))
@@ -34,6 +36,7 @@ func TestEnsureDirExists_AlreadyExists(t *testing.T) {
 }
 
 func TestEnsureDirExists_FileBlocksDirectory(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	filePath := filepath.Join(tmpDir, "blocker")
 	require.NoError(t, os.WriteFile(filePath, []byte("x"), 0o644))
@@ -44,6 +47,7 @@ func TestEnsureDirExists_FileBlocksDirectory(t *testing.T) {
 }
 
 func TestRenderAgentHarnessDocPreservesEjectedTemplateBlock(t *testing.T) {
+	t.Parallel()
 	existing := strings.Join([]string{
 		"# Repository Guidelines",
 		"",
@@ -68,6 +72,7 @@ func TestRenderAgentHarnessDocPreservesEjectedTemplateBlock(t *testing.T) {
 }
 
 func TestEnsureDirExists_FileBlocksParent(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	filePath := filepath.Join(tmpDir, "blocker")
 	require.NoError(t, os.WriteFile(filePath, []byte("x"), 0o644))
@@ -82,6 +87,7 @@ func TestEnsureDirExists_FileBlocksParent(t *testing.T) {
 }
 
 func TestEnsureDirExists_SymlinkToValidDirectory(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// Create target directory
@@ -98,6 +104,7 @@ func TestEnsureDirExists_SymlinkToValidDirectory(t *testing.T) {
 }
 
 func TestEnsureDirExists_SymlinkToValidDirectory_CreateSubdir(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// Create target directory
@@ -120,6 +127,7 @@ func TestEnsureDirExists_SymlinkToValidDirectory_CreateSubdir(t *testing.T) {
 }
 
 func TestEnsureDirExists_BrokenSymlink(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// Create symlink to non-existent target (like a container volume mount)
@@ -134,6 +142,7 @@ func TestEnsureDirExists_BrokenSymlink(t *testing.T) {
 }
 
 func TestEnsureDirExists_BrokenSymlink_CreateSubdir(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// Create symlink to non-existent target (like a container volume mount)
@@ -153,6 +162,7 @@ func TestEnsureDirExists_BrokenSymlink_CreateSubdir(t *testing.T) {
 }
 
 func TestEnsureDirExists_SymlinkToFile(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// Create a file
@@ -170,6 +180,7 @@ func TestEnsureDirExists_SymlinkToFile(t *testing.T) {
 }
 
 func TestEnsureDirExists_ParentSymlinkToFile(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// Create a file
@@ -191,6 +202,7 @@ func TestEnsureDirExists_ParentSymlinkToFile(t *testing.T) {
 }
 
 func TestSkippablePathError_IsDetectable(t *testing.T) {
+	t.Parallel()
 	err := &SkippablePathError{Path: "/foo", Message: "test error"}
 	assert.True(t, IsSkippablePathError(err))
 	assert.False(t, IsSkippablePathError(fmt.Errorf("regular error")))
@@ -198,6 +210,7 @@ func TestSkippablePathError_IsDetectable(t *testing.T) {
 }
 
 func TestApplyAgentSurfaces_CoreSkillReferencesAreInstalledDirectly(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	harnesses := AgentHarnesses{HasCodex: true, HasAgentSkills: true}
 
@@ -227,6 +240,7 @@ func TestApplyAgentSurfaces_CoreSkillReferencesAreInstalledDirectly(t *testing.T
 }
 
 func TestApplyAgentSurfaces_InstallsSkillAuthoringReference(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	harnesses := AgentHarnesses{HasCodex: true, HasAgentSkills: true}
 
@@ -249,6 +263,7 @@ func TestApplyAgentSurfaces_InstallsSkillAuthoringReference(t *testing.T) {
 }
 
 func TestApplyAgentSurfaces_PlanAndImplementSkillsPreferLiveSurfaceGating(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	harnesses := AgentHarnesses{HasAgentSkills: true}
 
@@ -277,6 +292,7 @@ func TestApplyAgentSurfaces_PlanAndImplementSkillsPreferLiveSurfaceGating(t *tes
 }
 
 func TestApplyAgentSurfaces_CoreSkillRoutesStructuredMarkdownAndOntologyAuthoringSeparately(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	harnesses := AgentHarnesses{HasCodex: true, HasAgentSkills: true}
 
@@ -303,6 +319,7 @@ func TestApplyAgentSurfaces_CoreSkillRoutesStructuredMarkdownAndOntologyAuthorin
 }
 
 func TestApplyAgentSurfaces_CoreSkillDocumentsIndexedRichStartSemantics(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	harnesses := AgentHarnesses{HasCodex: true, HasAgentSkills: true}
 
@@ -316,6 +333,7 @@ func TestApplyAgentSurfaces_CoreSkillDocumentsIndexedRichStartSemantics(t *testi
 }
 
 func TestApplyAgentSurfaces_SkillDescriptionsCoverOntologyDrivenWorkflows(t *testing.T) {
+	t.Parallel()
 	markdownRoot := t.TempDir()
 	markdownHarnesses := AgentHarnesses{HasCodex: true, HasAgentSkills: true}
 
@@ -352,6 +370,7 @@ func TestApplyAgentSurfaces_SkillDescriptionsCoverOntologyDrivenWorkflows(t *tes
 }
 
 func TestApplyAgentSurfaces_CoreSkillExplainsDocumentationBindings(t *testing.T) {
+	t.Parallel()
 	markdownRoot := t.TempDir()
 	markdownHarnesses := AgentHarnesses{HasCodex: true, HasAgentSkills: true}
 
@@ -371,6 +390,7 @@ func TestApplyAgentSurfaces_CoreSkillExplainsDocumentationBindings(t *testing.T)
 }
 
 func TestApplyAgentSurfaces_SkipsAllFilesWhenAgentsDisabled(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	updated, err := applyAgentSurfacesForTest(root, AgentHarnesses{}, "test", nil, AgentSurfaceOptions{})
@@ -381,6 +401,7 @@ func TestApplyAgentSurfaces_SkipsAllFilesWhenAgentsDisabled(t *testing.T) {
 }
 
 func TestApplyAgentSurfaces_KeepsOpenAgentAndClaudeSkillsInSync(t *testing.T) {
+	t.Parallel()
 	base, err := loadSkillTemplates()
 	require.NoError(t, err)
 	require.NotEmpty(t, base)
@@ -456,6 +477,7 @@ func TestApplyAgentSurfaces_KeepsOpenAgentAndClaudeSkillsInSync(t *testing.T) {
 }
 
 func TestApplyAgentSurfaces_CommandCountMatchesTemplates(t *testing.T) {
+	t.Parallel()
 	// Load command templates to get expected count. It is valid for a bundle to
 	// expose skills directly without slash-command wrappers.
 	templates, err := loadCommandTemplates()
@@ -492,6 +514,7 @@ func TestApplyAgentSurfaces_CommandCountMatchesTemplates(t *testing.T) {
 }
 
 func TestApplyAgentSurfaces_UsesCLIWorkflowsInGeneratedDocs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	harnesses := AgentHarnesses{HasAgents: true, HasClaude: true, HasCursor: true, HasCodex: true, HasAgentSkills: true}
 	cfg := repoconfig.LocalConfig{Code: repoconfig.LocalCodeConfig{Enabled: true}}
@@ -552,6 +575,7 @@ func TestApplyAgentSurfaces_UsesCLIWorkflowsInGeneratedDocs(t *testing.T) {
 }
 
 func TestRenderAgentHarnessDocKeepsCoreBlockPositionWhenTemplateBlocksArePreserved(t *testing.T) {
+	t.Parallel()
 	existing := strings.Join([]string{
 		"# Repo",
 		"",
@@ -582,6 +606,7 @@ func TestRenderAgentHarnessDocKeepsCoreBlockPositionWhenTemplateBlocksArePreserv
 // A marker counts as a fence only on its own line, and a BEGIN with no END
 // stops init before it writes anything instead of dropping the text after it.
 func TestManagedFencesNeverTruncateUserProse(t *testing.T) {
+	t.Parallel()
 	begin := managedTemplateBlockStartPrefix + templateActionItems + managedTemplateBlockSuffix
 	cases := []struct {
 		name, existing, wantErr string
@@ -625,6 +650,7 @@ func TestManagedFencesNeverTruncateUserProse(t *testing.T) {
 }
 
 func TestRenderRepoConfigCompact(t *testing.T) {
+	t.Parallel()
 	defaultCfg := repoconfig.LocalConfig{
 		Code: repoconfig.LocalCodeConfig{
 			Enabled:           true,

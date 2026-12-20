@@ -12,8 +12,10 @@ import (
 )
 
 func TestDerivedWorkSurvivesRestartAndRequiresStructuralActivation(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "db.sqlite")
+	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	s, err := Open(dbPath)
 	require.NoError(t, err)
 	defer s.Close()
@@ -37,6 +39,8 @@ func TestDerivedWorkSurvivesRestartAndRequiresStructuralActivation(t *testing.T)
 }
 
 func TestDerivedWorkOldCompletionAndFailureCannotTouchNewerGeneration(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s := newOwnershipTransitionStore(t)
 	scope := anchors.DerivedScope{Kind: anchors.DerivedCode, Path: "src/a.go"}
@@ -60,6 +64,8 @@ func TestDerivedWorkOldCompletionAndFailureCannotTouchNewerGeneration(t *testing
 }
 
 func TestDerivedGlobalInvalidationFencesInflightPathWork(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s := newOwnershipTransitionStore(t)
 	old, err := s.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedOntology, Path: "notes/a.md"}})
@@ -88,6 +94,8 @@ func TestDerivedGlobalInvalidationFencesInflightPathWork(t *testing.T) {
 }
 
 func TestDerivedPathEditFencesGlobalAndUnreadyWork(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s := newOwnershipTransitionStore(t)
 	global, err := s.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedOntology}})
@@ -105,6 +113,8 @@ func TestDerivedPathEditFencesGlobalAndUnreadyWork(t *testing.T) {
 }
 
 func TestDerivedUnrelatedPathKeepsInflightResultCurrent(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s := newOwnershipTransitionStore(t)
 	first, err := s.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedOntology, Path: "notes/a.md"}})
@@ -119,6 +129,8 @@ func TestDerivedUnrelatedPathKeepsInflightResultCurrent(t *testing.T) {
 }
 
 func TestHasDerivedWorkIncludesUnreadyAndDelayedRecovery(t *testing.T) {
+	t.Parallel()
+
 	s := newOwnershipTransitionStore(t)
 	ctx := t.Context()
 	pending, err := s.HasDerivedWork(ctx, anchors.DerivedGraph)
@@ -144,6 +156,8 @@ func TestHasDerivedWorkIncludesUnreadyAndDelayedRecovery(t *testing.T) {
 }
 
 func TestDerivedCodeWitnessIncludesDocLinkLabelsWithoutSourceChanges(t *testing.T) {
+	t.Parallel()
+
 	s := newOwnershipTransitionStore(t)
 	ctx := t.Context()
 	scope := anchors.DerivedScope{Kind: anchors.DerivedCode, Path: "pkg/code.go"}
@@ -159,6 +173,8 @@ func TestDerivedCodeWitnessIncludesDocLinkLabelsWithoutSourceChanges(t *testing.
 }
 
 func TestDerivedV70UpgradePreservesNotesAndVectorsAndRecoversDebt(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "upgrade.db")
 	s, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 70)
@@ -192,6 +208,8 @@ func TestDerivedV70UpgradePreservesNotesAndVectorsAndRecoversDebt(t *testing.T) 
 }
 
 func TestDerivedGraphWitnessIncludesPersistedCodeToNoteEdges(t *testing.T) {
+	t.Parallel()
+
 	s := newOwnershipTransitionStore(t)
 	ctx := t.Context()
 	scope := anchors.DerivedScope{Kind: anchors.DerivedGraph}

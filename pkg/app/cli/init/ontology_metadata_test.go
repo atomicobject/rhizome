@@ -9,6 +9,7 @@ import (
 )
 
 func TestAgenticEngineeringSchemaExposesLifecycleMetadata(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
 	schema, err := ontoschema.LoadSchema(root)

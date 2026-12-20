@@ -13,6 +13,10 @@
 # stopping every copy, not only the one at the install path.
 
 APP_QUIT_SECONDS="${APP_QUIT_SECONDS:-10}"
+# Whole seconds stop_app waits after SIGTERM before SIGKILL.
+APP_TERM_SECONDS="${APP_TERM_SECONDS:-5}"
+# 0.2-second checks verify_app makes before it gives up.
+APP_VERIFY_POLLS="${APP_VERIFY_POLLS:-50}"
 APP_OS="${APP_OS:-$(uname -s)}"
 
 app_label() {
@@ -194,7 +198,8 @@ quit_launched() {
 }
 
 # Quits every running copy and returns once they have all exited. Copies that
-# do not quit within APP_QUIT_SECONDS get SIGTERM, then SIGKILL.
+# do not quit within APP_QUIT_SECONDS get SIGTERM, then after APP_TERM_SECONDS
+# SIGKILL.
 stop_app() {
   local bundle_id="$1" bundle="$2" name pids
   name="$(app_label "$bundle")"
@@ -216,7 +221,7 @@ stop_app() {
   # shellcheck disable=SC2086
   kill -TERM $pids 2>/dev/null || true
   # shellcheck disable=SC2086
-  wait_exited 5 $pids && return 0
+  wait_exited "$APP_TERM_SECONDS" $pids && return 0
 
   # shellcheck disable=SC2086
   echo "$name did not stop; killing" $pids >&2
@@ -235,7 +240,7 @@ verify_app() {
   local bundle_id="$1" bundle="$2" name dir launched holders
   name="$(app_label "$bundle")"
   dir="$(app_exec_dir "$bundle")"
-  for _ in $(seq 1 50); do
+  for _ in $(seq 1 "$APP_VERIFY_POLLS"); do
     sleep 0.2
     launched="$(launched_pids "$bundle_id")"
     holders="$(instance_holders "$bundle_id")"

@@ -11,6 +11,7 @@ import (
 )
 
 func TestDiscovery(t *testing.T) {
+	t.Parallel()
 	b := hosted.Binding{InstallationID: 7, OwnerID: 8, RepoID: 9, Branch: "release/test"}
 	f, err := fixture.New(b, "")
 	if err != nil {

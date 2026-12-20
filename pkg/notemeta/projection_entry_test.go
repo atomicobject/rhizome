@@ -12,6 +12,7 @@ import (
 )
 
 func TestProjectionEntryFromPreservesProviderFactsWithoutParsing(t *testing.T) {
+	t.Parallel()
 	content := "[Target]"
 	source := projectionTestSource(t, "notes/Decision.MD", content)
 	timestamp, err := time.Parse(time.RFC3339Nano, "2026-08-03T09:10:11.123456789-04:00")
@@ -72,6 +73,7 @@ func TestProjectionEntryFromPreservesProviderFactsWithoutParsing(t *testing.T) {
 }
 
 func TestProjectionEntryFromFatalKeepsStableFallbackIdentity(t *testing.T) {
+	t.Parallel()
 	source := projectionTestSource(t, "notes/fatal.md", "content")
 	projection, err := noteformat.NewProjectionWithFacts(
 		"provider-v1", "projection-v1", noteformat.ProjectionStatusFatal,
@@ -91,6 +93,7 @@ func TestProjectionEntryFromFatalKeepsStableFallbackIdentity(t *testing.T) {
 }
 
 func TestMetadataValueRowsPreserveCanonicalScalarKindsAndLists(t *testing.T) {
+	t.Parallel()
 	timestamp, err := time.Parse(time.RFC3339Nano, "2026-08-03T09:10:11.123456789-04:00")
 	require.NoError(t, err)
 	cases := []struct {

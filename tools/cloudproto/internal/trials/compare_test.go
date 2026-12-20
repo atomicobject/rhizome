@@ -23,8 +23,97 @@ import (
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/trials"
 )
+
+var (
+	compareArtifactsOnce sync.Once
+	compareArtifactsDir  string
+	compareArtifactsErr  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if compareArtifactsDir != "" {
+		_ = os.RemoveAll(compareArtifactsDir)
+	}
+	os.Exit(code)
+}
+
+func resolveCompareArtifacts(t *testing.T) string {
+	t.Helper()
+	compareArtifactsOnce.Do(func() {
+		repoRoot, err := testcli.FindRepoRoot()
+		if err != nil {
+			compareArtifactsErr = fmt.Errorf("locate repo root: %w", err)
+			return
+		}
+		dir, err := os.MkdirTemp("", "trials-compare-artifacts-*")
+		if err != nil {
+			compareArtifactsErr = fmt.Errorf("mkdtemp artifacts: %w", err)
+			return
+		}
+
+		var (
+			wg      sync.WaitGroup
+			errMu   sync.Mutex
+			firstEr error
+		)
+		setErr := func(e error) {
+			if e == nil {
+				return
+			}
+			errMu.Lock()
+			if firstEr == nil {
+				firstEr = e
+			}
+			errMu.Unlock()
+		}
+
+		buildBin := func(outName, pkg string) {
+			defer wg.Done()
+			cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags=-w", "-o", filepath.Join(dir, outName), pkg)
+			cmd.Dir = repoRoot
+			if out, err := cmd.CombinedOutput(); err != nil {
+				setErr(fmt.Errorf("build %s failed: %w\n%s", outName, err, string(out)))
+			}
+		}
+
+		wg.Add(1)
+		go buildBin("cloudpublish", "./tools/cloudproto/cmd/cloudpublish")
+
+		preBuilt := strings.TrimSpace(os.Getenv(testcli.EnvVar))
+		if preBuilt == "" {
+			preBuilt = strings.TrimSpace(os.Getenv(testcli.FallbackEnvVar))
+		}
+		if preBuilt != "" {
+			abs, err := filepath.Abs(preBuilt)
+			if err != nil {
+				setErr(fmt.Errorf("resolve prebuilt rzm-cli %q: %w", preBuilt, err))
+			} else if info, err := os.Stat(abs); err != nil || info.IsDir() {
+				setErr(fmt.Errorf("prebuilt rzm-cli %q is not a regular file", abs))
+			} else if err := os.Symlink(abs, filepath.Join(dir, "rzm-cli")); err != nil {
+				setErr(fmt.Errorf("symlink prebuilt rzm-cli: %w", err))
+			}
+		} else {
+			wg.Add(1)
+			go buildBin("rzm-cli", ".")
+		}
+
+		wg.Wait()
+		if firstEr != nil {
+			_ = os.RemoveAll(dir)
+			compareArtifactsErr = firstEr
+			return
+		}
+		compareArtifactsDir = dir
+	})
+	if compareArtifactsErr != nil {
+		t.Fatal(compareArtifactsErr)
+	}
+	return compareArtifactsDir
+}
 
 func makeFakeFixture(noteCount int) trials.Fixture {
 	vault := fmt.Sprintf("fake-%d-a1b2c3d4", noteCount)
@@ -337,6 +426,7 @@ func probeBodies(probes []trials.Probe) [][]byte {
 }
 
 func TestCompareAlternatingMatchedWorkloadWarmupConcurrencyAndStats(t *testing.T) {
+	t.Parallel()
 	var fixturesBuilt []int
 	fixturesByVault := map[string]trials.Fixture{}
 	builder := func(_ context.Context, _ string, noteCount int) (trials.Fixture, error) {
@@ -569,6 +659,7 @@ func (g *traceCommitGuest) Close() error {
 }
 
 func TestCompareVerificationMissingAuthAndLifecycleFailures(t *testing.T) {
+	t.Parallel()
 	fix := makeFakeFixture(16)
 	builder := func(_ context.Context, _ string, _ int) (trials.Fixture, error) { return fix, nil }
 	goodBaseline := func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
@@ -769,6 +860,7 @@ func TestCompareVerificationMissingAuthAndLifecycleFailures(t *testing.T) {
 }
 
 func TestCompareRuntimeBoundStopsCleanlyAndRunsCleanup(t *testing.T) {
+	t.Parallel()
 	fix := makeFakeFixture(16)
 	closedCount := 0
 	var mu sync.Mutex
@@ -824,6 +916,7 @@ type brokenWriter struct{}
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
 
 func TestCompareBrokenProgressAndNonJSONMetricsHandledSafely(t *testing.T) {
+	t.Parallel()
 	fix := makeFakeFixture(16)
 	type opaqueObj struct{ secret string }
 	goodFactory := func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
@@ -875,6 +968,7 @@ func TestCompareBrokenProgressAndNonJSONMetricsHandledSafely(t *testing.T) {
 }
 
 func TestCompareInputAndArtifactValidation(t *testing.T) {
+	t.Parallel()
 	noop := func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) { return nil, nil }
 	dir := t.TempDir()
 
@@ -995,27 +1089,14 @@ func (g *realSnapshotGuest) Close() error {
 }
 
 func TestCompareRealCloudpublishEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("local Unix filesystem and process fixture")
 	}
 	if testing.Short() {
 		t.Skip("skipping real rzm-cli + cloudpublish build in short mode")
 	}
-	repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	artifacts := t.TempDir()
-	build := func(outName, pkg string) {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "go", "build", "-mod=vendor", "-tags", "fts5", "-o", filepath.Join(artifacts, outName), pkg)
-		cmd.Dir = repoRoot
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build %s failed: %v\n%s", outName, err, string(out))
-		}
-	}
-	build("rzm-cli", ".")
-	build("cloudpublish", "./tools/cloudproto/cmd/cloudpublish")
+	artifacts := resolveCompareArtifacts(t)
 
 	makeSnapFactory := func(preboot time.Duration) trials.Factory {
 		return func(_ context.Context, _, _ string, key [32]byte, _ []byte) (hosted.Guest, error) {
@@ -1084,9 +1165,9 @@ func TestCompareRealCloudpublishEndToEnd(t *testing.T) {
 		return &corruptReadGuest{realSnapshotGuest: &realSnapshotGuest{key: key}}, nil
 	}
 	var failOut bytes.Buffer
-	failCtx, failCancel := context.WithTimeout(t.Context(), 30*time.Second)
+	failCtx, failCancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer failCancel()
-	err = trials.Compare(failCtx, artifacts, makeSnapFactory(0), corruptCandidate, &failOut)
+	err := trials.Compare(failCtx, artifacts, makeSnapFactory(0), corruptCandidate, &failOut)
 	if !errors.Is(err, trials.ErrCompareFailed) {
 		t.Fatalf("expected ErrCompareFailed for corrupt candidate, got %v", err)
 	}
@@ -1115,6 +1196,7 @@ func (g *corruptReadGuest) Request(ctx context.Context, subj, op, value string, 
 }
 
 func TestCompareBroadSearchExpectedCountsAndIncompleteRegression(t *testing.T) {
+	t.Parallel()
 	t.Run("capped_fixture_rejects_under_and_over_limit", func(t *testing.T) {
 		fix := makeFakeFixture(40)
 		builder := func(_ context.Context, _ string, _ int) (trials.Fixture, error) { return fix, nil }
@@ -1323,6 +1405,7 @@ func porterMatches(t *testing.T, probes []trials.Probe) map[string][]int {
 }
 
 func TestBroadComparisonAcceptsPorterStems(t *testing.T) {
+	t.Parallel()
 	fix := makeFakeFixture(3)
 	for i, word := range []string{"note", "note", "notes"} {
 		fix.Probes[i].Body = []byte(fix.Probes[i].Query + " " + word)

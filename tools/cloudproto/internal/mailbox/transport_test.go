@@ -273,6 +273,7 @@ func (r *runningRelay) stopAndWait(t *testing.T) (error, string) {
 }
 
 func TestMailboxPublishDedupAndValidation(t *testing.T) {
+	t.Parallel()
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {
 		t.Fatal(err)
@@ -313,6 +314,7 @@ func TestMailboxPublishDedupAndValidation(t *testing.T) {
 }
 
 func TestStrictMockS3IAMPolicyEnforcement(t *testing.T) {
+	t.Parallel()
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {
 		t.Fatal(err)
@@ -371,6 +373,7 @@ func TestStrictMockS3IAMPolicyEnforcement(t *testing.T) {
 }
 
 func TestMailboxEndToEndChildModeSnapshotSubstitutionIsolationAndMetrics(t *testing.T) {
+	t.Parallel()
 	relayBin, guestBin := buildTestRelayAndFakeGuest(t)
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {
@@ -475,6 +478,7 @@ func TestMailboxEndToEndChildModeSnapshotSubstitutionIsolationAndMetrics(t *test
 }
 
 func TestMailboxEndToEndDirectUnixSocketMode(t *testing.T) {
+	t.Parallel()
 	relayBin, _ := buildTestRelayAndFakeGuest(t)
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {
@@ -555,6 +559,7 @@ func TestMailboxEndToEndDirectUnixSocketMode(t *testing.T) {
 }
 
 func TestMailboxRestartAntiReplayAndConcurrentSerialExchange(t *testing.T) {
+	t.Parallel()
 	relayBin, guestBin := buildTestRelayAndFakeGuest(t)
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {
@@ -629,6 +634,7 @@ func TestMailboxRestartAntiReplayAndConcurrentSerialExchange(t *testing.T) {
 }
 
 func TestMailboxFailClosedHostileEnvelopesBudgetsAuthAndCorruption(t *testing.T) {
+	t.Parallel()
 	relayBin, guestBin := buildTestRelayAndFakeGuest(t)
 	mock, err := NewStrictMockS3(MockBucket, testVault)
 	if err != nil {

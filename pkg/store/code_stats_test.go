@@ -119,6 +119,8 @@ func seedTestDB(t *testing.T) *sql.DB {
 }
 
 func TestCodeStatsContract(t *testing.T) {
+	t.Parallel()
+
 	db := seedTestDB(t)
 	stats := &CodeStats{
 		Languages:                map[string]LanguageCounts{},
@@ -195,6 +197,8 @@ func TestCodeStatsContract(t *testing.T) {
 }
 
 func TestCodeStatsExcludeCatalogFilter(t *testing.T) {
+	t.Parallel()
+
 	db := seedTestDB(t)
 
 	excludeSet := map[string]bool{"empty": true}

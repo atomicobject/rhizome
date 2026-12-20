@@ -9,6 +9,7 @@ import (
 )
 
 func TestPathTailIndex_UniqueAndAmbiguous(t *testing.T) {
+	t.Parallel()
 	idx := NewPathTailIndex(5)
 	a := filepath.Join(t.TempDir(), "apps", "web", "src", "components", "Button.tsx")
 	b := filepath.Join(t.TempDir(), "apps", "admin", "src", "components", "Button.tsx")
@@ -39,6 +40,7 @@ func TestPathTailIndex_UniqueAndAmbiguous(t *testing.T) {
 }
 
 func TestPathTailIndex_ExtensionFiltering(t *testing.T) {
+	t.Parallel()
 	idx := NewPathTailIndex(3)
 	a := filepath.Join(t.TempDir(), "src", "util", "index.ts")
 	b := filepath.Join(t.TempDir(), "src", "util", "index.js")

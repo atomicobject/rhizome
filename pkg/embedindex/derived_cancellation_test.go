@@ -15,6 +15,7 @@ import (
 )
 
 func TestDerivedCancellationCachesInFlightVectorsAndSkipsQueuedTexts(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"notes", "code", "ontology"} {
 		for _, route := range []string{"direct", "shared"} {
 			t.Run(kind+"/"+route, func(t *testing.T) {

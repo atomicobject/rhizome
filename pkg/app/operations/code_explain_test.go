@@ -10,6 +10,7 @@ import (
 )
 
 func TestClassifyCodeExplainInputs(t *testing.T) {
+	t.Parallel()
 	runtime, err := builtin.NewRuntime()
 	require.NoError(t, err)
 
@@ -76,6 +77,7 @@ func TestClassifyCodeExplainInputs(t *testing.T) {
 }
 
 func TestClassifyCodeExplainInputsRejectsPathOutsideVault(t *testing.T) {
+	t.Parallel()
 	runtime, err := builtin.NewRuntime()
 	require.NoError(t, err)
 

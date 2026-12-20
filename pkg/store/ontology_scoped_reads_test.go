@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"github.com/stretchr/testify/require"
-	"path/filepath"
 	"testing"
 )
 
 func TestOntologyNeighborhoodFiltersAndLimitsExactEndpoints(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	require.NoError(t, store.ReplaceOntologySnapshot(ctx, OntologySnapshot{Edges: []OntologyEdgeRow{
@@ -49,8 +50,10 @@ func TestOntologyNeighborhoodFiltersAndLimitsExactEndpoints(t *testing.T) {
 }
 
 func TestOntologyAssessmentFlagsByPathsDoesNotDecodeAssessments(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	_, err = store.db.ExecContext(ctx, `INSERT INTO ontology_note_assessments(note_path,declared_type,resolved_type,assessment_json,schema_hash,updated_at,has_issues,type_ambiguous) VALUES('a.md','','','invalid JSON','schema',1,1,0),('b.md','','','invalid JSON','schema',1,0,1)`)
@@ -61,8 +64,10 @@ func TestOntologyAssessmentFlagsByPathsDoesNotDecodeAssessments(t *testing.T) {
 }
 
 func TestOntologyNeighborhoodKeepsInboundSelfLoopInFirstPage(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	require.NoError(t, store.ReplaceOntologySnapshot(ctx, OntologySnapshot{Edges: []OntologyEdgeRow{
@@ -77,8 +82,10 @@ func TestOntologyNeighborhoodKeepsInboundSelfLoopInFirstPage(t *testing.T) {
 }
 
 func TestOntologyNeighborhoodDeduplicatesAcrossSourceBatches(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	edge := OntologyEdgeRow{SrcPath: "first.md", DstPath: "last.md", RelationName: "related", Structural: true}

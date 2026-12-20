@@ -9,6 +9,7 @@ import (
 )
 
 func TestRenameHeadingUsesActualPathOnCaseInsensitiveFilesystem(t *testing.T) {
+	t.Parallel()
 	for _, nested := range []bool{false, true} {
 		for _, apply := range []bool{false, true} {
 			name := map[bool]string{false: "leaf", true: "parent and leaf"}[nested] + "/" + map[bool]string{false: "preview", true: "apply"}[apply]
@@ -58,6 +59,7 @@ func TestRenameHeadingUsesActualPathOnCaseInsensitiveFilesystem(t *testing.T) {
 }
 
 func TestRenameHeadingKeepsDistinctCaseSensitiveNotes(t *testing.T) {
+	t.Parallel()
 	for _, apply := range []bool{false, true} {
 		t.Run(map[bool]string{false: "preview", true: "apply"}[apply], func(t *testing.T) {
 			root := t.TempDir()

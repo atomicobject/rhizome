@@ -23,6 +23,7 @@ import (
 )
 
 func TestTags(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		notes         map[string]string // notePath -> content
@@ -180,6 +181,7 @@ func TestTags(t *testing.T) {
 }
 
 func TestTagsMixedCaseMarkdownAndUnpublishedHTML(t *testing.T) {
+	t.Parallel()
 	vault := &mocks.VaultManager{}
 	vault.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 

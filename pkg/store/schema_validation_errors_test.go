@@ -14,6 +14,8 @@ import (
 )
 
 func TestValidationReadFailurePreservesIntelRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -67,6 +69,8 @@ func TestValidationReadFailurePreservesIntelRows(t *testing.T) {
 }
 
 func TestManagedSchemaReadFailureDoesNotRequireRebuild(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	store, err := Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -103,6 +107,8 @@ func TestManagedSchemaReadFailureDoesNotRequireRebuild(t *testing.T) {
 }
 
 func TestManagedSchemaRejectsUnavailableOrIncompatibleProof(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct{ name, mutation string }{
 		{"missing proof row", `DELETE FROM rzm_migration_validation WHERE domain = 'intel'`},
 		{"missing proof table", `DROP TABLE rzm_migration_validation`},

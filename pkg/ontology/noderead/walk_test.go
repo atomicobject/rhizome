@@ -16,6 +16,7 @@ import (
 )
 
 func TestScopeWalkPreservesStableWalkShape(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store := openWalkStore(t, root)
 	ctx := context.Background()
@@ -95,6 +96,7 @@ func TestScopeWalkPreservesStableWalkShape(t *testing.T) {
 }
 
 func TestScopeWalkDoesNotTruncateHighDegreeNeighborhood(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store := openWalkStore(t, root)
 	ctx := context.Background()
@@ -143,6 +145,7 @@ func TestScopeWalkDoesNotTruncateHighDegreeNeighborhood(t *testing.T) {
 }
 
 func TestScopeWalkHonorsDepthLimitAndDefault(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store := openWalkStore(t, root)
 	ctx := context.Background()
@@ -175,6 +178,7 @@ func TestScopeWalkHonorsDepthLimitAndDefault(t *testing.T) {
 }
 
 func TestScopeWalkHonorsCancellationAndMissingSeed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store := openWalkStore(t, root)
 	vaultDef := obsidian.VaultDefinition{Path: root}

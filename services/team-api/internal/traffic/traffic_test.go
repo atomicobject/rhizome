@@ -213,17 +213,23 @@ func TestUpstream5xxAndLostResponseAreUnknownOutcomes(t *testing.T) {
 	require.Equal(t, 2*(1024+8), int(g.ReservedCredits), "unknown outcomes keep the full reservation")
 }
 
+func TestResponseCapDefaultsToTheWireLimit(t *testing.T) {
+	require.Equal(t, int64(wire.MaxResponseBytes), newHarness(t, opts{}).tr.respCap)
+}
+
+// testResponseCap stands in for wire.MaxResponseBytes so the cap tests stream
+// kilobytes, not 32 MiB, under the race detector.
+const testResponseCap = 64 << 10
+
+func smallResponseCap(c *Config) { c.MaxResponseBytes = testResponseCap }
+
 func TestOversized2xxResponseIsUnknownOutcome(t *testing.T) {
-	chunk := strings.Repeat("0", 1<<20)
 	v, _ := upstream(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"data":"`)
-		for range wire.MaxResponseBytes>>20 + 1 {
-			_, _ = io.WriteString(w, chunk)
-		}
+		_, _ = io.WriteString(w, `{"data":"`+strings.Repeat("0", testResponseCap))
 	})
-	h := newHarness(t, opts{voyage: v.Config.Handler})
+	h := newHarness(t, opts{voyage: v.Config.Handler, cfg: smallResponseCap})
 	r := h.voyage("alice", key(1), voyageBody("x"))
-	require.True(t, r.status == -1 || len(r.body) <= wire.MaxResponseBytes, "the caller never sees more than the cap")
+	require.True(t, r.status == -1 || len(r.body) <= testResponseCap, "the caller never sees more than the cap")
 	require.Equal(t, wire.CodeOutcomeUnknown, h.voyage("alice", key(1), voyageBody("x")).code())
 }
 
@@ -231,10 +237,10 @@ func TestOversized2xxResponseIsUnknownOutcome(t *testing.T) {
 // clean EOF, so it is an unknown outcome rather than a complete response.
 func TestResponseCutOffAtTheCapIsUnknownOutcome(t *testing.T) {
 	v, _ := upstream(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Length", strconv.Itoa(wire.MaxResponseBytes+10))
-		_, _ = io.WriteString(w, strings.Repeat("0", wire.MaxResponseBytes))
+		w.Header().Set("Content-Length", strconv.Itoa(testResponseCap+10))
+		_, _ = io.WriteString(w, strings.Repeat("0", testResponseCap))
 	})
-	h := newHarness(t, opts{voyage: v.Config.Handler})
+	h := newHarness(t, opts{voyage: v.Config.Handler, cfg: smallResponseCap})
 	h.voyage("alice", key(1), voyageBody("x"))
 	require.Equal(t, wire.CodeOutcomeUnknown, h.voyage("alice", key(1), voyageBody("x")).code())
 }

@@ -7,6 +7,7 @@ import (
 )
 
 func TestFilesRequestPlanFactsUseContinuationCursorValues(t *testing.T) {
+	t.Parallel()
 	token, err := encodeFilesCursor(filesCursor{
 		Inputs:   []string{"pkg/example.go"},
 		MaxDepth: 2,
@@ -22,6 +23,7 @@ func TestFilesRequestPlanFactsUseContinuationCursorValues(t *testing.T) {
 }
 
 func TestFilesRequestPlanFactsKeepMarkdownPathsCodeEligibleUntilCommandClassification(t *testing.T) {
+	t.Parallel()
 	facts, err := NormalizeFilesRequestPlan(map[string]any{
 		"inputs": []any{"Alpha.md", "docs/*.md"},
 	})
@@ -30,6 +32,7 @@ func TestFilesRequestPlanFactsKeepMarkdownPathsCodeEligibleUntilCommandClassific
 }
 
 func TestFilesRequestPlanFactsKeepAndOnlyTagPathQueryRuntimeFree(t *testing.T) {
+	t.Parallel()
 	facts, err := NormalizeFilesRequestPlan(map[string]any{
 		"inputs": []any{"pkg/example.go", "AND", "tag:documented"},
 	})

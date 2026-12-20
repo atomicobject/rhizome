@@ -13,6 +13,7 @@ import (
 )
 
 func TestRecoverRetainsOldCheckoutAndCreatesCleanTree(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -94,6 +95,7 @@ func TestRecoverRetainsOldCheckoutAndCreatesCleanTree(t *testing.T) {
 }
 
 func TestAncestorValidationAndEdgeCases(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -129,6 +131,7 @@ func TestAncestorValidationAndEdgeCases(t *testing.T) {
 }
 
 func TestHooksFiltersUntrustedConfigAndRecoveryAfterUnsafeTree(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -258,6 +261,7 @@ func TestHooksFiltersUntrustedConfigAndRecoveryAfterUnsafeTree(t *testing.T) {
 }
 
 func TestPreflightRejectsUnsafeTrees(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	cases := []struct {
 		name  string
@@ -315,6 +319,7 @@ func TestPreflightRejectsUnsafeTrees(t *testing.T) {
 }
 
 func TestPreflightEnforcesHardLimits(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -379,6 +384,7 @@ func TestPreflightEnforcesHardLimits(t *testing.T) {
 }
 
 func TestPathAndSymlinkBoundaryHardening(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)
@@ -447,6 +453,7 @@ func TestPathAndSymlinkBoundaryHardening(t *testing.T) {
 }
 
 func TestDetachedHeadWrongBranchMergeStateAndMissingBranch(t *testing.T) {
+	t.Parallel()
 	requirePOSIX(t)
 	ctx := context.Background()
 	h := newHarness(t)

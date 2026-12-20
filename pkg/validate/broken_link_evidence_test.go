@@ -34,6 +34,7 @@ func fixByTarget(t *testing.T, fixes []FixAction, target string) FixAction {
 // entity to artifact, periodic dates, attachments, and missing block IDs.
 // None of them may reach needs_confirmation.
 func TestBrokenLinkRetargetsRequireStrongEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"Log/Bee Fly sales call, 2024-09-06.md":       "# Call\n\nWith [[Bee Fly]].\n",
@@ -88,6 +89,7 @@ func gitCommitAll(t *testing.T, root, message string) {
 // Links that broke fail the default gate; links that never had a target are
 // placeholders reported only by the audit check.
 func TestBrokenLinksSeparatesPlaceholdersUsingGitHistory(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}
@@ -148,6 +150,7 @@ func TestBrokenLinksSeparatesPlaceholdersUsingGitHistory(t *testing.T) {
 }
 
 func TestBrokenLinksWithoutGitHistoryCountEveryUnresolvedLink(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{"Source.md": "[[Never Existed]]\n"}))
 
@@ -164,6 +167,7 @@ func TestBrokenLinksWithoutGitHistoryCountEveryUnresolvedLink(t *testing.T) {
 // A rename destination whose basename is shared by another note must keep its
 // path in the rewritten link, or the link would resolve ambiguously.
 func TestBrokenLinkRenameRetargetKeepsPathWhenBasenameIsAmbiguous(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}
@@ -205,6 +209,7 @@ func sortedIssueTargets(issues []Issue) []string {
 // so they are exempt however the vault is rooted; an ordinary agents/AGENTS.md
 // is not.
 func TestBrokenLinksExemptStarterAgentBlocks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"core/template.yaml":     "id: core\n",

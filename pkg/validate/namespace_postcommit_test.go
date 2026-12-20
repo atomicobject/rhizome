@@ -15,6 +15,7 @@ import (
 )
 
 func TestNamespacePostCommitBorrowsOriginalLeaseAfterRequiredCompletion(t *testing.T) {
+	t.Parallel()
 	for _, optionalFailure := range []bool{false, true} {
 		t.Run(map[bool]string{false: "success", true: "optional_failure"}[optionalFailure], func(t *testing.T) {
 			root := t.TempDir()
@@ -82,6 +83,7 @@ type namespacePostCommitCloseFunc func() error
 func (f namespacePostCommitCloseFunc) Close() error { return f() }
 
 func TestNamespacePostCommitReceivesCancellationAfterRequiredCompletion(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "old.md"), []byte("before\n"), 0o600))
 	plan := namespaceTestPlan(t, root)
@@ -113,6 +115,7 @@ func TestNamespacePostCommitReceivesCancellationAfterRequiredCompletion(t *testi
 }
 
 func TestNamespacePostCommitSkipsRequiredFailuresAndRecovery(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"dependency", "planning", "witness", "prepared", "publication", "interruption", "decision_sync", "refresh", "cleanup"} {
 		t.Run(stage, func(t *testing.T) {
 			root := t.TempDir()

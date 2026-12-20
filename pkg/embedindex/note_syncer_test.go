@@ -19,6 +19,7 @@ import (
 )
 
 func TestNoteSyncerSyncPathsUnchangedPrefixShrinkPrunesStaleChunks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tempDir := t.TempDir()
 	notePath := "notes/shrinks.md"
@@ -147,6 +148,7 @@ func TestNoteSyncerSyncPathsUnchangedPrefixShrinkPrunesStaleChunks(t *testing.T)
 }
 
 func TestNoteSyncerSyncPathsDoesNotMarkLastSync(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 
 	prov := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})
@@ -180,6 +182,7 @@ func TestNoteSyncerSyncPathsDoesNotMarkLastSync(t *testing.T) {
 }
 
 func TestNoteSyncerFullSyncUsesSourceHighWaterForSkip(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	ctx := context.Background()
 
@@ -229,6 +232,7 @@ func TestNoteSyncerFullSyncUsesSourceHighWaterForSkip(t *testing.T) {
 }
 
 func TestNoteSyncerFullSyncPrunesStaleExtraWithoutReembeddingCurrent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := embsqlite.OpenNotes(context.Background(), embsqlite.File(filepath.Join(t.TempDir(), "notes.db")), embsqlite.Options{Access: embsqlite.WriteIndex, Dimensions: 8})
 	require.NoError(t, err)
@@ -258,6 +262,7 @@ func TestNoteSyncerFullSyncPrunesStaleExtraWithoutReembeddingCurrent(t *testing.
 // A plain-note chunk's content hash keys the Intel vector cache, so it must be
 // the hash of the text the configured section limit embeds.
 func TestIntelChunkHashNamesEmbeddedTextUnderSectionLimit(t *testing.T) {
+	t.Parallel()
 	sections := []codeanchor.IntelDocSection{{SectionID: "s1", Title: "Long", Level: 2, Content: strings.Repeat("words ", 40)}}
 	embedded := buildSectionChunks("Guide", sections, 64)[0]
 	require.Less(t, len(embedded.Text), len(buildSectionChunks("Guide", sections, 0)[0].Text), "the limit truncates the section")

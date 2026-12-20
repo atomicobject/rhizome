@@ -11,6 +11,7 @@ import (
 )
 
 func TestAmbiguousLinkGitProvenanceFiltersInterleavedPathHistories(t *testing.T) {
+	t.Parallel()
 	history := forkedProvenanceHistory(t, "b.md", "2026-07-15T08:00:00Z")
 	pool := mustPool(t, "SPEC")
 	a := claim(t, pool, "SPEC-0001", ClaimPreferred, "a.md")
@@ -40,6 +41,7 @@ func TestAmbiguousLinkGitProvenanceFiltersInterleavedPathHistories(t *testing.T)
 }
 
 func TestGitProvenanceRejectsIndependentSamePathIntroductions(t *testing.T) {
+	t.Parallel()
 	for _, date := range []string{"2026-07-15T08:00:00Z", "2026-07-15T14:00:00Z"} {
 		t.Run(date, func(t *testing.T) {
 			history := forkedProvenanceHistory(t, "a.md", date)
@@ -53,6 +55,7 @@ func TestGitProvenanceRejectsIndependentSamePathIntroductions(t *testing.T) {
 }
 
 func TestGitProvenanceRejectsDeletedAndReaddedPath(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	const content = "---\nid: SPEC-0001\n---\n"
 	repo.write(t, "a.md", content)
@@ -69,6 +72,7 @@ func TestGitProvenanceRejectsDeletedAndReaddedPath(t *testing.T) {
 }
 
 func TestGitProvenanceRejectsMergedDeletedAndReaddedPath(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	const content = "---\nid: SPEC-0001\n---\n"
 	repo.write(t, "a.md", content)
@@ -92,6 +96,7 @@ func TestGitProvenanceRejectsMergedDeletedAndReaddedPath(t *testing.T) {
 }
 
 func TestGitProvenancePathFilteringPreservesHistoryGuards(t *testing.T) {
+	t.Parallel()
 	history := forkedProvenanceHistory(t, "b.md", "2026-07-15T08:00:00Z")
 	a := claim(t, mustPool(t, "SPEC"), "SPEC-0001", ClaimPreferred, "a.md")
 	own := gitPathHistoryRecord(history.leftOID, "1784116800", history.baseOID, "A", "a.md")
@@ -119,6 +124,7 @@ func TestGitProvenancePathFilteringPreservesHistoryGuards(t *testing.T) {
 		{"invalid suffix after owned copy", append(gitPathHistoryRecord(history.leftOID, "1784116800", history.baseOID, "C100", "old.md", "a.md"), []byte("\x1ebroken")...), 10, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			result, err := (GitProvenanceResolver{runner: pathHistoryGitRunner{output: tc.output}, maxCommitsPerPath: tc.limit}).Resolve(t.Context(), history.repo.dir, []Claim{a})
 			require.NoError(t, err)
 			require.Equal(t, tc.complete, result.Evidence[a.ID()].Complete)

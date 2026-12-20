@@ -133,6 +133,7 @@ func assertStructuredPublicationConverges(t *testing.T, indexer notemeta.Indexer
 }
 
 func TestStructuredFullAndIncrementalPublicationConverge(t *testing.T) {
+	t.Parallel()
 	sdl := strings.ReplaceAll(recordRowsSDL, "*.native", "model/*.{yaml,yml,json}") + `
 type Position @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"positions",key:null,title:["$value"],scalarAs:"id",space:"test",logicalKind:"position"){id:String @field(path:"id")}`
 	sdl = strings.Replace(sdl, `to: ["Row"]`, `to: ["Row", "Evidence"], targetKey: "aoId"`, 1) + `

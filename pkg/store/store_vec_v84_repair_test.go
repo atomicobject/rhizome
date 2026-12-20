@@ -23,6 +23,8 @@ func makeUnitEmbedding(dims int) embeddingstypes.Embedding {
 }
 
 func TestFreshSchemaV84FingerprintAndPublish(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "fresh-v84.sqlite")
 
@@ -90,6 +92,8 @@ func TestFreshSchemaV85FingerprintAndPublish(t *testing.T) {
 }
 
 func TestSchemaV83ToV84RepairsEmptyLegacyVec1024AndAllowsSubsequentPublish(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade-v83-empty-vec1024.sqlite")
 
@@ -169,6 +173,8 @@ func TestSchemaV83ToV84RepairsEmptyLegacyVec1024AndAllowsSubsequentPublish(t *te
 }
 
 func TestSchemaV83ToV84PreservesPopulatedVectorsAndOrphans(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade-v83-populated.sqlite")
 
@@ -273,6 +279,8 @@ func TestSchemaV83ToV84PreservesPopulatedVectorsAndOrphans(t *testing.T) {
 }
 
 func TestSchemaV84FailsSafelyWhenRequiredVecTableMissing(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "missing-required-vec.sqlite")
 
@@ -310,6 +318,8 @@ func TestSchemaV84FailsSafelyWhenRequiredVecTableMissing(t *testing.T) {
 }
 
 func TestSchemaV84RollsBackPhysicalVecCopyFailureWithoutMetadata(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "v84-rollback.sqlite")
 
@@ -368,6 +378,8 @@ func TestSchemaV84RollsBackPhysicalVecCopyFailureWithoutMetadata(t *testing.T) {
 }
 
 func TestSchemaV84CurrentDriftDetectsEmptyLegacyVecTable(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "v84-current-drift.sqlite")
 
@@ -411,6 +423,8 @@ func TestSchemaV84CurrentDriftDetectsEmptyLegacyVecTable(t *testing.T) {
 }
 
 func TestUpsertEmbeddingsDetectsMissingOwnerPartitionViaSchemaDriftBeforeRawInsert(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upsert-vec-drift.sqlite")
 

@@ -10,6 +10,7 @@ import (
 )
 
 func TestExternalReferencesToolReturnsExplicitPathlessTarget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newIntelStore(t)
 	target, err := codeanchor.NewExternalTarget(codeanchor.ExternalTargetIdentity{Ecosystem: "npm", Module: "react", SymbolPath: "useState", Kind: codeanchor.ExternalTargetSymbol})
@@ -36,6 +37,7 @@ func TestExternalReferencesToolReturnsExplicitPathlessTarget(t *testing.T) {
 }
 
 func TestExternalReferencesToolReturnsStructuredInputError(t *testing.T) {
+	t.Parallel()
 	// An available store is required so the request reaches input validation
 	// instead of stopping at the missing-index diagnostic.
 	res, err := ExternalReferencesTool(Config{IntelStore: newIntelStore(t)})(context.Background(), mcp.CallToolRequest{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ func codePublicationFixture(t *testing.T, lang codeanchor.Lang) (context.Context
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/audit\n\ngo 1.24\n"), 0644))
-	store, err := semdb.Open(filepath.Join(root, "index.db"))
+	store, err := sqlitefixture.Open(filepath.Join(root, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() })
 	var idx codeanchor.LanguageIndexer = codeanchor.NewGoIndexer()
@@ -59,6 +60,7 @@ func publishCodeFile(t *testing.T, ctx context.Context, svc *codeanchor.Service,
 	return svc.ApplyCodeIndexBatch(ctx, []codeanchor.CodeIndexWork{*work})
 }
 func TestIndexCodeFileLateWriteFailureRemainsRetryable(t *testing.T) {
+	t.Parallel()
 	for _, table := range []string{"intel_symbol_refs", "intel_code_anchors"} {
 		for _, batch := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/batch=%v", table, batch), func(t *testing.T) {
@@ -106,6 +108,7 @@ func TestIndexCodeFileLateWriteFailureRemainsRetryable(t *testing.T) {
 	}
 }
 func TestIndexCodeFilePersistsExternalEvidence(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		t.Run(fmt.Sprintf("batch=%v", batch), func(t *testing.T) {
 			ctx, root, store, svc := codePublicationFixture(t, codeanchor.LangTS)
@@ -130,6 +133,7 @@ func TestIndexCodeFilePersistsExternalEvidence(t *testing.T) {
 }
 
 func TestIndexCodeFileExternalEvidenceReplacesBatchState(t *testing.T) {
+	t.Parallel()
 	ctx, root, store, svc := codePublicationFixture(t, codeanchor.LangTS)
 	path := filepath.Join(root, "source.ts")
 	initial := []byte("import { useState } from 'react'; export function App(){ return useState(0); }\n")
@@ -162,6 +166,7 @@ func TestIndexCodeFileExternalEvidenceReplacesBatchState(t *testing.T) {
 }
 
 func TestIndexCodeFileRepairsHistoricalPoisonedFreshness(t *testing.T) {
+	t.Parallel()
 	ctx, root, store, _ := codePublicationFixture(t, codeanchor.LangGo)
 	idx := &codePublicationCountingIndexer{LanguageIndexer: codeanchor.NewGoIndexer()}
 	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{idx}, codeanchor.WithBasePath(root), codeanchor.WithoutWarmCache())

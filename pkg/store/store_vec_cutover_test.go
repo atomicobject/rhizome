@@ -11,6 +11,8 @@ import (
 )
 
 func TestSearchEmbeddings_LegacyBlobSchemaRequiresReindexAfterUpgrade(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "intel-vec-legacy.db")
 	store, err := Open(path)

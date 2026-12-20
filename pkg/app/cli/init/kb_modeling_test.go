@@ -23,6 +23,7 @@ import (
 )
 
 func TestKbModelingCombinedSixStartersCompile(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	_, err := Apply(RunOptions{
 		Dir:      root,
@@ -55,6 +56,7 @@ func TestKbModelingCombinedSixStartersCompile(t *testing.T) {
 }
 
 func TestKbModelingFourArchetypeFixture(t *testing.T) {
+	t.Parallel()
 	root := installStandaloneKbVault(t)
 
 	// Markdown spine notes.
@@ -795,6 +797,7 @@ checks:
 }
 
 func TestKbModelingTier2ProjectLocalExtension(t *testing.T) {
+	t.Parallel()
 	root := installStandaloneKbVault(t)
 
 	writeTestFile(t, root, ".rhizome/ontology/project.graphql", `type MigrationTable implements KbGraphRecord & KbEndpoint
@@ -937,6 +940,7 @@ claims:
 }
 
 func TestKbModelingTier2NonNullSensitivityHydrateAlias(t *testing.T) {
+	t.Parallel()
 	root := installStandaloneKbVault(t)
 
 	writeTestFile(t, root, ".rhizome/ontology/project.graphql", `type CustomTier2 implements KbGraphRecord & KbEndpoint
@@ -1000,6 +1004,7 @@ func TestKbModelingTier2NonNullSensitivityHydrateAlias(t *testing.T) {
 }
 
 func TestKbGraphActionContractAndExecution(t *testing.T) {
+	t.Parallel()
 	root := installStandaloneKbVault(t)
 
 	actions, problems, err := actiondef.Load(root)

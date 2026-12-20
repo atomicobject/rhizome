@@ -6,11 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,10 +25,11 @@ func (p *referrerLookupProgress) Advance(delta int) {
 }
 
 func TestService_ReferrerBatchesPreserveProgressAndErrors(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"symbol", "module"} {
 		for _, fail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/fail=%t", kind, fail), func(t *testing.T) {
-				inner, err := sqlite.Open(filepath.Join(t.TempDir(), "referrers.db"))
+				inner, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "referrers.db"))
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, inner.Close()) })
 				store := &countingRefStore{Store: inner}

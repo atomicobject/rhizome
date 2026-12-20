@@ -19,6 +19,7 @@ import (
 )
 
 func TestBuildPublishedMetadataDeltaProjectsMarkdownAndPreservesDescriptorOnlyIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	markdown := "---\naliases: [DECISION]\nstatus: active\n---\n# Decision\n#tag\nSee [[published]].\n"
@@ -52,6 +53,7 @@ func TestBuildPublishedMetadataDeltaProjectsMarkdownAndPreservesDescriptorOnlyId
 }
 
 func TestBuildPublishedMetadataDeltaRefreshesMarkdownAliasesAndEdgesWithoutDescriptorTargets(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/source.md", "See [[OLD]] and [[published]].\n")
@@ -83,6 +85,7 @@ func TestBuildPublishedMetadataDeltaRefreshesMarkdownAliasesAndEdgesWithoutDescr
 }
 
 func TestBuildPublishedMetadataDeltaUsesSealedSourcesWithoutReaderDiscovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	html := "<p>Published HTML is descriptor-only.</p>\n"
@@ -106,6 +109,7 @@ func TestBuildPublishedMetadataDeltaUsesSealedSourcesWithoutReaderDiscovery(t *t
 }
 
 func TestBuildPublishedMetadataDeltaRetainsDurableUnreadableFatalWithoutReader(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store := openPublishedMetadataStore(t, root)
@@ -135,6 +139,7 @@ func TestBuildPublishedMetadataDeltaRetainsDurableUnreadableFatalWithoutReader(t
 }
 
 func TestPublishedOwnershipTransitionsAreIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store := openPublishedMetadataStore(t, root)
@@ -180,6 +185,7 @@ func TestPublishedOwnershipTransitionsAreIdempotent(t *testing.T) {
 }
 
 func TestBuildPublishedMetadataDeltaFailsClosedForMissingOrMismatchedPublishedInputs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store := openPublishedMetadataStore(t, root)
@@ -208,6 +214,7 @@ func TestBuildPublishedMetadataDeltaFailsClosedForMissingOrMismatchedPublishedIn
 }
 
 func TestBuildPublishedMetadataDeltaRejectsMismatchedDescriptorProvenanceAndUnexpectedRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("descriptor provenance", func(t *testing.T) {
 		root := t.TempDir()
@@ -246,6 +253,7 @@ func TestBuildPublishedMetadataDeltaRejectsMismatchedDescriptorProvenanceAndUnex
 }
 
 func TestBuildPublishedMetadataDeltaIsInputOrderIndependent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/decision.md", "# Decision\n")
@@ -265,6 +273,7 @@ func TestBuildPublishedMetadataDeltaIsInputOrderIndependent(t *testing.T) {
 }
 
 func TestBuildPublishedMetadataDeltaReturnsNoDeltaForCurrentPublishedState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writePublishedTestFile(t, root, "notes/decision.md", "# Decision\n")

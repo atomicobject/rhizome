@@ -16,6 +16,7 @@ import (
 )
 
 func TestApplyFixPlanLocksVaultDefinitionRootWhenPathIsOmitted(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	lockPath := filepath.Join(root, ".rhizome", "index.lock")
 	release, acquired, err := indexlock.TryAcquire(lockPath)
@@ -40,6 +41,7 @@ func TestApplyFixPlanLocksVaultDefinitionRootWhenPathIsOmitted(t *testing.T) {
 }
 
 func TestApplyFixPlanComposesEditIntoRenameDestination(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\r\n")
 	source := filepath.Join(root, "old.md")
@@ -73,6 +75,7 @@ func TestApplyFixPlanComposesEditIntoRenameDestination(t *testing.T) {
 }
 
 func TestApplyFixPlanRollsBackInstalledFileAfterLaterCommitFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	first := []byte("first\n")
 	second := []byte("second\n")
@@ -107,6 +110,7 @@ func TestApplyFixPlanRollsBackInstalledFileAfterLaterCommitFailure(t *testing.T)
 }
 
 func TestApplyFixPlanRestoresDeletedFileAfterLaterCommitFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	deleted := []byte("delete me\n")
 	written := []byte("write me\n")
@@ -143,6 +147,7 @@ func TestApplyFixPlanRestoresDeletedFileAfterLaterCommitFailure(t *testing.T) {
 }
 
 func TestApplyFixPlanRecoversPreparedJournalBeforeRetry(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	first := []byte("first\n")
 	second := []byte("second\n")
@@ -190,6 +195,7 @@ func TestApplyFixPlanRecoversPreparedJournalBeforeRetry(t *testing.T) {
 }
 
 func TestApplyFixPlanCancellationPreservesConcurrentIndexLockHolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	path := filepath.Join(root, "note.md")
@@ -218,6 +224,7 @@ func TestApplyFixPlanCancellationPreservesConcurrentIndexLockHolder(t *testing.T
 }
 
 func TestApplyFixPlanAppliesIndependentTransactionWhenAnotherIsStale(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	staleBefore := []byte("stale before\n")
 	validBefore := []byte("valid before\n")
@@ -257,6 +264,7 @@ func TestApplyFixPlanAppliesIndependentTransactionWhenAnotherIsStale(t *testing.
 }
 
 func TestApplyFixPlanRejectsExpectedTextMismatchWithMatchingSourceHash(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("exact source\n")
 	path := filepath.Join(root, "note.md")
@@ -280,6 +288,7 @@ func TestApplyFixPlanRejectsExpectedTextMismatchWithMatchingSourceHash(t *testin
 }
 
 func TestRecoveryQuarantinesChangedSourceAndAllowsDisjointRepair(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	firstBefore := []byte("first before\n")
 	firstAfter := []byte("first after\n")
@@ -321,6 +330,7 @@ func TestRecoveryQuarantinesChangedSourceAndAllowsDisjointRepair(t *testing.T) {
 }
 
 func TestApplyFixPlanRechecksSourceAfterWaitingForIndexLock(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	path := filepath.Join(root, "note.md")

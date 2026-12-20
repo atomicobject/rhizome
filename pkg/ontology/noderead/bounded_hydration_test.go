@@ -157,6 +157,7 @@ func TestScopeHydrateEmbeddedSnapshotsOnlyEligibleHosts(t *testing.T) {
 }
 
 func TestScopeSummaryStoreFailuresPropagateWithoutSourceFallback(t *testing.T) {
+	t.Parallel()
 	for _, boundary := range []string{"metadata", "properties", "tags"} {
 		t.Run(boundary, func(t *testing.T) {
 			sentinel := errors.New(boundary + " unavailable")

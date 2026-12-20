@@ -11,6 +11,7 @@ import (
 )
 
 func TestTSIndexer_DefaultExportAliasKeepsDeclarationMetadata(t *testing.T) {
+	t.Parallel()
 	for _, ext := range []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"} {
 		for _, declaration := range []string{"function Thing() {}", "class Thing {}"} {
 			t.Run(ext+"/"+declaration, func(t *testing.T) {

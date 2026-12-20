@@ -7,6 +7,7 @@ import (
 )
 
 func TestStrictJSONDecoderRejectsMalformedInputs(t *testing.T) {
+	t.Parallel()
 	valid, err := decodeStrictJSON([]byte(`{"id":42,"ok":true,"arr":[1,2],"nested":{"k":"v"}}`), DefaultMaxJSONDepth)
 	if err != nil {
 		t.Fatalf("expected valid json, got %v", err)

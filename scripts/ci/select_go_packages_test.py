@@ -1,0 +1,175 @@
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import select_go_packages as sel  # noqa: E402
+
+M = sel.MODULE
+REPO = Path(__file__).resolve().parents[2]
+
+
+def pkg(rel, deps=(), test_imports=()):
+    path = M if rel == "." else f"{M}/{rel}"
+    full = lambda items: frozenset(M if r == "." else f"{M}/{r}" for r in items)  # noqa: E731
+    return sel.Package(path=path, dir=rel, deps=full(deps) | {"fmt"}, test_imports=full(test_imports))
+
+
+# leaf <- mid <- top; xuser only imports mid from its external tests;
+# cmd reads templates; graph reads mocks.
+FAKE = {p.path: p for p in [
+    pkg(".", deps=["cmd", "pkg/top", "pkg/mid", "pkg/leaf"]),
+    pkg("cmd", deps=["pkg/top", "pkg/mid", "pkg/leaf"]),
+    pkg("pkg/leaf"),
+    pkg("pkg/mid", deps=["pkg/leaf"]),
+    pkg("pkg/top", deps=["pkg/mid", "pkg/leaf"]),
+    pkg("pkg/xuser", test_imports=["pkg/mid"]),
+    pkg("pkg/xuser/child", deps=["pkg/xuser"]),
+    pkg("pkg/app/cli/init"),
+    pkg("pkg/validate"),
+    pkg("pkg/graph"),
+    pkg("pkg/noteformat"),
+    pkg("pkg/app/agentcode"),
+    pkg("tools/cloudproto"),
+    pkg("tools/cloudproto/internal/readerclient"),
+    pkg("tools/cloudproto/internal/conformance"),
+]}
+
+
+def rels(paths):
+    return sorted(FAKE[p].dir for p in paths)
+
+
+def affected_by(*files):
+    return rels(sel.affected(sel.changed_seeds(list(files), FAKE), FAKE))
+
+
+class SelectionTest(unittest.TestCase):
+    def test_reverse_transitive_closure(self):
+        self.assertEqual(affected_by("pkg/leaf/leaf.go"),
+                         [".", "cmd", "pkg/leaf", "pkg/mid", "pkg/noteformat", "pkg/top", "pkg/xuser"])
+
+    def test_test_imports_do_not_propagate_to_importers(self):
+        # pkg/xuser/child links xuser, but not xuser's test-only import of mid.
+        self.assertNotIn("pkg/xuser/child", affected_by("pkg/mid/mid.go"))
+        self.assertIn("pkg/xuser", affected_by("pkg/mid/mid_test.go"))
+
+    def test_package_data_marks_owning_package(self):
+        self.assertEqual(affected_by("pkg/top/testdata/case/input.md"), [".", "cmd", "pkg/top"])
+
+    def test_non_go_readers(self):
+        cases = {
+            "pkg/app/cli/init/templates/starters/kb/SKILL.md": {"pkg/app/cli/init", "cmd"},
+            "testdata/ao-kb-product/account/x.md": {"pkg/app/cli/init"},
+            "web/kit/index.ts": {"pkg/app/cli/init"},
+            "docs/rhizome-md-templates/README.md": {"cmd"},
+            "web/bundled-views/table/view.tsx": {"pkg/validate"},
+            "mocks/vaults/graph/a.md": {"pkg/graph"},
+            "web/cloud/e2e.mjs": {"tools/cloudproto/internal/readerclient",
+                                  "tools/cloudproto/internal/conformance"},
+            "tools/cloudproto/aws/relay/main.go": {"tools/cloudproto",
+                                                   "tools/cloudproto/internal/readerclient"},
+        }
+        for file, want in cases.items():
+            with self.subTest(file=file):
+                self.assertTrue(want <= set(affected_by(file)), affected_by(file))
+
+    def test_unrelated_files_select_only_the_root_package(self):
+        self.assertEqual(affected_by("docs/engineering/README.md", "web/src/App.tsx", "desktop/x.rs"), ["."])
+
+    def test_global_invalidators_select_everything(self):
+        for file in ["go.mod", "go.sum", "vendor/modules.txt", "Makefile",
+                     ".github/workflows/ci.yml", "scripts/ci/select_go_packages.py"]:
+            with self.subTest(file=file):
+                self.assertEqual(len(affected_by(file)), len(FAKE))
+        self.assertLess(len(affected_by("services/team-api/go.mod")), len(FAKE))
+
+    def test_windows_skips_unix_only_packages(self):
+        everything = set(FAKE)
+        linux = {p for s in sel.SHARDS for p in sel.select(everything, FAKE, "linux", s)}
+        windows = {p for s in sel.SHARDS for p in sel.select(everything, FAKE, "windows", s)}
+        self.assertEqual(linux, everything)
+        self.assertIn(f"{M}/pkg/app/agentcode", windows)
+        self.assertEqual(rels(linux - windows), ["tools/cloudproto",
+                                                 "tools/cloudproto/internal/conformance",
+                                                 "tools/cloudproto/internal/readerclient"])
+
+    def test_select_all_shards_when_shard_omitted(self):
+        everything = set(FAKE)
+        self.assertEqual(sel.select(everything, FAKE, "linux"), sorted(everything))
+        self.assertEqual(sel.select(everything, FAKE, "darwin"), sorted(everything))
+        windows_all = sel.select(everything, FAKE, "windows")
+        self.assertIn(f"{M}/pkg/app/agentcode", windows_all)
+        self.assertNotIn(f"{M}/tools/cloudproto", windows_all)
+
+    def test_shard_rules(self):
+        self.assertEqual(sel.shard_of("cmd"), "cmd-validate")
+        self.assertEqual(sel.shard_of("pkg/validate/namespacegit"), "cmd-validate")
+        self.assertEqual(sel.shard_of("pkg/validatex"), "rest")
+        self.assertEqual(sel.shard_of("pkg/app/cli/hook"), "rest")
+        self.assertEqual(sel.shard_of("tools/cloudproto/cmd/cloudseal"), "cloudproto")
+
+
+class RealModuleTest(unittest.TestCase):
+    """Runs against this repository's real package graph."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.packages = sel.load_packages(str(REPO))
+
+    def test_every_package_lands_in_exactly_one_shard(self):
+        listed = subprocess.run(["go", "list", "-mod=vendor", "-tags", "fts5", "./..."], cwd=REPO,
+                                check=True, capture_output=True, text=True).stdout.split()
+        self.assertEqual(set(listed), set(self.packages))
+        everything = set(self.packages)
+        for os_name in ("linux", "windows"):
+            seen = [p for s in sel.SHARDS for p in sel.select(everything, self.packages, os_name, s)]
+            self.assertEqual(len(seen), len(set(seen)), f"{os_name}: a package is in two shards")
+            skipped = {p for p in everything
+                       if os_name == "windows" and any(sel.under(self.packages[p].dir, u) for u in sel.UNIX_ONLY)}
+            self.assertEqual(set(seen), everything - skipped, f"{os_name}: a package is in no shard")
+        self.assertFalse(sel.select(everything, self.packages, "windows", "cloudproto"))
+
+    def test_every_mapping_names_real_packages(self):
+        dirs = {p.dir for p in self.packages.values()}
+        prefixes = [r for _, readers in sel.NON_GO_READERS for r in readers]
+        prefixes += list(sel.ANY_GO_CHANGE_READERS) + list(sel.UNIX_ONLY)
+        prefixes += [p for _, ps in sel.SHARD_RULES for p in ps]
+        for prefix in prefixes:
+            with self.subTest(prefix=prefix):
+                self.assertTrue(any(sel.under(d, prefix) for d in dirs), prefix)
+
+    def test_cli_against_head(self):
+        for extra in (["--shard", "cloudproto"], ["--all-shards"], []):
+            with self.subTest(extra=extra):
+                out = subprocess.run([sys.executable, str(REPO / "scripts/ci/select_go_packages.py"),
+                                      "--base", "HEAD", "--os", "linux", *extra],
+                                     cwd=REPO, check=True, capture_output=True, text=True)
+                self.assertEqual(out.stdout, "")
+
+    def test_cli_all_shards_matches_union_of_shards(self):
+        out = subprocess.run([sys.executable, str(REPO / "scripts/ci/select_go_packages.py"),
+                              "--all", "--os", "windows", "--all-shards"],
+                             cwd=REPO, check=True, capture_output=True, text=True)
+        got = out.stdout.splitlines()
+        want = sorted(p for s in sel.SHARDS for p in sel.select(set(self.packages), self.packages, "windows", s))
+        self.assertEqual(got, want)
+        self.assertIn(f"{M}/pkg/app/agentcode", got)
+
+    def test_root_cli_changes_select_cloudproto_consumers(self):
+        seeds = sel.changed_seeds(["cmd/root.go"], self.packages)
+        selected = sel.affected(seeds, self.packages)
+        self.assertIn(f"{M}/tools/cloudproto/internal/snapshot", selected)
+        self.assertIn(f"{M}/tools/cloudproto/internal/trials", selected)
+        self.assertIn(f"{M}/tools/cloudproto/cmd/cloudpublish", selected)
+
+    def test_compounding_testdata_selects_cli_hook(self):
+        seeds = sel.changed_seeds(["pkg/app/cli/init/testdata/compounding/guard-paths.json"], self.packages)
+        selected = sel.affected(seeds, self.packages)
+        self.assertIn(f"{M}/pkg/app/cli/hook", selected)
+
+
+if __name__ == "__main__":
+    unittest.main()

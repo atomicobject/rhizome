@@ -13,6 +13,7 @@ import (
 )
 
 func TestProductionLinkChecksUseRegisteredTargetsAndProviderAuthoredBlockSpans(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/config.yml": "notes:\n  includes: [\"**/*.md\", \"**/*.html\", \"**/*.note\"]\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",

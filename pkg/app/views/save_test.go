@@ -19,6 +19,7 @@ var saveFixture = map[string]string{
 }
 
 func TestSaveFromGeneratedViewCreatesAReplacingView(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	writeSourceFixture(t, root, ".rhizome/views/task.yaml", "apiVersion: rhizome.view.v1\nid: other\nname: Taken\nsource: {kind: ontology_type, type: Area}\nmount: {kind: standalone}\nvariants: {table: {columns: [{field: title}]}}\n")
 	service, _ := indexTypeViewsFixture(t, root)
@@ -89,6 +90,7 @@ variants:
 `
 
 func TestSaveAuthoredViewRewritesDefaultsAndVariantsInPlace(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	path := filepath.Join(root, ".rhizome/views/work.yaml")
 	writeSourceFixture(t, root, ".rhizome/views/work.yaml", authoredTaskView)
@@ -121,6 +123,7 @@ func TestSaveAuthoredViewRewritesDefaultsAndVariantsInPlace(t *testing.T) {
 }
 
 func TestSaveWritesAModuleViewInsideItsModule(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	rel := ".rhizome/modules/work-tracking/views/work.yaml"
 	writeSourceFixture(t, root, rel, authoredTaskView)
@@ -137,6 +140,7 @@ func TestSaveWritesAModuleViewInsideItsModule(t *testing.T) {
 }
 
 func TestSaveRefusesInvalidResultsConflictsAndSymlinks(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	path := filepath.Join(root, ".rhizome/views/work.yaml")
 	writeSourceFixture(t, root, ".rhizome/views/work.yaml", authoredTaskView)
@@ -169,6 +173,7 @@ func TestSaveRefusesInvalidResultsConflictsAndSymlinks(t *testing.T) {
 }
 
 func TestSaveFromAReplacedGeneratedViewConflictsInsteadOfAddingASecondReplacement(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	service, _ := indexTypeViewsFixture(t, root)
 	id := viewconfig.GeneratedTypeID("Task")
@@ -190,6 +195,7 @@ func TestSaveFromAReplacedGeneratedViewConflictsInsteadOfAddingASecondReplacemen
 }
 
 func TestSaveRefusesAViewFileThatValidationWouldWarnAbout(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	path := filepath.Join(root, ".rhizome/views/work.yaml")
 	writeSourceFixture(t, root, ".rhizome/views/work.yaml", strings.Replace(authoredTaskView, "  type: Task\ndefaults:", "  type: Task\n  group: stray\ndefaults:", 1))
@@ -206,6 +212,7 @@ func TestSaveRefusesAViewFileThatValidationWouldWarnAbout(t *testing.T) {
 }
 
 func TestSaveRefusesStateTheRuntimeWouldRefuse(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	service, _ := indexTypeViewsFixture(t, root)
 	id := viewconfig.GeneratedTypeID("Task")
@@ -226,6 +233,7 @@ func TestSaveRefusesStateTheRuntimeWouldRefuse(t *testing.T) {
 }
 
 func TestConcurrentSavesOfAGeneratedViewLeaveOneReplacement(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	service, _ := indexTypeViewsFixture(t, root)
 	id := viewconfig.GeneratedTypeID("Task")
@@ -270,6 +278,7 @@ func (h hookResolver) ResolveSource(ctx context.Context, def viewconfig.ViewDefi
 }
 
 func TestSaveConflictsWhenTheViewFileChangesWhileSaving(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	path := filepath.Join(root, ".rhizome/views/work.yaml")
 	writeSourceFixture(t, root, ".rhizome/views/work.yaml", authoredTaskView)
@@ -287,6 +296,7 @@ func TestSaveConflictsWhenTheViewFileChangesWhileSaving(t *testing.T) {
 }
 
 func TestSaveNeverReplacesAViewFileCreatedWhileSaving(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	path := filepath.Join(root, ".rhizome/views/task.yaml")
 	service, _ := indexTypeViewsFixture(t, root)
@@ -303,6 +313,7 @@ func TestSaveNeverReplacesAViewFileCreatedWhileSaving(t *testing.T) {
 }
 
 func TestSaveRefusesASymlinkedRhizomeFolderBeforeCreatingAnything(t *testing.T) {
+	t.Parallel()
 	outside := t.TempDir()
 	root := t.TempDir()
 	writeSourceFixture(t, outside, "ontology/schema.graphql", typeViewsSchema)
@@ -319,6 +330,7 @@ func TestSaveRefusesASymlinkedRhizomeFolderBeforeCreatingAnything(t *testing.T) 
 }
 
 func TestSaveCanSayNoGroupingAndExecutionHonorsIt(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, map[string]string{
 		"meetings/a.md": "---\nheld: 2026-09-01\n---\n# A\n",
 		"meetings/b.md": "---\nheld: 2026-08-01\n---\n# B\n",
@@ -346,6 +358,7 @@ func TestSaveCanSayNoGroupingAndExecutionHonorsIt(t *testing.T) {
 }
 
 func TestSaveLeavesSettingsTheStateOmitsUnchanged(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, saveFixture)
 	path := filepath.Join(root, ".rhizome/views/work.yaml")
 	authored := strings.Replace(authoredTaskView, "  table:\n    columns:", "  table:\n    density: one-line\n    columns:", 1)

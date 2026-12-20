@@ -10,6 +10,8 @@ import (
 )
 
 func TestOntologyNodesByTypePlan_SortSelectedTypes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "sort.db"))
 	require.NoError(t, err)
@@ -98,6 +100,8 @@ func TestOntologyNodesByTypePlan_SortSelectedTypes(t *testing.T) {
 }
 
 func TestOntologyNodesByTypePlan_SortUsesSelectedNodeIndex(t *testing.T) {
+	t.Parallel()
+
 	store, err := Open(currentSchemaTestDBPath(t, "plan.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -127,6 +131,8 @@ func TestOntologyNodesByTypePlan_SortUsesSelectedNodeIndex(t *testing.T) {
 // LIMIT, so a capped read returns the newest records; notes without a time
 // come last in either direction.
 func TestOntologyNodesByTypePlan_SortByUpdatedAtBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "updated.db"))
 	require.NoError(t, err)
@@ -180,6 +186,8 @@ func explainPlanLines(t *testing.T, store *Store, query string, args []any) stri
 }
 
 func TestOntologyNodesByTypePlan_SelectiveSortDrivesFromMatchingIDs(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "selective-sort.db"))
 	require.NoError(t, err)
@@ -270,6 +278,8 @@ func TestOntologyNodesByTypePlan_SelectiveSortDrivesFromMatchingIDs(t *testing.T
 }
 
 func TestOntologyNodesByTypePlan_MultiPredicateAndExactPathDriving(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "multi-pred.db"))
 	require.NoError(t, err)
@@ -344,6 +354,8 @@ func TestOntologyNodesByTypePlan_MultiPredicateAndExactPathDriving(t *testing.T)
 }
 
 func TestOntologyNodesByTypePlanCandidates_NarrowingAndCapSemantics(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "candidates.db"))
 	require.NoError(t, err)

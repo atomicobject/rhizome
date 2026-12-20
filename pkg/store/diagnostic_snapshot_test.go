@@ -12,6 +12,8 @@ import (
 )
 
 func TestValidationDiagnosticSnapshotPublishesAtomicallyAndPagesPastFiveHundred(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "diagnostics.db"))
 	require.NoError(t, err)
@@ -67,6 +69,8 @@ func TestValidationDiagnosticSnapshotPublishesAtomicallyAndPagesPastFiveHundred(
 }
 
 func TestValidationStateSnapshotCannotMixPublishedGenerations(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "diagnostic-read-transaction.db"))
 	require.NoError(t, err)
@@ -112,6 +116,8 @@ func TestValidationStateSnapshotCannotMixPublishedGenerations(t *testing.T) {
 }
 
 func TestValidationDiagnosticPageRejectsInvalidBoundsAndCursorReuse(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "diagnostic-page-contract.db"))
 	require.NoError(t, err)
@@ -175,6 +181,8 @@ func TestValidationDiagnosticPageRejectsInvalidBoundsAndCursorReuse(t *testing.T
 }
 
 func TestValidationDiagnosticPagingReturnsEveryFinalPageAtScale(t *testing.T) {
+	t.Parallel()
+
 	for _, issueCount := range []int{501, 1001, 10000} {
 		t.Run(fmt.Sprintf("issues_%d", issueCount), func(t *testing.T) {
 			ctx := context.Background()
@@ -222,6 +230,8 @@ func TestValidationDiagnosticPagingReturnsEveryFinalPageAtScale(t *testing.T) {
 }
 
 func TestValidationScopeSummariesDeduplicateExplicitMemberships(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "diagnostic-scopes.db"))
 	require.NoError(t, err)
@@ -288,6 +298,8 @@ func TestValidationScopeSummariesDeduplicateExplicitMemberships(t *testing.T) {
 }
 
 func TestValidationSnapshotCanceledPublicationLeavesPriorGenerationIntact(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "diagnostic-canceled-publish.db"))
 	require.NoError(t, err)
@@ -318,6 +330,8 @@ func scopeIssueCounts(summaries []ValidationScopeSummary) []int {
 }
 
 func TestValidationSnapshotInvalidationRetainsPublishedGenerationAsStale(t *testing.T) {
+	t.Parallel()
+
 	store, err := Open(currentSchemaTestDBPath(t, "validation-stale.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -339,6 +353,8 @@ func TestValidationSnapshotInvalidationRetainsPublishedGenerationAsStale(t *test
 }
 
 func TestValidationDiagnosticSnapshotRejectsStaleGenerationAndKeepsLastTwoPublished(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "diagnostic-generations.db"))
 	require.NoError(t, err)
@@ -371,6 +387,8 @@ func TestValidationDiagnosticSnapshotRejectsStaleGenerationAndKeepsLastTwoPublis
 }
 
 func TestValidationDiagnosticSnapshotFailedPublicationPreservesPublishedPointerAndRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "diagnostic-atomic.db"))
 	require.NoError(t, err)
@@ -402,6 +420,8 @@ func TestValidationDiagnosticSnapshotFailedPublicationPreservesPublishedPointerA
 }
 
 func TestValidationDiagnosticMigrationClearsLegacyResultAndIsIdempotent(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "legacy-validation.db")
 	legacy, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 65)

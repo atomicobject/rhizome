@@ -15,6 +15,7 @@ import (
 
 func TestInterruptedIndexDoesNotWaitForeverForRuntimeCompletion(t *testing.T) {
 	commandOptions := newIndexOptionsForTest(t)
+	commandOptions.stopGrace = 50 * time.Millisecond
 
 	for _, status := range []int{http.StatusAccepted, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
@@ -59,7 +60,7 @@ func TestInterruptedIndexDoesNotWaitForeverForRuntimeCompletion(t *testing.T) {
 				require.ErrorAs(t, err, &coded)
 				require.Equal(t, 130, coded.ExitCode())
 				require.Contains(t, output.String(), "did not confirm")
-			case <-time.After(appruntime.StopGrace + 5*time.Second):
+			case <-time.After(5 * time.Second):
 				t.Fatal("canceled index remained stuck on the worker's event stream")
 			}
 		})

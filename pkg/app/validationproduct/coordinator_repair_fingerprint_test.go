@@ -2,19 +2,19 @@ package validationproduct
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"sync/atomic"
-	"testing"
-
-	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
 )
 
 func TestCreateRepairReviewComputesFingerprintOnceOutsideGenerationMu(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -31,7 +31,7 @@ func TestCreateRepairReviewComputesFingerprintOnceOutsideGenerationMu(t *testing
 	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
 	metadata := testProjectionNoteMetadata(t)
-	store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 

@@ -13,6 +13,8 @@ import (
 )
 
 func TestReplaceOntologyNodeReadModelPreservingSemantic_FullReplaceKeepsSemanticRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-preserve-full.db"))
 	require.NoError(t, err)
@@ -36,6 +38,8 @@ func TestReplaceOntologyNodeReadModelPreservingSemantic_FullReplaceKeepsSemantic
 }
 
 func TestReplaceOntologyNodeReadModelPreservingSemantic_IncrementalDeleteKeepsSemanticRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-preserve-incremental.db"))
 	require.NoError(t, err)
@@ -55,6 +59,8 @@ func TestReplaceOntologyNodeReadModelPreservingSemantic_IncrementalDeleteKeepsSe
 }
 
 func TestReplaceOntologyNodeReadModel_DefaultFullReplaceStillCleansSemanticRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-clean-full.db"))
 	require.NoError(t, err)
@@ -67,6 +73,8 @@ func TestReplaceOntologyNodeReadModel_DefaultFullReplaceStillCleansSemanticRows(
 }
 
 func TestReplaceOntologyNodeReadModelPreservingSemantic_ReboundRowIDKeepsCanonicalOwnerBinding(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-preserve-binding.db"))
 	require.NoError(t, err)
@@ -111,6 +119,8 @@ func TestReplaceOntologyNodeReadModelPreservingSemantic_ReboundRowIDKeepsCanonic
 }
 
 func TestOwnershipTransitionAndReadModelRetireOrphanedSemanticRowsAfterPreservingDelete(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-orphan-retire.db"))
 	require.NoError(t, err)

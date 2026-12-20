@@ -17,6 +17,7 @@ import (
 // writestore.ManifestService, and writestore.EncryptedSQLiteVM with live SQLite
 // tables and AES-256-GCM encryption.
 func TestConformance_SingleWriterRollback_HandoffCrashRestoreAndObjectLock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := newFakeClock(time.Date(2026, 6, 3, 9, 0, 0, 0, time.UTC))
 

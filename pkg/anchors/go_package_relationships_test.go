@@ -11,6 +11,7 @@ import (
 )
 
 func TestAnalyzeGoPackageRelationshipsResolvesSplitCallsAndPointerImplementationOffline(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/dispatch", Directory: "dispatch", PackageName: "dispatch", BuildVariant: "production"}
 	sources := []GoPackageSource{
 		goRelationshipSource("dispatch/queue.go", `package dispatch
@@ -54,6 +55,7 @@ func TestDrain(t *testing.T) { q := &Queue{}; q.Drain() }
 }
 
 func TestAnalyzeGoPackageRelationshipsRejectsIncompleteEmbeddedInterfaceAndHandlesRecursiveInterface(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/model", Directory: "model", PackageName: "model", BuildVariant: "production"}
 	sources := []GoPackageSource{
 		goRelationshipSource("model/model.go", `package model
@@ -76,6 +78,7 @@ type Empty struct{}
 }
 
 func TestAnalyzeGoPackageRelationshipsAcceptsValidGenericCallConstraintWithoutTreatingItAsAnImplementerTarget(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/model", Directory: "model", PackageName: "model", BuildVariant: "production"}
 	sources := []GoPackageSource{goRelationshipSource("model/generic.go", `package model
 type Number interface { ~int | ~int64 }
@@ -94,6 +97,7 @@ type Local int
 }
 
 func TestAnalyzeGoPackageRelationshipsHandlesAliasesPromotedMethodsAndWrongSignatures(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/model", Directory: "model", PackageName: "model", BuildVariant: "production"}
 	sources := []GoPackageSource{
 		goRelationshipSource("model/contracts.go", `package model
@@ -125,6 +129,7 @@ func PersistAlias(e *EmbeddedAlias, value string) error { return e.Save(value) }
 }
 
 func TestAnalyzeGoPackageRelationshipsRejectsIncompleteMembershipAndStaleBytes(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/dispatch", Directory: "dispatch", PackageName: "dispatch", BuildVariant: "production"}
 	good := goRelationshipSource("dispatch/store.go", `package dispatch
 type Store interface { Save() }
@@ -149,6 +154,7 @@ func (*Memory) Save() {}
 }
 
 func TestAnalyzeGoPackageRelationshipsDoesNotTrustOmittedUnclassifiedSibling(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/dispatch", Directory: "dispatch", PackageName: "dispatch", BuildVariant: "production"}
 	sources := []GoPackageSource{goRelationshipSource("dispatch/store.go", `package dispatch
 type Store interface { Save() }
@@ -167,6 +173,7 @@ func (*Memory) Save() {}
 }
 
 func TestAnalyzeGoPackageRelationshipsSeparatesPackageIdentityAndCancellation(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/dispatch", Directory: "dispatch", PackageName: "dispatch_test", BuildVariant: "external_test"}
 	source := goRelationshipSource("dispatch/external_test.go", "package dispatch\n")
 	snapshot := GoPackageSnapshot{Package: key, Sources: []GoPackageSource{source}}
@@ -181,6 +188,7 @@ func TestAnalyzeGoPackageRelationshipsSeparatesPackageIdentityAndCancellation(t 
 }
 
 func TestAnalyzeGoPackageRelationshipsUsesActiveBuildConstraints(t *testing.T) {
+	t.Parallel()
 	key := GoPackageKey{ImportPath: "example.com/app/dispatch", Directory: "dispatch", PackageName: "dispatch", BuildVariant: CurrentGoBuildVariant()}
 	excludedOS := "windows"
 	if runtime.GOOS == excludedOS {

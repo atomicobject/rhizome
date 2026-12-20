@@ -7,6 +7,7 @@ import (
 )
 
 func TestAmbiguousLinkGitProvenanceRejectsIndependentSourceBirths(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	pool := mustPool(t, "SPEC")
 	a := claim(t, pool, "SPEC-0001", ClaimPreferred, "a.md")
@@ -35,6 +36,7 @@ func TestAmbiguousLinkGitProvenanceRejectsIndependentSourceBirths(t *testing.T) 
 }
 
 func TestLinkHistoryRawBoundPrecedesPathFiltering(t *testing.T) {
+	t.Parallel()
 	history := forkedProvenanceHistory(t, "b.md", "2026-07-15T08:00:00Z")
 	output := append(
 		gitPathHistoryRecord(history.linkOID, "1784120400", history.leftOID, "A", "consumer.md"),

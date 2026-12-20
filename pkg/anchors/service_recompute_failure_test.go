@@ -46,6 +46,7 @@ func funcAnchorStub(caller string) *stubStore {
 }
 
 func TestRecomputeAnchorScopes_CancelledCallEdgeRebuildIsRetried(t *testing.T) {
+	t.Parallel()
 	base := funcAnchorStub(string(paths.NormalizeCode("svc/caller.py")))
 	svc := NewServiceWithOptions(intelStubStore{base}, nil, WithoutWarmCache(), WithWriteAccess())
 
@@ -59,6 +60,7 @@ func TestRecomputeAnchorScopes_CancelledCallEdgeRebuildIsRetried(t *testing.T) {
 }
 
 func TestRebuildCallEdgesForPaths_ParallelCancelledDoesNotReportSuccess(t *testing.T) {
+	t.Parallel()
 	var files []string
 	for i := 0; i < 8; i++ {
 		files = append(files, string(paths.NormalizeCode(fmt.Sprintf("svc/caller%d.py", i))))
@@ -72,6 +74,7 @@ func TestRebuildCallEdgesForPaths_ParallelCancelledDoesNotReportSuccess(t *testi
 }
 
 func TestRecomputeAnchorScopes_FailureAfterOverflowKeepsFullRecomputePending(t *testing.T) {
+	t.Parallel()
 	base := funcAnchorStub(string(paths.NormalizeCode("svc/caller.py")))
 	svc := NewServiceWithOptions(failingScopeStore{base}, nil, WithoutWarmCache(), WithWriteAccess())
 	svc.callEdgesRebuilt = true
@@ -154,6 +157,7 @@ func (goPhaseFailingStore) ReplaceGoPackageRelationships(context.Context, []GoPa
 }
 
 func TestRebuildCallEdges_FailedGoRelationshipPhaseIsNotDone(t *testing.T) {
+	t.Parallel()
 	caller := string(paths.NormalizeCode("svc/caller.py"))
 	store := goPhaseFailingStore{intelStubStore{funcAnchorStub(caller)}, &goPhaseRecord{failures: 2}}
 	svc := NewServiceWithOptions(store, nil, WithoutWarmCache(), WithWriteAccess())
@@ -165,6 +169,7 @@ func TestRebuildCallEdges_FailedGoRelationshipPhaseIsNotDone(t *testing.T) {
 }
 
 func TestRecomputeAnchorScopes_RetriesStalePathsAfterFailedGoRelationshipPhase(t *testing.T) {
+	t.Parallel()
 	caller := string(paths.NormalizeCode("svc/caller.py"))
 	store := goPhaseFailingStore{intelStubStore{funcAnchorStub(caller)}, &goPhaseRecord{failures: 1}}
 	svc := NewServiceWithOptions(store, nil, WithoutWarmCache(), WithWriteAccess())
@@ -185,6 +190,7 @@ func (b bootstrapStore) HasAnyCallEdges(context.Context) (bool, error) {
 }
 
 func TestRecomputeAnchorScopes_RetriesBootstrapAfterFailedGoRelationshipPhase(t *testing.T) {
+	t.Parallel()
 	base := funcAnchorStub(string(paths.NormalizeCode("svc/caller.py")))
 	base.staleCallPaths = nil
 	store := bootstrapStore{goPhaseFailingStore{intelStubStore{base}, &goPhaseRecord{failures: 1}}}

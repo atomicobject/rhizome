@@ -10,6 +10,7 @@ import (
 )
 
 func TestDecisionSnapshotTracksReviewedContent(t *testing.T) {
+	t.Parallel()
 	makePlan := func() *preparedFiles {
 		return &preparedFiles{changes: []*change{
 			{key: "a", rel: "a", group: "a", state: stateEdited, current: []byte("local\r\n"), desired: []byte("new")},
@@ -84,6 +85,7 @@ func TestEmptyDecisionSnapshotRejectsNewDecisionBeforeAutomaticWrites(t *testing
 }
 
 func TestDecisionSnapshotRejectsChangedMirrorGroups(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"split", "growth"} {
 		t.Run(change, func(t *testing.T) {
 			root := machineRunRepo(t)
@@ -121,6 +123,7 @@ func TestDecisionSnapshotRejectsChangedMirrorGroups(t *testing.T) {
 }
 
 func TestDecisionSnapshotRequiresExistingSetup(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	_, err := Apply(RunOptions{Dir: root, DecisionSnapshot: "stale"})
 	require.ErrorContains(t, err, "require an existing Rhizome setup")
@@ -128,6 +131,7 @@ func TestDecisionSnapshotRequiresExistingSetup(t *testing.T) {
 }
 
 func TestDecisionSnapshotDoesNotMigrateLegacyConfigBeforeValidation(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	writeTestFile(t, root, ".rhizome/config.yml", "workflowTemplates: [agentic-engineering]\n")
 	before := fixtureFiles(t, root)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestRunViewsReportsExperienceProblemsWithFileAndField(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	site := root + "/.rhizome/modules/team/views/site/"
 	writeValidationTestFile(t, site+"experience.yml", "colour: teal\n")

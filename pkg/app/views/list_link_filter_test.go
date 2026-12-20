@@ -12,6 +12,7 @@ import (
 // A list link field matches a target it holds alongside others, pushed or
 // residual, and missing treats an empty list as no value.
 func TestListLinkFiltersMatchMembership(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{}
 	for path, body := range laneFixture {
 		files[path] = body

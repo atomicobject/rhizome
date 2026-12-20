@@ -5,6 +5,7 @@ import (
 )
 
 func TestExtractIntelDocSections_IgnoresHeadingsInCodeBlocks(t *testing.T) {
+	t.Parallel()
 	content := "# Title\n\n```markdown\n## Inside\n```\n\n## After\nBody\n"
 
 	sections, _, _ := extractMarkdownIntelDocSections("notes/example.md", content)
@@ -24,6 +25,7 @@ func TestExtractIntelDocSections_IgnoresHeadingsInCodeBlocks(t *testing.T) {
 }
 
 func TestExtractIntelDocSectionsPersistsCanonicalSourceIdentity(t *testing.T) {
+	t.Parallel()
 	const path = "notes/example.md"
 	content := "# Title\n\n## Decision\nfirst\n\n## Decision\n^decision\nlast\n"
 	sections, _, _ := extractMarkdownIntelDocSections(path, content)

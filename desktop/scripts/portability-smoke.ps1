@@ -98,7 +98,7 @@ $env:RHIZOME_DESKTOP_STARTUP_TRACE = '1'
 $process = $null
 $targetWindow = [IntPtr]::Zero
 try {
-    $process = Start-Process -FilePath $app -PassThru `
+    $process = Start-Process -FilePath $app -PassThru -NoNewWindow `
         -RedirectStandardOutput (Join-Path $output 'stdout.log') `
         -RedirectStandardError (Join-Path $output 'stderr.log')
     # A cold WebView2 profile took 33s to show the first window on a hosted runner.

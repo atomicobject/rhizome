@@ -10,6 +10,7 @@ import (
 )
 
 func TestOverlayLinkNodeIDPredicatesMatchCommittedTargetIdentity(t *testing.T) {
+	t.Parallel()
 	const schema = `
 type Task @node(paths: ["tasks/*.md"]) { owner: Person @link }
 type Person @node(paths: ["people/*.md"]) { name: String @field }
@@ -50,6 +51,7 @@ type Person @node(paths: ["people/*.md"]) { name: String @field }
 }
 
 func TestOverlayLinkPredicatesMatchCommittedTargetIdentity(t *testing.T) {
+	t.Parallel()
 	const schema = `
 type Task @node(paths: ["tasks/*.md"]) { owner: Person @link }
 type Person @node(paths: ["people/*.md"]) { name: String @field }
@@ -96,6 +98,7 @@ type Person @node(paths: ["people/*.md"]) { name: String @field }
 }
 
 func TestOverlayLinkPredicatesResolveStagedTargetInventory(t *testing.T) {
+	t.Parallel()
 	const schema = `
 type Task @node(paths: ["tasks/*.md"]) { owner: Person @link }
 type Person @node(paths: ["people/*.md"]) { name: String @field }

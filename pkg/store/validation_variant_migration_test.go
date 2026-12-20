@@ -9,6 +9,8 @@ import (
 )
 
 func TestAddValidationDiagnosticVariantSchemaUpgradesPersistedDiagnostics(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "validation-variant-migration.db"))
 	require.NoError(t, err)

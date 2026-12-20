@@ -12,6 +12,7 @@ import (
 // Every configuration publication, from a config.yml or an ignore-file reload,
 // changes the snapshot's config generation (SPEC-0136 R4).
 func TestConfigGenerationChangesOnEveryConfigurationPublication(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	configPath := filepath.Join(root, ".rhizome", "config.yml")
@@ -41,6 +42,7 @@ func TestConfigGenerationChangesOnEveryConfigurationPublication(t *testing.T) {
 }
 
 func TestConfigGenerationFollowsOwnershipWithoutPublication(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	rt := &LiveRuntime{VaultPath: root}

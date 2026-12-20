@@ -10,6 +10,7 @@ import (
 )
 
 func TestProductionAssemblyAcceptsConstructorSealedSynthesizedDescendants(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeIdentifierDiscoveryFixture(t, root, map[string]string{
 		"specs/SPEC-0001.md": `---

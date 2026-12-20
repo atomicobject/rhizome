@@ -10,6 +10,8 @@ import (
 )
 
 func TestDerivedGroupLoadsWithinKindAndAcknowledgesOnlyMatchingRows(t *testing.T) {
+	t.Parallel()
+
 	s := newOwnershipTransitionStore(t)
 	var scopes []anchors.DerivedScope
 	for _, kind := range []anchors.DerivedKind{anchors.DerivedNotes, anchors.DerivedOntology, anchors.DerivedCode} {
@@ -38,6 +40,8 @@ func TestDerivedGroupLoadsWithinKindAndAcknowledgesOnlyMatchingRows(t *testing.T
 }
 
 func TestDerivedGroupWitnessPreservesPathNormalization(t *testing.T) {
+	t.Parallel()
+
 	s := newOwnershipTransitionStore(t)
 	_, err := s.db.ExecContext(t.Context(), `INSERT INTO notes(path,title,content_hash,mtime,size,indexed_at) VALUES ('notes/existing.md','Existing','hash',1,1,1)`)
 	require.NoError(t, err)
@@ -47,6 +51,8 @@ func TestDerivedGroupWitnessPreservesPathNormalization(t *testing.T) {
 }
 
 func TestDerivedFullWitnessTracksSourcePaths(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		kind   anchors.DerivedKind
 		insert string

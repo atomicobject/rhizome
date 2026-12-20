@@ -98,6 +98,7 @@ func lastRun(t *testing.T, svc *Service, task string) RunRecord {
 }
 
 func TestQuietRunsMakeNoItemAndUnpushedChangesStillNeedReview(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{}
 	agent.run = func(req AgentRequest) (AgentResult, error) {
 		if req.Task == "changes" {
@@ -129,6 +130,7 @@ func TestQuietRunsMakeNoItemAndUnpushedChangesStillNeedReview(t *testing.T) {
 }
 
 func TestAttentionRunMakesItemAndNotifies(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		writeResult(t, req, `{"status": "attention", "summary": "the vault has a merge conflict"}`)
 		return AgentResult{Message: "stopped"}, nil
@@ -147,6 +149,7 @@ func TestAttentionRunMakesItemAndNotifies(t *testing.T) {
 }
 
 func TestFailedRunNotifiesButTestsDoNot(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		return AgentResult{}, errors.New("harness exploded")
 	}}
@@ -164,6 +167,7 @@ func TestFailedRunNotifiesButTestsDoNot(t *testing.T) {
 }
 
 func TestFailingNotifyCommandDoesNotFailTheRun(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		writeResult(t, req, `{"status": "attention", "summary": "look"}`)
 		return AgentResult{Message: "done"}, nil
@@ -183,6 +187,7 @@ func TestFailingNotifyCommandDoesNotFailTheRun(t *testing.T) {
 }
 
 func TestMalformedResultFileCountsAsOK(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		writeResult(t, req, `{"status": "loud"`)
 		return AgentResult{Message: "done"}, nil
@@ -201,6 +206,7 @@ func TestMalformedResultFileCountsAsOK(t *testing.T) {
 }
 
 func TestHandoffNoteIsNamedAndTrimmed(t *testing.T) {
+	t.Parallel()
 	long := "# Handoff\n" + strings.Repeat("a line the next run may need\n", 1000)
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		path := filepath.Join(envValue(req.Env, "RZM_TASK_DATA_DIR"), "handoff.md")
@@ -220,6 +226,7 @@ func TestHandoffNoteIsNamedAndTrimmed(t *testing.T) {
 }
 
 func TestTokenCapSkipsAgentWorkButNotTheCheck(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{}
 	f := newNotifyFixture(t, map[string]string{
 		"a.yml": "name: A\nevery: 1h\nprompt: p\n",
@@ -263,6 +270,7 @@ func TestTokenCapSkipsAgentWorkButNotTheCheck(t *testing.T) {
 }
 
 func TestNotifyTestSendsASample(t *testing.T) {
+	t.Parallel()
 	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nprompt: p\n"}, nil, "")
 	n, command, _, err := f.svc.NotifyTest(context.Background())
 	require.NoError(t, err)
@@ -275,6 +283,7 @@ func TestNotifyTestSendsASample(t *testing.T) {
 }
 
 func TestInPlaceRunsFollowTheQuietRules(t *testing.T) {
+	t.Parallel()
 	status := `{"status": "quiet", "summary": "filed one note"}`
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		require.Contains(t, req.Prompt, envValue(req.Env, "RZM_TASK_RESULT_FILE"), "the in-place preamble names the result file")
@@ -302,6 +311,7 @@ func TestInPlaceRunsFollowTheQuietRules(t *testing.T) {
 }
 
 func TestAPassHandsItsAlertsToAnotherProcess(t *testing.T) {
+	t.Parallel()
 	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
 		writeResult(t, req, `{"status": "attention", "summary": "look at this"}`)
 		return AgentResult{Message: "done"}, nil

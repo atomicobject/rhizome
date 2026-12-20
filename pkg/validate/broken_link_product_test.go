@@ -22,6 +22,7 @@ func runBrokenLinksIn(t *testing.T, files map[string]string) (string, RunContext
 }
 
 func TestRunBrokenLinksUsesAgentRequiredActionsForMissingFragments(t *testing.T) {
+	t.Parallel()
 	_, _, result := runBrokenLinksIn(t, map[string]string{
 		"docs/target.md": "# Target\n",
 		"heading-ref.md": "[[docs/target#Missing]]\n",
@@ -46,6 +47,7 @@ func TestRunBrokenLinksUsesAgentRequiredActionsForMissingFragments(t *testing.T)
 }
 
 func TestRunBrokenLinksGroupsByReasonAndFragmentDeterministically(t *testing.T) {
+	t.Parallel()
 	_, _, result := runBrokenLinksIn(t, map[string]string{
 		"docs/semantic-code-index-spine-details.md": "# Semantic code index spine details\n",
 		"z.md": "[[semantic code index spine#^missing]]\n",
@@ -69,6 +71,7 @@ func TestRunBrokenLinksGroupsByReasonAndFragmentDeterministically(t *testing.T) 
 }
 
 func TestRunBrokenLinksClassifiesMissingNoteWithoutUniqueCandidate(t *testing.T) {
+	t.Parallel()
 	_, _, result := runBrokenLinksIn(t, map[string]string{
 		"source.md":                        "[[architecture overview#Missing]]\n[[no candidate]]\n",
 		"docs/architecture-overview.md":    "# Architecture overview\n",
@@ -95,6 +98,7 @@ func TestRunBrokenLinksClassifiesMissingNoteWithoutUniqueCandidate(t *testing.T)
 }
 
 func TestRunBrokenLinksRetargetPreservesAuthoredFragment(t *testing.T) {
+	t.Parallel()
 	root, runCtx, result := runBrokenLinksIn(t, map[string]string{
 		"source.md": "# Source\n\n[[semantic code index spine details#Missing Heading]]\n",
 		"docs/semantic-code-index-spine-details.md": "# Semantic code index spine details\n\n## Missing Heading\n",
@@ -112,6 +116,7 @@ func TestRunBrokenLinksRetargetPreservesAuthoredFragment(t *testing.T) {
 }
 
 func TestRunBrokenLinksFragmentConfirmationDoesNotRewriteSiblingFragment(t *testing.T) {
+	t.Parallel()
 	root, runCtx, result := runBrokenLinksIn(t, map[string]string{
 		"source.md": "# Source\n\n[[semantic code index spine details#A]]\n[[semantic code index spine details#B]]\n",
 		"docs/semantic-code-index-spine-details.md": "# Semantic code index spine details\n\n## A\n\n## B\n",
@@ -127,6 +132,7 @@ func TestRunBrokenLinksFragmentConfirmationDoesNotRewriteSiblingFragment(t *test
 }
 
 func TestRunBrokenLinksQuotesReviewCommandTarget(t *testing.T) {
+	t.Parallel()
 	_, _, result := runBrokenLinksIn(t, map[string]string{"source.md": "[[O'Brien note]]\n"})
 
 	require.Len(t, result.Fixes, 1)
@@ -138,6 +144,7 @@ func TestRunBrokenLinksQuotesReviewCommandTarget(t *testing.T) {
 // candidate equal to the authored target cannot come from a real scan of an
 // unresolved link. Both states are therefore driven at the builder directly.
 func TestBuildBrokenLinkFixesFromGroupsKeepsUnexecutableGroupsAsAgentReview(t *testing.T) {
+	t.Parallel()
 	missing := vaulthealth.BrokenLink{Source: "source.md", Target: "missing", Reason: vaulthealth.BrokenLinkReasonNoteMissing}
 	self := vaulthealth.BrokenLink{Source: "docs/ref.md", Target: "Architecture Overview", Reason: vaulthealth.BrokenLinkReasonNoteMissing}
 	tests := []struct {
@@ -185,6 +192,7 @@ func TestBuildBrokenLinkFixesFromGroupsKeepsUnexecutableGroupsAsAgentReview(t *t
 
 // findCandidateTiers is the live ranking owner used by broken-link grouping.
 func TestFindCandidateTiersRanksOnlyPhraseBackedEvidence(t *testing.T) {
+	t.Parallel()
 	genericTitle := []string{
 		"docs/reference/analysis/Graph analysis (wikilinks + communities + authority).md",
 		"docs/unrelated.md",
