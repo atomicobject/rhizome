@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-func (s *Store) ontologyEdgesForPathPrefixes(ctx context.Context, prefixes []string, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
+func ontologyEdgesForPathPrefixesQuery(ctx context.Context, q sqlQueryer, prefixes []string, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
 	srcConditions, args := graphPrefixConditions("src_path", prefixes)
 	dstConditions, dstArgs := graphPrefixConditions("dst_path", prefixes)
 	args = append(args, dstArgs...)
@@ -29,7 +29,7 @@ func (s *Store) ontologyEdgesForPathPrefixes(ctx context.Context, prefixes []str
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (s *Store) ontologyEdgesForPathPrefixes(ctx context.Context, prefixes []str
 	return out, rows.Err()
 }
 
-func (s *Store) ontologyEdgesForEndpointSelectors(ctx context.Context, selectors []readmodel.GraphEndpointSelector, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
+func ontologyEdgesForEndpointSelectorsQuery(ctx context.Context, q sqlQueryer, selectors []readmodel.GraphEndpointSelector, includeAmbient bool, limit int) ([]OntologyEdgeRow, error) {
 	conditions := make([]string, 0, len(selectors))
 	args := make([]any, 0, len(selectors)*8)
 	for _, selector := range selectors {
@@ -75,7 +75,7 @@ func (s *Store) ontologyEdgesForEndpointSelectors(ctx context.Context, selectors
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

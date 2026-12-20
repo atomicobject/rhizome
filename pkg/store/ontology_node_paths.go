@@ -10,6 +10,10 @@ import (
 
 // OntologyNodesByPaths returns ontology-node owners for the supplied note paths.
 func (s *Store) OntologyNodesByPaths(ctx context.Context, notePaths []string) ([]readmodel.NodeRow, error) {
+	return ontologyNodesByPathsQuery(ctx, s.db, notePaths)
+}
+
+func ontologyNodesByPathsQuery(ctx context.Context, q sqlQueryer, notePaths []string) ([]readmodel.NodeRow, error) {
 	notePaths = normalizeNonEmptyStrings(notePaths)
 	if len(notePaths) == 0 {
 		return nil, nil
@@ -17,7 +21,7 @@ func (s *Store) OntologyNodesByPaths(ctx context.Context, notePaths []string) ([
 	var out []readmodel.NodeRow
 	for batch := range slices.Chunk(notePaths, 400) {
 		holders, args := placeholders(batch)
-		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+		rows, err := q.QueryContext(ctx, fmt.Sprintf(`
 			SELECT node_id, note_path, node_ref_json, node_kind, type_name, parent_node_id,
 				parent_type_name, title, source_locator, fragment, block_id, display_label,
 				locator_status, start_byte, end_byte, structural_fingerprint, relocation_fingerprint, schema_hash, updated_at, record_identity_json

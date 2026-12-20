@@ -6,6 +6,10 @@ import (
 )
 
 func (s *Store) GraphOntologyNodes(ctx context.Context, query readmodel.GraphNodeQuery) ([]readmodel.GraphNodeRow, error) {
+	return graphOntologyNodesQuery(ctx, s.db, query)
+}
+
+func graphOntologyNodesQuery(ctx context.Context, q sqlQueryer, query readmodel.GraphNodeQuery) ([]readmodel.GraphNodeRow, error) {
 	// Docs: [[ontology-indexed-read-model-contract#^spec-0040-endpoint-selector]]
 	// requires endpoint selectors to resolve by catalog node id, block/fragment,
 	// source_locator, and structured NodeRefJSON without broadening scope.
@@ -13,13 +17,13 @@ func (s *Store) GraphOntologyNodes(ctx context.Context, query readmodel.GraphNod
 	var err error
 	switch {
 	case len(query.EndpointSelectors) > 0:
-		rows, err = s.ontologyNodesByEndpointSelectors(ctx, query.EndpointSelectors, query.Limit)
+		rows, err = ontologyNodesByEndpointSelectorsQuery(ctx, q, query.EndpointSelectors, query.Limit)
 	case len(query.Paths) > 0:
-		rows, err = s.OntologyNodesByPaths(ctx, query.Paths)
+		rows, err = ontologyNodesByPathsQuery(ctx, q, query.Paths)
 	case len(query.PathPrefixes) > 0:
-		rows, err = s.ontologyNodesByPathPrefixes(ctx, query.PathPrefixes, query.Limit)
+		rows, err = ontologyNodesByPathPrefixesQuery(ctx, q, query.PathPrefixes, query.Limit)
 	default:
-		rows, err = s.AllOntologyNodes(ctx)
+		rows, err = allOntologyNodesQuery(ctx, q)
 	}
 	if err != nil {
 		return nil, err
@@ -38,18 +42,22 @@ func (s *Store) GraphOntologyNodes(ctx context.Context, query readmodel.GraphNod
 }
 
 func (s *Store) GraphOntologyEdges(ctx context.Context, query readmodel.GraphEdgeQuery) ([]readmodel.GraphTypedEdgeRow, error) {
+	return graphOntologyEdgesQuery(ctx, s.db, query)
+}
+
+func graphOntologyEdgesQuery(ctx context.Context, q sqlQueryer, query readmodel.GraphEdgeQuery) ([]readmodel.GraphTypedEdgeRow, error) {
 	limit := query.Limit
 	var rows []OntologyEdgeRow
 	var err error
 	switch {
 	case len(query.EndpointSelectors) > 0:
-		rows, err = s.ontologyEdgesForEndpointSelectors(ctx, query.EndpointSelectors, query.IncludeAmbient, limit)
+		rows, err = ontologyEdgesForEndpointSelectorsQuery(ctx, q, query.EndpointSelectors, query.IncludeAmbient, limit)
 	case len(query.Paths) > 0:
-		rows, err = s.OntologyEdgesForPaths(ctx, query.Paths, query.IncludeAmbient, "", limit)
+		rows, err = ontologyEdgesForPathsQuery(ctx, q, query.Paths, query.IncludeAmbient, "", limit)
 	case len(query.PathPrefixes) > 0:
-		rows, err = s.ontologyEdgesForPathPrefixes(ctx, query.PathPrefixes, query.IncludeAmbient, limit)
+		rows, err = ontologyEdgesForPathPrefixesQuery(ctx, q, query.PathPrefixes, query.IncludeAmbient, limit)
 	default:
-		rows, err = s.AllOntologyEdges(ctx, query.IncludeAmbient, limit)
+		rows, err = allOntologyEdgesQuery(ctx, q, query.IncludeAmbient, limit)
 	}
 	if err != nil {
 		return nil, err
@@ -68,6 +76,10 @@ func (s *Store) GraphOntologyEdges(ctx context.Context, query readmodel.GraphEdg
 }
 
 func (s *Store) GraphDocEdges(ctx context.Context, query readmodel.GraphDocEdgeQuery) ([]readmodel.GraphDocEdgeRow, error) {
+	return graphDocEdgesQuery(ctx, s.db, query)
+}
+
+func graphDocEdgesQuery(ctx context.Context, q sqlQueryer, query readmodel.GraphDocEdgeQuery) ([]readmodel.GraphDocEdgeRow, error) {
 	// Docs: [[ontology-indexed-read-model-contract]]
 	// keeps code-code edges behind an explicit IncludeCodeEdges request.
 	limit := query.Limit
@@ -80,7 +92,7 @@ func (s *Store) GraphDocEdges(ctx context.Context, query readmodel.GraphDocEdgeQ
 	case len(query.PathPrefixes) > 0 && len(query.Paths) == 0:
 		for _, prefix := range query.PathPrefixes {
 			var prefixRows []GraphDocEdge
-			prefixRows, err = s.graphDocEdgesForPrefixReadmodel(ctx, prefix, limit, query.IncludeCode, query.IncludeCodeEdges)
+			prefixRows, err = graphDocEdgesForPrefixReadmodelQuery(ctx, q, prefix, limit, query.IncludeCode, query.IncludeCodeEdges)
 			if err != nil {
 				return nil, err
 			}
@@ -91,9 +103,9 @@ func (s *Store) GraphDocEdges(ctx context.Context, query readmodel.GraphDocEdgeQ
 			}
 		}
 	case len(query.Paths) > 0:
-		rows, err = s.graphDocEdgesForPathsReadmodel(ctx, query.Paths, limit, query.IncludeCode, query.IncludeCodeEdges)
+		rows, err = graphDocEdgesForPathsReadmodelQuery(ctx, q, query.Paths, limit, query.IncludeCode, query.IncludeCodeEdges)
 	default:
-		rows, err = s.allGraphDocEdgesReadmodel(ctx, limit, query.IncludeCode, query.IncludeCodeEdges)
+		rows, err = allGraphDocEdgesReadmodelQuery(ctx, q, limit, query.IncludeCode, query.IncludeCodeEdges)
 	}
 	if err != nil {
 		return nil, err

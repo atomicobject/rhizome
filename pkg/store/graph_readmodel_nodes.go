@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func (s *Store) ontologyNodesByPathPrefixes(ctx context.Context, prefixes []string, limit int) ([]readmodel.NodeRow, error) {
+func ontologyNodesByPathPrefixesQuery(ctx context.Context, q sqlQueryer, prefixes []string, limit int) ([]readmodel.NodeRow, error) {
 	conditions, args := graphPrefixConditions("note_path", prefixes)
 	if len(conditions) == 0 {
 		return nil, nil
@@ -24,7 +24,7 @@ func (s *Store) ontologyNodesByPathPrefixes(ctx context.Context, prefixes []stri
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (s *Store) ontologyNodesByPathPrefixes(ctx context.Context, prefixes []stri
 	return out, rows.Err()
 }
 
-func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
+func ontologyNodesByEndpointSelectorsQuery(ctx context.Context, q sqlQueryer, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
 	conditions := make([]string, 0, len(selectors))
 	args := make([]any, 0, len(selectors)*4)
 	for _, selector := range selectors {
@@ -66,7 +66,7 @@ func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors 
 		query += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
