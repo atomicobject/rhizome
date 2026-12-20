@@ -158,6 +158,18 @@ class RealModuleTest(unittest.TestCase):
         self.assertEqual(got, want)
         self.assertIn(f"{M}/pkg/app/agentcode", got)
 
+    def test_root_cli_changes_select_cloudproto_consumers(self):
+        seeds = sel.changed_seeds(["cmd/root.go"], self.packages)
+        selected = sel.affected(seeds, self.packages)
+        self.assertIn(f"{M}/tools/cloudproto/internal/snapshot", selected)
+        self.assertIn(f"{M}/tools/cloudproto/internal/trials", selected)
+        self.assertIn(f"{M}/tools/cloudproto/cmd/cloudpublish", selected)
+
+    def test_compounding_testdata_selects_cli_hook(self):
+        seeds = sel.changed_seeds(["pkg/app/cli/init/testdata/compounding/guard-paths.json"], self.packages)
+        selected = sel.affected(seeds, self.packages)
+        self.assertIn(f"{M}/pkg/app/cli/hook", selected)
+
 
 if __name__ == "__main__":
     unittest.main()

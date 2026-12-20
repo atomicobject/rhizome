@@ -81,8 +81,11 @@ export default defineConfig({
     },
     // The desktop's engine (see playwright.config.ts). A pull request's smoke
     // run covers the panel; the full run repeats the Knowledge site too.
+    // Ordered after legacy so an unfiltered multi-worker run never edits the
+    // shared legacy vault from both engines concurrently.
     {
       name: "legacy-webkit",
+      dependencies: ["legacy"],
       workers: 1,
       testMatch: webkitSmoke ? /panel\.spec\.ts/ : /(site|panel)\.spec\.ts/,
       use: {

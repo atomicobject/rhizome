@@ -38,6 +38,7 @@ GLOBAL_INVALIDATORS = (
 # (a trailing "/" limits one to a directory), mapped to the reading package dirs.
 NON_GO_READERS = (
     ("pkg/app/cli/init/templates/", ("pkg/app/cli/init", "cmd")),
+    ("pkg/app/cli/init/testdata/compounding/", ("pkg/app/cli/hook",)),
     ("testdata/ao-kb", ("pkg/app/cli/init", "pkg/app/mcp", "pkg/app/operations", "pkg/ontology")),
     ("testdata/agentic-engineering/", ("pkg/app/cli/init",)),
     ("testdata/integration/python-app/", ("pkg/app/cli/init", "pkg/app/web")),
@@ -57,6 +58,13 @@ NON_GO_READERS = (
 
 # Its architecture test audits Go sources across the repository.
 ANY_GO_CHANGE_READERS = ("pkg/noteformat",)
+
+# Packages whose tests build and run the root CLI (.) as a child process without
+# importing cmd in Go; any change that recompiles the root CLI affects them.
+ROOT_CLI_CONSUMERS = (
+    f"{MODULE}/tools/cloudproto/internal/testcli",
+    f"{MODULE}/tools/cloudproto/internal/trials",
+)
 
 # Packages Windows does not run (relative dir prefixes).
 UNIX_ONLY = ("tools/cloudproto",)
@@ -141,10 +149,16 @@ def affected(seeds: set[str] | None, packages: dict[str, Package]) -> set[str]:
     if seeds is None:
         return set(packages)
 
-    def links(pkg: Package) -> bool:
-        return pkg.path in seeds or not seeds.isdisjoint(pkg.deps)
+    def links(pkg: Package, current_seeds: set[str]) -> bool:
+        return pkg.path in current_seeds or not current_seeds.isdisjoint(pkg.deps)
 
-    compiled = {pkg.path for pkg in packages.values() if links(pkg)}
+    effective_seeds = set(seeds)
+    compiled = {pkg.path for pkg in packages.values() if links(pkg, effective_seeds)}
+    if MODULE in compiled:
+        consumers = {p for p in ROOT_CLI_CONSUMERS if p in packages}
+        if not consumers.issubset(effective_seeds):
+            effective_seeds.update(consumers)
+            compiled = {pkg.path for pkg in packages.values() if links(pkg, effective_seeds)}
     return {pkg.path for pkg in packages.values()
             if pkg.path in compiled or not compiled.isdisjoint(pkg.test_imports)}
 

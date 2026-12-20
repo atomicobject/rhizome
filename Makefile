@@ -450,7 +450,7 @@ web-e2e: web-deps web-e2e-binary
 	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test --project=workspace-mutating --project=html-notes --workers=1
 	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test --project=webkit --workers=1
 	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test -c playwright.ao-kb.config.ts --project=booking --project=product --project=legacy --workers=3
-	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test -c playwright.ao-kb.config.ts --project=legacy-webkit --workers=1
+	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test -c playwright.ao-kb.config.ts --project=legacy-webkit --no-deps --workers=1
 	cd $(WEB_DIR) && $(WEB_E2E_ENV) npx playwright test -c playwright.agentic-engineering.config.ts --workers=2
 
 web-e2e-smoke:

@@ -158,6 +158,12 @@ class GitDiscoveryTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 cc.resolve_base("nonexistent-branch", root=str(repo))
 
+    def test_root_go_mod_triggers_starter_scripts_and_team_api(self):
+        self.assertTrue(cc.needs_starter_scripts(["go.mod"]))
+        self.assertTrue(cc.needs_team_api(["go.mod"]))
+        self.assertTrue(cc.needs_starter_scripts(["go.sum"]))
+        self.assertTrue(cc.needs_team_api(["go.sum"]))
+
 
 if __name__ == "__main__":
     unittest.main()

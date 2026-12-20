@@ -199,13 +199,16 @@ def needs_starter_scripts(changed: list[str]) -> bool:
         any(sel.under(f, prefix) for prefix in STARTER_SCRIPT_DIRS)
         or f.startswith("testdata/ao-kb")
         or f.startswith("pkg/app/cli/init/starter_scripts")
-        or f == "pkg/app/cli/init/starter_node_test.go"
+        or f in ("pkg/app/cli/init/starter_node_test.go", "go.mod", "go.sum")
         for f in changed
     )
 
 
 def needs_team_api(changed: list[str]) -> bool:
-    return any(any(sel.under(f, prefix) for prefix in TEAM_API_DIRS) for f in changed)
+    return any(
+        any(sel.under(f, prefix) for prefix in TEAM_API_DIRS) or f in ("go.mod", "go.sum")
+        for f in changed
+    )
 
 
 def needs_content(changed: list[str]) -> bool:
