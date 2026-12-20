@@ -116,7 +116,7 @@ endif
 INTEGRATION_PACKAGES=./tests/integration/...
 MIXED_INTEGRATION_PACKAGES=./pkg/anchors ./pkg/validate
 INTEGRATION_RUN=^TestIntegration
-INTEGRATION_BINARY=bin/$(GOOS)/rzm-integration$(EXE_SUFFIX)
+INTEGRATION_BINARY=bin/$(GOOS)/integration-test/rzm$(EXE_SUFFIX)
 E2E_BINARY=bin/$(GOOS)/rzm-e2e$(EXE_SUFFIX)
 BASE_REF ?= main
 
@@ -166,7 +166,7 @@ benchmark-test:
 	@printf '<== benchmark-test\n'
 
 integration-binary:
-	@mkdir -p bin/$(GOOS)
+	@mkdir -p $(dir $(INTEGRATION_BINARY))
 	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go build -mod=vendor $(CGO_TAGS) $(if $(EFFECTIVE_BUILD_LDFLAGS),-ldflags "$(EFFECTIVE_BUILD_LDFLAGS)") -o $(INTEGRATION_BINARY) .
 
 integration: integration-binary

@@ -363,6 +363,15 @@ jobs:
         working-directory: tools/cloudproto/aws/relay
         run: go mod download && go mod verify
 
+      # Prebuild one rzm binary so cloudproto test packages reuse it instead of
+      # running go build independently.
+      - name: Build shared rzm binary for cloudproto tests
+        if: steps.select.outputs.any == 'true' && matrix.shard == 'cloudproto'
+        run: |
+          binary="$RUNNER_TEMP/rzm"
+          go build -mod=vendor -tags fts5 -ldflags="-w" -o "$binary" .
+          echo "RZM_TEST_BINARY=$binary" >> "$GITHUB_ENV"
+
       - name: Run unit tests
         if: steps.select.outputs.any == 'true'
         env:
