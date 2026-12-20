@@ -238,6 +238,8 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 		return "", fmt.Errorf("reload configuration: %w", err)
 	}
 	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
+	// Read before the selector reads ignore files, so a racing edit reloads again.
+	digest := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
 	codeCfg := resolved.Code
 	policy, err := compileNoteSelectionPolicy(updated, w.noteRuntime, codeCfg)
 	if err != nil {
@@ -266,8 +268,8 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
 	w.setWatcherPathPolicy(updated, &resolved)
-	w.selectionIgnoreDigest = ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
-	return w.selectionIgnoreDigest, nil
+	w.selectionIgnoreDigest = digest
+	return digest, nil
 }
 
 func (w *unifiedSemanticWatcher) refreshOntologySelection() error {

@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/mcp"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
 )
@@ -99,6 +101,47 @@ func TestApplyPendingSelectionPublishesUnappliedConfiguration(t *testing.T) {
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrRestartRequired, "only restart-only edits may be left pending silently")
 	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
+}
+
+// An ignore edit that lands while a selection is being published must not be
+// recorded as published, or the next explicit index keeps the stale selector.
+func TestApplyPendingSelectionSeesIgnoreEditDuringPublication(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "private"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "private", "note.md"), []byte("# A note\n"), 0644))
+	ignorePath := filepath.Join(root, ".rhizome", "ignore")
+	require.NoError(t, os.WriteFile(ignorePath, []byte("private/**\n"), 0644))
+	path := filepath.Join(root, ".rhizome", "config.yml")
+	require.NoError(t, os.WriteFile(path, []byte("budgetChars: 11111\nnotes:\n  includes: [\"**/*.md\"]\n"), 0644))
+	captured, err := repoconfig.Load(root)
+	require.NoError(t, err)
+	definition := repoconfig.LocalConfigToDefinition(root, captured.Local)
+	watcher, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { _ = store.Close() })
+	rt := &LiveRuntime{VaultPath: root, VaultDef: definition, noteFormats: watcher.noteRuntime}
+	rt.resolvedConfig.Store(&captured)
+	rt.ownershipVaultDef.Store(&definition)
+	watcher.configuration = &captured
+	removeIgnore := false
+	watcher.onConfigurationChanged = func(def obsidian.VaultDefinition, resolved repoconfig.Resolved, policy noteSelectionPolicy) (*codeanchor.Service, error) {
+		service, err := rt.publishOwnershipConfiguration(def, resolved, policy)
+		if removeIgnore {
+			removeIgnore = false
+			require.NoError(t, os.Remove(ignorePath))
+		}
+		return service, err
+	}
+	rt.liveWatcher.Store(watcher)
+	require.NoError(t, watcher.reloadOwnershipSelection())
+	require.False(t, rt.NotePathOwned("private/note.md", nil))
+
+	require.NoError(t, os.WriteFile(path, []byte("budgetChars: 22222\nnotes:\n  includes: [\"**/*.md\"]\n"), 0644))
+	removeIgnore = true
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.False(t, rt.NotePathOwned("private/note.md", nil), "the published selector read the ignore rule")
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.True(t, rt.NotePathOwned("private/note.md", nil), "the removed ignore rule reaches the next explicit index")
 }
 
 func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t *testing.T) {
