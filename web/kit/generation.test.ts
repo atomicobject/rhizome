@@ -727,4 +727,250 @@ describe("the frame generation rule", () => {
     expect(responseGeneration(items)).toBeUndefined();
     expect(responseValidationGeneration(items)).toBeUndefined();
   });
+
+  it("flushes isolated committed content immediately from idle without being postponed by a validation burst", async () => {
+    frame.set("G0");
+    frame.setValidation("V0");
+    await settle();
+
+    const content = watch("content");
+    const issues = watch("issues");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("content", "G0");
+    await answer("issues", "G0", "V0");
+    await settle();
+
+    // Idle > EVENT_COALESCE_MS, then a committed edit arrives alongside a validation burst.
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+    frame.set("G1");
+    frame.setValidation("V1");
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Content starts fetching on the leading edge without waiting for EVENT_COALESCE_MS.
+    expect(pending("content")).toHaveLength(1);
+    expect(pending("issues")).toHaveLength(1);
+
+    await answer("content", "G1");
+    expect(shown(content)).toBe("G1");
+
+    // Ongoing validation burst coalesces on its own channel and converges after stopping.
+    await answer("issues", "G1", "V1");
+    await vi.advanceTimersByTimeAsync(50);
+    frame.setValidation("V2");
+    await vi.advanceTimersByTimeAsync(50);
+    frame.setValidation("V3");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(pending("content")).toHaveLength(0);
+    expect(pending("issues")).toHaveLength(0);
+
+    await settle();
+    expect(pending("issues")).toHaveLength(1);
+    expect(pending("content")).toHaveLength(0);
+    await answer("issues", "G1", "V3");
+    await settle();
+
+    expect(shown(content)).toBe("G1");
+    expect(responseValidationGeneration(issues.getCurrentResult().data)).toBe("V3");
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("prevents a validation burst from postponing a coalesced content refetch or stale-read retry", async () => {
+    frame.set("G0");
+    frame.setValidation("V0");
+    await settle();
+
+    const content = watch("content");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("content", "G0");
+    await settle();
+
+    // Move content to G1 (leading flush starts refetch), then move to G2 before G1 answers
+    // so content drops G1 and waits on the content coalesce window.
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+    frame.set("G1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending("content")).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(20);
+    frame.set("G2");
+    await answer("content", "G1");
+    expect(pending("content")).toHaveLength(0);
+
+    // Fire a validation burst every 50 ms across the content coalesce window.
+    for (let step = 1; step <= 3; step += 1) {
+      await vi.advanceTimersByTimeAsync(50);
+      frame.setValidation(`V${step}`);
+    }
+
+    // Content still flushes at EVENT_COALESCE_MS (150 ms) after G2, unpostponed by validation.
+    expect(pending("content")).toHaveLength(1);
+    await answer("content", "G2");
+    expect(shown(content)).toBe("G2");
+    await settle();
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("coalesces rapid content bursts after a leading-edge flush and respects max wait", async () => {
+    frame.set("G0");
+    await settle();
+
+    const page = watch("a");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("a", "G0");
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+
+    // Leading-edge flush for G1, answered quickly before the burst continues.
+    frame.set("G1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending("a")).toHaveLength(1);
+    await answer("a", "G1");
+    expect(shown(page)).toBe("G1");
+
+    // Rapid burst G2..G6 spaced 50 ms apart coalesces into one refetch after quiet.
+    for (let g = 2; g <= 6; g += 1) {
+      await vi.advanceTimersByTimeAsync(50);
+      frame.set(`G${g}`);
+      expect(pending("a")).toHaveLength(0);
+    }
+
+    await settle();
+    expect(pending("a")).toHaveLength(1);
+    await answer("a", "G6");
+    expect(shown(page)).toBe("G6");
+
+    // A sustained burst past EVENT_MAX_WAIT_MS still flushes on time and finishes at the last write.
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+    frame.set("G7");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("a", "G7");
+
+    let flushes = 0;
+
+    for (let g = 8; g <= 32; g += 1) {
+      await vi.advanceTimersByTimeAsync(50);
+      frame.set(`G${g}`);
+
+      if (pending("a").length > 0) {
+        flushes += 1;
+        await answer("a", `G${g}`);
+      }
+    }
+
+    expect(flushes).toBeGreaterThanOrEqual(1);
+    await settle();
+
+    for (const request of pending("a")) await answer(request.key, "G32");
+    await settle();
+
+    expect(shown(page)).toBe("G32");
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("handles aborted stale waits, rejected content refetches, and reuse after stop", async () => {
+    frame.set("G0");
+    await settle();
+
+    // 1. Aborting while waiting on nextBatch rejects without issuing a second fetch.
+    const controller = new AbortController();
+    let reads = 0;
+
+    let releaseFirst = () => undefined;
+
+    const readPromise = frame.read(async () => {
+      reads += 1;
+
+      if (reads === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirst = () => {
+            resolve();
+
+            return undefined;
+          };
+        });
+      }
+
+      return { data: { ok: true }, generation: "G0" };
+    }, controller.signal);
+
+    frame.set("G1");
+    await vi.advanceTimersByTimeAsync(0);
+    releaseFirst();
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort(new DOMException("Cancelled", "AbortError"));
+
+    await expect(readPromise).rejects.toMatchObject({ name: "AbortError" });
+    await settle();
+    expect(reads).toBe(1);
+
+    // 2. A failing content refetch does not retry in a loop.
+    let attempts = 0;
+
+    const failing = new QueryObserver(client, {
+      queryKey: ["failing-content"],
+      queryFn: async ({ signal }) => {
+        attempts += 1;
+
+        if (attempts > 1) throw new Error("network failure");
+
+        return frame.read(() => serverRead("fail-c"), signal);
+      },
+    });
+
+    stops.push(failing.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("fail-c", "G1");
+    await settle();
+
+    frame.set("G2");
+    await vi.advanceTimersByTimeAsync(EVENT_MAX_WAIT_MS);
+    expect(attempts).toBe(2);
+    expect(failing.getCurrentResult().isError).toBe(true);
+
+    // 3. stop() cancels pending flushes without permanently poisoning the instance.
+    const recoverable = watch("rec");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("rec", "G2");
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+
+    frame.set("G3");
+    frame.stop();
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+    expect(pending("rec")).toHaveLength(0);
+
+    frame.set("G4");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending("rec")).toHaveLength(1);
+    await answer("rec", "G4");
+    expect(shown(recoverable)).toBe("G4");
+  });
+
+  it("refreshes content immediately on resync even when validation moves in the same turn", async () => {
+    frame.set("G0");
+    frame.setValidation("V0");
+    await settle();
+
+    const content = watch("content");
+    const issues = watch("issues");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("content", "G0");
+    await answer("issues", "G0", "V0");
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+
+    // Resync announces both new content and validation generations together.
+    frame.set("G2");
+    frame.setValidation("V2");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(pending("content")).toHaveLength(1);
+    await answer("content", "G2");
+    expect(shown(content)).toBe("G2");
+
+    await settle();
+
+    for (const request of pending("issues")) await answer(request.key, "G2", "V2");
+    await settle();
+
+    expect(responseValidationGeneration(issues.getCurrentResult().data)).toBe("V2");
+    expect(pending()).toHaveLength(0);
+  });
 });

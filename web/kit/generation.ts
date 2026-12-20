@@ -10,8 +10,8 @@
 // generation is behind when it last settled before the move, or when its fetch
 // was in flight at the move, since that response may predate it.
 //
-// Validation generation tracks background validation runs separately: moving it
-// refetches only active queries whose data carries a validation generation.
+// Validation generation tracks background validation runs separately on its own
+// coalesce channel so validation bursts never postpone visible committed content.
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { isValidationSnapshotQuery } from "../src/api/queryKeys";
@@ -46,6 +46,8 @@ export type FrameGeneration = {
   read: <T>(fetch: () => Promise<GenerationRead<T>>, signal?: AbortSignal) => Promise<T>;
   /** Check visible queries in the next batch, as when a hidden page is shown. */
   schedule: () => void;
+  /** Check newly visible active queries immediately without waiting for the burst window. */
+  flushNow: () => void;
   /** Keep this client's visible queries at the current generation; returns a detach. */
   attach: (queryClient: QueryClient) => () => void;
   stop: () => void;
@@ -59,9 +61,6 @@ export function createFrameGeneration(): FrameGeneration {
   let currentValidation: string | undefined;
   // When the generation last moved, for queries whose data carries none.
   let movedAt = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let burstStart: number | undefined;
-  let waiters: Array<() => void> = [];
   const clients = new Set<QueryClient>();
   // Queries with a fetch in flight when the generation last moved.
   let racing = new WeakSet<Query>();
@@ -90,58 +89,19 @@ export function createFrameGeneration(): FrameGeneration {
     return validationState.value !== undefined && validationState.value !== currentValidation;
   };
 
-  const behind = (query: Query) => {
-    if (isValidationSnapshotQuery(query)) return false;
-
-    return behindContent(query) || behindValidation(query);
-  };
-
-  // A racing query without a generation is judged once it settles; stamped
-  // queries that settled successfully behind or with conflicting content or
-  // validation generations schedule a check to converge. Failed settlements
-  // retain the previous stamped data and must not trigger an infinite retry loop.
-  const settled = (query: Query, succeeded: boolean) => {
-    const contentState = inspectResponseGeneration(query.state.data);
-
-    if (racing.has(query)) {
-      if (contentState.value === undefined) {
-        schedule();
-
-        return;
-      }
-
-      racing.delete(query);
-    }
-
-    if (!succeeded) return;
-
-    if (
-      !isValidationSnapshotQuery(query) &&
-      (contentState.conflict ||
-        (current !== undefined &&
-          contentState.value !== undefined &&
-          contentState.value !== current) ||
-        behindValidation(query))
-    ) {
-      schedule();
-    }
-  };
-
-  const flush = () => {
-    timer = undefined;
-    burstStart = undefined;
-    const ready = waiters;
-    waiters = [];
-
-    for (const resolve of ready) resolve();
-
+  const refetchContent = () => {
     for (const client of clients) {
       // A query with a fetch in flight has its response judged on arrival.
       void client.refetchQueries(
         {
           type: "active",
           predicate: (query) => {
-            if (query.state.fetchStatus !== "idle" || !behind(query)) return false;
+            if (
+              query.state.fetchStatus !== "idle" ||
+              isValidationSnapshotQuery(query) ||
+              !behindContent(query)
+            )
+              return false;
 
             // Refetched now, after the move, so it is no longer racing.
             racing.delete(query);
@@ -154,11 +114,158 @@ export function createFrameGeneration(): FrameGeneration {
     }
   };
 
+  const refetchValidation = () => {
+    for (const client of clients) {
+      void client.refetchQueries(
+        {
+          type: "active",
+          predicate: (query) =>
+            query.state.fetchStatus === "idle" &&
+            !isValidationSnapshotQuery(query) &&
+            behindValidation(query),
+        },
+        { cancelRefetch: false },
+      );
+    }
+  };
+
+  const createChannel = (onFlush: () => void, leading: boolean) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let microtaskToken = 0;
+    let microtaskPending = false;
+    let burstStart: number | undefined;
+    let lastFlushAt = -Infinity;
+    let waiters: Array<() => void> = [];
+
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      microtaskToken += 1;
+      microtaskPending = false;
+      burstStart = undefined;
+      lastFlushAt = Date.now();
+      const ready = waiters;
+      waiters = [];
+
+      for (const resolve of ready) resolve();
+
+      onFlush();
+    };
+
+    const schedule = () => {
+      const now = Date.now();
+
+      if (
+        leading &&
+        timer === undefined &&
+        !microtaskPending &&
+        now - lastFlushAt >= EVENT_COALESCE_MS
+      ) {
+        microtaskPending = true;
+        const token = ++microtaskToken;
+        queueMicrotask(() => {
+          if (token === microtaskToken && microtaskPending) flush();
+        });
+
+        return;
+      }
+
+      if (microtaskPending) return;
+
+      burstStart ??= now;
+      clearTimeout(timer);
+      const untilMaxWait = burstStart + EVENT_MAX_WAIT_MS - now;
+      timer = setTimeout(flush, Math.max(0, Math.min(EVENT_COALESCE_MS, untilMaxWait)));
+    };
+
+    const wait = (signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) return reject(abortError(signal));
+
+        const onAbort = () => {
+          const index = waiters.indexOf(waiter);
+
+          if (index !== -1) waiters.splice(index, 1);
+
+          if (signal) reject(abortError(signal));
+        };
+
+        const waiter = () => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        };
+
+        signal?.addEventListener("abort", onAbort, { once: true });
+        waiters.push(waiter);
+
+        if (timer === undefined && !microtaskPending) schedule();
+      });
+
+    const stop = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      microtaskToken += 1;
+      microtaskPending = false;
+      burstStart = undefined;
+      lastFlushAt = -Infinity;
+    };
+
+    return {
+      schedule,
+      wait,
+      stop,
+      hasPending: () => timer !== undefined || microtaskPending,
+    };
+  };
+
+  // Committed content flushes on the leading edge from idle so a single edit
+  // shows immediately, then coalesces rapid bursts over EVENT_COALESCE_MS up to
+  // EVENT_MAX_WAIT_MS. Validation stays trailing-coalesced on its own channel.
+  const contentChannel = createChannel(refetchContent, true);
+  const validationChannel = createChannel(refetchValidation, false);
+
+  // A racing query without a generation is judged once it settles; stamped
+  // queries that settled successfully behind or with conflicting content or
+  // validation generations schedule a check to converge. Failed settlements
+  // retain the previous stamped data and must not trigger an infinite retry loop.
+  const settled = (query: Query, succeeded: boolean) => {
+    if (isValidationSnapshotQuery(query)) return;
+
+    const contentState = inspectResponseGeneration(query.state.data);
+
+    if (racing.has(query)) {
+      if (contentState.value === undefined) {
+        contentChannel.schedule();
+
+        return;
+      }
+
+      racing.delete(query);
+    }
+
+    if (!succeeded) return;
+
+    if (
+      contentState.conflict ||
+      (current !== undefined && contentState.value !== undefined && contentState.value !== current)
+    ) {
+      contentChannel.schedule();
+    }
+
+    if (behindValidation(query)) {
+      validationChannel.schedule();
+    }
+  };
+
   const schedule = () => {
-    burstStart ??= Date.now();
-    clearTimeout(timer);
-    const untilMaxWait = burstStart + EVENT_MAX_WAIT_MS - Date.now();
-    timer = setTimeout(flush, Math.max(0, Math.min(EVENT_COALESCE_MS, untilMaxWait)));
+    contentChannel.schedule();
+    validationChannel.schedule();
+  };
+
+  const flushNow = () => {
+    refetchContent();
+
+    if (!validationChannel.hasPending()) refetchValidation();
   };
 
   const adopt = (generation: string | undefined, fromRead: boolean) => {
@@ -169,7 +276,7 @@ export function createFrameGeneration(): FrameGeneration {
     // Learning the frame's first generation from a read is not a write
     // transition, so in-flight queries on mount did not race a move.
     if (fromRead && initial) {
-      schedule();
+      contentChannel.schedule();
 
       return;
     }
@@ -179,9 +286,10 @@ export function createFrameGeneration(): FrameGeneration {
 
     for (const client of clients)
       for (const query of client.getQueryCache().getAll())
-        if (query.state.fetchStatus === "fetching") racing.add(query);
+        if (query.state.fetchStatus === "fetching" && !isValidationSnapshotQuery(query))
+          racing.add(query);
 
-    schedule();
+    contentChannel.schedule();
   };
 
   const set = (generation: string | undefined) => {
@@ -191,24 +299,8 @@ export function createFrameGeneration(): FrameGeneration {
   const setValidation = (generation: string | undefined) => {
     if (generation === undefined || generation === currentValidation) return;
     currentValidation = generation;
-    schedule();
+    validationChannel.schedule();
   };
-
-  const nextBatch = (signal?: AbortSignal) =>
-    new Promise<void>((resolve, reject) => {
-      if (signal?.aborted) return reject(abortError(signal));
-
-      const onAbort = () => {
-        if (signal) reject(abortError(signal));
-      };
-
-      signal?.addEventListener("abort", onAbort, { once: true });
-      waiters.push(() => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve();
-      });
-      schedule();
-    });
 
   const read = async <T>(fetch: () => Promise<GenerationRead<T>>, signal?: AbortSignal) => {
     const sent = current;
@@ -231,7 +323,7 @@ export function createFrameGeneration(): FrameGeneration {
     }
 
     // Stale: a generation moved while this read was out, to another value.
-    await nextBatch(signal);
+    await (contentStale ? contentChannel.wait(signal) : validationChannel.wait(signal));
     const next = await fetch();
 
     if (next.generation !== undefined && current === undefined) adopt(next.generation, true);
@@ -246,7 +338,9 @@ export function createFrameGeneration(): FrameGeneration {
     const nextValidationDiffers =
       next.validationGeneration !== undefined && next.validationGeneration !== currentValidation;
 
-    if (nextContentDiffers || nextValidationDiffers) schedule();
+    if (nextContentDiffers) contentChannel.schedule();
+
+    if (nextValidationDiffers) validationChannel.schedule();
 
     return next.data;
   };
@@ -258,6 +352,7 @@ export function createFrameGeneration(): FrameGeneration {
     setValidation,
     read,
     schedule,
+    flushNow,
     attach: (queryClient) => {
       clients.add(queryClient);
 
@@ -272,9 +367,8 @@ export function createFrameGeneration(): FrameGeneration {
       };
     },
     stop: () => {
-      clearTimeout(timer);
-      timer = undefined;
-      burstStart = undefined;
+      contentChannel.stop();
+      validationChannel.stop();
     },
   };
 }
