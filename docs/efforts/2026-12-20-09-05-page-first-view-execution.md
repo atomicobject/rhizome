@@ -6,6 +6,7 @@ name: "Page-first execution for indexed configured and generated views"
 created-at: "2026-12-20T14:05:00Z"
 status: complete
 closed-at: "2026-12-20T18:05:00Z"
+pull-requests: ["#297"]
 summary: "Execute eligible indexed ontology views page-first from one read-only SQLite snapshot without schema migrations, preserving parity and exact early fallbacks."
 governing-specs: ["[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]","[[docs/specs/technical/configured-view-engine-and-repo-config|SPEC-0058]]","[[docs/specs/technical/type-collection-views|SPEC-0112]]"]
 ---
