@@ -272,8 +272,11 @@ test("scrolls smoothly after returning to search and restores its position on re
   await expect.poll(top).toBeGreaterThan(300);
   const saved = await top();
 
-  // Opening a result keeps the search as the page behind the note tab.
-  await results.getByRole("button", { name: "Result 10", exact: true }).click();
+  // Opening a result keeps the search as the page behind the note tab. The result is already
+  // in view, so the click opens it from the saved position instead of scrolling the list first.
+  const opened = results.getByRole("button", { name: "Result 6", exact: true });
+  await expect(opened).toBeInViewport({ ratio: 1 });
+  await opened.click({ scroll: "none" });
   const tabs = page.getByRole("tablist", { name: "Open notes" });
   await expect(tabs.getByRole("tab")).toHaveCount(2);
   await tabs.getByRole("tab", { name: /scrolling/i }).click();
