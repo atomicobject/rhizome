@@ -1,6 +1,6 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
-import { afterEach, vi } from "vitest";
+import { afterEach, onTestFinished, vi } from "vitest";
 
 import type {
   OntologyEditOp,
@@ -239,6 +239,19 @@ export function openFilterMenu() {
   const button = screen.getByRole("button", { name: /^Filter(,|$)/ });
 
   if (button.getAttribute("aria-expanded") !== "true") fireEvent.click(button);
+}
+
+/** Holds the filter debounce for the rest of the test, until flushFilterDebounce fires it. */
+export function holdFilterDebounce() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+/** Fires the held filter debounce now, as if the reader paused. */
+export function flushFilterDebounce() {
+  act(() => vi.runOnlyPendingTimers());
 }
 
 /** Adds a draft filter row from the Filter popover. */

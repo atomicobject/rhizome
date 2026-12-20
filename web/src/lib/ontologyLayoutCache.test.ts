@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it, vi } from "vitest";
 import { buildOntologyGraph, type OntologyGraphModel } from "./ontologyGraph";
 import { createOntologyLayoutCache } from "./ontologyLayoutCache";

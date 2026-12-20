@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import type { NodeBodyBlock, WorkspaceContentNode } from "../../api/types";
 import { narrativeClassName } from "./NarrativeView";

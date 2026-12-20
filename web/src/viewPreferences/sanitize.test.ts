@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 import type { ViewCatalogEntry, ViewExecuteResponse } from "../api/types";
 import { sanitizeNativePreferences } from "./sanitize";

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { expect, it } from "vitest";
 
 import { buildOntologyGraph, layoutOntologyGraph, type OntologyNode } from "./ontologyGraph";
