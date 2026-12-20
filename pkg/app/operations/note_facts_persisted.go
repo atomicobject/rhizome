@@ -98,6 +98,8 @@ type persistedNoteFacts struct {
 	attempted   map[string]bool
 	inventory   []string
 	inventoried bool
+	bulkTags    [][]string
+	bulkLoaded  bool
 }
 
 // LazyPersistedNoteFacts decodes only metadata requested by this caller. Its
@@ -143,4 +145,64 @@ func (p *persistedNoteFacts) paths() []string {
 		}
 	}
 	return append([]string(nil), p.inventory...)
+}
+
+func (p *persistedNoteFacts) allProjectedTags() ([][]string, bool) {
+	if p.store == nil {
+		return nil, true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.bulkLoaded {
+		return p.bulkTags, true
+	}
+	if p.inventoried || len(p.attempted) > 0 {
+		return nil, false
+	}
+	if err := p.indexer.Validate(); err != nil {
+		p.bulkLoaded = true
+		return nil, true
+	}
+	rows, err := p.store.CurrentProjectedNoteTags(p.ctx)
+	if err != nil {
+		p.bulkLoaded = true
+		return nil, true
+	}
+	p.bulkLoaded = true
+	if len(rows) == 0 {
+		return nil, true
+	}
+	usable := make(map[int64]bool, len(rows))
+	fallbackByNote := make(map[int64][]string)
+	out := make([][]string, 0, len(rows))
+	for _, row := range rows {
+		ok, seen := usable[row.NoteID]
+		if !seen {
+			ok = p.indexer.ProjectionDescriptorMatches(row.NotePath, row.FormatID, row.ProviderVersion, row.ProjectionVersion)
+			usable[row.NoteID] = ok
+		}
+		if !ok {
+			continue
+		}
+		if row.HasPayload {
+			var payload struct {
+				Frontmatter map[string]json.RawMessage
+				InlineProps map[string][]string
+				Tags        []string
+			}
+			if err := json.Unmarshal([]byte(row.PayloadJSON), &payload); err != nil {
+				continue
+			}
+			if len(payload.Tags) > 0 {
+				out = append(out, payload.Tags)
+			}
+			continue
+		}
+		fallbackByNote[row.NoteID] = append(fallbackByNote[row.NoteID], row.TagNorm)
+	}
+	for _, tags := range fallbackByNote {
+		out = append(out, tags)
+	}
+	p.bulkTags = out
+	return out, true
 }

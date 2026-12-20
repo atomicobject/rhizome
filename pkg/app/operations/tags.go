@@ -4,7 +4,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
@@ -37,31 +36,11 @@ func Tags(vault repoconfig.VaultManager, note obsidian.NoteReader, opts ...TagsO
 	}
 
 	facts := NoteFactsFromReader(note)
-	var scanNotes []string
-	var filter map[string]struct{}
-	if len(opts) > 0 && len(opts[0].Notes) > 0 {
-		scanNotes = opts[0].Notes
-		filter = make(map[string]struct{})
-		for _, n := range scanNotes {
-			filter[string(paths.NormalizeNotePath(n))] = struct{}{}
-		}
-	} else {
-		scanNotes = facts.Paths()
-	}
+	hasSubset := len(opts) > 0 && len(opts[0].Notes) > 0
 
 	individualCount := make(map[string]int)
 	aggregateCount := make(map[string]int)
-	for _, notePath := range scanNotes {
-		if filter != nil {
-			if _, ok := filter[paths.NormalizeNotePath(notePath).String()]; !ok {
-				continue
-			}
-		}
-		fact, ok := facts.LookupFact(notePath)
-		if !ok {
-			continue
-		}
-		tags := fact.Tags
+	countNoteTags := func(tags []string) {
 		perNoteTags := make(map[string]struct{}, len(tags))
 		for _, tag := range tags {
 			normalizedTag := normalizeTag(tag)
@@ -80,6 +59,26 @@ func Tags(vault repoconfig.VaultManager, note obsidian.NoteReader, opts ...TagsO
 		}
 		for prefix := range perNotePrefixes {
 			aggregateCount[prefix]++
+		}
+	}
+
+	if !hasSubset {
+		if bulkTags, ok := facts.allProjectedTags(); ok {
+			for _, tags := range bulkTags {
+				countNoteTags(tags)
+			}
+		} else {
+			for _, notePath := range facts.Paths() {
+				if fact, ok := facts.LookupFact(notePath); ok {
+					countNoteTags(fact.Tags)
+				}
+			}
+		}
+	} else {
+		for _, notePath := range opts[0].Notes {
+			if fact, ok := facts.LookupFact(notePath); ok {
+				countNoteTags(fact.Tags)
+			}
 		}
 	}
 

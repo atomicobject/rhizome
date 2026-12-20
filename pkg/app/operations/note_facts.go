@@ -102,6 +102,16 @@ func (f NoteFacts) Paths() []string {
 	return pathsOut
 }
 
+// allProjectedTags returns projected tags grouped per usable note in one bulk
+// SQLite read when backed by a fresh persisted store with no request-local
+// inventory or lookup overlay.
+func (f NoteFacts) allProjectedTags() ([][]string, bool) {
+	if f.persisted != nil {
+		return f.persisted.allProjectedTags()
+	}
+	return nil, false
+}
+
 func cloneFactsMap(source map[string]interface{}) map[string]any {
 	if len(source) == 0 {
 		return nil
