@@ -18,7 +18,8 @@ export default defineConfig({
   testDir: path.resolve(dirname, "tests/e2e-agentic-engineering"),
   outputDir: "test-results/agentic-engineering",
   retries: 0,
-  workers: 1,
+  // Each server serves one spec file, so two workers run the two servers side by side.
+  workers: Number(process.env.RHIZOME_E2E_WORKERS) || 2,
   use: {
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -44,9 +45,6 @@ export default defineConfig({
       RHIZOME_REPO_ROOT: repoRoot,
       RHIZOME_E2E_PORT: String(port + index),
       RHIZOME_E2E_SKIP_WEB_BUILD: index > 0 ? "1" : (process.env.RHIZOME_E2E_SKIP_WEB_BUILD ?? ""),
-      GOCACHE: path.join(repoRoot, ".gocache"),
-      GOMODCACHE: path.join(repoRoot, ".gomodcache"),
-      GOTMPDIR: path.join(repoRoot, ".gotmp"),
     },
   })),
 });

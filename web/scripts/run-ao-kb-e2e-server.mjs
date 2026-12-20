@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { refresh } from "../../pkg/app/cli/init/templates/starters/ao-kb/module/bindings/publish.mjs";
 import { hash } from "../../pkg/app/cli/init/templates/starters/ao-kb/module/bindings/runtime.mjs";
+import { e2eBinary } from "./run-e2e-binary.mjs";
 
 const repoRoot = process.env.RHIZOME_REPO_ROOT;
 
@@ -33,10 +34,10 @@ const legacy = path.basename(fixture) === "ao-kb-legacy";
 
 const vault = path.join(scratch, path.basename(fixture));
 
-const rzm = path.join(scratch, "rzm");
+let rzm;
 
 process.on("exit", () => {
-  if (fs.existsSync(rzm))
+  if (rzm)
     spawnSync(rzm, ["stop", "--vault", vault], {
       cwd: vault,
       env: { ...process.env, RZM_SKIP_REPO_DELEGATE: "1" },
@@ -114,18 +115,12 @@ if (fixture === "testdata/ao-kb-product/account") {
   );
 }
 
-const goEnv = {
-  GOCACHE: process.env.GOCACHE || path.join(repoRoot, ".gocache"),
-  GOMODCACHE: process.env.GOMODCACHE || path.join(repoRoot, ".gomodcache"),
-  GOTMPDIR: process.env.GOTMPDIR || path.join(repoRoot, ".gotmp"),
-  RZM_SKIP_REPO_DELEGATE: "1",
-};
-
-for (const dir of [goEnv.GOCACHE, goEnv.GOMODCACHE, goEnv.GOTMPDIR])
-  fs.mkdirSync(dir, { recursive: true });
+const env = () => ({ ...process.env, RZM_SKIP_REPO_DELEGATE: "1" });
 
 const run = (cmd, args, cwd = repoRoot) => {
-  const result = spawnSync(cmd, args, { cwd, env: { ...process.env, ...goEnv }, stdio: "inherit" });
+  const result = spawnSync(cmd, args, { cwd, env: env(), stdio: "inherit" });
+
+  if (result.error) throw result.error;
 
   if (result.status !== 0) process.exit(result.status ?? 1);
 };
@@ -135,7 +130,7 @@ if (!process.env.RHIZOME_E2E_SKIP_WEB_BUILD)
 
 // e2efake trusts the scratch vault's module views without writing a record into
 // the person's trust store, which follows the operating-system account home.
-run("go", ["build", "-mod=vendor", "-tags", "fts5 e2efake webui", "-o", rzm, "."]);
+rzm = e2eBinary(repoRoot, path.join(scratch, "rzm"));
 
 run("git", ["init", "-q"], vault);
 
@@ -212,7 +207,7 @@ run(rzm, ["index", "--vault", vault]);
 
 const server = spawn(rzm, ["serve", "--host", "127.0.0.1", "--port", port, "--vault", vault], {
   cwd: repoRoot,
-  env: { ...process.env, ...goEnv },
+  env: env(),
   stdio: "inherit",
 });
 

@@ -15,25 +15,79 @@ const checkoutPort = () =>
 
 const port = Number(process.env.RHIZOME_E2E_PORT || (process.env.CI ? 4173 : checkoutPort()));
 
+// Specs that change nothing on the server: no vault file, edit commit, saved view,
+// agent session or setting, and no view preference (the isolatedPreferences
+// fixture resets those per server, so a writer would race a parallel test).
+// Recorded by logging every request the server answered while the suite ran;
+// a new spec stays serial until it is shown to belong here.
+const READ_ONLY = [
+  "atlas",
+  "experience-frames",
+  "explorer",
+  "full-window",
+  "graphql-disclosure",
+  "index-ready",
+  "kit-assets",
+  "narrative-edit",
+  "phone-shell",
+  "rails",
+  "search",
+  "sidebar",
+  "sidebar-hierarchy",
+  "starter-readiness",
+  "tab-memory",
+  "tasks-local-drafts",
+  "view-params",
+];
+
+const specs = (names: string[]) => new RegExp(`/(${names.join("|")})\\.spec\\.ts$`);
+
+// Rhizome Desktop renders in WKWebView. JavaScriptCore differs from V8 in ways
+// the frames' protocol depends on (proper tail calls change a message's
+// event.source). Atlas also relies on browser layout and measurement. A pull
+// request runs the smoke set; the full set adds the remaining layout checks.
+const webkitSmoke = process.env.RHIZOME_E2E_WEBKIT_MODE === "smoke";
+
+const WEBKIT_SMOKE = ["experience-frames", "experience-panel", "atlas", "phone-shell"];
+
+const WEBKIT = webkitSmoke
+  ? WEBKIT_SMOKE
+  : [
+      ...WEBKIT_SMOKE,
+      "compact-content",
+      "desktop-theme",
+      "phone-journeys",
+      "type-board",
+      "type-cards",
+      "citations",
+      "starter-readiness",
+      "full-window",
+    ];
+
 export default defineConfig({
   testDir: path.resolve(dirname, "tests/e2e"),
-  // The suite shares one mutable vault. Serial workers keep edit, index, and
-  // file-watch journeys from changing another test's disk-backed expectations.
-  workers: 1,
+  // Every project shares one server and its vault, so one worker is the safe
+  // default. CI runs workspace-ro alone with more workers.
+  workers: Number(process.env.RHIZOME_E2E_WORKERS) || 1,
   projects: [
-    { name: "workspace", testIgnore: /html-notes\.spec\.ts/ },
+    { name: "workspace-ro", testMatch: specs(READ_ONLY), fullyParallel: true },
+    {
+      name: "workspace-mutating",
+      testIgnore: [specs(READ_ONLY), /html-notes\.spec\.ts/],
+      workers: 1,
+    },
     {
       name: "html-notes",
       testMatch: /html-notes\.spec\.ts/,
-      dependencies: ["workspace"],
+      // It saves a report other specs read, so it runs after them.
+      dependencies: ["workspace-mutating"],
     },
-    // Rhizome Desktop renders in WKWebView. JavaScriptCore differs from V8 in
-    // ways the frames' protocol depends on (proper tail calls change a
-    // message's event.source). Atlas also relies on browser layout and measurement.
     {
       name: "webkit",
-      testMatch:
-        /(atlas|compact-content|desktop-theme|phone-shell|phone-journeys|type-(board|cards)|experience-(frames|panel)|citations|client-diagnostics|starter-readiness|full-window)\.spec\.ts/,
+      testMatch: specs(WEBKIT),
+      // experience-panel saves the panel state experience-frames renders, and the
+      // full set adds more writers, so WebKit files run one at a time.
+      workers: 1,
       // The host-resolver flag is Chromium-only.
       use: { browserName: "webkit", launchOptions: { args: [] } },
     },
@@ -61,7 +115,6 @@ export default defineConfig({
     env: {
       RHIZOME_REPO_ROOT: repoRoot,
       RHIZOME_E2E_PORT: String(port),
-      GOFLAGS: [process.env.GOFLAGS, "-tags=e2efake,webui"].filter(Boolean).join(" "),
     },
   },
 });

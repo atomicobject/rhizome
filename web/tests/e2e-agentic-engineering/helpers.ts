@@ -48,7 +48,14 @@ export async function draftedRequest(page: Page, scope: Locator, label: string) 
   return message.inputValue();
 }
 
+// Review screenshots are opt-in. The theme loops exist only to capture both
+// themes, since no assertion depends on the theme, so they run once otherwise.
+const capturing = process.env.RHIZOME_E2E_CAPTURE === "1";
+
+export const colorSchemes = capturing ? (["light", "dark"] as const) : (["light"] as const);
+
 export async function capture(page: Page, info: TestInfo, scenario: string) {
+  if (!capturing) return;
   const file = info.outputPath(`${scenario}.png`);
   await page.screenshot({ path: file, fullPage: true });
   await info.attach(scenario, { path: file, contentType: "image/png" });

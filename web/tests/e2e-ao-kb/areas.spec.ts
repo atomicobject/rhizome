@@ -156,235 +156,265 @@ test("the model records page shows only the perspectives its kinds fill", async 
   await expect(content(page).getByRole("tab")).toHaveText(fixture().systemTabs);
 });
 
-test("model lists, the System map, and Delivery disclose partial results", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  let delivery = false;
-  await page.route("**/api/v1/graphql", async (route) => {
-    const body = route.request().postDataJSON();
+test(
+  "model lists, the System map, and Delivery disclose partial results",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    let delivery = false;
+    await page.route("**/api/v1/graphql", async (route) => {
+      const body = route.request().postDataJSON();
 
-    // Ask the real runtime for one row so its coverage reports what was left out.
-    const root = body.query.includes("workspace { fields { name links")
-      ? "aOKBModel_screen_single"
-      : "aOKBModel_feature_single";
+      // Ask the real runtime for one row so its coverage reports what was left out.
+      const root = body.query.includes("workspace { fields { name links")
+        ? "aOKBModel_screen_single"
+        : "aOKBModel_feature_single";
 
-    const query =
-      !delivery || body.query.includes("fields { name links { value resolved")
-        ? body.query.replace(`${root}(first: 1000`, `${root}(first: 1`)
+      const query =
+        !delivery || body.query.includes("fields { name links { value resolved")
+          ? body.query.replace(`${root}(first: 1000`, `${root}(first: 1`)
+          : body.query;
+
+      await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+    });
+
+    await page.goto(fixture().feature.list);
+    await expect(content(page).getByRole("alert")).toContainText(
+      "aOKBModel_feature_single read 1 record (capped)",
+    );
+
+    await page.goto(area("system", { map: "people" }));
+    await expect(
+      content(page).getByRole("alert").filter({ hasText: "aOKBModel_screen_single" }),
+    ).toContainText("aOKBModel_screen_single read 1 record (capped)");
+
+    delivery = true;
+    await page.goto(area("delivery"));
+    await expect(content(page).getByRole("alert")).toContainText(
+      "aOKBModel_feature_single read 1 record (capped)",
+    );
+  },
+);
+
+test(
+  "Home and Decisions disclose partial scope-call results",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.route("**/api/v1/graphql", async (route) => {
+      const body = route.request().postDataJSON();
+
+      const query = body.query.includes("title content ref")
+        ? body.query.replace(
+            "aOKBModel_scope_2d_question_single(first: 1000)",
+            "aOKBModel_scope_2d_question_single(first: 1)",
+          )
         : body.query;
 
-    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
-  });
+      await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+    });
 
-  await page.goto(fixture().feature.list);
-  await expect(content(page).getByRole("alert")).toContainText(
-    "aOKBModel_feature_single read 1 record (capped)",
-  );
+    for (const url of [HOME, area("decisions", { tab: "scope" })]) {
+      await page.goto(url);
+      await expect(content(page).getByRole("alert")).toContainText(
+        "aOKBModel_scope_2d_question_single read 1 record (capped)",
+      );
+    }
+  },
+);
 
-  await page.goto(area("system", { map: "people" }));
-  await expect(
-    content(page).getByRole("alert").filter({ hasText: "aOKBModel_screen_single" }),
-  ).toContainText("aOKBModel_screen_single read 1 record (capped)");
-
-  delivery = true;
-  await page.goto(area("delivery"));
-  await expect(content(page).getByRole("alert")).toContainText(
-    "aOKBModel_feature_single read 1 record (capped)",
-  );
-});
-
-test("Home and Decisions disclose partial scope-call results", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.route("**/api/v1/graphql", async (route) => {
-    const body = route.request().postDataJSON();
-
-    const query = body.query.includes("title content ref")
-      ? body.query.replace(
-          "aOKBModel_scope_2d_question_single(first: 1000)",
-          "aOKBModel_scope_2d_question_single(first: 1)",
-        )
-      : body.query;
-
-    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
-  });
-
-  for (const url of [HOME, area("decisions", { tab: "scope" })]) {
-    await page.goto(url);
-    await expect(content(page).getByRole("alert")).toContainText(
-      "aOKBModel_scope_2d_question_single read 1 record (capped)",
+test(
+  "model summaries disclose a stale binding generation",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.route(
+      (url) => url.searchParams.get("path")?.endsWith("/bindings/manifest.json") ?? false,
+      (route) => route.fulfill({ json: { content: JSON.stringify({ status: "stale" }) } }),
     );
-  }
-});
 
-test("model summaries disclose a stale binding generation", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.route(
-    (url) => url.searchParams.get("path")?.endsWith("/bindings/manifest.json") ?? false,
-    (route) => route.fulfill({ json: { content: JSON.stringify({ status: "stale" }) } }),
-  );
+    for (const url of [HOME, area("decisions"), area("delivery")]) {
+      await page.goto(url);
+      await expect(content(page).getByText(/^Product model bindings are stale/)).toBeVisible();
+    }
+  },
+);
 
-  for (const url of [HOME, area("decisions"), area("delivery")]) {
-    await page.goto(url);
-    await expect(content(page).getByText(/^Product model bindings are stale/)).toBeVisible();
-  }
-});
+test(
+  "capped artifacts leave unread deliverables unverified",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    await page.route(
+      (url) => url.searchParams.get("path") === ".kb/config/expected-artifacts.yaml",
+      (route) =>
+        route.fulfill({
+          json: { content: "expected_artifacts:\n  definition: [synthetic-deliverable]\n" },
+        }),
+    );
+    await page.route("**/api/v1/graphql", async (route) => {
+      const body = route.request().postDataJSON();
+      const query = body.query.replace("artifact(first: 1000)", "artifact(first: 1)");
 
-test("capped artifacts leave unread deliverables unverified", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.route(
-    (url) => url.searchParams.get("path") === ".kb/config/expected-artifacts.yaml",
-    (route) =>
-      route.fulfill({
-        json: { content: "expected_artifacts:\n  definition: [synthetic-deliverable]\n" },
-      }),
-  );
-  await page.route("**/api/v1/graphql", async (route) => {
-    const body = route.request().postDataJSON();
-    const query = body.query.replace("artifact(first: 1000)", "artifact(first: 1)");
+      await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+    });
 
-    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
-  });
+    await page.goto(area("delivery", { tab: "deliverables" }));
+    const view = content(page);
+    const row = view.getByRole("row", { name: /Synthetic deliverable/ });
 
-  await page.goto(area("delivery", { tab: "deliverables" }));
-  const view = content(page);
-  const row = view.getByRole("row", { name: /Synthetic deliverable/ });
+    await expect(view.getByRole("alert")).toContainText("artifact read 1 record (capped)");
+    await expect(row).toContainText("not verified");
+    await expect(row.getByRole("button", { name: "Generate" })).toHaveCount(0);
 
-  await expect(view.getByRole("alert")).toContainText("artifact read 1 record (capped)");
-  await expect(row).toContainText("not verified");
-  await expect(row.getByRole("button", { name: "Generate" })).toHaveCount(0);
+    await page.goto(HOME);
+    await expect(view.getByRole("link", { name: "Deliverable coverage incomplete" })).toBeVisible();
+  },
+);
 
-  await page.goto(HOME);
-  await expect(view.getByRole("link", { name: "Deliverable coverage incomplete" })).toBeVisible();
-});
+test(
+  "Decisions reads the selected product's log and recognizes its logged claims",
+  { tag: "@product-fixture" },
+  async ({ page }) => {
+    await page.goto(area("decisions", { tab: "log", product: "alpha" }));
+    const view = content(page);
+    const log = view.getByRole("region", { name: "Logged decisions" });
 
-test("Decisions reads the selected product's log and recognizes its logged claims", async ({
-  page,
-}) => {
-  test.skip(test.info().project.name !== "product");
-  await page.goto(area("decisions", { tab: "log", product: "alpha" }));
-  const view = content(page);
-  const log = view.getByRole("region", { name: "Logged decisions" });
+    await expect(log.getByText("alpha decision entry", { exact: true })).toBeVisible();
+    await expect(
+      log.getByRole("link", { name: "products/alpha/decisions.md" }).first(),
+    ).toBeVisible();
+    await expect(log.getByText("beta decision entry", { exact: true })).toHaveCount(0);
+    const unlogged = view.getByRole("region", { name: "Decision claims not yet logged" });
+    await expect(unlogged.getByRole("link", { name: "Synthetic alpha/selected.md" })).toBeVisible();
+    await expect(
+      unlogged.getByRole("link", { name: "Synthetic selected.md", exact: true }),
+    ).toHaveCount(0);
 
-  await expect(log.getByText("alpha decision entry", { exact: true })).toBeVisible();
-  await expect(
-    log.getByRole("link", { name: "products/alpha/decisions.md" }).first(),
-  ).toBeVisible();
-  await expect(log.getByText("beta decision entry", { exact: true })).toHaveCount(0);
-  const unlogged = view.getByRole("region", { name: "Decision claims not yet logged" });
-  await expect(unlogged.getByRole("link", { name: "Synthetic alpha/selected.md" })).toBeVisible();
-  await expect(
-    unlogged.getByRole("link", { name: "Synthetic selected.md", exact: true }),
-  ).toHaveCount(0);
+    await page.goto(area("decisions", { tab: "log", product: "beta" }));
+    await expect(log.getByText("beta decision entry", { exact: true })).toBeVisible();
+    await expect(log.getByText("alpha decision entry", { exact: true })).toHaveCount(0);
 
-  await page.goto(area("decisions", { tab: "log", product: "beta" }));
-  await expect(log.getByText("beta decision entry", { exact: true })).toBeVisible();
-  await expect(log.getByText("alpha decision entry", { exact: true })).toHaveCount(0);
+    await page.goto(HOME);
+    await expect(
+      content(page).getByText("1 decision claim not in the log", { exact: true }),
+    ).toBeVisible();
+  },
+);
 
-  await page.goto(HOME);
-  await expect(
-    content(page).getByText("1 decision claim not in the log", { exact: true }),
-  ).toBeVisible();
-});
+test(
+  "product assertion links include untagged shared claims",
+  { tag: "@product-fixture" },
+  async ({ page }) => {
+    await page.goto(list("assertion", { product: "alpha" }));
+    await expect(
+      content(page).getByRole("link", { name: "Synthetic untagged.md", exact: true }),
+    ).toBeVisible();
+  },
+);
 
-test("product assertion links include untagged shared claims", async ({ page }) => {
-  test.skip(test.info().project.name !== "product");
-  await page.goto(list("assertion", { product: "alpha" }));
-  await expect(
-    content(page).getByRole("link", { name: "Synthetic untagged.md", exact: true }),
-  ).toBeVisible();
-});
+test(
+  "a conflict keeps both claims when their file stems match",
+  { tag: "@product-fixture" },
+  async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(area("decisions", { item: "cf-002" }));
+    const view = content(page);
 
-test("a conflict keeps both claims when their file stems match", async ({ page, context }) => {
-  test.skip(test.info().project.name !== "product");
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.goto(area("decisions", { item: "cf-002" }));
-  const view = content(page);
-
-  await expect(
-    view.getByRole("heading", { name: "Synthetic selected.md vs Synthetic alpha/selected.md" }),
-  ).toBeVisible();
-  const request = view.locator(".ak-request").filter({ hasText: "Record the resolution" });
-
-  await request.getByRole("button", { name: "More ways to use this request" }).click();
-  await view.getByRole("menuitemradio", { name: "Copy request" }).click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toContain("assertions/selected.md");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-    "assertions/alpha/selected.md",
-  );
-});
-
-test("the first product decision points to its own log", async ({ page, context }) => {
-  test.skip(test.info().project.name !== "product");
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const logPath = "products/alpha/decisions.md";
-
-  await page.route(
-    (url) => url.searchParams.get("path") === logPath,
-    (route) => route.fulfill({ status: 404, json: { error: "File not found" } }),
-  );
-  await page.goto(area("decisions", { tab: "log", product: "alpha" }));
-  const view = content(page);
-
-  await view
-    .getByRole("row", { name: /^Synthetic selected\.md/ })
-    .getByRole("button", { name: "Draft log entry" })
-    .click();
-
-  for (const label of ["Draft this entry", "Append this entry"]) {
-    const request = view.locator(".ak-request").filter({ hasText: label });
+    await expect(
+      view.getByRole("heading", { name: "Synthetic selected.md vs Synthetic alpha/selected.md" }),
+    ).toBeVisible();
+    const request = view.locator(".ak-request").filter({ hasText: "Record the resolution" });
 
     await request.getByRole("button", { name: "More ways to use this request" }).click();
     await view.getByRole("menuitemradio", { name: "Copy request" }).click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(logPath);
-  }
-});
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("assertions/selected.md");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      "assertions/alpha/selected.md",
+    );
+  },
+);
 
-test("an untagged source belongs to its product folder", async ({ page }) => {
-  test.skip(test.info().project.name !== "product");
-  const view = content(page);
+test(
+  "the first product decision points to its own log",
+  { tag: "@product-fixture" },
+  async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const logPath = "products/alpha/decisions.md";
 
-  await page.goto(area("overview", { tab: "sources", product: "alpha" }));
-  await expect(view.getByText(/1 with no date/)).toBeVisible();
-  await page.goto(area("overview", { tab: "sources", product: "beta" }));
-  await expect(view.getByText(/none with no date/)).toBeVisible();
-});
+    await page.route(
+      (url) => url.searchParams.get("path") === logPath,
+      (route) => route.fulfill({ status: 404, json: { error: "File not found" } }),
+    );
+    await page.goto(area("decisions", { tab: "log", product: "alpha" }));
+    const view = content(page);
 
-test("Briefings uses the selected product's artifacts and deliverable count", async ({ page }) => {
-  test.skip(test.info().project.name !== "product");
-  await page.route(
-    (url) => url.searchParams.get("path") === ".kb/config/expected-artifacts.yaml",
-    (route) =>
-      route.fulfill({
-        json: { content: "expected_artifacts:\n  definition: [definition-briefing-beta]\n" },
-      }),
-  );
-  // The product fixture indexes Alpha. Add the row a shared account would also return.
-  await page.route("**/api/v1/graphql", async (route) => {
-    const { query } = route.request().postDataJSON();
+    await view
+      .getByRole("row", { name: /^Synthetic selected\.md/ })
+      .getByRole("button", { name: "Draft log entry" })
+      .click();
 
-    if (
-      !query.includes("artifact(first: 1000)") ||
-      !query.includes("additionalAssertionReferencesCount")
-    ) {
-      return route.continue();
+    for (const label of ["Draft this entry", "Append this entry"]) {
+      const request = view.locator(".ak-request").filter({ hasText: label });
+
+      await request.getByRole("button", { name: "More ways to use this request" }).click();
+      await view.getByRole("menuitemradio", { name: "Copy request" }).click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toContain(logPath);
     }
+  },
+);
 
-    const response = await route.fetch();
-    const result = await response.json();
+test(
+  "an untagged source belongs to its product folder",
+  { tag: "@product-fixture" },
+  async ({ page }) => {
+    const view = content(page);
 
-    result.data.artifact.push({
-      path: "artifacts/01_define/beta/definition-briefing-beta.md",
-      name: "Definition briefing for beta",
-      artifactType: "definition-briefing",
-      products: ["beta"],
+    await page.goto(area("overview", { tab: "sources", product: "alpha" }));
+    await expect(view.getByText(/1 with no date/)).toBeVisible();
+    await page.goto(area("overview", { tab: "sources", product: "beta" }));
+    await expect(view.getByText(/none with no date/)).toBeVisible();
+  },
+);
+
+test(
+  "Briefings uses the selected product's artifacts and deliverable count",
+  { tag: "@product-fixture" },
+  async ({ page }) => {
+    await page.route(
+      (url) => url.searchParams.get("path") === ".kb/config/expected-artifacts.yaml",
+      (route) =>
+        route.fulfill({
+          json: { content: "expected_artifacts:\n  definition: [definition-briefing-beta]\n" },
+        }),
+    );
+    // The product fixture indexes Alpha. Add the row a shared account would also return.
+    await page.route("**/api/v1/graphql", async (route) => {
+      const { query } = route.request().postDataJSON();
+
+      if (
+        !query.includes("artifact(first: 1000)") ||
+        !query.includes("additionalAssertionReferencesCount")
+      ) {
+        return route.continue();
+      }
+
+      const response = await route.fetch();
+      const result = await response.json();
+
+      result.data.artifact.push({
+        path: "artifacts/01_define/beta/definition-briefing-beta.md",
+        name: "Definition briefing for beta",
+        artifactType: "definition-briefing",
+        products: ["beta"],
+      });
+      await route.fulfill({ response, json: result });
     });
-    await route.fulfill({ response, json: result });
-  });
-  await page.goto(area("delivery", { tab: "briefings", product: "alpha" }));
-  const row = content(page).getByRole("row", { name: /^Definition briefing/ });
+    await page.goto(area("delivery", { tab: "briefings", product: "alpha" }));
+    const row = content(page).getByRole("row", { name: /^Definition briefing/ });
 
-  await expect(row.getByRole("link", { name: "Definition briefing for alpha" })).toBeVisible();
-  await expect(row.getByRole("link", { name: /definition[- ]briefing.*beta/i })).toHaveCount(0);
-  await expect(row).toContainText("1 deliverable not written");
-});
+    await expect(row.getByRole("link", { name: "Definition briefing for alpha" })).toBeVisible();
+    await expect(row.getByRole("link", { name: /definition[- ]briefing.*beta/i })).toHaveCount(0);
+    await expect(row).toContainText("1 deliverable not written");
+  },
+);
