@@ -1073,6 +1073,69 @@ describe("the frame generation rule", () => {
     expect(pending()).toHaveLength(0);
   });
 
+  it("gives content priority when validation starts a behind-content fetch across overlapping timers", async () => {
+    // S1 overlapping timers: G1 settles at 0 ms, V1 arrives at 10 ms (timer at 160 ms),
+    // G2 arrives at 40 ms (timer at 190 ms). Validation initiates the mixed fetch at 160 ms
+    // while it is already behind G2, content skips it at 190 ms, V2 lands at 200 ms, and
+    // G2/V1 returns at 210 ms; its retry must stay on the content channel despite V3..V5.
+    frame.set("G0");
+    frame.setValidation("V0");
+    await settle();
+
+    const mixed = watch("overlap");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("overlap", "G0", "V0");
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+
+    // t = 0: G1 flushes on the leading edge and settles at (G1, V0).
+    frame.set("G1");
+    await vi.advanceTimersByTimeAsync(0);
+    await answer("overlap", "G1", "V0");
+    expect(shown(mixed)).toBe("G1");
+
+    // t = 10: V1 schedules validation timer for t = 160.
+    await vi.advanceTimersByTimeAsync(10);
+    frame.setValidation("V1");
+
+    // t = 40: G2 schedules content timer for t = 190 (inside G1's 150 ms burst window).
+    await vi.advanceTimersByTimeAsync(30);
+    frame.set("G2");
+
+    // t = 160: validation timer fires first and starts the behind-content mixed fetch.
+    await vi.advanceTimersByTimeAsync(120);
+    expect(pending("overlap")).toHaveLength(1);
+
+    // t = 190: content timer fires while mixed is fetching, then t = 200: V2 arrives.
+    await vi.advanceTimersByTimeAsync(40);
+    frame.setValidation("V2");
+
+    // t = 210: G2/V1 arrives and drops as validation-stale, waiting on the content channel.
+    await vi.advanceTimersByTimeAsync(10);
+    await answer("overlap", "G2", "V1");
+    expect(shown(mixed)).toBe("G1");
+    expect(pending("overlap")).toHaveLength(0);
+
+    // Sustained validation burst V3..V5 every 50 ms must not postpone the G2 retry past 360 ms.
+    for (let step = 3; step <= 5; step += 1) {
+      await vi.advanceTimersByTimeAsync(50);
+      frame.setValidation(`V${step}`);
+    }
+
+    expect(pending("overlap")).toHaveLength(1);
+    await answer("overlap", "G2", "V4");
+    expect(shown(mixed)).toBe("G2");
+
+    // Validation still converges to V5 after the burst stops.
+    await settle();
+    expect(pending("overlap")).toHaveLength(1);
+    await answer("overlap", "G2", "V5");
+    await settle();
+
+    expect(shown(mixed)).toBe("G2");
+    expect(responseValidationGeneration(mixed.getCurrentResult().data)).toBe("V5");
+    expect(pending()).toHaveLength(0);
+  });
+
   it("retries a failed pre-move racing fetch once for the new generation without looping on repeated failure", async () => {
     // S2: A G0-stamped query already fetching when G1 arrives misses the leading
     // flush; if that pre-G1 fetch rejects, it catches up once for G1 and stops if G1 also fails.

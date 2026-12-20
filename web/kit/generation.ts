@@ -134,18 +134,38 @@ export function createFrameGeneration(): FrameGeneration {
     });
   };
 
-  const refetchValidation = () => {
-    for (const client of clients) {
+  const refetchQuery = (client: QueryClient, query: Query, contentPriority: boolean) => {
+    const trigger = () => {
       void client.refetchQueries(
         {
           type: "active",
-          predicate: (query) =>
-            query.state.fetchStatus === "idle" &&
-            !isValidationSnapshotQuery(query) &&
-            behindValidation(query),
+          predicate: (candidate) => candidate === query && candidate.state.fetchStatus === "idle",
         },
         { cancelRefetch: false },
       );
+    };
+
+    if (contentPriority) {
+      racing.delete(query);
+      runContentRefetch(trigger);
+    } else {
+      trigger();
+    }
+  };
+
+  const refetchValidation = () => {
+    for (const client of clients) {
+      for (const query of client.getQueryCache().getAll()) {
+        if (
+          !query.isActive() ||
+          query.state.fetchStatus !== "idle" ||
+          isValidationSnapshotQuery(query) ||
+          !behindValidation(query)
+        )
+          continue;
+
+        refetchQuery(client, query, behindContent(query));
+      }
     }
   };
 
@@ -309,22 +329,7 @@ export function createFrameGeneration(): FrameGeneration {
 
       if (!needsContent && !needsValidation) return;
 
-      const trigger = () => {
-        void queryClient.refetchQueries(
-          {
-            type: "active",
-            predicate: (candidate) => candidate === query && candidate.state.fetchStatus === "idle",
-          },
-          { cancelRefetch: false },
-        );
-      };
-
-      if (needsContent) {
-        racing.delete(query);
-        runContentRefetch(trigger);
-      } else {
-        trigger();
-      }
+      refetchQuery(queryClient, query, needsContent);
     });
   };
 
