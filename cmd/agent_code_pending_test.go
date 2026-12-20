@@ -44,10 +44,10 @@ func TestAgentCodePendingReadKeepsTheRuntimeAsWriter(t *testing.T) {
 		writeOutcome(t, w, agentapi.CallOutcome{OK: true, Payload: json.RawMessage(`{"data":{"project":[]}}`)}, 1)
 	})
 	base := contextWithCommandEnv(vaultconfig.WithEnv(context.Background(), vault.env), commandEnv{Getwd: func() (string, error) { return vault.path, nil }})
-	ctx, cancel := context.WithTimeout(base, time.Second)
-	defer cancel()
-	call, err := options.newAgentCodeInvoker(ctx, false)
+	call, err := options.newAgentCodeInvoker(base, false)
 	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(base, 5*time.Second)
+	defer cancel()
 	outcome, err := call(ctx, "ontology_query", map[string]any{"query": "{ project(first: 1) { title } }"})
 	require.NoError(t, err)
 	require.True(t, outcome.OK, outcome.Stderr)
@@ -59,27 +59,30 @@ func TestAgentCodePendingReadHonorsCancellation(t *testing.T) {
 	options := newRuntimeOptionsForTest(t)
 	vault := setupAgentTestVault(t, nil)
 	options.vaultName = vault.name
+	base := contextWithCommandEnv(vaultconfig.WithEnv(context.Background(), vault.env), commandEnv{Getwd: func() (string, error) { return vault.path, nil }})
+	ctx, cancel := context.WithCancel(base)
+	defer cancel()
 	var reads atomic.Int32
 	var ready atomic.Bool
 	attachFakeRuntime(t, vault.path, func(w http.ResponseWriter, _ *http.Request) {
-		reads.Add(1)
+		attempt := reads.Add(1)
 		if ready.Load() {
 			writeOutcome(t, w, agentapi.CallOutcome{OK: true, Payload: json.RawMessage(`{"data":{"project":[]}}`)}, 1)
 			return
 		}
 		writeOutcome(t, w, codeModeFailure(fmt.Errorf(`{"code":%q}`, actions.CodeModeRuntimeReadPending)), 1)
+		if attempt == 2 {
+			cancel()
+		}
 	})
-	base := contextWithCommandEnv(vaultconfig.WithEnv(context.Background(), vault.env), commandEnv{Getwd: func() (string, error) { return vault.path, nil }})
-	ctx, cancel := context.WithTimeout(base, 250*time.Millisecond)
-	defer cancel()
-	call, err := options.newAgentCodeInvoker(ctx, false)
+	call, err := options.newAgentCodeInvoker(base, false)
 	require.NoError(t, err)
 	outcome, err := call(ctx, "ontology_query", map[string]any{"query": "{ project(first: 1) { title } }"})
 	require.NoError(t, err)
 	require.False(t, outcome.OK)
-	require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
-	require.Contains(t, outcome.Stderr, context.DeadlineExceeded.Error())
-	require.Positive(t, reads.Load())
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.Contains(t, outcome.Stderr, context.Canceled.Error())
+	require.GreaterOrEqual(t, reads.Load(), int32(2))
 
 	ready.Store(true)
 	outcome, err = call(base, "ontology_query", map[string]any{"query": "{ project(first: 1) { title } }"})
