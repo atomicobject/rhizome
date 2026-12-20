@@ -39,7 +39,6 @@ import {
   vaultNamedNote,
   vaultSlug,
   viewSections,
-  withTitles,
   type AreaRecord,
 } from "./workspaceHomeModel";
 
@@ -310,19 +309,28 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
     [folderCounts.data],
   );
 
-  const listed = useMemo(() => recentNotes(recent.data?.notes), [recent.data]);
+  const recentList = useMemo(() => recentNotes(recent.data?.notes), [recent.data]);
 
-  // Recent, opened, and pinned notes can arrive named by file; the index knows their display titles.
+  const recentByPath = useMemo(
+    () =>
+      new Map(
+        recentList.map((note) => [note.path, { title: note.title, type: note.type }] as const),
+      ),
+    [recentList],
+  );
+
+  // Recent notes carry display titles from the server; only opened and pinned notes outside that list need a title lookup.
   const titledPaths = useMemo(
     () =>
       [
         ...new Set([
-          ...listed.map((note) => note.path),
           ...(opened.data?.items ?? []).map((item) => item.path),
           ...pins.value.notes.map((note) => note.path),
         ]),
-      ].sort(),
-    [listed, opened.data, pins.value.notes],
+      ]
+        .filter((path) => !recentByPath.has(path))
+        .sort(),
+    [recentByPath, opened.data, pins.value.notes],
   );
 
   const titles = useQuery({
@@ -338,14 +346,11 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
         ),
       );
     },
-    enabled: active && titledPaths.length > 0,
+    enabled: active && !wholeNotesOnly && !recent.isPending && titledPaths.length > 0,
     placeholderData: (previous) => previous,
   });
 
-  const recentList = useMemo(
-    () => (titles.data ? withTitles(listed, titles.data) : listed),
-    [listed, titles.data],
-  );
+  const extraTitles = !wholeNotesOnly && titledPaths.length > 0 ? titles.data : undefined;
 
   /** Each group's default view, by group name: "Open Home" opens exactly that view. */
   const groupHomes = useMemo(
@@ -396,7 +401,7 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
     recent,
     recentList,
     /** How many notes the vault has in all, when the recent list holds only the newest. */
-    recentTotal: recent.data?.count ?? listed.length,
+    recentTotal: recent.data?.count ?? recentList.length,
     opened,
     pins,
     marker,
@@ -416,9 +421,10 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
     names,
     typeLabel: (type: string | null) => (type ? names.get(type)?.label : undefined),
     /** A note's display title from the index, when the list it came from named it by file. */
-    titleOf: (path: string, fallback: string) => titles.data?.get(path)?.title ?? fallback,
+    titleOf: (path: string, fallback: string) =>
+      recentByPath.get(path)?.title ?? extraTitles?.get(path)?.title ?? fallback,
     /** A note's type from the index, for notes outside the recent list. */
-    indexed: (path: string) => titles.data?.get(path),
+    indexed: (path: string) => recentByPath.get(path) ?? extraTitles?.get(path),
     hasCatalogView: (id: string) => Boolean(catalog?.views.some((view) => view.id === id)),
   };
 }
