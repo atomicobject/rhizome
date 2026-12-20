@@ -793,6 +793,15 @@ func TestCloseUnblocksBlockedCancelAndWaitingPeersImmediately(t *testing.T) {
 		peer1Err <- err
 	}()
 	waitSignal(t, seq1Entered, "guest received seq 1")
+	// The guest can read seq 1 before the client's write returns. Wait for that
+	// write to release the write lock so cancel1 takes the cancel-write path.
+	writeCtx, writeDone := context.WithTimeout(context.Background(), 2*time.Second)
+	err = c.acquireWrite(writeCtx)
+	writeDone()
+	if err != nil {
+		t.Fatalf("seq 1 write did not finish: %v", err)
+	}
+	c.releaseWrite()
 
 	cancelBlocked, _ := stream.armBlock(0, false)
 	cancel1()
