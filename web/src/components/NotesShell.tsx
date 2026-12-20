@@ -1113,6 +1113,10 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                               <NoteTab
                                 tab={tab}
                                 views={viewCatalogQuery.data}
+                                viewsLoading={
+                                  viewCatalogQuery.isPending && summary?.schemaPresent !== false
+                                }
+                                schemaPresent={summary?.schemaPresent}
                                 onPresentation={tabs.setPresentation}
                                 onOpenNode={openNode}
                                 onOpenView={openView}
@@ -1132,6 +1136,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                                 readLifecycle={editSession.readLifecycle}
                                 savedWorkspaces={editSession.savedWorkspaces}
                                 editing={editSession.editing}
+                                infoPaneOpen={panes.viewPaneOpen && !panes.chat}
                                 onOpen={openTab}
                                 onTitle={tabs.setTitle}
                                 onFocusedTarget={tabs.setFocusedTarget}

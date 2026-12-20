@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ApiError } from "./client";
 import {
+  MissingChildNodeError,
+  SchemaUnavailableError,
   executePublicView,
   fetchJSON,
   getFolderGraph,
   getGlobalGraph,
   getLocalGraph,
+  getNodeIdentityWorkspace,
   getNodeWorkspace,
   getNodeWorkspaceGraph,
   getNoteFolders,
@@ -1038,5 +1041,69 @@ describe("api client", () => {
     );
     expect(graph.nodes?.map((node) => node.id)).toEqual(["docs/spec.md"]);
     expect(graph.views?.localGraph?.nodeIds).toEqual(["docs/spec.md"]);
+  });
+
+  it("routes child record lookup errors with a valid parent note through MissingChildNodeError", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: vi.fn().mockResolvedValue({
+        data: {
+          node: null,
+          note: {
+            ref: "model/coverage.yaml",
+            title: "Coverage",
+            resolvedType: "CoverageFile",
+            format: "yaml",
+            sourceCapabilities: ["source_reading", "structural_reading"],
+          },
+        },
+        errors: [
+          {
+            message: "record_locator_stale: record no longer matches locator",
+          },
+        ],
+      }),
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      getNodeIdentityWorkspace("model/coverage.yaml#record:v1:stale", "model/coverage.yaml"),
+    ).rejects.toBeInstanceOf(MissingChildNodeError);
+  });
+
+  it("preserves plain errors when neither node nor parent note resolves and surfaces SchemaUnavailableError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: vi.fn().mockResolvedValue({
+          data: { node: null, note: null },
+          errors: [{ message: "record_locator_unresolved: file not found" }],
+        }),
+      }),
+    );
+
+    await expect(
+      getNodeIdentityWorkspace("model/missing.yaml#record:v1:abc", "model/missing.yaml"),
+    ).rejects.toThrow("record_locator_unresolved: file not found");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: vi.fn().mockResolvedValue({
+          data: { node: null, note: null },
+          errors: [{ message: "ontology query schema is unavailable" }],
+        }),
+      }),
+    );
+
+    await expect(
+      getNodeIdentityWorkspace("notes/plain.md", "notes/plain.md"),
+    ).rejects.toBeInstanceOf(SchemaUnavailableError);
   });
 });

@@ -935,7 +935,10 @@ export function OntologyNotePane({
   const [htmlActions, setHTMLActions] = useState<HTMLElement | null>(null);
   const content = canonicalWorkspace?.content || null;
   const renderedBase = content?.rendered || renderedProp || null;
-  const hasReadableContent = Boolean(renderedBase || content?.source);
+
+  const hasReadableContent = Boolean(
+    renderedBase || content?.source || (framedView && renderPresentation),
+  );
 
   const renderedSections = useMemo(
     () => selectWorkspaceRenderedSections(canonicalWorkspace, renderedBase),
@@ -958,9 +961,12 @@ export function OntologyNotePane({
     [canonicalWorkspace, rendered],
   );
 
+  const workspacePath =
+    rendered?.path || canonicalWorkspace?.node.notePath || canonicalWorkspace?.content.path;
+
   const stagedTarget = useMemo(
-    () => ({ ref: workspaceNodeRef, paths: [rendered?.path] }),
-    [rendered?.path, workspaceNodeRef],
+    () => ({ ref: workspaceNodeRef, paths: [workspacePath] }),
+    [workspacePath, workspaceNodeRef],
   );
 
   const changedFieldNames = useMemo(
@@ -1082,7 +1088,7 @@ export function OntologyNotePane({
       touched && hasSessionIndicator && editSession?.status ? { state: editSession.status } : {};
 
     const freshnessState =
-      rendered?.path && (editSession?.stalePaths || []).includes(rendered.path)
+      workspacePath && (editSession?.stalePaths || []).includes(workspacePath)
         ? {
             state:
               editSession?.status === "rebased" ||
@@ -1105,6 +1111,7 @@ export function OntologyNotePane({
     dirtyCollectionNames,
     editSession,
     stagedTarget,
+    workspacePath,
   ]);
 
   const initialAnchor = initialAnchorProp ?? parseAnchorFromPath(rendered?.path);
@@ -1123,6 +1130,7 @@ export function OntologyNotePane({
     navigation,
     active,
     resident: bodyResident,
+    mounted: hasReadableContent,
     containerRef: scrollRef,
   });
 
@@ -1732,7 +1740,12 @@ export function OntologyNotePane({
             )}
             {error && (
               <div className="ontology-pane__refresh-status is-error" role="alert">
-                {error}
+                <span>{error}</span>
+                {onRetry && (
+                  <button type="button" onClick={onRetry}>
+                    Retry
+                  </button>
+                )}
               </div>
             )}
             {bodyResident && (

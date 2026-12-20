@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { resolveRenderedLinkTarget } from "../lib/content";
-import { nodeWorkspaceFromPublicGraphQL } from "./nodeWorkspaceAdapter";
-import type { PublicNodeDetailData, PublicNodeWorkspaceProjection } from "./publicGraphQLTypes";
+import { RECORD_READ_ONLY } from "../lib/readOnly";
+import { nodeIdentityWorkspace, nodeWorkspaceFromPublicGraphQL } from "./nodeWorkspaceAdapter";
+import type {
+  PublicNodeDetailData,
+  PublicNodeIdentityData,
+  PublicNodeWorkspaceProjection,
+} from "./publicGraphQLTypes";
 
 /** Fills the projection fields a fixture does not exercise. */
 function publicWorkspace(
@@ -1592,4 +1597,166 @@ it("keeps native record values out of Markdown and heading projections", () => {
   expect(body?.data?.level).toBeUndefined();
   expect(workspace.capabilities.canNavigateChildren).toBe(true);
   expect(workspace.capabilities.canEdit).toBe(false);
+});
+
+describe("nodeIdentityWorkspace", () => {
+  it("preserves locator, parent, noteType, and provider read-only state for embedded YAML records", () => {
+    const ref = {
+      ref: "model/coverage.yaml#record:item-1",
+      kind: "EMBEDDED",
+      notePath: "model/coverage.yaml",
+      path: "model/coverage.yaml",
+      fragment: "record:item-1",
+      nodeId: "record-item-1",
+      typeName: "KbItem",
+    };
+
+    const data: PublicNodeIdentityData = {
+      node: {
+        ref,
+        nodeId: "record-item-1",
+        nodeKind: "EMBEDDED",
+        path: "model/coverage.yaml",
+        title: "Service Component 001",
+        resolvedType: "KbItem",
+        locator: {
+          ref,
+          kind: "EMBEDDED",
+          sourceLocator: ref.ref,
+          status: "linkable",
+          markdown: "[Service Component 001](model/coverage.yaml#record:item-1)",
+          exists: true,
+          requiresFix: false,
+          linkTarget: {
+            ref,
+            markdown: "[Service Component 001](model/coverage.yaml#record:item-1)",
+            displayLabel: "Service Component 001",
+            durability: "durable",
+            exists: true,
+            requiresFix: false,
+          },
+        },
+        workspace: {
+          capabilities: {
+            readOnlyReason: null,
+            canEdit: false,
+            canEditFields: false,
+            canEditCollections: false,
+            canNavigateChildren: false,
+            canSubscribe: true,
+          },
+        },
+      },
+      note: {
+        ref: {
+          ref: "model/coverage.yaml",
+          kind: "NOTE",
+          notePath: "model/coverage.yaml",
+          path: "model/coverage.yaml",
+        },
+        title: "coverage",
+        resolvedType: "KbModel",
+        format: "yaml",
+        sourceCapabilities: ["source_reading", "structural_reading"],
+      },
+    };
+
+    const workspace = nodeIdentityWorkspace(data, ref.ref);
+
+    expect(workspace.node.ref).toMatchObject({
+      notePath: "model/coverage.yaml",
+      kind: "EMBEDDED",
+      fragment: "record:item-1",
+      nodeId: "record-item-1",
+      typeName: "KbItem",
+    });
+    expect(workspace.node.noteType).toBe("KbModel");
+    expect(workspace.node.parentRef).toMatchObject({
+      notePath: "model/coverage.yaml",
+      kind: "NOTE",
+    });
+    expect(workspace.node.parentTitle).toBe("coverage");
+    expect(workspace.content.format).toBe("yaml");
+    expect(workspace.loaded.rendered).toBe(false);
+    expect(workspace.capabilities.readOnlyReason).toBe(RECORD_READ_ONLY);
+    expect(workspace.nodeLocator?.status).toBe("linkable");
+    expect(workspace.linkTarget?.markdown).toBe(
+      "[Service Component 001](model/coverage.yaml#record:item-1)",
+    );
+  });
+
+  it("keeps owned Markdown notes read-only and unowned Markdown notes editable", () => {
+    const owned = nodeIdentityWorkspace(
+      {
+        node: {
+          ref: { ref: "assertions/a.md", kind: "NOTE", notePath: "assertions/a.md" },
+          nodeId: "note:assertions/a.md",
+          nodeKind: "NOTE",
+          path: "assertions/a.md",
+          title: "Owned Assertion",
+          resolvedType: "Assertion",
+          workspace: {
+            capabilities: {
+              readOnlyReason: "Managed by AO KB.",
+              canEdit: false,
+              canEditFields: false,
+              canEditCollections: false,
+              canNavigateChildren: true,
+              canSubscribe: true,
+            },
+          },
+        },
+        note: {
+          ref: { ref: "assertions/a.md", kind: "NOTE", notePath: "assertions/a.md" },
+          title: "Owned Assertion",
+          resolvedType: "Assertion",
+          format: "markdown",
+          sourceCapabilities: ["root_metadata_mutation", "structural_content_mutation"],
+        },
+      },
+      "assertions/a.md",
+    );
+
+    expect(owned.capabilities.readOnlyReason).toBe("Managed by AO KB.");
+
+    const editable = nodeIdentityWorkspace(
+      {
+        node: {
+          ref: { ref: "assertions/b.md", kind: "NOTE", notePath: "assertions/b.md" },
+          nodeId: "note:assertions/b.md",
+          nodeKind: "NOTE",
+          path: "assertions/b.md",
+          title: "Editable Assertion",
+          resolvedType: "Assertion",
+          workspace: {
+            capabilities: {
+              readOnlyReason: null,
+              canEdit: true,
+              canEditFields: true,
+              canEditCollections: false,
+              canNavigateChildren: true,
+              canSubscribe: true,
+            },
+          },
+        },
+        note: {
+          ref: { ref: "assertions/b.md", kind: "NOTE", notePath: "assertions/b.md" },
+          title: "Editable Assertion",
+          resolvedType: "Assertion",
+          format: "markdown",
+          sourceCapabilities: ["root_metadata_mutation", "structural_content_mutation"],
+        },
+      },
+      "assertions/b.md",
+    );
+
+    expect(editable.capabilities.readOnlyReason).toBeUndefined();
+    expect(editable.capabilities.canEdit).toBe(true);
+  });
+
+  it("throws when the target node is missing", () => {
+    expect(() => nodeIdentityWorkspace({ node: null, note: null }, "missing.md")).toThrow(
+      "Public GraphQL node did not resolve: missing.md",
+    );
+  });
 });

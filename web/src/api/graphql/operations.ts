@@ -1,3 +1,119 @@
+export const PUBLIC_NODE_IDENTITY_QUERY = /* GraphQL */ `
+  query PublicNodeIdentity($ref: String!, $notePath: String!) {
+    node(ref: $ref) {
+      ref {
+        ref
+        kind
+        notePath
+        path
+        fragment
+        nodeId
+        structural
+        typeName
+      }
+      nodeId
+      nodeKind
+      path
+      title
+      resolvedType
+      locator {
+        ref {
+          ref
+          kind
+          notePath
+          path
+          fragment
+          nodeId
+          structural
+          typeName
+        }
+        kind
+        sourceLocator
+        status
+        wikilink
+        markdown
+        exists
+        requiresFix
+        linkTarget {
+          ref {
+            ref
+            kind
+            notePath
+            path
+            fragment
+            nodeId
+            structural
+            typeName
+          }
+          markdown
+          wikilink
+          displayLabel
+          durability
+          revision
+          exists
+          requiresFix
+          blockId
+        }
+        diagnostics {
+          code
+          notePath
+          ref {
+            ref
+            kind
+            notePath
+            path
+            fragment
+            nodeId
+            structural
+            typeName
+          }
+          blockId
+          message
+        }
+        fixActions {
+          ref {
+            ref
+            kind
+            notePath
+            path
+            fragment
+            nodeId
+            structural
+            typeName
+          }
+          blockId
+        }
+      }
+      workspace {
+        capabilities {
+          readOnlyReason
+          canEdit
+          canEditFields
+          canEditCollections
+          canNavigateChildren
+          canSubscribe
+        }
+      }
+    }
+    note(path: $notePath) {
+      ref {
+        ref
+        kind
+        notePath
+        path
+        fragment
+        nodeId
+        structural
+        typeName
+      }
+      title
+      resolvedType
+      format
+      sourceCapabilities
+    }
+  }
+`;
+
 export const PUBLIC_NODE_DETAIL_QUERY = /* GraphQL */ `
   query PublicNodeDetail($ref: String!, $nodeLimit: Int = 50, $edgeLimit: Int = 100) {
     node(ref: $ref) {

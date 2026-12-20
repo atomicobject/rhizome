@@ -286,6 +286,8 @@ export function useShellPanes() {
     chatOpen: layout.chat && (narrow ? layout.overlayOpen : wideOpen(layout)),
     /** The pane, when open, covers the content instead of narrowing it. */
     paneOverlay: narrow,
+    /** Whether the user opened the right pane beside a note's custom view. */
+    viewPaneOpen: narrow ? layout.overlayOpen : layout.viewPaneOpen,
     chat: layout.chat,
     setPaneWidth,
   };

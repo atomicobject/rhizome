@@ -10,6 +10,7 @@
 - All notes Home shows hydrated display titles for recently changed notes directly from the initial recent-notes read instead of fetching them again over GraphQL, eliminating filename flashes on load and reserving the follow-up lookup for opened or pinned notes outside the recent list.
 - The Notes sidebar Files tree loads note paths directly via `/api/v1/graphs/folders?notesOnly=true` instead of rebuilding and transferring the full repository code-and-note graph, making note reloads after edits substantially faster while keeping Explorer's full folder graph unchanged.
 - Switching between open note tabs no longer re-parses unchanged Markdown bodies, keeping tab switches responsive and preserving link focus.
+- Custom record pages (such as Knowledge Base YAML model records, assertions, and technical specs) open faster by fetching lightweight canonical node identity, permissions, and link locators first and loading the full native workspace only when switching to Preview/Structure/Source/Markdown, opening the right Info pane, or editing.
 
 
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.

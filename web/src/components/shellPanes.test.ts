@@ -51,5 +51,17 @@ describe("the pane beside a note's view", () => {
     const { result } = renderHook(() => useShellPanes());
 
     expect(result.current.paneCollapsed).toBe(false);
+    expect(result.current.viewPaneOpen).toBe(true);
+  });
+
+  it("reports viewPaneOpen independently of ordinary note collapse", () => {
+    const { result } = renderHook(() => useShellPanes());
+
+    expect(result.current.viewPaneOpen).toBe(false);
+    act(() => setPaneViewPage(true));
+    act(() => togglePaneOpen(false));
+    expect(result.current.viewPaneOpen).toBe(true);
+    act(() => togglePaneOpen(false));
+    expect(result.current.viewPaneOpen).toBe(false);
   });
 });

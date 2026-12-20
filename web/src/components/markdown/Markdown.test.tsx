@@ -23,6 +23,21 @@ describe("Markdown", () => {
     expect(container.querySelector("pre > .mermaid-block")).toBeNull();
   });
 
+  it("keeps a rendered diagram's SVG when its parent renders again", async () => {
+    mockedRenderMermaid.mockResolvedValue('<svg aria-label="flow diagram"></svg>');
+    const source = "```mermaid\ngraph TD\nA-->B\n```";
+    const { container, rerender } = render(<Markdown components={{}}>{source}</Markdown>);
+
+    await waitFor(() => expect(container.querySelector(".mermaid-block svg")).not.toBeNull());
+    const svg = container.querySelector(".mermaid-block svg");
+
+    // New components re-render every block; identical markup must not be rewritten.
+    rerender(<Markdown components={{}}>{source}</Markdown>);
+
+    expect(container.querySelector(".mermaid-block svg")).toBe(svg);
+    expect(mockedRenderMermaid).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the source and parse error when Mermaid rejects the diagram", async () => {
     mockedRenderMermaid.mockRejectedValue(new Error("Parse failed"));
 
