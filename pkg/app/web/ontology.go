@@ -509,11 +509,10 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 	for _, path := range pathsList {
 		addSummaryRef(ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindNote})
 	}
-	// List rows read tags, types, and issue flags; note properties are only
-	// needed for the status fallback below, so skip them here.
+	// Recent notes also need the display title. Other lists keep their indexed titles.
 	records, err := nodeScope.Hydrate(ctx, summaryRefs, noderead.HydrateOptions{
 		Profile:    noderead.HydrateSummary,
-		NoteFields: &noderead.NoteHydrateFields{NeedMetadata: true, NeedTags: true, NeedTypes: true, NeedIssues: true},
+		NoteFields: &noderead.NoteHydrateFields{NeedMetadata: true, NeedTags: true, NeedTypes: true, NeedIssues: true, NeedTitleRole: useHydratedTitles},
 	})
 	if err != nil {
 		return OntologyTypeResponse{}, err
