@@ -13,8 +13,10 @@ import (
 )
 
 func TestGraphWebFingerprintRevisionBehavior(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "graph-revision.db")
+	path := currentSchemaTestDBPath(t, "graph-revision.db")
 	store, err := Open(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -72,8 +74,10 @@ func TestGraphWebFingerprintRevisionBehavior(t *testing.T) {
 }
 
 func TestGraphWebFingerprintEligibilityTransitionsAndIgnoredWrites(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "graph-eligibility.db")
+	path := currentSchemaTestDBPath(t, "graph-eligibility.db")
 	store, err := Open(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -173,8 +177,10 @@ func TestGraphWebFingerprintEligibilityTransitionsAndIgnoredWrites(t *testing.T)
 }
 
 func TestGraphWebFingerprintRollbackAndStableReopen(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "graph-rollback.db")
+	path := currentSchemaTestDBPath(t, "graph-rollback.db")
 	store, err := Open(path)
 	require.NoError(t, err)
 
@@ -199,6 +205,8 @@ func TestGraphWebFingerprintRollbackAndStableReopen(t *testing.T) {
 }
 
 func TestGraphWebFingerprintUpgradeV61RetainsRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "graph-v61.db")
 	store, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 61)
@@ -220,6 +228,8 @@ func TestGraphWebFingerprintUpgradeV61RetainsRows(t *testing.T) {
 }
 
 func TestValidateGraphRevisionSchemaRejectsAlteredTrigger(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "graph-validation.db"))
 	require.NoError(t, err)
@@ -239,6 +249,8 @@ func TestValidateGraphRevisionSchemaRejectsAlteredTrigger(t *testing.T) {
 }
 
 func TestValidateGraphRevisionSchemaRejectsCaseOnlyLiteralDrift(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "graph-validation-case.db"))
 	require.NoError(t, err)
@@ -268,6 +280,8 @@ func TestValidateGraphRevisionSchemaRejectsCaseOnlyLiteralDrift(t *testing.T) {
 }
 
 func TestResetDomainRecreatesGraphRevision(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "graph-reset.db"))
 	require.NoError(t, err)
@@ -284,6 +298,8 @@ func TestResetDomainRecreatesGraphRevision(t *testing.T) {
 }
 
 func TestGraphWebFingerprintFreshDatabaseGetsNewIncarnation(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "graph.db")
@@ -303,8 +319,10 @@ func TestGraphWebFingerprintFreshDatabaseGetsNewIncarnation(t *testing.T) {
 }
 
 func TestGraphWebFingerprintReadOnlyAndCanceled(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "graph-readonly.db")
+	path := currentSchemaTestDBPath(t, "graph-readonly.db")
 	store, err := Open(path)
 	require.NoError(t, err)
 	want, err := store.GraphWebFingerprint(ctx)
@@ -325,8 +343,10 @@ func TestGraphWebFingerprintReadOnlyAndCanceled(t *testing.T) {
 }
 
 func TestGraphWebFingerprintIgnoresNoteMetadataOnlyUpdates(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "graph-notes-metadata.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "graph-notes-metadata.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -375,6 +395,8 @@ func TestGraphWebFingerprintIgnoresNoteMetadataOnlyUpdates(t *testing.T) {
 }
 
 func TestGraphWebFingerprintUpgradeV62ScopesNotesUpdateTrigger(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "graph-v62.db")
 	store, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 62)
@@ -432,6 +454,8 @@ func TestGraphWebFingerprintUpgradeV62ScopesNotesUpdateTrigger(t *testing.T) {
 }
 
 func TestValidateGraphRevisionSchemaRejectsUnscopedNotesUpdateTrigger(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "graph-notes-validation.db"))
 	require.NoError(t, err)

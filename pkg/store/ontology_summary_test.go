@@ -54,6 +54,8 @@ func seedSummaryCountsStore(t *testing.T) *Store {
 }
 
 func TestOntologyNoteTypeCounts_CountsAndUsesIndexes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	st := seedSummaryCountsStore(t)
 
@@ -100,6 +102,8 @@ func TestOntologyNoteTypeCounts_CountsAndUsesIndexes(t *testing.T) {
 }
 
 func TestOntologyNoteTypeCountsAndSummaryReadiness_RejectUnreadyOrMismatchedState(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 
 	cases := []struct {

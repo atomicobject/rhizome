@@ -12,6 +12,8 @@ import (
 )
 
 func TestSearchExactSymbolsAreLiteralAndAppliedBeforeLimit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "exact-symbol.db"))
 	require.NoError(t, err)

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,7 +11,7 @@ import (
 )
 
 func TestManagedHandleBusyTimeoutPolicy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "intel.db")
+	path := currentSchemaTestDBPath(t, "intel.db")
 	writer, err := Open(path)
 	require.NoError(t, err)
 	defer writer.Close()
@@ -43,7 +42,7 @@ func TestManagedReaderOpenDoesNotWaitForExclusiveLock(t *testing.T) {
 			name = "canceled context"
 		}
 		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "intel.db")
+			path := currentSchemaTestDBPath(t, "intel.db")
 			store, err := Open(path)
 			require.NoError(t, err)
 			require.NoError(t, store.Close())

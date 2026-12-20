@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,8 +13,10 @@ import (
 // SPEC-0136 R8: relation lists cost the same per parent at any parent count,
 // so every batch of a 5,000-parent read must seek the edge index.
 func TestOntologyNeighborhoodSeeksEdgeIndexAt5000Parents(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	const parents = 5000
@@ -63,8 +64,10 @@ func TestOntologyNeighborhoodSeeksEdgeIndexAt5000Parents(t *testing.T) {
 }
 
 func TestOntologyNeighborhoodNarrowsOutboundTargetTypes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	require.NoError(t, store.ReplaceOntologySnapshot(ctx, OntologySnapshot{Edges: []OntologyEdgeRow{
@@ -100,7 +103,9 @@ func explainQueryPlan(t *testing.T, store *Store, query string, args []any) stri
 
 // The other VALUES-driven reads must also seek their indexes at large n.
 func TestRequestedPathJoinsSeekIndexes(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	t.Parallel()
+
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	for _, tc := range []struct {

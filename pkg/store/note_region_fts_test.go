@@ -11,6 +11,8 @@ import (
 )
 
 func TestNoteMetadataSearchRegionsReplaceLexicalFTS(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -59,6 +61,8 @@ func TestNoteMetadataSearchRegionsReplaceLexicalFTS(t *testing.T) {
 }
 
 func TestSearchIntelFTSNoteScopesIncludeProviderRegions(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "note-scope.db"))
 	require.NoError(t, err)
@@ -98,6 +102,8 @@ func TestSearchIntelFTSNoteScopesIncludeProviderRegions(t *testing.T) {
 }
 
 func TestNoteRegionFTSLookupSeeksItemRanges(t *testing.T) {
+	t.Parallel()
+
 	store := newOwnershipTransitionStore(t)
 	for _, count := range []int{1, 400} {
 		args := make([]any, count)
@@ -114,6 +120,8 @@ func TestNoteRegionFTSLookupSeeksItemRanges(t *testing.T) {
 }
 
 func TestNoteRegionFTSReplacementOnlyDeletesExactPath(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	paths := []string{"notes/α.md", "notes/α.md:1", "notes/α.md:extra.md", "notes/α.md;other", "notes/α.md:1:2"}

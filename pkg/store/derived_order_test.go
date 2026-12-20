@@ -10,6 +10,8 @@ import (
 )
 
 func TestDerivedWorkPrioritizesNotesAndOntologyBeforeLoadLimit(t *testing.T) {
+	t.Parallel()
+
 	s := newOwnershipTransitionStore(t)
 	scopes := []anchors.DerivedScope{{Kind: anchors.DerivedGraph}}
 	for i := range 40 {

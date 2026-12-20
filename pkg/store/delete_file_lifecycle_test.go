@@ -9,6 +9,8 @@ import (
 )
 
 func TestDeleteFile_RemovesReverseIndexLifecycleRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "delete-file.db"))
 	require.NoError(t, err)

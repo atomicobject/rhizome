@@ -8,6 +8,8 @@ import (
 )
 
 func TestOntologyFieldValueCountsGroupNodesByNormalizedValue(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "counts.db"))
 	require.NoError(t, err)

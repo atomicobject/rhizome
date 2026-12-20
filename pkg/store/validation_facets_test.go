@@ -7,6 +7,8 @@ import (
 )
 
 func TestValidationSnapshotCodesIncludeLaterPages(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "facets.db"))
 	require.NoError(t, err)

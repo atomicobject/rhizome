@@ -10,6 +10,8 @@ import (
 // TestGraphDocEdgesConfidence_RoundTrip verifies that edges written with all three confidence
 // tiers are stored and returned with the correct fields.
 func TestGraphDocEdgesConfidence_RoundTrip(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -75,6 +77,8 @@ func TestGraphDocEdgesConfidence_RoundTrip(t *testing.T) {
 // TestGraphDocEdgesConfidence_DefaultValuesByKind verifies that the legacy
 // ReplaceGraphDocEdgesForPath path assigns kind-specific confidence defaults.
 func TestGraphDocEdgesConfidence_DefaultValuesByKind(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -111,6 +115,8 @@ func TestGraphDocEdgesConfidence_DefaultValuesByKind(t *testing.T) {
 }
 
 func TestGraphDocEdgesConfidence_Replace(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -139,6 +145,8 @@ func TestGraphDocEdgesConfidence_Replace(t *testing.T) {
 // TestGraphDocEdgesConfidence_Normalize verifies that invalid confidence tiers and scores
 // are normalized before persistence.
 func TestGraphDocEdgesConfidence_Normalize(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)

@@ -11,6 +11,8 @@ import (
 )
 
 func TestRationaleRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "test.db"))
 	require.NoError(t, err)
@@ -61,6 +63,8 @@ func TestRationaleRoundTrip(t *testing.T) {
 }
 
 func TestRationaleReplace(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "test.db"))
 	require.NoError(t, err)
@@ -88,6 +92,8 @@ func TestRationaleReplace(t *testing.T) {
 }
 
 func TestRationaleForSymbol(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "test.db"))
 	require.NoError(t, err)
@@ -110,6 +116,8 @@ func TestRationaleForSymbol(t *testing.T) {
 }
 
 func TestSearchRationaleFTS_ReturnsSnippetLineAndKind(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "test.db"))
 	require.NoError(t, err)
@@ -140,6 +148,8 @@ func TestSearchRationaleFTS_ReturnsSnippetLineAndKind(t *testing.T) {
 }
 
 func TestSearchRationaleFTS_ReplaceRemovesStaleRows(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "test.db"))
 	require.NoError(t, err)
@@ -176,6 +186,8 @@ func TestSearchRationaleFTS_ReplaceRemovesStaleRows(t *testing.T) {
 }
 
 func TestSearchRationaleFTS_BatchReplaceUpdatesFTS(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "test.db"))
 	require.NoError(t, err)
@@ -205,6 +217,8 @@ func TestSearchRationaleFTS_BatchReplaceUpdatesFTS(t *testing.T) {
 }
 
 func TestRationaleByKind(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "test.db"))
 	require.NoError(t, err)

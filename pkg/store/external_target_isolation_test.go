@@ -9,6 +9,8 @@ import (
 )
 
 func TestExternalTargetsRemainIsolatedFromAmbientSourceBackedSurfaces(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)

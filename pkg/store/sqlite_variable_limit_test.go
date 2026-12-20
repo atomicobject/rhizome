@@ -29,6 +29,8 @@ func openVariableLimitStore(t *testing.T, name string) *Store {
 }
 
 func TestGraphDocEdgesWithConfidenceForPathsBatchesManyPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := openVariableLimitStore(t, "graph-confidence-edges-batches.db")
 	paths := manyNotePaths(33000)
@@ -47,6 +49,8 @@ func TestGraphDocEdgesWithConfidenceForPathsBatchesManyPaths(t *testing.T) {
 }
 
 func TestGraphDocEdgesReadmodelBatchesManyPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := openVariableLimitStore(t, "graph-readmodel-edges-batches.db")
 	paths := manyNotePaths(33000)
@@ -66,6 +70,8 @@ func TestGraphDocEdgesReadmodelBatchesManyPaths(t *testing.T) {
 }
 
 func TestOntologyPathDeletesBatchManyPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := openVariableLimitStore(t, "ontology-path-deletes-batches.db")
 	paths := manyNotePaths(33000)
@@ -88,6 +94,8 @@ func TestOntologyPathDeletesBatchManyPaths(t *testing.T) {
 // Every other fixed read and write binds its list in batches; on an empty
 // store each one must simply succeed.
 func TestStoreListQueriesAcceptMoreValuesThanSQLiteVariables(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := openVariableLimitStore(t, "list-queries-batches.db")
 	paths := manyNotePaths(33000)

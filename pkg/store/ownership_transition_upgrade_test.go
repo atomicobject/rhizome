@@ -70,6 +70,8 @@ func requireOwnershipTableCount(t *testing.T, store *Store, want int, tables ...
 }
 
 func TestOwnershipProjectionUpgradePreservesPublishedArtifacts(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	for _, count := range []int{1, 503} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
@@ -112,6 +114,8 @@ func TestOwnershipProjectionUpgradePreservesPublishedArtifacts(t *testing.T) {
 }
 
 func TestOwnershipProjectionUpgradeRejectsOwnerChangesAtomically(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	for name, stmt := range map[string]string{
 		"changed hash":    `UPDATE notes SET content_hash='different' WHERE id=2`,
@@ -143,6 +147,8 @@ func TestOwnershipProjectionUpgradeRejectsOwnerChangesAtomically(t *testing.T) {
 }
 
 func TestOwnershipProjectionUpgradeValidationAndFixedPoint(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	path := seedOwnershipProjectionRows(t, store, 1)[0]
@@ -169,6 +175,8 @@ func TestOwnershipProjectionUpgradeValidationAndFixedPoint(t *testing.T) {
 }
 
 func TestOwnershipProjectionUpgradeMixedBatchRollbackAndPromotion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	paths := seedOwnershipProjectionRows(t, store, 5)
@@ -210,6 +218,8 @@ func TestOwnershipProjectionUpgradeMixedBatchRollbackAndPromotion(t *testing.T) 
 }
 
 func TestOwnershipProjectionUpgradeMetadataPublication(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	paths := seedOwnershipProjectionRows(t, store, 1)
@@ -239,6 +249,8 @@ func TestOwnershipProjectionUpgradeMetadataPublication(t *testing.T) {
 }
 
 func TestOwnershipScopedRefreshStillWithdrawsChangedVectors(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	path := seedOwnershipProjectionRows(t, store, 1)[0]
@@ -258,6 +270,8 @@ func TestOwnershipScopedRefreshStillWithdrawsChangedVectors(t *testing.T) {
 }
 
 func TestOwnershipProjectionUpgradeMixedBatchInvalidatesUpgradedDependent(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store := newOwnershipTransitionStore(t)
 	paths := seedOwnershipProjectionRows(t, store, 2)

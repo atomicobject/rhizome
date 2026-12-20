@@ -11,6 +11,8 @@ import (
 )
 
 func TestReplaceDocLinksForPath_HandlesDuplicates(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "test.db"))
 	require.NoError(t, err)
@@ -34,6 +36,8 @@ func TestReplaceDocLinksForPath_HandlesDuplicates(t *testing.T) {
 }
 
 func TestReplaceDocLinksForPathsBatch_HandlesDuplicates(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "test.db"))
 	require.NoError(t, err)
@@ -71,6 +75,8 @@ func TestReplaceDocLinksForPathsBatch_HandlesDuplicates(t *testing.T) {
 }
 
 func TestReplaceDocLinksForPathsBatch_ReplacesExisting(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "test.db"))
 	require.NoError(t, err)
@@ -104,6 +110,8 @@ func TestReplaceDocLinksForPathsBatch_ReplacesExisting(t *testing.T) {
 }
 
 func TestDocLinksForNotePreservesMixedCaseAuthoredPath(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "test.db"))
 	require.NoError(t, err)

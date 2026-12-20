@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -10,6 +9,8 @@ import (
 )
 
 func TestPurgeIntelCodeNotInPaths_RemovesReverseIndexRows(t *testing.T) {
+	t.Parallel()
+
 	store, err := Open(currentSchemaTestDBPath(t, "purge-intel.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -168,7 +169,9 @@ func TestPurgeIntelCodeNotInPaths_RemovesReverseIndexRows(t *testing.T) {
 }
 
 func TestPurgeIntelCodeNotInPaths_FullPurgeConvergesAfterReopen(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "full-purge.db")
+	t.Parallel()
+
+	dbPath := currentSchemaTestDBPath(t, "full-purge.db")
 	ctx := context.Background()
 	store, err := Open(dbPath)
 	require.NoError(t, err)
@@ -191,6 +194,8 @@ func TestPurgeIntelCodeNotInPaths_FullPurgeConvergesAfterReopen(t *testing.T) {
 }
 
 func TestPurgeIntelCodeNotInPaths_FullPurgePrunesPreexistingOrphanTargets(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "orphan-only-purge.db"))
 	require.NoError(t, err)

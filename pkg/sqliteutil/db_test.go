@@ -176,3 +176,18 @@ func TestOpenDSN_SQLiteIncludesWALResetCorruptionFix(t *testing.T) {
 		t.Fatalf("SQLite %s predates the WAL-reset corruption fix in 3.51.3", version)
 	}
 }
+
+func TestTestBinariesOpenWithoutFsync(t *testing.T) {
+	db, err := OpenDSN(DSN(filepath.Join(t.TempDir(), "sync.db")), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var mode int
+	if err := db.QueryRow(`PRAGMA synchronous`).Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if mode != 0 {
+		t.Fatalf("synchronous = %d, want OFF in test binaries", mode)
+	}
+}

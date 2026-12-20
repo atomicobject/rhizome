@@ -14,6 +14,8 @@ import (
 )
 
 func TestExternalReferencesExactHandleReturnsBoundedStableGroups(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -57,6 +59,8 @@ func TestExternalReferencesExactHandleReturnsBoundedStableGroups(t *testing.T) {
 }
 
 func TestExternalReferencesUsesOneSnapshotAcrossConcurrentDeletion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "intel.db")
 	store, err := Open(dbPath)
@@ -131,6 +135,8 @@ func BenchmarkExternalReferencesFanIn1000(b *testing.B) {
 }
 
 func TestExternalReferencesStructuredCandidatesAreExplicitlyAmbiguous(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -152,6 +158,8 @@ func TestExternalReferencesStructuredCandidatesAreExplicitlyAmbiguous(t *testing
 }
 
 func TestExternalReferencesStructuredPrefixUsesBinaryRange(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -181,6 +189,8 @@ func TestExternalReferencesStructuredPrefixUsesBinaryRange(t *testing.T) {
 }
 
 func TestExternalReferencePrefixQueryUsesIdentityIndex(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -216,6 +226,8 @@ func (r *recordingExternalQueryer) QueryContext(ctx context.Context, query strin
 }
 
 func TestExternalReferencesRejectsMixedOrIncompleteLookup(t *testing.T) {
+	t.Parallel()
+
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
 	defer store.Close()
@@ -226,6 +238,8 @@ func TestExternalReferencesRejectsMixedOrIncompleteLookup(t *testing.T) {
 }
 
 func TestExternalReferencesSuppressesStaleEvidenceAfterLocalDefinitionsArrive(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -260,6 +274,8 @@ func TestExternalReferencesSuppressesStaleEvidenceAfterLocalDefinitionsArrive(t 
 }
 
 func TestExternalReferencesCanonicalizesStructuredNodeModuleAlias(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)

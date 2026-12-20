@@ -22,7 +22,9 @@ import (
 )
 
 func TestIntegrityCheckRunsDuringExplicitMaintenance(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "integrity.db")
+	t.Parallel()
+
+	path := currentSchemaTestDBPath(t, "integrity.db")
 	store, err := Open(path)
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
@@ -42,6 +44,8 @@ func TestIntegrityCheckRunsDuringExplicitMaintenance(t *testing.T) {
 }
 
 func TestOpenReadOnlyExistingDoesNotCreateOrPermitWrites(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "missing", "db.sqlite")
 	_, err := OpenReadOnlyExisting(path, context.Background(), sqliteutil.Options{})
 	require.Error(t, err)
@@ -60,6 +64,8 @@ func TestOpenReadOnlyExistingDoesNotCreateOrPermitWrites(t *testing.T) {
 }
 
 func TestOpenReadOnlyExistingSearchesAnExistingVectorTableWithoutDDL(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "db.sqlite")
 	store, err := Open(path)
@@ -101,6 +107,8 @@ func TestOpenReadOnlyExistingSearchesAnExistingVectorTableWithoutDDL(t *testing.
 }
 
 func TestOpenReadOnlyExistingDoesNotCreateAMissingVectorTable(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "db.sqlite")
 	store, err := Open(path)
@@ -127,6 +135,8 @@ func TestOpenReadOnlyExistingDoesNotCreateAMissingVectorTable(t *testing.T) {
 }
 
 func TestOpenSessionStoreExistingDoesNotCreateAndPermitsSessionWrites(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "missing", "db.sqlite")
 	_, err := OpenSessionStoreExisting(path, context.Background(), sqliteutil.Options{})
 	require.Error(t, err)
@@ -146,7 +156,7 @@ func TestOpenSessionStoreExistingDoesNotCreateAndPermitsSessionWrites(t *testing
 
 func TestSessionStoreExistingFailsFastUnderWriterContention(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "intel.db")
+	path := currentSchemaTestDBPath(t, "intel.db")
 	store, err := Open(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -187,6 +197,8 @@ func agentStartOperation(t *testing.T, collector *indexingperf.Collector, label 
 }
 
 func TestOpenCorruptDatabaseDoesNotUseValidationProof(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "corrupt.db")
 	require.NoError(t, os.WriteFile(path, []byte("not a sqlite database"), 0o600))
 	_, err := Open(path)
@@ -194,6 +206,8 @@ func TestOpenCorruptDatabaseDoesNotUseValidationProof(t *testing.T) {
 }
 
 func TestOpenWarmCurrentUsesValidatedSchemaProbe(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "warm.db")
 	store, err := Open(path)
@@ -235,6 +249,8 @@ func TestOpenWarmCurrentUsesValidatedSchemaProbe(t *testing.T) {
 }
 
 func TestOpenExternalSchemaChangeInvalidatesValidatedSchemaProbe(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "external-change.db")
 	store, err := Open(path)
@@ -256,6 +272,8 @@ func TestOpenExternalSchemaChangeInvalidatesValidatedSchemaProbe(t *testing.T) {
 }
 
 func TestOpenConcurrentWarmCurrentSchema(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "concurrent-warm.db")
 	store, err := Open(path)
 	require.NoError(t, err)
@@ -278,6 +296,8 @@ func TestOpenConcurrentWarmCurrentSchema(t *testing.T) {
 }
 
 func TestOpenRepairsLegacyAnnotationsBeforeCreatingDependentIndexes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "legacy-annotations.db")
 	store, err := Open(path)
@@ -299,8 +319,10 @@ func TestOpenRepairsLegacyAnnotationsBeforeCreatingDependentIndexes(t *testing.T
 }
 
 func TestAnchorsMatchingSymbols_BatchedQuery(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "test.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -322,6 +344,8 @@ func TestAnchorsMatchingSymbols_BatchedQuery(t *testing.T) {
 }
 
 func TestOpen_UpgradesV56WithMarkdownTargetSchema(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "markdown-target-v57.db")
 	store, err := Open(path)
@@ -358,6 +382,8 @@ func TestOpen_UpgradesV56WithMarkdownTargetSchema(t *testing.T) {
 }
 
 func TestOpen_UpgradesV60WithNoteProjectionProvenance(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "note-projection-v61.db")
 	store, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 60)
@@ -396,6 +422,8 @@ func TestOpen_UpgradesV60WithNoteProjectionProvenance(t *testing.T) {
 }
 
 func TestOpen_UpgradesV64ToGenericProjectionFacts(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "note-projection-facts-v65.db")
 	store, err := Open(path)
@@ -441,6 +469,8 @@ func TestOpen_UpgradesV64ToGenericProjectionFacts(t *testing.T) {
 }
 
 func TestOpen_RecoversNoteProjectionStateSchemaDrift(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "note-projection-drift.db")
 	store, err := Open(path)
@@ -475,6 +505,8 @@ func TestOpen_RecoversNoteProjectionStateSchemaDrift(t *testing.T) {
 }
 
 func TestOpen_UpgradesV57WithOntologyMaterializationVersion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ontology-materialization-v58.db")
 	store, err := Open(path)
@@ -508,6 +540,8 @@ func TestOpen_UpgradesV57WithOntologyMaterializationVersion(t *testing.T) {
 }
 
 func TestOpen_ReconcilesIncompatibleV59SchemasWithoutReset(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	cases := []struct {
 		name     string
@@ -571,6 +605,8 @@ func TestOpen_ReconcilesIncompatibleV59SchemasWithoutReset(t *testing.T) {
 }
 
 func TestOpen_ResetsObsoleteIntelBaselineAndPreservesEmbeddingDomains(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "obsolete-v55.db")
 	db, err := sql.Open("sqlite3", dbPath)
@@ -669,6 +705,8 @@ func TestOpen_ResetsObsoleteIntelBaselineAndPreservesEmbeddingDomains(t *testing
 }
 
 func TestOpen_ResetsDirtyCurrentIntelBaseline(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "dirty-v56.db")
 	store, err := Open(dbPath)
@@ -690,6 +728,8 @@ func TestOpen_ResetsDirtyCurrentIntelBaseline(t *testing.T) {
 }
 
 func TestOpen_PreservesValidCurrentIntelBaseline(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "valid-v56.db")
 	store, err := Open(dbPath)
@@ -707,6 +747,8 @@ func TestOpen_PreservesValidCurrentIntelBaseline(t *testing.T) {
 }
 
 func TestOpen_FutureIntelBaselineFailsWithoutMutation(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "future-intel.db")
 	futureVersion := currentSchemaVersion + 1
@@ -738,6 +780,8 @@ func TestOpen_FutureIntelBaselineFailsWithoutMutation(t *testing.T) {
 }
 
 func TestOpen_RepairsLegacySchemaWithMissingPathPrefix(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 
@@ -778,6 +822,8 @@ func TestOpen_RepairsLegacySchemaWithMissingPathPrefix(t *testing.T) {
 }
 
 func TestOpen_ResetsDomainOnSchemaDriftAtCurrentVersion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "legacy-note-mtime.db")
 
@@ -845,6 +891,8 @@ func TestOpen_ResetsDomainOnSchemaDriftAtCurrentVersion(t *testing.T) {
 }
 
 func TestOpen_ResetsDomainOnSchemaErrorPreservingEmbeddings(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "broken-reset.db")
 
@@ -881,6 +929,8 @@ func TestOpen_ResetsDomainOnSchemaErrorPreservingEmbeddings(t *testing.T) {
 }
 
 func TestResetDomainDoesNotRebindCodeItemsToReusedAnchorIDs(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "reset-code-items.db")
 	store, err := Open(dbPath)
@@ -909,6 +959,8 @@ func TestResetDomainDoesNotRebindCodeItemsToReusedAnchorIDs(t *testing.T) {
 }
 
 func TestOpen_SchemaDriftResetRebuildsSessionReservationTables(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "repair-session-reservations.db")
 
@@ -946,6 +998,8 @@ func TestOpen_SchemaDriftResetRebuildsSessionReservationTables(t *testing.T) {
 }
 
 func TestIndexedFilePaths_ReturnsPaths(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "files.db"))
 	require.NoError(t, err)
@@ -962,6 +1016,8 @@ func TestIndexedFilePaths_ReturnsPaths(t *testing.T) {
 }
 
 func TestFilesDefiningSymbolFQN_ReturnsFiles(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "symfiles.db"))
 	require.NoError(t, err)
@@ -977,6 +1033,8 @@ func TestFilesDefiningSymbolFQN_ReturnsFiles(t *testing.T) {
 }
 
 func TestCodeFilesForNote_ResolvesAllScopes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "notefiles.db"))
 	require.NoError(t, err)
@@ -1049,6 +1107,8 @@ func TestCodeFilesForNote_ResolvesAllScopes(t *testing.T) {
 // `docs/efforts/call-edge-reverse-index.md` to show up as "plan" in the UI
 // after a code-anchor reindex clobbered the H1-derived title.
 func TestCodeAnchorUpsert_DoesNotClobberMetadataTitle(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "title-preservation.db"))
 	require.NoError(t, err)
@@ -1115,6 +1175,8 @@ func TestCodeAnchorUpsert_DoesNotClobberMetadataTitle(t *testing.T) {
 }
 
 func TestSymbolsBySuffix(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "suffix.db"))
 	require.NoError(t, err)
@@ -1156,6 +1218,8 @@ func TestSymbolsBySuffix(t *testing.T) {
 }
 
 func TestSymbolsBySuffix_SymbolNameOnly(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "suffix_name.db"))
 	require.NoError(t, err)
@@ -1191,6 +1255,8 @@ func TestSymbolsBySuffix_SymbolNameOnly(t *testing.T) {
 }
 
 func TestSymbolsBySuffix_LanguageFiltering(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "suffix_lang.db"))
 	require.NoError(t, err)
@@ -1229,6 +1295,8 @@ func TestSymbolsBySuffix_LanguageFiltering(t *testing.T) {
 }
 
 func TestSymbolsBySuffix_LimitBehavior(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "suffix_limit.db"))
 	require.NoError(t, err)
@@ -1256,6 +1324,8 @@ func TestSymbolsBySuffix_LimitBehavior(t *testing.T) {
 }
 
 func TestSymbolsBySuffix_PartialPackageSuffix(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "suffix_partial.db"))
 	require.NoError(t, err)

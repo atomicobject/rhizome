@@ -10,6 +10,8 @@ import (
 )
 
 func TestSearchRecordNodeIDsByText(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "record-text-search.db"))
 	require.NoError(t, err)

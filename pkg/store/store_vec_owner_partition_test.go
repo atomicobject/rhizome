@@ -20,6 +20,8 @@ type vecLogicalRow struct {
 }
 
 func TestOpenMigratesVectorOwnerPartitionsWithoutChangingLogicalPopulation(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "owner-partition.db")
 	store := newVecOwnerMigrationFixture(t, ctx, dbPath)
@@ -71,6 +73,8 @@ func TestOpenMigratesVectorOwnerPartitionsWithoutChangingLogicalPopulation(t *te
 }
 
 func TestOpenRollsBackVectorOwnerPartitionMigrationOnCopyFailure(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "owner-partition-rollback.db")
 	store := newVecOwnerMigrationFixture(t, ctx, dbPath)

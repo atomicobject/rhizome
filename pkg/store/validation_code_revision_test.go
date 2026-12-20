@@ -2,15 +2,16 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestValidationCodeIndexRevisionChangesOnCodeFactsAndIgnoresMtime(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "code-rev.db"))
+	store, err := Open(currentSchemaTestDBPath(t, "code-rev.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 

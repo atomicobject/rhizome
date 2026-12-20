@@ -11,6 +11,8 @@ import (
 )
 
 func TestVacuumStatsReadsSQLiteFreelistMetrics(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "intel.db"))
 	require.NoError(t, err)
@@ -27,6 +29,8 @@ func TestVacuumStatsReadsSQLiteFreelistMetrics(t *testing.T) {
 }
 
 func TestMaintenancePreservesManagedReadAccess(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name string
 		run  func(*Store, context.Context) error
@@ -36,7 +40,7 @@ func TestMaintenancePreservesManagedReadAccess(t *testing.T) {
 		{"vacuum", (*Store).Vacuum},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "intel.db")
+			path := currentSchemaTestDBPath(t, "intel.db")
 			store, err := Open(path)
 			require.NoError(t, err)
 			defer store.Close()
@@ -50,6 +54,8 @@ func TestMaintenancePreservesManagedReadAccess(t *testing.T) {
 }
 
 func TestMaintenanceDoesNotApproveSchemaDrift(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "intel.db")
 	store, err := Open(path)
 	require.NoError(t, err)

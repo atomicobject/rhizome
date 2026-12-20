@@ -8,6 +8,8 @@ import (
 )
 
 func TestIntelSectionIdentityUpgradePreservesSectionsAndCanonicalTargets(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "upgrade.db")
 	old, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, 76)
 	require.NoError(t, err)

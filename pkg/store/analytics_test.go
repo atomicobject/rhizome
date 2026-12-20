@@ -12,6 +12,8 @@ import (
 )
 
 func TestDocCoverage_ResolvedWithAndWithoutMentions(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -55,6 +57,8 @@ func TestDocCoverage_ResolvedWithAndWithoutMentions(t *testing.T) {
 }
 
 func TestHotspots_PackagesAndFiles(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -106,6 +110,8 @@ func TestHotspots_PackagesAndFiles(t *testing.T) {
 }
 
 func TestDocCoverage_PathAndFQNFilter(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -178,6 +184,8 @@ func insertSymbolRef(t *testing.T, ctx context.Context, store *Store, fileID, ta
 // scoring with rows derived from intel_symbol_refs, surfacing files and symbols
 // that would otherwise be filtered by the anchor-join.
 func TestDocCoverage_FallbackBelowThreshold(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -210,6 +218,8 @@ func TestDocCoverage_FallbackBelowThreshold(t *testing.T) {
 }
 
 func TestDocCoverage_FallbackKeepsStrongerSparseDuplicate(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -258,6 +268,8 @@ func TestDocCoverage_FallbackKeepsStrongerSparseDuplicate(t *testing.T) {
 
 // TestHotspotPackages_FallbackBelowThreshold exercises the fallback for HotspotPackages.
 func TestHotspotPackages_FallbackBelowThreshold(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -293,6 +305,8 @@ func TestHotspotPackages_FallbackBelowThreshold(t *testing.T) {
 
 // TestHotspotFiles_FallbackBelowThreshold exercises the fallback for HotspotFiles.
 func TestHotspotFiles_FallbackBelowThreshold(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -322,6 +336,8 @@ func TestHotspotFiles_FallbackBelowThreshold(t *testing.T) {
 }
 
 func TestHotspotFiles_FallbackKeepsPartiallyResolvedFile(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -368,6 +384,8 @@ func TestHotspotFiles_FallbackKeepsPartiallyResolvedFile(t *testing.T) {
 // TestDocCoverage_FallbackAboveThresholdNoChange asserts that on a high-resolution-rate
 // language, the fallback path does NOT activate and existing rankings are preserved.
 func TestDocCoverage_FallbackAboveThresholdNoChange(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -407,6 +425,8 @@ func TestDocCoverage_FallbackAboveThresholdNoChange(t *testing.T) {
 }
 
 func TestComplexityHotspots_RanksBySizeAndFanInOut(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -457,6 +477,8 @@ func TestComplexityHotspots_RanksBySizeAndFanInOut(t *testing.T) {
 }
 
 func TestRationaleAttention_RanksDeterministicFindings(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)
@@ -509,6 +531,8 @@ func TestRationaleAttention_RanksDeterministicFindings(t *testing.T) {
 }
 
 func TestRationaleAttention_DeduplicatesSuffixMatchedAnchors(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dbPath := currentSchemaTestDBPath(t, "db.sqlite")
 	store, err := Open(dbPath)

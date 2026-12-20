@@ -81,6 +81,8 @@ func seedExternalStatsDB(t *testing.T) *sql.DB {
 }
 
 func TestQueryReferenceClassificationsFourWayAndUniqueTargets(t *testing.T) {
+	t.Parallel()
+
 	db := seedExternalStatsDB(t)
 	stats := &CodeStats{ReferenceClassifications: map[string]ReferenceClassificationStats{}}
 	if err := queryReferenceClassifications(context.Background(), db, stats); err != nil {
@@ -128,6 +130,8 @@ func TestQueryReferenceClassificationsFourWayAndUniqueTargets(t *testing.T) {
 }
 
 func TestQueryReferenceClassificationsUsesRuntimeTargetKindForImportSyntaxEvidence(t *testing.T) {
+	t.Parallel()
+
 	db := seedExternalStatsDB(t)
 	if _, err := db.Exec(`UPDATE intel_external_targets SET target_kind='runtime_builtin' WHERE external_id IN (100,103)`); err != nil {
 		t.Fatal(err)
@@ -146,6 +150,8 @@ func TestQueryReferenceClassificationsUsesRuntimeTargetKindForImportSyntaxEviden
 }
 
 func TestQueryReferenceClassificationsLocalPrecedence(t *testing.T) {
+	t.Parallel()
+
 	db := seedExternalStatsDB(t)
 	if _, err := db.Exec(`INSERT INTO symbols VALUES (2,'ts','react.useState')`); err != nil {
 		t.Fatal(err)
@@ -168,6 +174,8 @@ func TestQueryReferenceClassificationsLocalPrecedence(t *testing.T) {
 }
 
 func TestQueryReferenceClassificationsSupportsPreExternalTargetSchema(t *testing.T) {
+	t.Parallel()
+
 	db := seedExternalStatsDB(t)
 	for _, table := range []string{
 		"intel_external_import_evidence",
@@ -199,6 +207,8 @@ func TestQueryReferenceClassificationsSupportsPreExternalTargetSchema(t *testing
 }
 
 func TestReferenceClassificationJSONUsesContractClassNames(t *testing.T) {
+	t.Parallel()
+
 	payload, err := json.Marshal(ClassificationCountSet{})
 	if err != nil {
 		t.Fatal(err)
@@ -215,6 +225,8 @@ func TestReferenceClassificationJSONUsesContractClassNames(t *testing.T) {
 }
 
 func TestReferenceClassificationsIncludeIndexedLanguageWithoutRefs(t *testing.T) {
+	t.Parallel()
+
 	db := seedExternalStatsDB(t)
 	stats := &CodeStats{
 		Languages: map[string]LanguageCounts{

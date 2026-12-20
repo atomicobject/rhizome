@@ -59,6 +59,8 @@ func requireReadiness(t *testing.T, store *Store, ready bool) {
 }
 
 func TestOntologyReadinessPublishesAfterFinalCatalogAndSurvivesReopen(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	called := 0
@@ -94,6 +96,8 @@ func TestOntologyReadinessPublishesAfterFinalCatalogAndSurvivesReopen(t *testing
 }
 
 func TestOntologyReadinessFailedValidationRollsBackRowsAndProof(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
@@ -113,6 +117,8 @@ func TestOntologyReadinessFailedValidationRollsBackRowsAndProof(t *testing.T) {
 }
 
 func TestOntologyReadinessRequiresExactPublicationWitnesses(t *testing.T) {
+	t.Parallel()
+
 	for _, mismatch := range []string{"schema", "metadata", "raw metadata", "missing validator", "missing provider"} {
 		t.Run(mismatch, func(t *testing.T) {
 			store, delta := readinessFixture(t)
@@ -138,6 +144,8 @@ func TestOntologyReadinessRequiresExactPublicationWitnesses(t *testing.T) {
 }
 
 func TestOntologyReadinessPartialWritesAndLegacyReadyDoNotCertify(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
@@ -151,6 +159,8 @@ func TestOntologyReadinessPartialWritesAndLegacyReadyDoNotCertify(t *testing.T) 
 }
 
 func TestMergeOntologyReadinessCannotCertifyLaterPartialOrDifferentState(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	var merged OntologyDelta
@@ -179,6 +189,8 @@ func TestMergeOntologyReadinessCannotCertifyLaterPartialOrDifferentState(t *test
 }
 
 func TestOntologyReadinessReadDoesNotHydrateSourceOrCatalog(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
@@ -206,6 +218,8 @@ func TestOntologyReadinessReadDoesNotHydrateSourceOrCatalog(t *testing.T) {
 }
 
 func TestOntologyReadinessDirectSQLMutationInvalidatesProof(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
@@ -249,6 +263,8 @@ func TestOntologyReadinessDirectSQLMutationInvalidatesProof(t *testing.T) {
 }
 
 func TestOntologyReadinessSchemaIdempotencePreservesProof(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))

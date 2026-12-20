@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -13,6 +12,8 @@ import (
 )
 
 func TestReplaceNoteMetadataSnapshotAndQueryHelpers(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -87,8 +88,10 @@ func TestReplaceNoteMetadataSnapshotAndQueryHelpers(t *testing.T) {
 }
 
 func TestNoteFactQueriesShareReadTransactionSnapshot(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "metadata.db")
+	dbPath := currentSchemaTestDBPath(t, "metadata.db")
 	reader, err := Open(dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reader.Close()) })
@@ -144,6 +147,8 @@ func TestNoteFactQueriesShareReadTransactionSnapshot(t *testing.T) {
 }
 
 func TestDurableNoteFactsByPathsReleasesCanceledTransaction(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -165,6 +170,8 @@ func TestDurableNoteFactsByPathsReleasesCanceledTransaction(t *testing.T) {
 }
 
 func TestReplaceNoteMetadataSnapshot_RemovesStaleIndexedNotes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -191,6 +198,8 @@ func TestReplaceNoteMetadataSnapshot_RemovesStaleIndexedNotes(t *testing.T) {
 }
 
 func TestAllNoteMetadataPathsIncludesRowsWhenStateIsUnready(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -210,6 +219,8 @@ func TestAllNoteMetadataPathsIncludesRowsWhenStateIsUnready(t *testing.T) {
 }
 
 func TestDurableNoteMetadataRowsByPathsReadsUnreadyRowsWithCanonicalInputs(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -231,6 +242,8 @@ func TestDurableNoteMetadataRowsByPathsReadsUnreadyRowsWithCanonicalInputs(t *te
 }
 
 func TestNoteProjectionState_SnapshotAndDeltaReplacementRetainsFatalSource(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "projection-state.db"))
 	require.NoError(t, err)
@@ -331,6 +344,8 @@ func TestNoteProjectionState_SnapshotAndDeltaReplacementRetainsFatalSource(t *te
 }
 
 func TestNoteProjectionState_RejectsDiagnosticStatusMismatch(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	cases := []struct {
 		name  string
@@ -386,6 +401,8 @@ func TestNoteProjectionState_RejectsDiagnosticStatusMismatch(t *testing.T) {
 }
 
 func TestNoteProjectionState_RejectsCurrentAndFatalProvenanceMismatch(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	cases := []struct {
 		name  string
@@ -463,6 +480,8 @@ func TestNoteProjectionState_RejectsCurrentAndFatalProvenanceMismatch(t *testing
 }
 
 func TestNoteProjectionStateSchema_RejectsInvalidDiagnosticStatuses(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "projection-state-constraints.db"))
 	require.NoError(t, err)
@@ -512,6 +531,8 @@ func TestNoteProjectionStateSchema_RejectsInvalidDiagnosticStatuses(t *testing.T
 }
 
 func TestNoteFormatID_CanonicalizesAcrossMetadataAndOwnershipWrites(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "format-id.db"))
 	require.NoError(t, err)
@@ -552,6 +573,8 @@ func TestNoteFormatID_CanonicalizesAcrossMetadataAndOwnershipWrites(t *testing.T
 }
 
 func TestNoteFormatIDSchema_RejectsNonCanonicalRawSQL(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "format-id-constraints.db"))
 	require.NoError(t, err)
@@ -577,6 +600,8 @@ func TestNoteFormatIDSchema_RejectsNonCanonicalRawSQL(t *testing.T) {
 }
 
 func TestNoteFragmentTargets_SnapshotAndDeltaReplacement(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "markdown-targets.db"))
 	require.NoError(t, err)
@@ -647,6 +672,8 @@ func TestNoteFragmentTargets_SnapshotAndDeltaReplacement(t *testing.T) {
 }
 
 func TestProjectionDiagnosticsAndSearchRegionsPublishAtomically(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "projection-facts.db"))
 	require.NoError(t, err)
@@ -706,6 +733,8 @@ func TestProjectionDiagnosticsAndSearchRegionsPublishAtomically(t *testing.T) {
 }
 
 func TestApplyNoteMetadataDelta_PersistsLargeBatchedWrites(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -766,6 +795,8 @@ func TestApplyNoteMetadataDelta_PersistsLargeBatchedWrites(t *testing.T) {
 }
 
 func TestApplyNoteMetadataDelta_BatchesLargePathDeletes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -792,6 +823,8 @@ func TestApplyNoteMetadataDelta_BatchesLargePathDeletes(t *testing.T) {
 }
 
 func TestGraphDocBacklinksForPath_ReturnsPersistedIncomingNoteEdges(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata.db"))
 	require.NoError(t, err)
@@ -820,6 +853,8 @@ func TestGraphDocBacklinksForPath_ReturnsPersistedIncomingNoteEdges(t *testing.T
 }
 
 func TestCurrentNoteAliases_ReturnsFrontmatterAliasesInOrder(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "aliases.db"))
 	require.NoError(t, err)
@@ -851,6 +886,8 @@ func TestCurrentNoteAliases_ReturnsFrontmatterAliasesInOrder(t *testing.T) {
 }
 
 func TestCurrentNotePathsByPropertyValue_AliasLookup(t *testing.T) {
+	t.Parallel()
+
 	// Pins that the existing CurrentNotePathsByPropertyValue works as our
 	// single-alias resolver at retrieval time (no new method required for
 	// the find: shortcut — we reuse this one in MCP/CLI).
@@ -876,6 +913,8 @@ func TestCurrentNotePathsByPropertyValue_AliasLookup(t *testing.T) {
 }
 
 func TestCurrentNotePathsByFindPattern_UsesIndexedTerms(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "find-index.db"))
 	require.NoError(t, err)
@@ -933,6 +972,8 @@ func TestCurrentNotePathsByFindPattern_UsesIndexedTerms(t *testing.T) {
 }
 
 func TestReplaceNoteMetadataSnapshot_IgnoresDuplicateSearchTermRows(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "duplicate-search-terms.db"))
 	require.NoError(t, err)
@@ -953,6 +994,8 @@ func TestReplaceNoteMetadataSnapshot_IgnoresDuplicateSearchTermRows(t *testing.T
 }
 
 func TestNoteLinkTextMatchesReadsCoarseLinkText(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "link-text.db"))
 	require.NoError(t, err)
@@ -997,6 +1040,8 @@ func TestNoteLinkTextMatchesReadsCoarseLinkText(t *testing.T) {
 }
 
 func TestAppendLinkTextCapsLabelAndLine(t *testing.T) {
+	t.Parallel()
+
 	long := strings.Repeat("é", MaxLinkLineBytes)
 	entries := ParseLinkText(AppendLinkText("", long, long))
 	require.Len(t, entries, 1)

@@ -8,6 +8,8 @@ import (
 )
 
 func TestApplyNoteMetadataDeltaClearsIndexerVersionOnProjectionOrProvenanceChangeWithIdenticalBytes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata-stamp.db"))
 	require.NoError(t, err)
@@ -104,6 +106,8 @@ func TestApplyNoteMetadataDeltaClearsIndexerVersionOnProjectionOrProvenanceChang
 }
 
 func TestReplaceNoteMetadataSnapshotPreservesOrClearsIndexerVersion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	store, err := Open(currentSchemaTestDBPath(t, "metadata-snapshot-stamp.db"))
 	require.NoError(t, err)

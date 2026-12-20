@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -107,6 +108,15 @@ func mmapSizeFromEnv() int64 {
 	return v
 }
 
+// synchronousMode skips fsync in test binaries, where no test survives an OS
+// crash or power loss; commits still reach the OS, so process-crash tests hold.
+func synchronousMode() string {
+	if testing.Testing() {
+		return "OFF"
+	}
+	return "NORMAL"
+}
+
 // DSN builds a SQLite DSN with common pragmas for mattn/go-sqlite3.
 func DSN(path string) string {
 	return DSNWithOptions(path, DSNOptions{})
@@ -149,7 +159,7 @@ func DSNWithOptions(path string, opts DSNOptions) string {
 			q.Set("mode", "rw")
 		}
 		q.Set("_journal_mode", "WAL")
-		q.Set("_synchronous", "NORMAL")
+		q.Set("_synchronous", synchronousMode())
 		if txLock := normalizeTxLockMode(opts.TxLockMode); txLock != "" {
 			q.Set("_txlock", txLock)
 		}
