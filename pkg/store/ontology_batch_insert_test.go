@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	"github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,8 +16,17 @@ import (
 // each fixture spans several statements with duplicates inside and across them.
 func ontologyBatchInsertFixture() ([]readmodel.NodeRow, []readmodel.FieldValueRow, []readmodel.LinkDependencyRow, []OntologyEdgeRow) {
 	var nodes []readmodel.NodeRow
+	// Rows with i%7 == 3 are followed by an adjacent duplicate with a different payload.
+	adjacent := func(i int) []int {
+		if i%7 == 3 {
+			return []int{i, i + 1000}
+		}
+		return []int{i}
+	}
 	for i := range 100 {
-		nodes = append(nodes, readmodel.NodeRow{NodeID: fmt.Sprintf("n%d", i%95), NotePath: fmt.Sprintf("n%d.md", i%95), NodeRefJSON: "{}", NodeKind: "NOTE", Title: fmt.Sprintf("v%d", i), UpdatedAt: int64(i)})
+		for _, v := range adjacent(i) {
+			nodes = append(nodes, readmodel.NodeRow{NodeID: fmt.Sprintf("n%d", i%95), NotePath: fmt.Sprintf("n%d.md", i%95), NodeRefJSON: "{}", NodeKind: "NOTE", Title: fmt.Sprintf("v%d", v), UpdatedAt: int64(v)})
+		}
 	}
 	nodes = append(nodes, readmodel.NodeRow{NodeID: " ", NotePath: "skip.md", NodeRefJSON: "{}", NodeKind: "NOTE"})
 	var fields []readmodel.FieldValueRow
@@ -31,12 +41,16 @@ func ontologyBatchInsertFixture() ([]readmodel.NodeRow, []readmodel.FieldValueRo
 	fields = append(fields, readmodel.FieldValueRow{NodeID: "n1", NotePath: "n1.md", FieldName: ""})
 	var deps []readmodel.LinkDependencyRow
 	for i := range 200 {
-		deps = append(deps, readmodel.LinkDependencyRow{SourceNotePath: fmt.Sprintf("n%d.md", i%150), NodeID: "n0", FieldName: "links", TargetInputNorm: "t", TargetInput: fmt.Sprintf("v%d", i), UpdatedAt: int64(i)})
+		for _, v := range adjacent(i) {
+			deps = append(deps, readmodel.LinkDependencyRow{SourceNotePath: fmt.Sprintf("n%d.md", i%150), NodeID: "n0", FieldName: "links", TargetInputNorm: "t", TargetInput: fmt.Sprintf("v%d", v), UpdatedAt: int64(v)})
+		}
 	}
 	deps = append(deps, readmodel.LinkDependencyRow{SourceNotePath: "n1.md", FieldName: "links", TargetInputNorm: " "})
 	var edges []OntologyEdgeRow
 	for i := range 200 {
-		edges = append(edges, OntologyEdgeRow{SrcPath: fmt.Sprintf("n%d.md", i%170), RelationName: "links", DstPath: "dst.md", DstType: "Note", Provenance: "field", UpdatedAt: int64(i), OccurrencesJSON: fmt.Sprintf("[%d]", i)})
+		for _, v := range adjacent(i) {
+			edges = append(edges, OntologyEdgeRow{SrcPath: fmt.Sprintf("n%d.md", i%170), RelationName: "links", DstPath: "dst.md", DstType: "Note", Provenance: "field", UpdatedAt: int64(v), OccurrencesJSON: fmt.Sprintf("[%d]", v)})
+		}
 	}
 	edges = append(edges, OntologyEdgeRow{SrcPath: "n1.md", RelationName: "", DstPath: "dst.md"})
 	return nodes, fields, deps, edges
@@ -115,32 +129,45 @@ func TestOntologyBatchedInsertsMatchRowByRow(t *testing.T) {
 	}
 }
 
-// A failing row in a later statement, or a cancelled context, leaves no part
-// of the delta behind.
+// A failing row or a cancellation in a later statement leaves the previous
+// delta's rows exactly as they were.
 func TestApplyOntologyDeltaBatchedInsertFailureRollsBack(t *testing.T) {
 	ctx := t.Context()
 	store := ontologyRebuildStore(t)
 	nodes, fields, deps, edges := ontologyBatchInsertFixture()
-	delta := OntologyDelta{Edges: edges, ReadModels: []readmodel.NodeReadModel{{FullReplace: true, Nodes: nodes, FieldValues: fields, LinkDependencies: deps}}}
-	count := func() [4]int {
-		var out [4]int
-		for i, table := range []string{"ontology_nodes", "ontology_node_field_values", "ontology_node_field_value_dependencies", "ontology_edges"} {
-			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&out[i]))
+	delta := func(suffix string, extra ...readmodel.FieldValueRow) OntologyDelta {
+		next := append([]readmodel.FieldValueRow{}, fields...)
+		for i := range next {
+			next[i].ValueText += suffix
+		}
+		return OntologyDelta{Edges: edges, ReadModels: []readmodel.NodeReadModel{{FullReplace: true, Nodes: nodes, FieldValues: append(next, extra...), LinkDependencies: deps}}}
+	}
+	snapshot := func() [][][]any {
+		var out [][][]any
+		for _, table := range []string{"ontology_nodes", "ontology_node_field_values", "ontology_node_field_value_dependencies", "ontology_edges"} {
+			out = append(out, dumpOntologyBatchTable(t, store, "SELECT * FROM "+table+" ORDER BY 1, 2, 3, 4, 5, 6"))
 		}
 		return out
 	}
+	require.NoError(t, store.ApplyOntologyDelta(ctx, delta("")))
+	before := snapshot()
+	require.Equal(t, []int{95, 89, 150, 170}, []int{len(before[0]), len(before[1]), len(before[2]), len(before[3])})
 
-	bad := delta
-	bad.ReadModels = []readmodel.NodeReadModel{delta.ReadModels[0]}
-	bad.ReadModels[0].FieldValues = append(append([]readmodel.FieldValueRow{}, fields...), readmodel.FieldValueRow{NodeID: "n2", NotePath: "n2.md", FieldName: "late", UpdatedAt: -1})
-	require.ErrorContains(t, store.ApplyOntologyDelta(ctx, bad), "CHECK constraint failed")
-	require.Equal(t, [4]int{}, count())
+	require.ErrorContains(t, store.ApplyOntologyDelta(ctx, delta("-bad", readmodel.FieldValueRow{NodeID: "n2", NotePath: "n2.md", FieldName: "late", UpdatedAt: -1})), "CHECK constraint failed")
+	require.Equal(t, before, snapshot())
 
+	// Cancel from inside the second field-value statement (rows 36..71).
+	store.db.SetMaxOpenConns(1)
 	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	require.ErrorIs(t, store.ApplyOntologyDelta(cancelled, delta), context.Canceled)
-	require.Equal(t, [4]int{}, count())
-
-	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
-	require.Equal(t, [4]int{95, 89, 150, 170}, count())
+	defer cancel()
+	conn, err := store.db.Conn(ctx)
+	require.NoError(t, err)
+	require.NoError(t, conn.Raw(func(driverConn any) error {
+		return driverConn.(*sqlite3.SQLiteConn).RegisterFunc("cancel_ontology_batch", func() int { cancel(); return 0 }, false)
+	}))
+	require.NoError(t, conn.Close())
+	_, err = store.db.ExecContext(ctx, "CREATE TRIGGER cancel_ontology_insert BEFORE INSERT ON ontology_node_field_values WHEN NEW.value_norm = 'k60' BEGIN SELECT cancel_ontology_batch(); END")
+	require.NoError(t, err)
+	require.ErrorIs(t, store.ApplyOntologyDelta(cancelled, delta("-cancelled")), context.Canceled)
+	require.Equal(t, before, snapshot())
 }
