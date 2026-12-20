@@ -15,7 +15,6 @@ import (
 // and a host clone whose primary ref is origin/main.
 func remoteClone(t *testing.T, files map[string]string) (seed, host string) {
 	t.Helper()
-	isolateGit(t)
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
 	run(t, root, "init", "--quiet", "--bare", "-b", "main", remote)
@@ -35,6 +34,7 @@ func remoteClone(t *testing.T, files map[string]string) (seed, host string) {
 // A host pass reads "Run tasks on this machine" again before each task, so
 // turning it off during a pass runs nothing more.
 func TestHostPassStopsWhenRunHereTurnsOff(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{
 		"a.yml": "name: A\nevery: 1h\nprompt: p\n",
 		"b.yml": "name: B\nevery: 1h\nprompt: p\n",
@@ -66,6 +66,7 @@ func TestHostPassStopsWhenRunHereTurnsOff(t *testing.T) {
 // ref, so such items make a pass due every 15 minutes; it fetches, closes
 // merged items, and runs nothing for the tasks still blocked.
 func TestItemsWaitingForTheirWorkMakeAPassDue(t *testing.T) {
+	t.Parallel()
 	seed, host := remoteClone(t, map[string]string{
 		"a.yml": "name: A\nevery: 1d\nprompt: p\n",
 		"b.yml": "name: B\nevery: 1d\nprompt: p\n",

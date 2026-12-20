@@ -17,6 +17,7 @@ func writeModuleRecipe(t *testing.T, root, rel, id string) {
 }
 
 func TestLoadModuleRecipesSelectsTheModulesCommands(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeModuleRecipe(t, root, ".rhizome/query-recipes/flat.yaml", "flat")
 	writeModuleRecipe(t, root, ".rhizome/modules/team/recipes/roster.yaml", "roster")

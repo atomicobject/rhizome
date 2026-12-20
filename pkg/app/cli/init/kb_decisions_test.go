@@ -15,6 +15,7 @@ import (
 // Connections section. The two reads together must give its settlement classifier what one
 // whole-claim read gives it: the same ids, frontmatter connections, and authored bullets.
 func TestKbDecisionsSplitClaimReadMatchesTheWholeClaimRead(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/kb/module/views/knowledge/lib/decisions.ts")
 	require.NoError(t, err)

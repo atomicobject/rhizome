@@ -11,6 +11,7 @@ import (
 )
 
 func TestLiveOwnershipWatcherAutoDiscoversRecordSchemaYAML(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherConfig(t, root, "both")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "model"), 0o755))

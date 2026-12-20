@@ -16,6 +16,7 @@ import (
 )
 
 func TestNewCodexAgentConfigCarriesProvidedNoteMetadata(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -39,6 +40,7 @@ func TestNewCodexAgentConfigCarriesProvidedNoteMetadata(t *testing.T) {
 }
 
 func TestBuildCodexPromptIncludesSections(t *testing.T) {
+	t.Parallel()
 	related := []RelatedEntry{
 		{Label: "vault_context", Response: "vault context"},
 		{Label: "semantic query: 'alpha'", Response: "semantic text"},
@@ -63,6 +65,7 @@ func TestBuildCodexPromptIncludesSections(t *testing.T) {
 }
 
 func TestAutomaticPlanningRequiresInstructionComposition(t *testing.T) {
+	t.Parallel()
 	calls, warnings := planAutoToolCalls(context.Background(), CodexParams{}, t.TempDir(), nil, nil)
 	require.Empty(t, calls)
 	require.Equal(t, []string{"auto planning disabled: onboarding instruction loader is not configured"}, warnings)

@@ -18,6 +18,7 @@ import (
 
 // A property edit keeps the note's permissions instead of widening them.
 func TestPublishFileMutationKeepsFileMode(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no Unix permission bits")
 	}
@@ -36,6 +37,7 @@ func TestPublishFileMutationKeepsFileMode(t *testing.T) {
 
 // A save that lands after the edit read the note must not be overwritten.
 func TestPublishFileMutationRefusesNoteChangedSinceRead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	note := filepath.Join(root, "note.md")
 	saved := "---\nstatus: saved by Obsidian\n---\n"
@@ -53,6 +55,7 @@ func TestPublishFileMutationRefusesNoteChangedSinceRead(t *testing.T) {
 }
 
 func TestRunFileMutationsAggregatesInCompletionOrder(t *testing.T) {
+	t.Parallel()
 	slowStarted := make(chan struct{})
 	afterFastStarted := make(chan struct{})
 	afterSlowStarted := make(chan struct{})
@@ -88,6 +91,7 @@ func TestRunFileMutationsAggregatesInCompletionOrder(t *testing.T) {
 }
 
 func TestRunFileMutationsCancelsAndWaitsForActiveWorkers(t *testing.T) {
+	t.Parallel()
 	firstErr := errors.New("first failure")
 	successSent := make(chan struct{})
 	activeStarted := make(chan struct{})
@@ -142,6 +146,7 @@ func TestRunFileMutationsCancelsAndWaitsForActiveWorkers(t *testing.T) {
 }
 
 func TestRunFileMutationsWithNonpositiveWorkers(t *testing.T) {
+	t.Parallel()
 	for _, workers := range []int{0, -1} {
 		t.Run(strconv.Itoa(workers), func(t *testing.T) {
 			var lastContext context.Context
@@ -177,6 +182,7 @@ func waitForMutationSignal(t *testing.T, signal <-chan struct{}) {
 
 // A note listed twice in one batch is edited once, not refused as a concurrent edit.
 func TestRunFileMutationsEditsADuplicatedNoteOnce(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	note := filepath.Join(root, "note.md")
 	require.NoError(t, os.WriteFile(note, []byte("---\nstatus: old\n---\n"), 0o644))

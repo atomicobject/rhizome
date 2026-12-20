@@ -23,6 +23,7 @@ import (
 )
 
 func TestBrokenLinks(t *testing.T) {
+	t.Parallel()
 	vaultDef := obsidian.VaultDefinition{Name: "vault", Path: "/vault"}
 
 	tests := []struct {
@@ -80,6 +81,7 @@ func TestBrokenLinks(t *testing.T) {
 }
 
 func TestDeadEnds(t *testing.T) {
+	t.Parallel()
 	// DeadEnds relies on GraphAnalysis which has complex mocking requirements.
 	// This is an integration test that verifies the function signature works.
 	// Full coverage is provided by the primitive tests in pkg/obsidian/health_test.go
@@ -115,6 +117,7 @@ func TestDeadEnds(t *testing.T) {
 }
 
 func TestStaleNotes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "vault", Path: root}, name: "vault"}
 	note := &metadataSnapshotNote{entries: []testNoteEntry{
@@ -143,6 +146,7 @@ func healthFixture(t *testing.T) (*fixedVault, *metadataSnapshotNote) {
 }
 
 func TestVaultHealth(t *testing.T) {
+	t.Parallel()
 	vault, note := healthFixture(t)
 	report, err := VaultHealth(vault, note, HealthParams{
 		StaleDays:       90,
@@ -166,6 +170,7 @@ func TestVaultHealth(t *testing.T) {
 }
 
 func TestVaultHealthSelectiveInclude(t *testing.T) {
+	t.Parallel()
 	vault, note := healthFixture(t)
 	full, err := VaultHealth(vault, note, HealthParams{StaleDays: 90, Include: []string{"brokenLinks", "staleNotes", "deadEnds", "suggestedMerges"}, WikilinkOptions: markdownsyntax.DefaultWikilinkOptions})
 	require.NoError(t, err)
@@ -199,6 +204,7 @@ func (v *fixedVault) Definition() (obsidian.VaultDefinition, error) {
 }
 
 func TestVaultHealth_IncludesOntologyIssues(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	rhizomeDir := filepath.Join(root, ".rhizome")
 	require.NoError(t, os.MkdirAll(filepath.Join(rhizomeDir, "ontology"), 0o755))
@@ -244,6 +250,7 @@ type: Person
 }
 
 func TestVaultHealthManagedReadOnlyUsesPersistedOntologyIssuesForDriftedNotes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	rhizomeDir := filepath.Join(root, ".rhizome")

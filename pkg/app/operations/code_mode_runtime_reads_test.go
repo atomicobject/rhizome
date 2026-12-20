@@ -122,6 +122,7 @@ func TestCodeModeRuntimeReadsReportPendingUntilTheyCanProveCurrent(t *testing.T)
 }
 
 func TestCodeModeRuntimeReadsRejectsOnlyTheInvalidatedProof(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	schemaPath := filepath.Join(root, ".rhizome", "ontology", "schema.graphql")

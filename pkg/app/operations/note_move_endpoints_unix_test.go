@@ -13,6 +13,7 @@ import (
 )
 
 func TestRenameNoteFailedOverwritePreservesTargetAndGitIndex(t *testing.T) {
+	t.Parallel()
 	for _, git := range []bool{false, true} {
 		t.Run(map[bool]string{false: "filesystem", true: "git"}[git], func(t *testing.T) {
 			root := t.TempDir()
@@ -43,6 +44,7 @@ func TestRenameNoteFailedOverwritePreservesTargetAndGitIndex(t *testing.T) {
 }
 
 func TestRenameNoteRejectsPhysicalEndpointAlias(t *testing.T) {
+	t.Parallel()
 	for _, alias := range []string{"symlink parent"} {
 		t.Run(alias, func(t *testing.T) {
 			root := t.TempDir()
@@ -61,6 +63,7 @@ func TestRenameNoteRejectsPhysicalEndpointAlias(t *testing.T) {
 }
 
 func TestMoveNotesRejectsPhysicalBatchAliases(t *testing.T) {
+	t.Parallel()
 	for _, alias := range []string{"source parent alias", "target parent alias"} {
 		t.Run(alias, func(t *testing.T) {
 			root := t.TempDir()
@@ -88,6 +91,7 @@ func TestMoveNotesRejectsPhysicalBatchAliases(t *testing.T) {
 }
 
 func TestMoveNotesPreflightsInvalidSymlinkEndpoints(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"source leaf", "target leaf", "dangling parent", "outside parent"} {
 		t.Run(state, func(t *testing.T) {
 			root := t.TempDir()
@@ -121,6 +125,7 @@ func TestMoveNotesPreflightsInvalidSymlinkEndpoints(t *testing.T) {
 }
 
 func TestRenameNoteCanonicalParentAliasKeepsBacklinksAndGit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedMoveEndpoint(t, root, "Source.md", "original source\n")
 	ref := seedMoveEndpoint(t, root, "Ref.md", "[[Source]]\n")
@@ -140,6 +145,7 @@ func TestRenameNoteCanonicalParentAliasKeepsBacklinksAndGit(t *testing.T) {
 }
 
 func TestMoveNotesPreflightsTargetInspectionError(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := seedMoveEndpoint(t, root, "A.md", "original A\n")
 	b := seedMoveEndpoint(t, root, "B.md", "original B\n")
@@ -158,6 +164,7 @@ func TestMoveNotesPreflightsTargetInspectionError(t *testing.T) {
 }
 
 func TestMoveNotesRejectsTargetAncestryThroughParentAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := seedMoveEndpoint(t, root, "A.md", "original A\n")
 	b := seedMoveEndpoint(t, root, "B.md", "original B\n")

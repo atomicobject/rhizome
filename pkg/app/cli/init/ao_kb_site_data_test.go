@@ -121,6 +121,7 @@ func requireComplete(t *testing.T, coverage map[string]any, roots ...string) {
 }
 
 func TestAOKBLegacySiteData(t *testing.T) {
+	t.Parallel()
 	legacy := filepath.Join("..", "..", "..", "..", "testdata", "ao-kb-legacy")
 	root := installAOKBFixtureFrom(t, legacy, map[string]string{
 		// An explicitly empty current list is recorded support, even beside a legacy value.
@@ -254,6 +255,7 @@ func TestAOKBLegacySiteData(t *testing.T) {
 }
 
 func TestAOKBSiteQueriesOnCurrentAndProductFixtures(t *testing.T) {
+	t.Parallel()
 	queries := loadSiteQueries(t, nil)
 	t.Run("booking", func(t *testing.T) {
 		v := openSiteVault(t, installAOKBFixture(t))
@@ -285,6 +287,7 @@ func TestAOKBSiteQueriesOnCurrentAndProductFixtures(t *testing.T) {
 }
 
 func TestAOKBSiteReadsAGenerated600AssertionKBCompletely(t *testing.T) {
+	t.Parallel()
 	extra := map[string]string{}
 	for i := 0; i < 600; i++ {
 		extra[fmt.Sprintf("assertions/generated-%03d.md", i)] = fmt.Sprintf("---\nid: \"a-g%03d\"\nassertionKind: \"fact\"\nconfidence: \"validated\"\n---\nGenerated claim %d about [[bulk-topic]].\n", i, i)

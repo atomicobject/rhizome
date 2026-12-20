@@ -16,6 +16,7 @@ import (
 )
 
 func TestAOKBIndexAcceptsFilesystemCaseAliases(t *testing.T) {
+	t.Parallel()
 	kb := &aoKB{t: t, root: filepath.Join(t.TempDir(), "vault"), home: t.TempDir()}
 	require.NoError(t, os.CopyFS(kb.root, os.DirFS(filepath.Join(fixture.RepoRoot(t), "testdata/ao-kb-legacy"))))
 	original := filepath.Join(kb.root, "MOCs")

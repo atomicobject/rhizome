@@ -21,6 +21,7 @@ import (
 )
 
 func TestRun_CopiedEffortFormsAndHistoricalNoteRemainQueryable(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -170,6 +171,7 @@ func TestRun_CopiedEffortFormsAndHistoricalNoteRemainQueryable(t *testing.T) {
 }
 
 func TestRun_DogfoodPilotUsesSharedEffortContract(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

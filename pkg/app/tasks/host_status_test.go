@@ -44,6 +44,7 @@ func nextDueAt(t *testing.T, svc *Service) (time.Time, bool) {
 }
 
 func TestNextDueAtSkipsWhatRunDueSkips(t *testing.T) {
+	t.Parallel()
 	svc := statusHostService(t)
 	ran := func(task string, ago time.Duration) RunRecord {
 		return RunRecord{Task: task, At: hostNow.Add(-ago), Outcome: OutcomeNotNeeded}
@@ -91,6 +92,7 @@ func TestNextDueAtSkipsWhatRunDueSkips(t *testing.T) {
 // A task that never ran is due from when a pass first saw it, so its due
 // time does not move with the clock and the runtime's retry wait holds.
 func TestNextDueAtTreatsANewTaskAsDueWhenSeen(t *testing.T) {
+	t.Parallel()
 	svc := statusHostService(t)
 	seen := hostNow.Add(-time.Minute)
 	setState(t, svc, func(st *State) {
@@ -105,6 +107,7 @@ func TestNextDueAtTreatsANewTaskAsDueWhenSeen(t *testing.T) {
 }
 
 func TestHostStatusShape(t *testing.T) {
+	t.Parallel()
 	svc := statusHostService(t)
 	failedAt := hostNow.Add(-30 * time.Minute)
 	setState(t, svc, func(st *State) {

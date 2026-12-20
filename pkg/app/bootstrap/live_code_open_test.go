@@ -51,6 +51,7 @@ func lockedCodeIndex(t *testing.T) (string, func()) {
 }
 
 func TestWritableCodeRuntimeRecoversOrClosesAfterContention(t *testing.T) {
+	t.Parallel()
 	for _, closeRuntime := range []bool{false, true} {
 		name := "release"
 		if closeRuntime {
@@ -139,6 +140,7 @@ func TestWritableCodeRuntimeRecoversOrClosesAfterContention(t *testing.T) {
 }
 
 func TestCodeStartupPreservesPermanentOpeningFailures(t *testing.T) {
+	t.Parallel()
 	for _, incompatible := range []bool{false, true} {
 		name := "missing"
 		if incompatible {
@@ -172,6 +174,7 @@ func TestCodeStartupPreservesPermanentOpeningFailures(t *testing.T) {
 }
 
 func TestCodeStartupLockRecoveryIsBounded(t *testing.T) {
+	t.Parallel()
 	root, _ := lockedCodeIndex(t)
 	path := filepath.Join(root, ".rhizome", "db.sqlite")
 	attempts := 0
@@ -191,6 +194,7 @@ func TestCodeStartupLockRecoveryIsBounded(t *testing.T) {
 }
 
 func TestIndexedReadOnlyRuntimeReturnsContentionPromptly(t *testing.T) {
+	t.Parallel()
 	root, release := lockedCodeIndex(t)
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
 	rt, err := NewLiveRuntime(t.Context(), IndexedReadOnlyRuntimeOptions(LiveOptions{

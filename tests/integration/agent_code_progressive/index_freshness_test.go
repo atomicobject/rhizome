@@ -15,6 +15,7 @@ import (
 )
 
 func TestPersistentClientObservesIndexReplacement(t *testing.T) {
+	t.Parallel()
 	node := nodePathOrSkip(t)
 	fixture := newProgressiveCodeFixture(t)
 	binary := buildProgressiveBinary(t)

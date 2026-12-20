@@ -71,6 +71,7 @@ func produce(n int, sink func(context.Context, fakeDerivedResult) error) error {
 }
 
 func TestDerivedPublicationBatchesResultsIntoFewLaneJobs(t *testing.T) {
+	t.Parallel()
 	s, counted, ticket := derivedPublicationFixture(t)
 	published := map[fakeDerivedResult]bool{}
 	_, err := computeAndPublish(s, t.Context(), []codeanchor.DerivedWork{ticket}, func(_ context.Context, sink func(context.Context, fakeDerivedResult) error) error {
@@ -86,6 +87,7 @@ func TestDerivedPublicationBatchesResultsIntoFewLaneJobs(t *testing.T) {
 }
 
 func TestDerivedPublicationStopsWhenWorkIsSupersededMidPass(t *testing.T) {
+	t.Parallel()
 	s, _, ticket := derivedPublicationFixture(t)
 	store := s.watcher.intelStore
 	var published atomic.Int64
@@ -129,6 +131,7 @@ func TestDerivedPublicationStopsWhenWorkIsSupersededMidPass(t *testing.T) {
 // A failed compute reports the owners it left incomplete; their vectors are
 // cached but never published, so the retry sends only the text that failed.
 func TestDerivedPublicationCachesIncompleteResultsOfFailedCompute(t *testing.T) {
+	t.Parallel()
 	s, _, ticket := derivedPublicationFixture(t)
 	providerErr := errors.New("provider rejected text")
 	var published, cached []fakeDerivedResult
@@ -150,6 +153,7 @@ func TestDerivedPublicationCachesIncompleteResultsOfFailedCompute(t *testing.T) 
 }
 
 func TestDerivedPublicationYieldsToExplicitIndexBetweenBatches(t *testing.T) {
+	t.Parallel()
 	s, _, ticket := derivedPublicationFixture(t)
 	entered := make(chan struct{})
 	var batches atomic.Int64

@@ -11,6 +11,7 @@ import (
 )
 
 func TestInstallDefaultIgnoreWritesFile(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 
 	vault := &mocks.VaultManager{}
@@ -28,6 +29,7 @@ func TestInstallDefaultIgnoreWritesFile(t *testing.T) {
 }
 
 func TestInstallDefaultIgnoreRespectsExistingFile(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	existing := filepath.Join(tmp, ".rhizome", "ignore")
 	require.NoError(t, os.MkdirAll(filepath.Dir(existing), 0o755))

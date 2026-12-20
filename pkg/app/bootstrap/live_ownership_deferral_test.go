@@ -105,6 +105,7 @@ codeEmbeddings:
 }
 
 func TestLiveWatcherUnownedAttachmentSkipsBaselineAndGraphReads(t *testing.T) {
+	t.Parallel()
 	root, w, store, events := newDeferralWatcherFixture(t)
 	graphBefore := queryGraphGeneration(t, store)
 	fullBefore := w.fullDiscoveries.Load()
@@ -143,6 +144,7 @@ func TestLiveWatcherUnownedAttachmentSkipsBaselineAndGraphReads(t *testing.T) {
 }
 
 func TestLiveWatcherMixedBatchAndInPlaceEditSkipIncidentGraphReads(t *testing.T) {
+	t.Parallel()
 	root, w, store, events := newDeferralWatcherFixture(t)
 	fullBefore := w.fullDiscoveries.Load()
 
@@ -182,6 +184,7 @@ func TestLiveWatcherMixedBatchAndInPlaceEditSkipIncidentGraphReads(t *testing.T)
 }
 
 func TestLiveWatcherNonInPlaceAliasDeletionAndRecovery(t *testing.T) {
+	t.Parallel()
 	root, w, store, events := newDeferralWatcherFixture(t)
 	ctx := t.Context()
 	targetAbs := filepath.Join(root, "notes", "target.md")

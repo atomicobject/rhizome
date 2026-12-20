@@ -33,6 +33,7 @@ func staleCommandRepo(t *testing.T) (string, vaultconfig.Env) {
 }
 
 func TestRunStaleCommandCleanupPreservesOwnership(t *testing.T) {
+	t.Parallel()
 	t.Run("check previews removals without writing", func(t *testing.T) {
 		root, env := staleCommandRepo(t)
 		record := readTestFile(t, root, ".rhizome/generated-files.yml")
@@ -71,6 +72,7 @@ func TestRunStaleCommandCleanupPreservesOwnership(t *testing.T) {
 }
 
 func TestSyncStaleCommandsHonorsEditedDecisions(t *testing.T) {
+	t.Parallel()
 	for _, take := range []bool{false, true} {
 		name := "keep"
 		if take {
@@ -110,6 +112,7 @@ func TestSyncStaleCommandsHonorsEditedDecisions(t *testing.T) {
 }
 
 func TestSyncStaleCommandsPreservesSymlinkTargets(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	syncForTest(t, root, nil, failUI{t})
 	outside := t.TempDir()

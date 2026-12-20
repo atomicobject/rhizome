@@ -7,6 +7,7 @@ import (
 )
 
 func TestModuleTasksGetQualifiedIDsAndSeparateFolders(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"a-b.yml": "name: Flat\nevery: 1d\nprompt: flat\n"})
 	commitFile(t, dir, ".rhizome/modules/a/tasks/b.yml", "name: Module\nevery: 1d\nprompt: module\n", "module task")
 	// Neither a nested file nor a folder with an invalid module name holds tasks.
@@ -63,6 +64,7 @@ func TestModuleTasksGetQualifiedIDsAndSeparateFolders(t *testing.T) {
 }
 
 func TestTaskBranchesNeedTheDateSuffix(t *testing.T) {
+	t.Parallel()
 	for branch, want := range map[string]bool{
 		"rzm/compounding/2026-11-01":       true,
 		"rzm/compounding/2026-11-01-3":     true,

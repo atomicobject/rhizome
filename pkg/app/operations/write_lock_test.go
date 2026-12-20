@@ -13,6 +13,7 @@ import (
 )
 
 func TestPropertyMutationReadsLatestContentAfterWriterReleases(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "note.md")
 	require.NoError(t, os.WriteFile(path, []byte("# Note\noriginal\n"), 0o644))
@@ -39,6 +40,7 @@ func TestPropertyMutationReadsLatestContentAfterWriterReleases(t *testing.T) {
 }
 
 func TestCanceledDeleteDoesNotWriteOrLeavePriority(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "note.md")
 	require.NoError(t, os.WriteFile(path, []byte("# Note\n"), 0o644))

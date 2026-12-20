@@ -38,6 +38,7 @@ func (s *stubCodeAnchorListStore) FilesDefiningSymbolFQN(_ context.Context, fqn 
 }
 
 func TestBuildCodeAnchorListItemsAggregatesIndexedData(t *testing.T) {
+	t.Parallel()
 	store := &stubCodeAnchorListStore{
 		indexedFiles: []string{"src/a.go", "src/nested/b.go", "docs/readme.md"},
 		notes: map[int64][]codeanchor.Note{
@@ -89,6 +90,7 @@ func TestBuildCodeAnchorListItemsAggregatesIndexedData(t *testing.T) {
 }
 
 func TestBuildCodeAnchorListItemsMatchesGlobs(t *testing.T) {
+	t.Parallel()
 	store := &stubCodeAnchorListStore{
 		indexedFiles: []string{"src/a.go", "src/a_test.go", "src/a.ts"},
 		notes:        map[int64][]codeanchor.Note{},
@@ -104,6 +106,7 @@ func TestBuildCodeAnchorListItemsMatchesGlobs(t *testing.T) {
 }
 
 func TestMatchCodeAnchorFilesByGlobsNormalizesWindowsPaths(t *testing.T) {
+	t.Parallel()
 	files := []string{`C:\repo\src\components\Button.tsx`}
 	patterns := []string{"C:/repo/src/**/*.tsx"}
 
@@ -113,6 +116,7 @@ func TestMatchCodeAnchorFilesByGlobsNormalizesWindowsPaths(t *testing.T) {
 }
 
 func TestMatchCodeAnchorFilesByPrefixUsesNormalizedSeparators(t *testing.T) {
+	t.Parallel()
 	files := []string{`src\a.go`, `src\nested\b.go`, `src-other\c.go`}
 
 	matches, count := matchCodeAnchorFilesByPrefix(files, "src", 10)

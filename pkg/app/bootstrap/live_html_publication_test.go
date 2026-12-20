@@ -17,6 +17,7 @@ import (
 )
 
 func TestLiveOwnership_ProjectableHTMLPublicationConvergesLexicalEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "reports"), 0o755))
 	path := filepath.Join(root, "reports", "status.html")
@@ -61,6 +62,7 @@ func TestLiveOwnership_ProjectableHTMLPublicationConvergesLexicalEvidence(t *tes
 }
 
 func TestLiveNoteSelectionIncludesProjectableHTML(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "reports"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "report.md"), []byte("# Report\n"), 0o644))

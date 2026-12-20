@@ -41,6 +41,7 @@ func aoKBFiles(t *testing.T, root string) map[string]string {
 }
 
 func TestAOKBStarterLifecyclePreservesAOFiles(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"remove", "eject"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
@@ -134,6 +135,7 @@ func TestAOKBStarterLifecyclePreservesAOFiles(t *testing.T) {
 }
 
 func TestAOKBUpgradeUpdatesOldAssetsAndPreservesLocalEdits(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
 	_, err := runInit(t, RunOptions{Dir: root, AddAddon: "ao-kb"})
@@ -153,6 +155,7 @@ func TestAOKBUpgradeUpdatesOldAssetsAndPreservesLocalEdits(t *testing.T) {
 }
 
 func TestAOKBStarterFirstInit(t *testing.T) {
+	t.Parallel()
 	root := machineRunRepo(t)
 	_, err := Apply(RunOptions{Dir: root, Workflow: "agentic-engineering", Addons: "ao-kb", Search: "off"})
 	require.NoError(t, err)
@@ -171,6 +174,7 @@ func TestAOKBStarterFirstInit(t *testing.T) {
 }
 
 func TestAOKBFreshStaticInstallValidatesBeforeRefresh(t *testing.T) {
+	t.Parallel()
 	root := installAOKBFixture(t)
 	for _, name := range []string{"ao-model.generated.graphql", "ao-knowledge.generated.graphql"} {
 		require.NoFileExists(t, filepath.Join(root, ".rhizome/modules/ao-kb/ontology", name))
@@ -183,6 +187,7 @@ func TestAOKBFreshStaticInstallValidatesBeforeRefresh(t *testing.T) {
 }
 
 func TestAOKBStarterGroupsAllTypesUnderKnowledgeBase(t *testing.T) {
+	t.Parallel()
 	root := installAOKBFixture(t)
 	model, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "testdata", "ao-kb", "expected-model.graphql"))
 	require.NoError(t, err)
@@ -217,6 +222,7 @@ func TestAOKBStarterGroupsAllTypesUnderKnowledgeBase(t *testing.T) {
 const repositoryDeclaration = "sources:\n  - owner: Model tool\n    reason: Generated rows. Change them in the model tool.\n    paths:\n      - knowledge/**\n"
 
 func TestAOKBStarterKeepsTheRepositorysOwnDeclaration(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
 	writeTestFile(t, root, sourceownership.DeclarationPath, repositoryDeclaration)

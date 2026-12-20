@@ -17,6 +17,7 @@ import (
 )
 
 func TestWidenedLandingRunsAsNotifyUntilApproved(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend notes\nevery: 1h\nprompt: Tend the notes.\n")
 	if o := f.pass(); o.Outcome != OutcomeNoChanges {
 		t.Fatalf("a task without writes lands as pr: %+v", o)
@@ -64,6 +65,7 @@ func TestWidenedLandingRunsAsNotifyUntilApproved(t *testing.T) {
 }
 
 func TestSlotAlreadyOnThePrimaryRefIsDone(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	slot := "2026-11-23T05:00:00-05:00"
 	f.svc.slotFor = func(Definition, time.Time) string { return slot }
@@ -88,6 +90,7 @@ func TestSlotAlreadyOnThePrimaryRefIsDone(t *testing.T) {
 }
 
 func TestPushNeedsTheRepositoryAndThePerson(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	f.svc = f.service(repoconfig.LocalTasksConfig{PrimaryRef: "origin/main", DefaultMode: "auto"}, true)
 	f.edits(map[string]string{"notes/a.md": "a\n"}, nil)
@@ -210,6 +213,7 @@ func TestPRLandingStopsAStalledPushOrPullRequest(t *testing.T) {
 }
 
 func TestApproveAcceptsOnlyTheLandingTheNoticeShowed(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend notes\nevery: 1h\nprompt: Tend the notes.\n")
 	f.pass()
 	f.push(".rhizome/tasks/tend.yml", inPlaceTask)
@@ -246,6 +250,7 @@ func TestApproveAcceptsOnlyTheLandingTheNoticeShowed(t *testing.T) {
 }
 
 func TestDiscardNeverRemovesTheHostCheckout(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend notes\nevery: 1h\nland: pr\nprompt: Tend the notes.\n")
 	f.svc = f.service(repoconfig.LocalTasksConfig{PrimaryRef: "origin/main", DefaultMode: "auto"}, false)
 	f.edits(map[string]string{"notes/a.md": "a\n"}, nil)
@@ -372,6 +377,7 @@ func TestInPlacePushesTheCommitOfAStoppedLanding(t *testing.T) {
 }
 
 func TestMergedPRRunMakesAnotherMachineSkipItsSlot(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, "name: Tend notes\nevery: 1h\nland: pr\nprompt: Tend the notes.\n")
 	cfg := repoconfig.LocalTasksConfig{PrimaryRef: "origin/main", DefaultMode: "auto"}
 	f.svc = f.service(cfg, false)
@@ -403,6 +409,7 @@ func TestMergedPRRunMakesAnotherMachineSkipItsSlot(t *testing.T) {
 }
 
 func TestDefaultLandingAndDefinitionSummary(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	writeFile(t, filepath.Join(f.host, ".rhizome/config.yml"), "tasks:\n  allowPush: true\n")
 	if err := f.svc.SetDefaultLand(t.Context(), "pr"); err != nil {

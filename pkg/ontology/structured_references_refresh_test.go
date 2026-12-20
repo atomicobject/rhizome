@@ -21,6 +21,7 @@ func TestStructuredReferencesRefreshWhenMarkdownTargetsChange(t *testing.T) {
 		name, target, keyArgument := variant.name, variant.target, variant.keyArgument
 		keyed, stem := name == "projected key", name == "file stem"
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			root := testkit.Vault(t, map[string]string{
 				".rhizome/ontology/schema.graphql": `type Host @node(default:true){status:String}
 interface Evidence {aoId:String}

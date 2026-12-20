@@ -79,6 +79,7 @@ func (s *stubCodeSimilarityIntel) Ancestors(ctx context.Context, fqn string) ([]
 }
 
 func TestCodeSimilarity_ReportsOverlappingTypes(t *testing.T) {
+	t.Parallel()
 	intel := newSimilarityFixture()
 	report, err := CodeSimilarity(context.Background(), intel, CodeSimilarityOptions{
 		Roots: []string{"pkg/source"},
@@ -93,6 +94,7 @@ func TestCodeSimilarity_ReportsOverlappingTypes(t *testing.T) {
 }
 
 func TestCodeSimilarity_MissingEmbeddingsWarns(t *testing.T) {
+	t.Parallel()
 	intel := newSimilarityFixture()
 	intel.embeddings = map[string]embeddings.Embedding{}
 	report, err := CodeSimilarity(context.Background(), intel, CodeSimilarityOptions{
@@ -103,6 +105,7 @@ func TestCodeSimilarity_MissingEmbeddingsWarns(t *testing.T) {
 }
 
 func TestCodeSimilarity_NoPairDoesNotWarnMissingEmbeddings(t *testing.T) {
+	t.Parallel()
 	source := codeanchor.IntelAnchor{AnchorID: "source-fn", Lang: codeanchor.LangGo, Kind: "function", Path: "pkg/source/load.go", Symbol: "Load", FQN: "pkg.Source.Load"}
 	intel := &stubCodeSimilarityIntel{
 		metas: []codeanchor.IntelAnchorMeta{{
@@ -137,6 +140,7 @@ func TestCodeSimilarity_NoPairDoesNotWarnMissingEmbeddings(t *testing.T) {
 }
 
 func TestCodeSimilarity_DeduplicatesReversedPairs(t *testing.T) {
+	t.Parallel()
 	left := codeanchor.IntelAnchor{AnchorID: "left-fn", Lang: codeanchor.LangGo, Kind: "function", Path: "pkg/z.go", Symbol: "Load", FQN: "pkg.Left.Load", StartByte: 20}
 	right := codeanchor.IntelAnchor{AnchorID: "right-fn", Lang: codeanchor.LangGo, Kind: "function", Path: "pkg/a.go", Symbol: "Load", FQN: "pkg.Right.Load", StartByte: 10}
 	intel := &stubCodeSimilarityIntel{
@@ -183,6 +187,7 @@ func TestCodeSimilarity_DeduplicatesReversedPairs(t *testing.T) {
 }
 
 func TestCodeSimilarity_WithSQLiteStoreRanksEmbeddedFunctionMatches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := semstore.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -304,6 +309,7 @@ func embeddingKey(emb embeddings.Embedding) string {
 }
 
 func TestCodeSimilarity_WithSQLiteStoreFiltersBeforeCandidateLimit(t *testing.T) {
+	t.Parallel()
 	for _, dimension := range []string{"owner", "kind", "granularity"} {
 		t.Run(dimension, func(t *testing.T) {
 			ctx := context.Background()

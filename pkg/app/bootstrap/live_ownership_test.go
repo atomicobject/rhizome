@@ -29,6 +29,7 @@ import (
 )
 
 func TestLiveOwnership_HeldIndexLeaseLeavesRawDirtyPending(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# first\n"), 0o644))
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
@@ -62,6 +63,7 @@ func TestLiveOwnership_HeldIndexLeaseLeavesRawDirtyPending(t *testing.T) {
 }
 
 func TestLiveOwnership_ReconciliationReadFailureRetainsDrainedEvents(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o644))
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
@@ -78,6 +80,7 @@ func TestLiveOwnership_ReconciliationReadFailureRetainsDrainedEvents(t *testing.
 }
 
 func TestLiveOwnershipReloadSelectionUpdatesWatchHubExcludes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	configPath := filepath.Join(root, ".rhizome", "config.yml")
@@ -126,6 +129,7 @@ func TestLiveOwnershipReloadSelectionUpdatesWatchHubExcludes(t *testing.T) {
 }
 
 func TestLiveOwnership_ProjectableHTMLPublishesCurrentIdentity(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n  name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
@@ -161,6 +165,7 @@ func TestLiveOwnership_ProjectableHTMLPublishesCurrentIdentity(t *testing.T) {
 }
 
 func TestLiveOwnership_ProjectorFatalClearsDerivedEvidenceAndRecovers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := "notes/Source.md"
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -206,6 +211,7 @@ func TestLiveOwnership_ProjectorFatalClearsDerivedEvidenceAndRecovers(t *testing
 }
 
 func TestLiveOwnership_PreparedFatalCommitSurvivesDestinationFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := "notes/Source.md"
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -249,6 +255,7 @@ func TestLiveOwnership_PreparedFatalCommitSurvivesDestinationFailure(t *testing.
 }
 
 func TestLiveOwnership_PreparedCurrentRecoveryCommitSurvivesDestinationFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := "notes/Source.md"
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -307,6 +314,7 @@ func TestLiveOwnership_PreparedCurrentRecoveryCommitSurvivesDestinationFailure(t
 }
 
 func TestLiveOwnership_UnavailableConfiguredSemanticsRetainsDebtAfterStructuralAcknowledgement(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o644))
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
@@ -383,6 +391,7 @@ func liveFatalRuntime(t *testing.T, projector noteformat.Projector) (noteformat.
 }
 
 func TestLiveOwnership_ReobservesTransitionAffectedSourcePath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("# Source\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "target.md"), []byte("# Target\n"), 0o644))
@@ -402,6 +411,7 @@ func TestLiveOwnership_ReobservesTransitionAffectedSourcePath(t *testing.T) {
 }
 
 func TestLiveOwnership_ScopedChangeRetainsUntouchedMetadataOwner(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "changed.md"), []byte("# Changed\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "untouched.md"), []byte("# Untouched\n"), 0o644))
@@ -418,6 +428,7 @@ func TestLiveOwnership_ScopedChangeRetainsUntouchedMetadataOwner(t *testing.T) {
 }
 
 func TestLiveOwnership_ConvergesUnreadableAffectedSourceTransition(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not enforce POSIX unreadable file permissions")
 	}
@@ -493,6 +504,7 @@ func newLiveOwnershipTestWatcher(t *testing.T, root string, definition obsidian.
 }
 
 func TestLiveRuntimeNotePathOwnedUsesCurrentSelectionPolicy(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runtime := testNoteRuntime(t)
 	definition := obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}, Excludes: []string{"notes/private/**"}}
@@ -507,6 +519,7 @@ func TestLiveRuntimeNotePathOwnedUsesCurrentSelectionPolicy(t *testing.T) {
 }
 
 func TestLeaderOwnershipConfigurationKeepsCapturedSelectionUntilReload(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	configPath := filepath.Join(root, ".rhizome", "config.yml")
@@ -571,6 +584,7 @@ func (p *recordingEmbeddingProvider) EmbedTexts(_ context.Context, texts []strin
 func (p *recordingEmbeddingProvider) Dimensions() int { return 3 }
 
 func TestLiveOwnership_ResyncKeepsCodePathsOutOfNodeEmbeddingSync(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n  name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))

@@ -18,6 +18,7 @@ import (
 )
 
 func TestLiveParserConfigurationReparsesUnchangedPython(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, before, after, want string
 	}{
@@ -81,6 +82,7 @@ func parserConfigurationTestWatcher(t *testing.T, root string) (*LiveRuntime, *u
 }
 
 func TestLiveCodeConfigurationRegistersAndRemovesWatchRoots(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, dir := range []string{".rhizome", "old", "new"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, dir), 0755))
@@ -134,6 +136,7 @@ func TestLiveCodeConfigurationRegistersAndRemovesWatchRoots(t *testing.T) {
 }
 
 func TestLiveParserRebuildRespectsRequestedCapabilities(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
 	path := filepath.Join(root, ".rhizome/config.yml")
@@ -147,6 +150,7 @@ func TestLiveParserRebuildRespectsRequestedCapabilities(t *testing.T) {
 }
 
 func TestLiveForcedCodeReparseReusesEmbeddings(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0755))
@@ -194,6 +198,7 @@ func TestLiveForcedCodeReparseReusesEmbeddings(t *testing.T) {
 }
 
 func TestLiveSelectionChangeStampsAppliedScopeHash(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
 	path := filepath.Join(root, ".rhizome/config.yml")

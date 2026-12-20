@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseRecipeInputsJSONPreservesSupportedValues(t *testing.T) {
+	t.Parallel()
 	got, err := ParseRecipeInputsJSON(`{
 		" topics ": ["alpha", "beta"],
 		"options": {"nested": true},
@@ -25,6 +26,7 @@ func TestParseRecipeInputsJSONPreservesSupportedValues(t *testing.T) {
 }
 
 func TestParseRecipeInputsJSONRejectsEmptyTrimmedKey(t *testing.T) {
+	t.Parallel()
 	_, err := ParseRecipeInputsJSON(`{"  ": "value"}`)
 	require.EqualError(t, err, "input keys must be non-empty")
 }

@@ -67,6 +67,7 @@ func TestSettingsPlanReportsAConfiguredFolderAsItIs(t *testing.T) {
 }
 
 func TestSettingsPlanListsWhatOptionsWouldWriteWithoutWriting(t *testing.T) {
+	t.Parallel()
 	root, env := setUpRepo(t)
 	before, err := os.ReadFile(filepath.Join(root, ".rhizome", "workflows.yml"))
 	require.NoError(t, err)
@@ -89,6 +90,7 @@ func TestSettingsPlanListsWhatOptionsWouldWriteWithoutWriting(t *testing.T) {
 }
 
 func TestSettingsPlanListsSupportFilesApplyWrites(t *testing.T) {
+	t.Parallel()
 	root, env := setUpRepo(t)
 	require.NoError(t, os.Remove(filepath.Join(root, ".rhizome", ".gitignore")))
 
@@ -103,6 +105,7 @@ func TestSettingsPlanListsSupportFilesApplyWrites(t *testing.T) {
 }
 
 func TestSettingsApplyNamesRemovedFilesToCommit(t *testing.T) {
+	t.Parallel()
 	root, env := setUpRepo(t)
 
 	result, err := Apply(RunOptions{Env: env, Dir: root, Agents: "shared"})
@@ -114,6 +117,7 @@ func TestSettingsApplyNamesRemovedFilesToCommit(t *testing.T) {
 }
 
 func TestSettingsApplyChangesTheRepositoryAndReportsIt(t *testing.T) {
+	t.Parallel()
 	root, env := setUpRepo(t)
 
 	result, err := Apply(RunOptions{Env: env, Dir: root, Workflow: "none", Agents: "claude,cursor", Search: searchOff, AddAddon: "compounding"})
@@ -142,6 +146,7 @@ func TestSettingsApplyChangesTheRepositoryAndReportsIt(t *testing.T) {
 }
 
 func TestRhizomeGitIgnoreAnchorsAgentDir(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}

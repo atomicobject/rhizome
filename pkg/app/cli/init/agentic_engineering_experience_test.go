@@ -24,6 +24,7 @@ import (
 )
 
 func TestAgenticEngineeringEffortRecipesExecuteLifecycleEvidence(t *testing.T) {
+	t.Parallel()
 	const (
 		blankPath    = "docs/efforts/2026-09-07-10-00-blank-approval.md"
 		approvedPath = "docs/efforts/2026-09-07-10-01-approved.md"
@@ -93,6 +94,7 @@ func TestAgenticEngineeringEffortRecipesExecuteLifecycleEvidence(t *testing.T) {
 }
 
 func TestAgenticEngineeringWorkspaceRecipesReturnExplicitSources(t *testing.T) {
+	t.Parallel()
 	const folder = "docs/efforts/2026-09-13-10-00-folder/"
 	const entry = folder + "2026-09-13-10-00-effort.html"
 	root, schema, execSchema, store := setupAgenticEngineeringRecipeVault(t, map[string]string{
@@ -148,6 +150,7 @@ func TestAgenticEngineeringWorkspaceRecipesReturnExplicitSources(t *testing.T) {
 }
 
 func TestAgenticEngineeringWorkspaceMissingLifecycleEvidenceRemainsAbsent(t *testing.T) {
+	t.Parallel()
 	const folder = "docs/efforts/2026-09-13-10-00-folder/"
 	const entry = folder + "2026-09-13-10-00-effort.html"
 	root, schema, execSchema, store := setupAgenticEngineeringRecipeVault(t, map[string]string{
@@ -195,6 +198,7 @@ func requiredWorkspaceRecipes(t *testing.T, recipes []queryrecipe.Recipe) []quer
 }
 
 func TestAgenticEngineeringExperienceHooksStripAndTargetExtensions(t *testing.T) {
+	t.Parallel()
 	skills, manifest, err := loadAllSkillTemplatesWithReport([]string{templateAgenticEngineering})
 	require.NoError(t, err)
 
@@ -251,6 +255,7 @@ func TestAgenticEngineeringExperienceHooksStripAndTargetExtensions(t *testing.T)
 }
 
 func TestAgenticEngineeringInstalledDocsValidateReferenceFieldsAndEffortLinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
 	docFiles, err := loadStarterTemplates(templateAgenticEngineering)
@@ -332,6 +337,7 @@ func setupAgenticEngineeringRecipeVault(t *testing.T, notes map[string]string) (
 }
 
 func TestAgenticEngineeringFeatureAreasNestUnderOneParentArea(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

@@ -12,6 +12,7 @@ import (
 )
 
 func TestLocalDefinitionsKeepScheduledVersions(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"same.yml": "name: Same\nevery: 1d\nprompt: work\n", "changed.yml": "name: Scheduled\nevery: 1d\nprompt: old\n", "invalid.yml": "name: Valid scheduled\nevery: 1d\nprompt: work\n", "deleted.yml": "name: Deleted\nevery: 1d\nprompt: work\n"})
 	writeFile(t, filepath.Join(dir, TasksDir, "changed.yml"), "name: Local\nevery: 2d\nprompt: new\n")
 	writeFile(t, filepath.Join(dir, TasksDir, "invalid.yml"), "name: Broken\nevery: wrong\n")
@@ -41,6 +42,7 @@ func TestLocalDefinitionsKeepScheduledVersions(t *testing.T) {
 }
 
 func TestLocalDefinitionsWithoutPrimaryRef(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	writeFile(t, filepath.Join(dir, TasksDir, "local.yml"), "name: Local\nevery: 1d\nprompt: work\n")
 	svc := newService(t, dir, nil, "notify")
@@ -53,6 +55,7 @@ func TestLocalDefinitionsWithoutPrimaryRef(t *testing.T) {
 }
 
 func TestDraftSnapshotPreservesEffectiveSourceAndIndex(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"local.yml": "name: Local\nevery: 1d\nprompt: check files\n"})
 	commitFile(t, dir, "helper.txt", "original\n", "helper")
 	commitFile(t, dir, "delete.txt", "remove\n", "delete fixture")
@@ -124,6 +127,7 @@ func TestDraftSnapshotPreservesEffectiveSourceAndIndex(t *testing.T) {
 }
 
 func TestDraftCheckAndAgentShareFreshDataAndCapturedSource(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, nil)
 	writeFile(t, filepath.Join(dir, TasksDir, "local.yml"), "name: Local\nevery: 1d\ncheck:\n  command: [sh, helper.sh]\nprompt: check data\n")
@@ -173,6 +177,7 @@ func TestDraftCheckAndAgentShareFreshDataAndCapturedSource(t *testing.T) {
 }
 
 func TestDraftFailuresAndCheckOnlyAreVisible(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	for _, tc := range []struct{ name, body, outcome string }{
 		{"invalid", "name: Local\nevery: invalid\nprompt: bad\n", OutcomeFailed},
@@ -199,6 +204,7 @@ func TestDraftFailuresAndCheckOnlyAreVisible(t *testing.T) {
 }
 
 func TestDraftRejectsForeignRepository(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	foreign := newRepo(t, nil)
 	writeFile(t, filepath.Join(foreign, "local.yml"), "name: Local\nevery: 1d\nprompt: task\n")
@@ -209,6 +215,7 @@ func TestDraftRejectsForeignRepository(t *testing.T) {
 }
 
 func TestDraftHistoriesAreScopedAndRetained(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	svc := newService(t, dir, nil, "notify")
 	now := time.Now()
@@ -239,6 +246,7 @@ func TestDraftHistoriesAreScopedAndRetained(t *testing.T) {
 }
 
 func TestInterruptedDraftDoesNotAffectScheduledState(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	svc := newService(t, dir, nil, "notify")
 	a := svc.newAttempt(true)
@@ -252,6 +260,7 @@ func TestInterruptedDraftDoesNotAffectScheduledState(t *testing.T) {
 }
 
 func TestCodeModeDraftRequiresExistingIndex(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, nil)
 	require.ErrorContains(t, requireTestIndex(dir), "existing index")
 	writeFile(t, filepath.Join(dir, ".rhizome", "db.sqlite"), "fixture")
@@ -259,6 +268,7 @@ func TestCodeModeDraftRequiresExistingIndex(t *testing.T) {
 }
 
 func TestDraftCodeModeUsesCapturedScriptAndSelectedIndex(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, nil)
 	writeFile(t, filepath.Join(dir, ".rhizome", "db.sqlite"), "existing fixture")
@@ -284,6 +294,7 @@ printf '%s' '{"ok":true,"result":{"needed":false,"summary":"used selected index"
 }
 
 func TestLocalTaskTestsUseTheSelectedWorktree(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"local.yml": "name: Scheduled\nevery: 1d\nprompt: task\n"})
 	other := filepath.Join(t.TempDir(), "other")
 	run(t, dir, "worktree", "add", "--quiet", "-b", "other", other)
@@ -312,6 +323,7 @@ func TestLocalTaskTestsUseTheSelectedWorktree(t *testing.T) {
 // The runtime runs with repo delegation off, so a bare `rzm` in a check or
 // agent must find the runtime's own binary, not whichever rzm is on PATH.
 func TestCheckAndAgentFindTheRuntimesRzmFirst(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, nil)
 	writeFile(t, filepath.Join(dir, TasksDir, "shell.yml"), "name: Shell\nevery: 1d\ncheck:\n  command: [sh, -c, rzm]\nprompt: work\n")

@@ -15,6 +15,7 @@ import (
 // index says have a Connections or Sources section. It must give the drift groups what the whole-KB evidence
 // read gave them, without carrying a claim or source body.
 func TestKbDriftReadMatchesTheWholeEvidenceReadWithoutBodies(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/kb/module/views/knowledge/lib/drift.ts")
 	require.NoError(t, err)

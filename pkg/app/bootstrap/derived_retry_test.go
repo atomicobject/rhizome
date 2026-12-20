@@ -32,6 +32,7 @@ func (l *interruptedDerivedLane) Submit(ctx context.Context, req lane.Request) (
 }
 
 func TestDerivedRetryCountsFailuresButNotPrepareOrPublicationInterruptions(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []struct {
 		name string
 		at   int
@@ -61,6 +62,7 @@ func TestDerivedRetryCountsFailuresButNotPrepareOrPublicationInterruptions(t *te
 }
 
 func TestDerivedOntologyWithoutSchemaDrains(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	t.Cleanup(func() { store.Close() })
@@ -80,6 +82,7 @@ func TestDerivedOntologyWithoutSchemaDrains(t *testing.T) {
 }
 
 func TestDerivedSchedulerDelaysUnseenEditWithoutFailedAttempt(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Project @node(default: true) { name: String }\n")
 	path := "note.md"

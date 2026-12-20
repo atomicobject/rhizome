@@ -15,6 +15,7 @@ import (
 )
 
 func TestLiveRuntimeStartupHonorsCapturedConfiguration(t *testing.T) {
+	t.Parallel()
 	for _, later := range []string{"indexPath: later.sqlite\nbudgetChars: 22222\nnotes:\n  excludes: [later/**]\n", "broken: [yaml"} {
 		t.Run(later, func(t *testing.T) {
 			root := t.TempDir()
@@ -50,6 +51,7 @@ func TestLiveRuntimeStartupHonorsCapturedConfiguration(t *testing.T) {
 }
 
 func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "private"), 0755))

@@ -141,8 +141,13 @@ func (s *Service) runCheck(ctx context.Context, def Definition, loc Locations, l
 		}
 		out = result
 	}
-	// needed must be explicit, so a check that prints {} or null fails
-	// instead of quietly skipping the task.
+	return parseCheckOutput(out)
+}
+
+// parseCheckOutput reads the one JSON object a check prints. needed must be
+// explicit, so a check that prints {} or null fails instead of quietly
+// skipping the task.
+func parseCheckOutput(out []byte) (CheckResult, error) {
 	var result struct {
 		Needed  *bool  `json:"needed"`
 		Summary string `json:"summary"`

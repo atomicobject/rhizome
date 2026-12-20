@@ -12,6 +12,7 @@ import (
 )
 
 func TestSearchNotes(t *testing.T) {
+	t.Parallel()
 	t.Run("Successful search notes", func(t *testing.T) {
 		// Arrange
 		vault := &mocks.VaultManager{}

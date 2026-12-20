@@ -11,6 +11,7 @@ import (
 )
 
 func TestCurrentUserLookupFromQueryResult(t *testing.T) {
+	t.Parallel()
 	lookup, err := CurrentUserLookupFromQueryResult(ontologyquery.Result{Data: map[string]any{
 		"resolve": map[string]any{
 			"found":        true,
@@ -27,6 +28,7 @@ func TestCurrentUserLookupFromQueryResult(t *testing.T) {
 }
 
 func TestCurrentUserServiceShowAndSet(t *testing.T) {
+	t.Parallel()
 	vaultRoot := t.TempDir()
 	service := CurrentUserService{}
 
@@ -44,6 +46,7 @@ func TestCurrentUserServiceShowAndSet(t *testing.T) {
 }
 
 func TestCurrentUserServiceValidate(t *testing.T) {
+	t.Parallel()
 	vaultRoot := t.TempDir()
 	_, err := identity.WriteCurrentUser(vaultRoot, "people/drew.md")
 	require.NoError(t, err)
@@ -59,6 +62,7 @@ func TestCurrentUserServiceValidate(t *testing.T) {
 }
 
 func TestCurrentUserServiceValidatePropagatesLookupError(t *testing.T) {
+	t.Parallel()
 	vaultRoot := t.TempDir()
 	_, err := identity.WriteCurrentUser(vaultRoot, "people/drew.md")
 	require.NoError(t, err)

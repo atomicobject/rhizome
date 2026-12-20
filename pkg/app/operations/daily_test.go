@@ -10,6 +10,7 @@ import (
 )
 
 func TestDailyNote(t *testing.T) {
+	t.Parallel()
 	const constructed = "obsidian://daily?constructed"
 
 	t.Run("Successful creates / opens daily note", func(t *testing.T) {

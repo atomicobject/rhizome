@@ -15,6 +15,7 @@ import (
 )
 
 func TestLiveOwnershipSavedPathsScheduleDerivedWorkFromHints(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Original\n"), 0o644))
@@ -50,6 +51,7 @@ func TestLiveOwnershipSavedPathsScheduleDerivedWorkFromHints(t *testing.T) {
 }
 
 func TestWatcherAtomicReplacementKeepsLinksAndRetiresTemporaryPath(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	for name, content := range map[string]string{
@@ -91,6 +93,7 @@ func TestWatcherAtomicReplacementKeepsLinksAndRetiresTemporaryPath(t *testing.T)
 }
 
 func TestWatcherCoalescedRecreationStillResyncsAnUnmatchedRename(t *testing.T) {
+	t.Parallel()
 	w := &unifiedSemanticWatcher{}
 	w.retainHubEvents(t.Context(), []watchhub.WatchEvent{
 		{RelPath: "note.md", Op: watchhub.OpCreate | watchhub.OpRemove | watchhub.OpRename},
@@ -101,6 +104,7 @@ func TestWatcherCoalescedRecreationStillResyncsAnUnmatchedRename(t *testing.T) {
 }
 
 func TestWatcherTriggerReasonsSurviveRetryWithoutFlatteningNewEvents(t *testing.T) {
+	t.Parallel()
 	w := &unifiedSemanticWatcher{}
 	w.retainWatchInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, true, map[string]int64{"stale_overflow": 2, "directory_create": 1})
 	dirty, resync, reasons := w.takePendingWatchInputs()
@@ -116,6 +120,7 @@ func TestWatcherTriggerReasonsSurviveRetryWithoutFlatteningNewEvents(t *testing.
 }
 
 func TestWatcherPendingRetryPreservesNewerChanges(t *testing.T) {
+	t.Parallel()
 	w := &unifiedSemanticWatcher{}
 	w.retainWatchEvents(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false)
 	dirty, _ := w.takePendingWatchEvents()

@@ -27,6 +27,7 @@ const stopRunID = "20261122T120000Z-0123abcd"
 // run on SIGTERM and exits, leaving its child behind. Either way the whole
 // tree ends and the run is recorded once, as stopped.
 func TestStopEndsTheRunsProcessTreeAndRecordsItOnce(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"ignore", "record"} {
 		t.Run(mode, func(t *testing.T) {
 			svc := newService(t, newRepo(t, nil), &fakeAgent{}, "auto")
@@ -104,6 +105,7 @@ func startStopHelper(t *testing.T, svc *Service, mode string) int {
 // the holder's stopped run, and a lock copied with the checkout never
 // signals the original checkout's process.
 func TestStopActsOnlyOnTheLockHolderItRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("a leftover run is not the holder's", func(t *testing.T) {
 		svc := newService(t, newRepo(t, nil), &fakeAgent{}, "auto")

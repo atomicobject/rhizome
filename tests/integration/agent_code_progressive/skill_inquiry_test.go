@@ -33,6 +33,7 @@ return %s;`, query, variables, projection)
 }
 
 func TestInstalledKBInquiryTracesEvidence(t *testing.T) {
+	t.Parallel()
 	node := nodePathOrSkip(t)
 	binary, root := buildProgressiveBinary(t), t.TempDir()
 	t.Cleanup(func() { fixture.StopRuntime(t, root) })
@@ -314,6 +315,7 @@ return { ...result, batches };
 }
 
 func TestInstalledDecisionEvidence(t *testing.T) {
+	t.Parallel()
 	nodePathOrSkip(t)
 	binary, root := buildProgressiveBinary(t), t.TempDir()
 	t.Cleanup(func() { fixture.StopRuntime(t, root) })

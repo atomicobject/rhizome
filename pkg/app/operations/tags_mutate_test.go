@@ -16,6 +16,7 @@ import (
 )
 
 func TestDeleteTagsIntegration(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -118,6 +119,7 @@ This is about #work.`,
 }
 
 func TestRenameTagsIntegration(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -226,6 +228,7 @@ Discussing #work/testing and #work/deployment but not #working.`,
 }
 
 func TestDeleteTagsValidation(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -264,6 +267,7 @@ func TestDeleteTagsValidation(t *testing.T) {
 }
 
 func TestRenameTagsValidation(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -318,6 +322,7 @@ func TestRenameTagsValidation(t *testing.T) {
 }
 
 func TestAddTagsIntegration(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -425,6 +430,7 @@ This is a note without frontmatter.`,
 }
 
 func TestAddTagsWithEmptyTags(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -448,6 +454,7 @@ func TestAddTagsWithEmptyTags(t *testing.T) {
 }
 
 func TestTagMutations_VaultInputFailuresAndEmptyResults(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []struct {
 		name string
 		run  func(repoconfig.VaultManager, obsidian.NoteReader, []string) (TagMutationSummary, error)

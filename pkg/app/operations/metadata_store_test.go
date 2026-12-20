@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenMetadataStore_SkipsMissingVaultPath(t *testing.T) {
+	t.Parallel()
 	store, cleanup, err := openMetadataStore(obsidian.VaultDefinition{
 		Name: "vault",
 		Path: "/definitely-missing-test-vault",
@@ -21,6 +22,7 @@ func TestOpenMetadataStore_SkipsMissingVaultPath(t *testing.T) {
 }
 
 func TestOpenDocGraphStore_SkipsMissingVaultPath(t *testing.T) {
+	t.Parallel()
 	store, cleanup, err := openDocGraphStore("/definitely-missing-test-vault")
 	require.NoError(t, err)
 	require.Nil(t, store)
@@ -28,6 +30,7 @@ func TestOpenDocGraphStore_SkipsMissingVaultPath(t *testing.T) {
 }
 
 func TestLoadCodeAnchorForContext_SkipsMissingVaultPath(t *testing.T) {
+	t.Parallel()
 	svc, cleanup, err := loadCodeAnchorForContext("/definitely-missing-test-vault", nil)
 	require.NoError(t, err)
 	require.Nil(t, svc)
@@ -35,6 +38,7 @@ func TestLoadCodeAnchorForContext_SkipsMissingVaultPath(t *testing.T) {
 }
 
 func TestLoadCodeAnchorForContext_UsesProvidedStore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(root + "/db.sqlite")
 	require.NoError(t, err)

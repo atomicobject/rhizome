@@ -18,6 +18,7 @@ import (
 )
 
 func TestQueryRecipeServiceListSortsCatalog(t *testing.T) {
+	t.Parallel()
 	service := QueryRecipeService{Load: func(string) ([]queryrecipe.Recipe, []queryrecipe.Issue, error) {
 		return []queryrecipe.Recipe{{ID: "zeta"}, {ID: "alpha"}}, nil, nil
 	}}
@@ -27,6 +28,7 @@ func TestQueryRecipeServiceListSortsCatalog(t *testing.T) {
 }
 
 func TestQueryRecipeAndCodeModeKeepTypedRootCoverage(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{
 		Types:      map[string]*ontoschema.NoteType{"Project": {Name: "Project", Role: ontoschema.TypeRoleNote, ByName: map[string]*ontoschema.Field{}}},
 		Interfaces: map[string]*ontoschema.InterfaceType{},
@@ -66,6 +68,7 @@ func TestQueryRecipeAndCodeModeKeepTypedRootCoverage(t *testing.T) {
 }
 
 func TestQueryRecipeServiceRunRequiresIDForMultipleRecipes(t *testing.T) {
+	t.Parallel()
 	service := QueryRecipeService{Load: func(string) ([]queryrecipe.Recipe, []queryrecipe.Issue, error) {
 		return []queryrecipe.Recipe{{ID: "alpha"}, {ID: "beta"}}, nil, nil
 	}}
@@ -75,6 +78,7 @@ func TestQueryRecipeServiceRunRequiresIDForMultipleRecipes(t *testing.T) {
 }
 
 func TestQueryRecipeServiceAndCodeModeIgnoreUnrelatedDiagnosticsAndRejectDuplicateTarget(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{}
 	exec, err := ontologyquery.BuildExecutableSchema(schema)
 	require.NoError(t, err)
@@ -104,6 +108,7 @@ func TestQueryRecipeServiceAndCodeModeIgnoreUnrelatedDiagnosticsAndRejectDuplica
 }
 
 func TestQueryRecipeAndCodeModeReturnGroupCounts(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte(`type Claim @node(paths: ["claims/*.md"]) { kind: String }`), 0o644))

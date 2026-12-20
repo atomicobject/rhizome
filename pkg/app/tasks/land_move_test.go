@@ -77,6 +77,7 @@ func TestInPlaceStopDuringTheFastForwardLeavesNoGitLocks(t *testing.T) {
 }
 
 func TestInPlaceSaysWhenAFastForwardStopsPartway(t *testing.T) {
+	t.Parallel()
 	f := newLandFixture(t, inPlaceTask)
 	if os.Geteuid() == 0 {
 		t.Skip("folder permissions do not stop root")

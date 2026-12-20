@@ -24,6 +24,7 @@ import (
 // plain unified indexing discovers, indexes, and serves KbItem/KbClaim/KbRule
 // over GraphQL while honoring .rhizome/ignore and leaving unrelated YAML files out.
 func TestKbAutomaticRecordDiscoveryViaPlainIndex(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		configYML string

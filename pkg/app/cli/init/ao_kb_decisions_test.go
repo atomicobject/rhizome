@@ -14,6 +14,7 @@ import (
 // and settled by the starter's own classifier, so a superseded, answered, or withdrawn question
 // reads the same from the real schema as the views show it.
 func TestAOKBDecisionsSettleQuestionsFromEveryDeclaration(t *testing.T) {
+	t.Parallel()
 	node := starterNode(t, 22)
 	module, err := filepath.Abs("templates/starters/ao-kb/module/views/knowledge/lib/decisions.ts")
 	require.NoError(t, err)

@@ -12,6 +12,7 @@ import (
 // Rhizome matches the same patterns as glob code anchors. Both read this case
 // table; the Node side runs in the starter's script tests.
 func TestCompoundingPatternsAgreeWithDoublestar(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/compounding/patterns.json")
 	if err != nil {
 		t.Fatal(err)

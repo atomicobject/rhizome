@@ -10,6 +10,7 @@ import (
 )
 
 func TestInitPreservesDiagnosticsConfiguration(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, ".rhizome", "config.yml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))

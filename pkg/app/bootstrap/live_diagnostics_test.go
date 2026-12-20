@@ -11,6 +11,7 @@ import (
 )
 
 func TestCapabilityFailurePreservesProtocolOutputAndDiagnosticHistory(t *testing.T) {
+	t.Parallel()
 	for _, oneShot := range []bool{true, false} {
 		name := "runtime"
 		if oneShot {
@@ -49,6 +50,7 @@ func TestCapabilityFailurePreservesProtocolOutputAndDiagnosticHistory(t *testing
 }
 
 func TestCapabilityEventsRetainReadinessAndSkippedReason(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, status, reason string
 		ready, readOnly      bool

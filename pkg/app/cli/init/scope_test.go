@@ -26,6 +26,7 @@ vendor/
 `
 
 func TestReadScopeDescribesEveryLayer(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeScopeFile(t, root, ".gitignore", "dist/\n")
 	writeScopeFile(t, root, "web/.gitignore", "*.log\n")
@@ -47,6 +48,7 @@ func TestReadScopeDescribesEveryLayer(t *testing.T) {
 }
 
 func TestReadScopeReportsTheBuiltInListWhileItApplies(t *testing.T) {
+	t.Parallel()
 	scope := ReadScope(t.TempDir(), nil)
 	require.True(t, scope.BuiltInApplies)
 	require.Equal(t, ignore.LayerDefault, scope.Rules[0].Layer)
@@ -54,6 +56,7 @@ func TestReadScopeReportsTheBuiltInListWhileItApplies(t *testing.T) {
 }
 
 func TestChangeScopeAppliesEditsInOneWrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeScopeFile(t, root, ".rhizome/ignore", scopeIgnore)
 	writeScopeFile(t, root, "generated/api.go", "package api\n")
@@ -80,6 +83,7 @@ func TestChangeScopeAppliesEditsInOneWrite(t *testing.T) {
 }
 
 func TestChangeScopeChangesNothingWhenAnEditFails(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeScopeFile(t, root, ".rhizome/ignore", scopeIgnore)
 	writeScopeFile(t, root, "generated/api.go", "package api\n")
@@ -99,6 +103,7 @@ func TestChangeScopeChangesNothingWhenAnEditFails(t *testing.T) {
 }
 
 func TestChangeScopeWritesTheBuiltInListBeforeTheFirstRule(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeScopeFile(t, root, "generated/api.go", "package api\n")
 
@@ -111,6 +116,7 @@ func TestChangeScopeWritesTheBuiltInListBeforeTheFirstRule(t *testing.T) {
 }
 
 func TestChangeScopeKeepsCommentsWhenItWritesTheBuiltInList(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeScopeFile(t, root, ".rhizome/ignore", "# Team rules go below.\n")
 	writeScopeFile(t, root, "generated/api.go", "package api\n")
@@ -125,6 +131,7 @@ func TestChangeScopeKeepsCommentsWhenItWritesTheBuiltInList(t *testing.T) {
 }
 
 func TestChangeScopeRefusesToShadowALegacyIgnoreFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeScopeFile(t, root, ".obsidianignore", "private/\n")
 	writeScopeFile(t, root, "generated/api.go", "package api\n")
@@ -135,6 +142,7 @@ func TestChangeScopeRefusesToShadowALegacyIgnoreFile(t *testing.T) {
 }
 
 func TestPlannedScopeMarksTheRulesAFirstRunWrites(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	scope, err := plannedScope(root, setup{skips: []skip{{path: "testdata/", reason: reasonFixtures}}})
 	require.NoError(t, err)

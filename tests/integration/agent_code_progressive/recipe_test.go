@@ -14,6 +14,7 @@ import (
 )
 
 func TestPersistentRecipeRunSelectsOnlyRecipeWithoutID(t *testing.T) {
+	t.Parallel()
 
 	node := nodePathOrSkip(t)
 	fixture := newProgressiveCodeFixture(t)

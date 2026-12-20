@@ -10,6 +10,7 @@ import (
 )
 
 func TestResolveTemplateSetExpandsRequiresAndDefaultAddons(t *testing.T) {
+	t.Parallel()
 	registry := map[string]starterTemplateMetadata{
 		templateCore:               {ID: templateCore},
 		templateActionItems:        {ID: templateActionItems, Requires: []string{templateCore}},
@@ -26,6 +27,7 @@ func TestResolveTemplateSetExpandsRequiresAndDefaultAddons(t *testing.T) {
 }
 
 func TestResolveTemplateSetComplexDomainImpliesSpecDriven(t *testing.T) {
+	t.Parallel()
 	registry := map[string]starterTemplateMetadata{
 		templateCore:               {ID: templateCore},
 		templateActionItems:        {ID: templateActionItems, Requires: []string{templateCore}},
@@ -41,6 +43,7 @@ func TestResolveTemplateSetComplexDomainImpliesSpecDriven(t *testing.T) {
 }
 
 func TestResolveTemplateSetExplicitSpecDrivenAndComplexDomainDedupes(t *testing.T) {
+	t.Parallel()
 	registry := map[string]starterTemplateMetadata{
 		templateCore:               {ID: templateCore},
 		templateAgenticEngineering: {ID: templateAgenticEngineering, Requires: []string{templateCore}},
@@ -56,6 +59,7 @@ func TestResolveTemplateSetExplicitSpecDrivenAndComplexDomainDedupes(t *testing.
 }
 
 func TestResolveTemplateSetAllowsDefaultAddonOptOut(t *testing.T) {
+	t.Parallel()
 	registry := map[string]starterTemplateMetadata{
 		templateCore:        {ID: templateCore},
 		templateActionItems: {ID: templateActionItems, Requires: []string{templateCore}},
@@ -69,6 +73,7 @@ func TestResolveTemplateSetAllowsDefaultAddonOptOut(t *testing.T) {
 }
 
 func TestResolveTemplateSetRejectsDisabledRequiredDependency(t *testing.T) {
+	t.Parallel()
 	registry := map[string]starterTemplateMetadata{
 		templateCore:               {ID: templateCore},
 		templateAgenticEngineering: {ID: templateAgenticEngineering, Requires: []string{templateCore}},
@@ -80,6 +85,7 @@ func TestResolveTemplateSetRejectsDisabledRequiredDependency(t *testing.T) {
 }
 
 func TestResolveTemplateSetRejectsEnabledAndDisabledAddon(t *testing.T) {
+	t.Parallel()
 	registry := map[string]starterTemplateMetadata{
 		templateCore:        {ID: templateCore},
 		templateActionItems: {ID: templateActionItems, Requires: []string{templateCore}},
@@ -94,6 +100,7 @@ func TestResolveTemplateSetRejectsEnabledAndDisabledAddon(t *testing.T) {
 }
 
 func TestResolveTemplateSetRejectsCycles(t *testing.T) {
+	t.Parallel()
 	registry := map[string]starterTemplateMetadata{
 		"a": {ID: "a", Requires: []string{"b"}},
 		"b": {ID: "b", Requires: []string{"a"}},
@@ -105,12 +112,14 @@ func TestResolveTemplateSetRejectsCycles(t *testing.T) {
 }
 
 func TestResolveTemplateSetRejectsUnknownTemplates(t *testing.T) {
+	t.Parallel()
 	_, err := resolveTemplateSet([]string{"missing"}, repoconfig.WorkflowTemplateAddons{}, map[string]starterTemplateMetadata{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unknown template")
 }
 
 func TestResolveManagedTemplateSetSkipsEjectedAdoptedStarter(t *testing.T) {
+	t.Parallel()
 	registry := starterManagementTestRegistry()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{templateAgenticEngineering},
@@ -129,6 +138,7 @@ func TestResolveManagedTemplateSetSkipsEjectedAdoptedStarter(t *testing.T) {
 }
 
 func TestResolveManagedTemplateSetRejectsEjectedRequiredDependency(t *testing.T) {
+	t.Parallel()
 	registry := starterManagementTestRegistry()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{templateAgenticEngineering},
@@ -143,6 +153,7 @@ func TestResolveManagedTemplateSetRejectsEjectedRequiredDependency(t *testing.T)
 }
 
 func TestPlanStarterEjectionEjectsDefaultAddonWithoutEjectingExplicitDependency(t *testing.T) {
+	t.Parallel()
 	registry := starterManagementTestRegistry()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{templateCore, templateAgenticEngineering},
@@ -160,6 +171,7 @@ func TestPlanStarterEjectionEjectsDefaultAddonWithoutEjectingExplicitDependency(
 }
 
 func TestPlanStarterEjectionBlocksWhenRequiredByManagedStarter(t *testing.T) {
+	t.Parallel()
 	registry := starterManagementTestRegistry()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{templateComplexDomain},
@@ -173,6 +185,7 @@ func TestPlanStarterEjectionBlocksWhenRequiredByManagedStarter(t *testing.T) {
 }
 
 func TestPlanStarterEjectionCascadeEjectsDependents(t *testing.T) {
+	t.Parallel()
 	registry := starterManagementTestRegistry()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{templateComplexDomain},
@@ -187,6 +200,7 @@ func TestPlanStarterEjectionCascadeEjectsDependents(t *testing.T) {
 }
 
 func TestPlanStarterEjectionBlocksCoreWhileSpecDrivenManaged(t *testing.T) {
+	t.Parallel()
 	registry := starterManagementTestRegistry()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{templateAgenticEngineering},
@@ -199,6 +213,7 @@ func TestPlanStarterEjectionBlocksCoreWhileSpecDrivenManaged(t *testing.T) {
 }
 
 func TestApplyStarterEjectionPlanPersistsOnlyManagementState(t *testing.T) {
+	t.Parallel()
 	cfg := repoconfig.LocalConfig{
 		WorkflowTemplates: []string{templateAgenticEngineering},
 	}
@@ -213,6 +228,7 @@ func TestApplyStarterEjectionPlanPersistsOnlyManagementState(t *testing.T) {
 }
 
 func TestScaffoldCreatesFreshStarterFilesWithoutAsking(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	report := applyScaffoldForTest(t, root, failUI{t})
@@ -223,6 +239,7 @@ func TestScaffoldCreatesFreshStarterFilesWithoutAsking(t *testing.T) {
 }
 
 func TestScaffoldAsksBeforeReplacingAStarterFileItNeverWrote(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	target := filepath.Join(root, ".rhizome", "modules", "agentic-engineering", "ontology", "spec-driven.graphql")
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))

@@ -38,6 +38,7 @@ func editingAgent() *fakeAgent {
 }
 
 func TestAutoRunCommitsWorkOnATaggedLocalBranch(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"tidy.yml": checkingTask})
 	commitFile(t, dir, "check.sh", checkScript, "add check")
@@ -96,6 +97,7 @@ func TestAutoRunCommitsWorkOnATaggedLocalBranch(t *testing.T) {
 }
 
 func TestRunWithoutChangesFinishesAndCleansUp(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	svc := newService(t, dir, &fakeAgent{}, "auto")
 	if _, err := svc.RunDue(context.Background()); err != nil {
@@ -114,6 +116,7 @@ func TestRunWithoutChangesFinishesAndCleansUp(t *testing.T) {
 }
 
 func TestNotifyModeSpendsNothingUntilRun(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	agent := editingAgent()
 	svc := newService(t, dir, agent, "")
@@ -131,6 +134,7 @@ func TestNotifyModeSpendsNothingUntilRun(t *testing.T) {
 }
 
 func TestRequestRunRunsATaskWithNoItemYet(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	agent := editingAgent()
 	svc := newService(t, dir, agent, "")
@@ -154,6 +158,7 @@ func TestRequestRunRunsATaskWithNoItemYet(t *testing.T) {
 }
 
 func TestStatusMarksTasksWithoutAPrompt(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{
 		"look.yml":  "name: Look\nevery: 1d\nprompt: Look around.\n",
 		"watch.yml": "name: Watch\nevery: 1d\ncheck:\n  command: [sh, -c, 'echo {}']\n",
@@ -172,6 +177,7 @@ func TestStatusMarksTasksWithoutAPrompt(t *testing.T) {
 }
 
 func TestModeOverridesAndPause(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	agent := &fakeAgent{}
 	svc := newService(t, dir, agent, "auto")
@@ -194,6 +200,7 @@ func TestModeOverridesAndPause(t *testing.T) {
 }
 
 func TestFailedCheckNeedsAttentionAndDoesNotRetry(t *testing.T) {
+	t.Parallel()
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"bad.yml": "name: Bad\nevery: 1d\ncheck:\n  command: [sh, -c, 'echo oops >&2; exit 3']\nprompt: x\n"})
 	svc := newService(t, dir, &fakeAgent{}, "auto")
@@ -211,6 +218,7 @@ func TestFailedCheckNeedsAttentionAndDoesNotRetry(t *testing.T) {
 }
 
 func TestConcurrentPassesRunATaskOnce(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	release := make(chan struct{})
 	started := make(chan struct{})
@@ -272,6 +280,7 @@ func TestTaggedMergeClosesTheItem(t *testing.T) {
 }
 
 func TestInterruptedRunNeedsAttention(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	svc := newService(t, dir, &fakeAgent{}, "auto")
 	ctx := context.Background()
@@ -292,6 +301,7 @@ func TestInterruptedRunNeedsAttention(t *testing.T) {
 }
 
 func TestUntrustedRepositoryRunsNothing(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\nprompt: Look around.\n"})
 	agent := &fakeAgent{}
 	svc := newService(t, dir, agent, "auto")

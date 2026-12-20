@@ -15,6 +15,7 @@ import (
 // The kb add-on installs its weekly area task as a team module task whose
 // free check is areas.mjs, landing only area notes (SPEC-0145 US5).
 func TestKbInstallsTheAreasTask(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
 	_, err := runInit(t, RunOptions{Dir: root, AddAddon: "kb"})

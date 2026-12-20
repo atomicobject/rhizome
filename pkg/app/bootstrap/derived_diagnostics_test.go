@@ -25,6 +25,7 @@ import (
 )
 
 func TestDerivedDiagnosticsRetainComputationAndPublicationOutcomes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -116,6 +117,7 @@ func TestDerivedDiagnosticsRetainComputationAndPublicationOutcomes(t *testing.T)
 }
 
 func TestPhysicalEmbeddingDiagnosticsRetainRealSharedHTTPRetriesAfterDrain(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	var stderr bytes.Buffer
 	recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: &stderr})
@@ -193,6 +195,7 @@ func derivedCounterTotal(snapshot indexingperf.Snapshot, name string) int64 {
 }
 
 func TestDerivedDiagnosticsRetainExplicitPreemptionCause(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	t.Cleanup(func() { require.NoError(t, store.Close()) })

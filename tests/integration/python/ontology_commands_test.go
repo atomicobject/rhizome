@@ -216,6 +216,10 @@ func runOntologyCLI(t *testing.T, dir string, args ...string) (string, string, e
 func cliPath(t *testing.T) string {
 	t.Helper()
 	cliBuildOnce.Do(func() {
+		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
+			cliBinary = prebuilt
+			return
+		}
 		tmpDir, err := os.MkdirTemp("", "rzm-integration-*")
 		if err != nil {
 			cliBuildErr = err

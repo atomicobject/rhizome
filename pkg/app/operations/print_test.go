@@ -12,6 +12,7 @@ import (
 )
 
 func TestPrintNote(t *testing.T) {
+	t.Parallel()
 	vaultDef := obsidian.VaultDefinition{Name: "myVault", Path: "/test/vault"}
 
 	t.Run("Successful print note", func(t *testing.T) {

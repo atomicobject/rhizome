@@ -7,6 +7,7 @@ import (
 )
 
 func TestCanonicalInputExpressionNormalizesCommutativeOrderAndWhitespace(t *testing.T) {
+	t.Parallel()
 	_, left, err := ParseInputsWithExpression([]string{"tag:foo", "AND", "find:bar"})
 	require.NoError(t, err)
 	_, right, err := ParseInputsWithExpression([]string{"find:bar", "AND", "tag:foo"})
@@ -19,6 +20,7 @@ func TestCanonicalInputExpressionNormalizesCommutativeOrderAndWhitespace(t *test
 }
 
 func TestParseSearchQueryWithExpressionHoistsBareTextIntoFindAndAndsClauses(t *testing.T) {
+	t.Parallel()
 	inputs, expr, err := ParseSearchQueryWithExpression("foo bar tag:xyz")
 	require.NoError(t, err)
 	require.Len(t, inputs, 2)
@@ -41,6 +43,7 @@ func TestParseSearchQueryWithExpressionHoistsBareTextIntoFindAndAndsClauses(t *t
 }
 
 func TestParseSearchQueryWithExpressionSupportsBooleanOperatorsAndParens(t *testing.T) {
+	t.Parallel()
 	inputs, expr, err := ParseSearchQueryWithExpression(`(foo OR bar) AND NOT tag:xyz`)
 	require.NoError(t, err)
 	require.Len(t, inputs, 3)
@@ -58,6 +61,7 @@ func TestParseSearchQueryWithExpressionSupportsBooleanOperatorsAndParens(t *test
 }
 
 func TestParseSearchQueryWithExpressionKeepsStructuredFiltersSeparateFromBarePhrases(t *testing.T) {
+	t.Parallel()
 	inputs, expr, err := ParseSearchQueryWithExpression(`plan spec:specs/100-demo/spec.md`)
 	require.NoError(t, err)
 	require.Len(t, inputs, 2)

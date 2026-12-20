@@ -14,6 +14,7 @@ import (
 )
 
 func TestWatcherStructuralFailuresBackOffAndNewInputResetsDelay(t *testing.T) {
+	t.Parallel()
 	for _, resync := range []bool{false, true} {
 		name := "file-event"
 		if resync {

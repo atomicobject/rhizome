@@ -17,6 +17,7 @@ import (
 )
 
 func TestPreserveAdoptedIdentifierStrategiesRequiresSeparateMigrationAuthority(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`
 type EffortNote {
   id: String! @field(source: "id") @identifier(preferred: true, prefix: "EFF")
@@ -46,6 +47,7 @@ type ExplicitNote {
 }
 
 func TestPreserveAdoptedIdentifierStrategiesPreservesPreferredSelector(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`type EffortNote { id: String! @identifier(preferred: true, prefix: "EFF") }`)
 	upstream := []byte(`type EffortNote { id: String! @identifier(preferred: false, strategy: DATETIME, prefix: "EFF") }`)
 
@@ -57,6 +59,7 @@ func TestPreserveAdoptedIdentifierStrategiesPreservesPreferredSelector(t *testin
 }
 
 func TestPreserveAdoptedIdentifierStrategiesIgnoresNonPreferredNamespaces(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`
 type EffortNote { id: String! @identifier(preferred: true, strategy: SEQUENTIAL, prefix: "EFF") }
 type LegacyNote { id: String! @identifier(preferred: false, strategy: DATETIME, prefix: "EFF") }
@@ -73,6 +76,7 @@ type LegacyNote { id: String! @identifier(preferred: false, strategy: DATETIME, 
 }
 
 func TestPreserveAdoptedIdentifierStrategiesPreservesCoherentSequentialContract(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`
 type EffortNote {
   id: String! @identifier(preferred: true, strategy: SEQUENTIAL, prefix: "OLD", separator: "_", pad: 6)
@@ -104,6 +108,7 @@ type EffortNote {
 }
 
 func TestPreserveAdoptedIdentifierStrategiesPreservesDatetimeWithoutSequentialPad(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`
 type EffortNote {
   id: String! @identifier(preferred: true, strategy: DATETIME, prefix: "EFF", separator: ":")
@@ -123,6 +128,7 @@ type EffortNote {
 }
 
 func TestPreserveAdoptedIdentifierStrategiesSupportsTypeExtensions(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`
 type EffortNote { summary: String }
 extend type EffortNote {
@@ -143,6 +149,7 @@ extend type EffortNote {
 }
 
 func TestPreserveAdoptedIdentifierStrategiesFailsClosedOnUnsafeRefresh(t *testing.T) {
+	t.Parallel()
 	existing := []byte(`type EffortNote { id: String! @identifier(preferred: true, prefix: "EFF") }`)
 
 	t.Run("missing matching directive", func(t *testing.T) {
@@ -178,6 +185,7 @@ type NewEffortNote {
 }
 
 func TestPreserveAdoptedIdentifierStrategiesLeavesUnchangedContractsAlone(t *testing.T) {
+	t.Parallel()
 	content := []byte(`type EffortNote { id: String! @identifier(strategy: SEQUENTIAL, prefix: "EFF") }`)
 
 	got, preserved, err := preserveAdoptedIdentifierStrategies(content, content)
@@ -187,6 +195,7 @@ func TestPreserveAdoptedIdentifierStrategiesLeavesUnchangedContractsAlone(t *tes
 }
 
 func TestPreserveAdoptedIdentifierStrategiesRejectsMalformedSchema(t *testing.T) {
+	t.Parallel()
 	_, _, err := preserveAdoptedIdentifierStrategies(
 		[]byte(`type EffortNote { id: String! @identifier(prefix: "EFF") }`),
 		[]byte(`type EffortNote { id: String! @identifier(`),
@@ -206,6 +215,7 @@ func applyScaffoldForTest(t *testing.T, root string, ui ownershipUI) syncReport 
 }
 
 func TestScaffoldUpdatePreservesAdoptedIdentifierStrategy(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// An unedited installation predates the shared interface and workspace type.
 	installedStrategy := "SEQUENTIAL"
@@ -244,6 +254,7 @@ func TestScaffoldUpdatePreservesAdoptedIdentifierStrategy(t *testing.T) {
 }
 
 func TestIdentifierMigrationDoesNotCountAsAnOntologyEdit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	shipped := specDrivenOntologyTemplate(t)
 	migrated := bytes.ReplaceAll(
@@ -272,6 +283,7 @@ func TestIdentifierMigrationDoesNotCountAsAnOntologyEdit(t *testing.T) {
 }
 
 func TestEditedOntologyIsKeptWithoutADecision(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installed := append(specDrivenOntologyTemplate(t), []byte("\n# team addition\n")...)
 	rel := ".rhizome/modules/agentic-engineering/ontology/spec-driven.graphql"
@@ -299,6 +311,7 @@ func specDrivenOntologyTemplate(t *testing.T) []byte {
 }
 
 func TestPreserveNewInterfaceSiblingIdentifierContract(t *testing.T) {
+	t.Parallel()
 	upstream := []byte(`
  interface Effort { id: String! }
  type EffortNote implements Effort { id: String! @identifier(preferred: true, strategy: DATETIME, prefix: "EFF") }
@@ -356,6 +369,7 @@ func (historicalEffortIdentifierStore) CurrentNotePropertyValues(_ context.Conte
 }
 
 func TestPreserveNewInterfaceSiblingIdentifierContractAcrossExtensions(t *testing.T) {
+	t.Parallel()
 	for _, declarations := range []string{
 		`type EffortNote implements Effort { title: String! }
 		 extend type EffortNote { id: String! %s }`,
@@ -384,6 +398,7 @@ func TestPreserveNewInterfaceSiblingIdentifierContractAcrossExtensions(t *testin
 }
 
 func TestPreserveNewSiblingRequiresInterfaceIdentifierField(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		declaration string

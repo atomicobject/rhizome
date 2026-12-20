@@ -149,6 +149,9 @@ type indexInvocationOptions struct {
 	indexScopeRemove    []string
 	indexScopeInclude   []string
 	newWorktreeRunIndex func(*cobra.Command, string, obsidian.VaultDefinition) error
+	// stopGrace bounds waits on the runtime's exit or cancellation; zero
+	// means appruntime.StopGrace. Tests shorten it.
+	stopGrace time.Duration
 }
 
 type vaultInvocationOptions struct {
