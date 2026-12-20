@@ -288,10 +288,6 @@ func newLoadersWithSharedPaths(deps Deps, schema *ontoschema.Schema, sharedPaths
 	return newLoadersWithVaultPaths(deps, schema, vaultPaths, sharedPaths), nil
 }
 
-func (l *loaders) noteByPath(ctx context.Context, notePath string) (*noteRecord, error) {
-	return l.noteByPathWithFields(ctx, notePath, nil)
-}
-
 func (l *loaders) noteByPathWithFields(ctx context.Context, notePath string, fields *noderead.NoteHydrateFields) (*noteRecord, error) {
 	records, err := l.recordsForPathsWithFields(ctx, []string{notePath}, fields)
 	if err != nil || len(records) == 0 {
