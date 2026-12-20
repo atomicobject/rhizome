@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-19
+last-verified: 2026-12-20
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -46,6 +46,7 @@ code-anchors:
 
 - Typed node and relation reads use request-scoped `noderead` services. GraphQL uses the shared application query engine and recipe registry. Use bounded count and summary reads. Collection headers and configured field metadata request `?notes=none` through `useOntologyTypeMetadataQuery`. Overview needs full notes for statistics. Both staged query keys share the `queryKeys.ontology.type` invalidation prefix.
 - Ontology summary HTTP reads (`/api/v1/ontology/summary`, `/api/v1/ontology/types`, and `/api/v1/display-groups`) reuse current summaries through the shared `readCache` (`ontology_summary_read_cache.go`) keyed on `IndexGeneration`, full `schemaHash`, and the active store handle, after checking `IndexReady()` and aligned metadata/schema readiness (`Store.OntologySummarySnapshotReady`). Rebuilding, error, schema-less, query-schema-failed, write-open, or unaligned/unstable responses bypass the cache and are never stored.
+- Ontology type lists (`/api/v1/ontology/types/{t}`) hydrate rows without note properties, fully hydrating only rows whose identity status has no indexed or projected value. They read every requested assessment row in one batch, as before, but while materialized flags are current they decode `assessment_json` only for rows whose stored `has_issues` is set and those notes' fix targets (decoded from the same read when listed), so a corrupt row on another healthy note does not fail the list; publication evidence already rejects flag and JSON disagreement. Stale or unready materialization decodes every requested row.
 - Readiness follows the selected provider and complete publication proof. Raw-only exact reads may use their admitted immutable provider-current fact bundle. Broad, fragmented, workspace, relation, and semantic reads wait for their required publication. Old ready flags alone do not certify current data.
 - Server construction validates and retains the explicit metadata runtime. Every read scope receives that runtime so root capabilities follow the provider, including non-Markdown formats. Missing dependencies produce structured errors or retryable readiness responses.
 - The legacy node snapshot cache parses Markdown. Registered non-Markdown sources bypass it through the provider-aware read scope, including workspaces returned by a metadata commit; their format, title, and source revision must agree.
