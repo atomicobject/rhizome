@@ -186,8 +186,9 @@ func TestOntologyReadinessCheckpointDirectSQLMutationInvalidatesAll60Triggers(t 
 func TestCheckpointActiveOnlyHelpersNeverPromoteLiveReadiness(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
-		name string
-		call func(s *Store) error
+		name       string
+		call       func(s *Store) error
+		keepsProof bool
 	}{
 		{
 			name: "UpsertNotesWithCleanupBatch",
@@ -211,6 +212,7 @@ func TestCheckpointActiveOnlyHelpersNeverPromoteLiveReadiness(t *testing.T) {
 			call: func(s *Store) error {
 				return s.StampNoteIndexerVersion(ctx, []string{"note.md"}, "v-stamped")
 			},
+			keepsProof: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -218,20 +220,18 @@ func TestCheckpointActiveOnlyHelpersNeverPromoteLiveReadiness(t *testing.T) {
 			require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
 			requireReadiness(t, store, true)
 
-			// Standalone call from live readiness must invalidate readiness and
-			// must NOT synthesize an active checkpoint.
 			require.NoError(t, tc.call(store))
-			requireReadiness(t, store, false)
-			cp, err := store.GetOntologyReadinessCheckpoint(ctx, "provider-witness-v1")
-			require.NoError(t, err)
-			require.False(t, cp.Valid, "standalone helper must never promote live readiness into a checkpoint")
+			requireReadiness(t, store, tc.keepsProof)
+			// GetOntologyReadinessCheckpoint also accepts a live proof.
+			// Check the stored row to detect an unintended promotion.
+			requireNoCheckpointRow(t, store)
 
 			// Re-establish readiness, then start a tracked scoped transition
 			// that creates an active checkpoint; helper must preserve it and
 			// record its touched path in pending.
 			store2, delta2 := readinessFixture(t)
 			require.NoError(t, store2.ApplyOntologyDelta(ctx, delta2))
-			_, err = store2.ApplyOwnershipTransitions(ctx, []OwnershipTransition{{
+			_, err := store2.ApplyOwnershipTransitions(ctx, []OwnershipTransition{{
 				Path:   "note.md",
 				Target: OwnershipTargetNote,
 				Note: &NoteSourceState{
@@ -256,6 +256,50 @@ func TestCheckpointActiveOnlyHelpersNeverPromoteLiveReadiness(t *testing.T) {
 			require.True(t, cpAfter.Valid, "active checkpoint must survive in-flight structural helper")
 		})
 	}
+}
+
+// A live runtime stamps indexer_version and replays anchor metadata after it
+// has published a note edit, and may do so after it told a reader the
+// projection is current. Those writes change no ontology input, so they must
+// keep the proof; any write that does change an input still clears it.
+func TestCodeAnchorNoteBookkeepingKeepsLiveReadiness(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, delta := readinessFixture(t)
+	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
+	requireReadiness(t, store, true)
+
+	var hash, version string
+	var mtime int64
+	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT content_hash, indexer_version, mtime FROM notes WHERE path = 'note.md'`).Scan(&hash, &version, &mtime))
+	require.NotEqual(t, codeanchor.NoteIndexerVersion, version, "the stamp must change the row")
+
+	require.NoError(t, store.StampNoteIndexerVersion(ctx, []string{"note.md"}, codeanchor.NoteIndexerVersion))
+	requireReadiness(t, store, true)
+	// Already stamped: nothing to write, nothing to restore.
+	require.NoError(t, store.StampNoteIndexerVersion(ctx, []string{"note.md"}, codeanchor.NoteIndexerVersion))
+	requireReadiness(t, store, true)
+	require.NoError(t, store.UpsertNoteMetadataBatch(ctx, map[string]codeanchor.NoteIndexMeta{
+		"note.md": {ContentHash: hash, IndexerVersion: codeanchor.NoteIndexerVersion, Mtime: mtime},
+	}))
+	requireReadiness(t, store, true)
+	requireNoCheckpointRow(t, store)
+
+	// A same-size rewrite in the same second differs only by content hash.
+	require.NoError(t, store.UpsertNoteMetadataBatch(ctx, map[string]codeanchor.NoteIndexMeta{
+		"note.md": {ContentHash: hash + "-rewritten", IndexerVersion: codeanchor.NoteIndexerVersion, Mtime: mtime},
+	}))
+	requireReadiness(t, store, false)
+	require.NoError(t, store.StampNoteIndexerVersion(ctx, []string{"note.md"}, "v-next"))
+	requireReadiness(t, store, false)
+	requireNoCheckpointRow(t, store)
+}
+
+func requireNoCheckpointRow(t *testing.T, store *Store) {
+	t.Helper()
+	var rows int
+	require.NoError(t, store.db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM ontology_readiness_checkpoint`).Scan(&rows))
+	require.Zero(t, rows, "keeping a live proof must not promote it into a checkpoint")
 }
 
 func TestApplyOntologyDeltaScopedValidationGuardsAndFallback(t *testing.T) {

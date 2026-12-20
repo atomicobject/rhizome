@@ -106,6 +106,10 @@ func (s *Store) UpsertNoteMetadataBatch(ctx context.Context, metadata map[string
 				content_hash=excluded.content_hash,
 				indexer_version=excluded.indexer_version,
 				mtime=excluded.mtime
+			-- An unchanged row must not fire the triggers that clear ontology readiness.
+			WHERE notes.content_hash IS NOT excluded.content_hash
+				OR notes.indexer_version IS NOT excluded.indexer_version
+				OR notes.mtime IS NOT excluded.mtime
 		`)
 		if err != nil {
 			return err

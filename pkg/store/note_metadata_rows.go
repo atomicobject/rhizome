@@ -237,6 +237,13 @@ func (s *Store) StampNoteIndexerVersion(ctx context.Context, paths []string, ver
 				return err
 			}
 		}
+		// The notes trigger clears readiness even for a version-only stamp.
+		// Restore the matching proof before commit so readers see no gap.
+		proof, provider, err := currentTouchReadiness(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var stamped int64
 		const batchSize = 400
 		for start := 0; start < len(paths); start += batchSize {
 			end := min(start+batchSize, len(paths))
@@ -248,15 +255,26 @@ func (s *Store) StampNoteIndexerVersion(ctx context.Context, paths []string, ver
 				args = append(args, p)
 			}
 			args = append(args, version)
-			if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+			result, err := tx.ExecContext(ctx, fmt.Sprintf(
 				`UPDATE notes SET indexer_version = ? WHERE path IN (%s) AND indexer_version <> ?`,
 				holders,
-			), args...); err != nil {
+			), args...)
+			if err != nil {
+				return err
+			}
+			affected, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			stamped += affected
+		}
+		if cp.Valid {
+			if err := writeOntologyReadinessCheckpointTx(ctx, tx, cp); err != nil {
 				return err
 			}
 		}
-		if cp.Valid {
-			return writeOntologyReadinessCheckpointTx(ctx, tx, cp)
+		if proof.Ready && stamped > 0 {
+			return writeOntologyReadinessTx(ctx, tx, proof, provider, false)
 		}
 		return nil
 	})

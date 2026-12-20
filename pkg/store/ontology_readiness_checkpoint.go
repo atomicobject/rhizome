@@ -130,11 +130,8 @@ func captureReadinessCheckpointTx(ctx context.Context, tx *sql.Tx) (OntologyRead
 	return captureActiveCheckpointOnlyTx(ctx, tx, generation)
 }
 
-// captureActiveCheckpointOnlyTx reads an already-active checkpoint without
-// promoting a live ontology_readiness row. Helper writers inside structural
-// publication (UpsertNotesWithCleanupBatch, UpsertNoteMetadataBatch,
-// StampNoteIndexerVersion) use this so standalone calls still invalidate live
-// readiness while an in-flight Publish keeps its tracked checkpoint intact.
+// Structural helpers may extend an in-flight checkpoint, but must never
+// create one from live readiness. Version stamps preserve a live proof separately.
 func captureActiveCheckpointOnlyTx(ctx context.Context, tx *sql.Tx, generation int64) (OntologyReadinessCheckpoint, error) {
 	if generation < 0 {
 		var err error
