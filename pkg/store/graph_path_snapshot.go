@@ -319,11 +319,11 @@ func (snap *GraphPathSnapshot) GraphPathEndpointAliases(ctx context.Context) ([]
 		addAlias(n.path, n.id)
 		addAlias(n.sourceLocator, n.id)
 	}
-	// If a later node's authored alias shadowed another node's canonical ID (e.g.
-	// a note literally named "code:pkg/a.md"), fall back so edge-level canonical
+	// If an authored alias shadowed any node's canonical ID (e.g. a literal note
+	// named "code:pkg/a.md" or "note:a.md"), fall back so edge-level canonical
 	// overrides in PathInputsFromFacts match exactly.
 	for _, n := range ordered {
-		if !n.isNote && canonical[n.id] != n.id {
+		if mapped, ok := canonical[n.id]; ok && mapped != n.id {
 			return nil, nil, true, nil
 		}
 	}

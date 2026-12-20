@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -293,15 +295,16 @@ func TestGraphPathParity_CodeCallEndpointOverlapAndCustomNoteLocator(t *testing.
 	assertGraphPathParity(t, ctx, store, vaultDef, "code:dual/file.md", "docs/real.md", 4)
 	assertGraphPathParity(t, ctx, store, vaultDef, "custom-locator", "dual/file.md", 4)
 
-	// A note literally named "code:pkg/a.md" colliding with a connected code endpoint
-	// falls back cleanly so edge-level canonical overrides match PathInputsFromFacts.
+	// Notes literally named "code:pkg/a.md" or "note:docs/real.md" colliding with
+	// connected canonical endpoints fall back cleanly to match PathInputsFromFacts.
 	_, err = db.ExecContext(ctx, `INSERT INTO files(path, lang, mtime, hash) VALUES ('pkg/a.md', 'md', 1, 'h')`)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO doc_links(src_type, src_path, src_id, dst_kind, dst_id, dst_path, updated_at) VALUES ('code', 'pkg/a.md', 's1', 'note', 'n1', 'docs/real.md', 1)`)
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at, ord) VALUES ('s-code-col', 'code:pkg/a.md', 'Collision', 1, 0, 1, 'x', 'h', 1, 0)`)
+	_, err = db.ExecContext(ctx, `INSERT INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at, ord) VALUES ('s-code-col', 'code:pkg/a.md', 'Collision', 1, 0, 1, 'x', 'h', 1, 0), ('s-note-col', 'note:docs/real.md', 'NoteCollision', 1, 0, 1, 'x', 'h', 1, 0)`)
 	require.NoError(t, err)
 	assertGraphPathParity(t, ctx, store, vaultDef, "code:pkg/a.md", "docs/real.md", 4)
+	assertGraphPathParity(t, ctx, store, vaultDef, "note:docs/real.md", "dual/file.md", 4)
 }
 
 func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
@@ -366,17 +369,21 @@ func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
 			writes.Add(1)
 		}
 	}()
-	t.Cleanup(func() {
-		close(stop)
-		wg.Wait()
-	})
+	var stopOnce sync.Once
+	stopWriter := func() {
+		stopOnce.Do(func() {
+			close(stop)
+			wg.Wait()
+		})
+	}
+	t.Cleanup(stopWriter)
 
 	var sawA, sawB bool
-	for i := 0; i < 40 || (i < 200 && (!sawA || !sawB)); i++ {
-		select {
-		case writeErr := <-errCh:
-			require.NoError(t, writeErr)
-		default:
+	deadline := time.Now().Add(5 * time.Second)
+	for i := 0; i < 40 || (!sawA || !sawB) && time.Now().Before(deadline); i++ {
+		if i >= 40 {
+			runtime.Gosched()
+			time.Sleep(time.Millisecond)
 		}
 		resp, callErr := tool(ctx, mcp.CallToolRequest{
 			Params: mcp.CallToolParams{
@@ -401,10 +408,12 @@ func TestGraphPathTool_ConcurrentSnapshotConsistency(t *testing.T) {
 			t.Fatalf("must observe one consistent state, got intermediates %v", mids)
 		}
 	}
-	require.Greater(t, writes.Load(), int64(0), "concurrent writer must commit mutations during reads")
+	stopWriter()
 	select {
 	case writeErr := <-errCh:
 		require.NoError(t, writeErr)
 	default:
 	}
+	require.Greater(t, writes.Load(), int64(0), "concurrent writer must commit mutations during reads")
+	require.True(t, sawA && sawB, "must observe both committed graph states (sawA=%v sawB=%v)", sawA, sawB)
 }
