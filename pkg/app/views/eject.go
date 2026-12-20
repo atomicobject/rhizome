@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -86,7 +87,11 @@ func (s *Service) Eject(_ context.Context, id string) (EjectResult, error) {
 		return EjectResult{}, err
 	}
 	defer root.Close()
-	if hasEnclosingExperience(root, folder) {
+	enclosing, err := hasEnclosingExperience(root, folder)
+	if err != nil {
+		return EjectResult{}, err
+	}
+	if enclosing {
 		files = slices.DeleteFunc(files, func(rel string) bool {
 			return path.Base(rel) == viewconfig.ExperienceFile
 		})
@@ -117,13 +122,14 @@ func (s *Service) Eject(_ context.Context, id string) (EjectResult, error) {
 }
 
 // hasEnclosingExperience reports whether an ancestor directory inside root
-// already declares an experience.yml. Skipping a bundled experience.yml when
-// ejecting underneath it preserves the repository's outer experience and
-// avoids a nested_experience validation issue.
-func hasEnclosingExperience(root *os.Root, folder string) bool {
+// already declares a readable experience.yml. Skipping a bundled experience.yml
+// when ejecting underneath it preserves the repository's outer experience and
+// avoids a nested_experience validation issue. An unreadable enclosing manifest
+// returns an error instead of silently dropping the bundled manifest.
+func hasEnclosingExperience(root *os.Root, folder string) (bool, error) {
 	dir := path.Clean(folder)
 	if dir == "." || dir == "" {
-		return false
+		return false, nil
 	}
 	for {
 		parent := path.Dir(dir)
@@ -131,11 +137,24 @@ func hasEnclosingExperience(root *os.Root, folder string) bool {
 		if parent != "." {
 			candidate = path.Join(parent, viewconfig.ExperienceFile)
 		}
-		if info, err := root.Stat(filepath.FromSlash(candidate)); err == nil && !info.IsDir() {
-			return true
+		info, err := root.Stat(filepath.FromSlash(candidate))
+		if err == nil && !info.IsDir() {
+			file, openErr := root.Open(filepath.FromSlash(candidate))
+			if openErr != nil {
+				return false, fmt.Errorf("read enclosing %s: %w", vaultViewPath(candidate), openErr)
+			}
+			_, readErr := io.Copy(io.Discard, file)
+			_ = file.Close()
+			if readErr != nil {
+				return false, fmt.Errorf("read enclosing %s: %w", vaultViewPath(candidate), readErr)
+			}
+			return true, nil
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, fmt.Errorf("inspect enclosing %s: %w", vaultViewPath(candidate), err)
 		}
 		if parent == "." {
-			return false
+			return false, nil
 		}
 		dir = parent
 	}
