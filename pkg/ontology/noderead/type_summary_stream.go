@@ -1,10 +1,121 @@
 package noderead
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
+
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 )
+
+// summarizeTypesLocked counts and previews types from one indexed snapshot.
+// It ranks in SQL unless scope reads may override indexed titles or flags,
+// every type is small, or SQL keys disagree with list items; then it streams.
+func (s *Scope) summarizeTypesLocked(ctx context.Context, accepted map[string][]string, limit int, results map[string]ontology.TypeListResult) (bool, error) {
+	if len(s.flagKnown) == 0 && len(s.noteRowKnown) == 0 {
+		usable, ranked, err := s.boundTypeSummariesLocked(ctx, accepted, limit, results)
+		if err != nil || !usable || ranked {
+			return usable, err
+		}
+	}
+	return s.streamTypeSummariesLocked(ctx, accepted, limit, results)
+}
+
+// summaryOrder is the stream's encounter order. Its first row wins both
+// identity dedupe and ties on the public sort keys.
+func summaryOrder(a, b readmodel.SummaryRow) int {
+	return cmp.Or(strings.Compare(a.Node.TypeName, b.Node.TypeName), strings.Compare(a.Node.NotePath, b.Node.NotePath),
+		strings.Compare(a.Node.NodeKind, b.Node.NodeKind), strings.Compare(a.Node.NodeID, b.Node.NodeID))
+}
+
+func (s *Scope) boundTypeSummariesLocked(ctx context.Context, accepted map[string][]string, limit int, results map[string]ontology.TypeListResult) (usable, ranked bool, err error) {
+	read, usable, err := s.service.Store.OntologySummaryRead(ctx, accepted, ontology.OntologyMaterializationVersion, limit)
+	if err != nil || !usable || read.Unranked {
+		return usable, false, err
+	}
+	type entry struct {
+		row           readmodel.SummaryRow
+		item          ontology.NodeListItem
+		ref, identity string
+	}
+	previews := make(map[string][]entry, len(read.Previews))
+	for typeName, candidates := range read.Previews {
+		for _, candidate := range candidates {
+			item := s.summaryListItem(candidate.SummaryRow)
+			if item.Title != candidate.SortTitle || item.Ref.String() != candidate.SortRef {
+				return true, false, nil
+			}
+			previews[typeName] = append(previews[typeName], entry{row: candidate.SummaryRow, item: item, ref: candidate.SortRef})
+		}
+	}
+	shared := make([]entry, 0, len(read.Shared))
+	for _, row := range read.Shared {
+		item := s.summaryListItem(row)
+		shared = append(shared, entry{row: row, item: item, ref: item.Ref.String(), identity: RefIdentityKey(item.Ref)})
+	}
+	slices.SortFunc(shared, func(a, b entry) int { return summaryOrder(a.row, b.row) })
+	for name, types := range accepted {
+		result := results[name]
+		inName := make(map[string]bool, len(types))
+		for _, typeName := range types {
+			if !inName[typeName] {
+				inName[typeName] = true
+				result.Count += read.TypeRows[typeName]
+			}
+		}
+		result.IssueCount = read.IssueHosts[name]
+		var entries []entry
+		seen := map[string]bool{}
+		for _, e := range shared {
+			if !inName[e.row.Node.TypeName] {
+				continue
+			}
+			if seen[e.identity] {
+				result.Count--
+				continue
+			}
+			seen[e.identity] = true
+			entries = append(entries, e)
+		}
+		if limit > 0 {
+			for typeName := range inName {
+				entries = append(entries, previews[typeName]...)
+			}
+			// sortNodeListItems over encounter order, as the stream keeps its
+			// first row on ties; encounter keys are unique, so one sort suffices.
+			slices.SortFunc(entries, func(a, b entry) int {
+				return cmp.Or(strings.Compare(a.item.Title, b.item.Title), strings.Compare(a.ref, b.ref), summaryOrder(a.row, b.row))
+			})
+			for _, e := range entries[:min(limit, len(entries))] {
+				result.Items = append(result.Items, e.item)
+			}
+		}
+		results[name] = result
+	}
+	return true, true, nil
+}
+
+// summaryListItem renders a summary row as its type listing item, preferring
+// issue flags and note metadata this scope already loaded.
+func (s *Scope) summaryListItem(row readmodel.SummaryRow) ontology.NodeListItem {
+	n := row.Node
+	issue := row.HasIssues
+	if s.flagKnown[n.NotePath] {
+		issue = s.issueByPath[n.NotePath]
+	}
+	if n.NodeKind == string(ontology.NodeKindNote) {
+		title, mtime := row.MetadataTitle, row.MetadataMtime
+		if s.noteRowKnown[n.NotePath] {
+			title, mtime = s.noteRowByPath[n.NotePath].Title, s.noteRowByPath[n.NotePath].Mtime
+		}
+		return ontology.NodeListItem{Ref: ontology.NodeRef{NotePath: n.NotePath, Kind: ontology.NodeKindNote}, Title: firstNonEmptyString(title, n.NotePath),
+			ResolvedType: n.TypeName, NotePath: n.NotePath, UpdatedAt: mtime, HasIssues: issue}
+	}
+	return ontology.NodeListItem{Ref: nodeRefFromCatalogRow(n), Title: firstNonEmptyString(n.DisplayLabel, n.Title, n.SourceLocator, n.NotePath),
+		ResolvedType: n.TypeName, NotePath: n.NotePath, UpdatedAt: n.UpdatedAt, HasIssues: issue}
+}
 
 func (s *Scope) streamTypeSummariesLocked(ctx context.Context, accepted map[string][]string, limit int, results map[string]ontology.TypeListResult) (bool, error) {
 	byType := map[string][]string{}
@@ -25,33 +136,19 @@ func (s *Scope) streamTypeSummariesLocked(ctx context.Context, accepted map[stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		n := row.Node
-		issue := row.HasIssues
-		if s.flagKnown[n.NotePath] {
-			issue = s.issueByPath[n.NotePath]
-		}
-		item := ontology.NodeListItem{Ref: nodeRefFromCatalogRow(n), Title: firstNonEmptyString(n.DisplayLabel, n.Title, n.SourceLocator, n.NotePath),
-			ResolvedType: n.TypeName, NotePath: n.NotePath, UpdatedAt: n.UpdatedAt, HasIssues: issue}
-		if n.NodeKind == string(ontology.NodeKindNote) {
-			title, mtime := row.MetadataTitle, row.MetadataMtime
-			if s.noteRowKnown[n.NotePath] {
-				title, mtime = s.noteRowByPath[n.NotePath].Title, s.noteRowByPath[n.NotePath].Mtime
-			}
-			item.Ref = ontology.NodeRef{NotePath: n.NotePath, Kind: ontology.NodeKindNote}
-			item.Title = firstNonEmptyString(title, n.NotePath)
-			item.UpdatedAt = mtime
-		}
+		item := s.summaryListItem(row)
+		issue := item.HasIssues
 		key := RefIdentityKey(item.Ref)
-		for _, name := range byType[n.TypeName] {
+		for _, name := range byType[row.Node.TypeName] {
 			if seen[name][key] {
 				continue
 			}
 			seen[name][key] = true
 			result := results[name]
 			result.Count++
-			if issue && !issueHosts[name][n.NotePath] {
+			if issue && !issueHosts[name][item.NotePath] {
 				result.IssueCount++
-				issueHosts[name][n.NotePath] = true
+				issueHosts[name][item.NotePath] = true
 			}
 			if limit > 0 {
 				// Keep the stable first winner when both public sort keys tie.

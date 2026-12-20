@@ -5,6 +5,7 @@
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
 
 - Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters and sorting cover every match. Choose **Show all** before using browser Find or printing with every citation. AO KB opens keyed model records directly.
+- The ontology overview and atlas load faster in large vaults. Type counts and examples come from bounded index reads instead of reading every node.
 - Large vaults open faster after indexing. Attachment changes skip unrelated note metadata, unchanged scans skip link restoration, and timestamp-only edits reuse verified ontology results. Collection headers load counts without fetching every note. Repeated reads reuse the current ontology summary, and filtered queries load fewer records before sorting and paging.
 - Rhizome Cloud operators can choose Google Workspace SAML for sign-in. Existing deployments keep OpenID Connect by default.
 
