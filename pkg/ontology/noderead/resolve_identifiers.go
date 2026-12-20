@@ -79,18 +79,19 @@ func (s *Scope) prefetchPreferredIdentifiers(ctx context.Context, rawValues []st
 	for start := 0; start < len(missing); start += chunkSize {
 		end := min(start+chunkSize, len(missing))
 		chunk := missing[start:end]
-		chunkSet := make(map[string]bool, len(chunk))
-		for _, v := range chunk {
-			chunkSet[v] = true
-		}
 		refsByValue := make(map[string][]ontology.NodeRef)
 		seenRefByValue := make(map[string]map[string]bool)
 		chunkSaturated := false
 		rowLimit := min(len(chunk)*2+1, 256)
 		for _, pt := range preferredTypes {
 			operands := make([]readmodel.FieldValueRow, len(chunk))
+			keysByOperandNorm := make(map[string][]string, len(chunk))
 			for i, v := range chunk {
-				operands[i] = ontology.FieldValueRow(pt.field, v)
+				op := ontology.FieldValueRow(pt.field, v)
+				operands[i] = op
+				if op.ValueNorm != "" {
+					keysByOperandNorm[op.ValueNorm] = append(keysByOperandNorm[op.ValueNorm], v)
+				}
 			}
 			rows, err := s.service.Store.OntologyNodesByTypePlan(ctx, readmodel.NodeQueryPlan{
 				TypeNames:  []string{pt.typeName},
@@ -130,16 +131,18 @@ func (s *Scope) prefetchPreferredIdentifiers(ctx context.Context, rawValues []st
 				if fv.SourcePresence == "null" || fv.ValueKind == "object" || fv.ValueKind == "array" {
 					continue
 				}
-				norm := fv.ValueNorm
-				if norm == "" || !chunkSet[norm] {
+				keys := keysByOperandNorm[fv.ValueNorm]
+				if len(keys) == 0 {
 					continue
 				}
-				pairKey := fv.NodeID + "\x00" + norm
-				if seenNodeVal[pairKey] {
-					continue
+				for _, key := range keys {
+					pairKey := fv.NodeID + "\x00" + key
+					if seenNodeVal[pairKey] {
+						continue
+					}
+					seenNodeVal[pairKey] = true
+					valuesByNode[fv.NodeID] = append(valuesByNode[fv.NodeID], key)
 				}
-				seenNodeVal[pairKey] = true
-				valuesByNode[fv.NodeID] = append(valuesByNode[fv.NodeID], norm)
 			}
 			// Preserve per-type row order and 2-match cap from preferredIdentifierCandidates.
 			perTypeMatches := make(map[string]int, len(rows))

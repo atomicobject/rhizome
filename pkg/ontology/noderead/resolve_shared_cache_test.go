@@ -253,6 +253,8 @@ type Product @node(paths: ["*.md"]) {
 	}
 	inputs = append(inputs,
 		"SKU-0005",     // unique note preferred ID
+		"^^SKU-0005",   // non-idempotent double-caret input sharing SQL operand with SKU-0005
+		"^^^SKU-0005",  // triple-caret input staying a miss like single-target lookup
 		"SPEC-001",     // unique Spec preferred ID
 		"SPEC-001.US1", // alias-wins note does NOT claim SPEC-001.US1 -> alias precedence
 		"DUP-ID",       // 3 claimants -> 2-candidate ambiguity parity
