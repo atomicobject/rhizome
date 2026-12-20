@@ -53,7 +53,7 @@ func (commandOptions *vaultCommandOptions) runExplicitIndexJob(ctx context.Conte
 	}
 
 	// A restart-only edit stays pending; the index keeps the applied selection.
-	if err := rt.ApplyPendingSelection(); err != nil && !errors.Is(err, bootstrap.ErrRestartRequired) {
+	if err := rt.ApplyPendingSelection(ctx); err != nil && !errors.Is(err, bootstrap.ErrRestartRequired) {
 		return err
 	}
 	snapshot := rt.Snapshot()

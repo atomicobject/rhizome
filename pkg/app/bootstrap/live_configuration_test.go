@@ -77,27 +77,27 @@ func TestApplyPendingSelectionPublishesUnappliedConfiguration(t *testing.T) {
 	require.NoError(t, watcher.reloadOwnershipSelection())
 	published := rt.configGeneration.published
 
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.Equal(t, published, rt.configGeneration.published, "a published selection is not published again")
 	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
 
 	require.NoError(t, os.WriteFile(path, []byte(included), 0644))
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.True(t, rt.NotePathOwned(".kb/curation.md", nil))
 	require.Contains(t, rt.Snapshot().VaultDefinition.Includes, ".kb/*.md")
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.Equal(t, published+1, rt.configGeneration.published, "repeated calls publish an edit once")
 
 	// A watcher batch published the edit and was preempted; a revert on disk
 	// still reaches the index even though the batch never finished.
 	require.NoError(t, os.WriteFile(path, []byte(hidden), 0644))
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
 
 	require.NoError(t, os.WriteFile(path, []byte("noteEmbeddings:\n  enabled: true\n  provider: voyage\n"), 0644))
-	require.ErrorIs(t, rt.ApplyPendingSelection(), ErrRestartRequired)
+	require.ErrorIs(t, rt.ApplyPendingSelection(t.Context()), ErrRestartRequired)
 	require.NoError(t, os.WriteFile(path, []byte("broken: [yaml"), 0644))
-	err = rt.ApplyPendingSelection()
+	err = rt.ApplyPendingSelection(t.Context())
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrRestartRequired, "only restart-only edits may be left pending silently")
 	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
@@ -138,9 +138,9 @@ func TestApplyPendingSelectionSeesIgnoreEditDuringPublication(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(path, []byte("budgetChars: 22222\nnotes:\n  includes: [\"**/*.md\"]\n"), 0644))
 	removeIgnore = true
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.False(t, rt.NotePathOwned("private/note.md", nil), "the published selector read the ignore rule")
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.True(t, rt.NotePathOwned("private/note.md", nil), "the removed ignore rule reaches the next explicit index")
 }
 
@@ -174,10 +174,10 @@ func TestApplyPendingSelectionSeesIgnoreEditBeforeCompilation(t *testing.T) {
 		watcher.beforeSelectionCompile = nil
 		require.NoError(t, os.Remove(ignorePath))
 	}
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.True(t, rt.NotePathOwned("private/note.md", nil), "the published selector missed the removed rule")
 	require.NoError(t, os.WriteFile(ignorePath, []byte("private/**\n"), 0644))
-	require.NoError(t, rt.ApplyPendingSelection())
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 	require.False(t, rt.NotePathOwned("private/note.md", nil), "the restored ignore rule reaches the next explicit index")
 }
 

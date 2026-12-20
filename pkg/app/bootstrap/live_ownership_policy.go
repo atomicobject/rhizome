@@ -349,7 +349,24 @@ func definitionForConfiguration(vaultPath string, current obsidian.VaultDefiniti
 // would publish it, so it calls this under its lease to index the selection on
 // disk. It compares against the published selection and leaves the watcher's
 // own reconciliation and notifications pending.
-func (rt *LiveRuntime) ApplyPendingSelection() error {
+//
+// An explicit index accepted during startup waits for leader startup to create
+// the watcher, which then starts from the startup selection. Nothing on that
+// path takes the index lease this job holds, and runtime cancellation or the
+// job's ctx ends the wait.
+func (rt *LiveRuntime) ApplyPendingSelection(ctx context.Context) error {
+	if !rt.disableLeaderWork && rt.IsLeader() {
+		if rt.beforeLiveWatcherWait != nil {
+			rt.beforeLiveWatcherWait()
+		}
+		select {
+		case <-rt.liveWatcherSettled:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-rt.ctx.Done():
+			return context.Canceled
+		}
+	}
 	if w := rt.liveWatcher.Load(); w != nil {
 		return w.applyPendingSelection()
 	}

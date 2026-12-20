@@ -29,6 +29,7 @@ func (rt *LiveRuntime) initPhase4Leader() {
 }
 
 func (rt *LiveRuntime) startLeaderWork() {
+	defer rt.liveWatcherSettledOnce.Do(func() { close(rt.liveWatcherSettled) })
 	noteSvc := rt.codeAnchorSvc.Load()
 	intelStore := rt.intelStore.Load()
 	hub := rt.hub.Load()

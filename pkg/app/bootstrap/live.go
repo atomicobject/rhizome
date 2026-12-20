@@ -75,6 +75,7 @@ type LiveRuntime struct {
 	queryProvidersOnly     bool
 	beforeWatcherSubscribe func(*LiveRuntime)
 	beforeAddWatchRoots    func()
+	beforeLiveWatcherWait  func()
 	watcherTickInterval    time.Duration
 
 	globalEventSink atomic.Value // stores GlobalEventSink
@@ -86,6 +87,10 @@ type LiveRuntime struct {
 	leaderCh            chan struct{}
 	watchRootsReady     chan struct{}
 	watchRootsReadyOnce sync.Once
+	// liveWatcherSettled closes once leader startup has stored the live
+	// watcher or decided to run without one.
+	liveWatcherSettled     chan struct{}
+	liveWatcherSettledOnce sync.Once
 
 	// Capability errors (set if capability fails to initialize)
 	searchErr   atomic.Pointer[error]
@@ -238,6 +243,7 @@ type LiveOptions struct {
 	GlobalEventSink        GlobalEventSink     // optional vault-wide freshness event sink installed before async startup
 	beforeWatcherSubscribe func(*LiveRuntime)
 	beforeAddWatchRoots    func()
+	beforeLiveWatcherWait  func()
 	watcherTickInterval    time.Duration
 }
 
@@ -291,12 +297,14 @@ func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error)
 		queryProvidersOnly:     opts.QueryProvidersOnly,
 		beforeWatcherSubscribe: opts.beforeWatcherSubscribe,
 		beforeAddWatchRoots:    opts.beforeAddWatchRoots,
+		beforeLiveWatcherWait:  opts.beforeLiveWatcherWait,
 		watcherTickInterval:    opts.watcherTickInterval,
 		beforeOwnershipRelease: opts.BeforeOwnershipRelease,
 		searchReady:            make(chan struct{}),
 		semanticReady:          make(chan struct{}),
 		codeReady:              make(chan struct{}),
 		leaderCh:               make(chan struct{}),
+		liveWatcherSettled:     make(chan struct{}),
 		watchRootsReady:        make(chan struct{}),
 		noteMetadataIndexer:    noteMetadataIndexer,
 		noteFormats:            formats,
