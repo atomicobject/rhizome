@@ -74,6 +74,7 @@ Productionize the minimal robust subset of trigger-guarded scoped readiness veri
 - 2026-12-20T14:59:25Z — Completed Astra High Review Round 2 (`1571fd143`): `VERDICT: APPROVE` with all 5 findings resolved and zero new findings.
 - 2026-12-20T15:01:00Z — Opened PR `#284` (ready for review, non-draft) and ran `greptile review --json` against `4d78ff70f`: GitHub App Greptile scored `5/5`, while local Greptile CLI scored `4/5` with one P1 finding noting that extra ontology-reassessed dependent tickets were marked via `SubmitDerivedDirty` after `SubmitOntologyDelta` instead of write-ahead.
 - 2026-12-20T15:09:23Z — Wrapped `writer` in `ontologyDeltaDirtyMarker` (`pkg/app/indexcore/note_refresh.go`, `publish.go`) so extra dependent `DerivedOntology`/`DerivedGraph` tickets (and global rebuild tickets) are marked write-ahead via `SubmitDerivedDirty` strictly before `SubmitOntologyDelta`, removed unused `SyncResult.AssessedPaths`, added a write-ahead ordering regression test, and passed `gofmt`, `file_size.py`, `go vet`, and focused `pkg/app/indexcore` `-race` tests (`6.103s`).
+- 2026-12-20T15:11:19Z — Completed Astra High Review Round 3 (`15ad9fbc1`): `VERDICT: APPROVE` confirming the write-ahead fix is sound with zero new findings.
 
 ### Measurements
 
@@ -92,7 +93,8 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 | --- | --- | --- | --- | --- |
 | 1 | Codex GPT-6.3 Astra (high) | `4f182bbf9` | `CHANGES` | `S1 [blocker]` partial pending-row loss without invalidating checkpoint; `S2 [should]` dependent watcher dropped from `Notes.ChangedPaths` and derived tickets on type/inverse-relation batch edits; `S3 [should]` unused `keepsOntologyDependencies`; `S4 [should]` empty incoming projection status treated as preserved; `S5 [nit]` unrestricted alias scan on deletion-only deltas. All 5 fixed in `1571fd143`. |
 | 2 | Codex GPT-6.3 Astra (high) | `1571fd143` | `APPROVE` | All 5 findings (`S1`–`S5`) verified `RESOLVED`; zero new findings. |
-| 3 | Greptile CLI (`greptile review --json`) | `4d78ff70f` | `4/5` (1 P1) | P1 (`publish.go:446`): extra ontology-reassessed dependent tickets were submitted to `SubmitDerivedDirty` after `SubmitOntologyDelta`. Fixed with write-ahead `ontologyDeltaDirtyMarker` wrapper and ordering regression test (GitHub App Greptile also scored `5/5` on `4d78ff70f`). |
+| 3 | Greptile CLI (`greptile review --json`) | `4d78ff70f` | `4/5` (1 P1) | P1 (`publish.go:446`): extra ontology-reassessed dependent tickets were submitted to `SubmitDerivedDirty` after `SubmitOntologyDelta`. Fixed in `15ad9fbc1` with write-ahead `ontologyDeltaDirtyMarker` wrapper and ordering regression test (GitHub App Greptile also scored `5/5` on `4d78ff70f`). |
+| 4 | Codex GPT-6.3 Astra (high) | `15ad9fbc1` | `APPROVE` | Write-ahead dirty marking confirmed sound; Greptile P1 resolved; zero new findings. |
 
 ## Deviations
 
@@ -113,4 +115,4 @@ Local warm-open-store medians in milliseconds from disposable vaults (`GOMAXPROC
 
 ## Status
 
-Complete (PR `#284` open and ready for review; running local Greptile verification).
+Complete (PR `#284` open and ready for review; approved by Astra High across 3 rounds).
