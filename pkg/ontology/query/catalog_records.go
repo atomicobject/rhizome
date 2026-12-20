@@ -161,15 +161,15 @@ func nodeRefFromQueryCatalogRow(row readmodel.NodeRow) ontology.NodeRef {
 }
 
 func (e *executor) addError(path []string, message string) {
-	e.errors = append(e.errors, Error{Message: message, Path: cloneStrings(path)})
+	e.appendErrorValue(Error{Message: message, Path: cloneStrings(path)})
 }
 
 func (e *executor) addWarning(path []string, code, message string) {
-	e.warnings = append(e.warnings, Warning{Code: code, Message: message, Path: cloneStrings(path)})
+	e.appendWarningValue(Warning{Code: code, Message: message, Path: cloneStrings(path)})
 }
 
 func (e *executor) addErrorWithExtensions(path []string, message string, extensions map[string]any) {
-	e.errors = append(e.errors, Error{Message: message, Path: cloneStrings(path), Extensions: extensions})
+	e.appendErrorValue(Error{Message: message, Path: cloneStrings(path), Extensions: extensions})
 }
 
 func (e *executor) resolvedType(ctx context.Context, notePath string) (semdb.OntologyNoteTypeRow, bool, error) {

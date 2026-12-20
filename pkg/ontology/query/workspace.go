@@ -36,21 +36,40 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 		})
 		return out
 	}
+	if e.deferNodeRootReads && e.workspaceSelectionUsesLeanFastPath(set) {
+		wsOrder := e.nextExecOrder()
+		linkBatch := &workspaceLinkBatchCtx{
+			wsID:           e.nextSeq,
+			workspacePath:  cloneStrings(path),
+			workspaceOrder: wsOrder,
+			fromPath:       projection.Ref.NotePath,
+			projection:     projection,
+		}
+		return e.resolveLeanWorkspaceSelectionSet(projection, set, path, linkBatch)
+	}
 	workspace := buildQueryWorkspace(e.schema, projection)
 	ontology.ApplySourceOwnership(e.sourceOwnership(), workspace)
 	if workspace == nil {
 		return nil
 	}
-	if e.selectionHasField(set, "version") {
+	wantsVersion := e.selectionHasField(set, "version")
+	if wantsVersion {
 		workspace.Version = ontology.NodeWorkspaceVersion(workspace)
 	}
-	assessment := projection.Assessment
-	if assessment == nil {
-		assessment = e.noteAssessment(ctx, ref.NotePath)
-	}
-	applyWorkspaceAssessment(workspace, assessment)
-
 	wantsAssessment := e.selectionHasField(set, "assessment")
+	needsAssessment := !e.deferNodeRootReads || wantsVersion || wantsAssessment ||
+		e.selectionHasField(set, "status") ||
+		e.selectionHasFieldPath(set, "fields", "status") ||
+		e.selectionHasFieldPath(set, "fields", "issues") ||
+		e.selectionHasFieldPath(set, "collections", "status")
+	assessment := projection.Assessment
+	if needsAssessment {
+		if assessment == nil {
+			assessment = e.noteAssessment(ctx, ref.NotePath)
+		}
+		applyWorkspaceAssessment(workspace, assessment)
+	}
+
 	wantsStructure := e.selectionHasField(set, "structure")
 	wantsRelations := e.selectionHasField(set, "relationGroups")
 	var relationGroups []workspaceRelationGroup
@@ -66,7 +85,7 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 	// fields share one link read per workspace selection.
 	bodiesByField := map[*ast.Field][]workspaceBodyNode{}
 	var linkOwners []workspaceFieldOwner
-	if e.selectionHasFieldPath(set, "fields", "links") {
+	if !e.deferNodeRootReads && e.selectionHasFieldPath(set, "fields", "links") {
 		linkOwners = append(linkOwners, workspaceFieldOwner{Projection: projection, Fields: workspace.Fields})
 	}
 	e.eachSelectionField(set, func(field *ast.Field) {
@@ -75,7 +94,7 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 		}
 		bodies := e.workspaceBodyNodes(ctx, projection, workspaceBodiesLimit(e.fieldArgs(field)), append(path, responseKey(field)))
 		bodiesByField[field] = bodies
-		if e.selectionHasFieldPath(field.SelectionSet, "fields", "links") {
+		if !e.deferNodeRootReads && e.selectionHasFieldPath(field.SelectionSet, "fields", "links") {
 			for _, body := range bodies {
 				if body.Workspace != nil {
 					linkOwners = append(linkOwners, workspaceFieldOwner{Projection: body.Projection, Fields: body.Workspace.Fields})
@@ -83,7 +102,20 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 			}
 		}
 	})
-	links := e.workspaceFieldLinks(ctx, projection.Ref.NotePath, linkOwners, path)
+	var linkBatch *workspaceLinkBatchCtx
+	var links fieldLinkTargets
+	if e.deferNodeRootReads {
+		wsOrder := e.nextExecOrder()
+		linkBatch = &workspaceLinkBatchCtx{
+			wsID:           e.nextSeq,
+			workspacePath:  cloneStrings(path),
+			workspaceOrder: wsOrder,
+			fromPath:       projection.Ref.NotePath,
+			projection:     projection,
+		}
+	} else {
+		links = e.workspaceFieldLinks(ctx, projection.Ref.NotePath, linkOwners, path)
+	}
 
 	out := make(map[string]any)
 	e.eachSelectionField(set, func(field *ast.Field) {
@@ -104,7 +136,7 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 		case "fields":
 			items := make([]any, 0, len(workspace.Fields))
 			for _, item := range workspace.Fields {
-				items = append(items, e.resolveWorkspaceField(item, links, field.SelectionSet, append(path, key)))
+				items = append(items, e.resolveWorkspaceFieldDeferred(item, links, linkBatch, field.SelectionSet, append(path, key)))
 			}
 			out[key] = items
 		case "collections":
@@ -114,7 +146,7 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 			}
 			out[key] = items
 		case "bodies":
-			out[key] = e.resolveWorkspaceBodies(bodiesByField[field], links, field, append(path, key))
+			out[key] = e.resolveWorkspaceBodiesDeferred(bodiesByField[field], links, linkBatch, field, append(path, key))
 		case "sourceLinkCount":
 			out[key] = len(projection.SourceLinks())
 		case "sourceLinks":

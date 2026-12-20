@@ -116,7 +116,7 @@ func (e *executor) resolveNoteBuiltinField(ctx context.Context, node *noteRecord
 	case "workspace":
 		return e.resolveWorkspaceSelectionSet(ctx, ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}, field.SelectionSet, path), true
 	case "neighborhood":
-		return e.resolveNeighborhoodSelectionSet(ctx, ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}, field, path), true
+		return e.resolveNeighborhoodSelectionSet(ctx, ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}, true, field, path), true
 	case "localGraph":
 		return e.resolveLocalGraphSelectionSet(ctx, ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}, field, path), true
 	case "linked", "backlinked", "connected":
@@ -312,7 +312,12 @@ func (e *executor) resolveSectionNodeField(ctx context.Context, node *sectionRec
 		case "workspace":
 			return e.resolveWorkspaceSelectionSet(ctx, e.sectionNodeRef(node), field.SelectionSet, path), true, true
 		case "neighborhood":
-			return e.resolveNeighborhoodSelectionSet(ctx, e.sectionNodeRef(node), field, path), true, true
+			sourceRef := e.sectionNodeRef(node)
+			canonicalSource := node.Projection != nil && node.Projection.Record != nil && !node.Projection.Record.Positional
+			if canonicalSource && sourceRef.TypeName == "" {
+				sourceRef.TypeName = strings.TrimSpace(node.Projection.ResolvedType)
+			}
+			return e.resolveNeighborhoodSelectionSet(ctx, sourceRef, canonicalSource, field, path), true, true
 		case "localGraph":
 			return e.resolveLocalGraphSelectionSet(ctx, e.sectionNodeRef(node), field, path), true, true
 		case "children":

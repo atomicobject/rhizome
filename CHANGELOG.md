@@ -15,6 +15,7 @@
 - Notes with many linked embedded items (such as action items, decisions, or records) open their info panel and local graph faster.
 - `graph_path` now traverses incident edges on demand inside one read snapshot instead of loading the entire graph for every query, speeding up local path queries while keeping existing endpoint resolution, tie-breaking, and result limits.
 - GraphQL reference resolution (`resolve` and `nodes(refs:)`) now shares path/alias inventory per query, batches preferred-identifier miss checks and non-explicit lookups without serializing `resolve` roots, and avoids opening note bodies on disk for plain note references.
+- Knowledge Base and AO KB model pages load faster by sharing host projections and batching neighborhood and workspace field-link reads across repeated aliased node queries.
 
 
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.

@@ -23,12 +23,31 @@ func (e *executor) storedNotePath(ctx context.Context, notePath string) (string,
 	return stored[0], nil
 }
 
+func (e *executor) normalizedNotePath(rawPath string) (string, error) {
+	if e.deferNodeRootReads {
+		if cached, ok := e.normalizedNotePaths[rawPath]; ok {
+			return cached, nil
+		}
+	}
+	notePath, err := normalizeNotePath(e.loaders.vaultPaths, rawPath)
+	if err != nil {
+		return "", err
+	}
+	if e.deferNodeRootReads {
+		if e.normalizedNotePaths == nil {
+			e.normalizedNotePaths = make(map[string]string)
+		}
+		e.normalizedNotePaths[rawPath] = notePath
+	}
+	return notePath, nil
+}
+
 func (e *executor) rootNote(ctx context.Context, rawPath string) (*noteRecord, error) {
 	return e.rootNoteWithFields(ctx, rawPath, nil)
 }
 
-func (e *executor) rootNoteWithFields(ctx context.Context, rawPath string, fields *noderead.NoteHydrateFields) (*noteRecord, error) {
-	notePath, err := normalizeNotePath(e.loaders.vaultPaths, rawPath)
+func (e *executor) rootNoteWithFields(ctx context.Context, rawPath string, needs *noderead.NoteHydrateFields) (*noteRecord, error) {
+	notePath, err := e.normalizedNotePath(rawPath)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +59,7 @@ func (e *executor) rootNoteWithFields(ctx context.Context, rawPath string, field
 	if err != nil {
 		return nil, err
 	}
-	record, err := e.loaders.noteByPathWithFields(ctx, notePath, fields)
+	record, err := e.loaders.noteByPathWithFields(ctx, notePath, needs)
 	if err != nil || record == nil {
 		return nil, err
 	}

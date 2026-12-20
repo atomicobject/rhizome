@@ -36,10 +36,16 @@ type workspaceBodyBinding struct {
 	Collapsed       bool
 }
 
-func (e *executor) resolveWorkspaceBodies(bodies []workspaceBodyNode, links fieldLinkTargets, field *ast.Field, path []string) []any {
+func (e *executor) resolveWorkspaceBodiesDeferred(bodies []workspaceBodyNode, links fieldLinkTargets, linkBatch *workspaceLinkBatchCtx, field *ast.Field, path []string) []any {
 	out := make([]any, 0, len(bodies))
 	for _, body := range bodies {
-		out = append(out, e.resolveWorkspaceBodyNode(body, links, field.SelectionSet, path))
+		bodyBatch := linkBatch
+		if linkBatch != nil {
+			copyBatch := *linkBatch
+			copyBatch.projection = body.Projection
+			bodyBatch = &copyBatch
+		}
+		out = append(out, e.resolveWorkspaceBodyNode(body, links, bodyBatch, field.SelectionSet, path))
 	}
 	return out
 }
@@ -218,7 +224,7 @@ func workspaceBodyPreviewTemplate(projection *ontology.NodeProjection) string {
 	return ontology.InterpolatePreviewTemplate(preview, properties, title, func(string) string { return "" })
 }
 
-func (e *executor) resolveWorkspaceBodyNode(item workspaceBodyNode, links fieldLinkTargets, set ast.SelectionSet, path []string) map[string]any {
+func (e *executor) resolveWorkspaceBodyNode(item workspaceBodyNode, links fieldLinkTargets, linkBatch *workspaceLinkBatchCtx, set ast.SelectionSet, path []string) map[string]any {
 	out := make(map[string]any)
 	if item.Projection == nil || item.Workspace == nil {
 		return out
@@ -258,7 +264,7 @@ func (e *executor) resolveWorkspaceBodyNode(item workspaceBodyNode, links fieldL
 		case "fields":
 			fields := make([]any, 0, len(item.Workspace.Fields))
 			for _, value := range item.Workspace.Fields {
-				fields = append(fields, e.resolveWorkspaceField(value, links, field.SelectionSet, append(path, key)))
+				fields = append(fields, e.resolveWorkspaceFieldDeferred(value, links, linkBatch, field.SelectionSet, append(path, key)))
 			}
 			out[key] = fields
 		case "collections":

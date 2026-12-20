@@ -175,6 +175,7 @@ func (p *PreparedQuery) selectedNotePaths(rawOnly bool) (notePaths []string, ok 
 		return nil, false
 	}
 	seenFragments := map[string]bool{}
+	seenPaths := map[string]struct{}{}
 	ok = true
 	var visit func(ast.SelectionSet)
 	visit = func(set ast.SelectionSet) {
@@ -212,7 +213,14 @@ func (p *PreparedQuery) selectedNotePaths(rawOnly bool) (notePaths []string, ok 
 					ok = false
 					continue
 				}
-				notePaths = append(notePaths, canonical.String())
+				pathStr := canonical.String()
+				if !rawOnly {
+					if _, dup := seenPaths[pathStr]; dup {
+						continue
+					}
+					seenPaths[pathStr] = struct{}{}
+				}
+				notePaths = append(notePaths, pathStr)
 			case *ast.InlineFragment:
 				visit(current.SelectionSet)
 			case *ast.FragmentSpread:
