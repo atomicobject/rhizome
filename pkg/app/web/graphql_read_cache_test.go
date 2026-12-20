@@ -504,3 +504,53 @@ func TestGraphQLReadCacheCachesRecordAndIndexBackedSectionQueries(t *testing.T) 
 	require.EqualValues(t, 2, srv.reads.Metrics().Queries[inboundHash].Bypasses)
 	require.Zero(t, srv.reads.Metrics().Queries[inboundHash].Hits)
 }
+
+func TestGraphQLReadCacheCachesIndexBackedItemSectionsAndRereadsAfterAnEdit(t *testing.T) {
+	fx := buildWebScaleBenchFixture(t, 1)
+	srv := fx.server
+	schemaFile := filepath.Join(srv.cfg.VaultPath, ".rhizome", "ontology", "schema.graphql")
+	rawSchema, err := os.ReadFile(schemaFile)
+	require.NoError(t, err)
+	updatedSchema := strings.Replace(string(rawSchema), "  confidence: String @field\n}", "  confidence: String @field\n  citations: [Citation!] @contains(shape: LIST_ITEM)\n}", 1) +
+		"\ntype Citation implements Section @node(locator: EMBEDDED) {\n  recordedLink: String @field(sourceKind: ITEM_SUMMARY)\n}\n"
+	require.Contains(t, updatedSchema, "citations: [Citation!]")
+	require.NoError(t, os.WriteFile(schemaFile, []byte(updatedSchema), 0o644))
+	claimFile := filepath.Join(srv.cfg.VaultPath, "claims", "claim-0000.md")
+	writeClaim := func(bullets string) {
+		body := "---\ntype: ClaimNote\nsummary: Claim\n---\n# Claim\n\n## Sources\n\nconfidence:: high\n\n" + bullets
+		require.NoError(t, os.WriteFile(claimFile, []byte(body), 0o644))
+		_, err := ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), srv.cfg.VaultDef, &obsidian.Note{}, fx.store)
+		require.NoError(t, err)
+	}
+	citations := func(reply graphQLReply) []any {
+		claims := replyData(t, reply)["claimNote"].([]any)
+		require.Len(t, claims, 1)
+		return claims[0].(map[string]any)["sourcesSection"].(map[string]any)["citations"].([]any)
+	}
+	writeClaim("- [[source-000]]\n- unresolved [[missing]]\n")
+
+	query := `{ claimNote(first: 10) { path sourcesSection { citations { title recordedLink } } } }`
+	hash := readQueryHash("graphql", query, "")
+	first := postGraphQL(t, srv, map[string]any{"query": query})
+	require.Len(t, citations(first), 2)
+	second := postGraphQL(t, srv, map[string]any{"query": query})
+	require.Equal(t, first.body, second.body)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[hash].Executions)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[hash].Hits)
+
+	writeClaim("- [[source-000]]\n- unresolved [[missing]]\n- added after edit\n")
+	third := postGraphQL(t, srv, map[string]any{"query": query})
+	require.NotEqual(t, replyGeneration(t, first), replyGeneration(t, third))
+	got := citations(third)
+	require.Len(t, got, 3)
+	require.Equal(t, "added after edit", got[2].(map[string]any)["recordedLink"])
+	require.EqualValues(t, 2, srv.reads.Metrics().Queries[hash].Executions)
+
+	// Selecting item content still reads the note file and bypasses the cache.
+	bypass := `{ claimNote(first: 10) { path sourcesSection { citations { title content } } } }`
+	bypassHash := readQueryHash("graphql", bypass, "")
+	for range 2 {
+		replyData(t, postGraphQL(t, srv, map[string]any{"query": bypass}))
+	}
+	require.EqualValues(t, 2, srv.reads.Metrics().Queries[bypassHash].Bypasses)
+}

@@ -105,22 +105,63 @@ func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, rootNoteType *on
 	if field.Kind != ontoschema.FieldKindSection || field.Record != nil {
 		return false
 	}
-	if field.EmbeddedSourceShape != "" && field.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection {
+	if !indexedSectionShape(field.EmbeddedSourceShape) {
 		return false
 	}
 	sectionType := schema.Types[field.TypeName]
 	if sectionType == nil || sectionType.Record != nil {
 		return false
 	}
+	if isItemShape(field.EmbeddedSourceShape) {
+		// The catalog stores neither markers nor parent links for item rows, so
+		// rows are matched by type and byte range. That equals the projected
+		// direct children only when no other binding can type an item span.
+		if sectionType.Role != ontoschema.TypeRoleEmbeddedNode || parentType.Record != nil || globalSourceMayTypeItems(schema, field) {
+			return false
+		}
+	}
 	// Determine which root note type(s) own this section binding when
 	// indexNestedSectionTypes materializes ontology_nodes.
-	roots := sectionAmbiguityRoots(schema, rootNoteType, parentType)
+	items := isItemShape(field.EmbeddedSourceShape)
+	roots := sectionAmbiguityRoots(schema, rootNoteType, parentType, items)
 	for _, root := range roots {
-		if sectionFieldHasAmbiguousBindingUnderRoot(schema, root, parentType, field) {
+		if sectionFieldHasAmbiguousBindingUnderRoot(schema, root, parentType, field, items) {
 			return false
 		}
 	}
 	return true
+}
+
+func isItemShape(shape ontoschema.EmbeddedSourceShape) bool {
+	return shape == ontoschema.EmbeddedSourceShapeListItem || shape == ontoschema.EmbeddedSourceShapeCheckboxItem
+}
+
+func indexedSectionShape(shape ontoschema.EmbeddedSourceShape) bool {
+	return shape == "" || shape == ontoschema.EmbeddedSourceShapeSection || isItemShape(shape)
+}
+
+// globalSourceMayTypeItems reports whether a type-level @source could type
+// spans outside field bindings: by being the field's type, or through an item
+// field (overwriting a span of the same shape or adding rows of the same type).
+func globalSourceMayTypeItems(schema *ontoschema.Schema, field *ontoschema.Field) bool {
+	for _, typ := range schema.Types {
+		if typ == nil || !isItemShape(typ.SourceShape) {
+			continue
+		}
+		if typ.Name == field.TypeName {
+			return true
+		}
+		bindings, hasCycle := collectSectionBindingsForRoot(schema, typ, true)
+		if hasCycle {
+			return true
+		}
+		for _, entry := range bindings {
+			if isItemShape(entry.field.EmbeddedSourceShape) && (entry.field.EmbeddedSourceShape == field.EmbeddedSourceShape || entry.field.TypeName == field.TypeName) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type sectionBindingEntry struct {
@@ -129,7 +170,7 @@ type sectionBindingEntry struct {
 	path  []*ontoschema.Field
 }
 
-func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.NoteType, parentType *ontoschema.NoteType) []*ontoschema.NoteType {
+func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.NoteType, parentType *ontoschema.NoteType, items bool) []*ontoschema.NoteType {
 	if rootNoteType != nil {
 		return []*ontoschema.NoteType{rootNoteType}
 	}
@@ -141,7 +182,7 @@ func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.N
 		if typ == nil || typ.Role != ontoschema.TypeRoleNote {
 			continue
 		}
-		bindings, hasCycle := collectSectionBindingsForRoot(schema, typ)
+		bindings, hasCycle := collectSectionBindingsForRoot(schema, typ, items)
 		if hasCycle {
 			owners = append(owners, typ)
 			continue
@@ -159,7 +200,11 @@ func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.N
 	return owners
 }
 
-func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.NoteType) ([]sectionBindingEntry, bool) {
+// collectSectionBindingsForRoot walks heading-section bindings under root, and
+// item bindings too when items is set, so item targets see other item bindings
+// as collisions. Heading targets keep the heading-only walk, so a recursive
+// item type cannot turn their analysis into a cycle.
+func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.NoteType, items bool) ([]sectionBindingEntry, bool) {
 	if schema == nil || root == nil {
 		return nil, false
 	}
@@ -172,7 +217,7 @@ func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.N
 			if f == nil || f.Kind != ontoschema.FieldKindSection || f.Record != nil {
 				continue
 			}
-			if f.EmbeddedSourceShape != "" && f.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection {
+			if f.EmbeddedSourceShape != "" && f.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection && !(items && isItemShape(f.EmbeddedSourceShape)) {
 				continue
 			}
 			nextPath := make([]*ontoschema.Field, len(path)+1)
@@ -196,8 +241,8 @@ func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.N
 	return out, hasCycle
 }
 
-func sectionFieldHasAmbiguousBindingUnderRoot(schema *ontoschema.Schema, root *ontoschema.NoteType, parentType *ontoschema.NoteType, targetField *ontoschema.Field) bool {
-	bindings, hasCycle := collectSectionBindingsForRoot(schema, root)
+func sectionFieldHasAmbiguousBindingUnderRoot(schema *ontoschema.Schema, root *ontoschema.NoteType, parentType *ontoschema.NoteType, targetField *ontoschema.Field, items bool) bool {
+	bindings, hasCycle := collectSectionBindingsForRoot(schema, root, items)
 	if hasCycle {
 		return true
 	}
@@ -258,6 +303,10 @@ func sectionBindingCollidesWithOther(target, other sectionBindingEntry) bool {
 
 func sectionSelectorsOverlap(a, b *ontoschema.Field) bool {
 	if a == nil || b == nil {
+		return false
+	}
+	if (isItemShape(a.EmbeddedSourceShape) || isItemShape(b.EmbeddedSourceShape)) && a.EmbeddedSourceShape != b.EmbeddedSourceShape {
+		// A span has one shape, so selectors of different shapes never match it.
 		return false
 	}
 	ha := strings.TrimSpace(a.SectionHeading)
