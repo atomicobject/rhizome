@@ -6,13 +6,19 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
 func (s *Server) listTree(ctx context.Context, rel string, limit int) (TreeResponse, error) {
 	if limit <= 0 {
 		limit = 200
 	}
-	readPath, err := resolveVaultReadPath(s.cfg.VaultPath, rel)
+	vaultPaths, err := paths.NewVaultPaths(s.cfg.VaultPath)
+	if err != nil {
+		return TreeResponse{}, err
+	}
+	readPath, err := resolveVaultReadPathIn(vaultPaths, rel)
 	if err != nil {
 		return TreeResponse{}, err
 	}
@@ -35,27 +41,28 @@ func (s *Server) listTree(ctx context.Context, rel string, limit int) (TreeRespo
 		return TreeResponse{}, err
 	}
 	out := TreeResponse{Path: rel}
+	// Each entry is still resolved and confined fresh in treeEntry; the cache
+	// only spares classification from walking the vault root again per file.
+	links := paths.NewSymlinkCache()
 
 	for _, entry := range entries {
 		name := entry.Name()
-		candidate, ok := s.treeEntry(rel, name)
+		candidate, ok := s.treeEntry(vaultPaths, rel, name)
 		if !ok {
 			continue
 		}
 		entryRel := candidate.path.rel
-		kind, lang := s.classifyFile(entryRel)
-		if candidate.isDir {
-			kind = "dir"
-		}
-		if kind == "" && !candidate.isDir {
-			continue
+		kind, lang := "dir", ""
+		if !candidate.isDir {
+			if kind, lang = s.classifyFileCached(entryRel, links); kind == "" {
+				continue
+			}
 		}
 		out.Entries = append(out.Entries, TreeEntry{
-			Name:        name,
-			Path:        entryRel,
-			Kind:        kind,
-			Lang:        lang,
-			HasChildren: candidate.isDir && s.dirHasChildren(entryRel),
+			Name: name,
+			Path: entryRel,
+			Kind: kind,
+			Lang: lang,
 		})
 	}
 
@@ -70,11 +77,19 @@ func (s *Server) listTree(ctx context.Context, rel string, limit int) (TreeRespo
 		out.Truncated = true
 		out.Entries = out.Entries[:limit]
 	}
+	// Only directories that survive the limit need classifying and their children checked.
+	// A directory keeps the language its name implies, such as docs.md.
+	for i := range out.Entries {
+		if entry := &out.Entries[i]; entry.Kind == "dir" {
+			_, entry.Lang = s.classifyFileCached(entry.Path, links)
+			entry.HasChildren = s.dirHasChildren(vaultPaths, entry.Path, links)
+		}
+	}
 	return out, nil
 }
 
-func (s *Server) dirHasChildren(rel string) bool {
-	readPath, err := resolveVaultReadPath(s.cfg.VaultPath, rel)
+func (s *Server) dirHasChildren(vaultPaths paths.VaultPaths, rel string, links *paths.SymlinkCache) bool {
+	readPath, err := resolveVaultReadPathIn(vaultPaths, rel)
 	if err != nil {
 		return false
 	}
@@ -83,14 +98,14 @@ func (s *Server) dirHasChildren(rel string) bool {
 		return false
 	}
 	for _, entry := range entries {
-		candidate, ok := s.treeEntry(rel, entry.Name())
+		candidate, ok := s.treeEntry(vaultPaths, rel, entry.Name())
 		if !ok {
 			continue
 		}
 		if candidate.isDir {
 			return true
 		}
-		kind, _ := s.classifyFile(candidate.path.rel)
+		kind, _ := s.classifyFileCached(candidate.path.rel, links)
 		if kind != "" {
 			return true
 		}
@@ -103,8 +118,8 @@ type vaultTreeEntry struct {
 	isDir bool
 }
 
-func (s *Server) treeEntry(parentRel, name string) (vaultTreeEntry, bool) {
-	readPath, err := resolveVaultReadPath(s.cfg.VaultPath, filepath.Join(parentRel, name))
+func (s *Server) treeEntry(vaultPaths paths.VaultPaths, parentRel, name string) (vaultTreeEntry, bool) {
+	readPath, err := resolveVaultReadPathIn(vaultPaths, filepath.Join(parentRel, name))
 	if err != nil {
 		return vaultTreeEntry{}, false
 	}
