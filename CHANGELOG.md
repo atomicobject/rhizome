@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `rzm index` run while Rhizome is open now uses a configuration or ignore change saved just before it. AO KB setup no longer fails intermittently with `node ref did not resolve` for `.kb/curation` documents. A configuration Rhizome cannot load now fails that `rzm index` instead of indexing the previous settings.
+
 - Section links from HTML and other provider notes no longer fail with “context canceled” when one of those notes was moved or deleted after indexing.
 - Validation checks whether code files changed faster in repositories with large dependency folders such as `node_modules`. Each `**/*.ext` code scan pattern no longer walks the whole repository separately.
 - Unfiltered `list_tags` reads in MCP, HTTP, and code-mode servers now load projected note tags in one bulk SQLite query instead of one query per note, speeding up tag listing on large vaults while preserving projection-currency and metadata-readiness checks.

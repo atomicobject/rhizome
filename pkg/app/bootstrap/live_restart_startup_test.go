@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -577,4 +578,105 @@ codeEmbeddings:
 		err := rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/sub/nested.md'`).Scan(&tag)
 		return err == nil && tag == "postboot"
 	}, 10*time.Second, 20*time.Millisecond, "nested edit must be observed by the installed watch after boot catch-up")
+}
+
+// An explicit index accepted before leader startup creates the watcher must
+// index and publish the saved selection, and the watcher must keep it.
+func TestStartupExplicitIndexAppliesSavedSelectionBeforeWatcher(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, content string) {
+		abs := filepath.Join(root, path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+	}
+	config := func(includes string) string {
+		return "notes:\n  includes: [" + includes + "]\nnoteEmbeddings:\n  enabled: false\ncodeEmbeddings:\n  enabled: false\n"
+	}
+	write(".rhizome/config.yml", config(`"**/*.md"`))
+	write("public.md", "# Public\n")
+	write(".kb/curation.md", "# Curation\n")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	jobs := make(chan lane.Handle, 1)
+	waiting := make(chan struct{})
+	var waitingOnce sync.Once
+	rt, err := NewLiveRuntime(ctx, LiveOptions{
+		VaultName: root, DisableWatchHub: true, DisableSessionStore: true,
+		beforeLiveWatcherWait: func() { waitingOnce.Do(func() { close(waiting) }) },
+		beforeWatcherSubscribe: func(rt *LiveRuntime) {
+			write(".rhizome/config.yml", config(`"**/*.md", ".kb/*.md"`))
+			handle, _, err := rt.Lane().Submit(ctx, lane.Request{
+				Kind: lane.KindExplicitIndex,
+				Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
+					if err := rt.ApplyPendingSelection(jobCtx); err != nil {
+						return err
+					}
+					snapshot := rt.Snapshot()
+					return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
+						VaultPath: rt.VaultPath, VaultDef: snapshot.VaultDefinition, Config: snapshot.Configuration,
+						NoteMetadata: rt.NoteMetadataIndexer(), SkipConfigPersistence: true,
+					})
+				},
+			})
+			if err != nil {
+				close(jobs)
+				return
+			}
+			jobs <- handle
+			// Hold watcher creation until the job has finished or waits for it.
+			select {
+			case <-handle.Done():
+			case <-waiting:
+			case <-ctx.Done():
+			}
+		},
+	})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rt.Close()) }()
+
+	var handle lane.Handle
+	select {
+	case h, ok := <-jobs:
+		require.True(t, ok, "explicit index submission failed")
+		handle = h
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case <-handle.Done():
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.NoError(t, handle.Err())
+	require.Eventually(t, func() bool {
+		w := rt.liveWatcher.Load()
+		if w == nil || w.hasPendingWork() || rt.Lane().Status().Busy {
+			return false
+		}
+		_, waitingStartup := w.waitingInput()
+		return !waitingStartup
+	}, 10*time.Second, 10*time.Millisecond)
+
+	require.Contains(t, rt.Snapshot().VaultDefinition.Includes, ".kb/*.md")
+	paths, err := rt.IntelStore().NotePaths(ctx)
+	require.NoError(t, err)
+	sort.Strings(paths)
+	require.Equal(t, []string{".kb/curation.md", "public.md"}, paths)
+	select {
+	case <-waiting:
+	default:
+		t.Fatal("the explicit index did not run before the watcher existed")
+	}
+}
+
+func TestApplyPendingSelectionStartupWaitEndsOnCancel(t *testing.T) {
+	rt := &LiveRuntime{ctx: t.Context(), liveWatcherSettled: make(chan struct{})}
+	rt.leaderFlag.Store(true)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, rt.ApplyPendingSelection(cancelled), context.Canceled)
+	// Leader startup without a watcher leaves nothing to publish.
+	close(rt.liveWatcherSettled)
+	require.NoError(t, rt.ApplyPendingSelection(t.Context()))
 }

@@ -169,3 +169,55 @@ func TestExplicitIndexUsesAppliedSelectionAndPreservesPendingConfiguration(t *te
 		})
 	}
 }
+
+// An include saved just before an explicit index reaches that index even when
+// the watcher has not published it, as AO KB setup does for .kb/curation.
+func TestExplicitIndexAppliesPendingSelection(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, content string) {
+		t.Helper()
+		abs := filepath.Join(root, path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+	}
+	config := func(includes string) string {
+		return "notes:\n  includes: [" + includes + "]\nnoteEmbeddings:\n  enabled: false\ncodeEmbeddings:\n  enabled: false\n"
+	}
+	write(".rhizome/config.yml", config(`"**/*.md"`))
+	write("public.md", "# Public\n")
+	write(".kb/curation.md", "# Curation\n")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	rt, err := bootstrap.NewLiveRuntime(ctx, bootstrap.LiveOptions{
+		VaultName: root, DisableWatchHub: true, DisableSessionStore: true,
+	})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rt.Close()) }()
+	require.NoError(t, rt.WaitForSearch(ctx))
+	require.NoError(t, rt.WaitForCodeIndex(ctx))
+	require.Eventually(t, func() bool {
+		paths, err := rt.IntelStore().NotePaths(ctx)
+		last := rt.LiveHealth().LastCompletedEpoch
+		return err == nil && slices.Equal(paths, []string{"public.md"}) && last != nil && last.Status == "completed" && !rt.Lane().Status().Busy
+	}, 10*time.Second, 10*time.Millisecond)
+
+	write(".rhizome/config.yml", config(`"**/*.md", ".kb/*.md"`))
+	var hooks appserve.ControlHooks
+	(&vaultCommandOptions{}).registerIndexJobHooks(&hooks, rt)
+	handle, _, err := hooks.SubmitIndex(ctx)
+	require.NoError(t, err)
+	select {
+	case <-handle.Done():
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.NoError(t, handle.Err())
+	paths, err := rt.IntelStore().NotePaths(ctx)
+	require.NoError(t, err)
+	sort.Strings(paths)
+	require.Equal(t, []string{".kb/curation.md", "public.md"}, paths)
+	stored, present, err := rt.IntelStore().GetScopeConfigHash(ctx)
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, rt.Snapshot().Configuration.Local.ScopeConfigHash(), stored)
+}

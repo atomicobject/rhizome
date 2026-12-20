@@ -283,6 +283,32 @@ func TestLinkTargetFileAndModuleRecipeEventsEmitValidationInvalidated(t *testing
 	require.Contains(t, recipeKinds, appruntime.GlobalEventCapabilitiesInvalidated)
 }
 
+// An explicit index publishes a config edit whose event overflowed. The
+// watcher's resync must still reconcile it and invalidate capabilities.
+func TestApplyPendingSelectionLeavesMissedConfigForResync(t *testing.T) {
+	root := t.TempDir()
+	writeWatcherConfig(t, root, "both")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# A\n"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "extra"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "extra", "b.md"), []byte("# B\n"), 0o644))
+	w, published := newResyncEventWatcherFixture(t, root)
+	w.requestStartupReconcile()
+	runWatcherBatch(t, w)
+	drainPublishedEvents(published)
+
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"notes/*.md\", \"extra/*.md\"]\n  links: both\n"), 0o644))
+	require.NoError(t, w.applyPendingSelection())
+	require.Contains(t, w.vaultDef.Includes, "extra/*.md")
+
+	w.retainInputs(nil, true, map[string]int64{"stale_overflow": 1})
+	runWatcherBatch(t, w)
+	require.Contains(t, eventKinds(drainPublishedEvents(published)), appruntime.GlobalEventCapabilitiesInvalidated)
+	storedPaths, err := w.intelStore.CurrentNoteMetadataPaths(t.Context())
+	require.NoError(t, err)
+	require.Contains(t, storedPaths, "extra/b.md")
+}
+
 func TestInternalSnapshotAdvancesOnlyForAppliedInputs(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

@@ -233,11 +233,29 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
 }
 
 func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, error) {
+	return w.reloadSelection(false)
+}
+
+// reloadSelection publishes the selection on disk and returns its ignore digest
+// read after publication. With skipPublished it returns early when the disk
+// matches the published selection; only explicit indexes skip, because the
+// watcher reloads on every configuration or ignore event.
+func (w *unifiedSemanticWatcher) reloadSelection(skipPublished bool) (string, error) {
 	resolved, err := repoconfig.Load(w.vaultPath)
 	if err != nil {
 		return "", fmt.Errorf("reload configuration: %w", err)
 	}
 	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
+	// The selector reads ignore files itself; a digest that changes across
+	// compilation is recorded as unknown so the next explicit index reloads.
+	before := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
+	if skipPublished && w.configuration != nil && before == w.selectionIgnoreDigest &&
+		reflect.DeepEqual(resolved, *w.configuration) && reflect.DeepEqual(updated, w.vaultDef) {
+		return before, nil
+	}
+	if w.beforeSelectionCompile != nil {
+		w.beforeSelectionCompile()
+	}
 	codeCfg := resolved.Code
 	policy, err := compileNoteSelectionPolicy(updated, w.noteRuntime, codeCfg)
 	if err != nil {
@@ -266,8 +284,15 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
 	w.setWatcherPathPolicy(updated, &resolved)
-
-	return ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes), nil
+	// shortcut: an edit reverted to identical bytes between the two reads goes
+	// unseen until the watcher applies its event; bind the digest to the
+	// selector's own reads if explicit indexes must catch that too.
+	digest := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
+	w.selectionIgnoreDigest = digest
+	if digest != before {
+		w.selectionIgnoreDigest = ""
+	}
+	return digest, nil
 }
 
 func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
@@ -317,4 +342,38 @@ func definitionForConfiguration(vaultPath string, current obsidian.VaultDefiniti
 		updated.Name = current.Name
 	}
 	return updated
+}
+
+// ApplyPendingSelection publishes a configuration or ignore edit the watcher
+// has not published yet. An explicit index preempts the watcher batch that
+// would publish it, so it calls this under its lease to index the selection on
+// disk. It compares against the published selection and leaves the watcher's
+// own reconciliation and notifications pending.
+//
+// An explicit index accepted during startup waits for leader startup to create
+// the watcher, which then starts from the startup selection. Nothing on that
+// path takes the index lease this job holds, and runtime cancellation or the
+// job's ctx ends the wait.
+func (rt *LiveRuntime) ApplyPendingSelection(ctx context.Context) error {
+	if !rt.disableLeaderWork && rt.IsLeader() {
+		if rt.beforeLiveWatcherWait != nil {
+			rt.beforeLiveWatcherWait()
+		}
+		select {
+		case <-rt.liveWatcherSettled:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-rt.ctx.Done():
+			return context.Canceled
+		}
+	}
+	if w := rt.liveWatcher.Load(); w != nil {
+		return w.applyPendingSelection()
+	}
+	return nil
+}
+
+func (w *unifiedSemanticWatcher) applyPendingSelection() error {
+	_, err := w.reloadSelection(true)
+	return err
 }
