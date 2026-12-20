@@ -266,8 +266,8 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
 	w.setWatcherPathPolicy(updated, &resolved)
-
-	return ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes), nil
+	w.selectionIgnoreDigest = ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
+	return w.selectionIgnoreDigest, nil
 }
 
 func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
@@ -319,9 +319,11 @@ func definitionForConfiguration(vaultPath string, current obsidian.VaultDefiniti
 	return updated
 }
 
-// ApplyPendingSelection publishes configuration and ignore edits the watcher
-// has not applied yet. An explicit index preempts the watcher batch that would
-// apply them, so it calls this under its lease to index the selection on disk.
+// ApplyPendingSelection publishes a configuration or ignore edit the watcher
+// has not published yet. An explicit index preempts the watcher batch that
+// would publish it, so it calls this under its lease to index the selection on
+// disk. It compares against the published selection and leaves the watcher's
+// own reconciliation and notifications pending.
 func (rt *LiveRuntime) ApplyPendingSelection() error {
 	if w := rt.liveWatcher.Load(); w != nil {
 		return w.applyPendingSelection()
@@ -330,24 +332,14 @@ func (rt *LiveRuntime) ApplyPendingSelection() error {
 }
 
 func (w *unifiedSemanticWatcher) applyPendingSelection() error {
-	w.internalMu.Lock()
-	applied := w.internalSnapshot
-	w.internalMu.Unlock()
-	changed, reload := diffInternalWatchSnapshots(applied, captureInternalWatchSnapshot(w.vaultPath, w.vaultDef))
-	files := map[string]internalFileState{}
-	for _, rel := range changed {
-		if rel == ".rhizome/config.yml" || rel == ".rhizome/ignore" || rel == ".obsidianignore" {
-			files[rel] = hashInternalFile(w.vaultPath, rel)
-			reload = true
-		}
+	resolved, err := repoconfig.Load(w.vaultPath)
+	if err != nil {
+		return fmt.Errorf("reload configuration: %w", err)
 	}
-	if !reload {
+	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
+	if w.configuration != nil && reflect.DeepEqual(resolved, *w.configuration) && reflect.DeepEqual(updated, w.vaultDef) &&
+		w.selectionIgnoreDigest == ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes) {
 		return nil
 	}
-	digest, err := w.reloadOwnershipSelectionWithDigest()
-	if err != nil {
-		return err
-	}
-	w.advanceInternalWatchSnapshot(nil, files, nil, nil, true, digest)
-	return nil
+	return w.reloadOwnershipSelection()
 }

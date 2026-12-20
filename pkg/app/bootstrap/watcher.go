@@ -111,6 +111,9 @@ type unifiedSemanticWatcher struct {
 	validationTimer    *time.Timer
 	validationDeadline time.Time
 
+	// selectionIgnoreDigest is the ignore digest of the last published selection.
+	selectionIgnoreDigest string
+
 	onConfigurationChanged func(obsidian.VaultDefinition, repoconfig.Resolved, noteSelectionPolicy) (*codeanchor.Service, error)
 	configuration          *repoconfig.Resolved
 	internalMu             sync.Mutex

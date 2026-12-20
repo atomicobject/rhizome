@@ -50,38 +50,55 @@ func TestLiveRuntimeStartupHonorsCapturedConfiguration(t *testing.T) {
 	}
 }
 
-// An explicit index preempts the watcher batch that would apply a just-written
-// include, so it publishes the selection on disk before it indexes.
+// An explicit index preempts the watcher batch that would publish a
+// just-written include, so it publishes the selection on disk before it indexes.
 func TestApplyPendingSelectionPublishesUnappliedConfiguration(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".kb"), 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".kb", "curation.md"), []byte("# Curation\n"), 0644))
 	path := filepath.Join(root, ".rhizome", "config.yml")
-	require.NoError(t, os.WriteFile(path, []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0644))
+	hidden := "notes:\n  includes: [\"**/*.md\"]\n"
+	included := "notes:\n  includes: [\"**/*.md\", \".kb/*.md\"]\n"
+	require.NoError(t, os.WriteFile(path, []byte(hidden), 0644))
 	captured, err := repoconfig.Load(root)
 	require.NoError(t, err)
 	definition := repoconfig.LocalConfigToDefinition(root, captured.Local)
 	watcher, store := newLiveOwnershipTestWatcher(t, root, definition)
 	t.Cleanup(func() { _ = store.Close() })
-	watcher.internalSnapshot = captureInternalWatchSnapshot(root, definition)
 	rt := &LiveRuntime{VaultPath: root, VaultDef: definition, noteFormats: watcher.noteRuntime}
 	rt.resolvedConfig.Store(&captured)
 	rt.ownershipVaultDef.Store(&definition)
 	watcher.configuration = &captured
 	watcher.onConfigurationChanged = rt.publishOwnershipConfiguration
 	rt.liveWatcher.Store(watcher)
+	require.NoError(t, watcher.reloadOwnershipSelection())
+	published := rt.configGeneration.published
 
 	require.NoError(t, rt.ApplyPendingSelection())
-	require.Zero(t, rt.configGeneration.published, "an applied configuration is not published again")
+	require.Equal(t, published, rt.configGeneration.published, "a published selection is not published again")
 	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
 
-	require.NoError(t, os.WriteFile(path, []byte("notes:\n  includes: [\"**/*.md\", \".kb/*.md\"]\n"), 0644))
+	require.NoError(t, os.WriteFile(path, []byte(included), 0644))
 	require.NoError(t, rt.ApplyPendingSelection())
 	require.True(t, rt.NotePathOwned(".kb/curation.md", nil))
 	require.Contains(t, rt.Snapshot().VaultDefinition.Includes, ".kb/*.md")
 	require.NoError(t, rt.ApplyPendingSelection())
-	require.Equal(t, uint64(1), rt.configGeneration.published, "each edit is published once")
+	require.Equal(t, published+1, rt.configGeneration.published, "repeated calls publish an edit once")
+
+	// A watcher batch published the edit and was preempted; a revert on disk
+	// still reaches the index even though the batch never finished.
+	require.NoError(t, os.WriteFile(path, []byte(hidden), 0644))
+	require.NoError(t, rt.ApplyPendingSelection())
+	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
+
+	require.NoError(t, os.WriteFile(path, []byte("noteEmbeddings:\n  enabled: true\n  provider: voyage\n"), 0644))
+	require.ErrorIs(t, rt.ApplyPendingSelection(), ErrRestartRequired)
+	require.NoError(t, os.WriteFile(path, []byte("broken: [yaml"), 0644))
+	err = rt.ApplyPendingSelection()
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrRestartRequired, "only restart-only edits may be left pending silently")
+	require.False(t, rt.NotePathOwned(".kb/curation.md", nil))
 }
 
 func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t *testing.T) {

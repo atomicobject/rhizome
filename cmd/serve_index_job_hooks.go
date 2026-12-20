@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 
@@ -51,9 +52,10 @@ func (commandOptions *vaultCommandOptions) runExplicitIndexJob(ctx context.Conte
 		ctx = indexingperf.WithCollector(ctx, collector)
 	}
 
-	// An edit the runtime cannot apply live stays pending, and the watcher
-	// reports it; the index then keeps the applied selection.
-	_ = rt.ApplyPendingSelection()
+	// A restart-only edit stays pending; the index keeps the applied selection.
+	if err := rt.ApplyPendingSelection(); err != nil && !errors.Is(err, bootstrap.ErrRestartRequired) {
+		return err
+	}
 	snapshot := rt.Snapshot()
 	err := indexing.RunUnifiedCore(ctx, lease, indexing.UnifiedOptions{
 		SkillOverlays:         initactions.ValidateBundledSkillOverlays,
