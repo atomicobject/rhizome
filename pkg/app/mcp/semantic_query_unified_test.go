@@ -24,6 +24,7 @@ import (
 )
 
 func TestEnrichSemanticLinkTargetsAddsEmbeddedNodeMetadata(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
@@ -89,6 +90,7 @@ status:: ready
 }
 
 func TestAttachSymbolHitsAddsLinesAndBestSymbol(t *testing.T) {
+	t.Parallel()
 	page := []semanticQueryGroup{{
 		match: SemanticMatchPayload{Type: "code", Path: "pkg/search/service.go", Title: "service.go", Symbol: "service.go"},
 		hits: []search.RankedResult{{
@@ -123,6 +125,7 @@ func TestAttachSymbolHitsAddsLinesAndBestSymbol(t *testing.T) {
 }
 
 func TestAttachModuleOutlinesAddsExportsForModuleHits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.db"))
 	require.NoError(t, err)
@@ -165,6 +168,7 @@ func TestAttachModuleOutlinesAddsExportsForModuleHits(t *testing.T) {
 }
 
 func TestBuildSemanticOptions_PrefersFullWhenCheap(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "small.go")
 	require.NoError(t, os.WriteFile(path, []byte("package main\n\nfunc Foo() {}\n"), 0o644))
@@ -182,6 +186,7 @@ func TestBuildSemanticOptions_PrefersFullWhenCheap(t *testing.T) {
 }
 
 func TestBuildSemanticOptions_OffersOutlineForCodeAnchors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large.go")
 	require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("func Noise() {}\n", 200)), 0o644))
@@ -218,6 +223,7 @@ func indexOfPlan(plans []contentPlan, want contentPlan) int {
 }
 
 func TestRenderSemanticBody_CodeExcerptUsesAnchorSpan(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	code := "package main\n\nfunc Alpha() {}\n\nfunc Beta() {}\n"
 	full := filepath.Join(dir, "main.go")
@@ -244,6 +250,7 @@ func TestRenderSemanticBody_CodeExcerptUsesAnchorSpan(t *testing.T) {
 }
 
 func TestRenderSemanticBody_CodeOutlineUsesTopAnchors(t *testing.T) {
+	t.Parallel()
 	group := semanticQueryGroup{
 		match: SemanticMatchPayload{Type: "code", Path: "main.go"},
 		hits: []search.RankedResult{
@@ -283,6 +290,7 @@ func TestRenderSemanticBody_CodeOutlineUsesTopAnchors(t *testing.T) {
 }
 
 func TestBuildSemanticQueryIntent_SubsystemOverviewPrefersDocs(t *testing.T) {
+	t.Parallel()
 	intent := buildSemanticQueryIntent(search.IntentSubsystemOverview)
 	assert.True(t, intent.Overview)
 	assert.True(t, intent.PreferDocs)
@@ -290,6 +298,7 @@ func TestBuildSemanticQueryIntent_SubsystemOverviewPrefersDocs(t *testing.T) {
 }
 
 func TestMarshalSemanticQueryResponseTrimsAnswerPreviewsBeforeText(t *testing.T) {
+	t.Parallel()
 	longPreview := strings.Repeat("preview ", 80)
 	longText := strings.Repeat("body ", 220)
 	resp := semanticQueryResponse{
@@ -325,6 +334,7 @@ func TestMarshalSemanticQueryResponseTrimsAnswerPreviewsBeforeText(t *testing.T)
 }
 
 func TestMarshalSemanticQueryResponseDropsFieldsUntilUnderBudget(t *testing.T) {
+	t.Parallel()
 	longPreview := strings.Repeat("preview ", 120)
 	longText := strings.Repeat("body ", 260)
 	resp := semanticQueryResponse{
@@ -351,6 +361,7 @@ func TestMarshalSemanticQueryResponseDropsFieldsUntilUnderBudget(t *testing.T) {
 }
 
 func TestMarshalSemanticQueryResponsePreservesSkeletalMatchesOverProse(t *testing.T) {
+	t.Parallel()
 	resp := semanticQueryResponse{
 		Query:       "how does search run?",
 		ModeApplied: string(search.IntentOverview),
@@ -430,6 +441,7 @@ func TestMarshalSemanticQueryResponsePreservesSkeletalMatchesOverProse(t *testin
 }
 
 func TestNotePreviewFromContentUsesProjectableHTML(t *testing.T) {
+	t.Parallel()
 	preview := notePreviewFromContent("<p>Visible HTML body.</p>", "notes/preview.html", previewTestConfig(t))
 	assert.Equal(t, "<p>Visible HTML body.</p>", preview)
 }
@@ -444,6 +456,7 @@ func previewTestConfig(t *testing.T) Config {
 }
 
 func TestAdjustOptionRatio_PenalizesSimilarity(t *testing.T) {
+	t.Parallel()
 	group := semanticQueryGroup{
 		match: SemanticMatchPayload{Type: "note", Path: "docs/Overview.md"},
 		score: 0.9,
@@ -461,6 +474,7 @@ func TestAdjustOptionRatio_PenalizesSimilarity(t *testing.T) {
 // wire-match mapping: identity, node metadata, section targets, and explain
 // visibility must survive exactly as the page supplied them.
 func TestSemanticGroupsFromPageMapsWireMetadata(t *testing.T) {
+	t.Parallel()
 	noteRef := &ontology.NodeRef{NotePath: "docs/spec.md", Kind: ontology.NodeKindNote}
 	storyRef := &ontology.NodeRef{NotePath: "docs/spec.md", Fragment: "^story", NodeID: "story", TypeName: "UserStory", Kind: ontology.NodeKindEmbedded}
 	sectionRef := &ontology.NodeRef{NotePath: "docs/spec.md", Fragment: "Search Ranking", NodeID: "section-search", Kind: ontology.NodeKindSection}
@@ -561,6 +575,7 @@ func TestSemanticGroupsFromPageMapsWireMetadata(t *testing.T) {
 // note summaries and prose, chunk fallbacks, and code declarations that skip
 // package boilerplate.
 func TestPreviewFromBodyRendersUsefulPreview(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Note.md"), []byte("# Title\n\nThe introduction paragraph is the note-level fallback preview text.\n\n## Details\n\nThis is a focused paragraph about embeddings.\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("package mcp\n\nfunc DoThing() {}\n"), 0o644))
@@ -663,6 +678,7 @@ func TestPreviewFromBodyRendersUsefulPreview(t *testing.T) {
 // a rendered outline is emitted only as outline content, and a package-only
 // file excerpt is never claimed as body content.
 func TestRenderedSemanticContentKinds(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("package mcp\n\nfunc DoThing() {}\n"), 0o644))
 	group := semanticQueryGroup{

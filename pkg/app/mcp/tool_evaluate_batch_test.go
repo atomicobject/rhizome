@@ -15,6 +15,7 @@ import (
 )
 
 func TestEvaluateBatchCancellationPreservesPartialItems(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var calls atomic.Int32
@@ -54,6 +55,7 @@ func TestEvaluateBatchCancellationPreservesPartialItems(t *testing.T) {
 }
 
 func TestEvaluateBatchDeadlineSelection(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name          string
 		budgetMS      int
@@ -101,6 +103,7 @@ func TestEvaluateBatchDeadlineSelection(t *testing.T) {
 }
 
 func TestEvaluateBatchRejectsInvalidBudgetBeforeCreatingClient(t *testing.T) {
+	t.Parallel()
 	handler := evaluateBatchTool(func(context.Context) (*typesafe.Client, error) {
 		t.Fatal("invalid budget must not create a client")
 		return nil, nil
@@ -116,6 +119,7 @@ func TestEvaluateBatchRejectsInvalidBudgetBeforeCreatingClient(t *testing.T) {
 }
 
 func TestEvaluateBatchBudgetExpiresWithoutCompletedItems(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var deadline, requestedAt time.Time

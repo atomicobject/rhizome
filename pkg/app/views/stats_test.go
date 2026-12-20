@@ -13,6 +13,7 @@ import (
 )
 
 func TestExecutionStatsSummarizeEveryMatchingRowBeforePaging(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, map[string]string{
 		"projects/apollo.md": "---\nstatus: live\n---\n# Apollo\n",
 		"tasks/a.md":         "---\nstatus: doing\nproject: ['[[apollo]]']\n---\n# A\n",
@@ -50,6 +51,7 @@ func TestExecutionStatsSummarizeEveryMatchingRowBeforePaging(t *testing.T) {
 }
 
 func TestExecutionStatsCountKindsAndPrimaryDates(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, map[string]string{
 		"meetings/a.md":  "---\nheld: 2026-08-14\n---\n# A\n",
 		"meetings/b.md":  "---\nheld: 2026-09-02\n---\n# B\n",
@@ -69,6 +71,7 @@ func TestExecutionStatsCountKindsAndPrimaryDates(t *testing.T) {
 }
 
 func TestExecutionStatsSayWhenTheSourceCapCutRows(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, saveFixture)
 	id := viewconfig.GeneratedTypeID("Task")
 
@@ -81,6 +84,7 @@ func TestExecutionStatsSayWhenTheSourceCapCutRows(t *testing.T) {
 }
 
 func TestStaleFilterMatchesTheRowsStatsCountAsStale(t *testing.T) {
+	t.Parallel()
 	root := writeTypeViewsFixture(t, map[string]string{
 		"tasks/a.md": "---\nstatus: doing\n---\n# A\n",
 		"tasks/b.md": "---\nstatus: doing\n---\n# B\n",
@@ -121,6 +125,7 @@ func TestStaleFilterMatchesTheRowsStatsCountAsStale(t *testing.T) {
 // must not store the execution; a lifecycle without an active stage, or none,
 // counts nothing stale and does not depend on it.
 func TestExecutionsSayWhetherTheyDependOnTheClock(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, map[string]string{
 		"tasks/a.md":    "---\nstatus: doing\n---\n# A\n",
 		"projects/p.md": "---\nstatus: live\n---\n# P\n",

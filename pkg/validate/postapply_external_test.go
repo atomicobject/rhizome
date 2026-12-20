@@ -26,6 +26,7 @@ func (externalPostApplyRefresher) Refresh(
 var _ validate.PostApplyRefresher = externalPostApplyRefresher{}
 
 func TestIndexLockLeaseRejectsForgedAuthority(t *testing.T) {
+	t.Parallel()
 	var lease indexlock.Lease
 	require.Error(t, lease.Validate(t.TempDir()))
 }

@@ -18,6 +18,7 @@ import (
 )
 
 func TestTSModuleResolver_NodeNextSourceSubstitutions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "src/service.ts", "export const service = 1")
 	writeTSResolverFixture(t, root, "src/view.tsx", "export const View = () => null")
@@ -46,6 +47,7 @@ func TestTSModuleResolver_NodeNextSourceSubstitutions(t *testing.T) {
 }
 
 func TestTSModuleResolver_ExtensionlessAndIndexCoverAllFormats(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, ext := range []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"} {
 		stem := "module_" + strings.TrimPrefix(ext, ".")
@@ -64,6 +66,7 @@ func TestTSModuleResolver_ExtensionlessAndIndexCoverAllFormats(t *testing.T) {
 }
 
 func TestTSModuleResolver_WorkspaceExportsAndPackageImports(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "package.json", `{"workspaces":["packages/*"]}`)
 	writeTSResolverFixture(t, root, "packages/db/package.json", `{
@@ -93,6 +96,7 @@ func TestTSModuleResolver_WorkspaceExportsAndPackageImports(t *testing.T) {
 }
 
 func TestTSModuleResolver_TSConfigPathsExtendsAndJSONC(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "tsconfig.base.json", `{
 		// shared aliases
@@ -117,6 +121,7 @@ func TestTSModuleResolver_TSConfigPathsExtendsAndJSONC(t *testing.T) {
 }
 
 func TestTSModuleResolver_RejectsPathsOutsideRoot(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "repo")
 	writeTSResolverFixture(t, root, "package.json", `{}`)
@@ -128,6 +133,7 @@ func TestTSModuleResolver_RejectsPathsOutsideRoot(t *testing.T) {
 }
 
 func TestTSModuleResolver_RejectsEscapingPackageMapsAndDuplicatePackages(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "repo")
 	writeTSResolverFixture(t, parent, "outside.ts", "export const nope = 1")
@@ -158,6 +164,7 @@ func TestTSModuleResolver_RejectsEscapingPackageMapsAndDuplicatePackages(t *test
 }
 
 func TestTSModuleResolver_WorkspaceScanSkipsGeneratedPackageCopies(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "packages/library/package.json", `{"name":"@fixture/library","exports":"./src/index.ts"}`)
 	writeTSResolverFixture(t, root, "packages/library/src/index.ts", "export const source = 1")
@@ -175,6 +182,7 @@ func TestTSModuleResolver_WorkspaceScanSkipsGeneratedPackageCopies(t *testing.T)
 }
 
 func TestTSModuleResolver_CacheRevalidatesFilesystem(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "src/main.ts", "export const main = 1")
 	resolver := newTSModuleResolver(root)
@@ -195,6 +203,7 @@ func TestTSModuleResolver_CacheRevalidatesFilesystem(t *testing.T) {
 }
 
 func TestTSModuleResolver_AbsoluteSpecifierMustStayInsideRoot(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "repo")
 	writeTSResolverFixture(t, root, "src/value.ts", "export const value = 1")
@@ -210,6 +219,7 @@ func TestTSModuleResolver_AbsoluteSpecifierMustStayInsideRoot(t *testing.T) {
 }
 
 func TestCleanTSConfigJSON_PreservesCommaSequencesInsideStrings(t *testing.T) {
+	t.Parallel()
 	cleaned := cleanTSConfigJSON([]byte(`{"compilerOptions":{"baseUrl":"value,}",},}`))
 	var decoded map[string]any
 	if err := json.Unmarshal(cleaned, &decoded); err != nil {
@@ -222,6 +232,7 @@ func TestCleanTSConfigJSON_PreservesCommaSequencesInsideStrings(t *testing.T) {
 }
 
 func TestTSModuleResolver_ExtendsDottedBasenameWithOmittedJSON(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "config/base.config.json", `{"compilerOptions":{"baseUrl":"..","paths":{"@src/*":["src/*"]}}}`)
 	writeTSResolverFixture(t, root, "tsconfig.json", `{"extends":"./config/base.config"}`)
@@ -233,6 +244,7 @@ func TestTSModuleResolver_ExtendsDottedBasenameWithOmittedJSON(t *testing.T) {
 }
 
 func TestTSModuleResolver_ConfigExtendsCycleAndConcurrentCache(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "tsconfig.json", `{"extends":"./config/base.json"}`)
 	writeTSResolverFixture(t, root, "config/base.json", `{"extends":"../tsconfig.json"}`)
@@ -260,6 +272,7 @@ func TestTSModuleResolver_ConfigExtendsCycleAndConcurrentCache(t *testing.T) {
 }
 
 func TestTSIndexer_WorkspacePackageImportPreservesSourceFQN(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "package.json", `{"workspaces":["apps/*","packages/*"]}`)
 	writeTSResolverFixture(t, root, "packages/db/package.json", `{"name":"@acme/db","exports":{".":"./src/index.ts"}}`)
@@ -282,6 +295,7 @@ func TestTSIndexer_WorkspacePackageImportPreservesSourceFQN(t *testing.T) {
 }
 
 func TestTSModuleResolver_ReevaluatesSourcePrecedenceAndDeletion(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "src/module.js", "export const format = 'js'")
 	resolver := newTSModuleResolver(root)
@@ -304,6 +318,7 @@ func TestTSModuleResolver_ReevaluatesSourcePrecedenceAndDeletion(t *testing.T) {
 }
 
 func TestTSModuleResolver_RevalidatesConfigExtendsChain(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "tsconfig.json", `{"extends":"./config/base.json"}`)
 	writeTSResolverFixture(t, root, "config/base.json", `{"compilerOptions":{"baseUrl":"..","paths":{"@value":["src/a.ts"]}}}`)
@@ -336,6 +351,7 @@ func TestTSModuleResolver_RevalidatesConfigExtendsChain(t *testing.T) {
 }
 
 func TestTSModuleResolver_ArbitraryJSONInvalidationRefreshesConfigWithoutWorkspaceRescan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "tsconfig.json", `{"extends":"./config/compiler-options.json"}`)
 	writeTSResolverFixture(t, root, "config/compiler-options.json", `{"compilerOptions":{"baseUrl":"..","paths":{"@value":["src/a.ts"]}}}`)
@@ -377,6 +393,7 @@ func TestTSModuleResolver_ArbitraryJSONInvalidationRefreshesConfigWithoutWorkspa
 }
 
 func TestTSModuleResolver_ConfigDependencyFastPathRefreshesMetadataAfterEquivalentRewrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	content := `{"compilerOptions":{"baseUrl":"."}}`
 	writeTSResolverFixture(t, root, "tsconfig.json", content)
@@ -417,6 +434,7 @@ func TestTSModuleResolver_ConfigDependencyFastPathRefreshesMetadataAfterEquivale
 }
 
 func TestTSModuleResolver_JSConfigExactPathStandaloneBaseURLAndCycleAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "apps/js/jsconfig.json", `{"compilerOptions":{"baseUrl":".","paths":{"appAlias":["src/app.js"]}}}`)
 	writeTSResolverFixture(t, root, "apps/js/src/app.js", "export const app = 1")
@@ -438,6 +456,7 @@ func TestTSModuleResolver_JSConfigExactPathStandaloneBaseURLAndCycleAlias(t *tes
 }
 
 func TestTSModuleResolver_RevalidatesPackageMetadataAndDiscoversNewPackage(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "src/main.ts", "export const main = 1")
 	writeTSResolverFixture(t, root, "packages/db/package.json", `{"name":"db","exports":"./src/a.ts","imports":{"#value":"./src/a.ts"}}`)
@@ -488,6 +507,7 @@ func TestTSModuleResolver_RevalidatesPackageMetadataAndDiscoversNewPackage(t *te
 }
 
 func TestTSModuleResolver_BoundsExternalMissRescans(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "src/main.ts", "export const main = 1")
 	resolver := newTSModuleResolver(root)
@@ -506,6 +526,7 @@ func TestTSModuleResolver_BoundsExternalMissRescans(t *testing.T) {
 }
 
 func TestTSModuleResolver_DeterministicOverlappingWildcardPrecedence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTSResolverFixture(t, root, "tsconfig.json", `{"compilerOptions":{"baseUrl":".","paths":{"alias/*foo":["src/suffix.ts"],"alias/foo*":["src/prefix.ts"]}}}`)
 	writeTSResolverFixture(t, root, "src/suffix.ts", "export const value = 1")
@@ -528,6 +549,7 @@ func TestTSModuleResolver_DeterministicOverlappingWildcardPrecedence(t *testing.
 }
 
 func TestTSModuleResolver_ExtensionPriorityIsDeterministic(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, ext := range codefile.TypeScriptJavaScriptExtensions() {
 		writeTSResolverFixture(t, root, "src/collision"+ext, "export const value = 1")
@@ -548,6 +570,7 @@ func TestTSModuleResolver_ExtensionPriorityIsDeterministic(t *testing.T) {
 }
 
 func TestTSIndexer_TailFallbackRejectsOutsideRootAndStalePaths(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "repo")
 	writeTSResolverFixture(t, root, "src/main.ts", "export const main = 1")

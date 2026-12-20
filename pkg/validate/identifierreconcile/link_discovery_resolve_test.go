@@ -10,6 +10,7 @@ import (
 )
 
 func TestIdentifierLinkResolutionPreservesFragmentKindAndBaseAmbiguity(t *testing.T) {
+	t.Parallel()
 	root := ontology.NodeRef{NotePath: "notes/a.md", TypeName: "Spec", Kind: ontology.NodeKindNote}
 	heading := ontology.NodeRef{NotePath: root.NotePath, Fragment: "foo", TypeName: "Section", Kind: ontology.NodeKindSection}
 	block := ontology.NodeRef{NotePath: root.NotePath, Fragment: "^foo", NodeID: "foo", TypeName: "Story", Kind: ontology.NodeKindEmbedded}
@@ -30,6 +31,7 @@ func TestIdentifierLinkResolutionPreservesFragmentKindAndBaseAmbiguity(t *testin
 }
 
 func TestIdentifierFieldLocatorFragmentsAreScopedToOwningNote(t *testing.T) {
+	t.Parallel()
 	first := ontology.NodeRef{NotePath: "notes/a.md", Fragment: "^SAME", NodeID: "SAME", TypeName: "Story", Kind: ontology.NodeKindEmbedded}
 	second := ontology.NodeRef{NotePath: "notes/b.md", Fragment: "^SAME", NodeID: "SAME", TypeName: "Story", Kind: ontology.NodeKindEmbedded}
 	index := make(map[string][]ontology.NodeRef)
@@ -43,6 +45,7 @@ func TestIdentifierFieldLocatorFragmentsAreScopedToOwningNote(t *testing.T) {
 }
 
 func TestIdentifierLinkResolutionPreservesPhysicalDuplicateTargets(t *testing.T) {
+	t.Parallel()
 	field := &ontoschema.Field{Name: "id", IsIdentifier: true, IsPreferredIdentifier: true}
 	noteType := &ontoschema.NoteType{Name: "Story", Fields: []*ontoschema.Field{field}}
 	semantic := ontology.NodeRef{NotePath: "specs/spec.md", Fragment: "^DUP", TypeName: "Story", Kind: ontology.NodeKindEmbedded}
@@ -78,6 +81,7 @@ func TestIdentifierLinkResolutionPreservesPhysicalDuplicateTargets(t *testing.T)
 }
 
 func TestIdentifierLinkResolutionResolvesSourceRelativeWikiPaths(t *testing.T) {
+	t.Parallel()
 	target := ontology.NodeRef{NotePath: "specs/SPEC-0001.md", TypeName: "Spec", Kind: ontology.NodeKindNote}
 	inventory := &identifierLinkResolutionInventory{
 		paths: make(map[string][]ontology.NodeRef), identities: make(map[string][]ontology.NodeRef),
@@ -95,6 +99,7 @@ func TestIdentifierLinkResolutionResolvesSourceRelativeWikiPaths(t *testing.T) {
 }
 
 func TestIdentifierLinkResolutionRejectsPathContainmentEscapesBeforeBasenameFallback(t *testing.T) {
+	t.Parallel()
 	target := ontology.NodeRef{NotePath: "specs/SPEC-0001.md", TypeName: "Spec", Kind: ontology.NodeKindNote}
 	inventory := &identifierLinkResolutionInventory{
 		paths: make(map[string][]ontology.NodeRef), identities: make(map[string][]ontology.NodeRef),

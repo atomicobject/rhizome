@@ -13,6 +13,7 @@ import (
 )
 
 func TestOntologyQuerySchemaHandlerSharesSelectedContract(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(dir, 0755))
@@ -69,6 +70,7 @@ func TestOntologyQuerySchemaHandlerSharesSelectedContract(t *testing.T) {
 }
 
 func TestOntologyQuerySchemaHandlerExpandsAndValidatesOptions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(dir, 0755))

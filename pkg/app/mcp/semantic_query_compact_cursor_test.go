@@ -14,6 +14,7 @@ import (
 )
 
 func TestCompactSemanticQueryFitsVectorContinuationIn16000Characters(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewSource(42))
 	vector := make([]float32, 1024)
 	for i := range vector {

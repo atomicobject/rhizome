@@ -2,6 +2,7 @@ package validationproduct
 
 import (
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,8 +21,10 @@ import (
 const dependencyTaskPath = "tasks/work.md"
 
 func TestRefreshValidationProjectionLinkDependenciesConverge(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"remove duplicate alias", "add duplicate alias", "delete duplicate owner", "change target type"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			ambiguous := scenario == "remove duplicate alias" || scenario == "delete duplicate owner"
 			request := dependencyProjectionFixture(t, ambiguous)
@@ -140,7 +143,7 @@ func requireDependencyProjectionConverged(t *testing.T, request ValidationProjec
 	published, err := ontology.PublishedRuntimeWithStore(ctx, request.NoteMetadata, request.VaultDef, store)
 	require.NoError(t, err)
 	require.True(t, published.Ready)
-	fresh, err := semdb.Open(filepath.Join(t.TempDir(), "fresh.sqlite"))
+	fresh, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "fresh.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, fresh.Close()) })
 	want, err := ontologytest.Publish(ctx, request.NoteMetadata, request.VaultDef, &obsidian.Note{}, fresh)

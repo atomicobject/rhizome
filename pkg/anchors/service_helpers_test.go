@@ -3,6 +3,7 @@ package codeanchor
 import "testing"
 
 func TestReverseString(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input, want string
 	}{

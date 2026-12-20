@@ -17,6 +17,7 @@ import (
 const liveBrokenRecipe = "```query-recipe\napiVersion: rhizome.query-recipe.v1\nid: example\nname: Example\nproblem: Verify recipe discovery.\ninputSpec:\n  mode: none\nquery:\n  graphQL: '{ noSuchRoot { title } }'\noutputContract:\n  empty: None.\nadaptationGuidance:\n  summary: Repair schema drift.\n```\n"
 
 func TestRunLiveRecipeDiscoveryMatchesSupportedSources(t *testing.T) {
+	t.Parallel()
 	validRecipe := strings.Replace(liveBrokenRecipe, "noSuchRoot { title }", `notes(find: "example", first: 1) { nodes { title } }`, 1)
 	for _, tc := range []struct {
 		name, issue string
@@ -35,6 +36,7 @@ func TestRunLiveRecipeDiscoveryMatchesSupportedSources(t *testing.T) {
 		{"missing-roots", "", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root := writeProjectionVault(t)
 			require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{Validation: repoconfig.LocalValidationConfig{
 				Default: repoconfig.LocalValidationSuiteConfig{Add: []string{"query-recipes"}},
@@ -87,8 +89,10 @@ func TestRunLiveRecipeDiscoveryMatchesSupportedSources(t *testing.T) {
 }
 
 func TestRunLiveReportsDanglingRecipeRoots(t *testing.T) {
+	t.Parallel()
 	for index := range queryrecipe.DefaultSourceRoots("") {
 		t.Run(queryrecipe.DefaultSourceRoots("")[index], func(t *testing.T) {
+			t.Parallel()
 			root := writeProjectionVault(t)
 			require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{Validation: repoconfig.LocalValidationConfig{
 				Default: repoconfig.LocalValidationSuiteConfig{Add: []string{"query-recipes"}},

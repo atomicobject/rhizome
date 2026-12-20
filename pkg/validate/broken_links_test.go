@@ -12,6 +12,7 @@ import (
 )
 
 func TestRunBrokenLinks_IssueCodesAndPayloads(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		files     map[string]string
@@ -91,6 +92,7 @@ func TestRunBrokenLinks_IssueCodesAndPayloads(t *testing.T) {
 }
 
 func TestRunBrokenLinksPreservesIssuesForCentralizedTruncation(t *testing.T) {
+	t.Parallel()
 	result := runBrokenLinksFixture(t, map[string]string{
 		"a.md": "# A\n\n[[missing-one]] [[missing-two]] [[missing-three]]\n",
 	}, 2)

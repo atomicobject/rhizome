@@ -18,6 +18,7 @@ import (
 )
 
 func TestIdentifierBlockIDMigrationCanceledCapturedSnapshot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -51,6 +52,7 @@ type Record @node(paths: ["*.md"]) {
 }
 
 func TestIdentifierBlockIDMigrationScopedSnapshotRetainsExternalReferences(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -94,6 +96,7 @@ type Record @node(paths: ["*.md"]) {
 }
 
 func TestIdentifierBlockIDMigrationCancelsSectionTraversal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `

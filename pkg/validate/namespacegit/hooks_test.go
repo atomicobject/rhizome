@@ -12,6 +12,7 @@ import (
 )
 
 func TestScratchCommandsCannotExecuteIndexHooks(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses an executable POSIX hook")
 	}

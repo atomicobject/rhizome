@@ -50,6 +50,7 @@ func (scalarPublicationTimeoutIndexer) IndexFile(_ []byte, ref paths.CodePathRef
 }
 
 func TestIndexCodeFileGenericFailureKeepsFreshnessRetryable(t *testing.T) {
+	t.Parallel()
 	for _, table := range []string{"intel_symbol_refs", "intel_import_refs", "intel_module_defs", "intel_external_symbol_evidence", "intel_code_anchors", "intel_rationale", "doc_links", "files"} {
 		t.Run(table, func(t *testing.T) {
 			ctx, root, db, _ := codePublicationFixture(t, codeanchor.LangTS)

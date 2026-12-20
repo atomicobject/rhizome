@@ -11,6 +11,7 @@ import (
 )
 
 func TestSelectRepairActionsWithApplySelection(t *testing.T) {
+	t.Parallel()
 	actions := []FixAction{
 		{ID: "safe", Safety: FixSafetySafe, IssueKeys: []string{"issue:v1:safe"}},
 		{ID: "confirm", Safety: FixSafetyConfirm, IssueKeys: []string{"issue:v1:confirm"}},
@@ -66,6 +67,7 @@ func TestSelectRepairActionsWithApplySelection(t *testing.T) {
 }
 
 func TestApplyFixPlanAppliesExactlySelectedConfirmationAction(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	confirmBefore, safeBefore := []byte("confirm before\n"), []byte("safe before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "confirm.md"), confirmBefore, 0o644))
@@ -84,6 +86,7 @@ func TestApplyFixPlanAppliesExactlySelectedConfirmationAction(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsUnknownSelectionBeforeMutation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	confirmBefore, safeBefore := []byte("confirm before\n"), []byte("safe before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "confirm.md"), confirmBefore, 0o644))
@@ -101,6 +104,7 @@ func TestApplyFixPlanRejectsUnknownSelectionBeforeMutation(t *testing.T) {
 }
 
 func TestApplyRepairSessionRejectsSelectionWithoutReviewedWork(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	_, _, err := ApplyRepairSession(context.Background(), Result{}, repairRunContext(t, root), ApplyOptions{
 		Fix: true, NonInteractive: true, ApplySelection: []string{"action:any"},

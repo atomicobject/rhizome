@@ -9,6 +9,7 @@ import (
 )
 
 func TestRepairOperationJSONOmitsSourcePayloads(t *testing.T) {
+	t.Parallel()
 	const source = "private complete source body"
 	encoded, err := json.Marshal(RepairOperation{
 		ID: "op", Kind: RepairOperationWrite, Path: "note.md", SourceHash: SourceHash([]byte(source)), Content: []byte(source),

@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"testing"
 
@@ -45,7 +46,7 @@ func newStagedRowsFixture(t *testing.T) (string, obsidian.VaultDefinition, *semd
 	writeSourceFixture(t, root, "people/alice.md", "---\nname: Alice\n---\n# Alice\n")
 	writeSourceFixture(t, root, "opportunities/deal.md", "---\nevidence-as-of: 2026-09-22\nowner: \"[[people/alice]]\"\n---\n# Deal\n")
 	writeSourceFixture(t, root, "meetings/demo.md", "# Demo\n\n- [ ] Follow up assigned-to:: [[people/alice]] #action-item\n")
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	vaultDef := obsidian.VaultDefinition{Name: "staged-rows", Path: root, Links: obsidian.LinkTypeBoth}
@@ -87,6 +88,7 @@ func stagedRowsService(t *testing.T, root string, vaultDef obsidian.VaultDefinit
 }
 
 func TestStagedRowsMatchCommittedDatesAndRelationValues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, vaultDef, store, schema := newStagedRowsFixture(t)
 	staged := &ontologyquery.ReadOverlay{

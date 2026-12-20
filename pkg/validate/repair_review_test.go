@@ -17,6 +17,7 @@ import (
 )
 
 func TestRepairReviewPreservesAuthorityForMultiFilePreviewAndApply(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	beforeA := []byte("before a\n")
 	beforeB := []byte("before b\n")
@@ -84,6 +85,7 @@ func TestRepairReviewPreservesAuthorityForMultiFilePreviewAndApply(t *testing.T)
 }
 
 func TestRepairReviewApplyValidatesGenerationAndFingerprints(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
@@ -118,6 +120,7 @@ func TestRepairReviewApplyValidatesGenerationAndFingerprints(t *testing.T) {
 }
 
 func TestRepairReviewRejectsForgedAndPartialActionSelection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	beforeA := []byte("a\n")
 	beforeB := []byte("b\n")
@@ -149,6 +152,7 @@ func TestRepairReviewRejectsForgedAndPartialActionSelection(t *testing.T) {
 }
 
 func TestRepairReviewRejectsJSONRoundTrippedIdentifierAuthority(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
@@ -179,6 +183,7 @@ func TestRepairReviewRejectsJSONRoundTrippedIdentifierAuthority(t *testing.T) {
 }
 
 func TestRepairReviewPreservesAndAppliesIdentifierTransactionAuthority(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -212,6 +217,7 @@ func TestRepairReviewPreservesAndAppliesIdentifierTransactionAuthority(t *testin
 }
 
 func TestRepairReviewPreviewRepresentsWriteRenameAndDelete(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBefore, renameBefore, deleteBefore := []byte("write before\n"), []byte("rename before\n"), []byte("delete before\n")
 	for path, content := range map[string][]byte{"write.md": writeBefore, "old.md": renameBefore, "delete.md": deleteBefore} {
@@ -241,6 +247,7 @@ func TestRepairReviewPreviewRepresentsWriteRenameAndDelete(t *testing.T) {
 }
 
 func TestRepairReviewRejectsManualOverlapAtCreateAndApply(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
@@ -274,6 +281,7 @@ func TestRepairReviewRejectsManualOverlapAtCreateAndApply(t *testing.T) {
 }
 
 func TestRepairReviewExpiresAndCapacityRemainsBounded(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 11, 12, 0, 0, 0, time.UTC)
 	store := NewRepairReviewStore(RepairReviewStoreOptions{
 		TTL: time.Minute, MaxPerVault: 1, Now: func() time.Time { return now },
@@ -340,6 +348,7 @@ func assertRepairReviewError(t *testing.T, err error, code RepairReviewErrorCode
 }
 
 func TestRepairReviewManualPathProbeFailureFailsClosed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
@@ -365,6 +374,7 @@ func (f repairReviewReservationSourceFunc) ReserveRepairPaths(ctx context.Contex
 }
 
 func TestRepairReviewConcurrentApplyWaitsAndReturnsTerminalResult(t *testing.T) {
+	t.Parallel()
 	root, planned, runCtx := repairReviewApplyFixture(t)
 	provider := &blockingRepairReservationSource{entered: make(chan struct{}), release: make(chan struct{})}
 	store := NewRepairReviewStore(RepairReviewStoreOptions{PathReservations: provider})
@@ -406,6 +416,7 @@ func TestRepairReviewConcurrentApplyWaitsAndReturnsTerminalResult(t *testing.T) 
 }
 
 func TestRepairReservationBlocksOverlappingManualAdmissionUntilApplyCompletes(t *testing.T) {
+	t.Parallel()
 	_, planned, runCtx := repairReviewApplyFixture(t)
 	coordinator := NewRepairPathCoordinator()
 	refresher := &blockingRepairRefresher{

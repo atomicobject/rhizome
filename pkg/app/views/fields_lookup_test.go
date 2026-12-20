@@ -35,6 +35,7 @@ func BenchmarkCapabilityGrouping(b *testing.B) {
 }
 
 func TestCapabilityFieldValuePrecedence(t *testing.T) {
+	t.Parallel()
 	cap := FieldCapability{Key: " key ", SourceKeys: []string{" key ", " source ", "source", "other"}, CanonicalField: " canonical "}
 	tests := []struct {
 		name   string

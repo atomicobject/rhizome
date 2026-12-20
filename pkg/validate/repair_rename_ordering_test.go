@@ -16,6 +16,7 @@ import (
 )
 
 func TestApplyFixPlanRenamePublicationOrderRecoversEveryMutation(t *testing.T) {
+	t.Parallel()
 	for _, rename := range []PathRename{{From: "a-old.md", To: "z-new.md"}, {From: "z-old.md", To: "a-new.md"}} {
 		for _, failure := range []string{"none", "failure", "interruption"} {
 			stops := []int{0, 1, 2}
@@ -65,6 +66,7 @@ func TestApplyFixPlanRenamePublicationOrderRecoversEveryMutation(t *testing.T) {
 }
 
 func TestApplyFixPlanRenameReceiptRecoversAfterDestinationPublication(t *testing.T) {
+	t.Parallel()
 	for _, rename := range []PathRename{{From: "a-old.md", To: "z-new.md"}, {From: "z-old.md", To: "a-new.md"}} {
 		t.Run(rename.From, func(t *testing.T) {
 			runCtx, plan := renameOrderingFixture(t, rename)
@@ -89,6 +91,7 @@ func TestApplyFixPlanRenameReceiptRecoversAfterDestinationPublication(t *testing
 }
 
 func TestApplyFixPlanRenameRecoveryResumesInterruptedReverseRollback(t *testing.T) {
+	t.Parallel()
 	for _, rename := range []PathRename{{From: "a-old.md", To: "z-new.md"}, {From: "z-old.md", To: "a-new.md"}} {
 		for stopAfter := 1; stopAfter <= 2; stopAfter++ {
 			t.Run(fmt.Sprintf("%s/%d", rename.From, stopAfter), func(t *testing.T) {
@@ -132,6 +135,7 @@ func TestApplyFixPlanRenameRecoveryResumesInterruptedReverseRollback(t *testing.
 }
 
 func TestApplyFixPlanLegacyRenameRecoveryPreservesManifestAndResumesRollback(t *testing.T) {
+	t.Parallel()
 	for _, rename := range []PathRename{{From: "a-old.md", To: "z-new.md"}, {From: "z-old.md", To: "a-new.md"}} {
 		for stopAfter := 0; stopAfter <= 2; stopAfter++ {
 			t.Run(fmt.Sprintf("%s/%d", rename.From, stopAfter), func(t *testing.T) {

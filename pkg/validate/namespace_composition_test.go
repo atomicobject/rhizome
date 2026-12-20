@@ -9,6 +9,7 @@ import (
 )
 
 func TestNativeOverwriteCompositionPreservesBothOriginals(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	old := []byte("source before\n")
 	destination := []byte("target before\n")
@@ -41,6 +42,7 @@ func TestNativeOverwriteCompositionPreservesBothOriginals(t *testing.T) {
 }
 
 func TestNativeCompositionRejectsSourceModeDrift(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	content := []byte("source\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "old.md"), content, 0o600))
@@ -52,6 +54,7 @@ func TestNativeCompositionRejectsSourceModeDrift(t *testing.T) {
 }
 
 func TestGenericRepairRejectsNativeOverwriteAuthority(t *testing.T) {
+	t.Parallel()
 	_, err := FinalizeRepairPlan(RepairPlan{Operations: []RepairOperation{{ID: "rename", Kind: RepairOperationRename, Path: "old.md", DestinationPath: "new.md", SourceHash: SourceHash([]byte("source")), DestinationState: &RepairDestinationState{Kind: RepairDestinationOccupied, Content: []byte("target"), Hash: SourceHash([]byte("target")), Mode: 0o600}}}})
 	require.ErrorContains(t, err, "native namespace entrypoint")
 }

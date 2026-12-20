@@ -29,6 +29,7 @@ func findTarget(t *testing.T, catalog Catalog, kind viewconfig.MountKind, name s
 }
 
 func TestTargetsResolveExactDefaultsRetainFallbacksAndExcludeInvalidViews(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Effort": {Name: "Effort", Role: ontoschema.TypeRoleNote, DisplayGroup: "Delivery"}, "Person": {Name: "Person", Role: ontoschema.TypeRoleNote, DisplayGroup: "People"}}}
 	generic := customDefinition("groups", viewconfig.MountSpec{Kind: viewconfig.MountKindGroup, Group: "*", Default: true})
 	specific := customDefinition("delivery", viewconfig.MountSpec{Kind: viewconfig.MountKindGroup, Group: "Delivery", Default: true})
@@ -58,6 +59,7 @@ func TestTargetsResolveExactDefaultsRetainFallbacksAndExcludeInvalidViews(t *tes
 }
 
 func TestDuplicateDefaultsWarnAndKeepEveryViewSelectable(t *testing.T) {
+	t.Parallel()
 	mount := viewconfig.MountSpec{Kind: viewconfig.MountKindType, Type: "Effort", Default: true}
 	service := New(ServiceOptions{Schema: &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Effort": {Name: "Effort", Role: ontoschema.TypeRoleNote}}}, Views: []viewconfig.ViewDefinition{customDefinition("two", mount), customDefinition("one", mount)}})
 	catalog, err := service.Catalog(context.Background())
@@ -81,6 +83,7 @@ func TestDuplicateDefaultsWarnAndKeepEveryViewSelectable(t *testing.T) {
 }
 
 func TestAuthoredFilteredNativeViewRetainsFullCollectionFallback(t *testing.T) {
+	t.Parallel()
 	native := testViewDefinition("priority-work")
 	native.SourceSpec.Type = "Effort"
 	native.Mount = viewconfig.MountSpec{Kind: viewconfig.MountKindType, Type: "Effort", Default: true}
@@ -115,6 +118,7 @@ func TestAuthoredFilteredNativeViewRetainsFullCollectionFallback(t *testing.T) {
 }
 
 func TestHiddenViewsRemainDirectlyAddressable(t *testing.T) {
+	t.Parallel()
 	def := customDefinition("hidden", viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone, Hidden: true})
 	service := New(ServiceOptions{Views: []viewconfig.ViewDefinition{def}})
 	catalog, err := service.Catalog(context.Background())
@@ -137,6 +141,7 @@ func choiceIDs(target ViewTarget) []string {
 }
 
 func TestWorkspaceOpensHomeUnlessAnAuthoredViewIsDefault(t *testing.T) {
+	t.Parallel()
 	plain := customDefinition("dashboard", viewconfig.MountSpec{Kind: viewconfig.MountKindWorkspace})
 	catalog, err := New(ServiceOptions{Views: []viewconfig.ViewDefinition{plain}}).Catalog(context.Background())
 	require.NoError(t, err)
@@ -153,10 +158,12 @@ func TestWorkspaceOpensHomeUnlessAnAuthoredViewIsDefault(t *testing.T) {
 }
 
 func TestChoiceIDsPreserveDelimiterIdentity(t *testing.T) {
+	t.Parallel()
 	require.NotEqual(t, viewChoiceID("a:b", "c"), viewChoiceID("a", "b:c"))
 }
 
 func TestStandaloneTargetUsesConfiguredVariant(t *testing.T) {
+	t.Parallel()
 	def := testViewDefinition("board")
 	def.Variants.Kanban = &viewconfig.KanbanVariant{ColumnField: "status"}
 	def.Defaults.Variant = "kanban"
@@ -166,6 +173,7 @@ func TestStandaloneTargetUsesConfiguredVariant(t *testing.T) {
 }
 
 func TestGeneratedIDCollisionCannotDisableFallback(t *testing.T) {
+	t.Parallel()
 	id := viewconfig.GeneratedTypeID("Effort")
 	collision := customDefinition(id, viewconfig.MountSpec{Kind: viewconfig.MountKindType, Type: "Effort", Default: true})
 	service := New(ServiceOptions{Schema: &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Effort": {Name: "Effort"}}}, Views: []viewconfig.ViewDefinition{collision}})
@@ -182,6 +190,7 @@ func TestGeneratedIDCollisionCannotDisableFallback(t *testing.T) {
 }
 
 func TestInvalidConfigurationDoesNotBreakCatalogSerialization(t *testing.T) {
+	t.Parallel()
 	def := customDefinition("bad-config", viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone})
 	def.Configuration = map[string]any{"bad": make(chan int)}
 	catalog, err := New(ServiceOptions{Views: []viewconfig.ViewDefinition{def}}).Catalog(context.Background())
@@ -195,6 +204,7 @@ func TestInvalidConfigurationDoesNotBreakCatalogSerialization(t *testing.T) {
 }
 
 func TestAuthoredGeneratedFlagCannotBypassInvalidityOrReserveFallbackIDs(t *testing.T) {
+	t.Parallel()
 	for _, collision := range []bool{false, true} {
 		t.Run(fmt.Sprint(collision), func(t *testing.T) {
 			id := "invalid"
@@ -222,6 +232,7 @@ func TestAuthoredGeneratedFlagCannotBypassInvalidityOrReserveFallbackIDs(t *test
 }
 
 func TestMissingIDDefaultCannotHideValidSiblingsOrFallbacks(t *testing.T) {
+	t.Parallel()
 	for _, idField := range []string{"", "id: \"   \"\n"} {
 		t.Run(fmt.Sprintf("field=%q", idField), func(t *testing.T) {
 			root := t.TempDir()
@@ -259,6 +270,7 @@ mount:
 }
 
 func TestUnconfiguredTargetsOpenGeneratedTableAndNodeTargetsNeedNodeTypes(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{
 		Types: map[string]*ontoschema.NoteType{
 			"Effort":  {Name: "Effort", Role: ontoschema.TypeRoleNote, DisplayGroup: "Delivery", Implements: []string{"Work"}},
@@ -320,6 +332,7 @@ func nativeEffortView(id, name string, order int, replace bool) viewconfig.ViewD
 }
 
 func TestReplacingViewTakesGeneratedSlot(t *testing.T) {
+	t.Parallel()
 	replacing := nativeEffortView("ip", "IP ideas", 0, true)
 	replacing.Defaults.Variant = "card"
 	other := nativeEffortView("other", "Other", 1, false)
@@ -341,6 +354,7 @@ func TestReplacingViewTakesGeneratedSlot(t *testing.T) {
 }
 
 func TestReplacingViewYieldsToExplicitAuthoredDefault(t *testing.T) {
+	t.Parallel()
 	replacing := nativeEffortView("ip", "IP ideas", 0, true)
 	other := nativeEffortView("other", "Other", 1, false)
 	other.Mount.Default = true
@@ -349,6 +363,7 @@ func TestReplacingViewYieldsToExplicitAuthoredDefault(t *testing.T) {
 }
 
 func TestWithoutReplacementGeneratedLayoutsComeFirst(t *testing.T) {
+	t.Parallel()
 	_, catalog := replacementCatalog(t, nativeEffortView("other", "Other", 0, false))
 	target := findTarget(t, catalog, viewconfig.MountKindType, "Effort")
 	generatedID := viewconfig.GeneratedTypeID("Effort")
@@ -363,6 +378,7 @@ func TestWithoutReplacementGeneratedLayoutsComeFirst(t *testing.T) {
 }
 
 func TestDuplicateReplacingViewsWarnAndFirstReplaces(t *testing.T) {
+	t.Parallel()
 	_, catalog := replacementCatalog(t, nativeEffortView("b", "B", 0, true), nativeEffortView("a", "A", 0, true))
 	require.Len(t, catalog.Issues, 2)
 	for _, issue := range catalog.Issues {
@@ -375,6 +391,7 @@ func TestDuplicateReplacingViewsWarnAndFirstReplaces(t *testing.T) {
 }
 
 func TestIgnoredReplaceGeneratedKeepsGeneratedLayouts(t *testing.T) {
+	t.Parallel()
 	custom := customDefinition("dashboard", viewconfig.MountSpec{Kind: viewconfig.MountKindType, Type: "Effort", ReplaceGenerated: true})
 	standalone := nativeEffortView("board", "Board view", 0, true)
 	standalone.Mount = viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone, ReplaceGenerated: true}
@@ -394,6 +411,7 @@ func TestIgnoredReplaceGeneratedKeepsGeneratedLayouts(t *testing.T) {
 }
 
 func TestDefaultVariantFallsBackToFirstListedLayout(t *testing.T) {
+	t.Parallel()
 	// Choices list Table, Cards, Board, so a view without its declared variant
 	// opens on its first button.
 	require.Equal(t, "card", defaultVariant(CatalogEntry{AvailableVariants: []string{"kanban", "card"}}))

@@ -14,6 +14,7 @@ import (
 )
 
 func TestOntologyOperationAdapterPreviewDoesNotWrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -66,6 +67,7 @@ type Spec @node(paths: ["notes/*.md"], label: "Spec") {
 }
 
 func TestOntologyOperationAdapterPreservesPluralMembershipInOneFinalizedWrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -103,6 +105,7 @@ type Spec @node(paths: ["notes/*.md"], label: "Spec") {
 }
 
 func TestOntologyOperationAdapterRejectsMissingPluralAuthority(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		request OntologyPreviewRequest
@@ -124,6 +127,7 @@ func TestOntologyOperationAdapterRejectsMissingPluralAuthority(t *testing.T) {
 }
 
 func TestOntologyOperationAdapterSetScalarListPreservesAliasListStyleAndDoesNotWrite(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		aliases     string
@@ -173,6 +177,7 @@ type Spec @node(paths: ["notes/*.md"]) {
 }
 
 func TestOntologyOperationAdapterSetsUndeclaredRawFrontmatterListWithoutWriting(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -210,6 +215,7 @@ type Spec @node(paths: ["notes/*.md"]) {
 }
 
 func TestOntologyOperationAdapterConflictReturnsNoWrites(t *testing.T) {
+	t.Parallel()
 	fake := &fakeOntologyPreviewSession{
 		conflicts: []ontology.ConflictReport{
 			{Kind: ontology.ConflictKindMissingNode, NotePath: "notes/one.md", NodeRef: "notes/one.md#^task-1", Message: "missing"},
@@ -264,6 +270,7 @@ func TestOntologyOperationAdapterConflictReturnsNoWrites(t *testing.T) {
 }
 
 func TestOntologyOperationAdapterRejectsDriftBetweenPreviewAndSourceRead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"notes/one.md": "# Current\n",

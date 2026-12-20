@@ -12,6 +12,7 @@ import (
 )
 
 func TestScopedMarkdownPathsIncludePersistedNotesAndCurrentChanges(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.request.VaultDefinition.Includes = []string{"notes/*"}
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "notes/page.html"), []byte("<h1>Page</h1>"), 0600))

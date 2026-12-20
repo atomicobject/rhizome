@@ -13,6 +13,7 @@ import (
 )
 
 func TestAttachOntologySuggestionsJoinsOnlyByExactStableIssueKey(t *testing.T) {
+	t.Parallel()
 	left := ontology.ValidationIssue{
 		Code:         "inverse_mismatch",
 		NotePath:     "specs/auth.md",
@@ -91,6 +92,7 @@ func repairActionByCode(t *testing.T, plan *RepairPlan, code string) (FixAction,
 }
 
 func TestRunSuiteOncePreparedInitializesMissingRequiredList(t *testing.T) {
+	t.Parallel()
 	_, _, result := runPreparedOntologySuite(t, map[string]string{
 		".rhizome/ontology/schema.graphql": `
 type Spec @node(paths: ["specs/*.md"], label: "Spec") {
@@ -111,6 +113,7 @@ type Spec @node(paths: ["specs/*.md"], label: "Spec") {
 }
 
 func TestRunSuiteOncePreparedBuildsSchemaAwareNestedSectionOperation(t *testing.T) {
+	t.Parallel()
 	_, _, result := runPreparedOntologySuite(t, map[string]string{
 		".rhizome/ontology/schema.graphql": `
 type Leaf implements Section {}
@@ -164,6 +167,7 @@ Draft.
 // touch its source. Insertion belongs to EnsureLinkTargetApply on request.
 // Coderefs: [[linkable-embedded-node-identifiers#^spec-0023-us2]]
 func TestRunSuiteOncePreparedDoesNotEagerlyEnsureEmbeddedBlockIDs(t *testing.T) {
+	t.Parallel()
 	const spec = `---
 type: Spec
 summary: One
@@ -213,6 +217,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 }
 
 func TestRunSuiteOncePreparedWiresInverseSuggestionThroughOntologyPreview(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `

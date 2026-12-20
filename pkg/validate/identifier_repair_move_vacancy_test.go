@@ -17,6 +17,7 @@ import (
 )
 
 func TestIdentifierRepairMapperCarriesStableDestinationVacancyPrecondition(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -55,6 +56,7 @@ func TestIdentifierRepairMapperCarriesStableDestinationVacancyPrecondition(t *te
 }
 
 func TestDestinationVacancyFailureIsTransactionLocal(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		appear      func(t *testing.T, root string)
@@ -148,6 +150,7 @@ func TestDestinationVacancyFailureIsTransactionLocal(t *testing.T) {
 }
 
 func TestIdentifierRepairAdapterAppliesIndependentCollisionWhenReviewedMoveDestinationBecomesOccupied(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name                   string
 		appear                 func(t *testing.T, root, destination string)
@@ -170,6 +173,7 @@ func TestIdentifierRepairAdapterAppliesIndependentCollisionWhenReviewedMoveDesti
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := buildTwoCollisionIdentifierRepairFixture(t)
 			plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 			require.NoError(t, err)

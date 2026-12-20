@@ -12,6 +12,7 @@ import (
 )
 
 func TestProductionDiscoveryAndAssemblyPreserveSameNodeTwoCollisionInboundMembership(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	const (
 		targetPath  = "specs/SPEC-0001-shared.md"

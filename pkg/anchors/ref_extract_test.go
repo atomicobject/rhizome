@@ -7,6 +7,7 @@ import (
 )
 
 func TestBuildSymbolRefRows_IncludesMemberRefs(t *testing.T) {
+	t.Parallel()
 	rows := BuildSymbolRefRows("csharp/Worker.cs", FileSummary{
 		FilePath: "csharp/Worker.cs",
 		Lang:     LangCs,
@@ -39,6 +40,7 @@ func TestBuildSymbolRefRows_IncludesMemberRefs(t *testing.T) {
 }
 
 func TestBuildSymbolRefRows_PreservesPHPMemberIdentity(t *testing.T) {
+	t.Parallel()
 	rows := BuildSymbolRefRows("php/Worker.php", FileSummary{
 		FilePath: "php/Worker.php",
 		Lang:     LangPhp,

@@ -4,19 +4,20 @@ package codeanchor_test
 
 import (
 	"context"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/atomicobject/rhizome/pkg/anchors"
-	sqlite "github.com/atomicobject/rhizome/pkg/store"
 )
 
 func TestService_IntelCallEdges_PythonFallbackWhenPkgMismatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-call-fallback.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-call-fallback.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 

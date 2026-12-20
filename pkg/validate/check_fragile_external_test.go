@@ -12,6 +12,7 @@ import (
 )
 
 func TestRunFragileExternal_ClassifiesHeadingRefs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md": "# Target\n\n## Current Heading\n\n## Duplicate\n\n## Duplicate\n",
@@ -34,6 +35,7 @@ func TestRunFragileExternal_ClassifiesHeadingRefs(t *testing.T) {
 }
 
 func TestApplyFragileExternalFixUsesSourceRange(t *testing.T) {
+	t.Parallel()
 	runCtx := fragileExternalRepairFixture(t, "# Ref\n\n```md\n[[one#Old Headng]]\n```\n\n[[one#Old Headng]]\n", "Old Heading")
 	result := RunFragileExternal(context.Background(), runCtx, ScanOptions{})
 	require.Equal(t, 1, result.IssueCount)
@@ -50,6 +52,7 @@ func TestApplyFragileExternalFixUsesSourceRange(t *testing.T) {
 }
 
 func TestApplyFragileExternalFixPreservesEmbedAndDisplaySyntax(t *testing.T) {
+	t.Parallel()
 	const protected = "# Ref\n\n```md\n[[one#Old Headng]]\n```\n\n"
 	const protectedTail = "\n`![[one#Old Headng|inline]]`\n\n```md\n![[one#Old Headng|示例]]\n[[one#Old Headng|alias]]\n```\n"
 	for _, tc := range []struct {
@@ -108,6 +111,7 @@ func TestApplyFragileExternalFixPreservesEmbedAndDisplaySyntax(t *testing.T) {
 }
 
 func TestFragileExternalOverlappingOccurrencesRemainConflicted(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, before, heading string
 		span                  ExpectedText

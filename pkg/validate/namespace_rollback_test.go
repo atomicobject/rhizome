@@ -11,6 +11,7 @@ import (
 )
 
 func TestNativeOverwriteRollbackOriginalPairNeverMutatesEndpoints(t *testing.T) {
+	t.Parallel()
 	for _, recreated := range []bool{false, true} {
 		for _, equal := range []bool{false, true} {
 			t.Run(string([]byte{'0' + byteBool(recreated), '0' + byteBool(equal)}), func(t *testing.T) {
@@ -46,6 +47,7 @@ func TestNativeOverwriteRollbackOriginalPairNeverMutatesEndpoints(t *testing.T) 
 }
 
 func TestNativeOverwriteRollbackRefusesUnknownPairBeforeMutation(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"final", "source", "mode", "type"} {
 		t.Run(change, func(t *testing.T) {
 			runCtx := namespaceRollbackFixture(t, false)

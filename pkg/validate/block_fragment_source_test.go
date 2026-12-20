@@ -8,6 +8,7 @@ import (
 )
 
 func TestBlockIDMigrationNeverRewritesProtectedSource(t *testing.T) {
+	t.Parallel()
 	const source = "---\nexample: '[[target#^old]]'\n---\n\n[[target#^old|keep]] [keep](target.md#^old)\n\n```md\n[[target#^old]] [code](target.md#^old)\n```\n\n`[[target#^old]]`\n\n    [[target#^old]]\n"
 	root := t.TempDir()
 	code := "```md\n[[target#^old]]\n```\n"

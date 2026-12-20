@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
@@ -28,17 +27,16 @@ func currentSchemaAnchorTestDBPath(t *testing.T, path string) string {
 			currentSchemaAnchorTestDB.err = err
 			return
 		}
+		if err := store.Checkpoint(context.Background(), true); err != nil {
+			_ = store.Close()
+			currentSchemaAnchorTestDB.err = err
+			return
+		}
 		if err := store.Close(); err != nil {
 			currentSchemaAnchorTestDB.err = err
 			return
 		}
-
-		snapshot := filepath.Join(dir, "current-schema-snapshot.db")
-		if err := sqliteutil.SnapshotInto(context.Background(), source, snapshot); err != nil {
-			currentSchemaAnchorTestDB.err = err
-			return
-		}
-		currentSchemaAnchorTestDB.data, currentSchemaAnchorTestDB.err = os.ReadFile(snapshot)
+		currentSchemaAnchorTestDB.data, currentSchemaAnchorTestDB.err = os.ReadFile(source)
 	})
 	require.NoError(t, currentSchemaAnchorTestDB.err)
 	require.NoError(t, os.WriteFile(path, currentSchemaAnchorTestDB.data, 0o600))

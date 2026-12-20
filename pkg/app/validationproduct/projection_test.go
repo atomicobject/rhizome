@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"testing"
@@ -114,7 +115,7 @@ func TestRunWithProjectionRefreshesOnceAcrossLocalCodeProbesAndSuite(t *testing.
 
 	root := writeProjectionVault(t)
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{Code: repoconfig.LocalCodeConfig{Enabled: true}}))
-	store, err := semdb.Open(filepath.Join(t.TempDir(), "prepared.db"))
+	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "prepared.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	seedProjectionCodeFacts(t, store)
@@ -151,6 +152,7 @@ func TestRunWithProjectionRefreshesOnceAcrossLocalCodeProbesAndSuite(t *testing.
 }
 
 func TestRunWithProjectionRejectsMissingProjectionIndexerBeforeRefresh(t *testing.T) {
+	t.Parallel()
 	root := writeProjectionVault(t)
 	refreshCalls := 0
 
@@ -173,6 +175,7 @@ func TestRunWithProjectionRejectsMissingProjectionIndexerBeforeRefresh(t *testin
 }
 
 func TestRunWithProjectionRejectsMissingRunContextIndexerBeforeRefresh(t *testing.T) {
+	t.Parallel()
 	root := writeProjectionVault(t)
 	refreshCalls := 0
 	runContext := &validate.RunContext{

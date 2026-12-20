@@ -13,6 +13,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 	"os"
@@ -24,6 +25,7 @@ import (
 )
 
 func TestRowFromNodeListItemPreservesCanonicalIdentity(t *testing.T) {
+	t.Parallel()
 	ref := ontology.NodeRef{NotePath: "docs/specs/product/browser.md", Fragment: "^SPEC-0014-US8", NodeID: "story-8", Kind: ontology.NodeKindEmbedded, Structural: "abc123"}
 	row := rowFromNodeListItem(ontology.NodeListItem{Ref: ref, Title: "Configured views", ResolvedType: "UserStory", NotePath: "docs/specs/product/browser.md", UpdatedAt: 42, HasIssues: true})
 	require.Equal(t, ref, row.Ref)
@@ -33,6 +35,7 @@ func TestRowFromNodeListItemPreservesCanonicalIdentity(t *testing.T) {
 	require.Equal(t, int64(42), row.UpdatedAt)
 }
 func TestEnrichRowFromRecordAddsFrontmatterInlineAndTags(t *testing.T) {
+	t.Parallel()
 	row := rowFromNodeListItem(ontology.NodeListItem{Ref: ontology.NodeRef{NotePath: "docs/a.md", Kind: ontology.NodeKindNote}, NotePath: "docs/a.md", Title: "A"})
 	resolver := defaultSourceResolver{opts: ServiceOptions{Schema: &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"ProductSpec": {Name: "ProductSpec", Fields: []*ontoschema.Field{{Name: "specStatus", Source: "status", SourceKind: ontoschema.FieldSourceFrontmatter}, {Name: "owner", Source: "owner", SourceKind: ontoschema.FieldSourceInline}}}}}}}
 	row = resolver.enrichRowFromRecord(row, noderead.NodeRecord{Ref: ontology.NodeRef{NotePath: "docs/a.md", Kind: ontology.NodeKindNote}, Path: "docs/a.md", Title: "A better title", TypeName: "ProductSpec", Tags: []string{"planning"}, Frontmatter: map[string]any{"status": "ready"}, InlineProps: map[string][]string{"owner": []string{"team"}}})
@@ -45,6 +48,7 @@ func TestEnrichRowFromRecordAddsFrontmatterInlineAndTags(t *testing.T) {
 	require.Equal(t, []string{"team"}, row.Fields["owner"])
 }
 func TestOntologySourceCapIsIndependentOfDisplayPage(t *testing.T) {
+	t.Parallel()
 	for _, first := range []int{10, 100} {
 		require.Equal(t, SourceCapPolicy{Limit: 5000, Source: "default"}, sourceCapPolicy(viewconfig.ViewDefinition{}, ExecuteRequest{Page: PageRequest{First: first}}))
 	}
@@ -53,6 +57,7 @@ func TestOntologySourceCapIsIndependentOfDisplayPage(t *testing.T) {
 	require.Equal(t, SourceCapPolicy{Limit: 50000, Source: "request.source.maxRows"}, sourceCapPolicy(viewconfig.ViewDefinition{}, ExecuteRequest{Source: SourceRequest{MaxRows: 50001}}))
 }
 func TestOntologySourceProjectsReferencedRelationCountsBeforeFilterAndSort(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -73,7 +78,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 	writeSourceFixture(t, root, "specs/two.md", "# Two\n\nSee [[beta]].\n")
 	writeSourceFixture(t, root, "specs/three.md", "# Three\n\nSee [[beta]].\n")
 	writeSourceFixture(t, root, "specs/four.md", "---\narea: '[[alpha]]'\n---\n# Four\n\nSee [[beta]] in prose.\n")
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -120,6 +125,7 @@ func (s *relationCountViewSpyStore) OntologyNeighborhood(ctx context.Context, qu
 }
 
 func TestOntologySourceExposesEditableEnumCheckboxAndRelationCapabilities(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -161,7 +167,7 @@ name: Bob
   label:: Follow up
   due:: 2026-05-09
 `)
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -207,6 +213,7 @@ name: Bob
 	require.Equal(t, "setField", due.Edit.Operation)
 }
 func TestOntologySourceScalarEditCapabilityPolicy(t *testing.T) {
+	t.Parallel()
 	resolver := defaultSourceResolver{}
 	editable := resolver.editCapabilityForField(context.Background(), nil, &ontoschema.Field{Name: "summary", Kind: ontoschema.FieldKindScalar, TypeName: "String", SourceKind: ontoschema.FieldSourceInline})
 	require.NotNil(t, editable)
@@ -218,6 +225,7 @@ func TestOntologySourceScalarEditCapabilityPolicy(t *testing.T) {
 	}
 }
 func TestOntologySourcePushesIndexedEmbeddedFiltersAndSort(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -253,7 +261,7 @@ name: Bob
   assignee:: [[people/bob]]
   due:: 2026-05-01
 `)
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -303,6 +311,7 @@ name: Bob
 	require.NotEmpty(t, assignee.Edit.Candidates, "relation edit must include link target candidates so the renderer shows a picker")
 }
 func TestOntologySourceLinkFilterResolvesUniqueAndRejectsAmbiguousAlias(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -338,7 +347,7 @@ aliases:
 - [ ] Follow up #action-item
   assignee:: [[people/alice]]
 `)
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -356,6 +365,7 @@ aliases:
 	require.ErrorContains(t, err, `link filter input "Shared Alias" resolved to multiple Person targets`)
 }
 func TestOntologySourceFiltersAndSortsIndexedRowsBeforePagination(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -399,7 +409,7 @@ name: Bob
 		body.WriteString(fmt.Sprintf("  due:: 2026-05-%02d\n", day))
 	}
 	writeSourceFixture(t, root, "notes/actions.md", body.String())
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -419,6 +429,7 @@ name: Bob
 	require.Equal(t, []string{"Task 1000", "Task 0800", "Task 0600"}, rowTitles(resp.Rows))
 }
 func TestOntologySourcePushesNotePathFilterBeforeSourceCap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -438,7 +449,7 @@ type ActionItem implements Section
 
 - [ ] Target task #action-item
 `)
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -462,6 +473,7 @@ type ActionItem implements Section
 	requireWarningCode(t, resp.Warnings, "view_search_cap_bound")
 }
 func TestOntologySourcePushesNoteRootFiltersAndSort(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -497,7 +509,7 @@ last-updated: 2026-05-03
 ---
 # Gamma
 `)
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -525,6 +537,7 @@ last-updated: 2026-05-03
 	require.Equal(t, []string{"docs/specs/alpha.md"}, rowPaths(resp.Rows))
 }
 func TestViewPathPredicateKeepsMarkdownCompatibilitySeparateFromAuthoredPaths(t *testing.T) {
+	t.Parallel()
 	builtinResult := pushdown.PredicateResult{Key: pushdown.FieldKey{Source: pushdown.FieldKeyBuiltin}, Predicate: readmodel.FieldPredicate{FieldName: "notePath", Op: readmodel.FieldOpEq, Values: []readmodel.FieldValueRow{{ValueText: "docs/specs/beta", ValueNorm: "docs/specs/beta"}}}}
 	extensionless := viewPathPredicateWithMarkdownCompatibility(viewconfig.FilterSpec{Field: "notePath", Op: "eq", Value: "docs/specs/beta"}, builtinResult)
 	require.Equal(t, readmodel.FieldOpIn, extensionless.Op)
@@ -541,6 +554,7 @@ func predicateValueTexts(predicate readmodel.FieldPredicate) []string {
 	return values
 }
 func TestOntologyInterfacePushesImplementorFiltersAndGlobalSort(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -580,7 +594,7 @@ due: 2026-05-08
 ---
 # Earlier B
 `)
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -603,6 +617,7 @@ due: 2026-05-08
 	require.NotEmpty(t, capabilityByKey(resp.Capabilities, "frontmatter.status").FilterOps)
 }
 func TestOntologyInterfaceSourceUsesHumanNoteTitle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
@@ -620,7 +635,7 @@ name: Knowledge-base migration phase 1
 ---
 # Knowledge-base migration phase 1
 `)
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = store.Close()
@@ -639,6 +654,7 @@ name: Knowledge-base migration phase 1
 	require.Equal(t, "docs/efforts/2026-04-12-12-00-kb-migration-phase-1.md", resp.Rows[0].Path)
 }
 func TestOntologyInterfaceEditCapabilitiesDropIncompatibleEditors(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{EnumTypes: map[string]*ontoschema.EnumType{"WorkStatus": {Name: "WorkStatus", Values: []*ontoschema.EnumValue{{Name: "open"}, {Name: "done"}}}, "ReviewStatus": {Name: "ReviewStatus", Values: []*ontoschema.EnumValue{{Name: "queued"}, {Name: "approved"}}}}, Interfaces: map[string]*ontoschema.InterfaceType{"Trackable": {Name: "Trackable"}}, Types: map[string]*ontoschema.NoteType{"ActionItem": {Name: "ActionItem", Implements: []string{"Trackable"}, Fields: []*ontoschema.Field{{Name: "status", Kind: ontoschema.FieldKindEnum, TypeName: "WorkStatus", SourceKind: ontoschema.FieldSourceInline}}}, "ReviewItem": {Name: "ReviewItem", Implements: []string{"Trackable"}, Fields: []*ontoschema.Field{{Name: "status", Kind: ontoschema.FieldKindEnum, TypeName: "ReviewStatus", SourceKind: ontoschema.FieldSourceInline}}}}}
 	resolver := defaultSourceResolver{opts: ServiceOptions{Schema: schema}}
 	caps := resolver.ontologyEditCapabilities(context.Background(), nil, viewconfig.ViewDefinition{SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "Trackable"}})
@@ -648,6 +664,7 @@ func TestOntologyInterfaceEditCapabilitiesDropIncompatibleEditors(t *testing.T) 
 	require.ElementsMatch(t, []string{"eq", "in", "exists"}, status.IndexedFilterOps)
 }
 func TestOntologyTitleCapabilityIsEditable(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Spec": {Name: "Spec", Role: ontoschema.TypeRoleNote, Fields: []*ontoschema.Field{{Name: "summary", Kind: ontoschema.FieldKindScalar, TypeName: "String", SourceKind: ontoschema.FieldSourceFrontmatter}}}, "Story": {Name: "Story", Role: ontoschema.TypeRoleSection, Fields: []*ontoschema.Field{{Name: "status", Kind: ontoschema.FieldKindScalar, TypeName: "String", SourceKind: ontoschema.FieldSourceInline}}}, "ActionItem": {Name: "ActionItem", Role: ontoschema.TypeRoleEmbeddedNode, SourceShape: ontoschema.EmbeddedSourceShapeCheckboxItem, Fields: []*ontoschema.Field{{Name: "done", Kind: ontoschema.FieldKindScalar, TypeName: "Boolean", SourceKind: ontoschema.FieldSourceCheckbox}}}}}
 	resolver := defaultSourceResolver{opts: ServiceOptions{Schema: schema}}
 	for _, typeName := range []string{"Spec", "Story", "ActionItem"} {
@@ -661,12 +678,14 @@ func TestOntologyTitleCapabilityIsEditable(t *testing.T) {
 	}
 }
 func TestEnumValuesForCapabilityPropagatesViewMetadata(t *testing.T) {
+	t.Parallel()
 	collapsed := true
 	schema := &ontoschema.Schema{EnumTypes: map[string]*ontoschema.EnumType{"WorkStatus": {Name: "WorkStatus", Values: []*ontoschema.EnumValue{{Name: "ready", View: ontoschema.EnumValueView{Label: "Ready", Order: 10, Tone: "info"}}, {Name: "done", View: ontoschema.EnumValueView{Label: "Finished", Order: 20, Collapsed: &collapsed}}}}}}
 	values := enumValuesForCapability(schema, "WorkStatus")
 	require.Equal(t, []FieldEnumValue{{Value: "ready", Label: "Ready", Rank: 10, Tone: "info", Stage: ontoschema.StageOpen}, {Value: "done", Label: "Finished", Rank: 20, Tone: "muted", CollapsedByDefault: true, Stage: ontoschema.StageDropped}}, values, "stages are inferred from authored tone and collapse")
 }
 func TestEnumValuesForCapabilityInfersToneByRank(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{EnumTypes: map[string]*ontoschema.EnumType{"State": {Name: "State", Values: []*ontoschema.EnumValue{{Name: "later", View: ontoschema.EnumValueView{Order: 20}}, {Name: "first", View: ontoschema.EnumValueView{Order: 10}}, {Name: "also_first", View: ontoschema.EnumValueView{Order: 10}}}}}}
 	values := enumValuesForCapability(schema, "State")
 	require.Equal(t, "progress", values[0].Tone)
@@ -674,6 +693,7 @@ func TestEnumValuesForCapabilityInfersToneByRank(t *testing.T) {
 	require.Equal(t, "progress", values[2].Tone)
 }
 func TestOntologyInterfaceWarnsWhenFieldIsOnlyPartiallyPushable(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{Interfaces: map[string]*ontoschema.InterfaceType{"Trackable": {Name: "Trackable"}}, Types: map[string]*ontoschema.NoteType{"ActionItem": {Name: "ActionItem", Implements: []string{"Trackable"}, Fields: []*ontoschema.Field{{Name: "status", Kind: ontoschema.FieldKindScalar, TypeName: "String", SourceKind: ontoschema.FieldSourceFrontmatter}, {Name: "due", Kind: ontoschema.FieldKindScalar, TypeName: "Date", SourceKind: ontoschema.FieldSourceFrontmatter}}, ByName: map[string]*ontoschema.Field{}}, "ReviewItem": {Name: "ReviewItem", Implements: []string{"Trackable"}, Fields: []*ontoschema.Field{{Name: "due", Kind: ontoschema.FieldKindScalar, TypeName: "Date", SourceKind: ontoschema.FieldSourceFrontmatter}}, ByName: map[string]*ontoschema.Field{}}}}
 	for _, noteType := range schema.Types {
 		for _, field := range noteType.Fields {
@@ -689,12 +709,14 @@ func TestOntologyInterfaceWarnsWhenFieldIsOnlyPartiallyPushable(t *testing.T) {
 	require.Equal(t, "status", warnings[1].Path)
 }
 func TestExecutionPlanPreservesBoundedWarningBelowLimit(t *testing.T) {
+	t.Parallel()
 	source := SourceResult{ConstraintPlan: true, ResidualConstraints: SourceConstraints{Search: "target"}, Warnings: []diag.Warning{{Code: "view_source_residual_constraints_after_cap"}}, Plan: ConstraintPlanSummary{CandidateLimit: 10, CandidateCount: 1, SourceCompleteness: SourceComplete}}
 	plan := executionPlanSummary(source, source.ResidualConstraints, 1)
 	require.Equal(t, SourceBounded, plan.SourceCompleteness)
 	require.Equal(t, ConstraintsCapBound, plan.Reliability)
 }
 func TestOntologyFieldCapabilitiesExposeIndexedAndResidualOps(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"ActionItem": {Name: "ActionItem", Fields: []*ontoschema.Field{{Name: "summary", Kind: ontoschema.FieldKindScalar, TypeName: "String", SourceKind: ontoschema.FieldSourceInline, Required: true, Display: ontoschema.FieldDisplay{Importance: ontoschema.FieldImportanceKey}}, {Name: "assignee", Kind: ontoschema.FieldKindLink, TypeName: "Person", SourceKind: ontoschema.FieldSourceInline}}}}}
 	resolver := defaultSourceResolver{opts: ServiceOptions{Schema: schema}}
 	summary := resolver.capabilitiesForField(context.Background(), nil, schema.Types["ActionItem"].Fields[0])[0]

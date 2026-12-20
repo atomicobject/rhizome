@@ -9,10 +9,12 @@ import (
 )
 
 func TestCheckRegistryMatchesSharedIdentityCatalog(t *testing.T) {
+	t.Parallel()
 	require.Len(t, validationcatalog.Checks(), len(checkRegistry))
 }
 
 func TestCheckRegistryHasStableCoreAndSuiteOrder(t *testing.T) {
+	t.Parallel()
 	core := []string{CheckOntology, CheckIdentifiers, CheckBrokenLinks}
 	all := []string{
 		CheckOntology,
@@ -41,6 +43,7 @@ func TestCheckRegistryHasStableCoreAndSuiteOrder(t *testing.T) {
 }
 
 func TestSkillOverlayCheckPreservesDeterministicIssuesForCentralizedTruncation(t *testing.T) {
+	t.Parallel()
 	manifest := skilloverlay.Manifest{Issues: []skilloverlay.Issue{
 		{Code: "z", Path: "b", Message: "third"},
 		{Code: "b", Path: "a", Message: "second"},
@@ -59,6 +62,7 @@ func TestSkillOverlayCheckPreservesDeterministicIssuesForCentralizedTruncation(t
 }
 
 func TestCheckRegistryRejectsAmbiguousSelectorsAndSuiteMembership(t *testing.T) {
+	t.Parallel()
 	base := registeredCheck{CheckDescriptor: CheckDescriptor{Name: "one", CLIName: "one", Suites: []CheckSuite{SuiteAll}}}
 	second := base
 	second.Name, second.CLIName = "two", "two"
@@ -85,6 +89,7 @@ func TestCheckRegistryRejectsAmbiguousSelectorsAndSuiteMembership(t *testing.T) 
 }
 
 func TestPublicSelectorsAreStable(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		id    string
 		names []string

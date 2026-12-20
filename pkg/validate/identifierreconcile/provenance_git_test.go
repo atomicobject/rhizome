@@ -2,10 +2,13 @@ package identifierreconcile
 
 import (
 	"context"
+	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -359,14 +362,84 @@ func TestGitProvenanceNeverInvokesFetch(t *testing.T) {
 	}
 }
 
+type gitFixtureTemplateEntry struct {
+	rel   string
+	isDir bool
+	mode  os.FileMode
+	body  []byte
+}
+
+var gitFixtureTemplate struct {
+	once    sync.Once
+	entries []gitFixtureTemplateEntry
+	err     error
+}
+
 type gitFixture struct{ dir string }
 
 func newGitFixture(t *testing.T) gitFixture {
 	t.Helper()
-	repo := gitFixture{dir: t.TempDir()}
-	repo.git(t, nil, "init", "-q")
-	repo.git(t, nil, "config", "user.name", "Rhizome Test")
-	repo.git(t, nil, "config", "user.email", "rhizome@example.com")
+	gitFixtureTemplate.once.Do(func() {
+		dir, err := os.MkdirTemp("", "rzm-idreconcile-git-*")
+		if err != nil {
+			gitFixtureTemplate.err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		run := func(args ...string) error {
+			cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("git %v: %w: %s", args, err, out)
+			}
+			return nil
+		}
+		for _, args := range [][]string{
+			{"init", "-q"},
+			{"config", "user.name", "Rhizome Test"},
+			{"config", "user.email", "rhizome@example.com"},
+		} {
+			if err := run(args...); err != nil {
+				gitFixtureTemplate.err = err
+				return
+			}
+		}
+		var entries []gitFixtureTemplateEntry
+		gitFixtureTemplate.err = filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(dir, name)
+			if err != nil || rel == "." {
+				return err
+			}
+			info, err := os.Lstat(name)
+			if err != nil {
+				return err
+			}
+			item := gitFixtureTemplateEntry{rel: rel, isDir: entry.IsDir(), mode: info.Mode().Perm()}
+			if !entry.IsDir() {
+				item.body, err = os.ReadFile(name)
+				if err != nil {
+					return err
+				}
+			}
+			entries = append(entries, item)
+			return nil
+		})
+		gitFixtureTemplate.entries = entries
+	})
+	require.NoError(t, gitFixtureTemplate.err)
+	dir := t.TempDir()
+	for _, item := range gitFixtureTemplate.entries {
+		dst := filepath.Join(dir, item.rel)
+		if item.isDir {
+			require.NoError(t, os.MkdirAll(dst, item.mode))
+			continue
+		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o755))
+		require.NoError(t, os.WriteFile(dst, item.body, item.mode))
+	}
+	repo := gitFixture{dir: dir}
 	repo.writeIdentifierSchema(t)
 	return repo
 }

@@ -11,6 +11,7 @@ import (
 )
 
 func TestGitCommandEnvironmentOverridesLazyFetchDeterministically(t *testing.T) {
+	t.Parallel()
 	env := gitCommandEnvironment(
 		[]string{"PATH=/bin", "GIT_NO_LAZY_FETCH=0", "git_no_lazy_fetch=false", "LC_ALL=fr_FR"},
 		[]string{"GIT_NO_LAZY_FETCH=1", "LC_ALL=C"},
@@ -19,6 +20,7 @@ func TestGitCommandEnvironmentOverridesLazyFetchDeterministically(t *testing.T) 
 }
 
 func TestGitProvenanceIsolatesBlobLimitsToAffectedCollision(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	pool := mustPool(t, "SPEC")
 	claims := []Claim{
@@ -53,6 +55,7 @@ func TestGitProvenanceIsolatesBlobLimitsToAffectedCollision(t *testing.T) {
 }
 
 func TestGitProvenancePinsRenameDetectionAndLiteralPathspecs(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	pool := mustPool(t, "SPEC")
 	claimant := claim(t, pool, "SPEC-0001", ClaimPreferred, "[magic].md")
@@ -79,6 +82,7 @@ func TestGitProvenancePinsRenameDetectionAndLiteralPathspecs(t *testing.T) {
 }
 
 func TestGitProvenanceIsolatesSkippedRenameDetectionToPath(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	pool := mustPool(t, "SPEC")
 	a := claim(t, pool, "SPEC-0001", ClaimPreferred, "a.md")
@@ -112,6 +116,7 @@ func TestGitProvenanceIsolatesSkippedRenameDetectionToPath(t *testing.T) {
 }
 
 func TestGitProvenancePreflightsBlobLimitsBeforeReadingBatch(t *testing.T) {
+	t.Parallel()
 	repo := newGitFixture(t)
 	pool := mustPool(t, "SPEC")
 	claimant := claim(t, pool, "SPEC-0001", ClaimPreferred, "spec.md")

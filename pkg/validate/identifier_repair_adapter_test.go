@@ -19,6 +19,7 @@ import (
 )
 
 func TestIdentifierRepairAdapterMapsAndAppliesOneAtomicRenameTransaction(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -72,6 +73,7 @@ func TestIdentifierRepairAdapterMapsAndAppliesOneAtomicRenameTransaction(t *test
 }
 
 func TestIdentifierRepairAdapterBuildRevalidatesCompleteInventory(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	writeIdentifierAdapterFile(t, fixture.root, "notes/omitted-inbound.md", "[[specs/SPEC-0001-loser]]\n")
 	_, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
@@ -79,6 +81,7 @@ func TestIdentifierRepairAdapterBuildRevalidatesCompleteInventory(t *testing.T) 
 }
 
 func TestIdentifierRepairAdapterApplyFailsClosedWithoutPostcheckOrchestration(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -89,6 +92,7 @@ func TestIdentifierRepairAdapterApplyFailsClosedWithoutPostcheckOrchestration(t 
 }
 
 func TestIdentifierRepairAdapterRejectsDifferentSealedAssemblyWithIdenticalPhysicalOperations(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	reviewed, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -110,6 +114,7 @@ func TestIdentifierRepairAdapterRejectsDifferentSealedAssemblyWithIdenticalPhysi
 }
 
 func TestIdentifierRepairAdapterPreservesReviewOnlyProseEvidenceInPlanAndApplyReport(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixtureWithFiles(t, map[string]string{
 		"notes/review.md": "Review SPEC-0001 in prose before publishing.\n",
 	})
@@ -144,6 +149,7 @@ func TestIdentifierRepairAdapterPreservesReviewOnlyProseEvidenceInPlanAndApplyRe
 }
 
 func TestIdentifierRepairAdapterRejectsReviewedPlanWithoutLeaseMarker(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -159,6 +165,7 @@ func TestIdentifierRepairAdapterRejectsReviewedPlanWithoutLeaseMarker(t *testing
 }
 
 func TestIdentifierRepairAdapterRejectsReviewedRequiredCheckMutation(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -176,6 +183,7 @@ func TestIdentifierRepairAdapterRejectsReviewedRequiredCheckMutation(t *testing.
 }
 
 func TestIdentifierRepairAdapterCanonicalizesCallerMutableDerivedTransactions(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -197,6 +205,7 @@ func TestIdentifierRepairAdapterCanonicalizesCallerMutableDerivedTransactions(t 
 }
 
 func TestIdentifierRepairAdapterPostcheckErrorRecoversWithoutRemappingOrSecondMutation(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 	require.NoError(t, err)
@@ -241,6 +250,7 @@ func TestIdentifierRepairAdapterPostcheckErrorRecoversWithoutRemappingOrSecondMu
 }
 
 func TestIdentifierRepairAdapterReportsOrdinaryPostcheckFindingsWithoutRetainingJournal(t *testing.T) {
+	t.Parallel()
 	const oldPath = "specs/SPEC-0001-loser.md"
 	tests := []struct {
 		name  string
@@ -261,6 +271,7 @@ func TestIdentifierRepairAdapterReportsOrdinaryPostcheckFindingsWithoutRetaining
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := buildIdentifierRepairAdapterFixtureWithFiles(t, tt.extra)
 			plan, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, fixture.bindings)
 			require.NoError(t, err)
@@ -279,6 +290,7 @@ func TestIdentifierRepairAdapterReportsOrdinaryPostcheckFindingsWithoutRetaining
 }
 
 func TestIdentifierRepairAdapterRequiresCurrentLeaseForExactRunContextVault(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	lease, release, err := acquireRepairIndexLockLease(filepath.Join(fixture.root, ".rhizome", "index.lock"))
 	require.NoError(t, err)
@@ -292,6 +304,7 @@ func TestIdentifierRepairAdapterRequiresCurrentLeaseForExactRunContextVault(t *t
 }
 
 func TestIdentifierRepairAdapterRequiresExactConsumerActionCoverage(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	_, err := BuildIdentifierRepairPlan(context.Background(), fixture.runCtx, fixture.assembly, nil)
 	require.ErrorContains(t, err, "missing identifier repair binding")
@@ -308,6 +321,7 @@ func TestIdentifierRepairAdapterRequiresExactConsumerActionCoverage(t *testing.T
 }
 
 func TestIdentifierRepairAdapterPromptsAndReportsOnlyConsumerAction(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	fixture.bindings[0].Action.Safety = FixSafetyConfirm
 	fixture.bindings[0].Action.Question = "Apply identifier repair?"

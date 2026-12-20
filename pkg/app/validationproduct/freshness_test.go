@@ -2,6 +2,7 @@ package validationproduct
 
 import (
 	"context"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -35,16 +36,18 @@ func setupFreshnessFixture(t *testing.T) (string, obsidian.VaultDefinition, *sem
 		return def
 	}
 	vaultDef := loadDef()
-	store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	return root, vaultDef, store, loadDef
 }
 
 func TestRefreshIfStaleRerunsOnEveryInputClassAndSkipsUnchanged(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 
 	t.Run("build version change forces rerun", func(t *testing.T) {
+		t.Parallel()
 		_, vaultDef, store, _ := setupFreshnessFixture(t)
 		metadata := testProjectionNoteMetadata(t)
 		var runs atomic.Int32
@@ -83,6 +86,7 @@ func TestRefreshIfStaleRerunsOnEveryInputClassAndSkipsUnchanged(t *testing.T) {
 	})
 
 	t.Run("effective checks and validation config change forces rerun", func(t *testing.T) {
+		t.Parallel()
 		root, _, store, loadDef := setupFreshnessFixture(t)
 		metadata := testProjectionNoteMetadata(t)
 		var runs atomic.Int32
@@ -122,6 +126,7 @@ func TestRefreshIfStaleRerunsOnEveryInputClassAndSkipsUnchanged(t *testing.T) {
 	})
 
 	t.Run("schema identity change forces rerun", func(t *testing.T) {
+		t.Parallel()
 		root, vaultDef, store, _ := setupFreshnessFixture(t)
 		metadata := testProjectionNoteMetadata(t)
 		var runs atomic.Int32
@@ -150,6 +155,7 @@ func TestRefreshIfStaleRerunsOnEveryInputClassAndSkipsUnchanged(t *testing.T) {
 	})
 
 	t.Run("note content state change forces rerun", func(t *testing.T) {
+		t.Parallel()
 		root, vaultDef, store, _ := setupFreshnessFixture(t)
 		metadata := testProjectionNoteMetadata(t)
 		var runs atomic.Int32
@@ -181,6 +187,7 @@ func TestRefreshIfStaleRerunsOnEveryInputClassAndSkipsUnchanged(t *testing.T) {
 	})
 
 	t.Run("code index revision change forces rerun", func(t *testing.T) {
+		t.Parallel()
 		_, vaultDef, store, _ := setupFreshnessFixture(t)
 		metadata := testProjectionNoteMetadata(t)
 		var runs atomic.Int32
@@ -214,6 +221,7 @@ func TestRefreshIfStaleRerunsOnEveryInputClassAndSkipsUnchanged(t *testing.T) {
 	})
 
 	t.Run("internal files validation reads change forces rerun", func(t *testing.T) {
+		t.Parallel()
 		root, vaultDef, store, _ := setupFreshnessFixture(t)
 		metadata := testProjectionNoteMetadata(t)
 		var runs atomic.Int32
@@ -251,6 +259,7 @@ func TestRefreshIfStaleRerunsOnEveryInputClassAndSkipsUnchanged(t *testing.T) {
 }
 
 func TestIndexedSnapshotReusedByLiveRefreshCoordinator(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root, vaultDef, store, _ := setupFreshnessFixture(t)
 	metadata := testProjectionNoteMetadata(t)
@@ -294,6 +303,7 @@ func TestIndexedSnapshotReusedByLiveRefreshCoordinator(t *testing.T) {
 }
 
 func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -310,7 +320,7 @@ func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {
 	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
 	metadata := testProjectionNoteMetadata(t)
-	store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
@@ -375,6 +385,7 @@ func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {
 }
 
 func TestRepairReviewAfterRestartRejectsExternallyModifiedSource(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -391,7 +402,7 @@ func TestRepairReviewAfterRestartRejectsExternallyModifiedSource(t *testing.T) {
 	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
 	metadata := testProjectionNoteMetadata(t)
-	store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
@@ -414,6 +425,7 @@ func TestRepairReviewAfterRestartRejectsExternallyModifiedSource(t *testing.T) {
 }
 
 func TestExternalNoteWriteDuringRunPreventsCertifyingStaleResult(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
@@ -428,7 +440,7 @@ func TestExternalNoteWriteDuringRunPreventsCertifyingStaleResult(t *testing.T) {
 	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
 	metadata := testProjectionNoteMetadata(t)
-	store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 

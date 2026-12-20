@@ -21,6 +21,7 @@ import (
 )
 
 func TestWritableNodeLinkPublishesThroughSuppliedIndexingCapability(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))

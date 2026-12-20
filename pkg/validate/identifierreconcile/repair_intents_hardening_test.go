@@ -11,6 +11,7 @@ import (
 )
 
 func TestAssembleRepairIntentsRejectsInboundEditAsDerivedIdentityObligation(t *testing.T) {
+	t.Parallel()
 	plan := preferredRepairPlan(t)
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]
@@ -42,6 +43,7 @@ func TestAssembleRepairIntentsRejectsInboundEditAsDerivedIdentityObligation(t *t
 }
 
 func TestValidateRequiredFieldObligationsUsesRewriteOrderForRoots(t *testing.T) {
+	t.Parallel()
 	aliasRef := repairRef("docs/alias.md", "", "Spec")
 	preferredRef := repairRef("docs/preferred.md", "", "Spec")
 	rewrites := []identifierrewrite.IdentifierRewrite{
@@ -149,6 +151,7 @@ func sealFieldDiscoveryMembersForTest(t *testing.T, discovery *IdentifierFieldDi
 }
 
 func TestAssembleRepairIntentsAcceptsCaseFoldedAuthoredBasenamePathEdit(t *testing.T) {
+	t.Parallel()
 	plan := preferredRepairPlan(t)
 	collision := plan.Collisions[0]
 	loser := collision.Losers[0]

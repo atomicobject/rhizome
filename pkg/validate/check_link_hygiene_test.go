@@ -11,6 +11,7 @@ import (
 )
 
 func TestRunLinkHygieneFindsAndFixesResolvableTargets(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"docs/feature-areas/organization-and-onboarding-access.md": `---
@@ -42,6 +43,7 @@ aliases:
 }
 
 func TestRunLinkHygieneBailsOutOnAmbiguousWikilinkRewrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"a/target.md": "# Target A\n",
@@ -58,6 +60,7 @@ func TestRunLinkHygieneBailsOutOnAmbiguousWikilinkRewrite(t *testing.T) {
 }
 
 func TestRunLinkHygieneScopesDuplicateBasenameWhenPathIsExplicit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"a/target.md": "# Target A\n",
@@ -78,6 +81,7 @@ func TestRunLinkHygieneScopesDuplicateBasenameWhenPathIsExplicit(t *testing.T) {
 }
 
 func TestRunLinkHygieneRewritesAliasTargetsToObsidianDisplayLinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"docs/specs/product/search.md": `---
@@ -103,6 +107,7 @@ aliases:
 }
 
 func TestRunLinkHygieneRewritesAliasTargetsWithPathWhenBasenameAmbiguous(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"docs/specs/product/search.md": `---
@@ -129,6 +134,7 @@ aliases:
 }
 
 func TestRunLinkHygieneDoesNotCanonicalizeAmbiguousAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"docs/specs/product/search.md": `---
@@ -154,6 +160,7 @@ aliases:
 }
 
 func TestRunLinkHygieneReportsUnfixableInvalidForms(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"source.md": "bad abs: [[/Users/me/vault/foo]]\nplaceholder: <spec-file#^SPEC-0001-US1>\npseudo: [ [SPEC-0001] ]\n",
@@ -191,6 +198,7 @@ func issueCodes(issues []Issue) []string {
 // A dot in a note name is not an extension, and a real note or attachment
 // always wins over an alias: the alias fix must never retarget a valid link.
 func TestRunLinkHygieneNeverRetargetsLinksThatResolveToRealFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"Notes/Fetch AI.md":                          "---\naliases:\n  - Fetch\n---\n# Fetch AI\n",
@@ -220,6 +228,7 @@ func TestRunLinkHygieneNeverRetargetsLinksThatResolveToRealFiles(t *testing.T) {
 }
 
 func TestRunLinkHygieneIgnoresMarkdownLinksInCode(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"docs/spec.md":  "# Spec\n",

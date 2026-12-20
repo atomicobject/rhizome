@@ -42,6 +42,7 @@ func ackAllDerived(t *testing.T, f *fixture, res indexcore.Result) {
 }
 
 func TestCodeNoteRefs_MultiOccurrenceRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)
@@ -82,6 +83,7 @@ func TestCodeNoteRefs_MultiOccurrenceRoundTrip(t *testing.T) {
 }
 
 func TestCodeNoteRefs_NoteCreateDeleteRecreateWithoutCodeReparse(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)
@@ -156,6 +158,7 @@ func TestCodeNoteRefs_NoteCreateDeleteRecreateWithoutCodeReparse(t *testing.T) {
 }
 
 func TestCodeNoteRefs_SameBatchAndIncrementalAliasResolution(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)
@@ -213,6 +216,7 @@ func TestCodeNoteRefs_SameBatchAndIncrementalAliasResolution(t *testing.T) {
 }
 
 func TestCodeNoteRefs_NonAnchorParityUnchangedRestartDeleteAndDisable(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, func(cfg *anchors.Config) {
@@ -325,6 +329,7 @@ func TestCodeNoteRefs_NonAnchorParityUnchangedRestartDeleteAndDisable(t *testing
 }
 
 func TestCodeNoteRefs_IndexerVersionUpgradeBackfillsOccurrencesPreservingVectors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)

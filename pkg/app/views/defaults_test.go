@@ -22,6 +22,7 @@ func stagedEnum(name string, values ...[2]string) *ontoschema.EnumType {
 }
 
 func TestGeneratedWorkflowDefaultsGroupByStageAndSortByChange(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{
 		EnumTypes: map[string]*ontoschema.EnumType{"WorkStatus": stagedEnum("WorkStatus",
 			[2]string{"planned", "open"}, [2]string{"doing", "active"}, [2]string{"shipped", "done"},
@@ -63,6 +64,7 @@ func TestGeneratedWorkflowDefaultsGroupByStageAndSortByChange(t *testing.T) {
 }
 
 func TestGeneratedColumnsCapAtTenKeepingDateAndChanged(t *testing.T) {
+	t.Parallel()
 	var fields []*ontoschema.Field
 	profile := ontoschema.TypeProfile{Shape: ontoschema.ShapeReference}
 	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"} {
@@ -83,6 +85,7 @@ func TestGeneratedColumnsCapAtTenKeepingDateAndChanged(t *testing.T) {
 }
 
 func TestGeneratedDefaultsFollowShape(t *testing.T) {
+	t.Parallel()
 	fields := []*ontoschema.Field{
 		keyField(&ontoschema.Field{Name: "kind", Kind: ontoschema.FieldKindEnum, TypeName: "Kind"}),
 		keyField(&ontoschema.Field{Name: "held", Kind: ontoschema.FieldKindScalar, TypeName: "Date"}),
@@ -129,6 +132,7 @@ func TestGeneratedDefaultsFollowShape(t *testing.T) {
 }
 
 func TestGeneratedInterfaceDefaultsListImplementingTypeAfterIdentifier(t *testing.T) {
+	t.Parallel()
 	def := generatedInterfaceDefault(nil, "Work", &ontoschema.InterfaceType{Name: "Work", Fields: []*ontoschema.Field{
 		{Name: "id", Kind: ontoschema.FieldKindScalar, TypeName: "String", IsPreferredIdentifier: true},
 	}}, ontoschema.TypeProfile{Shape: ontoschema.ShapeReference})
@@ -155,6 +159,7 @@ func tableColumnFields(columns []TableColumn) []string {
 
 // A RANK field orders a type's records whatever its shape.
 func TestGeneratedDefaultsSortByRankField(t *testing.T) {
+	t.Parallel()
 	profile := ontoschema.TypeProfile{Shape: ontoschema.ShapeWorkflow, RankField: "rank"}
 	require.Equal(t, []viewconfig.SortSpec{{Field: "rank", Direction: "asc"}, {Field: "title", Direction: "asc"}}, generatedSort(profile))
 }

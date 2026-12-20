@@ -13,6 +13,7 @@ import (
 )
 
 func TestAutomaticScopePublishesWithDisabledLanguage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "ignored.py"), []byte("def ignored():\n    pass\n"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "included.go"), []byte("package fixture\nfunc Included() {}\n"), 0600))

@@ -20,6 +20,7 @@ import (
 )
 
 func TestSemanticQueryControlsPersistAcrossContinuationAndCompactEveryRepresentation(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "pkg"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "pkg", "first.go"), []byte("package pkg\n\nfunc Run() {}\n"), 0o644))
@@ -111,6 +112,7 @@ func TestSemanticQueryControlsPersistAcrossContinuationAndCompactEveryRepresenta
 }
 
 func TestSemanticQueryNoteTypeExcludesPromotedCodeResults(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "pkg"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
@@ -147,6 +149,7 @@ func TestSemanticQueryNoteTypeExcludesPromotedCodeResults(t *testing.T) {
 }
 
 func TestSemanticQueryNoteTypeExcludesExplicitSeedsWithAnotherOwningType(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "Notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "Notes", "Reference.md"), []byte("# Reference\n\nSearch reference.\n"), 0o644))
@@ -219,6 +222,7 @@ func assertCompactCodeOnly(t *testing.T, payload semanticQueryResponse) {
 }
 
 func TestCompactSessionHandlerDedupesPrefixAndAllowsLargerBody(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "pkg"), 0755))
 	body := "package pkg\n\nfunc Run() {\n" + strings.Repeat("    println(\"source evidence for the selected function\")\n", 90) + "}\n"

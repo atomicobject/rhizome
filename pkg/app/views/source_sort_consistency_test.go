@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 	"fmt"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,12 +12,12 @@ import (
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
 func TestOntologySourceTextSortAgreesWithResidualSort(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service := scalarSortService(t, "String", `# Actions
 
@@ -83,7 +84,7 @@ type ActionItem implements Section
 `)
 	writeSourceFixture(t, root, "notes/actions.md", content)
 
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
@@ -119,6 +120,7 @@ type ActionItem implements Section
 }
 
 func TestOntologySourceDateSortAgreesWithResidualSort(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		scalar string
 		values []string
@@ -180,6 +182,7 @@ func TestOntologySourceDateSortAgreesWithResidualSort(t *testing.T) {
 }
 
 func TestOntologySourceNumericSortAgreesWithResidualSort(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		scalar string
 		values []string
@@ -237,6 +240,7 @@ func TestOntologySourceNumericSortAgreesWithResidualSort(t *testing.T) {
 }
 
 func TestOntologySourceInvalidDateSortAgreesWithResidualSort(t *testing.T) {
+	t.Parallel()
 	for _, scalar := range []string{"Date", "DateTime"} {
 		t.Run(scalar, func(t *testing.T) {
 			valid := "2026-05-08"
@@ -277,6 +281,7 @@ func TestOntologySourceInvalidDateSortAgreesWithResidualSort(t *testing.T) {
 }
 
 func TestOntologySourceRepeatedNumericSortAgreesWithResidualSort(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ scalar, low, high, invalid string }{
 		{"Int", "9007199254740992", "9007199254740993", "9223372036854775808"},
 		{"Float", "900.5", "901.5", "NaN"},
@@ -342,6 +347,7 @@ func TestOntologySourceRepeatedNumericSortAgreesWithResidualSort(t *testing.T) {
 }
 
 func TestOntologySourceRepeatedLexicalSortAgreesWithResidualSort(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ scalar, low, middle, high, tieLow, tieHigh string }{
 		{"String", "APPLE", "banana", "ZULU", "apple", "zulu"},
 		{"Date", "2026-01-01", "2026-02-01", "2026-03-01", "2026-01-01", "2026-03-01"},
@@ -410,6 +416,7 @@ func TestOntologySourceRepeatedLexicalSortAgreesWithResidualSort(t *testing.T) {
 }
 
 func TestOntologySourceRepeatedFrontmatterSortAgreesWithResidualSort(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ scalar, low, middle, high string }{
 		{"Int", "2", "5", "10"},
 		{"Float", "2.5", "5.5", "10.5"},
@@ -470,7 +477,7 @@ type ActionItem @node(paths: ["notes/*.md"]) {
 		}
 		writeSourceFixture(t, root, "notes/"+strings.ToLower(strings.ReplaceAll(name, " ", "-"))+".md", "---\n"+values+"---\n# "+name+"\n")
 	}
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}

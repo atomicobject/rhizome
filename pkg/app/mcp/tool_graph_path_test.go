@@ -20,6 +20,7 @@ import (
 )
 
 func TestGraphPathToolUsesOntologyOnlyFacts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -85,6 +86,7 @@ func TestGraphPathToolUsesOntologyOnlyFacts(t *testing.T) {
 }
 
 func TestAuthorityScoresToPayloadUsesCurrentProviderProjection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	path := filepath.Join(root, "docs", "overview.md")

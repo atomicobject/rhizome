@@ -11,6 +11,7 @@ import (
 )
 
 func TestNotesForFileUsesPHPIdentityAndPreservesUnknownPaths(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		path string
 		want []string

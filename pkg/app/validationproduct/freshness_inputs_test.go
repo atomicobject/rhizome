@@ -2,6 +2,7 @@ package validationproduct
 
 import (
 	"context"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"io"
 	"io/fs"
 	"os"
@@ -33,13 +34,14 @@ func openFreshnessVault(t *testing.T, root string, files map[string]string) (obs
 	}
 	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
-	store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
+	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	return vaultDef, store
 }
 
 func TestRefreshIfStaleOfflineFlipNonNoteAttachmentAndIgnoredNote(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
@@ -84,6 +86,7 @@ func TestRefreshIfStaleOfflineFlipNonNoteAttachmentAndIgnoredNote(t *testing.T) 
 }
 
 func TestRefreshIfStaleOfflineFlipNestedGitRepoIndexAndShallow(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	repoRoot := t.TempDir()
 	runGit := func(args ...string) {
@@ -131,6 +134,7 @@ func TestRefreshIfStaleOfflineFlipNestedGitRepoIndexAndShallow(t *testing.T) {
 }
 
 func TestRefreshIfStaleOfflineFlipStarterTemplateYAML(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
@@ -164,6 +168,7 @@ func TestRefreshIfStaleOfflineFlipStarterTemplateYAML(t *testing.T) {
 }
 
 func TestRefreshIfStaleOfflineFlipCodeScanWhenCodeDisabled(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
@@ -191,6 +196,7 @@ func TestRefreshIfStaleOfflineFlipCodeScanWhenCodeDisabled(t *testing.T) {
 }
 
 func TestRefreshIfStaleOfflineFlipOntologyReadiness(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
@@ -219,6 +225,7 @@ func TestRefreshIfStaleOfflineFlipOntologyReadiness(t *testing.T) {
 }
 
 func TestApplicabilityDriftBetweenPrepareAndPublishRejectsSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
@@ -258,6 +265,7 @@ func TestApplicabilityDriftBetweenPrepareAndPublishRejectsSnapshot(t *testing.T)
 }
 
 func TestCopiedVaultReusesSnapshotAndRebindsRepairReviewIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	base := t.TempDir()
 	srcRoot := filepath.Join(base, "vault-alpha")
@@ -287,7 +295,7 @@ func TestCopiedVaultReusesSnapshotAndRebindsRepairReviewIdentity(t *testing.T) {
 	dstDef, err := repoconfig.LoadDefinitionFromPath(dstRoot)
 	require.NoError(t, err)
 	dstDef.Name = "vault-beta"
-	dstStore, err := semdb.Open(repoconfig.UnifiedIndexPath(dstRoot, ""))
+	dstStore, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(dstRoot, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, dstStore.Close()) })
 
@@ -337,6 +345,7 @@ func TestCopiedVaultReusesSnapshotAndRebindsRepairReviewIdentity(t *testing.T) {
 }
 
 func TestMtimeOnlyNoteTouchDuringRunPublishesWithoutDrift(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{

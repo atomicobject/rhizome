@@ -14,6 +14,7 @@ import (
 )
 
 func TestCodeSymbolToolResolvesDefinitionSnippet(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "src"), 0o755))
@@ -38,6 +39,7 @@ func TestCodeSymbolToolResolvesDefinitionSnippet(t *testing.T) {
 }
 
 func TestCodeSymbolToolReturnsAmbiguousCandidates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newIntelStore(t)
 	require.NoError(t, store.ReplaceIntelCodeFile(ctx, "src/a.go", []codeanchor.IntelAnchor{
@@ -58,6 +60,7 @@ func TestCodeSymbolToolReturnsAmbiguousCandidates(t *testing.T) {
 }
 
 func TestCodeReferencesToolReturnsCallersAndCallees(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newIntelStore(t)
 	require.NoError(t, store.ReplaceIntelCodeFile(ctx, "src/callee.go", []codeanchor.IntelAnchor{
@@ -82,6 +85,7 @@ func TestCodeReferencesToolReturnsCallersAndCallees(t *testing.T) {
 }
 
 func TestFindTestSnippetsStopsAtLimitAndSkipsHeavyDirs(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "pkg"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "node_modules", "pkg"), 0o755))
@@ -96,6 +100,7 @@ func TestFindTestSnippetsStopsAtLimitAndSkipsHeavyDirs(t *testing.T) {
 }
 
 func TestCodeSymbolToolMissingIndexDiagnostic(t *testing.T) {
+	t.Parallel()
 	res, err := CodeSymbolTool(Config{VaultPath: t.TempDir()})(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Name: "code_symbol", Arguments: map[string]any{"symbol": "Missing"}},
 	})
@@ -105,6 +110,7 @@ func TestCodeSymbolToolMissingIndexDiagnostic(t *testing.T) {
 }
 
 func TestCodeSymbolToolManagedReadOnlyStoreDoesNotFallbackOpen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	vaultPath := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, ".rhizome"), 0o755))

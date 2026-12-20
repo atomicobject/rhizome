@@ -12,6 +12,7 @@ import (
 )
 
 func TestPreparedChecksProduceCompleteEvidenceBeforeTruncation(t *testing.T) {
+	t.Parallel()
 	companionSchema := func(target string) string {
 		return fmt.Sprintf(`type Project @node(paths: ["projects/*.md"]) @companionDocs(paths: [%q], purpose: "workflow") { name: String }`, target)
 	}
@@ -71,6 +72,7 @@ func TestPreparedChecksProduceCompleteEvidenceBeforeTruncation(t *testing.T) {
 }
 
 func TestFinalizeCheckResultDerivesCountsAndPreservesFullEvidence(t *testing.T) {
+	t.Parallel()
 	for _, supplied := range []int{0, 1, 99} {
 		t.Run(fmt.Sprint(supplied), func(t *testing.T) {
 			result := finalizeCheckResult(CheckViews, CheckResult{OK: true, IssueCount: supplied, Issues: []Issue{

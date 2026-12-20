@@ -36,6 +36,7 @@ func applyResolvedRepoConfig(t *testing.T, f *fixture) {
 }
 
 func TestCodeNoteRefs_DirectSaveValidationStyleCreateAndAliasResolveOnPublish(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)
@@ -128,6 +129,7 @@ func TestCodeNoteRefs_DirectSaveValidationStyleCreateAndAliasResolveOnPublish(t 
 }
 
 func TestCodeNoteRefs_SymlinkContainmentBlocksExternalFiles(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)
@@ -185,6 +187,7 @@ func TestCodeNoteRefs_SymlinkContainmentBlocksExternalFiles(t *testing.T) {
 }
 
 func TestCodeNoteRefs_RepoConfigScanOnlyDisableAndIgnoreParity(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	require.NoError(t, os.MkdirAll(filepath.Join(f.root, ".rhizome"), 0o755))
@@ -246,6 +249,7 @@ func TestCodeNoteRefs_RepoConfigScanOnlyDisableAndIgnoreParity(t *testing.T) {
 }
 
 func TestCodeNoteRefs_ScopedDirtySameSizePreservedMtimeUpdatesDocLinks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)
@@ -284,6 +288,7 @@ func TestCodeNoteRefs_ScopedDirtySameSizePreservedMtimeUpdatesDocLinks(t *testin
 }
 
 func TestCodeNoteRefs_RetiredIgnoredNonAnchorNotResurrectedByG2(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	enableCodeOnFixture(t, f, nil)
@@ -324,6 +329,7 @@ func TestCodeNoteRefs_RetiredIgnoredNonAnchorNotResurrectedByG2(t *testing.T) {
 }
 
 func TestCodeNoteRefs_TransientReadErrorPreservesRescanDebtAndCodeRefFiles(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("chmod 000 permission test requires non-root unix")
 	}

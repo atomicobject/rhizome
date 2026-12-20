@@ -8,6 +8,7 @@ import (
 )
 
 func TestExtractRationale_Go(t *testing.T) {
+	t.Parallel()
 	src := `package foo
 
 // NOTE: this is important
@@ -49,6 +50,7 @@ func Baz() {}
 }
 
 func TestExtractRationale_MultiLine(t *testing.T) {
+	t.Parallel()
 	src := `package foo
 
 // NOTE: line1
@@ -67,6 +69,7 @@ func Foo() {}
 }
 
 func TestExtractRationale_Python(t *testing.T) {
+	t.Parallel()
 	src := `def foo():
     pass
 
@@ -81,6 +84,7 @@ def bar():
 }
 
 func TestExtractRationale_BlockComment(t *testing.T) {
+	t.Parallel()
 	src := `package foo
 
 /* HACK: use mutex here */
@@ -93,6 +97,7 @@ func Foo() {}
 }
 
 func TestExtractRationale_FileLevel(t *testing.T) {
+	t.Parallel()
 	src := `// NOTE: this is file-level
 package foo
 
@@ -107,6 +112,7 @@ func Foo() {}
 }
 
 func TestExtractRationale_SymbolAssociation(t *testing.T) {
+	t.Parallel()
 	src := `package foo
 
 func Foo() {
@@ -124,6 +130,7 @@ func Foo() {
 }
 
 func TestExtractRationale_NoRationale(t *testing.T) {
+	t.Parallel()
 	src := `package foo
 
 // just a regular comment
@@ -136,6 +143,7 @@ func Foo() {
 }
 
 func TestExtractRationale_CaseInsensitive(t *testing.T) {
+	t.Parallel()
 	src := `package foo
 
 // note: lowercase note
@@ -150,6 +158,7 @@ func TestExtractRationale_CaseInsensitive(t *testing.T) {
 }
 
 func TestExtractRationale_ID(t *testing.T) {
+	t.Parallel()
 	src := `// NOTE: test id generation
 `
 	got := ExtractRationale([]byte(src), "pkg/foo/foo.go", LangGo, nil)
@@ -161,6 +170,7 @@ func TestExtractRationale_ID(t *testing.T) {
 }
 
 func TestExtractRationale_MultipleKindsNoOverlap(t *testing.T) {
+	t.Parallel()
 	src := `package foo
 
 // NOTE: note comment

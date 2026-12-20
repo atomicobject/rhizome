@@ -13,6 +13,7 @@ import (
 )
 
 func TestIdentifierRepairMapperIsolatesOntologyPreviewConflict(t *testing.T) {
+	t.Parallel()
 	fixture := buildIdentifierRepairAdapterFixture(t)
 	snapshot, err := fixture.assembly.ValidatedSnapshot()
 	require.NoError(t, err)
@@ -89,6 +90,7 @@ func TestIdentifierRepairMapperIsolatesOntologyPreviewConflict(t *testing.T) {
 }
 
 func TestIdentifierRepairMapperDeduplicatesTypedFieldAndLinkTransition(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeIdentifierAdapterFile(t, root, ".rhizome/ontology/identifiers.graphql", `
 type Spec @node(paths: ["specs/*.md"]) {
@@ -156,6 +158,7 @@ type Consumer @node(paths: ["notes/*.md"]) {
 }
 
 func TestIdentifierRepairMapperComposesLocatorAndLinkEditsByOriginalRange(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeIdentifierAdapterFile(t, root, ".rhizome/ontology/identifiers.graphql", `
 type Inbound @node(paths: ["notes/*.md"]) {

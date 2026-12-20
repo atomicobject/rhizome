@@ -12,6 +12,7 @@ import (
 )
 
 func TestDiagnosticToolRecordsStructuredFailureWithoutPayload(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	var console bytes.Buffer
 	recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: &console})
@@ -49,6 +50,7 @@ func TestDiagnosticToolRecordsStructuredFailureWithoutPayload(t *testing.T) {
 }
 
 func TestDiagnosticToolPanicNeverRecordsSuccess(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	recorder, err := diagnostics.Open(root, diagnostics.Options{})
 	require.NoError(t, err)
@@ -66,6 +68,7 @@ func TestDiagnosticToolPanicNeverRecordsSuccess(t *testing.T) {
 }
 
 func TestDiagnosticToolRecordsWrappedChildCancellation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	var console bytes.Buffer
 	recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: &console})

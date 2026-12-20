@@ -77,6 +77,7 @@ type repairNoopCloseOwner struct{}
 func (repairNoopCloseOwner) Close() error { return nil }
 
 func TestApplyFixPlanRefreshesExactCommittedDeltaUnderOneLease(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "changed.md"), []byte("before\n"), 0o640))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "old.md"), []byte("rename me\n"), 0o600))
@@ -140,6 +141,7 @@ func TestApplyFixPlanRefreshesExactCommittedDeltaUnderOneLease(t *testing.T) {
 }
 
 func TestRefreshFailureRetainsCommittedJournalForReadOnlyDetection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	after := []byte("after\n")
@@ -188,6 +190,7 @@ func TestRefreshFailureRetainsCommittedJournalForReadOnlyDetection(t *testing.T)
 }
 
 func TestApplyRepairSessionRejectsNilPreparedRuntimeWithoutLegacyFallback(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `

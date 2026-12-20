@@ -6,6 +6,7 @@ import (
 )
 
 func TestIntelSectionsUseCanonicalHeadingSlugAndKeepAuthoredIdentity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ content, source, id string }{
 		{"# What's new?\nBody\n", "notes/example.md#what-s-new-0", "9212ee347996c1d6dbb8aa231e0b41ef2e097b868cb680bb38ef2bd447ce9372"},
 		{"# !!!\nBody\n", "notes/example.md#-0", "6f2facd83a64317a2c2b2e2958b305f06639c924d1e8d685c831ee6a1a934bff"},

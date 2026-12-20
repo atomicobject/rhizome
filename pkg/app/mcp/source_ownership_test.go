@@ -12,6 +12,7 @@ import (
 )
 
 func TestRenameHeadingToolRefusesOwnedInboundRewrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
 	files := map[string]string{"target.md": "# Old\n\nBody.\n", "owned.md": "See [[target#Old]].\n"}

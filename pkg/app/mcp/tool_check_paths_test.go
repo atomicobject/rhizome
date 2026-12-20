@@ -10,6 +10,7 @@ import (
 )
 
 func TestCheckPathsUsesNestedRulesAndRejectsEscapes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "nested"), 0755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
