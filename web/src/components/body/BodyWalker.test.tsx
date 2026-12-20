@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   NodeBodyBlock,
@@ -530,6 +530,115 @@ describe("BodyWalker", () => {
     unmount();
 
     expect(registerSectionTarget).toHaveBeenCalledWith("docs/spec.md#acceptance-200", null);
+  });
+
+  it("skips reparsing unchanged narrative markdown while honoring callback, link, and content updates", () => {
+    const workspace = makeWorkspace();
+    const onOpenFirst = vi.fn();
+    const onOpenSecond = vi.fn();
+
+    const links = [{ target: "docs/target.md", text: "Target", kind: "wikilink" }];
+    const resolveSpy = vi.spyOn(links, "find");
+
+    const rendered = {
+      path: "docs/spec.md",
+      title: "Spec",
+      rendered: "",
+      links,
+      embeds: [],
+      sections: [],
+    };
+
+    const node = {
+      ...workspace.nodes![0],
+      body: [
+        {
+          kind: "narrative" as const,
+          range: { start: 0, end: 60 },
+          markdown: "See [[Target]] for details.",
+        },
+        workspace.nodes![0].body!.find((block) => block.kind === "child_section")!,
+      ],
+    };
+
+    const lookupNode = vi.fn((id: string) => workspace.nodes?.find((entry) => entry.id === id));
+
+    const stableContext: BodyRenderContext = {
+      workspace,
+      mode: "view",
+      rendered,
+      onOpen: onOpenFirst,
+      lookupNode,
+    };
+
+    window.history.replaceState({}, "", "/notes?note=docs%2Fspec.md");
+    const view = render(<BodyWalker node={node} context={stableContext} />);
+
+    const linkBefore = screen.getByRole("link", { name: "Target" });
+    act(() => linkBefore.focus());
+    const initialLookups = lookupNode.mock.calls.length;
+    const initialResolutions = resolveSpy.mock.calls.length;
+    expect(initialLookups).toBeGreaterThan(0);
+    expect(initialResolutions).toBeGreaterThan(0);
+
+    // Same node and context bail out of BodyWalker without re-walking or re-parsing.
+    view.rerender(<BodyWalker node={node} context={stableContext} />);
+    expect(lookupNode).toHaveBeenCalledTimes(initialLookups);
+    expect(resolveSpy).toHaveBeenCalledTimes(initialResolutions);
+    expect(screen.getByRole("link", { name: "Target" })).toBe(linkBefore);
+    expect(linkBefore).toHaveFocus();
+
+    // Even a fresh context wrapper with unchanged link inputs keeps Markdown memoized.
+    view.rerender(<BodyWalker node={node} context={{ ...stableContext }} />);
+    expect(resolveSpy).toHaveBeenCalledTimes(initialResolutions);
+    expect(screen.getByRole("link", { name: "Target" })).toBe(linkBefore);
+    expect(linkBefore).toHaveFocus();
+
+    fireEvent.click(linkBefore);
+    expect(onOpenFirst).toHaveBeenCalledWith("docs/target.md", "stack");
+
+    // Updated link callback takes effect immediately.
+    view.rerender(<BodyWalker node={node} context={{ ...stableContext, onOpen: onOpenSecond }} />);
+    fireEvent.click(screen.getByRole("link", { name: "Target" }));
+    expect(onOpenFirst).toHaveBeenCalledTimes(1);
+    expect(onOpenSecond).toHaveBeenCalledWith("docs/target.md", "stack");
+
+    // Updated rendered link metadata updates resolved href and click targets.
+    const movedRendered = {
+      ...rendered,
+      links: [{ target: "docs/moved.md", text: "Target", kind: "wikilink" }],
+    };
+
+    view.rerender(
+      <BodyWalker
+        node={node}
+        context={{ ...stableContext, onOpen: onOpenSecond, rendered: movedRendered }}
+      />,
+    );
+    const movedLink = screen.getByRole("link", { name: "Target" });
+    expect(movedLink).toHaveAttribute("href", "/notes?note=docs%2Fmoved.md");
+    fireEvent.click(movedLink);
+    expect(onOpenSecond).toHaveBeenLastCalledWith("docs/moved.md", "stack");
+
+    // Updated markdown content re-renders cleanly.
+    const updatedNode = {
+      ...node,
+      body: [
+        {
+          kind: "narrative" as const,
+          range: { start: 0, end: 60 },
+          markdown: "Updated narrative body with [[Target]].",
+        },
+      ],
+    };
+
+    view.rerender(
+      <BodyWalker
+        node={updatedNode}
+        context={{ ...stableContext, onOpen: onOpenSecond, rendered: movedRendered }}
+      />,
+    );
+    expect(screen.getByText(/Updated narrative body/)).toBeInTheDocument();
   });
 });
 
