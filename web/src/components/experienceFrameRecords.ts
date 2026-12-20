@@ -278,7 +278,7 @@ export function frameView(frame: Frame): FrameView {
     experienceKey: frame.experienceKey,
     panel: frame.panel,
     src: frame.src,
-    title: frame.title,
+    title: showing?.viewName ?? frame.title,
     visible: active && painted,
     starting: active && !painted,
     onActivePage: active && frame.acceptedTab === frame.activeTab,

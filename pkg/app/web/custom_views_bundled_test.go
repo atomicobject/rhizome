@@ -403,4 +403,38 @@ func TestShippedBundledViewsFormStaticTailwindExperience(t *testing.T) {
 	if !foundExp {
 		t.Fatalf("Eject did not copy experience.yml: %+v", ejected.Written)
 	}
+	ejectedCatalog, err := service.Catalog(context.Background())
+	if err != nil {
+		t.Fatalf("Catalog after eject: %v", err)
+	}
+	if len(ejectedCatalog.Issues) > 0 {
+		t.Fatalf("Catalog after eject issues: %+v", ejectedCatalog.Issues)
+	}
+	type ejectedEntry struct {
+		origin viewconfig.Origin
+		key    string
+	}
+	ejectedByID := map[string]ejectedEntry{}
+	for _, view := range ejectedCatalog.Views {
+		if view.Origin == viewconfig.OriginBundled {
+			t.Fatalf("%s remained bundled after eject", view.ID)
+		}
+		ejectedByID[view.ID] = ejectedEntry{origin: view.Origin, key: view.ExperienceKey}
+	}
+	ejectedKey := ejectedByID["group.briefing"].key
+	if ejectedKey == "" || ejectedKey == sharedKey {
+		t.Fatalf("group.briefing ExperienceKey after eject = %q, want distinct non-empty repository experience key (bundled=%q)", ejectedKey, sharedKey)
+	}
+	for _, id := range wantIDs {
+		entry, ok := ejectedByID[id]
+		if !ok {
+			t.Fatalf("%s missing from catalog after eject", id)
+		}
+		if entry.origin != viewconfig.OriginRepository {
+			t.Fatalf("%s origin after eject = %q, want %q", id, entry.origin, viewconfig.OriginRepository)
+		}
+		if entry.key != ejectedKey {
+			t.Fatalf("%s ExperienceKey after eject = %q, want %q", id, entry.key, ejectedKey)
+		}
+	}
 }

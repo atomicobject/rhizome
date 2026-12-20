@@ -86,6 +86,11 @@ func (s *Service) Eject(_ context.Context, id string) (EjectResult, error) {
 		return EjectResult{}, err
 	}
 	defer root.Close()
+	if hasEnclosingExperience(root, folder) {
+		files = slices.DeleteFunc(files, func(rel string) bool {
+			return path.Base(rel) == viewconfig.ExperienceFile
+		})
+	}
 	var conflicts []string
 	for _, rel := range files {
 		if _, err := root.Lstat(filepath.FromSlash(rel)); !errors.Is(err, fs.ErrNotExist) {
@@ -109,6 +114,31 @@ func (s *Service) Eject(_ context.Context, id string) (EjectResult, error) {
 		result.Written = append(result.Written, vaultViewPath(rel))
 	}
 	return result, nil
+}
+
+// hasEnclosingExperience reports whether an ancestor directory inside root
+// already declares an experience.yml. Skipping a bundled experience.yml when
+// ejecting underneath it preserves the repository's outer experience and
+// avoids a nested_experience validation issue.
+func hasEnclosingExperience(root *os.Root, folder string) bool {
+	dir := path.Clean(folder)
+	if dir == "." || dir == "" {
+		return false
+	}
+	for {
+		parent := path.Dir(dir)
+		candidate := viewconfig.ExperienceFile
+		if parent != "." {
+			candidate = path.Join(parent, viewconfig.ExperienceFile)
+		}
+		if info, err := root.Stat(filepath.FromSlash(candidate)); err == nil && !info.IsDir() {
+			return true
+		}
+		if parent == "." {
+			return false
+		}
+		dir = parent
+	}
 }
 
 // developmentOnly reports whether a bundled file is a test or fixture, which

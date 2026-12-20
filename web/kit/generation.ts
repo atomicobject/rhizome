@@ -73,7 +73,10 @@ export function createFrameGeneration(): FrameGeneration {
   let movedAt = 0;
   // Monotonic epoch for unstamped validation-class queries (validation envelope and display groups).
   let validationEpoch = 0;
-  const validationFetchEpoch = new WeakMap<Query, number>();
+  // Starting epoch of an in-flight unstamped validation fetch; promoted only on success.
+  const validationPendingEpoch = new WeakMap<Query, number>();
+  // Latest epoch at which an unstamped validation query successfully settled.
+  const validationSettledEpoch = new WeakMap<Query, number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let burstStart: number | undefined;
   let waiters: Array<() => void> = [];
@@ -107,7 +110,7 @@ export function createFrameGeneration(): FrameGeneration {
     return (
       validationEpoch > 0 &&
       isUnstampedValidationQuery(query) &&
-      (validationFetchEpoch.get(query) ?? -1) < validationEpoch
+      (validationSettledEpoch.get(query) ?? -1) < validationEpoch
     );
   };
 
@@ -298,11 +301,34 @@ export function createFrameGeneration(): FrameGeneration {
       const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
         if (event.type !== "updated") return;
 
-        if (event.action.type === "fetch" && isUnstampedValidationQuery(event.query))
-          validationFetchEpoch.set(event.query, validationEpoch);
+        if (event.action.type === "fetch") {
+          if (isUnstampedValidationQuery(event.query))
+            validationPendingEpoch.set(event.query, validationEpoch);
 
-        if (["success", "error"].includes(event.action.type))
-          settled(event.query, event.action.type === "success");
+          return;
+        }
+
+        if (event.action.type === "success") {
+          if (isUnstampedValidationQuery(event.query)) {
+            const started = validationPendingEpoch.get(event.query);
+            validationPendingEpoch.delete(event.query);
+
+            if (started !== undefined) validationSettledEpoch.set(event.query, started);
+          }
+
+          settled(event.query, true);
+
+          return;
+        }
+
+        if (event.action.type === "error") {
+          validationPendingEpoch.delete(event.query);
+          settled(event.query, false);
+
+          return;
+        }
+
+        if (event.query.state.fetchStatus === "idle") validationPendingEpoch.delete(event.query);
       });
 
       return () => {

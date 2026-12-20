@@ -365,4 +365,105 @@ describe("reads in retained pages", () => {
     expect(http.count("GET", "/api/v2/validate")).toBe(2);
     expect(http.count("GET", "/api/v1/display-groups")).toBe(2);
   });
+
+  it("retries validation envelope and display groups when a resume refetch is cancelled by suspend", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let health = "stale";
+    let issueCount = 2;
+    let blockNextRefresh = false;
+
+    const hangUntilAborted = (signal: AbortSignal | null) =>
+      new Promise<Response>((_, reject) => {
+        const abort = () => reject(new DOMException("Aborted", "AbortError"));
+
+        if (signal?.aborted) abort();
+        else signal?.addEventListener("abort", abort, { once: true });
+      });
+
+    http.on("GET", "/api/v2/validate", (request) => {
+      if (blockNextRefresh) return hangUntilAborted(request.signal);
+
+      return jsonReply({
+        health,
+        generation: issueCount,
+        snapshot: { generation: issueCount },
+      });
+    });
+    http.on("GET", "/api/v1/display-groups", (request) => {
+      if (blockNextRefresh) return hangUntilAborted(request.signal);
+
+      return jsonReply({
+        groups: [
+          {
+            name: "Delivery",
+            members: [
+              {
+                name: "Spec",
+                kind: "type",
+                label: "Spec",
+                pluralLabel: "Specs",
+                count: 1,
+                issueCount,
+                implementors: [],
+                children: [],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    const noScopes: Parameters<typeof useValidationSummaries>[0] = [];
+
+    function BriefingLike() {
+      const validation = useValidationSummaries(noScopes);
+      const { groups } = useDisplayGroups();
+
+      return (
+        <p data-testid="briefing">
+          {validation.health ?? "…"}:{groups?.[0]?.members[0]?.issueCount ?? "…"}
+        </p>
+      );
+    }
+
+    start({ briefing: BriefingLike });
+    await locate("tab-home", "n-1", { view: "briefing", generation: "G1" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("stale:2");
+    expect(http.count("GET", "/api/v2/validate")).toBe(1);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(1);
+
+    // Suspend while validation moves to V2, then resume and suspend again before the refetches finish.
+    await host({ type: SUSPEND_MESSAGE });
+    health = "current_clean";
+    issueCount = 0;
+    blockNextRefresh = true;
+
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(http.count("GET", "/api/v2/validate")).toBe(2);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(2);
+    expect(screen.getByTestId("briefing").textContent).toBe("stale:2");
+
+    // Leaving mid-refetch cancels both reads and reverts TanStack to the prior V1 data.
+    await host({ type: SUSPEND_MESSAGE });
+    blockNextRefresh = false;
+
+    // Returning at the same V2 must still refetch both queries instead of treating V2 as settled.
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(screen.getByTestId("briefing").textContent).toBe("current_clean:0");
+    expect(http.count("GET", "/api/v2/validate")).toBe(3);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(3);
+
+    // Once settled at V2, resuming at V2 again performs no extra reads.
+    await host({ type: SUSPEND_MESSAGE });
+    await host({ type: RESUME_MESSAGE, generation: "G1", validationGeneration: "V2" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(http.count("GET", "/api/v2/validate")).toBe(3);
+    expect(http.count("GET", "/api/v1/display-groups")).toBe(3);
+  });
 });
