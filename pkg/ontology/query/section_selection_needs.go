@@ -112,6 +112,12 @@ func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, rootNoteType *on
 	if sectionType == nil || sectionType.Record != nil {
 		return false
 	}
+	// Item instances can nest (note-level matching includes nested items) and
+	// item projections have no heading children, so byte containment inside an
+	// item parent can return rows projection never would.
+	if typeBoundAsItem(schema, parentType) {
+		return false
+	}
 	if isItemShape(field.EmbeddedSourceShape) {
 		// The catalog stores neither markers nor parent links for item rows, so
 		// rows are matched by type and byte range. That equals the projected
@@ -123,6 +129,11 @@ func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, rootNoteType *on
 	// Determine which root note type(s) own this section binding when
 	// indexNestedSectionTypes materializes ontology_nodes.
 	items := isItemShape(field.EmbeddedSourceShape)
+	if items {
+		// Nested execution re-checks without a root, so admission must check
+		// every owning note type too or the cache and execution disagree.
+		rootNoteType = nil
+	}
 	roots := sectionAmbiguityRoots(schema, rootNoteType, parentType, items)
 	for _, root := range roots {
 		if sectionFieldHasAmbiguousBindingUnderRoot(schema, root, parentType, field, items) {
@@ -138,6 +149,28 @@ func isItemShape(shape ontoschema.EmbeddedSourceShape) bool {
 
 func indexedSectionShape(shape ontoschema.EmbeddedSourceShape) bool {
 	return shape == "" || shape == ontoschema.EmbeddedSourceShapeSection || isItemShape(shape)
+}
+
+// typeBoundAsItem reports whether typ can type item spans, through a
+// type-level item @source or as the target of an item-shaped field.
+func typeBoundAsItem(schema *ontoschema.Schema, typ *ontoschema.NoteType) bool {
+	if typ == nil {
+		return false
+	}
+	if isItemShape(typ.SourceShape) {
+		return true
+	}
+	for _, owner := range schema.Types {
+		if owner == nil {
+			continue
+		}
+		for _, f := range owner.Fields {
+			if f != nil && f.Kind == ontoschema.FieldKindSection && f.TypeName == typ.Name && isItemShape(f.EmbeddedSourceShape) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // globalSourceMayTypeItems reports whether a type-level @source could type
@@ -405,7 +438,11 @@ func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.Fr
 		}
 	}
 	switch field.Name {
-	case "__typename", "id", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", recordFieldUpdatedAt, recordFieldIssueCount:
+	case "title":
+		// The catalog stores the file stem for an item with no text, where
+		// projection returns an empty title.
+		return !typeBoundAsItem(schema, sectionType)
+	case "__typename", "id", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", recordFieldUpdatedAt, recordFieldIssueCount:
 		return true
 	default:
 		return false

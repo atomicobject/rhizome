@@ -529,7 +529,7 @@ func TestGraphQLReadCacheCachesIndexBackedItemSectionsAndRereadsAfterAnEdit(t *t
 	}
 	writeClaim("- [[source-000]]\n- unresolved [[missing]]\n")
 
-	query := `{ claimNote(first: 10) { path sourcesSection { citations { title recordedLink } } } }`
+	query := `{ claimNote(first: 10) { path sourcesSection { citations { id recordedLink } } } }`
 	hash := readQueryHash("graphql", query, "")
 	first := postGraphQL(t, srv, map[string]any{"query": query})
 	require.Len(t, citations(first), 2)
@@ -546,11 +546,16 @@ func TestGraphQLReadCacheCachesIndexBackedItemSectionsAndRereadsAfterAnEdit(t *t
 	require.Equal(t, "added after edit", got[2].(map[string]any)["recordedLink"])
 	require.EqualValues(t, 2, srv.reads.Metrics().Queries[hash].Executions)
 
-	// Selecting item content still reads the note file and bypasses the cache.
-	bypass := `{ claimNote(first: 10) { path sourcesSection { citations { title content } } } }`
-	bypassHash := readQueryHash("graphql", bypass, "")
-	for range 2 {
-		replyData(t, postGraphQL(t, srv, map[string]any{"query": bypass}))
+	// Item content, and item titles (the catalog stores the file stem for an
+	// empty item), still read the note file and bypass the cache.
+	for _, bypass := range []string{
+		`{ claimNote(first: 10) { path sourcesSection { citations { id content } } } }`,
+		`{ claimNote(first: 10) { path sourcesSection { citations { title } } } }`,
+	} {
+		bypassHash := readQueryHash("graphql", bypass, "")
+		for range 2 {
+			replyData(t, postGraphQL(t, srv, map[string]any{"query": bypass}))
+		}
+		require.EqualValues(t, 2, srv.reads.Metrics().Queries[bypassHash].Bypasses, bypass)
 	}
-	require.EqualValues(t, 2, srv.reads.Metrics().Queries[bypassHash].Bypasses)
 }

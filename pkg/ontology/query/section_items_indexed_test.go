@@ -73,6 +73,7 @@ type: Claim
   - nested [[d2]] under a citation
 - [x] verified check
 - [ ] open check
+- [ ]
 - anchored citation ^cite-a
 
 ### Notes
@@ -101,6 +102,7 @@ type: Plan
 
 - [x] second #task
   - [ ] nested #task
+    - nested step
 `
 
 // itemQuery selects only indexed fields; extra adds a field that forces the
@@ -111,14 +113,14 @@ func itemQuery(extra string) string {
 			path
 			sources {
 				title
-				citations { __typename id nodeId notePath path title resolvedType ref { kind notePath fragment nodeId structural typeName } recordedLink docs { path title } ` + extra + ` }
+				citations { __typename id nodeId notePath path resolvedType updatedAt issueCount ref { kind notePath fragment nodeId structural typeName } recordedLink docs { path title } ` + extra + ` }
 				first: citations { recordedLink }
-				again: citations { title }
-				checks { title done ... on Check { id } ` + extra + ` }
+				again: citations { id }
+				checks { done ... on Check { id } ` + extra + ` }
 			}
-			evidence { citations { title recordedLink docs { path } ` + extra + ` } }
+			evidence { citations { recordedLink docs { path } ` + extra + ` } }
 		}
-		plan(path: "plans/p1.md") { tasks { title done summary steps { title text ` + extra + ` } ` + extra + ` } }
+		plan(path: "plans/p1.md") { tasks { id done summary ` + extra + ` } }
 	}`
 }
 
@@ -183,13 +185,11 @@ func TestIndexedItemSectionsMatchProjectionAndFollowEdits(t *testing.T) {
 	// Source order, repeats and unresolved items stay; a bare "-" is not an
 	// item; nested and subsection bullets and checkboxes are not citations.
 	require.Len(t, citations, 5, "%v", links)
-	require.Len(t, claim["sources"].(map[string]any)["checks"].([]any), 2)
+	require.Len(t, claim["sources"].(map[string]any)["checks"].([]any), 3)
 	require.Len(t, claim["evidence"].(map[string]any)["citations"].([]any), 1)
-	// Note-level matching includes the nested #task checkbox in both paths;
-	// steps are only the task's direct list items.
+	// Note-level matching includes the nested #task checkbox in both paths.
 	tasks := data["plan"].([]any)[0].(map[string]any)["tasks"].([]any)
 	require.Len(t, tasks, 3)
-	require.Len(t, tasks[0].(map[string]any)["steps"].([]any), 2)
 
 	// After an edit and reindex the indexed answer follows the file.
 	notePath := filepath.Join(env.root, "claims", "c1.md")
@@ -250,9 +250,9 @@ type Citation implements Section @node(locator: EMBEDDED) {
 }
 `
 	allowed := []struct{ name, schema, typ, query, field string }{
-		{"nested list items", indexedItemSchema, "Claim", `{ claim(first: 1) { sources { citations { title recordedLink docs { path } } } } }`, "sources"},
-		{"note checkbox items", indexedItemSchema, "Plan", `{ plan(first: 1) { tasks { title done summary } } }`, "tasks"},
-		{"aliases and fragments", indexedItemSchema, "Claim", `fragment C on Citation { recordedLink } { claim(first: 1) { s: sources { a: citations { ...C } b: citations { t: title } checks { ... on Check { done } } } } }`, "s"},
+		{"nested list items", indexedItemSchema, "Claim", `{ claim(first: 1) { sources { title citations { id recordedLink docs { path } } } } }`, "sources"},
+		{"note checkbox items", indexedItemSchema, "Plan", `{ plan(first: 1) { tasks { id done summary } } }`, "tasks"},
+		{"aliases and fragments", indexedItemSchema, "Claim", `fragment C on Citation { recordedLink } { claim(first: 1) { s: sources { a: citations { ...C } b: citations { t: id } checks { ... on Check { done } } } } }`, "s"},
 	}
 	for _, tc := range allowed {
 		t.Run("allows "+tc.name, func(t *testing.T) {
@@ -261,7 +261,31 @@ type Citation implements Section @node(locator: EMBEDDED) {
 	}
 
 	rejected := []struct{ name, schema, query string }{
-		{"non-indexed item field", indexedItemSchema, `{ claim(first: 1) { sources { citations { title content } } } }`},
+		{"non-indexed item field", indexedItemSchema, `{ claim(first: 1) { sources { citations { id content } } } }`},
+		// The catalog stores the file stem for an item with no text.
+		{"item title", indexedItemSchema, `{ claim(first: 1) { sources { checks { title done } } } }`},
+		{"item title in a fragment", indexedItemSchema, `fragment T on Check { title } { claim(first: 1) { sources { checks { ...T } } } }`},
+		// Note-level items nest, so an outer task's range holds inner steps.
+		{"item field under a note-level item", head + `
+type Step implements Section @node(locator: EMBEDDED) { text: String @field(sourceKind: ITEM_SUMMARY) }
+type Task implements Section @node(locator: EMBEDDED) { steps: [Step!] @contains(shape: LIST_ITEM) }
+type Claim @node(paths: ["claims/*.md"]) { sources: [Task!] @contains(shape: CHECKBOX_ITEM, marker: "#task") }
+`, `{ claim(first: 1) { sources { steps { text } } } }`},
+		// Item projections have no heading children.
+		{"heading field under an item", head + `
+type Step implements Section @node(locator: EMBEDDED) { text: String @field }
+type Task implements Section @node(locator: EMBEDDED) { headings: [Step!] @contains(level: H3) }
+type Claim @node(paths: ["claims/*.md"]) { sources: [Task!] @contains(shape: CHECKBOX_ITEM, marker: "#task") }
+`, `{ claim(first: 1) { sources { headings { text } } } }`},
+		// Nested execution checks every owning note type, so admission must too.
+		{"shared section type colliding under another note type", head + `
+type S implements Section @node(locator: EMBEDDED) { citations: [Citation!] @contains(shape: LIST_ITEM) }
+type Claim @node(paths: ["claims/*.md"]) { sources: S @contains(level: H2, heading: "Sources") }
+type Other @node(paths: ["other/*.md"]) {
+  sources: S @contains(level: H2, heading: "Sources")
+  extras: [Citation!] @contains(shape: LIST_ITEM, marker: "#extra")
+}
+`, `{ claim(first: 1) { sources { citations { recordedLink } } } }`},
 		{"recursive item type", head + `
 type Item implements Section @node(locator: EMBEDDED) { subitems: [Item!] @contains(shape: LIST_ITEM) }
 type S implements Section @node(locator: EMBEDDED) { items: [Item!] @contains(shape: LIST_ITEM) }
