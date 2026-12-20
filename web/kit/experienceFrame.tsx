@@ -337,8 +337,7 @@ export function createExperienceFrame(options: FrameOptions) {
       () => undefined,
     );
 
-    // A page shown again refetches only what is behind the generation.
-    if (showing) generation.schedule();
+    // A page shown again refetches behind queries as its observers become active.
   };
 
   const onMessage = ({ origin, source, data }: MessageEvent) => {
@@ -354,8 +353,12 @@ export function createExperienceFrame(options: FrameOptions) {
       if (isString(data.generation)) generation.set(data.generation);
 
       if (isString(data.validationGeneration)) generation.setValidation(data.validationGeneration);
+
+      // Resuming onto a different tab waits for its location message instead of
+      // briefly activating the previously shown tab and aborting its reads.
+      if (isString(data.tabId) && data.tabId !== state.activeTabId) return;
+
       publish({ ...state, suspended: false });
-      generation.schedule();
     }
 
     if (data.type === CLOSE_PAGE_MESSAGE && isString(data.tabId)) {

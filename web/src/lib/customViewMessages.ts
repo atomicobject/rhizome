@@ -140,9 +140,9 @@ export const LOCATION_RENDERED_MESSAGE = "rhizome:location-rendered";
 export const SUSPEND_MESSAGE = "rhizome:suspend";
 
 /**
- * Host → experience or panel frame: shown again. `{ generation? }`, the current
- * index generation. The host follows it with EDIT_SESSION_MESSAGE only when the
- * session changed while the frame was suspended.
+ * Host → experience or panel frame: shown again. `{ tabId?, generation?, validationGeneration? }`,
+ * the destination tab and current generations. The host follows it with EDIT_SESSION_MESSAGE
+ * only when the session changed while the frame was suspended.
  */
 export const RESUME_MESSAGE = "rhizome:resume";
 
@@ -344,7 +344,12 @@ export type HostMessage =
   | { type: typeof VIEW_PARAMS_MESSAGE; params: ViewParams }
   | ({ type: typeof LOCATION_MESSAGE } & ExperienceLocation)
   | { type: typeof SUSPEND_MESSAGE }
-  | { type: typeof RESUME_MESSAGE; generation?: string; validationGeneration?: string }
+  | {
+      type: typeof RESUME_MESSAGE;
+      tabId?: string;
+      generation?: string;
+      validationGeneration?: string;
+    }
   | { type: typeof CLOSE_PAGE_MESSAGE; tabId: string }
   | { type: typeof GENERATION_MESSAGE; generation: string; validationGeneration?: string }
   | { type: typeof FULL_WINDOW_MESSAGE; full: boolean }

@@ -18,6 +18,7 @@
 - Knowledge Base and AO KB model pages load faster by sharing host projections and batching neighborhood and workspace field-link reads across repeated aliased node queries.
 - Issue counts on display group views, type and interface lists, and GraphQL `issueCount` load faster in vaults with many validation issues. The counts are unchanged.
 - Bundled Briefing, Overview, Trace, and Sections views now share one precompiled experience frame without the runtime Tailwind compiler, speeding up switches and returns between types, display groups, and bundled views.
+- Custom experience pages and sidebar panels now show committed edits right away instead of waiting behind background validation bursts or an idle debounce delay, and behind retained tabs catch up immediately when switched to.
 
 
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
