@@ -3,6 +3,7 @@ package indexcore
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
@@ -100,7 +101,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	var upgrades projectionUpgrades
 	var preparation notemeta.PublishedMetadataPreparation
 	var metadata *notemeta.MetadataDelta
-	var inPlacePath string
+	var inPlacePaths []string
 	prepareMetadata := func() error {
 		sources := sealedSources(d.Snapshot, plan)
 		err := indexingperf.RunPhase(ctx, "prepare_note_metadata", func(ctx context.Context) error {
@@ -191,18 +192,18 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		transitions = upgrades.observations(transitions)
 		preparedThisPass := false
 		if first {
-			if path := d.inPlaceCandidate(request, plan); path != "" {
+			if candidates := d.inPlaceCandidates(request, plan); len(candidates) > 0 {
 				if err := prepareMetadata(); err != nil {
 					return result, err
 				}
 				preparedThisPass = true
-				delta, transition, err := prepareInPlaceNoteRefresh(ctx, request, store, d.baseline, preparation, path)
+				delta, refreshTransitions, err := prepareInPlaceNoteRefreshBatch(ctx, request, store, d.baseline, preparation, candidates)
 				if err != nil {
 					return result, err
 				}
-				if delta != nil {
-					transitions = []sqlite.OwnershipTransition{transition}
-					metadata, inPlacePath = delta, path
+				if delta != nil && len(refreshTransitions) > 0 {
+					transitions = refreshTransitions
+					metadata, inPlacePaths = delta, candidates
 				}
 			}
 		}
@@ -227,7 +228,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			}
 			continue
 		}
-		if inPlacePath == "" {
+		if len(inPlacePaths) == 0 {
 			if !preparedThisPass {
 				if err := prepareMetadata(); err != nil {
 					return result, err
@@ -429,8 +430,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
 		var err error
-		if inPlacePath != "" && len(ontologyChanged) == 1 && ontologyChanged[0] == inPlacePath && len(result.Notes.DeletedPaths) == 0 {
-			result.Ontology, err = ontology.SyncPublishedNoteEdit(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, inPlacePath)
+		if len(inPlacePaths) > 0 && slices.Equal(ontologyChanged, inPlacePaths) && len(result.Notes.DeletedPaths) == 0 {
+			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, inPlacePaths)
 		} else {
 			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
 				RetiredRoots: d.retiredOntologyRoots(),

@@ -84,6 +84,21 @@ func (s *Store) UpsertNoteMetadataBatch(ctx context.Context, metadata map[string
 	}
 	ctx = indexingperf.WithOp(ctx, "intel.upsert_note_metadata_batch")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		cp, err := captureActiveCheckpointOnlyTx(ctx, tx, -1)
+		if err != nil {
+			return err
+		}
+		if cp.Valid {
+			touched := make([]string, 0, len(metadata))
+			for path := range metadata {
+				if p := strings.TrimSpace(path); p != "" {
+					touched = append(touched, p)
+				}
+			}
+			if err := recordPendingPriorStateTx(ctx, tx, &cp, touched); err != nil {
+				return err
+			}
+		}
 		stmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO notes(path, content_hash, indexer_version, mtime)
 			VALUES (?, ?, ?, ?)
@@ -104,6 +119,9 @@ func (s *Store) UpsertNoteMetadataBatch(ctx context.Context, metadata map[string
 			if _, err := stmt.ExecContext(ctx, path, meta.ContentHash, meta.IndexerVersion, meta.Mtime); err != nil {
 				return err
 			}
+		}
+		if cp.Valid {
+			return writeOntologyReadinessCheckpointTx(ctx, tx, cp)
 		}
 		return nil
 	})

@@ -112,6 +112,10 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 				return nil
 			}
 		}
+		cp, err := captureReadinessCheckpointTx(ctx, tx)
+		if err != nil {
+			return err
+		}
 		targetState := delta.State
 		if targetState.LoadedAt == 0 {
 			targetState.LoadedAt = state.LoadedAt
@@ -130,9 +134,31 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 		deletedPaths := normalizeNonEmptyStrings(delta.DeletedPaths)
 		touchedPaths := append([]string{}, changedPaths...)
 		touchedPaths = append(touchedPaths, deletedPaths...)
-		dependents, err := ontologyLinkDependentsBeforeTargetsChangeTx(ctx, tx, touchedPaths)
+		dependents, err := ontologyLinkDependentsForMetadataDeltaTx(ctx, tx, delta, changedPaths, deletedPaths)
 		if err != nil {
 			return err
+		}
+		if cp.Valid {
+			pendingPaths := make([]string, 0, len(touchedPaths)+len(dependents))
+			pendingPaths = append(pendingPaths, touchedPaths...)
+			pendingPaths = append(pendingPaths, dependents...)
+			if len(touchedPaths) > 0 || len(delta.WikilinkEdges) > 0 {
+				changedTargets, err := changedGraphDocEdgeTargetsTx(ctx, tx, touchedPaths, delta.WikilinkEdges)
+				if err != nil {
+					return err
+				}
+				pendingPaths = append(pendingPaths, changedTargets...)
+			}
+			if len(deletedPaths) > 0 {
+				deletedSources, err := incomingEdgeSourcesForDeletedPathsTx(ctx, tx, deletedPaths)
+				if err != nil {
+					return err
+				}
+				pendingPaths = append(pendingPaths, deletedSources...)
+			}
+			if err := recordPendingPriorStateTx(ctx, tx, &cp, pendingPaths); err != nil {
+				return err
+			}
 		}
 		if err := invalidateOntologyNoteStatesTx(ctx, tx, dependents); err != nil {
 			return err
@@ -216,6 +242,11 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 			VALUES (?, ?, ?, ?)
 		`, targetState.NotesHash, targetState.RawNotesHash, targetState.LoadedAt, boolToInt(targetState.Ready)); err != nil {
 			return err
+		}
+		if cp.Valid {
+			if err := writeOntologyReadinessCheckpointTx(ctx, tx, cp); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

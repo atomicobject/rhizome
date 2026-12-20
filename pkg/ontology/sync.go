@@ -90,7 +90,14 @@ func SyncPublishedPathsWithOptions(ctx context.Context, noteMetadata notemeta.In
 // alias, fragment and ambient graph topology survived metadata publication.
 // The previous ontology rows must still be present for comparison.
 func SyncPublishedNoteEdit(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, path string) (*SyncResult, error) {
-	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, []string{path}, nil, true, false, SyncOptions{})
+	return SyncPublishedNoteEdits(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, []string{path})
+}
+
+// SyncPublishedNoteEdits tries to publish a small batch of retained notes whose
+// alias, fragment and ambient graph topology survived metadata publication.
+// The previous ontology rows must still be present for comparison.
+func SyncPublishedNoteEdits(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, paths []string) (*SyncResult, error) {
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, paths, nil, true, false, SyncOptions{})
 }
 
 func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string, tryLocalEdit, rebindHosts bool, opts SyncOptions) (*SyncResult, error) {
@@ -195,7 +202,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 
 	records := newRecordBinding(schema)
 	var published *publishedBinding
-	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) == 1 && !rebindHosts
+	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) > 0 && len(deletedPaths) == 0 && !rebindHosts
 	if records != nil && tryLocalEdit {
 		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, changedPaths, deletedPaths, nil, nil, opts.RetiredRoots)
 		if err != nil {
@@ -243,54 +250,31 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		policiesChanged    bool
 		retryDependencies  bool
 		publishedTargets   []publishedRecordTarget
+		checkpoint         semdb.OntologyReadinessCheckpoint
+		useCheckpoint      bool
 	)
+	providerHash := OntologyProviderHash(formats)
 	if err := withOntologyPhase(ctx, "load_ontology_inputs", func(phaseCtx context.Context) error {
 		var err error
 		if fullRebuild {
 			noteStates = map[string]semdb.OntologyNoteStateRow{}
 		} else {
-			snapshot, err := store.OntologyReadinessSnapshot(phaseCtx)
+			loaded, err := loadOntologyReadinessInputs(phaseCtx, store, schema, state, providerHash, allNotePaths, changedPaths, plan, tryLocalEdit, rebindHosts, records, published, opts)
 			if err != nil {
 				return err
 			}
-			policiesChanged = !ontologyPoliciesMatch(schema, snapshot.TypePolicies)
-			noteStates, assessmentRows = snapshot.NoteStates, snapshot.Assessments
-			incompletePaths, decoded := incompleteOntologyPaths(allNotePaths, snapshot, schema.Hash)
-			decodedAssessments = decoded
-			orphanPaths := orphanedOntologyPaths(allNotePaths, snapshot)
-			if tryLocalEdit && (len(incompletePaths) != 1 || incompletePaths[0] != changedPaths[0] || len(orphanPaths) > 0 ||
-				(records != nil && published != nil && records.missingTargetRoot(changedPaths, changedPaths, incompletePaths, snapshot.NoteTypes, published.known))) {
-				retryDependencies = true
+			noteStates = loaded.noteStates
+			assessmentRows = loaded.assessmentRows
+			decodedAssessments = loaded.decodedAssessments
+			policiesChanged = loaded.policiesChanged
+			retryDependencies = loaded.retryDependencies
+			rebindHosts = loaded.rebindHosts
+			published = loaded.published
+			publishedTargets = loaded.publishedTargets
+			checkpoint = loaded.checkpoint
+			useCheckpoint = loaded.useCheckpoint
+			if retryDependencies {
 				return nil
-			}
-			promoteIncompleteOntologyPaths(plan, incompletePaths)
-			if len(orphanPaths) > 0 {
-				cleanup, err := planOntologySync(phaseCtx, store, nil, orphanPaths)
-				if err != nil {
-					return err
-				}
-				plan.LoadPaths = normalizeStringSet(append(plan.LoadPaths, cleanup.LoadPaths...))
-				plan.ReplacePaths = normalizeStringSet(append(plan.ReplacePaths, cleanup.ReplacePaths...))
-				plan.DeletePaths = normalizeStringSet(append(plan.DeletePaths, cleanup.DeletePaths...))
-				for path := range cleanup.ForcePaths {
-					plan.ForcePaths[path] = struct{}{}
-				}
-			}
-			plan.LoadPaths = retainPaths(plan.LoadPaths, allNotePaths)
-			if records != nil && !rebindHosts && !tryLocalEdit {
-				if rebindHosts, published, err = records.rebindFor(phaseCtx, store, changedPaths, plan.LoadPaths, plan.DeletePaths, incompletePaths, snapshot.NoteTypes, opts.RetiredRoots); err != nil {
-					return err
-				}
-			}
-			// Hosts bind as one source set against every reference target.
-			// Targets outside this sync bind from their published roots.
-			if records != nil && rebindHosts {
-				targets, broken, err := records.publishedTargets(phaseCtx, store, nil)
-				if err != nil {
-					return err
-				}
-				publishedTargets = retainPublishedTargets(targets, allNotePaths)
-				records.expand(plan, allNotePaths, publishedTargets, retainPaths(broken, allNotePaths))
 			}
 		}
 		docsByPath, metaByPath, err = loadNoteDocsFromStoreByPaths(phaseCtx, noteMetadata, vaultDef, noteMgr, store, plan.LoadPaths)
@@ -338,7 +322,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	if err != nil {
 		return nil, err
 	}
-	if tryLocalEdit && !keepsOntologyDependencies(changedPaths[0], noteStates, existingEdges, results) {
+	if tryLocalEdit && !keepsOntologyDependenciesBatch(changedPaths, noteStates, existingEdges, results) {
 		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false, opts)
 	}
 	catalogReadModel, err := buildOntologyNodeCatalogReadModel(schema, results, ontologyLinkTargetResolver(cache, ontologyTypeResolverFromSyncResults(results, externalTypes)))
@@ -361,7 +345,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	setOntologyOutputWitnesses(results, catalogReadModel.LinkDependencies)
 	catalogPaths := catalogReadModel.NotePaths
 	delta, issues, relations := buildOntologyDelta(schema, noteState, recomputePaths, plan.DeletePaths, replacePaths, results, existingEdges, fullRebuild)
-	issues, err = mergeCurrentOntologyIssues(allNotePaths, assessmentRows, decodedAssessments, replacePaths, issues, fullRebuild)
+	issues, err = mergeSyncOntologyIssues(ctx, store, allNotePaths, useCheckpoint, checkpoint, assessmentRows, decodedAssessments, replacePaths, plan.DeletePaths, issues, fullRebuild)
 	if err != nil {
 		return nil, err
 	}

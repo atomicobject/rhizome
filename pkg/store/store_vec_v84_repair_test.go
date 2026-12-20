@@ -26,6 +26,36 @@ func TestFreshSchemaV84FingerprintAndPublish(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "fresh-v84.sqlite")
 
+	s, err := openWithOptionsAtSchemaVersion(dbPath, OpenOptions{}, 84)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	var version int
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT version FROM rzm_migration_state WHERE domain = 'intel'`).Scan(&version))
+	require.Equal(t, 84, version)
+
+	anchor := codeanchor.IntelAnchor{AnchorID: "a-fresh", Lang: codeanchor.LangGo, Kind: "function", Path: "pkg/fresh.go", Symbol: "Fresh", FQN: "pkg.Fresh", Fingerprint: "fresh"}
+	require.NoError(t, s.ReplaceIntelCodeFile(ctx, anchor.Path, []codeanchor.IntelAnchor{anchor}, nil, nil))
+	require.NoError(t, s.ReplaceIntelChunks(ctx, []string{anchor.AnchorID}, []codeanchor.IntelChunk{
+		{ChunkID: "chunk-fresh-1024", OwnerID: anchor.AnchorID, OwnerType: "anchor", Granularity: "symbol", ContentHash: "hf"},
+	}))
+	vec1024 := makeUnitEmbedding(1024)
+	require.NoError(t, s.UpsertEmbeddings(ctx, map[string]embeddingstypes.Embedding{"chunk-fresh-1024": vec1024}))
+
+	ready, err := vecOwnerPartitionReadyQuery(ctx, s.db, intelVecTableName(1024))
+	require.NoError(t, err)
+	require.True(t, ready)
+
+	hits, skipped, err := s.SearchEmbeddings(ctx, vec1024, 5, EmbeddingSearchFilters{OwnerTypes: []string{"anchor"}})
+	require.NoError(t, err)
+	require.Zero(t, skipped)
+	require.Equal(t, []string{"chunk-fresh-1024"}, scoredChunkIDs(hits))
+}
+
+func TestFreshSchemaV85FingerprintAndPublish(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "fresh-v85.sqlite")
+
 	s, err := Open(dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
@@ -33,7 +63,7 @@ func TestFreshSchemaV84FingerprintAndPublish(t *testing.T) {
 	var version int
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT version FROM rzm_migration_state WHERE domain = 'intel'`).Scan(&version))
 	require.Equal(t, currentSchemaVersion, version)
-	require.Equal(t, 84, currentSchemaVersion)
+	require.Equal(t, 85, currentSchemaVersion)
 
 	var validatedVersion int
 	var fingerprint string

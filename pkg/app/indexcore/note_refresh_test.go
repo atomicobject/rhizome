@@ -160,6 +160,85 @@ func TestInPlaceNoteEditRepairsStaleOntologyWitness(t *testing.T) {
 	requireSamePublishedStructure(t, f, fresh)
 }
 
+func TestScopedNoteBatchEditFallbackMatchesFreshRebuild(t *testing.T) {
+	const plainTarget = "# Target\n\n## Details\n\nSome text.\n"
+	const plainSource = "---\npeer: target\n---\n# Source\nSee [[target#Details]].\n"
+	const watcher = "---\npeer: target\n---\n# Watcher\nSee [[target]].\n"
+	for _, tt := range []struct {
+		name, targetAfter, sourceAfter string
+		expectAssessed                 int
+	}{
+		{
+			name:           "in_place_body_batch",
+			targetAfter:    "# Target\n\n## Details\n\nUpdated body text.\n",
+			sourceAfter:    "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+			expectAssessed: 2,
+		},
+		{
+			name:        "heading_change_in_one_note",
+			targetAfter: "# Target\n\n## Renamed\n\nUpdated body text.\n",
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "alias_change_in_one_note",
+			targetAfter: "---\naliases: [New Target Alias]\n---\n" + plainTarget,
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "resolved_type_change_in_one_note",
+			targetAfter: "---\ntype: Alternate\n---\n" + plainTarget,
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "inverse_relation_change_in_one_note",
+			targetAfter: "---\npeer: watcher\n---\n" + plainTarget,
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+		},
+		{
+			name:        "mixed_edit_and_delete",
+			targetAfter: "",
+			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated after target removal.\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, fresh := newFixture(t), newFixture(t)
+			for _, fx := range []*fixture{f, fresh} {
+				writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
+type Record @node(paths: ["notes/*.md"]) {
+  title: String
+  peer: Record @link(inverse: "peer")
+}
+type Alternate @node(matches: ["type:Alternate"]) { title: String }
+`)
+				writeFixtureNote(t, fx, "notes/source.md", plainSource)
+				writeFixtureNote(t, fx, "notes/watcher.md", watcher)
+			}
+			writeFixtureNote(t, f, "notes/target.md", plainTarget)
+			initial := f.publish(t, f.request)
+			for _, w := range initial.DerivedWork {
+				require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
+			}
+			for _, fx := range []*fixture{f, fresh} {
+				if tt.targetAfter == "" {
+					require.NoError(t, os.Remove(filepath.Join(fx.root, "notes/target.md")))
+				} else {
+					writeFixtureNote(t, fx, "notes/target.md", tt.targetAfter)
+				}
+				writeFixtureNote(t, fx, "notes/source.md", tt.sourceAfter)
+			}
+			scoped := f.request
+			scoped.Paths = []paths.RelPath{"notes/source.md", "notes/target.md"}
+			result := f.publish(t, scoped)
+			require.False(t, result.FullDiscovery)
+			if tt.expectAssessed > 0 {
+				require.Equal(t, tt.expectAssessed, result.Ontology.Assessed)
+			}
+			fresh.publish(t, fresh.request)
+			requireSamePublishedStructure(t, f, fresh)
+		})
+	}
+}
+
 func writeFixtureNote(t *testing.T, f *fixture, path, content string) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, path), []byte(content), 0600))

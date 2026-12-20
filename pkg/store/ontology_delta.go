@@ -241,6 +241,35 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 	var fieldRowsWritten int
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		fieldRowsWritten = 0
+		hasFullReplace := slices.ContainsFunc(delta.ReadModels, func(m readmodel.NodeReadModel) bool { return m.FullReplace })
+		var scoped *scopedReadinessContext
+		if !delta.FullRebuild && !hasFullReplace && delta.Readiness != nil {
+			cp, err := captureReadinessCheckpointTx(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if cp.Valid {
+				verifiedPaths, err := collectOntologyDeltaVerifiedPathsTx(ctx, tx, delta, cp)
+				if err != nil {
+					return err
+				}
+				if err := recordPendingPriorStateTx(ctx, tx, &cp, verifiedPaths); err != nil {
+					return err
+				}
+				if cp.Valid {
+					generation, _, err := ownershipReconciliationMetadataSnapshot(ctx, tx)
+					if err != nil {
+						return err
+					}
+					scoped = &scopedReadinessContext{
+						Checkpoint:            cp,
+						VerifiedPaths:         verifiedPaths,
+						FullRebuild:           delta.FullRebuild,
+						ReconciliationMatches: cp.ReconciliationGeneration == generation,
+					}
+				}
+			}
+		}
 		if delta.FullRebuild {
 			for _, stmt := range []string{
 				`DELETE FROM ontology_note_assessments`,
@@ -304,7 +333,7 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 			}
 			fieldRowsWritten += written
 		}
-		return publishOntologyReadinessTx(ctx, tx, delta.Readiness)
+		return publishOntologyReadinessTx(ctx, tx, delta.Readiness, scoped)
 	})
 	if err == nil {
 		indexingperf.AddCount(ctx, indexingperf.OntologyFieldRowsWritten, int64(fieldRowsWritten))

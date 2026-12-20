@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Scoped note edits and small multi-note batches reindex much faster in large typed vaults: ontology readiness verification now checks only touched and pending paths via a trigger-guarded SQLite checkpoint (Intel schema v85), unchanged-alias edits preserve inbound link witnesses, and full-vault verification still runs automatically after schema, provider, tamper, or interrupted-write changes.
+
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
 
 - Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters and sorting cover every match. Choose **Show all** before using browser Find or printing with every citation. AO KB opens keyed model records directly.
