@@ -681,6 +681,10 @@ export async function getNodeIdentityWorkspace(
       throw new SchemaUnavailableError(message);
     }
 
+    if (result.data?.note) {
+      throw new MissingChildNodeError(requestedRef);
+    }
+
     throw new Error(message);
   }
 

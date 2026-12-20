@@ -1079,4 +1079,50 @@ describe("focused node presentations", () => {
       }),
     ).toBeVisible();
   });
+
+  it("preserves parent navigation when a stale YAML record reports identity errors alongside a valid note", async () => {
+    http.onGraphQL("PublicNodeIdentity", () =>
+      jsonReply({
+        data: {
+          node: null,
+          note: {
+            ref: "model/coverage.yaml",
+            title: "Coverage",
+            resolvedType: "CoverageFile",
+            format: "yaml",
+            sourceCapabilities: ["source_reading", "structural_reading"],
+          },
+        },
+        errors: [{ message: "record_locator_stale: record locator is stale" }],
+      }),
+    );
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = graphQLRequestBody(request).variables?.ref;
+
+      return isString(ref) && ref.includes("#")
+        ? jsonReply({
+            data: { node: null },
+            errors: [{ message: "record_locator_stale: record locator is stale" }],
+          })
+        : jsonReply({
+            data: {
+              node: {
+                ...node("model/coverage.yaml"),
+                title: "Coverage",
+                resolvedType: "CoverageFile",
+              },
+            },
+          });
+    });
+
+    render(<NoteTab {...props()} tab={tab("model/coverage.yaml")} anchor="record:v1:stale" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "record_locator_stale: record locator is stale",
+    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Node path" })).getByRole("button", {
+        name: "Coverage",
+      }),
+    ).toBeVisible();
+  });
 });
