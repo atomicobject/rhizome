@@ -193,6 +193,11 @@ func TestOntologyType_FixTargetsDecodeFromIssueBatch(t *testing.T) {
 		WHERE note_path = ?`, "specs/200-broken/spec.md", spec)
 	require.NoError(t, err)
 
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = scope.AssessmentsByPaths(canceled, []string{spec})
+	require.ErrorIs(t, err, context.Canceled, "a canceled read must not cache the deferred row")
+
 	targets, err := scope.AssessmentsByPaths(ctx, []string{spec})
 	require.NoError(t, err)
 	require.Contains(t, targets, spec)

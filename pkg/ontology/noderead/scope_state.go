@@ -138,6 +138,9 @@ func (s *Scope) CurrentIssueAssessmentsByPaths(ctx context.Context, pathsList []
 		if err != nil {
 			return nil, err
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		s.diagnostics.AssessmentLoads++
 		for _, path := range missing {
 			if row, ok := rows[path]; ok {
@@ -166,6 +169,9 @@ func (s *Scope) assessmentsByPathsLocked(ctx context.Context, pathsList []string
 		if row, deferred := s.deferredAssessmentRows[path]; deferred {
 			assessment, err := ontology.AssessmentFromJSON(row.AssessmentJSON)
 			if err != nil {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			delete(s.deferredAssessmentRows, path)
