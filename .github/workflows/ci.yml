@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -58,19 +59,19 @@ jobs:
             go_extra:
               - '{web/kit/**,web/bundled-views/**,web/cloud/e2e.mjs,web/src/test/fake.ts,web/src/test/fixtures/folder-overview.json,docs/rhizome-md-templates/**}'
             lint_go:
-              - '{*.go,**/*.go,go.mod,go.sum,vendor/**,.golangci-gate.yml,tools/cloudproto/**,scripts/quality/**,.github/workflows/ci.yml}'
+              - '{*.go,**/*.go,go.mod,go.sum,vendor/**,.golangci-gate.yml,tools/cloudproto/**,scripts/quality/**,scripts/ci/**,.github/workflows/ci.yml}'
             team_api:
               - '{services/team-api/**,scripts/team-api/**,pkg/{diagnostics,fileio,typesafe,teamapi}/**,go.mod,go.sum,.github/workflows/ci.yml}'
             cloudproto:
               - '{tools/cloudproto/**,pkg/fileio/**,go.mod,go.sum,.github/workflows/ci.yml}'
             starter_scripts:
-              - '{pkg/app/cli/init/templates/starters/**,pkg/app/cli/init/testdata/**,pkg/app/cli/init/starter_scripts*_test.go,testdata/{ao-kb*,agentic-engineering,integration/python-app}/**,go.mod,go.sum,.github/workflows/ci.yml}'
+              - '{pkg/app/cli/init/templates/starters/**,pkg/app/cli/init/testdata/**,pkg/app/cli/init/starter_scripts*_test.go,pkg/app/cli/init/starter_node_test.go,testdata/{ao-kb*,agentic-engineering,integration/python-app}/**,go.mod,go.sum,.github/workflows/ci.yml}'
             runtime_evidence:
               - '{cmd/**,pkg/**,main.go,go.mod,go.sum,vendor/**,Makefile,.github/workflows/ci.yml}'
             web:
               - '{web/**,pkg/app/web/openapi.yaml,scripts/dev_supervisor*,scripts/build/web_build*,Makefile,.github/workflows/ci.yml}'
             web_models:
-              - '{web/src/components/{paneStackMachine,noteTabsMachine,notesRoute,noteTabStorage,noteTabList,searchState}*,web/vitest*,web/package*.json,.github/workflows/ci.yml}'
+              - '{web/src/components/{paneStackMachine,noteTabsMachine,notesRoute,noteTabStorage,noteTabList,searchState,nodeRef,noteTabIdentity}*,web/src/staging/stagedState.ts,web/src/api/{client,nodeWorkspaceAdapter,parse}.ts,web/src/lib/{noteTarget,typeNames,noteDeepLink,content}.ts,web/vite.config.ts,web/vitest*,web/package*.json,pkg/app/web/openapi.yaml,.github/workflows/ci.yml}'
             web_e2e:
               - '!docs/**'
               - '!.agents/**'
@@ -81,10 +82,10 @@ jobs:
               - '!tools/search*/**'
               - '!scripts/{release,install,secrets}/**'
               - '!CHANGELOG.md'
-              - '!pkg/app/{desktop,mcpserve,teamdev,teamaccess,update,repoexec,credentials,agentcode}/**'
+              - '!pkg/app/{desktop,mcpserve,teamdev,teamaccess,agentcode}/**'
               - '!pkg/teamapi/{login,session}/**'
             desktop:
-              - '{desktop/**,pkg/app/{desktop,repoexec,runtime,update}/**,pkg/repositorytrust/**,pkg/vault/obsidian/**,cmd/repo_delegate*.go,cmd/desktop*.go,cmd/new_worktree*.go,pkg/sqliteutil/**,go.mod,go.sum,Makefile,.github/workflows/ci.yml}'
+              - '{desktop/**,pkg/app/{appbundle,desktop,repoexec,runtime,update}/**,pkg/hiddencommand/**,pkg/repositorytrust/**,pkg/teamapi/session/**,pkg/vault/obsidian/**,cmd/repo_delegate*.go,cmd/desktop*.go,cmd/new_worktree*.go,pkg/sqliteutil/**,scripts/build/web_build*,go.mod,go.sum,vendor/**,Makefile,.github/workflows/ci.yml}'
       - name: Checkout for exact release-prep check
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-prep/')
         uses: actions/checkout@v4
@@ -178,6 +179,9 @@ jobs:
 
       - name: Check desktop and cloudproto dependency boundaries
         run: ./tools/cloudproto/aws/check-deps.sh
+
+      - name: Test CI package selector and change runner
+        run: python3 -m unittest discover -s scripts/ci -p '*_test.py'
 
       # .golangci-gate.yml runs govet with go vet's analyzers, so there is no
       # separate go vet step.
@@ -356,6 +360,13 @@ jobs:
           path: ${{ runner.temp }}/go-build
           key: go-build-${{ runner.os }}-${{ matrix.shard }}-${{ github.sha }}
           restore-keys: go-build-${{ runner.os }}-${{ matrix.shard }}-
+
+      # Several unit tests in web-cli, cmd, agentcode, and cloudproto shell out to Node 22.
+      - name: Set up Node
+        if: steps.select.outputs.any == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
       # The mailbox and reader-client tests build the separately pinned relay with GOPROXY=off.
       - name: Cache dependencies for offline relay builds
@@ -765,25 +776,25 @@ jobs:
             key: main-ro-webkit
             run: |
               status=0
-              npx playwright test --project=workspace-ro --workers=3 || status=1
-              npx playwright test --project=webkit --workers=1 || status=1
+              npx playwright test --project=workspace-ro --workers=3 --output=test-results/workspace-ro || status=1
+              npx playwright test --project=webkit --workers=1 --output=test-results/webkit || status=1
               exit "$status"
           - suite: Main Mutating 1/2
             key: main-mutating-1
-            run: npx playwright test --project=workspace-mutating --workers=1 --shard=1/2
+            run: npx playwright test --project=workspace-mutating --workers=1 --shard=1/2 --output=test-results/workspace-mutating-1
           - suite: Main Mutating 2/2
             key: main-mutating-2
             run: |
               status=0
-              npx playwright test --project=workspace-mutating --workers=1 --shard=2/2 || status=1
-              npx playwright test --project=html-notes --no-deps --workers=1 || status=1
+              npx playwright test --project=workspace-mutating --workers=1 --shard=2/2 --output=test-results/workspace-mutating-2 || status=1
+              npx playwright test --project=html-notes --no-deps --workers=1 --output=test-results/html-notes || status=1
               exit "$status"
           - suite: AO KB
             key: ao-kb
             run: |
               status=0
-              npx playwright test -c playwright.ao-kb.config.ts --project=booking --project=product --project=legacy --workers=3 || status=1
-              npx playwright test -c playwright.ao-kb.config.ts --project=legacy-webkit --workers=1 || status=1
+              npx playwright test -c playwright.ao-kb.config.ts --project=booking --project=product --project=legacy --workers=3 --output=test-results/ao-kb-chromium || status=1
+              npx playwright test -c playwright.ao-kb.config.ts --project=legacy-webkit --workers=1 --output=test-results/ao-kb-webkit || status=1
               exit "$status"
           - suite: Agentic Eng & Cloud
             key: agentic-cloud

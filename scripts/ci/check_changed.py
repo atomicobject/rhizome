@@ -40,6 +40,23 @@ WEB_MODEL_COMPONENTS = (
     "noteTabStorage",
     "noteTabList",
     "searchState",
+    "nodeRef",
+    "noteTabIdentity",
+)
+
+WEB_MODEL_FILES = (
+    "web/package.json",
+    "web/package-lock.json",
+    "web/vite.config.ts",
+    "web/src/staging/stagedState.ts",
+    "web/src/api/client.ts",
+    "web/src/api/nodeWorkspaceAdapter.ts",
+    "web/src/api/parse.ts",
+    "web/src/lib/noteTarget.ts",
+    "web/src/lib/typeNames.ts",
+    "web/src/lib/noteDeepLink.ts",
+    "web/src/lib/content.ts",
+    "pkg/app/web/openapi.yaml",
 )
 
 STARTER_SCRIPT_DIRS = (
@@ -116,7 +133,7 @@ def changed_files(base: str, root: str = ".") -> tuple[str, list[str]]:
         text=True,
     ).stdout.strip()
     tracked = subprocess.run(
-        ["git", "diff", "--name-only", "-z", merge_base],
+        ["git", "diff", "--no-renames", "--name-only", "-z", merge_base],
         cwd=root,
         check=True,
         capture_output=True,
@@ -166,7 +183,7 @@ def needs_web(changed: list[str]) -> bool:
 
 def needs_web_models(changed: list[str]) -> bool:
     for f in changed:
-        if f in ("web/package.json", "web/package-lock.json"):
+        if f in WEB_MODEL_FILES:
             return True
         if f.startswith("web/vitest"):
             return True
@@ -182,6 +199,7 @@ def needs_starter_scripts(changed: list[str]) -> bool:
         any(sel.under(f, prefix) for prefix in STARTER_SCRIPT_DIRS)
         or f.startswith("testdata/ao-kb")
         or f.startswith("pkg/app/cli/init/starter_scripts")
+        or f == "pkg/app/cli/init/starter_node_test.go"
         for f in changed
     )
 

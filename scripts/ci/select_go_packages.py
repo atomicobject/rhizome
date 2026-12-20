@@ -168,7 +168,7 @@ def select(selected: set[str], packages: dict[str, Package], os_name: str, shard
 
 
 def changed_files(base: str) -> list[str]:
-    out = subprocess.run(["git", "diff", "--name-only", "-z", f"{base}...HEAD"],
+    out = subprocess.run(["git", "diff", "--no-renames", "--name-only", "-z", f"{base}...HEAD"],
                          check=True, capture_output=True, text=True).stdout
     return [item for item in out.split("\0") if item]
 

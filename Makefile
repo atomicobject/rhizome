@@ -92,9 +92,10 @@ clean-all:
 	$(MAKE) clean GOOS=darwin GOARCH=amd64
 	$(MAKE) clean GOOS=linux GOARCH=amd64
 	$(MAKE) clean GOOS=windows GOARCH=amd64
-	rm -f bin/darwin/rzm bin/darwin/rzm-cli bin/darwin/rzm-integration bin/darwin/rzm-e2e \
-		bin/linux/rzm bin/linux/rzm-cli bin/linux/rzm-integration bin/linux/rzm-e2e \
-		bin/windows/rzm.exe bin/windows/rzm-cli.exe bin/windows/rzm-integration.exe bin/windows/rzm-e2e.exe \
+	rm -rf bin/darwin/integration-test bin/linux/integration-test bin/windows/integration-test
+	rm -f bin/darwin/rzm bin/darwin/rzm-cli bin/darwin/rzm-e2e \
+		bin/linux/rzm bin/linux/rzm-cli bin/linux/rzm-e2e \
+		bin/windows/rzm.exe bin/windows/rzm-cli.exe bin/windows/rzm-e2e.exe \
 		bin/rzm bin/rzm-cli
 
 lint:
@@ -235,9 +236,11 @@ check-serial:
 	$(MAKE) test
 	$(MAKE) credential-check
 	$(MAKE) benchmark-test
-	$(MAKE) integration-packages
-	$(MAKE) integration-mixed
+	$(MAKE) integration-binary
+	RZM_TEST_BINARY="$(abspath $(INTEGRATION_BINARY))" $(MAKE) integration-packages
+	RZM_TEST_BINARY="$(abspath $(INTEGRATION_BINARY))" $(MAKE) integration-mixed
 	$(MAKE) web-test
+	$(MAKE) web-models
 	$(MAKE) web-typecheck
 	$(MAKE) web-typecheck-node
 

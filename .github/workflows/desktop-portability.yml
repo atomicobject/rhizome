@@ -20,12 +20,15 @@ on:
       - 'pkg/hiddencommand/**'
       - 'pkg/paths/**'
       - 'pkg/repositorytrust/**'
+      - 'pkg/sqliteutil/**'
       - 'pkg/teamapi/session/**'
       - 'cmd/desktop*.go'
       - 'cmd/repo_delegate*.go'
       - 'cmd/new_worktree*.go'
+      - 'scripts/build/web_build*'
       - 'go.mod'
       - 'go.sum'
+      - 'vendor/**'
   # main runs the full build and saves the Rust caches pull requests restore.
   push:
     branches: [main]
@@ -45,12 +48,15 @@ on:
       - 'pkg/hiddencommand/**'
       - 'pkg/paths/**'
       - 'pkg/repositorytrust/**'
+      - 'pkg/sqliteutil/**'
       - 'pkg/teamapi/session/**'
       - 'cmd/desktop*.go'
       - 'cmd/repo_delegate*.go'
       - 'cmd/new_worktree*.go'
+      - 'scripts/build/web_build*'
       - 'go.mod'
       - 'go.sum'
+      - 'vendor/**'
   workflow_dispatch:
     inputs:
       team_api_origin:

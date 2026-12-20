@@ -91,6 +91,8 @@ func resolveCompareArtifacts(t *testing.T) string {
 			abs, err := filepath.Abs(preBuilt)
 			if err != nil {
 				setErr(fmt.Errorf("resolve prebuilt rzm-cli %q: %w", preBuilt, err))
+			} else if info, err := os.Stat(abs); err != nil || info.IsDir() {
+				setErr(fmt.Errorf("prebuilt rzm-cli %q is not a regular file", abs))
 			} else if err := os.Symlink(abs, filepath.Join(dir, "rzm-cli")); err != nil {
 				setErr(fmt.Errorf("symlink prebuilt rzm-cli: %w", err))
 			}
