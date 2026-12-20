@@ -33,6 +33,38 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 		}
 		return cache
 	}
+	if len(req.Targets) > 1 {
+		idValues := make([]string, 0, len(req.Targets))
+		for _, rawTarget := range req.Targets {
+			input := strings.TrimSpace(rawTarget.Input)
+			if input == "" {
+				continue
+			}
+			if _, ok := ParseNodeRefJSON(input); ok {
+				continue
+			}
+			if isLikelyMarkdownLink(input) {
+				continue
+			}
+			target := unwrapResolveTarget(input)
+			isWikilink := strings.HasPrefix(input, "[[") && strings.HasSuffix(input, "]]")
+			if isWikilink && (strings.HasPrefix(target, "./") || strings.HasPrefix(target, "../")) {
+				continue
+			}
+			if !isWikilink {
+				if _, ok := explicitResolveTarget(input, target); ok {
+					continue
+				}
+			}
+			identifierTarget, _ := splitLocatorTarget(target)
+			if identifierTarget != "" {
+				idValues = append(idValues, identifierTarget)
+			}
+		}
+		if err := s.prefetchPreferredIdentifierMisses(ctx, idValues); err != nil {
+			return nil, nil, err
+		}
+	}
 	for _, rawTarget := range req.Targets {
 		input := strings.TrimSpace(rawTarget.Input)
 		if input == "" {
@@ -122,7 +154,7 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 				}
 			}
 		}
-		if ok && !resolvedClaimsIdentifier {
+		if ok && !resolvedClaimsIdentifier && len(identifierCandidates) >= 2 {
 			resolvedClaimsIdentifier, err = s.noteClaimsPreferredIdentifier(ctx, resolved.Path, identifierTarget)
 			if err != nil {
 				return nil, nil, err

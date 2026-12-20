@@ -50,7 +50,7 @@
 
 - Preview timestamps use the staged timestamp when supplied, otherwise explicitly loaded host metadata. Typed field-value pointers are copied at the API boundary so returned records cannot mutate request caches.
 
-- Preferred identifier lookup uses bounded catalog field predicates and caches normalized hits/misses. Scope owns note/embedded ID ambiguity, including basename notes claiming the same ID; consumers must not add a second resolver.
+- Preferred identifier lookup uses bounded catalog field predicates and caches normalized hits/misses; multi-target committed `Scope.Resolve` batches prove misses in chunked `FieldOpIn` plans while leaving hits on per-value lookup, and `noteClaimsPreferredIdentifier` only runs when at least two identifier candidates exist. Sibling scopes in one committed read-only query may share an execution-local `ScopeOptions.SharedNotePathCache` (skipped under overlays and cleared on apply). Scope owns note/embedded ID ambiguity, including basename notes claiming the same ID; consumers must not add a second resolver.
 - Staged link predicates resolve target paths through the shared staged-aware note-path/alias cache before shared scalar matching, preserving committed target membership semantics.
 
 Root summary hydration batches catalog values for declared nested frontmatter paths alongside section summaries. Scalar property rows do not retain mappings. Nested fields stay in `FieldValues`; preview records traverse their current mapping instead of borrowing committed values.

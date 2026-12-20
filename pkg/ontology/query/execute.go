@@ -12,6 +12,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/diag"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
@@ -40,23 +41,28 @@ func Execute(ctx context.Context, deps Deps, schema *ontoschema.Schema, prepared
 		return Result{Errors: []Error{{Message: "note reader is required"}}}
 	}
 
-	loaders, err := newLoaders(deps, schema)
+	var sharedPaths *noderead.SharedNotePathCache
+	if deps.ReadOverlay == nil || deps.ReadOverlay.Empty() {
+		sharedPaths = noderead.NewSharedNotePathCache()
+	}
+	loaders, err := newLoadersWithSharedPaths(deps, schema, sharedPaths)
 	if err != nil {
 		return Result{Errors: []Error{{Message: err.Error()}}}
 	}
 	exec := executor{
-		schema:             schema,
-		rootTypes:          prepared.rootTypes,
-		deps:               deps,
-		loaders:            loaders,
-		variables:          prepared.Variables,
-		fragments:          prepared.Document.Fragments,
-		sectionsByPath:     make(map[string][]*ontology.SectionNode),
-		typedRootCoverage:  make(map[string]typedRootCoverage),
-		linkTargetResolver: pushdown.NewCatalogLinkResolver(schema, deps.Store),
-		recordFactPaths:    make(map[string]struct{}),
-		recordFactScopes:   make(map[semdb.ValidationScope]struct{}),
-		groupReads:         newGroupReads(),
+		schema:              schema,
+		rootTypes:           prepared.rootTypes,
+		deps:                deps,
+		loaders:             loaders,
+		variables:           prepared.Variables,
+		fragments:           prepared.Document.Fragments,
+		sectionsByPath:      make(map[string][]*ontology.SectionNode),
+		typedRootCoverage:   make(map[string]typedRootCoverage),
+		linkTargetResolver:  pushdown.NewCatalogLinkResolver(schema, deps.Store),
+		recordFactPaths:     make(map[string]struct{}),
+		recordFactScopes:    make(map[semdb.ValidationScope]struct{}),
+		groupReads:          newGroupReads(),
+		sharedNotePathCache: sharedPaths,
 	}
 	data := exec.resolveQuerySelectionSet(ctx, prepared.Operation.SelectionSet, nil)
 	exec.fillRecordReferences(ctx, data)
@@ -151,6 +157,12 @@ type executor struct {
 
 	// groupReads is shared by every root of one request.
 	groupReads *groupReads
+
+	// Execution-local read-only sharing across concurrent root workers.
+	sharedNotePathCache   *noderead.SharedNotePathCache
+	sharedResolvePrefetch *sharedResolvePrefetch
+	prefetchedTargets     map[string]prefetchedTargetResult
+	prefetchedStoredPaths map[string]string
 }
 
 // Typed roots keep their historic array shape. Coverage is keyed by the
@@ -214,19 +226,21 @@ func (e *executor) rootFieldUsesMetadataInventory(field *ast.Field) bool {
 
 func (e *executor) newChildExecutor(baseOwnership *sourceownership.Policy) *executor {
 	return &executor{
-		ownership:          baseOwnership.ForReads(paths.NewSymlinkCache()),
-		rootTypes:          e.rootTypes,
-		schema:             e.schema,
-		deps:               e.deps,
-		loaders:            newLoadersWithVaultPaths(e.deps, e.schema, e.loaders.vaultPaths),
-		variables:          e.variables,
-		fragments:          e.fragments,
-		sectionsByPath:     make(map[string][]*ontology.SectionNode),
-		typedRootCoverage:  make(map[string]typedRootCoverage),
-		linkTargetResolver: pushdown.NewCatalogLinkResolver(e.schema, e.deps.Store),
-		recordFactPaths:    make(map[string]struct{}),
-		recordFactScopes:   make(map[semdb.ValidationScope]struct{}),
-		groupReads:         e.groupReads,
+		ownership:             baseOwnership.ForReads(paths.NewSymlinkCache()),
+		rootTypes:             e.rootTypes,
+		schema:                e.schema,
+		deps:                  e.deps,
+		loaders:               newLoadersWithVaultPaths(e.deps, e.schema, e.loaders.vaultPaths, e.sharedNotePathCache),
+		variables:             e.variables,
+		fragments:             e.fragments,
+		sectionsByPath:        make(map[string][]*ontology.SectionNode),
+		typedRootCoverage:     make(map[string]typedRootCoverage),
+		linkTargetResolver:    pushdown.NewCatalogLinkResolver(e.schema, e.deps.Store),
+		recordFactPaths:       make(map[string]struct{}),
+		recordFactScopes:      make(map[semdb.ValidationScope]struct{}),
+		groupReads:            e.groupReads,
+		sharedNotePathCache:   e.sharedNotePathCache,
+		sharedResolvePrefetch: e.sharedResolvePrefetch,
 	}
 }
 
@@ -265,6 +279,14 @@ func (e *executor) resolveQuerySelectionSet(ctx context.Context, set ast.Selecti
 			}
 		}
 		return out
+	}
+
+	if e.deps.ReadOverlay == nil || e.deps.ReadOverlay.Empty() {
+		resolveFields := make([]*ast.Field, 0, len(parallelSlots))
+		for _, slot := range parallelSlots {
+			resolveFields = append(resolveFields, items[fieldIndices[slot]].field)
+		}
+		e.sharedResolvePrefetch = e.newSharedResolvePrefetch(resolveFields)
 	}
 
 	type rootFieldResult struct {
@@ -551,21 +573,37 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 		refs = refs[:first]
 		e.addTruncation(path, first, first)
 	}
+	noteFields := e.compileNodeBatchHydrateFields(field.SelectionSet)
 	pathsList := make([]string, 0, len(refs))
+	nonExplicit := make([]string, 0)
 	for _, input := range refs {
-		if ref, ok := explicitNodePathRefFromString(input); ok && !isCodeNodeKind(ref.Kind) {
-			pathsList = append(pathsList, ref.NotePath)
+		if ref, ok := explicitNodePathRefFromString(input); ok {
+			if !isCodeNodeKind(ref.Kind) {
+				pathsList = append(pathsList, ref.NotePath)
+			}
+		} else if trimmed := strings.TrimSpace(input); trimmed != "" {
+			nonExplicit = append(nonExplicit, trimmed)
 		}
 	}
-	if canonical, err := e.loaders.scope.StoredNotePaths(ctx, pathsList); err == nil {
-		if _, err := e.loaders.ontologyTypesByPaths(ctx, canonical); err == nil {
-			_, _ = e.loaders.recordsForPaths(ctx, canonical)
+	if len(nonExplicit) > 0 {
+		e.prefetchResolveTargets(ctx, nonExplicit, noteFields)
+		for _, input := range nonExplicit {
+			if outcome, ok := e.prefetchedTargets[input]; ok && outcome.ok && !isCodeNodeKind(outcome.ref.Kind) && outcome.ref.NotePath != "" {
+				pathsList = append(pathsList, outcome.ref.NotePath)
+			}
+		}
+	}
+	if len(pathsList) > 0 {
+		if canonical, err := e.loaders.scope.StoredNotePaths(ctx, pathsList); err == nil {
+			if _, err := e.loaders.ontologyTypesByPaths(ctx, canonical); err == nil {
+				_, _ = e.loaders.recordsForPathsWithFields(ctx, canonical, noteFields)
+			}
 		}
 	}
 	items := make([]nodeBatchItem, 0, len(refs))
 	for _, ref := range refs {
 		label := strings.TrimSpace(ref)
-		node, err := e.rootNode(ctx, ref)
+		node, err := e.rootNodeWithFields(ctx, ref, noteFields)
 		item := nodeBatchItem{Input: label}
 		if err != nil {
 			item.Error = &diag.Warning{Code: "unresolved_ref", Message: err.Error()}

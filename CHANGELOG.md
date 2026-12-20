@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- GraphQL reference resolution (`resolve` and `nodes(refs:)`) now shares path/alias inventory per query, batches preferred-identifier miss checks and non-explicit lookups without serializing `resolve` roots, and avoids opening note bodies on disk for plain note references.
+
 - Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
 
 - Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters and sorting cover every match. Choose **Show all** before using browser Find or printing with every citation. AO KB opens keyed model records directly.

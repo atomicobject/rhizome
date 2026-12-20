@@ -128,17 +128,14 @@ type loaders struct {
 	recordKnown  map[string]bool
 	recordState  map[string]*loadersHydrateState
 	typeByPath   map[string]semdb.OntologyNoteTypeRow
+	typeKnown    map[string]bool
 }
 
 func newLoaders(deps Deps, schema *ontoschema.Schema) (*loaders, error) {
-	vaultPaths, err := paths.NewVaultPaths(deps.VaultDef.BasePath())
-	if err != nil {
-		return nil, err
-	}
-	return newLoadersWithVaultPaths(deps, schema, vaultPaths), nil
+	return newLoadersWithSharedPaths(deps, schema, nil)
 }
 
-func newLoadersWithVaultPaths(deps Deps, schema *ontoschema.Schema, vaultPaths paths.VaultPaths) *loaders {
+func newLoadersWithVaultPaths(deps Deps, schema *ontoschema.Schema, vaultPaths paths.VaultPaths, sharedPaths *noderead.SharedNotePathCache) *loaders {
 	return &loaders{
 		deps:       deps,
 		vaultPaths: vaultPaths,
@@ -150,12 +147,13 @@ func newLoadersWithVaultPaths(deps Deps, schema *ontoschema.Schema, vaultPaths p
 			service.ExactNoteMetadataRows = deps.ExactNoteMetadataRows
 			service.ExactNotePropertyValues = deps.ExactNotePropertyValues
 			service.ExactNoteTags = deps.ExactNoteTags
-			return service.NewScope(noderead.ScopeOptions{ReadOverlay: deps.ReadOverlay})
+			return service.NewScope(noderead.ScopeOptions{ReadOverlay: deps.ReadOverlay, SharedNotePathCache: sharedPaths})
 		}(),
 		recordByPath: make(map[string]*noteRecord),
 		recordKnown:  make(map[string]bool),
 		recordState:  make(map[string]*loadersHydrateState),
 		typeByPath:   make(map[string]semdb.OntologyNoteTypeRow),
+		typeKnown:    make(map[string]bool),
 	}
 }
 
@@ -171,6 +169,7 @@ func (l *loaders) seedNoteTypes(types map[string]semdb.OntologyNoteTypeRow) {
 		}
 		if _, exists := l.typeByPath[path]; !exists {
 			l.typeByPath[path] = row
+			l.typeKnown[path] = true
 			if fresh == nil {
 				fresh = make(map[string]semdb.OntologyNoteTypeRow, len(types))
 			}
@@ -180,14 +179,6 @@ func (l *loaders) seedNoteTypes(types map[string]semdb.OntologyNoteTypeRow) {
 	if len(fresh) > 0 {
 		l.scope.SeedNoteTypes(fresh)
 	}
-}
-
-func (l *loaders) noteByPath(ctx context.Context, notePath string) (*noteRecord, error) {
-	records, err := l.recordsForPaths(ctx, []string{notePath})
-	if err != nil || len(records) == 0 {
-		return nil, err
-	}
-	return records[0], nil
 }
 
 func (l *loaders) noteRowsByType(ctx context.Context, typeName string, limit int) ([]*noteRecord, error) {
@@ -378,6 +369,9 @@ func (l *loaders) ontologyTypesByPaths(ctx context.Context, pathsList []string) 
 			out[notePath] = row
 			continue
 		}
+		if l.typeKnown[notePath] {
+			continue
+		}
 		missing = append(missing, notePath)
 	}
 
@@ -385,6 +379,9 @@ func (l *loaders) ontologyTypesByPaths(ctx context.Context, pathsList []string) 
 		rows, err := l.scope.TypesByPaths(ctx, missing)
 		if err != nil {
 			return nil, err
+		}
+		for _, notePath := range missing {
+			l.typeKnown[notePath] = true
 		}
 		for notePath, row := range rows {
 			l.typeByPath[notePath] = row
