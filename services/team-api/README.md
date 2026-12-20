@@ -73,7 +73,7 @@ The log of an auto-started gateway is `~/.config/rhizome/team-api-dev/team-api.l
 
 ```sh
 make team-api-check          # go vet and race-enabled tests; SQLite by default
-make team-api-dynamodb-check # starts disposable DynamoDB Local, then runs all tests
+make team-api-dynamodb-check # starts disposable DynamoDB Local, then runs the tests that use it
 # Or use an already running Local instance:
 TEAMAPI_DYNAMODB_ENDPOINT=http://127.0.0.1:8000 make team-api-dynamodb-check
 scripts/team-api/e2e.sh      # real rzm and team-api: sign in, index, search, Jev, admin, diagnostics
@@ -151,6 +151,6 @@ The pilot still uses process-local concurrency slots, so old and new tasks may b
 
 `TEAMAPI_DYNAMODB_ENDPOINT` enables the DynamoDB contract and auth integration tests. Without it, those cases skip and `make team-api-check` needs no Docker. The test helper accepts only loopback HTTP endpoints, constructs a synthetic credential provider directly, and never loads the default AWS credential chain. Each case creates and deletes a uniquely named Local table. The helper tests bulk revocation beyond 100 sessions and across query pages, concurrent rotations and partial updates, audit rollback, two-instance budget races, idempotency, canary overlap, lease expiry, and late settlement.
 
-`make team-api-dynamodb-check` starts an in-memory `amazon/dynamodb-local:3.1.0` container on a random loopback port when no endpoint is provided, waits for it, runs vet and all race tests with verbose output, and stops the container on exit. Start Docker Desktop first if needed. The CI `Team API Gateway` job runs the default checks and then the Local checks against its service container.
+`make team-api-dynamodb-check` starts an in-memory `amazon/dynamodb-local:3.1.0` container on a random loopback port when no endpoint is provided, waits for it, runs the race tests of every package that uses DynamoDB Local with verbose output, and stops the container on exit. Start Docker Desktop first if needed. The CI `Team API Gateway` job runs the default checks and then the Local checks against its service container.
 
 DynamoDB transaction limits and retry semantics follow the [AWS transaction documentation](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html).
