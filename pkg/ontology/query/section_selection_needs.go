@@ -28,17 +28,17 @@ func SectionSelectionReadsIndexOnly(schema *ontoschema.Schema, doc *ast.QueryDoc
 	if parentName == "" {
 		return false
 	}
-	return sectionFieldReadsIndexOnlyForType(schema, fragments, nil, parentName, field, map[string]bool{})
+	return sectionFieldReadsIndexOnlyForType(schema, fragments, parentName, field, map[string]bool{})
 }
 
 func (e *executor) sectionFieldReadsIndexOnly(parentTypeName string, field *ast.Field) bool {
 	if e == nil || e.schema == nil || field == nil {
 		return false
 	}
-	return sectionFieldReadsIndexOnlyForType(e.schema, e.fragments, nil, parentTypeName, field, map[string]bool{})
+	return sectionFieldReadsIndexOnlyForType(e.schema, e.fragments, parentTypeName, field, map[string]bool{})
 }
 
-func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, rootNoteType *ontoschema.NoteType, parentTypeName string, field *ast.Field, visitedTypes map[string]bool) bool {
+func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, parentTypeName string, field *ast.Field, visitedTypes map[string]bool) bool {
 	if schema == nil || field == nil {
 		return false
 	}
@@ -53,7 +53,7 @@ func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.
 			continue
 		}
 		matchedAny = true
-		if !sectionSchemaFieldIndexEligible(schema, rootNoteType, parentType, schemaField) {
+		if !sectionSchemaFieldIndexEligible(schema, parentType, schemaField) {
 			return false
 		}
 		sectionType := schema.Types[schemaField.TypeName]
@@ -64,12 +64,8 @@ func sectionFieldReadsIndexOnlyForType(schema *ontoschema.Schema, fragments ast.
 		if visitedTypes[key] {
 			return false
 		}
-		nextRoot := rootNoteType
-		if nextRoot == nil && parentType.Role == ontoschema.TypeRoleNote {
-			nextRoot = parentType
-		}
 		visitedTypes[key] = true
-		ok := sectionSelectionSetReadsIndexOnly(schema, fragments, nextRoot, sectionType, field.SelectionSet, map[string]bool{}, visitedTypes)
+		ok := sectionSelectionSetReadsIndexOnly(schema, fragments, sectionType, field.SelectionSet, map[string]bool{}, visitedTypes)
 		delete(visitedTypes, key)
 		if !ok {
 			return false
@@ -98,7 +94,7 @@ func concreteTypesForParent(schema *ontoschema.Schema, parentTypeName string) []
 	return nil
 }
 
-func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, rootNoteType *ontoschema.NoteType, parentType *ontoschema.NoteType, field *ontoschema.Field) bool {
+func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, parentType *ontoschema.NoteType, field *ontoschema.Field) bool {
 	if schema == nil || parentType == nil || field == nil {
 		return false
 	}
@@ -127,14 +123,13 @@ func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, rootNoteType *on
 		}
 	}
 	// Determine which root note type(s) own this section binding when
-	// indexNestedSectionTypes materializes ontology_nodes.
+	// indexNestedSectionTypes materializes ontology_nodes. Every level checks
+	// all owners, as nested execution re-checks each field without knowing
+	// the root; narrowing to the query's root let admission accept a field
+	// that execution then rejected, projecting from a catalog row with no
+	// children.
 	items := isItemShape(field.EmbeddedSourceShape)
-	if items {
-		// Nested execution re-checks without a root, so admission must check
-		// every owning note type too or the cache and execution disagree.
-		rootNoteType = nil
-	}
-	roots := sectionAmbiguityRoots(schema, rootNoteType, parentType, items)
+	roots := sectionAmbiguityRoots(schema, parentType, items)
 	for _, root := range roots {
 		if sectionFieldHasAmbiguousBindingUnderRoot(schema, root, parentType, field, items) {
 			return false
@@ -203,10 +198,7 @@ type sectionBindingEntry struct {
 	path  []*ontoschema.Field
 }
 
-func sectionAmbiguityRoots(schema *ontoschema.Schema, rootNoteType *ontoschema.NoteType, parentType *ontoschema.NoteType, items bool) []*ontoschema.NoteType {
-	if rootNoteType != nil {
-		return []*ontoschema.NoteType{rootNoteType}
-	}
+func sectionAmbiguityRoots(schema *ontoschema.Schema, parentType *ontoschema.NoteType, items bool) []*ontoschema.NoteType {
 	if parentType.Role == ontoschema.TypeRoleNote {
 		return []*ontoschema.NoteType{parentType}
 	}
@@ -358,11 +350,11 @@ func sectionContainersDisjoint(a, b *ontoschema.Field) bool {
 	return a.SectionLevel != "" && a.SectionLevel == b.SectionLevel && ha != "" && hb != "" && !strings.EqualFold(ha, hb)
 }
 
-func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, rootNoteType *ontoschema.NoteType, sectionType *ontoschema.NoteType, set ast.SelectionSet, seenFragments map[string]bool, visitedTypes map[string]bool) bool {
+func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, sectionType *ontoschema.NoteType, set ast.SelectionSet, seenFragments map[string]bool, visitedTypes map[string]bool) bool {
 	for _, selection := range set {
 		switch current := selection.(type) {
 		case *ast.Field:
-			if !sectionChildFieldReadsIndexOnly(schema, fragments, rootNoteType, sectionType, current, visitedTypes) {
+			if !sectionChildFieldReadsIndexOnly(schema, fragments, sectionType, current, visitedTypes) {
 				return false
 			}
 		case *ast.InlineFragment:
@@ -370,7 +362,7 @@ func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.
 			if cond != "" && !sectionTypeMatchesCondition(schema, sectionType, cond) {
 				continue
 			}
-			if !sectionSelectionSetReadsIndexOnly(schema, fragments, rootNoteType, sectionType, current.SelectionSet, seenFragments, visitedTypes) {
+			if !sectionSelectionSetReadsIndexOnly(schema, fragments, sectionType, current.SelectionSet, seenFragments, visitedTypes) {
 				return false
 			}
 		case *ast.FragmentSpread:
@@ -386,7 +378,7 @@ func sectionSelectionSetReadsIndexOnly(schema *ontoschema.Schema, fragments ast.
 				continue
 			}
 			seenFragments[current.Name] = true
-			ok := sectionSelectionSetReadsIndexOnly(schema, fragments, rootNoteType, sectionType, fragment.SelectionSet, seenFragments, visitedTypes)
+			ok := sectionSelectionSetReadsIndexOnly(schema, fragments, sectionType, fragment.SelectionSet, seenFragments, visitedTypes)
 			delete(seenFragments, current.Name)
 			if !ok {
 				return false
@@ -416,7 +408,7 @@ func sectionTypeMatchesCondition(schema *ontoschema.Schema, sectionType *ontosch
 	}
 }
 
-func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, rootNoteType *ontoschema.NoteType, sectionType *ontoschema.NoteType, field *ast.Field, visitedTypes map[string]bool) bool {
+func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.FragmentDefinitionList, sectionType *ontoschema.NoteType, field *ast.Field, visitedTypes map[string]bool) bool {
 	if sectionType == nil || field == nil {
 		return false
 	}
@@ -432,7 +424,7 @@ func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.Fr
 		case ontoschema.FieldKindNeighbor:
 			return sf.Scope != ontoschema.NeighborScopeSubtree || sf.Direction == ontoschema.NeighborDirectionOutbound
 		case ontoschema.FieldKindSection:
-			return sectionFieldReadsIndexOnlyForType(schema, fragments, rootNoteType, sectionType.Name, field, visitedTypes)
+			return sectionFieldReadsIndexOnlyForType(schema, fragments, sectionType.Name, field, visitedTypes)
 		default:
 			return false
 		}

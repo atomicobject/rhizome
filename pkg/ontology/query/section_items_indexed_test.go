@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -345,5 +346,39 @@ type Claim @node(paths: ["claims/*.md"]) {
 		t.Run("rejects "+tc.name, func(t *testing.T) {
 			require.False(t, classify(t, tc.schema, "Claim", tc.query, "sources"))
 		})
+	}
+}
+
+// A section type shared by two note types, where only one of them has a
+// colliding H3, must classify the same way at the top level as nested
+// execution does, or the nested field projects from a catalog row with no
+// children and returns null.
+func TestSharedSectionTypeAdmissionMatchesNestedExecution(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Citation implements Section @node(locator: EMBEDDED) { text: String @field(sourceKind: ITEM_SUMMARY) }
+type Details implements Section @node(locator: EMBEDDED) {
+  note: String @field
+  citations: [Citation!] @contains(shape: LIST_ITEM)
+}
+type Group implements Section @node(locator: EMBEDDED) { details: Details @contains(level: H3, heading: "Details") }
+type Alternate implements Section { note: String @field }
+type Claim @node(paths: ["claims/*.md"]) { group: Group @contains(level: H2, heading: "Group") }
+type Other @node(paths: ["other/*.md"]) {
+  group: Group @contains(level: H2, heading: "Group")
+  direct: Alternate @contains(level: H3, heading: "Details")
+}
+`, map[string]string{"claims/c1.md": "---\ntype: Claim\n---\n# C\n\n## Group\n\n### Details\n\nnote:: hello\n\n- evidence\n"})
+	for _, selection := range []string{"note", "citations { text }"} {
+		query := `{ claim(path: "claims/c1.md") { group { details { ` + selection + ` %s } } } }`
+		prepared, errs := Prepare(env.execSchema, fmt.Sprintf(query, ""))
+		require.Empty(t, errs)
+		groupField := prepared.Operation.SelectionSet[0].(*ast.Field).SelectionSet[0].(*ast.Field)
+		require.False(t, SectionSelectionReadsIndexOnly(env.schema, prepared.Document, env.execSchema.Schema.Types["Claim"], groupField), selection)
+
+		got, _ := runCountingQuery(t, env, fmt.Sprintf(query, ""))
+		want, _ := runCountingQuery(t, env, fmt.Sprintf(query, "content"))
+		require.Empty(t, got.Errors)
+		require.Equal(t, stripField(want.Data, "content"), got.Data, selection)
+		require.NotNil(t, got.Data["claim"].([]any)[0].(map[string]any)["group"].(map[string]any)["details"], selection)
 	}
 }
