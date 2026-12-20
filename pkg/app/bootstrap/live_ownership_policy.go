@@ -233,6 +233,14 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
 }
 
 func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, error) {
+	return w.reloadSelection(false)
+}
+
+// reloadSelection publishes the selection on disk and returns its ignore digest
+// read after publication. With skipPublished it returns early when the disk
+// matches the published selection; only explicit indexes skip, because the
+// watcher reloads on every configuration or ignore event.
+func (w *unifiedSemanticWatcher) reloadSelection(skipPublished bool) (string, error) {
 	resolved, err := repoconfig.Load(w.vaultPath)
 	if err != nil {
 		return "", fmt.Errorf("reload configuration: %w", err)
@@ -241,6 +249,10 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	// The selector reads ignore files itself; a digest that changes across
 	// compilation is recorded as unknown so the next explicit index reloads.
 	before := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
+	if skipPublished && w.configuration != nil && before == w.selectionIgnoreDigest &&
+		reflect.DeepEqual(resolved, *w.configuration) && reflect.DeepEqual(updated, w.vaultDef) {
+		return before, nil
+	}
 	if w.beforeSelectionCompile != nil {
 		w.beforeSelectionCompile()
 	}
@@ -345,14 +357,6 @@ func (rt *LiveRuntime) ApplyPendingSelection() error {
 }
 
 func (w *unifiedSemanticWatcher) applyPendingSelection() error {
-	resolved, err := repoconfig.Load(w.vaultPath)
-	if err != nil {
-		return fmt.Errorf("reload configuration: %w", err)
-	}
-	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
-	if w.configuration != nil && reflect.DeepEqual(resolved, *w.configuration) && reflect.DeepEqual(updated, w.vaultDef) &&
-		w.selectionIgnoreDigest == ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes) {
-		return nil
-	}
-	return w.reloadOwnershipSelection()
+	_, err := w.reloadSelection(true)
+	return err
 }
