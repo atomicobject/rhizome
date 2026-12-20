@@ -142,7 +142,21 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 	}
 	state := normalizeState(def, req)
 	warnings := executionWarnings(def, req)
-	source, err := s.opts.SourceResolver.ResolveSource(ctx, def, executeRequestFromState(state, req))
+	resp, prebound, handled, err := s.tryExecuteIndexedPageFirst(ctx, entry, def, defFP, variant, state, req, warnings)
+	if handled || err != nil {
+		return resp, err
+	}
+	execReq := executeRequestFromState(state, req)
+	var source SourceResult
+	if prebound != nil {
+		if r, ok := s.opts.SourceResolver.(defaultSourceResolver); ok {
+			source, err = r.resolveSourceWithBindings(ctx, def, execReq, prebound)
+		} else {
+			source, err = s.opts.SourceResolver.ResolveSource(ctx, def, execReq)
+		}
+	} else {
+		source, err = s.opts.SourceResolver.ResolveSource(ctx, def, execReq)
+	}
 	if err != nil {
 		return ExecuteResponse{}, err
 	}

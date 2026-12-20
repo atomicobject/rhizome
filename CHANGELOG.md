@@ -6,6 +6,7 @@
 
 - Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters and sorting cover every match. Choose **Show all** before using browser Find or printing with every citation. AO KB opens keyed model records directly.
 - Large vaults open faster after indexing. Attachment changes skip unrelated note metadata, unchanged scans skip link restoration, and timestamp-only edits reuse verified ontology results. Collection headers load counts without fetching every note. Repeated reads reuse the current ontology summary, and filtered queries load fewer records before sorting and paging.
+- Configured and generated ontology views (including task tables, boards, and embedded action-item views) now execute page-first from the existing SQLite index, computing stats, facets, and group counts in SQL and hydrating only the visible page while falling back cleanly for search, staged overlays, over-cap sets, and high-cardinality groups.
 - Rhizome Cloud operators can choose Google Workspace SAML for sign-in. Existing deployments keep OpenID Connect by default.
 
 - The separately built Rhizome Cloud alpha lets AO members link GitHub, add approved branches to My Vaults, switch with ⌘O, and search or read notes. Optional Sol Medium chat uses only the selected note. Deployment is separate.

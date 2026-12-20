@@ -4,11 +4,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
@@ -357,125 +355,6 @@ func enumOptions(schema *ontoschema.Schema, typeName string) []string {
 		}
 	}
 	return out
-}
-func (r defaultSourceResolver) editCandidatesForType(ctx context.Context, scope *noderead.Scope, typeName string) []EditCandidate {
-	if scope == nil || strings.TrimSpace(typeName) == "" {
-		return nil
-	}
-	result, err := scope.TypeInstances(ctx, noderead.TypeInstancesRequest{TypeName: typeName, Limit: 200})
-	if err != nil {
-		return nil
-	}
-	out := make([]EditCandidate, 0, len(result.Items))
-	refs := make([]ontology.NodeRef, 0, len(result.Items))
-	for _, item := range result.Items {
-		if item.Ref.NotePath == "" {
-			continue
-		}
-		refs = append(refs, item.Ref)
-	}
-	records, _ := scope.Hydrate(ctx, refs, noderead.HydrateOptions{Profile: noderead.HydrateSummary})
-	recordsByPath := make(map[string]noderead.NodeRecord, len(records))
-	for _, record := range records {
-		recordsByPath[record.Path] = record
-	}
-	noteType := r.opts.Schema.Types[typeName]
-	for _, item := range result.Items {
-		if item.Ref.NotePath == "" {
-			continue
-		}
-		label := editCandidateLabel(recordsByPath[item.Ref.NotePath], noteType, item.Title, item.NotePath)
-		out = append(out, EditCandidate{Ref: item.Ref, Value: editCandidateAuthoringValue(label, item.NotePath), Label: label, Path: item.NotePath})
-	}
-	return out
-}
-func (r defaultSourceResolver) FieldCandidates(ctx context.Context, view viewconfig.ViewDefinition, req FieldCandidatesRequest) (FieldCandidatesResponse, error) {
-	fieldName := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(req.Field), "frontmatter."), "inline.")
-	if fieldName == "" {
-		return FieldCandidatesResponse{}, fmt.Errorf("%w: missing field", ErrInvalidRequest)
-	}
-	var targetType string
-	for _, typeName := range r.sourceTypeNames(view) {
-		noteType := r.opts.Schema.Types[typeName]
-		if noteType == nil {
-			continue
-		}
-		field := noteType.ByName[fieldName]
-		if field == nil || field.Kind != ontoschema.FieldKindLink || field.List || field.TypeName == "" || field.TypeName == "Note" {
-			continue
-		}
-		if targetType == "" {
-			targetType = field.TypeName
-			continue
-		}
-		if targetType != field.TypeName {
-			return FieldCandidatesResponse{Field: req.Field}, nil
-		}
-	}
-	if targetType == "" {
-		return FieldCandidatesResponse{Field: req.Field}, nil
-	}
-	scope := r.nodeReadScope()
-	candidates := r.editCandidatesForType(ctx, scope, targetType)
-	query := strings.ToLower(strings.TrimSpace(req.Query))
-	if query != "" {
-		filtered := candidates[:0]
-		for _, candidate := range candidates {
-			if strings.Contains(strings.ToLower(candidate.Label), query) || strings.Contains(strings.ToLower(candidate.Value), query) || strings.Contains(strings.ToLower(candidate.Path), query) {
-				filtered = append(filtered, candidate)
-			}
-		}
-		candidates = filtered
-	}
-	limit := req.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	hasMore := len(candidates) > limit
-	if hasMore {
-		candidates = candidates[:limit]
-	}
-	return FieldCandidatesResponse{Field: req.Field, TargetType: targetType, Candidates: candidates, HasMore: hasMore}, nil
-}
-func editCandidateLabel(record noderead.NodeRecord, noteType *ontoschema.NoteType, fallbackTitle, notePath string) string {
-	for _, preferred := range []string{"displayName", "display-name", "name", "title"} {
-		if value := frontmatterStringForField(record, noteType, preferred); value != "" {
-			return value
-		}
-	}
-	return firstNonEmpty(record.Title, fallbackTitle, notePath)
-}
-func frontmatterStringForField(record noderead.NodeRecord, noteType *ontoschema.NoteType, fieldName string) string {
-	if noteType == nil {
-		return ""
-	}
-	field := noteType.ByName[fieldName]
-	if field == nil || field.SourceKind != ontoschema.FieldSourceFrontmatter {
-		return ""
-	}
-	if field.SourcePath != "" {
-		if value, ok := nestedRecordValue(record, field); ok {
-			return strings.TrimSpace(fmt.Sprint(value))
-		}
-		return ""
-	}
-	for _, source := range ontoschema.FieldSourceNames(field) {
-		if value := strings.TrimSpace(fmt.Sprint(record.Frontmatter[source])); value != "" && value != "<nil>" {
-			return value
-		}
-	}
-	return ""
-}
-func editCandidateAuthoringValue(label, notePath string) string {
-	target := strings.TrimSuffix(strings.TrimSpace(notePath), ".md")
-	label = strings.TrimSpace(label)
-	if target == "" {
-		return label
-	}
-	if label == "" || strings.EqualFold(label, filepath.Base(target)) {
-		return "[[" + target + "]]"
-	}
-	return "[[" + target + "|" + label + "]]"
 }
 func fieldCapabilitySource(key string) string {
 	if idx := strings.Index(key, "."); idx > 0 {
