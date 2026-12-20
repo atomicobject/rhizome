@@ -26,6 +26,20 @@ type intelRefStore interface {
 	ReferrerPathsByModules(ctx context.Context, modules []string) (map[string][]string, error)
 }
 
+// ScopedBareSymbolRefQuery describes a bare-ref (dst_pkg == "") reverse-index lookup
+// scoped to callers declaring one of ScopeModules (or lacking module metadata for Lang).
+type ScopedBareSymbolRefQuery struct {
+	Key          string
+	Lang         Lang
+	Name         string
+	Member       bool
+	ScopeModules []string
+}
+
+type intelScopedBareFallbackStore interface {
+	ReferrerPathsByBareSymbolRefsInModules(ctx context.Context, queries []ScopedBareSymbolRefQuery) (map[string][]string, error)
+}
+
 // CallEdgesBatch groups call/import/type_ref edges by source path for batch operations.
 type CallEdgesBatch struct {
 	Path  string

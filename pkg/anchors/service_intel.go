@@ -814,18 +814,23 @@ func (s *Service) PlanCallEdgeRebuildIncremental(ctx context.Context, changedPat
 	if len(symbolRefs) > 0 && len(fallbacks) > 0 {
 		fallbackSet := make(map[string]struct{}, len(fallbacks))
 		for _, fb := range fallbacks {
+			if !fb.coversUnscopedAllRefs() {
+				continue
+			}
 			if key := symbolRefKey(fb.Ref); key != "" {
 				fallbackSet[key] = struct{}{}
 			}
 		}
-		filtered := symbolRefs[:0]
-		for _, ref := range symbolRefs {
-			if _, ok := fallbackSet[symbolRefKey(ref)]; ok {
-				continue
+		if len(fallbackSet) > 0 {
+			filtered := symbolRefs[:0]
+			for _, ref := range symbolRefs {
+				if _, ok := fallbackSet[symbolRefKey(ref)]; ok {
+					continue
+				}
+				filtered = append(filtered, ref)
 			}
-			filtered = append(filtered, ref)
+			symbolRefs = filtered
 		}
-		symbolRefs = filtered
 	}
 
 	if !backfillComplete {
@@ -864,33 +869,12 @@ func (s *Service) PlanCallEdgeRebuildIncremental(ctx context.Context, changedPat
 		}
 
 		if len(fallbacks) > 0 {
-			fallbackRefs := make([]SymbolRef, 0, len(fallbacks))
-			fallbackFilters := make(map[string]func(string) bool, len(fallbacks))
-			for _, fb := range fallbacks {
-				key := symbolRefKey(fb.Ref)
-				if key == "" {
-					continue
+			if err := s.lookupFallbackReferrerPaths(ctx, refStore, fallbacks, func(path string) {
+				if relPath := addPath(path); relPath != "" {
+					impactedSet[relPath] = struct{}{}
 				}
-				fallbackRefs = append(fallbackRefs, fb.Ref)
-				fallbackFilters[key] = fb.PathFilter
-			}
-			fallbackRefs = uniqueSymbolRefs(fallbackRefs)
-			if len(fallbackRefs) > 0 {
-				referrers, err := lookupReferrerPaths(ctx, fallbackRefs, refStore.ReferrerPathsBySymbolRefs)
-				if err != nil {
-					return plan, err
-				}
-				for key, paths := range referrers {
-					filter := fallbackFilters[key]
-					for _, path := range paths {
-						if filter != nil && !filter(path) {
-							continue
-						}
-						if relPath := addPath(path); relPath != "" {
-							impactedSet[relPath] = struct{}{}
-						}
-					}
-				}
+			}); err != nil {
+				return plan, err
 			}
 		}
 
@@ -1248,53 +1232,6 @@ func uniqueSymbolRefs(refs []SymbolRef) []SymbolRef {
 	sort.Slice(out, func(i, j int) bool {
 		return symbolRefKey(out[i]) < symbolRefKey(out[j])
 	})
-	return out
-}
-
-func uniqueReverseIndexFallbacks(fallbacks []ReverseIndexFallback) []ReverseIndexFallback {
-	if len(fallbacks) == 0 {
-		return nil
-	}
-	seenRefs := make(map[string]SymbolRef, len(fallbacks))
-	filters := make(map[string]func(string) bool, len(fallbacks))
-	for _, fb := range fallbacks {
-		key := symbolRefKey(fb.Ref)
-		if key == "" {
-			continue
-		}
-		seenRefs[key] = fb.Ref
-		if fb.PathFilter == nil {
-			filters[key] = nil
-			continue
-		}
-		if existing, ok := filters[key]; ok {
-			if existing == nil {
-				continue
-			}
-			prev := existing
-			next := fb.PathFilter
-			filters[key] = func(path string) bool {
-				return prev(path) || next(path)
-			}
-			continue
-		}
-		filters[key] = fb.PathFilter
-	}
-	if len(seenRefs) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(seenRefs))
-	for key := range seenRefs {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	out := make([]ReverseIndexFallback, 0, len(keys))
-	for _, key := range keys {
-		out = append(out, ReverseIndexFallback{
-			Ref:        seenRefs[key],
-			PathFilter: filters[key],
-		})
-	}
 	return out
 }
 

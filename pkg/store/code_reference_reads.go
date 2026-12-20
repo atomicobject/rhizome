@@ -3,8 +3,65 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 )
+
+const bareReferrerModuleBatchSize = 400
+
+func scopedBareSymbolRefSQL(moduleHolders string) string {
+	if moduleHolders == "" {
+		return `
+			WITH matched_files AS (
+				SELECT DISTINCT r.src_file_id
+				FROM intel_symbol_ref_targets dst
+				CROSS JOIN intel_symbol_refs r
+				  ON r.dst_target_id = dst.target_id
+				WHERE dst.dst_lang = ?
+				  AND dst.dst_pkg = ''
+				  AND dst.dst_name = ?
+				  AND dst.dst_member = ?
+			)
+			SELECT sf.path
+			FROM matched_files mf
+			CROSS JOIN intel_symbol_ref_files sf ON sf.file_id = mf.src_file_id
+			ORDER BY sf.path
+		`
+	}
+	return fmt.Sprintf(`
+		WITH matched_files AS (
+			SELECT DISTINCT r.src_file_id
+			FROM intel_symbol_ref_targets dst
+			CROSS JOIN intel_symbol_refs r
+			  ON r.dst_target_id = dst.target_id
+			WHERE dst.dst_lang = ?
+			  AND dst.dst_pkg = ''
+			  AND dst.dst_name = ?
+			  AND dst.dst_member = ?
+		)
+		SELECT sf.path
+		FROM matched_files mf
+		CROSS JOIN intel_symbol_ref_files sf ON sf.file_id = mf.src_file_id
+		WHERE EXISTS (
+			SELECT 1
+			FROM intel_module_defs d
+			WHERE d.src_path = sf.path
+			  AND d.lang = ?
+			  AND d.module IN (%s)
+		)
+		OR NOT EXISTS (
+			SELECT 1
+			FROM intel_module_defs d
+			WHERE d.src_path = sf.path
+			  AND d.lang = ?
+			  AND d.module != ''
+		)
+		ORDER BY sf.path
+	`, moduleHolders)
+}
 
 // SymbolRefsByPaths returns stored symbol-ref rows keyed by source path.
 func (s *Store) SymbolRefsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.SymbolRefRow, error) {
@@ -92,4 +149,89 @@ func (s *Store) ModuleDefsByPaths(ctx context.Context, paths []string) (map[stri
 		return nil, err
 	}
 	return out, nil
+}
+
+// ReferrerPathsByBareSymbolRefsInModules returns caller paths keyed by query.Key
+// that hold bare symbol references (dst_pkg == "") matching each query. When
+// ScopeModules is non-empty, callers with module metadata for Lang are filtered
+// to ScopeModules while callers lacking module metadata for Lang are retained as
+// a conservative fallback.
+func (s *Store) ReferrerPathsByBareSymbolRefsInModules(
+	ctx context.Context,
+	queries []codeanchor.ScopedBareSymbolRefQuery,
+) (map[string][]string, error) {
+	if len(queries) == 0 {
+		return map[string][]string{}, nil
+	}
+	result := make(map[string][]string, len(queries))
+	for _, q := range queries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		key := strings.TrimSpace(q.Key)
+		lang := strings.TrimSpace(string(q.Lang))
+		name := strings.TrimSpace(q.Name)
+		if key == "" || lang == "" || name == "" {
+			continue
+		}
+		member := 0
+		if q.Lang == codeanchor.LangPhp && q.Member {
+			member = 1
+		}
+		mods := normalizeNonEmptyStrings(q.ScopeModules)
+		if len(mods) == 0 {
+			rows, err := s.db.QueryContext(ctx, scopedBareSymbolRefSQL(""), lang, name, member)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var p string
+				if err := rows.Scan(&p); err != nil {
+					_ = rows.Close()
+					return nil, err
+				}
+				result[key] = append(result[key], p)
+			}
+			if err := rows.Err(); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			_ = rows.Close()
+			continue
+		}
+
+		for modBatch := range slices.Chunk(mods, bareReferrerModuleBatchSize) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			holders, modArgs := placeholders(modBatch)
+			args := make([]any, 0, 5+len(modArgs))
+			args = append(args, lang, name, member, lang)
+			args = append(args, modArgs...)
+			args = append(args, lang)
+			rows, err := s.db.QueryContext(ctx, scopedBareSymbolRefSQL(holders), args...)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var p string
+				if err := rows.Scan(&p); err != nil {
+					_ = rows.Close()
+					return nil, err
+				}
+				result[key] = append(result[key], p)
+			}
+			if err := rows.Err(); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			_ = rows.Close()
+		}
+	}
+	for key, paths := range result {
+		if len(paths) > 1 {
+			result[key] = normalizeNonEmptyStrings(paths)
+		}
+	}
+	return result, nil
 }
