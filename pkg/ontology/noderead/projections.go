@@ -2,6 +2,7 @@ package noderead
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 
@@ -221,10 +222,7 @@ func (s *Scope) prepareColdPathsParallelLocked(ctx context.Context, pathsList []
 
 	var firstErr error
 	for _, res := range results {
-		if res.err != nil {
-			firstErr = res.err
-			break
-		}
+		firstErr = preferPrimaryErr(firstErr, res.err)
 	}
 	if canceled := readCancellation(ctx, firstErr); canceled != nil {
 		return nil, canceled
@@ -298,4 +296,13 @@ func (s *Scope) prepareColdPathsParallelLocked(ctx context.Context, pathsList []
 		}
 	}
 	return nil, nil
+}
+
+// preferPrimaryErr keeps the first worker error, except that a failure replaces
+// the cancellation it caused in an earlier-indexed sibling.
+func preferPrimaryErr(current, next error) error {
+	if current == nil || (next != nil && errors.Is(current, context.Canceled) && !errors.Is(next, context.Canceled)) {
+		return next
+	}
+	return current
 }

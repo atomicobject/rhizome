@@ -2,7 +2,9 @@ package noderead
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -396,4 +398,29 @@ type Item @node(paths: ["items/*.md"]) {
 	require.Len(t, recs, 1)
 	require.Equal(t, "open", recs[0].Frontmatter["status"])
 	require.Equal(t, []string{"Alpha summary text."}, recs[0].InlineProps["summary"])
+}
+
+// A failing cold-path worker cancels its siblings. The batch must report that
+// failure, even when an earlier-indexed sibling recorded the cancellation, so a
+// caller can still isolate a missing source or surface a provider error.
+func TestPreferPrimaryErrReportsFailureOverSiblingCancellation(t *testing.T) {
+	missing := fmt.Errorf("read plan.html: %w", os.ErrNotExist)
+	provider := errors.New("provider projection failed")
+	for _, tc := range []struct {
+		name string
+		errs []error
+		want error
+	}{
+		{"sibling cancellation before missing source", []error{context.Canceled, missing}, missing},
+		{"missing source before sibling cancellation", []error{missing, context.Canceled}, missing},
+		{"first failure wins", []error{nil, context.Canceled, provider, missing}, provider},
+		{"cancellation alone", []error{nil, context.Canceled, nil}, context.Canceled},
+		{"no errors", []error{nil, nil}, nil},
+	} {
+		var got error
+		for _, err := range tc.errs {
+			got = preferPrimaryErr(got, err)
+		}
+		require.Equal(t, tc.want, got, tc.name)
+	}
 }

@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints, invariants, and review checklist for the noderead/readmodel typed read seam: request-scoped Scope batching, hydration profiles, edit-session read overlays, graph assembly, and consumer caching."
 reference-kind: guide
-last-verified: 2026-12-19
+last-verified: 2026-12-20
 code-paths:
   - pkg/ontology/noderead
   - pkg/ontology/readmodel
@@ -33,7 +33,7 @@ code-anchors:
 - **Authored relative wikilinks resolve from their source.** Resolve `./` and `../` against `FromPath` before canonical reads, allowing an omitted extension. A missing explicit relative target must not fall back to a same-named note in another directory.
 
 - **Read-only contract, one sanctioned write seam.** Scope methods read indexed rows and project files. `Resolve` and `LocatorsWithEnsure` with `EnsureLinkTargetApply` share one private dispatch to the explicit `Service.ApplyLinkTargets` writer capability; the application owns source mutation and durable metadata/ontology convergence. Every attempt drops scope caches and delegates shared-state invalidation to the writer owner, including source-committed publication failures and already-linkable retries. Never bypass this owner with a bare node-link apply or write the catalog from noderead.
-- **Cancellation is an operation error.** Hydration and locator reads preserve cancellation/deadline errors before fallback or cache publication, including errors returned by a source reader whose child context expired while the caller context remains live. Canceled reads never become known projection/ref misses, cached snapshot errors, or completed unresolved locators. Store failures propagate. Explicit source projection may report an ordinary unresolved host diagnostic; genuine misses remain memoized.
+- **Cancellation is an operation error.** Hydration and locator reads preserve cancellation/deadline errors before fallback or cache publication, including errors returned by a source reader whose child context expired while the caller context remains live. Canceled reads never become known projection/ref misses, cached snapshot errors, or completed unresolved locators. A parallel cold batch reports the failing worker's error rather than the cancellation it causes in siblings, so callers can still isolate a missing source. Store failures propagate. Explicit source projection may report an ordinary unresolved host diagnostic; genuine misses remain memoized.
 - **One Scope per concurrent request/job.** Scope methods serialize on an internal mutex and memoize aggressively (`scope_types.go` `Scope` struct); a scope shared across requests serves stale rows. Web mints a fresh scope per request (`node_workspace.go: nodeReadScope`); MCP tools construct service+scope per call (`tool_files.go`).
 - **NOTE locator spelling remains a file path.** Catalog fingerprints and node IDs stay on canonical refs, but public document-root locators and locator-map keys use the bare note path. This does not change hydration/cache identity for any node kind.
 - **Provider roots disclose their source contract.** Root hydration carries the selected format, raw-source and derived-evidence representations, and only capabilities from the executable runtime that admitted the current row. Non-Markdown workspace projection dispatches through that runtime and never enters the Markdown snapshot fallback.
