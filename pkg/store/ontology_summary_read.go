@@ -164,6 +164,9 @@ func (s *Store) OntologySummaryRead(ctx context.Context, types []string, version
 	for _, rows := range out.TypeRows {
 		total += rows
 	}
+	if total == 0 {
+		return out, true, tx.Commit()
+	}
 	// Callers read and dedupe every shared row, so many of them cost what streaming does.
 	if len(shared)*4 > total {
 		return readmodel.SummaryRead{Unranked: true}, true, tx.Commit()

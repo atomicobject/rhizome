@@ -189,6 +189,7 @@ type Alpha implements Work @node(paths: ["alpha/*.md"]) { summary: String }
 type Beta implements Work @node(paths: ["beta/*.md"]) { summary: String }
 type Piece implements Work & Section @node(locator: EMBEDDED) { summary: String @field }
 type Chip implements Work & Section @node(locator: EMBEDDED) { summary: String @field }
+type Empty @node(paths: ["empty/*.md"]) { summary: String }
 `, "# Product\n")
 	const note, embedded = string(ontology.NodeKindNote), string(ontology.NodeKindEmbedded)
 	nodes := []summaryEdgeNode{
@@ -238,14 +239,14 @@ type Chip implements Work & Section @node(locator: EMBEDDED) { summary: String @
 		require.NoError(t, err)
 	}
 
-	nameSets := [][]string{{"Alpha"}, {"Beta"}, {"Piece"}, {"Chip"}, {"Work"}, {"Alpha", "Beta", "Piece", "Chip", "Work"}}
+	nameSets := [][]string{{"Alpha"}, {"Beta"}, {"Piece"}, {"Chip"}, {"Work"}, {"Empty"}, {"Alpha", "Beta", "Piece", "Chip", "Work"}}
 	for _, names := range nameSets {
 		for _, limit := range []int{0, 1, 2, 3, 4, 5, 7, 50} {
 			bounded := &summaryPathStore{ReadStore: store}
 			got, err := NewService(vault, &obsidian.Note{}, bounded, schema).NewScope(ScopeOptions{}).TypeSummaries(ctx, names, limit)
 			require.NoError(t, err)
 			require.Equal(t, 1, bounded.reads)
-			ranked := limit == 0 || slices.ContainsFunc(names, func(name string) bool { return name == "Piece" || name == "Work" })
+			ranked := limit == 0 || slices.ContainsFunc(names, func(name string) bool { return name == "Piece" || name == "Work" || name == "Empty" })
 			require.Equal(t, !ranked, bounded.streams == 1, "names %v limit %d", names, limit)
 
 			streamed := &summaryPathStore{ReadStore: store}
