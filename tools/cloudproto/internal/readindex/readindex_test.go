@@ -378,12 +378,24 @@ func TestCheckIntegrityDifferentialVsStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read db: %v", err)
 		}
-		if len(raw) < 4096*3 {
-			t.Fatalf("unexpected small db size %d", len(raw))
+		// Corrupt a data page, not a schema page (the last page can belong to
+		// sqlite_schema), so the open succeeds and CheckIntegrity sees the damage.
+		probe, err := sqliteutil.OpenDSN(sqliteutil.DSNWithOptions(dbPath, sqliteutil.DSNOptions{ReadOnly: true}), pool)
+		if err != nil {
+			t.Fatalf("open probe db: %v", err)
 		}
-		lastPage := len(raw) - 4096
+		var rootPage int
+		err = probe.QueryRowContext(ctx, `SELECT rootpage FROM sqlite_master WHERE name = 'intel_fts_content'`).Scan(&rootPage)
+		_ = probe.Close()
+		if err != nil {
+			t.Fatalf("read intel_fts_content root page: %v", err)
+		}
+		dataPage := (rootPage - 1) * 4096
+		if rootPage < 2 || dataPage+4096 > len(raw) {
+			t.Fatalf("unexpected root page %d for db size %d", rootPage, len(raw))
+		}
 		for j := 0; j < 256; j++ {
-			raw[lastPage+j] ^= 0xff
+			raw[dataPage+j] ^= 0xff
 		}
 		if err := os.WriteFile(dbPath, raw, 0o600); err != nil {
 			t.Fatalf("write corrupt db: %v", err)
