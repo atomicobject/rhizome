@@ -26,7 +26,7 @@ func (s *Server) ontologyRecentNotes(ctx context.Context, limit int) (OntologyTy
 	if err != nil {
 		return OntologyTypeResponse{}, err
 	}
-	resp, err := s.enrichOntologyType(ctx, pseudoTypeAll, schema, scope, result)
+	resp, err := s.enrichOntologyType(ctx, pseudoTypeAll, schema, scope, result, true)
 	sort.SliceStable(resp.Notes, func(i, j int) bool {
 		if resp.Notes[i].UpdatedAt != resp.Notes[j].UpdatedAt {
 			return resp.Notes[i].UpdatedAt > resp.Notes[j].UpdatedAt

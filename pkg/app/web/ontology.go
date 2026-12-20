@@ -487,10 +487,10 @@ func (s *Server) ontologyType(ctx context.Context, typeName string, overlay *nod
 	if err != nil || nodeScope == nil {
 		return OntologyTypeResponse{}, err
 	}
-	return s.enrichOntologyType(ctx, typeName, schema, nodeScope, result)
+	return s.enrichOntologyType(ctx, typeName, schema, nodeScope, result, false)
 }
 
-func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema *ontoschema.Schema, nodeScope *noderead.Scope, result ontology.TypeListResult) (OntologyTypeResponse, error) {
+func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema *ontoschema.Schema, nodeScope *noderead.Scope, result ontology.TypeListResult, useHydratedTitles bool) (OntologyTypeResponse, error) {
 	pathsList := uniqueOntologyItemNotePaths(result.Items)
 	itemRefs := make([]ontology.NodeRef, 0, len(result.Items))
 	summaryRefs := make([]ontology.NodeRef, 0, len(result.Items)+len(pathsList))
@@ -567,6 +567,12 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 	items := make([]OntologyNoteListItem, 0, len(result.Items))
 	for _, item := range result.Items {
 		key := noderead.RefIdentityKey(item.Ref)
+		title := item.Title
+		if useHydratedTitles {
+			if hydrated := strings.TrimSpace(recordsByRef[key].Title); hydrated != "" {
+				title = hydrated
+			}
+		}
 		hasIssues := item.HasIssues || recordsByRef[key].HasIssues || issuesByPath[item.NotePath]
 		itemRef := item.Ref.String()
 		if itemRef == "" {
@@ -575,7 +581,7 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 		items = append(items, OntologyNoteListItem{
 			Ref:            item.Ref,
 			Path:           itemRef,
-			Title:          item.Title,
+			Title:          title,
 			ResolvedType:   item.ResolvedType,
 			HasIssues:      hasIssues,
 			RelationCount:  relationCountByRef[key],

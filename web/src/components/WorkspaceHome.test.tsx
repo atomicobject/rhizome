@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "../api/queryKeys";
 import type { OntologySummaryResponse, ViewCatalog } from "../api/types";
-import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { deferredReply, graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { HomeTab } from "./HomeTab";
 import { parseNotesLocation } from "./notesRoute";
@@ -786,39 +786,32 @@ describe("All notes Home, regressions from review", () => {
     expect(screen.queryByRole("heading", { name: "Field notes overview" })).toBeNull();
   });
 
-  it("names recent changes by their index titles, not their file names", async () => {
+  it("uses server-hydrated recent titles without issuing HomeTitles for recent notes", async () => {
     registerReads(areas);
+    const titleCalls: string[][] = [];
     http
+      .json("GET", "/api/v1/find", {
+        items: [opened("assertions/a-dec-guide-gaps.md", "a-dec-guide-gaps", "Spec")],
+      })
       .json("GET", "/api/v1/ontology/types/__all__", {
         count: 1,
         notes: [
           {
             ref: { notePath: "assertions/a-dec-guide-gaps.md", kind: "NOTE" },
             path: "assertions/a-dec-guide-gaps.md",
-            title: "a-dec-guide-gaps",
+            title: "Setup guide had gaps",
             resolvedType: "Spec",
             hasIssues: false,
             updatedAt: now - 60,
           },
         ],
       })
-      .onGraphQL("HomeTitles", () =>
-        jsonReply({
-          data: {
-            nodes: {
-              items: [
-                {
-                  requestedRef: "assertions/a-dec-guide-gaps.md",
-                  node: {
-                    path: "assertions/a-dec-guide-gaps.md",
-                    title: "Setup guide had gaps",
-                  },
-                },
-              ],
-            },
-          },
-        }),
-      )
+      .onGraphQL("HomeTitles", (request) => {
+        const refs = graphQLRequestBody(request).variables?.refs;
+        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
+
+        return noNodes();
+      })
       .onGraphQL("HomeAreas", () =>
         jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: false } } } }),
       );
@@ -828,6 +821,202 @@ describe("All notes Home, regressions from review", () => {
     expect(
       await within(recent).findByRole("button", { name: "Setup guide had gaps" }),
     ).toBeVisible();
-    expect(within(recent).queryByText("a-dec-guide-gaps")).toBeNull();
+    const reading = await screen.findByRole("region", { name: "Continue reading" });
+    expect(
+      await within(reading).findByRole("button", { name: "Setup guide had gaps" }),
+    ).toBeVisible();
+    expect(titleCalls).toEqual([]);
+  });
+
+  it("reserves HomeTitles for opened and pinned notes outside recent, waits for recent, and updates on stale changes", async () => {
+    registerReads(areas);
+    const recentReply = deferredReply<unknown>();
+    const titleCalls: string[][] = [];
+
+    http
+      .on("GET", "/api/v1/view-preferences", (request) =>
+        jsonReply({
+          scope: JSON.parse(request.query.get("scope") ?? "{}"),
+          revision: 1,
+          values: {
+            "home.pins": {
+              intro: null,
+              notes: [{ path: "old/pinned.md", title: "pinned" }],
+            },
+          },
+          migrationClosed: true,
+        }),
+      )
+      .json("GET", "/api/v1/find", {
+        items: [opened("recent/in-list.md", "in-list", "Spec"), opened("old/opened.md", "opened")],
+      })
+      .on("GET", "/api/v1/ontology/types/__all__", () => recentReply.promise)
+      .onGraphQL("HomeTitles", (request) => {
+        const refs = graphQLRequestBody(request).variables?.refs;
+        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
+
+        return jsonReply({
+          data: {
+            nodes: {
+              items: [
+                {
+                  requestedRef: "old/opened.md",
+                  node: { path: "old/opened.md", title: "Old Opened Title", resolvedType: "Spec" },
+                },
+                {
+                  requestedRef: "old/pinned.md",
+                  node: {
+                    path: "old/pinned.md",
+                    title: "Old Pinned Title",
+                    resolvedType: "Spec",
+                  },
+                },
+              ],
+            },
+          },
+        });
+      })
+      .onGraphQL("HomeAreas", () =>
+        jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: false } } } }),
+      );
+
+    const { queryClient } = renderHome();
+
+    // Opened notes and pins have arrived while recent is still pending: HomeTitles must wait so it
+    // does not fire a premature lookup for recent/in-list.md.
+    await screen.findByRole("region", { name: "Continue reading" });
+    expect(titleCalls).toEqual([]);
+
+    recentReply.resolve({
+      count: 120,
+      notes: [
+        {
+          ref: { notePath: "recent/in-list.md", kind: "NOTE" },
+          path: "recent/in-list.md",
+          title: "Recent Hydrated Title",
+          resolvedType: "Spec",
+          hasIssues: false,
+          updatedAt: now - 60,
+        },
+      ],
+    });
+
+    const reading = await screen.findByRole("region", { name: "Continue reading" });
+    expect(
+      await within(reading).findByRole("button", { name: "Recent Hydrated Title" }),
+    ).toBeVisible();
+    expect(await within(reading).findByRole("button", { name: "Old Opened Title" })).toBeVisible();
+    const list = await screen.findByRole("region", { name: "Reading list" });
+    expect(await within(list).findByRole("button", { name: "Old Pinned Title" })).toBeVisible();
+    expect(within(list).getByText("Spec")).toBeVisible();
+    expect(titleCalls).toEqual([["old/opened.md", "old/pinned.md"]]);
+
+    // When both notes change and enter the recent list, their fresh recent titles and types win
+    // immediately without firing another HomeTitles call or leaking stale placeholderData.
+    http.json("GET", "/api/v1/ontology/types/__all__", {
+      count: 120,
+      notes: [
+        {
+          ref: { notePath: "old/pinned.md", kind: "NOTE" },
+          path: "old/pinned.md",
+          title: "Fresh Pinned Title",
+          resolvedType: "Decision",
+          hasIssues: false,
+          updatedAt: now - 10,
+        },
+        {
+          ref: { notePath: "old/opened.md", kind: "NOTE" },
+          path: "old/opened.md",
+          title: "Fresh Opened Title",
+          resolvedType: "Decision",
+          hasIssues: false,
+          updatedAt: now - 20,
+        },
+        {
+          ref: { notePath: "recent/in-list.md", kind: "NOTE" },
+          path: "recent/in-list.md",
+          title: "Recent Hydrated Title",
+          resolvedType: "Spec",
+          hasIssues: false,
+          updatedAt: now - 60,
+        },
+      ],
+    });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.ontology.all() });
+    });
+
+    expect(await within(list).findByRole("button", { name: "Fresh Pinned Title" })).toBeVisible();
+    expect(within(list).getByText(/^Decision/)).toBeVisible();
+    expect(
+      await within(reading).findByRole("button", { name: "Fresh Opened Title" }),
+    ).toBeVisible();
+
+    // Once both notes are in the recent list, subsequent refreshes issue no further HomeTitles calls.
+    const callsAfterMove = titleCalls.length;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.ontology.all() });
+    });
+    expect(titleCalls).toHaveLength(callsAfterMove);
+  });
+
+  it("still resolves opened note titles via HomeTitles when recent fails, and skips HomeTitles without a schema", async () => {
+    registerReads(areas);
+    const titleCalls: string[][] = [];
+    http
+      .json("GET", "/api/v1/ontology/types/__all__", { error: "boom" }, 500)
+      .json("GET", "/api/v1/find", { items: [opened("old/opened.md", "opened")] })
+      .onGraphQL("HomeTitles", (request) => {
+        const refs = graphQLRequestBody(request).variables?.refs;
+        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
+
+        return jsonReply({
+          data: {
+            nodes: {
+              items: [
+                {
+                  requestedRef: "old/opened.md",
+                  node: { path: "old/opened.md", title: "Recovered Title", resolvedType: "Spec" },
+                },
+              ],
+            },
+          },
+        });
+      })
+      .onGraphQL("HomeAreas", () =>
+        jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: false } } } }),
+      );
+
+    renderHome();
+    const reading = await screen.findByRole("region", { name: "Continue reading" });
+    expect(await within(reading).findByRole("button", { name: "Recovered Title" })).toBeVisible();
+    expect(titleCalls).toEqual([["old/opened.md"]]);
+
+    cleanup();
+    titleCalls.length = 0;
+    const summaryReply = deferredReply<OntologySummaryResponse>();
+    registerReads({ ...plain, schemaPresent: false });
+    http
+      .on("GET", "/api/v1/ontology/summary", () => summaryReply.promise)
+      .json("GET", "/api/v1/find", { items: [opened("old/untyped.md", "Untyped Heading")] })
+      .onGraphQL("HomeTitles", (request) => {
+        const refs = graphQLRequestBody(request).variables?.refs;
+        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
+
+        return jsonReply({ error: "ontology schema unavailable" }, 400);
+      });
+
+    renderHome();
+    // Recent and opened have settled while summary is still in flight; HomeTitles must wait.
+    const bareReading = await screen.findByRole("region", { name: "Continue reading" });
+    expect(
+      await within(bareReading).findByRole("button", { name: "Untyped Heading" }),
+    ).toBeVisible();
+    await screen.findByRole("region", { name: "Recently changed" });
+    expect(titleCalls).toEqual([]);
+
+    summaryReply.resolve({ ...plain, schemaPresent: false });
+    await screen.findByRole("region", { name: "Folders" });
+    expect(titleCalls).toEqual([]);
   });
 });
