@@ -40,19 +40,24 @@ type ParentPreview = {
   depth: number;
   getRect: () => DOMRect | null;
   retainAncestors: (source: HoverIntentSource) => void;
+  closeAncestors: () => void;
 };
 
 const ParentPreviewContext = createContext<ParentPreview | null>(null);
 
-type OpenCard = { id: string; close: () => void };
+type OpenCard = { id: string; close: () => void; dismiss: () => void };
 
 const openCards: OpenCard[] = [];
 
-let listeningForEscape = false;
+let listeningForDismiss = false;
 
 function onEscape(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
   openCards.at(-1)?.close();
+}
+
+function onNavigation() {
+  for (const card of openCards.slice()) card.dismiss();
 }
 
 function registerOpenCard(card: OpenCard) {
@@ -61,9 +66,10 @@ function registerOpenCard(card: OpenCard) {
   if (priorIndex >= 0) openCards.splice(priorIndex, 1);
   openCards.push(card);
 
-  if (!listeningForEscape) {
+  if (!listeningForDismiss) {
     window.addEventListener("keydown", onEscape);
-    listeningForEscape = true;
+    window.addEventListener("popstate", onNavigation);
+    listeningForDismiss = true;
   }
 
   return () => {
@@ -71,9 +77,10 @@ function registerOpenCard(card: OpenCard) {
 
     if (index >= 0) openCards.splice(index, 1);
 
-    if (openCards.length === 0 && listeningForEscape) {
+    if (openCards.length === 0 && listeningForDismiss) {
       window.removeEventListener("keydown", onEscape);
-      listeningForEscape = false;
+      window.removeEventListener("popstate", onNavigation);
+      listeningForDismiss = false;
     }
   };
 }
@@ -161,6 +168,7 @@ function PreviewPortal({
   query,
   retain,
   leave,
+  close,
   parent,
   placement,
   returnFocus,
@@ -172,6 +180,7 @@ function PreviewPortal({
   query: UseQueryResult<NodePreview, Error>;
   retain: (source: HoverIntentSource) => void;
   leave: (source: HoverIntentSource) => void;
+  close: () => void;
   parent: ParentPreview | null;
   placement: PreviewPlacement;
   returnFocus: (dismiss: boolean) => void;
@@ -186,6 +195,11 @@ function PreviewPortal({
     },
     [parent, retain],
   );
+
+  const closeTree = useCallback(() => {
+    close();
+    parent?.closeAncestors();
+  }, [close, parent]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -225,8 +239,9 @@ function PreviewPortal({
       depth: (parent?.depth ?? 0) + 1,
       getRect: () => cardRef.current?.getBoundingClientRect() ?? null,
       retainAncestors: retainTree,
+      closeAncestors: closeTree,
     }),
-    [parent, retainTree],
+    [closeTree, parent, retainTree],
   );
 
   return createPortal(
@@ -306,6 +321,7 @@ function PreviewQuery({
   settled,
   retain,
   leave,
+  close,
   parent,
   placement,
   returnFocus,
@@ -319,6 +335,7 @@ function PreviewQuery({
   settled: () => void;
   retain: (source: HoverIntentSource) => void;
   leave: (source: HoverIntentSource) => void;
+  close: () => void;
   parent: ParentPreview | null;
   placement: PreviewPlacement;
   returnFocus: (dismiss: boolean) => void;
@@ -340,6 +357,7 @@ function PreviewQuery({
       query={query}
       retain={retain}
       leave={leave}
+      close={close}
       parent={parent}
       placement={placement}
       returnFocus={returnFocus}
@@ -385,8 +403,14 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
 
         if (restoreFocus) triggerRef.current?.focus();
       },
+      dismiss: intent.close,
     });
   }, [cardId, intent.close, intent.open]);
+
+  const closeChain = useCallback(() => {
+    intent.close();
+    parent?.closeAncestors();
+  }, [intent.close, parent]);
 
   const beginWithAnchor = (trigger: T, nextAnchor: Anchor, source: HoverIntentSource) => {
     const boundary = placementBoundary?.(trigger);
@@ -396,7 +420,7 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
   };
 
   return {
-    close: intent.close,
+    close: closeChain,
     preview:
       intent.fetchSequence > 0 ? (
         <PreviewQuery
@@ -410,6 +434,7 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
           settled={intent.settled}
           retain={intent.retain}
           leave={intent.leave}
+          close={intent.close}
           parent={parent}
           placement={placement}
           returnFocus={(dismiss) => {

@@ -309,6 +309,67 @@ describe("NoteLinkPreview", () => {
     expect(screen.getByRole("region", { name: "Preview of Target note" })).toBeInTheDocument();
   });
 
+  it("closes the entire preview chain when clicking a nested preview link", async () => {
+    const parent: NodePreview = {
+      ...preview,
+      fields: [
+        {
+          name: "related",
+          label: "Related",
+          kind: "link",
+          importance: "NORMAL",
+          values: [{ text: "Nested note", target: "notes/nested.md" }],
+        },
+      ],
+    };
+
+    const nested: NodePreview = {
+      ...preview,
+      ref: "notes/nested.md",
+      path: "notes/nested.md",
+      title: "Nested note",
+    };
+
+    http.on("GET", "/api/v1/nodes/preview", (request) =>
+      jsonReply(request.query.get("ref") === "notes/nested.md" ? nested : parent),
+    );
+    const { open } = renderLink();
+    fireEvent.mouseEnter(screen.getByRole("link", { name: "Target" }), { clientY: 0 });
+    await advance(100);
+    await advance(200);
+
+    const nestedLink = screen.getByRole("link", { name: "Nested note" });
+    act(() => nestedLink.focus());
+    await advance(100);
+    await advance(200);
+    expect(screen.getAllByRole("region")).toHaveLength(2);
+
+    fireEvent.click(nestedLink);
+
+    expect(open).toHaveBeenCalledWith("notes/nested.md", "stack");
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Target" })).not.toHaveFocus();
+  });
+
+  it("dismisses open previews on navigation without stealing focus back to the trigger", async () => {
+    http.json("GET", "/api/v1/nodes/preview", preview);
+    renderLink();
+    const link = screen.getByRole("link", { name: "Target" });
+    act(() => link.focus());
+    await advance(100);
+    await advance(200);
+    const card = screen.getByRole("region", { name: "Preview of Target note" });
+    fireEvent.keyDown(link, { key: "Tab" });
+    expect(card).toHaveFocus();
+
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(link).not.toHaveFocus();
+  });
+
   it("does not attach hover intent on a no-hover pointer", async () => {
     setHover(false);
     http.json("GET", "/api/v1/nodes/preview", preview);
