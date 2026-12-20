@@ -98,6 +98,21 @@ func (s *Store) OntologyNoteTypeCounts(ctx context.Context, typeName, schemaHash
 	return count, issueCount, true, tx.Commit()
 }
 
+// summaryRowColumns selects a SummaryRow from ontology_nodes c, notes m and
+// ontology_note_assessments a, in scanSummaryRow order.
+const summaryRowColumns = `c.node_id, c.note_path, c.node_kind, c.type_name, c.node_ref_json,
+		c.fragment, c.structural_fingerprint, c.display_label, c.title, c.source_locator, c.updated_at, c.record_identity_json,
+		COALESCE(m.title,''), COALESCE(m.mtime,0), COALESCE(a.has_issues,0)`
+
+func scanSummaryRow(rows *sql.Rows, lead ...any) (readmodel.SummaryRow, error) {
+	var row readmodel.SummaryRow
+	n := &row.Node
+	dest := append(lead, &n.NodeID, &n.NotePath, &n.NodeKind, &n.TypeName, &n.NodeRefJSON,
+		&n.Fragment, &n.StructuralFingerprint, &n.DisplayLabel, &n.Title, &n.SourceLocator, &n.UpdatedAt, &n.RecordJSON,
+		&row.MetadataTitle, &row.MetadataMtime, &row.HasIssues)
+	return row, rows.Scan(dest...)
+}
+
 // VisitOntologySummaryRows streams one read snapshot in the same encounter order as type listings.
 // The visitor must not issue store reads while the transaction is open.
 func (s *Store) VisitOntologySummaryRows(ctx context.Context, names []string, version int, visit func(readmodel.SummaryRow) error) (bool, error) {
@@ -115,23 +130,17 @@ func (s *Store) VisitOntologySummaryRows(ctx context.Context, names []string, ve
 	for batch := range slices.Chunk(names, 400) {
 		holders, args := placeholders(batch)
 		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
-		SELECT c.node_id, c.note_path, c.node_kind, c.type_name, c.node_ref_json,
-		c.fragment, c.structural_fingerprint, c.display_label, c.title, c.source_locator, c.updated_at, c.record_identity_json,
-		COALESCE(m.title,''), COALESCE(m.mtime,0), COALESCE(a.has_issues,0)
+		SELECT %s
 		FROM ontology_nodes c
 		LEFT JOIN notes m ON m.path=c.note_path AND m.indexed_at>0
 		LEFT JOIN ontology_note_assessments a ON a.note_path=c.note_path
 		WHERE c.type_name IN (%s) AND c.node_kind IN ('NOTE','EMBEDDED')
-		ORDER BY c.type_name, c.note_path, c.node_kind, c.node_id`, holders), args...)
+		ORDER BY c.type_name, c.note_path, c.node_kind, c.node_id`, summaryRowColumns, holders), args...)
 		if err != nil {
 			return false, err
 		}
 		for rows.Next() {
-			var row readmodel.SummaryRow
-			n := &row.Node
-			err = rows.Scan(&n.NodeID, &n.NotePath, &n.NodeKind, &n.TypeName, &n.NodeRefJSON,
-				&n.Fragment, &n.StructuralFingerprint, &n.DisplayLabel, &n.Title, &n.SourceLocator, &n.UpdatedAt, &n.RecordJSON,
-				&row.MetadataTitle, &row.MetadataMtime, &row.HasIssues)
+			row, err := scanSummaryRow(rows)
 			if err == nil {
 				err = visit(row)
 			}

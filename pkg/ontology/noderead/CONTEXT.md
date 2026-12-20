@@ -45,7 +45,7 @@
 - Overlay interface and concrete listings widen committed candidates before merge, reset Offset, then filter/sort/page the merged records. More than 10,000 committed candidates produces an explicit error.
 - Shared graph truncation preserves requested source endpoints and returns only edges with both endpoints retained. Typed evidence precedes fallback evidence; weight ranks peers.
 
-- `TypeSummaries` batches named public type/interface counts and bounded examples in one catalog read. Interface unions use canonical ref identity; issue totals count distinct hosts. Preview data merges before counts and preview ordering.
+- `TypeSummaries` batches named public type/interface counts and bounded examples in one snapshot, ranked in SQL when large types hold most rows and streamed otherwise. Interface unions use canonical ref identity; issue totals count distinct hosts. Preview data merges before counts and preview ordering.
 - `TypeDoc` returns schema documentation and counts without loading or sorting instances. Committed public concrete `TypeRoleNote` types with aligned ready metadata and schema materialization count directly via `ReadStore.OntologyNoteTypeCounts`; overlays, interfaces, embedded/section types, pseudo-types, custom `ExactNoteMetadataRows`, and stale or unready snapshots fall back to `TypeInstances`, while store errors and cancellations propagate.
 
 - Preview timestamps use the staged timestamp when supplied, otherwise explicitly loaded host metadata. Typed field-value pointers are copied at the API boundary so returned records cannot mutate request caches.
