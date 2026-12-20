@@ -7,6 +7,7 @@ import (
 )
 
 func TestGroupRowsKeepsRepeatedMixedMembership(t *testing.T) {
+	t.Parallel()
 	rows := []TableRow{
 		{Title: "first", Fields: map[string]any{"value": []any{"10", 2, "2.0", nil, "10", []any{}}}},
 		{Title: "second", Fields: map[string]any{"value": []any{"text", "2026-01-01", []string{"2", "text"}}}},

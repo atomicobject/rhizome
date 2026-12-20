@@ -2,6 +2,7 @@ package codeanchor_test
 
 import (
 	"context"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"testing"
 
@@ -23,8 +24,9 @@ func (s *scopeRecordingStore) SetAnchorScopesBatch(ctx context.Context, updates 
 }
 
 func TestIndexCodeFile_DirtiesOnlyAffectedPackageAndRemovedSignals(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	raw, err := semdb.Open(filepath.Join(root, "code.db"))
+	raw, err := sqlitefixture.Open(filepath.Join(root, "code.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
 	store := &scopeRecordingStore{Store: raw}

@@ -12,6 +12,7 @@ const followAcrossLinesOutput = "\x1e886f01e78a046e4e2c837eadc4fbee657a4d196d\x0
 	"\x1ebad7b41ac21e1fa5ab13ac04e6d26d77f6e48b99\x001784116800\x00950e607be5346d75ec00bbb589d51721150a0a07\x00\x00\nA\x00a.md\x00"
 
 func TestParseGitHistoryIgnoresOtherLinesNames(t *testing.T) {
+	t.Parallel()
 	events, err := parseGitHistory([]byte(followAcrossLinesOutput), "a.md", 2)
 	require.NoError(t, err)
 	require.Len(t, events, 1)
@@ -21,12 +22,14 @@ func TestParseGitHistoryIgnoresOtherLinesNames(t *testing.T) {
 }
 
 func TestParseGitHistoryStillRejectsAMalformedRecordForTheTrackedPath(t *testing.T) {
+	t.Parallel()
 	malformed := "\x1ebad7b41ac21e1fa5ab13ac04e6d26d77f6e48b99\x001784116800\x00950e607be5346d75ec00bbb589d51721150a0a07\x00\x00\nA\x00extra\x00a.md\x00"
 	_, err := parseGitHistory([]byte(malformed), "a.md", 1)
 	require.ErrorContains(t, err, "path record malformed")
 }
 
 func TestParseGitHistoryValidatesForeignRecordsBeforeFiltering(t *testing.T) {
+	t.Parallel()
 	const header = "\x1e886f01e78a046e4e2c837eadc4fbee657a4d196d\x001784102400\x00950e607be5346d75ec00bbb589d51721150a0a07\x00\x00\n"
 	for _, tc := range []struct {
 		name, record, wantError string

@@ -12,6 +12,7 @@ import (
 )
 
 func TestApplyFixPlanRollsBackMutationWhenEntryFinishingFails(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	firstBefore := []byte("first before\n")
 	secondBefore := []byte("second before\n")

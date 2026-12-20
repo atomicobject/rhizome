@@ -7,6 +7,7 @@ import (
 )
 
 func TestRepairPlanFingerprintIsStableAcrossInputOrdering(t *testing.T) {
+	t.Parallel()
 	left := RepairPlan{
 		IssueKeys: []string{"issue:v1:b", "issue:v1:a"},
 		Operations: []RepairOperation{
@@ -28,6 +29,7 @@ func TestRepairPlanFingerprintIsStableAcrossInputOrdering(t *testing.T) {
 }
 
 func TestRepairPlanFingerprintIncludesStableActionKeysAndSourceHashes(t *testing.T) {
+	t.Parallel()
 	base := RepairPlan{
 		Actions: []FixAction{{ID: "action:v1:a"}},
 		Operations: []RepairOperation{{
@@ -58,6 +60,7 @@ func TestRepairPlanFingerprintIncludesStableActionKeysAndSourceHashes(t *testing
 }
 
 func TestFinalizeRepairPlanDerivesMembershipAndRejectsMissingPreconditions(t *testing.T) {
+	t.Parallel()
 	plan := RepairPlan{
 		IssueKeys: []string{"issue:v1:a"},
 		Actions: []FixAction{{

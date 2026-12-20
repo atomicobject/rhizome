@@ -25,6 +25,7 @@ import (
 const bookingDeclaration = "sources:\n  - owner: Model tool\n    reason: Managed by the model tool. Change it there.\n    paths:\n      - assertions/**\n      - artifacts/**\n"
 
 func TestMCPWriteToolsRefuseDeclaredOwnedTargetsWithoutChangingBytes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.CopyFS(root, os.DirFS("../../../testdata/ao-kb/booking")))
 	static, err := filepath.Glob("../cli/init/templates/starters/ao-kb/module/ontology/*.graphql")

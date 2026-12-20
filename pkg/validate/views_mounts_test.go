@@ -9,6 +9,7 @@ import (
 )
 
 func TestRunViewsValidatesDisplayGroupMounts(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeValidationTestFile(t, root+"/.rhizome/ontology/schema.graphql", `type Effort @node(paths: ["efforts/*.md"]) @display(group: "Delivery") { summary: String }`)
 	writeValidationTestFile(t, root+"/.rhizome/views/dashboard/index.html", "<!doctype html><title>Dashboard</title>")

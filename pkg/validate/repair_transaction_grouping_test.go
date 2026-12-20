@@ -7,6 +7,7 @@ import (
 )
 
 func TestGroupRepairTransactionsConnectsSharedPathsAndIdentities(t *testing.T) {
+	t.Parallel()
 	operations := []RepairOperation{
 		{ID: "op-a", Kind: RepairOperationWrite, Path: "notes/a.md", Identities: []string{"SPEC-0001"}},
 		{ID: "op-b", Kind: RepairOperationRename, Path: "notes/b.md", DestinationPath: "notes/c.md", Identities: []string{"SPEC-0001"}},
@@ -22,6 +23,7 @@ func TestGroupRepairTransactionsConnectsSharedPathsAndIdentities(t *testing.T) {
 }
 
 func TestGroupRepairTransactionsIsolatesOverlappingWriteSpans(t *testing.T) {
+	t.Parallel()
 	operations := []RepairOperation{
 		{
 			ID:       "op-a",
@@ -53,6 +55,7 @@ func TestGroupRepairTransactionsIsolatesOverlappingWriteSpans(t *testing.T) {
 }
 
 func TestGroupRepairTransactionsRejectsIllegalOperationShape(t *testing.T) {
+	t.Parallel()
 	_, err := GroupRepairTransactions([]RepairOperation{{
 		ID:   "op-a",
 		Kind: RepairOperationRename,
@@ -63,6 +66,7 @@ func TestGroupRepairTransactionsRejectsIllegalOperationShape(t *testing.T) {
 }
 
 func TestGroupRepairTransactionsIsolatesCaseEquivalentDestinationCollision(t *testing.T) {
+	t.Parallel()
 	transactions, err := GroupRepairTransactions([]RepairOperation{
 		{
 			ID:              "op-a",

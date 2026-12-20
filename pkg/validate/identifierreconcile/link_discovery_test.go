@@ -14,6 +14,7 @@ import (
 )
 
 func TestIdentifierLinkDiscoveryCanonicalSnapshotIsDeterministicAndDetached(t *testing.T) {
+	t.Parallel()
 	notes := [][2]string{
 		{"specs/a.md", "---\nid: SPEC-0001\naliases: [OLD-A]\n---\n"},
 		{"specs/b.md", "---\nid: SPEC-0002\naliases: [OLD-B]\n---\n"},
@@ -82,6 +83,7 @@ func TestIdentifierLinkDiscoveryCanonicalSnapshotIsDeterministicAndDetached(t *t
 }
 
 func TestIdentifierLinkDiscoveryRejectsMissingUnsealedMutatedAndRewriteMismatch(t *testing.T) {
+	t.Parallel()
 	rewrite := linkDiscoveryRewrite("docs/a.md", "docs/A-2-a.md", "A-1", "A-2")
 	content := "[[a|A-1]]"
 	plan := linkDiscoveryPlan(t, "docs/inbound.md", content, []identifierrewrite.IdentifierRewrite{rewrite}, rewrite.OldRef)
@@ -112,6 +114,7 @@ func TestIdentifierLinkDiscoveryRejectsMissingUnsealedMutatedAndRewriteMismatch(
 }
 
 func TestIdentifierLinkDiscoveryRejectsInvalidSourceInventories(t *testing.T) {
+	t.Parallel()
 	rewrite := linkDiscoveryRewrite("docs/a.md", "docs/A-2-a.md", "A-1", "A-2")
 	hashA := markdownsyntax.StructuredLinkSourceFingerprint("a")
 	hashB := markdownsyntax.StructuredLinkSourceFingerprint("b")
@@ -135,6 +138,7 @@ func TestIdentifierLinkDiscoveryRejectsInvalidSourceInventories(t *testing.T) {
 }
 
 func TestIdentifierLinkDiscoveryRejectsInvalidOrMismatchedPlans(t *testing.T) {
+	t.Parallel()
 	rewrite := linkDiscoveryRewrite("docs/a.md", "docs/A-2-a.md", "A-1", "A-2")
 	content := "[[a|A-1]]"
 	plan := linkDiscoveryPlan(t, "docs/inbound.md", content, []identifierrewrite.IdentifierRewrite{rewrite}, rewrite.OldRef)
@@ -183,6 +187,7 @@ func TestIdentifierLinkDiscoveryRejectsInvalidOrMismatchedPlans(t *testing.T) {
 }
 
 func TestIdentifierLinkDiscoverySealsReviewPlansToSchemaSourceAndRewriteUnion(t *testing.T) {
+	t.Parallel()
 	rewrite := linkDiscoveryRewrite("docs/a.md", "docs/A-2-a.md", "A-1", "A-2")
 	content := "Mention A-1."
 	scan := markdownsyntax.ScanStructuredLinkSnapshot(content)

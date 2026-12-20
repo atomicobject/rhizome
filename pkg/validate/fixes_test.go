@@ -14,6 +14,7 @@ import (
 )
 
 func TestRunOntology_IdentifierBlockIDMigrationFix(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -85,6 +86,7 @@ See [story](../specs/one.md#^spec-0023-us1).
 }
 
 func TestRunOntology_IdentifierBlockIDMigrationAcceptsBulletMetadataBlockID(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -137,6 +139,7 @@ summary: One
 }
 
 func TestRunOntology_IdentifierBlockIDMigrationPreservesCanonicalPackedInlineProperties(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/ontology/schema.graphql": `
@@ -203,6 +206,7 @@ See [[access-administration#^SPEC-0016-US1]].
 }
 
 func TestResolveChecksRejectsRemovedCardIndexCheck(t *testing.T) {
+	t.Parallel()
 	_, err := ResolveChecks([]string{"card-index"})
 	require.ErrorContains(t, err, `unknown check "card-index"`)
 }
@@ -233,6 +237,7 @@ func writeFixtureFiles(root string, files map[string]string) error {
 // A block cited only from a code comment is not an orphan, and renaming it
 // would strand the comment, so neither fix may apply without confirmation.
 func TestBlockIDFixesRespectCodeCommentReferences(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/config.yml": "code:\n  enabled: true\n",
@@ -294,6 +299,7 @@ id:: SPEC-0023.US1
 // When the configured code files cannot all be listed, nothing proves a block
 // is uncited, so its removal needs confirmation.
 func TestOrphanBlockIDRemovalNeedsConfirmationWhenCodeScanIsIncomplete(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/config.yml": "code:\n  enabled: true\n  scan: [\"pkg/[\"]\n",

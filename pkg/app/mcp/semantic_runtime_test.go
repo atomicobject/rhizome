@@ -19,6 +19,7 @@ type semanticMetadataRuntime struct {
 func (r semanticMetadataRuntime) NoteMetadataIndexer() notemeta.Indexer { return r.metadata }
 
 func TestSemanticQueryUsesLiveMetadataRuntime(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store := newIntelStore(t)
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})

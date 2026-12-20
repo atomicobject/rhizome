@@ -13,6 +13,7 @@ import (
 )
 
 func TestPublishedReadSummaryPreparesRepairOnlyWhenReviewIsRequested(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("See [[target.md]].\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "target.md"), []byte("# Target\n"), 0o644))

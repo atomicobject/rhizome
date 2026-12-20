@@ -26,6 +26,7 @@ import (
 )
 
 func TestRefreshValidationProjectionScratchBootstrapsAndCleansUp(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	result, err := RefreshValidationProjection(context.Background(), ValidationProjectionRequest{
 		VaultPath:    root,
@@ -59,6 +60,7 @@ func TestRefreshValidationProjectionScratchBootstrapsAndCleansUp(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionProjectsHTMLAsANoteOutsideMarkdownFragments(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
@@ -113,6 +115,7 @@ func TestRefreshValidationProjectionRunsPreMutationCheckBeforeOpeningStore(t *te
 }
 
 func TestRefreshValidationProjectionRequiresNoteMetadataBeforeOpeningStore(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 
 	_, err := RefreshValidationProjection(context.Background(), ValidationProjectionRequest{
@@ -126,6 +129,7 @@ func TestRefreshValidationProjectionRequiresNoteMetadataBeforeOpeningStore(t *te
 }
 
 func TestRefreshValidationProjectionProductionPathRendersWritebackMetrics(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	collector := indexingperf.New()
 	ctx := indexingperf.WithCollector(context.Background(), collector)
@@ -147,6 +151,7 @@ func TestRefreshValidationProjectionProductionPathRendersWritebackMetrics(t *tes
 }
 
 func TestRefreshValidationProjectionLeavesIndependentDomainTablesUnchanged(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
@@ -194,6 +199,7 @@ func TestRefreshValidationProjectionLeavesIndependentDomainTablesUnchanged(t *te
 }
 
 func TestRefreshValidationProjectionInvalidSchemaPreservesOntologySnapshotAndSemanticRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
@@ -273,6 +279,7 @@ type Invalid @node(paths: ["notes/*.md"]) {
 }
 
 func TestRefreshValidationProjectionScratchAndExactRefreshConverge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fullRoot := writeValidationProjectionVault(t)
 	incrementalRoot := writeValidationProjectionVault(t)
@@ -314,6 +321,7 @@ func TestRefreshValidationProjectionScratchAndExactRefreshConverge(t *testing.T)
 }
 
 func TestRefreshValidationProjectionContextDocFullAndIncrementalConvergeOutsideNoteIncludes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fullRoot := writeValidationProjectionVault(t)
 	incrementalRoot := writeValidationProjectionVault(t)
@@ -370,6 +378,7 @@ func TestRefreshValidationProjectionContextDocFullAndIncrementalConvergeOutsideN
 }
 
 func TestRefreshValidationProjectionUnchangedFastPath(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
 		VaultPath:    root,
@@ -393,6 +402,7 @@ func TestRefreshValidationProjectionUnchangedFastPath(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionRebuildsMissingOntologyAssessments(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "one.md"), []byte("---\ntype: ExampleNote\n---\n# One\n"), 0o644))
@@ -421,6 +431,7 @@ func TestRefreshValidationProjectionRebuildsMissingOntologyAssessments(t *testin
 }
 
 func TestRefreshValidationProjectionRebuildsStaleOntologyIssueAggregate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "one.md"), []byte("---\ntype: ExampleNote\n---\n# One\n"), 0o644))
@@ -454,6 +465,7 @@ func TestRefreshValidationProjectionRebuildsStaleOntologyIssueAggregate(t *testi
 }
 
 func TestRefreshValidationProjectionRebuildsStaleConsistentOntologyMaterialization(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "one.md"), []byte("---\ntype: NotAType\nname: One\n---\n# One\n"), 0o644))
@@ -495,6 +507,7 @@ func TestRefreshValidationProjectionRebuildsStaleConsistentOntologyMaterializati
 }
 
 func TestRefreshValidationProjectionRetainsUntouchedOntologyIssuesAfterIncrementalSync(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "one.md"), []byte("---\ntype: ExampleNote\n---\n# One\n"), 0o644))
@@ -522,6 +535,7 @@ func TestRefreshValidationProjectionRetainsUntouchedOntologyIssuesAfterIncrement
 }
 
 func TestRefreshValidationProjectionExactPathsSkipsDiscovery(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
 		VaultPath:    root,
@@ -572,6 +586,7 @@ func TestValidationProjectionPathsPreservesMixedCaseExactPaths(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionEmptyExactPathsIsNoOp(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
@@ -602,6 +617,7 @@ func TestRefreshValidationProjectionEmptyExactPathsIsNoOp(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionRejectsMismatchedVaultRoots(t *testing.T) {
+	t.Parallel()
 	firstRoot := writeValidationProjectionVault(t)
 	secondRoot := writeValidationProjectionVault(t)
 
@@ -615,6 +631,7 @@ func TestRefreshValidationProjectionRejectsMismatchedVaultRoots(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionRejectsExactPathOutsideVault(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	outside := filepath.Join(t.TempDir(), "outside.md")
 
@@ -631,6 +648,7 @@ func TestRefreshValidationProjectionRejectsExactPathOutsideVault(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionHeldLockCoreDoesNotReacquireOrRelease(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	lockPath := repoconfig.IndexLockPath(root)
 	lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{})
@@ -653,6 +671,7 @@ func TestRefreshValidationProjectionHeldLockCoreDoesNotReacquireOrRelease(t *tes
 }
 
 func TestValidationProjectionFailureWaitsForQueuedWritesBeforeStoreCleanup(t *testing.T) {
+	t.Parallel()
 	writeErr := errors.New("ontology write failed")
 	for _, tc := range []struct {
 		name               string
@@ -732,6 +751,7 @@ func TestValidationProjectionFailureWaitsForQueuedWritesBeforeStoreCleanup(t *te
 }
 
 func TestRefreshValidationProjectionOwnedLockHonorsContention(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	release, acquired, err := indexlock.TryAcquire(repoconfig.IndexLockPath(root))
 	require.NoError(t, err)
@@ -749,6 +769,7 @@ func TestRefreshValidationProjectionOwnedLockHonorsContention(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionExactRenameTombstonesOldPath(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
 		VaultPath:    root,
@@ -781,6 +802,7 @@ func TestRefreshValidationProjectionExactRenameTombstonesOldPath(t *testing.T) {
 }
 
 func TestRefreshValidationProjectionPublishesExpandedBootstrapPathsToOntology(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
@@ -810,6 +832,7 @@ func TestRefreshValidationProjectionPublishesExpandedBootstrapPathsToOntology(t 
 }
 
 func TestRefreshValidationProjectionStaleMetadataBootstrapConvergesOntologyBeyondExactRequest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "two.md"), []byte("---\ntype: ExampleNote\nname: Two\n---\n# Two\n"), 0o644))
@@ -947,6 +970,7 @@ func snapshotValidationProjectionRows(t *testing.T, result *ValidationProjection
 }
 
 func TestValidationProjectionHeldCoreRejectsInvalidLeaseBeforeOpeningStore(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"missing", "released", "other vault"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

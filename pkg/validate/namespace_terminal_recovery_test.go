@@ -23,6 +23,7 @@ func (p *namespaceCountingRefresher) Refresh(ctx context.Context, lease *indexlo
 }
 
 func TestNamespaceTombstoneRetainsRecoveredOutcome(t *testing.T) {
+	t.Parallel()
 	for _, restored := range []bool{false, true} {
 		for _, boundary := range []string{cleanupAfterDetach, cleanupAfterCommittedRemoved, cleanupAfterManifestRemoved, cleanupAfterDirectoryRemoved} {
 			t.Run(map[bool]string{false: "committed", true: "restored"}[restored]+"/"+boundary, func(t *testing.T) {
@@ -100,6 +101,7 @@ func TestNamespaceTombstoneRetainsRecoveredOutcome(t *testing.T) {
 }
 
 func TestNamespaceReplayPreservesLaterContentAndRecreatedSource(t *testing.T) {
+	t.Parallel()
 	for _, restored := range []bool{false, true} {
 		t.Run(map[bool]string{false: "committed", true: "restored"}[restored], func(t *testing.T) {
 			root := t.TempDir()

@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"path/filepath"
 	"testing"
 
@@ -95,7 +96,7 @@ func writeTypeViewsFixture(t *testing.T, files map[string]string) string {
 func indexTypeViewsFixture(t *testing.T, root string, views ...viewconfig.ViewDefinition) (*Service, *semdb.Store) {
 	t.Helper()
 	ctx := context.Background()
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	vaultDef := obsidian.VaultDefinition{Name: "type-views", Path: root, Links: obsidian.LinkTypeBoth}
@@ -116,6 +117,7 @@ func indexTypeViewsFixture(t *testing.T, root string, views ...viewconfig.ViewDe
 }
 
 func TestExecuteReportsProfileRolesAndStagesFromTheSchema(t *testing.T) {
+	t.Parallel()
 	service, _ := newTypeViewsService(t, map[string]string{
 		"tasks/a.md": "---\nstatus: doing\nstate: waiting\nsummary: First\n---\n# A\n",
 	})
@@ -152,6 +154,7 @@ func TestExecuteReportsProfileRolesAndStagesFromTheSchema(t *testing.T) {
 }
 
 func TestQueryRecipeRowsWithoutSchemaKeepNameRoles(t *testing.T) {
+	t.Parallel()
 	caps := mergeCapabilities(nil, []TableRow{{Fields: map[string]any{"state": "open", "summary": "x", "dueDate": "2026-01-01"}}}, SourceUnknown)
 	require.Equal(t, "status", capabilityByKey(caps, "state").SemanticRole)
 	require.Equal(t, "summary", capabilityByKey(caps, "summary").SemanticRole)
@@ -159,6 +162,7 @@ func TestQueryRecipeRowsWithoutSchemaKeepNameRoles(t *testing.T) {
 }
 
 func TestLifecycleGroupsFollowStagesWhileBoardColumnsFollowTheEnum(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"tasks/a.md": "---\nstatus: planned\n---\n# A\n",
 		"tasks/b.md": "---\nstatus: doing\n---\n# B\n",
@@ -200,6 +204,7 @@ func TestLifecycleGroupsFollowStagesWhileBoardColumnsFollowTheEnum(t *testing.T)
 }
 
 func TestAuthoredViewsKeepEnumOrderForInferredStages(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
 enum S {

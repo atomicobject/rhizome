@@ -14,6 +14,7 @@ import (
 // NUL-separated fields keep names that git would otherwise quote, and a file
 // named like a header is still read as a path.
 func TestParseLinkHistoryReadsFieldsByPosition(t *testing.T) {
+	t.Parallel()
 	out := "commit aaa\x00\nD\x00Notes/Say \"hi\".md\x00D\x00commit b.md\x00R090\x00Old\tName.md\x00New Name.md\x00" +
 		"commit bbb\x00\nR100\x00Old\tName.md\x00Older.md\x00"
 	history := linkHistory{removed: map[string]struct{}{}, renamedTo: map[string]renameEvent{}}
@@ -28,6 +29,7 @@ func TestParseLinkHistoryReadsFieldsByPosition(t *testing.T) {
 }
 
 func TestLoadLinkHistoryExplainsUnavailableHistory(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}
@@ -51,6 +53,7 @@ func TestLoadLinkHistoryExplainsUnavailableHistory(t *testing.T) {
 // One suite run selecting both link checks splits unresolved links by git
 // history: the deleted note broke, the never-created one is a placeholder.
 func TestRunSuiteOnceSplitsBrokenAndPlaceholderLinks(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}
@@ -81,6 +84,7 @@ func TestRunSuiteOnceSplitsBrokenAndPlaceholderLinks(t *testing.T) {
 // The shared scan memoizes its first result: a link added after it is not
 // seen by a later check in the same run, while a fresh run rescans.
 func TestSharedUnresolvedLinkScanMemoizesFirstScan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{"Source.md": "[[First Missing]]\n"}))
 	runCtx := brokenLinkRunContext(t, root)
@@ -99,6 +103,7 @@ func TestSharedUnresolvedLinkScanMemoizesFirstScan(t *testing.T) {
 // A note deleted from the working tree but not yet committed still broke the
 // links to it, so a pre-commit validation run must report them.
 func TestBrokenLinksCountUncommittedDeletions(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}
@@ -114,6 +119,7 @@ func TestBrokenLinksCountUncommittedDeletions(t *testing.T) {
 }
 
 func TestLinkPredatesRenameRequiresAnActualMatchingLink(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}

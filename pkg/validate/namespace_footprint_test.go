@@ -60,6 +60,7 @@ func namespaceRecoveryOnlyPlanner(t *testing.T) NamespaceMutationPlanner {
 }
 
 func TestNamespaceRecoveryProjectsExactCurrentSpelling(t *testing.T) {
+	t.Parallel()
 	for _, current := range []string{"old.md", "OLD.md"} {
 		t.Run(current, func(t *testing.T) {
 			root, runCtx := namespaceCaseOnlyRecoveryFixture(t)
@@ -95,6 +96,7 @@ func (r namespaceSpellingMutationRefresher) Refresh(ctx context.Context, lease *
 }
 
 func TestNamespaceRecoveryDetectsSameByteSpellingChangeDuringRefresh(t *testing.T) {
+	t.Parallel()
 	root, runCtx := namespaceCaseOnlyRecoveryFixture(t)
 	probe := &repairPostApplyProbe{t: t, result: PostApplyRefreshResult{Paths: []string{"Old.md", "old.md"}}}
 	result, err := ApplyNamespaceMutation(context.Background(), runCtx, namespaceRecoveryOnlyPlanner(t), namespaceSpellingMutationRefresher{
@@ -115,6 +117,7 @@ func TestNamespaceRecoveryDetectsSameByteSpellingChangeDuringRefresh(t *testing.
 }
 
 func TestNamespaceFootprintPreservesExactHardlinkEntries(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"second.md", "FIRST.md"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -136,6 +139,7 @@ func TestNamespaceFootprintPreservesExactHardlinkEntries(t *testing.T) {
 }
 
 func TestNamespaceFootprintIndexesCaseCandidatesWithoutAssumingAliases(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Upper.md"), []byte("current\n"), 0o600))
 	observer := namespaceFootprintObserver{root: root, directories: make(map[string]namespaceDirectoryEntries)}
@@ -153,6 +157,7 @@ func TestNamespaceFootprintIndexesCaseCandidatesWithoutAssumingAliases(t *testin
 }
 
 func TestNamespaceFootprintIndexesUnicodeSimpleFoldCandidates(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Σ.md"), []byte("current\n"), 0o600))
 	observer := namespaceFootprintObserver{root: root, directories: make(map[string]namespaceDirectoryEntries)}
@@ -164,6 +169,7 @@ func TestNamespaceFootprintIndexesUnicodeSimpleFoldCandidates(t *testing.T) {
 }
 
 func TestNamespaceFootprintObservesUnicodeCaseAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Σ.md"), []byte("current\n"), 0o600))
 	info, err := os.Lstat(filepath.Join(root, "Σ.md"))
@@ -181,6 +187,7 @@ func TestNamespaceFootprintObservesUnicodeCaseAlias(t *testing.T) {
 }
 
 func TestNamespaceFootprintObservesUnicodeNormalizationAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "é.md"), []byte("current\n"), 0o600))
 	info, err := os.Lstat(filepath.Join(root, "é.md"))
@@ -198,6 +205,7 @@ func TestNamespaceFootprintObservesUnicodeNormalizationAlias(t *testing.T) {
 }
 
 func TestNamespaceFootprintFoldCandidatesDoNotProvePhysicalAliases(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "ß.md"), []byte("first\n"), 0o600))
 	first, err := os.Lstat(filepath.Join(root, "ß.md"))
@@ -221,6 +229,7 @@ func TestNamespaceFootprintFoldCandidatesDoNotProvePhysicalAliases(t *testing.T)
 }
 
 func TestNamespaceRecoveryProjectsUnicodeCurrentSpelling(t *testing.T) {
+	t.Parallel()
 	for _, restored := range []bool{false, true} {
 		for _, later := range []bool{false, true} {
 			name := map[bool]string{false: "committed", true: "restored"}[restored] + map[bool]string{false: "/same", true: "/later"}[later]
@@ -259,6 +268,7 @@ func TestNamespaceRecoveryProjectsUnicodeCurrentSpelling(t *testing.T) {
 }
 
 func TestNamespaceRecoveryProjectsCurrentNormalizationSpelling(t *testing.T) {
+	t.Parallel()
 	for _, restored := range []bool{false, true} {
 		t.Run(map[bool]string{false: "committed", true: "restored"}[restored], func(t *testing.T) {
 			root, runCtx := namespaceCaseOnlyRecoveryFixtureFor(t, "É.md", "é.md", restored)
@@ -294,6 +304,7 @@ func TestNamespaceRecoveryProjectsCurrentNormalizationSpelling(t *testing.T) {
 }
 
 func TestNamespaceFootprintDoesNotProjectStaleParentSpelling(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, "Parent"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Parent", "note.md"), []byte("note\n"), 0o600))

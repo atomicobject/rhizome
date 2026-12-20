@@ -31,6 +31,7 @@ func (suppliedFilesReader) GetContents(obsidian.VaultDefinition, string) (string
 }
 
 func TestFilesToolUsesSuppliedNoteReader(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -52,6 +53,7 @@ func TestFilesToolUsesSuppliedNoteReader(t *testing.T) {
 }
 
 func TestFilesToolReturnsProjectedMetadataForMarkdownNotes(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -108,6 +110,7 @@ func TestFilesToolReturnsProjectedMetadataForMarkdownNotes(t *testing.T) {
 }
 
 func TestFilesToolContentOmittedReasonAndDedupe(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -205,6 +208,7 @@ func TestFilesToolContentOmittedReasonAndDedupe(t *testing.T) {
 }
 
 func TestFilesToolBudgetPacksPages(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -296,6 +300,7 @@ func TestFilesToolBudgetPacksPages(t *testing.T) {
 }
 
 func TestFilesToolContinuationTokenPagesResults(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -374,6 +379,7 @@ func TestFilesToolContinuationTokenPagesResults(t *testing.T) {
 }
 
 func TestFilesToolUnifiedExpansion(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -456,6 +462,7 @@ func TestFilesToolUnifiedExpansion(t *testing.T) {
 }
 
 func TestFilesToolGraphExpansionUsesTypedRelations(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -539,6 +546,7 @@ func TestFilesToolGraphExpansionUsesTypedRelations(t *testing.T) {
 }
 
 func TestFilesToolProjectedNoteSurfaceUsesRuntimeCapabilities(t *testing.T) {
+	t.Parallel()
 	configured := Config{NoteMetadata: configuredMCPNoteMetadata(t)}
 	require.True(t, supportsMCPProjectedNoteFileSurface(configured, "Notes/Decision.MD"))
 	require.True(t, supportsMCPProjectedNoteFileSurface(configured, "Notes/Decision.HTML"))
@@ -561,6 +569,7 @@ func TestFilesToolProjectedNoteSurfaceUsesRuntimeCapabilities(t *testing.T) {
 }
 
 func TestReadMCPNoteFileContentReadsProjectedNonMarkdownSource(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Notes", "Decision.TXT"), []byte("future content"), 0o644))
@@ -648,6 +657,7 @@ func callFilesTool(t *testing.T, cfg Config, args map[string]any) FilesResponse 
 }
 
 func TestFilesToolIncludesFullCodeContentWithoutBudget(t *testing.T) {
+	t.Parallel()
 	codeBody := strings.Repeat("b", 1000)
 	cfg := newCodeFilesConfig(t, map[string]string{"src/main.go": codeBody})
 
@@ -672,6 +682,7 @@ func TestFilesToolIncludesFullCodeContentWithoutBudget(t *testing.T) {
 }
 
 func TestFilesToolBudgetTruncatesSingleLargeFile(t *testing.T) {
+	t.Parallel()
 	cfg := newCodeFilesConfig(t, map[string]string{"src/big.go": strings.Repeat("x", 1000)})
 	parsed := callFilesTool(t, cfg, map[string]any{
 		"inputs": []any{"src/big.go"}, "includeContent": true, "budgetChars": 200, "limit": 1,

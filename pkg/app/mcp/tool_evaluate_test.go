@@ -17,6 +17,7 @@ import (
 )
 
 func TestEvaluateToolMixedQuestions(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "Bearer fixture-key", r.Header.Get("Authorization"))
 		var body map[string]any
@@ -51,6 +52,7 @@ func TestEvaluateToolMixedQuestions(t *testing.T) {
 }
 
 func TestEvaluateToolRejectsInvalidInputBeforeResolvingCredentials(t *testing.T) {
+	t.Parallel()
 	handler := evaluateTool(func(context.Context) (*typesafe.Client, error) {
 		t.Fatal("invalid request must not create a client")
 		return nil, nil
@@ -67,6 +69,7 @@ func TestEvaluateToolRejectsInvalidInputBeforeResolvingCredentials(t *testing.T)
 }
 
 func TestEvaluateToolPreservesProviderFailureWithoutResponseBody(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-typesafe-request-id", "failed-request")
 		w.Header().Set("Retry-After", "2")
@@ -129,6 +132,7 @@ func TestEvaluationClientUsesInvocationCredential(t *testing.T) {
 }
 
 func TestEvaluateToolReportsGatewayErrorCode(t *testing.T) {
+	t.Parallel()
 	transport := roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		return nil, &wire.GatewayError{Code: wire.CodeBudgetExhausted, Status: 429, Message: "synthetic"}
 	})

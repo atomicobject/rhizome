@@ -19,6 +19,7 @@ func codeRef(t *testing.T, root, absPath string) paths.CodePathRef {
 }
 
 func TestGoIndexer_SymbolsAndCalls_WithModuleImportPath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/mod\n\ngo 1.24\n"), 0o644))
@@ -71,6 +72,7 @@ func main() {
 }
 
 func TestGoIndexer_UnwrapsGenericInstantiation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/mod\n\ngo 1.24\n"), 0o644))
 
@@ -104,6 +106,7 @@ func main() {
 }
 
 func TestGoIndexer_IndexesCompositeLiteralsAsCalls(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/mod\n\ngo 1.24\n"), 0o644))
 
@@ -138,6 +141,7 @@ func main() {
 }
 
 func TestGoIndexer_SkipsBuiltinsAndConversions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/mod\n\ngo 1.24\n"), 0o644))
 
@@ -193,6 +197,7 @@ func requireCallContains(t *testing.T, calls []CallSite, file string, callee Sym
 }
 
 func TestGoIndexer_InterfaceEmbedding(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/mod\n\ngo 1.24\n"), 0o644))
 
@@ -244,6 +249,7 @@ type Reader interface {
 }
 
 func TestGoIndexer_StructEmbedding(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/mod\n\ngo 1.24\n"), 0o644))
 
@@ -302,6 +308,7 @@ type LocalService struct {
 }
 
 func TestGoIndexer_StructFields(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/mod\n\ngo 1.24\n"), 0o644))
 
@@ -355,6 +362,7 @@ type Task struct {
 }
 
 func TestGoIndexer_ReverseIndexFallbacks_MethodNames(t *testing.T) {
+	t.Parallel()
 	idx := &GoIndexer{}
 	deltas := DefDeltas{
 		AddedSymbols: []SymbolRef{

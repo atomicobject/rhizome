@@ -11,6 +11,7 @@ import (
 )
 
 func TestBrokenLinksAgreeWithProviderResolvedEdges(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		files       map[string]string
@@ -75,6 +76,7 @@ func TestBrokenLinksAgreeWithProviderResolvedEdges(t *testing.T) {
 }
 
 func TestSourceFragmentFactsCoverMarkdownSlugsAndDuplicateHeadings(t *testing.T) {
+	t.Parallel()
 	indexer := testNoteMetadata(t)
 	source, err := indexer.ProjectNoteSource("note.md", "# Root\n\n## Setup details!\n\n## Setup details!\n\nParagraph\n^block\n", 0)
 	require.NoError(t, err)
@@ -85,11 +87,13 @@ func TestSourceFragmentFactsCoverMarkdownSlugsAndDuplicateHeadings(t *testing.T)
 }
 
 func TestSourceLinkResolutionRequiresExplicitProviderRuntime(t *testing.T) {
+	t.Parallel()
 	_, err := validationLinksFor(context.Background(), RunContext{NoteMetadata: notemeta.Indexer{}})
 	require.Error(t, err)
 }
 
 func TestOrphanAnchorsCountHTMLReferencesAndIgnoreSourceExamples(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/config.yml": "notes:\n  includes: [\"**/*.md\", \"**/*.html\"]\n",
@@ -103,6 +107,7 @@ func TestOrphanAnchorsCountHTMLReferencesAndIgnoreSourceExamples(t *testing.T) {
 }
 
 func TestLinkHygieneUsesMarkdownFactsAndPreservesDestinationSyntax(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		".rhizome/config.yml": "notes:\n  includes: [\"**/*.md\", \"**/*.html\"]\n",
@@ -124,6 +129,7 @@ func TestLinkHygieneUsesMarkdownFactsAndPreservesDestinationSyntax(t *testing.T)
 }
 
 func TestBlockIDRewritePatchesHTMLFragmentWithoutChangingVisibleText(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	const original = "<html><body><a href=\"target.md#^old\">^old example</a></body></html>"
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
@@ -146,6 +152,7 @@ func sourceLinkRunContext(t *testing.T, root string) RunContext {
 }
 
 func TestOrphanAnchorsIgnoreCodeAndFrontmatterReferences(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"target.md":   "# Target\n^orphan\n",

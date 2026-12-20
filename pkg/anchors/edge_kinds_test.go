@@ -7,6 +7,7 @@ import (
 )
 
 func TestIsCodeRefEdge(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		kind     string
 		expected bool

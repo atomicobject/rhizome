@@ -14,6 +14,7 @@ import (
 )
 
 func TestRunCheckUsesOptionsMaxIssuesWhenRunContextLimitIsUnset(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for i := range 125 {
 		writeValidationTestFile(t, filepath.Join(root, ".rhizome", "views", fmt.Sprintf("bad-%03d.yaml", i)), "apiVersion: [")
@@ -34,6 +35,7 @@ func TestRunCheckUsesOptionsMaxIssuesWhenRunContextLimitIsUnset(t *testing.T) {
 }
 
 func TestRunSuiteOnceRejectsMissingNoteMetadataBeforeProjectionWork(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	_, _, err := preparedSuite(t, context.Background(), ScanOptions{
 		Checks: []string{CheckOntology},
@@ -48,6 +50,7 @@ func TestRunSuiteOnceRejectsMissingNoteMetadataBeforeProjectionWork(t *testing.T
 }
 
 func TestMergePostApplyRemainingEvidencePreservesExecutionAndPostcheckIssues(t *testing.T) {
+	t.Parallel()
 	execution := &FixExecution{
 		RemainingFindings:  1,
 		RemainingIssueKeys: []string{"issue:not-attempted"},
@@ -137,6 +140,7 @@ func TestRunSuiteOncePreparedNeverOpensReplacementCodeStore(t *testing.T) {
 }
 
 func TestBuildNextActionsClassifiesFixTiers(t *testing.T) {
+	t.Parallel()
 	issues := []Issue{
 		{Key: "issue:safe", Code: IssueCodeBrokenNoteLink, Path: "safe.md"},
 		{Key: "issue:confirm", Code: "declared_type_mismatch", Path: "confirm.md"},
@@ -184,6 +188,7 @@ func TestBuildNextActionsClassifiesFixTiers(t *testing.T) {
 }
 
 func TestBuildNextActionsOmitsClassificationWhenFixPlanCoversIssues(t *testing.T) {
+	t.Parallel()
 	issue := Issue{Key: "issue:identifier", Code: "identifier_not_in_aliases", Path: "note.md"}
 	actions := BuildNextActions(Result{
 		IssueCount:     1,
@@ -208,6 +213,7 @@ func TestBuildNextActionsOmitsClassificationWhenFixPlanCoversIssues(t *testing.T
 }
 
 func TestBuildNextActionsQuotesVaultNameInSafeCommand(t *testing.T) {
+	t.Parallel()
 	actions := BuildNextActions(Result{
 		IssueCount:     1,
 		VaultName:      "team vault's notes",
@@ -225,6 +231,7 @@ func TestBuildNextActionsQuotesVaultNameInSafeCommand(t *testing.T) {
 }
 
 func TestBuildNextActionsPrefersCallerSuppliedExactApplyCommand(t *testing.T) {
+	t.Parallel()
 	actions := BuildNextActions(Result{
 		IssueCount:     1,
 		VaultName:      "fallback-vault",
@@ -242,10 +249,12 @@ func TestBuildNextActionsPrefersCallerSuppliedExactApplyCommand(t *testing.T) {
 }
 
 func TestBuildNextActionsCleanResultIsEmpty(t *testing.T) {
+	t.Parallel()
 	require.Empty(t, BuildNextActions(Result{OK: true}))
 }
 
 func TestRunQueryRecipesSkipsVaultWithoutRecipesOrOntology(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	result := RunQueryRecipes(context.Background(), RunContext{
 		VaultDef:   obsidian.VaultDefinition{Path: root},
@@ -259,6 +268,7 @@ func TestRunQueryRecipesSkipsVaultWithoutRecipesOrOntology(t *testing.T) {
 }
 
 func TestRunViewsSkipsVaultWithoutViews(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	result := RunViews(context.Background(), RunContext{
 		VaultDef:   obsidian.VaultDefinition{Path: root},
@@ -272,6 +282,7 @@ func TestRunViewsSkipsVaultWithoutViews(t *testing.T) {
 }
 
 func TestRunViewsReportsLoadIssuesWithoutOntology(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeValidationTestFile(t, root+"/.rhizome/views/bad.yaml", "apiVersion: [")
 
@@ -288,6 +299,7 @@ func TestRunViewsReportsLoadIssuesWithoutOntology(t *testing.T) {
 }
 
 func TestRunSuiteOnceMarksIssueCheckResultsNotOK(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeValidationTestFile(t, root+"/.rhizome/ontology/schema.graphql", `type ProductSpec @node(paths: ["docs/specs/product/*.md"]) {
   summary: String!
@@ -322,6 +334,7 @@ type: ProductSpec
 }
 
 func TestRunViewsReportsUnknownSchemaTargets(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeValidationTestFile(t, root+"/.rhizome/ontology/schema.graphql", `interface SpecLike {
   summary: String!
@@ -366,6 +379,7 @@ variants:
 }
 
 func TestRunViewsValidatesRepositoryViews(t *testing.T) {
+	t.Parallel()
 	root := findValidationRepoRoot(t)
 
 	result := RunViews(context.Background(), RunContext{
@@ -381,6 +395,7 @@ func TestRunViewsValidatesRepositoryViews(t *testing.T) {
 }
 
 func TestRunViewsIgnoresUnrelatedQueryRecipeLoadIssues(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeValidationTestFile(t, root+"/.rhizome/ontology/schema.graphql", `type ProductSpec @node(paths: ["docs/specs/product/*.md"]) {
   summary: String!
@@ -413,6 +428,7 @@ variants:
 }
 
 func TestRunViewsReportsGeneratedIDCollision(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeValidationTestFile(t, root+"/.rhizome/ontology/schema.graphql", `type ProductSpec @node(paths: ["docs/specs/product/*.md"]) {
   summary: String!

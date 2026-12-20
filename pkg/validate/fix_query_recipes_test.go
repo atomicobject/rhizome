@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildQueryRecipeFixesKeepsCompileDiagnosticsDistinct(t *testing.T) {
+	t.Parallel()
 	issues := []queryrecipe.Issue{
 		{Code: "query_compile_error", Path: "recipes/a.yaml", Recipe: "a", Field: "query.graphQL", Line: 17, Message: "unknown field alpha"},
 		{Code: "query_compile_error", Path: "recipes/a.yaml", Recipe: "a", Field: "query.graphQL", Line: 17, Message: "unknown field beta"},
@@ -42,6 +43,7 @@ func TestBuildQueryRecipeFixesKeepsCompileDiagnosticsDistinct(t *testing.T) {
 }
 
 func TestBuildQueryRecipeFixesPreservesUnderlyingIssueCodes(t *testing.T) {
+	t.Parallel()
 	actions, err := buildQueryRecipeFixes([]queryrecipe.Issue{
 		{Code: "unsupported_api_version", Path: "recipes/b.yaml", Recipe: "b", Field: "apiVersion", Message: "version drift"},
 		{Code: "query_compile_error", Path: "recipes/a.yaml", Recipe: "a", Field: "query.graphQL", Message: "unknown field"},

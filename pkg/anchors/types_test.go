@@ -7,6 +7,7 @@ import (
 )
 
 func TestAnchor_ScopeEqual(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		a        Anchor

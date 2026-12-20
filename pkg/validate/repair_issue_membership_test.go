@@ -7,6 +7,7 @@ import (
 )
 
 func TestFinalizeRepairPlanRequiresAuthorizedOperationIssueMembership(t *testing.T) {
+	t.Parallel()
 	actions := []FixAction{
 		{ID: "action-a", Check: CheckIdentifiers, Safety: FixSafetySafe, IssueKeys: []string{"issue-a"}},
 		{ID: "action-b", Check: CheckOntology, Safety: FixSafetySafe, IssueKeys: []string{"issue-b"}},

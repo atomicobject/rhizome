@@ -17,6 +17,7 @@ import (
 )
 
 func TestValidationProjectionLaneRetriesPreemptionAndReleasesLock(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	lockPath := repoconfig.IndexLockPath(root)
 	executor := lane.New(lane.Options{LockPath: lockPath, PriorityPoll: 10 * time.Millisecond})
@@ -73,6 +74,7 @@ func TestValidationProjectionLaneRetriesPreemptionAndReleasesLock(t *testing.T) 
 }
 
 func TestValidationProjectionLaneCallerCancellationStopsWork(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root)})
 	defer executor.Close()
@@ -92,6 +94,7 @@ func TestValidationProjectionLaneCallerCancellationStopsWork(t *testing.T) {
 }
 
 func TestValidationProjectionLaneCancelsQueuedRequestWithoutWaitingForUnrelatedJob(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root)})
 	defer executor.Close()
@@ -132,6 +135,7 @@ func TestValidationProjectionLaneCancelsQueuedRequestWithoutWaitingForUnrelatedJ
 }
 
 func TestValidationProjectionLaneDoesNotRetryInternalCanceledError(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root)})
 	defer executor.Close()
@@ -167,6 +171,7 @@ func (r failingValidationNoteReader) GetContents(obsidian.VaultDefinition, strin
 }
 
 func TestValidationProjectionLaneDoesNotRetryFailureAfterWriterStart(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root)})
 	defer executor.Close()
@@ -191,6 +196,7 @@ func TestValidationProjectionLaneDoesNotRetryFailureAfterWriterStart(t *testing.
 }
 
 func TestValidationProjectionLaneBoundsRepeatedPreemptionRetries(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root), PriorityPoll: 10 * time.Millisecond})
 	defer executor.Close()
@@ -234,6 +240,7 @@ func TestValidationProjectionLaneBoundsRepeatedPreemptionRetries(t *testing.T) {
 }
 
 func TestValidationProjectionLaneRetriesExternalPriorityYield(t *testing.T) {
+	t.Parallel()
 	root := writeValidationProjectionVault(t)
 	lockPath := repoconfig.IndexLockPath(root)
 	executor := lane.New(lane.Options{LockPath: lockPath, PriorityPoll: 10 * time.Millisecond})

@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseNote_NoFrontmatter(t *testing.T) {
+	t.Parallel()
 	note, err := ParseNote("docs/foo.md", "hello world")
 	require.NoError(t, err)
 	require.Equal(t, "docs/foo.md", note.Path)
@@ -15,12 +16,14 @@ func TestParseNote_NoFrontmatter(t *testing.T) {
 }
 
 func TestParseNote_TitleFromWindowsPath(t *testing.T) {
+	t.Parallel()
 	note, err := ParseNote(`C:\vault\docs\foo.md`, "hello world")
 	require.NoError(t, err)
 	require.Equal(t, "foo", note.Title)
 }
 
 func TestParseNote_WithAnchorsAndRefs(t *testing.T) {
+	t.Parallel()
 	content := `---
 title: "Persistence rules"
 code-anchors:
@@ -46,6 +49,7 @@ Body goes here
 }
 
 func TestParseNote_CodeAnchorsDir(t *testing.T) {
+	t.Parallel()
 	content := `---
 title: "Module docs"
 code-anchors:
@@ -65,6 +69,7 @@ code-anchors:
 }
 
 func TestParseNote_CodeAnchorsGlobAndGlobs(t *testing.T) {
+	t.Parallel()
 	content := `---
 title: "Glob docs"
 code-anchors:
@@ -92,6 +97,7 @@ code-anchors:
 }
 
 func TestParseNote_CodeAnchorsScalarShorthand(t *testing.T) {
+	t.Parallel()
 	content := `---
 title: "Scalar anchors"
 code-anchors:
@@ -147,6 +153,7 @@ code-anchors:
 }
 
 func TestParseNote_RejectsUnqualifiedSymbolAndCalls(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		content string
@@ -187,6 +194,7 @@ code-anchors:
 }
 
 func TestParseNote_AllowsUnqualifiedDecorator(t *testing.T) {
+	t.Parallel()
 	content := `---
 code-anchors:
   python:
@@ -202,6 +210,7 @@ code-anchors:
 }
 
 func TestParseNote_DefaultsKindAndTitle(t *testing.T) {
+	t.Parallel()
 	content := `---
 anchors:
   - define:
@@ -221,6 +230,7 @@ anchors:
 }
 
 func TestParseNote_MalformedFrontmatter(t *testing.T) {
+	t.Parallel()
 	// Test that malformed YAML frontmatter degrades gracefully instead of failing.
 	// These are real-world examples from Obsidian vaults that previously caused errors.
 	tests := []struct {
@@ -283,6 +293,7 @@ Weekly note content
 }
 
 func TestParseNoteDoesNotCloseFrontmatterInsideTitle(t *testing.T) {
+	t.Parallel()
 	note, err := ParseNote("example.md", "---\ntitle: Build --- Release\ncode-anchors:\n  go:\n    - glob: pkg/**/*.go\n---\nBody\n")
 	if err != nil {
 		t.Fatal(err)

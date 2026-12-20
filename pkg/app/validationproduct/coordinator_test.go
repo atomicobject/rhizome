@@ -3,6 +3,7 @@ package validationproduct
 import (
 	"context"
 	"errors"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 )
 
 func TestRefreshCoordinatorPublishesMatchingAuthority(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	coordinator := NewRefreshCoordinator(RefreshCoordinatorOptions{
 		Store: store, VaultDef: obsidian.VaultDefinition{Name: "test", Path: t.TempDir()},
@@ -36,6 +38,7 @@ func TestRefreshCoordinatorPublishesMatchingAuthority(t *testing.T) {
 }
 
 func TestRefreshCoordinatorCreatesReviewFromPublishedInMemoryAuthority(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
@@ -90,6 +93,7 @@ func TestRefreshCoordinatorCreatesReviewFromPublishedInMemoryAuthority(t *testin
 }
 
 func TestRefreshCoordinatorOlderAcceptedPublicationCannotReplaceNewerAuthority(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	coordinator := NewRefreshCoordinator(optionsForCoordinatorTest(store, t.TempDir(), func(context.Context) (AuthoritativeRun, error) {
 		return cleanAuthoritativeRun(), nil
@@ -116,6 +120,7 @@ func TestRefreshCoordinatorOlderAcceptedPublicationCannotReplaceNewerAuthority(t
 }
 
 func TestRefreshCoordinatorReturnsAppliedTerminalOutcomeAfterLaterRefresh(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
@@ -167,6 +172,7 @@ func TestRefreshCoordinatorReturnsAppliedTerminalOutcomeAfterLaterRefresh(t *tes
 }
 
 func TestRunLiveRetainsProductionResultAndRunContext(t *testing.T) {
+	t.Parallel()
 	root := paths.ResolveSymlinks(writeProjectionVault(t)).String()
 	vaultDef := obsidian.VaultDefinition{Name: "test", Path: root}
 	noteMetadata := testProjectionNoteMetadata(t)
@@ -183,6 +189,7 @@ func TestRunLiveRetainsProductionResultAndRunContext(t *testing.T) {
 }
 
 func TestRefreshCoordinatorCancelsSupersededRun(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	firstStarted := make(chan struct{})
 	var calls atomic.Int32
@@ -208,6 +215,7 @@ func TestRefreshCoordinatorCancelsSupersededRun(t *testing.T) {
 }
 
 func TestRefreshCoordinatorAdmitsGenerationBeforeCancelingPreviousRun(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	firstStarted := make(chan struct{})
 	var calls atomic.Int32
@@ -243,6 +251,7 @@ func TestRefreshCoordinatorAdmitsGenerationBeforeCancelingPreviousRun(t *testing
 }
 
 func TestRefreshCoordinatorFailedAdmissionPreservesPreviousRun(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	firstStarted := make(chan context.Context, 1)
 	releaseFirst := make(chan struct{})
@@ -271,6 +280,7 @@ func TestRefreshCoordinatorFailedAdmissionPreservesPreviousRun(t *testing.T) {
 }
 
 func TestRefreshCoordinatorDoesNotPublishAfterCallerCancellation(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	release := make(chan struct{})
 	coordinator := NewRefreshCoordinator(optionsForCoordinatorTest(store, t.TempDir(), func(context.Context) (AuthoritativeRun, error) {
@@ -294,6 +304,7 @@ func TestRefreshCoordinatorDoesNotPublishAfterCallerCancellation(t *testing.T) {
 }
 
 func TestRefreshCoordinatorRejectsStaleCompletionFromRunnerIgnoringCancellation(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	firstStarted := make(chan struct{})
 	releaseFirst := make(chan struct{})
@@ -317,6 +328,7 @@ func TestRefreshCoordinatorRejectsStaleCompletionFromRunnerIgnoringCancellation(
 }
 
 func TestRefreshCoordinatorFailedRunRetainsPublishedSnapshot(t *testing.T) {
+	t.Parallel()
 	store := openCoordinatorStore(t)
 	var fail atomic.Bool
 	coordinator := NewRefreshCoordinator(optionsForCoordinatorTest(store, t.TempDir(), func(context.Context) (AuthoritativeRun, error) {
@@ -352,7 +364,7 @@ func cleanAuthoritativeRun() AuthoritativeRun {
 
 func openCoordinatorStore(t *testing.T) *semdb.Store {
 	t.Helper()
-	store, err := semdb.Open(filepath.Join(t.TempDir(), "coordinator.db"))
+	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "coordinator.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	return store

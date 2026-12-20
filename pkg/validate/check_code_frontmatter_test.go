@@ -10,6 +10,7 @@ import (
 )
 
 func TestRunCodeFrontmatterEmitsStructuredDiagnostics(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{
 		"docs/anchor.md": `---
@@ -58,6 +59,7 @@ code-anchors: [
 }
 
 func TestRunCodeFrontmatterSkipsTemplateFrontmatter(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		files      map[string]string

@@ -31,6 +31,7 @@ func requireTSCallContains(t *testing.T, calls []CallSite, callee SymbolRef) {
 }
 
 func TestTSIndexer_AcceptsTypeScriptJavaScriptModuleFormats(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	idx := NewTSIndexerWithRoot(root)
 
@@ -63,6 +64,7 @@ func TestTSIndexer_AcceptsTypeScriptJavaScriptModuleFormats(t *testing.T) {
 }
 
 func TestTSIndexer_IndexesJSXAsCall(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "components"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "app"), 0o755))
@@ -99,6 +101,7 @@ export function App() { return <SomeComponent />; }
 }
 
 func TestTSIndexer_IndexesHOCAssignedComponentAsSymbol(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -129,6 +132,7 @@ export const Wrapped = memo(() => <div />);
 }
 
 func TestTSIndexer_FileDocComment(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -154,6 +158,7 @@ export function run() {}
 }
 
 func TestTSIndexer_FileHeaderLineComments(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -176,6 +181,7 @@ export function run() {}
 }
 
 func TestTSIndexer_TailIndexFallbackResolvesAliasLikeImport(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "components"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "app"), 0o755))
@@ -213,6 +219,7 @@ export function App() { return <SomeComponent />; }
 }
 
 func TestTSIndexer_DefaultExportNamedFunctionEmitsFileBaseAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -267,6 +274,7 @@ Foo();
 }
 
 func TestTSIndexer_DefaultExportNamedClassEmitsFileBaseAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -321,6 +329,7 @@ new Thing();
 }
 
 func TestTSIndexer_IndexesNewExpressionAsCall(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "models"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "app"), 0o755))
@@ -355,6 +364,7 @@ export function run() { new User(); }
 }
 
 func TestTSIndexer_ImportsEdges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "components"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "utils"), 0o755))
@@ -404,6 +414,7 @@ export function App() {
 }
 
 func TestTSIndexer_AliasImportsVsNpmPackages(t *testing.T) {
+	t.Parallel()
 	// Test that path aliases are resolved via tail index while npm packages are ignored.
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "components", "ui"), 0o755))
@@ -458,6 +469,7 @@ import { other } from "@types/node";                 // npm @types - should be i
 }
 
 func TestTSIndexer_TypeRefs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "models"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "services"), 0o755))
@@ -512,6 +524,7 @@ export const findUsers = (query: string): User[] => {
 }
 
 func TestTSIndexer_TypeRefs_GenericTypes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "models"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "services"), 0o755))
@@ -560,6 +573,7 @@ export function fetchUser(id: string): ApiResponse<User> {
 }
 
 func TestTSIndexer_OptionalChainCalls(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -593,6 +607,7 @@ export function App() {
 }
 
 func TestTSIndexer_MemberRefs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -633,6 +648,7 @@ export function readStageFlag() {
 }
 
 func TestTSIndexer_TypeRefs_BeyondFunctionSignatures(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "models"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "state"), 0o755))
@@ -689,6 +705,7 @@ export function readScene() {
 }
 
 func TestTSIndexer_Supers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -729,6 +746,7 @@ export interface StageWorker extends Runnable {}
 }
 
 func TestTSIndexer_BarrelReExports(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "lib"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -780,6 +798,7 @@ export function run() {
 }
 
 func TestTSIndexer_DestructuredOwnersUseStableFunctionFQNs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -811,6 +830,7 @@ export function useSceneMusic() {
 }
 
 func TestTSIndexer_TypeRefs_ClassMethods(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "models"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "services"), 0o755))
@@ -861,6 +881,7 @@ export class UserService {
 }
 
 func TestTSIndexer_TypeRefs_NamespaceImport(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "models"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src", "services"), 0o755))
@@ -918,6 +939,7 @@ export function processOrder(order: Models.Order): void {
 }
 
 func TestTSIndexer_IndexesTopLevelObjectLiteralMethodsAsSymbols(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))
@@ -953,6 +975,7 @@ export const StoriesApi = {
 }
 
 func TestTSIndexer_RecoversTreeSitterGrammarQuirksAndKeepsBrokenFilesErrored(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tsapp", "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "tsapp", "package.json"), []byte("{\"name\":\"@polyglot/tsapp\"}\n"), 0o644))

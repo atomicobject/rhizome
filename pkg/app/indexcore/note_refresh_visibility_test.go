@@ -14,6 +14,7 @@ import (
 )
 
 func TestInPlaceRefreshWithdrawsOldFactsAtOwnershipFence(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	const path = "notes/target.md"
 	writeFixtureNote(t, f, path, "# Target\n\nstatus:: old\n\nSee [[source]].\n")
@@ -41,6 +42,7 @@ func TestInPlaceRefreshWithdrawsOldFactsAtOwnershipFence(t *testing.T) {
 }
 
 func TestInPlaceRefreshWithdrawsOldVectorUntilEmbedding(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	const path = "notes/target.md"
 	writeFixtureNote(t, f, path, "# Target\n\nOld evidence. See [[source]].\n")

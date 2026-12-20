@@ -10,6 +10,7 @@ import (
 )
 
 func TestRequiredListRepairsShareOneFrontmatterOperation(t *testing.T) {
+	t.Parallel()
 	const body = "# One\n\nBody café with `tags: [example]`.\n"
 	for _, tc := range []struct{ name, prefix, after string }{
 		{"existing frontmatter", "---\ntype: Spec\n# Keep this comment.\n---\n", "---\ntype: Spec\n# Keep this comment.\nowners: []\ntags: []\n---\n" + body},
@@ -57,6 +58,7 @@ func TestRequiredListRepairsShareOneFrontmatterOperation(t *testing.T) {
 }
 
 func TestFrontmatterGroupComposesAliasesAndIndependentLinkEdits(t *testing.T) {
+	t.Parallel()
 	const before = "# Note\n\n[[old]] and untouched café.\n"
 	const after = "---\naliases: [Alpha, Beta]\ntags: []\n---\n# Note\n\n[[new]] and untouched café.\n"
 	first := repairPlannerAction("action:a", "issue:a")
@@ -89,6 +91,7 @@ func TestFrontmatterGroupComposesAliasesAndIndependentLinkEdits(t *testing.T) {
 }
 
 func TestFrontmatterGroupCompatibleDuplicateAssignments(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, before, after string
 		edit                FixEdit
@@ -115,6 +118,7 @@ func TestFrontmatterGroupCompatibleDuplicateAssignments(t *testing.T) {
 }
 
 func TestFrontmatterGroupPreservesConflictingAssignments(t *testing.T) {
+	t.Parallel()
 	const before = "---\nstatus: draft\n---\n# Untouched\n"
 	for _, tc := range []struct {
 		name        string
@@ -151,6 +155,7 @@ func TestFrontmatterGroupPreservesConflictingAssignments(t *testing.T) {
 }
 
 func TestFrontmatterGroupRetainsReviewAndSourceAuthority(t *testing.T) {
+	t.Parallel()
 	const before = "---\ntype: Spec\n---\n# Original body\n"
 	actions := []FixAction{repairPlannerAction("action:a", "issue:a"), repairPlannerAction("action:b", "issue:b")}
 	for index, property := range []string{"tags", "owners"} {

@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseNoteKeepsAuthoredTitlesAndPortableFilenameFallbacks(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ path, content, want string }{
 		{`notes\release.v2.md`, "Body", "release.v2"},
 		{"notes/release.v2.md", "---\ntitle: Authored title\n---\nBody", "Authored title"},

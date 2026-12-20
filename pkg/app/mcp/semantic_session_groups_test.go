@@ -82,6 +82,7 @@ func sameFileAnchorMatches(t *testing.T, out semanticQueryResponse, anchorIDs ..
 }
 
 func TestDetailedSemanticSameFileRepresentationsPublishTogether(t *testing.T) {
+	t.Parallel()
 	for _, budget := range []int{8000, 40000, 60000} {
 		t.Run(fmt.Sprint(budget), func(t *testing.T) {
 			cfg := semanticSameFileFixture(t)
@@ -123,6 +124,7 @@ func TestDetailedSemanticSameFileRepresentationsPublishTogether(t *testing.T) {
 }
 
 func TestDetailedSemanticSameFileSubsetRemainsEligible(t *testing.T) {
+	t.Parallel()
 	cfg := semanticSameFileFixture(t)
 	cfg.BudgetCharsOverride = 8000
 	data, err := semanticPublicationCall(context.Background(), cfg, "subset", "pkg.Alpha", "pkg.Beta")
@@ -187,6 +189,7 @@ func (s *synchronizedSemanticReservationStore) ReserveSessionItems(ctx context.C
 }
 
 func TestConcurrentDetailedSemanticSameFileGroupsAndSubsetsShareOneOwner(t *testing.T) {
+	t.Parallel()
 	for _, mixed := range []bool{false, true} {
 		t.Run(fmt.Sprint(mixed), func(t *testing.T) {
 			cfg := semanticSameFileFixture(t)

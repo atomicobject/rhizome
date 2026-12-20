@@ -7,6 +7,7 @@ import (
 )
 
 func TestExtractMentionCandidates(t *testing.T) {
+	t.Parallel()
 	t.Run("extracts @dotted mentions and markdown links, skips code", func(t *testing.T) {
 		content := "# Note\n\n" +
 			"Ref: @embeddings.codeindex.types.Item\n\n" +

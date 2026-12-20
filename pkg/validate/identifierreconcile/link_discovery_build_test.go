@@ -14,6 +14,7 @@ import (
 )
 
 func TestDiscoverIdentifierLinksSealsEverySourceAndRewritesAliasOnlyInbound(t *testing.T) {
+	t.Parallel()
 	const (
 		loserContent   = "---\nid: SPEC-0099\naliases: [OLD-ALIAS]\n---\n# Loser\n"
 		inboundContent = "# Inbound\n\n[[OLD-ALIAS#Missing]]\n"
@@ -61,6 +62,7 @@ func TestDiscoverIdentifierLinksSealsEverySourceAndRewritesAliasOnlyInbound(t *t
 }
 
 func TestDiscoverIdentifierLinksPreservesAmbiguityWithoutUniqueGitProof(t *testing.T) {
+	t.Parallel()
 	root, schema := identifierLinkDiscoveryFixture(t, map[string]string{
 		"specs/loser.md":   "---\nid: SPEC-0099\naliases: [SHARED]\n---\n",
 		"specs/keeper.md":  "---\nid: SPEC-0001\naliases: [SHARED]\n---\n",
@@ -86,6 +88,7 @@ func TestDiscoverIdentifierLinksPreservesAmbiguityWithoutUniqueGitProof(t *testi
 }
 
 func TestDiscoverIdentifierLinksDoesNotUseFragmentExistenceToEraseBaseAmbiguity(t *testing.T) {
+	t.Parallel()
 	root, schema := identifierLinkDiscoveryFixture(t, map[string]string{
 		"specs/loser.md":   "---\nid: SPEC-0099\naliases: [SHARED]\n---\n## Only Loser\n",
 		"specs/keeper.md":  "---\nid: SPEC-0001\naliases: [SHARED]\n---\n",
@@ -109,6 +112,7 @@ func TestDiscoverIdentifierLinksDoesNotUseFragmentExistenceToEraseBaseAmbiguity(
 }
 
 func TestDiscoverIdentifierLinksConsumesTheSealedFieldSourceSnapshotWithoutRereading(t *testing.T) {
+	t.Parallel()
 	root, schema := identifierLinkDiscoveryFixture(t, map[string]string{
 		"specs/loser.md":   "---\nid: SPEC-0099\naliases: [OLD-ALIAS]\n---\n",
 		"notes/inbound.md": "[[OLD-ALIAS]]\n",

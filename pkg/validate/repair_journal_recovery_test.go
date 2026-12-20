@@ -11,6 +11,7 @@ import (
 )
 
 func TestApplyFixPlanRecoversCommittedJournalAfterRefreshInterruption(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "note.md")
 	before := []byte("before\n")

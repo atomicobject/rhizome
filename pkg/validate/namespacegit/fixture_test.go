@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,26 +78,144 @@ func writeFile(t *testing.T, root, name, content string, mode os.FileMode) {
 	require.NoError(t, os.Chmod(name, mode))
 }
 
+type templateEntry struct {
+	rel   string
+	isDir bool
+	mode  os.FileMode
+	body  []byte
+}
+
+var (
+	baseFixtureTemplate struct {
+		once    sync.Once
+		entries []templateEntry
+		err     error
+	}
+	emptyRepoTemplate struct {
+		once    sync.Once
+		entries []templateEntry
+		err     error
+	}
+)
+
+func runTemplateGit(f gitFixture, args ...string) error {
+	cmd := f.command("", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %v: %w: %s", args, err, stderr.String())
+	}
+	return nil
+}
+
+func captureTemplate(root string) ([]templateEntry, error) {
+	var entries []templateEntry
+	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, name)
+		if err != nil || rel == "." {
+			return err
+		}
+		info, err := os.Lstat(name)
+		if err != nil {
+			return err
+		}
+		item := templateEntry{rel: rel, isDir: entry.IsDir(), mode: info.Mode().Perm()}
+		if !entry.IsDir() {
+			item.body, err = os.ReadFile(name)
+			if err != nil {
+				return err
+			}
+		}
+		entries = append(entries, item)
+		return nil
+	})
+	return entries, err
+}
+
+func materializeTemplate(t *testing.T, entries []templateEntry) string {
+	t.Helper()
+	root := canonicalTemp(t)
+	for _, item := range entries {
+		dst := filepath.Join(root, item.rel)
+		if item.isDir {
+			require.NoError(t, os.MkdirAll(dst, item.mode))
+			continue
+		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o755))
+		require.NoError(t, os.WriteFile(dst, item.body, item.mode))
+	}
+	return root
+}
+
 func newFixture(t *testing.T) gitFixture {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("Git is unavailable")
 	}
-	f := gitFixture{root: canonicalTemp(t)}
-	f.git(t, "init", "-q")
-	for name, body := range map[string]string{
-		"notes/Old.md": "base source\n", "notes/Existing.md": "base destination\n",
-		"Other.md": "base other\n", "Assumed.md": "assumed\n", "Skipped.md": "skipped\n",
-		"Conflict.md": "base conflict\n", "outside/Hidden.md": "outside\n",
-	} {
-		writeFile(t, f.root, name, body, 0o644)
-	}
-	f.git(t, "add", ".")
-	f.git(t, "-c", "user.name=Synthetic", "-c", "user.email=fixture@example.test", "commit", "-qm", "fixture")
-	writeFile(t, f.root, "Other.md", "unrelated staged\n", 0o644)
-	f.git(t, "add", "Other.md")
-	writeFile(t, f.root, "Other.md", "unrelated dirty\n", 0o644)
-	return f
+	baseFixtureTemplate.once.Do(func() {
+		dir, err := os.MkdirTemp("", "rzm-nsgit-fixture-*")
+		if err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		f := gitFixture{root: root}
+		if err := runTemplateGit(f, "init", "-q"); err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		for name, body := range map[string]string{
+			"notes/Old.md": "base source\n", "notes/Existing.md": "base destination\n",
+			"Other.md": "base other\n", "Assumed.md": "assumed\n", "Skipped.md": "skipped\n",
+			"Conflict.md": "base conflict\n", "outside/Hidden.md": "outside\n",
+		} {
+			dst := filepath.Join(f.root, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				baseFixtureTemplate.err = err
+				return
+			}
+			if err := os.WriteFile(dst, []byte(body), 0o644); err != nil {
+				baseFixtureTemplate.err = err
+				return
+			}
+			if err := os.Chmod(dst, 0o644); err != nil {
+				baseFixtureTemplate.err = err
+				return
+			}
+		}
+		if err := runTemplateGit(f, "add", "."); err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		if err := runTemplateGit(f, "-c", "user.name=Synthetic", "-c", "user.email=fixture@example.test", "commit", "-qm", "fixture"); err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		other := filepath.Join(f.root, "Other.md")
+		if err := os.WriteFile(other, []byte("unrelated staged\n"), 0o644); err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		if err := runTemplateGit(f, "add", "Other.md"); err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		if err := os.WriteFile(other, []byte("unrelated dirty\n"), 0o644); err != nil {
+			baseFixtureTemplate.err = err
+			return
+		}
+		baseFixtureTemplate.entries, baseFixtureTemplate.err = captureTemplate(f.root)
+	})
+	require.NoError(t, baseFixtureTemplate.err)
+	return gitFixture{root: materializeTemplate(t, baseFixtureTemplate.entries)}
 }
 
 func cloneFixture(t *testing.T, f gitFixture) gitFixture {
@@ -233,8 +352,26 @@ func semantics(t *testing.T, f gitFixture, index string) indexSemantics {
 
 func installSnapshot(t *testing.T, original gitFixture, snapshot namespacegit.Snapshot) gitFixture {
 	t.Helper()
-	fresh := gitFixture{root: canonicalTemp(t)}
-	fresh.git(t, "init", "-q")
+	emptyRepoTemplate.once.Do(func() {
+		dir, err := os.MkdirTemp("", "rzm-nsgit-empty-*")
+		if err != nil {
+			emptyRepoTemplate.err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			emptyRepoTemplate.err = err
+			return
+		}
+		if err := runTemplateGit(gitFixture{root: root}, "init", "-q"); err != nil {
+			emptyRepoTemplate.err = err
+			return
+		}
+		emptyRepoTemplate.entries, emptyRepoTemplate.err = captureTemplate(root)
+	})
+	require.NoError(t, emptyRepoTemplate.err)
+	fresh := gitFixture{root: materializeTemplate(t, emptyRepoTemplate.entries)}
 	config, err := os.ReadFile(filepath.Join(original.root, ".git", "config"))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(fresh.root, ".git", "config"), config, 0o600))

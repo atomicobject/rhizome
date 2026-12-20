@@ -17,6 +17,7 @@ import (
 )
 
 func TestScopedNoteEditMatchesFreshRebuild(t *testing.T) {
+	t.Parallel()
 	const plain = "# Target\n\n## Details\n\nSome text.\n"
 	const linked = "# Source\nSee [[target#Details]].\n"
 	for _, tt := range []struct {
@@ -89,6 +90,7 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 }
 
 func TestInPlaceNoteEditRecoversInterruptedPublication(t *testing.T) {
+	t.Parallel()
 	for _, afterMetadata := range []bool{false, true} {
 		name := "before ingestion"
 		if afterMetadata {
@@ -145,6 +147,7 @@ func (w stopBeforeOntology) SubmitOntologyDelta(context.Context, sqlite.Ontology
 }
 
 func TestInPlaceNoteEditRepairsStaleOntologyWitness(t *testing.T) {
+	t.Parallel()
 	f, fresh := newFixture(t), newFixture(t)
 	f.publish(t, f.request)
 	require.NoError(t, f.store.UpsertOntologyNoteStates(t.Context(), []sqlite.OntologyNoteStateRow{

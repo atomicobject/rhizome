@@ -68,6 +68,7 @@ func TestRunCodeAnchorsWithStore_PreservesReadOnlyValidationBehavior(t *testing.
 }
 
 func TestRunCodeAnchorsWithStoreBuildsExecutableUniqueSuffixConfirmation(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, repoconfig.SaveLocalConfig(vaultPath, repoconfig.LocalConfig{
 		Code: repoconfig.LocalCodeConfig{Enabled: true},
@@ -129,6 +130,7 @@ code-anchors:
 }
 
 func TestRunCodeAnchorsWithStoreBindsTwoSuffixRepairsToTheirExactIssues(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, repoconfig.SaveLocalConfig(vaultPath, repoconfig.LocalConfig{
 		Code: repoconfig.LocalCodeConfig{Enabled: true},
@@ -179,6 +181,7 @@ code-anchors:
 }
 
 func TestRunCodeAnchorsWithStoreKeepsEachDefiningNoteAsExactRepairOwner(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, repoconfig.SaveLocalConfig(vaultPath, repoconfig.LocalConfig{
 		Code: repoconfig.LocalCodeConfig{Enabled: true},
@@ -218,6 +221,7 @@ func TestRunCodeAnchorsWithStoreKeepsEachDefiningNoteAsExactRepairOwner(t *testi
 }
 
 func TestRunCodeAnchorsWithStoreReportsSourceOwnershipStoreErrorsAsCheckErrors(t *testing.T) {
+	t.Parallel()
 	vaultPath := t.TempDir()
 	require.NoError(t, repoconfig.SaveLocalConfig(vaultPath, repoconfig.LocalConfig{
 		Code: repoconfig.LocalCodeConfig{Enabled: true},

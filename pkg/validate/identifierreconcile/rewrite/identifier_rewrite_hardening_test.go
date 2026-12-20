@@ -7,6 +7,7 @@ import (
 )
 
 func TestIdentifierFieldRewritePlanValidatedSnapshotRejectsMutationAndForgery(t *testing.T) {
+	t.Parallel()
 	ref := noteRef("docs/specs/a.md", "Spec")
 	plan := PlanIdentifierFieldRewrites(IdentifierFieldRewriteInput{
 		Rewrites: []IdentifierRewrite{{
@@ -37,6 +38,7 @@ func TestIdentifierFieldRewritePlanValidatedSnapshotRejectsMutationAndForgery(t 
 }
 
 func TestPlanIdentifierFieldRewritesTreatsProjectionNodeIDAsNonSemanticEvidence(t *testing.T) {
+	t.Parallel()
 	semantic := embeddedRef("docs/specs/a.md", "^SPEC-0001-US1", "", "UserStory")
 	projected := semantic
 	projected.NodeID = "parser-node-42"
@@ -68,6 +70,7 @@ func TestPlanIdentifierFieldRewritesTreatsProjectionNodeIDAsNonSemanticEvidence(
 }
 
 func TestPlanIdentifierFieldRewritesPreservesPhysicallyDistinctAmbiguousCandidates(t *testing.T) {
+	t.Parallel()
 	target := noteRef("docs/specs/a.md", "Spec")
 	first := target
 	first.NodeID = "physical-a"
@@ -104,6 +107,7 @@ func TestPlanIdentifierFieldRewritesPreservesPhysicallyDistinctAmbiguousCandidat
 }
 
 func TestPlanIdentifierFieldRewritesRejectsInvalidOccurrencePathsAndRanges(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/a.md", "Spec")
 	newRef := noteRef("docs/specs/b.md", "Spec")
 	rewrite := IdentifierRewrite{
@@ -148,6 +152,7 @@ func TestPlanIdentifierFieldRewritesRejectsInvalidOccurrencePathsAndRanges(t *te
 }
 
 func TestPlanIdentifierFieldRewritesBlocksOverlappingPhysicalIntervals(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/a.md", "Spec")
 	newRef := noteRef("docs/specs/b.md", "Spec")
 	owner := noteRef("docs/consumer.md", "Plan")
@@ -169,6 +174,7 @@ func TestPlanIdentifierFieldRewritesBlocksOverlappingPhysicalIntervals(t *testin
 }
 
 func TestPlanIdentifierFieldRewritesBlocksMultipleSameRefRewriteMatches(t *testing.T) {
+	t.Parallel()
 	ref := noteRef("docs/specs/a.md", "Spec")
 	owner := noteRef("docs/consumer.md", "Plan")
 	locator := fieldOccurrence(owner, "spec", StructuredFieldIdentifierBackedLocator, "A-B", 80, 83)
@@ -194,6 +200,7 @@ func TestPlanIdentifierFieldRewritesBlocksMultipleSameRefRewriteMatches(t *testi
 }
 
 func TestPlanIdentifierFieldRewritesRequiresStructuralDerivedDescent(t *testing.T) {
+	t.Parallel()
 	parentOld := noteRef("docs/specs/a.md", "Spec")
 	parentNew := noteRef("docs/specs/b.md", "Spec")
 	baseParent := IdentifierRewrite{
@@ -235,6 +242,7 @@ func TestPlanIdentifierFieldRewritesRequiresStructuralDerivedDescent(t *testing.
 }
 
 func TestPlanIdentifierFieldRewritesInvalidatesDescendantOfConflictingParent(t *testing.T) {
+	t.Parallel()
 	parentOld := noteRef("docs/specs/a.md", "Spec")
 	childOld := embeddedRef("docs/specs/a.md", "^SPEC-0001-US1", "SPEC-0001-US1", "UserStory")
 	child := IdentifierRewrite{
@@ -252,6 +260,7 @@ func TestPlanIdentifierFieldRewritesInvalidatesDescendantOfConflictingParent(t *
 }
 
 func TestPlanIdentifierFieldRewritesDuplicateRewriteDiagnosticsAreOrderInvariant(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/a.md", "Spec")
 	first := IdentifierRewrite{
 		OldRef: oldRef, NewRef: noteRef("docs/specs/b.md", "Spec"), OldIdentifier: "SPEC-0001", NewIdentifier: "SPEC-0002",
@@ -272,6 +281,7 @@ func TestPlanIdentifierFieldRewritesDuplicateRewriteDiagnosticsAreOrderInvariant
 }
 
 func TestPlanIdentifierFieldRewritesRejectsAliasRemovalIdentityTransition(t *testing.T) {
+	t.Parallel()
 	oldRef := noteRef("docs/specs/a.md", "Spec")
 	plan := PlanIdentifierFieldRewrites(IdentifierFieldRewriteInput{Rewrites: []IdentifierRewrite{{
 		Mode:   IdentifierRewriteAliasRemoval,

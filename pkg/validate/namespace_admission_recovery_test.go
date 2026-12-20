@@ -10,6 +10,7 @@ import (
 )
 
 func TestNamespacePrepublicationGitChangeDoesNotStrandOwnedLock(t *testing.T) {
+	t.Parallel()
 	root, plan, _ := namespaceTrackedFixture(t)
 	var admitted []byte
 	probe := &repairPostApplyProbe{t: t, result: PostApplyRefreshResult{Paths: []string{"old.md", "new.md"}}}

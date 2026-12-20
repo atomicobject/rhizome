@@ -12,6 +12,7 @@ import (
 )
 
 func TestCatalogIncludesRepoAuthoredAndGeneratedViews(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeViewConfig(t, root, "standalone.yaml", `apiVersion: rhizome.view.v1
 id: planning.backlog
@@ -47,6 +48,7 @@ variants:
 }
 
 func TestCatalogGeneratedTypeDefaultsComeFromTheProfile(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{
 		Schema: &ontoschema.Schema{
 			EnumTypes: map[string]*ontoschema.EnumType{"SpecStatus": stagedEnum("SpecStatus",
@@ -82,6 +84,7 @@ func TestCatalogGeneratedTypeDefaultsComeFromTheProfile(t *testing.T) {
 }
 
 func TestCatalogGeneratedInterfaceDefaultsUseDeclaredFields(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{Schema: &ontoschema.Schema{
 		EnumTypes: map[string]*ontoschema.EnumType{"EffortStatus": stagedEnum("EffortStatus",
 			[2]string{"planned", "open"}, [2]string{"active", "active"}, [2]string{"complete", "done"})},
@@ -113,6 +116,7 @@ func TestCatalogGeneratedInterfaceDefaultsUseDeclaredFields(t *testing.T) {
 }
 
 func TestCatalogPreservesAuthoredActionItemDefaults(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeViewConfig(t, root, "action-items.yaml", `apiVersion: rhizome.view.v1
 id: action-items.open
@@ -160,6 +164,7 @@ variants:
 }
 
 func TestExecutePreservesAuthoredTableColumnOrderAcrossImportance(t *testing.T) {
+	t.Parallel()
 	view := testViewDefinition("work")
 	view.Variants.Table.Columns = []viewconfig.ViewColumn{
 		{Field: "summary", Label: "Authored summary"},
@@ -191,6 +196,7 @@ func TestExecutePreservesAuthoredTableColumnOrderAcrossImportance(t *testing.T) 
 }
 
 func TestExecuteExposesCapabilityValues(t *testing.T) {
+	t.Parallel()
 	svc := New(ServiceOptions{
 		Views: []viewconfig.ViewDefinition{testViewDefinition("work")},
 		SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
@@ -230,6 +236,7 @@ func TestExecuteExposesCapabilityValues(t *testing.T) {
 }
 
 func TestExecuteKeepsFilterOpsAsIndexedResidualUnion(t *testing.T) {
+	t.Parallel()
 	svc := New(ServiceOptions{
 		Views: []viewconfig.ViewDefinition{testViewDefinition("work")},
 		SourceResolver: SourceResolverFunc(func(context.Context, viewconfig.ViewDefinition, ExecuteRequest) (SourceResult, error) {
@@ -262,6 +269,7 @@ func TestExecuteKeepsFilterOpsAsIndexedResidualUnion(t *testing.T) {
 }
 
 func TestCatalogRetainsGeneratedFallbackForExplicitMountedDefault(t *testing.T) {
+	t.Parallel()
 	for _, mountType := range []string{"ProductSpec", " ProductSpec "} {
 		t.Run(mountType, func(t *testing.T) {
 			root := t.TempDir()
@@ -296,6 +304,7 @@ variants:
 }
 
 func TestCatalogReturnsInvalidViewIssuesWithValidSiblings(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeViewConfig(t, root, "valid.yaml", `apiVersion: rhizome.view.v1
 id: valid
@@ -339,6 +348,7 @@ variants:
 }
 
 func TestExecuteAllowsWarningIssuesButBlocksFatalIssues(t *testing.T) {
+	t.Parallel()
 	warningService := New(ServiceOptions{
 		Views: []viewconfig.ViewDefinition{testViewDefinition("work")},
 		LoadIssues: []viewconfig.Issue{{
@@ -369,6 +379,7 @@ func TestExecuteAllowsWarningIssuesButBlocksFatalIssues(t *testing.T) {
 }
 
 func TestCatalogIncludesInjectedLoadIssues(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{
 		Views:      []viewconfig.ViewDefinition{},
 		LoadIssues: []viewconfig.Issue{{Code: "view_yaml_decode_error", Path: "bad.yaml", Message: "bad yaml"}},

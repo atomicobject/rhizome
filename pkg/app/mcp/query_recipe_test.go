@@ -16,6 +16,7 @@ import (
 )
 
 func TestQueryRecipeToolSharesTargetDiagnosticsAndRefreshesRegistry(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	ontologyDir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(ontologyDir, 0o700))
@@ -59,6 +60,7 @@ adaptationGuidance: {summary: Inspect the schema.}
 }
 
 func TestOntologyQueryUsesSharedRuntimeCapabilities(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(dir, 0o700))

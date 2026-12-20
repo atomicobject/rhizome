@@ -34,6 +34,7 @@ func projectionUpgradeFixture(t *testing.T, extra ...string) *fixture {
 }
 
 func TestProjectionUpgradeIngestsOnlyNewEditedAndUnstampedNotes(t *testing.T) {
+	t.Parallel()
 	f := projectionUpgradeFixture(t, "stale.md", "gone.md")
 	require.NoError(t, os.Remove(filepath.Join(f.root, "notes", "gone.md")))
 	_, err := f.store.DB().Exec("UPDATE notes SET indexer_version='' WHERE path='notes/untouched.md'; UPDATE notes SET indexer_version='old' WHERE path='notes/stale.md'")
@@ -53,6 +54,7 @@ func TestProjectionUpgradeIngestsOnlyNewEditedAndUnstampedNotes(t *testing.T) {
 }
 
 func TestProjectionUpgradeInterruptedBeforeMetadataRecoversAllNotes(t *testing.T) {
+	t.Parallel()
 	f := projectionUpgradeFixture(t)
 	ctx := t.Context()
 	d, err := indexcore.Discover(ctx, f.request, f.store)
@@ -94,6 +96,7 @@ func TestProjectionUpgradeInterruptedBeforeMetadataRecoversAllNotes(t *testing.T
 }
 
 func TestProviderUpgradeHonorsForceReindex(t *testing.T) {
+	t.Parallel()
 	for _, force := range []bool{false, true} {
 		f := newFixture(t)
 		f.publish(t, f.request)

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/internal/testkit"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"log"
 	"os"
 	"path/filepath"
@@ -102,7 +103,7 @@ func (s *countingAnchorLookupStore) IntelAnchorsByPaths(ctx context.Context, pat
 
 func newIntelStore(t *testing.T) *sqlite.Store {
 	t.Helper()
-	store, err := sqlite.Open(filepath.Join(t.TempDir(), "intel-svc.db"))
+	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel-svc.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	return store
@@ -110,7 +111,7 @@ func newIntelStore(t *testing.T) *sqlite.Store {
 
 func newCountingIntelResolverStore(t *testing.T) *countingIntelResolverStore {
 	t.Helper()
-	baseStore, err := sqlite.Open(filepath.Join(t.TempDir(), "intel-resolver.db"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel-resolver.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, baseStore.Close())
@@ -120,7 +121,7 @@ func newCountingIntelResolverStore(t *testing.T) *countingIntelResolverStore {
 
 func newCountingAnchorLookupStore(t *testing.T) *countingAnchorLookupStore {
 	t.Helper()
-	baseStore, err := sqlite.Open(filepath.Join(t.TempDir(), "intel-anchor-lookup.db"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel-anchor-lookup.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, baseStore.Close())
@@ -154,6 +155,7 @@ func (s *summaryIndexer) IndexFile(_ []byte, ref paths.CodePathRef) (codeanchor.
 func (s *summaryIndexer) Lang() codeanchor.Lang { return s.lang }
 
 func TestService_IntelHooks_CodeFile_StoresRationaleWithoutSymbolDefinitions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newIntelStore(t)
 	svc := codeanchor.NewService(store, &minimalIndexer{lang: codeanchor.LangGo})
@@ -174,6 +176,7 @@ func TestService_IntelHooks_CodeFile_StoresRationaleWithoutSymbolDefinitions(t *
 }
 
 func TestService_IntelHooks_CodeFile_StoresRationaleOnParseError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newIntelStore(t)
 	svc := codeanchor.NewService(store, &summaryIndexer{
@@ -197,10 +200,11 @@ func TestService_IntelHooks_CodeFile_StoresRationaleOnParseError(t *testing.T) {
 }
 
 func TestService_IntelHooks_CSharpWritesImportTypeRefAndCallEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "intel-csharp.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -266,9 +270,10 @@ func TestService_IntelHooks_CSharpWritesImportTypeRefAndCallEdges(t *testing.T) 
 }
 
 func TestService_ApplyCodeIndexBatch_StoresRationaleOnParseError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-batch-rationale.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-batch-rationale.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -298,6 +303,7 @@ func TestService_ApplyCodeIndexBatch_StoresRationaleOnParseError(t *testing.T) {
 }
 
 func TestService_BuildCodeIndexWork_BatchIndexingDefersResolvedIntelEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newCountingIntelResolverStore(t)
 	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{&summaryIndexer{
@@ -347,10 +353,11 @@ func TestService_BuildCodeIndexWork_BatchIndexingDefersResolvedIntelEdges(t *tes
 }
 
 func TestService_IntelNoteExtraction_StoresSections(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "intel-note.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -375,10 +382,11 @@ func TestService_IntelNoteExtraction_StoresSections(t *testing.T) {
 }
 
 func TestService_IntelNoteExtraction_RemovesStaleSectionsOnReingest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "intel-note-stale.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -402,10 +410,11 @@ func TestService_IntelNoteExtraction_RemovesStaleSectionsOnReingest(t *testing.T
 }
 
 func TestService_DeleteNote_RemovesIntelDocSections(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "intel-note-delete.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -431,10 +440,11 @@ func TestService_DeleteNote_RemovesIntelDocSections(t *testing.T) {
 // Note: call-edge fallbacks are covered by indexer-level tests (parsing + symbol extraction).
 
 func TestService_IntelNoteExtraction_StoresMentionsEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "intel-note-mentions.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -474,9 +484,10 @@ func TestService_IntelNoteExtraction_StoresMentionsEdges(t *testing.T) {
 }
 
 func TestService_RebuildCallEdgesFromRefs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-rebuild-refs.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-rebuild-refs.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -518,7 +529,7 @@ func TestService_RebuildCallEdgesFromRefs(t *testing.T) {
 func TestService_RebuildCallEdgesForPaths_UsesRuntimeRefsForTouchedPaths(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-rebuild-runtime-refs.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-rebuild-runtime-refs.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -577,6 +588,7 @@ func TestService_RebuildCallEdgesForPaths_UsesRuntimeRefsForTouchedPaths(t *test
 }
 
 func TestService_RebuildCallEdgesForPaths_UsesInMemorySuffixIndex(t *testing.T) {
+	t.Parallel()
 	rebuildCollector := indexingperf.New()
 	rebuildCtx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), rebuildCollector), "rebuild_call_edges")
 	tmp := t.TempDir()
@@ -648,6 +660,7 @@ func TestService_RebuildCallEdgesForPaths_UsesInMemorySuffixIndex(t *testing.T) 
 }
 
 func TestService_RebuildCallEdgesForPaths_BatchesAnchorLookupForStoredRefs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	store := newCountingAnchorLookupStore(t)
@@ -682,6 +695,7 @@ func TestService_RebuildCallEdgesForPaths_BatchesAnchorLookupForStoredRefs(t *te
 }
 
 func TestService_RebuildCallEdgesForPaths_CachesResolverLookupsAcrossMixedSources(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "rebuild_call_edges")
 	tmp := t.TempDir()
@@ -746,6 +760,7 @@ func TestService_RebuildCallEdgesForPaths_CachesResolverLookupsAcrossMixedSource
 }
 
 func TestService_RebuildCallEdgesForPaths_CachesRuntimeOnlyRebuildSources(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "rebuild_call_edges")
 	tmp := t.TempDir()
@@ -803,6 +818,7 @@ func TestService_RebuildCallEdgesForPaths_CachesRuntimeOnlyRebuildSources(t *tes
 }
 
 func TestService_RebuildCallEdgesForPaths_RuntimeRecoveredSummaryUsesRuntimeRefs(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "rebuild_call_edges")
 	tmp := t.TempDir()
@@ -870,6 +886,7 @@ func TestService_RebuildCallEdgesForPaths_RuntimeRecoveredSummaryUsesRuntimeRefs
 }
 
 func TestService_RebuildCallEdgesForPaths_SkipsPythonUnqualifiedFQNResolverLookups(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "rebuild_call_edges")
 	tmp := t.TempDir()
@@ -937,9 +954,10 @@ func TestService_RebuildCallEdgesForPaths_SkipsPythonUnqualifiedFQNResolverLooku
 }
 
 func TestService_RebuildCallEdgesForPaths_SkipsPythonBuiltinsFallback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-builtins-rebuild.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-builtins-rebuild.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1008,9 +1026,10 @@ func TestService_RebuildCallEdgesForPaths_SkipsPythonBuiltinsFallback(t *testing
 }
 
 func TestService_RebuildCallEdgesForPaths_SourceFallbackScenariosDoNotInventEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-rebuild-fallback-reasons.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-rebuild-fallback-reasons.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1133,10 +1152,11 @@ func TestService_RebuildCallEdgesForPaths_SourceFallbackScenariosDoNotInventEdge
 }
 
 func TestService_RebuildCallEdgesForPaths_RestoresCSharpMemberRefEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "intel-rebuild-csharp-member-refs.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1222,9 +1242,10 @@ func TestService_RebuildCallEdgesForPaths_RestoresCSharpMemberRefEdges(t *testin
 }
 
 func TestService_RebuildAllCallEdgesReturnsWriteErrorWithoutDeadlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	baseStore, err := sqlite.Open(filepath.Join(tmp, "intel-rebuild-write-error.db"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(tmp, "intel-rebuild-write-error.db"))
 	require.NoError(t, err)
 	defer func() { _ = baseStore.Close() }()
 
@@ -1282,7 +1303,7 @@ func TestService_RebuildAllCallEdgesReturnsWriteErrorWithoutDeadlock(t *testing.
 	require.NoError(t, svc.ApplyCodeIndexBatch(codeanchor.WithBatchIndexing(ctx), works))
 	svc.NoteRuntimeCodeIndexWorks(works)
 
-	rebuildCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	rebuildCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	err = svc.RebuildAllCallEdges(rebuildCtx)
 	require.ErrorIs(t, err, writeErr)
@@ -1291,9 +1312,10 @@ func TestService_RebuildAllCallEdgesReturnsWriteErrorWithoutDeadlock(t *testing.
 }
 
 func TestService_RebuildCallEdgesForPathsReturnsWriteErrorWithoutDeadlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	baseStore, err := sqlite.Open(filepath.Join(tmp, "intel-rebuild-paths-write-error.db"))
+	baseStore, err := sqlitefixture.Open(filepath.Join(tmp, "intel-rebuild-paths-write-error.db"))
 	require.NoError(t, err)
 	defer func() { _ = baseStore.Close() }()
 
@@ -1348,7 +1370,7 @@ func TestService_RebuildCallEdgesForPathsReturnsWriteErrorWithoutDeadlock(t *tes
 		require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangGo, absPath, []byte("package pkg\n")), summary.FilePath)
 	}
 
-	rebuildCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	rebuildCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	err = svc.RebuildCallEdgesForPaths(rebuildCtx, pathsToRebuild)
 	require.ErrorIs(t, err, writeErr)
@@ -1357,9 +1379,10 @@ func TestService_RebuildCallEdgesForPathsReturnsWriteErrorWithoutDeadlock(t *tes
 }
 
 func TestService_RebuildCallEdgesPreservesExistingOnParseFallbackWithoutSignals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-rebuild-preserve.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-rebuild-preserve.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1412,7 +1435,7 @@ func TestService_RebuildCallEdgesPreservesExistingOnParseFallbackWithoutSignals(
 func TestService_RebuildAllCallEdgesFromRefsWithoutReparse(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-rebuild-all-refs.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-rebuild-all-refs.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1459,9 +1482,10 @@ func TestService_RebuildAllCallEdgesFromRefsWithoutReparse(t *testing.T) {
 }
 
 func TestService_TargetedDeferredRebuildPreservesPHPMemberCalls(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "php-member-rebuild.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "php-member-rebuild.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1510,11 +1534,12 @@ class Controller {
 }
 
 func TestService_ReopenAndPlanPHPMemberDefinitionDelta(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "php-member-plan.db")
 	indexer := codeanchor.NewPHPIndexer()
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	svc := codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{indexer}, codeanchor.WithBasePath(tmp), codeanchor.WithWriteAccess())
 
@@ -1537,7 +1562,7 @@ func TestService_ReopenAndPlanPHPMemberDefinitionDelta(t *testing.T) {
 	})
 	require.NoError(t, store.Close())
 
-	store, err = sqlite.Open(dbPath)
+	store, err = sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	svc = codeanchor.NewServiceWithOptions(store, []codeanchor.LanguageIndexer{indexer}, codeanchor.WithBasePath(tmp), codeanchor.WithWriteAccess())
@@ -1556,9 +1581,10 @@ func TestService_ReopenAndPlanPHPMemberDefinitionDelta(t *testing.T) {
 }
 
 func TestService_DefDeltas_PythonDirCollisionGuard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-def-delta-guard.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-def-delta-guard.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1615,9 +1641,10 @@ func TestService_DefDeltas_PythonDirCollisionGuard(t *testing.T) {
 }
 
 func TestService_PlanCallEdgeRebuildIncremental_ReturnsReadyPathsAndResidual(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-incremental-plan.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-incremental-plan.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1674,9 +1701,10 @@ func TestService_PlanCallEdgeRebuildIncremental_ReturnsReadyPathsAndResidual(t *
 }
 
 func TestService_PlanCallEdgeRebuildIncremental_FinalDrainClearsResidual(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(tmp, "intel-final-drain-plan.db"))
+	store, err := sqlitefixture.Open(filepath.Join(tmp, "intel-final-drain-plan.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1725,6 +1753,7 @@ func TestService_PlanCallEdgeRebuildIncremental_FinalDrainClearsResidual(t *test
 }
 
 func TestMergeCallEdgeResidual_DedupesFallbacks(t *testing.T) {
+	t.Parallel()
 	merged := codeanchor.MergeCallEdgeResidual(
 		codeanchor.CallEdgeResidual{
 			SymbolRefs: []codeanchor.SymbolRef{{Lang: codeanchor.LangGo, Name: "Run"}},
@@ -1748,8 +1777,9 @@ func TestMergeCallEdgeResidual_DedupesFallbacks(t *testing.T) {
 }
 
 func TestService_PlanCallEdgeRebuildIncremental_SkipsReferrerLookupsUntilBackfillComplete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	inner, err := sqlite.Open(filepath.Join(t.TempDir(), "intel-skip-midrun-lookups.db"))
+	inner, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel-skip-midrun-lookups.db"))
 	require.NoError(t, err)
 	defer func() { _ = inner.Close() }()
 
@@ -1791,11 +1821,12 @@ func (c *countingSummaryIndexer) IndexFile(content []byte, ref paths.CodePathRef
 }
 
 func TestService_RebuildCallEdgesForPaths_RuntimeParseErroredSkipsFallbackReparse(t *testing.T) {
+	t.Parallel()
 	collector := indexingperf.New()
 	ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "rebuild_call_edges")
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "intel-runtime-errored-no-reparse.db")
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlitefixture.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 
@@ -1922,10 +1953,11 @@ func (s *perPathOnlyMentionStore) IntelAnchorsBySymbol(ctx context.Context, symb
 }
 
 func TestService_ResolveNoteMentions_BatchesPathLookupsAndDedupesSymbols(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	seedMentionsDB := func(t *testing.T, dbPath string) *sqlite.Store {
 		t.Helper()
-		store, err := sqlite.Open(dbPath)
+		store, err := sqlitefixture.Open(dbPath)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = store.Close() })
 		sqlDB, err := sql.Open("sqlite3", dbPath)

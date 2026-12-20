@@ -36,6 +36,7 @@ func choiceNames(target ViewTarget) []string {
 }
 
 func TestTypeBriefingReplacesOverviewForTypesAndInterfaces(t *testing.T) {
+	t.Parallel()
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Bundled: bundledViews()}).Catalog(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, catalog.Issues)
@@ -63,6 +64,7 @@ func TestTypeBriefingReplacesOverviewForTypesAndInterfaces(t *testing.T) {
 }
 
 func TestTypeTargetsOfferTheirLayoutsWithoutBundledViews(t *testing.T) {
+	t.Parallel()
 	catalog, err := New(ServiceOptions{Schema: deliverySchema()}).Catalog(context.Background())
 	require.NoError(t, err)
 	spec := findTarget(t, catalog, viewconfig.MountKindType, "Spec")
@@ -71,6 +73,7 @@ func TestTypeTargetsOfferTheirLayoutsWithoutBundledViews(t *testing.T) {
 }
 
 func TestAuthoredCollectionDefaultsOutrankTheGeneratedDefault(t *testing.T) {
+	t.Parallel()
 	everyType := customDefinition("every-type", viewconfig.MountSpec{Kind: viewconfig.MountKindType, Type: "*", Default: true})
 	efforts := customDefinition("efforts", viewconfig.MountSpec{Kind: viewconfig.MountKindType, Type: "Effort", Default: true})
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Views: []viewconfig.ViewDefinition{everyType, efforts}, Bundled: bundledViews()}).Catalog(context.Background())
@@ -84,6 +87,7 @@ func TestAuthoredCollectionDefaultsOutrankTheGeneratedDefault(t *testing.T) {
 }
 
 func TestEjectedTypeBriefingKeepsItsSlot(t *testing.T) {
+	t.Parallel()
 	ejected := customDefinition(TypeBriefingViewID, viewconfig.MountSpec{Kind: viewconfig.MountKindType, Type: "*"})
 	ejected.Name = "Our briefing"
 	catalog, err := New(ServiceOptions{Schema: deliverySchema(), Views: []viewconfig.ViewDefinition{ejected}, Bundled: bundledViews()}).Catalog(context.Background())
@@ -98,6 +102,7 @@ func TestEjectedTypeBriefingKeepsItsSlot(t *testing.T) {
 // with no display parent, and an interface with one implementor and no
 // display metadata. An embedded type nested under a listed type keeps it.
 func TestTypeBriefingOnlyWhereNavigationListsTheCollection(t *testing.T) {
+	t.Parallel()
 	schema := deliverySchema()
 	schema.Types["Steps"] = &ontoschema.NoteType{Name: "Steps", Role: ontoschema.TypeRoleSection}
 	schema.Types["Step"] = &ontoschema.NoteType{Name: "Step", Role: ontoschema.TypeRoleEmbeddedNode}

@@ -37,6 +37,7 @@ func ingestTestNoteFile(ctx context.Context, svc *Service, path, content string)
 }
 
 func TestExtractAnchorDeclarationsConsumesNoteSource(t *testing.T) {
+	t.Parallel()
 	svc := NewServiceWithOptions(nil, nil, WithoutWarmCache())
 	content := `---
 title: "Node identity"

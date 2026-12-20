@@ -9,12 +9,14 @@ import (
 )
 
 func TestAmbiguousLinkGitProvenanceLineageProofIsSharedBySourcePath(t *testing.T) {
+	t.Parallel()
 	for _, gap := range []bool{false, true} {
 		name, wantQueries := "direct parents", 1
 		if gap {
 			name, wantQueries = "intervening unrelated commits", 2
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			fixture := linearSourceHistory(t, gap)
 			runner := &recordingGitRunner{delegate: execGitCommandRunner{}}
 			result, err := (AmbiguousLinkGitResolver{runner: runner}).Resolve(t.Context(), fixture.repo.dir, fixture.requests)
@@ -37,6 +39,7 @@ func TestAmbiguousLinkGitProvenanceLineageProofIsSharedBySourcePath(t *testing.T
 }
 
 func TestAmbiguousLinkGitProvenanceLineageRejectsIncompleteGraph(t *testing.T) {
+	t.Parallel()
 	fixture := linearSourceHistory(t, true)
 	for _, tc := range []struct {
 		name    string
@@ -51,6 +54,7 @@ func TestAmbiguousLinkGitProvenanceLineageRejectsIncompleteGraph(t *testing.T) {
 		{name: "cancelled graph", cancel: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var delegate gitCommandRunner = lineageGraphFaultRunner{output: tc.output, failure: tc.failure}

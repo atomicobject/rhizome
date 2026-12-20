@@ -11,6 +11,7 @@ import (
 )
 
 func TestExecuteMissingFilterMatchesRowsWithoutAValue(t *testing.T) {
+	t.Parallel()
 	target := ontology.NodeRef{NotePath: "people/ann.md", Kind: ontology.NodeKindNote}
 	rows := []TableRow{
 		{Ref: ontology.NodeRef{NotePath: "a.md"}, Title: "Filled", Fields: map[string]any{"summary": "Text", "status": "open", "owner": "[[Ann]]"},
@@ -52,6 +53,7 @@ func TestExecuteMissingFilterMatchesRowsWithoutAValue(t *testing.T) {
 }
 
 func TestOntologyFieldCapabilitiesCarryPolicyReasonAndMissing(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Spec": {
 		Name: "Spec",
 		Fields: []*ontoschema.Field{{

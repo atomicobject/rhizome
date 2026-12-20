@@ -14,6 +14,7 @@ import (
 )
 
 func TestPreparedRecoveryRestoresPersistedRepairMembershipWithoutCurrentPlan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	beforeA := []byte("before a\n")
@@ -71,6 +72,7 @@ func withRepairIdentity(operation RepairOperation, identity string) RepairOperat
 }
 
 func TestCommittedRecoveryRestoresOriginalMembershipAlongsideDifferentPlan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	originalBefore := []byte("original before\n")
@@ -119,6 +121,7 @@ func TestCommittedRecoveryRestoresOriginalMembershipAlongsideDifferentPlan(t *te
 }
 
 func TestLegacyJournalV1WithoutRepairMembershipRemainsRecoverable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runCtx := repairRunContext(t, root)
 	before := []byte("before\n")
@@ -159,6 +162,7 @@ func TestLegacyJournalV1WithoutRepairMembershipRemainsRecoverable(t *testing.T) 
 }
 
 func TestCleanupRecoveryDiscardsInvalidBestEffortMembership(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		mutate      func(*repairJournalManifest)

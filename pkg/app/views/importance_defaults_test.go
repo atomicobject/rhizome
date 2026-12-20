@@ -9,6 +9,7 @@ import (
 )
 
 func TestGeneratedDefaultsAreNamedForTheTypeLabel(t *testing.T) {
+	t.Parallel()
 	schema := &ontoschema.Schema{
 		Types: map[string]*ontoschema.NoteType{
 			"IPInitiative": {Name: "IPInitiative", Label: "IPInitiative"},
@@ -34,6 +35,7 @@ func TestGeneratedDefaultsAreNamedForTheTypeLabel(t *testing.T) {
 }
 
 func TestGeneratedDefaultsDoNotUseDetailSummaryAsCardPreview(t *testing.T) {
+	t.Parallel()
 	noteType := &ontoschema.NoteType{
 		Name: "ProductSpec",
 		Fields: []*ontoschema.Field{
@@ -60,6 +62,7 @@ func TestGeneratedDefaultsDoNotUseDetailSummaryAsCardPreview(t *testing.T) {
 }
 
 func TestImplicitViewFieldsUseImportanceWhileAuthoredListsStayExact(t *testing.T) {
+	t.Parallel()
 	capabilities := []FieldCapability{
 		{Key: "title", CanonicalField: "title", SemanticRole: "title", Importance: ontoschema.FieldImportanceNormal},
 		{Key: "id", CanonicalField: "id", SemanticRole: "identifier", Importance: ontoschema.FieldImportanceDetail, schemaOrder: 2, schemaOrderKnown: true},
@@ -102,6 +105,7 @@ func TestImplicitViewFieldsUseImportanceWhileAuthoredListsStayExact(t *testing.T
 }
 
 func TestImplicitNormalOnlyViewFieldsKeepLegacyDefaults(t *testing.T) {
+	t.Parallel()
 	capabilities := []FieldCapability{
 		{Key: "title", CanonicalField: "title", SemanticRole: "title", Importance: ontoschema.FieldImportanceNormal},
 		{Key: "id", CanonicalField: "id", SemanticRole: "identifier", Importance: ontoschema.FieldImportanceNormal},

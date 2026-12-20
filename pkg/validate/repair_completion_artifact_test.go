@@ -14,6 +14,7 @@ import (
 )
 
 func TestRepairModeMatchesPlatformCapabilities(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		assert.True(t, repairModeMatches(0o666, 0o600))
 		assert.False(t, repairModeMatches(0o444, 0o600))
@@ -24,6 +25,7 @@ func TestRepairModeMatchesPlatformCapabilities(t *testing.T) {
 }
 
 func TestApplyFixPlanPublishesCompletionArtifactAndExcludesItFromRefreshDelta(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	receipt := []byte("receipt\n")
@@ -53,6 +55,7 @@ func TestApplyFixPlanPublishesCompletionArtifactAndExcludesItFromRefreshDelta(t 
 }
 
 func TestApplyFixPlanRollsBackCompletionArtifactWithPreparedRepair(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	notePath := filepath.Join(root, "note.md")
@@ -107,6 +110,7 @@ func TestApplyFixPlanRollsBackCompletionArtifactWithPreparedRepair(t *testing.T)
 }
 
 func TestApplyFixPlanRecoversCommittedCompletionArtifact(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := []byte("before\n")
 	notePath := filepath.Join(root, "note.md")
@@ -141,6 +145,7 @@ func TestApplyFixPlanRecoversCommittedCompletionArtifact(t *testing.T) {
 }
 
 func TestApplyFixPlanRejectsCompletionArtifactEscapeOrExistingTarget(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name       string
 		artifact   func(root string) *RepairCompletionArtifact
@@ -188,6 +193,7 @@ func TestApplyFixPlanRejectsCompletionArtifactEscapeOrExistingTarget(t *testing.
 }
 
 func TestPublishRepairCompletionArtifactUsesValidatedJournaledPath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	receiptPath := filepath.Join(root, ".rhizome", "edit-receipts", "request.json")
 	receipt := []byte("receipt\n")
@@ -204,6 +210,7 @@ func TestPublishRepairCompletionArtifactUsesValidatedJournaledPath(t *testing.T)
 }
 
 func TestPublishRepairCompletionArtifactRejectsSymlinkedInternalDirectory(t *testing.T) {
+	t.Parallel()
 	for _, directory := range []string{".rhizome", ".rhizome/edit-receipts"} {
 		t.Run(directory, func(t *testing.T) {
 			root := t.TempDir()

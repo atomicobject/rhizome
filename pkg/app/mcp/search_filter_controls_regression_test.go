@@ -8,6 +8,7 @@ import (
 )
 
 func TestSemanticQueryOptionsRejectsUnsafePathPrefixes(t *testing.T) {
+	t.Parallel()
 	for _, pathPrefix := range []string{
 		"/absolute/path",
 		"../outside",

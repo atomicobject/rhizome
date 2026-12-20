@@ -12,8 +12,10 @@ import (
 )
 
 func TestMovedSourceStateMatchesActualGit(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"assume-unchanged", "skip-worktree", "intent-to-add", "merge-stages", "resolve-undo"} {
 		t.Run(state, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			move := namespacegit.Move{Source: "notes/Old.md", Destination: "notes/New.md"}
 			switch state {

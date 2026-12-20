@@ -16,6 +16,7 @@ import (
 )
 
 func TestRenameHeadingToolCancelsWhileWaitingForWriter(t *testing.T) {
+	t.Parallel()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 

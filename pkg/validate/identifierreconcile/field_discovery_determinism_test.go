@@ -10,6 +10,7 @@ import (
 )
 
 func TestDiscoverIdentifierFieldsReportsUnsafeCustomAliasFieldsDeterministically(t *testing.T) {
+	t.Parallel()
 	root := customAliasDiscoveryFixture(t, map[string]string{
 		"specs/loser.md": "---\nid: SPEC-0001\nalias_b: 'ALIAS-B'\nalias_a: 'ALIAS-A'\n---\n",
 	})

@@ -14,6 +14,7 @@ import (
 )
 
 func TestEjectRefusesToOverwriteAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	group := filepath.Join(viewconfig.DefaultSourceRoot(vault), "group")
 	require.NoError(t, os.MkdirAll(group, 0o755))
@@ -32,12 +33,14 @@ func TestEjectRefusesToOverwriteAndWritesNothing(t *testing.T) {
 }
 
 func TestEjectOnlyCopiesBundledViews(t *testing.T) {
+	t.Parallel()
 	service := New(ServiceOptions{VaultPath: t.TempDir(), Bundled: bundledGroupViews()})
 	_, err := service.Eject(context.Background(), "team.board")
 	require.ErrorIs(t, err, ErrViewNotFound)
 }
 
 func TestEjectCopiesTheWholeFolder(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	result, err := New(ServiceOptions{VaultPath: vault, Bundled: bundledGroupViews()}).Eject(context.Background(), SectionsViewID)
 	require.NoError(t, err)
@@ -54,6 +57,7 @@ func TestEjectCopiesTheWholeFolder(t *testing.T) {
 // RHIZOME_BUNDLED_VIEWS_DIR serves the source folder, tests and fixtures
 // included; an eject copies only what the kit build ships.
 func TestEjectLeavesTestsAndFixturesBehind(t *testing.T) {
+	t.Parallel()
 	bundled := bundledGroupViews()
 	for _, rel := range []string{"group/briefing.test.tsx", "group/__fixtures__/records.json", "group/fixtures/records.json", "group/lib/model.test.ts"} {
 		bundled[rel] = &fstest.MapFile{Data: []byte("test only")}
@@ -86,6 +90,7 @@ func (f failingFS) ReadFile(name string) ([]byte, error) {
 }
 
 func TestEjectRemovesWhatItWroteWhenACopyFails(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	bundled := bundledGroupViews()
 	bundled["group/zz/late.ts"] = &fstest.MapFile{Data: []byte("export {}")}
@@ -103,6 +108,7 @@ func TestEjectRemovesWhatItWroteWhenACopyFails(t *testing.T) {
 }
 
 func TestEjectRefusesWhenASiblingViewIsAlreadyOverridden(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	override := filepath.Join(viewconfig.DefaultSourceRoot(vault), "custom")
 	require.NoError(t, os.MkdirAll(override, 0o755))
@@ -118,6 +124,7 @@ func TestEjectRefusesWhenASiblingViewIsAlreadyOverridden(t *testing.T) {
 // their folder is refused with the way forward: move the earlier copy out of
 // .rhizome/views, eject again, and reapply its changes.
 func TestEjectAfterAnEarlierGroupEjectSaysHowToProceed(t *testing.T) {
+	t.Parallel()
 	vault := t.TempDir()
 	earlier := New(ServiceOptions{VaultPath: vault, Bundled: bundledGroupViews()})
 	_, err := earlier.Eject(context.Background(), BriefingViewID)

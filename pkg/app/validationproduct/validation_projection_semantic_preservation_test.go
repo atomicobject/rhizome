@@ -14,6 +14,7 @@ import (
 )
 
 func TestRefreshValidationProjectionSchemaRefreshPreservesOntologySemanticRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{
@@ -42,6 +43,7 @@ type ExampleNote @node(paths: ["notes/*.md"]) {
 }
 
 func TestRefreshValidationProjectionDeletePreservesOntologySemanticRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	request := ValidationProjectionRequest{

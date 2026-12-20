@@ -15,6 +15,7 @@ import (
 )
 
 func TestNodeLinkToolPlansDurableEmbeddedLink(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeNodeLinkTestVault(t, root, nodeLinkTestSchema, map[string]string{
 		"specs/001-test/spec.md": `---
@@ -55,6 +56,7 @@ status:: TODO
 }
 
 func TestNodeLinkToolRefusesApplyWhenReadOnly(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeNodeLinkTestVault(t, root, nodeLinkTestSchema, nil)
 	resp, err := NodeLinkTool(Config{VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}})(context.Background(), mcp.CallToolRequest{
@@ -115,6 +117,7 @@ type Spec @node(paths: ["specs/*/spec.md"]) {
 `
 
 func TestNodeLinkToolApplyRequiresCapabilityAndPropagatesFailure(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	source := "# Spec\n\n## User Stories\n\n### Story A\nid:: SPEC-0023.US1\nstatus:: TODO\n"
 	writeNodeLinkTestVault(t, root, nodeLinkTestSchema, map[string]string{"specs/001-test/spec.md": source})

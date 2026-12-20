@@ -24,6 +24,7 @@ import (
 )
 
 func TestCopiedIndexAtNewPathHasIdenticalMetadataAndOntologyRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	rootA := filepath.Join(t.TempDir(), "vault-alpha")
 	rootBRebuild := filepath.Join(t.TempDir(), "nested", "worktree-beta-rebuild")

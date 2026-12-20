@@ -9,6 +9,7 @@ import (
 )
 
 func TestOntologyFindingsCarryOneVariantPerFamily(t *testing.T) {
+	t.Parallel()
 	_, _, result := runPreparedOntologySuite(t, map[string]string{
 		".rhizome/ontology/schema.graphql": `
 type Person @node(paths: ["people/*.md"]) {
@@ -68,6 +69,7 @@ type CoachingSession @node(matches: ["classification:meeting"]) {
 }
 
 func TestBrokenLinkVariantIsTheMissingTarget(t *testing.T) {
+	t.Parallel()
 	result := runBrokenLinksFixture(t, map[string]string{
 		"real.md":   "# Real\n\n## Present\n",
 		"source.md": "See [[Ghost]], [[Ghost#Intro]], and [[Real#Missing]].\n",
@@ -85,6 +87,7 @@ func TestBrokenLinkVariantIsTheMissingTarget(t *testing.T) {
 }
 
 func TestStableIssueKeyExcludesVariant(t *testing.T) {
+	t.Parallel()
 	issue := Issue{Code: "type_ambiguous", Path: "notes/a.md", Message: "ambiguous"}
 	without, err := StableIssueKey(CheckOntology, issue)
 	require.NoError(t, err)
