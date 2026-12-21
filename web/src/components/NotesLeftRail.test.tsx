@@ -208,6 +208,11 @@ function registerRailData(
     });
 }
 
+// Groups start closed, so a test that reads one opens it by hand first: by its caret when the
+// group has types, by its name when it holds only views.
+const openGroup = async (name: string) =>
+  fireEvent.click(await screen.findByRole("button", { name }));
+
 describe("NotesLeftRail", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -255,6 +260,54 @@ describe("NotesLeftRail", () => {
     render(<NotesLeftRail {...props()} />);
 
     expect(await screen.findByRole("button", { name: "Collapse Other" })).toBeVisible();
+  });
+
+  it("opens the current page's group, and closes it again once the page is left", async () => {
+    const today: ViewCatalogEntry = {
+      ...coverageView,
+      id: "planning.today",
+      name: "Today",
+      mount: { kind: "standalone", group: "Planning", order: 1 },
+    };
+
+    registerRailData("__all__", allNotes, [coverageView, today]);
+    const first = render(<NotesLeftRail {...props({ activeViewID: today.id })} />);
+    expect(await screen.findByRole("button", { name: "Today" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.queryByRole("button", { name: "Coverage" })).toBeNull();
+
+    // Only what a person opened by hand is remembered.
+    await openGroup("Views");
+    first.unmount();
+    render(<NotesLeftRail {...props()} />);
+    expect(await screen.findByRole("button", { name: "Coverage" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+  });
+
+  it("highlights a pinned page once, in its own section while Pinned is closed", async () => {
+    window.localStorage.setItem(
+      "rhizome:notes:left-rail:pinned:v1:vault-one",
+      JSON.stringify(["view:coverage"]),
+    );
+    render(
+      <NotesLeftRail
+        {...props({ vaultKey: "vault-one", activeCollection: null, activeViewID: coverageView.id })}
+      />,
+    );
+
+    const pinned = await screen.findByRole("navigation", { name: "Pinned" });
+    const rail = screen.getByRole("region", { name: "Collections" });
+    const current = () => [...rail.querySelectorAll('[aria-current="page"]')];
+
+    expect(current()).toEqual([within(pinned).getByRole("button", { name: "Coverage" })]);
+    fireEvent.click(within(rail).getByRole("button", { name: "Pinned" }));
+    expect(current()).toEqual([
+      within(within(rail).getByRole("navigation", { name: "Views" })).getByRole("button", {
+        name: "Coverage",
+      }),
+    ]);
   });
 
   it("exposes the current collection, the open note, its change, and type issues by name", async () => {
@@ -345,6 +398,7 @@ describe("NotesLeftRail", () => {
     render(<NotesLeftRail {...props({ activeCollection: null })} />);
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Views");
     await within(collections).findByRole("button", { name: "Coverage" });
     const rows = () => [...collections.querySelectorAll<HTMLButtonElement>("[data-rail-row]")];
     const tabbable = () => rows().filter((row) => row.tabIndex === 0);
@@ -385,13 +439,15 @@ describe("NotesLeftRail", () => {
     render(<NotesLeftRail {...props({ summary: presentationSummary })} />);
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Expand Knowledge");
     const view = await within(collections).findByRole("button", { name: "Knowledge board" });
 
-    // The group holding a view starts open, and its label appears once.
+    // The group's label appears once.
     expect(within(collections).getByRole("button", { name: "Collapse Knowledge" })).toBeVisible();
     expect(within(collections).getAllByText("Knowledge")).toHaveLength(1);
     expect(view.closest(".ontology-type-group--presentation")).not.toBeNull();
     // Views without a matching type group form a group of their own.
+    await openGroup("Views");
     expect(within(collections).getByRole("navigation", { name: "Views" })).toBeVisible();
 
     // The group's types sit in a Types folder below its views, closed at first.
@@ -439,6 +495,7 @@ describe("NotesLeftRail", () => {
     render(<NotesLeftRail {...props({ summary: presentationSummary, onSelectGroup })} />);
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Matters");
     const matters = await within(collections).findByRole("navigation", { name: "Matters" });
 
     expect(within(matters).getByRole("button", { name: "Today" })).toBeVisible();
@@ -475,6 +532,7 @@ describe("NotesLeftRail", () => {
     registerRailData("__all__", allNotes, [loose, knowledgeView, coverageView]);
     render(<NotesLeftRail {...props({ summary: presentationSummary })} />);
 
+    await openGroup("Views");
     const views = await screen.findByRole("navigation", { name: "Views" });
 
     expect(
@@ -490,6 +548,7 @@ describe("NotesLeftRail", () => {
     render(<NotesLeftRail {...props({ vaultKey: "vault-focus" })} />);
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Views");
     const row = await within(collections).findByRole("button", { name: "Coverage" });
 
     fireEvent.click(within(collections).getByRole("button", { name: "Pin Coverage" }));
@@ -509,6 +568,7 @@ describe("NotesLeftRail", () => {
     render(<NotesLeftRail {...props({ vaultKey: "vault-p" })} />);
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Views");
     const row = await within(collections).findByRole("button", { name: "Coverage" });
 
     row.focus();
@@ -536,6 +596,7 @@ describe("NotesLeftRail", () => {
     );
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Views");
     await within(collections).findByRole("button", { name: "Coverage" });
     expect(within(collections).queryByRole("navigation", { name: "Pinned" })).toBeNull();
 
@@ -566,6 +627,7 @@ describe("NotesLeftRail", () => {
     render(<NotesLeftRail {...props({ vaultKey: "vault-tabs" })} />);
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Views");
     await within(collections).findByRole("button", { name: "Coverage" });
     const key = "rhizome:notes:left-rail:pinned:v1:vault-tabs";
 
@@ -593,6 +655,7 @@ describe("NotesLeftRail", () => {
 
     render(<NotesLeftRail {...props({ vaultKey: "vault-full" })} />);
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Views");
     fireEvent.click(await within(collections).findByRole("button", { name: "Pin Coverage" }));
     fireEvent.click(within(collections).getByRole("button", { name: "Expand Other" }));
     fireEvent.click(within(collections).getByRole("button", { name: "Pin Document" }));
@@ -760,7 +823,7 @@ describe("NotesLeftRail", () => {
     expect(within(collections).getByRole("button", { name: "Loose items (1)" })).toBeVisible();
   });
 
-  it("gives caretless rows a caret gutter and drops the highlight when no collection is active", async () => {
+  it("drops the highlight, and keeps the branch open, when no collection is active", async () => {
     registerRailData("Material", typeDetail("Material", []));
     render(
       <NotesLeftRail
@@ -775,12 +838,11 @@ describe("NotesLeftRail", () => {
     const collections = await screen.findByRole("region", { name: "Collections" });
     expect(collections.querySelectorAll(".ontology-type-row.is-selected")).toHaveLength(0);
 
-    const materials = within(collections)
-      .getByRole("button", { name: "Materials (1)" })
-      .closest(".ontology-type-row-wrap")!;
-
-    expect(materials.querySelector(".ontology-type-row__collapse-spacer")).toBeInTheDocument();
-    expect(materials.firstElementChild).toHaveClass("ontology-type-row__collapse-spacer");
+    // The row still opened to where the type sits, without a caret of its own.
+    expect(within(collections).getByRole("button", { name: "Materials (1)" })).toBeVisible();
+    expect(
+      within(collections).queryByRole("button", { name: /^(Expand|Collapse) Materials/ }),
+    ).toBeNull();
   });
 
   it("expands a collapsed branch when navigating to a sibling type", async () => {
@@ -838,6 +900,7 @@ describe("NotesLeftRail", () => {
     const first = render(<NotesLeftRail {...props({ summary: presentationSummary })} />);
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Expand Knowledge");
     const nav = await within(collections).findByRole("navigation", { name: "Knowledge" });
     const folder = within(nav).getByRole("button", { name: "Experimental" });
 
@@ -962,6 +1025,7 @@ describe("NotesLeftRail", () => {
     );
 
     const collections = await screen.findByRole("region", { name: "Collections" });
+    await openGroup("Expand Knowledge");
     const nav = await within(collections).findByRole("navigation", { name: "Knowledge" });
     const folder = within(nav).getByRole("button", { name: "Experimental" });
 

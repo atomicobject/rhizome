@@ -1329,17 +1329,3 @@
 :root[data-phone] .notes-shell__tabs-row :is(.ontology-edit-toggle, .ontology-edit-bar button) {
   min-height: 44px;
 }
-
-:root[data-phone] .notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin {
-  width: 44px;
-  height: 44px;
-  opacity: 1;
-  pointer-events: auto;
-}
-
-:root[data-phone]
-  .notes-left-rail
-  .ontology-type-row-wrap:has(> .notes-left-rail__pin)
-  > [data-rail-row] {
-  padding-right: 48px;
-}
